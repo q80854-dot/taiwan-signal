@@ -398,13 +398,13 @@ async function au9Load(){
   el.innerHTML=ks+note+why+list;
 }
 // ---------- 通知中心 ----------
-async function ev9Load(){await loadEvents();ev9Draw();}
+async function ev9Load(){await loadEvents();ev9Draw();mfDraw();}
 function ev9Draw(){
   const el=document.getElementById('ev9-body');if(!el)return;
   const seen=evLastSeen(),K={result:['結算','up'],news:['重大訊息','alert'],revenue:['月營收','warn'],system:['系統',''],signal:['訊號','solid-up'],risk:['風險','alert'],market:['市場公告','alert'],watch:['自選股異動','warn']};
   const own=document.documentElement.classList.contains('is-owner');   /* 會員：只有市場公告與自己的自選股，沒有 Telegram 推播 */
   const kinds=[...new Set(_events.map(e=>e.kind||'system'))],f=_x9.ef,unread=evUnreadMkt(seen),sysN=_events.filter(e=>e.ts>seen&&evIsSys(e)).length;   /* 12/24 P0-4：「未讀」只算非系統類，系統類另標 */
-  const rows=_events.filter(e=>f==='all'?true:f==='unread'?(e.ts>seen&&!evIsSys(e)):(e.kind||'system')===f);
+  const rows=_events.filter(e=>f==='all'?true:f==='unread'?(e.ts>seen&&!evIsSys(e)&&!evMine(e)):(e.kind||'system')===f);
   const tabs=`<div class="o-tabs">${[['all','全部 '+_events.length],['unread','未讀 '+unread],...kinds.map(k=>[k,(K[k]||[k])[0]+(k==='system'&&sysN?` ${sysN}`:'')])].map(([k,n])=>`<button class="tab${k===f?' on':''}" onclick="_x9.ef='${k}';ev9Draw()">${n}</button>`).join('')}</div>`;
   const day=e=>x8Date(e.ts);let last='';
   const list=rows.length?rows.map(e=>{const d=day(e),hd=d!==last?(last=d,`<div class="x9-day">${d?d.replace(/-/g,'/')+'（'+x7Wk(d)+'）':''}</div>`):'',k=K[e.kind]||[e.kind||'通知',''],c=String(e.ticker||'').split('.')[0];

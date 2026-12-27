@@ -84,7 +84,7 @@ def _media_block(css: str, head: str) -> str:
 
 def test_polish_layer_has_short_desktop_sidebar_media_query():
     css = dashboard_part("16a-style-polish.html")
-    assert css.rstrip().endswith("</style>") and dashboard_part("16e-style-market.html").rstrip().endswith("</head>")   # 12/28：後面多了外框、總覽、個股頁、市場各頁四段
+    assert css.rstrip().endswith("</style>") and dashboard_part("16f-style-feed.html").rstrip().endswith("</head>")   # 12/28：後面多了外框、總覽、個股頁、市場各頁、與我相關五段
     head = "@media (min-width:1025px) and (max-height:820px) and (pointer:fine)"
     assert head in css                                     # 只在桌機寬度、滑鼠操作、矮視窗時生效（觸控 44px 規則不受影響）
     blk = _media_block(css, head)

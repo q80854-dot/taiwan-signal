@@ -107,12 +107,12 @@ def test_member_position_calculator_uses_own_capital():
 
 
 def test_notification_counts_share_one_source():
-    """總覽通知卡、鈴鐺、通知中心用同一份清單與同一個已讀基準；到價提醒選單也列出已設定的提醒。"""
+    """總覽通知卡、鈴鐺、通知頁用同一份清單與同一個已讀基準（12/28 起登入後是 /api/my/feed）；鈴鐺面板看得到設了幾個到價提醒。"""
     assert "/api/my/notifications?limit=5'" not in HTML
     assert "if(!_eventsOk)await loadEvents();" in HTML
     assert "_events=evDedupe(d.events||[]);_eventsOk=true;" in HTML
     assert "則未讀通知`,'events']" in HTML
-    assert "已設定的提醒（${al.length}）" in HTML and "await this.refresh(true)" in HTML
+    assert "到價提醒${d?` ${+(d.coverage||{}).alerts||0} 個`:''}" in HTML and "if(mfUser())return mfOv(el,mt);" in HTML
 
 
 def test_performance_numbers_consistent_for_members():
