@@ -560,3 +560,22 @@ def test_items_with_their_own_records_are_not_counted_twice(led):
     ledger, _, _ = led
     source_health.record("https://openapi.twse.com.tw/v1/opendata/t187ap04_L", True, 50.0, 200)
     assert not ledger.snapshot()["rings"]
+
+
+def test_inst_daily_works_without_dealer_column(tmp_path, monkeypatch):
+    """12/28：加欄位失敗時，法人資料照舊能寫能讀（自營商改用張數相減），欄位補上後自動改用股數算法。"""
+    import state_store as ss
+    monkeypatch.setattr(ss, "USE_PG", False)
+    monkeypatch.setattr(ss, "DB_PATH", str(tmp_path / "t.db"))
+    real = ss.StateStore._migrate_add_column
+    monkeypatch.setattr(ss.StateStore, "_migrate_add_column",
+                        lambda self, tb, c, ty: None if c == "dealer_net" else real(self, tb, c, ty))
+    st = ss.StateStore()
+    row = {"2330": {"name": "甲", "foreign_net": 1, "trust_net": 1, "total_net": 3, "dealer_net": 2}}
+    assert st.upsert_inst_daily("20261224", row) == 1
+    assert st.get_inst_day("20261224")["2330"]["dealer_net"] is None
+    assert st.get_inst_sums(["20261224"])[0]["d"] == 1 and st.get_market_inst_flow(5)[0]["dealer"] == 1
+    assert st.get_inst_since("20261201", "2330")[0]["dealer_net"] is None and st.get_inst_raw_debug()["agg"]["dealer"] == 1
+    monkeypatch.setattr(ss.StateStore, "_migrate_add_column", real)
+    st._inst_dealer_at = -1e9                       # 等同過了 10 分鐘
+    assert st.upsert_inst_daily("20261224", row) == 1 and st.get_inst_day("20261224")["2330"]["dealer_net"] == 2

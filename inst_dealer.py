@@ -9,6 +9,7 @@ from typing import Dict, Optional
 
 # 逐列與加總共用的 SQL 寫法（SQLite、Postgres 相同）
 SQL = "COALESCE(dealer_net, total_net - foreign_net - trust_net)"
+SQL_NO_COL = "total_net - foreign_net - trust_net"      # 加欄位失敗時的退路（state_store._inst_dealer_col）
 
 
 def from_shares(total, foreign, trust) -> Optional[int]:
