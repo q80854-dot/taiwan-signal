@@ -107,7 +107,7 @@ function klvGoto(d){if(!/^\d{4}-\d{2}-\d{2}$/.test(d||''))return;const all=v5Bar
 function klvFull(per){const r=_v5.rp;_v5.rp=null;try{return v5Bars(per);}finally{_v5.rp=r;}}
 function klvRpStop(){if(_v5.rp)clearInterval(_v5.rp.tm);}
 function klvRpOn(){if(_v5.rp){klvRpOff();return;}const a=v5Bars(_v5.per),n=_v5._N||60;if(a.length<60){toast('資料不夠長，沒辦法回放');return;}
-  const i=Math.max(30,a.length-1-(_v5.zend||0)-Math.floor(n/2));_v5.rp={d:a[i].d,sp:900};_v5.zend=0;v5Chart();}
+  const i=Math.max(30,_v5._r?Math.min(a.length-1,_v5._r.off+Math.floor(_v5._r.NS/2)):a.length-1-Math.floor(n/2));_v5.rp={d:a[i].d,sp:900};_v5.zend=0;v5Chart();}
 function klvRpOff(){klvRpStop();_v5.rp=null;_v5.zend=0;v5Chart();}
 function klvRpStep(k){const r=_v5.rp;if(!r)return false;const a=klvFull(_v5.per);let i=a.findIndex(x=>x.d>=r.d);if(i<0)i=a.length-1;i=Math.max(20,Math.min(a.length-1,i+k));const end=i>=a.length-1;r.d=a[i].d;if(end&&r.tm){klvRpStop();r.tm=0;}_v5.zend=0;v5Chart();return !end;}
 function klvRpPlay(){const r=_v5.rp;if(!r)return;if(r.tm){klvRpStop();r.tm=0;v5Chart();return;}if(!klvRpStep(1))return;
@@ -133,12 +133,14 @@ function klvBind(sv){const ax=sv.querySelector('#v5-axh'),hd=sv.querySelector('#
 /* ── 12/27 就地小選單：點圖例＝隱藏、調整、移除；點副圖名稱＝換成別的指標 ── */
 function klMenuX(back){const m=document.getElementById('kl-menu');if(!m)return;const r=m._ret;document.removeEventListener('pointerdown',m._out,true);m.remove();
   if(back&&r){const f=document.querySelector(r);if(f)f.focus({preventScroll:true});}}
+/* 選完會重畫，按鈕是新的：重新找到它，沒了（移除）就交給「＋」；開了設定視窗就不搶焦點 */
+function klBack(ret){if(document.getElementById('kli-dlg'))return;const f=document.querySelector(ret)||document.querySelector('#v5-ovl .kl-lga')||document.querySelector('svg.r-kx');if(f)f.focus({preventScroll:true});}
 function klMenu(an,lab,items,ret){klMenuX();const m=document.createElement('div');m.id='kl-menu';m.className='kl-menu';m.setAttribute('role','menu');m.setAttribute('aria-label',lab);m._ret=ret;
   m.innerHTML=items.map(([t,on],i)=>`<button type="button" role="menuitem${on==null?'':'radio'}" data-i="${i}"${on==null?'':` aria-checked="${on}"`} class="${on?'on':''}">${v5E(t)}</button>`).join('');
   /* 放在全螢幕卡片裡才不會被蓋住；位置跟著被點的東西，超出畫面就往回收 */
   (an.closest('.o-card')||document.body).appendChild(m);const r=an.getBoundingClientRect(),h=m.offsetHeight,w=m.offsetWidth;
   m.style.left=Math.max(8,Math.min(window.innerWidth-w-8,r.left))+'px';m.style.top=(r.bottom+4+h<=window.innerHeight-8?r.bottom+4:Math.max(8,r.top-4-h))+'px';
-  const bs=[...m.querySelectorAll('button')];bs.forEach((b,i)=>b.onclick=()=>{klMenuX(true);items[i][2]();});
+  const bs=[...m.querySelectorAll('button')];bs.forEach((b,i)=>b.onclick=()=>{klMenuX();items[i][2]();klBack(ret);});
   m.addEventListener('keydown',e=>{const i=bs.indexOf(document.activeElement),go=j=>{e.preventDefault();e.stopPropagation();bs[(j+bs.length)%bs.length].focus();};
     if(e.key==='ArrowDown')go(i+1);else if(e.key==='ArrowUp')go(i-1);else if(e.key==='Home')go(0);else if(e.key==='End')go(-1);else if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();e.stopPropagation();klMenuX(true);}});
   m._out=e=>{if(!m.contains(e.target))klMenuX();};document.addEventListener('pointerdown',m._out,true);

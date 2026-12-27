@@ -41,3 +41,18 @@ def test_legend_and_pane_titles_are_buttons():
     m = _between(VIEW, "function klMenu(", "/* 隱藏＝")
     for k in ("'role','menu'", "ArrowDown", "Escape", "v5E(t)"):
         assert k in m, k
+
+
+def test_replay_title_uses_replay_day_only():
+    assert "inf=_v5.rp?{name:inf0.name,code:inf0.code,quote_date:_ra.d,close:_ra.c" in CHART   # 回放時標題不露出之後的價格
+
+
+def test_points_cannot_be_placed_in_the_blank_area():
+    draw = dashboard_part("35d-kline-draw.js")
+    assert "bl:Math.floor(x/w)>=R.N" in draw and draw.count("noBl();return;") == 2             # 按下與放開都擋
+
+
+@needs_node
+def test_removed_lines_drop_their_hidden_mark():
+    fn = _between(dashboard_part("35-research-v5.js"), "function v5VoFix(", "function v5KlSave(")
+    assert _node(fn + "process.stdout.write(JSON.stringify(v5VoFix({ma20:1,ma30:1,boll:1,ichi:1},[5,30],['ma','boll'])));") == {"ma30": 1, "boll": 1}

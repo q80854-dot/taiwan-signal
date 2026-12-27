@@ -4002,6 +4002,7 @@ html[data-theme] body #ad-recon .rc-t :is(tbody th,tfoot th,tfoot td){color:var(
 #v5-drbar .dr-note{margin:4px 0;font:400 12.5px/1.6 var(--sans);color:var(--amber)}
 #v5-drbar .dr-note button{border:0;background:none;padding:6px;color:var(--ink);text-decoration:underline;font:inherit;cursor:pointer}
 /* 圖表範本與比較 */
+#v5-top .kl-re{pointer-events:auto}
 .kl-re{border:0;background:none;padding:4px;color:var(--ink);text-decoration:underline;font:inherit;cursor:pointer}
 .lay-add{display:flex;gap:8px;padding:0 16px 10px}
 .lay-add input{flex:1;min-width:0;height:40px;box-sizing:border-box;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--s2);color:var(--ink);font:400 14px/1 var(--sans)}
@@ -4035,7 +4036,7 @@ html[data-theme=dark] :is(.vo-l,#v5-rpbar) input{color-scheme:dark}
 .vo-t i{flex:none;position:relative;width:40px;height:24px;border-radius:12px;background:var(--line2)}.vo-t i::after{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--s1)}.vo-t[aria-checked=true] i{background:var(--ink)}.vo-t[aria-checked=true] i::after{left:19px}
 @media (max-width:640px){#v5-rpbar{margin:0 16px 8px}#v5-rpbar button,#v5-rpbar select{height:44px;flex:1 1 auto}#v5-rpbar input{height:44px;font-size:16px}#v5-rpbar span{flex-basis:100%}.vo-s button{height:44px}.vo-l select,.vo-l input{height:44px;font-size:16px}.kl-ch .v5-ctl{flex-wrap:nowrap;justify-content:space-between;width:100%;gap:6px}.kl-ch .v5-ctl .r-tl{flex-wrap:nowrap;border-radius:999px;gap:0}html[data-theme] .kl-ch .v5-ctl .r-tl button{min-width:36px;height:40px;padding:0 8px}.kl-ft{padding:0 16px 16px}.kl-ft{gap:6px}.kl-ft .r-tl{gap:0;border-radius:999px}html[data-theme] .kl-ft .r-tl button{min-width:36px;height:40px;padding:0 7px}.kl-ft .r-tl+.r-tl{margin-left:auto}}
 /* 2026-12-27 圖例疊在圖內、就地選單、浮動鈕：數值就在圖上看，不必在圖和上方文字之間來回 */
-#content,.content{position:relative}
+#page-instrument{position:relative}
 .kl-w{position:relative}
 html[data-theme] #v5-top.r-ib{position:absolute;left:0;top:10px;z-index:2;gap:2px 10px;padding:0 4px;pointer-events:none;font-size:12px;line-height:20px;color:var(--t3)}
 #v5-ibx>span,#v5-ovl>*{background:color-mix(in srgb,var(--s1) 84%,transparent);border-radius:4px}.kl-w .r-kx{margin-top:0}
@@ -9607,7 +9608,7 @@ function v5Bars(per,dd){
   const src=per==='d'?(_nL>=_nS&&_nL?d.ohlcv_long:d.ohlcv):(_nL?d.ohlcv_long:d.ohlcv);
   if(!src||!src.closes)return [];
   /* 2026-12-06：開高低收任一缺值（或 ≤ 0）的 K 棒不畫（原本缺值變 0，影線拉到 0、整張圖比例壞掉）；缺量保留為 null（不當 0 進入量均線／OBV） */
-  const _toB=s=>s.closes.map((c,i)=>({d:String((s.dates||[])[i]||''),o:v5Num((s.opens||[])[i]),h:v5Num((s.highs||[])[i]),l:v5Num((s.lows||[])[i]),c:v5Num(c),v:v5Num((s.volumes||[])[i])})).filter(x=>/^\d{4}-\d{2}-\d{2}/.test(x.d)&&x.c>0&&x.o>0&&x.h>0&&x.l>0);
+  const _toB=s=>s.closes.map((c,i)=>({d:String((s.dates||[])[i]||''),o:v5Num((s.opens||[])[i]),h:v5Num((s.highs||[])[i]),l:v5Num((s.lows||[])[i]),c:v5Num(c),v:v5Num((s.volumes||[])[i])})).filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x.d)&&x.c>0&&x.o>0&&x.h>0&&x.l>0);
   const b=_toB(src);
   /* 長資料的最後幾天可能比 1 年那份舊（1 年那份會補當日定案 K 棒）：把較新的日期接在後面，不遺失最新一根 */
   if(src!==d.ohlcv&&_nS&&b.length){const last=b[b.length-1].d;_toB(d.ohlcv).forEach(x=>{if(x.d>last)b.push(x);});}
@@ -9747,7 +9748,9 @@ const KL_LN={ma:['均線'],ema:['短週期','長週期'],boll:['上下緣','中�
   st:['多方','空方'],inst:['外資','投信'],hv:['波動率'],cmf:['CMF'],vr:['VR']};
 const KL_PAL=[['','預設'],['var(--kl-c1)','藍'],['var(--kl-c2)','棕'],['var(--kl-c3)','紫'],['var(--kl-c4)','綠'],['var(--kl-c5)','灰'],['var(--kl-c6)','橄欖'],['var(--amber)','琥珀'],['var(--ink)','黑白']];
 function v5KlInit(){const p=KlPrefs.get();_v5.ovs=p.ovs;_v5.subs=p.subs;_v5.log=p.log;_v5.mas=p.mas;_v5.prm=Object.assign({},p.prm);_v5.sty=Object.assign({},p.sty);_v5.vo=p.vo;_v5.ys=null;klvRpStop();_v5.rp=null;_v5._calc=null;v5Keep();}
-function v5KlSave(){const p=KlPrefs.get();p.subs=(_v5.subs||[]).slice();p.ovs=(_v5.ovs||[]).slice();p.log=!!_v5.log;if(_v5.prm)p.prm=Object.assign({},_v5.prm);if(_v5.sty)p.sty=Object.assign({},_v5.sty);if(_v5.vo){const x=_v5.vo.x;if(x)Object.keys(x).forEach(k=>{const n=+(/^ma(\d+)$/.exec(k)||[])[1];if(n?!(p.ovs.includes('ma')&&p.mas.includes(n)):!p.ovs.includes(k))delete x[k];});p.vo=Object.assign({},_v5.vo);}KlPrefs.set(p);}   /* 均線週期由選單另外寫入（v5KliMa），這裡保留設定頁改過的值 */
+/* 已經移除的線不留隱藏記號，不然之後加回來會看不到 */
+function v5VoFix(x,mas,ovs){if(x)Object.keys(x).forEach(k=>{const n=+(/^ma(\d+)$/.exec(k)||[])[1];if(n?!(ovs.includes('ma')&&mas.includes(n)):!ovs.includes(k))delete x[k];});return x;}
+function v5KlSave(){const p=KlPrefs.get();p.subs=(_v5.subs||[]).slice();p.ovs=(_v5.ovs||[]).slice();p.log=!!_v5.log;if(_v5.prm)p.prm=Object.assign({},_v5.prm);if(_v5.sty)p.sty=Object.assign({},_v5.sty);if(_v5.vo){v5VoFix(_v5.vo.x,p.mas,p.ovs);p.vo=Object.assign({},_v5.vo);}KlPrefs.set(p);}   /* 均線週期由選單另外寫入（v5KliMa），這裡保留設定頁改過的值 */
 /* 疊圖切換（可複選）；副圖新增／移除／上下移動 */
 function v5OvToggle(k){const a=(_v5.ovs||[]).slice(),i=a.indexOf(k);if(i>=0)a.splice(i,1);else a.push(k);_v5.ovs=klOvSort(a);v5KlSave();v5Chart();}
 /* 副圖上限依目前畫面：手機（K 線寬度 < 600）3 個、桌機 4 個（_v5._subMax 由 v5Chart 依實際寬度設定） */
@@ -9757,7 +9760,7 @@ function v5SubMove(j,d){const a=(_v5.subs||[]).slice(),t=j+d;if(t<0||t>=a.length
 function v5Chart(){
   const box=document.getElementById('v5-chart');if(!box)return;
   const per=_v5.per,ovs=_v5.ovs||[],all=v5Bars(per);
-  if(all.length<10){box.innerHTML=v5Empty('K 線資料不足',per==='d'?'這檔股票的歷史日線不足，無法繪製。':`${{w:'週',m:'月',q:'季'}[per]} K 不到 10 根。<button type="button" class="btn sm" onclick="v5Set('per','d')">改看日 K</button>`);return;}
+  if(all.length<10){const c0=box.closest('.o-card');if(c0)c0.classList.toggle('kl-fs',!!_v5._fs);_v5._r=null;box.innerHTML=v5Empty('K 線資料不足',per==='d'?'這檔股票的歷史日線不足，無法繪製。':`${{w:'週',m:'月',q:'季'}[per]} K 不到 10 根。<button type="button" class="btn sm" onclick="v5Set('per','d')">改看日 K</button>`);return;}
   const vo=_v5.vo||KlPrefs.DEF.vo;
   /* 2026-12-02（第三方審查：手機上 K 線座標文字縮到約 5px、右側「壓」標籤被切）：窄螢幕改用實際寬度當畫布寬度（1:1，不再縮小），
      K 棒改 40 根、右側標籤區 58px；電腦 66 根、右側 100px。
@@ -9952,7 +9955,8 @@ function v5Chart(){
   const unit={d:'個交易日',w:'週',m:'個月',q:'季'}[per],pn={d:'日 K',w:'週 K',m:'月 K',q:'季 K'}[per];
   /* 副標題固定短字，拖曳時不會換行把圖往下推；日期範圍改放圖的下方 */
   const plab=`${pn} · 還原價${_lg?' · 對數座標':''}`,drng=`${bars[0].d.replace(/-/g,'/')}–${bars[N-1].d.replace(/-/g,'/')}，${N} ${unit}`;
-  const mt=document.getElementById('v5-chart-mt'),h2=card&&card.querySelector('.o-ch h2'),inf=(_v5.d||{}).info||{};if(mt)mt.textContent=fs?`${String(inf.quote_date||'').replace(/-/g,'/')||'—'} · ${plab}`:plab;
+  const mt=document.getElementById('v5-chart-mt'),h2=card&&card.querySelector('.o-ch h2'),inf0=(_v5.d||{}).info||{},_ra=all[all.length-1],_rb=all[all.length-2],inf=_v5.rp?{name:inf0.name,code:inf0.code,quote_date:_ra.d,close:_ra.c,change_pct:_rb&&_rb.c>0?(_ra.c/_rb.c-1)*100:null}:inf0;   /* 回放時標題也只用那一天為止的資料 */
+  if(mt)mt.textContent=fs?`${_v5.rp?'回放到 ':''}${String(inf.quote_date||'').replace(/-/g,'/')||'—'} · ${plab}`:plab;
   /* 全螢幕看不到頁首：標題改成是哪一檔、現在多少 */
   if(h2)h2.innerHTML=fs?`${v5E(inf.name||'—')} <small>${v5E(inf.code||'')}</small> <b>${v5F(inf.close)}</b> <small class="${v5C(inf.change_pct)}">${v5SP(inf.change_pct,2)}</small>`:'技術線圖';
   _v5._N=n0;_v5._tot=all.length;
@@ -9970,7 +9974,7 @@ function v5Chart(){
     return (a!=null&&b!=null&&isFinite(a)&&isFinite(b)&&b>0&&L>1)?(a/b-1)*100:null;};
   const _rgLab=(n,t)=>{const r=_rgRet(n);return r==null?t:`${t}<span class="rg-r ${v5C(r)}">${v5SP(r,1)}</span>`;};
   const ctl=v5Tl('per',KL_PER,per)+(_nar?'':sel('圖形','圖形種類',"klvSet('t',this.value)",KL_TYPES,vo.t))+kliBtn;
-  const foot=`<div class="r-tl" role="group" aria-label="顯示區間" title="區間漲跌用還原價計算，含除權息">${RG.map(([n,t])=>btn(rgCur===n,rgCur===n&&!_nar?_rgLab(n,t):t,`v5Rng(${n})`)).join('')}</div>${_nar?'':`<span class="kl-dr">${drng}</span>`}${zoom}`,ftEl=document.getElementById('v5-foot');if(ftEl)ftEl.innerHTML=foot;
+  const foot=`<div class="r-tl" role="group" aria-label="顯示區間" title="區間漲跌用還原價計算，含除權息">${RG.map(([n,t])=>btn(rgCur===n,rgCur===n&&!_nar?_rgLab(n,t):t,`v5Rng(${n})`)).join('')}</div>${_nar?'':`<span class="kl-dr">${v5E(drng)}</span>`}${zoom}`,ftEl=document.getElementById('v5-foot');if(ftEl)ftEl.innerHTML=foot;
   document.querySelectorAll('.v5-ctl').forEach(c=>c.innerHTML=ctl);
   const more=n0<all.length,hint=_nar?'左右滑動平移・兩指縮放・點一下或長按看數值，長按後左右拖可以一根一根看':'拖曳平移・Ctrl／⌘＋滾輪縮放・Shift＋滾輪左右移動・拖曳價格軸或日期列可以拉長壓扁・雙擊回預設';
   const top=`<span id="v5-ibx" style="display:contents">${ib(N-1)}</span><i class="kl-br"></i><span id="v5-ovl" style="display:contents">${legAt(N-1)}</span>`,bot=hint,fl=`${_v5.zend>mg||_v5.zend<0?`<button type="button" class="kl-fl kl-now" style="top:${YB-44}px;right:${W-PX+8}px" onclick="v5Latest()">回到最新 ›</button>`:''}${ys?`<button type="button" class="kl-fl kl-au" style="top:${YB-34}px" onclick="klvAuto()" title="價格軸恢復自動範圍">自動</button>`:''}`;
@@ -9992,7 +9996,7 @@ function v5Chart(){
     sv.setAttribute('aria-label',`${(_v5.d.info||{}).name||''} K 線圖`);
   }else{
     box.innerHTML=`<div class="kl-w"><div class="r-ib" id="v5-top" style="max-width:${PX-8}px">${top}</div>
-    <svg class="r-kx" data-w="${W}" data-h="${Ht}" viewBox="0 0 ${W} ${Ht}" style="height:${Ht}px" preserveAspectRatio="none" role="img" tabindex="0" aria-label="${v5E((_v5.d.info||{}).name)} K 線圖" aria-describedby="v5-bot"><g id="v5-g">${svg}</g><rect x="0" y="0" width="${PX}" height="${Ht-10}" fill="transparent" id="v5-hit"/><g id="v5-ov">${evSvg}${dvSvg}</g><clipPath id="v5-drc"><rect id="v5-drcr" x="0" y="12" width="${PX}" height="${YB-12}"/></clipPath><g id="v5-dr" clip-path="url(#v5-drc)"><g id="v5-drs"></g><g id="v5-drh"></g></g><rect id="v5-axh" x="${PX}" y="0" width="${W-PX}" height="${YB}" class="kl-ax"><title>上下拖曳可以拉高或壓扁，雙擊恢復自動</title></rect><rect id="v5-tax" x="0" y="${Ht-22}" width="${PX}" height="22" class="kl-tax"><title>左右拖曳可以拉長或壓縮時間，雙擊恢復預設</title></rect><g id="v5-hds">${hdx}</g><path id="v5-hdl" d="" class="nv kl-hl2"/>
+    <svg class="r-kx" data-w="${W}" data-h="${Ht}" viewBox="0 0 ${W} ${Ht}" style="height:${Ht}px" preserveAspectRatio="none" role="group" tabindex="0" aria-label="${v5E((_v5.d.info||{}).name)} K 線圖" aria-describedby="v5-bot"><g id="v5-g">${svg}</g><rect x="0" y="0" width="${PX}" height="${Ht-10}" fill="transparent" id="v5-hit"/><g id="v5-ov">${evSvg}${dvSvg}</g><clipPath id="v5-drc"><rect id="v5-drcr" x="0" y="12" width="${PX}" height="${YB-12}"/></clipPath><g id="v5-dr" clip-path="url(#v5-drc)"><g id="v5-drs"></g><g id="v5-drh"></g></g><rect id="v5-axh" x="${PX}" y="0" width="${W-PX}" height="${YB}" class="kl-ax"><title>上下拖曳可以拉高或壓扁，雙擊恢復自動</title></rect><rect id="v5-tax" x="0" y="${Ht-22}" width="${PX}" height="22" class="kl-tax"><title>左右拖曳可以拉長或壓縮時間，雙擊恢復預設</title></rect><g id="v5-hds">${hdx}</g><path id="v5-hdl" d="" class="nv kl-hl2"/>
       <g id="v5-xh" style="pointer-events:none"><path id="v5-cross" d="" style="stroke:var(--t3);stroke-dasharray:3 3" class="nv"/><path id="v5-crossh" d="" style="stroke:var(--t3);stroke-dasharray:3 3" class="nv"/>
       <g id="v5-xp" visibility="hidden"><rect x="${W-58}" y="0" width="56" height="16" rx="3" style="fill:var(--ink)"/><text x="${W-30}" y="11.5" text-anchor="middle" class="kt" style="fill:var(--s1)"></text></g>
       <g id="v5-xd" visibility="hidden"><rect x="0" y="${Ht-14}" width="70" height="14" rx="3" style="fill:var(--ink)"/><text x="0" y="${Ht-3.5}" text-anchor="middle" class="kd" style="fill:var(--s1)"></text></g></g></svg><div id="v5-fl">${fl}</div></div>
@@ -10046,8 +10050,9 @@ function v5KlBind(sv,box){
     if(e.touches.length!==1)return;const t=e.touches[0],dx=t.clientX-T.x0,dy=t.clientY-T.y0;
     if(!T.m){if(Math.abs(dx)>8&&Math.abs(dx)>Math.abs(dy))T.m='pan';else if(Math.abs(dy)>8)T.m='scroll';if(T.m)off_();}
     if(T.m==='pan'){e.preventDefault();v5XHide();setZ(T.z0+Math.round(dx/T.ppb));}else if(T.m==='x'){e.preventDefault();v5XAt(sv,t.clientX,t.clientY);}},{passive:false});
-  hit.addEventListener('touchend',e=>{_v5._lt=Date.now();off_();if(T&&!T.m&&e.changedTouches.length){const t=e.changedTouches[0];if(shown())v5XHide();else v5XAt(sv,t.clientX,t.clientY);}if(!e.touches.length)T=null;},{passive:true});
-  hit.addEventListener('touchcancel',()=>{off_();T=null;},{passive:true});
+  hit.addEventListener('touchend',e=>{_v5._lt=Date.now();off_();if(T&&!T.m&&e.changedTouches.length){const t=e.changedTouches[0];if(shown())v5XHide();else v5XAt(sv,t.clientX,t.clientY);}if(!e.touches.length)T=null;
+    else if(T&&T.m==='pinch'&&e.touches.length===1){const t=e.touches[0],R=_v5._r;T={m:'pan',x0:t.clientX,y0:t.clientY,z0:_v5.zend||0,ppb:sv.getBoundingClientRect().width*(R.PX/R.W)/R.NS};}},{passive:true});   /* 兩指放開一指：剩下那指接著平移 */
+  hit.addEventListener('touchcancel',()=>{off_();_v5._lt=Date.now();if(T&&T.m==='x')v5XHide();T=null;},{passive:true});
   hit.addEventListener('contextmenu',e=>{if(fromTouch()||T)e.preventDefault();});
   /* 拖曳日期列＝拉長或壓縮時間，往右拉近、往左拉遠；雙擊回預設。觸控只在全螢幕開放，一般畫面留給頁面捲動 */
   const tx=sv.querySelector('#v5-tax');let X=null;
@@ -10063,10 +10068,10 @@ function v5KlBind(sv,box){
      一般滾輪照常捲動頁面，不攔截；全螢幕沒有頁面可捲，滾輪直接縮放、最新一根不動 */
   if(!box._klw){box._klw=1;let acc=1,wr=0,px=0,K=null;box.addEventListener('wheel',e=>{const m=e.ctrlKey||e.metaKey,hz=!m&&(e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY)),R=_v5._r;
     if(!R||(!m&&!hz&&!_v5._fs))return;const s=box.querySelector('svg.r-kx');if(!s||!s.contains(e.target))return;e.preventDefault();v5XHide();const u=e.deltaMode?33:1;
-    if(hz){px+=(e.deltaX||e.deltaY)*u;const w=R.PX/R.NS,k=Math.trunc(px/w);if(k){px-=k*w;const z=v5ZCl(R.n0,(_v5.zend||0)-k,R.tot);if(z!==_v5.zend){_v5.zend=z;v5Chart();}}return;}
+    if(hz){px+=(e.deltaX||e.deltaY)*u;const w=R.PX/R.NS,k=Math.trunc(px/w);if(k){px-=k*w;const z=v5ZCl(R.n0,(_v5.zend||0)-k,R.tot);if(z!==_v5.zend){_v5.zend=z;K=null;v5Chart();}}return;}
     acc*=Math.exp(Math.max(-60,Math.min(60,e.deltaY*u))*0.004);const f=m?v5Fr(s,e.clientX):null;
-    if(f!=null&&(!K||Math.abs(K.f-f)>.004||Date.now()-K.t>600))K={f,A:R.off+f*R.NS};if(K)K.t=Date.now();   /* 同一次縮放一直用同一個參考點，四捨五入不會累積成漂移 */
-    if(!wr)wr=requestAnimationFrame(()=>{wr=0;const q=_v5._r;if(q&&Math.round(q.n0*acc)!==q.n0){if(f==null)v5Zoom(acc);else v5Zoom(acc,f,K.A);acc=1;}});},{passive:false});}
+    if(f!=null&&(!K||K.z!==_v5.zend||Math.abs(K.f-f)>.004||Date.now()-K.t>600))K={f,A:R.off+f*R.NS};if(K)K.t=Date.now();   /* 同一次縮放一直用同一個參考點，四捨五入不會累積成漂移 */
+    if(!wr)wr=requestAnimationFrame(()=>{wr=0;const q=_v5._r;if(q&&Math.round(q.n0*acc)!==q.n0){if(f==null)v5Zoom(acc);else if(K){v5Zoom(acc,f,K.A);K.z=_v5.zend;}acc=1;}});},{passive:false});}
 }
 /* 2026-12-26 K 線第 1 階段：全螢幕（整張技術線圖卡鋪滿視窗，不用瀏覽器全螢幕，iPhone 也能用）。
    主圖吃掉扣除控制列、圖例與副圖後剩下的高度，最少 240；Esc、按鈕、上一頁或切到別頁都會離開 */
@@ -11088,7 +11093,7 @@ function v5KliApply(k){const row=document.querySelector(`#kli-dlg [data-k="${k}"
 function v5KliReset(k){_kli.err={};_kli.msg='已恢復預設';if(k==='ma')v5KliMa(KlPrefs.DEF.mas.slice());else{const p=Object.assign({},_v5.prm||{});delete p[k];_v5.prm=p;v5KlSave();v5Chart();}
   v5KliList();v5KliRefocus(k,'.kli-ok');}
 /* 均線週期：寫進設定第 1 段（設定頁的均線按鈕讀同一份） */
-function v5KliMa(v){const m=[...new Set(v)].sort((a,b)=>a-b).slice(0,KL_MA_MAX);_v5.mas=m;const p=KlPrefs.get();p.mas=m.slice();KlPrefs.set(p);v5Chart();}
+function v5KliMa(v){const m=[...new Set(v)].sort((a,b)=>a-b).slice(0,KL_MA_MAX);_v5.mas=m;const p=KlPrefs.get();p.mas=m.slice();if(_v5.vo&&_v5.vo.x){v5VoFix(_v5.vo.x,m,_v5.ovs||[]);p.vo=Object.assign({},_v5.vo);}KlPrefs.set(p);v5Chart();}
 /* 通道底色：上下緣都有值的那幾根圍成一塊；X＝根序→座標、Y＝價格→座標 */
 function klBand(u,d,X,Y,col,op){const ix=u.map((v,i)=>KLI.ok(v)&&KLI.ok(d[i])?i:-1).filter(i=>i>=0);if(ix.length<2)return '';
   return `<path d="${ix.map((i,j)=>(j?'L':'M')+X(i).toFixed(1)+','+Y(u[i]).toFixed(1)).join(' ')} ${ix.slice().reverse().map(i=>'L'+X(i).toFixed(1)+','+Y(d[i]).toFixed(1)).join(' ')} Z" style="fill:${col};opacity:${op}"/>`;}
@@ -11242,17 +11247,19 @@ function v5DrBar(){const box=document.getElementById('v5-chart'),st=drSt();if(!b
 function v5DrBind(sv){const g=sv.querySelector('#v5-dr');let dn=null;
   const at=(e,lift)=>{const R=_v5._r,r=sv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*R.W,y=Math.max(12,Math.min(R.YB,(e.clientY-r.top)/r.height*R.Ht-(lift||0))),w=R.PX/(R.NS||R.N),i=Math.max(0,Math.min(R.N-1,Math.floor(x/w))),b=R.bars[i];
     const s=_dr.mag?DR.snap(b,y,R.yd,e.pointerType==='touch'?20:12):null,v=s==null?DR.rp(R.yinv(y)):+s.toFixed(4);
-    return {a:[b.d,v],i:R.off+i,x,y,cx:r.left+R.cx(i)/R.W*r.width,cy:r.top+R.yd(v)/R.Ht*r.height};};
+    return {a:[b.d,v],i:R.off+i,bl:Math.floor(x/w)>=R.N,x,y,cx:r.left+R.cx(i)/R.W*r.width,cy:r.top+R.yd(v)/R.Ht*r.height};};
+  /* 最新一根右邊的空白沒有日期，不能放點：不偷偷貼到最後一根 */
+  const noBl=()=>{try{toast('這裡還沒有日期，請點在 K 棒的範圍內');}catch(e){}};
   const far=e=>Math.hypot(e.clientX-dn.x,e.clientY-dn.y)>8,lift=e=>e.pointerType==='touch'&&dn&&dn.mv?44:0;
   /* 觸控放開後瀏覽器會補送滑鼠點擊，這時畫面可能已經捲動，會誤觸到別的按鈕：一開始就擋掉 */
   g.addEventListener('touchstart',e=>{if(e.cancelable)e.preventDefault();},{passive:false});
   g.addEventListener('pointerdown',e=>{if(e.button>0)return;const el=e.target,d=el.dataset||{};if(d.new==null&&d.i==null)return;
     if(dn){dn=null;_dr.cur=null;_dr.drag=null;v5DrDraw();return;}   /* 第二根手指：取消這次操作 */
     e.preventDefault();_v5._lt=Date.now();dn={x:e.clientX,y:e.clientY,id:e.pointerId,mv:false,t:d.new!=null?'new':'ed'};try{g.setPointerCapture(e.pointerId);}catch(x){}
-    if(dn.t==='new'){dn.a=at(e);_dr.cur=dn.a.a;v5DrDraw(1);v5XAt(sv,dn.a.cx,dn.a.cy);return;}
+    if(dn.t==='new'){dn.a=at(e);if(dn.a.bl){dn=null;_dr.cur=null;v5DrDraw(1);noBl();return;}_dr.cur=dn.a.a;v5DrDraw(1);v5XAt(sv,dn.a.cx,dn.a.cy);return;}
     const st=drSt();dn.i=+d.i;dn.k=d.k==null?null:+d.k;dn.a=at(e);dn.o=st.items[dn.i];});
   g.addEventListener('pointermove',e=>{
-    if(!dn){if(_dr.tool&&e.pointerType!=='touch'){const p=at(e);_dr.cur=p.a;v5DrDraw(1);v5XAt(sv,p.cx,p.cy);}return;}
+    if(!dn){if(_dr.tool&&e.pointerType!=='touch'){const p=at(e);_dr.cur=p.bl?null:p.a;v5DrDraw(1);v5XAt(sv,p.bl?e.clientX:p.cx,p.cy);}return;}
     if(e.pointerId!==dn.id)return;e.preventDefault();if(!dn.mv&&!far(e))return;dn.mv=true;const p=at(e,lift(e)),R=_v5._r;
     if(dn.t==='new'){_dr.cur=p.a;v5DrDraw(1);v5XAt(sv,p.cx,p.cy);return;}
     const st=drSt();let q;
@@ -11263,7 +11270,7 @@ function v5DrBind(sv){const g=sv.querySelector('#v5-dr');let dn=null;
     const it=drBase(Object.assign({},dn.o,{p:q}));
     _dr.sel=dn.i;_dr.drag={items:st.items.map((o,i)=>i===dn.i?it:o)};v5DrDraw(1);});
   const up=e=>{if(!dn||e.pointerId!==dn.id)return;const o=dn,st=drSt();_v5._lt=Date.now();
-    if(o.t==='new'){const p=at(e,lift(e));dn=null;if(e.pointerType!=='touch'&&o.mv&&!_dr.tmp.length&&DR_N[_dr.tool]>1)drPut(o.a.a);   /* 滑鼠：按住拉到第二點再放開也可以 */
+    if(o.t==='new'){const p=at(e,lift(e));dn=null;if(p.bl){_dr.cur=null;v5DrDraw();v5XHide();noBl();return;}if(e.pointerType!=='touch'&&o.mv&&!_dr.tmp.length&&DR_N[_dr.tool]>1)drPut(o.a.a);   /* 滑鼠：按住拉到第二點再放開也可以 */
       if(_dr.tool)drPut(p.a);if(e.pointerType==='touch')v5XHide();return;}
     dn=null;const dr=_dr.drag;_dr.drag=null;if(dr){drChange(st,dr.items);v5XHide();}else{_dr.sel=o.i;v5DrDraw();}};
   g.addEventListener('pointerup',up);
@@ -11452,7 +11459,7 @@ function klvGoto(d){if(!/^\d{4}-\d{2}-\d{2}$/.test(d||''))return;const all=v5Bar
 function klvFull(per){const r=_v5.rp;_v5.rp=null;try{return v5Bars(per);}finally{_v5.rp=r;}}
 function klvRpStop(){if(_v5.rp)clearInterval(_v5.rp.tm);}
 function klvRpOn(){if(_v5.rp){klvRpOff();return;}const a=v5Bars(_v5.per),n=_v5._N||60;if(a.length<60){toast('資料不夠長，沒辦法回放');return;}
-  const i=Math.max(30,a.length-1-(_v5.zend||0)-Math.floor(n/2));_v5.rp={d:a[i].d,sp:900};_v5.zend=0;v5Chart();}
+  const i=Math.max(30,_v5._r?Math.min(a.length-1,_v5._r.off+Math.floor(_v5._r.NS/2)):a.length-1-Math.floor(n/2));_v5.rp={d:a[i].d,sp:900};_v5.zend=0;v5Chart();}
 function klvRpOff(){klvRpStop();_v5.rp=null;_v5.zend=0;v5Chart();}
 function klvRpStep(k){const r=_v5.rp;if(!r)return false;const a=klvFull(_v5.per);let i=a.findIndex(x=>x.d>=r.d);if(i<0)i=a.length-1;i=Math.max(20,Math.min(a.length-1,i+k));const end=i>=a.length-1;r.d=a[i].d;if(end&&r.tm){klvRpStop();r.tm=0;}_v5.zend=0;v5Chart();return !end;}
 function klvRpPlay(){const r=_v5.rp;if(!r)return;if(r.tm){klvRpStop();r.tm=0;v5Chart();return;}if(!klvRpStep(1))return;
@@ -11478,12 +11485,14 @@ function klvBind(sv){const ax=sv.querySelector('#v5-axh'),hd=sv.querySelector('#
 /* ── 12/27 就地小選單：點圖例＝隱藏、調整、移除；點副圖名稱＝換成別的指標 ── */
 function klMenuX(back){const m=document.getElementById('kl-menu');if(!m)return;const r=m._ret;document.removeEventListener('pointerdown',m._out,true);m.remove();
   if(back&&r){const f=document.querySelector(r);if(f)f.focus({preventScroll:true});}}
+/* 選完會重畫，按鈕是新的：重新找到它，沒了（移除）就交給「＋」；開了設定視窗就不搶焦點 */
+function klBack(ret){if(document.getElementById('kli-dlg'))return;const f=document.querySelector(ret)||document.querySelector('#v5-ovl .kl-lga')||document.querySelector('svg.r-kx');if(f)f.focus({preventScroll:true});}
 function klMenu(an,lab,items,ret){klMenuX();const m=document.createElement('div');m.id='kl-menu';m.className='kl-menu';m.setAttribute('role','menu');m.setAttribute('aria-label',lab);m._ret=ret;
   m.innerHTML=items.map(([t,on],i)=>`<button type="button" role="menuitem${on==null?'':'radio'}" data-i="${i}"${on==null?'':` aria-checked="${on}"`} class="${on?'on':''}">${v5E(t)}</button>`).join('');
   /* 放在全螢幕卡片裡才不會被蓋住；位置跟著被點的東西，超出畫面就往回收 */
   (an.closest('.o-card')||document.body).appendChild(m);const r=an.getBoundingClientRect(),h=m.offsetHeight,w=m.offsetWidth;
   m.style.left=Math.max(8,Math.min(window.innerWidth-w-8,r.left))+'px';m.style.top=(r.bottom+4+h<=window.innerHeight-8?r.bottom+4:Math.max(8,r.top-4-h))+'px';
-  const bs=[...m.querySelectorAll('button')];bs.forEach((b,i)=>b.onclick=()=>{klMenuX(true);items[i][2]();});
+  const bs=[...m.querySelectorAll('button')];bs.forEach((b,i)=>b.onclick=()=>{klMenuX();items[i][2]();klBack(ret);});
   m.addEventListener('keydown',e=>{const i=bs.indexOf(document.activeElement),go=j=>{e.preventDefault();e.stopPropagation();bs[(j+bs.length)%bs.length].focus();};
     if(e.key==='ArrowDown')go(i+1);else if(e.key==='ArrowUp')go(i-1);else if(e.key==='Home')go(0);else if(e.key==='End')go(-1);else if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();e.stopPropagation();klMenuX(true);}});
   m._out=e=>{if(!m.contains(e.target))klMenuX();};document.addEventListener('pointerdown',m._out,true);
