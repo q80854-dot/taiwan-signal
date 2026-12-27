@@ -43,9 +43,7 @@ def test_check_signal_has_no_raw_exception_detail():
 
 def test_member_pages_use_chinese_only_error_helper():
     assert "function _uMsg(e)" in HTML
-    for marker in ("document.getElementById('rk-heat').innerHTML='<div class=\"empty\">載入失敗：'",
-                   "_rk.inst=d;}catch(e){el.innerHTML='<div class=\"empty\">載入失敗：'",
-                   "質檢失敗：'"):
+    for marker in ("質檢失敗：'",):
         i = HTML.index(marker)
         seg = HTML[i:i + 160]
         assert "_uMsg(e)" in seg and "e.message" not in seg, marker

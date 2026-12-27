@@ -101,53 +101,6 @@ function _gsEnterFallback(e){
   if(_gsState==='none'||_gsState==='emerging'){e.preventDefault();try{toast(_gsState==='emerging'?'這是興櫃股票，本站目前沒有資料':'查無這個代號，可能已下市或輸入錯誤');}catch(x){}return true;}
   e.preventDefault();gsPick(q.toUpperCase());return true;
 }
-var _rk={tab:'gain',mk:'TSE',data:null,inst:null,loading:false,at:0};
-async function fetchRank(){
-  /* SWE #10：超過 60 秒就重抓（原本整個分頁只抓一次，09:05 開的頁面整天停在 09:05） */
-  if(_rk.data&&Date.now()-_rk.at<60e3){rkRender();return;}
-  if(_rk.loading)return;_rk.loading=true;
-  try{
-    const d=await (await fetch('/api/market/rankings')).json();if(d.error)throw new Error(d.error);
-    _rk.data=d;_rk.at=Date.now();
-    const _unk=d.phases&&d.phases.TSE==='unknown'&&d.phases.OTC==='unknown';
-    const dateTxt=d.date?('資料日期 '+d.date+(d.phase==='intraday'?' 盤中':d.phase==='close'?' 收盤':'')):(d.dates_mismatch?(_unk?'行情暫時分不出盤中或收盤（'+x6RkLbl(d,'ALL')+'），產業熱度暫不合併計算':'上市與上櫃行情時間不同（'+x6RkLbl(d,'ALL')+'），產業熱度暫不合併計算'+(x6Sec(d).only?'；下方改列'+x6Sec(d).lbl:'')):'');
-    const _xk=x6Sec(d),h=_xk.heat,mx=Math.max(3,...h.map(x=>Math.abs(x.avg)).filter(v=>isFinite(v)));
-    // ★ 2026-11-11 P2-E B07（熱圖）：加圖例（色深＝|平均漲跌幅|、上限標註，可核對）＋缺值獨立樣式
-    //   （平均漲跌幅缺或家數為 0 的產業以中性灰呈現、不以 0% 冒充）＋表格替代（下方排行榜仍提供）。
-    const legend=`<div class="rk-legend" aria-hidden="true">色深＝當日平均漲跌幅絕對值（滿格 ±${mx.toFixed(1)}%）：<span class="rk-lg up"></span>漲　<span class="rk-lg down"></span>跌　<span class="rk-lg na"></span>無資料／家數 0</div>`;
-    document.getElementById('rk-note').innerHTML=esc2(dateTxt)+'　漲跌幅排行僅列成交量 500 張以上、非 ETF 的個股；產業熱度為該產業內所有個股的平均漲跌幅，色塊越深代表漲跌越大。需要逐檔明細改看下方排行榜（表格替代）。'+legend;
-    document.getElementById('rk-heat').innerHTML=h.map(x=>{
-      const miss=(x.avg==null||!isFinite(x.avg)||((x.up||0)+(x.down||0))===0);
-      if(miss)return `<div class="hx hx-na"><div class="hx-n">${esc2(x.sector)}</div><div class="hx-v" style="color:var(--t3)">未取得</div><div class="hx-s">無有效漲跌資料（家數 0 或缺值）</div></div>`;
-      const a=Math.min(1,Math.abs(x.avg)/mx),up=x.avg>=0,bg=`color-mix(in srgb,var(${up?'--chart-up':'--chart-down'}) ${Math.round((.06+a*.5)*100)}%,transparent)`,col=up?'var(--up)':'var(--down)';
-      return `<div class="hx" style="background:${bg}"><div class="hx-n">${esc2(x.sector)}</div><div class="hx-v" style="color:${col}">${x.avg>0?'+':''}${x.avg.toFixed(2)}%</div>${x.leader&&!(x.leader.chg>0)?`<div class="hx-l" style="cursor:default">量大股無上漲</div>`:x.leader?`<div class="hx-l" onclick="goToInstrument('${jsA(esc2(x.leader.code))}')">領漲 ${esc2(x.leader.name)} <b style="color:${x.leader.chg>0?'var(--up)':x.leader.chg<0?'var(--down)':'var(--t3)'}">${x.leader.chg>0?'+':''}${x.leader.chg.toFixed(1)}%</b></div>`:''}<div class="hx-s">上漲 ${x.up}／下跌 ${x.down}　成交占比 ${x.share==null?'—':x.share+'%'}</div></div>`}).join('')||'<div class="empty">沒有資料</div>';
-    rkRender();
-  }catch(e){document.getElementById('rk-heat').innerHTML='<div class="empty">載入失敗：'+esc2(_uMsg(e))+'</div>';}
-  finally{_rk.loading=false;}
-}
-function rkTab(t){_rk.tab=t;document.querySelectorAll('#rk-tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
-  const inst=['fbuy','fsell','tbuy'].includes(t);if(inst)_rk.mk='TSE';
-  document.getElementById('rk-mk').style.display=inst?'none':'';rkRender();}
-function rkMk(m){_rk.mk=m;document.querySelectorAll('#rk-mk button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));rkRender();}
-async function rkRender(){
-  const el=document.getElementById('rk-table'),t=_rk.tab,inst=['fbuy','fsell','tbuy'].includes(t);
-  const pc=v=>v==null?'<span style="color:var(--t3)">—</span>':`<span style="color:${v>0?'var(--up)':v<0?'var(--down)':'var(--t3)'}">${v>0?'+':''}${v.toFixed(2)}%</span>`;
-  const nm=r=>`<a class="rk-a" onclick="goToInstrument('${jsA(esc2(r.code))}')"><b>${esc2(r.code)}</b> ${esc2(r.name)}</a>`;
-  const num=v=>v==null?'—':Number(v).toLocaleString();
-  const net=v=>`<span style="color:${v>0?'var(--up)':v<0?'var(--down)':'var(--t3)'}">${v>0?'+':''}${num(v)}</span>`;
-  if(inst){
-    if(!_rk.inst){el.innerHTML='<div class="empty ld"><i class="spin"></i>載入三大法人資料…<small>首次載入需向證交所取得資料，約 5–20 秒。</small></div>';
-      try{const d=await (await fetch('/api/market/inst-rank')).json();if(d.error)throw new Error(d.error);_rk.inst=d;}catch(e){el.innerHTML='<div class="empty">載入失敗：'+esc2(_uMsg(e))+'</div>';return;}}
-    if(_rk.tab!==t)return;
-    const d=_rk.inst,L=t==='fbuy'?d.foreign_buy:t==='fsell'?d.foreign_sell:d.trust_buy;
-    if(!L||!L.length){el.innerHTML='<div class="empty">目前沒有三大法人資料（證交所通常在收盤後約 16:00–17:00 公布）</div>';return;}
-    el.innerHTML=`<div class="rk-note">資料日期 ${esc2(String(d.date||'—').replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3'))}，僅含上市個股，單位：張。${esc2(irPxNote(d))}</div><table class="tbl"><thead><tr><th>#</th><th>股票</th><th>產業</th><th>成交價</th><th>漲跌幅</th><th>外資</th><th>投信</th><th>三大法人</th></tr></thead><tbody>${L.map((r,i)=>`<tr><td>${i+1}</td><td>${nm(r)}</td><td>${esc2(r.sector)}</td><td>${num(r.close)}</td><td>${pc(r.change_pct)}</td><td>${net(r.foreign)}</td><td>${net(r.trust)}</td><td>${net(r.total)}</td></tr>`).join('')}</tbody></table>`;
-    return;
-  }
-  const d=_rk.data;if(!d){return;}
-  const L=((d.markets||{})[_rk.mk]||{})[t]||[];
-  el.innerHTML=L.length?`<table class="tbl"><thead><tr><th>#</th><th>股票</th><th>產業</th><th>成交價</th><th>漲跌幅</th><th>成交量（張）</th><th>成交金額（億）</th></tr></thead><tbody>${L.map((r,i)=>`<tr><td>${i+1}</td><td>${nm(r)}</td><td>${esc2(r.sector)}</td><td>${num(r.close)}</td><td>${pc(r.change_pct)}</td><td>${num(r.volume_lots)}</td><td>${r.value_yi}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">沒有資料</div>';
-}
 // 2026-12-04 財經觀察員 #13：法人排行的成交價／漲跌幅取自最新行情，日期與 T86 法人資料不同時另外標示
 function irPxNote(d){const a=String((d&&d.date)||'').replace(/\D/g,''),b=String((d&&d.px_date)||'').replace(/\D/g,'');
   return a&&b&&a!==b?` · 成交價與漲跌幅為 ${b.slice(4,6)}/${b.slice(6,8)} 行情`:'';}

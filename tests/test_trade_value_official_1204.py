@@ -79,7 +79,6 @@ def test_frontend_small_fixes():
     s = _html()
     assert "isNaN(t)?'':new Date(t+8*3600e3)" in s
     assert "['quote','trend','basic','chips'].includes(p.view)" in s
-    assert "Date.now()-_rk.at<60e3" in s and "_rk.at=Date.now()" in s
 
 
 def test_source_attribution_is_honest():
