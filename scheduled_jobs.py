@@ -18,6 +18,8 @@ import time as _time
 from typing import Optional
 from datetime import datetime, timezone, timedelta
 
+import redact
+
 
 logger = logging.getLogger("app")
 
@@ -2770,7 +2772,7 @@ def _job_failed(name: str, e: Exception, ttl_sec: int = 1800, note: str = ""):
     """★ 2026-11-29 資料源備援總檢查 A5：各排程自己 try/except 吞掉例外時，全域監聽器 _on_job_error 收不到，
     站主就不會知道。這裡統一補告警（同工作＋同錯誤型別 30 分鐘一則）。"""
     try:
-        _detail = "（處理自選股的工作，不列例外內容）" if name in _PRIVATE_JOBS else str(e)[:200]
+        _detail = "（處理自選股的工作，不列例外內容）" if name in _PRIVATE_JOBS else redact.text(e)[:200]
         _alert_once(f"joberr:{name}:{type(e).__name__}",
                     f"排程工作「{name}」{note or '執行失敗'}\n{type(e).__name__}：{_detail}\n"
                     f"（{ttl_sec // 60} 分鐘內同類錯誤只通知一次；完整堆疊見 Render log）",
@@ -3731,6 +3733,7 @@ def _alert_owner_bounded(key: str, message: str, level: str = "warning", ttl_sec
     import html as _h
     import telegram_bot
     from state_store import store
+    message = redact.text(message)
     if _bounded(lambda: store.claim_notice("alert:" + key, ttl_sec), None, what="告警去重") is False:
         logger.info(f"_alert_owner_bounded: {key} 於 {ttl_sec}s 內已通知過，略過重複")
         return False
@@ -3780,7 +3783,7 @@ def _on_job_error(event):
             return
         etype = type(exc).__name__
         msg = (f"排程工作「{jid}」執行失敗\n"
-               f"{etype}：{str(exc)[:200]}\n"
+               f"{etype}：{redact.text(exc)[:200]}\n"
                f"（30 分鐘內同類錯誤只通知一次；完整堆疊見 Render log）")
         _alert_once(f"joberr:{jid}:{etype}", msg, "error", ttl_sec=1800)
     except Exception as e:
