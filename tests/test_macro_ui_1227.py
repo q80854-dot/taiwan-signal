@@ -9,10 +9,10 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DASH = ROOT / "templates" / "dashboard"
-MAC = (DASH / "34b-macro.js").read_text(encoding="utf-8")
+MAC = (DASH / "34d-macro.js").read_text(encoding="utf-8")
 MKT = (DASH / "34-radar-market.js").read_text(encoding="utf-8")
 V5 = (DASH / "35-research-v5.js").read_text(encoding="utf-8")
-CSS = (DASH / "15j-style-macro.html").read_text(encoding="utf-8")
+CSS = (DASH / "15l-style-macro.html").read_text(encoding="utf-8")
 
 
 def _js(expr, d=None, setup=""):
@@ -166,3 +166,43 @@ def test_env_not_wired_to_decisions():
     assert "_mac" not in fac and "macEnv" not in fac
     for f in ("scanner.py", "signal_engine.py", "risk_manager.py", "strategy_version.py"):
         assert "macro_official" not in (ROOT / f).read_text(encoding="utf-8"), f
+
+
+# ---------- 版面：分頁、移除與收合 ----------
+TOOLS = (DASH / "17a-body-pages-tools.html").read_text(encoding="utf-8")
+
+
+def test_tabs_and_sections():
+    tabs = re.search(r'id="e6-tabs">(.*?)</div>', TOOLS, re.S).group(1)
+    assert re.findall(r'data-t="(\w+)"', tabs) == ["all", "mac", "flow", "sec"]
+    draw = MKT[MKT.index("function e6Draw(){"):]
+    for gone in ("成交值前 10", "類股熱力圖", "加權指數均線'", "三大法人大台淨部位"):
+        assert gone not in draw, gone
+    out = draw[draw.index("el.innerHTML=x6FailNote(E6_SRC)"):draw.index("macDraw();")]
+    assert "flow:()=>flC+brC+seC+ifC+txC" in out and "sec:()=>rkC" in out
+    assert "ifC" not in out.split("||(()=>")[1] and "rkC" not in out.split("||(()=>")[1]      # 預設頁不顯示板塊與類股
+
+
+def test_ma_sentence():
+    ser = [{"d": f"d{i:03d}", "c": 100 + i} for i in range(250)]
+    fn = MKT[MKT.index("function e6Ma("):MKT.index("/* 法人板塊的日期")]
+    v5 = "\n".join(x for x in V5.splitlines() if re.match(r"const v5(E|F|S|SP|Num|C|Empty)=|function v5(Card|Num)\(", x))
+    if not shutil.which("node"):
+        pytest.skip("no node")
+    js = f"const escH=String;{v5}\n{fn}\nconsole.log(JSON.stringify([e6MaSay({{series:{json.dumps(ser)}}}),e6MaSay(null),e6MaSay({{series:{json.dumps(ser[:30])}}})]))"
+    r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr[-800:]
+    a = json.loads(r.stdout)
+    assert a == ["加權指數 349，站上 6／6 條均線", "加權指數日線暫時讀不到", "加權指數 129，站上 3／3 條均線"]
+
+
+def test_sector_link_works_without_target():
+    setup = ("const calls=[];const go=x=>calls.push(x);document.getElementById=()=>null;")
+    assert _js("(macSec(),[calls,window._moTo])", None, setup) == [["marketoverview"], "mo-sector"]
+    assert _js("(macSec(),calls)", None, setup + "var moGo=x=>calls.push('mo:'+x);") == ["mo:mo-sector"]
+
+
+def test_dead_blocks_removed():
+    allsrc = "".join(p.read_text(encoding="utf-8") for p in DASH.iterdir())
+    for x in ("market-env-body", "cat-advice-body", "universe-body", "fetchUniverse", "function renderMarket("):
+        assert x not in allsrc, x

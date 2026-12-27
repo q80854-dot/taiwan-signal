@@ -46,6 +46,6 @@ function c7Open(i){const e=(_x7.all||[])[i];if(!e)return;const u=c7Unit(e),t=x7T
 function c7Grp(k,d){const a=(_x7.all||[]).filter(e=>e.cat===k&&e.date===d&&c7Tog(e)).sort((x,y)=>(y.mine?1:0)-(x.mine?1:0)||(x.time||'99')<(y.time||'99')?-1:1);if(!a.length)return;
   c7Dlg(`#c7-body [data-c="${k}"][data-i="${a.reduce((m,e)=>Math.min(m,e._i),1e9)}"]`,`${c16Md(d)}（${x7Wk(d)}）${k==='conf'?'法說會':'除權息'} ${a.length} ${k==='conf'?'家':'檔'}`,`<div class="c7-gl">${a.map(e=>`<button type="button" onclick="macClose();goToInstrument('${jsA(e.cc)}')"><b>${v5E(k==='conf'?c7Nm(e):e.t)} <span class="o-mono">${v5E(e.cc)}</span>${c7Mine(e)}</b><small>${k==='conf'?v5E(e.time||'時間未填')+' · ':''}${v5E(e.note||'')}</small></button>`).join('')}</div>`);}
 /* 手機：次要卡片收成一行標題，點開才看內容 */
-function c7Fold(h){const i=h.indexOf('<div class="o-ch">'),j=h.indexOf('<div class="o-cb">');return `<details class="o-card c7-fold"><summary>${h.slice(i,j)}</summary>${h.slice(j).replace(/<\/section>$/,'</details>')}`;}
+function c7Fold(h,cls){const i=h.indexOf('<div class="o-ch">'),j=h.indexOf('<div class="o-cb">');return `<details class="o-card c7-fold${cls?' '+cls:''}"><summary>${h.slice(i,j)}</summary>${h.slice(j).replace(/<\/section>$/,'</details>')}`;}
 /* 下一個重要事件：手機一行（在篩選上方），桌機在側欄 */
 const c7NextLine=(nx,t)=>nx?`<button type="button" class="c7-nx" onclick="c7Open(${nx._i})" aria-haspopup="dialog"><span>下一個重要事件</span><b>${v5E(c7When(nx))} ${v5E(nx.t)}</b><em>${c7Days(nx,t)}</em></button>`:'';

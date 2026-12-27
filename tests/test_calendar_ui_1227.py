@@ -10,7 +10,7 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DASH = ROOT / "templates" / "dashboard"
 SRC = (DASH / "34-radar-market.js").read_text(encoding="utf-8")
-CAL = (DASH / "34c-calendar.js").read_text(encoding="utf-8")
+CAL = (DASH / "34e-calendar.js").read_text(encoding="utf-8")
 V5 = (DASH / "35-research-v5.js").read_text(encoding="utf-8")
 
 
