@@ -86,8 +86,9 @@ def test_mobile_kline_tools_collapsed_and_tabbar_has_instrument():
     assert "kl-more" not in js
     vo = dashboard_part("35f-kline-view.js")
     assert "klvRpOn()" in vo and "v5LayOpen()" in vo and "v5CmpSet(this.value)" in vo and "klvGoto(this.value)" in vo
-    bar = body[body.index('id="tabbar"'):body.index("</nav>")]
-    assert [p.split('"')[0] for p in bar.split('data-p="')[1:]] == ["overview", "signals", "marketoverview", "instrument", "watchlist", "more"]
+    i = body.index('id="tabbar"')
+    bar = body[i:body.index("</nav>", i)]
+    assert [p.split('"')[0] for p in bar.split('data-p="')[1:]] == ["overview", "watchlist", "instrument", "marketoverview", "more"]   # 12/28：今日訊號只有站主有，移到「更多」
 
 
 def test_kline_legend_and_sticky_anchor_use_different_ids():

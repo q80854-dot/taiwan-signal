@@ -1,6 +1,7 @@
 """2026-12-03 互動觀察員報告修正（純顯示；不動策略）。"""
 from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import os
+import re
 
 import app as app_module
 
@@ -235,9 +236,10 @@ def test_logged_out_page_skips_member_apis():
 
 
 def test_sidebar_labels_default_on_wide_screens():
-    """外行人首測 #27：沒選過時 ≥1280 寬預設展開（有文字），收合後記住選擇。"""
-    assert "(_v===null&&window.innerWidth>=1280)" in HTML
-    assert "localStorage.setItem('sb9-pin',mini?'':'1')" in HTML
+    """外行人首測 #27：導覽一定看得到文字。12/28 起側欄改頂列，沒有收合成圖示的狀態，主選單五項與「更多」都有字。"""
+    nav = HTML[HTML.index('<nav class="nv-m"'):]
+    nav = nav[:nav.index("</nav>")]
+    assert [t for t in re.findall(r">([^<>]+)<", nav) if t.strip()] == ["總覽", "自選股", "個股", "市場", "日曆", "更多"]
 
 
 def test_financials_checklist_marks_not_applicable():

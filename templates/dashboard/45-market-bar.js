@@ -19,11 +19,9 @@ function mkbItems(mo){
   });
   return out;
 }
-function mkbPlace(){   /* 桌機固定在頂列下方；手機放進內容最上面，往下捲就讓出畫面 */
-  const el=document.getElementById('mkb'),c=document.getElementById('content');if(!el||!c)return;
-  const m=sb9Mobile();
-  if(m&&el.parentNode!==c)c.insertBefore(el,c.firstChild);
-  else if(!m&&el.parentNode===c)c.parentNode.insertBefore(el,c);
+function mkbPlace(){   /* 一律在內容最上面：頂列疊在內容上，往下捲就讓出畫面 */
+  const el=document.getElementById('mkb'),c=document.getElementById('content');
+  if(el&&c&&el.parentNode!==c)c.insertBefore(el,c.firstChild);
 }
 function mkbDraw(d){
   const el=document.getElementById('mkb');if(!el)return;
@@ -31,10 +29,16 @@ function mkbDraw(d){
   mkbPlace();
   const L=mkbItems(mo),h=mkbHtml(L);
   if(el._h!==h){el._h=h;el.innerHTML=h;}
-  el.hidden=false;
+  el.hidden=false;mkbFit();
+}
+/* 放不下的項目整項不顯示，不切半個數字 */
+function mkbFit(){
+  const el=document.getElementById('mkb');if(!el||el.hidden||!el.offsetWidth)return;
+  const B=[...el.querySelectorAll('button')],top=B.length?B[0].offsetTop:0;
+  B.forEach(b=>b.classList.toggle('off',b.offsetTop>top+8));
 }
 function mkbHtml(L){
   const d0=L[0].d;
   return (d0?`<small class="mkb-d">${escH(d0)}</small>`:'')+L.map(x=>`<button type="button" onclick="go('${x.to}')"><span>${escH(x.n)}</span><b class="${x.k==='foreign'?v3Cls(x.s):''}">${escH(x.v)}</b>${x.c?`<em class="${v3Cls(x.s)}">${escH(x.c)}</em>`:''}${x.d&&x.d!==d0?`<small>${escH(x.d)}</small>`:''}</button>`).join('');
 }
-window.addEventListener('resize',mkbPlace);
+if(window.addEventListener)window.addEventListener('resize',mkbFit,{passive:true});

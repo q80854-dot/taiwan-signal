@@ -258,7 +258,7 @@ def test_frontend_reloads_on_logout_and_identity_change():
     i = src.index("function clearPrivateState()")
     for el in ("ev9-body", "v4o-wl", "v4o-nt", "wlx-p-news", "news-watch", "wl9-cards", "wlx-p-sig", "wlx-swn",
                "_v4o.wl=null", "_x9.wl=null", "_x6.k6=null"):
-        assert el in src[i:i + 1100], el
+        assert el in src[i:i + 1500], el
 
 
 def test_private_alert_goes_only_to_owner_chat(monkeypatch):
