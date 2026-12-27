@@ -227,7 +227,7 @@ def snapshot() -> Dict:
         issues.append({"lv": "warn", "text": f"{gs['banned_now']} 個來源因大量被拒（疑似掃描）暫時封鎖中"})
     for c in ctrls:
         if c["status"] == "off" and c["key"] not in ("trading",):
-            issues.append({"lv": "warn", "text": f"未啟用：{c['name']}"})
+            issues.append({"lv": "warn", "text": f"{c.get('zh') or '未啟用'}：{c['name']}"})
     logins = None
     try:
         import login_watch

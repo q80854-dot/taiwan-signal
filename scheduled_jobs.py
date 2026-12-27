@@ -2867,9 +2867,35 @@ def job_security_check(why: str = "daily"):
         _job_failed("job_security_check", e, ttl_sec=86400)
 
 
+def job_vuln_watch():
+    """12/27：每天把正式環境裝的套件拿去比對公開弱點資料。急件、逾期、連續 3 天查不到才通知站主，其餘放週報。"""
+    try:
+        import vuln_watch as vw
+        res = vw.run()
+        logger.info(f"弱點比對：{'完成，' + str(res['n']) + ' 個項目' if res['ok'] else '今天沒查到'}")
+        from state_store import store
+        # 急件與查不到：同一件只通知一次；逾期：每 7 天再提醒一次
+        new = [(k, t) for k, t in vw.alerts() if store.claim_notice("alert:" + k, 7 * 86400 if k.startswith("vuln_late:") else 90 * 86400)]
+        if new:
+            more = f"\n• 另外還有 {len(new) - 8} 個，見面板" if len(new) > 8 else ""
+            if not _notify_owner("🧩 套件弱點\n" + "\n".join("• " + t for _, t in new[:8]) + more
+                                 + "\n更新要開 PR、測試全過、你同意才上線；系統不會自己改版本。明細在「系統工具 → 資安」。", "warning", private=True):
+                for k, _ in new:
+                    store.release_notice("alert:" + k)
+    except Exception as e:
+        logger.warning(f"job_vuln_watch: {type(e).__name__}")
+        _job_failed("job_vuln_watch", e, ttl_sec=86400)
+
+
 def job_security_boot():
-    """上線後 10 分鐘檢查一次：這一版有沒有把防護弄壞。"""
+    """上線後 10 分鐘檢查一次：這一版有沒有把防護弄壞；裝的套件和上次不同就重新比對弱點。"""
     job_security_check("boot")
+    try:
+        import vuln_watch
+        if vuln_watch.changed():
+            job_vuln_watch()
+    except Exception as e:
+        logger.warning(f"job_security_boot: {type(e).__name__}")
 
 
 def job_world_warm():
