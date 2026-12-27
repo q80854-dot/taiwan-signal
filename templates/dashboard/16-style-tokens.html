@@ -44,14 +44,11 @@ html[data-theme]{
   @keyframes ts-pulse{0%,100%{opacity:.7}50%{opacity:1}}
 }
 /* 觸控目標輔助（驗收目標 44px）：只給新頁引用，不改既有元件 */
-.ts-tap{min-height:44px;min-width:44px}
 /* ── P3-A 動態精修（§4）：全部包在 no-preference，reduce-motion 一律無動作 ── */
 @media(prefers-reduced-motion:no-preference){
   /* CTA 按壓回饋：位移 1px＋微降透明，hit area 不縮小（只 translate、不改 padding/size）；鍵盤 :active 同觸發 */
   html[data-theme] .btn:active,html[data-theme] .lw-btn:active,html[data-theme] .o-tag[onclick]:active{transform:translateY(1px);transition:transform var(--mo-press) var(--mo-ease)}
   /* 互動卡 hover（僅標 .ts-hover 的可點卡；純指標卡不浮動、觸控不依賴 hover） */
-  @media(hover:hover){html[data-theme] .ts-hover{transition:transform var(--mo-hover) var(--mo-ease),box-shadow var(--mo-hover) var(--mo-ease)}
-    html[data-theme] .ts-hover:hover{transform:translateY(-2px)}}
   /* 行情更新底色提示（P3-B 以 .ts-flash 類觸發；僅確有新值時加類，約 500ms 後移除） */
   @keyframes ts-flash-up{0%{background:var(--c-up-soft)}100%{background:transparent}}
   @keyframes ts-flash-down{0%{background:var(--c-down-soft)}100%{background:transparent}}
@@ -63,20 +60,12 @@ html[data-theme] .gs-dd .gs-grp{padding:8px 14px 4px;font:600 11px/1 var(--sans)
 html[data-theme] .gs-dd .gs-pg{cursor:pointer}
 html[data-theme] .gs-dd .gs-pg .n{font-weight:500;color:var(--ink)}
 /* ── P2-E B07：熱圖圖例與缺值樣式 ── */
-html[data-theme] .rk-legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:11px;color:var(--t3)}
-html[data-theme] .rk-legend .rk-lg{display:inline-block;width:18px;height:10px;border-radius:2px;vertical-align:middle}
-html[data-theme] .rk-legend .rk-lg.up{background:var(--chart-up);opacity:.55}
-html[data-theme] .rk-legend .rk-lg.down{background:var(--chart-down);opacity:.55}
-html[data-theme] .rk-legend .rk-lg.na{background:var(--s3);border:1px dashed var(--line2)}
-html[data-theme] .hx.hx-na{background:var(--s2)!important;border:1px dashed var(--line2)!important;opacity:.85}
 /* ── P2-A B01：兩種資訊密度（compact 只縮間距，主要閱讀文字維持 14px 下限；偏好存本機） ── */
 html[data-theme].density-compact .tbl td,html[data-theme].density-compact .panel table td{padding:7px 10px!important}
 html[data-theme].density-compact .tbl th,html[data-theme].density-compact .panel table th{padding:7px 10px!important}
 html[data-theme].density-compact .r-t td,html[data-theme].density-compact .r-t th{padding-top:5px;padding-bottom:5px}
 html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
-#density-btn .ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
 /* ── P2-A B02：水平捲動交界固定識別欄；捲動容器內固定欄頭 ── */
-.mw-tbl th:first-child,.mw-tbl td:first-child{position:sticky;left:0;background:var(--s1);z-index:1}
 .lrn-clamp thead th{position:sticky;top:0;background:var(--s1);z-index:2}
 /* ── P1-D 策略學習：分組導覽與長表精簡（版面層，資料 id 不動） ── */
 .lrn-g.lrn-hide{display:none!important}
@@ -89,12 +78,11 @@ html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
    ① 說明文字下限 11px（圖表軸文字除外）② 觸控裝置的可點列與按鈕至少約 44px 高
    ③ 財經日曆長名稱可換行，不截斷 */
 .x6 .o-cc,.c10-et .o-cc,.c10-cdh .o-cc{font-size:11px;height:auto;min-height:16px;padding:1px 5px}
-.o-lbl small,.v9p-kv small,.c9-exl b{font-size:11px}
+.o-lbl small,.c9-exl b{font-size:11px}
 .c7-ev .o-cc,#c7 .o-dark .o-cc{font-size:11px;height:auto;min-height:18px}
 .o-mk .ft{font-size:11px;line-height:14px}
 .c9-exl>span>*{white-space:normal;overflow-wrap:anywhere;min-width:0}
 /* 安全區：只在 viewport-fit=cover 的手機上生效（html.vp-cover），其他裝置 env() 為 0、不影響 */
-html.vp-cover.force-mobile .gs.m-open,html.vp-cover:not(.force-desktop) .gs.m-open{top:calc(52px + env(safe-area-inset-top,0px))}
 html.vp-cover .top{padding-left:max(10px,env(safe-area-inset-left,0px))!important;padding-right:max(10px,env(safe-area-inset-right,0px))!important}
 html.vp-cover .tabbar{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
 html.vp-cover .content{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
@@ -115,7 +103,6 @@ html.vp-cover.force-mobile .side{padding-bottom:20px!important}   /* 底部安�
    tw＝紅漲綠跌（台股慣例，預設）／intl＝綠漲紅跌（海外慣例）／acc＝橘漲藍跌（色弱友善；仍保留 +／− 與文字）。
    放在 head 最後，覆蓋前面各層主題 token；局部區塊（跑馬燈、首頁深色卡、熱力圖）一併處理。 */
 html{--chart-up-mid:#f08b8e;--chart-down-mid:#5fbf86;--hm-u3:#c8231a;--hm-u1b:#fdecea;--hm-u1f:#c8231a;--hm-d1b:#e6f4ec;--hm-d1f:#0b7a40;--hm-d3:#0b7a40}
-.x6-t.u3{background:var(--hm-u3)}.x6-t.u1{background:var(--hm-u1b);color:var(--hm-u1f)}.x6-t.d1{background:var(--hm-d1b);color:var(--hm-d1f)}.x6-t.d3{background:var(--hm-d3)}
 html[data-mp=intl][data-theme=light],html[data-mp=intl]:not([data-theme=dark]){
   --up:#0b7a40;--up-soft:#e6f4ec;--up-line:#b5dcc4;--down:#c8231a;--down-soft:#fdecea;--down-line:#f2c4bf;
   --hero-up:#4ee08a;--hero-down:#ff7a74;--chart-up:#18a957;--chart-down:#e5484d;--chart-up-mid:#5fbf86;--chart-down-mid:#f08b8e;
@@ -136,17 +123,13 @@ html[data-mp=intl][data-theme=light] .ticker,html[data-mp=intl]:not([data-theme=
 html[data-mp=intl][data-theme=dark] .ticker{--up-c:#3ecf7a;--down-c:#ff5c5c}
 html[data-mp=acc][data-theme=light] .ticker,html[data-mp=acc]:not([data-theme=dark]) .ticker{--up-c:#b45309;--down-c:#1d4ed8}
 html[data-mp=acc][data-theme=dark] .ticker{--up-c:#ffa94d;--down-c:#7aa7ff}
-html[data-mp=intl] .v4-dark{--up:#4ee08a;--down:#ff7a74}
-html[data-mp=acc] .v4-dark{--up:#ffb454;--down:#8ab4ff}
-html[data-mp=intl][data-theme] .v4-dark .ticker{--up-c:#4ee08a;--down-c:#ff7a74}
-html[data-mp=acc][data-theme] .v4-dark .ticker{--up-c:#ffb454;--down-c:#8ab4ff}
 /* 2026-12-02 圖表深色模式（第三方審查）：本益比河流圖色帶、熱力圖淺色格、杜邦標籤 */
 html{--rv1:#e6f4ec;--rv2:#f1f1ef;--rv3:#fdf3e6;--rv4:#fdecea}
 html[data-theme=dark]{--rv1:#12301f;--rv2:#26262a;--rv3:#3a2c14;--rv4:#3a1a1a;--hm-u1b:#3a1a1a;--hm-u1f:#ff9a9a;--hm-d1b:#12301f;--hm-d1f:#6be3a0}
 html[data-mp=intl][data-theme=dark]{--hm-u1b:#12301f;--hm-u1f:#6be3a0;--hm-d1b:#3a1a1a;--hm-d1f:#ff9a9a}
 html[data-mp=acc][data-theme=dark]{--hm-u1b:#3a2c14;--hm-u1f:#ffc078;--hm-d1b:#16244a;--hm-d1f:#9dbcff}
 /* 2026-12-02（第三方審查）：iPhone 點進字級小於 16px 的輸入框會自動放大整頁 → 觸控裝置上搜尋框用 16px */
-@media(pointer:coarse){#gs-in,#mw-in,#inst-input,.gs input,.wl-search input{font-size:16px!important}}
+@media(pointer:coarse){#gs-in,#mw-in,.gs input,.wl-search input{font-size:16px!important}}
 /* 行情閃動關閉（Codex #6）：只關掉價格更新時的底色閃一下，不影響數字 */
 html[data-qflash=off] .ts-flash-up,html[data-qflash=off] .ts-flash-down{animation:none!important}
 /* ═══ 2026-12-03 五大面向稽核（介面／美編）：逐頁×四種裝置×深淺色截圖查到的問題 ═══ */
@@ -173,7 +156,6 @@ html[data-theme=dark] .o-tag.solid-up,html[data-theme=dark] .o-tag.solid-dn{colo
 html[data-theme=dark] .r7-dt.on,html[data-theme=dark] .c7-h.today .c11-n{color:#14102b}
 html[data-theme=dark] .r7-dt.on small{color:rgba(20,16,43,.75)}
 /* 7. 平板頂欄的圓形按鈕被擠扁 */
-html[data-theme] .top-r>*{flex-shrink:0}
 /* 16. 觸控裝置：小連結與小按鈕至少 44px 高，比較好點 */
 @media(pointer:coarse){html[data-theme] .o-lk{min-height:44px;display:inline-flex;align-items:center}}
 /* ===== 2026-12-08 加權指數當日 K 線（44-intraday-kline.js） ===== */
@@ -220,10 +202,6 @@ html[data-theme] .top-r>*{flex-shrink:0}
 /* 2026-12-20 UI 稽核：①跳到主要內容在深色主題是淺底白字（對比 1.17）→ 固定深底白字；②熱圖淺色格在深色主題是刺眼粉彩、
    中間色格白字對比不足 → 深色主題改半透明底與深字；③手機觸控目標補到 44px */
 .skip-link{background:#1b2333!important;color:#fff!important}
-[data-theme=dark] .x6-t.u2,[data-theme=dark] .x6-t.d2{color:#101318}
-[data-theme=dark] .x6-t.u1{background:rgba(200,35,26,.2);color:#ff9a90}
-[data-theme=dark] .x6-t.d1{background:rgba(11,122,64,.24);color:#7fd9a6}
-@media(pointer:coarse){.hamburger,.bell,.top-r .btn{min-width:44px!important;min-height:44px!important}}
 /* 2026-12-20 多裝置檢查（iPhone／Android 手機、iPad）：登入後 29 頁逐頁量測——
    ①個股研究、歷史紀錄等搜尋框字級 14px，iPhone 點進去會自動放大整頁 → 觸控裝置上輸入框一律 16px；
    ②按鈕 38px、分頁籤 30～36px、代號晶片 30px、「重新整理」文字連結 17px、平板側欄 38px，低於觸控建議 44px → 補到 44px。

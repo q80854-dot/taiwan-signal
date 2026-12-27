@@ -63,9 +63,7 @@ html[data-theme] body #content :is(.v4o,.r-g,.r-wrap,.x6,.r7-aside,.st-wrap,.wlx
 html[data-theme] body :is(.note-box,.sb9-foot,.c7-ev,.o-wc,.v3-area .skel){border-radius:var(--rad-inset)!important}
 html[data-theme] body .o-inset:has(>.o-stat):not([style*=background]){background:none;border-top:1px solid var(--line);border-radius:0!important;padding:12px 0 0}
 html[data-theme] body :is(.e9-kp>div,.o-wm>div){padding:6px 0 0;border-top:1px solid var(--line);border-radius:0;background:none}
-html[data-theme] body .x6-t{border-radius:var(--rad-sm)}
 html[data-theme] body .o-foot{margin-top:4px;padding:8px 0;border-radius:0;background:none}
-html[data-theme] body .ab9-hero{background:var(--s1)!important;box-shadow:var(--card-sh)!important;border:0!important;border-radius:var(--rad-card)!important}
 html[data-theme] body #watchlist-container :is(.wl-tblw,.wl-cards){margin-inline:calc(-1*var(--card-px));border-top:1px solid var(--line)!important;border-radius:0!important;box-shadow:none!important}
 /* 股票頭像：五種粉彩底色沒有意義，統一中性色、縮小 */
 html[data-theme] body :is(td,.o-row2,.o-wc) .o-av{width:28px;height:28px;font-size:var(--ty-12)}
@@ -80,18 +78,11 @@ html[data-theme] body .phd-crumb{display:none}
 html[data-theme] body .o-ch h2{letter-spacing:-.01em}
 html[data-theme] body .panel-title{font-size:var(--ty-16)!important;letter-spacing:-.01em!important}
 html[data-theme] body .o-mt{line-height:18px}
-html[data-theme] body .side .logo-nm{font-size:var(--ty-16)!important}
-html[data-theme] body .side .logo-mark{font-size:var(--ty-18)!important}
 html[data-theme] body .side .nav,html[data-theme] body .side .nav .nl{font-size:var(--ty-14)!important}
-html[data-theme] body .sb9-search kbd{font-size:var(--ty-11)}
-html[data-theme] body .sb9-fr{font-size:var(--ty-13)}
 html[data-theme] body .statusbar,html[data-theme] body .statusbar *{font-size:var(--ty-12)!important}
 html[data-theme] body .tabbar .tab{font-size:var(--ty-11)!important}
-html[data-theme] body #hamburger{font-size:var(--ty-20)!important}
-html[data-theme] body .bell .cnt{font-size:var(--ty-11)!important}
 /* 總覽 */
-html[data-theme] body #v4o-sess .ax span,html[data-theme] body .o-mk .hd .o-cc,html[data-theme] body .v9p-kv small{font-size:var(--ty-11)!important}
-html[data-theme] body .o-mk .o-mkv .vl{font-size:var(--ty-24)!important}
+html[data-theme] body #v4o-sess .ax span,html[data-theme] body .o-mk .hd .o-cc{font-size:var(--ty-11)!important}
 /* 今日訊號：篩選漏斗數字 22→24、計數小徽章 10→11；總覽交易階梯刻度、日曆小標 */
 html[data-theme] body .s8-fs .bx{font-size:var(--ty-24)}
 html[data-theme] body :is(.s8-c,.o-cc,.o-lad .lb,.o-mk .ft){font-size:var(--ty-11)}
@@ -117,7 +108,7 @@ html[data-theme] body{font-size:var(--ty-14)}
 html[data-theme] body :is(.e9-sc span,.e9-f>b){font-size:var(--ty-16)}
 html[data-theme] body .r-t td small{font-size:var(--ty-11)}
 @media(max-width:640px){
-  html[data-theme] body .o-mk .o-mkv .vl,html[data-theme] body .c9-focus b,html[data-theme] body .x6-v,html[data-theme] body .c9-dh b{font-size:var(--ty-18)!important}
+  html[data-theme] body .c9-focus b,html[data-theme] body .x6-v,html[data-theme] body .c9-dh b{font-size:var(--ty-18)!important}
 }
 /* 程式產生的行內字級（style="font-size:12.5px" 等）：對到最近的階梯值；圖表 SVG 內的文字不動 */
 /* 舊層（11a「第三輪精修」）把行內 9～11px 一律放大成 12.5px（半級）→ 改成 12px；11.5／12px 已被放大成 13px，本來就在階梯上 */
@@ -137,10 +128,8 @@ html[data-theme] body :is(.o-cb,.panel-body)>p{max-width:72ch}
 /* ── 4. 外框：側欄、頂列、行情列、狀態列連成一個框，不再是浮在畫布上的圓角白卡 ── */
 @media(min-width:641px){html[data-theme]:not(.force-mobile) body .side{margin:0!important;height:100vh!important;border-radius:0!important;box-shadow:1px 0 0 var(--line)!important}
   /* 頂列已有搜尋框，側欄那顆重複的收起來 */
-  html[data-theme]:not(.force-mobile) body .side .sb9-search{display:none}
   html[data-theme]:not(.force-mobile) body .top{height:56px!important}
-  html[data-theme]:not(.force-mobile) body .statusbar{left:232px}
-  html.sb9-mini[data-theme]:not(.force-mobile) body .statusbar{left:72px}}
+  html[data-theme]:not(.force-mobile) body .statusbar{left:232px}}
 /* 641～1199px：頂列右側按鈕被切掉（改版前 1024 寬超出 127px）。開休市與資料狀態在側欄和底部狀態列都有，頂列收起，搜尋框可縮 */
 @media(min-width:641px) and (max-width:1199px){html[data-theme]:not(.force-mobile) body .top :is(.fresh-badge,.mkt-pill){display:none!important}
   html[data-theme]:not(.force-mobile) body .top .gs{min-width:0;flex:1 1 120px}
@@ -153,14 +142,10 @@ html[data-theme] body .side .nav:hover{background:var(--sel)!important;color:var
 html[data-theme] body .side .nav:is(.on,.active){background:var(--sel-strong)!important;color:var(--ink)!important;font-weight:600!important}
 html[data-theme] body .side .nav:is(:hover,.on,.active)>svg{background:transparent!important;color:var(--ink)!important;stroke:var(--ink)!important}
 html[data-theme] body .side .nav.on .nbadge{background:var(--s1)!important;color:var(--ink)!important}
-html.sb9-mini[data-theme] body .side:not(:hover):not(:focus-within) .nav.on .nbadge:not(:empty){border-color:var(--s1)}
-html[data-theme] body .side .nav-g{font-weight:500!important;letter-spacing:0!important}
-html[data-theme] body .side .nav-g::after{display:none}
 /* 頂列的圖示鈕、狀態：拿掉外框（原本 9 個膠囊排成一排），滑過才出現底色 */
 html[data-theme] body .top :is(.bell,.srch-btn,.btn-ic,#theme-btn,.fresh-badge,.mkt-pill,.btn:not(.primary)){background:transparent!important;border-color:transparent!important;box-shadow:none!important;border-radius:var(--rad-inset)!important}
 html[data-theme] body .top :is(.bell,.srch-btn,.btn-ic,#theme-btn,.fresh-badge,.btn:not(.primary)):hover{background:var(--sel)!important}
 html[data-theme] body .top :is(.fresh-badge,.mkt-pill){padding:0 6px!important}
-html[data-theme] body .top .bell .cnt{border-color:var(--s1)!important}
 html[data-theme] body .gs input{height:36px!important;border-radius:var(--rad-inset)!important;background-color:var(--s2)!important;box-shadow:none!important}
 html[data-theme] body .gs input:focus{box-shadow:0 0 0 1px var(--focus)!important}
 html[data-theme] body .gs-dd,html[data-theme] body .acct-menu{border-radius:var(--rad-card)!important;box-shadow:var(--pop-sh)!important}
@@ -174,7 +159,6 @@ html[data-theme] body .tabbar .tab.on::before{display:none}
 /* ── 5. 控制項 ── */
 html[data-theme] body :is(.btn,.tab,.o-tag[onclick],.st-opt,.bt-chip,.is9-chip,.o-lk){transition:background-color var(--mo-dur) var(--mo-ease),color var(--mo-dur) var(--mo-ease),border-color var(--mo-dur) var(--mo-ease),opacity var(--mo-dur) var(--mo-ease)}
 html[data-theme] body .btn{border-radius:var(--rad-inset)!important;padding-inline:14px!important}
-html[data-theme] body .btn.btn-ic{padding:0!important}
 html[data-theme] body .btn:not(.primary):hover{background:var(--s2)!important;border-color:var(--t3)!important}
 html[data-theme] body .btn.primary:hover{opacity:.86}
 html[data-theme] body .btn:disabled,html[data-theme] body .btn[aria-disabled=true]{opacity:.45;cursor:not-allowed}
@@ -232,11 +216,6 @@ html[data-theme] body .k6-rn.t3{color:var(--ink)}
 
 /* ── 7. 熱力圖：深色模式中間級原本比最強級還亮（#3ecf7a 大面積螢光綠）、淺色中間級白字對比 3:1 ──
    改成「最強＝飽和實色白字、中間＝半混色、最弱＝淡底」三級由深到淺；跟著漲跌配色（台股／海外／色弱）自動換色 */
-html[data-theme=light] body .x6-t.u2,html:not([data-theme=dark]) body .x6-t.u2{background:color-mix(in srgb,var(--chart-up) 42%,#fff);color:color-mix(in srgb,var(--up) 72%,#000)}
-html[data-theme=light] body .x6-t.d2,html:not([data-theme=dark]) body .x6-t.d2{background:color-mix(in srgb,var(--chart-down) 40%,#fff);color:color-mix(in srgb,var(--down) 70%,#000)}
-html[data-theme=dark] body .x6-t.u2{background:color-mix(in srgb,var(--chart-up) 40%,var(--s1));color:#fff}
-html[data-theme=dark] body .x6-t.d2{background:color-mix(in srgb,var(--chart-down) 34%,var(--s1));color:#fff}
-html[data-theme] body .x6-t.f{color:var(--t2)}
 /* 狀態列右側資料來源：寫死的 #5f6f8c 在深色底只有 3.9 */
 html[data-theme] body .statusbar .sb-r{color:var(--t3)}
 /* 財經日曆「重要」標籤：分類色直接當字色對比 3.9 → 往文字色混一點 */
@@ -258,7 +237,6 @@ html[data-theme] body .v3-area>.skel-wrap>.skel:first-child{width:100%;height:ca
 html.force-mobile[data-theme] body .phd{padding:10px 12px 0!important}
 
 /* ── 11. 動態：只保留回應操作的過場，時間 150–250ms；長於此的改短；減少動態時一律關閉 ── */
-html[data-theme] body .meter i{transition:width 240ms var(--mo-ease)}
 @media(prefers-reduced-motion:reduce){html[data-theme] body *{transition-duration:0s!important;animation:none!important}}
 
 /* ── 12. 矮螢幕桌機側欄（2026-12-22 站主核准決策項 12：只精簡、不改版面結構）──
@@ -268,14 +246,8 @@ html[data-theme] body .meter i{transition:width 240ms var(--mo-ease)}
    觸控裝置（pointer:coarse）不套用，不削弱 44px 觸控規則；手機版（force-mobile）不套用。 */
 @media (min-width:1025px) and (max-height:820px) and (pointer:fine){
   html[data-theme]:not(.force-mobile) body .side{padding:6px 0 3px!important}
-  html[data-theme]:not(.force-mobile) body .side .sb9-brand{padding:2px 12px 4px 18px!important}
-  html[data-theme]:not(.force-mobile) body .side .side-scroll{padding:0!important}
-  html[data-theme]:not(.force-mobile) body .side .nav-g{padding:3px 22px 0!important}
   html[data-theme]:not(.force-mobile) body .side .nav{height:32px!important;margin-top:0!important;margin-bottom:0!important}
   html[data-theme]:not(.force-mobile) body .side .nav>svg{padding:4px!important}
-  html[data-theme]:not(.force-mobile) body .side .sb9-foot{margin:3px 12px 1px!important;padding:7px 14px!important}
-  html[data-theme]:not(.force-mobile) body .side .sb9-fl{margin-top:3px;line-height:1.3}
-  html[data-theme]:not(.force-mobile) body .side .sb9-user{margin:0 12px 2px;padding:4px 6px 0}
   html[data-theme]:not(.force-mobile) body .side .sb9-me{width:28px;height:28px}
 }
 

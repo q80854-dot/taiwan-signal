@@ -78,42 +78,9 @@ html[data-theme] .c9-focus{flex-basis:100%;display:grid!important;grid-template-
 @media(max-width:900px){html[data-theme] .c9-focus{grid-template-columns:repeat(2,minmax(0,1fr))}.c9-focus>div:nth-child(3){border-left:0}.c9-focus>div:nth-child(n+3){border-top:1px solid var(--line)}}
 
 /* v9：每日報告頁首、休市標示、近期關注 */
-.r9-closed{display:flex;gap:10px;align-items:flex-start;margin-top:12px;padding:12px 14px;border-radius:var(--rad-inset);background:#fff3d6;color:#6b4a00;font-size:13px;line-height:1.6}
-.r9-closed b{flex:none;padding:2px 8px;border-radius:999px;background:#8a6100;color:#fff;font:600 12px/18px var(--sans)}
-.r9-hero{display:grid;grid-template-columns:180px 1fr;gap:0;margin-top:16px;border-radius:var(--rad-card);overflow:hidden;border:1px solid var(--line)}
-.r9-tone{display:flex;flex-direction:column;justify-content:center;gap:4px;padding:16px 18px;background:var(--s2);color:var(--ink)}
-.r9-tone span,.r9-tone small{font-size:12px;color:var(--t3)}
-.r9-tone b{font:600 24px/30px var(--sans);letter-spacing:-.02em}
-.r9-tone.up b{color:var(--o-up,var(--up))}.r9-tone.down b{color:var(--o-dn,var(--down))}
-.r9-ks{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
-.r9-br{display:flex;flex-direction:column;gap:6px;padding:10px 0;max-width:720px}
-.r9-br>div:first-child{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;font-size:13px;color:var(--t2)}
-.r9-br>div:first-child>span:last-child{margin-left:auto;color:var(--t3);font-size:12px}
-.r9-br small{font-size:12px;color:var(--t3)}
-.r9-br .up{color:var(--o-up,var(--up))}.r9-br .down{color:var(--o-dn,var(--down))}
-.r9-tv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:10px;max-width:720px}
-.r9-tv>div{padding:12px 14px;border-radius:var(--rad-inset);background:var(--s2);display:flex;flex-direction:column;gap:3px}
-.r9-tv span{font-size:12px;color:var(--t3)}
-.r9-tv b{font:600 16px/20px var(--sans);font-variant-numeric:tabular-nums}
-.r9-tv .up{color:var(--o-up,var(--up))}.r9-tv .down{color:var(--o-dn,var(--down))}
-@media(max-width:640px){html[data-theme]:not(.force-desktop) .r9-tv{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.r9-ks>div{display:flex;flex-direction:column;gap:3px;padding:14px 16px;border-left:1px solid var(--line);min-width:0}
-.r9-ks span{font-size:12px;color:var(--t3)}
-.r9-ks b{font:600 18px/22px var(--sans);font-variant-numeric:tabular-nums;color:var(--ink)}
-.r9-ks small{font-size:12px;color:var(--t3);font-variant-numeric:tabular-nums}
-.r9-ks .up{color:var(--o-up,var(--up))}.r9-ks .down{color:var(--o-dn,var(--down))}
-.r9-up{display:flex;flex-direction:column;max-width:720px}
-.r9-ur{display:grid;grid-template-columns:72px 1fr auto;gap:12px;align-items:center;padding:10px 0 10px 12px;border-top:1px solid var(--line);border-left:3px solid var(--cc,var(--line2))}
-.r9-ur:first-child{border-top:0}
-.r9-ur[data-c="cb"]{--cc:#e5484d}.r9-ur[data-c="fut"]{--cc:#111113}.r9-ur[data-c="ex"]{--cc:#6f55e0}.r9-ur[data-c="rev"]{--cc:#d29a14}.r9-ur[data-c="macro"]{--cc:#3b82f6}
-.r9-ud b{display:block;font:600 16px/20px var(--sans)}
-.r9-ud small,.r9-ut small{display:block;font-size:12px;color:var(--t3);line-height:1.5}
-.r9-ut b{font:500 14px/20px var(--sans);color:var(--ink)}
-@media(max-width:640px){html[data-theme]:not(.force-desktop) .r9-hero{grid-template-columns:1fr}html[data-theme]:not(.force-desktop) .r9-ks{grid-template-columns:repeat(2,minmax(0,1fr))}html[data-theme]:not(.force-desktop) .r9-ks>div{border-left:0;border-top:1px solid var(--line)}html[data-theme]:not(.force-desktop) .r9-ks>div:nth-child(even){border-left:1px solid var(--line)}}
 
 /* v9：市場體質卡 */
 .e9 .o-ch{align-items:flex-start}
-.e9-g{width:100%;max-width:240px;height:auto}
 .e9-sc{display:flex;align-items:baseline;gap:10px;margin-top:-8px}
 .e9-sc b{font:600 44px/48px var(--sans);letter-spacing:-.03em;color:var(--ink);font-variant-numeric:tabular-nums}
 .e9-sc span{font:600 16px/20px var(--sans)}
@@ -121,17 +88,10 @@ html[data-theme] .c9-focus{flex-basis:100%;display:grid!important;grid-template-
 .e9-f{display:grid;grid-template-columns:44px 1fr 40px;gap:14px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
 .e9-f:first-child{border-top:0;padding-top:0}
 .e9-fn{font:600 13px/18px var(--sans);color:var(--ink)}
-.e9-fb{display:flex;flex-direction:column;gap:6px;min-width:0}
-.e9-fb small{font-size:12px;line-height:1.5;color:var(--t3)}
 .e9-tr{position:relative;height:6px;border-radius:6px;background:var(--line)}
 .e9-tr i{position:absolute;left:0;top:0;bottom:0;border-radius:6px}
 .e9-tr em{position:absolute;top:-3px;bottom:-3px;width:1px;background:var(--line2)}
 .e9-f>b{font:600 16px/20px var(--mono);text-align:right}
-.e9-rb{display:block;width:100%;height:110px}
-.e9-rbx{display:flex;justify-content:space-between;font:400 11px/14px var(--mono);color:var(--t3);margin-top:-4px}
-.e9-lg{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--t3)}
-.e9-lg span{display:inline-flex;align-items:center;gap:5px}
-.e9-lg i{width:9px;height:9px;border-radius:2px}
 
 /* 2026-10-29：原深色卡內的行內顏色統一改為淺色設計 */
 .o-dark [style*="color:#fff"],.o-dark [style*="color: #fff"]{color:var(--ink)!important}
@@ -202,9 +162,9 @@ html[data-theme] .c7-board .c7-ev:hover{box-shadow:inset 3px 0 0 var(--cc,var(--
 .c10-tm small{font:400 11px/12px var(--mono);color:var(--t3);white-space:nowrap}
 .c10-et .o-cc{flex:none;white-space:nowrap}
 .c10-et .o-cc{margin-top:-1px}
-.c7-ev[data-c="fut"],.c9-mg em[data-c="fut"],.c9-lg em[data-c="fut"],.r9-ur[data-c="fut"]{--cc:var(--ink)}
+.c7-ev[data-c="fut"],.c9-mg em[data-c="fut"],.c9-lg em[data-c="fut"]{--cc:var(--ink)}
 .c9-lg em[data-c="macro"]{--cc:#3b82f6}
-.c7-ev[data-c="hol"],.r9-ur[data-c="hol"]{--cc:var(--t3)}
+.c7-ev[data-c="hol"]{--cc:var(--t3)}
 .c7-ev[data-c="hol"] .c10-tt{color:var(--t2)}
 html[data-theme] .c7-board .c7-col.hol{background:repeating-linear-gradient(135deg,transparent 0 9px,color-mix(in srgb,var(--line2) 55%,transparent) 9px 10px)}
 html[data-theme] .c7-board .c7-col.hol.today{background:color-mix(in srgb,var(--acc) 5%,transparent)}
