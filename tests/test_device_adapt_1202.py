@@ -1,6 +1,7 @@
 """2026-12-02 裝置自動適應（Codex 規劃 A1／A2／A5）。實際瀏覽器行為已用 Playwright 驗證：
 iPhone 直→橫自動維持手機版、轉回正常；手動電腦版在橫放時被尊重；重新載入時手動選擇在第一次繪製前生效；
 iPad 直／橫判為平板（寬版＋觸控尺寸）；系統推測 iOS／iPadOS／Windows 正確；JS 例外 0、無橫向溢出。"""
+from tests._appsrc import dashboard_part
 import os
 
 SRC = open(os.path.join(os.path.dirname(__file__), "..", "templates", "dashboard.html"), encoding="utf-8").read()
@@ -37,4 +38,4 @@ def test_device_info_panel_and_feedback():
 def test_safe_area_cover_only_on_phones():
     assert "if(touch&&sm<600)" in HEAD and "viewport-fit=cover" in HEAD and "d.classList.add('vp-cover')" in HEAD
     assert "html.vp-cover .top{padding-left:max(10px,env(safe-area-inset-left,0px))" in SRC   # 橫放左右瀏海
-    assert "html.vp-cover.force-mobile .side{padding-bottom:20px!important}" in SRC         # 底部安全區只算一次
+    assert "safe-area-inset-bottom" in dashboard_part("16b-style-frame.html")         # 底部安全區：12/28 起由新外框的底部選單處理

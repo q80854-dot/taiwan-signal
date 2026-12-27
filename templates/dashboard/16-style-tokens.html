@@ -85,9 +85,7 @@ html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
 /* 安全區：只在 viewport-fit=cover 的手機上生效（html.vp-cover），其他裝置 env() 為 0、不影響 */
 html.vp-cover .top{padding-left:max(10px,env(safe-area-inset-left,0px))!important;padding-right:max(10px,env(safe-area-inset-right,0px))!important}
 html.vp-cover .tabbar{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
-html.vp-cover .content{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
-html.vp-cover .side{padding-left:env(safe-area-inset-left,0px)}
-html.vp-cover.force-mobile .side{padding-bottom:20px!important}   /* 底部安全區只由 .sfoot 負責一次（原本兩處各加一次） */
+html.vp-cover .content{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}   /* 底部安全區只由 .sfoot 負責一次（原本兩處各加一次） */
 @media (pointer:coarse){
   .x6-ctb{height:auto;min-height:44px}
   .c9-exl>span{min-height:44px;align-items:center;padding:8px 0}
@@ -216,6 +214,5 @@ html[data-theme=dark] .r7-dt.on small{color:rgba(20,16,43,.75)}
   html[data-theme] body #content .page input:not([type=checkbox]):not([type=radio]):not([type=hidden]){min-height:44px!important}
   html[data-theme] body #content .page .is9-chip{height:auto!important;line-height:1.2!important;display:inline-flex;align-items:center}
   html[data-theme] body #content .page .lnk{display:inline-flex;align-items:center;min-height:44px}
-  html[data-theme] body .side .nav{min-height:44px!important}
 }
 </style>

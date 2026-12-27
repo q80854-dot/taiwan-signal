@@ -20,50 +20,19 @@ html[data-theme=dark] *{scrollbar-color:#33466a #0d1420}
 </style>
 <style id="skin-market">
 /* ═══ 2026-10-07 市場報價帶／籌碼帳／骨架載入（參考 TradingView 的走勢小圖、Bloomberg 的細線與深色頂線、Project Syndicate 的外框標籤） ═══ */
-.ledger{margin:0 0 22px;border-top:2px solid var(--navy);border-bottom:1px solid var(--line);background:var(--s1)}
-.ledger[hidden]{display:none}
-.ledger>header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 0 8px}
-.ledger>header h3{margin:0;font-family:var(--serif);font-weight:600;font-size:18px;letter-spacing:.04em;color:var(--ink)}
 .mut{color:var(--t3);font-size:12px}
 .pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:999px;padding:2px 11px;font-size:12px;font-weight:500;color:var(--ink);letter-spacing:.03em;background:transparent;margin-left:8px}
 .pill::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--t3)}
 .pill.live{border-color:var(--ok);color:var(--ok)}.pill.live::before{background:var(--ok);animation:pulse 2s ease-in-out infinite}
 .pill.late,.pill.warn{border-color:var(--warn);color:var(--warn)}.pill.late::before,.pill.warn::before{background:var(--warn)}
 .pill.warn::before{display:none}
-.tile{padding:6px 24px 14px 0;margin-right:24px;border-right:1px solid var(--line);display:grid;grid-template-columns:1fr minmax(120px,42%);grid-template-areas:"n sp" "v sp" "c sp" "m sp";column-gap:18px;align-items:start}
-.tile:last-child{border-right:0;margin-right:0}
 .tn{grid-area:n;font-size:13px;color:var(--t3);letter-spacing:.04em}
 .tv{grid-area:v;font-weight:300;font-size:clamp(26px,3vw,38px);letter-spacing:-.015em;color:var(--ink);line-height:1.15}
 .tc{grid-area:c;font-size:14px;font-weight:500}
 .tm{grid-area:m;font-size:12px;color:var(--t3);margin-top:2px}
 .spark{width:100%;height:100%;min-height:56px;display:block}
 .num{font-variant-numeric:tabular-nums}
-.breadth{padding:10px 0 14px;border-top:1px solid var(--line)}
-.breadth .bl{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--t2);margin-bottom:7px}
-.breadth .bb{display:flex;height:6px;gap:2px}.breadth .bb i{display:block;min-width:2px}
-.ledger dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:0;border-top:1px solid var(--line)}
-.ledger{padding:0 20px}
-.ledger>header .mut{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px}
-.ledger dl>div{padding:11px 16px 11px 0;border-bottom:1px solid var(--line);min-width:0}
-.ledger dd.opt{display:flex;flex-wrap:wrap;column-gap:14px;row-gap:2px;font-size:18px}
-.ledger dd.opt span{white-space:nowrap}
-.ledger dd.opt small{margin:0 4px 0 0}
-.ledger dt{font-size:12px;color:var(--t3);letter-spacing:.03em}
-.ledger dd{margin:2px 0 0;font-size:20px;font-weight:300;color:var(--ink)}
-.ledger dd small{font-size:12px;color:var(--t3);margin-left:3px}
-.ledger dl em{font-style:normal;font-size:12px;color:var(--t3)}
-.ledger>p{margin:8px 0 10px}
 @keyframes pulse{50%{opacity:.35}}
-@media(max-width:640px){
-  .tile{border-right:0;margin-right:0;border-bottom:1px solid var(--line);grid-template-columns:1fr 44%}
-  .tile:last-child{border-bottom:0}
-  .ledger{padding:0 14px}
-  .ledger>header{padding:12px 0 8px}
-  .ledger dl{grid-template-columns:1fr 1fr}
-  .ledger dl>div{padding:10px 10px 10px 0}
-  .ledger dd{font-size:18px}
-  .ledger dd.opt{font-size:16px}
-}
 /* 骨架載入：取代「載入中…」文字，避免版面跳動 */
 .skel-wrap{display:grid;gap:10px;padding:14px 0}
 .skel{display:block;height:14px;border-radius:2px;background:linear-gradient(90deg,var(--s3) 25%,var(--s2) 37%,var(--s3) 63%);background-size:400% 100%;animation:shimmer 1.4s ease infinite}
@@ -99,7 +68,7 @@ html[data-theme=dark] .mw-tab.on{background:var(--navy2);border-color:var(--navy
 --up:#d8372d;--up-soft:#fdecea;--up-line:#f4c1bd;--down:#0e9461;--down-soft:#e3f5ec;--down-line:#aee0c8;
 --r:12px;--sh:0 1px 2px rgba(14,26,43,.05),0 6px 18px rgba(14,26,43,.04)}
 html[data-theme=dark]{--down:#34c48a;--down-soft:#0f2a20;--down-line:#1d5a42;--accent:#6aa5f5;--accent-soft:#15233b;--sh:none}
-html[data-theme=dark] .ticker,html[data-theme=dark] .top,html[data-theme=dark] .kpis .kpi,html[data-theme=dark] .panel,html[data-theme=dark] .card{background:var(--s1)}
+html[data-theme=dark] .ticker,html[data-theme=dark] .top,html[data-theme=dark] .panel,html[data-theme=dark] .card{background:var(--s1)}
 html,body,.body,.content{background:var(--desk)!important;background-image:none!important}
 html[data-theme=dark],html[data-theme=dark] body,html[data-theme=dark] .body,html[data-theme=dark] .content{background:#0d1420!important}
 body{font-family:var(--sans)}
@@ -118,11 +87,6 @@ body{font-family:var(--sans)}
 .btn.primary:hover{background:var(--navy2);border-color:var(--navy2);color:#fff}
 .btn.arrow::after{content:none}
 /* 側欄 */
-.side{background:var(--navy);width:224px;min-width:224px}
-.nav{margin:1px 10px;padding:9px 12px;border-radius:8px;border-left:0!important;font-size:14px;color:#b4bfd2;letter-spacing:0}
-.nav:hover{background:rgba(255,255,255,.06);color:#fff}
-.nav.on{background:rgba(255,255,255,.12);color:#fff;font-weight:600}
-.nav .nbadge{background:rgba(255,255,255,.1);color:#dce4f2;border-radius:999px;padding:0 7px;font-size:12px}
 /* 指數列：可左右滑動 */
 .ticker{display:flex;background:var(--s1)!important;color:var(--t1)!important;border-bottom:1px solid var(--line)!important;--up:#d8372d;--down:#0e9461;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;scrollbar-width:none;overscroll-behavior-x:contain}
 html[data-theme=dark] .ticker{--up:#ff5b6e;--down:#34c48a}
@@ -132,12 +96,9 @@ html .ticker,html.force-desktop .ticker,html.force-mobile .ticker{overflow-x:aut
 .ticker.more{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent)}
 /* 首頁摘要列與 KPI */
 .pad{padding:8px 24px 24px}
-.kpis{display:grid;grid-template-columns:1.3fr repeat(4,1fr);gap:12px;margin:14px 0 4px}
-.kpis .kpi{background:var(--s1);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px!important;box-shadow:var(--sh)}
 .kpi-label{font-size:13px!important;color:var(--t3)!important;text-transform:none!important;letter-spacing:0!important;font-weight:500!important;margin-bottom:8px}
 .kpi-val{font-family:var(--sans)!important;font-size:28px;font-weight:700!important;letter-spacing:-.01em;color:var(--t1);line-height:1.1}
 .kpi-sub{font-size:12px!important;color:var(--t3);margin-top:6px}
-.kpis .kpi.env .kpi-val{font-size:32px}
 /* 卡片與區塊標題 */
 .panel,.card,.panel.card,.panel.card.kl{background:var(--s1);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh);overflow:hidden}
 .panel .panel,.panel.card .panel{border:0;box-shadow:none;border-radius:0}
@@ -204,7 +165,6 @@ html .ticker,html.force-desktop .ticker,html.force-mobile .ticker{overflow-x:aut
 .tbl td{padding:11px 14px}
 .hero-row{background:var(--s1)!important;border:1px solid var(--line)!important;border-radius:var(--r)!important;box-shadow:var(--sh)!important;overflow:hidden!important;gap:0;margin-bottom:6px}
 .tabs{border-bottom:1px solid var(--line)!important}
-.ledger{border-top:1px solid var(--line)!important;border-radius:var(--r);overflow:hidden}
 .top{border-bottom:1px solid var(--line)!important;box-shadow:none!important}
 .tl{border-left:2px solid var(--line2)!important}
 .tl .ev::before{border-color:var(--accent)!important}
@@ -251,5 +211,4 @@ html .ticker,html.force-desktop .ticker,html.force-mobile .ticker{overflow-x:aut
 .wlx-warn .wlx-ft,.wlx-warnbox .wlx-ft{margin-left:0}
 .wlx-warn details summary{cursor:pointer;color:var(--t2);font-size:12px}
 .wlx-warn pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/19px var(--sans);color:var(--t2);margin:4px 0 0}
-@media(max-width:1180px){.kpis{grid-template-columns:repeat(3,1fr)}.kpis .kpi.env{grid-column:1/-1}}
 </style>

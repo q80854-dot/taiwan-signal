@@ -35,19 +35,11 @@ html[data-theme=dark]{
 html[data-theme] body{font-family:var(--sans)!important;font-feature-settings:"tnum" 1;-webkit-font-smoothing:antialiased;background:var(--bg)!important;color:var(--ink)}
 html[data-theme] body,html[data-theme] .shell,html[data-theme] .body,html[data-theme] .content{background:var(--bg)!important}
 html[data-theme] .num,html[data-theme] .kpi-val,html[data-theme] .tbl td,html[data-theme] .tbl th,html[data-theme] table td,html[data-theme] table th,html[data-theme] .sig-item span{font-family:var(--sans)!important;font-variant-numeric:tabular-nums;letter-spacing:0}
-html[data-theme] .mono,html[data-theme] code{font-family:var(--mono)!important}
+html[data-theme] code{font-family:var(--mono)!important}
 html[data-theme] :focus-visible{outline:2px solid var(--focus)!important;outline-offset:2px}
 
 /* ── 側欄：桌面為浮在畫布上的白卡，選中＝黑色 pill ── */
-@media(min-width:641px){html[data-theme]:not(.force-mobile) .side{margin:12px 0 12px 12px!important;height:calc(100vh - 24px)!important;border-radius:var(--r)!important;border:0!important;box-shadow:var(--card-sh)!important;background:var(--s1)!important;width:232px!important;min-width:232px!important;padding:8px 0!important}}
-html[data-theme] .side{background:var(--s1)!important;border-right:0!important}
-html[data-theme] .nav{height:40px!important;margin:1px 12px!important;padding:0 12px!important;gap:10px!important;border-radius:var(--rp)!important;border-left:0!important;box-shadow:none!important;font:500 14px/1 var(--sans)!important;color:var(--t2)!important;background:transparent!important}
-html[data-theme] .nav svg{width:17px!important;height:17px!important;opacity:1!important;color:inherit!important}
-html[data-theme] .nav:hover{background:var(--s2)!important;color:var(--ink)!important}
-html[data-theme] .nav.on,html[data-theme] .nav.active{background:var(--ink)!important;color:var(--s1)!important;font-weight:500!important}
-html[data-theme] .nav.on svg{color:var(--s1)!important;stroke:var(--s1)!important}
 html[data-theme] .nbadge{border-radius:var(--rp)!important;min-width:20px;height:20px;padding:0 6px!important;display:inline-flex!important;align-items:center;justify-content:center;background:var(--s3)!important;color:var(--t2)!important;font:500 11px/1 var(--sans)!important;margin-left:auto}
-html[data-theme] .nav.on .nbadge{background:var(--s1)!important;color:var(--ink)!important}
 
 /* ── 頂部列：直接放在畫布上 ── */
 html[data-theme] .top{height:64px!important;background:transparent!important;border-bottom:0!important;box-shadow:none!important;padding:0 24px!important;gap:16px}
@@ -96,7 +88,7 @@ html[data-theme=dark] .ticker{--up-c:#ff5c5c;--down-c:#3ecf7a}
 /* 今日戰報 → 黑色焦點卡 */
 
 /* KPI：白卡 */
-html[data-theme] .kpis,html[data-theme] .hero-row{gap:12px!important;border:0!important;background:transparent!important;box-shadow:none!important}
+html[data-theme] .hero-row{gap:12px!important;border:0!important;background:transparent!important;box-shadow:none!important}
 html[data-theme] .kpi{background:var(--s1)!important;border:0!important;border-radius:var(--r)!important;box-shadow:var(--card-sh)!important;padding:20px 22px!important}
 html[data-theme] .kpi::before,html[data-theme] .kpi::after{display:none!important}
 html[data-theme] .kpi-label{font:500 12px/16px var(--sans)!important;letter-spacing:0!important;text-transform:none!important;color:var(--t3)!important}
@@ -148,7 +140,6 @@ html[data-theme] .tabbar{background:var(--s1)!important;border-top:1px solid var
 html[data-theme] .tabbar .tab.on{color:var(--ink)!important}
 @media(max-width:640px){html[data-theme]:not(.force-desktop) .ticker{margin:4px 12px 0!important}html[data-theme]:not(.force-desktop) .pad{padding:8px 12px 0!important}html[data-theme]:not(.force-desktop) .top{padding:0 12px!important}}
 html.force-mobile[data-theme] .ticker{margin:4px 12px 0!important}html.force-mobile[data-theme] .pad{padding:8px 12px 0!important}
-html[data-theme] .nav::before,html[data-theme] .nav::after{display:none!important}
 html[data-theme] .content .page>.ticker{margin:4px 24px 0!important}
 html[data-theme] .kpi.env{background:var(--s1)!important;background-image:none!important}
 html[data-theme] #tw-time{font-family:var(--sans)!important}

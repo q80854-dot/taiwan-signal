@@ -78,7 +78,6 @@ html[data-theme] body .phd-crumb{display:none}
 html[data-theme] body .o-ch h2{letter-spacing:-.01em}
 html[data-theme] body .panel-title{font-size:var(--ty-16)!important;letter-spacing:-.01em!important}
 html[data-theme] body .o-mt{line-height:18px}
-html[data-theme] body .side .nav,html[data-theme] body .side .nav .nl{font-size:var(--ty-14)!important}
 html[data-theme] body .statusbar,html[data-theme] body .statusbar *{font-size:var(--ty-12)!important}
 html[data-theme] body .tabbar .tab{font-size:var(--ty-11)!important}
 /* 總覽 */
@@ -126,7 +125,7 @@ html[data-theme] body #content [style*="500 30px"]:not(svg *){font-size:var(--ty
 html[data-theme] body :is(.o-cb,.panel-body)>p{max-width:72ch}
 
 /* ── 4. 外框：側欄、頂列、行情列、狀態列連成一個框，不再是浮在畫布上的圓角白卡 ── */
-@media(min-width:641px){html[data-theme]:not(.force-mobile) body .side{margin:0!important;height:100vh!important;border-radius:0!important;box-shadow:1px 0 0 var(--line)!important}
+@media(min-width:641px){
   /* 頂列已有搜尋框，側欄那顆重複的收起來 */
   html[data-theme]:not(.force-mobile) body .top{height:56px!important}
   html[data-theme]:not(.force-mobile) body .statusbar{left:232px}}
@@ -136,12 +135,6 @@ html[data-theme] body :is(.o-cb,.panel-body)>p{max-width:72ch}
   html[data-theme]:not(.force-mobile) body .top .gs input{width:100%;min-width:0}}
 html[data-theme] body .top{background:var(--s1)!important;border-bottom:1px solid var(--line)!important}
 html[data-theme] body .statusbar{background:var(--s1)!important;border-top:1px solid var(--line)!important}
-html[data-theme] body .side .nav{border-radius:var(--rad-inset)!important;transition:background-color var(--mo-dur) var(--mo-ease),color var(--mo-dur) var(--mo-ease)}
-html[data-theme] body .side .nav>svg{background:transparent!important;color:var(--t3)!important}
-html[data-theme] body .side .nav:hover{background:var(--sel)!important;color:var(--ink)!important}
-html[data-theme] body .side .nav:is(.on,.active){background:var(--sel-strong)!important;color:var(--ink)!important;font-weight:600!important}
-html[data-theme] body .side .nav:is(:hover,.on,.active)>svg{background:transparent!important;color:var(--ink)!important;stroke:var(--ink)!important}
-html[data-theme] body .side .nav.on .nbadge{background:var(--s1)!important;color:var(--ink)!important}
 /* 頂列的圖示鈕、狀態：拿掉外框（原本 9 個膠囊排成一排），滑過才出現底色 */
 html[data-theme] body .top :is(.bell,.srch-btn,.btn-ic,#theme-btn,.fresh-badge,.mkt-pill,.btn:not(.primary)){background:transparent!important;border-color:transparent!important;box-shadow:none!important;border-radius:var(--rad-inset)!important}
 html[data-theme] body .top :is(.bell,.srch-btn,.btn-ic,#theme-btn,.fresh-badge,.btn:not(.primary)):hover{background:var(--sel)!important}
@@ -244,12 +237,6 @@ html.force-mobile[data-theme] body .phd{padding:10px 12px 0!important}
    只在桌機寬度（≥1025px、滑鼠操作）且視窗高度 ≤ 820px 時：選單項目 38→32px（可點區域仍 ≥ 32px）、項目間距 1→0、
    分組標題與品牌列、搜尋鈕、資料狀態卡、使用者列的上下留白縮小；字級不變（選單 14px、說明 11～13px，都在字級階梯上）。
    觸控裝置（pointer:coarse）不套用，不削弱 44px 觸控規則；手機版（force-mobile）不套用。 */
-@media (min-width:1025px) and (max-height:820px) and (pointer:fine){
-  html[data-theme]:not(.force-mobile) body .side{padding:6px 0 3px!important}
-  html[data-theme]:not(.force-mobile) body .side .nav{height:32px!important;margin-top:0!important;margin-bottom:0!important}
-  html[data-theme]:not(.force-mobile) body .side .nav>svg{padding:4px!important}
-  html[data-theme]:not(.force-mobile) body .side .sb9-me{width:28px;height:28px}
-}
 
 /* ── 13. 總覽「今日狀態」卡（2026-12-22 決策項 12）：上下留白縮小（左右內距維持 --card-px，與其他卡片一致）；
    卡內列距、欄標題位置在 42-today-history.js 的 v4oAttn。修前桌機約 219～239px，把行情卡往下推。 */

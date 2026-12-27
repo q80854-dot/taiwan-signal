@@ -1,35 +1,20 @@
-<style id="skin-mobile3">@media(max-width:640px){html:not(.force-desktop) .kpi,html:not(.force-desktop) .hero-row>.kpi{padding:16px 14px!important}html:not(.force-desktop) .kpi-val{font-size:24px!important}html:not(.force-desktop) .side:not(.open){box-shadow:none!important;visibility:hidden}html:not(.force-desktop) .side.open{visibility:visible}}html.force-mobile .kpi,html.force-mobile .hero-row>.kpi{padding:16px 14px!important}html.force-mobile .kpi-val{font-size:24px!important}html.force-mobile .side:not(.open){box-shadow:none!important;visibility:hidden}html.force-mobile .side.open{visibility:visible}</style>
+<style id="skin-mobile3">@media(max-width:640px){html:not(.force-desktop) .kpi,html:not(.force-desktop) .hero-row>.kpi{padding:16px 14px!important}html:not(.force-desktop) .kpi-val{font-size:24px!important}}html.force-mobile .kpi,html.force-mobile .hero-row>.kpi{padding:16px 14px!important}html.force-mobile .kpi-val{font-size:24px!important}</style>
 <style id="skin-mobile4">@media(max-width:640px){html:not(.force-desktop) .sec-label{margin-top:18px!important}}html.force-mobile .sec-label{margin-top:18px!important}</style>
 <style id="skin-mobile5">@media(max-width:640px){html:not(.force-desktop) .mut a{color:var(--t2)!important}}html.force-mobile .mut a{color:var(--t2)!important}</style>
 <style id="skin-mobile6">@media(max-width:640px){
 html:not(.force-desktop) #inst-result .hero-row{grid-template-columns:1fr 1fr!important}
 html:not(.force-desktop) #inst-result .hero-row .kpi-val{font-size:16px!important}
 html:not(.force-desktop) .pad{padding:6px 14px 18px!important}
-html:not(.force-desktop) .kpis{grid-template-columns:1fr 1fr!important;gap:10px}
-html:not(.force-desktop) .kpis .kpi.env{grid-column:1/-1}
-html:not(.force-desktop) .kpis .kpi{padding:14px!important}
-html:not(.force-desktop) .kpis .kpi-val{font-size:24px!important}
-html:not(.force-desktop) .kpis .kpi.env .kpi-val{font-size:32px!important}
 html:not(.force-desktop) .grid2{gap:14px!important}
 html:not(.force-desktop) .sec-label{margin:22px 0 10px!important}
 html:not(.force-desktop) .sec-label .tx{font-size:16px!important}
-html:not(.force-desktop) .kpis .kpi-label{margin-bottom:3px!important}
-html:not(.force-desktop) .kpis .kpi-sub{margin-top:3px!important}
-html:not(.force-desktop) .kpis .kpi.env .kpi-val{font-size:28px!important}
 html:not(.force-desktop) #lr-progress{grid-template-columns:repeat(3,1fr)!important}
 html:not(.force-desktop) #lr-progress>.kpi{padding:12px 12px!important}
 html:not(.force-desktop) #lr-progress .kpi-val{font-size:22px!important}
 html:not(.force-desktop) #lr-progress .kpi-sub{font-size:11px!important}
 }
 html.force-mobile .pad{padding:6px 14px 18px!important}
-html.force-mobile .kpis{grid-template-columns:1fr 1fr!important;gap:10px}
-html.force-mobile .kpis .kpi.env{grid-column:1/-1}
-html.force-mobile .kpis .kpi{padding:14px!important}
-html.force-mobile .kpis .kpi-val{font-size:24px!important}
-html.force-mobile .kpis .kpi.env .kpi-val{font-size:32px!important}
 html.force-mobile .grid2{gap:14px!important}
-html.force-mobile .kpis .kpi-label{margin-bottom:3px!important}
-html.force-mobile .kpis .kpi-sub{margin-top:3px!important}
 </style>
 <style id="skin-terminal">
 /* ═══ 2026-10-08 交易平台風格（最後載入，統一全站）：無襯線、等寬數字、細框線、小圓角、帶圖示側邊欄 ═══ */
@@ -40,13 +25,13 @@ html:not([data-theme=dark]) body,html:not([data-theme=dark]) .content,html:not([
 body{font-family:'IBM Plex Sans','Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif!important;-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1}
 .ic{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:block}
 /* 標題與數字：去掉襯線字，改為交易平台常見的無襯線＋等寬數字 */
-.sec-label .tx,.panel-title,.ledger>header h3,#page-title,.sig-name,.kpi-val,.tv{font-family:var(--serif)!important;letter-spacing:0!important}
+.sec-label .tx,.panel-title,#page-title,.sig-name,.kpi-val,.tv{font-family:var(--serif)!important;letter-spacing:0!important}
 .sec-label .tx{font-weight:600!important;font-size:15px!important}
 .panel-title{font-weight:600!important;font-size:14px!important}
 .kpi-val,.tv{font-weight:500!important;font-variant-numeric:tabular-nums}
-.kpi-label,.tn,.ledger dt{letter-spacing:.02em!important;text-transform:none}
+.kpi-label,.tn{letter-spacing:.02em!important;text-transform:none}
 /* 卡片：細框線、小圓角、不用陰影 */
-.panel,.card,.kpis .kpi,.hero-row,.ledger,.sig-card{border-radius:var(--r)!important;box-shadow:none!important;border:1px solid var(--line)!important}
+.panel,.card,.hero-row,.sig-card{border-radius:var(--r)!important;box-shadow:none!important;border:1px solid var(--line)!important}
 /* 頂列 */
 .top{height:56px!important;background:var(--s1)!important;border-bottom:1px solid var(--line)!important;box-shadow:none!important;padding:0 24px!important}
 #page-title{font-size:17px;font-weight:600;color:var(--t1)}
@@ -85,18 +70,7 @@ body{font-family:'IBM Plex Sans','Noto Sans TC','PingFang TC','Microsoft JhengHe
 /* 指數報價帶 */
 .ticker{background:#0b1426!important;border-bottom:1px solid #1b2740!important}
 /* ── 側邊欄 ── */
-.side{background:var(--side-bg)!important;width:236px!important;min-width:236px!important;border-right:1px solid var(--side-line)!important;display:flex;flex-direction:column;overflow:hidden!important}
 /* 2026-12-04 設計觀察員 #25：選單下方還有項目時底部淡出，提示可往下捲（不影響點擊） */
-.nav{margin:1px 10px!important;padding:0 10px!important;height:36px;border-radius:6px!important;border-left:0!important;font-size:13.5px!important;color:var(--side-tx)!important;gap:11px!important;font-weight:400!important;background:transparent!important;position:relative}
-.nav svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;opacity:.8}
-.nav .nl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.nav:hover{background:rgba(255,255,255,.05)!important;color:#e5ebf5!important}
-.nav.on{background:rgba(59,130,246,.15)!important;color:#fff!important;font-weight:500!important}
-.nav.on::before{content:"";position:absolute;left:-10px;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:var(--side-hi)}
-.nav.on svg{color:#60a5fa;opacity:1}
-.nav .nbadge{margin-left:auto;background:rgba(255,255,255,.08)!important;color:#c3cde0!important;border-radius:999px!important;padding:0 7px!important;font-size:11px!important;min-width:20px;text-align:center;line-height:18px}
-.nav .nbadge:empty{display:none}
-.nav.on .nbadge{background:rgba(59,130,246,.3)!important;color:#fff!important}
 #inst-result .hero-row>.kpi{padding:14px 18px!important}
 .content select,.content input[type=text],.content input:not([type]),.content input[type=number]{border-radius:6px!important;border:1px solid var(--line2)!important;background-color:var(--s1)!important;color:var(--t1)!important;min-height:34px}
 /* 2026-12-04 設計觀察員 #15：膠囊（k6-sel／r-sel）裡的下拉選單不再自己畫一圈框（外層膠囊已有外框） */
@@ -107,12 +81,8 @@ html[data-theme=dark] .btn{background:var(--s1)!important;color:var(--t1)!import
 html[data-theme=dark] .btn.primary{background:#2563eb!important;border-color:#2563eb!important}
 html[data-theme=dark] .gs input{background-color:var(--s2)!important}
 @media(max-width:640px){
-  html:not(.force-desktop) .side{width:84vw!important;max-width:300px}
-  html:not(.force-desktop) .nav{height:44px;font-size:15px!important}
   html:not(.force-desktop) .top{padding:0 10px!important;height:52px!important}
 }
-html.force-mobile .side{width:84vw!important;max-width:300px}
-html.force-mobile .nav{height:44px;font-size:15px!important}
 </style>
 <style id="skin-dashboard">
 /* 2026-10-08 市場儀表板與底部狀態列 */
@@ -164,12 +134,10 @@ html,body{max-width:100%;overflow-x:hidden}
   /* 2026-12-03 互動觀察員：390/375 寬時長標題頁（重大訊息公告、方法論…）把「我」擠出畫面——≤420 收起盤況膠囊（總覽頁本身有盤況） */
   @media(max-width:420px){html:not(.force-desktop) .top .mkt-pill{display:none!important}}
   html:not(.force-desktop) .acct-btn{width:34px!important;height:34px!important;flex:none}
-  html:not(.force-desktop) .side{z-index:400!important;padding-top:env(safe-area-inset-top);height:100dvh}
   html:not(.force-desktop) .side-backdrop{z-index:390!important}
 }
 @media(max-width:360px){html:not(.force-desktop) .mkt-pill{display:none!important}}
 @media(hover:none){
-  .nav:hover:not(.on){background:transparent!important;color:var(--side-tx)!important}
   .tbl tbody tr:hover{background:transparent}
 }
 </style>
@@ -187,9 +155,6 @@ html,body{max-width:100%;overflow-x:hidden}
 .fb-act{display:flex;align-items:center;gap:12px}
 .fb-adm-act{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
 .fb-adm-act input{flex:1;min-width:160px}
-.fb-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.fb-tabs button{border:1px solid var(--line2);background:var(--s1);color:var(--t2);border-radius:999px;padding:5px 14px;font:inherit;font-size:13px;cursor:pointer}
-.fb-tabs button.on{background:var(--accent);border-color:var(--accent);color:#fff}
 @media(max-width:480px){.fb-cats{grid-template-columns:1fr}}
 </style>
 <style id="skin-broker">
@@ -222,7 +187,7 @@ html.force-mobile .hero-row{grid-template-columns:repeat(2,1fr)!important}
 
 /* ── 防止任何頁面出現整頁水平捲動（格式跑走的總防線）── */
 body{overflow-x:hidden}
-.main,.content,.wrap{max-width:100%}
+.main,.content{max-width:100%}
 </style>
 <!-- skin-term：2026-10-23 由 skin-v3 取代，已移除 -->
 <!-- skin-term2：2026-10-23 由 skin-v3 取代，已移除 -->
