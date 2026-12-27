@@ -367,6 +367,25 @@ def feed(frm: str, to: str, mine: Optional[set] = None, now: Optional[datetime] 
             "mine_next": my, "window": b["window"], "counts": counts, "sources": source_status()}
 
 
+def span_end(e: Dict) -> str:
+    """這件事到哪一天為止：處置與停止買賣到最後一天，法說會到迄日，其餘就是當天。"""
+    d = e["detail"] or {}
+    to = d.get("to") if (e["cat"] == "disp" or d.get("kind") == "halt") else d.get("end")
+    return max(e["date"], to or "")
+
+
+def pick(codes, frm: str, to: str, macro: bool = False, now: Optional[datetime] = None) -> Optional[Dict]:
+    """只取這些代號（與重要總經）在期間內還沒結束的事件，給「與我相關」用；和日曆頁同一份內容，不另外抓。讀不到任何資料回 None。"""
+    now = now or _now()
+    mine = {str(c).upper() for c in codes}
+    b = _events(now)
+    if b is None:
+        return None
+    evs = [_view(e, now, mine) for e in b["events"] if e["date"] <= to and span_end(e) >= frm
+           and (str(e["code"]).upper() in mine if e["code"] else macro and e["imp"] == 3 and e["cat"] in ("macro", "cb"))]
+    return {"events": evs, "sources": source_status()}
+
+
 def source_status() -> List[Dict]:
     """給會員看的來源狀態：不含錯誤原文（那是維運資訊，只給站主）。"""
     from calendar_sources import SOURCES, next_at

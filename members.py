@@ -154,6 +154,14 @@ def _store():
     return store
 
 
+def _my_ddl() -> str:
+    """個人事件與通知的資料表（12/28）：定義放在各自的模組，跟著會員資料表一起建立。"""
+    import my_events
+    import my_feed
+    import webpush
+    return my_events.DDL + my_feed.DDL + webpush.DDL
+
+
 def ensure_tables():
     if _ready["ok"]:
         return
@@ -196,7 +204,7 @@ def ensure_tables():
         CREATE TABLE IF NOT EXISTS member_revoked (
             h TEXT PRIMARY KEY, exp BIGINT
         );
-    """ + __import__("price_alerts").DDL
+    """ + __import__("price_alerts").DDL + _my_ddl()
     with _store()._conn() as conn:
         conn.executescript(ddl)
     # 2026-10-20：暫時停權（自動到期）新增欄位；既有資料表用 ALTER 補上，重複執行時忽略「已存在」。
@@ -705,7 +713,7 @@ def _set_sec(fired: dict, key: str, created_at, today: str):
 def _alert_hit(r: dict, fired: dict, got, today: str):
     """這一筆提醒現在該不該通知：回 (方向, 種類, 標題, 內文, 成交秒數) 或 None。一次只回一個方向，另一個方向下一輪再判斷。
     種類：price＝目前已到；set＝設定時就已經到；range＝兩次檢查之間曾到（用當日最高／最低判斷）。
-    ★ OWNER-1227-MEMBER-VIEW（B3）：盤中行情只給站主，會員通知不寫現價、也不寫報價來源；成交時間照實寫，來源沒給就說沒有（S13）。"""
+    ★ OWNER-1227-MEMBER-VIEW（B3）：盤中行情只給站主，會員通知只說已觸及你設的價位，不寫現價、也不寫報價來源；成交時間照實寫，來源沒給就說沒有（S13）。"""
     import price_alerts
     import realtime
 
@@ -715,21 +723,21 @@ def _alert_hit(r: dict, fired: dict, got, today: str):
     ways = [w for w in (("target", "up", "目標價", "漲到"), ("stop", "down", "停損價", "跌到"))
             if r.get(w[0]) and fired.get(w[0]) != today]
     exdiv = "今天是這檔的除權息日，參考價已調低。" if r["code"] in realtime.exdiv_codes(today) else ""
+    title = f"{name}已觸及你設的價位"
     for key, way, label, verb in ways:
         if not got or not (got[0] >= r[key] if way == "up" else got[0] <= r[key]):
             continue
-        ts, line = realtime.hms_sec(got[2]), f"你設定的{label} {r[key]:,g} 元"
-        tail = (f"觸發的那一筆成交在 {got[2]}。" if got[2] else "來源沒有提供成交時間。") + (exdiv if way == "down" else "")
+        ts, line = realtime.hms_sec(got[2]), f"你設的{label} {r[key]:,g} 元"
+        tail = (f"觸及的那一筆成交在 {got[2]}。" if got[2] else "來源沒有提供成交時間。") + (exdiv if way == "down" else "")
         at = _set_sec(fired, key, r.get("created_at"), today)
         if ts is not None and at is not None and ts < at:
-            return key, "set", f"{name}設定時已{verb}{label}", f"設定提醒之前，最近一筆成交就已{verb}{line}。{tail}", ts
-        now = "收盤價" if ts is not None and ts >= 13 * 3600 + 30 * 60 else "目前"
-        return key, "price", f"{name}{now}已{verb}{label}", f"{now}已{verb}{line}。{tail}", ts
+            return key, "set", f"{name}設定時已觸及你設的價位", f"{line}，設定提醒之前最近一筆成交就已經觸及。{tail}", ts
+        return key, "price", title, f"{line}。{tail}", ts
     for key, way, label, verb in ways:
         m = price_alerts.touched(r["code"], way, r[key], _set_sec(fired, key, r.get("created_at"), today))
         if m:
-            return (key, "range", f"{name}盤中曾{verb}{label}",
-                    f"盤中曾{verb}你設定的{label} {r[key]:,g} 元，時間在 {hms(m['t0'])} 到 {hms(m['t1'])} 之間。這是曾經到過，不是目前的價位。"
+            return (key, "range", f"{name}盤中曾觸及你設的價位",
+                    f"你設的{label} {r[key]:,g} 元，盤中曾{verb}，時間在 {hms(m['t0'])} 到 {hms(m['t1'])} 之間。這是曾經到過，不是目前的價位。"
                     + (exdiv if way == "down" else ""), m["t0"])
     return None
 
@@ -791,80 +799,6 @@ def check_member_alerts(snap=None, network=True) -> int:
             price_alerts.hook("after", sorted(subs))
         except Exception as e:
             logger.warning(f"check_member_alerts: 通知後續處理失敗 {type(e).__name__}")
-    return sent
-
-
-# ───────── 自選股事件提醒（除權息、法說會）─────────
-_EVENT_MAX = 6                                           # 一則通知最多列幾檔，其餘寫「另有 N 檔」
-
-
-def _md(iso: str) -> str:
-    return f"{int(iso[5:7])}/{int(iso[8:10])}"
-
-
-def event_note(codes: dict, today: str, next_day: str, ex_items: list, conf_items: list) -> Optional[tuple]:
-    """一位會員今天的事件彙整成一則：(標題, 內文, 代號)；沒有事件回 None。codes＝{代號: 名稱}。
-    除權息：下一個交易日除權息的（今天是最後一個可參加的交易日）。法說會：今天到下一個交易日前一天（週五會含週末）。"""
-    kinds = {"息": "除息", "權": "除權", "權息": "除權息", "除息": "除息", "除權": "除權", "除權息": "除權息"}
-    ex, conf, seen = [], [], set()
-    for x in ex_items or []:
-        c = str(x.get("code") or "")
-        if x.get("date") == next_day and c in codes and c not in seen:
-            seen.add(c)
-            ex.append((c, f"{codes[c] or x.get('name') or c}（{c}）{kinds.get(str(x.get('type') or '').strip(), '除權息')}"))
-    for x in conf_items or []:
-        c = str(x.get("code") or "")
-        if c in codes and today <= str(x.get("date") or "") < next_day:
-            when = ("今天" if x["date"] == today else _md(x["date"])) + (f" {x['time']}" if x.get("time") else "")
-            conf.append((c, f"{codes[c] or x.get('name') or c}（{c}）{when}" + ("，公司另有更正公告" if x.get("changed") else "")))
-    if not ex and not conf:
-        return None
-
-    def part(head, items, tail=""):
-        more = f"，另有 {len(items) - _EVENT_MAX} 檔" if len(items) > _EVENT_MAX else ""
-        return f"{head}：" + "、".join(t for _, t in items[:_EVENT_MAX]) + more + "。" + tail
-
-    body = []
-    if ex:
-        body.append(part(f"{_md(next_day)} 除權息", ex, "今天收盤仍持有才能參加。"))
-    if conf:
-        body.append(part("法說會", conf))
-    title = "自選股：" + "、".join(x for x in (f"{len(ex)} 檔將除權息" if ex else "", f"{len(conf)} 場法說會" if conf else "") if x)
-    only = {c for c, _ in ex + conf}
-    return title, "".join(body), (only.pop() if len(only) == 1 else "")
-
-
-def send_event_notes(today: str, next_day: str, ex_items: list, conf_items: list) -> int:
-    """每位會員每天最多一則（通知編號由會員與日期算出，重跑、重啟不會重發）；在個人設定關掉的不發。回傳新發出的則數。"""
-    ensure_tables()
-    hot = {str(x.get("code")) for x in ex_items or [] if x.get("date") == next_day}
-    hot |= {str(x.get("code")) for x in conf_items or [] if today <= str(x.get("date") or "") < next_day}
-    if not hot:
-        return 0
-    watch: dict = {}
-    with _store()._conn() as conn:
-        for r in conn.execute("SELECT sub, code, name FROM member_watch").fetchall():
-            if r["code"] in hot:
-                watch.setdefault(r["sub"], {})[r["code"]] = r["name"] or ""
-    sent = failed = 0
-    for sub, codes in watch.items():
-        try:
-            if get_prefs(sub).get("events") is False:
-                continue
-            note = event_note(codes, today, next_day, ex_items, conf_items)
-            if not note:
-                continue
-            nid = "ev" + hashlib.sha256(f"events|{today}|{sub}".encode()).hexdigest()[:14]
-            with _store()._conn() as conn:
-                if conn.execute("SELECT 1 AS x FROM member_notes WHERE id=?", (nid,)).fetchone():
-                    continue
-                _insert_note(conn, sub, "events", *note, nid=nid)
-            sent += 1
-        except Exception as e:                           # 一個人失敗不影響其他人；不記代號與會員
-            failed += 1
-            logger.warning(f"send_event_notes: 一則寫入失敗 {type(e).__name__}")
-    if failed:
-        raise RuntimeError(f"{failed} 則寫入失敗")
     return sent
 
 
@@ -1915,6 +1849,8 @@ def auth_callback():
         return redirect("/?login=failed")
     resp = redirect("/?login=ok")
     _set_cookie(resp, COOKIE, tok, ttl)
+    import webpush
+    webpush.on_login(sub, request)              # 12/28：這台裝置之前若開過別的帳號的手機通知，立刻失效
     resp.delete_cookie(OAUTH_COOKIE, path="/")
     try:   # 12/26 登入偵測：比對這個帳號的常用裝置／網段，新環境或可疑就寄信提醒本人（失敗不影響登入）
         import login_watch
@@ -1962,6 +1898,8 @@ def auth_logout():
     except Exception as e:
         logger.error(f"auth_logout trading revoke: {type(e).__name__}")
         done = False
+    import webpush
+    webpush.on_logout(request)                  # 12/28：這台裝置的手機通知一起解除
     resp = jsonify({"ok": True})
     done = _end_admin_login(resp) and done
     if not done:                         # 伺服器端沒有全部作廢：這台照樣登出，但不可回報成功
@@ -1992,6 +1930,8 @@ def auth_logout_all():
         return _logout_failed("logout_all_failed", "登出沒有完成，所有裝置（包含這台）都還在登入中，請稍後再按一次。")
     if m:
         invalidate_member(m["sub"])
+        import webpush
+        webpush.on_logout(request, everywhere=m["sub"])      # 12/28：所有裝置的手機通知一起解除
         try:   # 12/26 登入偵測：登出所有裝置＝懷疑被冒用 → 常用裝置紀錄清空、重新學習
             import login_watch
             login_watch.forget_member(m["sub"])
@@ -2209,7 +2149,8 @@ def admin_member_delete():
 # ★ 2026-12-03（全站檢視：使用者不能自己刪帳號；站主刪除時漏掉意見回饋）：一個函式刪完這個人的所有資料，
 # 站主刪除與本人刪除共用，之後新增個人資料表只要加進這份清單。
 MEMBER_TABLES = ("member_watch", "member_groups", "member_status", "member_prefs", "member_alerts",
-                 "member_drawings", "member_records", "member_notes", "member_consent", "login_events", "members")
+                 "member_drawings", "member_records", "member_notes", "member_note_meta", "member_sent", "member_notify", "member_feed_read", "member_push",
+                 "member_consent", "login_events", "members")
 
 
 def _ensure_feedback_table():
@@ -3043,3 +2984,9 @@ def my_notes_read():
         return jsonify({"error": "格式不正確"}), 400
     n = mark_notes_read(request.member["sub"], ids)
     return jsonify({"ok": True, "marked": n, "unread": unread_count(request.member["sub"])})
+
+
+import my_routes  # noqa: E402,F401  個人事件與通知的路由（掛在同一個 bp，必須在本模組定義完成後載入）
+import my_notify  # noqa: E402
+import price_alerts as _price_alerts  # noqa: E402
+_price_alerts.HOOKS.update(my_notify.alert_hooks())       # 到價提醒：會員的開關、每日計數、手機推播

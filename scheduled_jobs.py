@@ -2774,7 +2774,7 @@ def job_learning_backup_boot():
 
 
 # 處理站主私人自選股的排程：失敗通知只寫錯誤型別，不帶例外內容（可能夾帶股票代號或公告主旨；2026-12-03 自選股隱私）
-_PRIVATE_JOBS = {"job_news_watch", "job_revenue_watch", "job_member_events",
+_PRIVATE_JOBS = {"job_news_watch", "job_revenue_watch", "job_member_events", "job_member_close", "job_member_notify",
                  "member_price_alerts", "job_watch_ohlcv_warm_offhours"}      # 12/26：碰會員自選股的工作也不列例外內容
 
 
@@ -3201,6 +3201,12 @@ def job_privacy_purge():
     except Exception as e:
         logger.warning(f"privacy purge security_events: {type(e).__name__}")
         _job_failed("job_privacy_purge", e)
+    try:                                         # 12/28：通知去重紀錄 120 天、營收與財報取得日 420 天
+        import my_notify
+        my_notify.prune()
+    except Exception as e:
+        logger.warning(f"privacy purge my_notify: {type(e).__name__}")
+        _job_failed("job_privacy_purge", e)
 
 
 _HOLIDAY_CAL_ALERT_TTL = 7 * 86400     # 同一年度最多每週通知一次（跨實例以資料庫去重）
@@ -3323,34 +3329,44 @@ def job_twse_alt_probe():
 
 
 def job_member_events(last: bool = False):
-    """交易日開盤前：把會員自選股「下一個交易日除權息、今天起的法說會」彙整成一則站內通知。
-    第一次讀不到官方預告表就先不發，等第二次（last）再試；到時仍讀不到的市場不列，並通知站主。"""
+    """交易日開盤前：每位會員最多一則「早上彙整」，只列自己的自選股、持股與提醒；沒有事就不發。只讀已存的官方資料。
+    除權息或法說會讀不到就先不發，等第二次（last）再試；到時仍讀不到的會寫明沒有列入（來源本身的告警由財經日曆負責）。"""
     if _tw_market_closed_today():
         return
     try:
-        import calendar_events
-        import material_news
-        import members
-        from freshness import is_trading_day
-        now = datetime.now(TZ_TAIPEI)
-        nxt = now + timedelta(days=1)
-        while not is_trading_day(nxt):
-            nxt += timedelta(days=1)
-            if (nxt - now).days > 20:
-                raise RuntimeError("找不到下一個交易日")
-        ex = calendar_events.get_ex_dividend(days=60)
-        miss = ex.get("unavailable_markets") or []
-        if miss and not last:
-            logger.info("job_member_events: 除權息預告表暫時讀不到，稍後再試")
-            return
-        n = members.send_event_notes(now.strftime("%Y-%m-%d"), nxt.strftime("%Y-%m-%d"),
-                                     ex.get("items") or [], material_news.conferences_cached().get("items") or [])
-        logger.info(f"job_member_events: 發出 {n} 則自選股事件通知")
-        if miss:
-            raise RuntimeError(f"{'、'.join(miss)}除權息預告表讀不到")
+        import my_notify
+        n = my_notify.send_morning(last)
+        logger.info("job_member_events: 官方資料暫時讀不到，稍後再試" if n is None else f"job_member_events: {n} 位會員有早上彙整")
     except Exception as e:
         logger.warning(f"job_member_events: {type(e).__name__}")
         _job_failed("job_member_events", e)
+
+
+def job_member_close(last: bool = False):
+    """交易日傍晚：每位會員最多一則「收盤後彙整」（達到自己開啟的條件的股票，加上今天還沒通知過的公告）；沒有事就不發。
+    官方收盤還沒齊就等下一次；最後一次仍沒有時只列公告，並通知站主。"""
+    if _tw_market_closed_today():
+        return
+    try:
+        import my_notify
+        n = my_notify.send_close(last)
+        logger.info("job_member_close: 今天的官方收盤還沒齊，稍後再試" if n is None else f"job_member_close: {n} 位會員有收盤後彙整")
+    except Exception as e:
+        logger.warning(f"job_member_close: {type(e).__name__}")
+        _job_failed("job_member_close", e)
+
+
+def job_member_notify():
+    """約每 10 分鐘：重要公告發給有這檔的會員，並送出安靜時段累積的手機通知。
+    只讀已存的資料，不碰 MIS。偶爾失敗下一輪會補，連續失敗才通知站主。"""
+    try:
+        import my_notify
+        r = my_notify.tick()
+        if r["members"] or any(r["new"].values()):
+            logger.info(f"job_member_notify: 新公布 {r['new']}，{r['members']} 位會員有新通知")
+    except Exception as e:
+        logger.warning(f"job_member_notify: {type(e).__name__}")
+        _job_failed_repeat("job_member_notify", e, within=3600)
 
 
 def job_collect_inst():

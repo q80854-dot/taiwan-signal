@@ -98,7 +98,7 @@ def test_alert_code_outside_public_list_is_checked_every_round(w):
     w.at("10:00:40"); w.put("9001", 100.0)
     assert tick(w, "10:00:45") == 1
     title, body = note()
-    assert title == "冷門（9001）目前已漲到目標價" and "目前已漲到你設定的目標價 100 元" in body and "10:00:40" in body
+    assert title == "冷門（9001）已觸及你設的價位" and "你設的目標價 100 元" in body and "10:00:40" in body
     assert tick(w, "10:01:15") == 0                      # 同方向一天一次
 
 
@@ -109,11 +109,11 @@ def test_touched_between_samples_and_back(w):
     w.at("10:01:05"); w.put("9001", 99.0, high=101.0, vol=150)
     assert tick(w, "10:01:15") == 1
     title, body = note()
-    assert title == "甲（9001）盤中曾漲到目標價" and "10:00:31 到 10:01:05 之間" in body and "不是目前的價位" in body
+    assert title == "甲（9001）盤中曾觸及你設的價位" and "10:00:31 到 10:01:05 之間" in body and "不是目前的價位" in body
     assert "99" not in body and "101" not in body       # 不寫現價、不寫最高價
     w.at("10:01:40"); w.put("9001", 96.0, high=101.0, low=94.5, vol=200)
     assert tick(w, "10:01:45") == 1                      # 另一個方向各自判斷
-    assert "曾跌到停損價" in note()[0]
+    assert "盤中曾觸及" in note()[0] and "停損價" in note()[1] and "曾跌到" in note()[1]
 
 
 def test_high_reached_before_setting_does_not_count(w):
@@ -172,7 +172,7 @@ def test_already_beyond_when_set_is_said_plainly(w):
     w.at("10:00:00"); members.set_alert("u1", "9001", "甲", "TSE", 100, None)
     assert tick(w, "10:00:15") == 1
     title, body = note()
-    assert title == "甲（9001）設定時已漲到目標價" and "設定提醒之前" in body and "09:50:00" in body and "101" not in body
+    assert title == "甲（9001）設定時已觸及你設的價位" and "設定提醒之前" in body and "09:50:00" in body and "101" not in body
     assert pa.latency(members._store(), DAY)["n"] == 0    # 不列入延遲統計
 
 
@@ -224,7 +224,7 @@ def test_closing_price_is_checked_within_a_minute_then_stops(w):
     rt._hot_pool.update(pairs=[("2330", "TSE")], at=w.t, day=DAY)
     w.at("13:30:45"); w.put("9001", 100.0, t="13:30:00")
     assert tick(w) == 1 and w.calls == [("mis", ["9001"])]           # 只問提醒清單，不問公開清單
-    assert "收盤價已漲到" in note()[1]
+    assert "已觸及你設的價位" in note()[0] and "13:30:00" in note()[1]
     members.set_alert("u1", "9002", "乙", "TSE", 100, None)
     w.at("13:31:15"); w.put("9002", 99.0, t="13:30:00"); tick(w)
     n = len(w.calls)
