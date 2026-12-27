@@ -1107,7 +1107,9 @@ def _get_raw_universe_inner(force_refresh=False) -> Dict:
 
 
 _RAW_WEB_WAIT = 1.0          # 手上有上一份清單時，網頁最多等新下載幾秒（正常下載約 1～3 秒；先回上一份、背景更新）
-_RAW_WEB_WAIT_COLD = 8.0     # 完全沒有清單（全新部署、資料庫也沒有）時最多等幾秒
+_RAW_WEB_WAIT_COLD = 5.0     # 完全沒有清單（全新部署、資料庫也沒有）時最多等幾秒（12/28：原 8 秒，搜尋在前端 8 秒就放棄）
+_RAW_WEB_FAIL_S = 15.0       # 完全沒有清單、剛下載失敗：這幾秒內的網頁請求直接沿用「沒抓到」的結果，不每次都重抓（背景排程不受影響）
+_raw_web_fail = {"at": 0.0, "v": None}
 
 
 def _raw_for_web(_rb) -> Dict:
@@ -1124,10 +1126,15 @@ def _raw_for_web(_rb) -> Dict:
     if not (isinstance(prev, dict) and prev.get("stocks")):
         prev = _load_raw_from_db()
     has_prev = isinstance(prev, dict) and bool(prev.get("stocks"))
+    if not has_prev and _raw_web_fail["v"] is not None and time.time() - _raw_web_fail["at"] < _RAW_WEB_FAIL_S:
+        return _raw_web_fail["v"]
     try:
-        return _rb.run("universe_raw", _download_raw_universe_once,
-                       _RAW_WEB_WAIT if has_prev else _RAW_WEB_WAIT_COLD,
-                       join_budget=0.0 if has_prev else None)
+        got = _rb.run("universe_raw", _download_raw_universe_once,
+                      _RAW_WEB_WAIT if has_prev else _RAW_WEB_WAIT_COLD,
+                      join_budget=0.0 if has_prev else None)
+        if not has_prev and not got.get("stocks"):
+            _raw_web_fail.update(at=time.time(), v=got)
+        return got
     except _rb.Pending:
         if has_prev:
             logger.info("品種清單：背景下載中，本次網頁請求先用上一份清單（各列照實帶行情日期）")

@@ -10,6 +10,7 @@ import sys as _sys
 if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半就回頭讀本模組而失敗，所以直接拒絕
     raise ImportError("routes.* 只能由 app.py 載入：請先 import app")
 import app as _core  # noqa: E402
+import req_budget  # noqa: E402
 from flask import jsonify, request
 
 __all__ = ['api_etf', 'api_macro', 'api_macro_history', 'api_world', 'api_econ_calendar', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener']
@@ -134,6 +135,8 @@ def api_universe():
         from stock_universe import build_universe, get_sector_count
         universe = build_universe()
         return jsonify({"count": len(universe), "sectors": get_sector_count()})
+    except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
+        return _core._pending_response("股票名單")
     except Exception as e: return jsonify({"error": str(e)}), 500
 
 
@@ -154,6 +157,8 @@ def api_market_breadth():
         except Exception as e:
             _core.logger.warning(f"_scan_pool_breadth: {e}")
         return jsonify(result)
+    except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
+        return _core._pending_response("漲跌家數")
     except Exception as e: return jsonify({"error": str(e)}), 500
 
 
@@ -182,6 +187,8 @@ def api_market_sectors():
     try:
         from stock_universe import get_sector_performance, get_universe_data_meta
         return jsonify({"sectors": get_sector_performance(), "data_sources": get_universe_data_meta()})
+    except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
+        return _core._pending_response("類股表現")
     except Exception as e: return jsonify({"error": str(e)}), 500
 
 
@@ -239,6 +246,8 @@ def api_market_rankings():
                         "markets": out, "heat": heat, "sectors": sectors, "share_vol_unknown": vol_unknown if same else None,
                         "sectors_by_market": by_mk,
                         "data_sources": get_universe_data_meta()})
+    except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
+        return _core._pending_response("排行榜")
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -293,6 +302,8 @@ def api_market_inst_rank():
             return jsonify(c["v"])
         try:
             resp = _core._inst_rank_compute(flow, info)
+        except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
+            return _core._pending_response("三大法人排行")
         except Exception as e:
             _core.logger.warning(f"api_market_inst_rank: {e}")
             return jsonify({"error": "法人排行暫時無法取得", "load_failed": True}), 503
@@ -410,6 +421,8 @@ def api_market_inst_flow_sectors():
                     "source": "證交所 T86 全市場（上市）三大法人買賣超，依產業板塊加總（單位：張）。產業別取自官方上市分類。"}
             _c.update(t=_t.time(), v=resp, key=days)
             return jsonify(resp)
+        except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
+            return _core._pending_response("類股法人買賣超")
         except Exception as e:
             _core.logger.warning(f"api_market_inst_flow_sectors: {e}")
             return jsonify({"error": "法人板塊資料暫時無法取得", "load_failed": True}), 500
@@ -514,6 +527,8 @@ def api_quote(code):
         q["ok"] = True
         q["market_open"] = realtime.market_open()
         return jsonify(q)
+    except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
+        return _core._pending_response("報價")
     except Exception as e:
         _core.logger.warning(f"api_quote: {type(e).__name__}")
         return jsonify({"ok": False, "error": "即時報價暫時抓不到"}), 500
@@ -907,6 +922,8 @@ def api_etf():
         return jsonify({"items": etf_info.rows(uni, info, (ex or {}).get("items") or []), "cats": etf_info.CATS,
                         "info_date": info.get("date"), "info_stale": bool(info.get("stale")), "info_pending": bool(info.get("pending")),
                         "ex_missing": ["上市", "上櫃"] if ex is None else ex.get("unavailable_markets") or []})
+    except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
+        return _core._pending_response("ETF 資料")
     except Exception as e:
         _core.logger.warning(f"api_etf: {type(e).__name__}: {str(e)[:150]}")
         return jsonify({"error": "ETF 資料暫時讀不到，請稍後再試", "load_failed": True}), 500
@@ -924,6 +941,7 @@ def api_screener():
     結果額外附上 in_scan_universe（是否會被每日訊號掃描納入候選）、
     is_disposal_or_attention（是否為目前列管的處置/注意股）兩個旗標，讓使用
     者篩到成交量很低或列管中的股票時，能清楚知道這點、不會誤以為是一般股票。"""
+    import req_budget as _rb
     try:
         from stock_universe import kick_listing, listing_ready, screen_universe, get_universe_data_meta
         from scanner import scanner
@@ -991,4 +1009,6 @@ def api_screener():
                                      else "no_match")
         return jsonify({"count": len(results), "total_matched": len(results), "items": results[:limit],
                          "data_sources": _meta, **extra})
+    except _rb.Pending:                          # 12/28：完全沒有清單、來源又卡住 → 讀取中（前端會再試），不是程式錯誤
+        return _core._pending_response("股票名單")
     except Exception as e: return jsonify({"error": str(e)}), 500
