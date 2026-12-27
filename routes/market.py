@@ -10,7 +10,6 @@ import sys as _sys
 if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半就回頭讀本模組而失敗，所以直接拒絕
     raise ImportError("routes.* 只能由 app.py 載入：請先 import app")
 import app as _core  # noqa: E402
-import req_budget  # noqa: E402
 from flask import jsonify, request
 
 __all__ = ['api_etf', 'api_macro', 'api_macro_history', 'api_world', 'api_econ_calendar', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener']
@@ -131,6 +130,7 @@ def api_market_turnover():
 
 @_core.app.route("/api/universe")
 def api_universe():
+    import req_budget
     try:
         from stock_universe import build_universe, get_sector_count
         universe = build_universe()
@@ -148,6 +148,7 @@ def api_market_breadth():
     算，不額外打 API，涵蓋全部上市＋上櫃股票，不受掃描池200張門檻限制——見
     該函式 2026-09-29 修正說明）。附上 data_sources 讓使用者能核對資料來源
     與更新時間（使用者要求要能明確看到資料來源正確性）。"""
+    import req_budget
     try:
         from stock_universe import get_market_breadth, get_universe_data_meta
         result = get_market_breadth()
@@ -184,6 +185,7 @@ def api_market_index_contrib():
 def api_market_sectors():
     """產業當日漲跌排行，同樣用 build_full_universe() 既有快取算，見
     stock_universe.get_sector_performance()。"""
+    import req_budget
     try:
         from stock_universe import get_sector_performance, get_universe_data_meta
         return jsonify({"sectors": get_sector_performance(), "data_sources": get_universe_data_meta()})
@@ -197,6 +199,7 @@ def api_market_sectors():
 def api_market_rankings():
     """排行榜（漲幅／跌幅／成交金額／成交量，上市＋上櫃分開）＋產業熱度（每產業平均漲跌、領漲股、成交金額占比）。
     全部由 build_full_universe() 既有快取算出，不額外打外部 API。"""
+    import req_budget
     try:
         from stock_universe import build_live_universe, get_universe_data_meta, dominant_quote_key, quote_phase
         uni0 = [s for s in build_live_universe(include_backup=True) if s.get("close") and not s.get("no_trade_today") and not s.get("no_trade_date")
@@ -258,6 +261,7 @@ def api_market_inst_rank():
     12/06 UI5：①加自營商、三大法人合計榜；②買超榜只列淨買（>0）、賣超榜只列淨賣（<0）；③端點自己的 60 秒快取
     （鍵是「這一份法人資料」本身，不吃查詢參數；只存成功結果；同時進來只算一次）；④資料日與來源取自這一份法人資料，
     備援來源照實標示；⑤法人資料讀不到回 503＋load_failed，不回空榜；錯誤訊息不回傳內部例外內容。"""
+    import req_budget
     import time as _t
     try:
         nd = int(request.args.get("days") or 1)
@@ -367,6 +371,7 @@ def api_market_inst_flow_sectors():
     依「產業板塊」加總，看三大法人的錢流進／流出哪些板塊（單位：張）。
     外資／投信直接加總；自營商＝三大法人合計 − 外資 − 投信（與 T86 定義一致，不臆測）。
     產業分類取自官方上市產業別（查無分類者歸「其他」，不納入板塊圖，避免雜訊）。"""
+    import req_budget
     import time as _t
     try:
         days = int(request.args.get("days", 5))
@@ -480,6 +485,7 @@ def api_quotes_live():
 @_core.app.route("/api/quote/<code>")
 def api_quote(code):
     """單一檔盤中即時報價（官方：證交所 MIS；備援：富果）。抓不到就明講抓不到，不拿舊資料充數。"""
+    import req_budget
     try:
         import realtime
         from stock_universe import build_full_universe
@@ -900,6 +906,7 @@ def api_macro_history(key):
 @_core._shared_cache(30)
 def api_etf():
     """ETF 專區（12/27）：價格與成交沿用全站同一份官方行情，基本資料取自證交所開放資料，近期除息取自財經日曆同一份名單。"""
+    import req_budget
     try:
         import calendar_events
         import etf_info

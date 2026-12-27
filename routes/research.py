@@ -10,7 +10,6 @@ import sys as _sys
 if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半就回頭讀本模組而失敗，所以直接拒絕
     raise ImportError("routes.* 只能由 app.py 載入：請先 import app")
 import app as _core  # noqa: E402
-import req_budget  # noqa: E402
 from flask import jsonify, request
 
 __all__ = ['api_fundamentals', 'api_fundamentals_radar', 'api_news_watch', 'api_material_news', 'api_report', 'api_report_rebuild', 'api_stock_report', 'api_finmind_stock', 'api_finmind_market', 'api_finmind_status', 'api_instrument']
@@ -128,6 +127,7 @@ def api_material_news():
     資料源見 fundamentals.py：TWSE OpenAPI t187ap04_L（上市公司重大訊息），
     只保留主旨命中負面關鍵字的筆數（見 MATERIAL_NEWS_NEGATIVE_KEYWORDS），
     僅涵蓋上市（無對應的上櫃公開資料源）。"""
+    import req_budget
     try:
         from fundamentals import fetch_material_news_risk_map, material_news_fetch_ok
         from stock_universe import build_universe
