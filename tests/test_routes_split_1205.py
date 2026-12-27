@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics", "market", "research", "public", "trading")
+ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics", "market", "research", "public", "trading", "stepup")
 # 拆分之後才新增的路由（明確列出，其餘必須與拆分前快照完全相同）
 ADDED_AFTER_SPLIT = [
     ["/.well-known/tdmrep.json", ["GET", "HEAD", "OPTIONS"], "tdmrep_json"],   # 12/26 文字與資料探勘權利保留宣告
@@ -43,6 +43,12 @@ ADDED_AFTER_SPLIT = [
     ["/api/trading/unlock", ["OPTIONS", "POST"], "api_trading_unlock"],
     ["/api/trading/lock", ["OPTIONS", "POST"], "api_trading_lock"],
     ["/api/trading/recover", ["OPTIONS", "POST"], "api_trading_recover"],
+    # 12/27 重大操作兩步驟驗證
+    ["/api/admin/stepup/status", ["GET", "HEAD", "OPTIONS"], "api_admin_stepup_status"],
+    ["/api/admin/stepup/verify", ["OPTIONS", "POST"], "api_admin_stepup_verify"],
+    ["/api/admin/stepup/enroll/start", ["OPTIONS", "POST"], "api_admin_stepup_enroll_start"],
+    ["/api/admin/stepup/enroll/confirm", ["OPTIONS", "POST"], "api_admin_stepup_enroll_confirm"],
+    ["/api/admin/stepup/reset", ["OPTIONS", "POST"], "api_admin_stepup_reset"],
     ["/api/admin/crawler", ["GET", "HEAD", "OPTIONS"], "api_admin_crawler"],   # 12/25 抓取模組站主監控
     ["/api/admin/manual_import", ["OPTIONS", "POST"], "api_admin_manual_import"],        # 12/27 站主手動匯入官方檔案
     ["/api/admin/crawler/decide", ["OPTIONS", "POST"], "api_admin_crawler_decide"],        # 12/25 v2 學習提議決定

@@ -14,6 +14,17 @@ from flask import g, jsonify, request
 
 __all__ = ['api_admin_manual_import', 'api_admin_deliveries', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_diag', 'api_admin_security', 'api_admin_security_act']
 
+
+def _body():
+    b = request.get_json(silent=True)
+    return {k: v for k, v in b.items() if isinstance(v, str)} if isinstance(b, dict) else {}
+
+
+def _sec():
+    import security_center
+    return security_center
+
+
 @_core.app.route("/api/admin/deliveries")
 def api_admin_deliveries():
     """★ 2026-12-02 Codex 實作規劃 D1：推播投遞帳本（站主專屬讀取）。?status=unknown 可只看結果不確定的。"""
@@ -301,6 +312,7 @@ def api_admin_challenger():
 @_core.app.route("/api/admin/challenger/export.csv")
 @_core.members.owner_required
 @_core.admin_auth.admin_required
+@_core.stepup.required("匯出挑戰者策略資料")
 def api_admin_challenger_export():
     try:
         import challenger
@@ -317,6 +329,7 @@ def api_admin_challenger_export():
 @_core.app.route("/api/admin/shadow/export.csv")
 @_core.members.owner_required
 @_core.admin_auth.admin_required
+@_core.stepup.required("匯出影子策略資料")
 def api_admin_export():
     try:
         import shadow
@@ -382,6 +395,7 @@ def api_admin_health_watch():
 @_core.members.owner_required
 @_core.admin_auth.admin_required
 @_core.audit_kept("notify_prefs_update")
+@_core.stepup.required("變更通知設定", when=lambda: request.method == "POST")
 def api_admin_notify_prefs():
     """站主：通知偏好細化（只影響逐檔訊號推播，不影響每日總結報告）。
     GET 回目前設定；POST（需 X-TS）更新 {min_grade:A/B/C, direction:all/buy/sell, watchlist_only:bool}。"""
@@ -523,6 +537,7 @@ def api_admin_crawler_feedback():
 
 @_core.app.route("/api/admin/crawler/decide", methods=["POST"])
 @_core.owner_action("crawler_decide")
+@_core.stepup.required("採納抓取學習提議", when=lambda: _body().get("status") == "approved")
 def api_admin_crawler_decide():
     """站主對學習提議的決定（同意／不採用／改回待決定）。只記錄決定；正式改動要經 PR、測試、部署。"""
     try:
@@ -621,6 +636,7 @@ def api_admin_security():
 
 @_core.app.route("/api/admin/security/act", methods=["POST"])
 @_core.owner_action("security_act")
+@_core.stepup.required(lambda: _sec().ACTIONS[_body()["action"]], when=lambda: _body().get("action") in _sec().TWO_STEP)
 def api_admin_security_act():
     """站主處置：嚴格防護開關、解除封鎖、解除後台鎖定、登出所有後台。每次都記稽核並通知站主本人。"""
     import security_center

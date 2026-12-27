@@ -28,6 +28,7 @@ import requests
 from flask import Blueprint, g, jsonify, redirect, request
 
 import owner_audit
+import stepup
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("members", __name__)
@@ -1857,6 +1858,7 @@ def admin_members():
 
 @bp.route("/api/admin/members/status", methods=["POST"])
 @owner_audit.kept("member_disable")
+@stepup.required(lambda: "停用會員" if (request.get_json(silent=True) or {}).get("disabled") else "恢復會員")
 def admin_member_status():
     m = current_member()
     if not is_owner(m):
@@ -1884,6 +1886,7 @@ def admin_member_status():
 
 @bp.route("/api/admin/members/suspend", methods=["POST"])
 @owner_audit.kept("member_suspend")
+@stepup.required("暫停會員使用")
 def admin_member_suspend():
     """暫時停權：設定天數，到期自動恢復（不需手動解除）。期間內無法登入、現有登入立即失效。"""
     m = current_member()
@@ -1915,6 +1918,7 @@ def admin_member_suspend():
 
 @bp.route("/api/admin/members/logout", methods=["POST"])
 @owner_audit.kept("member_logout")
+@stepup.required("強制會員登出")
 def admin_member_logout():
     """強制登出（不封鎖）：把該會員所有裝置踢出、需重新登入，但帳號仍可用。"""
     m = current_member()
@@ -1934,6 +1938,7 @@ def admin_member_logout():
 
 @bp.route("/api/admin/members/delete", methods=["POST"])
 @owner_audit.kept("member_delete")
+@stepup.required("永久刪除會員資料")
 def admin_member_delete():
     """永久刪除會員：清除會員身分、自選股、分組與其登入紀錄（不可復原）。站主帳號不可刪。"""
     m = current_member()

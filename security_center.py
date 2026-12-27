@@ -38,6 +38,8 @@ ACTIONS = {
     "mail_mode": "變更登入通知寄信時機",
     "usage_release": "解除帳號的當日查詢上限",
 }
+# 放寬防護或改掉警示的處置要兩步驟驗證；收緊防護（strict_on、revoke_admin）只要後台密碼（12/27 站主決定 C1）
+TWO_STEP = frozenset(ACTIONS) - {"strict_on", "revoke_admin"}
 _restored = {"done": False}
 
 
@@ -160,6 +162,12 @@ def _controls() -> List[Dict]:
                     "how": "未開放下單；需要時依交易安全中心說明在 Render 設定" if probs else "已設定齊全"})
     except Exception:
         out.append({"key": "trading", "name": "交易安全中心（四重驗證）", "status": "unverified", "how": "讀不到設定"})
+    try:
+        import stepup
+        out.append(stepup.control())
+    except Exception as e:
+        logger.warning(f"security_center stepup: {type(e).__name__}")
+        out.append({"key": "stepup", "name": "重大操作兩步驟驗證", "status": "unverified", "how": "讀不到設定"})
     return out
 
 
