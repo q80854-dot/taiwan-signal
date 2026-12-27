@@ -1,7 +1,7 @@
 """2026-12-28 登入後第 1 批：新外框與總覽（templates/dashboard/16b、16c、38a、41b）。
 用瀏覽器守住：文字框兩兩不重疊、不出界、沒有水平捲動（含 iPad 直式與矮視窗）；每一頁都從新導覽到得了；
 搜尋、「更多」面板的鍵盤操作；資料讀取中、部分讀到、舊版後端三種狀態照實寫；減少動態時不播動畫。
-資料全部是虛構數字，外部字型擋掉。需要 node＋playwright；沒有時略過（REQUIRE_BROWSER=1 時改判失敗）。"""
+由 test_ux_devices_1220_browser.py 匯入執行。資料全部是虛構數字，外部字型擋掉。需要 node＋playwright；沒有時略過（REQUIRE_BROWSER=1 時改判失敗）。"""
 import json
 import math
 import re
@@ -10,10 +10,7 @@ from pathlib import Path
 import pytest
 
 from tests._appsrc import dashboard_part
-from tests.test_landing_browser import _have_playwright, _node
-from tests.test_ui_audit_1220_browser import server  # noqa: F401  （共用同一個測試伺服器）
-
-pytestmark = pytest.mark.skipif(not _have_playwright(), reason="需要 node＋playwright")
+from tests.test_landing_browser import _node
 
 SIZES = [(320, 640), (390, 664), (390, 844), (768, 954), (820, 1048), (1024, 1240), (1180, 690), (1280, 800), (1440, 900), (1920, 1080)]
 
@@ -159,8 +156,9 @@ def test_kline_figures_show_dash_and_their_own_date(m):
 
 
 def test_market_bar_and_watchlist_row_are_never_cut(m):
+    """放不下的項目整項不顯示；手機放得下幾項看裝置字型寬度，至少一項、而且不可切掉。"""
     assert {w: v for w, v in m["mkb"].items() if v["cut"] or not v["n"]} == {}
-    assert m["mkb"]["390"]["n"] >= 2 and m["mkb"]["1280"]["n"] == m["mkb"]["1280"]["all"] == 6
+    assert m["mkb"]["390"]["n"] >= 1 and m["mkb"]["1280"]["n"] == m["mkb"]["1280"]["all"] == 6
     assert {w: v for w, v in m["arrow"].items() if v != [True, True, True]} == {}
 
 
@@ -182,3 +180,6 @@ def test_head_closes_exactly_once_so_styles_are_split_out():
     html = (Path(__file__).resolve().parents[1] / "templates" / "dashboard.html").read_text(encoding="utf-8")
     assert html.count("</head>") == 1
     assert "<style" not in html[html.index("</head>"):html.index("<script", html.index("</head>"))]
+
+
+__all__ = ["m"] + [n for n in dir() if n.startswith("test_")]
