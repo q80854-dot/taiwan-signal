@@ -741,7 +741,7 @@ function e6Draw(){
   /* 12/21 外部審查 E05：風控閘門放行不代表會有訊號——大盤中期空頭時做多正式訊號暫停、放空停發（策略規則）；站主看完整原因，會員看中性說明 */
   const _own=document.documentElement.classList.contains('is-owner'),_bear=(mo.regime||{}).trend==='bearish';
   /* 2026-12-27 站主決定 B7：會員端不講「訊號閘門／暫停新訊號」，改說市場風險高不高；資料缺漏造成的暫停不可說成風險高 */
-  const _es=sys.env_score,_risk=mo.market_status==='data_error'||_es==null?'資料暫缺，無法判斷':sys.stop_buy||mo.market_status==='stop'||_es<50?'偏高':mo.market_status==='caution'||_es<90?'略高':'沒有明顯升高';
+  const _es=sys.env_score,_risk=String(mo.market_status||'').startsWith('data')||_es==null?'資料暫缺，無法判斷':sys.stop_buy||mo.market_status==='stop'||_es<50?'偏高':mo.market_status==='caution'||_es<90?'略高':'沒有明顯升高';
   const _riskHi=_risk==='偏高'||_risk==='略高';
   const advice=!_own?(_riskHi?`市場風險${_risk}：大盤走勢、波動或外資動向有一項以上轉弱`:_risk==='沒有明顯升高'?'市場風險沒有明顯升高；這是看大盤當下的狀態，不預測明天':'大盤資料暫缺，暫時無法判斷市場風險'):sys.stop_buy?'系統目前暫停新多單（大盤風控觸發）':sys.can_trade===false?'系統目前不建議新進場':_own&&_bear?'風控閘門放行，但大盤中期空頭：做多正式訊號暫停（只記假想單追蹤）、放空正式訊號停發中，今日不會有新的正式訊號':'風控閘門放行；是否出現正式訊號仍取決於策略條件，不代表今日一定有訊號';
   // 2026-10-28 v9：市場體質卡重做——台股配色（紅多綠空）的儀表、彩色因子列、近 30 日收盤線＋型態色帶

@@ -62,12 +62,15 @@ def job_morning_brief():
     try:
         from data_fetcher import fetch_market_overview
         from telegram_bot import send_morning_brief
-        send_morning_brief(fetch_market_overview(), checks[0], checks[1])
+        sent = send_morning_brief(fetch_market_overview(), checks[0], checks[1])
     except Exception as e:
         logger.error(f"job_morning_brief: {e}")
         _job_failed("job_morning_brief", e)
-        if checks[1]:
-            _notify_owner(checks[1], "info")
+        sent = False
+    if not sent:                              # 彙整沒送達：併進來的檢查結果改走一般通知（Telegram 不通時有備援信與網頁通知）
+        for text in checks:
+            if text:
+                _notify_owner(text, "info")
 
 
 _BRIEF_KEY = "premarket_brief_hold"

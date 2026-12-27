@@ -127,8 +127,13 @@ def test_b6_run_member_twii_once_per_day(monkeypatch):
     monkeypatch.setattr(store, "read_meta", lambda k: ("ok", meta[k]) if k in meta else ("missing", None))
     monkeypatch.setattr(store, "set_meta", lambda k, v: meta.__setitem__(k, v) or True)
     monkeypatch.setattr(store, "add_event", lambda kind, t, b="", tk="": ev.append(kind) or True)
+    claims = set()
+    monkeypatch.setattr(store, "claim_notice", lambda k, ttl=0: not (k in claims or claims.add(k)))
     monkeypatch.setattr(data_fetcher, "twse_index_history", lambda months=12: _s(28000, 27000))
     assert ma.run_member_twii() == 1 and ma.run_member_twii() == 0 and ev == ["market"]
+    monkeypatch.setattr(store, "read_meta", lambda k: ("missing", None))
+    assert ma.run_member_twii() == 0                                                  # 新舊實例重疊：另一個已登記就不發
+    claims.clear()
     monkeypatch.setattr(store, "read_meta", lambda k: ("error", None))
     assert ma.run_member_twii() == 0                                                  # 去重紀錄讀不到：不發
 
@@ -157,7 +162,7 @@ def test_b7_member_status_hides_owner_loss_breaker_and_db_trouble():
 
 def test_b7_member_wording_and_missing_data():
     src = dashboard_part("34-radar-market")
-    line = next(x for x in src.splitlines() if "_risk=mo.market_status" in x)
+    line = next(x for x in src.splitlines() if "_risk=String(mo.market_status" in x)
     def risk(sys_, mo):
         js = f"const sys={json.dumps(sys_)},mo={json.dumps(mo)};{line}console.log(_risk)"
         return subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout.strip()
@@ -248,6 +253,15 @@ def test_d1_failure_is_sent_immediately_and_brief_says_missing(monkeypatch):
     _at(monkeypatch, 8, 45)
     sj.job_morning_brief()
     assert "已另外通知" in sent[0] and "沒有收到正常的結果" in sent[0]
+
+
+def test_d1_brief_not_delivered_falls_back_to_normal_notice(monkeypatch):
+    mem, sent, own = _setup(monkeypatch)
+    _at(monkeypatch, 8, 45)
+    mem.box[sj._BRIEF_KEY] = {"date": "2026-12-28", "health": "健檢結果", "cache": "快取結果"}
+    monkeypatch.setattr(tb, "send_message", lambda cid, m, **k: False)
+    sj.job_morning_brief()
+    assert sorted(m for _, m in own) == ["健檢結果", "快取結果"]
 
 
 @pytest.mark.parametrize("day,session,hh,mm", [(27, "weekend", 8, 40), (28, "holiday", 8, 40), (28, "pre", 8, 50)])

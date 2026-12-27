@@ -526,8 +526,8 @@ def format_signal_full(sig: Dict, private: bool = True) -> str:
 # ══════════════════════════════════════════════
 # 盤前彙整（原「盤前市場摘要」）（08:45 台北時間）
 # ══════════════════════════════════════════════
-def send_morning_brief(market_overview: Dict, cache_check: Optional[str] = None, health_check: Optional[str] = None):
-    """08:45 盤前彙整（12/27 D1：原本的盤前摘要＋08:00 資料檢查＋08:40 系統健檢，合成一則）。"""
+def send_morning_brief(market_overview: Dict, cache_check: Optional[str] = None, health_check: Optional[str] = None) -> bool:
+    """08:45 盤前彙整（12/27 D1：原本的盤前摘要＋08:00 資料檢查＋08:40 系統健檢，合成一則）。回傳是否至少送達一位站主／管理員。"""
     now_tw  = datetime.now(timezone(timedelta(hours=8)))
     idx     = market_overview.get("index", {})
     twii    = idx.get("twii",  {})
@@ -598,10 +598,10 @@ def send_morning_brief(market_overview: Dict, cache_check: Optional[str] = None,
     )
 
     subs = _load_subscribers()
-    for admin_id in subs.get("admin", []):
-        send_message(admin_id, msg)
+    ok = [bool(send_message(admin_id, msg)) for admin_id in subs.get("admin", [])]
     broadcast(msg, tier="free")
-    logger.info("盤前彙整已發送")
+    logger.info(f"盤前彙整：送達 {sum(ok)}/{len(ok)}")
+    return any(ok)
 
 # ══════════════════════════════════════════════
 # 盤後集結報告（16:45 台北時間）

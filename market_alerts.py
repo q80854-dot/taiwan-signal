@@ -150,8 +150,8 @@ def run_member_twii() -> int:
             return 0
         mk = f"{META_PREFIX}twii_close:{a['asof']}:{a['dir']}"
         st, _ = store.read_meta(mk)
-        if st != "missing" or not store.set_meta(mk, a["level"]):
-            return 0              # 發過了，或去重紀錄讀寫失敗：不發（寧可漏發，不重複）
+        if st != "missing" or not store.claim_notice(mk, 3 * 86400) or not store.set_meta(mk, a["level"]):
+            return 0              # 發過了、部署時另一個實例正在發，或去重紀錄讀寫失敗：不發（寧可漏發，不重複）
         return 1 if store.add_event("market", a["title"], a["body"]) else 0
     except Exception as e:
         logger.warning(f"market_alerts member_twii: {type(e).__name__}: {e}")
