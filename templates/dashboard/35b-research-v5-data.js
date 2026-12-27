@@ -200,7 +200,7 @@ function v5TabOv(){
   const hC=!own?'':v5Card('o-c12','本檔歷史訊號',`近 180 天 ${hist.length} 筆`,hist.length?`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>訊號日</th><th>方向</th><th>評分</th><th>當時價格</th><th>結果</th></tr></thead><tbody>${hist.map(h=>`<tr><td class="o-mono">${v5E(x8Date(h.generated_at))}</td><td><span class="o-tag solid-${h.direction==='buy'?'up':'dn'}">${h.direction==='buy'?'多':'空'}</span></td><td>${v5E(h.score)}</td><td>${v5F(h.current_price)}</td><td style="color:var(--t3)">${v5E(h.result==='pending'?'追蹤中':x8ResL(h.result,h.pnl_pct))}</td></tr>`).join('')}</tbody></table></div>`:v5Empty('近 180 天沒有訊號','這檔股票近期未觸發系統的波段訊號。'),`<span class="o-lk own-only" onclick="go('backtest')">回測細節 →</span>`);
   /* 12/27：結論（重點整理）→ 四張縮圖 → 事件與公告。ETF／ETN 沒有營收、獲利、本益比，只留籌碼 */
   if(_v5IsFund())return (_v5.stat||'')+keyC+stRetOld()+rsFlowMini()+v5Card('o-c6','基金類商品','ETF／ETN',`<div class="o-lbl" style="line-height:1.7">ETF、ETN 不適用營收、獲利、本益比等公司基本面檢核。請看技術面、籌碼面與「財報」分頁的配息紀錄。</div>`)+rsEventC()+hC;
-  return (_v5.stat||'')+keyC+stRetOld()+rsRevC(1)+rsFlowMini()+rsFallC(1)+rsValC('o-c6',1)+rsEventC()+hC;
+  return (_v5.stat||'')+keyC+stRetOld()+rsRevC(1)+rsFlowMini()+rsFallC(1)+stEpsC(1)+rsValC('o-c6',1)+rsEventC()+hC;
 }
 /* 各期間報酬：總覽那一排與技術分頁共用同一份計算 */
 function rsRet(b){
@@ -287,7 +287,7 @@ function v5TabChip(){
   const mgOff=fm&&fm.margin&&fm.margin.fallback==='official';
   const mgC=v5Card('o-c6','信用交易',mgOff?(mg.date?'官方 '+v5E(mg.date.slice(5).replace('-','/')):'官方最新一期（未附日期）'):v5E((mg.date||'').slice(5).replace('-','/')),`<div class="o-inset" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
     <div class="o-stat">融資餘額<b>${v5F(mg.margin??m0.margin_balance,0)}</b></div><div class="o-stat">融資增減<b class="${v5C(mg.margin_chg)}">${v5S(mg.margin_chg)}</b></div><div class="o-stat">使用率<b>${v5FP(fm&&fm.margin?fm.margin.margin_use_pct:null,1)}</b></div>
-    <div class="o-stat">融券餘額<b>${v5F(mg.short??m0.short_balance,0)}</b></div><div class="o-stat">融券增減<b class="${v5C(mg.short_chg)}">${v5S(mg.short_chg)}</b></div><div class="o-stat">券資比<b>${v5Num(mg.short)!=null&&v5Num(mg.margin)>0?v5FP(mg.short/mg.margin*100,2):'—'}</b></div></div>`);
+    <div class="o-stat">融券餘額<b>${v5F(mg.short??m0.short_balance,0)}</b></div><div class="o-stat">融券增減<b class="${v5C(mg.short_chg)}">${v5S(mg.short_chg)}</b></div><div class="o-stat">券資比<b>${v5Num(mg.short)!=null&&v5Num(mg.margin)>0?v5FP(mg.short/mg.margin*100,2):'—'}</b></div></div>${fm&&v5Num(mg.margin??m0.margin_balance)==null?'<div class="o-lbl" style="margin-top:10px">目前沒有這檔的官方融資融券資料：可能不能信用交易，或這次沒有取得。</div>':''}`);
   /* 12/27：大戶持股獨立成一張，放每週走勢圖（集保結算所每週公布） */
   const dpC=dp.big_pct==null&&dp.holders==null?'':v5Card('o-c6','大戶與散戶持股',`集保結算所 ${v5Wd(dp.date)+(dp.stale?'（沿用前次）':'')} · 股東 ${dp.holders?v5F(dp.holders/1e4,1)+' 萬人':'—'}`,`<div class="rs-col">${dp.big_pct!=null&&dp.small_pct!=null?`<div><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--t3);margin-bottom:8px"><span>持股分級</span><span>400 張以上 ${v5FP(dp.big_pct,1)}${dp.k1000_pct!=null?'（其中千張以上 '+v5FP(dp.k1000_pct,1)+'）':''}</span></div><div class="o-bar" style="height:12px"><i style="flex:${dp.big_pct};background:var(--ink)"></i><i style="flex:${Math.max(0,100-dp.big_pct-dp.small_pct)};background:var(--t3)"></i><i style="flex:${dp.small_pct};background:var(--s3)"></i></div><div style="display:flex;justify-content:space-between;margin-top:8px;font-size:12px;color:var(--t3)"><span>≥400 張</span><span>10–400 張</span><span>散戶 ${v5FP(dp.small_pct,1)}</span></div></div>`:''}${v5Weeks(dp.weeks,rsClose())}</div>`);
   const ld=asc(fm&&fm.lending&&fm.lending.days),dt=asc(fm&&fm.daytrade&&fm.daytrade.days),sh=(d.flags||{}).short||{};
@@ -500,10 +500,10 @@ function v5TabFin(){
   const dr=[...((fm.dividend||{}).records||[])].sort((a,b)=>dvK(b).localeCompare(dvK(a))||((parseInt(b.period)||0)-(parseInt(a.period)||0))).slice(0,8);
   const divC=v5Card('o-c4','股利政策',`近 ${dr.length} 次 · 元${v5Stale(fm.dividend)}`,dr.length?`<table class="r-t"><thead><tr><th>期別</th><th>現金</th><th>股票</th><th>除權息日</th></tr></thead><tbody>${dr.map(r=>`<tr><td>${v5E(rocP(r.period))}</td><td>${v5F(r.cash,2)}</td><td>${v5F(r.stock,2)}</td><td class="o-mono">${v5E(((+r.cash>0?r.ex_cash:r.ex_stock)||r.ex_cash||r.ex_stock||'—').replace(/-/g,'/'))}</td></tr>`).join('')}</tbody></table>`:v5Empty('沒有股利紀錄',''));
   if(fm.public_only){const F=rsFallC(),Q=rsMarC();   /* 會員版：只列官方有的，沒有的整塊不放，不擺一排空卡 */
-    return rsRevC()+(Q?F+Q:F.replace('o-card o-c6','o-card o-c12'))+(B.assets?debtC.replace('o-card o-c6','o-card o-c12'):'')+(dr.length?divC.replace('o-card o-c4','o-card o-c12'):(fm.dividend||{}).none?`<div class="o-c12 o-lbl">股利：${v5E(fm.dividend.none)}，所以不顯示。</div>`:'')
+    return rsRevC()+stEpsC()+(Q?F+Q:F.replace('o-card o-c6','o-card o-c12'))+(B.assets?debtC.replace('o-card o-c6','o-card o-c12'):'')+(dr.length?divC.replace('o-card o-c4','o-card o-c12'):(fm.dividend||{}).none?`<div class="o-c12 o-lbl">股利：${v5E(fm.dividend.none)}，所以不顯示。</div>`:'')
       +`<div class="o-c12 o-lbl">${V5_PUB}現金流量、逐季財報與財務體質分數需要逐季歷史，官方開放資料沒有提供，所以不顯示。</div><div class="o-c12" id="v5-ai-host"></div>`;}
   const fc=rsFallC(),mg2=_off?rsMarC():profC,pr2=mg2?fc+mg2:fc.replace('o-card o-c6','o-card o-c12');
-  return (_off?'':kpiC)+(ms.length>1?revC2.replace('o-card o-c6','o-card o-c12'):revC2)+pr2+tblC2+radC+cfC+dupC+(effC?debtC:debtC.replace('o-card o-c6','o-card o-c12'))+effC+ckC+rivC+divC+`<div class="o-c12" id="v5-ai-host"></div>`;
+  return (_off?'':kpiC)+(ms.length>1?revC2.replace('o-card o-c6','o-card o-c12'):revC2)+stEpsC()+pr2+tblC2+radC+cfC+dupC+(effC?debtC:debtC.replace('o-card o-c6','o-card o-c12'))+effC+ckC+rivC+divC+`<div class="o-c12" id="v5-ai-host"></div>`;
 }
 function v5TabCo(){
   const d=_v5.d,cp=d.company_profile||{},info=d.info||{},fp=d.fundamental_profile||{};

@@ -354,7 +354,7 @@ const { chromium } = require('playwright');
       document.querySelectorAll('.page').forEach(x => x.classList.remove('active'));
       v5Render(el, { code: '2330', ticker: '2330.TW', info: { code: '2330', name: '台積電', close: c[219], quote_date: dates[219] },
         ohlcv: { dates, closes: c, opens: o, highs: h, lows: l, volumes: v }, trading_days: dates.slice(-20), inst: { days: [] } });
-      v5Chart();
+      v5Set('tab', 'tech');   // 12/28：K 線圖移到「K 線」分頁
     });
     await p.click('.v5-ctl .kli-open');
     const r = {};

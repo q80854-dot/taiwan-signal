@@ -21,7 +21,7 @@ async function stLoad(code,n=0){
   if(st===503&&d&&d.code==='load_pending'&&n<3){T.tm=setTimeout(()=>{if(_v5.tl===T)stLoad(code,n+1);},4000);return;}
   if(st===200&&d&&d.ok&&Array.isArray(d.dates)&&d.dates.length>1){T.d=stPrep(d);T.st='ok';}
   else if(!T.d)T.st='err';
-  T.w=0;stMount();
+  T.w=0;stMount();stFill();
 }
 /* 換股票時呼叫；補充資料回來後（again）只在後端說還沒齊時再讀一次 */
 function stStart(code){const o=_v5.tl;if(o){clearTimeout(o.tm);if(o.ro)o.ro.disconnect();}_v5.tl={code,d:null,st:'load',w:0,at:null,again:0};stLoad(code);}
@@ -65,7 +65,7 @@ function stDraw(T,W){
   const GL=M?0:W<900?160:164,GR=M?50:70,PW=W-GL-GR,wide=n>200?5:n>100?4:n>40?2:1,step=PW/(n+(M?1:wide)),X=i=>GL+step*(i-off+.5),mx=i=>GL+step*(i-off);
   const bw=Math.max(M?1.2:1.5,Math.min(9,Math.round(step*.64*2)/2)),idx=Array.from({length:n},(_,j)=>off+j),hasP=idx.some(i=>x.c[i]!=null);
   /* 列：[代號, 高] */
-  const L=(M?[['o',50],['p',hasP?184:72],['x',24],['e',46],['v',48],['f',52],['t',50],['m',44],['r',58],['q',54]]:[['p',hasP?Math.round(Math.max(216,Math.min(300,innerHeight-690))):96],['e',34],['v',46],['f',50],['t',46],['m',38],['r',48],['q',46]]).filter(a=>!(fund&&a[0]==='q')&&(hasP||a[0]!=='o'));   /* 沒有價格就不列開高低收 */
+  const L=(M?[['o',W<330?72:50],['p',hasP?184:72],['x',24],['e',46],['v',48],['f',52],['t',50],['m',44],['r',58],['q',54]]:[['p',hasP?Math.round(Math.max(216,Math.min(300,innerHeight-690))):96],['e',34],['v',46],['f',50],['t',46],['m',38],['r',48],['q',46]]).filter(a=>!(fund&&a[0]==='q')&&(hasP||a[0]!=='o'));   /* 沒有價格就不列開高低收 */
   const Y={};let H=0;L.forEach(([a,h])=>{Y[a]=[H,h];H+=h;});
   const XY=M?Y.x[0]:H,P0=Y.p[0],PH=Y.p[1],RE=Y.r[0],TP=M?23:7,ax=GL+PW+(M?6:10);
   const S=[],txt=(px,py,s,c='',a='')=>`<text x="${stF(px)}" y="${stF(py)}"${c?` class="${c}"`:''}${a}>${s}</text>`;
@@ -174,6 +174,17 @@ function stRead(x,i){const D=x.dates[i],c=x.c[i],p=i?x.c[i-1]:null,E=x.ev[i]||[]
 /* 走勢讀不到時，退回用 K 線算的期間報酬；讀得到就不重複列 */
 const stRetOld=()=>(_v5.tl||{}).st==='err'?rsRetC():'';
 /* 公告分頁：重大訊息與接下來的日期（35j）＋近一年的股利公告與除權息 */
-function v5TabNews(){const T=_v5.tl||{},x=T.d,E=x?(x.events||[]).slice().sort((a,b)=>a.date<b.date?1:-1):[],n=(x&&x.partial||[]).includes('events');
+function stEvC(){const T=_v5.tl||{},x=T.d,E=x?(x.events||[]).slice().sort((a,b)=>a.date<b.date?1:-1):[],n=(x&&x.partial||[]).includes('events');
   const b=T.st==='load'?'<div class="o-lbl">讀取中…</div>':!x||n?'<div class="o-lbl">這次讀不到，不代表沒有公告；稍後重新整理會再試。</div>':E.length?`<ul class="rs-nw st-evl">${E.map(e=>`<li><time datetime="${v5E(e.date)}">${stDt(e.date,1)}</time><span class="o-tag">${e.kind==='ex'?v5E(e.text||'除權息'):'股利公告'}</span><div>${e.kind==='ex'?(v5Num(e.cash)!=null?`現金 ${v5F(e.cash,2)} 元`:v5Num(e.stock)!=null?`股票股利 ${v5F(e.stock,2)} 元`:'')||'官方資料沒有附金額':v5E(e.text)}${e.status==='upcoming'?'<small>預告</small>':''}</div></li>`).join('')}</ul>`:'<div class="o-lbl">站內保存的期間沒有股利公告或除權息紀錄。</div>';
-  return rsEventC()+v5Card('o-c12','股利公告與除權息','近一年 · 官方公告',b);}
+  return v5Card('o-c12','股利公告與除權息','近一年 · 官方公告',b,'',' data-stc="ev"');}
+const v5TabNews=()=>rsEventC()+stEvC();
+/* 每股盈餘：每一季一格；官方只有累計時照寫累計，不拆成單季；還沒公布的寫法定期限 */
+function stEpsC(mini){const T=_v5.tl||{},x=T.d,E=(x&&x.EP||[]).slice(mini?-4:-5),lk=mini?`<span class="o-lk" onclick="v5Set('tab','fin')">財報 →</span>`:'',yr=p=>`${String(p.k).slice(0,4)} ${p.lab}`;
+  const M=(((_v5.d||{}).fin_series||{}).margin||[]).filter(r=>/^\d{2,3}Q[1-4]$/.test(r.period)&&v5Num(r.gross_margin_pct)!=null).sort((a,b)=>parseInt(a.period)*4+ +a.period.slice(-1)-parseInt(b.period)*4-b.period.slice(-1)),L=M[M.length-1],P=M[M.length-2];
+  const cell=p=>{const n=+String(p.k).slice(-1),v=p.v!=null?p.v:p.y,u=p.v==null&&p.y!=null;return `<div class="o-stat">${yr(p)}<b class="${v!=null&&v<0?'down':''}">${v!=null?v5F(v,2).replace('-','−')+' 元':p.st==='unpublished'?'未公布':'—'}</b><small>${u?(n===1?'單季':n===4?'全年':`前 ${n} 季累計`):v!=null?'單季':p.st==='unpublished'&&p.pub?`法定期限 ${stDt(p.pub,1)}`:'沒有取得官方數字'}</small></div>`;};
+  const b=T.st==='load'?'<div class="o-lbl">讀取中…</div>':!x?'<div class="o-lbl">這次讀不到，稍後重新整理會再試。</div>':(E.length?`<div class="o-inset rs-g4 st-ep">${E.map(cell).join('')}</div>`:'<div class="o-lbl">目前沒有這檔的官方每股盈餘。</div>')
+    +(E.some(p=>p.v==null&&p.y!=null)?'<div class="o-lbl">官方開放資料是當年累計，不是單季。</div>':'')
+    +(mini&&L?`<p class="rs-say">${+L.period.slice(0,-2)+1911} 第 ${L.period.slice(-1)} 季毛利率 <b>${v5FP(L.gross_margin_pct,1)}</b>${P?`，前一次 ${v5FP(P.gross_margin_pct,1)}`:''}${v5Num(L.operating_margin_pct)!=null?` · 營業利益率 <b>${v5FP(L.operating_margin_pct,1)}</b>`:''}</p>`:'');
+  return v5Card(mini?'o-c6':'o-c12',mini&&L?'每股盈餘與毛利率':'每股盈餘','官方季報',`<div class="rs-col">${b}</div>`,lk,` data-stc="ep${mini?1:0}"`);}
+/* 走勢資料晚到時，只換掉要用到它的那兩張卡，不重畫整頁 */
+function stFill(){const F={ev:stEvC,ep0:()=>stEpsC(),ep1:()=>stEpsC(1)};document.querySelectorAll('[data-stc]').forEach(e=>{const f=F[e.dataset.stc];if(f)e.outerHTML=f();});}

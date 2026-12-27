@@ -11,10 +11,10 @@ html[data-theme] body #content .st-hd h1{margin:0;font:700 32px/44px var(--sans)
 .st-px{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 16px;min-height:58px}.st-px>b{font:600 48px/58px var(--sans);letter-spacing:-.02em;color:var(--ink)}
 .st-px em{font:500 20px/28px var(--sans);color:var(--t2)}.st-px em.up{color:var(--up)}.st-px em.down{color:var(--down)}.st-px .o-tag{align-self:center}
 .st-hd .r-eb{font:400 13px/20px var(--sans);color:var(--t2)}
-.st-hr{display:flex;flex-direction:column;align-items:flex-end;gap:10px}.st-hr .r-act{flex-wrap:nowrap}html[data-theme] body #content .st-hr .r-mb{border-color:transparent;background:none;font-size:20px}
+.st-hr{display:flex;flex-direction:column;align-items:flex-end;gap:10px}.st-hr .r-act{flex-wrap:nowrap}
 .st-tags{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:8px}.st-tags:empty,.st-tags>span:empty{display:none}
 /* ── 各期間漲跌 ── */
-.st-rr{display:grid;grid-template-columns:repeat(7,100px);font-variant-numeric:tabular-nums}.st-rr[hidden]{display:none}
+.st-rr{display:grid;grid-template-columns:repeat(7,100px);font-variant-numeric:tabular-nums}.st-rr[hidden],.st-rr:empty{display:none}
 .st-in>.st-rr{grid-template-columns:repeat(7,minmax(0,1fr));margin:0 0 12px}
 html[data-theme] body #content .st-rr button{display:block;position:relative;min-width:0;min-height:44px;height:auto;padding:7px 0 7px 12px;border:0;border-radius:0;background:none;box-shadow:none;text-align:left;font:400 13px/20px var(--sans);color:var(--t2);cursor:pointer;white-space:nowrap}
 html[data-theme] body #content .st-rr button:disabled{cursor:default;opacity:1}
@@ -55,6 +55,7 @@ html[data-theme] body #content .st-rr button:disabled{cursor:default;opacity:1}
 .st-ft span{display:inline-flex;align-items:center;gap:6px;margin-left:12px;white-space:nowrap}.st-k{display:inline-block;width:7px;height:7px;transform:rotate(45deg)}.st-k.ex{background:var(--gold)}.st-k.aj{border:1.5px solid var(--gold)}.st-k.an{border:1.5px solid var(--gold);border-radius:50%}
 /* ── 走勢下面 ── */
 .st-stat>h2{margin:0 0 14px;font:600 20px/28px var(--sans);color:var(--ink)}.st-stat>h2 small{margin-left:10px;font:400 13px/20px var(--sans);color:var(--t2)}
+.st-stat .r-ohlc{flex:none;min-width:0;row-gap:14px}.r-hd.st-stat .r-qd{margin:16px 0 0;padding:14px 0 0;row-gap:14px}
 .st-evl li{align-items:baseline!important}.st-evl time{flex:none;width:76px;font:400 13px/21px var(--sans);color:var(--t2);font-variant-numeric:tabular-nums}
 html[data-theme] body #content .r-tabs button{white-space:nowrap}
 @media(min-width:1240px){.st-say{min-height:24px}}
@@ -63,9 +64,12 @@ html[data-theme] body #content .r-tabs button{white-space:nowrap}
 @media(max-width:640px){
   html[data-theme] body #content .st-hd h1{font-size:20px;line-height:32px}.st-hd .r-nm{gap:0 10px}.st-cd{gap:10px;font-size:13px;line-height:20px}
   .st-hd{gap:0 8px}.st-px{min-height:52px;gap:0 12px}.st-px>b{line-height:52px}.st-px em{font-size:15px;line-height:24px}
+  html[data-theme]:not(.force-desktop) body #content .st-hr .r-act>.btn{padding:0!important;border-color:transparent!important;background:none!important;box-shadow:none}
   .st-hr{flex-direction:row;align-items:center;padding:0}.st-in>.st-rr{grid-template-columns:repeat(5,minmax(0,1fr))}.st-in>.st-rr u{display:block;margin:0;line-height:16px;font-weight:400}
   html[data-theme] body #content .st-in>.st-rr button{padding:5px 0;text-align:center}.st-in>.st-rr b{font-size:13px;line-height:20px}
   .st-say{min-height:72px;margin-bottom:10px}#st-tl{min-height:720px;margin-bottom:32px}.st-ft span{margin-left:8px}.st-ft .btn{min-height:44px}
 }
+#content .st-ep small{display:block;margin-top:2px;font:400 12px/18px var(--sans);color:var(--t2)}
+@media(min-width:641px){#content .st-ep{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}}
 </style>
 </head>

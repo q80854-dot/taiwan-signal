@@ -65,7 +65,7 @@ function rsYoyChart(S,h){return rmBars({n:S.length,xl:i=>S[i].period.slice(2).re
   rd:i=>`<b>${rsYm(S[i].period)}</b><span>年增 <b class="${v5C(S[i].yoy_pct)}">${v5SP(S[i].yoy_pct,1)}</b></span><span>月增 <b class="${v5C(S[i].mom_pct)}">${v5SP(S[i].mom_pct,1)}</b></span>`,
   aria:`近 ${S.length} 個月營收年增率，最新 ${rsYm(S[S.length-1].period)} ${v5SP(S[S.length-1].yoy_pct,1)}`},h);}
 const rsFin=()=>!!((_v5.d||{}).fundamental_profile||{}).financial||['bd','fh','basi','ins'].includes(((_v5.d||{}).profitability_quality||{}).industry_type);
-function rsRevC(mini){const R=rsRev(),S=rsYoySeries(mini?12:24),has=S.filter(x=>v5Num(x.yoy_pct)!=null).length>1,lk=mini?`<span class="o-lk" onclick="v5Set('tab','fin')">財務 →</span>`:'';
+function rsRevC(mini){const R=rsRev(),S=rsYoySeries(mini?12:24),has=S.filter(x=>v5Num(x.yoy_pct)!=null).length>1,lk=mini?`<span class="o-lk" onclick="v5Set('tab','fin')">財報 →</span>`:'';
   if(!R)return mini?v5Card('o-c6','月營收','',`<div class="o-lbl">沒有月營收資料</div>`,lk):'';
   const y=+R.ym.slice(0,4),mo=+R.ym.slice(5),st=(n,v,c)=>`<div class="o-stat">${n}<b class="${c||''}">${v}</b></div>`,mx=Math.max(R.rev||0,R.ly||0),row=(l,v,c)=>`<div class="rs-hb"><span>${l}</span><div><i style="width:${(v/mx*100).toFixed(1)}%;background:${c}"></i></div><b>${v5Yi(v)}</b></div>`;
   const top=`<div class="o-inset rs-g4">${st(`${mo} 月營收`,R.rev==null?'—':v5Yi(R.rev))}${st('年增',v5SP(R.yoy,1),v5C(R.yoy))}${st('月增',v5SP(R.mom,1),v5C(R.mom))}${st(`${mo===1?'1 月':'1～'+mo+' 月'}累計年增`,v5SP(R.cyoy,1),v5C(R.cyoy))}</div>`;
@@ -88,7 +88,7 @@ function rsMarC(cls){const pre=['fh','basi'].includes(((_v5.d||{}).profitability
 function rsFallRows(Y){const R=v5Num(Y.revenue),G=v5Num(Y.gross),O=v5Num(Y.op),N=v5Num(Y.net);if(!(R>0)||G==null||O==null||N==null)return null;
   const T=v=>v5Yv(v),p=v=>v5FP(v/R*100,1).replace('-','−'),cut=(n,a,b)=>({n,a,b,t:(b-a>0?'+':'')+T(b-a),p:p(b-a),k:b-a>0?'add':'cut'}),sum=(n,v)=>({n,a:0,b:v,t:T(v),p:p(v),k:'sum'});
   return [sum('營收',R),cut('營業成本',R,G),sum('毛利',G),cut('營業費用等',G,O),sum('營業利益',O),cut('業外與稅',O,N),sum('淨利',N)];}
-function rsFallC(mini){const fm=_v5.fm,inc=(fm&&fm.income)||{},lk=mini?`<span class="o-lk" onclick="v5Set('tab','fin')">財務 →</span>`:'';
+function rsFallC(mini){const fm=_v5.fm,inc=(fm&&fm.income)||{},lk=mini?`<span class="o-lk" onclick="v5Set('tab','fin')">財報 →</span>`:'';
   if(!fm)return v5Card('o-c6','獲利拆解','','<div class="o-lbl">財報載入中…</div>',lk);
   const off=inc.fallback==='official'&&inc.ytd,qs=(inc.quarters||[]).filter(x=>v5QEnd(x.date)).slice(-4),qi=Math.min(qs.length-1,Math.max(0,_v5.fq??qs.length-1)),Y=off?inc.ytd:qs[qi];
   if(!Y)return v5Card('o-c6','獲利拆解','',`<div class="o-lbl">${(inc.none&&v5E(inc.none))||'財報暫時讀不到，稍後重新整理會再試。'}</div>`,lk);
@@ -116,7 +116,7 @@ function rsKeyC(o){const {sc,bull,risk,rk,sess,sr,act,plan,more}=o,g=v5Num;
   const bar=(n,v)=>`<div><span>${n} <b>${v??'—'}</b></span><i><u style="width:${v==null?0:Math.max(0,Math.min(100,v))}%"></u></i></div>`;
   const rest=li(U.slice(3),'▲','var(--o-up)')+li(D.slice(3),'◆','var(--warn)')+li(ok,'·','var(--t3)'),nx=Math.max(0,U.length-3)+Math.max(0,D.length-3);
   const R=g(sr.nearest_resistance),S=g(sr.nearest_support);
-  return v5Card('o-c4 rs-key','重點整理',`依技術、籌碼、財報規則自動整理 · ${sess}`,`<div class="rs-col">
+  return v5Card('o-c6 rs-key','重點整理',`依技術、籌碼、財報規則自動整理 · ${sess}`,`<div class="rs-col">
     <div class="rs-sc"><p>${sc.tot==null?'<span>資料不足，不給總分</span>':`<b>${sc.tot}</b><span>${v5E(sc.lab)}</span>`}</p>${bar('技術',sc.tech)}${bar('籌碼',sc.chip)}${bar('基本面',sc.fund)}</div>
     ${U.length?`<ul class="rs-ul" aria-label="正面">${li(U.slice(0,3),'▲','var(--o-up)')}</ul>`:''}
     ${D.length?`<ul class="rs-ul" aria-label="留意">${li(D.slice(0,3),'◆','var(--warn)')}</ul>`:''}
