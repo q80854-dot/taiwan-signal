@@ -378,7 +378,7 @@ async function fetchRadar(kind,btn){
     if(kind==='value'&&d.valuation_missing&&d.rows.length){const m=d.valuation_missing_markets||[];setEl('radar-desc',(RADAR_DESC[kind]||'')+(m.length===1?`（${m[0]==='TSE'?'上市':'上櫃'}估值暫時讀不到，名單只含${m[0]==='TSE'?'上櫃':'上市'}公司）`:''));}
     {const _ms=(kind==='value'&&d.valuation_missing)?(d.valuation_missing_markets||[]):[];   /* 空榜時也排除（p2sec Codex R1 LOW） */const st=(d.valuation_stale_markets||[]).filter(m=>!_ms.includes(m));if(st.length)setEl('radar-desc',((document.getElementById('radar-desc')||{}).textContent||'')+'（'+st.map(m=>m==='TSE'?'上市':'上櫃').join('、')+'估值這次沒更新，沿用較早的資料）');}   /* UI5 第 5 輪：舊版雷達也標出沿用舊值 */
     const pc=v=>v===null||v===undefined?'—':`<span style="color:${clr(v)}">${v>0?'+':''}${Number(v).toFixed(1)}%</span>`;
-    tb.innerHTML=d.rows.length?d.rows.map(r=>`<tr style="cursor:pointer" onclick="goToInstrument('${jsA(r.code)}')"><td>${r.code}${r.has_signal?'<i class="dot-sig" title="近 7 天也有技術訊號"></i>':''}</td><td><b style="color:var(--t1)">${safe(r.name)}</b></td><td>${safe(r.sector)}</td><td>${r.revenue_yi}</td><td>${pc(r.yoy)}</td><td>${pc(r.mom)}</td><td>${pc(r.cum_yoy)}</td><td>${safe(r.pe)}</td><td>${r.yield===null||r.yield===undefined?'—':r.yield_anomaly?`<span style="color:var(--warn)" title="殖利率 >15%，多為資料問題，待核對；不列為高殖利率">${r.yield}% ⚠`:(+r.yield===0?'0%（未配息）':r.yield+'%')}</td><td>${r.score!==null?`<b>${r.score}</b>`:'—'}</td></tr>`).join(''):`<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">${d.empty_reason==='no_valuation_data'?'估值資料（本益比、殖利率）暫時讀不到，稍後重新整理再試；這不代表沒有符合條件的公司。':'目前沒有符合條件的公司'}</td></tr>`;
+    tb.innerHTML=d.rows.length?d.rows.map(r=>`<tr style="cursor:pointer" onclick="goToInstrument('${jsA(r.code)}')"><td>${r.code}${r.has_signal?'<i class="dot-sig" title="近 7 天也有技術訊號"></i>':''}</td><td><b style="color:var(--t1)">${safe(r.name)}</b></td><td>${safe(r.sector)}</td><td>${r.revenue_yi}</td><td>${pc(r.yoy)}</td><td>${pc(r.mom)}</td><td>${pc(r.cum_yoy)}</td><td>${safe(r.pe)}</td><td>${r.yield===null||r.yield===undefined?'—':r.yield_anomaly?`<span style="color:var(--warn)" title="殖利率 >15%，多為資料問題，待核對；不列為高殖利率">${r.yield}% 待核對`:(+r.yield===0?'0%（未配息）':r.yield+'%')}</td><td>${r.score!==null?`<b>${r.score}</b>`:'—'}</td></tr>`).join(''):`<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">${d.empty_reason==='no_valuation_data'?'估值資料（本益比、殖利率）暫時讀不到，稍後重新整理再試；這不代表沒有符合條件的公司。':'目前沒有符合條件的公司'}</td></tr>`;
   }catch(e){if(seq!==_radarSeq)return;tb.innerHTML='<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">載入失敗：'+esc2(_uMsg(e))+'</td></tr>';}
 }
 let _auditTimer=null;
@@ -412,12 +412,12 @@ const STI={ok:['✓','var(--t1)'],warn:['!','var(--warn)'],fail:['✕','var(--al
 function chkRow(i){const m=STI[i.status]||STI.info;return `<div class="chk"><span class="chk-i" style="color:${m[1]};border-color:${m[1]}">${m[0]}</span><div class="chk-b"><b>${escH(i.name||'')}</b><span>${escH(i.detail||'')}</span></div></div>`;}
 /* ★ 2026-12-02 Codex 實作規劃 D2：推播投遞紀錄。「結果不確定」不會自動重送，站主確認後才補發。 */
 const DL_ZH={accepted:'已送達 Telegram',rejected:'被拒收',retryable:'待重試',unknown:'結果不確定',sending:'傳送中',pending:'待送'};
-const JOB_ZH={done:'✅ 已完成',zero:'✅ 已完成（零筆）',running:'⏳ 執行中',pending:'… 尚未到時間',late:'🚨 逾時未完成',missing:'🚨 沒有開始',not_applicable:'— 休市不適用',failed:'🚨 失敗',blocked:'⚠️ 被擋下'};
+const JOB_ZH={done:'已完成',zero:'已完成（零筆）',running:'執行中',pending:'… 尚未到時間',late:'逾時未完成',missing:'沒有開始',not_applicable:'— 休市不適用',failed:'失敗',blocked:'被擋下'};
 async function loadJobs(){
   const el=document.getElementById('jobs-panel');if(!el)return;
   let d;try{const r=await fetch('/api/admin/jobs',{cache:'no-store'});if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){el.innerHTML='<div class="empty">'+(r.status===403?'僅站主可查看':'暫時讀不到排程紀錄')+'</div>';return;}d=await r.json();}catch(e){el.innerHTML='<div class="empty">暫時讀不到排程紀錄</div>';return;}
   const tk=d.scheduler_tick_min_ago;
-  const head='<div class="note-box" style="margin-bottom:8px">'+escH(d.date||'')+(d.trading_day===false?'（休市）':'')+'・排程器心跳：'+(tk==null?'尚無紀錄':(tk>5?'🚨 '+escH(tk)+' 分鐘前（排程器可能停了）':escH(tk)+' 分鐘前'))+'</div>';
+  const head='<div class="note-box" style="margin-bottom:8px">'+escH(d.date||'')+(d.trading_day===false?'（休市）':'')+'・排程器心跳：'+(tk==null?'尚無紀錄':(tk>5?''+escH(tk)+' 分鐘前（排程器可能停了）':escH(tk)+' 分鐘前'))+'</div>';
   const tr=(d.jobs||[]).map(j=>'<tr><td>'+escH(j.label)+'</td><td>'+escH(j.start)+'～'+escH(j.due)+'</td><td>'+escH(JOB_ZH[j.state]||j.state)+(j.reason?'<br><span style="color:var(--t3);font-size:11px">'+escH(j.reason)+'</span>':'')+'</td><td>'+escH(j.attempts==null?'—':j.attempts)+'</td></tr>').join('');
   el.innerHTML=head+'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th scope="col">排程</th><th scope="col">應完成時段</th><th scope="col">狀態</th><th scope="col">嘗試次數</th></tr></thead><tbody>'+tr+'</tbody></table></div>';
 }
@@ -427,7 +427,7 @@ async function loadDeliveries(){
   const c=d.counts||{},rows=d.rows||[];
   const sum=Object.keys(DL_ZH).filter(k=>c[k]).map(k=>escH(DL_ZH[k])+' '+c[k]).join('・')||'尚無紀錄';
   const warn=(c.unknown||0)+(c.rejected||0);
-  const head='<div class="note-box" style="margin-bottom:8px">'+(warn?'⚠️ 有 '+warn+' 筆需要你確認（結果不確定或被拒收）。確定對方沒收到再按「補發」；系統不會自動重送，避免重複推播。<br>':'')+'統計：'+sum+'</div>';
+  const head='<div class="note-box" style="margin-bottom:8px">'+(warn?'有 '+warn+' 筆需要你確認（結果不確定或被拒收）。確定對方沒收到再按「補發」；系統不會自動重送，避免重複推播。<br>':'')+'統計：'+sum+'</div>';
   const tr=rows.map(r=>{const bad=r.status==='unknown'||r.status==='rejected'||r.status==='retryable';
     return '<tr><td>'+escH(r.occurrence_key||'')+'</td><td>'+escH(r.subject_key||'')+'</td><td>'+escH(r.recipient_key||'')+'<br><span style="color:var(--t3);font-size:11px">'+escH(r.roles||'')+'</span></td><td>'+escH(DL_ZH[r.status]||r.status)+(r.error?'<br><span style="color:var(--t3);font-size:11px">'+escH(r.error)+'</span>':'')+'</td><td>'+escH(String(r.updated_at||'').replace('T',' ').slice(0,16))+'</td><td>'+(bad?'<button type="button" class="btn" onclick="resendDelivery('+Number(r.id)+',this)">補發</button>':'')+'</td></tr>';}).join('');
   el.innerHTML=head+(rows.length?'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th scope="col">場次</th><th scope="col">訊號</th><th scope="col">收件人</th><th scope="col">結果</th><th scope="col">時間（UTC）</th><th scope="col">操作</th></tr></thead><tbody>'+tr+'</tbody></table></div>':'')+dlReportIncomplete(d.report_incomplete||[],(d.reports||{}).counts||{},d);
@@ -438,11 +438,11 @@ function dlReportIncomplete(inc,rc,d){
   const dd=d||{},er=[];
   if((dd.reports||{}).error)er.push('報告投遞紀錄讀取失敗：'+escH(dd.reports.error));
   if(dd.report_incomplete_unavailable)er.push('報告未完成段落讀取失敗：'+escH(dd.report_incomplete_unavailable));
-  const eb=er.length?'<div class="note-box" role="alert" style="margin:12px 0 8px;color:var(--alert)">⚠️ '+er.join('<br>⚠️ ')+'（這不代表沒有未完成的段落，請稍後重新整理）</div>':'';
+  const eb=er.length?'<div class="note-box" role="alert" style="margin:12px 0 8px;color:var(--alert)">'+er.join('<br>')+'（這不代表沒有未完成的段落，請稍後重新整理）</div>':'';
   const rs=Object.keys(DL_ZH).filter(k=>rc&&rc[k]).map(k=>escH(DL_ZH[k])+' '+rc[k]).join('・');
-  if(!inc.length)return eb+(rs?'<div class="note-box" style="margin:12px 0 8px">📰 站主報告投遞統計：'+rs+'</div>':'');
+  if(!inc.length)return eb+(rs?'<div class="note-box" style="margin:12px 0 8px">站主報告投遞統計：'+rs+'</div>':'');
   const tr=inc.map(r=>'<tr><td>'+escH(r.occurrence_key||'')+'</td><td>'+escH(r.subject_key||'')+'</td><td>'+escH(DL_ZH[r.status]||r.status)+(r.error?'<br><span style="color:var(--t3);font-size:11px">'+escH(r.error)+'</span>':'')+(r.resend_status?'<br><span style="color:var(--t3);font-size:11px">補送：'+escH(DL_ZH[r.resend_status]||r.resend_status)+'</span>':'')+'</td><td>'+escH(String(r.updated_at||'').replace('T',' ').slice(0,16))+'</td><td>'+(r.status==='sending'?'':'<button type="button" class="btn" onclick="resendDelivery('+Number(r.id)+',this)">補送</button>')+'</td></tr>').join('');
-  return eb+'<div class="note-box" style="margin:12px 0 8px">📰 站主報告未完成段落 '+inc.length+' 段'+(rs?'・統計：'+rs:'')+'（啟用投遞帳本時，待送、待重試的段落由排程每 10 分鐘自動補送；結果不確定或被拒收的不會自動重送；確定沒收到再按「補送」）</div><div style="overflow-x:auto"><table class="tbl"><thead><tr><th scope="col">場次</th><th scope="col">段落</th><th scope="col">結果</th><th scope="col">時間（UTC）</th><th scope="col">操作</th></tr></thead><tbody>'+tr+'</tbody></table></div>';
+  return eb+'<div class="note-box" style="margin:12px 0 8px">站主報告未完成段落 '+inc.length+' 段'+(rs?'・統計：'+rs:'')+'（啟用投遞帳本時，待送、待重試的段落由排程每 10 分鐘自動補送；結果不確定或被拒收的不會自動重送；確定沒收到再按「補送」）</div><div style="overflow-x:auto"><table class="tbl"><thead><tr><th scope="col">場次</th><th scope="col">段落</th><th scope="col">結果</th><th scope="col">時間（UTC）</th><th scope="col">操作</th></tr></thead><tbody>'+tr+'</tbody></table></div>';
 }
 async function resendDelivery(id,btn){
   if(btn){btn.disabled=true;btn.textContent='補發中…';}

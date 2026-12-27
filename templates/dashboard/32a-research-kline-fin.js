@@ -31,7 +31,7 @@ function _companyProfileHtml(d){
 }
 function _indicatorReadingHtml(d){
   const IR=d.indicator_reading;if(!IR||!IR.items||!IR.items.length)return '';
-  const dot=t=>`<span style="color:${_ciToneC(t)}">${t==='up'?'▲':t==='down'?'▼':t==='warn'?'⚠':'•'}</span>`;
+  const dot=t=>`<span style="color:${_ciToneC(t)}">${t==='up'?'▲':t==='down'?'▼':t==='warn'?'!':'•'}</span>`;
   return `<div class="sec-label"><div class="bar"></div><div class="tx">技術指標解讀</div></div>
   <div class="panel card"><div class="panel-body">
     <div class="note-box" style="border-left-color:${_ciToneC(IR.overall.tone)};margin-bottom:10px"><b style="color:${_ciToneC(IR.overall.tone)}">總評</b>　${safe(IR.overall.text)}</div>
@@ -125,7 +125,7 @@ function instExtraHtml(d){
   const I=d.inst;
   if(I&&I.days&&I.days.length){
     const st=k=>{const v=I.streak[k]||0;return v?`<span style="color:${_col(v)}">連${v>0?'買':'賣'} ${Math.abs(v)} 日</span>`:'—';};
-    const late=I.days[0].date<I.latest_market_date?`<div style="font-size:11px;color:var(--warn);margin-top:6px">⚠ ${safe(I.latest_market_date)} 這天沒有這檔的資料</div>`:'';
+    const late=I.days[0].date<I.latest_market_date?`<div style="font-size:11px;color:var(--warn);margin-top:6px">${safe(I.latest_market_date)} 這天沒有這檔的資料</div>`:'';
     h+=`<div class="sec-label"><div class="bar"></div><div class="tx">三大法人買賣超（近 ${I.days.length} 日）</div></div>
     <div class="panel card"><div class="panel-body">
       <div class="hero-row" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:10px">
@@ -451,7 +451,7 @@ function fmStockHtml(p){
   const warn=[];
   if(p.any_stale)warn.push('部分資料是沿用前次成功取得的版本');
   if((p.failed||[]).length)warn.push(p.failed.length+' 項暫時取不到');
-  h+=`<div style="font-size:10.5px;color:var(--t3);margin-bottom:10px">來源：FinMind 開放資料。籌碼最新資料日 <b style="color:var(--t1)">${fmE(p.latest_date||'—')}</b>${warn.length?'　<span style="color:var(--warn)">⚠ '+warn.join('；')+'</span>':''}。以下只描述數字，僅供研究參考，不構成投資建議。</div>`;
+  h+=`<div style="font-size:10.5px;color:var(--t3);margin-bottom:10px">來源：FinMind 開放資料。籌碼最新資料日 <b style="color:var(--t1)">${fmE(p.latest_date||'—')}</b>${warn.length?'　<span style="color:var(--warn)">'+warn.join('；')+'</span>':''}。以下只描述數字，僅供研究參考，不構成投資建議。</div>`;
   const ins=p.insights||[];
   if(ins.length)h+=`<div class="panel card"><div class="panel-body">${ins.map(x=>`<div style="padding:7px 0 7px 10px;border-left:3px solid ${x.level==='good'?'var(--up)':x.level==='warn'?'var(--warn,#c80)':'var(--line2)'};margin:4px 0;font-size:13px;line-height:1.6">${fmE(x.text)}</div>`).join('')}</div></div>`;
   const _na=k=>!!(p[k]&&p[k].na);
@@ -561,9 +561,9 @@ function renderInstrument(d){
   // 讓使用者自己判斷看到的數字是不是「今天」的，不要再誤以為是算錯了。
   const tdate=qs.quote_trading_date;
   html+=`<div style="font-size:10.5px;color:var(--t3);margin-bottom:10px">
-    ${tdate?`<div style="font-size:12px;color:var(--t1);font-weight:600;margin-bottom:4px">📅 以下成交量／價格為 <span style="color:var(--down)">${tdate}</span> 收盤後資料${tdate!==todayISO()?'（非今日，TWSE/TPEX 官方尚未公布更新的收盤資料，屬正常現象，不是張數算錯）':'（今日收盤後最新資料）'}</div>`:'<div style="color:var(--warn)">⚠ 無法判斷這份資料實際交易日期，請自行核對是否為最新收盤資料</div>'}
+    ${tdate?`<div style="font-size:12px;color:var(--t1);font-weight:600;margin-bottom:4px">以下成交量／價格為 <span style="color:var(--down)">${tdate}</span> 收盤後資料${tdate!==todayISO()?'（非今日，TWSE/TPEX 官方尚未公布更新的收盤資料，屬正常現象，不是張數算錯）':'（今日收盤後最新資料）'}</div>`:'<div style="color:var(--warn)">無法判斷這份資料實際交易日期，請自行核對是否為最新收盤資料</div>'}
     行情／產業分類來源：${safe(qs.quote_source)}；${safe(qs.sector_source)}${fetchedTxt?'　清單更新時間：'+fetchedTxt+'（每日收盤後刷新一次，非即時盤中）':''}
-    ${qs.sector_data_ok===false?'　<span style="color:var(--warn)">⚠ 本次產業分類資料抓取失敗，下方「產業」欄位暫時一律顯示「其他」，非真實分類</span>':''}
+    ${qs.sector_data_ok===false?'　<span style="color:var(--warn)">本次產業分類資料抓取失敗，下方「產業」欄位暫時一律顯示「其他」，非真實分類</span>':''}
   </div>`;
 
   html+='<div id="live-quote"></div>';
@@ -592,10 +592,10 @@ function renderInstrument(d){
       html+=`<div style="font-size:11px;color:var(--t3);margin-top:6px">價格、漲跌與成交量為官方 <b>${safe(info.quote_date)}</b> 收盤；K 線已有 ${safe(info._kline_newer)} 的資料，官方行情更新後會自動顯示最新數字。</div>`;
     }
     if(info.is_disposal_or_attention){
-      html+=`<div style="font-size:11px;color:var(--alert);margin-top:6px">⚠ 這檔目前被證交所或櫃買中心列為處置或注意股票，波動可能極端，請留意</div>`;
+      html+=`<div style="font-size:11px;color:var(--alert);margin-top:6px">這檔目前被證交所或櫃買中心列為處置或注意股票，波動可能極端，請留意</div>`;
     }
     const fl=d.flags||{};
-    (fl.flags||[]).forEach(f=>{html+=`<div style="font-size:11px;color:${f.level==='fail'?'var(--alert)':f.level==='warn'?'var(--warn,#c80)':'var(--t3)'};margin-top:6px">${f.level==='fail'?'⛔':f.level==='warn'?'⚠':'ℹ'} ${safe(f.text)}</div>`});
+    (fl.flags||[]).forEach(f=>{html+=`<div style="font-size:11px;color:${f.level==='fail'?'var(--alert)':f.level==='warn'?'var(--warn,#c80)':'var(--t3)'};margin-top:6px">${f.level==='fail'?'不通過：':f.level==='warn'?'留意：':'說明：'} ${safe(f.text)}</div>`});
     if(fl.short){const sh=fl.short;
       html+=`<div style="font-size:11px;color:var(--t3);margin-top:6px">融券 ${safeN(sh.margin_short_lots,0)} 張、借券賣出 ${safeN(sh.sbl_short_lots,0)} 張（${safe(sh.date)}）${sh.sbl_short_chg_lots!==undefined?`；${sh.chg_days} 日變化 融券 ${sh.margin_short_chg_lots>0?'+':''}${safeN(sh.margin_short_chg_lots,0)}／借券 ${sh.sbl_short_chg_lots>0?'+':''}${safeN(sh.sbl_short_chg_lots,0)} 張`:''}${sh.short_vs_volume_days!==undefined?`；空單餘額約為當日成交量的 ${sh.short_vs_volume_days} 倍`:''}${fl.sbl_avail_lots!==undefined?`；可借券賣出 ${safeN(fl.sbl_avail_lots,0)} 張`:''}${fl.daytrade_ok?'；可當沖':''}。來源：證交所 TWT93U／TWT96U／TWTB4U</div>`;}
     if(info.in_scan_universe===false){

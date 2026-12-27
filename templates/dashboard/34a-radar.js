@@ -21,7 +21,7 @@ function f7Stats(){const A=_x7.f||[];if(_f7.stA===A&&_f7.st)return _f7.st;
   const by={};for(const k in g)by[k]=red(g[k]);_f7.st={by,all:red(all)};_f7.stA=A;return _f7.st;}
 const f7Rel=r=>{const s=r.sector&&f7Stats().by[r.sector];return r.pe>0&&s&&s.pe>0?r.pe/s.pe:null;};
 function f7RelTxt(r){const v=f7Rel(r);if(v==null)return '—';const s=f7Stats().by[r.sector];return `<span class="${v<1?'rd-lo':''}" title="產業中位 ${v5F(s.pe,1)} 倍（${s.peN} 檔）">${v.toFixed(2)}×</span>`;}
-function f7YldTxt(r){return r.yield==null?'—':r.yield_anomaly?`<span class="o-tag warn" title="殖利率 >15%，多為除權息基準/面額/拆分/幣別/單位等資料問題，待核對；不列為高殖利率">${v5FP(r.yield,1)} ⚠待核對</span>`:v5Yld(r.yield);}
+function f7YldTxt(r){return r.yield==null?'—':r.yield_anomaly?`<span class="o-tag warn" title="殖利率 >15%，多為除權息基準/面額/拆分/幣別/單位等資料問題，待核對；不列為高殖利率">${v5FP(r.yield,1)} 待核對</span>`:v5Yld(r.yield);}
 /* 名單欄位：[鍵, 標題, 排序取值, 顯示, 預設排序方向（1 低到高）, 說明] */
 const F7_COLS=[
   ['rev','月營收（億）',r=>r.revenue_yi,r=>f7F(r.revenue_yi,1),-1,'最新一期單月營收，單位億元'],

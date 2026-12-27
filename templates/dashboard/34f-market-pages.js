@@ -15,8 +15,8 @@ function mpSecs(){
   const live=T?T.phase==='intraday':!!(rk&&rk.phase==='intraday');
   if(!off&&!src)return {items:[],date:S?ovIso(S.date):'',none:!!S};
   const same=src&&(!off||td===ovIso(S.date)&&!live),by={},ht={};if(same){src.sectors.forEach(s=>{by[s.sector]=s;});(src.heat||[]).forEach(h=>{ht[h.sector]=h;});}
-  const L=off?S.items.map(x=>({k:x.name,lb:/^觀光/.test(x.name)?'觀光餐旅':x.label||'',p:v5Num(x.pct),amt:v5Num(x.amt)})):src.sectors.map(s=>({k:s.sector,p:v5Num(s.avg_change_pct),amt:!newer&&S&&td===ovIso(S.date)?v5Num((S.items.find(x=>x.name===s.sector)||{}).amt):null}));
-  const items=L.filter(x=>x.k&&x.k!=='其他').map(x=>{const s=by[x.k]||{},h=ht[x.k]||{},g=o=>o&&o.code&&v5Num(o.chg)!=null?o:null;return {...x,n:x.lb||secS(x.k),s,h:ht[x.k]||null,up:g(h.leader),dn:g(h.laggard)};}),tot=items.reduce((a,x)=>a+(x.amt||0),0);
+  const L=off?S.items.map(x=>({k:x.name,lb:x.label||'',p:v5Num(x.pct),amt:v5Num(x.amt)})):src.sectors.map(s=>({k:s.sector,p:v5Num(s.avg_change_pct),amt:!newer&&S&&td===ovIso(S.date)?v5Num((S.items.find(x=>x.name===s.sector)||{}).amt):null}));
+  const items=L.filter(x=>x.k&&x.k!=='其他').map(x=>{const s=by[x.k]||{},h=ht[x.k]||{},g=o=>o&&o.code&&v5Num(o.chg)!=null?o:null;return {...x,n:/^觀光/.test(x.k)?'觀光餐旅':/^電腦及/.test(x.k)?'電腦週邊':x.lb||secS(x.k),s,h:ht[x.k]||null,up:g(h.leader),dn:g(h.laggard)};}),tot=items.reduce((a,x)=>a+(x.amt||0),0);
   items.forEach(x=>{x.sh=x.amt!=null&&tot?x.amt/tot*100:v5Num(x.s.share);});
   return {items,off,live,date:off?ovIso(S.date):td,scope:off||T?'上市':xs.only?(xs.only==='TSE'?'上市':'上櫃'):'上市＋上櫃',basis:off?({official_index:'漲跌是證交所類股指數',cap_weighted:'漲跌以官方收盤、市值加權估算',avg:'漲跌是成分股平均'}[S.pct_basis]||''):'漲跌是成分股平均',time:live&&T?String(T.live_time||((rk.markets||{}).TSE||{}).live_time||'').slice(0,5):''};
 }

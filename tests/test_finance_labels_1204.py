@@ -214,8 +214,8 @@ def test_signal_mini_chart_tags_are_html_and_spaced():
 
 
 def test_watchlist_warn_uses_text_glyph():
-    """設計觀察員 #12：自選股警示框不用彩色表情符號，改文字樣式 ⚠（U+FE0E）。"""
-    assert "<b>⚠︎ 警示中（${it.length} 檔）</b>" in HTML
+    """設計觀察員 #12：自選股警示框不用彩色表情符號；12/28 起整站的圖示一律用文字或線條，連 ⚠ 也不用。"""
+    assert "<b>警示中（${it.length} 檔）</b>" in HTML
 
 
 def test_firstlook_p2_wording_1204():
