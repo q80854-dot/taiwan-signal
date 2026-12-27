@@ -1,3 +1,4 @@
+/*owner-only:start*/
 // ── 勝率模型實驗室（Phase 2，2026-11-04）：訓練/評估、多模型競賽、版本排行、決策解釋 ──
 function lmFmt(v,u){return v===null||v===undefined?'—':v+(u||'');}
 /* ★ 2026-12-22 研究欄位顯示（上一批後端新增的欄位）：缺值或欄位不存在一律「—」或不顯示該列，不補 0、不補假值 */
@@ -496,12 +497,14 @@ function adRenderLearning(d){
   setHtml('lr-find',d.findings.length?d.findings.map(x=>`<div class="chk"><span class="chk-i" style="color:${x.z>0?'var(--up)':'var(--down)'};border-color:currentColor">${x.z>0?'↑':'↓'}</span><div class="chk-b"><b>${escH(x.dim||'')}：${escH(x.label||'')}　<small style="font-weight:400;color:${x.level==='strong'?'var(--t1)':'var(--warn)'}">${x.level==='strong'?'較可靠（前後兩段時間一致）':'初步，需新樣本再驗證'}${x.consistent===false?'・前後兩段不一致':''}</small></b><span>觸及停利率 ${x.win_rate}%　平均 R ${x.avg_r}${x.avg_r_lo!=null?`（95% CI ${x.avg_r_lo}~${x.avg_r_hi}）`:''}　n=${x.n}${x.p!=null?`　p=${x.p}`:''}</span></div></div>`).join('')+'<div style="font-size:11px;color:var(--t3);margin-top:8px">統計顯著不代表因果。已用交易日叢集拔靴＋Benjamini-Hochberg 控制偽發現率，但「初步」的發現仍只是線索，要等後續新樣本再次驗證才可調整策略。</div>':`<div class="empty">${d.reliable?`還沒有任何分組達到「樣本 ≥ ${p.min_n} 且統計顯著」的標準`:`累積的交易日還不到 ${p.min_days} 天，不列結論`}——這是正常的，系統每天都在累積。請勿在此之前憑少數幾筆結果調整策略。</div>`);
   setHtml('lr-dims',d.dimensions.length?d.dimensions.map(dm=>`<div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>${dm.name}</span></div><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>分組</th><th>n</th><th>觸及停利率</th><th>停損率</th><th>平均 R</th><th></th></tr></thead><tbody>${dm.items.map(i=>`<tr style="${i.enough?'':'opacity:.55'}"><td><b style="color:var(--t1)">${escH(i.label||'')}</b></td><td>${i.n}</td><td><div style="display:flex;align-items:center;gap:6px;min-width:90px"><div style="flex:1;height:6px;background:var(--line2)"><i style="display:block;height:100%;width:${Math.min(100,i.win_rate)}%;background:var(--t1)"></i></div>${i.win_rate}%</div></td><td>${i.stop_rate}%</td><td>${f(i.avg_r)}</td><td style="white-space:nowrap;font-size:11px;color:var(--t3)">${i.enough?(i.level?((i.z>0?'顯著較佳':'顯著較差')+(i.level==='tent'?'（初步）':'')):''):'樣本不足'}</td></tr>`).join('')}</tbody></table></div></div>`).join(''):'<div class="panel card"><div class="panel-body"><div class="empty">已結算樣本還不夠分組。第一批候選要等到停損或停利觸及後才會出現，通常需要數個交易日。</div></div></div>');
 }
+/*owner-only:end*/
 async function fetchNewsWatch(){
   const g=_sessGen;
   try{const r=await fetch('/api/news/watch',{cache:'no-store'});if(!r.ok)throw 0;const d=await r.json();if(g!==_sessGen)return;_newsW={codes:d.codes||[],news:d.news||[],source_ok:d.source_ok};}
   catch(e){if(g!==_sessGen)return;if(!_newsW||_newsW.err)_newsW={codes:[],news:[],err:true};}
   renderMaterialNewsPage();
 }
+/*owner-only:start*/
 // 組合風險儀表板（站主；第三方 brief §4#3）：最壞同時停損、曝險、集中度、方向、情境壓力測試
 async function renderPortfolioRisk(){
   const box=document.getElementById('pos-risk');if(!box)return;
@@ -547,6 +550,7 @@ async function renderPortfolioRisk(){
     box.innerHTML=html; box.hidden=false;owT('pr-t');
   }catch(e){hide();}
 }
+/*owner-only:end*/
 // ===== 通知中心 =====
 let _events=[];
 function evLastSeen(){try{return localStorage.getItem('dashEvSeen')||'';}catch(e){return '';}}
@@ -641,6 +645,7 @@ function dbWarn(on){
     :'部分統計暫時無法更新，畫面上的數字可能不完整（不是真的為 0），稍後會自動恢復。';
   b.hidden=false;
 }
+/*owner-only:start*/
 let _forceScanBusy=false;
 async function forceScan(){
   /* 2026-12-02（Codex B4）：防連點；依伺服器回應判斷成功與否，不再一律當成功 */
@@ -652,3 +657,4 @@ async function forceScan(){
   catch(e){toast('連不上伺服器，掃描沒有啟動');}
   finally{setTimeout(()=>{_forceScanBusy=false;},3000);}
 }
+/*owner-only:end*/

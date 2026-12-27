@@ -1,3 +1,4 @@
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
 // 2026-12-25 v2 資料抓取監控（站主，系統工具頁）：/api/admin/crawler。只顯示伺服器給的事實，缺的顯示「—」，不補值；文字一律 escH。
 // 40a：共用小工具、讀取、總評、服務指標、需要你處理、學習與升級。40b：每份資料表格與 14 天格子、對帳、主機、即時動態。40c：細節抽屜與圖。
 const _CRW_ST={ok:'正常',late:'晚到',stale:'只拿到舊日期',empty:'尚未公布',blocked:'被站方驗證擋下',bad:'內容不對',error:'連線失敗',
@@ -142,3 +143,4 @@ document.addEventListener('click',async e=>{
     fetchCrawler(true);
   }catch(err){toast(String(err.message||'沒有存成功'));b.disabled=false;}
 });
+/*owner-only:end*/

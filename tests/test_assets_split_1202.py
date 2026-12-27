@@ -4,6 +4,7 @@ import re
 import pytest
 
 import assets
+import page_slim
 
 
 def test_split_keeps_order_and_content():
@@ -18,7 +19,7 @@ def test_split_keeps_order_and_content():
     blocks = assets._blocks(html)
     head_end = html.find("</head>")
     st = [b for b in blocks if b[0] == "style" and b[1] < head_end][1:]
-    assert files[css][0].decode() == "\n".join(html[b[2]:b[3]] for b in st)
+    assert files[css][0].decode() == page_slim.css("\n".join(html[b[2]:b[3]] for b in st))     # 12/28 起送出前去掉註解與縮排
     assert shell[:shell.find("</head>")].count("<style") == 1                # head 只剩最前面的小樣式
     # 主題初始化腳本、尾端小腳本都保留在殼裡且順序不變；12/28 起不再用外部圖表套件
     assert "chart.umd.js" not in shell and "chart.umd.js" not in files[js][0].decode()

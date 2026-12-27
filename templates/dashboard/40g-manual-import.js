@@ -1,3 +1,4 @@
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
 // 2026-12-27 手動匯入官方檔案 40g（站主決定 A5）：選檔 → 伺服器檢查並列出差異 → 站主確認才寫入。只給站主。
 let _miBuf=null;
 const _miN=v=>v==null?'—':Number(v).toLocaleString();
@@ -20,3 +21,4 @@ function miCancel(){_miBuf=null;_miSay('');}
 async function miApply(sha,b){if(!_miBuf||b.disabled)return;b.disabled=true;b.textContent='匯入中…';
   try{const j=await _miSend('?sha='+encodeURIComponent(sha));_miBuf=null;_miSay(`<p class="mi-ok">已匯入 ${escH(j.date)} ${escH(j.kind_zh)}：補上 ${_miN(j.added)}、更正 ${_miN(j.changed)}。${j.note?escH(j.note)+'。':''}</p>`);}
   catch(e){b.disabled=false;b.textContent='再試一次';toast(String(e.message||'沒有匯入'));}}
+/*owner-only:end*/

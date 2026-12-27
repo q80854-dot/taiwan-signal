@@ -1,3 +1,4 @@
+/*owner-only:start*/
 // ★ 新增：2026-09-29——使用者回報系統診斷頁「好幾個欄位顯示成[object Object]」。
 // 根因：/api/diagnostics 有幾個欄位本身就是巢狀物件（例如 ohlcv_cache、
 // macro_backfill、telegram subscribers 統計），前端原本直接把值塞進樣板字串
@@ -185,6 +186,7 @@ async function opsHealthWatch(btn){
   }catch(e){if(el)el.textContent='健檢執行失敗，請稍後再試。';}
   finally{if(btn){btn.disabled=false;btn.textContent=_t;}}
 }
+/*owner-only:end*/
 // ★ 新增：2026-09-29——重大訊息公告（真實 TWSE OpenAPI 資料，見 fundamentals.py
 // fetch_material_news_risk_map()）。後端有 6 小時記憶體快取，前端不需要跟
 // fetchState() 一樣每 30 秒重抓，改成頁面載入時抓一次＋每 10 分鐘刷新一次即可。
@@ -225,6 +227,7 @@ function renderMaterialNewsPage(){
   setEl('news-source-note','「留意」是標題出現風險用語的公告，例如下市、重大虧損、起訴。全市場風險公告只涵蓋上市公司（證交所公開資料）；自選股另含上櫃公司（櫃買中心）。每 10 到 15 分鐘更新。'+(_materialNewsOk===false?'本次抓取失敗，以下可能不是最新。':''));
 }
 
+/*owner-only:start*/
 let _btTicker=null;
 async function runBacktest(){
   const raw=document.getElementById('bt-ticker').value.trim();
@@ -306,6 +309,7 @@ async function runWalkForward(){
       <div style="font-size:10.5px;color:var(--t3);margin-top:8px">訓練期 ${d.train_bars} 根K棒、測試期 ${d.test_bars} 根K棒，逐期往前滾動。舊版結果：勝率含期末估值。</div>`;
   }catch(e){el.innerHTML=`<div class="empty">${esc2(e.message)}</div>`;}
 }
+/*owner-only:end*/
 
 // Render
 function renderAll(d){
@@ -329,6 +333,7 @@ function qnBadge(v,label){
 }
 
 
+/*owner-only:start*/
 // 系統工具頁：最上面先列「需要處理的事」（維運、資安、抓取三處合併），下面分區切換（一次只看一區）、
 // 區塊可收合、長說明收到「說明」按鈕裡。2026-12-26 先做手機版，12/28 起各種寬度都一樣。
 const _dgT={ops:0,sec:0,crw:0},_DG_N={ops:'維運',sec:'資安',crw:'抓取'};   // 0＝讀取中，null＝讀不到，陣列＝要處理的事
@@ -379,4 +384,4 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;
   const h=e.target.closest&&e.target.closest('#page-diag h3[role="button"]');
   if(h){e.preventDefault();const box=h.closest('.crw-box,.sec-box');_dgFoldSet(box,box.dataset.fold!=='1');}});
 dgNavInit();dgFoldInit();
-
+/*owner-only:end*/

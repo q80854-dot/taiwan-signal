@@ -926,6 +926,7 @@ function loginWall(){
   const lwFin=()=>w.querySelectorAll('.ld').forEach(e=>{if(e.textContent==='載入中…')e.textContent='未取得';});
   Promise.allSettled([pPulse,pSum]).then(lwFin);
 }
+/*owner-only:start*/
 async function loadMembersPage(){
   // 12/24：後台第二層密碼（ADMIN_AUTH_REQUIRED=1）開啟後 /api/admin/* 要先登入後台；原本 401 也顯示「需要站主身分登入」，
   // 站主會誤以為自己沒被認成站主。改成先走後台登入檢查（未登入就跳密碼視窗，登入後自動重新載入），並分開顯示 401／403／其他錯誤。
@@ -998,6 +999,7 @@ async function memberDelete(sub,label){
   const x=await r.json().catch(()=>({}));if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){toast(x.error||'操作失敗');return;}
   toast('已永久刪除');loadMembersPage();
 }
+/*owner-only:end*/
 /* 12/27：登出沒有確定完成時要講明，不可當成功。回 null＝完成；否則回伺服器說明 */
 async function outPost(u){
   try{const r=await fetch(u,{method:'POST',headers:TS_H});if(r.ok)return null;
@@ -1018,7 +1020,15 @@ function applyRoleUI(){
   document.documentElement.classList.toggle('is-owner',owner);
   window._ownerOnly=owner?[]:_OWN_PAGES;
   if(!owner&&_OWN_PAGES.includes(window._curPage))go('overview');
+  ownShell(owner);
   if(owner&&_me.login_enabled)fetch('/api/admin/feedback?status=open',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.counts)setEl('fb-open-badge',d.counts.open?String(d.counts.open):'');}).catch(()=>{});
+}
+/* 站主頁由伺服器決定要不要送。開頁當下讀不到身分時會拿到會員版：確認是站主後重新載入一次；5 分鐘內不重複，避免一直重載 */
+function ownShell(owner){
+  if(!owner||document.getElementById('page-diag'))return;
+  window._ownerOnly=_OWN_PAGES;
+  try{const t=+sessionStorage.getItem('ownShell')||0;if(Date.now()-t<3e5)return;sessionStorage.setItem('ownShell',String(Date.now()));}catch(e){return;}
+  location.reload();
 }
 async function memberBtn(){
   if(!_me.user&&_me._err){loadMe(true);return;}
@@ -1313,4 +1323,3 @@ async function mwAdd(code,name){
 }
 document.addEventListener('click',e=>{if(_mw.open&&!e.target.closest('.wl-search')&&!e.target.closest('#mw-res')&&_mw.data&&_mw.data.items.length){_mw.open=false;mwRenderRes();}});
 loadWatchlist();
-

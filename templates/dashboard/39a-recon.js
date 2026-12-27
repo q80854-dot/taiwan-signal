@@ -1,3 +1,4 @@
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
 // 2026-12-26 數字對照（站主唯讀 /api/admin/recon）：掃描場次、待結算、兩種 R 值各自算的是什麼、差在哪裡。
 const _rcN=v=>v==null?'—':Number(v).toLocaleString();
 const _rcR=v=>v==null?'—':(v>0?'+':'')+Number(v).toFixed(3)+' R';
@@ -42,3 +43,4 @@ function _rcDraw(){
     +`<h4>兩種 R 值差在哪裡</h4><p>「一次出場」是碰到第一個價位就全部賣出（研究用）；「分三批出場」和正式訊號相同。兩者的成本算法一樣，差距只來自出場方式。「影響」是這種結束方式讓全部平均差了多少。</p>`
     +_rcRsec(j.r_recent,`近 ${j.days} 天的訊號`)+_rcRsec(j.r_all,'全部訊號');
 }
+/*owner-only:end*/

@@ -1,3 +1,4 @@
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
 // 2026-12-25 v2 資料抓取監控 40c：單一資料的細節抽屜（三面健康、公布時間軸、來源排名、耗時、校驗、抓取紀錄）與診斷包樣本。
 function _crwPubChart(i){
   const S=(i.learn_samples||[]).filter(x=>Array.isArray(x)&&x.length===2),L=i.learned||{};
@@ -77,3 +78,4 @@ document.addEventListener('keydown',e=>{const dr=document.getElementById('crw-dr
     if(!f.length)return;const a=f[0],z=f[f.length-1];
     if(e.shiftKey&&(document.activeElement===a||document.activeElement.id==='crw-d-title')){e.preventDefault();z.focus();}
     else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus();}}});
+/*owner-only:end*/

@@ -1,6 +1,7 @@
     </div>
   </div>
 
+<!--owner-only:start（站主頁：伺服器只送給站主）-->
   <div class="page rs ow" id="page-diag">
     <div class="pad">
     <section id="dg-todo" aria-live="polite"></section>
@@ -8,7 +9,7 @@
     <div class="panel card" data-dg="ops" data-dgn="總覽"><div class="panel-head"><div class="bar"></div><span class="panel-title">維運中心</span>
       <button class="btn" style="margin-left:auto" onclick="fetchOps()">重新整理</button></div>
       <div class="panel-body"><div id="ops-sum" class="ops-sum" aria-live="polite">載入中…</div><div id="ops-grid" class="ops-grid"></div></div></div>
-    <!--owner-only:start（資安風控面板：伺服器只送給站主；資料由 /api/admin/security 提供，也只給站主）-->
+    <!--（資安風控面板：伺服器只送給站主；資料由 /api/admin/security 提供，也只給站主）-->
     <section class="panel card" id="sec-panel" data-dg="sec" data-dgn="資安" aria-labelledby="sec-title">
       <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="sec-title">資安風控</h2>
         <span class="sec-own">站主專用</span><span class="sec-at" id="sec-at"></span>
@@ -69,8 +70,7 @@
         </section>
       </div>
     </section>
-<!--owner-only:end-->
-    <!--owner-only:start（資料抓取監控：伺服器只送給站主；資料由 /api/admin/crawler 提供，也只給站主）-->
+    <!--（資料抓取監控：伺服器只送給站主；資料由 /api/admin/crawler 提供，也只給站主）-->
     <section class="panel card" id="crw-panel" data-dg="crw" data-dgn="抓取" aria-labelledby="crw-title">
       <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="crw-title">資料抓取監控</h2>
         <span class="crw-own">站主專用</span>
@@ -210,7 +210,6 @@
         <div class="crw-d-body" id="crw-d-body"></div>
       </div>
     </div>
-    <!--owner-only:end-->
     <div class="panel card" data-dg="tools" data-dgn="工具"><div class="panel-head"><div class="bar"></div><span class="panel-title">系統工具（站主維運）</span></div>
       <div class="panel-body">
         <div id="tools-status" class="mut" style="font-size:13px;line-height:1.9">載入中…</div>
@@ -262,6 +261,7 @@
     <p class="rs-no">停權的會員無法再登入，現有登入也會立刻失效。</p>
     </div>
   </div>
+<!--owner-only:end-->
 
 <footer class="nvf" id="statusbar" aria-label="系統狀態列">
   <span><i class="sb-dot" id="sb-dot"></i><b id="sb-mkt">—</b></span>

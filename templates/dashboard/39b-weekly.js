@@ -1,3 +1,4 @@
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
 // 2026-12-27 每週學習摘要與提案卡（站主，/api/learning/weekly）。按鈕只記下決定，不會改任何策略設定。
 var _wkLast=null;
 const _wkR=v=>v==null?'—':(v>0?'+':'')+Number(v).toFixed(3)+' R';
@@ -45,3 +46,4 @@ async function wkDecide(id,st,btn){
     c.status=j.status;c.decided_at=j.decided_at;_wkDraw();
   }catch(e){toast('沒有連上伺服器，請再按一次');}
   finally{btn.disabled=false;}}
+/*owner-only:end*/

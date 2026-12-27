@@ -1,0 +1,87 @@
+"""2026-12-28 會員不下載站主專用的程式；送出前去掉註解與縮排（page_slim.py）。"""
+import gzip
+import re
+import shutil
+import subprocess
+
+import pytest
+
+import assets
+import page_slim
+
+SRC = open(assets.SRC, encoding="utf-8").read()
+MEM = assets.strip_owner_only(SRC)
+TOP = re.compile(r"^(?:async\s+)?(?:function\s*\*?\s*|const |let |var |class )([A-Za-z_$][\w$]*)", re.M)
+# 會員版仍寫著名字、但只有站主頁或站主後台會走到的地方：換頁 go()、後台登入 adGate／adLock
+OWNER_ENTRY = {"_crwClear", "_secClear", "adminTool", "au9Load", "fetchAdminTools", "fetchDiag", "fetchLearning", "fetchOps", "h8Load", "hi9Draw",
+               "loadMembersPage", "loadNotifyPrefs", "renderPortfolioRisk", "rk9Load", "runBacktest", "s8Load"}
+
+
+def test_member_script_does_not_call_removed_functions():
+    gone = set(TOP.findall(SRC)) - set(TOP.findall(MEM))
+    assert len(gone) > 200
+    body = page_slim.js(max((MEM[b[2]:b[3]] for b in assets._blocks(MEM) if b[0] == "script"), key=len))
+    used = {w for w in set(re.findall(r"(?<![\w$.\-'\"])[A-Za-z_$][\w$]*(?![\w$\-])", body)) if w in gone}
+    assert used <= OWNER_ENTRY, used - OWNER_ENTRY
+
+
+def test_owner_marks_are_paired():
+    for a, z in (("<!--owner-only:start", "<!--owner-only:end-->"), ("/*owner-only:start", "/*owner-only:end*/")):
+        assert SRC.count(a) == SRC.count(z) > 0
+    assert "owner-only:" not in MEM and MEM.count("</head>") == 1
+    body = lambda h: re.sub(r"<script.*?</script>", "", h[h.find("<body"):], flags=re.S)
+    d = lambda h: body(h).count("<div") - body(h).count("</div>")
+    assert d(MEM) == d(SRC)                                             # 拿掉站主頁後版面標籤仍成對
+
+
+def test_member_page_weight():
+    """會員第一次打開要下載的量（gzip）：之後加東西超過就要先想清楚。"""
+    shell, files = assets.split(MEM)
+    n = len(gzip.compress(shell.encode())) + sum(len(gzip.compress(v[0], 6)) for v in files.values())
+    assert n < 530_000, n
+
+
+@pytest.mark.parametrize("src,want", [
+    ("a=1; // 註解\nb=2;", "a=1;\nb=2;\n"),
+    ("a/* x */b", "a b\n"),
+    ("return/* 換行\n */x", "return\nx\n"),
+    ("u='http://a//b';", "u='http://a//b';\n"),
+    ('s="/* 不是註解 */";', 's="/* 不是註解 */";\n'),
+    ("r=/[/*]\\/\\/x/g;y=a/b/c; // z", "r=/[/*]\\/\\/x/g;y=a/b/c;\n"),
+    ("if(a)/x\\/*/.test(b)", "if(a)/x\\/*/.test(b)\n"),
+    ("(a+b)/2/* 半 */", "(a+b)/2\n"),
+    ("t=`  // 保留 ${f({a:`/* ${1/* 去掉 */} */`})}\n   行首 `;", "t=`  // 保留 ${f({a:`/* ${1 } */`})}\n   行首 `;\n"),
+    ("x.return/2/3", "x.return/2/3\n"),
+    ("    a();\n\n\n    b();", "a();\nb();\n"),
+])
+def test_js_comments_only(src, want):
+    assert page_slim.js(src) == want
+
+
+@pytest.mark.parametrize("bad", ["a='沒有結束\n'", "a=`沒有結束", "/* 沒有結束", "f((1)"])
+def test_js_unsure_raises_and_page_falls_back(bad):
+    with pytest.raises(page_slim.Unsure):
+        page_slim.js(bad)
+    assert assets._slim("js", bad) == bad
+
+
+def test_css_comments_only():
+    s = 'a{b:url(data:image/svg+xml;utf8,/*x*/)}/* 說明 */\n  c::after{content:"/* 字 */"}\n'
+    assert page_slim.css(s) == 'a{b:url(data:image/svg+xml;utf8,/*x*/)}\nc::after{content:"/* 字 */"}\n'
+
+
+def test_switch_off_sends_original(monkeypatch):
+    monkeypatch.setenv("DASH_SLIM", "0")
+    assert assets._slim("js", "a // b") == "a // b"
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="需要 node")
+@pytest.mark.parametrize("html", [SRC, MEM], ids=["站主", "會員"])
+def test_sent_script_parses_and_has_no_notes(html, tmp_path):
+    files = assets.split(html)[1]
+    js = next(v[0] for k, v in files.items() if k.endswith(".js")).decode()
+    f = tmp_path / "x.js"
+    f.write_text(js, encoding="utf-8")
+    assert subprocess.run(["node", "--check", str(f)], capture_output=True).returncode == 0
+    assert "\n//" not in js and "稽核" not in js[:2000]
+    assert len(js) < len(html)

@@ -1,3 +1,4 @@
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
 // 2026-12-26 資料引擎（只記錄）40f：每份官方資料有沒有到齊、官方事後改了什麼、資料庫盤點、掃描時間花在哪。只給站主。
 const _ENG_ST={complete:['齊全','ok'],gaps:['有缺漏','warn'],partial:['不完整','fail'],provisional:['待隔天複查','empty'],collecting:['還在申報期','empty'],
   unverified:['還無法判定','unknown'],not_published:['官方還沒公布','empty'],error:['抓取失敗','fail']};
@@ -67,3 +68,4 @@ async function fetchEngine(){const el=document.getElementById('eng-body'),n=docu
       +`<details class="crw-more"><summary>掃描時間花在哪</summary>${_engProfile(d.profile,d.profile_enabled)}</details>`;
   }catch(e){el.innerHTML='<p class="crw-none">資料引擎紀錄暫時讀不到（網路或伺服器忙），請稍後按「重新整理」。</p>';}
   finally{if(typeof dgFoldInit==='function')dgFoldInit();}}
+/*owner-only:end*/

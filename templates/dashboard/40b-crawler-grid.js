@@ -1,3 +1,4 @@
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
 // 2026-12-25 v2 資料抓取監控 40b：每份資料表格（含近 14 天格子）、跨來源對帳、來源主機、即時動態。
 function _crwIssue(i){const h=(i.health||{}).st;return h==='warn'||h==='fail';}
 function _crwPass(i){return _crwF==='all'||(_crwF==='issue'&&_crwIssue(i))||(_crwF==='check'&&(i.check_status==='fail'||i.check_status==='warn'))
@@ -107,3 +108,4 @@ document.addEventListener('keydown',e=>{
   if(t&&(e.key==='ArrowRight'||e.key==='ArrowLeft')){const ks=['infl','ev','diag'];let i=ks.indexOf(t.id.replace('crw-t-',''));
     i=(i+(e.key==='ArrowRight'?1:2))%3;_crwTabSet(ks[i]);document.getElementById('crw-t-'+ks[i]).focus();}
 });
+/*owner-only:end*/
