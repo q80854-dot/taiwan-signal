@@ -74,6 +74,7 @@ python scripts/build_dashboard.py           # --check 只檢查是否一致
 | `freshness.py`、`health.py`、`data_quality.py` | 資料新鮮度、健檢、品質檢查 |
 | `members.py`、`admin_auth.py`、`protect.py` | 會員、站主登入（失敗鎖定）、存取保護 |
 | `op_confirm.py` | 重大操作本人確認（12/27）：`stepup.required` 做完就通知站主，回「不是我」凍結站主帳號、存證據（`op_evidence` 只能新增）、寄證據包。新的重大操作掛 `stepup.required` 就會一起通知；連結只能放在信與站主 Telegram，不可寫進網頁通知。說明見 `docs/ops/OWNER_CONFIRM.md` |
+| `op_trace.py`、`op_report.py` | 本人確認的來源線索、站主使用足跡（`op_trail`，只記路由與次數）、公開登記資料查詢（官方登記機構、RIPE NCC、Tor 出口名單）；證據包排版 |
 | `state_store.py` | Postgres 存取（meta、訊號、快照） |
 | `llm.py` | LLM 呼叫，Gemini 失敗依序換下一家（Groq、Anthropic，需金鑰） |
 | `shadow.py`、`challenger.py`、`learning_model.py` | 影子／挑戰者策略，只記錄、不影響正式訊號 |

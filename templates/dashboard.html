@@ -5452,6 +5452,7 @@ html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#p
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+<p><b>2026-12-27（證據包更完整）</b></p><p>按「不是我」之後寄給你的證據包，多了一份可以直接列印的報告：這次登入做過什麼、看過和改過哪些功能、和平常哪裡不同、每個 IP 的網路業者與主機名稱、是不是 Tor 出口，還有給警方調閱用的時間與編號。另附一封請對方網路業者保存紀錄的草稿，要不要寄由你決定。也修正台灣 IP 常查不到業者的問題。</p>
 <p><b>2026-12-27（重大操作本人確認）</b></p><p>停用或刪除會員、匯出資料、放寬防護、改通知設定、綁定驗證器這類重大操作一做完，系統會馬上寄信並用 Telegram 問你是不是本人；站主帳號的登入通知信也附上同一種連結。按「不是我」，系統會立刻停用站主帳號、登出所有裝置，把相關紀錄存成不能修改的證據，查詢來源網路的公開登記資料，再把壓縮檔寄給你。解除凍結要在 Render 設定 OWNER_UNFREEZE 後重新登入。寄信需要先設定 BACKUP_SMTP_USER 與 BACKUP_SMTP_PASS；另外可用 OWNER_SAFE_EMAIL 加一個備用信箱。「系統工具 → 資安 → 重大操作本人確認」可以寄一封測試信演練。</p>
 <p><b>2026-12-27（異常日 K 明細）</b></p><p>系統工具 → 抓取 → 官方原始資料把關 → 資料庫盤點，新增「看異常日 K 明細」。價格或成交量不合理的逐根列出；落在非交易日的依日期彙總，並標明是和前後交易日相同、沒有成交量，還是數字都不同。只列出來，不修改任何資料，要不要處理由你決定。</p>
           <p><b>2026-12-27（重大操作兩步驟驗證）</b></p>
@@ -16127,7 +16128,11 @@ async function _suPost(path,body){const r=await fetch('/api/admin/stepup/'+path,
   if(!r.ok)throw new Error(j.error||'沒有完成，請稍後再試');return j;}
 /* 任何 /api 回 403＋stepup_required：請站主驗證，通過後用同樣的內容重送一次；取消就照原樣回 403（各畫面自己顯示訊息） */
 (function(){const F=window.fetch.bind(window);
-  window.fetch=function(u,o){const g=_sessGen;return F(u,o).then(async r=>{
+  /* 站主做寫入操作時附上時區與螢幕大小：之後要查「是不是本人」時可以比對。會員不送 */
+  const env=()=>{try{return `tz=${Intl.DateTimeFormat().resolvedOptions().timeZone};scr=${screen.width}x${screen.height}x${window.devicePixelRatio||1};touch=${navigator.maxTouchPoints||0}`;}catch(e){return '';}};
+  window.fetch=function(u,o){const g=_sessGen;
+    if(o&&o.method&&o.method!=='GET'&&typeof u==='string'&&u.startsWith('/api/')&&document.documentElement.classList.contains('is-owner')&&!(o.headers instanceof Headers))o=Object.assign({},o,{headers:Object.assign({},o.headers,{'X-TS-Env':env()})});
+    return F(u,o).then(async r=>{
     if(r.status!==403||typeof u!=='string'||!u.startsWith('/api/')||u.startsWith('/api/admin/stepup/'))return r;
     const t=await r.text();let j=null;try{j=JSON.parse(t);}catch(e){}
     const back=x=>new Response(x,{status:403,headers:{'Content-Type':r.headers.get('Content-Type')||'application/json'}});
