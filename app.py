@@ -2855,26 +2855,30 @@ SURGE_RULE = {"min_volume_lots": 1000, "base_days": 5, "min_ratio": 2.0, "top": 
               "scope": "上市、上櫃股票各自排名，不含 ETF",
               "formula": "當日成交量 ÷ 前 5 個交易日平均成交量",
               "note": "只用官方收盤成交量；當日成交量要達 1,000 張、且為 5 日均量的 2 倍以上才列入"}
-_SURGE_BASE = {}              # 基期日期 → {代號: {日期: 張數}}；同一組基期只查一次資料庫
+_SURGE_BASE = {}              # 基期日期 → (寫入版本, 讀取時間, {代號: {日期: 張數}})
+_SURGE_TTL = 600              # 同一組基期最久沿用幾秒
 _SURGE_LOCK = threading.Lock()
 
 
 def _surge_base(days):
+    """前幾個交易日的官方成交量。那幾天的成交量有補檔或更正（store.ov_rev 變了）就重讀，不沿用舊值。"""
+    from state_store import store
     k = tuple(days)
     with _SURGE_LOCK:
-        if k not in _SURGE_BASE:
-            from state_store import store
-            by = {}
-            with store._conn() as conn:
-                for r in conn.execute(f"SELECT code,bar_date,lots FROM official_volume WHERE bar_date IN ({','.join('?' * len(k))})",
-                                      k).fetchall():
-                    by.setdefault(r["code"], {})[r["bar_date"]] = int(r["lots"])
-            while len(_SURGE_BASE) > 2:
-                _SURGE_BASE.pop(next(iter(_SURGE_BASE)))
-            if all(sum(1 for v in by.values() if d in v) >= 300 for d in k):
-                _SURGE_BASE[k] = by            # 每一天都有整批資料才留著；還沒補齊的下次再查
-            return by
-        return _SURGE_BASE[k]
+        rev = tuple(store.ov_rev.get(d, 0) for d in k)      # 先記版本再讀：讀的同時有人寫入，下次會重讀
+        hit = _SURGE_BASE.get(k)
+        if hit and hit[0] == rev and _time.time() - hit[1] < _SURGE_TTL:
+            return hit[2]
+        by = {}
+        with store._conn() as conn:
+            for r in conn.execute(f"SELECT code,bar_date,lots FROM official_volume WHERE bar_date IN ({','.join('?' * len(k))})",
+                                  k).fetchall():
+                by.setdefault(r["code"], {})[r["bar_date"]] = int(r["lots"])
+        _SURGE_BASE.pop(k, None)
+        while len(_SURGE_BASE) > 2:
+            _SURGE_BASE.pop(next(iter(_SURGE_BASE)))
+        _SURGE_BASE[k] = (rev, _time.time(), by)
+        return by
 
 
 def _rank_surge(L, date, phase):
@@ -2914,6 +2918,11 @@ def _rank_val_yi(u):
     if u.get("volume_unknown") or (u.get("volume_lots") is None and not u.get("trade_value")) or not u.get("close"):
         return None
     return round(_rk_value(u)[0] / 1e8, 2)
+
+
+def _rank_vol(u):
+    """法人排行用的成交量（張）：未知就留空，不寫成 0。"""
+    return None if u.get("volume_unknown") else u.get("volume_lots")
 
 
 def _rk_sector_tables(uni):
@@ -2989,7 +2998,7 @@ def _inst_rank_compute(flow, info=None):
                      "close": u.get("close"), "change_pct": u.get("change_pct"),
                      "backup": bool(u.get("live_source")), "backup_src": _BK_SRC.get(u.get("live_source")),
                      "foreign": fo, "trust": tr, "dealer": de, "total": to,
-                     "value_yi": _rank_val_yi(u), "volume_lots": u.get("volume_lots"), "pe": pe.get(code)})
+                     "value_yi": _rank_val_yi(u), "volume_lots": _rank_vol(u), "pe": pe.get(code)})
 
     def top(k, buy):
         L = [r for r in rows if r.get(k) is not None and (r[k] > 0 if buy else r[k] < 0)]
@@ -3056,7 +3065,7 @@ def _inst_cum_compute(n: int):
                      "change_pct": u.get("change_pct"), "backup": bool(u.get("live_source")),
                      "backup_src": _BK_SRC.get(u.get("live_source")),
                      "foreign": f, "trust": t, "dealer": a - f - t, "total": a, "n_days": int(r["n"]),
-                     "value_yi": _rank_val_yi(u), "volume_lots": u.get("volume_lots"), "pe": pe.get(r["code"])})
+                     "value_yi": _rank_val_yi(u), "volume_lots": _rank_vol(u), "pe": pe.get(r["code"])})
     from collections import Counter
     pd_ = Counter((px.get(r["code"]) or {}).get("quote_date") for r in rows if (px.get(r["code"]) or {}).get("quote_date"))
     out = {"days": n, "date": chain[0], "from": chain[-1], "px_date": pd_.most_common(1)[0][0] if pd_ else None, "pe_date": pe_dates["TSE"],

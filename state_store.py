@@ -1709,10 +1709,12 @@ class StateStore:
         except Exception as e:
             logger.warning(f"_ensure_ov: {e}")
 
-    def upsert_official_volumes(self, rows):
-        """rows: [(code, 'YYYY-MM-DD', lots)]"""
+    ov_rev: Dict[str, int] = {}           # 日期 → 官方成交量寫入次數（12/27）：讀的人用它判斷自己的快取是不是舊的
+
+    def upsert_official_volumes(self, rows) -> bool:
+        """rows: [(code, 'YYYY-MM-DD', lots)]。寫入成功回 True，失敗回 False（只記 log）。"""
         if not rows:
-            return
+            return True
         self._ensure_ov()
         try:
             now = datetime.now(timezone.utc).isoformat()
@@ -1724,8 +1726,12 @@ class StateStore:
             with self._conn() as conn:
                 for c, d, l in rows:
                     conn.execute(sql, (c, d, int(l), now))
+            for d in {r[1] for r in rows}:
+                self.ov_rev[d] = self.ov_rev.get(d, 0) + 1
+            return True
         except Exception as e:
             logger.warning(f"upsert_official_volumes: {e}")
+            return False
 
     _notice_ready = False
 

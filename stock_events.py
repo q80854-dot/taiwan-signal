@@ -93,9 +93,13 @@ def _watch(codes, today, m, miss):
 def _news(codes, today, m, miss):
     import material_news as mn
     from state_store import store
-    if not store.get_meta("material_news_last_poll"):
-        miss.append("重大訊息")                    # 從來沒有成功巡檢過：不能說沒有公告
+    poll = store.get_meta("material_news_last_poll")
+    if not poll:
+        miss.append("重大訊息")                    # 從來沒有巡檢過：不能說沒有公告
         return
+    ok = poll.get("ok") or {}
+    # 最近一次巡檢有市場沒抓到或沒存成：那個市場的股票標「讀不到」，已存的舊公告照列（各自帶日期）
+    miss += [("重大訊息", mk) for mk in ("上市", "上櫃") if ok.get(mk) is not True]
     mn.ensure_table()
     since = (datetime.strptime(today, "%Y-%m-%d") - timedelta(days=NEWS_DAYS)).strftime("%Y-%m-%d")
     cs = sorted(codes)
@@ -133,15 +137,20 @@ def _gap(e, today: str) -> int:
     return abs((d(e["date"]) - d(today)).days)
 
 
+_MARKET = {"TSE": "上市", "OTC": "上櫃", "上市": "上市", "上櫃": "上櫃"}
+
+
 def nearest(codes: Iterable[str]) -> Dict[str, Dict]:
     """{代號: {event: 最近一件或 None, events: 每類最多一件（近的在前）, unavailable: 這次讀不到的類別}}。
-    每件：{kind, label, date, end, text, days}；days＝距今天數（正＝未來、負＝已過、0＝今天或進行中，日期不明為 None）。"""
+    每件：{kind, label, date, end, text, days}；days＝距今天數（正＝未來、負＝已過、0＝今天或進行中，日期不明為 None）。
+    codes 可以是代號清單，或 {代號: 市場}；某類只有一個市場讀不到時，只標在那個市場的股票上（市場不明的一律標）。"""
+    mks = {str(c).strip().upper(): _MARKET.get(str(v or "").strip().upper()) for c, v in codes.items()} if isinstance(codes, dict) else {}
     cs = {str(c).strip().upper() for c in codes if c}
     if not cs:
         return {}
     today = _today()
     m: Dict[str, List[Dict]] = {}
-    miss: List[str] = []
+    miss: List = []                               # 類別名稱，或（類別名稱, 市場）
     for fn, nm in ((_watch, "處置／注意"), (_exdiv, "除權息"), (_news, "重大訊息"), (_revenue, "月營收期限")):
         try:
             fn(cs, today, m, miss)
@@ -160,5 +169,6 @@ def nearest(codes: Iterable[str]) -> Dict[str, Dict]:
             on = e["date"] and e.get("end") and e["date"] <= today <= e["end"]
             e["days"] = 0 if on else ((datetime.strptime(e["date"], "%Y-%m-%d") - datetime.strptime(today, "%Y-%m-%d")).days
                                       if e["date"] else None)
-        out[c] = {"event": L[0] if L else None, "events": L, "unavailable": list(miss)}
+        out[c] = {"event": L[0] if L else None, "events": L, "unavailable": list(dict.fromkeys(
+            x if isinstance(x, str) else x[0] for x in miss if isinstance(x, str) or mks.get(c) in (None, x[1])))}
     return out

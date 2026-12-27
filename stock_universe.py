@@ -1861,14 +1861,16 @@ def _persist_official_volumes(universe):
         by = {}
         for s in universe:
             d, m = s.get("quote_date"), s.get("market")
-            if d and m and s.get("volume_lots") is not None and _is_final_row(s) and quote_phase(s) == "close":
+            # 備援底表把「量未知」放成 0 並標 volume_unknown：不是官方的 0 張，不可存
+            if d and m and s.get("volume_lots") is not None and not s.get("volume_unknown") and _is_final_row(s) and quote_phase(s) == "close":
                 by.setdefault((m, d), []).append((s["code"], d, s["volume_lots"]))
         from state_store import store
         for k, rows in by.items():
             sig = (len(rows), sum(r[2] for r in rows))
             if _ov_persisted.get(k) == sig or len(rows) < 300:
                 continue
-            store.upsert_official_volumes(rows)
+            if store.upsert_official_volumes(rows) is False:
+                continue                       # 沒寫成功：不記成已存，下次再寫
             _ov_persisted[k] = sig
             logger.info(f"官方成交量已存檔：{k[0]} {k[1]} {len(rows)} 檔")
     except Exception as e:

@@ -220,12 +220,18 @@
 母體與漲跌家數相同，九段相加＝`covered`。收盤超過 ±10% 漲跌停價、或在「首五日無漲跌幅」名單的股票不算漲跌停。
 
 **比較欄位** `cmp`（`/api/market/breadth`、`/api/market/turnover`）：`prev` 是交易日曆上的前一個交易日，`avg` 是前 20 個交易日平均（不含當天）；
-缺任何一天就是 null，`have` 是往前連續有資料的天數。
+缺任何一天就是 null，`have` 是往前連續有資料的天數。交易日判斷只讀記憶體與資料庫裡的休市表（`data_fetcher.market_closed_cached`），不連外；
+無法確認某天是不是交易日時，那天以前的比較一律是 null。
 
-**期貨與 P/C 歷史**（`/api/taifex` 的 `history`、`d5`）：meta `taifex_hist` 的 `src="finmind"` 表示那一天由研究級來源補，會員端期貨三欄留空。
+**爆量榜的基期**讀 `official_volume`：備援行情的「成交量未知」（`volume_unknown`）不寫入；官方真的 0 張照寫。補檔或更正後，下一次計算就會重讀。
+
+**期貨與 P/C 歷史**（`/api/taifex` 的 `history`、`d5`）：meta `taifex_hist` 每一天的 `src`：`taifex` 期交所、`finmind` 由 FinMind 補；沒有 `src` 是 2026-12-27 之前存的，來源不明。
+會員版（`taifex.summary(official_only=True)`）只用 `src="taifex"` 的期貨數字：最新一日是 FinMind 補的，就改用期交所最近一天的大台等效淨額，
+並標 `stale`；五日變化的兩端都要是期交所的才算。P/C 比、選擇權、大額交易人來自期交所，照常顯示。
 
 **個股最近事件**（`stock_events.py`，`event`／`events`）：`kind` 為 `disposal` 處置、`exdiv` 除權息、`attention` 注意股、`news` 重大訊息、
 `revenue_due` 月營收法定申報期限（不是公司的公布日，官方彙總檔沒有逐家公布日）。`event` 為 null 且沒有「讀不到」清單才代表沒有事件。
+重大訊息最近一次巡檢若有市場失敗，那個市場的股票會列在「讀不到」，已存的舊公告照列。
 
 ## 個股研究 `/api/instruments/<代號>` 補充欄位（2026-12-27）
 
