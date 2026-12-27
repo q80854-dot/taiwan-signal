@@ -6037,6 +6037,7 @@ html[data-theme] body #content .r-tabs button{white-space:nowrap}
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+<p><b>2026-12-28（登入後第 2 批新設計：個股頁）</b></p><p>・打開個股先看到一張走勢圖：價格、除權息與股利公告、成交量、外資、投信、融資、月營收、每股盈餘排在同一條日期軸。游標移到哪天，左邊全部換成那天的數字，上方有一句話說明當天發生什麼。手機按住圖可以讀值，輕滑照常捲動；鍵盤用左右鍵。<br>・價格是官方原始價、沒有還原除權息，跨過除權息的期間漲跌會標「未還原」。官方日線剛開始累積，還沒有資料的列會寫原因，不補值。<br>・下面各段拿掉外框，也不再重複圖上已有的數字；手機每段先給一行重點，點開才看內容。K 線、指標、畫線在「K 線」分頁，筆記、提醒、比較都還在。<br>・同一個月的營收月增、同業本益比中位，全頁各只用一個來源；同業位置圖的「中位」字樣對準刻度。</p>
 <p><b>2026-12-28（登入後第 1 批新設計：外框與總覽）</b></p><p>・左側選單改成頂列：總覽、自選股、個股、市場、日曆、更多；手機在下方。原本每一頁都還在，網址與書籤照舊，站主工具在「更多」。<br>・選到的項目一律用標誌的金色角框標示；全站改成黑白底、方角，顏色留給漲跌。<br>・總覽重排：加權指數與走勢、上市與上櫃漲跌家數、類股熱力圖（面積是成交金額）、三大法人與外資期貨，再來是你的自選股、訊號與持倉。每一塊標自己的資料日，抓不到就寫未取得。<br>・新快捷鍵：/ 或 Ctrl+K 搜尋、1～5 換頁、? 看全部。<br>・中文字改用裝置內建黑體，不再下載中文字型檔，第一次打開比較快。</p>
 <p><b>2026-12-28（未登入頁文字重疊）</b></p><p>iPad 直式與較矮的螢幕，指數標籤會疊到登入說明的第二行。現在直式畫面的指數固定排在說明文字下面，任何高度都不會重疊；視窗再矮，下面的文字也不會擠在一起。另外加了自動檢查，之後每次改版都會用 21 種螢幕尺寸確認首屏文字沒有互相疊到。</p>
 <p><b>2026-12-28（未登入頁換成新設計）</b></p><p>打開網站的第一眼，改成一片由加權指數畫成的山：最前緣是 1999 年以來每天的收盤，越往後是越長期的平均，並標出三個重要低點的日期與點數，最右邊是最近一次官方收盤。下面的黑白交界是近 30 個交易日的真實收盤線。<br>・大盤 K 線、五次掃描時間、8 項檢查、風控規格、部位試算、隱私與常見問題都保留，重新排版；手機、平板、橫放與大螢幕分別調整。<br>・防詐提醒放在首屏。登入方式、同意視窗與資料內容不變。<br>・山的圖是事先算好的圖檔（每次只載一張，約 28～52 KB），不占用伺服器運算；歷史資料到 2026/12/24，不會每天重畫。</p>
@@ -11586,8 +11587,9 @@ function v5Render(el,d){
   const sesT=info.from_master?'官方日行情':info.no_trade_today?'尚無成交':info.no_trade_date?'無成交':info.live?'盤中':'收盤';
   const _lim=q.no_price_limit?'<span style="color:var(--t3)">無漲跌幅限制</span>':q.limit_up==null&&q.limit_down==null?'<span style="color:var(--t3)" title="交易所即時報價沒有提供漲跌停價">—</span>':`<span class="up">${v5F(q.limit_up,dg)}</span> / <span class="down">${v5F(q.limit_down,dg)}</span>`,
     _limD=q.date&&info.quote_date&&q.date!==info.quote_date&&(q.limit_up!=null||q.limit_down!=null)?`<small>（${v5E(String(q.date).slice(5).replace('-','/'))} 盤）</small>`:'';
-  /* 開高低收量在走勢圖左側已有，這裡只放圖上沒有的 */
-  _v5.stat=()=>stStatC({mt:`${v5Md(info.quote_date)} ${sesT}`,live:info.live,I:[['參考價',v5F(prev,dg),'漲跌的計算基準：前一交易日收盤；除權息日為交易所公告的除權息參考價'],['漲停／跌停'+_limD,_lim],[_tvO?'成交值':'成交值<small>（估算）</small>',_tvT,_tvO?'':'收盤價 × 成交張數 × 1000 估算，非官方成交金額'],
+  /* 開高低收量在走勢圖左側已有，這裡只放圖上沒有的；盤中（站主）走勢圖還停在前一天，才補今天的開高低 */
+  const _hl=v=>`<span class="${prev>0&&v!=null?v5C(v-prev):''}">${v5F(v,dg)}</span>`;
+  _v5.stat=()=>stStatC({mt:`${v5Md(info.quote_date)} ${sesT}`,live:info.live,I:[...(info.live?[['今天開／高／低',[OP,HI,LO].map(_hl).join(' / ')]]:[]),['參考價',v5F(prev,dg),'漲跌的計算基準：前一交易日收盤；除權息日為交易所公告的除權息參考價'],['漲停／跌停'+_limD,_lim],[_tvO?'成交值':'成交值<small>（估算）</small>',_tvT,_tvO?'':'收盤價 × 成交張數 × 1000 估算，非官方成交金額'],
     ...(_v5IsFund()?[]:[['本益比',`<span class="v5-hpe">${v5F(rsPe(),1)}</span>${rsPmed()!=null?` <small>同業中位 ${v5F(rsPmed(),1)}</small>`:''}`],['股價淨值比',v5F(val.pb,2)]]),['殖利率',v5Yld(val.yield_pct)],...(_own?[['掃描池',info.in_scan_universe?'在內':'未達門檻']]:[]),
     [_rgLab,`${v5F(lo52,dg)} – ${v5F(hi52,dg)}${pos!=null?`<span class="o-pos"><i style="left:${pos.toFixed(0)}%"></i></span>`:''}`,`K 線為${o.adjusted===false?'未還原價':'還原價（含除權息調整）'}；位置以同一份 K 線最新收盤計算`]]});
   el.innerHTML=`<div class="r-wrap st-wrap2">
@@ -12666,7 +12668,7 @@ function rsActs(info){const c=jsA(info.code),m=_me&&_me.user,nm="this.closest('.
   return `<div class="r-act" data-n="${v5E(info.name||'')}">${m?`<button class="btn r-al" aria-label="到價提醒" onclick="mwAlertOpen('${c}',${nm},${v5Num(info.close)??"''"})"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7M10 20h4"/></svg><span>到價提醒</span></button>`:''}<button class="btn r-mb" aria-label="更多" aria-expanded="false" onclick="rsMnu(this)"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
     <div class="r-mn" role="group" onclick="rsMnu(this,false)">${m?`<button class="btn" onclick="recOpen('${c}')">筆記</button>`:''}<button class="btn r-cmp" onclick="cpFrom('${c}')">比較</button><button class="btn r-share" onclick="instShare(${nm},'${c}')">分享</button></div></div>`;}
 /* ── 期間報酬 ── 和技術分頁「報酬表現」同一份計算；資料不夠長的期間留「—」 */
-function rsRetC(){const b=klvFull('d');if(b.length<2)return '';const r=rsRet(b);
+function rsRetC(){const b=klvFull('d');if(b.length<2)return '';const r=rsRet(b);if(r.rows.every(x=>x.a==null))return stNil('期間報酬','只有未還原股價，不計算報酬。');
   return `<section class="o-card o-c12 rs-rt" aria-label="期間報酬"><h2>期間報酬<small>${r.raw?'只有未還原股價，不計算報酬':'還原價'} · 截至 ${v5Md(r.end)}</small></h2>${r.rows.map(x=>`<div>${x.n}<b class="${x.a==null?'':v5C(+x.a.toFixed(1))}">${v5SP(x.a,1)}</b></div>`).join('')}</section>`;}
 /* ── 同業比較 ── 桌機可點欄位排序；手機改兩行式，不必左右滑 */
 const RS_PC=[['close','價格',p=>v5F(p.close)],['change_pct','漲跌幅',p=>v5SP(p.change_pct,2)],['pe','本益比',p=>v5F(p.pe,1)],['pb','淨值比',p=>v5F(p.pb,2)],['yield_pct','殖利率',p=>v5Yld(p.yield_pct).replace('（未配息）','<span class="rs-dk">（未配息）</span>')],['value_yi','成交值',p=>v5U(p.value_yi,1,'億')]];
@@ -12845,10 +12847,10 @@ function stRead(x,i){const D=x.dates[i],c=x.c[i],p=i?x.c[i-1]:null,E=x.ev[i]||[]
   const g=x.cp[i]!=null?x.cp[i]:q.date===D&&v5Num(q.change_pct)!=null?v5Num(q.change_pct):c==null||!p||cut?null:(c/p-1)*100,rs=g==null||ti==null?null:Math.round((g-ti)*100)/100;
   const B=v=>`<b>${v}</b>`,out=[];E.forEach(e=>out.push(e.kind==='announce'?`${e.date===D?'':stDt(e.date)+' '}公告股利`:v5E(stEvN(e)).replace(/ ([\d.,]+) 元/,' <b>$1</b> 元')));
   if(c==null)out.push('這天沒有官方收盤價');
-  else{out.push(`收 ${B(stP(c))}`);const a=g==null?null:Math.round(g*100)/100;if(a!=null)out.push(a?`${a>0?'漲':'跌'} <b class="${v5C(a)}">${v5F(Math.abs(a))}%</b>`:'平盤');else if(cut)out.push('參考價當天調整，不比漲跌');
+  else{out.push(`收 ${B(stP(c))}`);const a=g==null?null:Math.round(g*100)/100;if(a!=null)out.push(a?`${a>0?'漲':'跌'} <b class="${v5C(a)}">${v5FP(Math.abs(a))}</b>`:'平盤');else if(cut)out.push('參考價當天調整，不比漲跌');
     if(rs!=null)out.push(rs?`比大盤${rs>0?'多':'少'} ${B(v5F(Math.abs(rs)))} 個百分點`:'和大盤一樣');}
   const o2=[],w=i>=19?x.v.slice(i-19,i+1):[],av=w.length&&w.every(v=>v!=null)?stSum(w)/20:null;
-  if(av)o2.push(`成交量是 20 日均量的 ${B(v5F(x.v[i]/av*100,0)+'%')}`);
+  if(av)o2.push(`成交量是 20 日均量的 ${B(v5FP(x.v[i]/av*100,0))}`);
   const who=(a,n)=>{const v=x[a][i];if(v==null)return;let k=0,j=i;while(j>=0&&x[a][j]!=null&&Math.sign(x[a][j])===Math.sign(v)){k++;j--;}const more=j<0||x[a][j]==null;
     o2.push(v?`${n}${v>0?'買超':'賣超'} ${B(v5F(Math.abs(v),0))} 張${k>1?`，${more?'至少':''}連 ${B(k)} 天`:''}`:`${n}買賣超為 0`);};who('f','外資');who('t','投信');
   const day=`${D.slice(0,4)!==x.dates[x.T].slice(0,4)?D.slice(0,4)+'/':''}${stDt(D)}（${stWd(D)}）`;

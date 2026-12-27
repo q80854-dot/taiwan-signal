@@ -1,7 +1,7 @@
 """2026-12-28 個股頁「走勢」（templates/dashboard/35k、16d）：價格、事件、量、法人、融資、營收、每股盈餘共用同一條日期軸。
 用瀏覽器守住：各尺寸、各種缺資料情況的文字不重疊、不出界；讀取線走到哪天，畫面數字就是那天的資料；
 時間軸一檔只讀一次；手機輕滑照常捲動、按住才讀值；鍵盤可移動；K 線、筆記、提醒、比較入口還在。
-資料全部是虛構數字。需要 node＋playwright；沒有時略過。"""
+資料全部是虛構數字。檔名不以 test_ 開頭：由 tests/test_research_browser.py 匯入執行（已在瀏覽器工作的清單內）。"""
 import copy
 import datetime as dt
 import json
@@ -143,7 +143,7 @@ const { chromium } = require('playwright'), fs = require('fs');
 
 
 @pytest.fixture(scope="module")
-def m(server, tmp_path_factory):  # noqa: F811
+def st_m(server, tmp_path_factory):  # noqa: F811
     tl = _variants()
     f = tmp_path_factory.mktemp("st") / "fx.json"
     f.write_text(json.dumps({"tl": tl, "inst": _inst(tl["full"])}), encoding="utf-8")
@@ -152,16 +152,16 @@ def m(server, tmp_path_factory):  # noqa: F811
     return json.loads(r.stdout.strip().splitlines()[-1]), tl
 
 
-def test_text_never_overlaps_or_leaves_the_screen(m):
-    o, _ = m
+def test_text_never_overlaps_or_leaves_the_screen(st_m):
+    o, _ = st_m
     assert not o["errs"], o["errs"]
     bad = {k: (v["bad"], v["sw"]) for k, v in o["scan"].items() if v["bad"] or v["sw"] > 1}
     assert not bad, "\n".join(f"{k}: {v}" for k, v in bad.items())
     assert min(v["n"] for v in o["scan"].values()) > 15
 
 
-def test_reading_line_shows_exactly_that_day(m):
-    o, tl = m
+def test_reading_line_shows_exactly_that_day(st_m):
+    o, tl = st_m
     t = tl["full"]
     for r in o["read"]:
         i = r["i"]
@@ -180,13 +180,13 @@ def test_reading_line_shows_exactly_that_day(m):
     assert o["left"] == D[199] and o["right"] == D[201]
 
 
-def test_timeline_is_read_once_and_retries_while_loading(m):
-    o, _ = m
+def test_timeline_is_read_once_and_retries_while_loading(st_m):
+    o, _ = st_m
     assert o["calls"] == 1 and o["range"] == ["true", 1] and o["wait"] == ["ok", True]
 
 
-def test_missing_rows_say_why_instead_of_looking_broken(m):
-    t = m[0]["text"]
+def test_missing_rows_say_why_instead_of_looking_broken(st_m):
+    t = st_m[0]["text"]
     assert "官方收盤價自" in t["few 1280"] and "起有資料" in t["few 1280"] and "只有最新一期 27,570 張" in t["few 1280"]
     for w in ("這段期間沒有官方收盤價可畫", "目前沒有官方逐日資料", "目前沒有官方融資資料"):
         assert w in t["none 1280"]
@@ -196,23 +196,23 @@ def test_missing_rows_say_why_instead_of_looking_broken(m):
     assert "除息" in t["full 1280 news"] and "沒有股利公告或除權息紀錄" in t["none 1280 news"]
 
 
-def test_touch_scrolls_unless_held(m):
-    a, s1, s2 = m[0]["touch"]
+def test_touch_scrolls_unless_held(st_m):
+    a, s1, s2 = st_m[0]["touch"]
     assert s1[1] > a[1] + 60 and s1[0] == a[0]            # 輕滑：頁面有捲、讀值沒變
     assert s2[1] == s1[1] and s2[0] != s1[0]              # 按住再移：讀值改變、頁面不動
 
 
-def test_existing_tools_stay_reachable(m):
-    o, _ = m
+def test_existing_tools_stay_reachable(st_m):
+    o, _ = st_m
     for w in ("到價提醒", "筆記", "比較", "分享"):
         assert w in o["acts"]
     for w in ("技術線圖", "指標", "畫線", "設定"):
         assert w in o["tech"]
 
 
-def test_sections_below_the_chart_by_role(m):
+def test_sections_below_the_chart_by_role(st_m):
     """訊號、掃描池與國際行情來源只有站主看得到；沒有資料的段落只留一行。"""
-    w = m[0]["who"]
+    w = st_m[0]["who"]
     for x in ("掃描池", "本檔歷史訊號", "尚未觸發訊號", "VIX", "國際行情"):
         assert x not in w["member"]["t"] and x not in w["phone"]["t"] and x in w["owner"]["t"], x
     assert "近 180 天沒有訊號" in w["owner"]["t"]
@@ -220,22 +220,25 @@ def test_sections_below_the_chart_by_role(m):
         assert x in w["member"]["t"] and x in w["owner"]["t"], x
 
 
-def test_one_number_per_fact(m):
+def test_one_number_per_fact(st_m):
     """同一個月的月增、同業中位在整頁只有一個值；歷史表的舊值（+1.0%）不會出現在最新一期。"""
-    t = m[0]["who"]["member"]["t"]
+    t = st_m[0]["who"]["member"]["t"]
     assert "月增 −4.3%" in t and "月增 +1.0%" not in t
     assert "同業中位 24.6" in t and "中位 24.6" in t.replace("同業中位 24.6", "")
 
 
-def test_median_label_sits_on_its_tick(m):
+def test_median_label_sits_on_its_tick(st_m):
     for k in ("member", "phone"):
-        g = m[0]["who"][k]["mid"]
+        g = st_m[0]["who"][k]["mid"]
         assert len(g) == 2 and max(g) < 2, (k, g)
 
 
-def test_phone_sections_start_as_one_line(m):
-    w = m[0]["who"]
+def test_phone_sections_start_as_one_line(st_m):
+    w = st_m[0]["who"]
     f = w["phone"]["f"]
     assert len(f) >= 6 and not any(o for o, _ in f) and all(s.strip() for _, s in f)      # 都收合，而且都寫了一行重點
     assert w["phone"]["h"] < 2600 and not w["member"]["f"]
     assert "今年 1～11 月" not in w["phone"]["t"] and "股價淨值比" in w["open"]
+
+
+__all__ = ["st_m"] + [k for k in dir() if k.startswith("test_")]

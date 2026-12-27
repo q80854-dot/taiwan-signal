@@ -162,10 +162,10 @@ function stRead(x,i){const D=x.dates[i],c=x.c[i],p=i?x.c[i-1]:null,E=x.ev[i]||[]
   const g=x.cp[i]!=null?x.cp[i]:q.date===D&&v5Num(q.change_pct)!=null?v5Num(q.change_pct):c==null||!p||cut?null:(c/p-1)*100,rs=g==null||ti==null?null:Math.round((g-ti)*100)/100;
   const B=v=>`<b>${v}</b>`,out=[];E.forEach(e=>out.push(e.kind==='announce'?`${e.date===D?'':stDt(e.date)+' '}公告股利`:v5E(stEvN(e)).replace(/ ([\d.,]+) 元/,' <b>$1</b> 元')));
   if(c==null)out.push('這天沒有官方收盤價');
-  else{out.push(`收 ${B(stP(c))}`);const a=g==null?null:Math.round(g*100)/100;if(a!=null)out.push(a?`${a>0?'漲':'跌'} <b class="${v5C(a)}">${v5F(Math.abs(a))}%</b>`:'平盤');else if(cut)out.push('參考價當天調整，不比漲跌');
+  else{out.push(`收 ${B(stP(c))}`);const a=g==null?null:Math.round(g*100)/100;if(a!=null)out.push(a?`${a>0?'漲':'跌'} <b class="${v5C(a)}">${v5FP(Math.abs(a))}</b>`:'平盤');else if(cut)out.push('參考價當天調整，不比漲跌');
     if(rs!=null)out.push(rs?`比大盤${rs>0?'多':'少'} ${B(v5F(Math.abs(rs)))} 個百分點`:'和大盤一樣');}
   const o2=[],w=i>=19?x.v.slice(i-19,i+1):[],av=w.length&&w.every(v=>v!=null)?stSum(w)/20:null;
-  if(av)o2.push(`成交量是 20 日均量的 ${B(v5F(x.v[i]/av*100,0)+'%')}`);
+  if(av)o2.push(`成交量是 20 日均量的 ${B(v5FP(x.v[i]/av*100,0))}`);
   const who=(a,n)=>{const v=x[a][i];if(v==null)return;let k=0,j=i;while(j>=0&&x[a][j]!=null&&Math.sign(x[a][j])===Math.sign(v)){k++;j--;}const more=j<0||x[a][j]==null;
     o2.push(v?`${n}${v>0?'買超':'賣超'} ${B(v5F(Math.abs(v),0))} 張${k>1?`，${more?'至少':''}連 ${B(k)} 天`:''}`:`${n}買賣超為 0`);};who('f','外資');who('t','投信');
   const day=`${D.slice(0,4)!==x.dates[x.T].slice(0,4)?D.slice(0,4)+'/':''}${stDt(D)}（${stWd(D)}）`;
