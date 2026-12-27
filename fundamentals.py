@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from html.parser import HTMLParser
 from typing import Dict, List, Optional
 
+import block_cooldown
+
 logger = logging.getLogger(__name__)
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)", "Accept": "application/json"}   # 12/26：誠實標示身分，不偽裝瀏覽器
 
@@ -267,31 +269,33 @@ def _parse_mops_full(html_text: str) -> List[Dict]:
     return out
 
 
-_MOPS_BLOCK = {"until": 0.0}
-_MOPS_COOLDOWN = 6 * 3600
+_MOPS_BLOCK = {"until": 0.0, "since": None, "n": 0}
+_MOPS_BLOCK_META = "mops_block"
 
 
 def _mops_get(url: str):
     """公開資訊觀測站彙總表：誠實標示身分、正常驗證憑證、不跟隨轉址。
     ★ 12/26 站主核准移除偽裝瀏覽器（curl_cffi impersonate）與關閉憑證檢查。若觀測站回「因為安全性考量，
-    您所執行的頁面無法呈現」的安全頁，照實當成「被站方擋下」：6 小時內不再打（不換身分、不重試繞過），
+    您所執行的頁面無法呈現」的安全頁，照實當成「被站方擋下」：停 30 分鐘起、連續被擋逐次加長（不換身分、不重試繞過），
     月營收照舊以官方 OpenAPI 為主。回 None＝被擋或冷卻中。"""
-    now = time.time()
-    if now < _MOPS_BLOCK["until"]:
+    block_cooldown.load(_MOPS_BLOCK, _MOPS_BLOCK_META)
+    if time.time() < _MOPS_BLOCK["until"]:
         return None
     hdr = {"User-Agent": HEADERS["User-Agent"], "Accept": "text/html,*/*;q=0.5"}
     r = requests.get(url, headers=hdr, timeout=20, allow_redirects=False)
     head = r.content[:3000].decode("utf-8", "ignore")
     if r.status_code in (302, 303, 307, 403, 429) or "FOR SECURITY REASONS" in head or "因為安全性考量" in head:
-        _MOPS_BLOCK["until"] = now + _MOPS_COOLDOWN
-        logger.warning(f"公開資訊觀測站回安全頁或拒絕（HTTP {r.status_code}），6 小時內不再試；月營收以官方 OpenAPI 為準")
+        wait = block_cooldown.label(block_cooldown.hit(_MOPS_BLOCK, _MOPS_BLOCK_META))
+        logger.warning(f"公開資訊觀測站回安全頁或拒絕（HTTP {r.status_code}），{wait}後再試；月營收以官方 OpenAPI 為準")
         try:
             from crawler import ledger
             ledger.diagnose("monthly_revenue", "mops", "blocked", sample=r.content[:2048], code=r.status_code,
-                            ctype=r.headers.get("Content-Type"), detail="觀測站安全頁（不偽裝、不繞過，冷卻 6 小時）")
+                            ctype=r.headers.get("Content-Type"), detail=f"觀測站安全頁（不偽裝、不繞過，{wait}後再試）")
         except Exception:
             pass
         return None
+    if r.status_code == 200:
+        block_cooldown.clear(_MOPS_BLOCK, _MOPS_BLOCK_META)
     return r
 
 
@@ -468,7 +472,7 @@ def revenue_status(code: str = "") -> Dict:
 # 資料來源，不是未授權爬蟲。本專案的 WebFetch 工具本身的 robots.txt 政策
 # 擋掉了直接讀取，但這是 WebFetch 工具自己的限制，不代表 TWSE 伺服器拒絕
 # 存取。★ 12/26 起改用 _mops_get()：誠實標示身分、正常驗證憑證；觀測站若回安全頁就照實當成被擋、
-# 冷卻 6 小時，不偽裝瀏覽器、不繞過（原本用 curl_cffi 偽裝瀏覽器 TLS 指紋，站主核准移除）。
+# 停 30 分鐘起、連續被擋逐次加長（最長 6 小時；12/27 站主決定 A4），不偽裝瀏覽器、不繞過（原本用 curl_cffi 偽裝瀏覽器 TLS 指紋，站主核准移除）。
 # ★ 修正：2026-09-25——部署後實測回填15個月×2個市場全部回傳HTTP 404
 # （production log 全部命中，不是「部分月份尚未公告」那種零星404，是
 # 100%命中，代表網址本身就錯）。用WebFetch直接測試 mops.twse.com.tw

@@ -6,6 +6,7 @@
 兩者都先把原值存進 meta 再寫入；存不進去就不改。官方沒有的列不刪除。
 """
 import logging
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
@@ -17,6 +18,7 @@ FIX_KEY = "inst_fix_1227"
 GAP_DAY = "2026-11-11"
 RECHECK_KEY = "inst_recheck"
 RECHECK_KEEP = 40                       # 保留幾個交易日的更正明細
+_lock = threading.RLock()               # 隔日核對與手動匯入排隊：原值紀錄是「整份讀出、改、整份寫回」，並行會互相蓋掉
 
 
 def _vals(row: Dict) -> List[int]:
@@ -126,29 +128,51 @@ def recheck(store, day: Optional[str] = None) -> Optional[Dict]:
     if got != "ok" or len(off or {}) < df._INST_MEMO_MIN or getattr(df._inst_tls, "date", None) != ymd:
         logger.warning(f"法人隔日核對 {day}：官方資料取不到或不完整（{got}、{len(off or {})} 筆），這次不改")
         return {"day": day, "ok": False}
-    mine = store.get_inst_day(day)
-    if mine is None:
-        return {"day": day, "ok": False}
-    # 已有的列只改三個數字，名稱沿用原本的（還原依據只存數字）
-    diff = {c: dict(r, name=(mine.get(c) or {}).get("name") or r.get("name")) for c, r in off.items()
+    r = reconcile(store, day, off, RECHECK_KEY)
+    if r["ok"]:
+        logger.info(f"法人隔日核對 {day}：官方 {len(off)} 檔，更正 {r['changed']} 檔、補上 {r['added']} 檔")
+    return r
+
+
+def compare(mine: Dict[str, Dict], off: Dict[str, Dict]) -> Dict[str, Dict]:
+    """資料庫和官方不同（或缺）的列。已有的列只改三個數字，名稱沿用原本的（還原依據只存數字）。"""
+    return {c: dict(r, name=(mine.get(c) or {}).get("name") or r.get("name")) for c, r in off.items()
             if c not in mine or _vals(mine[c]) != _vals(r)}
-    rows = dict((log.get(day) or {}).get("rows") or {})        # 上次做到一半：保留第一次記下的原值
+
+
+def reconcile(store, day: str, off: Dict[str, Dict], key: str, source: str = "twse_t86", **extra) -> Dict:
+    with _lock:
+        return _reconcile(store, day, off, key, source, extra)
+
+
+def _reconcile(store, day: str, off: Dict[str, Dict], key: str, source: str, extra: Dict) -> Dict:
+    """以官方那一天的完整報表更新資料庫：先把原值存進 meta `key`，再只寫不同的列；官方沒有的列不刪。"""
+    import data_fetcher as df
+    ymd = day.replace("-", "")
+    st, log = store.read_meta(key)
+    mine = store.get_inst_day(day)
+    if st == "error" or mine is None:
+        return {"day": day, "ok": False}
+    log = dict(log or {})
+    diff = compare(mine, off)
+    rows = dict((log.get(day) or {}).get("rows") or {})        # 上次做到一半或同一天再做一次：保留第一次記下的原值
     for c, r in diff.items():
         rows[c] = [rows[c][0] if c in rows else (_vals(mine[c]) if c in mine else None), _vals(r)]
     log[day] = {"at": _now(), "done": not diff, "official": len(off), "added": sum(1 for v in rows.values() if v[0] is None),
-                "changed": sum(1 for v in rows.values() if v[0] is not None), "rows": rows}
-    log = {k: log[k] for k in sorted(log)[-RECHECK_KEEP:]}
-    if not store.set_meta(RECHECK_KEY, log):                   # 先存原值；存不進去就不改
+                "changed": sum(1 for v in rows.values() if v[0] is not None), "rows": rows, **extra}
+    # 依「處理時間」保留最近 40 天；這次處理的日子一定留著（手動匯入可能是很早以前的日子，依日期裁會先丟掉它的原值）
+    keep = sorted((k for k in log if k != day), key=lambda k: str((log[k] or {}).get("at") or ""))[-(RECHECK_KEEP - 1):]
+    log = {k: log[k] for k in sorted(keep + [day])}
+    if not store.set_meta(key, log):                           # 先存原值；存不進去就不改
         raise RuntimeError("原值存檔失敗，沒有修改任何資料")
     if diff:
         if store.upsert_inst_daily(day, diff) != len(diff):
             raise RuntimeError(f"{day} 寫入失敗，資料維持原狀")
         log[day]["done"] = True                                # 沒存成功的話下一次會再核對，原值已在紀錄裡
-        store.set_meta(RECHECK_KEY, log)
-        store.set_meta(f"inst_source:{day}", {"source": "twse_t86", "n": len(off), "at": time.time()})
+        store.set_meta(key, log)
+        store.set_meta(f"inst_source:{day}", {"source": source, "n": len(off), "at": time.time()})
     if rows:
         if ymd in df._inst_day_memo:                           # 掃描與網頁改用修訂後的數字，不沿用昨天傍晚記住的
             df._inst_memo_put(ymd, off)
         df._cache_clear("inst_today")
-    logger.info(f"法人隔日核對 {day}：官方 {len(off)} 檔，更正 {log[day]['changed']} 檔、補上 {log[day]['added']} 檔")
     return {"day": day, "ok": True, "changed": log[day]["changed"], "added": log[day]["added"]}

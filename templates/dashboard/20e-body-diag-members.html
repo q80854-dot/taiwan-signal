@@ -112,6 +112,17 @@
             每日紀錄從 12/25 開始累積，之前的日子顯示空格，不補值。</p>
         </section>
 
+        <section class="crw-box" id="mi-box" data-fold0 aria-labelledby="mi-h">
+          <header><h3 id="mi-h">手動匯入官方檔案</h3><span class="crw-sub">自動抓取一直失敗時才需要</span></header>
+          <p class="crw-help">用你的瀏覽器到官方網站下載 CSV，再選檔匯入。系統先檢查日期、欄位與筆數，列出和目前資料的差異，你按確認才寫入；原本的數字會先存下來。</p>
+          <ul class="mi-src">
+            <li><b>三大法人買賣超日報</b>　<a href="https://www.twse.com.tw/zh/trading/foreign/t86.html" target="_blank" rel="noopener">證交所網頁</a>：分類選「全部（不含權證、牛熊證、可展延牛熊證）」，按「CSV 下載」。</li>
+            <li><b>期貨三大法人（區分各期貨契約）</b>　<a href="https://www.taifex.com.tw/cht/3/futContractsDate" target="_blank" rel="noopener">期交所網頁</a>：選日期、契約留「全部」，按「下載」。</li>
+          </ul>
+          <label class="btn mi-pick" for="mi-file">選擇檔案</label><input type="file" id="mi-file" accept=".csv,text/csv" onchange="miPick(this)">
+          <div id="mi-out" aria-live="polite"></div>
+        </section>
+
         <section class="crw-box" id="eng-box" data-fold0 aria-labelledby="eng-h">
           <header><h3 id="eng-h">官方原始資料把關</h3><span class="crw-sub" id="eng-n"></span></header>
           <p class="crw-help">每天把官方原始檔原樣保存，逐檔核對該有的有沒有到、缺的是停牌還是真的漏掉，隔天早上再核對一次官方有沒有改。

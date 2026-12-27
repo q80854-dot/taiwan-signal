@@ -70,12 +70,12 @@ def test_mops_security_page_is_blocked_not_bypassed(monkeypatch):
 
     calls = []
     monkeypatch.setattr(F.requests, "get", lambda *a, **k: calls.append(k) or _R())
-    F._MOPS_BLOCK["until"] = 0.0
+    F._MOPS_BLOCK.update(until=0.0, since=None, n=0, loaded=True)
     assert F._mops_get("https://mopsov.twse.com.tw/x") is None
     assert calls[0]["allow_redirects"] is False and calls[0]["headers"]["User-Agent"] == UA
     assert F._mops_get("https://mopsov.twse.com.tw/y") is None and len(calls) == 1, "冷卻中不再打"
     assert F._fetch_mops_period("11511") == {}
-    F._MOPS_BLOCK["until"] = 0.0
+    F.block_cooldown.clear(F._MOPS_BLOCK, F._MOPS_BLOCK_META)
 
 
 def test_tpex_monthly_revenue_retries_honestly(monkeypatch):
