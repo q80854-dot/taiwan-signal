@@ -217,10 +217,10 @@ function klStats(){
   setHtml('kl-stat',`<span>區間最高 <b>${hi.toFixed(2)}</b>（${hiD.slice(5)}）</span><span>區間最低 <b>${lo.toFixed(2)}</b>（${loD.slice(5)}）</span><span>52週高 <b>${h52.toFixed(2)}</b></span><span>52週低 <b>${l52.toFixed(2)}</b></span><span>目前在 52 週區間的 <b>${pos.toFixed(0)}%</b> 位置</span><span>距52週高 <b style="color:var(--down)">${((last/h52-1)*100).toFixed(1)}%</b></span>`);
   const info=d.info||{},q=(d.data_sources||{}).quote_and_sector||{},lastD=s.dates[y],ql=(d.ohlcv_long&&d.ohlcv_long.quality)||{};
   const warns=[];
-  if(info.quote_date&&lastD<info.quote_date)warns.push(`⚠ K 線最後一根是 ${lastD}，比官方行情日 ${info.quote_date} 舊，Yahoo 尚未更新`);
+  if(info.quote_date&&lastD<info.quote_date)warns.push(`K 線最後一根是 ${lastD}，比官方行情日 ${info.quote_date} 舊，Yahoo 尚未更新`);
   if(info.quote_date&&lastD===info.quote_date&&info.close&&Math.abs(last/info.close-1)>0.005)warns.push(`官方收盤 ${info.close}、K 線還原收盤 ${last.toFixed(2)}：差異來自除權息還原，屬正常`);
   if(info._kline_newer)warns.push(`K 線已有 ${lastD} 收盤（Yahoo 還原價），上方官方行情仍停在 ${info.quote_date}，官方更新後會自動顯示`);
-  if(ql.bad_ohlc)warns.push(`⚠ 有 ${ql.bad_ohlc} 根 K 棒開高低收不合邏輯`);
+  if(ql.bad_ohlc)warns.push(`有 ${ql.bad_ohlc} 根 K 棒開高低收不合邏輯`);
   setHtml('kl-foot',`資料：${ql.source||'Yahoo 還原價'}；共 ${n} 根日K（${s.dates[0]} ～ ${lastD}），成交量單位為張；${(()=>{const f=s.vol_official||[];const k=f.reduce((a,b)=>a+b,0);return k?`其中 ${k} 日為證交所/櫃買官方成交量（逐日累積中），其餘為 Yahoo 估計值（約為官方的 85～104%）`:'目前為 Yahoo 估計值（約為官方的 85～104%，官方逐日量累積中）';})()}。指標由系統依同一公式計算<span class="own-only">；抽樣與官方逐日對照見「資料稽核」</span>。${warns.length?'<div style="margin-top:4px;color:var(--warn)">'+warns.join('<br>')+'</div>':''}`);
 }
 function klDraw(){

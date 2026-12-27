@@ -14,6 +14,8 @@ from tests.test_ui_audit_1220_browser import server  # noqa: F401  （共用同�
 
 pytest.register_assert_rewrite("tests.frame_overview_1228")   # 外框與總覽的瀏覽器測試放在另一檔，由這裡收進瀏覽器工作（不必改 CI 設定）
 from tests.frame_overview_1228 import *  # noqa: E402,F401,F403
+pytest.register_assert_rewrite("tests.market_pages_1228")   # 市場各頁與自選股，同樣做法
+from tests.market_pages_1228 import *  # noqa: E402,F401,F403
 
 pytestmark = pytest.mark.skipif(not _have_playwright(), reason="需要 node＋playwright")
 

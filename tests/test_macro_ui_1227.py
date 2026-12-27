@@ -50,10 +50,14 @@ def test_cards_show_value_change_period():
         assert h.startswith('<button type="button"') and "aria-label=" in h and not re.search(r'class="(up|down)"', h)      # 不套漲跌色
 
 
-def test_missing_value_keeps_the_card():
+def test_missing_values_become_one_line_instead_of_a_row_of_dashes():
+    """12/28：沒取得的指標合成一行說明（八個名字都在），有資料的照樣畫卡。"""
+    names = ("聯準會利率", "美國 10 年期殖利率", "美國通膨", "美國失業率", "台灣央行利率", "台灣通膨", "台灣失業率", "台灣景氣燈號")
     h = _js("macCards()", {"series": {"tw_cpi_yoy": _e(value=None, prev=None, period=None, spark=[])}})
-    assert h.count('class="mac-c"') == 8 and h.count("尚未取得") >= 8 and "NaN" not in h and "undefined" not in h
-    assert "總經資料這次沒有載入" in _js("macCards()", None) and _js("macCards()", None).count('class="mac-c"') == 8
+    assert h.count('class="mac-c"') == 0 and h.count("尚未取得") == 1 and all(n in h for n in names) and "NaN" not in h and "undefined" not in h
+    one = _js("macCards()", {"series": {"tw_cpi_yoy": _e()}})
+    assert one.count('class="mac-c"') == 1 and "台灣失業率" in one and one.count("尚未取得") == 1
+    assert "總經資料這次沒有載入" in _js("macCards()", None)
 
 
 def test_cbc_rate_not_confirmed_shows_dash():

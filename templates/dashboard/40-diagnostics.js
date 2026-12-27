@@ -143,7 +143,7 @@ async function opsBackupVerify(btn){
     if(d.recorded===false)toast('這次驗證結果沒有存進資料庫，維運中心看不到這次結果');
     if(!d.ok){if(el)el.innerHTML='<span style="color:var(--down)">備份還原驗證失敗：'+escH(d.error||'')+'</span>';return;}
     const ok=d.match;
-    if(el)el.innerHTML='<b>備份還原驗證</b>：'+(ok?'<span style="color:var(--up)">✓ 可還原、筆數一致</span>':'<span style="color:var(--down)">⚠️ 筆數不一致，請檢查</span>')
+    if(el)el.innerHTML='<b>備份還原驗證</b>：'+(ok?'<span style="color:var(--up)">✓ 可還原、筆數一致</span>':'<span style="color:var(--down)">筆數不一致，請檢查</span>')
       +`　資料庫 ${d.rows_db} 筆／CSV ${d.rows_csv} 筆／還原 ${d.rows_restored} 筆・${d.columns} 欄・${(d.size_bytes/1024).toFixed(0)} KB`;
   }catch(e){if(el)el.textContent='備份還原驗證失敗，請稍後再試。';}
   finally{if(btn){btn.disabled=false;btn.textContent=_t;}}
@@ -219,7 +219,7 @@ const newsMd=d=>{const m=String(d||'').match(/^(?:\d{3,4})[\/-]?(\d{2})[\/-]?(\d
 function renderMaterialNewsPage(){
   const note=document.getElementById('news-source-note');
   if(note)note.textContent='資料來源：證交所公開資料（上市公司重大訊息，只列近期公告）。上櫃公司的公告（櫃買中心）會出現在自選股頁，只列你清單裡的股票。'+
-    (_materialNewsOk===false?'　⚠ 本次抓取失敗，以下可能非最新':_materialNewsOk===true?'　✓ 本次抓取正常':'');
+    (_materialNewsOk===false?'　本次抓取失敗，以下可能非最新':_materialNewsOk===true?'　✓ 本次抓取正常':'');
   const box=document.getElementById('news-list');if(!box)return;
   const mine=new Set((getWatchlist()||[]).map(w=>String(w.code||w.ticker||'').split('.')[0])),f=window._newsF==='mine'?'mine':'all';
   const rows=f==='mine'?_materialNews.filter(n=>mine.has(String(n.code))):_materialNews;

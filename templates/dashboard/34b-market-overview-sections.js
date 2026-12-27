@@ -69,8 +69,8 @@ function k6fCard(){return `<section class="o-card o-c12"><div class="o-cb" style
 window._moTo=null;let _moToT=0;
 function moGo(id){window._moTo=id;_moToT=0;if(window._curPage!=='marketoverview')go('marketoverview');moToRun();}
 function moToRun(){const id=window._moTo;if(!id)return;if(window._curPage!=='marketoverview'){window._moTo=null;return;}
-  const e=document.getElementById(id);if(!e)return;if(!_moToT)_moToT=Date.now();if(Date.now()-_moToT>2500){window._moTo=null;return;}
+  const e=document.getElementById(id);if(!e)return;if(e.tagName==='DETAILS')e.open=true;if(!_moToT)_moToT=Date.now();if(Date.now()-_moToT>2500){window._moTo=null;return;}
   e.scrollIntoView({block:'start'});}
 ['wheel','touchmove','keydown'].forEach(k=>window.addEventListener(k,()=>{window._moTo=null;},{passive:true}));
 /* 總覽點類股：到類股段落並展開那一類 */
-function moSec(n){_x6.secSel=n;if(_x6.sect==='inst')_x6.sect='map';moGo('mo-sector');}
+function moSec(n){_x6.secSel=n;if(_x6.sect==='inst')_x6.sect='pct';moGo('mo-sector');}

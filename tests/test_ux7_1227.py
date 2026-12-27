@@ -56,9 +56,9 @@ def test_member_pages_have_no_empty_signal_slots():
     r = dashboard_part("35b-")
     assert "訊號紀錄不對會員公開" not in r
     w = dashboard_part("37-")
-    assert "sTh=_ow?'<th>訊號</th>':''" in w and "(_ow?1:0)" in w
+    assert "訊號</th>" not in w and "'訊號'" not in w and "${r.signal?`<span class=\"sig-badge" in w     # 12/28：不再有訊號欄；標籤只在後端有給（站主）時才出現
     s = dashboard_part("41-")
-    assert "classList.contains('is-owner')?`<span>有效訊號" in s
+    assert "sig=document.documentElement.classList.contains('is-owner')?items.filter(r=>r.signal).length:0" in s and "${sig?b('sig',`有效訊號" in s   # 會員一律 0，不出現這顆
 
 
 def test_calendar_opens_next_week_on_weekend():

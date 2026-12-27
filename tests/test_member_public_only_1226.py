@@ -164,7 +164,7 @@ def test_frontend_shows_note_instead_of_gaps():
     mk = dashboard_part("34-radar-market.js")
     assert "if(ro||!live(k))return x6Mini(" in mk and "x=m&&!roOnly(w)?m6IxRow(w,k):null" in mk   # 指數小卡、主圖：會員不出現國際指數
     assert "j.restricted||j.research_only===true" in mk          # 「僅供站主」不算讀取失敗，不進失敗提示
-    assert "roOnly(W)?[]:[['費城半導體'" in mk and "roOnly(W)?v5Card('o-c12','國際市場','',roNoteHTML(" in mk
+    assert "roOnly(W)?[]:[['費城半導體'" in mk and "own=!roOnly(w)" in mk and "!own?''" in mk and "mem?no:x6Get('/api/world'" in mk   # 12/28：會員這一頁沒有國際段落，也不發那個請求
     assert "roHas(mo,'vix')?[]:[[" in mk and "波動一項的資料僅供站主研究，不計入" in mk
     th = dashboard_part("42-today-history.js")
     assert "/api/world" not in th and "roHas(mo,'vix')?''" in th     # 12/28：總覽隱藏區塊的國際行情已移除，不再抓

@@ -61,7 +61,10 @@ def _fix():
     bad["sources"][1].update(status="stale", note="這次沒有更新，沿用 12/24 17:52 的資料")
     bad["sources"][2].update(status="missing", note="還沒有取得資料")
     pts = [{"period": (dt.date(2024, 12, 1) + dt.timedelta(days=31 * i)).strftime("%Y-%m"), "value": 30 + i % 9, "released_at": None} for i in range(24)]
-    return {"std": feed(), "none": feed(ev=pub), "bad": bad, "nomine": feed(ev=pub, mine_unavailable=True), "sat": feed(now="2027-01-02T10:00:00+08:00"),
+    # 剛上線：官方名單都還沒抓到，只有本機規則推算的事件（台股休市、申報截止）
+    first = feed(ev=[e for e in events() if e["cat"] in ("hol", "rev")], sources=[{"key": k, "name": k, "status": s, "as_of": None, "next_at": None, "note": "還沒有取得資料" if s == "missing" else None, "cats": c}
+                 for k, s, c in (("us_fred", "missing", ["macro"]), ("tw_cpi", "missing", ["macro"]), ("ex", "missing", ["ex"]), ("conf", "missing", ["conf"]), ("rules", "ok", ["hol", "rev"]), ("est", "not_configured", ["macro"]))])
+    return {"first": first, "std": feed(), "none": feed(ev=pub), "bad": bad, "nomine": feed(ev=pub, mine_unavailable=True), "sat": feed(now="2027-01-02T10:00:00+08:00"),
             "empty": feed(ev=[]), "h": {"key": "k_light", "title": "景氣對策信號", "unit": "分", "digits": 0, "freq": "M", "points": pts, "stale": False, "as_of": AS_OF}}
 
 
@@ -119,9 +122,14 @@ const { chromium } = require('playwright'), fs = require('fs');
     await p.context().close(); }
   /* 月曆只多抓沒有的日期；清單延長也是 */
   { const p = await open(1440, 900, 'std', { cx: { v: 'month' } }); out.month = { feed: [...p.feed], n: await p.evaluate(() => document.querySelectorAll('#cx-pick .cx-c').length) }; await p.click('[data-cx=view][data-v=week]'); await p.waitForTimeout(150); out.month.after = p.feed.length; await p.context().close(); }
-  for (const v of ['none', 'nomine', 'bad', 'sat', 'empty']) { const p = await open(390, 844, v); await p.waitForTimeout(250); out[v] = { say: await T(p, '#cx-say'), all: await T(p), scan: await p.evaluate(scan, '#c7'), sel: await p.evaluate(() => _cx.sel) }; await p.context().close(); }
+  for (const v of ['none', 'nomine', 'bad', 'sat', 'empty', 'first']) { const p = await open(390, 844, v); await p.waitForTimeout(250); out[v] = { say: await T(p, '#cx-say'), all: await T(p), scan: await p.evaluate(scan, '#c7'), sel: await p.evaluate(() => _cx.sel) }; await p.context().close(); }
   /* 第一次就讀不到：寫原因、可重試，不留假內容；讀過之後失敗：留著舊內容並寫取得時間 */
   { const p = await open(390, 844, 'std', { fail: 1 }); out.fail = await T(p, '#cx-main'); p.st.fail = 0; await p.click('[data-cx=retry]'); await p.waitForFunction(() => _cx.M); await p.waitForTimeout(100); out.retry = await T(p, '#cx-main'); p.st.fail = 1; await p.evaluate(() => cxGet(1)); out.kept = [await T(p, '#cx-er'), (await T(p, '#cx-main')).includes('景氣對策信號')]; await p.context().close(); }
+  /* 手機日期列寫「等 N 項」：點開停在那個時刻，全部名稱都看得到 */
+  { const p = await open(390, 844, 'std'); const s = '#cx-main .cx-rs [data-n="1"]'; out.many = { txt: (await p.evaluate(s => [...document.querySelectorAll(s)].map(e => e.innerText.replace(/\s+/g, ' ')), s)) };
+    await p.click(s); await p.waitForTimeout(500); Object.assign(out.many, { main: await T(p, '#cx-main'), sel: await p.evaluate(() => _cx.sel), open: await p.evaluate(() => _cx.o), scan: await p.evaluate(scan, '#c7'), h1: await p.evaluate(() => [...document.querySelectorAll('#content h1')].filter(e => e.checkVisibility()).map(e => e.textContent.trim())) }); await p.context().close(); }
+  /* 展開內容的「比前次」帶單位 */
+  { const p = await open(1440, 900, 'std'); out.diff = await p.evaluate(() => { const e = _cx.M, E = Object.values(_cx.D).flatMap(d => d.ev || []).find(x => x.title.startsWith('工業')), f = (u, a, b, g) => { const x = { ...E, unit: u, actual: a, prev: b, prev_revised: null, digits: g }; return cxMore(x).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); }; return { pct: f('%', 9.02, 8.35, 2), pt: f('分', 36, 34, 0), wan: f('萬人', 6.4, 8.1, 1), same: f('%', 2, 2, 2) }; }); await p.context().close(); }
   /* 站主（單人模式）也走同一份 */
   { const p = await open(1440, 900, 'std', { owner: 1 }); out.owner = await T(p, '#cx-my'); await p.context().close(); }
   /* 總覽的本週日曆：同一份資料；進到日曆頁不再抓一次 */
@@ -143,7 +151,7 @@ def cx_m(server, tmp_path_factory):  # noqa: F811
 
 
 def test_calendar_text_never_overlaps_or_leaves_its_box(cx_m):
-    S = {**cx_m["scan"], **{k: cx_m[k]["scan"] for k in ("none", "nomine", "bad", "sat", "empty")}, **{f"總覽 {w}": v["scan"] for w, v in cx_m["ov"].items()}}
+    S = {**cx_m["scan"], **{k: cx_m[k]["scan"] for k in ("none", "nomine", "bad", "sat", "empty", "first", "many")}, **{f"總覽 {w}": v["scan"] for w, v in cx_m["ov"].items()}}
     assert len(S) >= 50 and all(v["n"] > 3 for v in S.values())
     assert {k: v["bad"] for k, v in S.items() if v["bad"]} == {}
     assert {k: v["sw"] for k, v in S.items() if v["sw"] > 0} == {}
@@ -190,11 +198,27 @@ def test_calendar_empty_unavailable_and_failed_states(cx_m):
     assert "還沒有加自選股" in cx_m["none"]["say"] and "去加自選股" in cx_m["none"]["all"]
     assert "自選股這次讀不到" in cx_m["nomine"]["say"] and "還沒有加自選股" not in cx_m["nomine"]["all"]
     assert "沿用 12/24 17:52" in cx_m["bad"]["all"] and "還沒有取得資料" in cx_m["bad"]["all"] and "1／3 個正常" in cx_m["bad"]["all"]
-    assert cx_m["sat"]["say"].startswith("下週") and "12/28" not in cx_m["sat"]["sel"] and cx_m["sat"]["sel"] == "2027-01-04"
+    assert cx_m["sat"]["say"].startswith("財經日曆： 下週") and "12/28" not in cx_m["sat"]["sel"] and cx_m["sat"]["sel"] == "2027-01-04"
     assert "沒有重要的公布" in cx_m["empty"]["say"] and "這天沒有排定的事件" in cx_m["empty"]["all"]
     assert "讀不到" in cx_m["fail"] and "現在重試" in cx_m["fail"] and "景氣對策信號" in cx_m["retry"]
     assert "這次沒有更新成功，畫面是 14:32 取得的內容" in cx_m["kept"][0] and cx_m["kept"][1] is True
     assert "你的自選股" in cx_m["owner"] and "測試股甲" in cx_m["owner"]
+
+
+def test_calendar_first_day_does_not_claim_there_is_nothing(cx_m):
+    f = cx_m["first"]
+    assert "公布日程還沒有取得齊全" in f["say"] and "沒有重要的公布" not in f["say"] and "沒有排定的事件" not in f["say"]
+    assert "台股休市" in f["say"] or "台股休市" in f["all"]
+    assert "還沒取得齊全" in f["say"] and "有 4 個來源還沒有取得資料" in f["all"]
+    assert "還有名單沒取得，目前沒有找到這天的事件" in f["all"] and "這天沒有排定的事件" not in f["all"]
+
+
+def test_calendar_has_one_heading_units_and_full_names(cx_m):
+    m, d = cx_m["many"], cx_m["diff"]
+    assert len(m["h1"]) == 1 and m["h1"][0].startswith("財經日曆")
+    assert m["txt"] and all("等 " in t for t in m["txt"]), m["txt"]
+    assert m["open"] is None and m["sel"] == "2026-12-31" and "初領失業救濟金" in m["main"] and "續領失業救濟金" in m["main"]
+    assert "比前次 高 0.67 個百分點" in d["pct"] and "比前次 高 2 分" in d["pt"] and "比前次 低 1.7 萬人" in d["wan"] and "比前次 持平" in d["same"]
 
 
 def test_overview_week_uses_the_same_feed(cx_m):

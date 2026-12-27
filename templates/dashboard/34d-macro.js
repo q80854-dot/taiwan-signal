@@ -46,7 +46,9 @@ function macCard(k){const e=((_mac.d||{}).series||{})[k]||null,c=macC(k),big=mac
     <span class="mac-sp">${macSpark(k,e)}</span><span class="mac-f"><span>${e&&e.period?per:''}${e&&e.stale?' · 沿用':''}</span>${nx?`<span>${nx}</span>`:''}</span></button>`;}
 function macCards(){const d=_mac.d,ld=d===void 0,bad=!ld&&(!d||!d.series),old=!ld&&!bad&&MAC_C.some(c=>(d.series[c[0]]||{}).stale);
   const src=((d||{}).attribution||[]).map(a=>`<p>${v5E(a.t)} <a href="${escH(safeU(a.u))}" target="_blank" rel="noopener noreferrer">${v5E(a.l)}</a></p>`).join('');
-  return v5Card('o-c12 mac-card','利率、通膨與景氣',`官方公布的數字，點一下看走勢${old?' · 標「沿用」的這次沒有更新到':''}`,`${ld?'<div class="mac-note" role="status">資料讀取中</div>':bad?'<div class="x6-fail" role="status"><b>總經資料這次沒有載入</b><span>不代表沒有公布，稍後重新整理。</span></div>':''}<div class="mac-g8">${MAC_C.slice(0,8).map(c=>macCard(c[0])).join('')}</div>${src?`<details class="mac-src"><summary>資料來源與授權</summary>${src}</details>`:''}`,'',' id="mac-cards"');}
+  /* 沒有取得的不排一整排「—」，合成一行講清楚 */
+  const has=k=>{const e=((d||{}).series||{})[k];return !!e&&(e.value!=null||!!e.pending);},K=MAC_C.slice(0,8),no=K.filter(c=>!has(c[0])).map(c=>c[1]);
+  return v5Card('o-c12 mac-card','利率、通膨與景氣',`官方公布的數字，點一下看走勢${old?' · 標「沿用」的這次沒有更新到':''}`,`${ld?'<div class="mac-note" role="status">資料讀取中</div>':bad?'<div class="x6-fail" role="status"><b>總經資料這次沒有載入</b><span>不代表沒有公布，稍後重新整理。</span></div>':''}${no.length<8?`<div class="mac-g8">${K.filter(c=>has(c[0])).map(c=>macCard(c[0])).join('')}</div>`:''}${!ld&&!bad&&no.length?`<p class="mp-no">${v5E(no.join('、'))}：尚未取得，不代表沒有公布。</p>`:''}${src?`<details class="mac-src"><summary>資料來源與授權</summary>${src}</details>`:''}`,'',' id="mac-cards"');}
 
 // ---------- 殖利率曲線 ----------
 const MAC_L=[['now','現在','mac-l0'],['m1','約 1 個月前','mac-l1'],['y1','約 1 年前','mac-l2']];
@@ -104,10 +106,12 @@ function macEnv(d,rg,vix){const S=(d||{}).series||{},r=[],add=(n,go,o,old)=>r.pu
 function macEnvSay(r){const ok=r.filter(x=>x.tag&&x.s),no=r.filter(x=>!x.tag&&!x.old).map(x=>x.n),od=r.filter(x=>x.old).map(x=>x.n);if(ok.length<3)return '資料不足，先看下方各項。';
   return ok.map(x=>x.s).join('；')+'。'+(no.length?`${no.join('、')}：資料未取得。`:'')+(od.length?`${od.join('、')}：這次沒有更新到，不判斷。`:'');}
 function macEnvCard(){const own=document.documentElement.classList.contains('is-owner'),mo=((_x6.e||{}).st||{}).market_overview||{},ld=_mac.d===void 0||_mac.rg===void 0,r=macEnv(_mac.d,_mac.rg,own?(mo.index||{}).vix||null:void 0);
-  return v5Card('o-c7 mac-card','現在的環境','由下面的數字照固定規則算出，不是預測',`<p class="mac-say mac-lead" role="status">${ld?'資料讀取中':v5E(macEnvSay(r))}</p><div class="mac-env">${r.map((x,i)=>`<button type="button" class="mac-er" onclick="macGo('${x.go}')"><span class="mac-en">${x.n}</span><span class="o-tag">${x.tag?v5E(x.tag):'—'}</span><span class="mac-ew">${v5E(x.why)}</span><span class="mac-ea">${x.at?v5E(macP(x.at)):''}</span></button>`).join('')}</div>
+  const S=(_mac.d||{}).series||{},K={'資金成本':'ust_10y','美國通膨':'us_cpi_yoy','台灣通膨':'tw_cpi_yoy','新台幣':'usdtwd'},cv=((_mac.d||{}).curve||{}).spread_y1||[],
+    sp=x=>K[x.n]?macSpark(K[x.n],S[K[x.n]]):x.n==='殖利率曲線'&&cv.length>1?macSpark('ust_10y',{spark:cv}):'',W=r.filter(x=>x.tag||x.old),no=r.filter(x=>!x.tag&&!x.old).map(x=>x.n);
+  return v5Card('o-c12 mac-card','現在的環境','由官方數字照固定規則算出，不是預測；點一列看那個數字的走勢',`${ld||W.length>2?`<p class="mac-say mac-lead" role="status">${ld?'資料讀取中':v5E(macEnvSay(W))}</p>`:''}${W.length?`<div class="mac-env">${W.map(x=>`<button type="button" class="mac-er" onclick="macGo('${x.go}')"><span class="mac-en">${x.n}</span><span class="mac-tg">${x.tag?v5E(x.tag):'—'}</span><span class="mac-es">${sp(x)}</span><span class="mac-ew">${v5E(x.why)}</span><span class="mac-ea">${x.at?v5E(macP(x.at)):''}</span></button>`).join('')}</div>`:''}${!ld&&no.length?`<p class="mp-no" role="status">${v5E(no.join('、'))}：資料未取得，這次不判斷。</p>`:''}
     <details class="mac-src"><summary>怎麼算的</summary><p>資金成本：美國 10 年期殖利率和 20 個交易日前相比，差 0.15 個百分點以上才算上升或下降。</p><p>殖利率曲線：10 年減 3 個月，小於 0 是倒掛，0 到 0.5 是平坦，超過 0.5 是正斜率。</p><p>通膨：最新年增率和前 3 個月平均相比，差 0.2 個百分點以上才算升溫或降溫。</p><p>新台幣：美元兌台幣 20 個交易日變動 1% 以上才算走貶或走升。</p><p>台股波動：加權指數近 20 日報酬換算成一年的波動，低於 12% 是低，超過 22% 是高。</p></details>`,'',' id="mac-env"');}
-/* 點一列捲到對應的卡；手機的「環境」沒有匯率卡，直接開走勢 */
-function macGo(q){const x=document.querySelector('#e6-body '+q);if(!x){if(q==='#mac-fx')macOpen('usdtwd');return;}
+/* 點一列：數字在「總經」分頁，切過去再捲到那一張 */
+function macGo(q){const f=()=>document.querySelector('#e6-body '+q);let x=f();if(!x&&typeof e6Tab==='function'){e6Tab('mac');x=f();}if(!x)return;
   x.scrollIntoView({block:'center',behavior:window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});if(x.tagName!=='BUTTON')x.setAttribute('tabindex','-1');x.focus({preventScroll:true});}
 /* 三份資料各自到、各自補畫，不擋整頁 */
 function macSec(){if(typeof moGo==='function'){moGo('mo-sector');return;}window._moTo='mo-sector';go('marketoverview');const x=document.getElementById('mo-sector');if(x)x.scrollIntoView({block:'start'});}

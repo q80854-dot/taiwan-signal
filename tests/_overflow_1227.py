@@ -38,6 +38,8 @@ const measure = id => {
       const d = e.closest('details:not([open])'); if (d && !e.closest('summary')) continue;
       const g = document.createRange(); g.selectNodeContents(t); const r = [...g.getClientRects()]; if (!r.length) continue; n++;
       const L = Math.min(...r.map(x => x.left)), Rt = Math.max(...r.map(x => x.right)), s = scr(e), tag = `${(e.className || e.tagName).toString().slice(0, 24)}「${t.textContent.trim().slice(0, 16)}」`;
+      let q = null; for (let a = e; a && a !== pg && !q; a = a.parentElement) if (CS(a).textOverflow === 'ellipsis' && CS(a).overflowX === 'hidden') q = a;   // 刻意用「…」收尾的名稱：量收尾的那個框，不量被收掉的字
+      if (q) { const a = q.getBoundingClientRect(), k = q.closest('td,th,button,.o-card,.panel'), b = k && k.getBoundingClientRect(); if (a.left < -1 || a.right > vw + 1 || (b && k !== q && (a.left < b.left - 1.5 || a.right > b.right + 1.5))) bad.push(`收尾的框超出 ${tag}`); continue; }
       if (!s && (L < -1 || Rt > vw + 1)) bad.push(`超出視窗 ${tag} ${L.toFixed(0)}~${Rt.toFixed(0)}`);
       const box = e.closest('td,th,button,.o-card,.panel,.wl-card,.ic-tc');
       if (box && !e.closest('.nm2') && box.contains(e) && (!s || (s !== box && s.contains(box)))) { const b = box.getBoundingClientRect(); if (b.width && (L < b.left - 1.5 || Rt > b.right + 1.5)) bad.push(`超出 ${box.className || box.tagName} ${tag} ${(Rt - b.right).toFixed(0)}px`); }
@@ -67,7 +69,8 @@ const measure = id => {
       await p.evaluate(id => document.querySelectorAll('#page-' + id + ' details:not([open])').forEach(d => { d.open = true; }), id); await p.waitForTimeout(200);
       out[w][id] = await p.evaluate(measure, id);
       if (id === 'overview') out[w].week = await p.evaluate(async () => { await cxOv(); const c = document.getElementById('v4o-cal'), d = [...c.querySelectorAll('.cx-rs li')].filter(e => e.offsetHeight); return { n: d.length, tops: new Set(d.map(e => Math.round(e.getBoundingClientRect().top))).size, over: c.scrollWidth - c.clientWidth }; });
-      if (id === 'marketoverview') out[w].map = await p.evaluate(() => { const t = [...document.querySelectorAll('#m6-sec-b .ic-tc')]; return { n: t.length, txt: t.filter(e => e.textContent.trim()).length, title: t.every(e => e.title && /%|—/.test(e.title)) }; });
+      /* 12/28 起類股改用點線圖，熱力圖在「權值股貢獻點數」的分頁裡 */
+      if (id === 'marketoverview') out[w].map = await p.evaluate(async () => { [...document.querySelectorAll('#page-marketoverview button')].find(b => b.textContent.trim() === '熱力圖').click(); await new Promise(r => setTimeout(r, 300)); const t = [...document.querySelectorAll('#ic-list .ic-tc')]; return { n: t.length, txt: t.filter(e => e.textContent.trim()).length, title: t.every(e => e.title && /%|—/.test(e.title)) }; });
       if (id === 'rank') { await p.evaluate(() => k6Set('k', 'ds')); await p.waitForTimeout(400);
         out[w].rt = await p.evaluate(() => { const e = document.getElementById('k6-rt'), a = e.getBoundingClientRect(), o = e.querySelector('.on').getBoundingClientRect(); return { l: o.left - a.left, r: a.right - o.right, sl: e.scrollLeft }; }); }
     }
@@ -82,9 +85,26 @@ const measure = id => {
 """
 
 
+def _real(x, etf=False):
+    """加壓資料壓在會發生的上限：單日漲跌幅最多兩位數（一般 ±10%，新上市前五日才會更大）；ETF 市價最多四位數。其餘照舊。"""
+    if isinstance(x, list):
+        return [_real(v, etf) for v in x]
+    if not isinstance(x, dict):
+        return x
+    o = {k: _real(v, etf or k == "/api/etf") for k, v in x.items()}
+    for k in ("change_pct", "avg_change_pct", "chg_pct"):
+        if isinstance(o.get(k), (int, float)) and abs(o[k]) >= 100:
+            o[k] = 99.99 if o[k] > 0 else -99.99
+    if etf and isinstance(o.get("price"), (int, float)) and o["price"] >= 10000:
+        o["price"] = round(o["price"] / 10, 2)
+    return o
+
+
 @pytest.fixture(scope="module")
-def of_m(server):  # noqa: F811
-    r = _node(JS, server, str(DATA), json.dumps(WIDTHS), json.dumps(PAGES))
+def of_m(server, tmp_path_factory):  # noqa: F811
+    f = tmp_path_factory.mktemp("of") / "f.json"
+    f.write_text(json.dumps(_real(json.loads(DATA.read_text(encoding="utf-8"))), ensure_ascii=False), encoding="utf-8")
+    r = _node(JS, server, str(f), json.dumps(WIDTHS), json.dumps(PAGES))
     assert r.returncode == 0, r.stderr[-3000:]
     return json.loads(r.stdout.strip().splitlines()[-1])
 
@@ -94,7 +114,7 @@ def test_nothing_leaves_its_box(of_m, w):
     d = {p: of_m[str(w)][p] for p in PAGES}
     assert not [p for p, v in d.items() if v.get("missing")]
     assert not {p: v["n"] for p, v in d.items() if v["n"] < 25}, "頁面沒有畫出內容，量測不算數"
-    assert {p: v["bad"] for p, v in d.items() if v["bad"]} == {}, (w, {p: v["bad"] for p, v in d.items() if v["bad"]})
+    assert {p: v["bad"] for p, v in d.items() if v["bad"]} == {}, json.dumps({p: v["bad"] for p, v in d.items() if v["bad"]}, ensure_ascii=False)
 
 
 @pytest.mark.parametrize("w", WIDTHS)

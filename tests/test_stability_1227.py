@@ -49,6 +49,9 @@ def gate():
         if not req_budget.status()["inflight"]:
             break
         time.sleep(0.05)
+    assert me._build_lock.acquire(timeout=60)     # 不經 req_budget 的背景執行緒也可能還拿著名單的鎖，替身就輪不到
+    me._build_lock.release()
+    me._cache.update(ts=0.0, v=None)              # 那一輪收尾時會寫進快取，清掉再開始
     g = Gate()
     yield g
     g.ev.set()

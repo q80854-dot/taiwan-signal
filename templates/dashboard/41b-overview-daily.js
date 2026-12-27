@@ -101,7 +101,7 @@ function ovdHeat(){
   el.classList.toggle('none',!it0.length);
   if(!it0.length){el.innerHTML=ovdNo('sectors','類股資料');if(mt)mt.textContent='';return;}
   it0.sort((a,b)=>b.m-a.m);const yi=it0.every(x=>v5Num(x.amt)!=null),u=v=>yi?`成交 ${v5F(v,0)} 億`:`成交占 ${v5FP(v,1)}`,my=hmMine(S.date),W=el.clientWidth+HM_G,H=el.clientHeight+HM_G;
-  const ba={official_index:'漲跌是證交所類股指數',cap_weighted:'漲跌以官方收盤、市值加權估算',avg:'漲跌是成分股平均'}[S.pct_basis]||'';
+  const ba={official_index:'漲跌是證交所類股指數',cap_weighted:'漲跌以官方收盤、市值加權估算',avg:'漲跌是成分股平均'}[S.pct_basis]||(it0.every(x=>x.p==null)?'漲跌尚未取得':'');
   if(mt)mt.textContent=`${ovWd(S.date)}${S.scope||'上市'}。面積是${yi?'成交金額':'成交比重'}${ba?'，'+ba:''}${Object.keys(my).length?'；格內小字是你的自選股':''}`;
   const li=L=>`<span class="ul">${L.map(m=>`<span><span>${v5E(m[0])}</span><i>${v5SP(m[1],2)}</i></span>`).join('')}</span>`;
   el.innerHTML=hmFit(it0,W,H).map(t=>{const w=t.w-HM_G,h=t.h-HM_G,z=t.z,box=`left:${hmF(t.x)}px;top:${hmF(t.y)}px;width:${hmF(w)}px;height:${hmF(h)}px`;

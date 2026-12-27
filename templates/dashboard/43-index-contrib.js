@@ -117,7 +117,7 @@ function icDrawList(){
   const ok=icPtsOk(d);
   if(_ic.tab==='map'){icMap(el,d);return;}
   let rows=[],note='';
-  if(_ic.tab==='w'){rows=d.top_weight||[];note=`依前一日市值權重排序的前 ${rows.length} 檔，合計權重 ${v3Fmt((d.summary||{}).top_weight_sum,2)}%、合計貢獻 ${ok?icS((d.summary||{}).top_points_sum)+' 點':'—'}。`;}
+  if(_ic.tab==='w'){rows=d.top_weight||[];const s=d.summary||{},a=[icN(s.top_weight_sum)!=null&&`合計權重 ${v3Fmt(s.top_weight_sum,2)}%`,ok&&icN(s.top_points_sum)!=null&&`合計貢獻 ${icS(s.top_points_sum)} 點`].filter(Boolean).join('、');note=`依前一日市值權重排序的前 ${rows.length} 檔${a?'，'+a:''}。`;}   /* 沒有的數字整句不寫 */
   else if(_ic.tab==='up'){rows=d.gainers||[];note='本交易日把指數往上拉最多的個股（貢獻點數由大到小；左側數字是權重排名）';}
   else if(_ic.tab==='dn'){rows=d.losers||[];note='本交易日把指數往下拉最多的個股（貢獻點數由大到小；左側數字是權重排名）';}
   else if(_ic.tab==='sec'){
@@ -155,7 +155,9 @@ function icDraw(){
   /* 2026-12-24 P0-5：缺漏資料但加總仍與官方一致時，用中性的溯源說明（缺幾項、展開看是哪些），不寫成像故障的「資料來源不全」 */
   const _gn=(c.gaps||[]).length;
   const st={pass:['ok','✓','對帳通過'],warn:d.warn_reason==='gaps'?['wn','ⓘ',`對帳一致 · 缺 ${_gn||'部分'}${_gn?' 項':''}資料（展開看明細）`]:['wn','!','差距偏大'],fail:['bad','✕','對帳未通過']}[c.status]||['wn','!','未對帳'];
-  const nz=v=>v==null?'—':v4oE(v);
+  const nz=v=>v==null?'—':v4oE(v),pt=v=>ok&&icN(v)!=null?icS(v)+' 點':'';
+  const ckt=[ok&&c.sum_points!=null&&c.resid!=null?`個股貢獻加總 <b>${icS(c.sum_points)}</b> 點，證交所公布 <b>${icS(c.official_points)}</b> 點，差 ${v3Fmt(Math.abs(c.resid),2)} 點${c.resid_pct!=null?'（'+v3Fmt(c.resid_pct,2)+'%）':''}`:[icN(c.official_points)!=null&&`證交所公布 <b>${icS(c.official_points)}</b> 點`,!ok&&'本站個股加總未通過檢核，不公布'].filter(Boolean).join('；'),
+    [icN(c.included)!=null&&`成分股 ${v4oE(c.included)} 檔`,c.excluded&&`資料缺漏排除 ${v4oE(c.excluded)} 檔`,icN(c.warned)!=null&&`注意 ${v4oE(c.warned)} 檔`].filter(Boolean).join('、')].filter(Boolean).join('；');
   const src=icLi(d.sources,s=>`${v4oE(s.name)}${s.missing?'（這次取不到）':s.date?'（資料日 '+v4oE(s.date)+'）':s.fetched_at?'（取得於 '+v4oE(icHM(s.fetched_at))+'）':s.note?'：'+v4oE(s.note):''}`);
   const exl=icLi(d.excluded_list,x=>`<b>${v4oE(x.code)} ${v4oE(x.name)}</b>：${v4oE(x.reason)}`);
   const nml=icLi(d.nonmember_list,x=>`<b>${v4oE(x.code)} ${v4oE(x.name)}</b>：${v4oE(x.reason)}`);
@@ -166,13 +168,13 @@ function icDraw(){
     ${_ic.err?`<div class="ic-note" role="status">剛才重新整理失敗（${v4oE(_ic.err)}），以下仍是 ${v4oE(icHM(d.computed_at))} 計算的資料。</div>`:''}
     ${d.behind?`<div class="ic-note">證交所還沒公布最新交易日的收盤資料（或今天休市），以下是 ${icMD(d.date)} 的結果；官方公布後會自動更新。</div>`:''}
     <div class="ic-sum o-inset">
-      <div class="o-stat">加權指數（官方）<b>${v3Fmt(ix.close,2)}</b><span class="${v3Cls(ix.change)}">${icS(ix.change)} 點（${icS(ix.change_pct)}%）</span></div>
-      <div class="o-stat">上漲股合計貢獻<b class="${ok?'up':''}">${ok?icS(sm.up_points):'—'} 點</b><span>${nz(sm.up_n)} 檔</span></div>
-      <div class="o-stat">下跌股合計貢獻<b class="${ok?'down':''}">${ok?icS(sm.down_points):'—'} 點</b><span>${nz(sm.down_n)} 檔</span></div>
-      <div class="o-stat">前 ${v4oE((d.top_weight||[]).length)} 大權值股<b class="${ok?v3Cls(sm.top_points_sum):''}">${ok?icS(sm.top_points_sum):'—'} 點</b><span>合計權重 ${v3Fmt(sm.top_weight_sum,2)}%</span></div>
+      <div class="o-stat">加權指數（官方）<b>${v3Fmt(ix.close,2)}</b>${icN(ix.change)==null?'':`<span class="${v3Cls(ix.change)}">${icS(ix.change)} 點${icN(ix.change_pct)==null?'':`（${icS(ix.change_pct)}%）`}</span>`}</div>
+      <div class="o-stat">上漲股合計貢獻<b class="${pt(sm.up_points)?'up':''}">${pt(sm.up_points)||'—'}</b>${icN(sm.up_n)==null?'':`<span>${nz(sm.up_n)} 檔</span>`}</div>
+      <div class="o-stat">下跌股合計貢獻<b class="${pt(sm.down_points)?'down':''}">${pt(sm.down_points)||'—'}</b>${icN(sm.down_n)==null?'':`<span>${nz(sm.down_n)} 檔</span>`}</div>
+      <div class="o-stat">前 ${v4oE((d.top_weight||[]).length)} 大權值股<b class="${pt(sm.top_points_sum)?v3Cls(sm.top_points_sum):''}">${pt(sm.top_points_sum)||'—'}</b>${icN(sm.top_weight_sum)==null?'':`<span>合計權重 ${v3Fmt(sm.top_weight_sum,2)}%</span>`}</div>
     </div>
     <details class="ic-ck ${st[0]}"${_ic.open?' open':''}>
-      <summary><span class="ic-bd">${st[1]} ${st[2]}</span><span class="ic-ckt">${ok&&c.sum_points!=null&&c.resid!=null?`個股貢獻加總 <b>${icS(c.sum_points)}</b> 點，證交所公布 <b>${icS(c.official_points)}</b> 點，差 ${v3Fmt(Math.abs(c.resid),2)} 點${c.resid_pct!=null?'（'+v3Fmt(c.resid_pct,2)+'%）':''}`:`證交所公布 <b>${icS(c.official_points)}</b> 點；本站個股加總未通過檢核，不公布`}；成分股 ${v4oE(c.included)} 檔${c.excluded?'、資料缺漏排除 '+v4oE(c.excluded)+' 檔':''}、注意 ${v4oE(c.warned)} 檔</span><span class="ic-more-lk">檢核明細</span></summary>
+      <summary><span class="ic-bd">${st[1]} ${st[2]}</span><span class="ic-ckt">${ckt}</span><span class="ic-more-lk">檢核明細</span></summary>
       <div class="ic-ckb">
         ${!ok?'<p><b>這次對帳未通過或資料缺漏過多，點數可能不準，所以不顯示貢獻點數</b>（權重是本站依官方股價與股數估算；漲跌幅依官方收盤與基準價計算）。</p>':''}
         ${(c.problems||[]).length?`<ul>${icLi(c.problems,v4oE)}</ul>`:''}

@@ -53,9 +53,9 @@ def test_overview_mobile_order_targets_existing_cards():
 
 
 def test_watchlist_card_has_volume_once_and_bell_in_expanded_area():
-    s, css = dashboard_part("37-members-watchlist.js"), dashboard_part("15g-style-uiux.html")
-    assert s.count("${cardSub(r)}") == 1
-    assert ".wl-card .wl-bell{display:none}" in css and "[aria-expanded=true] .wl-bell{display:block" in css
+    s = dashboard_part("37-members-watchlist.js")
+    assert s.count("${cardSub(r)}") == 1                                       # 12/28：手機和桌機同一張表，次要資訊只出現一次
+    assert 'aria-label="到價提醒"' in s and "mwAlertOpen(" in dashboard_part("41-overview.js").split("function wlxDetail(r){")[1].split("function wlxFlagTags")[0]   # 展開區也能設提醒
 
 
 def test_signal_card_first_and_numbers_from_same_variables():
