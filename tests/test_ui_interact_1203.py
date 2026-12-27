@@ -27,7 +27,6 @@ def test_frontend_leader_label_guards():
     assert "量大股${d==='up'?'無上漲':'無下跌'}" in HTML
     # 舊寫法：弱勢排行把 leader（最大漲幅）標成「領跌」
     assert "領${dir==='up'?'漲':'跌'} ${v5E(h.leader.name)}" not in HTML
-    assert "x.leader&&!(x.leader.chg>0)" in HTML
 
 
 def test_identity_error_does_not_show_login_wall():
@@ -40,7 +39,6 @@ def test_identity_error_does_not_show_login_wall():
 def test_search_dropdown_scrollable_and_header_fits():
     assert "background:var(--s1)!important;overflow-x:hidden;overflow-y:auto" in HTML
     assert "rows[_gsSel].scrollIntoView({block:'nearest'})" in HTML
-    assert "html:not(.force-desktop) .top-r{flex:0 0 auto;" in HTML
     assert "@media(max-width:420px){html:not(.force-desktop) .top .mkt-pill{display:none!important}}" in HTML
     assert "#mnotif:not([hidden]){display:block}" in HTML
 

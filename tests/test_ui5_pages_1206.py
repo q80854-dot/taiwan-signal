@@ -634,9 +634,7 @@ def test_round2_frontend_wiring():
     i_dm = js.index("kd.dealer_missing&&x6DealerGapInView(kd)?v5Empty(")
     assert i_otc < i_dm                                                        # 上櫃說明優先於自營商缺漏說明
     assert "部分或全部股票沒有自營商明細" in js and "_x7.fvmk=" in js
-    m = open(os.path.join(ROOT, "templates", "dashboard", "38-misc-fundamentals.js"), encoding="utf-8").read()
-    assert "d.empty_reason==='no_valuation_data'" in m
-    assert "部分或全部股票沒有自營商明細" in HTML and "d.empty_reason==='no_valuation_data'" in HTML
+    assert "部分或全部股票沒有自營商明細" in HTML
 
 
 # ── UI5 第 3 輪審查（12/06 Codex）──

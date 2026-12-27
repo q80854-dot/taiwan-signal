@@ -68,8 +68,7 @@ def test_progress_dots_hidden_without_price():
     h8 = src[src.index("function h8Draw()"):src.index("function h8Trades(")]
     assert "(p.progress||0)" not in h8 and "(p.entry_mark||0)" not in h8
     assert "p.progress==null?''" in h8 and "p.entry_mark==null?''" in h8
-    ruler = src[src.index("if(p.progress!==undefined&&p.progress!==null){"):]
-    assert ruler.index("(p.entry_mark||0)") < 600                    # 另一處進度尺本來就有「有 progress 才畫」的保護
+    assert "(p.entry_mark||0)" not in src and "(p.progress||0)" not in src      # 12/28：另一處舊進度尺已移除，全站都不補 0
 
 
 def test_allocation_discloses_cost_estimate_when_price_missing():

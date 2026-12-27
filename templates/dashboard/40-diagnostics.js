@@ -56,8 +56,8 @@ function _opsAgeText(){
   sum.textContent=(_opsStale?_opsStale+'　':'')+sum.dataset.age+'　'+(sum.dataset.counts||'');
 }
 const _opsFoldUser={};
-document.addEventListener('click',e=>{const h=e.target.closest('#ops-grid .ops-card h4');if(!h||!window.matchMedia('(max-width:640px)').matches)return;
-  const c=h.parentElement,f=c.dataset.fold!=='1';c.dataset.fold=f?'1':'0';_opsFoldUser[c.dataset.t||'']=f;});
+document.addEventListener('click',e=>{const h=e.target.closest('#ops-grid .ops-card h4');if(!h)return;
+  const c=h.parentElement,f=c.dataset.fold!=='1';c.dataset.fold=f?'1':'0';h.setAttribute('aria-expanded',String(!f));_opsFoldUser[c.dataset.t||'']=f;});
 /* 12/26：維運中心一組「標題：數值」。原本整張卡共用一個兩欄格線，一個長標題就把所有數值擠成一個字一行。
    改成一列一組：數值用「｜」分成 3 段以上（服務水準目標：狀態｜目前｜期間｜樣本）、標題與數值都長、或數值是一整段話時，
    數值換到標題下方、靠左、一段一行；其餘左右並排。 */
@@ -73,7 +73,7 @@ async function fetchOps(){
   _opsBusy=true;
   try{
     const r=await fetch('/api/admin/ops',{cache:'no-store'});
-    if(r.status===401||r.status===403){sum.textContent='登入已逾時，請重新登入。';grid.innerHTML='';_opsAt=null;return;}
+    if(r.status===401||r.status===403){sum.textContent='登入已逾時，請重新登入。';grid.innerHTML='';_opsAt=null;dgTodo('ops',0);return;}
     if(!r.ok)throw new Error('http '+r.status);
     const d=await r.json(),c=d.counts||{};
     _opsAt={age:Number(d.age_s)||0,recv:performance.now(),at:String(d.at||'').slice(11)||'—'};
@@ -85,16 +85,18 @@ async function fetchOps(){
     grid.innerHTML=(d.cards||[]).map(k=>{
       const st=String(k.state||'unk').replace(/[^a-z]/g,'');
       const facts=(k.facts||[]).map(_opsFact).join('');
-      const fold=(k.title in _opsFoldUser)?_opsFoldUser[k.title]:!(st==='warn'||st==='fail');   // 手機：有事的攤開，其餘只留標題與狀態
-      return `<section class="ops-card" data-st="${st}" data-fold="${fold?1:0}" data-t="${escH(k.title||'')}"><h4><span>${escH(k.title||'')}</span><span class="ops-st" data-st="${st}">${_OPS_ST[st]||'讀不到'}</span></h4>`
+      const fold=(k.title in _opsFoldUser)?_opsFoldUser[k.title]:!(st==='warn'||st==='fail');   // 有事的攤開，其餘只留標題與狀態
+      return `<section class="ops-card" data-st="${st}" data-fold="${fold?1:0}" data-t="${escH(k.title||'')}"><h4 role="button" tabindex="0" aria-expanded="${!fold}"><span>${escH(k.title||'')}</span><span class="ops-st" data-st="${st}">${_OPS_ST[st]||'讀不到'}</span></h4>`
         +`<div class="ops-scope">${escH(k.scope||'')}</div><dl>${facts}</dl>`
         +(k.note?`<div class="ops-note">${escH(k.note)}</div>`:'')+`</section>`;
     }).join('')+c16OpsCard();
     _opsAgeText();
+    dgTodo('ops',(d.cards||[]).filter(k=>/^(fail|warn)$/.test(k.state)&&k.title!=='資安中心').map(k=>({lv:k.state,b:k.title,t:k.note||_opsWhy(k),go:`#ops-grid .ops-card[data-t="${CSS.escape(k.title||'')}"]`})));
     if(!_opsTick)_opsTick=setInterval(()=>{if(!document.getElementById('ops-sum')){clearInterval(_opsTick);_opsTick=null;return;}_opsAgeText();},15000);
   }catch(e){
     if(grid.children.length&&_opsAt){_opsFailed=true;_opsStale='重新整理失敗，下方是舊資料：';_opsAgeText();}
     else sum.textContent='維運中心暫時讀不到，稍後再試。';
+    dgTodo('ops',null);
   }
   finally{_opsBusy=false;if(_opsAgain){_opsAgain=false;fetchOps();}}
 }
@@ -327,9 +329,17 @@ function qnBadge(v,label){
 }
 
 
-// 2026-12-26 手機版：系統工具頁原本六大塊直排，手機上約 40 個畫面長。改成「分區切換」（一次只看一區）、
-// 區塊可收合（先看結論與要處理的事，其餘點開再看）、長說明收到「說明」按鈕裡。桌機版面不變。
-const _DG_MQ=window.matchMedia('(max-width:760px)');
+// 系統工具頁：最上面先列「需要處理的事」（維運、資安、抓取三處合併），下面分區切換（一次只看一區）、
+// 區塊可收合、長說明收到「說明」按鈕裡。2026-12-26 先做手機版，12/28 起各種寬度都一樣。
+const _dgT={ops:0,sec:0,crw:0},_DG_N={ops:'維運',sec:'資安',crw:'抓取'};   // 0＝讀取中，null＝讀不到，陣列＝要處理的事
+const _opsWhy=k=>{const f=(k.facts||[]).find(x=>/異常|需要處理|落後|中斷|未啟用|停了|失敗/.test(String(x[1])));return f?`${f[0]}：${String(f[1]).split('｜')[0]}`:'';};
+function dgTodo(k,L){_dgT[k]=L;const el=document.getElementById('dg-todo');if(!el)return;
+  const K=Object.keys(_dgT),O={alert:0,fail:1,warn:2,info:3},A=K.flatMap(x=>(_dgT[x]||[]).map(i=>({...i,k:x}))).sort((a,b)=>O[a.lv]-O[b.lv]);
+  const wait=K.filter(x=>_dgT[x]===0).map(x=>_DG_N[x]),bad=K.filter(x=>_dgT[x]===null).map(x=>_DG_N[x]),n=l=>A.filter(i=>l.includes(i.lv)).length,hot=n(['alert','fail']);
+  const row=i=>`<li data-lv="${i.lv}"><b>${{alert:'緊急',fail:'異常',warn:'注意',info:'待決定'}[i.lv]}</b><div><strong>${escH(i.b||_DG_N[i.k])}</strong>${i.t?`<p>${escH(i.t)}</p>`:''}</div><button type="button" class="rs-lk" data-dgo="${escH(i.k)}" data-to="${escH(i.go||'')}">查看</button></li>`;
+  el.innerHTML='<h2 class="rs-h">需要處理的事</h2>'+(A.length?`<ul class="ow-td">${A.slice(0,6).map(row).join('')}</ul>${A.length>6?`<details class="ow-more"><summary>其餘 ${A.length-6} 項</summary><ul class="ow-td">${A.slice(6).map(row).join('')}</ul></details>`:''}`:wait.length?'':bad.length===K.length?'':'<p class="ow-ok">目前沒有。</p>')
+    +(wait.length||bad.length?`<p class="rs-no" role="status">${wait.length?wait.join('、')+'讀取中。':''}${bad.length?bad.join('、')+'這次讀不到，不代表沒有事，請到該分區按「重新整理」。':''}</p>`:'');
+  pgSay('diag',wait.length===K.length?'':A.length?`${A.length} 件要看：<b>${hot} 件異常</b>、${n(['warn'])} 件注意${n(['info'])?`、${n(['info'])} 件待決定`:''}`:wait.length||bad.length?'':'維運、資安、抓取都沒有要處理的事');}
 const _DG_KEY='ts_dg_view';
 function dgNavInit(){const nav=document.getElementById('dg-nav'),pg=document.getElementById('page-diag');if(!nav||!pg||nav.dataset.ready)return;
   const secs=[];pg.querySelectorAll('[data-dg]').forEach(e=>{if(!secs.some(x=>x.k===e.dataset.dg))secs.push({k:e.dataset.dg,n:e.dataset.dgn||e.dataset.dg});});
@@ -342,30 +352,31 @@ function dgView(k,quiet){const pg=document.getElementById('page-diag');if(!pg)re
   document.querySelectorAll('#dg-nav button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.dgv===k)));
   if(quiet)return;
   try{localStorage.setItem(_DG_KEY,k);}catch(e){}
-  if(_DG_MQ.matches){const sc=pg.closest('.content');if(sc)sc.scrollTop=0;}}
+  const sc=pg.closest('.content'),n=document.getElementById('dg-nav');if(sc&&n){const y=n.offsetTop-pg.offsetTop;if(sc.scrollTop>y)sc.scrollTop=Math.max(0,sc.scrollTop+n.getBoundingClientRect().top-sc.getBoundingClientRect().top);}}
 // 分區按鈕上的小標記：n＝件數（0 或空＝不顯示），lv＝alert／warn
 function dgBadge(k,n,lv){const b=document.querySelector(`#dg-nav .dg-badge[data-for="${k}"]`);if(!b)return;
   if(!n){b.hidden=true;b.textContent='';return;}b.hidden=false;b.textContent=String(n);b.dataset.lv=lv||'warn';}
 function _dgFoldSet(box,fold){box.dataset.fold=fold?'1':'0';const h=box.querySelector(':scope>header h3,:scope>h3');if(h)h.setAttribute('aria-expanded',String(!fold));}
 function dgFoldInit(){document.querySelectorAll('#page-diag .crw-box,#page-diag .sec-box').forEach(box=>{
     const h=box.querySelector(':scope>header h3,:scope>h3');if(!h)return;
-    if(!_DG_MQ.matches){delete box.dataset.fold;h.removeAttribute('role');h.removeAttribute('tabindex');h.removeAttribute('aria-expanded');return;}
     if(box.dataset.fold==null){h.setAttribute('role','button');h.tabIndex=0;_dgFoldSet(box,box.hasAttribute('data-fold0'));}
     if(!box.querySelector(':scope .dg-hbtn')&&box.querySelector(':scope>.crw-help,:scope>.sec-help,:scope>.crw-key')){
       const b=document.createElement('button');b.type='button';b.className='dg-hbtn';b.textContent='說明';b.setAttribute('aria-expanded','false');
       (box.querySelector(':scope>header')||h).appendChild(b);}});
-  const d=document.getElementById('crw-introd');if(d&&d.dataset.mq!==String(_DG_MQ.matches)){d.dataset.mq=String(_DG_MQ.matches);d.open=!_DG_MQ.matches;}}
+}
 function dgOpen(box){if(box&&box.dataset.fold==='1')_dgFoldSet(box,false);}
 document.addEventListener('click',e=>{
+  const go1=e.target.closest('#dg-todo [data-dgo]');if(go1){dgView(go1.dataset.dgo);const t=go1.dataset.to&&document.querySelector(go1.dataset.to);
+    if(t){if(t.classList.contains('ops-card')){t.dataset.fold='0';}else dgOpen(t.closest('.crw-box,.sec-box'));t.scrollIntoView({block:'start'});const f=t.querySelector('h3,h4,button')||t;if(f.focus)f.focus({preventScroll:true});}return;}
   const nb=e.target.closest('#dg-nav button[data-dgv]');if(nb){dgView(nb.dataset.dgv);return;}
   const hb=e.target.closest('#page-diag .dg-hbtn');
   if(hb){const box=hb.closest('.crw-box,.sec-box');const on=box.dataset.help!=='1';box.dataset.help=on?'1':'0';hb.setAttribute('aria-expanded',String(on));if(on)dgOpen(box);e.stopPropagation();return;}
   const h=e.target.closest('#page-diag .crw-box>header h3,#page-diag .sec-box>h3');
-  if(h&&_DG_MQ.matches&&h.getAttribute('role')==='button'){const box=h.closest('.crw-box,.sec-box');_dgFoldSet(box,box.dataset.fold!=='1');}
+  if(h&&h.getAttribute('role')==='button'){const box=h.closest('.crw-box,.sec-box');_dgFoldSet(box,box.dataset.fold!=='1');}
 });
 document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;
+  const o=e.target.closest&&e.target.closest('#ops-grid h4[role="button"]');if(o){e.preventDefault();o.click();return;}
   const h=e.target.closest&&e.target.closest('#page-diag h3[role="button"]');
-  if(h&&_DG_MQ.matches){e.preventDefault();const box=h.closest('.crw-box,.sec-box');_dgFoldSet(box,box.dataset.fold!=='1');}});
-try{_DG_MQ.addEventListener('change',dgFoldInit);}catch(e){}
+  if(h){e.preventDefault();const box=h.closest('.crw-box,.sec-box');_dgFoldSet(box,box.dataset.fold!=='1');}});
 dgNavInit();dgFoldInit();
 

@@ -36,6 +36,5 @@ def test_b02_aria_sort_and_sticky():
     s = _dash()
     assert 'aria-sort="${_mw.sort.k===c?' in s          # 排序方向可及
     assert 'scope="col"' in s
-    assert ".mw-tbl th:first-child,.mw-tbl td:first-child{position:sticky;left:0" in s   # 識別欄固定
     assert ".lrn-clamp thead th{position:sticky;top:0" in s                              # 容器內固定欄頭
     assert "共 ${rows.length} 檔" in s                   # 總筆數

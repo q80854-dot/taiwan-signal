@@ -440,4 +440,4 @@ def test_both_markets_phase_unknown_not_merged(monkeypatch):
     assert j["dates_mismatch"] is True and j["date"] is None and j["phase"] is None
     assert j["heat"] == [] and j["sectors"] == []
     s = _dash()
-    assert "d.phase==='close'?' 收盤':''" in s and "行情暫時分不出盤中或收盤" in s
+    assert "lb=p=>p==='intraday'?'現價':p==='close'?'收盤':'價格'" in s and "(o.phase==='close'?' 收盤':'')" in s   # 12/28：舊榜單已移除，現行排行榜階段不明寫「價格」

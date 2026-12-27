@@ -183,6 +183,7 @@ function lrnNav(g,btn){
   document.querySelectorAll('#ad-main .lrn-g').forEach(e=>e.classList.toggle('lrn-hide',g!=='all'&&e.dataset.g!==g));
   document.querySelectorAll('#lrn-nav .tab').forEach(b=>b.classList.toggle('on',b===btn));
   window._lrnG=g;
+  if(_lrn.d&&(g==='all'||g==='compare'))drawEquity(_lrn.d.equity_curve||[]);   // 隱藏時量不到寬度，切過去再畫
   try{lrnClampSync();}catch(e){}   // 隱藏時量不到高度——切換顯示後重算展開鈕
 }
 function lrnMore(b){
@@ -517,39 +518,33 @@ async function renderPortfolioRisk(){
     const d=await r.json();
     if(!d||!d.ok){hide();return;}              // 非機主/計算失敗→ 不顯示
     if(!d.n&&((d.unpriced||[]).length||(d.qty_unresolved||[]).length)){   // 有開倉但缺股數／進場價或股數單位不明：不可說成沒有開倉（12/08 #233 審查 MEDIUM-1）
-      box.innerHTML='<div class="panel card"><div class="panel-body"><div class="empty" style="margin:0">'+safe(d.message||'有開倉部位缺資料，無法計算組合風險')+'</div></div></div>';
+      box.innerHTML=v5Empty('組合風險算不出來',safe(d.message||'有開倉部位缺資料，無法計算組合風險'));
       box.hidden=false;return;
     }
     if(!d.n){                                   // 無開倉部位→ 仍顯示面板與空狀態說明（讓站主知道此功能存在）
-      box.innerHTML='<div class="panel card"><div class="panel-body"><div class="empty" style="margin:0">目前無開倉部位，暫無組合風險可計算。有進行中訊號時，這裡會顯示最壞同時停損、曝險、產業集中度與大盤 −3/−5/−10% 壓力測試。</div></div></div>';
+      box.innerHTML=v5Empty('目前沒有開倉部位','有進行中訊號時，這裡會顯示最壞同時停損、曝險、產業集中度與大盤 −3/−5/−10% 壓力測試。');
       box.hidden=false;return;
     }
     const f=(v,u)=>v===null||v===undefined?'—':v+(u||'');
     const col=v=>(v||0)>=0?'var(--up)':'var(--down)';
-    const kpi=(lab,val,sub,c)=>`<div class="kpi" style="border:1px solid var(--line);border-radius:8px;padding:10px 12px"><div class="kpi-label">${lab}</div><div class="kpi-val" style="font-size:20px;color:${c||'var(--t1)'}">${val}</div><div class="kpi-sub">${sub||''}</div></div>`;
-    let html='<div class="panel card"><div class="panel-body">'
-      +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px">'
+    const kpi=(lab,val,sub,c)=>`<div><div class="o-lbl">${lab}</div><div class="h8-v" style="color:${c||'var(--ink)'}">${val}</div><div class="h8-s">${sub||''}</div></div>`;
+    let html='<section><h2 class="rs-h">大盤下跌時會怎樣</h2><div class="h8-ks x9-k4">'
       +kpi('最壞同時停損', (d.worst_case_incomplete&&!d.worst_case_loss)?'未知':f(d.worst_case_loss_pct,'%')+(d.worst_case_incomplete?'＋未知':''), d.worst_case_incomplete?('未含 '+[(d.stop_missing||[]).length?(d.stop_missing.length+' 檔缺停損價（'+safe(d.stop_missing.join('、'))+'）'):'',(d.unpriced||[]).length?(d.unpriced.length+' 筆缺股數或進場價（'+safe(d.unpriced.join('、'))+'）'):'',(d.qty_unresolved||[]).length?(d.qty_unresolved.length+' 筆股數單位不明（'+safe(d.qty_unresolved.map(u=>u.code||'').join('、'))+'）'):''].filter(Boolean).join('、')):'TWD '+f(d.worst_case_loss)+'（進場→停損×股數，未含費用/跳空）', col(-1))
       +kpi('總曝險', f(d.gross_pct,'%'), f(d.n)+' 檔・多 '+f(d.long_pct,'%')+'／空 '+f(d.short_pct,'%'))
       +kpi('淨方向曝險', f(d.net_pct,'%'), '多−空', col(d.net_pct))
       +kpi('最大單一部位', f(d.largest&&d.largest.pct,'%'), (d.largest?safe(d.largest.code||''):'—'))
       +'</div>';
-    if(d.loss_basis)html+='<div style="font-size:11px;color:var(--t3);margin-top:8px">'+safe(d.loss_basis)+'</div>';
+    if(d.loss_basis)html+='<p class="rs-no">'+safe(d.loss_basis)+'</p>';
     // 情境壓力測試
-    html+='<div style="font-size:12px;color:var(--t2);margin:12px 0 6px">大盤下跌情境（beta=1 簡化，部位隨大盤等比變動）</div>'
-      +'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>情境</th><th>組合損益</th><th>佔本金</th></tr></thead><tbody>'
+    html+='<p class="rs-no">假設每檔都和大盤跌一樣多（beta=1），實際會不同。</p>'
+      +'<div class="x-sc"><table class="tbl" id="pr-t"><thead><tr><th>情境</th><th>組合損益</th><th>佔本金</th></tr></thead><tbody>'
       +(d.scenarios||[]).map(s=>`<tr><td>大盤 −${s.drop_pct}%</td><td style="color:${col(s.pnl_twd)}">TWD ${f(s.pnl_twd)}</td><td style="color:${col(s.pnl_pct)}">${f(s.pnl_pct,'%')}</td></tr>`).join('')
       +'</tbody></table></div>';
-    // 產業集中度
-    if((d.sectors||[]).length){
-      html+='<div style="font-size:12px;color:var(--t2);margin:12px 0 6px">產業集中度</div>'
-        +'<div class="bars">'+d.sectors.map(s=>`<div class="r"><span>${safe(s.sector||'其他')}</span><div class="t"><i style="width:${Math.min(100,s.pct)}%"></i></div><b>${f(s.pct,'%')}</b></div>`).join('')+'</div>';
-    }
     if((d.flags||[]).length){
-      html+='<div style="margin-top:10px">'+d.flags.map(x=>`<div style="color:var(--down);font-size:13px">${safe(x)}</div>`).join('')+'</div>';
+      html=html.replace('</h2>','</h2>'+d.flags.map(x=>`<p class="ow-hot">${safe(x)}</p>`).join(''));
     }
-    html+=`<div style="font-size:11px;color:var(--t3);margin-top:8px">${safe(d.note||'')}</div></div></div>`;
-    box.innerHTML=html; box.hidden=false;
+    html+=`<p class="rs-no">${safe(d.note||'')}</p></section>`;
+    box.innerHTML=html; box.hidden=false;owT('pr-t');
   }catch(e){hide();}
 }
 // ===== 通知中心 =====

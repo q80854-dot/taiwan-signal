@@ -1,7 +1,7 @@
 <style id="rest-pages">
 /* ═══ 12/28 其餘頁面：每日報告、重大訊息、績效、資料更新、通知、比較、設定、說明、方法論、問題回報（page 加上 rs；文字頁再加 rs-tx） ═══
    和總覽、個股、市場同一種語言：不套卡片，靠標題、留白、細線分區；沒有值的數字不列；選取只用角框。
-   這是最後一個樣式段，頁首的結尾標籤在最後一行；之後再加樣式段要跟著往後移。
+   最後一個樣式段是 16g（站主頁），頁首的結尾標籤在它的最後一行。
    選擇器裡的 :not(#_) 只是用來蓋過前面各層帶編號的舊規則。 */
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* ── 共用 ── */
@@ -170,4 +170,3 @@ html[data-theme] body #content :is(.rec-l,.rec-c) .up,.rec-l .rec-pl.up small{co
 @media(max-width:640px){.amodal{align-items:flex-end;padding:0}.amodal .box{max-width:none;max-height:92dvh;padding:20px 20px calc(24px + env(safe-area-inset-bottom,0px));border-radius:0}.amodal .amx{top:12px;right:8px}.rec-l .rec-w{display:none}.rec-l .rec-s2{display:block}html[data-theme] body #content .rec-c{gap:0 16px;padding-top:8px}.rec-c :is(h2,.rec-w){display:none}.rec-c .rec-n{flex:1 1 calc(100% - 90px);order:8}.rec-c .tx-b{order:9}}
 @media(prefers-reduced-motion:no-preference){.amodal .box{animation:am-in .18s ease-out}@keyframes am-in{from{opacity:0;transform:translateY(8px)}}}
 </style>
-</head>

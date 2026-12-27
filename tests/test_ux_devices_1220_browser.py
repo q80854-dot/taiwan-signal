@@ -217,6 +217,9 @@ const { chromium } = require('playwright');
       r.crw = await p.evaluate(() => ({ introOpen: document.getElementById('crw-introd').open, src: !!document.querySelector('#crw-panel tr.crw-row td[data-l="來源"]').getClientRects().length,
         qBody: !!document.getElementById('crw-q').getClientRects().length, help: !!document.querySelector('#crw-panel .crw-box > .crw-help').getClientRects().length }));
     }
+    r.todo = await p.evaluate(async () => { const el = document.getElementById('dg-todo'), c = document.querySelector('#ops-grid .ops-card'); c.dataset.fold = '1';
+      const text = el.innerText, first = document.querySelector('#page-diag .pad').firstElementChild === el && el.getClientRects().length > 0;
+      el.querySelector('[data-dgo=ops]').click(); return { text, first, jump: { view: document.getElementById('page-diag').dataset.dgv, open: c.dataset.fold } }; });
     r.errs = errs; out[name] = r; await ctx.close();
   }
   console.log(JSON.stringify(out)); await b.close();
@@ -224,7 +227,7 @@ const { chromium } = require('playwright');
 """
 
 
-def test_diag_page_mobile_sections_and_folding_1226(server):
+def test_diag_page_sections_folding_and_todo_1226(server):
     r = _node(JS_DIAG, server)
     assert r.returncode == 0, r.stderr[-3000:]
     o = json.loads(r.stdout.strip().splitlines()[-1])
@@ -241,9 +244,17 @@ def test_diag_page_mobile_sections_and_folding_1226(server):
     assert ph["crw"]["qFold"] == "1" and ph["crw"]["qBody"] is False and ph["qOpen"] is True
     assert ph["crw"]["gridFold"] == "0" and ph["crw"]["help"] is False and ph["crw"]["hbtn"] is True and ph["helpOpen"] is True
     assert ph["crw"]["introOpen"] is False and ph["crw"]["sw"] <= 390 and ph["drawer"] is True
-    # 桌機：版面不變（沒有分區切換、全部區塊都在、說明照常顯示、表格欄位都在）
-    assert dk["nav"]["shown"] is False and set(dk["visFirst"]) >= {"ops", "sec", "crw", "tools", "diag"}
-    assert dk["ops"]["card1Body"] is True and dk["crw"] == {"introOpen": True, "src": True, "qBody": True, "help": True}
+    # 平板與桌機（12/28 起）：同樣分區切換、有事的攤開、說明收進按鈕；表格欄位都在
+    for d in (o["tablet"], dk):
+        assert d["errs"] == [] and d["nav"]["shown"] and d["visFirst"] == ["ops"] and d["visCrw"] == ["crw"]
+        assert d["ops"]["card0Body"] is True and d["ops"]["card1Body"] is False and d["card1Open"] is True
+        assert d["crw"]["qBody"] is False and d["qOpen"] is True and d["crw"]["help"] is False and d["helpOpen"] is True and d["drawer"] is True
+    assert dk["crw"]["hidden"] is False
+    # 最上面先列「需要處理的事」：異常的卡片在裡面，正常的不列；按「查看」會切到那一區並攤開
+    for name in ("phone", "tablet", "desktop"):
+        t = o[name]["todo"]
+        assert t["first"] and "正式網站" in t["text"] and "資料庫" not in t["text"], name
+        assert t["jump"] == {"view": "ops", "open": "0"}, name
     # 站主 12/26 截圖：桌機與平板寬度同樣會被擠成一個字一行（原本只修了手機）。任何寬度都不可以有超過 6 個字、寬度卻不到 70px 的數值；
     # 用「｜」分段的長數值換到標題下方、一段一行
     for name in ("phone", "tablet", "desktop"):
