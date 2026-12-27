@@ -8,6 +8,7 @@ templates/dashboard.html 是由 templates/dashboard/ 分段原始檔串接產生
 部署交接（新舊兩台並存）時，舊頁面可能打到新實例、新頁面可能打到舊實例：每台啟動時都把自己的資產寫進資料庫
 （static_assets，保留 14 天），任何一台都能從資料庫取回另一版的檔案，所以兩個方向都不會 404。
 上線分兩段：P2a 先讓所有實例具備 /assets/ 路由與資料庫資產（首頁仍是原本內嵌版）；P2b 再把首頁切成殼。
+12/28：站主專用的樣式、版面與程式不送給會員（兩種身分各有自己的一組檔案）；送出前去掉註解與縮排（page_slim.py）。
 保留的內嵌部分（執行順序敏感）：最前面的小樣式、主題初始化腳本、Chart.js（SRI）、最後的小腳本。
 """
 import base64
@@ -46,6 +47,18 @@ def _blocks(s: str):
         pos = end
 
 
+def _slim(kind: str, body: str) -> str:
+    """去掉註解與縮排；看不懂的寫法照原文送，不影響網站。"""
+    if os.environ.get("DASH_SLIM", "1").strip() == "0":
+        return body
+    try:
+        import page_slim
+        return getattr(page_slim, kind)(body)
+    except Exception as e:
+        logger.warning(f"assets: 去註解失敗，照原文送出（{kind}）：{type(e).__name__}: {e}")
+        return body
+
+
 def split(html: str) -> Tuple[str, Dict[str, Tuple[bytes, str]]]:
     """回傳 (首頁殼 HTML, {檔名: (內容 bytes, content-type)})。無法安全拆分時回傳原文與空資產。"""
     head_end = html.find("</head>")
@@ -60,7 +73,7 @@ def split(html: str) -> Tuple[str, Dict[str, Tuple[bytes, str]]]:
         return html, {}
     css = "\n".join(html[b[2]:b[3]] for b in css_blocks)
     js = html[main[2]:main[3]]
-    css_b, js_b = css.encode("utf-8"), js.encode("utf-8")
+    css_b, js_b = _slim("css", css).encode("utf-8"), _slim("js", js).encode("utf-8")
     css_name = f"dash.{hashlib.sha256(css_b).hexdigest()[:12]}.css"
     js_name = f"dash.{hashlib.sha256(js_b).hexdigest()[:12]}.js"
     # 由後往前替換，避免位移
@@ -88,13 +101,17 @@ def _load() -> Dict:
         html = open(SRC, encoding="utf-8").read()
         shell, assets = split(html)
         shell_b = shell.encode("utf-8")
+        pub_shell, pub_assets = split(strip_owner_only(html))      # 會員版：自己的一組檔案
+        pub_b = pub_shell.encode("utf-8")
         for k in [k for k in _state if k.endswith("_pub")]:      # 舊版的非站主版本一併作廢
             _state.pop(k, None)
-        _state.update({"mtime": mt, "shell": shell_b, "full": html.encode("utf-8"), "assets": assets,
+        _state.update({"mtime": mt, "shell": shell_b, "full": html.encode("utf-8"), "assets": {**assets, **pub_assets},
+                       "shell_pub": (pub_b, hashlib.sha256(pub_b).hexdigest()[:20]),
                        "shell_etag": hashlib.sha256(shell_b).hexdigest()[:20],
                        "full_etag": hashlib.sha256(html.encode("utf-8")).hexdigest()[:20]})
         logger.info(f"assets: 首頁拆檔 殼 {len(shell_b) // 1024} KB、資產 "
-                    + "、".join(f"{k} {len(v[0]) // 1024} KB" for k, v in assets.items()))
+                    + "、".join(f"{k} {len(v[0]) // 1024} KB" for k, v in assets.items())
+                    + "；會員版 " + "、".join(f"{k} {len(v[0]) // 1024} KB" for k, v in pub_assets.items()))
     return _state
 
 
@@ -104,12 +121,15 @@ def shell_enabled() -> bool:
 
 
 _OWNER_RX = re.compile(r"<!--owner-only:start.*?<!--owner-only:end-->", re.S)
+# 12/28：主程式裡站主專用的整段（標記各佔一行、切在最上層敘述之間）也不送給會員。
+# 會員版自己的程式不可呼叫被拿掉的函式（tests/test_member_slim_1228.py 會檢查）
+_OWNER_JS_RX = re.compile(r"^/\*owner-only:start[^\n]*\n.*?^/\*owner-only:end\*/\n?", re.S | re.M)
 
 
 def strip_owner_only(html: str) -> str:
     """2026-12-20 UI 稽核：站主內部更新紀錄（維運細節）原本整段送給所有人、只用 CSS 藏起來，看原始碼就讀得到。
     非站主的頁面在伺服器端整段拿掉（以 <!--owner-only:start…--> … <!--owner-only:end--> 標記）。"""
-    return _OWNER_RX.sub("", html)
+    return _OWNER_JS_RX.sub("", _OWNER_RX.sub("", html))
 
 
 def _public(st: Dict, key: str) -> Tuple[bytes, str]:

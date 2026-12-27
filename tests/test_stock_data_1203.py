@@ -117,7 +117,7 @@ def test_events_endpoint_uses_own_codes_once(monkeypatch):
 
 
 def test_notification_center_member_wording():
-    assert "watch:['自選股異動','warn']" in HTML and "市場公告與你的自選股動態" in HTML
+    assert "watch:'自選股異動'" in HTML and "全球市場重大波動公告，以及你的自選股重大訊息" in HTML
 
 
 def test_performance_benchmark_uses_shared_date_axis():

@@ -1,3 +1,4 @@
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
 // 2026-12-26 資料抓取監控 40d：資料品質與效率（正確率、完整度、錯誤原因、速度變化、白抓與節能建議、本站防爬）。
 function _crwP(v){return v==null?'—':escH(String(v))+'%';}
 function _crwQReasons(rs,total){if(!(rs||[]).length)return '<p class="crw-none">這段期間沒有失敗或白抓。</p>';
@@ -79,3 +80,4 @@ function _crwQDetail(i){const q=i.quality;if(!q)return '<p class="mut">—</p>';
     +`<dt>白抓</dt><dd>${_crwP(q.wasted_pct)}（尚未公布 ${_crwP(q.empty_pct)}）</dd>`
     +`<dt>耗時中位數</dt><dd>${escH(_crwMs(q.ms_p50))}${q.ms_p50_prev!=null?'，前 7 天 '+escH(_crwMs(q.ms_p50_prev)):''}${q.speed_change_pct!=null?'（'+(q.speed_change_pct<0?'快了 '+escH(String(-q.speed_change_pct)):'慢了 '+escH(String(q.speed_change_pct)))+'%）':''}</dd></dl>`
     +_crwQReasons(q.reasons,q.wasted);}
+/*owner-only:end*/

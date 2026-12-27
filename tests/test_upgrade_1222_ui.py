@@ -68,32 +68,10 @@ def _strip(h: str) -> str:
 
 
 # ───────────────────────── 1. 版面密度 ─────────────────────────
-def _media_block(css: str, head: str) -> str:
-    i = css.index(head)
-    j = css.index("{", i)
-    depth, k = 0, j
-    while True:
-        if css[k] == "{":
-            depth += 1
-        elif css[k] == "}":
-            depth -= 1
-            if depth == 0:
-                return css[j:k + 1]
-        k += 1
-
-
-def test_polish_layer_has_short_desktop_sidebar_media_query():
+def test_polish_layer_position_and_no_min_height():
     css = dashboard_part("16a-style-polish.html")
-    assert css.rstrip().endswith("</head>")
-    head = "@media (min-width:1025px) and (max-height:820px) and (pointer:fine)"
-    assert head in css                                     # 只在桌機寬度、滑鼠操作、矮視窗時生效（觸控 44px 規則不受影響）
-    blk = _media_block(css, head)
-    assert re.search(r"\.side \.nav\{height:32px!important", blk)          # 可點區域 32px（不低於 32）
-    for m in re.finditer(r"\.nav\{height:(\d+)px", blk):
-        assert int(m.group(1)) >= 32
-    assert ".side .nav-g{" in blk and ".side .side-scroll{" in blk          # 分組標題、捲動區留白
-    # 字級不縮：這段不設任何 font-size（選單 14px、分組標題 11px 沿用全站階梯）
-    assert "font-size" not in blk and "font:" not in blk
+    assert css.rstrip().endswith("</style>") and dashboard_part("16h-style-owner.html").rstrip().endswith("</head>")   # 12/28：後面多了外框、總覽、個股頁、市場各頁、其餘頁面、站主頁六段
+    assert ".side .nav" not in css                             # 12/28：左側選單改成頂列，矮視窗的側欄縮排規則已移除
     assert "min-height" not in css                         # 既有規則：美編層不可設 min-height
 
 

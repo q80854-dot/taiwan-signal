@@ -15,6 +15,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics", "market", "research", "public", "trading", "stepup")
 # 拆分之後才新增的路由（明確列出，其餘必須與拆分前快照完全相同）
 ADDED_AFTER_SPLIT = [
+    ["/api/my/feed", ["GET", "HEAD", "OPTIONS"], "members.my_feed_get"], ["/api/my/feed/read", ["OPTIONS", "POST"], "members.my_feed_read"],   # 12/28 與我相關（本人）
+    ["/api/my/notify", ["GET", "HEAD", "OPTIONS"], "members.my_notify_get"], ["/api/my/notify", ["OPTIONS", "PUT"], "members.my_notify_put"],
+    ["/api/my/push", ["GET", "HEAD", "OPTIONS"], "members.my_push_get"], ["/api/my/push", ["OPTIONS", "POST"], "members.my_push_post"],
+    ["/api/my/push", ["DELETE", "OPTIONS"], "members.my_push_delete"], ["/api/my/push/test", ["OPTIONS", "POST"], "members.my_push_test"],
+    ["/sw.js", ["GET", "HEAD", "OPTIONS"], "members.service_worker"],
     ["/.well-known/tdmrep.json", ["GET", "HEAD", "OPTIONS"], "tdmrep_json"],   # 12/26 文字與資料探勘權利保留宣告
     ["/apple-touch-icon-precomposed.png", ["GET", "HEAD", "OPTIONS"], "apple_touch_icon"],   # 12/06 iOS 主畫面圖示
     ["/apple-touch-icon.png", ["GET", "HEAD", "OPTIONS"], "apple_touch_icon"],
@@ -37,6 +42,8 @@ ADDED_AFTER_SPLIT = [
     ["/api/market/daily", ["GET", "HEAD", "OPTIONS"], "api_market_daily"],   # 12/28 新版總覽盤後資料
     ["/api/timeline/<code>", ["GET", "HEAD", "OPTIONS"], "api_timeline"],   # 12/28 個股時間軸
     ["/api/etf", ["GET", "HEAD", "OPTIONS"], "api_etf"],   # 12/27 ETF 專區
+    ["/api/calendar/feed", ["GET", "HEAD", "OPTIONS"], "api_calendar_feed"],      # 12/27 財經日曆
+    ["/api/calendar/history", ["GET", "HEAD", "OPTIONS"], "api_calendar_history"],
     ["/api/macro", ["GET", "HEAD", "OPTIONS"], "api_macro"],   # 12/27 官方總經資料
     ["/api/macro/<key>", ["GET", "HEAD", "OPTIONS"], "api_macro_history"],
     ["/api/my/records", ["GET", "HEAD", "OPTIONS"], "members.my_records_get"],   # 12/27 個股筆記與持股成本（本人）

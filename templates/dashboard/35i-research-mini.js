@@ -9,8 +9,8 @@ const RM_GAP=10,RM_X=20;
 const rmBars=(o,h)=>rmSlot(Object.assign({P:[{h:h||130,bars:o.bars,fy:o.fy,zero:true}]},o));
 const rmStack=(o,h,line)=>rmSlot(Object.assign({P:[...(line?[line]:[]),{h:h||150,bars:o.bars,stack:true,fy:o.fy,zero:true}]},o));
 const rmLine=(o,h,sub)=>rmSlot(Object.assign({P:[{h:h||120,lines:o.lines,fy:o.fy},...(sub?[sub]:[])]},o));
-function rmMount(root){
-  if(_rmRO)_rmRO.disconnect();
+function rmMount(root,keep){   /* keep：別頁的圖還掛著，不中斷它們的尺寸監看 */
+  if(_rmRO){if(!keep)_rmRO.disconnect();}
   else if(window.ResizeObserver)_rmRO=new ResizeObserver(es=>es.forEach(e=>{const h=e.target,w=h.clientWidth;if(w&&h._w!==w)rmPaint(h);}));
   root.querySelectorAll('.rm').forEach(h=>{const o=_rmQ[+h.dataset.rm],pl=h.querySelector('.rm-pl');if(!o)return;h._o=o;h._i=null;rmPaint(h);if(_rmRO)_rmRO.observe(h);
     const at=e=>{const r=pl.getBoundingClientRect();rmPick(h,Math.floor((e.clientX-r.left-h._g)/((r.width-h._g)/o.n)));};
@@ -60,7 +60,7 @@ const rmKey=(c,t,line)=>`<span class="rm-k"><i${line?' class="l"':''} style="bac
 function rmStrip(q,cur,f){if(!Array.isArray(q)||q.length<6||[0,2,4,5].some(k=>v5Num(q[k])==null)||!(q[4]>q[0]))return '';
   const P=v=>Math.max(0,Math.min(100,(v-q[0])/(q[4]-q[0])*100)),c=v5Num(cur),ov=c!=null&&c>q[4],x=c==null?null:P(c);
   return `<div class="rm-st" role="img" aria-label="${v5E(`同業最低 ${f(q[0])}、中位 ${f(q[2])}、第 95 百分位 ${f(q[4])}${c==null?'':`；本檔 ${f(c)}`}`)}"><div class="rm-sb">${q[1]==null||q[3]==null?'':`<i style="left:${P(q[1]).toFixed(1)}%;width:${(P(q[3])-P(q[1])).toFixed(1)}%"></i>`}<u style="left:${P(q[2]).toFixed(1)}%"></u>${x==null?'':`<b style="left:${x.toFixed(1)}%"></b><em style="${x>70?`right:${(100-x).toFixed(1)}%`:x<30?`left:${x.toFixed(1)}%`:`left:${x.toFixed(1)}%;transform:translateX(-50%)`}">${ov?'&gt; ':''}本檔 ${f(c)}</em>`}</div>
-    <div class="rm-sl"><span>低 ${f(q[0])}</span><span>中位 ${f(q[2])}</span><span>${ov||q[5]>q[4]?'第 95 百分位':'高'} ${f(q[4])}</span></div></div>`;}
+    <div class="rm-sl${P(q[2])<28||P(q[2])>48?' two':''}"><span style="left:${P(q[2]).toFixed(1)}%;transform:translateX(${P(q[2])<12?0:P(q[2])>88?-100:-50}%)">中位 ${f(q[2])}</span><span>低 ${f(q[0])}</span><span>${ov||q[5]>q[4]?'第 95 百分位':'高'} ${f(q[4])}</span></div></div>`;}
 /* 拆解圖（橫向）：rows=[{n 名稱, a 起點, b 終點, t 顯示金額, p 占比文字, k:'sum'|'cut'|'add'}] */
 function rmFall(rows){const vs=rows.flatMap(r=>[r.a,r.b]),lo=Math.min(0,...vs),hi=Math.max(0,...vs),W=hi-lo||1,P=v=>(v-lo)/W*100;
   return `<div class="rm-f">${rows.map(r=>{const l=P(Math.min(r.a,r.b)),w=P(Math.max(r.a,r.b))-l;return `<div class="rm-fr ${r.k}"><span>${r.n}</span><div><u style="left:${P(0).toFixed(1)}%"></u><i style="left:${Math.min(l,99.4).toFixed(2)}%;width:${Math.max(.6,w).toFixed(2)}%"></i></div><b>${r.t}</b><small>${r.p}</small></div>`;}).join('')}</div>`;}

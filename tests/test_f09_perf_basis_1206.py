@@ -159,7 +159,7 @@ def test_frontend_shows_basis_and_dash():
     assert "u.has('sharpe')?`<span title=" in SRC
     assert "b7Ud(pr).has('sharpe')?'—'" in SRC
     assert "逐筆・未年化・未扣無風險利率" in SRC
-    assert "w.sharpe==null?'樣本不足（少於 10 筆）':'逐筆、未年化、未扣無風險利率'" in SRC   # 原本誤標「年化」
+    assert "w.sharpe==null?null:v5F(w.sharpe,2)" in SRC   # 原本誤標「年化」；12/28 樣本不足就不列這一格
 
 
 def test_live_performance_sharpe_basis(monkeypatch, tmp_path):
@@ -202,7 +202,7 @@ def test_frontend_risk_wording_segments():
     assert "組合風險警示（不擋單）" in seg33 and "未平倉風險上限（實際硬閘）" in seg33
     assert "組合風險硬上限" not in seg34 and "未平倉風險上限<b>" in seg34
     body = dashboard_part("17-body-pages.html") + dashboard_part("20-body.html")   # 12/20 HTML 大檔也切成同號字母段
-    i = body.index("<p>6. <b>部位與風控</b>")
+    i = body.index("<b>部位與風控</b>")
     assert "超過 15% 只在組合風險面板警示，不擋新訊號" in body[i:i + 400]
 
 

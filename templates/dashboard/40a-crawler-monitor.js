@@ -1,3 +1,4 @@
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
 // 2026-12-25 v2 資料抓取監控（站主，系統工具頁）：/api/admin/crawler。只顯示伺服器給的事實，缺的顯示「—」，不補值；文字一律 escH。
 // 40a：共用小工具、讀取、總評、服務指標、需要你處理、學習與升級。40b：每份資料表格與 14 天格子、對帳、主機、即時動態。40c：細節抽屜與圖。
 const _CRW_ST={ok:'正常',late:'晚到',stale:'只拿到舊日期',empty:'尚未公布',blocked:'被站方驗證擋下',bad:'內容不對',error:'連線失敗',
@@ -27,7 +28,7 @@ async function _crwPost(path,body){
   let j={};try{j=await r.json();}catch(e){}
   if(!r.ok)throw new Error(j.error||(r.status===401||r.status===403?'沒有權限（請用站主帳號登入）':'沒有存成功'));return j;}
 
-function _crwClear(){_crwLast=null;try{_crwDrawerClose();}catch(e){}
+function _crwClear(){_crwLast=null;if(typeof dgTodo==='function')dgTodo('crw',0);try{_crwDrawerClose();}catch(e){}
   ['crw-slo','crw-inc','crw-prop','crw-cross','crw-hosts','crw-p-infl','crw-p-ev','crw-p-diag','crw-body','crw-lic-other','mi-out','eng-body','eng-n'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
   const v=document.getElementById('crw-verdict');if(v)v.innerHTML='';}
 async function fetchCrawler(manual){
@@ -41,9 +42,9 @@ async function fetchCrawler(manual){
     const d=await r.json().catch(()=>({}));
     if(r.status===503&&(d.code==='load_pending'||d.pending)&&_crwRetry<3){_crwRetry++;
       v.innerHTML='<p class="crw-load">監控資料整理中，10 秒後自動再讀一次…</p>';setTimeout(()=>fetchCrawler(false),10000);return;}
-    if(!r.ok||d.error){v.innerHTML=`<p class="crw-load">${escH(d.error||'監控資料暫時讀不到')}，請稍後按「重新整理」。${_crwLast?'下方是 '+escH(_crwTime(_crwLast.at))+' 的舊資料。':''}</p>`;return;}
+    if(!r.ok||d.error){v.innerHTML=`<p class="crw-load">${escH(d.error||'監控資料暫時讀不到')}，請稍後按「重新整理」。${_crwLast?'下方是 '+escH(_crwTime(_crwLast.at))+' 的舊資料。':''}</p>`;if(typeof dgTodo==='function')dgTodo('crw',null);return;}
     _crwRetry=0;_crwLast=d;_crwRenderAll();
-  }catch(e){v.innerHTML='<p class="crw-load">監控資料暫時讀不到（網路或伺服器忙），請稍後按「重新整理」。</p>';}
+  }catch(e){v.innerHTML='<p class="crw-load">監控資料暫時讀不到（網路或伺服器忙），請稍後按「重新整理」。</p>';if(typeof dgTodo==='function')dgTodo('crw',null);}
   finally{_crwBusy=false;v.removeAttribute('aria-busy');}
 }
 function _crwRenderAll(){const d=_crwLast;if(!d)return;
@@ -54,6 +55,8 @@ function _crwRenderAll(){const d=_crwLast;if(!d)return;
   if(typeof dgBadge==='function'){const op=(d.incidents||[]).filter(x=>x.state==='open').length,pr=((d.proposals||{}).open||[]).length;
     dgBadge('crw',op+pr,(d.incidents||[]).some(x=>x.state==='open'&&x.level==='high')?'alert':'warn');}
   if(typeof dgFoldInit==='function')dgFoldInit();
+  if(typeof dgTodo==='function')dgTodo('crw',(d.incidents||[]).filter(x=>!x.hidden&&x.state==='open').map(x=>({lv:x.level==='high'?'fail':'warn',b:x.item_name,t:`${x.source_name}・${_CRW_KIND[x.kind]||x.kind}，累計 ${x.count} 次${x.advice?'。下一步：'+x.advice:''}`,go:'#crw-inc'}))
+    .concat(((d.proposals||{}).open||[]).length?[{lv:'info',b:`系統提了 ${d.proposals.open.length} 項改善`,t:'按「同意」只是記下決定，不會自己改程式。',go:'#crw-prop'}]:[]));
   if(_crwDrawerKey)_crwDrawerFill(_crwDrawerKey);}
 
 function _crwRing(score,verdict){
@@ -140,3 +143,4 @@ document.addEventListener('click',async e=>{
     fetchCrawler(true);
   }catch(err){toast(String(err.message||'沒有存成功'));b.disabled=false;}
 });
+/*owner-only:end*/

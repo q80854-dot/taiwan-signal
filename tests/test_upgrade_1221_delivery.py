@@ -197,5 +197,5 @@ def test_admin_deliveries_returns_ledger_summary():
 
 def test_learning_kpi_shows_ledger_basis():
     src = open(os.path.join(ROOT, "templates", "dashboard", "39-learning-positions.js"), encoding="utf-8").read()
-    seg = src[src.index("function adRender"):][:6000]
+    seg = src[src.index("function adRenderProgress"):][:6000]
     assert "ledger" in seg and "平台接受不等於已讀" in seg and "影子表旗標" in seg

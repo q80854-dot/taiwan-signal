@@ -3766,6 +3766,29 @@ def market_closed_strict(now) -> bool:
             raise RuntimeError("颱風休市歷史讀取失敗")
     return bool(_is_tw_market_holiday(now))
 
+
+def market_closed_cached(d) -> Optional[bool]:
+    """★ 2026-12-27：只讀快取的休市判斷（畫面上的比較值、歷史缺日用）。絕不對外連線，也不等休市表。
+    True＝休市（週末、國定假日、已記錄的臨時休市）；False＝交易日；None＝無法確認
+    （記憶體裡的官方休市表與 config 靜態清單都沒有那一年、或臨時休市紀錄讀不到），呼叫端不可當成交易日。
+    休市表超過更新間隔仍可用：國定假日一年公布一次，更新由背景與排程負責。"""
+    if d.weekday() >= 5:
+        return True
+    ds, yr = d.strftime("%Y-%m-%d"), f"{d.year}-"
+    official = (_cache.get("official_holidays") or {}).get("data") or ()
+    static = TW_MARKET_HOLIDAYS.get(d.year)
+    if ds in official or ds in (static or ()):
+        return True
+    if static is None and not any(str(x).startswith(yr) for x in official):
+        return None
+    if _typhoon_state.get("date") == ds and _typhoon_state.get("reason") == "typhoon":
+        return True
+    _load_typhoon_past()                              # 只讀資料庫；讀不到時 60 秒內不重試
+    if ds in _typhoon_past["dates"]:
+        return True
+    return False if _typhoon_past.get("loaded") else None
+
+
 def _is_trading_session() -> bool:
     now = datetime.now(timezone(timedelta(hours=8)))
     return now.weekday() < 5 and 540 <= now.hour*60+now.minute <= 810 and not _is_tw_market_holiday(now)

@@ -70,7 +70,6 @@ html[data-theme=dark] .s8-note{background:rgba(242,197,92,.12);color:#f2d38a}
 .o-dark{background:var(--s1);color:var(--ink);box-shadow:inset 0 3px 0 var(--acc),var(--card-sh);position:relative}
 /* 2026-12-04 設計觀察員 #16：頂部色條改用 inset 陰影，順著圓角貼齊卡片上緣（原本內縮 22px 的直條看起來像脫離卡片） */
 
-
 .o-sess{display:grid;grid-template-columns:96px 1fr;gap:8px 14px;align-items:center}
 .o-sess .ax{display:flex;justify-content:space-between;font:400 11px/12px var(--mono);color:var(--t3)}
 .o-sess .nm{display:flex;justify-content:space-between;gap:6px;font-size:12px;white-space:nowrap}
@@ -85,8 +84,6 @@ html[data-theme=dark] .s8-note{background:rgba(242,197,92,.12);color:#f2d38a}
 .o-mk .hd{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px;color:var(--t3)}
 .o-mk .hd span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .o-cc{display:inline-grid;place-items:center;min-width:24px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:var(--rad-sm);background:var(--s3);color:var(--t2);font:600 11px/1 var(--mono)}
-.o-mk .vl{font:500 24px/26px var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
-.o-mk .c2{font:500 12px/16px var(--mono)}
 .o-mk svg path{fill:none;stroke-width:1.6;stroke-linejoin:round;vector-effect:non-scaling-stroke}
 .o-mk svg path.up{stroke:var(--chart-up,#e5484d)}.o-mk svg path.down{stroke:var(--chart-down,#18a957)}
 .o-rng{position:relative;height:3px;border-radius:3px;background:var(--s3)}
@@ -108,22 +105,7 @@ html[data-theme=dark] .s8-note{background:rgba(242,197,92,.12);color:#f2d38a}
 .o-lad .zn{position:absolute;top:14px;height:16px;border-radius:4px;background:var(--acc-soft);box-shadow:inset 0 0 0 1px var(--acc)}
 .o-lad .lb{position:absolute;top:0;transform:translateX(-50%);font:500 11px/12px var(--sans);color:var(--t3);white-space:nowrap}
 .o-lad .pt{position:absolute;top:15px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px var(--s1)}
-.o-empty{flex:1;border:1.5px dashed var(--line2);border-radius:var(--rad-card);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px 18px;text-align:center}
-.o-empty .ic{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:var(--s2);color:var(--t2)}
-.o-empty b{font:600 16px/22px var(--sans)}
-.o-empty p{margin:0;max-width:250px;font-size:13px;line-height:20px;color:var(--t3)}
 /* 本週財經日曆 */
-.o-week{display:grid;grid-template-columns:repeat(5,minmax(130px,1fr));gap:8px;min-width:680px}
-.o-day{display:flex;flex-direction:column;gap:8px}
-.o-dh{display:flex;align-items:baseline;justify-content:space-between;padding:7px 10px;border-radius:var(--rad-inset)}
-.o-dh span{font-size:12px;opacity:.75}.o-dh b{font:600 18px/22px var(--sans)}
-.o-dh.today{background:var(--ink);color:var(--s1)}
-.o-ev{padding:10px;border-radius:var(--rad-inset);background:var(--s2)}
-.o-ev.hi{box-shadow:inset 0 0 0 1.5px var(--ink)}.o-ev.past{opacity:.6}
-.o-ev .m{display:flex;align-items:center;gap:6px;font:500 11px/14px var(--mono);color:var(--t3)}
-.o-ev .m .o-cc{background:var(--s1);color:var(--t2)}
-.o-ev .m i{margin-left:auto;font-style:normal;font-size:11px;letter-spacing:1px;color:var(--ink)}
-.o-ev .t{margin-top:4px;font:500 12px/17px var(--sans)}
 /* 類股漲跌（等權平均；12/21 外部審查 E06：原名「資金流向」不符，資料是產業平均漲跌） */
 .o-sb{display:grid;grid-template-columns:72px 1fr 1fr 54px;align-items:center;gap:6px;height:26px;font-size:12px;cursor:pointer}
 .o-sb>span:first-child{color:var(--t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -135,15 +117,12 @@ html[data-theme=dark] .s8-note{background:rgba(242,197,92,.12);color:#f2d38a}
   html[data-theme]:not(.force-desktop) .o-cb{padding:12px 16px 16px}
   html[data-theme]:not(.force-desktop) .o-mks{display:flex;overflow-x:auto;margin:0 -16px;padding:0 16px 4px;scrollbar-width:none}
   html[data-theme]:not(.force-desktop) .o-mk{flex:none;width:148px;padding:12px}
-  html[data-theme]:not(.force-desktop) .o-mk .vl{font-size:18px;line-height:22px}
   html[data-theme]:not(.force-desktop) .o-sess{display:none}
   html[data-theme]:not(.force-desktop) #v4o-wlv{display:none}
   html[data-theme]:not(.force-desktop) .o-wlr{grid-template-columns:36px minmax(0,1fr) 64px 84px}
   html[data-theme]:not(.force-desktop) .o-wlr .mx{display:none}
   html[data-theme]:not(.force-desktop) .o-mk{background:var(--s1);box-shadow:var(--card-sh)}
-  html[data-theme]:not(.force-desktop) .o-mk .ft span:nth-child(2){display:none}
-  html[data-theme]:not(.force-desktop) .o-week{display:flex;min-width:0;gap:10px}
-  html[data-theme]:not(.force-desktop) .o-day{flex:none;width:132px}}
+  html[data-theme]:not(.force-desktop) .o-mk .ft span:nth-child(2){display:none}}
 @media(max-width:640px){html[data-theme]:not(.force-desktop) .v4i-tabs{width:auto;margin:12px -12px;padding:6px 12px;border-radius:0;box-shadow:none;background:var(--bg)}
   html[data-theme]:not(.force-desktop) .v4i-tabs button{background:var(--s1);box-shadow:var(--card-sh)}
   html[data-theme]:not(.force-desktop) .v4i-tabs button.on{background:var(--ink)}}

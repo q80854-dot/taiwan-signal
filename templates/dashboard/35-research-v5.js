@@ -60,7 +60,6 @@ const v5Empty=(t,m)=>`<div class="o-empty" style="min-height:120px"><b>${t}</b><
 /* 12/26 UX-12：讀取失敗一律給「重新讀取」按鈕，act 是固定的函式呼叫字串，不放外部資料 */
 const staleAt=t=>{const n=Number(t);return isFinite(n)&&n>1e9?new Date((n+8*3600)*1000).toISOString().slice(5,16).replace('-','/').replace('T',' '):String(t||'');};
 const failBox=(t,m,act)=>`<div class="o-empty fail-box" role="alert"><b>${t}</b><p>${m}</p><button type="button" class="btn" onclick="${act}">重新讀取</button></div>`;
-const v5NA=m=>v5Empty('資料尚未接上',m);
 /* 官方補位這次重抓失敗、沿用前次資料時的標示（含原本取得時間，台北時間；Codex 第 7 輪 #5） */
 const v5Stale=o=>{if(!o||!o.stale)return '';const t=v5Num(o.fetched_at);let w='';if(t!=null&&t>0){try{w=new Date(t*1000).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});}catch(e){w='';}}return ' · 沿用前次取得'+(w?'（'+v5E(w)+'）':'');};
 /* 走勢線（依區間高低點縮放）：缺值斷開不畫、不當 0；全部相同時畫在中線；前後都缺的單點畫成一個點。
@@ -287,7 +286,6 @@ const KL_PRM={
   vr:{d:[26],p:[['週期',2,200,1]]}
 };
 /* 同一指標多組：代號＝基本代號（第 1 組）或「基本代號.2／.3」；有可調參數、且不是一目（雲帶疊在一起看不清楚）的才能加組 */
-const KL_INST_MAX=3;
 function klB(id){return String(id).split('.')[0];}
 function klN(id){return +String(id).split('.')[1]||1;}
 function klMulti(b){return !!KL_PRM[b]&&b!=='ichi';}

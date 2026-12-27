@@ -156,7 +156,11 @@ def test_radar_kind_validation_cache_and_failures(monkeypatch):
     n = {"sig": 0}
 
     def sigs(**k):
-        n["sig"] += 1
+        import sys
+        f = sys._getframe(1)                    # 只數雷達自己的重算；別的測試留下的背景工作也會讀訊號，不可算進來
+        while f and f.f_code.co_filename == A.__file__ and f.f_code.co_name.startswith("<"):
+            f = f.f_back
+        n["sig"] += bool(f) and f.f_code.co_name == "_radar_compute"
         return []
     monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: rev)
     monkeypatch.setattr(fd, "fetch_valuation_map", lambda: val)
@@ -280,14 +284,14 @@ def test_portfolio_result_has_undefined_metrics_field():
 def test_frontend_wiring_strings():
     assert "if(!(j&&(j.load_failed||j.equity_curve_basis==='unavailable'))){_x6.c[u]=j;_x6.t[u]=n;}return j;" in HTML      # 原有：失敗回應不寫快取
     assert "function x6FailNote(list)" in HTML
-    for k in ("x6FailNote(E6_SRC)", "x6FailNote(M6_SRC)", "x6FailNote(K6_SRC)", "x6FailNote(document.documentElement.classList.contains('is-owner')?R7_SRC:R7_SRC.filter(x=>x[1]!=='/api/positions'))",
+    for k in ("x6FailNote(E6_SRC)", "x6FailNote(M6_SRC)", "x6FailNote(K6_SRC)", "x6FailNote(own?R7_SRC:R7_SRC.filter(x=>x[1]!=='/api/positions'))",
               "x6FailNote([['月營收與估值','/api/fundamentals_radar?kind=all']])"):
         assert k in HTML, k
     assert "['db','自營商買超']" in HTML and "['as','三大法人賣超']" in HTML
     assert "serOld=!!(ser&&ser.date&&ser.date!==td)" in HTML and "td=x7Today()" in HTML   # 12/08 搬進 m6IntraBody
-    assert "rep&&rep.dates_load_failed?(dates.length?`近 ${dates.length} 份（部分日期這次讀不到）`:'日期清單這次讀不到')" in HTML   # 部分讀不到時照列讀到的（p2sec 合併審查）
+    assert "dates.length?'部分日期這次讀不到':'日期清單這次讀不到'" in HTML   # 部分讀不到時照列讀到的（p2sec 合併審查）
     assert "if(ifs&&!(ifs.dates||[]).length)_x6.t['/api/market/inst-flow-sectors?days=5']=0;" in HTML                       # 沿用的舊分時不畫成今日
-    assert "then(j=>(j&&typeof j==='object')?((!r.ok&&!j.error)?Object.assign({},j,{error:'http_'+r.status}):j):{error:'bad_response_'+r.status})" in HTML   # 代理回空的 5xx 不說成「尚未產生」
+    assert "(st!==503&&(st===0||st>=500||!rep))" in HTML   # 代理回空的 5xx 不說成「尚未產生」（12/28：舊報告函式移除，只剩 r7Draw 這一處）
     assert "onclick=\"b7Run('${jsA(String(r.ticker).split('.')[0])}')" in HTML
     assert "ser&&!serOld&&ser.prev" in HTML and ".concat(pv?[[+pv,'昨收',_pvL?'left':'right']]:[])" in HTML   # 12/08 昨收改標在圖上（與其他標籤太近時放左邊）
 
@@ -364,19 +368,6 @@ const { chromium } = require('playwright');
     k6Draw(); o.dmPartial = document.getElementById('k6-body').textContent;                         // 第 4 輪：有名單但部分缺明細
     _x6.ksec = '水泥工業'; k6Draw(); o.dmPartialOut = document.getElementById('k6-body').textContent; _x6.ksec = '';
     _x6.k6.ir = _ir0; _x6.k = 'db';
-    // 舊版雷達：快速切換頁籤時，較晚回來的舊請求不得改寫說明與表格
-    if (document.getElementById('radar-tbody') && document.getElementById('radar-desc')) {
-      const of2 = window.fetch; const pend = {};
-      window.fetch = (u, opt) => { const m = String(u).match(/kind=(\w+)/); if (m && String(u).includes('fundamentals_radar')) return new Promise(res => { pend[m[1]] = res; }); return of2(u, opt); };
-      const pv = fetchRadar('value'); const pg = fetchRadar('growth');
-      const mk = (body) => ({ json: async () => body });
-      pend.growth(mk({ kind: 'growth', rows: [], empty: true, empty_reason: 'no_match' })); await pg;
-      pend.value(mk({ kind: 'value', rows: [{ code: '6488', name: '環球晶', sector: '半導體業', revenue_yi: 10, yoy: 5, mom: 1, cum_yoy: 3, pe: 10, yield: 5, score: 70 }], valuation_missing: true, valuation_missing_markets: ['TSE'] })); await pv;
-      o.raceDesc = document.getElementById('radar-desc').textContent; o.raceBody = document.getElementById('radar-tbody').textContent;
-      const ps = fetchRadar('growth'); pend.growth(mk({ kind: 'growth', rows: [], empty: true, empty_reason: 'no_match', valuation_stale_markets: ['TSE'] })); await ps;
-      o.raceStale = document.getElementById('radar-desc').textContent;                             // 第 5 輪：舊版雷達也標沿用舊值
-      window.fetch = of2; o.raceRan = true;
-    }
     // 排行榜：法人資料讀取失敗且沒有舊資料 → 不說成「沒有符合條件」
     _x6.fl['/api/market/inst-rank'] = { at: Date.now(), cachedAt: null }; _x6.k6.ir = null; k6Draw(); o.k6fail = document.getElementById('k6-body').innerHTML;
     { const _k0 = _x6.k, _m0 = _x6.kmk; _x6.k = 'ds'; _x6.kmk = 'OTC'; k6Draw(); o.k6failOtc = document.getElementById('k6-body').textContent; _x6.k = _k0; _x6.kmk = _m0; }   // 第 4 輪：上櫃限制先於讀取失敗
@@ -477,9 +468,6 @@ def test_pages_behaviour_in_browser(server):
     assert "台泥" in o["dmPartial"] and "名單可能不完整" in o["dmPartial"], o["dmPartial"][:300]
     assert "台泥" in o["dmPartialOut"] and "名單可能不完整" not in o["dmPartialOut"]               # 缺明細的股票不在篩選範圍內
     assert "只有上市資料" in o["dmOtc"] and "自營商排行暫時沒有資料" not in o["dmOtc"]      # 上櫃說明優先
-    assert "上市估值這次沒更新，沿用較早的資料" in o.get("raceStale", ""), o.get("raceStale")
-    assert o.get("raceRan") and "單月年增 ≥ 20%" in o["raceDesc"] and "上市估值暫時讀不到" not in o["raceDesc"], o.get("raceDesc")
-    assert "環球晶" not in o["raceBody"]                                                 # 舊請求不蓋掉目前頁籤的表格
     assert "基本面資料讀取失敗" in o["f7"] and "<b>沒有符合條件的股票</b>" not in o["f7"]
     assert "0 檔" not in o["f7pr"] and "— 檔" in o["f7pr"]                         # 讀取失敗不顯示「0 檔」
     assert "淨值比" in o["f7ok"] and "5.20" in o["f7ok"] and "上市 12/04・上櫃 —" in o["f7ok"]
@@ -493,9 +481,9 @@ def test_pages_behaviour_in_browser(server):
     assert o["f7stT"] == 0 and o["f7stS"] == "TSE"
     assert o["f7pbOnly"] == "yield:TSE|value:TSE|garp:TSE|growth:", o["f7pbOnly"]
     assert o["f7vmT"] == 0                                                         # 估值缺漏的結果不在瀏覽器快取
-    assert "估值資料暫時讀不到" in o["f7vm"] and "低估值本益比 ≤ 15、營收成長— 檔" in o["f7vm"], o["f7vm"][:300]
+    assert "估值資料暫時讀不到" in o["f7vm"] and "低估值— 檔" in o["f7vm"], o["f7vm"][:300]
     fy_pr, fy_rules, fy_body = o["f7fy"].split("|", 2)
-    assert "高殖利率殖利率 ≥ 4%、營收成長— 檔" in fy_pr and "低估值本益比 ≤ 15、營收成長1 檔" in fy_pr, fy_pr      # 逐欄位判斷
+    assert "高殖利率— 檔" in fy_pr and "低估值1 檔" in fy_pr, fy_pr      # 逐欄位判斷
     assert "符合 — 檔" in fy_rules and "上市估值暫時讀不到，名單只含上櫃公司" in fy_rules, fy_rules
     assert "上櫃估值這次沒更新，沿用較早的資料" in fy_rules and "估值資料暫時讀不到" in fy_body and "不代表沒有符合條件" in fy_body
     assert "符合 1 檔" in o["f7fv"] and "估值暫時讀不到" not in o["f7fv"], o["f7fv"][:300]                          # 低估值只要本益比，上市有
@@ -650,9 +638,7 @@ def test_round2_frontend_wiring():
     i_dm = js.index("kd.dealer_missing&&x6DealerGapInView(kd)?v5Empty(")
     assert i_otc < i_dm                                                        # 上櫃說明優先於自營商缺漏說明
     assert "部分或全部股票沒有自營商明細" in js and "_x7.fvmk=" in js
-    m = open(os.path.join(ROOT, "templates", "dashboard", "38-misc-fundamentals.js"), encoding="utf-8").read()
-    assert "d.empty_reason==='no_valuation_data'" in m
-    assert "部分或全部股票沒有自營商明細" in HTML and "d.empty_reason==='no_valuation_data'" in HTML
+    assert "部分或全部股票沒有自營商明細" in HTML
 
 
 # ── UI5 第 3 輪審查（12/06 Codex）──
@@ -902,12 +888,6 @@ def test_r5_all_yield_missing_only_marks_missing_and_not_cached(monkeypatch):
         assert r1.status_code == 200 and r2.status_code == 200
         assert j["valuation_missing_fields"]["yield_pct"] == ["TSE"] and j["valuation_missing"] is True
         assert n["sig"] == 2 and "all" not in A._RADAR_CACHE
-
-
-def test_r5_frontend_stale_note_in_old_radar():
-    import pathlib
-    src = pathlib.Path("templates/dashboard/38-misc-fundamentals.js").read_text(encoding="utf-8")
-    assert "valuation_stale_markets" in src and "沿用較早的資料" in src
 
 
 def test_r5_health_warns_when_valuation_market_failed(monkeypatch):

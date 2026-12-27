@@ -77,7 +77,7 @@ def test_v5_prev_close_same_day_basis():
     assert "info.close-info.change" in blk and "!info.header_official" in blk and "o.closes[_bi-1]" not in blk   # 不退到還原 K 線
     assert "const prev=q.prev_close??(n>1?o.closes[n-2]:null)" not in s   # 不再拿日期不明的倒數第二根
     assert "(HI-LO)/prev" not in s                                             # 12/27 頁首拿掉振幅與規模
-    assert '<div class="o-stat">最高<b class="${prev>0&&HI!=null?v5C(HI-prev)' in s   # 個股頁最高／最低依昨收上色，不再寫死紅綠
+    assert "prev>0&&v!=null?v5C(v-prev)" in s and "['今天開／高／低',[OP,HI,LO].map(_hl)" in s   # 盤中開高低依昨收上色，不寫死紅綠
 
 
 def test_mis_limit_placeholders_dropped():
@@ -157,7 +157,7 @@ def test_news_time_converted_to_taipei():
 def test_etf_tabs_not_company_template():
     s = _dash()
     assert "function _v5IsFund()" in s and "if(fm.is_fund){" in s and "基金類商品的財務資訊" in s
-    assert "if(_v5IsFund())return keyC+rsRetC()+rsFlowMini()+" in s and "if(!_v5IsFund())fut.push([rsNextRev(today)" in s
+    assert "if(_v5IsFund())return _v5.stat()+keyC+stRetOld()+stFlowL()+stNil('基金類商品'" in s and "if(!_v5IsFund())fut.push([rsNextRev(today)" in s
 
 
 def test_ios_no_zoom_on_search_input():
@@ -205,7 +205,7 @@ def test_breadth_unknown_date_not_summed(monkeypatch):
 def test_frontend_final_review_fixes():
     s = _dash()
     assert "(rk&&rk.dates_mismatch)?[...((M.TSE||{}).value||[]).slice(0,5)" in s   # 跨日不混排
-    assert "_x6.secAll?ss.length:(sb9Mobile()?5:10)" in s                                          # 手機「顯示全部」真的會出現
+    assert "two||_x6.secAll||P.length<=MP_SN*2" in s and 'onclick="_x6.secAll=true;m6SecPaint()"' in s                                          # 手機「顯示全部」真的會出現
     assert "if(!arr||!dates||!dates.length||!arr.length)return null" in s           # 無日 K 不中斷
     assert "function v3MonthsBack(iso,months)" in s and "Math.min(d.getUTCDate(),dim)" in s   # UTC、月底夾值
     assert "if(!r.ok)throw new Error('HTTP '+r.status)" in s and "!Array.isArray(fm.failed)" in s

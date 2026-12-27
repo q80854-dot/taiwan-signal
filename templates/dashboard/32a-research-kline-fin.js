@@ -31,7 +31,7 @@ function _companyProfileHtml(d){
 }
 function _indicatorReadingHtml(d){
   const IR=d.indicator_reading;if(!IR||!IR.items||!IR.items.length)return '';
-  const dot=t=>`<span style="color:${_ciToneC(t)}">${t==='up'?'▲':t==='down'?'▼':t==='warn'?'⚠':'•'}</span>`;
+  const dot=t=>`<span style="color:${_ciToneC(t)}">${t==='up'?'▲':t==='down'?'▼':t==='warn'?'!':'•'}</span>`;
   return `<div class="sec-label"><div class="bar"></div><div class="tx">技術指標解讀</div></div>
   <div class="panel card"><div class="panel-body">
     <div class="note-box" style="border-left-color:${_ciToneC(IR.overall.tone)};margin-bottom:10px"><b style="color:${_ciToneC(IR.overall.tone)}">總評</b>　${safe(IR.overall.text)}</div>
@@ -125,7 +125,7 @@ function instExtraHtml(d){
   const I=d.inst;
   if(I&&I.days&&I.days.length){
     const st=k=>{const v=I.streak[k]||0;return v?`<span style="color:${_col(v)}">連${v>0?'買':'賣'} ${Math.abs(v)} 日</span>`:'—';};
-    const late=I.days[0].date<I.latest_market_date?`<div style="font-size:11px;color:var(--warn);margin-top:6px">⚠ ${safe(I.latest_market_date)} 這天沒有這檔的資料</div>`:'';
+    const late=I.days[0].date<I.latest_market_date?`<div style="font-size:11px;color:var(--warn);margin-top:6px">${safe(I.latest_market_date)} 這天沒有這檔的資料</div>`:'';
     h+=`<div class="sec-label"><div class="bar"></div><div class="tx">三大法人買賣超（近 ${I.days.length} 日）</div></div>
     <div class="panel card"><div class="panel-body">
       <div class="hero-row" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:10px">
@@ -192,67 +192,6 @@ function instExtraHtml(d){
   return h;
 }
 // 全體法人資金流向（上市整體）——非個股，載入後填入指定容器（預設 #mkt-inst-flow）。
-async function loadMarketInstFlow(targetId){
-  const el=document.getElementById(targetId||'mkt-inst-flow');if(!el)return;
-  try{
-    const d=await(await fetch('/api/market/inst-flow',{cache:'no-store'})).json();
-    if(d.error||!d.days||!d.days.length){el.innerHTML='<div class="empty">尚未累積足夠的全市場三大法人資料（系統每日收盤後累積，約需 1 個交易日起）</div>';return;}
-    const H=d.headline||{},lots=v=>v==null?'—':`<span style="color:${_col(v)}">${_sg(v)}</span>`;
-    const AMT=(d.foreign_amount&&d.foreign_amount.amounts)||{},amtDate=d.foreign_amount&&d.foreign_amount.date;
-    // 每個法人：張數（今日＋5/20日累計）與官方金額（億）並列，一眼看懂規模
-    const yiLine=v=>v==null?'<div class="kpi-sub" style="margin-top:3px;color:var(--t3)">金額 —</div>':`<div class="kpi-sub" style="margin-top:3px">金額 <b style="color:${_col(v)}">${_sg(v/1e8,1)} 億</b></div>`;
-    const leg=(lab,o,amtV,first)=>`<div class="kpi"${first?' style="border-left:none"':''}><div class="kpi-label">${lab}</div><div class="kpi-val" style="font-size:15px">${lots((o||{}).d1)} <small style="font-size:11px;color:var(--t3)">張</small></div><div class="kpi-sub">5日 ${lots((o||{}).sum5)}／20日 ${lots((o||{}).sum20)} 張</div>${yiLine(amtV)}</div>`;
-    // 趨勢條：近 20 個交易日「三大法人合計」淨買賣超（張）。紅買超、綠賣超。
-    const recent=d.days.slice(0,20).reverse();
-    const mx=Math.max(1,...recent.map(x=>Math.abs(x.total)));
-    const bars=recent.map(x=>{if(x.total==null)return `<div class="mif-col" title="${safe(x.date)}｜當日資料未齊，不計"><div class="mif-bar" style="height:3px;background:var(--line)"></div></div>`;
-      const hpx=Math.max(3,Math.round(Math.abs(x.total)/mx*62));const up=x.total>=0;
-      return `<div class="mif-col" title="${x.date}｜合計 ${_sg(x.total)} 張"><div class="mif-bar" style="height:${hpx}px;background:${up?'var(--up)':'var(--down)'}"></div></div>`;}).join('');
-    // 金額說明：張數＝全市場 T86 加總（逐日累計）；金額＝官方 BFI82U 最新一日買賣差額（同為官方、非估算）
-    const amtNote=amtDate?`；上方「金額」為官方 BFI82U（${safe(amtDate)}）最新一日三大法人買賣差額（同為官方、非估算；張數為 T86 全市場加總、可逐日累計，金額目前僅提供官方最新一日）`:'';
-    el.innerHTML=`
-      <div style="font-size:12px;color:var(--t2);margin-bottom:8px">全市場（上市）三大法人逐日淨買賣超加總，最新 ${safe(d.latest_date)}，單位：張（買超為正）。此為「整體市場」資金流向，非本檔個股。</div>
-      <div class="hero-row" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:10px">
-        ${leg('外資',H.foreign,AMT.foreign,true)}${leg('投信',H.trust,AMT.trust)}${leg('自營商',H.dealer,AMT.dealer)}${leg('三大法人合計',H.total,AMT.total)}
-      </div>
-      <div class="mif-chart" style="display:flex;align-items:flex-end;gap:3px;height:72px;padding:4px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-bottom:8px">${bars}</div>
-      <div style="font-size:11px;color:var(--t3);margin-bottom:8px">近 ${recent.length} 個交易日「三大法人合計」淨買賣超（張）；<span style="color:var(--up)">買超</span>為正、<span style="color:var(--down)">賣超</span>為負（顏色同全站漲跌色）。</div>
-      <div style="overflow-x:auto"><table class="tbl"><thead><tr><th>日期</th><th style="text-align:right">外資</th><th style="text-align:right">投信</th><th style="text-align:right">自營商</th><th style="text-align:right">合計</th></tr></thead><tbody>
-      ${d.days.slice(0,10).map(x=>`<tr><td>${safe(x.date)}${x.partial?' <span style="font-size:11px;color:var(--t3)">資料未齊</span>':''}</td><td style="text-align:right">${lots(x.foreign)}</td><td style="text-align:right">${lots(x.trust)}</td><td style="text-align:right">${lots(x.dealer)}</td><td style="text-align:right">${lots(x.total)}</td></tr>`).join('')}
-      </tbody></table></div>
-      <div style="font-size:11px;color:var(--t3);margin-top:6px">${safe(d.source)}${amtNote}</div>
-      <div id="${(targetId||'mkt-inst-flow')}-sec"></div>`;
-    try{ await loadInstFlowSectors((targetId||'mkt-inst-flow')+'-sec'); }catch(e){}
-  }catch(e){el.innerHTML='<div class="empty">載入失敗，稍後重試</div>';}
-}
-// 法人資金流向板塊圖：三大法人（以外資為主力）近數日淨買賣超，依產業板塊加總，
-// 一張圖看錢流進／流出哪些板塊。紅＝買超（流入）、綠＝賣超（流出）。
-async function loadInstFlowSectors(targetId){
-  const el=document.getElementById(targetId);if(!el)return;
-  try{
-    const d=await(await fetch('/api/market/inst-flow-sectors?days=5',{cache:'no-store'})).json();
-    const S=(d&&d.sectors)||[];
-    if(d.error||!S.length){el.innerHTML='';return;}
-    const mx=Math.max(1,...S.map(x=>Math.abs(x.foreign)));
-    const rows=S.map(x=>{
-      const w=Math.round(Math.abs(x.foreign)/mx*50),up=x.foreign>=0;
-      const bar=`<span style="position:absolute;top:3px;bottom:3px;${up?`left:50%;width:${w}%`:`right:50%;width:${w}%`};background:${up?'var(--up)':'var(--down)'};border-radius:2px"></span>`;
-      return `<div style="display:flex;align-items:center;gap:8px;margin:3px 0">
-        <div style="flex:0 0 clamp(88px,28vw,120px);font-size:12px;line-height:1.25;text-align:right;overflow-wrap:anywhere" title="${safe(x.sector)}（${x.n} 檔）">${safe(x.sector)}</div>
-        <div style="flex:1;position:relative;height:18px;background:rgba(127,127,127,.08);border-radius:2px"><span style="position:absolute;left:50%;top:0;bottom:0;border-left:1px dashed var(--line)"></span>${bar}</div>
-        <div style="flex:0 0 72px;text-align:right;font-size:12px;font-variant-numeric:tabular-nums;color:${_col(x.foreign)}">${_sg(x.foreign)}</div>
-      </div>`;}).join('');
-    el.innerHTML=`<div class="sec-label" style="margin-top:14px"><div class="bar"></div><div class="tx">三大法人資金流向板塊（近 ${d.days} 日）</div></div>
-      <div class="panel card"><div class="panel-body">
-      <div style="font-size:12px;color:var(--t2);margin-bottom:8px">外資近 ${d.days} 個交易日對各產業板塊的淨買賣超（張），由大到小排序；<span style="color:var(--up)">紅＝買超（資金流入）</span>、<span style="color:var(--down)">綠＝賣超（流出）</span>。中線為零。</div>
-      ${rows}
-      <div style="overflow-x:auto;margin-top:10px"><table class="tbl"><thead><tr><th>板塊</th><th style="text-align:right">外資</th><th style="text-align:right">投信</th><th style="text-align:right">自營商</th><th style="text-align:right">合計</th><th style="text-align:right">檔數</th></tr></thead><tbody>
-      ${S.map(x=>`<tr><td>${safe(x.sector)}</td><td style="text-align:right;color:${_col(x.foreign)}">${_sg(x.foreign)}</td><td style="text-align:right;color:${_col(x.trust)}">${_sg(x.trust)}</td><td style="text-align:right;color:${_col(x.dealer)}">${_sg(x.dealer)}</td><td style="text-align:right;color:${_col(x.total)}">${_sg(x.total)}</td><td style="text-align:right;color:var(--t3)">${x.n}</td></tr>`).join('')}
-      </tbody></table></div>
-      <div style="font-size:11px;color:var(--t3);margin-top:6px">${safe(d.source)}</div>
-      </div></div>`;
-  }catch(e){el.innerHTML='';}
-}
 function _newsHtml(d){
   const N=d.news_items;if(!N||!N.length)return '';
   return `<div class="sec-label"><div class="bar"></div><div class="tx">相關新聞</div></div>
@@ -512,7 +451,7 @@ function fmStockHtml(p){
   const warn=[];
   if(p.any_stale)warn.push('部分資料是沿用前次成功取得的版本');
   if((p.failed||[]).length)warn.push(p.failed.length+' 項暫時取不到');
-  h+=`<div style="font-size:10.5px;color:var(--t3);margin-bottom:10px">來源：FinMind 開放資料。籌碼最新資料日 <b style="color:var(--t1)">${fmE(p.latest_date||'—')}</b>${warn.length?'　<span style="color:var(--warn)">⚠ '+warn.join('；')+'</span>':''}。以下只描述數字，僅供研究參考，不構成投資建議。</div>`;
+  h+=`<div style="font-size:10.5px;color:var(--t3);margin-bottom:10px">來源：FinMind 開放資料。籌碼最新資料日 <b style="color:var(--t1)">${fmE(p.latest_date||'—')}</b>${warn.length?'　<span style="color:var(--warn)">'+warn.join('；')+'</span>':''}。以下只描述數字，僅供研究參考，不構成投資建議。</div>`;
   const ins=p.insights||[];
   if(ins.length)h+=`<div class="panel card"><div class="panel-body">${ins.map(x=>`<div style="padding:7px 0 7px 10px;border-left:3px solid ${x.level==='good'?'var(--up)':x.level==='warn'?'var(--warn,#c80)':'var(--line2)'};margin:4px 0;font-size:13px;line-height:1.6">${fmE(x.text)}</div>`).join('')}</div></div>`;
   const _na=k=>!!(p[k]&&p[k].na);
@@ -622,9 +561,9 @@ function renderInstrument(d){
   // 讓使用者自己判斷看到的數字是不是「今天」的，不要再誤以為是算錯了。
   const tdate=qs.quote_trading_date;
   html+=`<div style="font-size:10.5px;color:var(--t3);margin-bottom:10px">
-    ${tdate?`<div style="font-size:12px;color:var(--t1);font-weight:600;margin-bottom:4px">📅 以下成交量／價格為 <span style="color:var(--down)">${tdate}</span> 收盤後資料${tdate!==todayISO()?'（非今日，TWSE/TPEX 官方尚未公布更新的收盤資料，屬正常現象，不是張數算錯）':'（今日收盤後最新資料）'}</div>`:'<div style="color:var(--warn)">⚠ 無法判斷這份資料實際交易日期，請自行核對是否為最新收盤資料</div>'}
+    ${tdate?`<div style="font-size:12px;color:var(--t1);font-weight:600;margin-bottom:4px">以下成交量／價格為 <span style="color:var(--down)">${tdate}</span> 收盤後資料${tdate!==todayISO()?'（非今日，TWSE/TPEX 官方尚未公布更新的收盤資料，屬正常現象，不是張數算錯）':'（今日收盤後最新資料）'}</div>`:'<div style="color:var(--warn)">無法判斷這份資料實際交易日期，請自行核對是否為最新收盤資料</div>'}
     行情／產業分類來源：${safe(qs.quote_source)}；${safe(qs.sector_source)}${fetchedTxt?'　清單更新時間：'+fetchedTxt+'（每日收盤後刷新一次，非即時盤中）':''}
-    ${qs.sector_data_ok===false?'　<span style="color:var(--warn)">⚠ 本次產業分類資料抓取失敗，下方「產業」欄位暫時一律顯示「其他」，非真實分類</span>':''}
+    ${qs.sector_data_ok===false?'　<span style="color:var(--warn)">本次產業分類資料抓取失敗，下方「產業」欄位暫時一律顯示「其他」，非真實分類</span>':''}
   </div>`;
 
   html+='<div id="live-quote"></div>';
@@ -653,10 +592,10 @@ function renderInstrument(d){
       html+=`<div style="font-size:11px;color:var(--t3);margin-top:6px">價格、漲跌與成交量為官方 <b>${safe(info.quote_date)}</b> 收盤；K 線已有 ${safe(info._kline_newer)} 的資料，官方行情更新後會自動顯示最新數字。</div>`;
     }
     if(info.is_disposal_or_attention){
-      html+=`<div style="font-size:11px;color:var(--alert);margin-top:6px">⚠ 這檔目前被證交所或櫃買中心列為處置或注意股票，波動可能極端，請留意</div>`;
+      html+=`<div style="font-size:11px;color:var(--alert);margin-top:6px">這檔目前被證交所或櫃買中心列為處置或注意股票，波動可能極端，請留意</div>`;
     }
     const fl=d.flags||{};
-    (fl.flags||[]).forEach(f=>{html+=`<div style="font-size:11px;color:${f.level==='fail'?'var(--alert)':f.level==='warn'?'var(--warn,#c80)':'var(--t3)'};margin-top:6px">${f.level==='fail'?'⛔':f.level==='warn'?'⚠':'ℹ'} ${safe(f.text)}</div>`});
+    (fl.flags||[]).forEach(f=>{html+=`<div style="font-size:11px;color:${f.level==='fail'?'var(--alert)':f.level==='warn'?'var(--warn,#c80)':'var(--t3)'};margin-top:6px">${f.level==='fail'?'不通過：':f.level==='warn'?'留意：':'說明：'} ${safe(f.text)}</div>`});
     if(fl.short){const sh=fl.short;
       html+=`<div style="font-size:11px;color:var(--t3);margin-top:6px">融券 ${safeN(sh.margin_short_lots,0)} 張、借券賣出 ${safeN(sh.sbl_short_lots,0)} 張（${safe(sh.date)}）${sh.sbl_short_chg_lots!==undefined?`；${sh.chg_days} 日變化 融券 ${sh.margin_short_chg_lots>0?'+':''}${safeN(sh.margin_short_chg_lots,0)}／借券 ${sh.sbl_short_chg_lots>0?'+':''}${safeN(sh.sbl_short_chg_lots,0)} 張`:''}${sh.short_vs_volume_days!==undefined?`；空單餘額約為當日成交量的 ${sh.short_vs_volume_days} 倍`:''}${fl.sbl_avail_lots!==undefined?`；可借券賣出 ${safeN(fl.sbl_avail_lots,0)} 張`:''}${fl.daytrade_ok?'；可當沖':''}。來源：證交所 TWT93U／TWT96U／TWTB4U</div>`;}
     if(info.in_scan_universe===false){

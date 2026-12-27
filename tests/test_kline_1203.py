@@ -125,8 +125,8 @@ def test_dividend_markers_from_real_records_only():
 
 def test_settings_page_has_kline_rows():
     s = _dash()
-    st = _fn(s, "function stRender(){")
-    for t in ("K 線均線", "K 線預設副圖", "K 線預設疊圖", "K 線價格座標"):
+    st = _fn(s, "function setPgDraw(el){")
+    for t in ("sec('K 線'", "row('均線'", "預設副圖", "預設疊圖", "價格座標"):
         assert t in st
     assert "至少保留一條均線" in s
 

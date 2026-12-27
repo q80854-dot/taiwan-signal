@@ -63,6 +63,15 @@ def _num(v):
         return None
 
 
+def _history_save(fn: str, *a) -> None:
+    """2026-12-27：把這次抓到的官方資料另存一份歷史給畫面用（market_history）。任何失敗都不影響抓取結果。"""
+    try:
+        import market_history
+        getattr(market_history, fn)(*a)
+    except Exception as e:
+        logger.warning(f"_history_save {fn}: {type(e).__name__}")
+
+
 def _rev_row(row: Dict, source: str) -> Dict:
     """月營收單列：除了單月年增／月增，另外保留當月營收金額（千元）與累計年增，
     供基本面評分判斷「這個月只是一次性衝高，還是整年都在成長」。"""
@@ -73,6 +82,9 @@ def _rev_row(row: Dict, source: str) -> Dict:
         "revenue": _num(row.get("營業收入-當月營收")),
         "revenue_ly": _num(row.get("營業收入-去年當月營收")),
         "cum_revenue": _num(row.get("累計營業收入-當月累計營收")),
+        # 12/27：只供存檔與顯示（market_history.revenue_monthly），評分不讀
+        "revenue_pm": _num(row.get("營業收入-上月營收")),
+        "cum_revenue_ly": _num(row.get("累計營業收入-去年累計營收")),
         "name": (row.get("公司名稱") or "").strip(),
         "sector_name": (row.get("產業別") or "").strip(),
         "period": row.get("資料年月", ""), "source": source,
@@ -253,6 +265,7 @@ def _parse_mops_full(html_text: str) -> List[Dict]:
         i_cur = find("當月營收", excl=("去年", "累計")); i_ly = find("去年當月營收")
         i_mom = find("上月比較"); i_yoy = find("去年同月")
         i_cum = find("當月累計營收"); i_cumyoy = find("前期比較")
+        i_pm = find("上月營收"); i_cumly = find("去年累計營收")
         if ic is None or i_yoy is None or i_cur is None:
             continue
         need = max(x for x in (ic, i_yoy, i_cur, i_ly or 0, i_mom or 0, i_cum or 0, i_cumyoy or 0))
@@ -265,7 +278,8 @@ def _parse_mops_full(html_text: str) -> List[Dict]:
             g = lambda k: _num_or_none(row[k]) if k is not None and k < len(row) else None
             out.append({"code": code, "name": row[iname].strip() if iname is not None else "",
                         "yoy_pct": g(i_yoy), "mom_pct": g(i_mom), "cum_yoy_pct": g(i_cumyoy),
-                        "revenue": g(i_cur), "revenue_ly": g(i_ly), "cum_revenue": g(i_cum)})
+                        "revenue": g(i_cur), "revenue_ly": g(i_ly), "cum_revenue": g(i_cum),
+                        "revenue_pm": g(i_pm), "cum_revenue_ly": g(i_cumly)})
     return out
 
 
@@ -421,6 +435,7 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
         logger.error("月營收：所有來源皆失敗且無舊資料，本次基本面硬過濾無資料可用（2 分鐘後重試，不快取空結果）")
         return {}
     out = _cache_set("monthly_revenue", merged)
+    _history_save("save_revenue", merged)
     if failed_sides:
         _cache["monthly_revenue"]["ts"] = time.time() - _rev_ttl() + 120     # 部分失敗：2 分鐘後就重試
         logger.warning(f"月營收：{'、'.join(failed_sides)} 來源本次失敗，沿用舊資料（2 分鐘後重試）")
@@ -995,6 +1010,8 @@ def _valuation_entry() -> Dict:
     if not _valuation_has_values(tw):      # 網站版本益比整欄沒有有效值（例如只有代號與日期）也改用 OpenAPI（UI5 第 3、4 輪審查）
         tw = _fetch_twse_valuation()
     tp = _fetch_tpex_valuation()
+    _history_save("save_valuation", "TSE", tw)
+    _history_save("save_valuation", "OTC", tp)
     merged, failed = {}, []
     for rows, srcs, name in ((tw, ("twse_web", "twse_openapi"), "上市"), (tp, ("tpex_openapi",), "上櫃")):
         if _valuation_has_values(rows):     # 本益比整欄空＝這個市場失敗：沿用上次的值、2 分鐘後重試，不快取 1 小時

@@ -10,7 +10,9 @@ def _dash():
 
 def test_header_has_single_settings_button():
     s = _dash()
-    assert 'id="settings-btn" onclick="go(\'settings\')"' in s
+    # 12/28：頂列不再放設定鈕，入口在「更多」面板（一個）與帳號選單
+    panel = s[s.index('id="side"'):s.index('id="content"')]
+    assert panel.count('data-go="settings"') == 1 and "個人設定" in panel
     for gone in ('id="theme-btn"', 'id="density-btn" onclick', 'id="view-toggle-btn" onclick'):
         assert gone not in s
 

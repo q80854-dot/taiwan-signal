@@ -158,16 +158,16 @@ def test_cache_keys_are_split_by_role():
 
 def test_frontend_shows_note_instead_of_gaps():
     core = dashboard_part("30-core.js")
-    assert "function roOnly(j)" in core and "function roHas(mo,k)" in core and "function roNoteHTML(" in core
+    assert "function roOnly(j)" in core and "function roHas(mo,k)" in core
     ov = dashboard_part("41-overview.js")
     assert "/api/world" not in ov and "_worldD" not in ov       # 12/27：總覽不再放國際行情，只在市場總覽（下面檢查）
     mk = dashboard_part("34-radar-market.js")
     assert "if(ro||!live(k))return x6Mini(" in mk and "x=m&&!roOnly(w)?m6IxRow(w,k):null" in mk   # 指數小卡、主圖：會員不出現國際指數
     assert "j.restricted||j.research_only===true" in mk          # 「僅供站主」不算讀取失敗，不進失敗提示
-    assert "roOnly(W)?[]:[['費城半導體'" in mk and "roOnly(W)?v5Card('o-c12','國際市場','',roNoteHTML(" in mk
+    assert "roOnly(W)?[]:[['費城半導體'" in mk and "own=!roOnly(w)" in mk and "!own?''" in mk and "mem?no:x6Get('/api/world'" in mk   # 12/28：會員這一頁沒有國際段落，也不發那個請求
     assert "roHas(mo,'vix')?[]:[[" in mk and "波動一項的資料僅供站主研究，不計入" in mk
     th = dashboard_part("42-today-history.js")
-    assert "if(roOnly(d)){el.innerHTML=roNoteHTML('國際行情');return;}" in th and "roHas(mo,'vix')?''" in th
+    assert "/api/world" not in th and "vix" not in th.lower()             # 12/28：總覽隱藏區塊已移除，不再抓也不再寫國際行情
 
 
 def test_registry_reflects_first_batch():

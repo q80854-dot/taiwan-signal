@@ -27,8 +27,8 @@ function cpInst(d,k){const a=((d.inst||{}).days||[]).slice().sort((x,y)=>x.date<
 const cpNm=c=>{const s=_cp.s[c],i=((s||{}).d||{}).info||{};return i.name||((_wl||[]).find(x=>x.code===c)||{}).name||'';};
 function cpLoadPage(){cpRead();cpDraw();}
 function cpDraw(){const el=document.getElementById('cp');if(!el)return;_cp.codes.forEach(c=>cpLoad(c));
-  el.className='v4o';el.innerHTML=`<section class="o-card cp-top"><div class="o-cb"><div class="cp-add"><label for="cp-in">加入股票</label><input id="cp-in" type="search" autocomplete="off" placeholder="輸入代號或名稱" value="${v5E(_cp.q)}" oninput="cpQ(this.value)" onkeydown="if(event.key==='Enter'&&!event.isComposing&&_cp.hit[0])cpAdd(_cp.hit[0].code)"></div>
-    <div id="cp-chips"></div><div id="cp-hit" class="cp-hit" aria-live="polite"></div></div></section><div id="cp-body"></div>`;cpBody();}
+  el.className='v4o';el.innerHTML=`<section class="cp-top"><div class="cp-add"><label for="cp-in">加入股票</label><input id="cp-in" type="search" autocomplete="off" placeholder="輸入代號或名稱" value="${v5E(_cp.q)}" oninput="cpQ(this.value)" onkeydown="if(event.key==='Enter'&&!event.isComposing&&_cp.hit[0])cpAdd(_cp.hit[0].code)"></div>
+    <div id="cp-chips"></div><div id="cp-hit" class="cp-hit" aria-live="polite"></div></section><div id="cp-body"></div>`;cpBody();}
 let _cpT;function cpQ(q){_cp.q=q=q.trim();clearTimeout(_cpT);if(!q){_cp.hit=[];cpHit();return;}
   _cpT=setTimeout(async()=>{const d=await _gsFetch(q);if(q!==_cp.q)return;_cp.hit=((d&&d.items)||[]).filter(x=>CP_CODE.test(x.code||'')).slice(0,6);cpHit(d?(_cp.hit.length?'':'找不到符合的股票'):'搜尋暫時沒有回應，請再試一次');},250);}
 const cpBtn=x=>`<button type="button" class="cp-b" onclick="cpAdd('${jsA(x.code)}')">${v5E(x.name||'')} <span>${v5E(x.code)}</span></button>`;
@@ -37,7 +37,7 @@ function cpSug(){if(_cp.q||_cp.codes.length>1)return '';let r=[];try{r=JSON.pars
   const seen=new Set(_cp.codes),L=[...r,...(_wl||[])].filter(x=>CP_CODE.test(x.code||'')&&!seen.has(x.code)&&seen.add(x.code)).slice(0,8);return L.length?`<p>最近查過與自選股</p>${L.map(cpBtn).join('')}`:'';}
 function cpBody(){const b=document.getElementById('cp-body'),ch=document.getElementById('cp-chips');if(!b||!ch)return;cpHit();const C=_cp.codes;
   ch.innerHTML=C.length?`<div class="cp-chips">${C.map((c,i)=>`<span class="cp-chip">${cpKey(i)}<button type="button" class="cp-go" onclick="goToInstrument('${jsA(c)}')">${v5E(cpNm(c)||c)} <small>${c}</small></button><button type="button" class="cp-x" onclick="cpDel('${jsA(c)}')" aria-label="移除 ${v5E(cpNm(c))} ${c}">×</button></span>`).join('')}</div>`:'';
-  if(C.length<2){b.innerHTML=`<section class="o-card"><div class="o-cb"><p class="cp-none">${C.length?'再加入一檔就能開始比較。':'選 2 到 4 檔股票，並排看同一段期間的漲跌、估值、營收與法人買賣。'}</p></div></section>`+(C.length?mcHtml(C):'');if(C.length)mcDraw(C);return;}
+  if(C.length<2){b.innerHTML=`<p class="cp-none">${C.length?'再加入一檔就能開始比較。':'選 2 到 4 檔：同一段期間誰漲得多、跌得深，估值、營收與法人買賣也會並排列出。'}</p>`+(C.length?mcHtml(C):'');if(C.length)mcDraw(C);return;}
   const st=C.map(c=>_cp.s[c]||{st:'load'}),bad=C.filter((c,i)=>st[i].st==='err'),ok=C.filter((c,i)=>st[i].st==='ok');
   b.innerHTML=(bad.length?`<div class="cp-err" role="status">${bad.map(c=>`${c} ${v5E(_cp.s[c].m||'暫時讀不到')}`).join('；')} <button type="button" class="btn sm" onclick="_cp.codes.forEach(c=>{if((_cp.s[c]||{}).st==='err')cpLoad(c,1)});cpBody()">重新讀取</button></div>`:'')
     +`<section class="o-card"><div class="o-ch"><div><h2>同期漲跌</h2><span class="o-mt" id="cp-mt"></span></div><div class="o-tabs" role="group" aria-label="比較區間">${CP_RNG.map(([k,n])=>`<button type="button" class="tab${k===_cp.rng?' on':''}" aria-pressed="${k===_cp.rng}" onclick="_cp.rng=${k};_cp.ix=null;cpBody()">${n}</button>`).join('')}</div></div><div class="o-cb"><div id="cp-leg" class="cp-leg"></div><div id="cp-ch"></div></div></section>

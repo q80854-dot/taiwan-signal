@@ -89,7 +89,7 @@ function k8Html(pv){
   if(!B.length){const pend=d.source==='official'&&S.official&&S.official.pending;
     return bar+`<div class="o-lbl k8-src">${src}</div>${stl}${why}<div class="o-empty" style="min-height:220px"><b>${pend?'證交所尚未公布這天的分鐘資料':'這個來源目前沒有 K 棒'}</b><p>${pend?'可切換到鉅亨或 Yahoo 看盤中 K 線；官方資料公布後會自動換回。':'可切換其他來源，或稍後再看。'}${today?'下方先顯示證交所盤中快照每分鐘取點的走勢線。':''}</p></div>`;}
   const C=B.map(b=>b.c),N=Math.floor(270/tf)+1,W=760,slot=W/N,xc=s=>((Math.floor(s/tf)+.5)*slot),cw=Math.max(1,slot*.62);
-  const ma=_k8.ma?[[5,'#b26b00'],[10,'#3a7bd5'],[20,'#9b59b6']].map(([n,col])=>({n,col,v:k8Sma(C,n)})):[];
+  const ma=_k8.ma?[[5,'var(--mk)'],[10,'var(--acc)'],[20,'color-mix(in srgb,#9b59b6 78%,var(--ink))']].map(([n,col])=>({n,col,v:k8Sma(C,n)})):[];
   const bo=_k8.boll?k8Boll(C):null;
   let lo=Math.min(...B.map(b=>b.l)),hi=Math.max(...B.map(b=>b.h));
   ma.forEach(m=>m.v.forEach(v=>{if(v!=null){lo=Math.min(lo,v);hi=Math.max(hi,v);}}));
@@ -117,8 +117,8 @@ function k8Html(pv){
     if(ind==='macd'){const M=k8Macd(C),vals=M.flatMap(x=>[x.dif,x.dea,x.osc]).filter(v=>v!=null),am=Math.max(...vals.map(Math.abs),1e-9),iy=v=>(IH/2-v/am*(IH/2-4)).toFixed(1);
       isvg=`<path d="M0 ${IH/2}H${W}" stroke="var(--line)" vector-effect="non-scaling-stroke"/>`+M.map((x,i)=>x.osc==null?'':`<rect x="${(xc(B[i].s)-cw/2).toFixed(1)}" y="${Math.min(+iy(x.osc),IH/2).toFixed(1)}" width="${cw.toFixed(1)}" height="${Math.abs(+iy(x.osc)-IH/2).toFixed(1)}" fill="${x.osc>=0?'var(--o-cu)':'var(--o-cd)'}" opacity=".55"/>`).join('');
       const ln=(k,c)=>{let p='',pen=false;M.forEach((x,i)=>{if(x[k]==null){pen=false;return;}p+=(pen?'L':'M')+xc(B[i].s).toFixed(1)+' '+iy(x[k])+' ';pen=true;});return p?`<path d="${p}" fill="none" stroke="${c}" stroke-width="1.3" vector-effect="non-scaling-stroke"/>`:'';};
-      isvg+=ln('dif','#3a7bd5')+ln('dea','#b26b00');const z=M[M.length-1]||{};ileg=`<span>MACD(12,26,9)</span><span style="color:#3a7bd5">DIF ${z.dif==null?'—':v5F(z.dif)}</span><span style="color:#b26b00">MACD ${z.dea==null?'—':v5F(z.dea)}</span><span>OSC ${z.osc==null?'—':v5S(z.osc,2)}</span>`;}
-    else{const ser=ind==='kd'?(()=>{const K=k8Kd(B);return [[K.map(x=>x&&x.k),'#3a7bd5','K'],[K.map(x=>x&&x.d),'#b26b00','D']];})():[[k8Rsi(C,6),'#3a7bd5','RSI6'],[k8Rsi(C,12),'#b26b00','RSI12']];
+      isvg+=ln('dif','var(--acc)')+ln('dea','var(--mk)');const z=M[M.length-1]||{};ileg=`<span>MACD(12,26,9)</span><span style="color:var(--acc)">DIF ${z.dif==null?'—':v5F(z.dif)}</span><span style="color:var(--mk)">MACD ${z.dea==null?'—':v5F(z.dea)}</span><span>OSC ${z.osc==null?'—':v5S(z.osc,2)}</span>`;}
+    else{const ser=ind==='kd'?(()=>{const K=k8Kd(B);return [[K.map(x=>x&&x.k),'var(--acc)','K'],[K.map(x=>x&&x.d),'var(--mk)','D']];})():[[k8Rsi(C,6),'var(--acc)','RSI6'],[k8Rsi(C,12),'var(--mk)','RSI12']];
       const iy=v=>(4+(1-v/100)*(IH-8)).toFixed(1);
       isvg=`<path d="M0 ${iy(80)}H${W} M0 ${iy(20)}H${W}" stroke="var(--line)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>`+ser.map(([a,c])=>{let p='',pen=false;a.forEach((v,i)=>{if(v==null){pen=false;return;}p+=(pen?'L':'M')+xc(B[i].s).toFixed(1)+' '+iy(v)+' ';pen=true;});return p?`<path d="${p}" fill="none" stroke="${c}" stroke-width="1.3" vector-effect="non-scaling-stroke"/>`:'';}).join('');
       ileg=`<span>${ind==='kd'?'KD(9,3,3)':'RSI'}</span>`+ser.map(([a,c,n])=>`<span style="color:${c}">${n} ${a[a.length-1]==null?'—':v5F(a[a.length-1],1)}</span>`).join('')+'<span style="color:var(--t3)">虛線 80／20</span>';}}
@@ -173,7 +173,7 @@ function k8Info(){const d=_k8.d||{},ov=_k8.ov,ic=_k8.ic,tx=(_x6.m||{}).tx;
   const F=tx&&tx.items&&tx.items['外資及陸資'];
   const fx=F&&F.tx_net_oi!=null?`<div class="k8-iv"><b class="${v5C(F.tx_net_oi)}">${v5S(F.tx_net_oi)} 口</b>${F.equiv_net_oi!=null?`<small>等效大台 ${v5S(F.equiv_net_oi)} 口</small>`:''}</div><div class="o-lbl">期交所三大法人 · ${v5E(x6Md(tx.date))}${tx.date&&String(tx.date).slice(0,10)!==x7Today()?'（非今日；期交所盤後公布）':''}</div>`:'<div class="k8-iv">—</div><div class="o-lbl">期交所資料暫時讀不到</div>';
   let ct;if(ic&&ic.ok){const ok=icPtsOk(ic),g=(ic.gainers||[]).slice(0,3),l=(ic.losers||[]).slice(0,3);
-    ct=ok?`<div class="k8-ct">${g.map(r=>`<span onclick="goToInstrument('${jsA(v5E(r.code))}')"><i>${v5E(r.name)}</i><b class="up">${v5S(r.points,2)}</b></span>`).join('')}${l.map(r=>`<span onclick="goToInstrument('${jsA(v5E(r.code))}')"><i>${v5E(r.name)}</i><b class="down">${v5S(r.points,2)}</b></span>`).join('')}</div><div class="o-lbl">點數 · 證交所官方日資料 ${v5E(x6Md(ic.date))}${ic.date&&String(ic.date).slice(0,10)!==x7Today()?'（非今日，收盤後更新）':''} · 估算值，已與官方漲跌點數對帳</div>`
+    ct=ok?`<div class="k8-ct">${g.map(r=>`<span onclick="goToInstrument('${jsA(v5E(r.code))}')"><i title="${v5E(r.name)}">${v5E(r.name)}</i><b class="up">${v5S(r.points,2)}</b></span>`).join('')}${l.map(r=>`<span onclick="goToInstrument('${jsA(v5E(r.code))}')"><i title="${v5E(r.name)}">${v5E(r.name)}</i><b class="down">${v5S(r.points,2)}</b></span>`).join('')}</div><div class="o-lbl">點數 · 證交所官方日資料 ${v5E(x6Md(ic.date))}${ic.date&&String(ic.date).slice(0,10)!==x7Today()?'（非今日，收盤後更新）':''} · 估算值，已與官方漲跌點數對帳</div>`
       :`<div class="k8-iv">—</div><div class="o-lbl">${v5E(x6Md(ic.date))} 個股加總與官方指數漲跌對帳未通過，不顯示點數</div>`;}
   else ct=`<div class="k8-iv">—</div><div class="o-lbl">${ic&&ic.computing?'計算中':'暫時讀不到'}</div>`;
   const N=d.notices||[];

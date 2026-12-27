@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402
 from flask import jsonify, request
 
-__all__ = ['api_etf', 'api_macro', 'api_macro_history', 'api_world', 'api_econ_calendar', 'api_market', 'api_index_history', 'api_market_daily', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener']
+__all__ = ['api_etf', 'api_macro', 'api_macro_history', 'api_world', 'api_econ_calendar', 'api_calendar_feed', 'api_calendar_history', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener', 'api_market_daily']
 
 
 @_core.app.route("/api/world")
@@ -141,7 +141,7 @@ def api_market_turnover():
                             "error": "成交統計向證交所讀取中，請稍後重試"})
         if lg:
             _core._mark_stale()            # 12/22：沿用上一份 → X-Data-Stale，不進回應快取
-        return jsonify({"ok": bool(st), "source": "臺灣證券交易所 FMTQIK（上市）",
+        return jsonify({"ok": bool(st), "source": "臺灣證券交易所 FMTQIK（上市）", "cmp": _core._turnover_cmp(st),
                         **({"stale": True, "fetched_at": lg.get("fetched_at")} if lg else {}),
                         "days": [{"d": k, **st[k]} for k in sorted(st)]})
     except Exception as e:
@@ -173,6 +173,7 @@ def api_market_breadth():
         from stock_universe import get_market_breadth, get_universe_data_meta
         result = get_market_breadth()
         result["data_sources"] = get_universe_data_meta()
+        result["cmp"] = _core._breadth_cmp(result)
         try:
             result["pool"] = _core._scan_pool_breadth()
         except Exception as e:
@@ -247,6 +248,13 @@ def api_market_rankings():
                 "excluded": sum(1 for s in uni0 if s.get("market") == mk) - len(L),   # 因日期或行情階段不同而未列入的檔數
                 "live_time": max((s.get("live_time") or "" for s in L), default="") or None if mk_phase.get(mk) == "intraday" else None,
             }
+        extra = _core._rank_extra()       # 12/27：第三欄可選的法人買賣超、本益比；以及爆量榜
+        for mk in ("TSE", "OTC"):
+            L = [s for s in uni if s.get("market") == mk]
+            out[mk]["surge"], out[mk]["surge_info"] = _core._rank_surge(L, mk_date.get(mk), mk_phase.get(mk))
+            for k in ("gain", "loss", "value", "volume", "surge"):
+                for r in out[mk][k] or []:
+                    r.update(_core._rank_extra_of(extra, r["code"], mk))
         heat, sectors, vol_unknown = _core._rk_sector_tables(uni)
         # 兩邊日期或階段不明、或不一致，都不算同一份資料
         # 行情階段不明（舊快取 13:33～14:00 寫入）時，即使兩邊同為「不明」也不算同一份（可能一邊盤中、一邊收盤；
@@ -264,10 +272,17 @@ def api_market_rankings():
                 h_m, s_m, vu_m = _core._rk_sector_tables(Lm)
                 by_mk[mk] = {"date": mk_date.get(mk), "phase": mk_phase.get(mk), "heat": h_m, "sectors": s_m,
                              "share_vol_unknown": vu_m}
-        return jsonify({"date": mk_date.get("TSE") if same else None, "phase": mk_phase.get("TSE") if same else None,
+        try:                                     # 12/27 上市官方類股指數：只讀已存的內容
+            import sector_index
+            official_index = sector_index.payload()
+        except Exception as e:
+            _core.logger.warning(f"sector_index: {type(e).__name__}")
+            official_index = None
+        return jsonify({"official_index": official_index,
+                        "date": mk_date.get("TSE") if same else None, "phase": mk_phase.get("TSE") if same else None,
                         "dates": mk_date, "phases": mk_phase, "dates_mismatch": not same,
                         "markets": out, "heat": heat, "sectors": sectors, "share_vol_unknown": vol_unknown if same else None,
-                        "sectors_by_market": by_mk,
+                        "sectors_by_market": by_mk, "extra_dates": extra["dates"], "surge_rule": _core.SURGE_RULE,
                         "data_sources": get_universe_data_meta()})
     except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
         return _core._pending_response("排行榜")
@@ -739,7 +754,8 @@ def api_taifex():
     try:
         import taifex
         from state_store import store
-        out = taifex.summary(store)
+        # 12/27：FinMind 補的期貨數字只給站主；會員版連同五日變化、判讀文字都只用期交所的數字算
+        out = taifex.summary(store, official_only=not _core.research_access.allowed())
         # 2026-12-04 Codex 審查：原始抓取錯誤（含上游回應類型與開頭）只給站主；會員只知道「部分資料暫時抓不到」
         if isinstance(out, dict) and out.get("errors") and not _core._viewer_is_owner():
             out = dict(out)
@@ -892,6 +908,54 @@ def api_calendar():
         return jsonify({"error": str(e)}), 500
 
 
+@_core.app.route("/api/calendar/feed")
+def api_calendar_feed():
+    """財經日曆（12/27）：排程已存好的事件，請求中不連外。mine 依目前登入者自己的自選股逐人計算，所以不進任何共用快取。"""
+    from datetime import timedelta
+    try:
+        import calendar_store as cs
+        import members
+        now = cs._now()
+        try:
+            a = _core.datetime.strptime(request.args["from"], "%Y-%m-%d") if request.args.get("from") else None
+            b = _core.datetime.strptime(request.args["to"], "%Y-%m-%d") if request.args.get("to") else None
+        except ValueError:
+            return jsonify({"error": "日期格式要是 YYYY-MM-DD"}), 400
+        a = a or (_core.datetime(now.year, now.month, now.day) if not b else b - timedelta(days=13))
+        b = b or a + timedelta(days=13)
+        if not 0 <= (b - a).days < cs.MAX_DAYS:
+            return jsonify({"error": f"一次最多查 {cs.MAX_DAYS} 天，而且結束日不能早於開始日"}), 400
+        codes = members.viewer_watch_codes()
+        d = cs.feed(a.strftime("%Y-%m-%d"), b.strftime("%Y-%m-%d"), codes or set(), now)
+        _core._no_resp_cache()
+        if d is None:
+            return jsonify({"error": "財經日曆暫時讀不到，請稍後再試", "load_failed": True}), 503
+        if codes is None:                       # 自選股讀不到：事件照給，但不可讓畫面以為「沒有相關」
+            d["mine_unavailable"] = True
+        r = jsonify(d)
+        r.headers["Cache-Control"] = "private, no-store"
+        return r
+    except Exception as e:
+        _core.logger.warning(f"api_calendar_feed: {type(e).__name__}: {str(e)[:150]}")
+        return jsonify({"error": "財經日曆暫時讀不到，請稍後再試", "load_failed": True}), 500
+
+
+@_core.app.route("/api/calendar/history")
+def api_calendar_history():
+    """財經日曆單一指標的最近幾期（12/27）；沒有這個鍵回 404。"""
+    try:
+        import calendar_store as cs
+        d = cs.history(str(request.args.get("key") or "")[:40])
+        if d is None or (d and not d["points"]):
+            return jsonify({"error": "歷史數值暫時讀不到，請稍後再試", "load_failed": True}), 503
+        if not d:
+            return jsonify({"error": "沒有這個指標"}), 404
+        return jsonify(d)
+    except Exception as e:
+        _core.logger.warning(f"api_calendar_history: {type(e).__name__}: {str(e)[:150]}")
+        return jsonify({"error": "歷史數值暫時讀不到，請稍後再試", "load_failed": True}), 500
+
+
 @_core.app.route("/api/macro")
 @_core._shared_cache(60)
 def api_macro():
@@ -948,7 +1012,17 @@ def api_etf():
             ex = None
         if ex is None or info.get("stale"):
             _core._no_resp_cache()
-        return jsonify({"items": etf_info.rows(uni, info, (ex or {}).get("items") or []), "cats": etf_info.CATS,
+        rows, official = etf_info.rows(uni, info, (ex or {}).get("items") or []), None
+        try:                                     # 12/27 淨值、費用、配息：只讀排程已存的內容；讀不到就不附，行情照常顯示
+            import etf_official
+            official = etf_official.info()
+            if official:
+                etf_official.attach(rows)
+        except Exception as e:
+            _core.logger.warning(f"api_etf official: {type(e).__name__}: {str(e)[:150]}")
+        if official is None:
+            _core._no_resp_cache()
+        return jsonify({"items": rows, "cats": etf_info.CATS, "official": official,
                         "info_date": info.get("date"), "info_stale": bool(info.get("stale")), "info_pending": bool(info.get("pending")),
                         "ex_missing": ["上市", "上櫃"] if ex is None else ex.get("unavailable_markets") or []})
     except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤

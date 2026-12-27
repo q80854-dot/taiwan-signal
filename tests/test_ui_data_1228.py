@@ -280,6 +280,7 @@ def test_timeline_member_alignment_and_limits(member):
     assert j["dates"][0] == "2025-12-24" and j["dates"][-1] == DS[-1] and all(len(j[k]) == n for k in ARR)
     assert j["close"] == [None] * (n - 1) + [101.0] and j["open"][-1] == 100.0 and j["adjusted"] is False
     assert j["quote"] == {"date": DS[-1], "close": 101.0, "change": 1.0, "change_pct": 1.0}
+    assert j["change_pct"] == [None] * (n - 1) + [1.0]                                       # 官方漲跌幅；沒有的日子留空，不用收盤價硬算
     assert j["volume"][-2:] == [2000, 4000] and j["volume"][0] is None                       # 會員沒有研究級成交量
     assert j["foreign"][-3:] == [-10, 10, 10] and j["foreign"][0] is None and j["dealer"][-1] == 1
     assert j["margin"] == [None] * n and j["margin_last"]["value"] == 27570 and j["margin_last"]["date"] is None      # 沒附日期就不放進日期軸

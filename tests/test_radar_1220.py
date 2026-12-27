@@ -144,7 +144,7 @@ def test_radar_touch_and_input_rules_present():
 
 def test_go_radar_no_longer_fetches_hidden_old_board():
     s = dashboard_part("31-search.js")
-    assert "if(id==='radar'&&!_radarLoaded)fetchRadar('growth');" not in s
+    assert "fetchRadar(" not in s and "fetchRadar" not in dashboard_part("38-misc-fundamentals.js")   # 12/28 舊區塊整段移除
     assert "if(id==='radar'){try{f7Load();}" in s
 
 
