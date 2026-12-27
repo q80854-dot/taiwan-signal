@@ -98,8 +98,11 @@ CURVE = [("ust_3m", "3 個月"), ("ust_2y", "2 年"), ("ust_5y", "5 年"), ("ust
 
 _lock = threading.Lock()                       # 保護記憶體內容
 _run_lock = threading.Lock()                   # 同時只跑一輪抓取
-_mem: Dict[str, Dict] = {}                     # 來源 → {"at": 上次成功 epoch, "series": {鍵: [[期別, 值(, 燈號)], …]}}
+# 來源 → {"at": 上次成功 epoch, "t": 上次嘗試 epoch, "got": {鍵: 該序列上次取得 epoch}, "err": 失敗原因或 None,
+#         "miss": [這次沒解析到的鍵], "series": {鍵: [[期別, 值(, 燈號)], …]}}；失敗狀態一起存，重啟後仍標「沿用」
+_mem: Dict[str, Dict] = {}
 _err: Dict[str, str] = {}                      # 來源 → 最近一次失敗原因（成功就清掉）；只給站主的紀錄用
+_RELOAD = 300                                  # 秒；另一個程序（例如部署時的新舊實例）寫入的資料，最慢這麼久後讀到
 _state = {"loaded": False, "tried": 0.0}
 
 
@@ -276,13 +279,26 @@ def parse_tw_signal(raw: bytes) -> Dict[str, List[list]]:
 
 
 # ── 抓取（只有排程會呼叫）─────────────────────────────────────────────
+def _chunks(r, cap: int):
+    """逐塊讀（解壓縮後的大小），累計超過上限就停，不把整份載入記憶體。"""
+    n = 0
+    for ch in r.iter_content(65536):
+        n += len(ch)
+        if n > cap:
+            raise SourceError(f"檔案超過上限（{cap} bytes）")
+        yield ch
+
+
+def _read(r, cap: int = 8_000_000) -> bytes:
+    """GET、POST 共用；r 要以 stream=True 取得。離開時關閉連線。"""
+    with r:
+        if r.status_code != 200:
+            raise SourceError(f"HTTP {r.status_code}")
+        return b"".join(_chunks(r, cap))
+
+
 def _get(url: str, cap: int = 8_000_000, timeout=(8, 40)) -> bytes:
-    r = requests.get(url, headers=_HEADERS, timeout=timeout)
-    if r.status_code != 200:
-        raise SourceError(f"HTTP {r.status_code}")
-    if len(r.content) > cap:
-        raise SourceError(f"檔案超過上限（{len(r.content)} bytes）")
-    return r.content
+    return _read(requests.get(url, headers=_HEADERS, timeout=timeout, stream=True), cap)
 
 
 def _have(src: str, key: str) -> List[list]:
@@ -318,26 +334,16 @@ def _fetch_bls() -> Optional[Dict]:
     if not store.set_meta(_BLS_DAY, day):
         raise SourceError("資料庫無法登記今天已抓取，為避免重複請求先不抓")
     y = _today().year
-    r = requests.post(URL_BLS, json={"seriesid": ["LNS14000000", "CUUR0000SA0"], "startyear": str(y - 9), "endyear": str(y)},
-                      headers=_HEADERS, timeout=(8, 40))
-    if r.status_code != 200:
-        raise SourceError(f"HTTP {r.status_code}")
-    return parse_bls(r.content)
+    return parse_bls(_read(requests.post(
+        URL_BLS, json={"seriesid": ["LNS14000000", "CUUR0000SA0"], "startyear": str(y - 9), "endyear": str(y)},
+        headers=_HEADERS, timeout=(8, 40), stream=True)))
 
 
 def _fetch_tw_cpi() -> Dict:
     with requests.get(URL_TW_CPI, headers=_HEADERS, timeout=(8, 40), stream=True) as r:
         if r.status_code != 200:
             raise SourceError(f"HTTP {r.status_code}")
-
-        def chunks():
-            n = 0
-            for ch in r.iter_content(65536):
-                n += len(ch)
-                if n > 60_000_000:
-                    raise SourceError("檔案超過上限")
-                yield ch
-        return parse_tw_cpi(chunks())
+        return parse_tw_cpi(_chunks(r, 60_000_000))
 
 
 FETCH: Dict[str, Callable] = {
@@ -355,22 +361,29 @@ def _merge(old: List[list], new: List[list]) -> List[list]:
     return [m[k] for k in sorted(m)]
 
 
+def _put(src: str, rec: Dict) -> None:
+    """更新記憶體內容與失敗狀態（呼叫端持有 _lock）。"""
+    _mem[src] = rec
+    if rec.get("err"):
+        _err[src] = rec["err"]
+    else:
+        _err.pop(src, None)
+
+
 def _load(force: bool = False) -> bool:
-    """從資料庫讀回上次成功的結果。讀不到資料庫時 60 秒內不再重試。"""
-    if _state["loaded"] and not force:
-        return True
-    if not force and time.time() - _state["tried"] < 60:
-        return False
+    """從資料庫讀回上次成功的結果，之後每 _RELOAD 秒再讀一次。讀不到資料庫時 60 秒內不再重試（已有內容就照用）。"""
+    if not force and time.time() - _state["tried"] < (_RELOAD if _state["loaded"] else 60):
+        return _state["loaded"]
     _state["tried"] = time.time()
     from state_store import store
     st, got = store.read_metas([_META + s for s in SOURCES])
     if st != "ok":
-        return False
+        return _state["loaded"]
     with _lock:
         for s in SOURCES:
             v = got.get(_META + s)
-            if isinstance(v, dict) and isinstance(v.get("series"), dict) and (v.get("at") or 0) > (_mem.get(s) or {}).get("at", 0):
-                _mem[s] = v
+            if isinstance(v, dict) and isinstance(v.get("series"), dict) and (v.get("t") or 0) > (_mem.get(s) or {}).get("t", 0):
+                _put(s, v)
         _state["loaded"] = True
     return True
 
@@ -412,20 +425,24 @@ def refresh(region: Optional[str] = None, max_age_h: float = 0) -> Dict[str, str
                     raise SourceError("沒有解析到資料：" + "、".join(empty))
                 ser = {k: _merge((old.get("series") or {}).get(k), got.get(k) or []) for k in keys}
                 ser = {k: v for k, v in ser.items() if v}
-                rec = {"at": round(time.time()), "series": ser}
+                now = round(time.time())
+                err = "沒有解析到資料：" + "、".join(empty) if empty else None      # 部分序列沒拿到：有的照用，沒拿到的標沿用
+                rec = {"at": now, "t": now, "err": err, "miss": empty, "series": ser,
+                       "got": {**(old.get("got") or {}), **{k: now for k in keys if k not in empty}}}
                 if not store.set_meta(_META + s, rec):
                     logger.warning(f"macro_official {s} 寫入資料庫失敗，先留在記憶體")
                 with _lock:
-                    _mem[s] = rec
-                    _err.pop(s, None)
-                    if empty:                          # 部分序列沒拿到：有的照用，整個來源標成沿用中
-                        _err[s] = "沒有解析到資料：" + "、".join(empty)
-                out[s] = "ok" if not empty else _err[s]
-                _crawl(s, "ok", as_of=max(v[-1][0] for v in ser.values()), ms=(time.time() - t0) * 1000)
+                    _put(s, rec)
+                out[s] = err or "ok"
+                _crawl(s, "empty" if err else "ok", err=err, as_of=max(v[-1][0] for v in ser.values()), ms=(time.time() - t0) * 1000)
             except Exception as e:
                 msg = f"{type(e).__name__}: {str(e)[:160]}"
                 with _lock:
                     _err[s] = msg
+                    if old:                            # 值與取得時間不動，只記下「最近一次沒抓到」
+                        _put(s, {**old, "t": round(time.time()), "err": msg, "miss": []})
+                if old:
+                    store.set_meta(_META + s, _mem[s])
                 out[s] = msg
                 logger.warning(f"macro_official {s} 失敗：{msg}")
                 _crawl(s, "blocked" if "HTTP 403" in msg or "HTTP 429" in msg else "error", err=msg)
@@ -442,16 +459,26 @@ def _period_end(p: str) -> date:
     return date.fromisoformat(p)
 
 
-def overdue(src: str) -> bool:
+def _keys(src: str) -> List[str]:
+    return [k for k, v in SERIES.items() if v[3] == src]
+
+
+def _got(src: str, key: str) -> float:
+    """這個序列上次取得的時間（epoch 秒）；沒拿到過是 0。"""
+    return ((_mem.get(src) or {}).get("got") or {}).get(key) or 0
+
+
+def overdue(src: str, key: Optional[str] = None) -> bool:
     """來源照常回 200、但內容已經不再更新（例如檔案換了網址）：最新一期比該來源正常的落後還久。"""
-    lag, keys = SOURCES[src]["lag"], [k for k, v in SERIES.items() if v[3] == src]
-    last = [_period_end(h[-1][0]) for h in (_have(src, k) for k in keys) if h]
+    lag = SOURCES[src]["lag"]
+    last = [_period_end(h[-1][0]) for h in (_have(src, k) for k in ([key] if key else _keys(src))) if h]
     return bool(lag and last and (_today() - min(last)).days > lag)
 
 
-def stale(src: str) -> bool:
-    at = (_mem.get(src) or {}).get("at") or 0
-    return bool(at) and (src in _err or time.time() - at > 36 * 3600 or overdue(src))
+def stale(src: str, key: str) -> bool:
+    at, miss = _got(src, key), (_mem.get(src) or {}).get("miss") or []
+    failed = src in _err and (not miss or key in miss)      # 只缺部分序列時，拿到的那幾個不算沿用
+    return bool(at) and (failed or time.time() - at > 36 * 3600 or overdue(src, key))
 
 
 def cbc_pending() -> Optional[str]:
@@ -497,7 +524,7 @@ def _entry(key: str) -> Dict:
     pts, m = _have(src, key), SOURCES[src]
     e = {"name": name, "unit": unit, "freq": freq, "digits": dg, "period": None, "value": None, "prev": None, "prev_period": None,
          "spark": [], "hist_url": f"/api/macro/{key}", "source": m["name"], "source_title": m["title"], "source_url": m["url"],
-         "fetched_at": (_mem.get(src) or {}).get("at"), "stale": stale(src)}
+         "fetched_at": _got(src, key) or None, "stale": stale(src, key)}
     if not pts:
         return e
     t = _today()
@@ -506,8 +533,10 @@ def _entry(key: str) -> Dict:
         e.update(period=pts[-1][0], since=st[-1][0], value=st[-1][1], prev=st[-2][1] if len(st) > 1 else None,
                  prev_period=st[-2][0] if len(st) > 1 else None, spark=_window(st, (t - timedelta(days=365 * 5)).isoformat()))
     else:
-        e.update(period=pts[-1][0], value=pts[-1][1], prev=pts[-2][1] if len(pts) > 1 else None,
-                 prev_period=pts[-2][0] if len(pts) > 1 else None,
+        pv = pts[-2] if len(pts) > 1 else None
+        if freq == "M" and pv and pv[0] != (date.fromisoformat(pts[-1][0] + "-01") - timedelta(days=1)).isoformat()[:7]:
+            pv = None                                 # 官方缺了前一個月：不拿更早的月份當「前月」
+        e.update(period=pts[-1][0], value=pts[-1][1], prev=pv[1] if pv else None, prev_period=pv[0] if pv else None,
                  spark=pts[-60:] if freq == "M" else _weekly(pts, (t - timedelta(days=365)).isoformat()))
     if freq == "D":
         yr = [p for p in pts if p[0] > (date.fromisoformat(pts[-1][0]) - timedelta(days=365)).isoformat()]
@@ -537,7 +566,7 @@ def _curve() -> Optional[Dict]:
     y1 = last.replace(year=last.year - 1, day=min(last.day, 28) if last.month == 2 else last.day)
     m1 = _at(ten, last - timedelta(days=30))
     sp = [[p[0], round(p[1] - maps["ust_3m"][p[0]], 2)] for p in ten if p[0] in maps["ust_3m"]]
-    return {"tenors": [n for _k, n in CURVE], "now": line(ten[-1]), "m1": line(m1), "y1": line(_at(ten, y1)),
+    return {"stale": any(stale("ust", k) for k, _n in CURVE), "tenors": [n for _k, n in CURVE], "now": line(ten[-1]), "m1": line(m1), "y1": line(_at(ten, y1)),
             "spread": sp[-1] if sp and sp[-1][0] == ten[-1][0] else None,
             "spread_y1": _weekly(sp, y1.isoformat())}
 
@@ -546,13 +575,14 @@ def attribution() -> List[Dict]:
     """授權條款要求的出處（政府資料開放授權條款要求顯名；紐約聯準銀行、BLS 要求附聲明）。"""
     y = _today().year
     tw = [f"{SOURCES[s]['name']} {y} 年「{SOURCES[s]['title']}」" for s in ("cbc_fx", "cbc_rate", "tw_cpi", "tw_unemp", "tw_signal")]
-    day = (_mem.get("bls") or {}).get("at")
+    day = min(_got("bls", k) for k in _keys("bls"))
     day = datetime.fromtimestamp(day, _TPE).strftime("%Y-%m-%d") if day else "—"
     return [
         {"t": "、".join(tw) + f"。此開放資料依{_OGDL}進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。",
          "u": "https://data.gov.tw/license", "l": _OGDL},
         {"t": "央行利率 2024 年 3 月以後的調整，依中央銀行理監事聯席會議新聞稿。", "u": CBC_DECISIONS[-1][2], "l": "央行新聞稿"},
         {"t": "美債殖利率：U.S. Department of the Treasury, Daily Treasury Par Yield Curve Rates。", "u": SOURCES["ust"]["url"], "l": "美國財政部"},
+        # 最後一句是 BLS 對外要求附上的聲明原文；12/27 對照聖路易聯準銀行 FRED 的 BLS 序列頁註記，逐字相同
         {"t": f"美國失業率、CPI：Source: U.S. Bureau of Labor Statistics（取得日期 {day}）。年增率由本站依官方指數計算。"
               "BLS.gov cannot vouch for the data or analyses derived from these data after the data have been retrieved from BLS.gov.",
          "u": SOURCES["bls"]["url"], "l": "BLS"},
@@ -595,7 +625,7 @@ def problems() -> List[str]:
     """給站主告警用：超過 36 小時沒成功、從來沒成功、內容停止更新、央行會議結果待確認。"""
     out = []
     for s, m in SOURCES.items():
-        at = (_mem.get(s) or {}).get("at") or 0
+        at = min(_got(s, k) for k in _keys(s))        # 以最久沒拿到的序列為準：只有一部分成功時也會告警
         why = f"（{_err[s]}）" if s in _err else ""
         if not at:
             if s in _err:

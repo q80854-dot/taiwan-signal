@@ -43,7 +43,7 @@ function c7Open(i){const e=(_x7.all||[])[i];if(!e)return;const u=c7Unit(e),t=x7T
     ${e.nums&&u[1]?`<p class="mac-note">單位：${v5E(u[1])}</p>`:''}${e.stale?`<p class="mac-note">部分數值沿用 ${v5E(new Date(e.stale*1e3+8*3600e3).toISOString().slice(5,16).replace('T',' ').replace('-','/'))} 的資料</p>`:''}
     ${why?`<p class="mac-what">${v5E(why)}</p>`:''}${e.note?`<p class="mac-what">${v5E(e.note)}</p>`:''}
     ${['ex','conf'].includes(e.cat)?`<button type="button" class="mac-more" onclick="macClose();goToInstrument('${jsA(e.cc)}')">看 ${v5E(c7Nm(e))} 個股頁</button>`:''}`);}
-function c7Grp(k,d){const a=(_x7.all||[]).filter(e=>e.cat===k&&e.date===d&&c7Tog(e)).sort((x,y)=>(y.mine?1:0)-(x.mine?1:0)||(x.time||'99')<(y.time||'99')?-1:1);if(!a.length)return;
+function c7Grp(k,d){const a=(_x7.all||[]).filter(e=>e.cat===k&&e.date===d&&c7Tog(e)).sort((x,y)=>(y.mine?1:0)-(x.mine?1:0)||(x.time||'99').localeCompare(y.time||'99'));if(!a.length)return;
   c7Dlg(`#c7-body [data-c="${k}"][data-i="${a.reduce((m,e)=>Math.min(m,e._i),1e9)}"]`,`${c16Md(d)}（${x7Wk(d)}）${k==='conf'?'法說會':'除權息'} ${a.length} ${k==='conf'?'家':'檔'}`,`<div class="c7-gl">${a.map(e=>`<button type="button" onclick="macClose();goToInstrument('${jsA(e.cc)}')"><b>${v5E(k==='conf'?c7Nm(e):e.t)} <span class="o-mono">${v5E(e.cc)}</span>${c7Mine(e)}</b><small>${k==='conf'?v5E(e.time||'時間未填')+' · ':''}${v5E(e.note||'')}</small></button>`).join('')}</div>`);}
 /* 手機：次要卡片收成一行標題，點開才看內容 */
 function c7Fold(h,cls){const i=h.indexOf('<div class="o-ch">'),j=h.indexOf('<div class="o-cb">');return `<details class="o-card c7-fold${cls?' '+cls:''}"><summary>${h.slice(i,j)}</summary>${h.slice(j).replace(/<\/section>$/,'</details>')}`;}

@@ -27,6 +27,29 @@ def _bls(status="REQUEST_SUCCEEDED", drop=()):
             {"year": "2025", "period": "M13", "value": "301", "footnotes": [{}]}]}]}}).encode()
 
 
+class _Resp:
+    """串流回應；一次讀完整份（.content）就算失敗。"""
+    status_code = 200
+
+    def __init__(self, body=b"", chunks=None):
+        self._c, self.read, self.closed = chunks or [body], 0, False
+
+    @property
+    def content(self):
+        pytest.fail("不可把整份回應載入記憶體")
+
+    def iter_content(self, n):
+        for c in self._c:
+            self.read += len(c)
+            yield c
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.closed = True
+
+
 class _Store:
     def __init__(self):
         self.d, self.down = {}, False
@@ -158,6 +181,91 @@ def test_partial_source_marks_stale_and_keeps_the_rest(env):
     assert s["us_unemp"]["value"] == 4.2 and s["us_cpi_yoy"]["value"] == 3.1 and s["us_cpi_yoy"]["stale"] is True
 
 
+def test_missing_month_is_not_called_previous_month(env):
+    """10 月缺值：11 月不可拿 9 月當「前月」。"""
+    M.refresh()
+    M.FETCH["tw_unemp"] = lambda: {"tw_unemp": [["2026-09", 3.4], ["2026-11", 3.3]]}
+    with M._lock:
+        M._mem["tw_unemp"]["series"]["tw_unemp"] = [["2026-09", 3.4]]
+    M.refresh("tw")
+    e = M.payload()["series"]["tw_unemp"]
+    assert (e["value"], e["period"], e["prev"], e["prev_period"]) == (3.3, "2026-11", None, None)
+    for a, b in (("2025-12", "2026-01"), ("2026-02", "2026-03")):                 # 跨年、短月份照樣找得到前月
+        with M._lock:
+            M._mem["tw_unemp"]["series"]["tw_unemp"] = [[a, 3.4], [b, 3.3]]
+        assert M.payload()["series"]["tw_unemp"]["prev_period"] == a
+
+
+def test_partial_failure_survives_restart_with_original_time(env, monkeypatch):
+    notes = []
+    monkeypatch.setattr(M, "_crawl", lambda s, st, **k: notes.append((s, st)))
+    now = [1_798_300_000.0]
+    monkeypatch.setattr(M.time, "time", lambda: now[0])
+    M.refresh("us")
+    now[0] += 86400
+    M.FETCH["bls"] = lambda: {"us_unemp": [["2026-12", 4.2]], "us_cpi_yoy": []}
+    M.refresh("us")
+    assert notes[-1] == ("bls", "empty")                                         # 抓取紀錄不寫成功
+    for restart in (False, True):
+        if restart:
+            M._reset_for_test()
+        s = M.payload()["series"]
+        assert s["us_cpi_yoy"]["stale"] is True and s["us_cpi_yoy"]["fetched_at"] == 1_798_300_000
+        assert s["us_unemp"]["stale"] is False and s["us_unemp"]["fetched_at"] == 1_798_386_400
+    now[0] += 20 * 3600                                                           # CPI 已 44 小時沒拿到：站主要知道
+    assert any("36 小時" in p and "us_cpi_yoy" in p for p in M.problems())
+
+
+def test_whole_failure_survives_restart_then_clears(env):
+    M.refresh()
+    ok = M.FETCH["tw_cpi"]
+    M.FETCH["tw_cpi"] = lambda: (_ for _ in ()).throw(M.SourceError("HTTP 503"))
+    M.refresh("tw")
+    M._reset_for_test()
+    s = M.payload()["series"]
+    assert s["tw_cpi_yoy"]["stale"] is True and s["tw_cpi_yoy"]["value"] == 2.53 and s["tw_unemp"]["stale"] is False
+    M.FETCH["tw_cpi"] = ok
+    M.refresh("tw")
+    M._reset_for_test()
+    assert M.payload()["series"]["tw_cpi_yoy"]["stale"] is False
+
+
+def test_curve_carries_stale(env):
+    M.refresh()
+    assert M.payload()["curve"]["stale"] is False
+    M.FETCH["ust"] = lambda: (_ for _ in ()).throw(M.SourceError("HTTP 503"))
+    M.refresh("us")
+    assert M.payload()["curve"]["stale"] is True
+
+
+def test_other_process_update_is_picked_up(env, monkeypatch):
+    """新舊實例並存時，另一個程序寫進資料庫的新資料要讀得到；期限內不重讀、資料庫讀不到就照用手上的。"""
+    M.refresh()
+    k = M._META + "tw_unemp"
+    rec = json.loads(env.d[k])
+    rec["t"] += 10
+    rec["series"]["tw_unemp"].append(["2026-12", 3.9])
+    env.d[k] = json.dumps(rec)
+    M._state["tried"] = M.time.time()
+    assert M.payload()["series"]["tw_unemp"]["period"] != "2026-12"
+    M._state["tried"] -= M._RELOAD + 1
+    env.down = True
+    assert M.payload()["series"]["tw_unemp"]["value"] is not None
+    env.down = False
+    M._state["tried"] -= M._RELOAD + 1
+    assert M.payload()["series"]["tw_unemp"]["value"] == 3.9
+
+
+@pytest.mark.parametrize("verb", ["get", "post"])
+def test_download_stops_at_limit(env, monkeypatch, verb):
+    big = _Resp(chunks=[b"x" * 1_000_000] * 50)
+    seen = {}
+    monkeypatch.setattr(M.requests, verb, lambda url, **k: seen.update(k) or big)
+    with pytest.raises(M.SourceError, match="上限"):
+        M._get("https://example.com/x") if verb == "get" else M._fetch_bls()
+    assert seen["stream"] is True and big.read <= 9_000_000 and big.closed
+
+
 def test_reload_from_database_after_restart(env):
     M.refresh()
     M._reset_for_test()
@@ -185,9 +293,7 @@ def test_database_down_does_not_overwrite_history(env):
 def test_bls_asks_once_per_day_even_after_restart(env, monkeypatch):
     n = []
 
-    class R:
-        status_code, content = 200, _bls(status="REQUEST_NOT_PROCESSED")
-    monkeypatch.setattr(M.requests, "post", lambda url, json=None, **k: n.append(json) or R())
+    monkeypatch.setattr(M.requests, "post", lambda url, json=None, **k: n.append(json) or _Resp(_bls(status="REQUEST_NOT_PROCESSED")))
     with pytest.raises(M.SourceError):
         M._fetch_bls()
     assert M._fetch_bls() is None and len(n) == 1             # 額度用完也不再送

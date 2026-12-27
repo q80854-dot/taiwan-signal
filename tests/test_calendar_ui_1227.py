@@ -99,6 +99,16 @@ def test_fold_keeps_title_and_body():
     assert "營收" in h.split("</summary>")[0] and "內容" in h.split("</summary>")[1] and "section" not in h
 
 
+def test_group_panel_puts_watchlist_first_then_time():
+    mk = lambda c, t: {"date": "2026-12-30", "code": c, "name": "公司" + c, "time": t, "announced": "2026-12-20"}
+    items = [mk("1101", "14:00"), mk("2330", "15:00"), mk("1102", ""), mk("2317", "10:00"), mk("1103", "14:00"), mk("1104", "09:00")]
+    want = ["2317", "2330", "1104", "1101", "1103", "1102"]
+    for seq in (items, items[::-1], items[3:] + items[:3]):
+        got = _run("(()=>{let h='';macShell=()=>({set innerHTML(v){h=v},querySelector:()=>({focus(){}})});c7Grp('conf','2026-12-30');"
+                   "return [...h.matchAll(/o-mono\">(\\d{4})</g)].map(m=>m[1])})()", {"conferences": {"items": seq}}, EC, ["2330", "2317"])
+        assert got[:3] == want[:3] and set(got[3:5]) == {"1101", "1103"} and got[5] == "1102", got
+
+
 def test_wording_never_judges_against_forecast():
     for w in ("優於預期", "低於預期", "高於預期", "不如預期"):
         assert w not in SRC and w not in CAL

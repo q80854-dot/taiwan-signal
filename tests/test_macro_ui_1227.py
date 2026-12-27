@@ -15,14 +15,14 @@ V5 = (DASH / "35-research-v5.js").read_text(encoding="utf-8")
 CSS = (DASH / "15l-style-macro.html").read_text(encoding="utf-8")
 
 
-def _js(expr, d=None, setup=""):
-    """只載入純函式與常數；畫面元素不存在。now＝2026-12-27 台北。"""
+def _js(expr, d=None, setup="", now="2026-12-27T04:00:00Z"):
+    """只載入純函式與常數；畫面元素不存在。now 預設 2026-12-27 台北中午。"""
     if not shutil.which("node"):
         pytest.skip("no node")
     v5 = "\n".join(x for x in V5.splitlines() if re.match(r"const v5(E|F|S|SP|Num|C|Empty|Md)=|function v5(Card|Num)\(", x))
     m = "\n".join(x for x in MKT.splitlines()[:12] if x.startswith(("const x7Wk", "const x7Today", "const x7Add")))
-    m += "\n" + "\n".join(x for x in MKT.splitlines() if x.startswith(("const C9_FOMC=", "const C16_CBC=", "const c16Md=")))
-    js = ("Date.now=()=>Date.parse('2026-12-27T04:00:00Z');const window={addEventListener(){}},document={documentElement:{classList:{contains:()=>globalThis.OWN||false}}};"
+    m += "\n" + "\n".join(x for x in MKT.splitlines() if x.startswith(("const C9_FOMC=", "const C16_CBC=", "const c16Md=", "const c16Dst=")))
+    js = (f"Date.now=()=>Date.parse('{now}');" "const window={addEventListener(){}},document={documentElement:{classList:{contains:()=>globalThis.OWN||false}}};"
           "const escH=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\"/g,'&quot;'),safeU=u=>/^https?:/.test(u)?u:'#';"
           + v5 + "\n" + m + "\n" + MAC + f"\n_mac.d={json.dumps(d)};{setup}\nconsole.log(JSON.stringify({expr}));")
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
@@ -159,6 +159,72 @@ def test_env_sentence_needs_three_and_names_missing():
     say = _env(s, ["2026-12-24", 0.58])["say"]
     assert say.startswith("美債殖利率近一個月大致持平；殖利率曲線正斜率；台灣通膨持平、高於 2%。")
     assert "美國通膨、新台幣、台股波動：資料未取得。" in say
+
+
+def test_env_refuses_stale_numbers():
+    """這次沒有更新到的舊數字照列（附日期），但不產生方向標籤，也不進摘要。"""
+    y1 = {"lo": ["2026-02-26", 31.0], "hi": ["2026-11-25", 33.0]}
+    sp = [["2026-08", 2.0], ["2026-09", 2.0], ["2026-10", 2.0], ["2026-11", 2.9]]
+    s = {"ust_10y": dict(_ust(5.04, 4.5)["ust_10y"], stale=True), "us_cpi_yoy": _e(value=2.9, spark=sp, stale=True), "tw_cpi_yoy": _e(value=2.9, spark=sp, stale=True),
+         "usdtwd": _e(unit="元", digits=3, freq="D", period="2026-12-24", value=32.9, d20=["2026-11-25", 32.0], y1=y1, stale=True)}
+    d = {"series": s, "curve": {"spread": ["2026-12-24", 0.58], "stale": True}}
+    vol = {"components": {"volatility": {"state": "normal", "label": "正常波動", "annualized_pct": 18.4, "asof": "2026-11-30"}}}
+    r = _js(f"(()=>{{const r=macEnv(_mac.d,{json.dumps(vol)},{{price:18,asof:'2026-11-30'}});return [r,macEnvSay(r)]}})()", d)
+    assert len(r[0]) == 7
+    for x in r[0]:
+        assert x["tag"] is None and "這次沒有更新到，不判斷" in x["why"] and x["at"], x["n"]
+    assert r[1] == "資料不足，先看下方各項。"
+    s["tw_cpi_yoy"]["stale"] = s["us_cpi_yoy"]["stale"] = False
+    d["curve"]["stale"] = False
+    say = _js("macEnvSay(macEnv(_mac.d,null,void 0))", d)
+    assert "資金成本、新台幣：這次沒有更新到，不判斷。" in say and "走貶" not in say and "台股波動：資料未取得。" in say
+
+
+def test_stale_curve_and_fx_are_marked():
+    c = {"stale": True, "tenors": ["3 個月", "10 年"], "now": {"date": "2026-12-10", "v": [4.4, 5.0]}, "m1": None, "y1": None, "spread": ["2026-12-10", 0.6], "spread_y1": []}
+    h = _js("[macCurve(),macFx()]", {"curve": c, "series": {"usdtwd": _e(unit="元", digits=3, freq="D", period="2026-12-10", value=32.1, stale=True)}})
+    assert "12/10 · 沿用" in h[0] and "最近一筆（12/10）" in h[0] and "現在（" not in h[0] and "12/10 · 沿用" in h[1]
+
+
+def test_threshold_uses_unrounded_change():
+    """32.000 → 32.319 是 0.996875%，沒到 1%；文字也不可四捨五入成 +1.00%。"""
+    for now, tag in ((32.319, "穩定"), (31.681, "穩定"), (32.32, "走貶"), (31.68, "走升")):
+        r = _env({"usdtwd": _e(unit="元", digits=3, freq="D", period="2026-12-24", value=now, d20=["2026-11-25", 32.0])})["r"]["新台幣"]
+        assert r["tag"] == tag and ("1.00%" in r["why"]) == (tag != "穩定"), r
+    sp = [["2026-08", 2.0], ["2026-09", 2.1], ["2026-10", 2.11], ["2026-11", 2.267]]       # 差 0.197：持平，不寫 +0.20
+    r = _env({"tw_cpi_yoy": _e(value=2.267, spark=sp)})["r"]["台灣通膨"]
+    assert r["tag"] == "持平" and "+0.197" in r["why"]
+
+
+def test_change_label_names_the_date_when_days_are_missing():
+    f = lambda p, q: _js("macChg('usdtwd',_mac.d)", _e(unit="元", digits=3, freq="D", period=p, value=32.5, prev=32.4, prev_period=q))
+    assert f("2026-12-21", "2026-12-18").startswith("較前一日") and f("2026-12-21", "2026-12-11").startswith("較 12/11 ")
+
+
+@pytest.mark.parametrize("now,fed,cbc", [
+    ("2026-12-09T18:59:00Z", "下次 12/10", "下次 12/17"),      # 台北 12/10 02:59，冬令 03:00 才公布
+    ("2026-12-09T19:01:00Z", "下次 1/28", "下次 12/17"),
+    ("2026-06-17T18:01:00Z", "下次 7/30", "今日會後公布"),     # 夏令 02:00；6/18 是央行會議日
+    ("2026-12-17T16:01:00Z", "下次 1/28", "下次 3/18")])
+def test_next_date_respects_release_time(now, fed, cbc):
+    assert _js("[macNext('fed_target'),macNext('cbc_rate')]", None, now=now) == [fed, cbc]
+
+
+def test_next_us_release_skips_todays_finished_event():
+    ev = [{"zh": "消費者物價指數（CPI）年增", "date": d, "time": "21:30", "actual": None} for d in ("2027-01-13", "2026-12-27")]
+    s = f"_mac.ec={json.dumps({'events': ev})};"
+    assert _js("macNext('us_cpi_yoy')", None, s, now="2026-12-27T13:29:00Z") == "下次 12/27"
+    assert _js("macNext('us_cpi_yoy')", None, s, now="2026-12-27T13:31:00Z") == "下次 1/13"
+
+
+def test_panel_history_is_refetched_when_card_is_newer():
+    setup = ("var calls=[];function x6Get(u,t){calls.push([u,t]);return new Promise(()=>{});}macShell=()=>({querySelector:()=>null});macPanel=()=>{};"
+             "const H=o=>({...o,points:[]});")
+    e = _e()
+    run = lambda h: _js(f"(()=>{{_mac.h.tw_cpi_yoy=H({json.dumps(h)});macOpen('tw_cpi_yoy');return [calls,!!_mac.h.tw_cpi_yoy]}})()", {"series": {"tw_cpi_yoy": e}}, setup)
+    assert run(e) == [[], True]
+    for k, v in (("period", "2026-10"), ("fetched_at", 1), ("stale", True)):
+        assert run(dict(e, **{k: v})) == [[["/api/macro/tw_cpi_yoy", 0]], False], k
 
 
 def test_env_not_wired_to_decisions():

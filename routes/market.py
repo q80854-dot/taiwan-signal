@@ -36,10 +36,16 @@ def api_world():
 
 @_core.app.route("/api/econ-calendar")
 def api_econ_calendar():
-    """首頁美國財經日曆（FMP＋FRED，兩者結合）。讀快取，由排程預熱；未設金鑰回 status=no_source。"""
+    """首頁美國財經日曆（FMP＋FRED，兩者結合）。讀快取，由排程預熱；未設金鑰回 status=no_source。
+    12/27：最多等 4 秒（背景繼續抓）；等不到用上一次成功的內容並標 stale，沒有就回 503 load_pending。"""
+    import req_budget as _rb
     try:
         import econ_calendar
-        return jsonify(econ_calendar.fetch_economic_calendar())
+        d, lg = _core._bounded_payload("econ-calendar", econ_calendar.fetch_economic_calendar, 4.0, fresh_ttl=0,
+                                       ok=lambda v: v.get("status") == "ok")
+        return jsonify({**d, **lg} if lg else d)
+    except _rb.Pending:
+        return _core._pending_response("財經日曆")
     except Exception as e:
         _core.logger.warning(f"api_econ_calendar: {e}")
         return jsonify({"error": str(e)}), 500
