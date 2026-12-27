@@ -1,5 +1,6 @@
 """2026-12-05 首頁拆檔：templates/dashboard.html 必須等於 templates/dashboard/ 分段檔依序串接的結果。"""
 import os
+import re
 import shutil
 import importlib.util
 import subprocess
@@ -198,3 +199,18 @@ def test_write_uses_unique_temp_and_cleans_up(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         bd.main([])
     assert [p.name for p in tmp_path.iterdir()] == ["dashboard.html"]
+
+
+def test_top_level_names_are_unique():
+    """同一個最上層名稱寫兩次，後面的會悄悄蓋掉前面的（12/28：設定頁的 stDraw 蓋掉個股走勢圖）。"""
+    seen, dup = {}, []
+    d = os.path.join(ROOT, "templates", "dashboard")
+    for f in sorted(x for x in os.listdir(d) if x.endswith(".js")):
+        with open(os.path.join(d, f), encoding="utf-8") as fh:
+            s = fh.read()
+        for m in re.finditer(r"^(?:async )?function (\w+)|^(?:const|let|var) (\w+)\s*=", s, re.M):
+            n = m[1] or m[2]
+            if n in seen:
+                dup.append(f"{n}：{seen[n]}、{f}")
+            seen[n] = f
+    assert not dup, dup

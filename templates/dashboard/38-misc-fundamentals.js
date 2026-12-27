@@ -197,9 +197,9 @@ function uiRepaint(){
 var _stOpen={};
 function stRender(){
   const el=document.getElementById('st-root');if(!el)return;const B=()=>[...el.querySelectorAll('.st-opt')],fi=B().indexOf(document.activeElement);
-  stDraw(el);if(fi>=0&&B()[fi])B()[fi].focus({preventScroll:true});   /* 重畫後焦點留在原來的選項，鍵盤可以接著按 */
+  setPgDraw(el);if(fi>=0&&B()[fi])B()[fi].focus({preventScroll:true});   /* 重畫後焦點留在原來的選項，鍵盤可以接著按 */
 }
-function stDraw(el){
+function setPgDraw(el){
   const P=UiPrefs.get(),login=!!(typeof _me!=='undefined'&&_me&&_me.user);
   const local={};
   /* 選項是一排文字，選到的用角框；可複選的長清單收在「選擇」裡，外面只寫目前選了什麼 */
