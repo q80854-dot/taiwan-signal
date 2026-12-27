@@ -128,7 +128,7 @@ def api_material_news():
     只保留主旨命中負面關鍵字的筆數（見 MATERIAL_NEWS_NEGATIVE_KEYWORDS），
     僅涵蓋上市（無對應的上櫃公開資料源）。"""
     try:
-        from fundamentals import fetch_material_news_risk_map, material_news_fetch_ok
+        from fundamentals import fetch_material_news_risk_map, material_news_fetch_ok, MATERIAL_NEWS_NEGATIVE_KEYWORDS
         from stock_universe import build_universe
         import req_budget as _rb
         # 12/20 載入效能：背景抓（與 /api/state 徽章同一份、同一時間只抓一次），最多等 5 秒；
@@ -160,6 +160,8 @@ def api_material_news():
                     "ticker": f"{code}.TW",
                     "date": e.get("date", ""),
                     "subject": e.get("subject", ""),
+                    # 12/27：主旨命中的關鍵字（命中不等於有問題，只是提醒去看內容）
+                    "hits": [k for k in MATERIAL_NEWS_NEGATIVE_KEYWORDS if k in (e.get("subject") or "")],
                 })
         items.sort(key=lambda x: x.get("date", ""), reverse=True)
         return jsonify({
@@ -168,6 +170,10 @@ def api_material_news():
             "count": len(items),
             "items": items[:80],
             "source": "TWSE OpenAPI t187ap04_L · 僅上市公司，近期揭露（非全歷史）",
+            # 12/27：這份清單的範圍。上櫃公告本站另有逐日存檔（個股頁、自選股公告看得到），但不在這份清單裡
+            "scope": {"markets": ["上市"], "otc_in_list": False, "otc_archived": True,
+                      "text": "只含上市公司最近一批重大訊息；上櫃公司的公告請看個股頁或自選股公告"},
+            "keywords": list(MATERIAL_NEWS_NEGATIVE_KEYWORDS),
         })
     except Exception as e:
         _core.logger.error(f"api_material_news: {e}")
@@ -789,6 +795,13 @@ def _instrument_build(ticker: str) -> dict:
             "ok": bool(_poll.get(_mk)), "market": _mk, "since": _st.get("archive_since"), "days": _core._ann_days(_st.get("archive_since"))}
     except Exception as e:
         out["announcements"] = {"items": [], "ok": False, "error": type(e).__name__}
+    try:   # 2026-12-27：最近事件一行（除權息、處置／注意、重大訊息、月營收期限）；只讀快取與資料庫，不連外
+        import stock_events
+        _ev = stock_events.nearest([code]).get(code) or {}
+        out["events"], out["event"], out["events_unavailable"] = _ev.get("events"), _ev.get("event"), _ev.get("unavailable")
+    except Exception as e:
+        _core.logger.warning(f"stock_events {code}: {type(e).__name__}")
+        out["events"], out["event"], out["events_unavailable"] = None, None, ["全部"]
     # ★ 2026-10-11：個股研究延伸資料（使用者要求）——公司概況、外資（機構）持股比率、
     # 集保股權分散（大戶／散戶）、技術指標白話解讀。逐項優雅降級，缺就不顯示。
     # （2026-10-15：以上四項與個股新聞已於前面並行送出，這裡只取回結果。）
@@ -817,7 +830,13 @@ def _instrument_build(ticker: str) -> dict:
                     rev = rev + [{"period": iso, "yoy_pct": cy, "mom_pct": cur.get("mom_pct")}]
         except Exception:
             pass
-        out["fin_series"] = {"revenue": rev,
+        try:                          # 12/27：月營收金額（千元），每月從官方彙總存一份；讀不到留 None
+            import market_history
+            rev_amt = market_history.revenue_series(code, 24)
+        except Exception as _e:
+            _core.logger.warning(f"revenue_series {code}: {type(_e).__name__}")
+            rev_amt = None
+        out["fin_series"] = {"revenue": rev, "revenue_amount": rev_amt,
                              # 保險業比率不適用；上櫃的季度快照另存在「代號@OTC」（12/27）
                              "margin": [] if (out.get("profitability_quality") or {}).get("industry_type") == "ins"
                              else _margin_series(_stfs, code, t)}

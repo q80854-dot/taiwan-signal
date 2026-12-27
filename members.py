@@ -2178,10 +2178,26 @@ def build_rows(items, view="quote"):
             row.update({"inst_foreign": q.get("foreign_net"), "inst_trust": q.get("trust_net"),
                         "inst_total": q.get("total_net"), "inst_date": inst_date if q else None})
         rows.append(row)
+    _attach_events(rows)
     _overlay_fresh_quotes(rows)
     if view == "cards":
         _attach_card_metrics(rows)
     return rows
+
+
+def _attach_events(rows):
+    """2026-12-27：每檔最近一件事件（除權息、處置／注意、重大訊息、月營收期限）。整份清單一次查完，只讀快取與資料庫。
+    event 為 None 且 event_unavailable 是空的＝目前沒有事件；event_unavailable 有內容＝那幾類這次讀不到，不能說沒有。"""
+    try:
+        import stock_events
+        m = stock_events.nearest([r["code"] for r in rows])
+    except Exception as e:
+        logger.warning(f"_attach_events: {type(e).__name__}")
+        m = None
+    for r in rows:
+        x = (m or {}).get(r["code"]) or {}
+        r["event"] = x.get("event")
+        r["event_unavailable"] = x.get("unavailable") if m is not None else ["全部"]
 
 
 def _card_metrics(code, market):

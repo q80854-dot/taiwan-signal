@@ -4,7 +4,7 @@
 > shares/lots/現金/價格/% 的混淆。不變量由 `tests/test_unit_contracts.py` 硬性鎖住——
 > 破壞任一關係 CI 即紅。相關：`SYSTEM_BASELINE.md`、`docs/UNIT_AUDIT_2026-11-06.md`。
 
-最後更新：2026-12-23
+最後更新：2026-12-27
 
 ---
 
@@ -203,6 +203,29 @@
 | meta `sec_learn` | 每個時段（交易日／休市日 × 幾點）的平常值與提醒線 | 只留最新 |
 | meta `sec_weekly` | 資安週報 | 最近 8 份 |
 | `vuln_item`、meta `vuln_watch:last` | 套件弱點：編號、套件、版本、嚴重度、是否已被利用、修好的版本、第一次看到與結案時間；上次比對的時間與結果 | 不刪（套件版本資料） |
+
+## 市場歷史存檔（2026-12-27，`market_history.py`；全站改版）
+
+只給畫面用，掃描、訊號、評分都不讀。全部沿用本來就在抓的官方回應，不增加連線；當天沒有觸發那份抓取就沒有那一天，不補值。
+非交易日、晚於今天、當天 14:00 前、筆數不足的資料不寫。每週日 `prune_finmind_persist` 一併清理過期列。
+
+| 資料表 | 主鍵 | 欄位與單位 | 來源與寫入時機 | 保留 |
+|---|---|---|---|---|
+| `breadth_daily` | `trade_date`＋`market`（TSE／OTC） | `total` 檔數、`covered` 有漲跌幅的檔數、`advancers`／`decliners`／`unchanged`、`limit_up`／`limit_down`、`dist`（JSON，9 段檔數，順序見下） | 官方收盤全市場清單換新時（`build_full_universe`）；上市至少 800 檔、上櫃 600 檔才寫 | 1,100 天 |
+| `valuation_daily` | `code`＋`trade_date` | `pe` 倍、`yield_pct` %、`pb` 倍；官方沒給（例如虧損沒有本益比）為 NULL | 估值表重抓時（證交所 BWIBBU、櫃買本益比表）；沿用舊值的市場不寫 | 400 天 |
+| `inst_daily_otc` | `code`＋`trade_date` | `foreign_net`（不含外資自營商）、`trust_net`、`dealer_net`、`total_net`，張 | 櫃買三大法人日報重抓時。和上市的 `inst_daily`（掃描會讀）分開，不可混寫 | 400 天 |
+| `revenue_monthly` | `code`＋`period`（YYYY-MM） | `revenue` 當月、`revenue_pm` 上月、`revenue_ly` 去年同月、`cum_revenue` 累計、`cum_revenue_ly` 去年累計，**千元**；`own` 1＝該期自己的公告，0＝由後一期或隔年同期的官方檔案帶出（只有當月與去年累計金額） | 月營收彙總重抓時。原本的 `monthly_revenue_history` 只存年增率、月增率（評分會讀），不動 | 120 期 |
+
+**漲跌幅分布 9 段**（`dist`，順序固定）：跌停、≤−5%（不含跌停）、>−5% 且 ≤−2%、>−2% 且 <0、0、>0 且 <2%、≥2% 且 <5%、≥5%（不含漲停）、漲停。
+母體與漲跌家數相同，九段相加＝`covered`。收盤超過 ±10% 漲跌停價、或在「首五日無漲跌幅」名單的股票不算漲跌停。
+
+**比較欄位** `cmp`（`/api/market/breadth`、`/api/market/turnover`）：`prev` 是交易日曆上的前一個交易日，`avg` 是前 20 個交易日平均（不含當天）；
+缺任何一天就是 null，`have` 是往前連續有資料的天數。
+
+**期貨與 P/C 歷史**（`/api/taifex` 的 `history`、`d5`）：meta `taifex_hist` 的 `src="finmind"` 表示那一天由研究級來源補，會員端期貨三欄留空。
+
+**個股最近事件**（`stock_events.py`，`event`／`events`）：`kind` 為 `disposal` 處置、`exdiv` 除權息、`attention` 注意股、`news` 重大訊息、
+`revenue_due` 月營收法定申報期限（不是公司的公布日，官方彙總檔沒有逐家公布日）。`event` 為 null 且沒有「讀不到」清單才代表沒有事件。
 
 ## 個股研究 `/api/instruments/<代號>` 補充欄位（2026-12-27）
 

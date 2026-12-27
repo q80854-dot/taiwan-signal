@@ -1426,6 +1426,7 @@ def build_full_universe(force_refresh=False) -> List[Dict]:
         result.append(s)
     result.sort(key=lambda x: x["code"])
     _persist_official_volumes(result)
+    _persist_breadth(result, raw.get("fetched_at"))
     return result
 
 
@@ -1850,26 +1851,48 @@ def get_official_bar(code: str) -> Optional[Dict]:
     return bar
 
 
-_ov_persisted = set()
+_ov_persisted = {}     # (市場, 日期) → (檔數, 總張數)
 
 
 def _persist_official_volumes(universe):
-    """把官方日行情的成交量（張）依日期存起來（每個市場每個交易日只存一次），讓 K 線的成交量用官方數字。"""
+    """把官方日行情的成交量（張）依日期存起來，讓 K 線的成交量用官方數字。內容沒變就不重存。
+    2026-12-27：盤中快照的量還沒走完，不可存成當天官方量；同一天後來拿到不同的數字（盤後定價、官方更正）要更新。"""
     try:
         by = {}
         for s in universe:
             d, m = s.get("quote_date"), s.get("market")
-            if d and m and s.get("volume_lots") is not None:
+            if d and m and s.get("volume_lots") is not None and _is_final_row(s) and quote_phase(s) == "close":
                 by.setdefault((m, d), []).append((s["code"], d, s["volume_lots"]))
         from state_store import store
         for k, rows in by.items():
-            if k in _ov_persisted or len(rows) < 300:
+            sig = (len(rows), sum(r[2] for r in rows))
+            if _ov_persisted.get(k) == sig or len(rows) < 300:
                 continue
             store.upsert_official_volumes(rows)
-            _ov_persisted.add(k)
+            _ov_persisted[k] = sig
             logger.info(f"官方成交量已存檔：{k[0]} {k[1]} {len(rows)} 檔")
     except Exception as e:
         logger.warning(f"_persist_official_volumes: {e}")
+
+
+_breadth_seen = {"k": None}
+
+
+def _persist_breadth(universe, fetched_at=None):
+    """2026-12-27：把官方收盤的漲跌家數與分布每天存一筆（每市場一列，給畫面和前一交易日、20 日平均比較）。
+    同一份底表只算一次；失敗只記 log，不影響清單本身。"""
+    try:
+        k = (fetched_at, len(universe))
+        if _breadth_seen["k"] == k:
+            return
+        _breadth_seen["k"] = k
+        import market_history
+        no_limit = _no_limit_codes()
+        for mk in ("TSE", "OTC"):
+            market_history.save_breadth(mk, breadth_of([s for s in universe if s.get("market") == mk and not s.get("is_etf")],
+                                                       no_limit))
+    except Exception as e:
+        logger.warning(f"_persist_breadth: {type(e).__name__}")
 
 
 def get_universe_data_meta() -> Dict:
@@ -2068,6 +2091,8 @@ def limit_state(s: Dict) -> int:
         if prev <= 0:
             return 0
         lu, ld = limit_prices(prev, bool(s.get("is_etf")))
+        if c > lu + 1e-6 or c < ld - 1e-6:
+            return 0          # 2026-12-27：收盤超過 ±10% 的漲跌停價，只可能是當天沒有漲跌幅限制（新上市等），不算漲跌停
     if c >= lu - 1e-6:
         return 1
     if c <= ld + 1e-6:
@@ -2130,23 +2155,78 @@ def dominant_quote_date(rows) -> Optional[str]:
     return max(cnt, key=lambda d: (cnt[d], d))
 
 
-def get_market_breadth() -> Dict:
-    """漲跌家數：只算股票（不含 ETF／ETN，與證交所、櫃買「股票」家數同一口徑）。"""
-    universe = [s for s in build_live_universe(include_backup=True) if not s.get("is_etf")]
-    try:   # 新上市前五日無漲跌幅限制：不能用 ±10% 判斷漲跌停
-        import market_extras
-        no_limit = set(((market_extras._cache.get("v") or {}).get("no_limit")) or [])   # 只讀快取，不在這裡觸發抓取
-    except Exception:
-        no_limit = set()
+# 2026-12-27 全站改版：漲跌幅分布 9 段。母體與漲跌家數完全相同（同一批列、同一個 change_pct），九段相加＝有漲跌幅的檔數；
+# 前四段相加＝下跌家數、後四段相加＝上漲家數。漲停、跌停先挑出來，不再算進百分比那幾段。
+DIST_BINS = [
+    {"k": "limit_down", "label": "跌停"},
+    {"k": "dn5", "label": "跌 5% 以上", "note": "≤ −5%，不含跌停"},
+    {"k": "dn2_5", "label": "跌 2～5%", "note": "> −5% 且 ≤ −2%"},
+    {"k": "dn0_2", "label": "跌 0～2%", "note": "> −2% 且 < 0%"},
+    {"k": "flat", "label": "平盤", "note": "0%"},
+    {"k": "up0_2", "label": "漲 0～2%", "note": "> 0% 且 < 2%"},
+    {"k": "up2_5", "label": "漲 2～5%", "note": "≥ 2% 且 < 5%"},
+    {"k": "up5", "label": "漲 5% 以上", "note": "≥ 5%，不含漲停"},
+    {"k": "limit_up", "label": "漲停"},
+]
 
+
+BREADTH_SCOPE_NOTE = "不含 ETF、權證；含特別股、存託憑證、ETN 與不動產信託受益證券，家數會比證交所公布的「股票」略多"
+
+
+def _change_dist(up, down, flat, n_lu, n_ld, ls) -> List[int]:
+    u = [s["change_pct"] for s in up if ls(s) != 1]
+    d = [-s["change_pct"] for s in down if ls(s) != -1]
+    seg = lambda v: [sum(1 for x in v if x < 2), sum(1 for x in v if 2 <= x < 5), sum(1 for x in v if x >= 5)]
+    return [n_ld, *reversed(seg(d)), len(flat), *seg(u), n_lu]
+
+
+def _no_limit_codes() -> set:
+    """當天沒有漲跌幅限制的代號（新上市前五日等）。只讀記憶體快取，沒有就讀資料庫最後一份名單，不觸發抓取。"""
+    try:
+        import market_extras
+        v = market_extras._cache.get("v") or market_extras._load_last_good() or {}
+        return set(v.get("no_limit") or [])
+    except Exception:
+        return set()
+
+
+def breadth_of(group, no_limit=()) -> Dict:
+    """單一市場的漲跌家數與漲跌幅分布（純計算）。no_limit：當天沒有漲跌幅限制的代號，不算漲跌停。"""
     def _ls(s):
         return 0 if s.get("code") in no_limit else limit_state(s)
-    covered = [s for s in universe if s.get("change_pct") is not None]
-    up = [s for s in covered if s["change_pct"] > 0]
-    down = [s for s in covered if s["change_pct"] < 0]
-    flat = [s for s in covered if s["change_pct"] == 0]
-    limit_up = [s for s in up if _ls(s) == 1]
-    limit_down = [s for s in down if _ls(s) == -1]
+
+    # 2026-12-02（第三方審查／Codex 根因 2）：同一市場也可能混到不同交易日（部分即時快照覆蓋），
+    # 只算「多數股票所在的那個交易日」，其他日期的列不混進來（另外回報筆數）
+    # 2026-12-03：同一天也只算多數股票所在的行情階段（盤中快照／收盤），不混算（Codex 排行榜審查）
+    key = dominant_quote_key(group)
+    dd, ph = (key or (None, None))
+    other = [s for s in group if dd and s.get("quote_date") and (s.get("quote_date"), quote_phase(s)) != key]
+    unknown = [s for s in group if dd and not s.get("quote_date")]          # 日期不明的列不算進已知日期（Codex 最終審查）
+    group = [s for s in group if not dd or (s.get("quote_date"), quote_phase(s)) == key]
+    cov = [s for s in group if s.get("change_pct") is not None]
+    u = [s for s in cov if s["change_pct"] > 0]
+    d = [s for s in cov if s["change_pct"] < 0]
+    f = [s for s in cov if s["change_pct"] == 0]
+    lu = [s for s in u if _ls(s) == 1]
+    ld = [s for s in d if _ls(s) == -1]
+    dates = sorted({s["quote_date"] for s in group if s.get("quote_date")})
+    return {
+        "total": len(group), "covered": len(cov),
+        "advancers": len(u), "decliners": len(d), "unchanged": len(f),
+        "limit_up": len(lu), "limit_down": len(ld), "dist": _change_dist(u, d, f, len(lu), len(ld), _ls),
+        "quote_date": dd or (dates[-1] if dates else None), "phase": ph, "excluded_other_date": len(other),
+        "excluded_unknown_date": len(unknown),
+        # 算進家數的列中，價格來自備援（MIS 報價不足時由鉅亨／Yahoo／富果補）的檔數，畫面照實標示（Claude 審查 12/08）
+        "n_backup": sum(1 for s in cov if s.get("live_source")),
+    }
+
+
+def get_market_breadth() -> Dict:
+    """漲跌家數與漲跌幅分布。母體＝上市櫃清單扣掉代號 00 開頭的 ETF；清單不含權證，但含特別股、存託憑證、ETN、不動產信託受益證券，
+    所以比證交所公布的「股票」家數略多（12/24 實測上市：本站漲 667／跌 327／漲停 20，證交所股票欄 651／321／18；
+    只取四碼且非 91 開頭的代號時，漲、跌、漲停、跌停四項與證交所完全一致）。"""
+    universe = [s for s in build_live_universe(include_backup=True) if not s.get("is_etf")]
+    no_limit = _no_limit_codes()   # 新上市前五日無漲跌幅限制：不能用 ±10% 判斷漲跌停
 
     # ★ 修正：2026-09-29——使用者回報「市場總覽的上漲加速及下跌加速全部加
     # 起來的數字其實都有錯」。根因（詳見 _get_raw_universe() 修正說明）：
@@ -2157,35 +2237,10 @@ def get_market_breadth() -> Dict:
     # 漲跌家數與各自的資料日期，讓前端可以分別顯示正確、同一天的統計數字，
     # 並在兩邊日期不一致時明確示警——不拿掉原本的合計欄位（避免破壞既有
     # 前端相容性），但合計不再是唯一可信的數字。
-    def _breadth_for(group):
-        # 2026-12-02（第三方審查／Codex 根因 2）：同一市場也可能混到不同交易日（部分即時快照覆蓋），
-        # 只算「多數股票所在的那個交易日」，其他日期的列不混進來（另外回報筆數）
-        # 2026-12-03：同一天也只算多數股票所在的行情階段（盤中快照／收盤），不混算（Codex 排行榜審查）
-        key = dominant_quote_key(group)
-        dd, ph = (key or (None, None))
-        other = [s for s in group if dd and s.get("quote_date") and (s.get("quote_date"), quote_phase(s)) != key]
-        unknown = [s for s in group if dd and not s.get("quote_date")]          # 日期不明的列不算進已知日期（Codex 最終審查）
-        group = [s for s in group if not dd or (s.get("quote_date"), quote_phase(s)) == key]
-        cov = [s for s in group if s.get("change_pct") is not None]
-        u = [s for s in cov if s["change_pct"] > 0]
-        d = [s for s in cov if s["change_pct"] < 0]
-        f = [s for s in cov if s["change_pct"] == 0]
-        lu = [s for s in u if _ls(s) == 1]
-        ld = [s for s in d if _ls(s) == -1]
-        dates = sorted({s["quote_date"] for s in group if s.get("quote_date")})
-        return {
-            "total": len(group), "covered": len(cov),
-            "advancers": len(u), "decliners": len(d), "unchanged": len(f),
-            "limit_up": len(lu), "limit_down": len(ld),
-            "quote_date": dd or (dates[-1] if dates else None), "phase": ph, "excluded_other_date": len(other),
-            "excluded_unknown_date": len(unknown),
-            # 算進家數的列中，價格來自備援（MIS 報價不足時由鉅亨／Yahoo／富果補）的檔數，畫面照實標示（Claude 審查 12/08）
-            "n_backup": sum(1 for s in cov if s.get("live_source")),
-        }
     tse_group = [s for s in universe if s.get("market") == "TSE"]
     otc_group = [s for s in universe if s.get("market") == "OTC"]
-    tse_breadth = _breadth_for(tse_group)
-    otc_breadth = _breadth_for(otc_group)
+    tse_breadth = breadth_of(tse_group, no_limit)
+    otc_breadth = breadth_of(otc_group, no_limit)
     dates_mismatch = bool(tse_breadth["quote_date"] and otc_breadth["quote_date"]
                            and (tse_breadth["quote_date"] != otc_breadth["quote_date"]
                                 or tse_breadth["phase"] != otc_breadth["phase"]))      # 同日但一邊盤中一邊收盤也不合計
@@ -2197,7 +2252,8 @@ def get_market_breadth() -> Dict:
     if dates_mismatch:
         # 上市、上櫃不是同一個交易日：不提供合計（原本直接相加，出現 878／931 這種跨日數字再拿去算廣度分數）
         return {"total": None, "covered": None, "advancers": None, "decliners": None, "unchanged": None,
-                "limit_up": None, "limit_down": None, "coverage_ok": False, "scope": "股票（不含 ETF）",
+                "limit_up": None, "limit_down": None, "dist": None, "dist_bins": DIST_BINS,
+                "coverage_ok": False, "scope": "股票（不含 ETF）", "scope_note": BREADTH_SCOPE_NOTE,
                 "tse": tse_breadth, "otc": otc_breadth, "dates_mismatch": True,
                 "note": f"上市（{tse_breadth['quote_date'] or '日期不明'}{'盤中' if tse_breadth['phase'] == 'intraday' else ''}）與上櫃（{otc_breadth['quote_date'] or '日期不明'}{'盤中' if otc_breadth['phase'] == 'intraday' else ''}）無法確認是同一個交易日、同一個行情階段，不合計"}
     t, o = tse_breadth, otc_breadth
@@ -2206,7 +2262,8 @@ def get_market_breadth() -> Dict:
         "advancers": t["advancers"] + o["advancers"], "decliners": t["decliners"] + o["decliners"],
         "unchanged": t["unchanged"] + o["unchanged"],
         "limit_up": t["limit_up"] + o["limit_up"], "limit_down": t["limit_down"] + o["limit_down"],
-        "coverage_ok": (t["covered"] + o["covered"]) > 0, "scope": "股票（不含 ETF）",
+        "dist": [x + y for x, y in zip(t["dist"], o["dist"])], "dist_bins": DIST_BINS,
+        "coverage_ok": (t["covered"] + o["covered"]) > 0, "scope": "股票（不含 ETF）", "scope_note": BREADTH_SCOPE_NOTE,
         "tse": tse_breadth, "otc": otc_breadth, "date": t["quote_date"] or o["quote_date"],
         "phase": t["phase"] or o["phase"], "dates_mismatch": False, "n_backup": t["n_backup"] + o["n_backup"],
     }
