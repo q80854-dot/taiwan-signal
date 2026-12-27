@@ -26,31 +26,60 @@ def _jobs(wf):
 
 def test_u05_pytest_job_prints_skip_summary():
     jobs = _jobs(_wf())
-    runs = re.findall(r"run: (python -m pytest[^\n]*)", jobs["pytest"])
-    assert runs and all(" -ra" in r for r in runs), runs      # 每次都印出跳過原因摘要
+    for name in ("pytest-part", "browser-part"):
+        runs = re.findall(r"\n +(?:- run: )?(python -m pytest[^\n]*)", jobs[name])
+        assert runs and all(" -ra" in r for r in runs), runs      # 每次都印出跳過原因摘要
 
 
-def test_u05_browser_job_requires_browser_and_covers_all_browser_tests():
-    """獨立瀏覽器工作：設 REQUIRE_BROWSER=1、在 repo 根目錄裝固定版本的 Playwright 與 chromium，
-    並列出所有以 _have_playwright 決定略過的測試檔（新增瀏覽器測試檔卻忘了加進 CI 時這裡會失敗）。"""
+def test_ci_shards_cover_every_test_file_exactly_once():
+    """12/27 D6：分組同時跑。每個測試檔剛好在一組；瀏覽器工作涵蓋所有以 _have_playwright 決定略過的檔案。"""
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    try:
+        import ci_shard
+    finally:
+        sys.path.pop(0)
     jobs = _jobs(_wf())
-    assert "browser" in jobs, list(jobs)
-    b = jobs["browser"]
+    every = {"tests/" + f for f in os.listdir(os.path.join(ROOT, "tests")) if f.startswith("test_") and f.endswith(".py")}
+    need = set()
+    for f in every:
+        with open(os.path.join(ROOT, f), encoding="utf-8") as fh:
+            if re.search(r"(skipif\(not |if not )_have_playwright\(\)", fh.read()):
+                need.add(f)
+    assert "tests/test_landing_browser.py" in need and "tests/test_ui_audit_1220_browser.py" in need
+    for kind, want in (("pytest", every), ("browser", need)):
+        job = jobs[kind + "-part"]
+        parts = [int(x) for x in re.search(r"part: \[([\d, ]+)\]", job).group(1).split(",")]
+        n = int(re.search(r"ci_shard\.py %s \$\{\{ matrix\.part \}\} (\d+)" % kind, job).group(1))
+        assert parts == list(range(1, n + 1)), "矩陣的組數和分組程式的組數要一致，否則會漏跑"
+        got = [f for g in ci_shard.split(kind, n) for f in g]
+        assert len(got) == len(set(got)) and set(got) == want and all(ci_shard.split(kind, n))
+        assert set(ci_shard.WEIGHT[kind]) <= {os.path.basename(f) for f in want}, "WEIGHT 列了不存在的檔案"
+        # 合併條件看的彙總工作：前面沒過也要執行並報失敗，不能變成「略過」（略過會被當作通過）
+        gate = jobs[kind]
+        assert f"needs: {kind}-part\n" in gate and "if: always()" in gate
+        assert f'test "${{{{ needs.{kind}-part.result }}}}" = success' in gate
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "ci_shard.py"), "pytest", "4", "3"], capture_output=True, text=True)
+    assert r.returncode != 0 and not r.stdout
+
+
+def test_ci_test_tools_are_pinned():
+    with open(os.path.join(ROOT, "requirements-ci.txt"), encoding="utf-8") as f:
+        lines = [ln.strip() for ln in f if ln.strip() and not ln.startswith("#")]
+    assert lines and all(re.fullmatch(r"[A-Za-z0-9_.-]+==[\d.]+", ln) for ln in lines), lines
+    assert any(ln.startswith("pytest==") for ln in lines)
+    wf = "\n".join(ln.split("#", 1)[0] for ln in _wf().splitlines())
+    assert wf.count("pip install -r requirements.txt -r requirements-ci.txt") == wf.count("pip install") == 2
+
+
+def test_u05_browser_job_requires_browser():
+    """獨立瀏覽器工作：設 REQUIRE_BROWSER=1、在 repo 根目錄裝固定版本的 Playwright 與 chromium。"""
+    jobs = _jobs(_wf())
+    b = jobs["browser-part"]
     assert re.search(r"\n    env:\n      REQUIRE_BROWSER: \"1\"\n", b), b    # 工作層級：每個步驟都看得到
     assert "actions/setup-node@" in b and "- run: npm ci --ignore-scripts" in b
     assert "- run: npx playwright install --with-deps chromium" in b
-    assert "python -m pytest -q -ra" in b
-    listed = set(re.findall(r"tests/[A-Za-z0-9_]+\.py", b))
-    need = set()
-    for fn in os.listdir(os.path.join(ROOT, "tests")):
-        if fn.startswith("test_") and fn.endswith(".py"):
-            with open(os.path.join(ROOT, "tests", fn), encoding="utf-8") as f:
-                if re.search(r"(skipif\(not |if not )_have_playwright\(\)", f.read()):   # 以 _have_playwright 決定略過的測試檔
-                    need.add("tests/" + fn)
-    assert "tests/test_landing_browser.py" in need and "tests/test_ui_audit_1220_browser.py" in need
-    assert need <= listed, f"瀏覽器工作漏列：{sorted(need - listed)}"
     # 主 pytest 工作不裝瀏覽器（不拖慢）
-    steps = "\n".join(ln for ln in jobs["pytest"].splitlines() if not ln.lstrip().startswith("#"))
+    steps = "\n".join(ln for ln in jobs["pytest-part"].splitlines() if not ln.lstrip().startswith("#"))
     assert "playwright" not in steps and "npm" not in steps and "REQUIRE_BROWSER" not in steps
     # 版本固定：package.json 寫確切版本、lock 檔一致；node_modules 不進版控
     import json

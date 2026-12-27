@@ -98,7 +98,7 @@
   平日 UTC 06～07 時每 10 分鐘（台北 14:00～15:59）、週末每 30 分鐘，另可手動（`dry_run=1` 只檢查）。
 - 以下**全部**成立才合併，一次最多 1 個 PR：
   1. PR 有 `auto-deploy` 標籤，且最後一次加標籤的人是 repo 管理員（站主）。**Agent 不得自己加 `auto-deploy` 標籤。**
-  2. 必過檢查 `pytest`、`pip-audit` 成功；其他檢查都已跑完且沒有失敗（`bandit`、`gitleaks` 只產報告、不擋）。
+  2. 必過檢查 `pytest`、`pip-audit` 成功；其他檢查都已跑完且沒有失敗（`bandit` 只產報告、不擋；`gitleaks` 找到疑似金鑰會擋）。
   3. PR 已跟上 `main`（落後只留言提醒；Dependabot 的 PR 請它自己 rebase）。
   4. 部署時段：交易日只在 14:20～15:45（台北）開始合併；休市日（週末、`config.TW_MARKET_HOLIDAYS`）任何時間。
      休市表沒有當年資料時，平日一律當交易日。臨時休市不在休市表內，閘門照交易日處理。
@@ -143,11 +143,13 @@ python -m pytest -q -p no:warnings --ignore=tests/test_landing_browser.py \
 
 | workflow | job | 內容 | 擋合併 |
 |---|---|---|---|
-| `tests.yml`（push／PR） | `pytest` | `python -m pytest -q -ra`，Python 版本讀 `.python-version` | ✅ 必過 |
-| `tests.yml` | `browser` | 安裝 Playwright＋chromium，設 `REQUIRE_BROWSER=1`（略過＝失敗）跑瀏覽器測試檔清單 | 失敗即不全綠（auto-deploy 視為未通過） |
+| `tests.yml`（push／PR） | `pytest-part` ×3 | 全套測試分 3 組同時跑（`scripts/ci_shard.py` 自動分配），Python 版本讀 `.python-version`，測試工具版本固定在 `requirements-ci.txt` | 由 `pytest` 彙總 |
+| `tests.yml` | `pytest` | 彙總：3 組都成功才成功 | ✅ 必過 |
+| `tests.yml` | `browser-part` ×3 | 安裝 Playwright＋chromium，設 `REQUIRE_BROWSER=1`（略過＝失敗），瀏覽器測試檔分 3 組 | 由 `browser` 彙總 |
+| `tests.yml` | `browser` | 彙總：3 組都成功才成功 | ✅ 必過（auto-deploy） |
 | `security.yml`（push／PR／每週一 09:17） | `pip-audit` | `pip-audit -r requirements.txt` 套件漏洞掃描 | ✅ 必過 |
 | `security.yml` | `bandit` | 靜態資安掃描（中、高風險），`continue-on-error` | ❌ 只產報告 |
-| `security.yml` | `gitleaks` | 完整歷史祕密掃描（`--redact`），`continue-on-error` | ❌ 只產報告 |
+| `security.yml` | `gitleaks` | 完整歷史祕密掃描（`--redact`），測試用假字串逐字列在 `.gitleaks.toml` | 找到就失敗（12/27 起） |
 
 ## 11. 會員模組不可讀
 

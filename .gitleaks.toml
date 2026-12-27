@@ -1,0 +1,12 @@
+# 金鑰掃描設定（.github/workflows/security.yml）：用 gitleaks 內建規則，只放行測試裡的假字串。
+# 只能加「逐字相同的假值」，不可放行整個檔案、資料夾或規則；真的金鑰外洩一律先到該服務撤銷，再處理歷史。
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "測試用的假字串（不是任何服務的金鑰）"
+regexTarget = "secret"
+regexes = [
+  '''^sk-test-0123456789abcdef$''',
+  '''^w01-synthetic-secret$''',
+]
