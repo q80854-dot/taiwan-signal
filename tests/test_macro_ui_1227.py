@@ -206,3 +206,13 @@ def test_dead_blocks_removed():
     allsrc = "".join(p.read_text(encoding="utf-8") for p in DASH.iterdir())
     for x in ("market-env-body", "cat-advice-body", "universe-body", "fetchUniverse", "function renderMarket("):
         assert x not in allsrc, x
+
+
+def test_ranges_never_claim_more_history_than_available():
+    def rng(first, last):
+        return _js(f"macRngs({json.dumps(_e(freq='D', period=last, points=[[first, 1.0], [last, 2.0]]))}).map(x=>x[0])")
+    assert rng("2025-01-02", "2026-12-24") == [1, 0]                 # 約 2 年：不給「5 年」
+    assert rng("2021-12-01", "2026-12-23") == [1, 5]
+    assert rng("2026-09-01", "2026-12-24") == [0]
+    e = json.dumps(_e(freq="D", period="2026-12-24", points=[["2025-01-02", 1.0], ["2026-12-24", 2.0]]))
+    assert _js(f"[macSpan({e},0),macSpan({e},1)]") == ["2025 年 1 月以來", "近 1 年"]

@@ -41,7 +41,7 @@ function macSpark(k,e){const ty=macC(k)[2],a=((e&&e.spark)||[]).filter(p=>p[1]!=
 function macCard(k){const e=((_mac.d||{}).series||{})[k]||null,c=macC(k),big=macBig(k,e),lt=k==='tw_signal'&&e&&e.light&&e.value!=null?e.light:'',nx=macNext(k),per=macPer(k,e),chg=e?macChg(k,e):'';
   return `<button type="button" class="mac-c" data-k="${k}" onclick="macOpen('${k}')" aria-haspopup="dialog" aria-label="${v5E(`${c[1]} ${big}${lt?' 分，'+lt+'燈':''}，${per}${chg?'，'+chg:''}${nx?'，'+nx:''}。看走勢`)}">
     <span class="mac-n">${c[1]}</span><span class="mac-v"><b>${big}</b>${lt?`<em style="--lt:${MAC_LT[lt]}">${lt}燈</em>`:''}</span><span class="mac-g">${chg||(e&&e.pending?`上次 ${macN(e,e.last_known)}%`:'—')}</span>
-    <span class="mac-sp">${macSpark(k,e)}</span><span class="mac-f"><span>${per}${e&&e.stale?' · 沿用':''}</span>${nx?`<span>${nx}</span>`:''}</span></button>`;}
+    <span class="mac-sp">${macSpark(k,e)}</span><span class="mac-f"><span>${e&&e.period?per:''}${e&&e.stale?' · 沿用':''}</span>${nx?`<span>${nx}</span>`:''}</span></button>`;}
 function macCards(){const d=_mac.d,ld=d===void 0,bad=!ld&&(!d||!d.series),old=!ld&&!bad&&MAC_C.some(c=>(d.series[c[0]]||{}).stale);
   const src=((d||{}).attribution||[]).map(a=>`<p>${v5E(a.t)} <a href="${escH(safeU(a.u))}" target="_blank" rel="noopener noreferrer">${v5E(a.l)}</a></p>`).join('');
   return v5Card('o-c12 mac-card','利率、通膨與景氣',`官方公布的數字，點一下看走勢${old?' · 標「沿用」的這次沒有更新到':''}`,`${ld?'<div class="mac-note" role="status">資料讀取中</div>':bad?'<div class="x6-fail" role="status"><b>總經資料這次沒有載入</b><span>不代表沒有公布，稍後重新整理。</span></div>':''}<div class="mac-g8">${MAC_C.slice(0,8).map(c=>macCard(c[0])).join('')}</div>${src?`<details class="mac-src"><summary>資料來源與授權</summary>${src}</details>`:''}`,'',' id="mac-cards"');}
@@ -110,7 +110,9 @@ function macRe(){if(!document.getElementById('mac-env'))return;const a=document.
   macDraw();if(k){const n=document.querySelector(`#e6-body [data-k="${k}"]`);if(n)n.focus({preventScroll:true});}}
 
 // ---------- 詳細面板（手機底部、桌機右側；一次一個） ----------
-const macRngs=(e,k)=>{const p=(e&&e.points)||[],y=p.length?(macT(e.period)-macT(p[0][0]))/31557600e3:0;return [[1,'1 年'],[5,'5 年'],[0,'全部']].filter(r=>r[0]===0?y>5.3:r[0]===1||y>1.1);};
+/* 可選區間：歷史夠長才給 1 年、5 年；資料比最長的固定區間更長（或都不夠）才給「全部」 */
+const macRngs=e=>{const p=(e&&e.points)||[],y=p.length?(macT(e.period)-macT(p[0][0]))/31557600e3:0,r=[[1,'1 年'],[5,'5 年']].filter(x=>y>=x[0]-.05);if(!r.length||y>r[r.length-1][0]+.3)r.push([0,'全部']);return r;};
+const macSpan=(e,rng)=>rng?`近 ${rng} 年`:`${macP(String((e.points||[[e.period]])[0][0]).slice(0,7))}以來`;
 /* 區間內的點；不定期調整的利率在區間起點補上當時適用的那一筆 */
 function macCut(e,rng){const p=e.points||[];if(!p.length)return [];const end=macT(e.period),a=rng?(()=>{const d=new Date(end);d.setUTCFullYear(d.getUTCFullYear()-rng);return d.getTime();})():-Infinity;
   const w=p.filter(x=>macT(x[0])>=a);if(e.freq!=='S'||!rng)return w;const b=p.filter(x=>macT(x[0])<a).pop();return b?[[new Date(a).toISOString().slice(0,10),b[1]],...w]:w;}
@@ -121,10 +123,10 @@ function macYa(e){const p=e.points||[];if(!p.length||e.value==null)return null;c
 /* 規則算出的一句話：只描述現在和過去，不預測 */
 function macSay(k,e,cut,rng){if(e.value==null)return e.pending?`${c16Md(e.pending)} 的會議結果還沒有對過央行新聞稿，先不顯示現值。`:'';
   const ya=macYa(e),d=ya?macDiff(e,e.value,ya[1]):null,u=macU(e),o=[];
-  if(k==='usdtwd'&&d!=null)o.push(d===0?'和一年前相同':`比一年前${d>0?'貶值':'升值'} ${v5F(Math.abs(e.value/ya[1]-1)*100,1)}%`);
+  if(k==='usdtwd'&&d!=null)o.push(d===0?'和一年前相同':`比一年前${d>0?'貶值':'升值'} ${v5FP(Math.abs(e.value/ya[1]-1)*100,1)}`);
   else if(d!=null)o.push(d===0?'和一年前相同':`比一年前${d>0?'高':'低'} ${v5F(Math.abs(d),e.digits)}${u}`);
   if(k==='us_cpi_yoy'||k==='tw_cpi_yoy')o.push(e.value>2?'高於 2%':e.value<2?'低於 2%':'正好 2%');
-  const v=cut.map(p=>p[1]);if(v.length>5||e.freq==='S'&&v.length>1){const lo=Math.min(...v),hi=Math.max(...v),nm=rng?`近 ${rng} 年`:'有資料以來';if(hi>lo)o.push(e.value===hi?`是${nm}最高`:e.value===lo?`是${nm}最低`:`在${nm}高低區間的 ${v5F((e.value-lo)/(hi-lo)*100,0)}% 位置`);}
+  const v=cut.map(p=>p[1]);if(v.length>5||e.freq==='S'&&v.length>1){const lo=Math.min(...v),hi=Math.max(...v),nm=macSpan(e,rng);if(hi>lo)o.push(e.value===hi?`是${nm}最高`:e.value===lo?`是${nm}最低`:`在${nm}高低區間的 ${v5FP((e.value-lo)/(hi-lo)*100,0)} 位置`);}
   return o.length?`${k==='tw_signal'?`${e.light}燈，`:''}${o.join('，')}。`:'';}
 /* 面板外殼（日曆共用）：sel＝關閉後焦點要回到哪裡（原按鈕已重畫時用） */
 function macShell(sel){let g=document.getElementById('mac-dlg');_mac.sel=sel;if(!g){_mac.ret=document.activeElement;const b=document.createElement('div');b.id='mac-back';b.className='kli-back';b.onclick=macClose;
@@ -140,7 +142,7 @@ function macKey(e){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();m
 function macRng(r){_mac.rng=r;macPanel();const b=document.querySelector(`#mac-dlg [data-r="${r}"]`);if(b)b.focus();}
 function macPanel(){const g=document.getElementById('mac-dlg'),k=_mac.key;if(!g||!k)return;const c=macC(k),e0=((_mac.d||{}).series||{})[k]||{},h=_mac.h[k],e=h&&h.points?h:e0,R=macRngs(e),had=g.contains(document.activeElement);if(e.points&&R.length&&!R.some(r=>r[0]===_mac.rng))_mac.rng=R[R.length-1][0];
   const cut=macCut(e,_mac.rng),ya=macYa(e),v=cut,hi=v.length?v.reduce((a,b)=>b[1]>a[1]?b:a):null,lo=v.length?v.reduce((a,b)=>b[1]<a[1]?b:a):null,u=e.unit==='%'?'%':'',row=(n,p,x)=>`<div><dt>${n}</dt><dd><b>${x!=null?x:p?macN(e,p[1])+u:'—'}</b><small>${p?v5E(macP(p[0])):''}</small></dd></div>`;
-  const nm=_mac.rng?`近 ${_mac.rng} 年`:'有資料以來',at=e.fetched_at?new Date(e.fetched_at*1e3+8*3600e3).toISOString().slice(0,16).replace('T',' '):'—';
+  const nm=h&&h.points?macSpan(e,_mac.rng):'',at=e.fetched_at?new Date(e.fetched_at*1e3+8*3600e3).toISOString().slice(0,16).replace('T',' '):'—';
   g.innerHTML=`<div class="kli-hd"><h3 id="mac-h">${c[1]}</h3><button type="button" class="kli-x" onclick="macClose()" aria-label="關閉">×</button></div><div class="mac-bd">
     <div class="mac-top"><b>${macBig(k,e)}</b>${k==='tw_signal'&&e.light&&e.value!=null?`<em style="--lt:${MAC_LT[e.light]}">${v5E(e.light)}燈</em>`:''}<span>${[macChg(k,e),macPer(k,e),macNext(k)].filter(Boolean).join(' · ')}${e.stale?' · 這次沒有更新到，沿用上次的數字':''}</span></div>
     ${h&&h.points?`<div class="mac-rg" role="group" aria-label="圖表區間">${R.map(r=>`<button type="button" data-r="${r[0]}" aria-pressed="${r[0]===_mac.rng}" onclick="macRng(${r[0]})">${r[1]}</button>`).join('')}</div><p class="mac-hv" id="mac-hv" aria-hidden="true">在圖上滑動看每一期</p><div id="mac-big"></div>`:h&&h.bad?'<div class="x6-fail" role="status"><b>歷史資料這次沒有載入</b><span>關閉後再點一次重試。</span></div>':'<div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div>'}
