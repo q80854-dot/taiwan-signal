@@ -8,7 +8,7 @@
 import logging
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 _TPE = timezone(timedelta(hours=8))
@@ -40,12 +40,15 @@ def _official_gap(day: str) -> Dict[str, Dict]:
     return out
 
 
-def plan(store) -> Optional[Dict[str, Dict]]:
-    """{日期: {代號: {name, 官方三個數字, before: 原值或 None}}}。資料庫現值和盤點當時不同的列不動（代表已被更新過）。"""
-    detail = (store.get_meta("engine_audit", None) or {}).get("inst")
-    if not detail:
+def plan(store) -> Optional[Tuple[Dict[str, Dict], int]]:
+    """({日期: {代號: {name, 官方三個數字, before: 原值或 None}}}, 官方原始檔讀不到而補不了的筆數)；盤點還沒跑完回 None。
+    資料庫現值和盤點當時不同的列不動（代表已被更新過）。"""
+    audit = store.get_meta("engine_audit", None) or {}
+    detail = audit.get("inst")
+    if not detail or not audit.get("inst_done"):
         return None
     out: Dict[str, Dict] = {}
+    unread = 0
     for d in detail:
         if "error" in d:
             continue
@@ -64,9 +67,13 @@ def plan(store) -> Optional[Dict[str, Dict]]:
         if gap:
             off = _official_gap(d["date"])
             for code in gap:
-                if code in off and code not in mine:
+                if code in mine:
+                    continue
+                if code in off:
                     day[code] = dict(off[code], before=None)
-    return {k: v for k, v in out.items() if v}
+                else:
+                    unread += 1
+    return {k: v for k, v in out.items() if v}, unread
 
 
 def apply_audit_fix(store) -> Optional[Dict]:
@@ -74,10 +81,11 @@ def apply_audit_fix(store) -> Optional[Dict]:
     st, rec = store.read_meta(FIX_KEY)
     if st == "error" or (rec or {}).get("done"):
         return None
-    todo = plan(store)
-    if todo is None:
-        logger.warning("法人舊資料補正：還沒有盤點結果，這次不做")
+    got = plan(store)
+    if got is None:
+        logger.warning("法人舊資料補正：盤點還沒完成，這次不做")
         return None
+    todo, unread = got
     rec = rec or {"at": _now(), "rows": {}}
     for d, rows in todo.items():
         old = rec["rows"].setdefault(d, {})
@@ -93,11 +101,12 @@ def apply_audit_fix(store) -> Optional[Dict]:
                 failed.append(d)
     allr = [v for rows in rec["rows"].values() for v in rows.values()]
     out = {"days": len(rec["rows"]), "changed": sum(1 for v in allr if v[0] is not None),
-           "added": sum(1 for v in allr if v[0] is None), "failed": failed}
-    if not failed:
+           "added": sum(1 for v in allr if v[0] is None), "failed": failed, "unread": unread}
+    if not failed and not unread:                              # 有一筆沒補到就不算完成，下次開機再試
         rec["done"] = _now()
         store.set_meta(FIX_KEY, rec)
-    logger.info(f"法人舊資料補正：{out['days']} 天，更正 {out['changed']} 筆、補上 {out['added']} 筆；沒寫成功的日子 {failed or '無'}")
+    logger.info(f"法人舊資料補正：{out['days']} 天，更正 {out['changed']} 筆、補上 {out['added']} 筆；沒寫成功的日子 {failed or '無'}"
+                + (f"；{unread} 筆的官方原始檔讀不到，下次開機再試" if unread else ""))
     return out
 
 
@@ -108,7 +117,8 @@ def recheck(store, day: Optional[str] = None) -> Optional[Dict]:
     if not day:
         return None
     st, log = store.read_meta(RECHECK_KEY)
-    if st == "error" or day in (log or {}):
+    log = dict(log or {})
+    if st == "error" or (log.get(day) or {}).get("done"):
         return None
     ymd = day.replace("-", "")
     df._inst_tls.date = None
@@ -119,21 +129,24 @@ def recheck(store, day: Optional[str] = None) -> Optional[Dict]:
     mine = store.get_inst_day(day)
     if mine is None:
         return {"day": day, "ok": False}
-    diff = {c: r for c, r in off.items() if c not in mine or _vals(mine[c]) != _vals(r)}
-    log = dict(log or {})
-    log[day] = {"at": _now(), "official": len(off), "added": sum(1 for c in diff if c not in mine),
-                "changed": sum(1 for c in diff if c in mine),
-                "rows": {c: [_vals(mine[c]) if c in mine else None, _vals(r)] for c, r in diff.items()}}
+    # 已有的列只改三個數字，名稱沿用原本的（還原依據只存數字）
+    diff = {c: dict(r, name=(mine.get(c) or {}).get("name") or r.get("name")) for c, r in off.items()
+            if c not in mine or _vals(mine[c]) != _vals(r)}
+    rows = dict((log.get(day) or {}).get("rows") or {})        # 上次做到一半：保留第一次記下的原值
+    for c, r in diff.items():
+        rows[c] = [rows[c][0] if c in rows else (_vals(mine[c]) if c in mine else None), _vals(r)]
+    log[day] = {"at": _now(), "done": not diff, "official": len(off), "added": sum(1 for v in rows.values() if v[0] is None),
+                "changed": sum(1 for v in rows.values() if v[0] is not None), "rows": rows}
     log = {k: log[k] for k in sorted(log)[-RECHECK_KEEP:]}
-    if not diff:
-        store.set_meta(RECHECK_KEY, log)
-    else:
-        if not store.set_meta(f"{RECHECK_KEY}_pending", {"day": day, **log[day]}):     # 先存原值；存不進去就不改
-            raise RuntimeError("原值存檔失敗，沒有修改任何資料")
+    if not store.set_meta(RECHECK_KEY, log):                   # 先存原值；存不進去就不改
+        raise RuntimeError("原值存檔失敗，沒有修改任何資料")
+    if diff:
         if store.upsert_inst_daily(day, diff) != len(diff):
             raise RuntimeError(f"{day} 寫入失敗，資料維持原狀")
-        store.set_meta(RECHECK_KEY, log)                       # 寫成功才算核對過，失敗下一次再試
+        log[day]["done"] = True                                # 沒存成功的話下一次會再核對，原值已在紀錄裡
+        store.set_meta(RECHECK_KEY, log)
         store.set_meta(f"inst_source:{day}", {"source": "twse_t86", "n": len(off), "at": time.time()})
+    if rows:
         if ymd in df._inst_day_memo:                           # 掃描與網頁改用修訂後的數字，不沿用昨天傍晚記住的
             df._inst_memo_put(ymd, off)
         df._cache_clear("inst_today")
