@@ -84,6 +84,7 @@ def _clean_state():
         A._INST_RANK_CACHE.update(t=0.0, v=None, k=None)
         A._INST_FLOW_CACHE.update(t=0, v=None)
         A._RESP_CACHE.clear()
+        A._RESP_LOCKS.clear()       # 前面瀏覽器測試留下、用放大倍數在等的請求還占著同一把鎖；它自己收尾時只清自己那把
         try:
             import calendar_events as ce
             ce._cache.clear()

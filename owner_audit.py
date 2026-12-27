@@ -40,8 +40,8 @@ CREATE TRIGGER owner_audit_no_truncate BEFORE TRUNCATE ON owner_audit
 
 
 def _store():
-    from state_store import store
-    return store
+    from state_store import SecureStore, store
+    return SecureStore(store)      # 12/27：安全寫入一定真的試一次（state_store.must_try）
 
 
 def _key() -> bytes:
@@ -89,8 +89,9 @@ def write(action: str, route: str = "", result: str = "ok") -> bool:
                         conn.execute("INSERT INTO owner_audit (n, at, action, route, result, kid, prev, h) "
                                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (*row, h))
                     break
-                except Exception:
-                    if i == 4:
+                except Exception as e:
+                    import db_guard
+                    if i == 4 or db_guard.is_down_error(e):     # 連不上資料庫：試過一次就好，不占著鎖重試
                         raise
                     time.sleep(0.03)
             st, cur = _store().read_meta(_HEAD)   # 最後一列的錨點：刪掉尾巴時剩下的列仍連得起來，要靠它才看得出來

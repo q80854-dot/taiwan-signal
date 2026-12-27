@@ -100,7 +100,9 @@ def test_member_single_logout_revokes_copied_cookie(cl):
     assert cl.get("/api/me").get_json().get("user")
 
 
-def test_revoked_list_load_failure_does_not_lock_out(cl, monkeypatch):
+def test_revoked_list_load_failure_is_unavailable_not_pass(cl, monkeypatch):
+    """12/27 改規則：作廢名單讀不到＝無法確認身分 → 503（可重試），不再先放行（原本資料庫不通時，已登出的 cookie 又能用）。
+    資料庫恢復後下一個請求就正常，不必等 30 秒。"""
     _as(cl, "m-b1224-b", "b-b1224@example.com")
     members._REVOKED.update(loaded=False, h={}, **{"try": 0.0})
     real = members._store
@@ -108,13 +110,15 @@ def test_revoked_list_load_failure_does_not_lock_out(cl, monkeypatch):
     class Boom:
         def _conn(self):
             raise RuntimeError("db down")
-    calls = {"n": 0}
-
-    def fake():
-        calls["n"] += 1
-        return Boom() if calls["n"] == 1 else real()
-    monkeypatch.setattr(members, "_store", fake)
-    assert members._is_revoked("whatever") is False and members._REVOKED["loaded"] is False
+    monkeypatch.setattr(members, "_store", lambda: Boom())
+    with pytest.raises(members.AuthUnavailable):
+        members._is_revoked("whatever")
+    r = cl.get("/api/me")
+    assert r.status_code == 503 and r.get_json()["code"] == "auth_unavailable" and r.headers["Retry-After"]
+    assert cl.get("/api/my/watchlist").status_code == 503
+    monkeypatch.setattr(members, "_store", real)
+    assert members._is_revoked("whatever") is False and members._REVOKED["loaded"] is True
+    assert cl.get("/api/me").get_json()["user"]
 
 
 # ═══════════════ Telegram /fill ═══════════════

@@ -47,7 +47,7 @@ _restored = {"done": False}
 
 def _store():
     import state_store
-    return state_store.store
+    return state_store.SecureStore(state_store.store)      # 12/27：安全寫入一定真的試一次（must_try）
 
 
 def restore() -> None:

@@ -234,6 +234,56 @@ def get_flags(force: bool = False) -> Dict:
         _build_lock.release()
 
 
+_WEB_WAIT = 3.0
+
+
+def flags_state(v: Optional[Dict]) -> str:
+    """這份名單能不能拿來說「沒有限制」：ok＝可以；partial＝部分來源這次失敗（該欄位沿用上一份）；
+    unavailable＝沒有任何可用的名單（空的是不知道，不是沒有）。"""
+    if not v or v.get("unavailable") or not v.get("date"):
+        return "unavailable"
+    need = {n for names in _EXCLUDE_SOURCES.values() for n in names}      # 只看限制類來源；當沖、可借券名單失敗不影響「有沒有限制」
+    return "partial" if _failed_names(v) & need else "ok"
+
+
+def kick_web() -> None:
+    """網頁請求一開始先排背景更新（名單過期時），和這個請求的其他工作同時進行；不等。"""
+    try:
+        import req_budget as _rb
+        if _rb.in_request() and not (_cache["v"] and time.time() - _cache["ts"] < _TTL):
+            _rb.kick("market_extras_flags", get_flags)
+    except Exception as e:
+        logger.debug(f"market_extras kick: {type(e).__name__}")
+
+
+def get_flags_web(budget: float = _WEB_WAIT):
+    """★ 2026-12-27：給網頁請求（自選股、個股頁）用的 get_flags()，最多等 budget 秒。回傳 (名單, 狀態)。
+    實測 10 個官方來源逾時時，每個開自選股的人各等 55 秒以上，十幾人就占滿全站執行緒。
+    背景抓（與 /api/market_extras 同一份、同時只抓一次），等不到 → 上一份名單（記憶體，或資料庫最後一份全部成功的；
+    帶它自己的 date）；都沒有 → ({}, state=pending)，呼叫端必須標「名單讀取中」，不可當成沒有限制。
+    狀態：{"state": ok／partial／stale／pending／unavailable, "date": 名單日期}。
+    不是網頁請求（排程、掃描）→ 照舊同步呼叫 get_flags()。"""
+    import req_budget as _rb
+
+    def _st(v, state=None):
+        return v or {}, {"state": state or flags_state(v), "date": (v or {}).get("date")}
+    if not _rb.in_request():
+        return _st(get_flags())
+    with _lock:
+        v, ts = _cache["v"], _cache["ts"]
+    if v and time.time() - ts < _TTL:
+        return _st(v)
+    if v and not v.get("unavailable") and time.time() - ts < 3600:
+        _rb.kick("market_extras_flags", get_flags)          # 1 小時內的先用（與 get_flags 在別人更新時的做法相同），背景換新
+        return _st(v)
+    try:
+        return _st(_rb.run("market_extras_flags", get_flags, budget))
+    except _rb.Pending:
+        pass
+    prev = v if (v and not v.get("unavailable")) else _load_last_good()
+    return _st(prev, "stale") if prev else ({}, {"state": "pending", "date": None})
+
+
 def _get_flags_build() -> Dict:
     try:
         _status["last_try"] = time.time()
@@ -432,8 +482,12 @@ def short_summary(hist: Dict, code: str, volume_lots: Optional[float] = None) ->
 
 def stock_flags(code: str, volume_lots: Optional[float] = None, store=None) -> Dict:
     """單檔彙整：給研究頁、健康檢查、訊號備註共用。"""
-    f = get_flags()
-    out = {"code": code, "flags": [], "data_date": f.get("date"), "errors": f.get("errors", [])}
+    f, _fst = get_flags_web()
+    out = {"code": code, "flags": [], "data_date": f.get("date"), "errors": f.get("errors", []), "status": _fst["state"]}
+    if _fst["state"] in ("pending", "unavailable"):
+        # 名單還沒拿到：明說不知道，不讓畫面看起來像「沒有任何限制」
+        out["flags"].append({"key": "flags_pending", "level": "warn",
+                             "text": "交易限制名單讀取中（暫停交易、變更交易、處置、注意），這次還不能確認有沒有限制"})
     if code in f.get("halt", {}):
         h = f["halt"][code]
         out["flags"].append({"key": "halt", "level": "fail", "text": f"暫停交易中（{h['from']} 起，預計恢復 {h['to'] or '未定'}）"})

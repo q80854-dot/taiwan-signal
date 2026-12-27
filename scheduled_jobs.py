@@ -4079,3 +4079,5 @@ def _scheduler_tick():
     except Exception as e:
         logger.warning(f"_scheduler_tick: {e}")
         _job_failed_repeat("scheduler_tick", e, within=600)
+    import mem_watch
+    mem_watch.tick()          # 12/27：每分鐘看一次記憶體占比（80% 以上才處置，自己不丟例外）

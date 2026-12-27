@@ -108,7 +108,31 @@ def _fresh(name, ent) -> bool:
     return time.time() - ent["at"] < _ttl_of(name, ent)
 
 
+_WEB_WAIT = 3.0             # 網頁請求最多等幾秒（手上完全沒有資料時）
+
+
 def _cached(name, builder):
+    """★ 2026-12-27：網頁請求不陪等官方端點（單一端點逾時 30 秒×重試 3 次）：背景抓（同一份同時只抓一次），
+    手上有上一份就先用（每筆標 stale），沒有就最多等 _WEB_WAIT 秒，仍等不到丟 req_budget.Pending——
+    呼叫端要說「讀取中」，不可當成查無資料。排程與背景工作照舊同步。"""
+    ent = _cache.get(name)
+    if _fresh(name, ent):
+        return ent["data"]
+    import req_budget as _rb
+    if _rb.in_request():
+        old = (ent or {}).get("data")
+        try:
+            return _rb.run(f"company_info:{name}", lambda: _cached_sync(name, builder), 0.5 if old else _WEB_WAIT,
+                           join_budget=0.0 if old else None)
+        except _rb.Pending:
+            if not old:
+                raise
+            return {k: (dict(v, stale=True) if isinstance(v, dict) else v) for k, v in old.items()} \
+                if isinstance(old, dict) else old
+    return _cached_sync(name, builder)
+
+
+def _cached_sync(name, builder):
     ent = _cache.get(name)
     if _fresh(name, ent):
         return ent["data"]
