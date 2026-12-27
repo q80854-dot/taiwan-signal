@@ -704,9 +704,8 @@ def api_taifex():
     try:
         import taifex
         from state_store import store
-        out = taifex.summary(store)
-        if isinstance(out, dict) and not _core.research_access.allowed():
-            out = taifex.hide_finmind_history(out)      # 12/27：歷史序列裡由 FinMind 補的日子只給站主
+        # 12/27：FinMind 補的期貨數字只給站主；會員版連同五日變化、判讀文字都只用期交所的數字算
+        out = taifex.summary(store, official_only=not _core.research_access.allowed())
         # 2026-12-04 Codex 審查：原始抓取錯誤（含上游回應類型與開頭）只給站主；會員只知道「部分資料暫時抓不到」
         if isinstance(out, dict) and out.get("errors") and not _core._viewer_is_owner():
             out = dict(out)

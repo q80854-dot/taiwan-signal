@@ -724,6 +724,11 @@ def _read(store, key):
     return ("ok", v) if v is not None else ("missing", None)
 
 
+def _fut_src(fut: Dict) -> str:
+    """期貨三大法人這份數字的來源。期交所（OpenAPI、網站 CSV、站主手動匯入）沒有 source 欄；FinMind 補的一律有。"""
+    return fut.get("source") or "taifex"
+
+
 def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
     """把當日外資／投信／自營商大台等效淨未平倉與 P/C 比記進 meta taifex_hist（保留 40 日），回傳日期。
     資料庫讀取或寫入失敗回 None（不把失敗回報成已更新）。"""
@@ -792,7 +797,7 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
                      or ((hist.get(_prev) or {}).get("fetched_at") or 0) < _pfa)):
             _pp = next((p for p in reversed(_prev_all.get("pcr") or []) if (p or {}).get("date") == _prev), None)
             hist[_prev] = {"v": FUT_V, "equiv": {k: v.get("equiv_net_oi") for k, v in _pf0["items"].items()},
-                           "pcr_oi": _pp["oi_ratio"] if _pp else None, "fetched_at": _pfa}
+                           "pcr_oi": _pp["oi_ratio"] if _pp else None, "fetched_at": _pfa, "src": _fut_src(_pf0)}
         # 歷史該日一律取自「資料庫裡該日最權威的那份」：這次寫入的 taifex_last（rec），或較早的結果晚到時沿用的
         # taifex_last（_prev_all）；只有這次是比 taifex_last 舊的另一天，才用這次抓到的資料。
         # 上次寫歷史失敗後，之後不論晚到或只拿到部分法人，都能把該日補成 taifex_last 的版本（Codex 12/08 第 11 輪）
@@ -818,9 +823,9 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
         # 同一天這次少了某個法人：整份保留既有的完整版本，不混用兩個版本（與 taifex_last 一致；Codex 12/08 第 9、10 輪）
         _eq = _oe if (_old_ok and set(_ne) < set(_oe)) else _ne
         hist[d] = {"v": FUT_V, "equiv": _eq, "pcr_oi": _src_pcr["oi_ratio"] if _src_pcr else (_old.get("pcr_oi") if _old_ok else None), "fetched_at": _src_fa}
-        _fsrc = _old.get("src") if _eq is _oe else _af.get("source")
-        if _fsrc == "finmind":
-            hist[d]["src"] = "finmind"         # 12/27：由研究級來源補的日子留記號，歷史序列只給站主看
+        _fsrc = _old.get("src") if _eq is _oe else _fut_src(_af)
+        if _fsrc:                              # 沿用沒有來源記號的舊紀錄時不補記號（來源不明，會員端不顯示）
+            hist[d]["src"] = _fsrc
         for k in [k for k in hist if k > _today]:
             hist.pop(k, None)                  # 先清掉未來日期的歷史（舊版留下的），再套 40 日上限
         for k in sorted(hist)[:-40]:
@@ -844,6 +849,8 @@ def history_fields(out: Dict, pcr, hist) -> Dict:
     """12/27 全站改版：近 40 個交易日的期貨未平倉（大台等效，口）與 P/C 比（未平倉，%）序列，以及 5 個交易日前的值。
     只用站內逐日存檔與期交所逐日清單真的有的數字；中間缺的交易日列在 missing，不補值。
     · history：[{d, foreign, trust, dealer, pcr}] 舊到新；某一項沒有就是 None。
+    · history 的 src（只給站主）：沒有＝期交所；finmind＝FinMind 補的；unknown＝加記號之前存的，來源不明。
+    · 休市日曆無法確認時 history_missing 是 None、d5 是 None，不猜哪天是交易日。
     · d5：{futures: {date, foreign, trust, dealer}, pcr: {date, oi_ratio}}；那一天沒有資料就是 None，不拿更早的一天代替。"""
     days: Dict[str, Dict] = {}
     for d, h in (hist or {}).items():
@@ -851,7 +858,7 @@ def history_fields(out: Dict, pcr, hist) -> Dict:
             continue
         eq = h.get("equiv") or {}
         days[d] = {"d": d, **{k: eq.get(w) for k, w in _HIST_WHO}, "pcr": h.get("pcr_oi"),
-                   **({"src": h["src"]} if h.get("src") else {})}
+                   **({} if h.get("src") == "taifex" else {"src": h.get("src") or "unknown"})}
     f = out.get("items") or {}
     if out.get("date") and f:                      # 最新一天以畫面上同一份為準
         row = days.setdefault(out["date"], {"d": out["date"], "pcr": None})
@@ -868,12 +875,9 @@ def history_fields(out: Dict, pcr, hist) -> Dict:
     try:
         import market_history as mh
         if len(seq) > 1:
-            want = set()
-            for d in mh.prev_days(seq[-1]["d"], HIST_DAYS):
-                if d < seq[0]["d"]:
-                    break
-                want.add(d)
-            missing = sorted(want - {x["d"] for x in seq})
+            pv = mh.prev_days(seq[-1]["d"], HIST_DAYS)
+            known = len(pv) == HIST_DAYS or (pv and pv[-1] <= seq[0]["d"])      # 日曆確認得到序列最早那天
+            missing = sorted({d for d in pv if d >= seq[0]["d"]} - {x["d"] for x in seq}) if known else None
         by = {x["d"]: x for x in seq}
         fd, pd_ = out.get("date"), (out.get("pcr") or {}).get("date")
         if fd and (b := by.get((mh.prev_days(fd, 5) + [None] * 5)[4])) and b.get("foreign") is not None:
@@ -885,21 +889,25 @@ def history_fields(out: Dict, pcr, hist) -> Dict:
     return {"history": seq, "history_missing": missing, "d5": d5}
 
 
-def hide_finmind_history(out: Dict) -> Dict:
-    """會員版：歷史序列與 5 日前的值裡，由 FinMind 補的日子期貨數字留空（P/C 比來自期交所，照留）。"""
-    blank = {k: None for k, _ in _HIST_WHO}
-    o = dict(out)
-    o["history"] = [dict({k: v for k, v in x.items() if k != "src"}, **(blank if x.get("src") else {}))
-                    for x in out.get("history") or []]
-    d5 = dict(out.get("d5") or {})
-    if (d5.get("futures") or {}).get("src"):
-        d5["futures"] = None
-    o["d5"] = d5
-    return o
+def _official_hist(hist) -> Dict:
+    """會員版歷史：只留確定來自期交所的期貨數字；FinMind 補的、來源不明的舊紀錄都留空（P/C 比來自期交所，照留）。"""
+    return {d: h if h.get("src") == "taifex" else {**h, "src": "taifex", "equiv": {}}
+            for d, h in (hist or {}).items() if isinstance(h, dict)}
 
 
-def summary(store=None) -> Dict:
-    """給網頁用：最新一日數字＋ 5 日變化＋白話判讀（只描述，不下買賣建議）。"""
+def _official_fut(hist) -> Dict:
+    """最新一日是 FinMind 補的時，會員改看期交所最近一天的數字（站內存檔只有大台等效淨額，其餘留空）；沒有就是空的。"""
+    for d in sorted(hist or {}, reverse=True):
+        eq = hist[d].get("equiv") or {}
+        if (hist[d].get("v") or 0) >= FUT_V and eq:
+            return {"date": d, "items": {w: {"tx_net_oi": None, "equiv_net_oi": n, "tx_long": None, "tx_short": None}
+                                         for w, n in eq.items()}}
+    return {}
+
+
+def summary(store=None, official_only: bool = False) -> Dict:
+    """給網頁用：最新一日數字＋ 5 日變化＋白話判讀（只描述，不下買賣建議）。
+    official_only（會員）：先排除 FinMind 補的期貨數字，再算五日變化、判讀與歷史，避免由差值反推出來。"""
     if store is not None and _cache["v"] is None:
         # ★ 2026-12-04（Codex #4）：剛重啟、記憶體沒有資料時，網頁不再同步等期交所（逾時可達 20 秒以上）。
         # 先放入資料庫裡最後一次成功的值（ts=0＝已過期），get_taifex() 會立刻回它並在背景只開一條更新
@@ -950,10 +958,21 @@ def summary(store=None) -> Dict:
         except Exception:
             pass
     fut = data.get("futures") or {}
+    stale = data.get("stale", [])
+    try:
+        _h = _drop_future_hist((store.get_meta("taifex_hist") or {}) if store else {})
+    except Exception as e:
+        logger.warning(f"taifex summary 讀取歷史: {type(e).__name__}")
+        _h = None
+    if official_only:
+        _h = None if _h is None else _official_hist(_h)
+        if _fut_src(fut) != "taifex":
+            fut = _official_fut(_h)
+            stale = list(dict.fromkeys(["futures", *stale]))      # 期交所還沒更新：照實標「沿用上一次」
     # P/C 清單一律按交易日去重排序（資料庫載入的舊清單可能有重複列；Codex 12/08 第 15 輪）
     pcr = sorted({str(p.get("date")): p for p in (data.get("pcr") or []) if isinstance(p, dict) and p.get("date")}.values(),
                  key=lambda p: str(p.get("date")))
-    out = {"date": fut.get("date"), "source": fut.get("source") or "taifex", "errors": data.get("errors", []), "stale": data.get("stale", []), "items": fut.get("items", {}),
+    out = {"date": fut.get("date"), "source": fut.get("source") or "taifex", "errors": data.get("errors", []), "stale": stale, "items": fut.get("items", {}),
            "options": data.get("options"), "options_date": data.get("options_date"),
            "large": data.get("large"), "pcr": pcr[-1] if pcr else None}
     if len(pcr) >= 6:
@@ -962,7 +981,7 @@ def summary(store=None) -> Dict:
     if f:
         out["foreign_equiv_net_oi"] = f["equiv_net_oi"]
         try:
-            hist = (store.get_meta("taifex_hist") or {}) if store else {}
+            hist = _h or {}
             # 5 日前＝官方 P/C 比清單（期交所逐交易日）裡往前數 5 個交易日；那天歷史缺漏（例如寫入失敗）或期貨日期
             # 不在清單裡（無從確定交易日）就不算，不拿更早的一天冒充「5 日」（Codex 12/08 第 12 輪）
             _td = sorted({str((p or {}).get("date")) for p in pcr if (p or {}).get("date")})
@@ -978,8 +997,9 @@ def summary(store=None) -> Dict:
         out["foreign_note"] = ("外資大台等效淨空單，期貨端偏保守" if n <= -30000 else
                                "外資大台等效淨多單，期貨端偏積極" if n >= 30000 else "外資期貨部位接近中性")
     try:
-        _h = (store.get_meta("taifex_hist") or {}) if store else {}
-        out.update(history_fields(out, pcr, _drop_future_hist(_h)))
+        if _h is None:
+            raise RuntimeError("歷史讀不到")
+        out.update(history_fields(out, pcr, _h))
     except Exception as e:
         logger.warning(f"taifex summary 歷史序列: {type(e).__name__}")
         out.update({"history": None, "history_missing": None, "d5": {"futures": None, "pcr": None}})

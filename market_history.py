@@ -60,6 +60,7 @@ def ensure_tables():
             dealer_net INTEGER, total_net INTEGER,
             PRIMARY KEY (code, trade_date)
         );
+        CREATE INDEX IF NOT EXISTS idx_inst_daily_otc_date ON inst_daily_otc(trade_date);
         CREATE TABLE IF NOT EXISTS revenue_monthly (
             code TEXT NOT NULL, period TEXT NOT NULL, revenue BIGINT, revenue_pm BIGINT, revenue_ly BIGINT,
             cum_revenue BIGINT, cum_revenue_ly BIGINT, own INTEGER NOT NULL,
@@ -75,9 +76,11 @@ def _now() -> datetime:
     return now_tpe()
 
 
-def _is_open(d: datetime) -> bool:
-    from freshness import is_trading_day
-    return is_trading_day(d)
+def _is_open(d: datetime) -> Optional[bool]:
+    """是不是交易日；只讀快取、不連外（網頁請求會走到這裡）。無法確認回 None，不當成交易日。"""
+    from data_fetcher import market_closed_cached
+    c = market_closed_cached(d)
+    return None if c is None else not c
 
 
 def writable_day(day) -> bool:
@@ -90,15 +93,19 @@ def writable_day(day) -> bool:
     today = now.strftime("%Y-%m-%d")
     if day > today or (day == today and now.hour < 14):
         return False
-    return _is_open(d)
+    return _is_open(d) is True                    # 無法確認是不是交易日：先不寫，下次再試
 
 
 def prev_days(day: str, n: int) -> List[str]:
-    """day 之前的 n 個交易日（新到舊，不含 day）。日曆查不到足夠天數時回傳較短的清單。"""
+    """day 之前的 n 個交易日（新到舊，不含 day）。遇到無法確認是不是交易日的日子就停，只回傳已確認的那幾天，
+    所以清單可能比 n 短；呼叫端要的那一天不在清單裡就回 None，不猜。"""
     out, d = [], datetime.strptime(day, "%Y-%m-%d")
     for _ in range(n * 3 + 30):
         d -= timedelta(days=1)
-        if _is_open(d):
+        o = _is_open(d)
+        if o is None:
+            break
+        if o:
             out.append(d.strftime("%Y-%m-%d"))
             if len(out) == n:
                 break

@@ -797,7 +797,7 @@ def _instrument_build(ticker: str) -> dict:
         out["announcements"] = {"items": [], "ok": False, "error": type(e).__name__}
     try:   # 2026-12-27：最近事件一行（除權息、處置／注意、重大訊息、月營收期限）；只讀快取與資料庫，不連外
         import stock_events
-        _ev = stock_events.nearest([code]).get(code) or {}
+        _ev = stock_events.nearest({code: "OTC" if t.upper().endswith(".TWO") else "TSE"}).get(code) or {}
         out["events"], out["event"], out["events_unavailable"] = _ev.get("events"), _ev.get("event"), _ev.get("unavailable")
     except Exception as e:
         _core.logger.warning(f"stock_events {code}: {type(e).__name__}")

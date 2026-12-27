@@ -2190,7 +2190,7 @@ def _attach_events(rows):
     event 為 None 且 event_unavailable 是空的＝目前沒有事件；event_unavailable 有內容＝那幾類這次讀不到，不能說沒有。"""
     try:
         import stock_events
-        m = stock_events.nearest([r["code"] for r in rows])
+        m = stock_events.nearest({r["code"]: r.get("market") for r in rows})
     except Exception as e:
         logger.warning(f"_attach_events: {type(e).__name__}")
         m = None

@@ -2,7 +2,7 @@
 import app as app_module
 
 
-def _fake_summary(store):
+def _fake_summary(store, **k):
     return {"date": "2026-12-04", "items": {"x": 1}, "errors": ["futures_web: 非 JSON 回應（text/html，開頭：'<html>…'）"], "stale": []}
 
 
@@ -34,7 +34,7 @@ def test_taifex_errors_kept_for_owner(monkeypatch):
 def test_taifex_500_is_generic(monkeypatch):
     import taifex
 
-    def boom(store):
+    def boom(store, **k):
         raise RuntimeError("secret upstream detail")
     monkeypatch.setattr(taifex, "summary", boom)
     with app_module.app.test_request_context("/api/taifex"):
