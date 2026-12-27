@@ -178,7 +178,7 @@ function go(id){
   if(id==='instrument')instQuick();
   if(id==='settings'){try{stRender();}catch(e){console.error(e);}}
   if(id==='rank'){fetchRank();try{k6Load();}catch(e){console.error(e);}}
-  if(id==='marketoverview'){try{m6Load();}catch(e){console.error(e);}}
+  if(id==='marketoverview'){try{m6Load();icLoad();}catch(e){console.error(e);}}
   if(id==='market'){try{e6Load();}catch(e){console.error(e);}}
   if(id==='signals'){renderSignals();try{s8Load();}catch(e){console.error(e);}}
   /* 12/20 雷達改版：舊版榜單區塊早已隱藏（15a），不再每次進頁就多抓一份 kind=growth（冷啟動時會和 kind=all 搶同一把鎖） */

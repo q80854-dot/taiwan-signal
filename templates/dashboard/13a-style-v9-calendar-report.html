@@ -1,43 +1,5 @@
 /* v9：總覽市場脈動 */
-.v9p-sum{display:flex;align-items:flex-start;gap:12px;padding:12px 16px;border-radius:14px;background:var(--s2);margin-bottom:16px}
-.v9p-sum p{margin:0;font:400 14px/1.6 var(--sans);color:var(--t2)}
-.v9p-sum b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
-.v9p-grid{display:grid;grid-template-columns:.8fr 1.2fr 1fr 1.1fr;gap:0}
-.v9p-c{padding:4px 20px;display:flex;flex-direction:column;gap:10px;min-width:0}
-.v9p-c+.v9p-c{border-left:1px solid var(--line)}
-.v9p-c:first-child{padding-left:0}.v9p-c:last-child{padding-right:0}
-.v9p-c .o-lbl small{font-weight:400;margin-left:4px}
-.v9p-g{width:100%;max-width:180px;height:auto;align-self:center}
-.v9p-g path{fill:none;stroke-width:12;stroke-linecap:butt}
-.v9p-g .nd{stroke:var(--ink);stroke-width:2.5;fill:var(--ink);stroke-linecap:round}
-.v9p-gv{display:flex;align-items:baseline;justify-content:center;gap:8px;margin-top:-6px}
-.v9p-gv b{font:600 30px/34px var(--sans);letter-spacing:-.03em}
-.v9p-gv span{font:500 13px/18px var(--sans);color:var(--t2)}
-.v9p-sub{font:400 11.5px/16px var(--sans);color:var(--t3);text-align:center}
-.v9p-br{display:flex;flex-direction:column;gap:6px;padding:4px 0}
-.v9p-bh{display:flex;justify-content:space-between;font:500 12.5px/16px var(--sans);color:var(--ink)}
-.v9p-bh small{color:var(--t3);font-weight:400;font-family:var(--mono);font-size:11px}
-.v9p-bh>span:last-child{font-size:11.5px;font-weight:400}
-.v9p-bn{display:flex;gap:12px;font:400 11.5px/14px var(--sans);color:var(--t3);font-variant-numeric:tabular-nums}
-.v9p-bn span:last-child{margin-left:auto}
-.v9p-fl{display:grid;grid-template-columns:48px 1fr 64px;align-items:center;gap:10px;font-size:12.5px;color:var(--t2)}
-.v9p-fl b{text-align:right;font-weight:500;font-variant-numeric:tabular-nums}
-.v9p-dv{position:relative;height:10px;border-radius:5px;background:var(--s2)}
-.v9p-dv::before{content:'';position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--line2)}
-.v9p-dv i{position:absolute;top:0;bottom:0;border-radius:5px}
-.v9p-dv i.p{left:50%;background:var(--o-cu)}
-.v9p-dv i.n{right:50%;background:var(--o-cd)}
-.v9p-tot{display:flex;justify-content:space-between;padding-top:8px;border-top:1px dashed var(--line2);font-size:12.5px;color:var(--t2)}
-.v9p-tot b{font-weight:600;font-variant-numeric:tabular-nums}
-.v9p-kvs{display:flex;flex-direction:column}
-.v9p-kv{display:grid;grid-template-columns:1fr auto;column-gap:10px;padding:6px 0;border-top:1px solid var(--line)}
-.v9p-kv:first-child{border-top:0;padding-top:0}
-.v9p-kv span{font-size:12.5px;color:var(--t2)}
-.v9p-kv b{font-weight:500;text-align:right;font-variant-numeric:tabular-nums}
-.v9p-kv small{grid-column:1/-1;font-size:10.5px;color:var(--t3)}
 .v9p .up{color:var(--o-up)}.v9p .down{color:var(--o-dn)}
-@media(max-width:1100px){.v9p-grid{grid-template-columns:1fr 1fr;row-gap:18px}.v9p-c:nth-child(3){border-left:0;padding-left:0}.v9p-c:nth-child(2){padding-right:0}}
-@media(max-width:640px){html[data-theme]:not(.force-desktop) .v9p-grid{grid-template-columns:1fr}html[data-theme]:not(.force-desktop) .v9p-c{border-left:0!important;padding:14px 0 0!important;border-top:1px solid var(--line)}html[data-theme]:not(.force-desktop) .v9p-c:first-child{border-top:0;padding-top:0!important}html[data-theme]:not(.force-desktop) .v9p-sum p{font-size:13px}}
 
 /* v9：財經日曆——週視圖放進白卡、分類色條、本月月曆 */
 .c7-ev[data-c="cb"],.c9-mg em[data-c="cb"],.c9-lg em[data-c="cb"]{--cc:#e5484d}

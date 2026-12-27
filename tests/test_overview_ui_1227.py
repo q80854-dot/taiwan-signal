@@ -109,3 +109,63 @@ def test_screener_tab_states():
     ids = re.findall(r'id="(k6f-[a-z]+)"', form)
     assert ids == ["k6f-q", "k6f-sec", "k6f-size", "k6f-lo", "k6f-hi", "k6f-vol", "k6f-sort"]
     assert form.count("<label>") == len(ids)          # 每個欄位都有名稱
+
+
+# ── 總覽第一屏：一句話 ──
+def _sum(r, ixv, *, owner=False, is_open=False, wl="ok", items=None, today="2026-12-28"):
+    js = _seg("41a-overview-top.js")
+    pre = ("var window={_mktClosed:false},E={innerHTML:''};var document={documentElement:{classList:{contains:()=>%s}},getElementById:()=>E};"
+           "const x7Today=()=>%s,_mktOpenNow=()=>%s,iaNoteHTML=()=>'[盤中說明]',v3Arr=x=>x>0?'▲ ':x<0?'▼ ':'';"
+           "const _v4o={ixv:%s,wlSt:%s,wlFull:%s};" % (
+               json.dumps(owner), json.dumps(today), json.dumps(is_open), json.dumps(ixv), json.dumps(wl), json.dumps(items or [])))
+    i, j = js.index("const ovIso="), js.index("function v4oMovers(")
+    out = _node(pre + _v5_helpers().replace("escH", "String") + "\n" + js[i:j]
+                + "\n_v9p.r=%s;_v9p.pend=new Set();v4oSum();console.log(JSON.stringify(E.innerHTML));" % json.dumps(r))
+    assert not re.search(r"undefined|NaN|null", out), out
+    return re.sub(r"<[^>]+>", " ", out)
+
+
+_MK = {"foreign": {"date": "20261224", "amounts": {"foreign": 1.23e10}}}
+_BR = {"advancers": 9, "date": "2026-12-24", "tse": {"covered": 1032, "advancers": 612, "decliners": 330, "unchanged": 90, "quote_date": "2026-12-24"},
+       "otc": {"covered": 706, "advancers": 400, "decliners": 256, "unchanged": 50, "quote_date": "2026-12-23"}, "dates_mismatch": True}
+_IX = {"px": 35662.48, "ch": 0.14, "d": "2026-12-24", "live": False}
+
+
+def test_overview_sentence_keeps_markets_apart_and_dates_each_part():
+    t = _sum([_MK, _BR, None, None], _IX)
+    assert "12/24 收盤" in t and "35,662.48" in t and "0.14%" in t
+    assert re.search(r"上市\s+612 漲\s+330 跌", t) and re.search(r"上櫃\s+400 漲\s+256 跌\s+12/23", t)
+    assert "1,012" not in t                                           # 兩邊不同天，不合計
+
+
+def test_overview_sentence_survives_any_missing_source():
+    for k in range(3):
+        r = [_MK, _BR, None, None]
+        r[k] = None
+        _sum(r, _IX)
+    assert "35,662.48" not in _sum([_MK, _BR, None, None], {})
+    assert "暫時讀不到" in _sum([None] * 4, {})
+
+
+def test_overview_sentence_member_open_hours_note_once_and_owner_none():
+    t = _sum([_MK, _BR, None, None], _IX, is_open=True)
+    assert t.count("[盤中說明]") == 1 and "今天的資料收盤後更新" in t
+    o = _sum([_MK, _BR, None, None], _IX, is_open=True, owner=True)
+    assert "[盤中說明]" not in o
+
+
+def test_overview_sentence_watchlist_states():
+    a = ([_MK, _BR, None, None], _IX)
+    assert "登入後看你的自選股" in _sum(*a, wl="login")
+    assert "加入自選股" in _sum(*a, items=[])
+    w = _sum(*a, items=[{"code": "9001", "name": "甲", "change_pct": 1.2}, {"code": "9002", "name": "乙", "change_pct": -6.21}])
+    assert "自選 2 檔" in w and "乙" in w and "6.21%" in w
+
+
+def test_overview_page_has_one_chart_and_no_score():
+    body = _seg("17-body-pages.html")
+    v = body[body.index('id="v4o"'):body.index('id="v4o-legacy"')]
+    v = re.sub(r"<!--.*?-->", "", v, flags=re.S)
+    assert v.count('id="v3-area"') == 1 and "全球市場" not in v and "情緒" not in v
+    for m in (1, 3, 6, 12):
+        assert re.search(r'data-m="%d" aria-pressed="(true|false)"' % m, v), m

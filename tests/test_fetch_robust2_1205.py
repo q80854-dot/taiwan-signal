@@ -192,7 +192,7 @@ def test_watch_card_per_key_status():
     assert "處置 ${wEk('disposal')?'—':wn} · 注意 ${wEk('attention')?'—':an}" in s
     assert "wErr=wEk('disposal')&&wEk('attention')&&!wn&&!an" in s
     assert "(wOtc?'（上櫃暫時讀不到）':'')" in s
-    assert "x.stale_as_of?` <span" in s                                   # 日曆明細也標沿用日期
+    assert "(wSt?`（上市沿用 ${v5E(wSt)} 名單）`:'')" in s                   # 財經日曆的處置／注意卡標沿用日期
     assert "(DP.stale?'（沿用前次資料）':'')" in s and "(dp.stale?'（沿用前次）':'')" in s
     assert "${dp.big_pct!=null&&dp.small_pct!=null?" in s                  # 散戶缺值不畫分布條
     assert "(x.stale_as_of?'（沿用 '" in s                                  # 個股頁近期事件也標沿用

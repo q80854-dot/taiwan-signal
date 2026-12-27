@@ -57,7 +57,7 @@ html[data-theme=dark] .s8-note{background:rgba(242,197,92,.12);color:#f2d38a}
   html[data-theme]:not(.force-desktop) .h8-ks>div:nth-child(-n+2){border-top:0}
   html[data-theme]:not(.force-desktop) .h8-t th:nth-child(2),html[data-theme]:not(.force-desktop) .h8-t td:nth-child(2),html[data-theme]:not(.force-desktop) .h8-t th:nth-child(3),html[data-theme]:not(.force-desktop) .h8-t td:nth-child(3),html[data-theme]:not(.force-desktop) .h8-t th:nth-child(7),html[data-theme]:not(.force-desktop) .h8-t td:nth-child(7){display:none}}
 /* 加權指數走勢卡沿用 v3 面積圖，只調高度 */
-.v4o .v3-area{min-height:300px}@media(min-width:1101px){#v4o-tr-card{display:flex;flex-direction:column}#v4o-tr-card>.o-cb{flex:1;display:flex;flex-direction:column}#v4o-tr-card .v3-area{flex:1}}
+.v4o .v3-area{min-height:300px}@media(min-width:1101px){#v4o-tr-card>.o-cb{flex:1;display:flex;flex-direction:column}#v4o-tr-card .v3-area{flex:1}}
 /* 加權指數卡 */
 .o-k{display:block;width:100%;height:150px}
 .o-k path.u{stroke:var(--o-cu)}.o-k path.d{stroke:var(--o-cd)}.o-k rect.u{fill:var(--o-cu)}.o-k rect.d{fill:var(--o-cd)}
@@ -140,20 +140,6 @@ html[data-theme=dark] .s8-note{background:rgba(242,197,92,.12);color:#f2d38a}
   html[data-theme]:not(.force-desktop) #v4o-wlv{display:none}
   html[data-theme]:not(.force-desktop) .o-wlr{grid-template-columns:36px minmax(0,1fr) 64px 84px}
   html[data-theme]:not(.force-desktop) .o-wlr .mx{display:none}
-  /* 手機依 MHome.dc.html：加權指數卡 → 全球市場橫滑 → 今日訊號 → 自選股 → 本週日曆 */
-  html[data-theme]:not(.force-desktop) .v4o>[aria-label="加權指數走勢"],html[data-theme]:not(.force-desktop) .v4o>[aria-label="持倉追蹤"],
-  html[data-theme]:not(.force-desktop) .v4o>[aria-label="通知"],html[data-theme]:not(.force-desktop) .v4o>[aria-label="類股漲跌"]{display:none}
-  html[data-theme]:not(.force-desktop) #v4o-ix{order:1}html[data-theme]:not(.force-desktop) .v4o>.o-dark{order:2}
-  html[data-theme]:not(.force-desktop) .v4o>[aria-label="今日訊號"]{order:3}html[data-theme]:not(.force-desktop) .v4o>[aria-label="自選股"]{order:4}
-  html[data-theme]:not(.force-desktop) .v4o>[aria-label="本週財經日曆"]{order:5}
-  html[data-theme]:not(.force-desktop) .v4o .o-dark{background:transparent!important;border-radius:0;box-shadow:none!important}
-  html[data-theme]:not(.force-desktop) .v4o .o-dark::before{display:none}
-  html[data-theme]:not(.force-desktop) .v4o .o-dark>.o-ch{padding:8px 4px 0}
-  html[data-theme]:not(.force-desktop) .v4o .o-dark>.o-ch h2{font-size:16px;color:#111113}
-  html[data-theme=dark]:not(.force-desktop) .v4o .o-dark>.o-ch h2{color:#fff}
-  html[data-theme]:not(.force-desktop) .v4o .o-dark>.o-ch .o-tabs{display:none}
-  html[data-theme]:not(.force-desktop) .v4o .o-dark>.o-cb{padding:8px 0 0}
-  html[data-theme]:not(.force-desktop) .v4o .o-dark .o-mks{margin:0 -12px;padding:0 12px 4px}
   html[data-theme]:not(.force-desktop) .o-mk{background:var(--s1);box-shadow:var(--card-sh)}
   html[data-theme]:not(.force-desktop) .o-mk .ft span:nth-child(2){display:none}
   html[data-theme]:not(.force-desktop) .o-week{display:flex;min-width:0;gap:10px}

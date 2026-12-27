@@ -155,7 +155,8 @@ def test_attention_card_member_view_hides_owner_rows():
     out = _run("42-today-history.js", _ATTN_BODY, owner=False)
     t = _strip(out["ok"])
     assert "今日正式訊號" not in t and "查看訊號" not in t          # 方案 B：定案檔數只給站主（不變）
-    assert "你的通知目前沒有需要處理的事" in t and "14/14 項資料已是最新" in t
+    assert "14/14 項資料已是最新" in t and "資料狀態" in t
+    assert "需要處理" not in t                                      # 12/27：會員沒有待辦時只留一行資料狀態，不放空話
 
 
 # ───────────────────────── 2. 策略學習頁統計卡 ─────────────────────────

@@ -116,43 +116,35 @@
     <div class="pad">
     <!-- 2026-10-28 v4：總覽依 Design 定稿（Overview.dc.html）重排：12 欄格線、白卡＋一張深色全球市場卡。舊區塊移到 #v4o-legacy（隱藏，保留給既有 JS 寫入與載入資料）。 -->
     <div class="v4o" id="v4o">
-      <!-- 2026-11-11 P1-C：總覽重排（brief §4 總覽／142）——上＝需處理風險＋資料可信狀態＋今日訊號
-           與追蹤結果；中＝圖與機會；下＝市場背景。只動卡片順序與新增 #v4o-attn，各卡 id 與 JS 寫入點不變。 -->
+      <!-- 12/27 總覽重排（先答案、再圖、再細節）：一句話＋自選摘要 → 加權大圖與誰在動 → 三格 → 站主待處理 → 自選股 → 日曆。
+           完整的權值股貢獻、全球市場移到市場總覽；總覽不放情緒分數（分數在市場環境，避免兩個 0–100 讓人以為矛盾） -->
+      <section class="o-card o-c12" id="v4o-top" aria-label="今天的盤"><div id="v4o-sum" aria-live="polite"><p>收盤資料讀取中</p></div></section>
+      <section class="o-card o-c8" id="v4o-tr-card" aria-label="加權指數">
+        <div id="v4o-ix"><div class="o-ch"><div><h2>加權指數</h2><span class="o-mt">TAIEX</span></div></div><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></div>
+        <div class="o-cb ov-chb">
+          <div class="ov-bar"><div class="ov-seg" id="v3-rng" role="group" aria-label="期間"><button type="button" data-m="1" aria-pressed="false" onclick="v3SetRange(1)">1月</button><button type="button" data-m="3" aria-pressed="false" onclick="v3SetRange(3)">3月</button><button type="button" data-m="6" aria-pressed="false" onclick="v3SetRange(6)">6月</button><button type="button" data-m="12" aria-pressed="true" onclick="v3SetRange(12)">1年</button></div>
+            <div class="ov-seg" id="v3-md" role="group" aria-label="圖的種類"><button type="button" data-k="line" aria-pressed="true" onclick="v3SetMode('line')">走勢</button><button type="button" data-k="k" aria-pressed="false" onclick="v3SetMode('k')">K 線</button></div></div>
+          <div class="ov-rd"><span id="v3c-range-chg"></span><span id="v3c-rd" aria-live="polite"></span></div>
+          <div class="v3-area" id="v3-area"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div><div class="v3-src mut" id="v3c-src"></div></div>
+      </section>
+      <section class="o-card o-c4" id="v4o-mv-card" aria-label="誰在動">
+        <div class="o-ch"><div><h2>今天誰在帶盤</h2><span class="o-mt" id="v4o-ic-mt">對加權指數的貢獻點數</span></div><button type="button" class="ov-lk" onclick="moGo('ic-card')">全部 →</button></div><div class="o-cb ov-rows" id="v4o-ic"><div class="o-lbl">載入中…</div></div>
+        <div class="o-ch"><div><h2>類股強弱</h2><span class="o-mt" id="v4o-sec-mt">成分股等權平均漲跌</span></div><button type="button" class="ov-lk" onclick="moGo('mo-sector')">熱力圖 →</button></div><div class="o-cb ov-rows" id="v4o-sec"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div>
+      </section>
+      <section class="o-card o-c12 v9p" id="v9p" aria-label="市場脈動"><div class="o-cb" id="v9p-b"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div><div class="o-lbl v9p-f" id="v9p-mt"></div></section>
       <section class="o-card o-c12" id="v4o-attn-card" aria-label="今日狀態">
         <div class="o-ch"><div><h2>今日狀態</h2><span class="o-mt" id="v4o-attn-mt">需處理項目與資料可信狀態</span></div><span class="o-lk" onclick="go('freshness')">資料狀態 →</span></div>
         <div class="o-cb" id="v4o-attn"><div class="skel-wrap"><i class="skel"></i></div></div>
       </section>
       <section class="o-card o-c4 own-only" aria-label="今日訊號"><div class="o-ch"><div><h2>今日訊號</h2><span class="o-mt" id="v4o-sig-mt"></span></div><span class="o-lk" onclick="go('signals')">訊號頁 →</span></div><div class="o-cb" id="v4o-sig"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section>
       <section class="o-card o-c4 own-only" aria-label="持倉追蹤"><div class="o-ch"><div><h2>持倉追蹤</h2><span class="o-mt" id="v4o-pos-mt"></span></div><span class="o-lk" onclick="go('positions')">管理 →</span></div><div class="o-cb" id="v4o-pos" style="display:flex;flex-direction:column"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section>
-      <section class="o-card o-c4" id="v4o-nt-card" aria-label="通知"><div class="o-ch"><div><h2>通知</h2><span class="o-mt" id="v4o-nt-mt"></span></div><span class="o-lk" onclick="go('watchlist')">全部 →</span></div><div class="o-cb" id="v4o-nt" style="padding-top:6px"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section>
-      <section class="o-card o-c8" id="v4o-tr-card" aria-label="加權指數走勢">
-        <div class="o-ch"><div><h2>加權指數走勢</h2><span class="o-mt" id="v3c-range-chg"></span></div>
-          <div class="o-tabs" id="v3-rng" role="tablist" aria-label="期間"><button class="tab" data-m="1" onclick="v3SetRange(1)">1M</button><button class="tab" data-m="3" onclick="v3SetRange(3)">3M</button><button class="tab" data-m="6" onclick="v3SetRange(6)">6M</button><button class="tab on" data-m="12" onclick="v3SetRange(12)">1Y</button></div></div>
-        <div class="o-cb"><div class="v3-area" id="v3-area"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div><div class="v3-src mut" id="v3c-src"></div></div>
-      </section>
-      <section class="o-card o-c4" id="v4o-ix" aria-label="加權指數"><div class="o-ch"><div><h2>加權指數</h2><span class="o-mt">TAIEX</span></div></div><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></section>
-      <!-- 2026-12-06 站主：權值股監控（個股對加權指數的貢獻點數；證交所官方資料計算、逐筆檢核並與官方指數漲跌點數對帳） -->
-      <section class="o-card o-c12" id="ic-card" aria-label="權值股貢獻點數"><div class="o-ch"><div><h2>權值股貢獻點數</h2><span class="o-mt" id="ic-mt">每檔上市股票讓加權指數漲跌了幾點</span></div><span class="o-lk" onclick="icLoad(true)" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();icLoad(true);}">重新整理</span></div><div class="o-cb ic-wrap" id="ic-b"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></section>
+      <section class="o-card o-c12" id="v4o-nt-card" hidden aria-label="通知"><div class="o-ch"><div><h2>通知</h2><span class="o-mt" id="v4o-nt-mt"></span></div><span class="o-lk" onclick="go('watchlist')">全部 →</span></div><div class="o-cb" id="v4o-nt" style="padding-top:6px"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section>
       <section class="o-card o-c12" id="v4o-wl-card" aria-label="自選股">
         <div class="o-ch"><div><h2>自選股</h2><span class="o-mt" id="v4o-wl-mt"></span></div>
           <div class="o-row"><div class="o-tabs on-card" id="v4o-wlv"><button class="tab on" data-v="card" onclick="v4oWlView('card')">卡片</button><button class="tab" data-v="list" onclick="v4oWlView('list')">列表</button></div><span class="o-lk" onclick="go('watchlist')">管理 →</span></div></div>
         <div class="o-cb" id="v4o-wl"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div>
       </section>
-
-      <!-- 2026-10-28 v9：市場脈動（全部為免費官方資料：證交所 BFI82U／MI_MARGN／FMTQIK、櫃買、期交所；每格標註資料日期） -->
-      <section class="o-card o-c12 v9p" id="v9p" aria-label="市場脈動"><div class="o-ch"><div><h2>市場脈動</h2><span class="o-mt" id="v9p-mt">情緒、漲跌家數、法人與期貨，一眼看完今天的盤</span></div><span class="o-lk" onclick="go('market')">市場環境 →</span></div><div class="o-cb" id="v9p-b"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></section>
-
-      <section class="o-card o-dark o-c12" aria-label="全球市場">
-        <div class="o-ch"><div><h2>全球市場</h2><span class="o-mt o-mono" id="v4o-wat"></span></div>
-          <div class="o-tabs" id="v4o-wtabs"><button class="tab on" data-t="all" onclick="v4oWTab('all')">全部</button><button class="tab" data-t="idx" onclick="v4oWTab('idx')">股指</button><button class="tab" data-t="fx" onclick="v4oWTab('fx')">匯率與商品</button><button class="tab" data-t="crypto" onclick="v4oWTab('crypto')">加密</button></div></div>
-        <div class="o-cb" style="display:flex;flex-direction:column;gap:18px">
-          <div class="o-sess" id="v4o-sess"></div>
-          <div class="o-mks" id="v4o-mk"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div>
-        </div>
-      </section>
-
-      <section class="o-card o-c8" aria-label="本週財經日曆"><div class="o-ch"><div><h2>本週財經日曆</h2><span class="o-mt" id="v4o-cal-mt"></span></div><span class="o-lk" onclick="go('calendar')">完整日曆 →</span></div><div class="o-cb" style="overflow-x:auto" id="v4o-cal"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section>
-      <section class="o-card o-c4" aria-label="類股漲跌"><div class="o-ch"><div><h2>類股漲跌（等權平均）</h2><span class="o-mt" id="v4o-sec-mt">今日漲跌幅</span></div><span class="o-lk" onclick="go('rank')">排行 →</span></div><div class="o-cb" id="v4o-sec"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section>
+      <section class="o-card o-c12" aria-label="本週財經日曆"><div class="o-ch"><div><h2>本週財經日曆</h2><span class="o-mt" id="v4o-cal-mt"></span></div><span class="o-lk" onclick="go('calendar')">完整日曆 →</span></div><div class="o-cb" style="overflow-x:auto" id="v4o-cal"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section>
     </div>
     <div class="o-foot"><b>i</b><span id="positioning-note">訊號為技術面統計結果，僅供研究參考，不構成投資建議、不保證獲利。<a href="#" onclick="go('guide');return false">新手？看使用說明</a></span></div>
 
