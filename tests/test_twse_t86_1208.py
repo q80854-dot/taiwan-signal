@@ -276,12 +276,12 @@ def _memo(d):
 
 
 def _scan_err_env(monkeypatch, today_is_day0=True):
+    monkeypatch.setattr(df, "_inst_is_holiday", lambda ds: False)      # 先固定成沒有休市日，測試結果不隨執行日期改變
     days = df._inst_today_days()
     monkeypatch.setattr(df, "_inst_before_publish", lambda: True)
     monkeypatch.setattr(df, "_tpe_today_str", lambda: days[0] if today_is_day0 else "19990101")
     monkeypatch.setattr(df, "_inst_try", lambda ds: ({}, "error"))
     monkeypatch.setattr(df, "_inst_fm", lambda ds: ({}, "unavailable"))
-    monkeypatch.setattr(df, "_inst_is_holiday", lambda ds: False)
     df._cache_clear("inst_today"); df._inst_fail_until.clear()
     return days
 
