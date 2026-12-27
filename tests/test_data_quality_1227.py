@@ -457,3 +457,106 @@ def test_round_coverage_accumulates(checks_db):
     checks.note_round({"a", "b", "old"}, q("a"), t + timedelta(minutes=10))
     r = checks.snapshot()["rounds"][0]
     assert r["rounds"] == 3 and r["min"] == round(1 / 3, 4) and r["min_at"] == "10:10" and r["never_codes"] == ["old"]
+
+
+# ── 3. 沒有逐次紀錄的來源：從共用計時點補上 ──
+@pytest.fixture
+def led(monkeypatch):
+    from crawler import history, ledger, tally
+    ledger.reset()
+    history.reset()
+    t = {"v": 1_798_000_000.0}
+    monkeypatch.setattr(tally, "_now", lambda: t["v"])
+    yield ledger, tally, t
+    ledger.reset()
+    history.reset()
+
+
+class _R:
+    def __init__(self, body, code=200):
+        self.content, self.status_code, self.ok, self.headers = body, code, code < 400, {"Content-Type": "application/json"}
+
+
+def _ring(ledger, item, src):
+    return ledger.snapshot()["rings"].get(f"{item}|{src}") or []
+
+
+def test_every_item_without_own_record_is_covered_by_the_shared_point():
+    from crawler import registry, speed, tally
+    srcs = {(i, s) for _h, _p, i, s in speed._RULES} | set(speed._FINMIND.values()) | set(speed._YAHOO.values()) | {("ohlcv", "yahoo_ohlcv")}
+    assert len(tally.ITEMS) == 16 and tally.ITEMS <= {i["key"] for i in registry.ITEMS}
+    miss = {(i, s["id"]) for i in tally.ITEMS for s in registry.get(i)["sources"]} - srcs
+    assert miss == {("tse_quote", "twse_mis"), ("ohlcv", "db_cache"), ("holidays", "static_holiday")}     # 補價併在即時報價；另兩個不連外
+
+
+def test_requests_wrapper_leaves_a_record_with_date(led, monkeypatch):
+    import requests
+    import source_health
+    ledger, tally, t = led
+    calls = []
+    res = {"v": _R(b'[{"Date":"1151224","Code":"1101"}]')}
+    monkeypatch.setattr(requests, "get", lambda url, *a, **k: calls.append(url) or res["v"])
+    monkeypatch.setattr(requests, "post", requests.post)                   # install() 會換掉，測完要還原
+    monkeypatch.setattr(requests, "_sh_installed", False, raising=False)
+    monkeypatch.setattr(source_health, "_installed", False)
+    source_health.install()
+    u = "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL"
+    assert requests.get(u) is res["v"] and calls == [u]                    # 不多打請求、回應原樣
+    r = _ring(ledger, "tse_quote", "twse_openapi")
+    assert [(x["status"], x["as_of"]) for x in r] == [("ok", "2026-12-24")]
+    t["v"] += 61
+    res["v"] = _R(b"", 403)
+    requests.get(u)
+    assert _ring(ledger, "tse_quote", "twse_openapi")[-1]["status"] == "blocked"
+    res["v"] = _R('{"stat":"很抱歉，沒有符合條件的資料!"}'.encode())
+    requests.get("https://www.twse.com.tw/rwd/zh/fund/T86?date=20261227&response=json")
+    assert _ring(ledger, "inst", "twse_t86")[-1]["status"] == "empty"      # 官方說沒有資料，不算失敗也不算成功
+    res["v"] = _R(b"{}")
+    requests.get("https://api.finmindtrade.com/api/v4/data", params={"dataset": "TaiwanStockInstitutionalInvestorsBuySell", "data_id": "2330"})
+    assert not _ring(ledger, "inst", "finmind_inst")                       # 逐檔查詢不是全市場法人的抓取
+
+
+def test_hot_sources_are_summarised(led):
+    ledger, tally, t = led
+    y = "https://query1.finance.yahoo.com/"
+    for i in range(300):
+        tally.seen(y, i % 3 != 0, 100.0, None, "Operation timed out" if i % 3 == 0 else None, "2330.TW")
+        t["v"] += 1
+    r = _ring(ledger, "ohlcv", "yahoo_ohlcv")
+    assert len(r) <= 6                                                      # 5 分鐘 300 次請求，只留幾筆
+    n0 = len(r)
+    t["v"] += 700
+    ledger.flush()                                                          # 之後沒有新請求，最後一批也寫得出來
+    r = _ring(ledger, "ohlcv", "yahoo_ohlcv")
+    assert len(r) == n0 + 1 and r[-1]["status"] == "ok" and "次失敗" in r[-1]["err"] and r[-1]["ms"] == 100.0
+    t["v"] += 700
+    for _ in range(3):
+        tally.seen(y, False, 100.0, None, "Operation timed out", "2330.TW")
+    t["v"] += 700
+    ledger.flush()
+    assert _ring(ledger, "ohlcv", "yahoo_ohlcv")[-1]["status"] == "error"
+
+
+def test_record_text_has_no_stock_code(led):
+    ledger, tally, _ = led
+    tally.seen("https://query1.finance.yahoo.com/", False, 9.0, None, "$2330.TW: Operation timed out", "2330.TW")
+    tally.seen("https://api.fugle.tw/marketdata/v1.0/stock/intraday/quote/2330", False, 9.0, None,
+               "HTTPSConnectionPool(host='api.fugle.tw', port=443): Max retries exceeded with url: /marketdata/v1.0/stock/intraday/quote/2330")
+    rows = _ring(ledger, "ohlcv", "yahoo_ohlcv") + _ring(ledger, "intraday", "fugle_rt")
+    assert len(rows) == 2 and all("2330" not in x["err"] for x in rows)
+
+
+def test_mark_bad_content_becomes_a_failure(led):
+    import source_health
+    ledger, tally, t = led
+    u = "https://www.twse.com.tw/rwd/zh/fund/BFI82U?type=day"
+    source_health.record(u, True, 50.0, 200)
+    source_health.mark_bad_content(u, "回傳 HTML")
+    assert [x["status"] for x in _ring(ledger, "foreign", "twse_bfi82u")] == ["ok", "bad"]
+
+
+def test_items_with_their_own_records_are_not_counted_twice(led):
+    import source_health
+    ledger, _, _ = led
+    source_health.record("https://openapi.twse.com.tw/v1/opendata/t187ap04_L", True, 50.0, 200)
+    assert not ledger.snapshot()["rings"]

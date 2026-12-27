@@ -231,6 +231,18 @@ def _speed(fn, *a, **k):
         pass
 
 
+_tls = threading.local()          # install() 的包裝把（回應, 是不是逐檔查詢）交給 record；直接呼叫 record 的來源沒有
+
+
+def _tally(fn, *a, **k):
+    """沒有自己寫抓取紀錄的來源在這裡補一筆（crawler.tally）；任何錯誤都不影響抓取。"""
+    try:
+        from crawler import tally
+        getattr(tally, fn)(*a, **k)
+    except Exception:
+        pass
+
+
 def record(url, ok, ms, code=None, err=None, hint=None):
     """記一次請求結果。ms 為毫秒。ok=True 代表連得上且 HTTP < 400。
 
@@ -242,6 +254,7 @@ def record(url, ok, ms, code=None, err=None, hint=None):
     if host in ("?", "127.0.0.1", "localhost"):
         return
     _speed("note", url, ok, ms, err, hint)            # hint：FinMind 資料集名稱、Yahoo 代號
+    _tally("seen", url, ok, ms, code, err, hint, *getattr(_tls, "extra", (None, False)))
     limited = code in (402, 429)
     now = time.time()
     with _LOCK:
@@ -294,6 +307,7 @@ def mark_bad_content(url, err):
     讓健檢能如實轉黃／轉紅，而不是一直顯示正常。"""
     host = _host_of(url)
     _speed("mark_bad", url)
+    _tally("mark_bad", url, err)
     with _LOCK:
         h = _hosts.get(host)
         if not h or not h["ring"]:
@@ -486,7 +500,7 @@ def install():
     def _wrap(orig):
         def inner(url, *a, **k):
             t0 = time.time()
-            code = err = None
+            code = err = resp = None
             ok = False
             try:
                 r = orig(url, *a, **k)
@@ -500,6 +514,8 @@ def install():
                     blk = block_page(r)
                     if blk:
                         ok, err = False, blk
+                    else:
+                        resp = r
                 return r
             except Exception as e:
                 err = e
@@ -507,10 +523,13 @@ def install():
             finally:
                 try:
                     prm = k.get("params")
+                    _tls.extra = (resp, bool(isinstance(prm, dict) and prm.get("data_id")))
                     record(url, ok, (time.time() - t0) * 1000.0, code, err,
                            prm.get("dataset") if isinstance(prm, dict) else None)
                 except Exception:
                     pass
+                finally:
+                    _tls.extra = (None, False)
         return inner
 
     requests.get = _wrap(orig_get)
