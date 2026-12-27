@@ -234,7 +234,14 @@ def api_market_rankings():
                 h_m, s_m, vu_m = _core._rk_sector_tables(Lm)
                 by_mk[mk] = {"date": mk_date.get(mk), "phase": mk_phase.get(mk), "heat": h_m, "sectors": s_m,
                              "share_vol_unknown": vu_m}
-        return jsonify({"date": mk_date.get("TSE") if same else None, "phase": mk_phase.get("TSE") if same else None,
+        try:                                     # 12/27 上市官方類股指數：只讀已存的內容
+            import sector_index
+            official_index = sector_index.payload()
+        except Exception as e:
+            _core.logger.warning(f"sector_index: {type(e).__name__}")
+            official_index = None
+        return jsonify({"official_index": official_index,
+                        "date": mk_date.get("TSE") if same else None, "phase": mk_phase.get("TSE") if same else None,
                         "dates": mk_date, "phases": mk_phase, "dates_mismatch": not same,
                         "markets": out, "heat": heat, "sectors": sectors, "share_vol_unknown": vol_unknown if same else None,
                         "sectors_by_market": by_mk,
@@ -900,7 +907,17 @@ def api_etf():
             ex = None
         if ex is None or info.get("stale"):
             _core._no_resp_cache()
-        return jsonify({"items": etf_info.rows(uni, info, (ex or {}).get("items") or []), "cats": etf_info.CATS,
+        rows, official = etf_info.rows(uni, info, (ex or {}).get("items") or []), None
+        try:                                     # 12/27 淨值、費用、配息：只讀排程已存的內容；讀不到就不附，行情照常顯示
+            import etf_official
+            official = etf_official.info()
+            if official:
+                etf_official.attach(rows)
+        except Exception as e:
+            _core.logger.warning(f"api_etf official: {type(e).__name__}: {str(e)[:150]}")
+        if official is None:
+            _core._no_resp_cache()
+        return jsonify({"items": rows, "cats": etf_info.CATS, "official": official,
                         "info_date": info.get("date"), "info_stale": bool(info.get("stale")), "info_pending": bool(info.get("pending")),
                         "ex_missing": ["上市", "上櫃"] if ex is None else ex.get("unavailable_markets") or []})
     except Exception as e:

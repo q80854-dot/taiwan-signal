@@ -768,6 +768,13 @@ def _instrument_build(ticker: str) -> dict:
             "ok": bool(_poll.get(_mk)), "market": _mk, "since": _st.get("archive_since"), "days": _core._ann_days(_st.get("archive_since"))}
     except Exception as e:
         out["announcements"] = {"items": [], "ok": False, "error": type(e).__name__}
+    if code.startswith("00"):   # 12/27 ETF：官方淨值、折溢價、費用、配息（只讀排程已存的內容，不連外）
+        try:
+            import etf_official
+            out["etf_official"] = etf_official.detail(code)
+        except Exception as e:
+            _core.logger.warning(f"etf_official {code}: {type(e).__name__}: {str(e)[:150]}")
+            out["etf_official"] = None
     # ★ 2026-10-11：個股研究延伸資料（使用者要求）——公司概況、外資（機構）持股比率、
     # 集保股權分散（大戶／散戶）、技術指標白話解讀。逐項優雅降級，缺就不顯示。
     # （2026-10-15：以上四項與個股新聞已於前面並行送出，這裡只取回結果。）

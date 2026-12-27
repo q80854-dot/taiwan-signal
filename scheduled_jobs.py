@@ -2833,6 +2833,25 @@ def job_macro_official(region: str = "", boot: bool = False):
         _job_failed_repeat("job_macro_official", e, within=3 * 86400)
 
 
+def job_etf_official(only: str = "", boot: bool = False):
+    """12/27 ETF 官方淨值、費用、配息（投信投顧公會開放資料）。早上只抓淨值，晚上三份都抓；開機後只補超過 26 小時的。
+    每天都跑（公會週末也會更新檔案），休市日內容沒變就只是核對一次。不碰 MIS、不用金鑰；失敗沿用上次的值，連續拿不到才通知站主。"""
+    if _mem_hold("ETF 官方資料"):
+        return
+    try:
+        import etf_official
+        r = etf_official.refresh([only] if only else None, max_age_h=26 if boot else 0)
+        if r:
+            logger.info(f"ETF 官方資料：{r}")
+        p = etf_official.problems()
+        if p:
+            _alert_once("etf_official:" + "|".join(x.split("（")[0][:40] for x in p)[:150],
+                        "ETF 官方資料需要處理：\n" + "\n".join("・" + x for x in p), "warning", ttl_sec=3 * 86400)
+    except Exception as e:
+        logger.warning(f"job_etf_official: {type(e).__name__}: {e}")
+        _job_failed_repeat("job_etf_official", e, within=3 * 86400)
+
+
 def job_market_overview_warm():
     """★ 2026-11-06（載入加速）：背景預熱大盤總覽快取。
     fetch_market_overview() 快取僅 300 秒，冷掉時 /api/state（每頁每 30 秒輪詢）會同步打 4 個外部

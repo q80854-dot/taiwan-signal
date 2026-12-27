@@ -283,7 +283,7 @@ from scheduled_jobs import (  # noqa: F401
     job_intraday_snapshot, job_hot_quotes, _hot_base_pairs, _hot_base_refresh, _hot_base_pairs_read, _hot_base_pairs_status, _hot_site_watchlist, _hot_holiday, _hot_seed_pool, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
     _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
-    _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, _job_failed_repeat, job_econ_warm, job_macro_official, job_market_overview_warm,
+    _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, _job_failed_repeat, job_econ_warm, job_macro_official, job_etf_official, job_market_overview_warm,
     job_llm_usage_flush, job_op_confirm_sweep, job_security_check, job_security_learn, job_security_weekly, job_vuln_watch, job_security_boot, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
     job_refresh_universe_if_stale, job_typhoon_watch, job_freshness_poll, _alert_overdue,
     _other_jobs_running, _drain_jobs,
@@ -443,6 +443,10 @@ def setup_scheduler():
     scheduler.add_job(job_macro_official, CronTrigger(hour=7, minute=36, second=20, timezone=TZ_TAIPEI), args=["us"], id="macro_us", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3 * 3600)
     scheduler.add_job(job_macro_official, CronTrigger(hour=17, minute=41, second=20, timezone=TZ_TAIPEI), args=["tw"], id="macro_tw", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3 * 3600)
     scheduler.add_job(job_macro_official, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=510), args=["", True], id="macro_boot", replace_existing=True)
+    # 12/27 ETF 官方淨值、費用、配息：20:14 三份都抓；07:14 再抓一次淨值（補前一晚才公布的淨值與官方收盤）；避開掃描、報告與每 5 分鐘的工作
+    scheduler.add_job(job_etf_official, CronTrigger(hour=20, minute=14, second=20, timezone=TZ_TAIPEI), id="etf_official", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
+    scheduler.add_job(job_etf_official, CronTrigger(hour=7, minute=14, second=20, timezone=TZ_TAIPEI), args=["nav"], id="etf_nav", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
+    scheduler.add_job(job_etf_official, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=555), args=["", True], id="etf_boot", replace_existing=True)
     scheduler.add_job(job_warm_instrument, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=20), id="warm_instrument_boot", replace_existing=True)
     scheduler.add_job(job_inst_fix_once, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=420), id="inst_fix_once", replace_existing=True)
     scheduler.add_job(job_inst_recheck, CronTrigger(hour="5,7", minute=44, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="inst_recheck", replace_existing=True, misfire_grace_time=600, coalesce=True, max_instances=1)
@@ -4540,6 +4544,7 @@ _WARM_STEPS = (
     ("radar_valuation", lambda: __import__("fundamentals").fetch_valuation_map_status()),
     ("official_pack", lambda: __import__("official_pack").warm()),       # 會員個股頁的官方資料包（12/27）
     ("macro_official", lambda: __import__("macro_official")._load()),       # 官方總經資料：只從資料庫讀回，不連外
+    ("etf_official", lambda: __import__("etf_official")._load()),           # ETF 官方淨值、費用、配息：只從資料庫讀回，不連外
     ("tdcc_history", lambda: __import__("company_info").refresh_dispersion_history()),   # 大戶持股每週表：只讀資料庫留存的原始檔
 )
 
