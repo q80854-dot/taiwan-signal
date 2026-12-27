@@ -167,7 +167,7 @@ function renderSigFreshness(){
   let html='<div style="border:1px solid '+c+';background:'+bg+';border-radius:10px;padding:10px 14px;font-size:12.5px;color:var(--t1)">';
   html+='<b>資料基準</b>：最後掃描 '+safe(when);
   if(incomplete){
-    html+='　<span style="color:var(--down)">⚠️ 市場資料不完整</span>';
+    html+='　<span style="color:var(--down)">市場資料不完整</span>';
     if(issues.length)html+='<div style="margin-top:6px;color:var(--down)">'+issues.map(x=>'• '+safe(x)).join('<br>')+'</div>';
     else html+='<div style="margin-top:6px;color:var(--down)">• 大盤環境資料異常，環境評分暫不可用</div>';
   }else{

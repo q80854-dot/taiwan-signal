@@ -75,7 +75,7 @@ def test_source_note_visible_at_page_foot_and_live_status_owner_only():
     assert b.index('id="m6-body"') < b.index('id="mo-source-note"')
     f = _seg("36-market-overview.js")
     assert "const lv=document.documentElement.classList.contains('is-owner')?" in f
-    assert "renderMoSourceNote((rk&&rk.data_sources)||(brd&&brd.data_sources))" in _seg("34-radar-market.js")
+    assert "renderMoSourceNote(rk&&rk.data_sources)" in _seg("34-radar-market.js")
 
 
 # ── 條件篩選 ──

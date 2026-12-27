@@ -143,7 +143,7 @@ async function lmChallengers(){
   /* 12/20 審查 M01/M04/M05：只有主要協定成功、後端明說可採用、且帶評估編號時才給採用鍵；其他情況只顯示診斷與原因 */
   const canPromote=d.protocol_default==='m03_inner_dev_sealed_once'&&m.ok&&d.promotable===true&&!!rec.promote&&!!d.evaluation_id;
   const blocks=(d.block_reasons||[]).length?'<div style="margin-top:4px;color:var(--t3)">不可採用的原因：'+(d.block_reasons||[]).map(x=>safe(x)).join('；')+'</div>':'';
-  if(!d.gates_ok){html+='<div class="empty" style="margin-top:8px">⚠️ '+safe(rec.reason||'資料不足')+'</div>';}
+  if(!d.gates_ok){html+='<div class="empty" style="margin-top:8px">'+safe(rec.reason||'資料不足')+'</div>';}
   else if(canPromote){const e=d.entries.find(x=>x.id===rec.promote)||{};html+='<div style="margin-top:8px">建議：'+safe(rec.reason||'')+'</div><button class="btn" style="margin-top:6px" onclick="lmPromote(\''+safe(rec.promote)+'\',\''+safe(d.evaluation_id)+'\')">採用「'+safe(e.label||'')+'」為 champion</button>';}
   else{html+='<div style="margin-top:8px;color:var(--t3)">'+safe(rec.reason||'')+'</div>'+blocks;}
   html+='<div style="color:var(--t3);margin-top:6px">champion 僅供 shadow 平行記錄（model_prob）與解釋，不影響即時訊號；採用與否由你決定。</div>';
@@ -162,7 +162,7 @@ async function lmPromote0(cid,evid){
     const d=await r.json();
     if(r.status===409){el.innerHTML='<div class="empty">'+(d.code==='busy'?'另一個採用動作正在進行，請稍候再按「挑戰者評估」看結果。':'評估之後資料或現任模型已變動，這份評估已過期；請重新按「挑戰者評估」再決定。')+'</div>';return;}
     if(!d.ok){el.innerHTML='<div class="empty">採用未成功：'+esc2(d.reason||d.error||'')+'</div>';return;}
-    el.innerHTML='<div style="color:var(--up)">✅ 已採用：'+safe(d.champion.label||'')+'（封存段 AUC '+lmFmt(d.champion.holdout_auc)+(d.champion.metric_note?'・'+safe(d.champion.metric_note):'')+'）。此模型僅供 shadow 平行記錄與解釋，不影響即時訊號。</div>';
+    el.innerHTML='<div style="color:var(--up)">已採用：'+safe(d.champion.label||'')+'（封存段 AUC '+lmFmt(d.champion.holdout_auc)+(d.champion.metric_note?'・'+safe(d.champion.metric_note):'')+'）。此模型僅供 shadow 平行記錄與解釋，不影響即時訊號。</div>';
   }catch(e){el.innerHTML='<div class="empty">採用失敗：'+esc2(e.message)+'</div>';}
 }
 async function lmExplain(){
@@ -466,7 +466,7 @@ function adRejBy(r){
 }
 function adRenderShadow(o){
   const f=(v,u='')=>v===null||v===undefined?'—':v+u;
-  setHtml('ad-alerts',(o.alerts||[]).map(a=>`<div class="note-box" style="margin-bottom:8px;border-left-color:var(--alert)">⚠ ${safe(a)}</div>`).join(''));
+  setHtml('ad-alerts',(o.alerts||[]).map(a=>`<div class="note-box" style="margin-bottom:8px;border-left-color:var(--alert)">${safe(a)}</div>`).join(''));
   setHtml('ad-runs',(o.runs||[]).length?o.runs.map(r=>{let er='';try{er=r.errors?JSON.parse(r.errors).join('；'):'';}catch(e){er=r.errors||'';}
     return `<tr><td>${adAgo(r.run_at)}</td><td>${safe(r.bar_date||'—')}</td><td>${r.cand_saved}/${r.cand_found}</td><td>${r.rej_saved}／遇到 ${r.rej_seen}${adRejBy(r)}</td><td>${r.ctrl_saved}</td><td>${r.res_closed}（更新 ${r.res_updated}）</td><td>${f(r.secs_total,'s')}</td><td style="white-space:normal;min-width:120px;color:${er?'var(--alert)':'var(--t3)'}">${er?safe(er):'無'}</td></tr>`;}).join(''):'<tr><td colspan="8" style="text-align:left;white-space:normal;padding:24px;color:var(--t3)">尚無收集紀錄（本次部署後的第一次掃描完成才會出現）</td></tr>');
   const days={};(o.per_day||[]).forEach(x=>{(days[x.bar_date]=days[x.bar_date]||{})[x.kind]=x.n;});
@@ -504,7 +504,7 @@ async function fetchNewsWatch(){
     if(!d.codes||!d.codes.length){el.innerHTML='<div class="empty">還沒有自選股。加入自選股後，這裡會顯示它們的最新公告。</div>';return;}
     const _nd=n=>{const a=String(n.date||''),t=String(n.time||'');   /* 官方原始格式 1151202／142320 → 115/12/02 14:23 */
       const dd=rocP(a),tt=/^\d{6}$/.test(t)?`${t.slice(0,2)}:${t.slice(2,4)}`:t;return (dd+' '+tt).trim();};
-    el.innerHTML=d.news.length?d.news.map(n=>`<button type="button" class="nw-it" onclick="goToInstrument('${jsA(escH(n.code||''))}')"><time title="${escH(_nd(n))}">${escH(newsMd(n.date))}</time><span><b>${escH(n.name||'')} <small>${escH(n.code||'')}</small>${n.negative?' <i class="o-tag alert">留意</i>':''}</b><em>${escH(n.subject||'')}</em></span></button>`).join(''):(d.source_ok===false?`<div class="empty">⚠️ 證交所重大訊息來源暫時無法讀取，無法確認追蹤的 ${d.codes.length} 檔今天是否有新公告；恢復後會自動更新。</div>`:`<div class="empty">追蹤的 ${d.codes.length} 檔標的今天都沒有新公告。</div>`);
+    el.innerHTML=d.news.length?d.news.map(n=>`<button type="button" class="nw-it" onclick="goToInstrument('${jsA(escH(n.code||''))}')"><time title="${escH(_nd(n))}">${escH(newsMd(n.date))}</time><span><b>${escH(n.name||'')} <small>${escH(n.code||'')}</small>${n.negative?' <i class="o-tag alert">留意</i>':''}</b><em>${escH(n.subject||'')}</em></span></button>`).join(''):(d.source_ok===false?`<div class="empty">證交所重大訊息來源暫時無法讀取，無法確認追蹤的 ${d.codes.length} 檔今天是否有新公告；恢復後會自動更新。</div>`:`<div class="empty">追蹤的 ${d.codes.length} 檔標的今天都沒有新公告。</div>`);
   }catch(e){el.innerHTML=failBox('自選股公告暫時讀不到','連線或伺服器這次沒有回應。','fetchNewsWatch()');}
 }
 // ===== 今日戰報 =====
@@ -710,7 +710,7 @@ function netWarn(on){
     b.style.cssText='position:sticky;top:env(safe-area-inset-top,0px);z-index:61;padding:8px 14px;font-size:13px;line-height:1.5;background:var(--s2);color:var(--t1);border-bottom:1px solid var(--line)';
     const c=document.getElementById('content')||document.body;c.prepend(b);}
   const t=_ui.shownAt?new Date(_ui.shownAt+8*3600e3).toISOString().slice(11,16):'';
-  b.innerHTML=(navigator.onLine===false?'📶 目前沒有網路連線。':'⏳ 暫時連不上伺服器，正在自動重試。')+(t?` 畫面最後更新於台北 ${t}。`:'')+' <button type="button" class="btn" style="margin-left:6px" onclick="fetchState()">立即重試</button>';
+  b.innerHTML=(navigator.onLine===false?'目前沒有網路連線。':'暫時連不上伺服器，正在自動重試。')+(t?` 畫面最後更新於台北 ${t}。`:'')+' <button type="button" class="btn" style="margin-left:6px" onclick="fetchState()">立即重試</button>';
   b.hidden=false;
 }
 window.addEventListener('online',()=>{try{fetchState();}catch(e){}});
@@ -742,7 +742,7 @@ function dbWarn(on){
     const c=document.getElementById('content')||document.body;c.prepend(b);}
   // 12/16 系統審查：「資料庫無法讀取」屬維運資訊，只給站主；會員只說明數字可能不完整（不是 0）
   b.textContent=document.documentElement.classList.contains('is-owner')
-    ?'⚠️ 資料庫暫時無法讀取：勝率、訊號清單等數字可能不完整，並不是真的為 0 或沒有訊號。系統恢復後會自動更新。'
+    ?'資料庫暫時無法讀取：勝率、訊號清單等數字可能不完整，並不是真的為 0 或沒有訊號。系統恢復後會自動更新。'
     :'部分統計暫時無法更新，畫面上的數字可能不完整（不是真的為 0），稍後會自動恢復。';
   b.hidden=false;
 }

@@ -21,7 +21,7 @@ function f7Stats(){const A=_x7.f||[];if(_f7.stA===A&&_f7.st)return _f7.st;
   const by={};for(const k in g)by[k]=red(g[k]);_f7.st={by,all:red(all)};_f7.stA=A;return _f7.st;}
 const f7Rel=r=>{const s=r.sector&&f7Stats().by[r.sector];return r.pe>0&&s&&s.pe>0?r.pe/s.pe:null;};
 function f7RelTxt(r){const v=f7Rel(r);if(v==null)return '—';const s=f7Stats().by[r.sector];return `<span class="${v<1?'rd-lo':''}" title="產業中位 ${v5F(s.pe,1)} 倍（${s.peN} 檔）">${v.toFixed(2)}×</span>`;}
-function f7YldTxt(r){return r.yield==null?'—':r.yield_anomaly?`<span class="o-tag warn" title="殖利率 >15%，多為除權息基準/面額/拆分/幣別/單位等資料問題，待核對；不列為高殖利率">${v5FP(r.yield,1)} ⚠待核對</span>`:v5Yld(r.yield);}
+function f7YldTxt(r){return r.yield==null?'—':r.yield_anomaly?`<span class="o-tag warn" title="殖利率 >15%，多為除權息基準/面額/拆分/幣別/單位等資料問題，待核對；不列為高殖利率">${v5FP(r.yield,1)} 待核對</span>`:v5Yld(r.yield);}
 /* 名單欄位：[鍵, 標題, 排序取值, 顯示, 預設排序方向（1 低到高）, 說明] */
 const F7_COLS=[
   ['rev','月營收（億）',r=>r.revenue_yi,r=>f7F(r.revenue_yi,1),-1,'最新一期單月營收，單位億元'],
@@ -34,8 +34,14 @@ const F7_COLS=[
   ['yld','殖利率',r=>r.yield==null||r.yield_anomaly?null:r.yield,r=>f7YldTxt(r),-1,'現金殖利率；超過 15% 標待核對、不參與排序'],
   ['score','分數',r=>r.score,r=>r.score==null?'—':`<span class="rd-sc"><span class="rd-scb"><i style="width:${Math.max(0,Math.min(100,r.score))}%"></i></span><b>${r.score}</b></span>`,-1,'營收成長＋估值綜合分（0–100），只是排序參考']];
 const F7_OFF=['mom','pb'];   /* 預設不顯示的欄位（可從「欄位」打開）：月增、淨值比——摘要面板都看得到；名單在桌機一屏放得下、不用左右捲 */
-function f7Cols(){if(!_f7.cols){let v=null;try{v=JSON.parse(localStorage.getItem('f7Cols')||'null');}catch(e){}_f7.cols=Array.isArray(v)?v.filter(k=>F7_COLS.some(c=>c[0]===k)):F7_COLS.map(c=>c[0]).filter(k=>!F7_OFF.includes(k));}
-  return F7_COLS.filter(c=>_f7.cols.includes(c[0]));}
+/* 手機每檔只放兩行：名稱與分數、單月年增與本益比與殖利率；其餘點開看摘要，或自己從「欄位」打開 */
+const F7_OFF_M=['rev','mom','cum','per','pb'];
+/* 整欄都沒有值就不列（例如各產業有效資料都不到 5 檔，算不出「本益比 / 產業」） */
+const f7Has=k=>k!=='per'||(_x7.f||[]).some(r=>f7Rel(r)!=null);
+/* 名單整理時間：有時區就換成台北時間，只留 月/日 時:分 */
+function f7When(s){s=String(s||'');const d=/(Z|[+-]\d\d:?\d\d)$/.test(s)&&s.includes(':')?new Date(s):null,t=d&&!isNaN(d)?new Date(+d+288e5).toISOString():s,m=/^\d{4}-(\d\d)-(\d\d)(?:[T ](\d\d:\d\d))?/.exec(t);return m?`${m[1]}/${m[2]}${m[3]?' '+m[3]:''}`:s;}
+function f7Cols(){if(!_f7.cols){let v=null;try{v=JSON.parse(localStorage.getItem('f7Cols')||'null');}catch(e){}_f7.cols=Array.isArray(v)?v.filter(k=>F7_COLS.some(c=>c[0]===k)):F7_COLS.map(c=>c[0]).filter(k=>!(sb9Mobile()?F7_OFF_M:F7_OFF).includes(k));}
+  return F7_COLS.filter(c=>(_f7.cols.includes(c[0])||sb9Mobile()&&c[0]===_f7.sk)&&f7Has(c[0]));}
 /* 自訂條件（疊在預設條件上）：搜尋、產業、市場、單月年增下限、本益比上限、殖利率下限；沒資料的公司不算符合數值條件 */
 function f7Filt(o){o=o||{fp:_x7.fp,q:_f7.q,sec:_f7.sec,mk:_f7.mk,c:_f7.c};const P=F7_P.find(p=>p[0]===o.fp)||F7_P[0],q=String(o.q||'').trim().toLowerCase(),sec=o.sec,mk=o.mk,c=o.c||{};
   return (_x7.f||[]).filter(r=>P[3](r)&&(!sec||r.sector===sec)&&(!mk||r.mk===mk)&&(!q||String(r.code).toLowerCase().includes(q)||String(r.name||'').toLowerCase().includes(q))
@@ -47,7 +53,7 @@ const f7Tie=(a,b)=>(b.score||0)-(a.score||0)||(b.yoy||0)-(a.yoy||0);
 function f7Sort(L){const k=_f7.sk||'score',d=_f7.sd||-1,col=F7_COLS.find(c=>c[0]===k),g=k==='code'?(r=>String(r.code)):col?col[2]:(r=>r.score);
   return L.map(r=>[g(r),r]).sort((a,b)=>{const x=a[0],y=b[0],xn=x==null||(typeof x==='number'&&!isFinite(x)),yn=y==null||(typeof y==='number'&&!isFinite(y));
     if(xn||yn)return xn&&yn?f7Tie(a[1],b[1]):xn?1:-1;const c=typeof x==='string'?x.localeCompare(y,'zh-Hant'):x-y;return c?c*d:f7Tie(a[1],b[1]);}).map(p=>p[1]);}
-function f7Refresh(){const A=_x7.f||[],P=F7_P.find(p=>p[0]===_x7.fp)||F7_P[0],L=f7Sort(f7Filt());_f7.L=L;f7Rules(A,L,P);f7SvDraw();f7List(L,A);f7MapDraw();}
+function f7Refresh(){f7AdvN();const A=_x7.f||[],P=F7_P.find(p=>p[0]===_x7.fp)||F7_P[0],L=f7Sort(f7Filt());_f7.L=L;f7Rules(A,L,P);f7SvDraw();f7List(L,A);f7MapDraw();}
 // ---------- 我存的條件（12/27）：預設條件＋產業＋市場＋三個數值＋排序存成一組，最多 8 組；會員跟帳號同步，沒登入會員存在這台瀏覽器 ----------
 const F7_SV=8;
 const f7SvMem=()=>!!(_me&&_me.user);
@@ -69,27 +75,28 @@ function f7SvAdd(){const e=document.getElementById('f7-svn'),n=((e||{}).value||'
   if(f7SvPut(a)){_f7.svo=false;if(e)e.blur();toast(_f7.q?`已儲存「${n}」（搜尋文字不會一起存）`:`已儲存「${n}」`);f7SvDraw();}}
 function f7SvDel(i){const a=f7SvGet(),x=a[i];if(x&&f7SvPut(a.filter((_,j)=>j!==i))){toast(`已刪除「${x.n}」`);f7SvDraw();}}
 function f7SvUse(i){const x=f7SvGet()[i];if(!x)return;const s=f7SvSt(x);if(s.sec&&!(_x7.f||[]).some(r=>r.sector===s.sec)){toast(`名單裡目前沒有「${s.sec}」的公司`);return;}Object.assign(_f7,{q:'',sec:s.sec,mk:s.mk,c:s.c,sk:F7_COLS.some(c=>c[0]===x.k)?x.k:'score',sd:x.o===1?1:-1,toolsA:null,svo:false});f7Set(x.p);}
-// ---------- 頁首：一句話說明＋資料日期 ----------
-function f7Head(A){const el=document.getElementById('f7-head');if(!el)return;
-  const c={};A.forEach(r=>{if(r.period)c[r.period]=(c[r.period]||0)+1;});const pk=Object.keys(c).sort((a,b)=>c[b]-c[a])[0],v=_x7.fvd||{},vd=v.TSE&&v.TSE===v.OTC?x6Md(v.TSE):[v.TSE&&'上市 '+x6Md(v.TSE),v.OTC&&'上櫃 '+x6Md(v.OTC)].filter(Boolean).join('・')||'—';
-  el.innerHTML=`<p class="rd-lede">不看 K 線，只看月營收與估值。先用條件縮小範圍，再點公司看營收趨勢、獲利、估值區間與同業比較。</p><div class="rd-badges" aria-label="資料日期"><span class="rd-b"><i>月營收</i>${pk?v5E(fmtMinguoYM(pk)):'—'}</span><span class="rd-b"><i>估值</i>${v5E(vd)}</span><span class="rd-b"><i>名單</i>${A.length?A.length.toLocaleString('en-US')+' 檔':'—'}</span>${_x7.fvm?'<span class="rd-b warn"><i>估值</i>部分缺漏</span>':''}</div>`;}
+// ---------- 頁首：一句當期重點＋資料日期 ----------
+function f7Head(A){const el=document.getElementById('f7-head');if(!el)return;el.innerHTML='';
+  const c={};A.forEach(r=>{if(r.period)c[r.period]=(c[r.period]||0)+1;});const pk=Object.keys(c).sort((a,b)=>c[b]-c[a])[0],v=_x7.fvd||{},vd=v.TSE&&v.TSE===v.OTC?x6Md(v.TSE):[v.TSE&&'上市 '+x6Md(v.TSE),v.OTC&&'上櫃 '+x6Md(v.OTC)].filter(Boolean).join('、')||'—';
+  const Y=A.filter(r=>r.period===pk&&r.yoy!=null),up=Y.filter(r=>r.yoy>0).length,m=f7Med(Y.map(r=>r.yoy));
+  pgSay('radar',pk&&Y.length?`${v5E(fmtMinguoYM(pk).replace('-',' 年 ').replace(/年 0?/,'年 '))} 月營收：名單上 ${Y.length.toLocaleString('en-US')} 家公司，<b>${up.toLocaleString('en-US')}</b> 家比去年同月成長，中位數 <b class="${v5C(m)}">${x6Pct(m)}</b>。估值是 ${v5E(vd)} 收盤${_x7.fvm?'，部分缺漏':''}。`:'');}
 // ---------- 自訂條件列 ----------
 function f7Tools(A){const el=document.getElementById('f7-tools');if(!el)return;if(_f7.toolsA===A&&el.firstChild)return;_f7.toolsA=A;
   const sc={};A.forEach(r=>{if(r.sector)sc[r.sector]=(sc[r.sector]||0)+1;});const secs=Object.keys(sc).sort((a,b)=>sc[b]-sc[a]||a.localeCompare(b,'zh-Hant'));
   if(_f7.sec&&!sc[_f7.sec])_f7.sec='';const c=_f7.c||{},n=['yoy','pe','yld'].filter(k=>c[k]!=null).length;
   const num=(k,lb,u)=>`<label class="rd-num"><span>${lb}</span><input type="number" inputmode="decimal" step="any" data-cf="${k}" placeholder="不限" value="${c[k]==null?'':c[k]}" aria-label="${lb}（${u}）"><em>${u}</em></label>`;
   el.innerHTML=`<label class="rd-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="f7-q" type="search" placeholder="搜尋代號或名稱" aria-label="在名單中搜尋代號或名稱" autocomplete="off" spellcheck="false" value="${v5E(_f7.q)}"></label>
-    <select id="f7-sec" class="rd-selx" aria-label="產業"><option value="">全部產業</option>${secs.map(s=>`<option value="${v5E(s)}"${s===_f7.sec?' selected':''}>${v5E(s)}（${sc[s]}）</option>`).join('')}</select>
+    <details class="rd-adv"><summary>條件${n+(_f7.sec?1:0)+(_f7.mk?1:0)?`<b>${n+(_f7.sec?1:0)+(_f7.mk?1:0)}</b>`:''}</summary><div class="rd-advb"><select id="f7-sec" class="rd-selx" aria-label="產業"><option value="">全部產業</option>${secs.map(s=>`<option value="${v5E(s)}"${s===_f7.sec?' selected':''}>${v5E(s)}（${sc[s]}）</option>`).join('')}</select>
     <div class="rd-seg" role="group" aria-label="市場">${[['','全部'],['TSE','上市'],['OTC','上櫃']].map(m=>`<button type="button" data-mk="${m[0]}" aria-pressed="${_f7.mk===m[0]}">${m[1]}</button>`).join('')}</div>
-    <details class="rd-adv"${n?' open':''}><summary>自訂條件${n?`<b>${n}</b>`:''}</summary><div class="rd-advb">${num('yoy','單月年增 ≥','%')}${num('pe','本益比 ≤','倍')}${num('yld','殖利率 ≥','%')}<button type="button" class="rd-btn" data-act="clear">清除自訂條件</button></div></details>`;}
+    ${num('yoy','單月年增 ≥','%')}${num('pe','本益比 ≤','倍')}${num('yld','殖利率 ≥','%')}<button type="button" class="rd-btn" data-act="clear">清除條件</button></div></details>`;}
 // ---------- 名單 ----------
 function f7List(L,A){const box=document.getElementById('f7-listc');if(!box)return;
   if(!_f7.lim)_f7.lim=f7Pg();const na=f7NA(_x7.fp,A),n=Math.min(_f7.lim,L.length),cols=f7Cols(),sk=_f7.sk||'score',sd=_f7.sd||-1,cust=f7Custom().length;
   const lbl=sk==='code'?'代號':(F7_COLS.find(c=>c[0]===sk)||[0,'綜合分數'])[1],dir=sd<0?'高到低':'低到高';
   const so=[['score',-1,'綜合分數（高到低）'],['yoy',-1,'單月年增（高到低）'],['cum',-1,'累計年增（高到低）'],['mom',-1,'月增（高到低）'],['rev',-1,'月營收（大到小）'],['pe',1,'本益比（低到高）'],['per',1,'本益比 / 產業（低到高）'],['pb',1,'淨值比（低到高）'],['yld',-1,'殖利率（高到低）'],['code',1,'代號']];
   const head=`<div class="o-ch"><div><h2>篩選結果</h2><span class="o-mt">${na?`依${lbl}排序 · —`:`依${lbl}排序（${dir}）· 顯示 ${n} / ${L.length} 檔`}</span></div><div class="rd-lh">
-    <select id="f7-sort" class="rd-selx rd-sortm" aria-label="排序方式">${so.map(o=>`<option value="${o[0]}:${o[1]}"${o[0]===sk&&o[1]===sd?' selected':''}>${o[2]}</option>`).join('')}${so.some(o=>o[0]===sk&&o[1]===sd)?'':`<option selected>${lbl}（${dir}）</option>`}</select>
-    <details class="rd-colsel"><summary>欄位</summary><div class="rd-pop" role="group" aria-label="選擇名單顯示的欄位">${F7_COLS.map(c=>`<label><input type="checkbox" data-col="${c[0]}"${_f7.cols.includes(c[0])?' checked':''}>${c[1]}</label>`).join('')}</div></details></div></div>`;
+    <select id="f7-sort" class="rd-selx rd-sortm" aria-label="排序方式">${so.filter(o=>f7Has(o[0])).map(o=>`<option value="${o[0]}:${o[1]}"${o[0]===sk&&o[1]===sd?' selected':''}>${o[2]}</option>`).join('')}${so.some(o=>o[0]===sk&&o[1]===sd)?'':`<option selected>${lbl}（${dir}）</option>`}</select>
+    <details class="rd-colsel"><summary>欄位</summary><div class="rd-pop" role="group" aria-label="選擇名單顯示的欄位">${F7_COLS.filter(c=>f7Has(c[0])).map(c=>`<label><input type="checkbox" data-col="${c[0]}"${_f7.cols.includes(c[0])?' checked':''}>${c[1]}</label>`).join('')}</div></details></div></div>`;
   let body;
   if(L.length){const th=(k,t,tt)=>`<th scope="col" aria-sort="${k===sk?(sd<0?'descending':'ascending'):'none'}"><button type="button" class="rd-th" data-k="${k}"${tt?` title="${v5E(tt)}"`:''}>${t}<i aria-hidden="true">${k===sk?(sd<0?'↓':'↑'):''}</i></button></th>`;
     body=`<div class="rd-tw"><table class="rd-t"><caption class="sr">基本面篩選結果（點欄位標題可排序，點公司看右側摘要）</caption><thead><tr>${th('code','股票','依代號排序')}${cols.map(c=>th(c[0],c[1],c[5])).join('')}<th class="own-only" scope="col"><span class="sr">訊號</span></th></tr></thead><tbody>${L.slice(0,n).map(r=>{const me=r.code===_x7.sel;return `<tr class="${me?'sel':''}" data-c="${jsA(r.code)}" tabindex="0"${me?' aria-current="true"':''}><td class="rd-stk"><b>${v5E(r.name)}</b><small>${v5E(r.code)} · ${v5E(secS(r.sector||'')||'產業 —')}${r.mk?' · '+f7MkName(r.mk):''}</small></td>${cols.map(c=>`<td data-l="${c[1]}"${c[0]==='score'?' class="rd-tsc"':''}>${c[3](r)}</td>`).join('')}<td class="own-only">${r.has_signal?'<span class="o-tag solid-up">訊號</span>':''}</td></tr>`;}).join('')}</tbody></table></div>${L.length>n?`<button type="button" class="rd-more" data-act="more">再顯示 ${Math.min(f7Pg(),L.length-n)} 檔（共 ${L.length} 檔）</button>`:''}`;}
@@ -117,7 +124,7 @@ function f7Wire(el){if(el._f7w)return;el._f7w=1;
       else if(t.dataset.cf)later(()=>{const v=String(t.value).trim(),n=v===''?null:Number(v);_f7.c[t.dataset.cf]=n==null||!isFinite(n)?null:n;_f7.lim=f7Pg();f7Refresh();f7AdvN();});});
     tools.addEventListener('change',e=>{if(e.target.id==='f7-sec'){_f7.sec=e.target.value;_f7.lim=f7Pg();f7Refresh();}});
     tools.addEventListener('click',e=>{const b=e.target.closest('[data-mk]');if(b){_f7.mk=b.dataset.mk;tools.querySelectorAll('[data-mk]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));_f7.lim=f7Pg();f7Refresh();return;}
-      if(e.target.closest('[data-act="clear"]')){_f7.c={};tools.querySelectorAll('[data-cf]').forEach(i=>i.value='');f7AdvN();f7Refresh();}});}
+      if(e.target.closest('[data-act="clear"]')){_f7.c={};_f7.sec=_f7.mk='';const s=document.getElementById('f7-sec');if(s)s.value='';tools.querySelectorAll('[data-mk]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.mk==='')));tools.querySelectorAll('[data-cf]').forEach(i=>i.value='');f7AdvN();f7Refresh();}});}
   const ru=document.getElementById('f7-rules');if(ru)ru.addEventListener('click',e=>{const b=e.target.closest('[data-act="unf"]');if(!b)return;const f=b.dataset.f,T=document.getElementById('f7-tools');
     if(f==='q'){_f7.q='';const i=document.getElementById('f7-q');if(i)i.value='';}else if(f==='sec'){_f7.sec='';const s=document.getElementById('f7-sec');if(s)s.value='';}
     else if(f==='mk'){_f7.mk='';if(T)T.querySelectorAll('[data-mk]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.mk==='')));}
@@ -127,15 +134,15 @@ function f7Wire(el){if(el._f7w)return;el._f7w=1;
   let raf=0;const redraw=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{f7MapDraw();if(!f7Mob()&&_f7.sheet)f7Sheet(false);if(!f7Mob()&&_x7.sel&&!_x7.fm[_x7.sel]&&document.getElementById('f7-side')&&document.getElementById('f7-side').offsetWidth)f7Pick(_x7.sel,true);});};
   if(window.ResizeObserver)new ResizeObserver(redraw).observe(document.getElementById('f7-mapc'));else window.addEventListener('resize',redraw);
   if(window.MutationObserver)new MutationObserver(redraw).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-mp']});}
-function f7AdvN(){const s=document.querySelector('#f7-tools .rd-adv summary');if(!s)return;const n=['yoy','pe','yld'].filter(k=>(_f7.c||{})[k]!=null).length;s.innerHTML='自訂條件'+(n?`<b>${n}</b>`:'');}
+function f7AdvN(){const s=document.querySelector('#f7-tools .rd-adv summary');if(!s)return;const n=['yoy','pe','yld'].filter(k=>(_f7.c||{})[k]!=null).length+(_f7.sec?1:0)+(_f7.mk?1:0);s.innerHTML='條件'+(n?`<b>${n}</b>`:'');}
 // ---------- 成長 × 估值地圖（canvas：1,000 多個點不再各是一個 DOM 節點） ----------
-function f7MapCard(A){const box=document.getElementById('f7-mapc');if(!box)return;if(_f7.map==null)_f7.map=!f7Mob();
+function f7MapCard(A){const box=document.getElementById('f7-mapc');if(!box)return;if(_f7.map==null)_f7.map=true;
   box.hidden=!A.length;box.classList.toggle('rd-closed',!_f7.map);if(!A.length){box.innerHTML='';return;}
   const P=A.filter(r=>r.pe>0&&r.yoy!=null),nP=P.filter(r=>r.pe>45).length,nH=P.filter(r=>r.yoy>150).length,nL=P.filter(r=>r.yoy<-50).length,nNo=A.length-P.length,st=f7Stats().all;
   const edg=[nP?`本益比 >45 倍 ${nP} 檔畫在上緣`:'',nH?`年增 >150% ${nH} 檔畫在右緣`:'',nL?`年增 <−50% ${nL} 檔畫在左緣`:''].filter(Boolean).join('、');
-  box.innerHTML=`<div class="o-ch"><div><h2>成長 × 估值地圖</h2><span class="o-mt">橫軸單月營收年增 · 縱軸本益比 · 圓大小＝月營收 · 實心紫色＝符合目前條件</span></div><button type="button" class="rd-tg" data-act="maptg" aria-expanded="${!!_f7.map}" aria-controls="f7-plot">${_f7.map?'收合地圖':'展開地圖'}</button></div>
+  box.innerHTML=`<div class="o-ch"><div><h2>成長 × 估值地圖</h2><span class="o-mt">一個圓點是一家公司：越右邊月營收成長越快，越下面本益比越低，越大月營收越多；深色是符合目前條件的。點一下看這家公司</span></div><button type="button" class="rd-tg" data-act="maptg" aria-expanded="${!!_f7.map}" aria-controls="f7-plot">${_f7.map?'收合地圖':'展開地圖'}</button></div>
     <div class="o-cb" id="f7-plot"${_f7.map?'':' hidden'}><div class="rd-plot"><canvas id="f7-cv" role="img" aria-label="營收成長與本益比散佈圖，共 ${P.length} 檔；鍵盤與報讀器請用下方名單"></canvas><div class="rd-tip" id="f7-tip" hidden></div></div>
-    <p class="rd-note">${[st.yoy!=null&&st.pe!=null?`虛線＝名單中位數（年增 ${x6Pct(st.yoy)}、本益比 ${v5F(st.pe,1)} 倍）`:'',edg?'超出範圍：'+edg:'',nNo?`沒有本益比（虧損或未公布）的 ${nNo} 檔不在圖上`:''].filter(Boolean).join(' · ')}</p></div>`;
+    <p class="rd-note">${[st.yoy!=null&&st.pe!=null?`虛線＝名單中位數（年增 ${x6Pct(st.yoy)}、本益比 ${v5F(st.pe,1)} 倍）`:'',edg?'超出範圍：'+edg:'',nNo?`沒有本益比（虧損或未公布）的 ${nNo} 檔不在圖上`:''].filter(Boolean).join('。')}。</p></div>`;
   const cv=document.getElementById('f7-cv');
   cv.addEventListener('pointermove',e=>{if(e.pointerType!=='mouse')return;const p=f7Near(e,false),tip=document.getElementById('f7-tip');cv.style.cursor=p?'pointer':'default';if(!p){tip.hidden=true;return;}f7Tip(p);});
   cv.addEventListener('pointerleave',()=>{const t=document.getElementById('f7-tip');if(t)t.hidden=true;});
@@ -156,7 +163,7 @@ function f7MapDraw(){const cv=document.getElementById('f7-cv');if(!cv||!_f7.map)
   g.globalAlpha=.08;g.fillStyle=acc;g.fillRect(X(20),Y(15),R0-X(20),B0-Y(15));g.globalAlpha=1;
   g.lineWidth=1;g.strokeStyle=line;g.fillStyle=t3;g.font=`400 ${mob?10:11}px ${mono}`;g.textBaseline='middle';
   const xt=mob?[0,50,100,150]:[-40,0,40,80,120];xt.forEach(v=>{const x=Math.round(X(v))+.5;g.beginPath();g.moveTo(x,T0);g.lineTo(x,B0);g.stroke();g.textAlign=X(v)>=R0-1?'right':'center';g.fillText((v>0?'+':'')+v+'%',x,h-10);});
-  g.textAlign='right';[0,10,20,30,40].forEach(v=>{const y=Math.round(Y(v))+.5;g.beginPath();g.moveTo(L0,y);g.lineTo(R0,y);g.stroke();g.fillText(v+'x',L0-6,y);});
+  g.textAlign='right';[0,10,20,30,40].forEach(v=>{const y=Math.round(Y(v))+.5;g.beginPath();g.moveTo(L0,y);g.lineTo(R0,y);g.stroke();g.fillText(v+' 倍',L0-6,y);});
   const st=f7Stats().all;g.setLineDash([4,4]);g.strokeStyle=t3;g.globalAlpha=.7;if(st.yoy!=null){const x=Math.round(X(st.yoy))+.5;g.beginPath();g.moveTo(x,T0);g.lineTo(x,B0);g.stroke();}if(st.pe!=null){const y=Math.round(Y(st.pe))+.5;g.beginPath();g.moveTo(L0,y);g.lineTo(R0,y);g.stroke();}g.setLineDash([]);g.globalAlpha=1;
   const hit=new Set((_f7.L||[]).map(r=>r.code)),pts=[];
   for(const r of A){if(!(r.pe>0)||r.yoy==null)continue;pts.push({r,x:X(r.yoy),y:Y(r.pe),rr:Math.min(mob?9:14,(mob?2.2:2.8)+Math.sqrt(Math.max(0,r.revenue_yi||0))*(mob?.3:.48)),h:hit.has(r.code),me:r.code===_x7.sel,cl:r.yoy>150||r.yoy<-50||r.pe>45});}

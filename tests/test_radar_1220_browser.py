@@ -210,7 +210,7 @@ def test_phone_cards_sheet_and_touch(result, dev):
     o = result[dev]
     assert not o["errs"], o["errs"]
     assert not o["hscroll"]
-    assert o["theadHidden"] and o["rowGrid"] and o["nRows"] == 25 and o["mapHidden"]
+    assert o["theadHidden"] and o["rowGrid"] and o["nRows"] == 25 and not o["mapHidden"]      # 12/28：每頁都是先圖後表，手機的地圖也直接看得到
     assert o["small"] == [], o["small"]
     assert o["smallFont"] == 0
     assert o["sheetClosed"] and o["fmBefore"] == 0                      # 沒點之前不抓個股財報
