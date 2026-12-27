@@ -277,6 +277,18 @@ def _mis_breaker_open() -> bool:
     return True
 
 
+def _mis_paused() -> bool:
+    """只供判斷與統計：MIS 現在是不是暫停中。不登記試探權——真正要送請求的執行緒才可以呼叫 _mis_breaker_open。
+    2026-12-27：原本排程主執行緒用 _mis_breaker_open 問狀態，試探權就登記在主執行緒名下，實際送請求的並行執行緒
+    反而被當成「別人正在試探」擋掉；MIS 恢復後，熱報價與全市場快照仍一直是 0 檔。"""
+    if not _stats.get("mis_breaker_until"):
+        return False
+    if _mis_cooling():
+        return True
+    tid = _probe["tid"]
+    return tid is not None and tid != threading.get_ident() and time.time() - _probe["at"] <= _PROBE_STALE
+
+
 def _mis_is_prober() -> bool:
     return _probe["tid"] == threading.get_ident()
 
@@ -537,7 +549,11 @@ def fetch_mis(pairs: Iterable[tuple], workers: int = 3, deadline: Optional[float
         ex = ThreadPoolExecutor(max_workers=max(1, min(workers, len(parts) or 1)), thread_name_prefix="mis")
         try:
             rrs = [({} if raw is not None else None) for _p in parts]   # 每批各自的診斷欄位：只合併期限內完成的批次
-            futs = [ex.submit(_one, p_, rr) for p_, rr in zip(parts, rrs)]
+            futs = []
+            if _stats.get("mis_breaker_until") and len(parts) > 1:      # 半開：先送一批，成功（斷路解除）才展開其餘
+                futs = [ex.submit(_one, parts[0], rrs[0])]
+                wait(futs, timeout=max(0.0, deadline - time.time()))
+            futs += [ex.submit(_one, p_, rr) for p_, rr in list(zip(parts, rrs))[len(futs):]]
             done, pend = wait(futs, timeout=max(0.0, deadline - time.time()))
             for f, rr in zip(futs, rrs):
                 if f not in done:
@@ -1756,7 +1772,7 @@ def snapshot(universe: List[Dict]) -> Dict:
     pairs = [(s["code"], s.get("market")) for s in universe if s.get("code")]
     t0 = time.time()
     deadline = t0 + _SNAP_BUDGET
-    _skipped0 = _mis_breaker_open()                  # 這一輪一開始 MIS 就在暫停中（沒送請求，不是又被拒一次）
+    _skipped0 = _mis_paused()                        # 這一輪一開始 MIS 就在暫停中（沒送請求，不是又被拒一次）
     _now = now_tpe()
     _today0 = _now.strftime("%Y-%m-%d")
     _hm = _now.hour * 60 + _now.minute
@@ -2330,7 +2346,7 @@ def _hot_part(pairs: List[tuple], st0: datetime, t0: float, today: str, cn_dl: f
     got: Dict[str, tuple] = {}
     info: Dict = {"cnyes": 0, "cnyes_skip": None}
     q: Dict[str, Dict] = {}
-    if not _mis_breaker_open():
+    if not _mis_paused():
         q = fetch_mis(pairs, deadline=mis_dl or (t0 + _HOT_MIS_SEC))
     n1 = now_tpe()
     for c, x in q.items():
@@ -2420,7 +2436,7 @@ def hot_refresh(base) -> Dict:
         _hot_stats.update(rounds=_hot_stats["rounds"] + 1, last_at=t0, last_pool=len(pool), last_base=0,
                           last_pub_ok=len(g_pub), last_base_ok=0, last_cnyes=i_pub["cnyes"], last_secs=secs, last_skip=None)
         return {"pool": len(pool), "pub_ok": len(g_pub), "base": 0, "base_ok": 0, "cnyes": i_pub["cnyes"],
-                "cnyes_skip": i_pub["cnyes_skip"], "mis_paused": _mis_breaker_open(), "base_skipped": True, "secs": secs}
+                "cnyes_skip": i_pub["cnyes_skip"], "mis_paused": _mis_paused(), "base_skipped": True, "secs": secs}
     bset: set = set()
     bpairs: List[tuple] = []
     for code, mk in base or []:
@@ -2450,7 +2466,7 @@ def hot_refresh(base) -> Dict:
     secs = round(time.time() - t0, 1)
     out = {"pool": len(pool), "pub_ok": len(g_pub), "base": len(bpairs), "base_ok": len(g_base),
            "cnyes": i_pub["cnyes"] + i_base["cnyes"], "cnyes_skip": i_pub["cnyes_skip"] or i_base["cnyes_skip"],
-           "mis_paused": _mis_breaker_open(), "base_skipped": bool(i_base.get("base_skipped")), "secs": secs}
+           "mis_paused": _mis_paused(), "base_skipped": bool(i_base.get("base_skipped")), "secs": secs}
     _hot_stats.update(rounds=_hot_stats["rounds"] + 1, last_at=t0, last_pool=len(pool), last_base=len(bpairs),
                       last_pub_ok=len(g_pub), last_base_ok=len(g_base), last_cnyes=out["cnyes"], last_secs=secs, last_skip=None)
     return out
