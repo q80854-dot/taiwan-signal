@@ -195,7 +195,8 @@ function loginWall(){
   #login-wall .lp-top .lp-in:hover{background:#fff;color:#0e1214}
   /* 首屏：山＝加權指數。圖與標註共用同一組座標，視窗怎麼變都對得準 */
   #login-wall .lp-hero{position:relative;height:100vh;height:100svh;min-height:660px;max-height:1200px;background:#000;color:var(--dt);overflow:hidden;container-type:size}
-  #login-wall .lp-in0{position:absolute;inset:0;--W:max(100cqw,160cqh);--X:min(calc(50cqw - var(--W)/2),calc(100cqw - 196px - var(--W)*.8675));--Y:calc(50cqh - var(--W)*.3125 + min(0px,50cqh - 146px - var(--W)*.205))}
+  #login-wall .lp-in0{position:absolute;inset:0}
+  #login-wall :is(.lp-in0,.lp-hc){--W:max(100cqw,160cqh);--X:min(calc(50cqw - var(--W)/2),calc(100cqw - 196px - var(--W)*.8675));--Y:calc(50cqh - var(--W)*.3125 + min(0px,50cqh - 146px - var(--W)*.205))}
   #login-wall .lp-mt{position:absolute;left:var(--X);top:var(--Y);width:var(--W);aspect-ratio:8/5}
   #login-wall .lp-mt img{display:block;width:100%;height:100%;opacity:0}
   #login-wall .lp-mt.on img{opacity:1}
@@ -206,7 +207,7 @@ function loginWall(){
   #login-wall .lp-mk p{position:absolute;left:10px;top:calc(var(--dy) - 30px);margin:0;white-space:nowrap;font:400 12px/1.5 var(--num);color:var(--dm)}
   #login-wall .lp-mk b{display:block;font:500 15px/1.4 var(--num);color:#fff}
   #login-wall .lp-mk.k1 p{left:auto;right:10px;text-align:right}
-  #login-wall .lp-now{position:absolute;z-index:1;left:calc(var(--X) + var(--W)*.8675 + 20px);top:calc(var(--Y) + var(--W)*.2596 - 10px);white-space:nowrap;font:400 13px/1.5 var(--num);color:var(--dm)}
+  #login-wall .lp-hc .lp-now{position:absolute;z-index:1;left:calc(var(--X) + var(--W)*.8675 + 20px);top:calc(var(--Y) + var(--W)*.2596 - 10px);white-space:nowrap;font:400 13px/1.5 var(--num);color:var(--dm)}
   #login-wall .lp-now .lp-ix-px{font:600 28px/1.2 var(--num);letter-spacing:-.02em;color:#fff}
   #login-wall .lp-now .lp-ix-ch{font:500 14px/1.6 var(--num)}
   #login-wall .lp-now :is(.ld,.flat){color:var(--dm)}
@@ -215,7 +216,8 @@ function loginWall(){
   #login-wall .lp-yr i{position:absolute;top:0;width:1px;height:5px;background:rgba(255,255,255,.3)}
   #login-wall .lp-yr i.b{height:9px;background:rgba(255,255,255,.65)}
   #login-wall .lp-yr span{position:absolute;top:14px;left:0;transform:translateX(-50%);font:400 12px/1 var(--num);color:#9fabb2;font-style:normal}
-  #login-wall .lp-hc{position:relative;z-index:2;padding-top:clamp(100px,16cqh,190px)}
+  #login-wall .lp-hc>*{position:relative;z-index:2}
+  #login-wall .lp-hc{padding-top:clamp(100px,16cqh,190px)}
   #login-wall h1{font:500 76px/1.2 var(--sans);letter-spacing:-.005em;margin:0 0 0 -3px;color:#fff}
   #login-wall h1 s{text-decoration:none;margin-right:-.45em}
   #login-wall .lp-lede{font:400 19px/1.75 var(--sans);color:#cfd6da;margin:20px 0 0;max-width:27em;text-wrap:pretty}
@@ -398,6 +400,7 @@ function loginWall(){
   #login-wall .lp-priv dt{font-weight:600;color:#dfe5e8}
   #login-wall .lp-priv dd{margin:0;max-width:60em}
   @media (max-width:1100px){
+    #login-wall .lp-mk.k1{display:none}
     #login-wall h1{font-size:64px}
     #login-wall .lp-feat>div{grid-template-columns:minmax(0,1fr);gap:16px}
     #login-wall .lp-rk{grid-template-columns:minmax(0,1fr);gap:48px}
@@ -420,24 +423,24 @@ function loginWall(){
   }
   /* 直式畫面（手機、平板直拿）換一張近看的山 */
   @media (max-aspect-ratio:1/1){
-    #login-wall .lp-hero{min-height:690px}
+    #login-wall .lp-hero{min-height:780px}
     #login-wall .lp-hero .lp-tl{display:none}
-    #login-wall .lp-in0{--W:max(100cqw,46.2087cqh);--X:calc(50cqw - var(--W)/2);--Y:max(calc(50cqh - var(--W)*1.08205),calc(452px - var(--W)*1.045))}
+    #login-wall :is(.lp-in0,.lp-hc){--W:max(100cqw,46.2087cqh);--X:calc(50cqw - var(--W)/2);--Y:max(calc(50cqh - var(--W)*1.08205),calc(452px - var(--W)*1.045))}
     #login-wall .lp-mt{aspect-ratio:1170/2532}
     #login-wall .lp-in0::after{background:linear-gradient(0deg,#000 12%,rgba(0,0,0,0) 34%)}
     #login-wall .lp-mk,#login-wall .lp-yr{display:none}
-    #login-wall .lp-now{left:40px;top:calc(var(--Y) + var(--W)*1.045 + 8px)}
+    #login-wall .lp-hc .lp-now{position:relative;left:auto;top:auto;margin-top:26px}   /* 直式：排在說明文字下面，任何高度都不會重疊 */
     #login-wall .lp-hc{padding-top:clamp(92px,13cqh,170px)}
     #login-wall .lp-hb .lp-wrap{grid-template-columns:minmax(0,1fr);gap:10px}
   }
   @media (max-width:767px){
+    #login-wall .lp-hero{min-height:700px}
     #login-wall .lp-wrap{padding-inline:20px}
     #login-wall .lp-top-in{gap:12px}
     #login-wall h1{font-size:44px;line-height:1.24}
     #login-wall .lp-lede{font-size:16px;line-height:1.7;margin-top:14px}
     #login-wall .lp-cta{margin-top:22px}
     #login-wall .lp-note{margin-top:12px;font-size:12px}
-    #login-wall .lp-hero .lp-now{left:20px}
     #login-wall .lp-hb{bottom:16px;font-size:11px}
     #login-wall .lp-sec{padding-block:64px}
     #login-wall h2.lp-h2{font-size:28px}#login-wall .lp-h2.lp-2nd{font-size:24px;margin-top:64px}
@@ -497,7 +500,6 @@ function loginWall(){
       <div class="lp-mk k1" style="left:calc(var(--X) + var(--W)*.2646);top:calc(var(--Y) + var(--W)*.5174);--dy:38px"><p><b>4,089.93</b>2008/11/20 收盤</p></div>
       <div class="lp-mk k2" style="left:calc(var(--X) + var(--W)*.6438);top:calc(var(--Y) + var(--W)*.4366);--dy:88px"><p><b>8,681.34</b>2020/3/19 收盤</p></div>
       <div class="lp-mk k3" style="left:calc(var(--X) + var(--W)*.8105);top:calc(var(--Y) + var(--W)*.3497);--dy:132px"><p><b>17,391.76</b>2025/4/9 收盤</p></div>
-      <div class="lp-now"><span id="lp-ix-k">加權指數</span><div class="lp-ix-px num" id="lp-ix-px">${LD}</div><div class="lp-ix-ch num" id="lp-ix-ch"></div></div>
       <div class="lp-yr" aria-hidden="true">${LP_YR.map((x,i)=>`<i${i%5?'':' class="b"'} style="left:${x}%">${i%5?'':`<span>${2000+i}</span>`}</i>`).join('')}</div>
     </div>
     <div class="lp-wrap lp-hc">
@@ -505,6 +507,7 @@ function loginWall(){
       <p class="lp-lede">一檔股票的走勢、法人、營收與公告，放在一起看。資料來自證交所與櫃買中心，標明日期；沒有公布的就留空。</p>
       <div class="lp-cta">${gBtn('')}<a class="lp-tl" href="#lp-see">先看大盤走勢</a></div>
       <p class="lp-note">免費使用，只用 Google 帳號登入，本站不保存你的密碼。登入前會先請你確認<a href="/terms">服務條款</a>與<a href="/privacy">隱私說明</a>（含 cookie 的使用）。</p>
+      <div class="lp-now"><span id="lp-ix-k">加權指數</span><div class="lp-ix-px num" id="lp-ix-px">${LD}</div><div class="lp-ix-ch num" id="lp-ix-ch"></div></div>
     </div>
     <div class="lp-hb"><div class="lp-wrap">
       <p>這片山是加權指數 1999 年到 2026/12/24 的走勢：最前緣是每日收盤，越往後是越長期的平均。</p>
