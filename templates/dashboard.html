@@ -4002,6 +4002,7 @@ html[data-theme] body #ad-recon .rc-t :is(tbody th,tfoot th,tfoot td){color:var(
 #v5-drbar .dr-note{margin:4px 0;font:400 12.5px/1.6 var(--sans);color:var(--amber)}
 #v5-drbar .dr-note button{border:0;background:none;padding:6px;color:var(--ink);text-decoration:underline;font:inherit;cursor:pointer}
 /* 圖表範本與比較 */
+#v5-top .kl-re{pointer-events:auto}
 .kl-re{border:0;background:none;padding:4px;color:var(--ink);text-decoration:underline;font:inherit;cursor:pointer}
 .lay-add{display:flex;gap:8px;padding:0 16px 10px}
 .lay-add input{flex:1;min-width:0;height:40px;box-sizing:border-box;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--s2);color:var(--ink);font:400 14px/1 var(--sans)}
@@ -4034,6 +4035,25 @@ html[data-theme=dark] :is(.vo-l,#v5-rpbar) input{color-scheme:dark}
 .vo-t{display:flex;align-items:center;gap:12px;width:100%;padding:10px 0;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;color:var(--ink);cursor:pointer}.vo-t span{flex:1;min-width:0}.vo-t b{display:block;font:500 14px/1.4 var(--sans)}.vo-t small{display:block;font:400 12.5px/1.5 var(--sans);color:var(--t3)}
 .vo-t i{flex:none;position:relative;width:40px;height:24px;border-radius:12px;background:var(--line2)}.vo-t i::after{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--s1)}.vo-t[aria-checked=true] i{background:var(--ink)}.vo-t[aria-checked=true] i::after{left:19px}
 @media (max-width:640px){#v5-rpbar{margin:0 16px 8px}#v5-rpbar button,#v5-rpbar select{height:44px;flex:1 1 auto}#v5-rpbar input{height:44px;font-size:16px}#v5-rpbar span{flex-basis:100%}.vo-s button{height:44px}.vo-l select,.vo-l input{height:44px;font-size:16px}.kl-ch .v5-ctl{flex-wrap:nowrap;justify-content:space-between;width:100%;gap:6px}.kl-ch .v5-ctl .r-tl{flex-wrap:nowrap;border-radius:999px;gap:0}html[data-theme] .kl-ch .v5-ctl .r-tl button{min-width:36px;height:40px;padding:0 8px}.kl-ft{padding:0 16px 16px}.kl-ft{gap:6px}.kl-ft .r-tl{gap:0;border-radius:999px}html[data-theme] .kl-ft .r-tl button{min-width:36px;height:40px;padding:0 7px}.kl-ft .r-tl+.r-tl{margin-left:auto}}
+/* 2026-12-27 圖例疊在圖內、就地選單、浮動鈕：數值就在圖上看，不必在圖和上方文字之間來回 */
+#page-instrument{position:relative}
+.kl-w{position:relative}
+html[data-theme] #v5-top.r-ib{position:absolute;left:0;top:10px;z-index:2;gap:2px 10px;padding:0 4px;pointer-events:none;font-size:12px;line-height:20px;color:var(--t3)}
+#v5-ibx>span,#v5-ovl>*{background:color-mix(in srgb,var(--s1) 84%,transparent);border-radius:4px}.kl-w .r-kx{margin-top:0}
+.kl-lg{pointer-events:auto;display:inline-flex;flex-wrap:wrap;gap:2px 8px;align-items:center;min-height:22px!important;height:auto!important;margin:0 -4px;padding:0 4px!important;border:0;border-radius:4px;background:none;color:var(--t3);font:inherit;cursor:pointer}
+#v5-top .kl-lg:hover{background:var(--s2)}.kl-lg:focus-visible,.kl-menu button:focus-visible,.kl-fl:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.kl-lg.off{opacity:.6;text-decoration:line-through}.kl-lg em{font-style:normal;font-size:11px;margin-left:2px}.kl-lg em.up{color:var(--o-up)}.kl-lg em.down{color:var(--o-dn)}.kl-lga{min-width:24px;justify-content:center;font-size:14px;color:var(--t2)}
+.kl-fl{position:absolute;z-index:2;height:32px;padding:0 12px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--ink);font:500 13px/1 var(--sans);cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.12)}
+.kl-au{right:2px;height:26px;padding:0 8px;font-size:12px;box-shadow:none}
+.kl-menu{position:fixed;z-index:1300;min-width:140px;max-height:min(340px,60vh);overflow:auto;padding:6px;border:1px solid var(--line2);border-radius:10px;background:var(--s1);box-shadow:0 8px 28px rgba(0,0,0,.18)}
+.kl-menu button{display:block;width:100%;min-height:36px;padding:0 12px;border:0;border-radius:6px;background:none;color:var(--ink);font:500 13px/1.3 var(--sans);text-align:left;cursor:pointer}.kl-menu button:hover,.kl-menu button.on{background:var(--s2)}.kl-menu button.on{font-weight:600}
+.r-kx .kl-tax{fill:transparent;cursor:ew-resize}.kl-fs .r-kx .kl-tax{touch-action:none}
+.r-kx .kl-pt{cursor:pointer;outline:none}.r-kx .kl-pt rect{fill:transparent}.r-kx .kl-pt:hover rect{fill:var(--t3);fill-opacity:.12}.r-kx .kl-pt:focus-visible rect{stroke:var(--acc);stroke-width:1.5}
+.kl-dr{align-self:center;font:400 12px/1.4 var(--mono);color:var(--t3);margin:0 auto 0 4px}
+.kl-fs .kl-ch h2{display:block!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kl-fs .kl-ch h2 small{font:500 13px/1 var(--mono);color:var(--t3)}.kl-fs .kl-ch h2 small.up{color:var(--o-up)}.kl-fs .kl-ch h2 small.down{color:var(--o-dn)}
+@media (max-width:640px){html[data-theme] #v5-top.r-ib{font-size:11px;line-height:18px;top:8px;gap:0 8px}html[data-theme] body #content .page #v5-top .kl-lg{position:relative;min-height:24px!important}#v5-top .kl-lg::after{content:'';position:absolute;inset:-8px 0}.kl-lga{min-width:32px}.kl-fl{height:40px}.kl-au{height:32px}.kl-menu button{min-height:44px;font-size:14px}}
+/* 手機橫放全螢幕：高度很少，標題和工具列併成一列 */
+@media (max-height:500px){.kl-fs .kl-ch{padding:4px 12px 0;flex-wrap:nowrap;gap:8px}.kl-fs .kl-ch h2{font-size:14px}.kl-fs .kl-ch .o-mt{display:none}.kl-fs .kl-ft{display:none}.kl-fs #v5-chart{padding-top:4px;padding-bottom:0}html[data-theme] .kl-fs #v5-top.r-ib{flex-wrap:nowrap;overflow:hidden}.kl-fs #v5-top .kl-br{display:none}.kl-fs #v5-ibx>span,.kl-fs #v5-ovl>*{flex:none;white-space:nowrap;flex-wrap:nowrap}body.kl-fson #view-auto-btn{display:none!important}}
 </style>
 <style id="cp-style">
 /* 2026-12-27 個股比較頁 */
@@ -5452,6 +5472,7 @@ html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#p
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-27（K 線圖更好用）</b></p><p>・縮放會以游標（手機是兩指中間）那一根為準，不會越縮越跑掉。<br>・最新一根右邊留了空白，也可以往右拖出更多空間畫線；空白處不會推算日期。<br>・開高低收和指標數值移到圖內左上角。點指標名稱可以隱藏、調整或移除；點副圖名稱可以直接換成別的指標。<br>・手機長按後左右拖，可以一根一根看數值；橫放全螢幕只留最重要的內容，圖更大。<br>・日期列也能左右拖曳拉長或壓縮。「技術」分頁的圖改成整排寬。<br>・換成週 K、月 K 時至少看 40 根，換回日 K 會恢復原本的範圍。</p>
           <p><b>2026-12-27（排程更整齊）</b></p><p>・80 個排程整理成一張表（docs/ops/SCHEDULE.md），由程式自動產生；改了排程沒更新表，測試會擋。<br>・把同一秒啟動太多工作的時間錯開幾十秒，交易日同一秒最多 4 個。<br>・影子紀錄的查詢加了索引，資料變多也不會變慢。</p>
 <p><b>2026-12-27（證據包更完整）</b></p><p>按「不是我」之後寄給你的證據包，多了一份可以直接列印的報告：這次登入做過什麼、看過和改過哪些功能、和平常哪裡不同、每個 IP 的網路業者與主機名稱、是不是 Tor 出口，還有給警方調閱用的時間與編號。另附一封請對方網路業者保存紀錄的草稿，要不要寄由你決定。也修正台灣 IP 常查不到業者的問題。</p>
 <p><b>2026-12-27（重大操作本人確認）</b></p><p>停用或刪除會員、匯出資料、放寬防護、改通知設定、綁定驗證器這類重大操作一做完，系統會馬上寄信並用 Telegram 問你是不是本人；站主帳號的登入通知信也附上同一種連結。按「不是我」，系統會立刻停用站主帳號、登出所有裝置，把相關紀錄存成不能修改的證據，查詢來源網路的公開登記資料，再把壓縮檔寄給你。解除凍結要在 Render 設定 OWNER_UNFREEZE 後重新登入。寄信需要先設定 BACKUP_SMTP_USER 與 BACKUP_SMTP_PASS；另外可用 OWNER_SAFE_EMAIL 加一個備用信箱。「系統工具 → 資安 → 重大操作本人確認」可以寄一封測試信演練。</p>
@@ -9589,7 +9610,7 @@ function v5Bars(per,dd){
   const src=per==='d'?(_nL>=_nS&&_nL?d.ohlcv_long:d.ohlcv):(_nL?d.ohlcv_long:d.ohlcv);
   if(!src||!src.closes)return [];
   /* 2026-12-06：開高低收任一缺值（或 ≤ 0）的 K 棒不畫（原本缺值變 0，影線拉到 0、整張圖比例壞掉）；缺量保留為 null（不當 0 進入量均線／OBV） */
-  const _toB=s=>s.closes.map((c,i)=>({d:String((s.dates||[])[i]||''),o:v5Num((s.opens||[])[i]),h:v5Num((s.highs||[])[i]),l:v5Num((s.lows||[])[i]),c:v5Num(c),v:v5Num((s.volumes||[])[i])})).filter(x=>/^\d{4}-\d{2}-\d{2}/.test(x.d)&&x.c>0&&x.o>0&&x.h>0&&x.l>0);
+  const _toB=s=>s.closes.map((c,i)=>({d:String((s.dates||[])[i]||''),o:v5Num((s.opens||[])[i]),h:v5Num((s.highs||[])[i]),l:v5Num((s.lows||[])[i]),c:v5Num(c),v:v5Num((s.volumes||[])[i])})).filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x.d)&&x.c>0&&x.o>0&&x.h>0&&x.l>0);
   const b=_toB(src);
   /* 長資料的最後幾天可能比 1 年那份舊（1 年那份會補當日定案 K 棒）：把較新的日期接在後面，不遺失最新一根 */
   if(src!==d.ohlcv&&_nS&&b.length){const last=b[b.length-1].d;_toB(d.ohlcv).forEach(x=>{if(x.d>last)b.push(x);});}
@@ -9657,8 +9678,9 @@ const KlPrefs={
     catch(e){return {mas:D.mas.slice(),subs:D.subs.slice(),ovs:D.ovs.slice(),log:false,prm:{},sty:{},vo:KlPrefs.voParse('')};}},
   /* 第 8 段（12/27）：顯示設定，只存和預設不同的，例如 tha+vp+m420；不認得的丟掉 */
   voParse(s){const o=Object.assign({},KlPrefs.DEF.vo);String(s||'').split('+').forEach(t=>{let m;if(m=/^t(k|hk|ha|bar|line|area|base)$/.exec(t))o.t=m[1];else if(['vp','pa','gp','pc'].includes(t))o[t]=1;else if(t==='nohl')o.hl=0;
+    else if(m=/^x([a-z]+\d{0,3}(?:\.[23])?)$/.exec(t))(o.x=o.x||{})[m[1]]=1;
     else if((m=/^([ms])(\d{2,3})$/.exec(t))&&(m[1]==='m'?+m[2]>=160&&+m[2]<=900:+m[2]>=60&&+m[2]<=240))o[m[1]]=+m[2];});return o;},
-  voStr(o){if(!o)return '';return [o.t&&o.t!=='k'?'t'+o.t:'',o.hl?'':'nohl',...['vp','pa','gp','pc'].map(k=>o[k]?k:''),...['m','s'].map(k=>o[k]?k+o[k]:'')].filter(Boolean).join('+');},
+  voStr(o){if(!o)return '';return [o.t&&o.t!=='k'?'t'+o.t:'',o.hl?'':'nohl',...['vp','pa','gp','pc'].map(k=>o[k]?k:''),...['m','s'].map(k=>o[k]?k+o[k]:''),...Object.keys(o.x||{}).filter(k=>o.x[k]).sort().map(k=>'x'+k)].filter(Boolean).join('+');},
   /* 第 5 段：每一項「代號＋數值」，不認得的代號、數量不對、超出範圍的整項丟掉（用預設），不猜 */
   prmParse(s){const o={};String(s||'').split('+').forEach(t=>{const m=/^([a-z]+)([0-9.,]+)$/.exec(t);if(!m||!KL_PRM[m[1]]||o[m[1]])return;
     const v=m[2].split(',').map(x=>/^\d+(\.\d+)?$/.test(x)?Number(x):NaN);if(!KlPrefs.chk(m[1],v)&&!KlPrefs.isDef(m[1],v))o[m[1]]=v;});return o;},
@@ -9728,7 +9750,9 @@ const KL_LN={ma:['均線'],ema:['短週期','長週期'],boll:['上下緣','中�
   st:['多方','空方'],inst:['外資','投信'],hv:['波動率'],cmf:['CMF'],vr:['VR']};
 const KL_PAL=[['','預設'],['var(--kl-c1)','藍'],['var(--kl-c2)','棕'],['var(--kl-c3)','紫'],['var(--kl-c4)','綠'],['var(--kl-c5)','灰'],['var(--kl-c6)','橄欖'],['var(--amber)','琥珀'],['var(--ink)','黑白']];
 function v5KlInit(){const p=KlPrefs.get();_v5.ovs=p.ovs;_v5.subs=p.subs;_v5.log=p.log;_v5.mas=p.mas;_v5.prm=Object.assign({},p.prm);_v5.sty=Object.assign({},p.sty);_v5.vo=p.vo;_v5.ys=null;klvRpStop();_v5.rp=null;_v5._calc=null;v5Keep();}
-function v5KlSave(){const p=KlPrefs.get();p.subs=(_v5.subs||[]).slice();p.ovs=(_v5.ovs||[]).slice();p.log=!!_v5.log;if(_v5.prm)p.prm=Object.assign({},_v5.prm);if(_v5.sty)p.sty=Object.assign({},_v5.sty);if(_v5.vo)p.vo=Object.assign({},_v5.vo);KlPrefs.set(p);}   /* 均線週期由選單另外寫入（v5KliMa），這裡保留設定頁改過的值 */
+/* 已經移除的線不留隱藏記號，不然之後加回來會看不到 */
+function v5VoFix(x,mas,ovs){if(x)Object.keys(x).forEach(k=>{const n=+(/^ma(\d+)$/.exec(k)||[])[1];if(n?!(ovs.includes('ma')&&mas.includes(n)):!ovs.includes(k))delete x[k];});return x;}
+function v5KlSave(){const p=KlPrefs.get();p.subs=(_v5.subs||[]).slice();p.ovs=(_v5.ovs||[]).slice();p.log=!!_v5.log;if(_v5.prm)p.prm=Object.assign({},_v5.prm);if(_v5.sty)p.sty=Object.assign({},_v5.sty);if(_v5.vo){v5VoFix(_v5.vo.x,p.mas,p.ovs);p.vo=Object.assign({},_v5.vo);}KlPrefs.set(p);}   /* 均線週期由選單另外寫入（v5KliMa），這裡保留設定頁改過的值 */
 /* 疊圖切換（可複選）；副圖新增／移除／上下移動 */
 function v5OvToggle(k){const a=(_v5.ovs||[]).slice(),i=a.indexOf(k);if(i>=0)a.splice(i,1);else a.push(k);_v5.ovs=klOvSort(a);v5KlSave();v5Chart();}
 /* 副圖上限依目前畫面：手機（K 線寬度 < 600）3 個、桌機 4 個（_v5._subMax 由 v5Chart 依實際寬度設定） */
@@ -9738,14 +9762,16 @@ function v5SubMove(j,d){const a=(_v5.subs||[]).slice(),t=j+d;if(t<0||t>=a.length
 function v5Chart(){
   const box=document.getElementById('v5-chart');if(!box)return;
   const per=_v5.per,ovs=_v5.ovs||[],all=v5Bars(per);
-  if(all.length<10){box.innerHTML=v5Empty('K 線資料不足',per==='d'?'這檔股票的歷史日線不足，無法繪製。':`${{w:'週',m:'月',q:'季'}[per]} K 不到 10 根。<button type="button" class="btn sm" onclick="v5Set('per','d')">改看日 K</button>`);return;}
+  if(all.length<10){const c0=box.closest('.o-card');if(c0)c0.classList.toggle('kl-fs',!!_v5._fs);_v5._r=null;box.innerHTML=v5Empty('K 線資料不足',per==='d'?'這檔股票的歷史日線不足，無法繪製。':`${{w:'週',m:'月',q:'季'}[per]} K 不到 10 根。<button type="button" class="btn sm" onclick="v5Set('per','d')">改看日 K</button>`);return;}
   const vo=_v5.vo||KlPrefs.DEF.vo;
   /* 2026-12-02（第三方審查：手機上 K 線座標文字縮到約 5px、右側「壓」標籤被切）：窄螢幕改用實際寬度當畫布寬度（1:1，不再縮小），
      K 棒改 40 根、右側標籤區 58px；電腦 66 根、右側 100px。
      2026-12-03：畫布寬度一律＝容器實際內寬（扣內距），高度固定 450，縮放比例 1:1，文字不再被拉寬或壓扁；手機不再硬塞進 320 高 */
+  /* 12/27：全螢幕樣式要先套用再量寬度，不然離開全螢幕時還用舊寬度畫，整張圖被橫向壓扁 */
+  const card=box.closest('.o-card'),fs=!!_v5._fs;if(card)card.classList.toggle('kl-fs',fs);
   const _bs=getComputedStyle(box),_cw=(box.clientWidth-(parseFloat(_bs.paddingLeft)||0)-(parseFloat(_bs.paddingRight)||0))||800,_nar=_cw<600;
   /* 2026-12-24 K1：副圖上限手機 3 個、桌機 4 個；設定裡多存的（桌機加的第 4 個）手機上不畫，控制列註明 */
-  const subMax=_nar?KL_SUB_MAX:KL_SUB_MAX_D,subs=(_v5.subs||[]).slice(0,subMax),subHid=(_v5.subs||[]).slice(subMax);_v5._subMax=subMax;
+  const subMax=_nar?KL_SUB_MAX:KL_SUB_MAX_D,_low=fs&&window.innerHeight<500,subs=(_v5.subs||[]).slice(0,_low?1:subMax),subHid=(_v5.subs||[]).slice(subMax);_v5._subMax=subMax;
   /* 2026-12-03：可縮放／拖曳／選區間。_v5.zn＝畫面上幾根（null＝預設 60，窄螢幕 40），_v5.zend＝從最新往回捲了幾根。
      指標用全部 K 棒算一次後快取（同一檔、同一週期不重算），拖曳時只重畫看得到的部分 */
   const _lb=all.length?all[all.length-1]:{};
@@ -9753,16 +9779,16 @@ function v5Chart(){
   /* 2026-12-24 K1：指標改由 35c 的 KLI 依個人參數計算（預設參數下與 v5Calc 逐根一致），每個「指標＋參數」各自快取 */
   if(!_v5._calc||_v5._calc.k!==ck)_v5._calc={k:ck,X:{}};
   const XS=(k,P)=>v5KlX(all,k,P),defN=_nar?40:66;
-  const N=Math.max(Math.min(10,all.length),Math.min(_v5.zn||defN,all.length));
-  _v5.zend=Math.max(0,Math.min(all.length-N,_v5.zend||0));
-  /* 一目均衡表的先行帶往未來推 dp 根：看最新一段時，在最新一根右邊留 dp 個空位畫雲帶（NS＝畫面格數＝K 棒＋未來空位） */
-  const card=box.closest('.o-card'),fs=!!_v5._fs;if(card)card.classList.toggle('kl-fs',fs);
-  const fut=ovs.includes('ichi')&&!_v5.zend?klP('ichi')[3]:0,NS=N+fut;
-  const off=all.length-N-_v5.zend,bars=all.slice(off,off+N),sl=a=>a.slice(off,off+NS);
+  const n0=Math.max(Math.min(10,all.length),Math.min(_v5.zn||defN,all.length));
+  /* 12/27：畫面固定 NS 格＝n0 根＋右邊留白 mg 格；zend＝往回捲幾格（0＝最新一根右邊剛好留 mg 格，負數＝再往右拖出空白）。
+     格數固定，拖曳時每根寬度不變；空白處不推算未來日期。一目的先行帶就畫在這塊空白裡 */
+  const mg=v5Mg(n0),NS=n0+mg;_v5.zend=v5ZCl(n0,_v5.zend||0,all.length);_v5._defN=defN;
+  const off=all.length-n0-_v5.zend,bars=all.slice(off,off+NS),N=bars.length,sl=a=>a.slice(off,off+NS);
   const W=Math.max(300,Math.round(_cw)),PX=_nar?W-58:W-64,cx=i=>i*PX/NS+PX/NS/2,bw=Math.max(NS>300?0.8:2,PX/NS*0.6);
   const _mas=(_v5.mas&&_v5.mas.length?_v5.mas:KlPrefs.DEF.mas).slice().sort((a,b)=>a-b);
   const _mc=klMaCols(_mas);
   /* 疊圖線：[名稱, 可見段數值, 顏色, 虛線, 細線]；只算有開的疊圖 */
+  const vis=id=>!(vo.x&&vo.x[id]),ovsV=ovs.filter(k=>klB(k)==='ma'||vis(k));
   const ovRaw=k=>{const b=klB(k),p=KL_PRM[b]?klP(k):null,r=b==='ma'?null:XS(k);switch(b){
     case 'sar':return [['SAR',sl(r),'var(--t2)']];
     case 'ma':return _mas.map((n,j)=>['MA'+n,sl(XS('ma',[n])),_mc[j]]);
@@ -9774,19 +9800,21 @@ function v5Chart(){
     case 'env':return [['ENV上',sl(r.u),'var(--kl-c6)'],['ENV中',sl(r.m),'var(--kl-c6)',1],['ENV下',sl(r.d),'var(--kl-c6)']];}return klOv2(b,p,r,sl);};
   /* 套用個人的顏色與粗細；第 2、3 組在名稱後面帶參數，圖例才分得出是哪一組。通道的上下緣算同一條線 */
   const ovSet=k=>{const b=klB(k),tag=klN(k)>1&&b!=='ema'?`(${klP(k).join(',')})`:'';
-    return ovRaw(k).map(([n,a,c,dash,thin,fl],j)=>{const st=b==='ma'?klSt('ma'+_mas[j],0):klSt(k,['boll','dc','kc','env'].includes(b)?(j===1?1:0):j);return [n+tag,a,st.c||c,dash,thin,st.w,fl];});};
+    return ovRaw(k).map(([n,a,c,dash,thin,fl],j)=>{const st=b==='ma'?klSt('ma'+_mas[j],0):klSt(k,['boll','dc','kc','env'].includes(b)?(j===1?1:0):j);return [n+tag,a,st.c||c,dash,thin,st.w,fl,b==='ma'?'ma'+_mas[j]:k];});};
   /* 多個疊圖同時畫：線型（均線、EMA、布林、通道、一目）與點狀（SAR）分開；圖例依序列出全部 */
-  const ovl=ovs.filter(k=>klB(k)!=='sar').flatMap(ovSet),sarL=ovs.filter(k=>klB(k)==='sar').flatMap(ovSet),legL=ovl.concat(sarL);
+  const _on=k=>ovSet(k).filter(o=>vis(o[7])),ovl=ovsV.filter(k=>klB(k)!=='sar').flatMap(_on),sarL=ovsV.filter(k=>klB(k)==='sar').flatMap(_on),legL=ovl.concat(sarL);
   const cmpD=v5CmpNow(bars);   /* 疊加比較（35e） */
   const volMain=!subs.includes('vol');   /* 下方已有成交量窗格時，主圖底部不再重複畫淡色量柱 */
   const sr=((_v5.d||{}).indicators||{}).support_resistance||{},sg=(_v5.d||{}).active_signal;
   const lv=per==='d'&&!_v5.rp?[[sr.nearest_resistance,'壓','var(--chart-up)'],[sr.nearest_support,'撐','var(--ok)'],[sg&&sg.stop_loss,'損','var(--chart-down)']].filter(x=>x[0]!=null&&isFinite(x[0])):[];
   const db=(vo.t==='ha'?klvX('ha',()=>KLV.ha(all)):all).slice(off,off+N),lnT=['line','area','base'].includes(vo.t);
   const vals=[...(lnT?bars.map(x=>x.c):[...bars.map(x=>x.h),...bars.map(x=>x.l),...(vo.t==='ha'?db.flatMap(x=>[x.h,x.l]):[])]),...legL.filter(o=>o[6]!=='r').flatMap(o=>o[1].filter(v=>v!=null)),...(cmpD.a||[]).filter(v=>v!=null)];
-  const lo0=Math.min(...vals),hi0=Math.max(...vals),pad=(hi0-lo0)*.05||1;let lo=Math.max(lo0-pad,lo0>0?lo0*0.5:lo0-pad),hi=hi0+pad;
+  const lo0=Math.min(...vals),hi0=Math.max(...vals),pad=(hi0-lo0)*.05||1;
+  /* 主圖高度 MH（手機 300、桌機依視窗 360～560，可拖曳調整；全螢幕時把剩下的高度都給主圖），YB＝主圖底部座標 */
+  const PH=_low?56:vo.s||(_nar?64:92),ST=PH+26,_ex=50+(volMain?42:0)+subs.length*ST,MH=fs?v5FsH(box,_ex,_low?140:240):vo.m?(_nar?Math.min(420,vo.m):vo.m):_nar?300:Math.max(360,Math.min(560,window.innerHeight-440)),YB=12+MH;
+  /* 圖例疊在圖內左上角：上方多留它的高度，K 棒不會被字蓋住 */
+  const _lh=_low?30:_nar?66:56;let lo=Math.max(lo0-pad,lo0>0?lo0*0.5:lo0-pad),hi=hi0+Math.max(pad,(hi0-lo0)*_lh/Math.max(120,MH-_lh));
   /* 對數座標：長區間（例如 5 年）漲幅大時，用比例看比較不失真；價格須為正 */
-  /* 主圖高度 MH（手機 240、桌機 340，可拖曳調整；全螢幕時把剩下的高度都給主圖），YB＝主圖底部座標 */
-  const PH=vo.s||92,ST=PH+26,MH=fs?v5FsH(box,subs.length*ST):_nar?Math.min(360,vo.m||240):vo.m||340,YB=12+MH;
   const _lg=!!_v5.log&&lo>0,ys=_v5.ys;
   /* 手動縮放價格軸（拖曳右側價格軸）：以自動範圍的中心為準放大縮小，再加上下平移 */
   if(ys){const a=_lg?Math.log(lo):lo,b=_lg?Math.log(hi):hi,c=(a+b)/2+ys.o*(b-a),h=(b-a)/2*ys.s;lo=_lg?Math.exp(c-h):c-h;hi=_lg?Math.exp(c+h):c+h;}
@@ -9803,10 +9831,10 @@ function v5Chart(){
   const TT=KLV.tt(bars,cx,_nar?52:64,16,PX-14);
   const bg=`<path d="${G.map(([v])=>`M0 ${v.toFixed(1)}H${PX}`).join(' ')}${TT.filter(t=>t.w>2).map(t=>`M${cx(t.i).toFixed(1)} 12V${YB}`).join(' ')}" class="gl"/>`,mk=klvMarks(all,bars,off,vo,{cx,y,PX,YB,bw});
   let svg=mk.back,axS='',volS='';   /* svg＝主圖範圍內（超出範圍會裁掉）；axS＝價格軸標籤；volS＝主圖下方的淡色量柱 */
-  ovs.filter(k=>klB(k)==='boll').forEach(k=>{const r=XS(k);svg+=klBand(sl(r.u),sl(r.d),cx,y,klSt(k,0).c||'var(--kl-bb)',.08);});
+  ovsV.filter(k=>klB(k)==='boll').forEach(k=>{const r=XS(k);svg+=klBand(sl(r.u),sl(r.d),cx,y,klSt(k,0).c||'var(--kl-bb)',.08);});
   /* 通道底色（唐奇安、肯特納）與一目雲帶（先行帶 A 在上＝上漲色、B 在上＝下跌色，半透明） */
-  [['dc','var(--kl-c4)'],['kc','var(--kl-c5)']].forEach(([k,col])=>{ovs.filter(id=>klB(id)===k).forEach(id=>{const r=XS(id);svg+=klBand(sl(r.u),sl(r.d),cx,y,klSt(id,0).c||col,.06);});});
-  if(ovs.includes('ichi')){const r=XS('ichi');svg+=klCloud(sl(r.a),sl(r.b),cx,y);}
+  [['dc','var(--kl-c4)'],['kc','var(--kl-c5)']].forEach(([k,col])=>{ovsV.filter(id=>klB(id)===k).forEach(id=>{const r=XS(id);svg+=klBand(sl(r.u),sl(r.d),cx,y,klSt(id,0).c||col,.06);});});
+  if(ovsV.includes('ichi')){const r=XS('ichi');svg+=klCloud(sl(r.a),sl(r.b),cx,y);}
   /* 最新價橫線：價格軸上標出最新收盤（顏色依與前一根比漲跌，TradingView 式）；和壓力／支撐／停損一起排，不互相重疊 */
   const _lc=all[all.length-1].c,_pc=all.length>1?all[all.length-2].c:null;
   const lv2=[...lv.map(([v,t,c])=>[v,t,c,v5F(v,v>=100?0:1),'5 4']),[_lc,'',_pc==null||_lc===_pc?'var(--t2)':_lc>_pc?'var(--chart-up)':'var(--chart-down)',pB?v5SP((_lc/pB-1)*100,1):v5F(_lc,_lc>=1000?0:_lc>=100?1:2),'2 3']];
@@ -9901,27 +9929,39 @@ function v5Chart(){
     else if(sub==='pb'){const a=sl(XS('pb')),v=nn(a),lo1=Math.min(0,...v),hi1=Math.max(1,...v),f=x=>s1-4-(x-lo1)/(hi1-lo1)*(sh-8);sb=guide(f(1),'1')+guide(f(0),'0')+ln(a,f,'var(--ink)');sname=`布林 %B (${pj})`;sleg=[['%B',a,'var(--ink)',F2]];}
     else if(sub==='bbw'){const a=sl(XS('bbw')),v=nn(a),lo1=Math.min(...v),hi1=Math.max(...v),rg=(hi1-lo1)||1,f=x=>s1-4-(x-lo1)/rg*(sh-8);sb=v.length?ln(a,f,'var(--ink)'):'';sname=`布林帶寬 BBW (${pj})`;sleg=[['BBW',a,'var(--ink)',v=>v5FP(v)]];}
     else if(sub!=='vol')({sb,sname,sleg}=klPane2(sub,{XS,sl,s0,s1,mid,sh,ln,barsAt,guide,zc,f100,nn,p,pj,bars,PX})||{sb,sname,sleg});   /* 第二批副圖在 35g */
-    else{const vv=bars.map(x=>x.v),mv=sl(XS('mv5')),f=v=>s1-v/vmax*(sh-4);sb=bars.map((x,i)=>`<rect x="${(cx(i)-bw/2).toFixed(1)}" y="${f(x.v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(s1-f(x.v)).toFixed(1)}" style="fill:${x.c>=x.o?'var(--chart-up)':'var(--chart-down)'};opacity:.75"/>`).join('')+ln(mv,f,'var(--acc)');sname='成交量（張）';sleg=[['量',vv,'var(--chart-up)',F0],['MV5',mv,'var(--acc)',F0]];}
+    else{const vv=bars.map(x=>x.v),mv=sl(XS('mv5')),f=v=>s1-v/vmax*(sh-4);sb=bars.map((x,i)=>`<rect x="${(cx(i)-bw/2).toFixed(1)}" y="${f(x.v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(s1-f(x.v)).toFixed(1)}" style="fill:${x.c>=x.o?'var(--chart-up)':'var(--chart-down)'};opacity:.75"/>`).join('')+ln(mv,f,'var(--acc)');sname='成交量（張）';sleg=[['量',vv,i=>bars[i]&&bars[i].c<bars[i].o?'var(--chart-down)':'var(--chart-up)',F0],['MV5',mv,'var(--acc)',F0]];}
     sleg.forEach(x=>{if(lc.has(x[1]))x[2]=lc.get(x[1]);});
     return {sb,sname,sleg};};
   /* 版面：主圖價格 12–252；主圖量柱 270–314（副圖有成交量時不畫，副圖往上提）；每個副圖＝標題列 20＋圖 92＋間隔 6 */
   const D0=volMain?YB+66:YB+24,panes=subs.map((k,j)=>{const yd=D0+j*ST,s0=yd+20,s1=s0+PH;return Object.assign({k,yd,s0,s1},pane(k,s0,s1));});
   const yB=panes.length?panes[panes.length-1].s1:D0-6,yDate=yB+16,Ht=yB+20;
-  const paneLegAt=(P,i)=>`<tspan style="fill:var(--ink);font-weight:500">${v5E(P.sname)}</tspan>`+P.sleg.map(([n,a,c,fm])=>`<tspan dx="10" style="fill:var(--t3)">${v5E(n)} </tspan><tspan style="fill:${c};font-weight:500">${a[i]==null?'—':v5E(fm(a[i]))}</tspan>`).join('');
+  const paneLegAt=(P,i)=>`<tspan style="fill:var(--ink);font-weight:500">${v5E(P.sname)}</tspan>`+P.sleg.map(([n,a,c,fm])=>`<tspan dx="10" style="fill:var(--t3)">${v5E(n)} </tspan><tspan style="fill:${typeof c==='function'?c(i):c};font-weight:500">${a[i]==null?'—':v5E(fm(a[i]))}</tspan>`).join('');
   panes.forEach((P,j)=>{svg+=`<path d="M0 ${P.yd}H${PX}" style="stroke:var(--line2)" class="nv"/><text id="v5-sl${j}" x="4" y="${P.yd+14}">${paneLegAt(P,N-1)}</text>`+P.sb;});
   const _yr=bars.length&&bars[0].d.slice(0,4)!==bars[bars.length-1].d.slice(0,4);   // 跨年就帶年份，避免 01/05 分不出是哪一年
   /* 12/27：時間軸標在年、季、月、週的起點（KLV.tt），不再平均切割 */
   svg+=TT.map(t=>`<text data-kx="${cx(t.i).toFixed(1)}" x="${cx(t.i).toFixed(1)}" y="${yDate}" text-anchor="middle"${t.w===5?' class="kl-yr"':''}>${KLV.tl(bars[t.i].d,t.w,per)}</text>`).join('');
   // 圖例：預設顯示畫面最右一根；十字線移動時改顯示游標那一根（開高低收、漲跌、各指標同一天）
   const dlab=d=>per==='q'?`${d.slice(0,4)} Q${Math.ceil(+d.slice(5,7)/3)}`:per==='m'?d.slice(0,7).replace('-','/'):(N>130||_yr?d.replace(/-/g,'/'):d.slice(5).replace('-','/'));
-  const legAt=i=>legL.filter(o=>!(o[6]==='r'&&o[0]!=='樞紐')&&!(o[0].startsWith('超級趨勢')&&o[1][i]==null)).map(([n,a,c])=>`<span><i style="background:${c}"></i>${n} <b>${v5F(a[i])}</b></span>`).join('')+cmpD.leg(i)+mk.leg(i);
+  /* 12/27：圖例就是控制台：每一組一顆按鈕，點了可以隱藏、調整、移除；隱藏的留灰色名稱。均線後面的箭頭＝比前一根高或低 */
+  const lgs=ovs.flatMap(k=>klB(k)==='ma'?_mas.map(n=>['ma'+n,'MA'+n]):[[k,((KL_OVS.find(x=>x[0]===klB(k))||[])[1]||k)+(klN(k)>1?`(${klP(k).join(',')})`:'')]]);
+  const legAt=i=>{const mx=(_nar||_low)&&!_v5._lgAll&&lgs.length>3?3:lgs.length,up=(id,a)=>{if(!/^ma\d/.test(id)||a[i]==null)return '';const p=XS('ma',[+id.slice(2)])[off+i-1];return p==null||p===a[i]?'':`<em class="${a[i]>p?'up':'down'}">${a[i]>p?'▲':'▼'}</em>`;};
+    return lgs.slice(0,mx).map(([id,nm])=>{const L=legL.filter(o=>o[7]===id&&!(o[6]==='r'&&o[0]!=='樞紐')&&!(o[0].startsWith('超級趨勢')&&o[1][i]==null)),off_=!vis(id);
+      return `<button type="button" class="kl-lg${off_?' off':''}" data-l="${id}" onclick="klLgMenu(this)" aria-haspopup="menu" title="${off_?'已隱藏，點一下可以打開':'隱藏、調整、移除'}">${off_||!L.length?nm:L.map(([n,a,c])=>`<span><i style="background:${c}"></i>${n} <b>${v5F(a[i])}</b>${up(id,a)}</span>`).join('')}</button>`;}).join('')
+      +(mx<lgs.length?`<button type="button" class="kl-lg" onclick="_v5._lgAll=1;v5Chart()" aria-label="顯示全部圖例">＋${lgs.length-mx}</button>`:_nar&&_v5._lgAll&&lgs.length>3?`<button type="button" class="kl-lg" onclick="_v5._lgAll=0;v5Chart()">收合</button>`:'')
+      +`<button type="button" class="kl-lg kl-lga" onclick="v5KliOpen()" aria-label="新增指標" title="新增指標">＋</button>`+cmpD.leg(i)+mk.leg(i);};
   const slegAt=i=>{panes.forEach((P,j)=>{const el=document.getElementById('v5-sl'+j);if(el)el.innerHTML=paneLegAt(P,i);});return '';};
-  const ib=i=>{const x=bars[i],pv=off+i>0?all[off+i-1].c:null,ch=pv!=null?x.c-pv:null,cc=ch==null||ch===0?'':ch>0?'up':'down';
-    return `<span>${v5E(dlab(x.d))}</span><span>開 <b>${v5F(x.o)}</b></span><span>高 <b class="up">${v5F(x.h)}</b></span><span>低 <b class="down">${v5F(x.l)}</b></span><span>收 <b>${v5F(x.c)}</b></span>${ch==null?'':`<span>漲跌 <b class="${cc}">${v5S(ch,2)}（${v5SP(ch/pv*100,2)}）</b></span>`}<span>量 <b>${v5F(x.v,0)}</b> 張</span>`;};
+  const _wd=d=>per==='d'?' 週'+'日一二三四五六'[new Date(d+'T00:00:00Z').getUTCDay()]:'';
+  const ib=(i,all_)=>{const x=bars[i],pv=off+i>0?all[off+i-1].c:null,ch=pv!=null?x.c-pv:null,cc=ch==null||ch===0?'':ch>0?'up':'down',hc=v=>pv==null||v===pv?'':v>pv?'up':'down';   /* 高低和前一根收盤比，不是固定一紅一綠 */
+    if(_nar&&!all_)return `<span>收 <b>${v5F(x.c)}</b></span>${ch==null?'':`<span><b class="${cc}">${v5S(ch,2)}（${v5SP(ch/pv*100,2)}）</b></span>`}<span>量 <b>${v5F(x.v,0)}</b> 張</span>`;
+    return `<span>${v5E(dlab(x.d))}</span><span>開 <b>${v5F(x.o)}</b></span><span>高 <b class="${hc(x.h)}">${v5F(x.h)}</b></span><span>低 <b class="${hc(x.l)}">${v5F(x.l)}</b></span><span>收 <b>${v5F(x.c)}</b></span>${ch==null?'':`<span><b class="${cc}">${v5S(ch,2)}（${v5SP(ch/pv*100,2)}）</b></span>`}${volMain||subs.some(k=>klB(k)==='vol')?'':`<span>量 <b>${v5F(x.v,0)}</b> 張</span>`}`;};   /* 下面已經有成交量圖就不重複印 */
   const unit={d:'個交易日',w:'週',m:'個月',q:'季'}[per],pn={d:'日 K',w:'週 K',m:'月 K',q:'季 K'}[per];
-  const plab=`${pn} · ${_v5.zend?`${bars[0].d.replace(/-/g,'/')}–${bars[N-1].d.replace(/-/g,'/')}（${N} ${unit}）`:`近 ${N} ${unit}`} · 還原價${_lg?' · 對數座標':''}`;
-  const mt=document.getElementById('v5-chart-mt');if(mt)mt.textContent=plab;
-  _v5._N=N;_v5._tot=all.length;
+  /* 副標題固定短字，拖曳時不會換行把圖往下推；日期範圍改放圖的下方 */
+  const plab=`${pn} · 還原價${_lg?' · 對數座標':''}`,drng=`${bars[0].d.replace(/-/g,'/')}–${bars[N-1].d.replace(/-/g,'/')}，${N} ${unit}`;
+  const mt=document.getElementById('v5-chart-mt'),h2=card&&card.querySelector('.o-ch h2'),inf0=(_v5.d||{}).info||{},_ra=all[all.length-1],_rb=all[all.length-2],inf=_v5.rp?{name:inf0.name,code:inf0.code,quote_date:_ra.d,close:_ra.c,change_pct:_rb&&_rb.c>0?(_ra.c/_rb.c-1)*100:null}:inf0;   /* 回放時標題也只用那一天為止的資料 */
+  if(mt)mt.textContent=fs?`${_v5.rp?'回放到 ':''}${String(inf.quote_date||'').replace(/-/g,'/')||'—'} · ${plab}`:plab;
+  /* 全螢幕看不到頁首：標題改成是哪一檔、現在多少 */
+  if(h2)h2.innerHTML=fs?`${v5E(inf.name||'—')} <small>${v5E(inf.code||'')}</small> <b>${v5F(inf.close)}</b> <small class="${v5C(inf.change_pct)}">${v5SP(inf.change_pct,2)}</small>`:'技術線圖';
+  _v5._N=n0;_v5._tot=all.length;
   const RG={d:[[22,'1月'],[66,'3月'],[130,'半年'],[250,'1年'],[750,'3年'],[0,'全部']],w:[[26,'半年'],[52,'1年'],[156,'3年'],[0,'全部']],m:[[24,'2年'],[60,'5年'],[0,'全部']],q:[[0,'全部']]}[per].filter(([n])=>!n||n<all.length);
   const rgCur=_v5.zn==null?defN:_v5.zn>=all.length?0:_v5.zn;
   const btn=(on,lab,fn,ti,dis)=>`<button type="button" class="${on?'on':''}" onclick="${fn}"${ti?` title="${ti}" aria-label="${ti}"`:''}${dis?' disabled':''}>${lab}</button>`;
@@ -9929,112 +9969,132 @@ function v5Chart(){
   /* 12/27 站主：「不要讓人家看得太眼花繚亂，有需要再去新增」→ 上面一列只留週期、圖形、指標、畫線、設定；
      區間和縮放放在圖的下面；回放、比較、範本、跳到日期收進「設定」；副圖的調整與移除放在各副圖標題右邊。 */
   const kliBtn=`<div class="r-tl"><button type="button" class="kli-open" onclick="v5KliOpen()" aria-haspopup="dialog" title="加入技術指標，調整參數">指標</button><button type="button" class="kl-drb${_dr.open?' on':''}" aria-pressed="${_dr.open}" onclick="v5DrOpen()" title="在圖上畫趨勢線、水平線等">畫線</button><button type="button" onclick="klvOpen()" aria-haspopup="dialog" title="價格軸、圖上標示、比較、回放、範本">設定</button><button type="button" class="kl-fsb${fs?' on':''}" aria-pressed="${fs}" onclick="v5Fs()" aria-label="${fs?'離開全螢幕':'全螢幕'}" title="${fs?'離開全螢幕':'全螢幕'}">${fs?'離開':`<svg class="kl-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`}</button></div>`;
-  const zoom=`<div class="r-tl">${btn(0,'－','v5Zoom(1.5)','拉遠（多看幾根）',N>=all.length)}${btn(0,'＋','v5Zoom(1/1.5)','拉近（少看幾根）',N<=10)}${_v5.zend?btn(0,'回到最新','v5Latest()','回到最新一根'):''}${ys?btn(0,'自動','klvAuto()','價格軸恢復自動範圍'):''}</div>`;
+  const zoom=`<div class="r-tl">${btn(0,'－','v5Zoom(1.5)','拉遠（多看幾根）',n0>=all.length)}${btn(0,'＋','v5Zoom(1/1.5)','拉近（少看幾根）',n0<=10)}</div>`;
   /* 2026-12-24 P0-1：選到的區間按鈕直接印該區間的漲跌（同一份還原價，最新一根對 n 根之前；「全部」對第一根）。
      算不出（缺價、基準為 0）就不印，不補值。 */
   const _rgRet=n=>{const L=all.length,a=all[L-1]&&all[L-1].c,b0=n?all[L-1-n]:all[0],b=b0&&b0.c;
     return (a!=null&&b!=null&&isFinite(a)&&isFinite(b)&&b>0&&L>1)?(a/b-1)*100:null;};
   const _rgLab=(n,t)=>{const r=_rgRet(n);return r==null?t:`${t}<span class="rg-r ${v5C(r)}">${v5SP(r,1)}</span>`;};
   const ctl=v5Tl('per',KL_PER,per)+(_nar?'':sel('圖形','圖形種類',"klvSet('t',this.value)",KL_TYPES,vo.t))+kliBtn;
-  const foot=`<div class="r-tl" role="group" aria-label="顯示區間" title="區間漲跌用還原價計算，含除權息">${RG.map(([n,t])=>btn(rgCur===n,rgCur===n&&!_nar?_rgLab(n,t):t,`v5Rng(${n})`)).join('')}</div>${zoom}`,ftEl=document.getElementById('v5-foot');if(ftEl)ftEl.innerHTML=foot;
+  const foot=`<div class="r-tl" role="group" aria-label="顯示區間" title="區間漲跌用還原價計算，含除權息">${RG.map(([n,t])=>btn(rgCur===n,rgCur===n&&!_nar?_rgLab(n,t):t,`v5Rng(${n})`)).join('')}</div>${_nar?'':`<span class="kl-dr">${v5E(drng)}</span>`}${zoom}`,ftEl=document.getElementById('v5-foot');if(ftEl)ftEl.innerHTML=foot;
   document.querySelectorAll('.v5-ctl').forEach(c=>c.innerHTML=ctl);
-  const more=N<all.length,hint=more?(_nar?'左右滑動平移・兩指縮放・點一下看數值':'拖曳平移・雙擊回預設・Ctrl／⌘＋滾輪縮放・拖曳右側價格軸可以拉高或壓扁'):'';
-  const top=`<span id="v5-ibx" style="display:contents">${ib(N-1)}</span><i class="kl-br"></i><span id="v5-ovl" style="display:contents">${legAt(N-1)}</span>`,bot=hint;
+  const more=n0<all.length,hint=_nar?'左右滑動平移・兩指縮放・點一下或長按看數值，長按後左右拖可以一根一根看':'拖曳平移・Ctrl／⌘＋滾輪縮放・Shift＋滾輪左右移動・拖曳價格軸或日期列可以拉長壓扁・雙擊回預設';
+  const top=`<span id="v5-ibx" style="display:contents">${ib(N-1)}</span><i class="kl-br"></i><span id="v5-ovl" style="display:contents">${legAt(N-1)}</span>`,bot=hint,fl=`${_v5.zend>mg||_v5.zend<0?`<button type="button" class="kl-fl kl-now" style="top:${YB-44}px;right:${W-PX+8}px" onclick="v5Latest()">回到最新 ›</button>`:''}${ys?`<button type="button" class="kl-fl kl-au" style="top:${YB-34}px" onclick="klvAuto()" title="價格軸恢復自動範圍">自動</button>`:''}`;
   /* 圖上記號和操作方式的說明放在「設定」最下面，圖上不再重複印 */
   _v5._note=[evn?'▲▼ 訊號日 · ◆ 結案日（點一下看定義）':'',dvSvg?`息／權＝除息／除權日（近 ${dvN} 次股利紀錄）`:'',subHid.length?`${subHid.map(k=>(KL_SUBS.find(x=>x[0]===klB(k))||[])[1]||k).join('、')} 只在桌機顯示`:'',hint].filter(Boolean);
   const pf=v=>v5F(v,hi>1000?0:hi>100?1:2);
-  _v5._r={MH,PH,axf:pB?v=>v5SP((v/pB-1)*100,2):pf,N,NS,W,PX,cx,ib,legAt,slegAt,dlab,bars,yinv,pf,more,tot:all.length,all,off,yd,Ht,YB,panes:panes.map(P=>[P.s0,P.s1])};
+  _v5._r={MH,PH,axf:pB?v=>v5SP((v/pB-1)*100,2):pf,N,n0,mg,NS,wd:_wd,W,PX,cx,ib,legAt,slegAt,dlab,bars,yinv,pf,more,tot:all.length,all,off,yd,Ht,YB,panes:panes.map(P=>[P.s0,P.s1])};
   /* 2026-12-03（參考 TradingView 的操作）：圖已存在且寬度沒變時，只換圖形內容；操作層（滑鼠／觸控／鍵盤）保留，
      拖曳與兩指縮放途中不會因為重畫而中斷，也不必每次重掛監聽 */
   /* 分隔條：主圖下緣調主圖高度、副圖下緣調副圖高度。滑鼠整條都能拖，觸控只有中間的握把，不擋頁面捲動 */
   const hds=[...(fs?[]:[[0,panes.length?panes[0].yd:yB+2]]),...panes.map((P,j)=>[j+1,j+1<panes.length?panes[j+1].yd:P.s1+2])].map(([j,yy])=>`<rect data-j="${j}" data-y="${yy}" x="0" y="${yy-4}" width="${PX}" height="8" class="kl-hd"/><rect x="${(PX/2-16).toFixed(1)}" y="${yy-1.5}" width="32" height="3" rx="1.5" class="kl-hg"/><rect data-j="${j}" data-y="${yy}" data-t="1" x="${(PX/2-36).toFixed(1)}" y="${yy-10}" width="72" height="20" class="kl-hd kl-ht"/>`).join('');
   /* 副圖標題右邊：調整、移除 */
   const pBtn=(x,yy,fn,lab,d)=>`<g role="button" tabindex="0" class="kl-pb" aria-label="${lab}" onclick="${fn}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();${fn}}"><title>${lab}</title><rect x="${x-13}" y="${yy-2}" width="27" height="25"/><path d="${d}" transform="translate(${x-6} ${yy+4})"/></g>`;
-  const hdx=hds+panes.map((P,j)=>{const n=(KL_SUBS.find(x=>x[0]===klB(P.k))||[])[1]||'';return pBtn(PX+16,P.yd,`v5KliOpen('${P.k}')`,`調整 ${n}`,'M0 3H6M9 3H12M0 9H3M6 9H12M7.5 1.3V4.7M4.5 7.3V10.7')+pBtn(PX+43,P.yd,`v5SubDel(${j})`,`移除 ${n}`,'M2 2 10 10M10 2 2 10');}).join('');
+  const hdx=hds+panes.map((P,j)=>{const n=(KL_SUBS.find(x=>x[0]===klB(P.k))||[])[1]||'';return `<g role="button" tabindex="0" class="kl-pt" data-j="${j}" aria-label="換掉 ${n}" onclick="klSubMenu(this,${j})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();klSubMenu(this,${j})}"><title>點一下換成別的指標</title><rect x="0" y="${P.yd-1}" width="${Math.min(PX-20,Math.round([...P.sname].reduce((a,ch)=>a+(/[\u3000-\u9fff]/.test(ch)?11:6.6),18)))}" height="24" rx="4"/></g>`+pBtn(PX+16,P.yd,`v5KliOpen('${P.k}')`,`調整 ${n}`,'M0 3H6M9 3H12M0 9H3M6 9H12M7.5 1.3V4.7M4.5 7.3V10.7')+pBtn(PX+43,P.yd,`v5SubDel(${j})`,`移除 ${n}`,'M2 2 10 10M10 2 2 10');}).join('');
   let sv=box.querySelector('svg.r-kx');
   if(sv&&+sv.dataset.w===W&&+sv.dataset.h===Ht){
     document.getElementById('v5-g').innerHTML=svg;document.getElementById('v5-hds').innerHTML=hdx;document.getElementById('v5-drcr').setAttribute('height',YB-12);document.getElementById('v5-axh').setAttribute('height',YB);document.getElementById('v5-ov').innerHTML=evSvg+dvSvg;
-    document.getElementById('v5-top').innerHTML=top;document.getElementById('v5-bot').innerHTML=bot;
+    document.getElementById('v5-top').innerHTML=top;document.getElementById('v5-fl').innerHTML=fl;document.getElementById('v5-bot').innerHTML=bot;
     sv.setAttribute('aria-label',`${(_v5.d.info||{}).name||''} K 線圖`);
   }else{
-    box.innerHTML=`<div class="r-ib" id="v5-top">${top}</div>
-    <svg class="r-kx" data-w="${W}" data-h="${Ht}" viewBox="0 0 ${W} ${Ht}" style="height:${Ht}px" preserveAspectRatio="none" role="img" tabindex="0" aria-label="${v5E((_v5.d.info||{}).name)} K 線圖" aria-describedby="v5-bot"><g id="v5-g">${svg}</g><rect x="0" y="0" width="${PX}" height="${Ht-10}" fill="transparent" id="v5-hit"/><g id="v5-ov">${evSvg}${dvSvg}</g><clipPath id="v5-drc"><rect id="v5-drcr" x="0" y="12" width="${PX}" height="${YB-12}"/></clipPath><g id="v5-dr" clip-path="url(#v5-drc)"><g id="v5-drs"></g><g id="v5-drh"></g></g><rect id="v5-axh" x="${PX}" y="0" width="${W-PX}" height="${YB}" class="kl-ax"><title>上下拖曳可以拉高或壓扁，雙擊恢復自動</title></rect><g id="v5-hds">${hdx}</g><path id="v5-hdl" d="" class="nv kl-hl2"/>
+    box.innerHTML=`<div class="kl-w"><div class="r-ib" id="v5-top" style="max-width:${PX-8}px">${top}</div>
+    <svg class="r-kx" data-w="${W}" data-h="${Ht}" viewBox="0 0 ${W} ${Ht}" style="height:${Ht}px" preserveAspectRatio="none" role="group" tabindex="0" aria-label="${v5E((_v5.d.info||{}).name)} K 線圖" aria-describedby="v5-bot"><g id="v5-g">${svg}</g><rect x="0" y="0" width="${PX}" height="${Ht-10}" fill="transparent" id="v5-hit"/><g id="v5-ov">${evSvg}${dvSvg}</g><clipPath id="v5-drc"><rect id="v5-drcr" x="0" y="12" width="${PX}" height="${YB-12}"/></clipPath><g id="v5-dr" clip-path="url(#v5-drc)"><g id="v5-drs"></g><g id="v5-drh"></g></g><rect id="v5-axh" x="${PX}" y="0" width="${W-PX}" height="${YB}" class="kl-ax"><title>上下拖曳可以拉高或壓扁，雙擊恢復自動</title></rect><rect id="v5-tax" x="0" y="${Ht-22}" width="${PX}" height="22" class="kl-tax"><title>左右拖曳可以拉長或壓縮時間，雙擊恢復預設</title></rect><g id="v5-hds">${hdx}</g><path id="v5-hdl" d="" class="nv kl-hl2"/>
       <g id="v5-xh" style="pointer-events:none"><path id="v5-cross" d="" style="stroke:var(--t3);stroke-dasharray:3 3" class="nv"/><path id="v5-crossh" d="" style="stroke:var(--t3);stroke-dasharray:3 3" class="nv"/>
       <g id="v5-xp" visibility="hidden"><rect x="${W-58}" y="0" width="56" height="16" rx="3" style="fill:var(--ink)"/><text x="${W-30}" y="11.5" text-anchor="middle" class="kt" style="fill:var(--s1)"></text></g>
-      <g id="v5-xd" visibility="hidden"><rect x="0" y="${Ht-14}" width="70" height="14" rx="3" style="fill:var(--ink)"/><text x="0" y="${Ht-3.5}" text-anchor="middle" class="kd" style="fill:var(--s1)"></text></g></g></svg>
+      <g id="v5-xd" visibility="hidden"><rect x="0" y="${Ht-14}" width="70" height="14" rx="3" style="fill:var(--ink)"/><text x="0" y="${Ht-3.5}" text-anchor="middle" class="kd" style="fill:var(--s1)"></text></g></g></svg><div id="v5-fl">${fl}</div></div>
     <div id="v5-bot">${bot}</div>`;
     sv=box.querySelector('svg.r-kx');v5KlBind(sv,box);v5DrBind(sv);klvBind(sv);
   }
-  sv.querySelector('#v5-hit').style.cursor=more?'grab':'crosshair';
+  sv.querySelector('#v5-hit').style.cursor='crosshair';
   v5XHide();v5DrDraw();klvRpBar();
-  _v5._vw={per,zn:_v5.zn,a:bars[0].d,b:_v5.zend?bars[N-1].d:null};
+  _v5._vw={per,zn:_v5.zn,a:bars[0].d,b:_v5.zend>mg?bars[N-1].d:null};
 }
 /* 十字線：直線＋橫線，價格軸浮出價格、時間軸浮出日期，圖例同步顯示那一根（TradingView 式）；只改幾個屬性，不重畫整張圖 */
 function v5XAt(sv,cxp,cyp){const R=_v5._r;if(!R)return;const r=sv.getBoundingClientRect();if(!r.width)return;
-  const px=(cxp-r.left)/r.width*R.W,py=(cyp-r.top)/r.height*R.Ht,i=Math.max(0,Math.min(R.N-1,Math.floor(px/(R.PX/(R.NS||R.N))))),x=R.cx(i);
+  const px=(cxp-r.left)/r.width*R.W,py=(cyp-r.top)/r.height*R.Ht,i0=Math.floor(px/(R.PX/R.NS)),i=Math.max(0,Math.min(R.N-1,i0)),bl=i0>=R.N,x=R.cx(bl?Math.min(R.NS-1,i0):i);   /* bl＝游標在最新一根右邊的空白：只顯示價格，不推算日期 */
   const g=id=>document.getElementById(id);g('v5-cross').setAttribute('d',`M${x.toFixed(1)} 12V${R.Ht-20}`);
   const inP=py>=12&&py<=R.YB,inS=R.panes.some(([a,b])=>py>=a&&py<=b);g('v5-crossh').setAttribute('d',inP||inS?`M0 ${py.toFixed(1)}H${R.PX}`:'');
   const xp=g('v5-xp');if(inP){xp.setAttribute('visibility','visible');xp.firstChild.setAttribute('y',(py-8).toFixed(1));const t=xp.lastChild;t.setAttribute('y',(py+3.5).toFixed(1));t.textContent=R.axf(R.yinv(py));if(t.textContent.length*6.3>52)t.setAttribute('textLength','52');else t.removeAttribute('textLength');}else xp.setAttribute('visibility','hidden');
   /* 十字線的價格、日期標籤出現時，附近的最新價／壓力／支撐標籤和刻度先藏起來，絕不兩個價格疊在一起 */
   sv.querySelectorAll('#v5-g [data-ky]').forEach(el=>{el.style.visibility=inP&&Math.abs(+el.dataset.ky-py)<17?'hidden':'';});
   const dx0=Math.max(35,Math.min(R.PX-35,x));sv.querySelectorAll('#v5-g [data-kx]').forEach(el=>{el.style.visibility=Math.abs(+el.dataset.kx-dx0)<68?'hidden':'';});
-  const xd=g('v5-xd'),dx=dx0;xd.setAttribute('visibility','visible');xd.firstChild.setAttribute('x',(dx-35).toFixed(1));const dt=xd.lastChild;dt.setAttribute('x',dx.toFixed(1));dt.textContent=R.dlab(R.bars[i].d);
-  if(R._hi!==i){R._hi=i;g('v5-ibx').innerHTML=R.ib(i);g('v5-ovl').innerHTML=R.legAt(i);R.slegAt(i);}}
+  const xd=g('v5-xd'),dx=dx0;xd.setAttribute('visibility',bl?'hidden':'visible');xd.firstChild.setAttribute('x',(dx-35).toFixed(1));const dt=xd.lastChild;dt.setAttribute('x',dx.toFixed(1));dt.textContent=R.dlab(R.bars[i].d)+(R.dlab(R.bars[i].d).length<6?R.wd(R.bars[i].d):'');
+  if(R._hi!==i){R._hi=i;g('v5-ibx').innerHTML=R.ib(i,1);g('v5-ovl').innerHTML=R.legAt(i);R.slegAt(i);}}
 function v5XHide(){const R=_v5._r,g=id=>document.getElementById(id);if(!g('v5-cross'))return;
   document.querySelectorAll('#v5-g [data-ky],#v5-g [data-kx]').forEach(el=>{el.style.visibility='';});g('v5-cross').setAttribute('d','');g('v5-crossh').setAttribute('d','');
   g('v5-xp').setAttribute('visibility','hidden');g('v5-xd').setAttribute('visibility','hidden');
-  if(R&&R._hi!=null&&R._hi!==R.N-1){g('v5-ibx').innerHTML=R.ib(R.N-1);g('v5-ovl').innerHTML=R.legAt(R.N-1);R.slegAt(R.N-1);}if(R)R._hi=null;}
+  if(R&&R._hi!=null){g('v5-ibx').innerHTML=R.ib(R.N-1);g('v5-ovl').innerHTML=R.legAt(R.N-1);R.slegAt(R.N-1);}if(R)R._hi=null;}
 /* 操作層只在建立圖表時掛一次；每次都從 _v5._r 讀目前畫面的根數與座標，不會用到舊的值 */
 function v5KlBind(sv,box){
   const hit=sv.querySelector('#v5-hit');let raf=0;const redraw=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;v5Chart();});};
-  const setZ=nz=>{const R=_v5._r;nz=Math.max(0,Math.min(R.tot-R.N,nz));if(nz!==(_v5.zend||0)){_v5.zend=nz;redraw();}};
+  const setZ=nz=>{const R=_v5._r;nz=v5ZCl(R.n0,nz,R.tot);if(nz!==(_v5.zend||0)){_v5.zend=nz;redraw();}};
   /* 手機點一下後，瀏覽器會補送模擬的滑鼠事件；觸控後 800ms 內的滑鼠事件一律略過，免得十字線剛出現就被當成拖曳收掉 */
   const fromTouch=()=>Date.now()-(_v5._lt||0)<800;
   hit.addEventListener('mousemove',e=>{if(!_v5._drag&&!fromTouch())v5XAt(sv,e.clientX,e.clientY);});
   hit.addEventListener('mouseleave',()=>{if(!_v5._drag&&!fromTouch())v5XHide();});
   hit.addEventListener('dblclick',()=>{if(fromTouch())return;_v5.zn=null;_v5.zend=0;_v5.ys=null;v5Chart();});
   /* 滑鼠拖曳平移：只在按住時於 document 上監聽，放開即移除；下一幀合併重畫一次 */
-  hit.addEventListener('mousedown',e=>{const R=_v5._r;if(e.button!==0||(!R.more&&!_v5.ys)||fromTouch())return;e.preventDefault();v5XHide();
+  hit.addEventListener('mousedown',e=>{const R=_v5._r;if(e.button!==0||fromTouch())return;e.preventDefault();sv.focus({preventScroll:true});v5XHide();
     const r=sv.getBoundingClientRect(),ppb=r.width*(R.PX/R.W)/(R.NS||R.N),st={x:e.clientX,y:e.clientY,z:_v5.zend||0,o:(_v5.ys||{o:0}).o};_v5._drag=true;hit.style.cursor='grabbing';
     /* 手動縮放價格軸時，拖曳也能上下移動 */
     const onMv=ev=>{if(_v5.ys){_v5.ys={s:_v5.ys.s,o:st.o+(ev.clientY-st.y)/R.MH*_v5.ys.s};redraw();}setZ(st.z+Math.round((ev.clientX-st.x)/ppb));};
-    const onUp=()=>{_v5._drag=false;hit.style.cursor=_v5._r.more?'grab':'crosshair';document.removeEventListener('mousemove',onMv);document.removeEventListener('mouseup',onUp);};
+    const onUp=()=>{_v5._drag=false;hit.style.cursor='crosshair';document.removeEventListener('mousemove',onMv);document.removeEventListener('mouseup',onUp);};
     document.addEventListener('mousemove',onMv);document.addEventListener('mouseup',onUp);});
-  /* 觸控：左右滑＝平移、兩指＝縮放、點一下＝十字線；上下滑交給瀏覽器捲動頁面（CSS touch-action:pan-y） */
-  let T=null;const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
-  hit.addEventListener('touchstart',e=>{const R=_v5._r;_v5._lt=Date.now();if(e.touches.length===2){T={m:'pinch',d0:dist(e.touches)||1,n0:R.N};}
-    else if(e.touches.length===1){const t=e.touches[0];T={m:null,x0:t.clientX,y0:t.clientY,z0:_v5.zend||0,ppb:sv.getBoundingClientRect().width*(R.PX/R.W)/(R.NS||R.N)};}},{passive:true});
+  /* 觸控：左右滑＝平移、兩指＝縮放（兩指中間那一根不動）、點一下＝叫出或收起十字線、長按後拖曳＝一根一根看數值；
+     上下滑交給瀏覽器捲動頁面（CSS touch-action:pan-y） */
+  let T=null;const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY),mid=t=>v5Fr(sv,(t[0].clientX+t[1].clientX)/2),
+    off_=()=>{if(T)clearTimeout(T.lp);},shown=()=>!!sv.querySelector('#v5-cross').getAttribute('d');
+  hit.addEventListener('touchstart',e=>{const R=_v5._r;_v5._lt=Date.now();off_();if(e.touches.length===2){const f=mid(e.touches);v5XHide();T={m:'pinch',d0:dist(e.touches)||1,n0:R.n0,A:R.off+f*R.NS};}
+    else if(e.touches.length===1){const t=e.touches[0],q=T={m:null,x0:t.clientX,y0:t.clientY,z0:_v5.zend||0,ppb:sv.getBoundingClientRect().width*(R.PX/R.W)/R.NS};
+      q.lp=setTimeout(()=>{if(T!==q||q.m)return;q.m='x';v5XAt(sv,q.x0,q.y0);try{if(navigator.vibrate)navigator.vibrate(10);}catch(x){}},350);}},{passive:true});
   hit.addEventListener('touchmove',e=>{if(!T)return;const R=_v5._r;
-    if(T.m==='pinch'&&e.touches.length===2){e.preventDefault();const n=Math.max(10,Math.min(R.tot,Math.round(T.n0*T.d0/(dist(e.touches)||1))));if(n!==R.N){_v5.zn=n;_v5.zend=Math.max(0,Math.min(R.tot-n,_v5.zend||0));redraw();}return;}
+    if(T.m==='pinch'&&e.touches.length===2){e.preventDefault();const n=Math.max(10,Math.min(R.tot,Math.round(T.n0*T.d0/(dist(e.touches)||1)))),z=v5ZAt(n,T.A,mid(e.touches),R.tot);if(n!==R.n0||z!==_v5.zend){_v5.zn=n;_v5.zend=z;redraw();}return;}
     if(e.touches.length!==1)return;const t=e.touches[0],dx=t.clientX-T.x0,dy=t.clientY-T.y0;
-    if(!T.m){if(Math.abs(dx)>8&&Math.abs(dx)>Math.abs(dy))T.m=R.more?'pan':'x';else if(Math.abs(dy)>8)T.m='scroll';}
+    if(!T.m){if(Math.abs(dx)>8&&Math.abs(dx)>Math.abs(dy))T.m='pan';else if(Math.abs(dy)>8)T.m='scroll';if(T.m)off_();}
     if(T.m==='pan'){e.preventDefault();v5XHide();setZ(T.z0+Math.round(dx/T.ppb));}else if(T.m==='x'){e.preventDefault();v5XAt(sv,t.clientX,t.clientY);}},{passive:false});
-  hit.addEventListener('touchend',e=>{_v5._lt=Date.now();if(T&&!T.m&&e.changedTouches.length){const t=e.changedTouches[0];v5XAt(sv,t.clientX,t.clientY);}if(!e.touches.length)T=null;},{passive:true});
+  hit.addEventListener('touchend',e=>{_v5._lt=Date.now();off_();if(T&&!T.m&&e.changedTouches.length){const t=e.changedTouches[0];if(shown())v5XHide();else v5XAt(sv,t.clientX,t.clientY);}if(!e.touches.length)T=null;
+    else if(T&&T.m==='pinch'&&e.touches.length===1){const t=e.touches[0],R=_v5._r;T={m:'pan',x0:t.clientX,y0:t.clientY,z0:_v5.zend||0,ppb:sv.getBoundingClientRect().width*(R.PX/R.W)/R.NS};}},{passive:true});   /* 兩指放開一指：剩下那指接著平移 */
+  hit.addEventListener('touchcancel',()=>{off_();_v5._lt=Date.now();if(T&&T.m==='x')v5XHide();T=null;},{passive:true});
+  hit.addEventListener('contextmenu',e=>{if(fromTouch()||T)e.preventDefault();});
+  /* 拖曳日期列＝拉長或壓縮時間，往右拉近、往左拉遠；雙擊回預設。觸控只在全螢幕開放，一般畫面留給頁面捲動 */
+  const tx=sv.querySelector('#v5-tax');let X=null;
+  tx.addEventListener('pointerdown',e=>{if(e.button>0||(e.pointerType==='touch'&&!_v5._fs))return;e.preventDefault();X={x:e.clientX,n:_v5._r.n0};try{tx.setPointerCapture(e.pointerId);}catch(x){}});
+  tx.addEventListener('pointermove',e=>{if(X)v5Zoom(X.n*Math.exp((X.x-e.clientX)*.005)/_v5._r.n0);});
+  ['pointerup','pointercancel'].forEach(k=>tx.addEventListener(k,()=>{X=null;}));tx.addEventListener('dblclick',()=>{_v5.zn=null;_v5.zend=0;v5Chart();});
   /* 鍵盤（圖表取得焦點時）：← → 移一根、＋／－ 縮放、End 回最新、Esc 收起十字線 */
   sv.addEventListener('keydown',e=>{const k=e.key;
     if(k==='ArrowLeft'){setZ((_v5.zend||0)+1);}else if(k==='ArrowRight'){setZ((_v5.zend||0)-1);}
     else if(k==='+'||k==='='){v5Zoom(1/1.25);}else if(k==='-'||k==='_'){v5Zoom(1.25);}
     else if(k==='End'){v5Latest();}else if(k==='Escape'){if(_v5._fs)v5Fs(false);else v5XHide();}else return;e.preventDefault();});
-  /* Ctrl／⌘＋滾輪（含觸控板捏合）縮放；一般滾輪照常捲動頁面，不攔截 */
-  if(!box._klw){box._klw=1;let acc=1,wr=0;box.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();
-    acc*=Math.exp(Math.max(-60,Math.min(60,e.deltaY*(e.deltaMode?33:1)))*0.004);
-    if(!wr)wr=requestAnimationFrame(()=>{wr=0;const R=_v5._r;if(R&&Math.round(R.N*acc)!==R.N){v5Zoom(acc);acc=1;}});},{passive:false});}
+  /* Ctrl／⌘＋滾輪（含觸控板捏合）以游標那一根為準縮放；左右滑或 Shift＋滾輪＝左右移動。
+     一般滾輪照常捲動頁面，不攔截；全螢幕沒有頁面可捲，滾輪直接縮放、最新一根不動 */
+  if(!box._klw){box._klw=1;let acc=1,wr=0,px=0,K=null;box.addEventListener('wheel',e=>{const m=e.ctrlKey||e.metaKey,hz=!m&&(e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY)),R=_v5._r;
+    if(!R||(!m&&!hz&&!_v5._fs))return;const s=box.querySelector('svg.r-kx');if(!s||!s.contains(e.target))return;e.preventDefault();v5XHide();const u=e.deltaMode?33:1;
+    if(hz){px+=(e.deltaX||e.deltaY)*u;const w=R.PX/R.NS,k=Math.trunc(px/w);if(k){px-=k*w;const z=v5ZCl(R.n0,(_v5.zend||0)-k,R.tot);if(z!==_v5.zend){_v5.zend=z;K=null;v5Chart();}}return;}
+    acc*=Math.exp(Math.max(-60,Math.min(60,e.deltaY*u))*0.004);const f=m?v5Fr(s,e.clientX):null;
+    if(f!=null&&(!K||K.z!==_v5.zend||Math.abs(K.f-f)>.004||Date.now()-K.t>600))K={f,A:R.off+f*R.NS};if(K)K.t=Date.now();   /* 同一次縮放一直用同一個參考點，四捨五入不會累積成漂移 */
+    if(!wr)wr=requestAnimationFrame(()=>{wr=0;const q=_v5._r;if(q&&Math.round(q.n0*acc)!==q.n0){if(f==null)v5Zoom(acc);else if(K){v5Zoom(acc,f,K.A);K.z=_v5.zend;}acc=1;}});},{passive:false});}
 }
 /* 2026-12-26 K 線第 1 階段：全螢幕（整張技術線圖卡鋪滿視窗，不用瀏覽器全螢幕，iPhone 也能用）。
    主圖吃掉扣除控制列、圖例與副圖後剩下的高度，最少 240；Esc、按鈕、上一頁或切到別頁都會離開 */
-function v5FsH(box,n){const c=box.closest('.o-card'),h=c&&c.querySelector('.o-ch'),used=(h?h.offsetHeight:120)+((document.getElementById('v5-top')||{}).offsetHeight||48)+24+26+n+76+((document.getElementById('v5-drbar')||{}).offsetHeight||0);
-  return Math.max(240,Math.round(window.innerHeight-used));}
-function v5Fs(on){const v=on==null?!_v5._fs:!!on;if(v===!!_v5._fs)return;_v5._fs=v;document.body.classList.toggle('kl-fson',v);v5Chart();if(v)v5Chart();
+function v5FsH(box,ex,mn){const c=box.closest('.o-card'),cs=c?getComputedStyle(c):null;
+  /* 卡片裡圖以外的高度＝標題、工具列等區塊的高度＋圖的內距（圖的區塊會被撐滿，不能量它現在的高度）；手機的工具列固定在底部，已算在卡片的下內距 */
+  const bs=getComputedStyle(box),used=c?[...c.children].reduce((a,x)=>a+(x===box?(parseFloat(bs.paddingTop)||0)+(parseFloat(bs.paddingBottom)||0)+16:x.id==='kl-menu'?0:x.offsetHeight),0)+(parseFloat(cs.paddingTop)||0)+(parseFloat(cs.paddingBottom)||0):160;
+  return Math.max(mn,Math.round(window.innerHeight-used-ex));}
+function v5Fs(on){const v=on==null?!_v5._fs:!!on;if(v===!!_v5._fs)return;_v5._fs=v;document.body.classList.toggle('kl-fson',v);v5Chart();v5Chart();
   const b=document.querySelector('.v5-ctl .kl-fsb');if(b)b.focus({preventScroll:true});if(!v){const c=document.getElementById('v5-chart');if(c)c.closest('.o-card').scrollIntoView({block:'start'});}}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&_v5._fs&&!document.getElementById('kli-dlg'))v5Fs(false);});
 window.addEventListener('popstate',()=>{if(_v5._fs)v5Fs(false);});
 window.addEventListener('resize',()=>{clearTimeout(_v5._fst);if(_v5._fs)_v5._fst=setTimeout(()=>{if(_v5._fs)v5Chart();},120);});
 function v5Latest(){if(!_v5.zend)return;_v5.zend=0;v5Chart();}
 function v5Rng(n){_v5.zn=n||1e9;_v5.zend=0;v5Chart();}
-function v5Zoom(f){const tot=_v5._tot||0,cur=_v5._N||60;if(!tot)return;const n=Math.max(10,Math.min(tot,Math.round(cur*f)));if(n===cur)return;
-  /* 以畫面右緣為錨點縮放：拉遠時若已到最舊，自動往新的方向補 */
-  _v5.zn=n;_v5.zend=Math.max(0,Math.min(tot-n,_v5.zend||0));v5Chart();}
-function v5Pan(dir){const tot=_v5._tot||0,n=_v5._N||60,step=Math.max(1,Math.round(n/3));_v5.zend=Math.max(0,Math.min(tot-n,(_v5.zend||0)+dir*step));v5Chart();}
+/* 游標在圖上的位置（0＝左緣、1＝價格軸） */
+function v5Fr(sv,cx){const r=sv.getBoundingClientRect(),R=_v5._r;return Math.max(0,Math.min(1,(cx-r.left)/r.width*R.W/R.PX));}
+/* fr、A＝要固定不動的位置和那一根；沒給時：看得到最新一根就固定最新，否則固定畫面中間 */
+function v5Zoom(f,fr,A){const tot=_v5._tot||0,cur=_v5._N||60,z=_v5.zend||0;if(!tot)return;const n=Math.max(10,Math.min(tot,Math.round(cur*f)));if(n===cur)return;
+  const R=_v5._r,at=fr==null?.5:fr;
+  _v5.zend=fr==null&&z<=R.mg?v5ZCl(n,Math.round(z*n/cur),tot):v5ZAt(n,A==null?R.off+at*R.NS:A,at,tot);_v5.zn=n;v5Chart();}
+function v5Pan(dir){const tot=_v5._tot||0,n=_v5._N||60,step=Math.max(1,Math.round(n/3));_v5.zend=v5ZCl(n,(_v5.zend||0)+dir*step,tot);v5Chart();}
 function v5Log(){_v5.log=!_v5.log;v5KlSave();v5Chart();}
 // 三大法人逐日買賣超：證交所 T86（僅上市，歷史常有缺日）與 FinMind（上市櫃、連續）依日期合併，同日以 T86 為準；單位皆為張
 function v5StfTag(){const st=v5Inst().streak||{},t=(k,n)=>{const f=st[k];return f&&Math.abs(f)>=3?`<span class="o-tag">${n}連${f>0?'買':'賣'} ${Math.abs(f)} 日</span>`:'';};return t('foreign','外資')+t('trust','投信');}   // 外資、投信共用合併明細
@@ -10184,7 +10244,7 @@ function v5Draw(){
   const el=document.getElementById('v5-body');if(!el)return;
   const t=_v5.tab;
   document.querySelectorAll('#v5-tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
-  const chart=`<section class="o-card o-c8"><div class="o-ch kl-ch" style="align-items:flex-start"><div><h2>技術線圖</h2><span class="o-mt" id="v5-chart-mt"></span></div><div class="v5-ctl r-ctl"></div></div><div class="o-cb" id="v5-chart"></div><div class="r-ctl kl-ft" id="v5-foot"></div></section>`;
+  const chart=`<section class="o-card ${_v5.tab==='tech'?'o-c12':'o-c8'}"><div class="o-ch kl-ch" style="align-items:flex-start"><div><h2>技術線圖</h2><span class="o-mt" id="v5-chart-mt"></span></div><div class="v5-ctl r-ctl"></div></div><div class="o-cb" id="v5-chart"></div><div class="r-ctl kl-ft" id="v5-foot"></div></section>`;
   const html={ov:v5TabOv,tech:v5TabTech,chip:v5TabChip,fin:v5TabFin,co:v5TabCo}[t]();
   /* 2026-12-02（第三方審查／Codex 根因 7）：FinMind 資料晚到會改變評分；頁首與評分卡用同一次計算，避免 36 vs 53 */
   try{const hs=document.getElementById('v5-hd-score'),sc2=v5Score();if(hs){const ok=!!(sc2&&sc2.tot!=null);hs.hidden=!ok;hs.innerHTML=ok?v5HdScore(sc2):'';}}catch(e){}
@@ -11035,7 +11095,7 @@ function v5KliApply(k){const row=document.querySelector(`#kli-dlg [data-k="${k}"
 function v5KliReset(k){_kli.err={};_kli.msg='已恢復預設';if(k==='ma')v5KliMa(KlPrefs.DEF.mas.slice());else{const p=Object.assign({},_v5.prm||{});delete p[k];_v5.prm=p;v5KlSave();v5Chart();}
   v5KliList();v5KliRefocus(k,'.kli-ok');}
 /* 均線週期：寫進設定第 1 段（設定頁的均線按鈕讀同一份） */
-function v5KliMa(v){const m=[...new Set(v)].sort((a,b)=>a-b).slice(0,KL_MA_MAX);_v5.mas=m;const p=KlPrefs.get();p.mas=m.slice();KlPrefs.set(p);v5Chart();}
+function v5KliMa(v){const m=[...new Set(v)].sort((a,b)=>a-b).slice(0,KL_MA_MAX);_v5.mas=m;const p=KlPrefs.get();p.mas=m.slice();if(_v5.vo&&_v5.vo.x){v5VoFix(_v5.vo.x,m,_v5.ovs||[]);p.vo=Object.assign({},_v5.vo);}KlPrefs.set(p);v5Chart();}
 /* 通道底色：上下緣都有值的那幾根圍成一塊；X＝根序→座標、Y＝價格→座標 */
 function klBand(u,d,X,Y,col,op){const ix=u.map((v,i)=>KLI.ok(v)&&KLI.ok(d[i])?i:-1).filter(i=>i>=0);if(ix.length<2)return '';
   return `<path d="${ix.map((i,j)=>(j?'L':'M')+X(i).toFixed(1)+','+Y(u[i]).toFixed(1)).join(' ')} ${ix.slice().reverse().map(i=>'L'+X(i).toFixed(1)+','+Y(d[i]).toFixed(1)).join(' ')} Z" style="fill:${col};opacity:${op}"/>`;}
@@ -11189,17 +11249,19 @@ function v5DrBar(){const box=document.getElementById('v5-chart'),st=drSt();if(!b
 function v5DrBind(sv){const g=sv.querySelector('#v5-dr');let dn=null;
   const at=(e,lift)=>{const R=_v5._r,r=sv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*R.W,y=Math.max(12,Math.min(R.YB,(e.clientY-r.top)/r.height*R.Ht-(lift||0))),w=R.PX/(R.NS||R.N),i=Math.max(0,Math.min(R.N-1,Math.floor(x/w))),b=R.bars[i];
     const s=_dr.mag?DR.snap(b,y,R.yd,e.pointerType==='touch'?20:12):null,v=s==null?DR.rp(R.yinv(y)):+s.toFixed(4);
-    return {a:[b.d,v],i:R.off+i,x,y,cx:r.left+R.cx(i)/R.W*r.width,cy:r.top+R.yd(v)/R.Ht*r.height};};
+    return {a:[b.d,v],i:R.off+i,bl:Math.floor(x/w)>=R.N,x,y,cx:r.left+R.cx(i)/R.W*r.width,cy:r.top+R.yd(v)/R.Ht*r.height};};
+  /* 最新一根右邊的空白沒有日期，不能放點：不偷偷貼到最後一根 */
+  const noBl=()=>{try{toast('這裡還沒有日期，請點在 K 棒的範圍內');}catch(e){}};
   const far=e=>Math.hypot(e.clientX-dn.x,e.clientY-dn.y)>8,lift=e=>e.pointerType==='touch'&&dn&&dn.mv?44:0;
   /* 觸控放開後瀏覽器會補送滑鼠點擊，這時畫面可能已經捲動，會誤觸到別的按鈕：一開始就擋掉 */
   g.addEventListener('touchstart',e=>{if(e.cancelable)e.preventDefault();},{passive:false});
   g.addEventListener('pointerdown',e=>{if(e.button>0)return;const el=e.target,d=el.dataset||{};if(d.new==null&&d.i==null)return;
     if(dn){dn=null;_dr.cur=null;_dr.drag=null;v5DrDraw();return;}   /* 第二根手指：取消這次操作 */
     e.preventDefault();_v5._lt=Date.now();dn={x:e.clientX,y:e.clientY,id:e.pointerId,mv:false,t:d.new!=null?'new':'ed'};try{g.setPointerCapture(e.pointerId);}catch(x){}
-    if(dn.t==='new'){dn.a=at(e);_dr.cur=dn.a.a;v5DrDraw(1);v5XAt(sv,dn.a.cx,dn.a.cy);return;}
+    if(dn.t==='new'){dn.a=at(e);if(dn.a.bl){dn=null;_dr.cur=null;v5DrDraw(1);noBl();return;}_dr.cur=dn.a.a;v5DrDraw(1);v5XAt(sv,dn.a.cx,dn.a.cy);return;}
     const st=drSt();dn.i=+d.i;dn.k=d.k==null?null:+d.k;dn.a=at(e);dn.o=st.items[dn.i];});
   g.addEventListener('pointermove',e=>{
-    if(!dn){if(_dr.tool&&e.pointerType!=='touch'){const p=at(e);_dr.cur=p.a;v5DrDraw(1);v5XAt(sv,p.cx,p.cy);}return;}
+    if(!dn){if(_dr.tool&&e.pointerType!=='touch'){const p=at(e);_dr.cur=p.bl?null:p.a;v5DrDraw(1);v5XAt(sv,p.bl?e.clientX:p.cx,p.cy);}return;}
     if(e.pointerId!==dn.id)return;e.preventDefault();if(!dn.mv&&!far(e))return;dn.mv=true;const p=at(e,lift(e)),R=_v5._r;
     if(dn.t==='new'){_dr.cur=p.a;v5DrDraw(1);v5XAt(sv,p.cx,p.cy);return;}
     const st=drSt();let q;
@@ -11210,7 +11272,7 @@ function v5DrBind(sv){const g=sv.querySelector('#v5-dr');let dn=null;
     const it=drBase(Object.assign({},dn.o,{p:q}));
     _dr.sel=dn.i;_dr.drag={items:st.items.map((o,i)=>i===dn.i?it:o)};v5DrDraw(1);});
   const up=e=>{if(!dn||e.pointerId!==dn.id)return;const o=dn,st=drSt();_v5._lt=Date.now();
-    if(o.t==='new'){const p=at(e,lift(e));dn=null;if(e.pointerType!=='touch'&&o.mv&&!_dr.tmp.length&&DR_N[_dr.tool]>1)drPut(o.a.a);   /* 滑鼠：按住拉到第二點再放開也可以 */
+    if(o.t==='new'){const p=at(e,lift(e));dn=null;if(p.bl){_dr.cur=null;v5DrDraw();v5XHide();noBl();return;}if(e.pointerType!=='touch'&&o.mv&&!_dr.tmp.length&&DR_N[_dr.tool]>1)drPut(o.a.a);   /* 滑鼠：按住拉到第二點再放開也可以 */
       if(_dr.tool)drPut(p.a);if(e.pointerType==='touch')v5XHide();return;}
     dn=null;const dr=_dr.drag;_dr.drag=null;if(dr){drChange(st,dr.items);v5XHide();}else{_dr.sel=o.i;v5DrDraw();}};
   g.addEventListener('pointerup',up);
@@ -11226,10 +11288,18 @@ document.addEventListener('keydown',e=>{if(!_dr.open||!document.getElementById('
   e.preventDefault();e.stopImmediatePropagation();},true);
 /* 2026-12-26 K 線第 3 階段：疊加比較、圖表範本、換股換週期保留所選日期 */
 /* 換週期或換股票：沿用原本看的區間與右緣日期。用「全部」或預設根數時照舊；新的那檔沒有那天的資料，就落在離它最近的一端 */
-function v5Keep(){const w=_v5._vw;_v5.zn=null;_v5.zend=0;if(!w)return;const all=v5Bars(_v5.per),L=all.length-1;if(L<9)return;
+function v5Keep(){const w=_v5._vw,pv=_v5._pv||(_v5._pv={});_v5.zn=null;_v5.zend=0;if(!w)return;const all=v5Bars(_v5.per),L=all.length-1;if(L<9)return;
   const pos=d=>{const i=DR.idx(all,d);return i>=0?i:d>all[L].d?L:0;},e=w.b?pos(w.b):L;
-  if(w.zn!=null)_v5.zn=w.per===_v5.per||w.zn>=1e8?w.zn:Math.max(10,e-pos(w.a)+1);
-  _v5.zend=Math.max(0,L-e);}
+  /* 12/27：換到較長的週期至少看 40 根（3 個月換成月 K 只有 3 根，看不出走勢）；換回來時恢復原本的根數 */
+  if(w.per!==_v5.per)pv[w.per]={zn:w.zn,b:w.b};const p=pv[_v5.per],bk=w.per!==_v5.per&&p&&!p.b&&!w.b;
+  if(bk)_v5.zn=p.zn;else if(w.zn!=null)_v5.zn=w.per===_v5.per||w.zn>=1e8?w.zn:Math.min(L+1,Math.max(40,e-pos(w.a)+1));
+  if(w.b){const n=Math.min(L+1,_v5.zn||_v5._defN||66);_v5.zend=v5ZCl(n,L-e+v5Mg(n),L+1);}}
+/* 畫面位置：n 根＋右邊留白 mg 格。留白是根數的 6%，看一目均衡表時至少留先行帶那幾格 */
+function v5Mg(n){const x=(_v5.ovs||[]).includes('ichi')&&!(_v5.vo&&_v5.vo.x&&_v5.vo.x.ichi)?klP('ichi')[3]:0;return Math.max(2,Math.round(n*.06),x);}
+/* 往回最多到最舊一根；往右最多拖到半個畫面空白 */
+function v5ZCl(n,z,tot){const mg=v5Mg(n);return Math.max(Math.min(0,mg-Math.floor((n+mg)/2)),Math.min(tot-n,z));}
+/* 讓第 A 格留在畫面的 fr 位置（0～1）時，要往回捲幾格 */
+function v5ZAt(n,A,fr,tot){return v5ZCl(n,Math.round(tot-n-(A-fr*(n+v5Mg(n)))),tot);}
 /* ── 疊加比較：另一檔股票或加權指數，換算成「從畫面上第一個共同日期起，漲跌幅相同時本檔會在的價位」，直接畫在主圖。
    只用兩邊同一天都有的收盤；沒有的日子留空，不補值。 */
 const _cmpS={};
@@ -11386,12 +11456,12 @@ function klvOpen(){_kli.ret=document.activeElement;let dlg=document.getElementBy
 /* ── 跳到日期：把那一天放在畫面中間 ── */
 function klvGoto(d){if(!/^\d{4}-\d{2}-\d{2}$/.test(d||''))return;const all=v5Bars(_v5.per),L=all.length-1;if(L<9)return;let i=DR.idx(all,d);
   if(i<0){const old=d<all[0].d;i=old?0:L;toast(old?`資料從 ${all[0].d.replace(/-/g,'/')} 開始`:`最新一根是 ${all[L].d.replace(/-/g,'/')}`);}
-  const n=_v5._N||60;_v5.zn=_v5.zn==null?n:_v5.zn;_v5.zend=Math.max(0,Math.min(L+1-n,L-Math.min(L,i+Math.floor(n/2))));v5Chart();}
+  const n=_v5._N||60;_v5.zn=_v5.zn==null?n:_v5.zn;_v5.zend=Math.max(0,v5ZAt(n,i+.5,.5,L+1));v5Chart();}
 /* ── 回放：只用到某一天為止的日 K 重算整張圖（週、月、季也由那天以前的日 K 合成，不會看到之後的資料） ── */
 function klvFull(per){const r=_v5.rp;_v5.rp=null;try{return v5Bars(per);}finally{_v5.rp=r;}}
 function klvRpStop(){if(_v5.rp)clearInterval(_v5.rp.tm);}
 function klvRpOn(){if(_v5.rp){klvRpOff();return;}const a=v5Bars(_v5.per),n=_v5._N||60;if(a.length<60){toast('資料不夠長，沒辦法回放');return;}
-  const i=Math.max(30,a.length-1-(_v5.zend||0)-Math.floor(n/2));_v5.rp={d:a[i].d,sp:900};_v5.zend=0;v5Chart();}
+  const i=Math.max(30,_v5._r?Math.min(a.length-1,_v5._r.off+Math.floor(_v5._r.NS/2)):a.length-1-Math.floor(n/2));_v5.rp={d:a[i].d,sp:900};_v5.zend=0;v5Chart();}
 function klvRpOff(){klvRpStop();_v5.rp=null;_v5.zend=0;v5Chart();}
 function klvRpStep(k){const r=_v5.rp;if(!r)return false;const a=klvFull(_v5.per);let i=a.findIndex(x=>x.d>=r.d);if(i<0)i=a.length-1;i=Math.max(20,Math.min(a.length-1,i+k));const end=i>=a.length-1;r.d=a[i].d;if(end&&r.tm){klvRpStop();r.tm=0;}_v5.zend=0;v5Chart();return !end;}
 function klvRpPlay(){const r=_v5.rp;if(!r)return;if(r.tm){klvRpStop();r.tm=0;v5Chart();return;}if(!klvRpStep(1))return;
@@ -11414,6 +11484,28 @@ function klvBind(sv){const ax=sv.querySelector('#v5-axh'),hd=sv.querySelector('#
   hd.addEventListener('pointermove',e=>{if(!g)return;const R=_v5._r;let d=e.clientY-g.y;d=g.j?Math.max(g.j*(60-R.PH),Math.min(g.j*(240-R.PH),d)):Math.max(160-R.MH,Math.min(900-R.MH,d));g.dy=d;ln().setAttribute('d',`M0 ${g.y0+d}H${R.W}`);});
   ['pointerup','pointercancel'].forEach(t=>hd.addEventListener(t,()=>{if(!g)return;const R=_v5._r,q=g;g=null;ln().setAttribute('d','');if(t==='pointercancel'||Math.abs(q.dy)<2)return;
     klvSet(q.j?'s':'m',Math.round(q.j?R.PH+q.dy/q.j:R.MH+q.dy));}));}
+/* ── 12/27 就地小選單：點圖例＝隱藏、調整、移除；點副圖名稱＝換成別的指標 ── */
+function klMenuX(back){const m=document.getElementById('kl-menu');if(!m)return;const r=m._ret;document.removeEventListener('pointerdown',m._out,true);m.remove();
+  if(back&&r){const f=document.querySelector(r);if(f)f.focus({preventScroll:true});}}
+/* 選完會重畫，按鈕是新的：重新找到它，沒了（移除）就交給「＋」；開了設定視窗就不搶焦點 */
+function klBack(ret){if(document.getElementById('kli-dlg'))return;const f=document.querySelector(ret)||document.querySelector('#v5-ovl .kl-lga')||document.querySelector('svg.r-kx');if(f)f.focus({preventScroll:true});}
+function klMenu(an,lab,items,ret){klMenuX();const m=document.createElement('div');m.id='kl-menu';m.className='kl-menu';m.setAttribute('role','menu');m.setAttribute('aria-label',lab);m._ret=ret;
+  m.innerHTML=items.map(([t,on],i)=>`<button type="button" role="menuitem${on==null?'':'radio'}" data-i="${i}"${on==null?'':` aria-checked="${on}"`} class="${on?'on':''}">${v5E(t)}</button>`).join('');
+  /* 放在全螢幕卡片裡才不會被蓋住；位置跟著被點的東西，超出畫面就往回收 */
+  (an.closest('.o-card')||document.body).appendChild(m);const r=an.getBoundingClientRect(),h=m.offsetHeight,w=m.offsetWidth;
+  m.style.left=Math.max(8,Math.min(window.innerWidth-w-8,r.left))+'px';m.style.top=(r.bottom+4+h<=window.innerHeight-8?r.bottom+4:Math.max(8,r.top-4-h))+'px';
+  const bs=[...m.querySelectorAll('button')];bs.forEach((b,i)=>b.onclick=()=>{klMenuX();items[i][2]();klBack(ret);});
+  m.addEventListener('keydown',e=>{const i=bs.indexOf(document.activeElement),go=j=>{e.preventDefault();e.stopPropagation();bs[(j+bs.length)%bs.length].focus();};
+    if(e.key==='ArrowDown')go(i+1);else if(e.key==='ArrowUp')go(i-1);else if(e.key==='Home')go(0);else if(e.key==='End')go(-1);else if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();e.stopPropagation();klMenuX(true);}});
+  m._out=e=>{if(!m.contains(e.target))klMenuX();};document.addEventListener('pointerdown',m._out,true);
+  (bs.find(b=>b.classList.contains('on'))||bs[0]).focus({preventScroll:true});}
+/* 隱藏＝指標留著、線先不畫；存進會員自己的圖表設定 */
+function klVis(id){const x=Object.assign({},(_v5.vo||{}).x);if(x[id])delete x[id];else x[id]=1;_v5.vo=Object.assign({},_v5.vo,{x});v5KlSave();v5Chart();}
+function klLgMenu(b){const id=b.dataset.l,ma=+(/^ma(\d+)$/.exec(id)||[])[1]||0,k=ma?'ma':id,cur=_v5.mas&&_v5.mas.length?_v5.mas:KlPrefs.DEF.mas,off=!!((_v5.vo||{}).x||{})[id];
+  klMenu(b,b.textContent,[[off?'顯示':'隱藏',null,()=>klVis(id)],['調整參數與顏色',null,()=>v5KliOpen(k)],
+    ['移除',null,()=>{if(ma&&cur.length>1)v5KliMa(cur.filter(n=>n!==ma));else v5OvToggle(k);v5KlSave();}]],`#v5-ovl [data-l="${id}"]`);}
+function klSubMenu(g,j){const s=_v5.subs||[],now=klB(s[j]||'');
+  klMenu(g,'換成別的副圖',KL_SUBS.filter(([k])=>k===now||!s.some(x=>klB(x)===k)).map(([k,n])=>[n,k===now,()=>{if(k===now)return;const a=(_v5.subs||[]).slice();a[j]=k;_v5.subs=a;v5KlSave();v5Chart();}]),`#v5-hds .kl-pt[data-j="${j}"]`);}
 /* 2026-12-27 K 線第 4 階段：第二批指標（超級趨勢、樞紐點、三大法人、容量比率、歷史波動率、蔡金資金流量）。
    站主 12/27：「不要讓人家看得太眼花繚亂，有需要再去新增」→ 只收常用的，預設都不開，由使用者自己加。
    規則和 35c 相同：計算期不足、分母為 0、視窗內缺量的那一根一律 null，圖上不畫、圖例顯示「—」；只用來畫圖，不進評分。 */

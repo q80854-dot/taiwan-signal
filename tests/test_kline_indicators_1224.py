@@ -379,7 +379,7 @@ const { chromium } = require('playwright');
     r.good = await p.evaluate(() => localStorage.getItem('dashKline'));
     await p.keyboard.press('Escape');
     r.closed = await p.evaluate(() => !document.getElementById('kli-dlg') && !document.body.classList.contains('kli-on'));
-    r.legend = await p.evaluate(() => (document.getElementById('v5-ovl') || {}).textContent || '');
+    r.legend = await p.evaluate(() => { _v5._lgAll = 1; v5Chart(); return (document.getElementById('v5-ovl') || {}).textContent || ''; });   // 手機先收合，展開再看
     r.errs = errs; out[tag] = r; await p.close();
   }
   console.log(JSON.stringify(out));

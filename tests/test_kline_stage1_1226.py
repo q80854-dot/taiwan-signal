@@ -58,7 +58,7 @@ def test_every_indicator_has_line_names_and_settings_keep_groups():
 
 
 def test_fullscreen_scales_main_chart_and_can_always_exit():
-    assert "MH=fs?v5FsH(box,subs.length*ST):_nar?Math.min(360,vo.m||240):vo.m||340,YB=12+MH" in CHART   # 12/27：桌機加高，可拖曳調整
+    assert "MH=fs?v5FsH(box,_ex,_low?140:240):vo.m?" in CHART and ",YB=12+MH;" in CHART          # 12/27：依視窗高度，拖曳過就照自己調的
     for old in ("*240", "py<=252", "318:276", 'y="255"', "(314-vh)"):
         assert old not in CHART, old
     assert "e.key==='Escape'&&_v5._fs" in CHART and "addEventListener('popstate',()=>{if(_v5._fs)" in CHART

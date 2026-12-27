@@ -146,7 +146,7 @@ function v5Draw(){
   const el=document.getElementById('v5-body');if(!el)return;
   const t=_v5.tab;
   document.querySelectorAll('#v5-tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
-  const chart=`<section class="o-card o-c8"><div class="o-ch kl-ch" style="align-items:flex-start"><div><h2>技術線圖</h2><span class="o-mt" id="v5-chart-mt"></span></div><div class="v5-ctl r-ctl"></div></div><div class="o-cb" id="v5-chart"></div><div class="r-ctl kl-ft" id="v5-foot"></div></section>`;
+  const chart=`<section class="o-card ${_v5.tab==='tech'?'o-c12':'o-c8'}"><div class="o-ch kl-ch" style="align-items:flex-start"><div><h2>技術線圖</h2><span class="o-mt" id="v5-chart-mt"></span></div><div class="v5-ctl r-ctl"></div></div><div class="o-cb" id="v5-chart"></div><div class="r-ctl kl-ft" id="v5-foot"></div></section>`;
   const html={ov:v5TabOv,tech:v5TabTech,chip:v5TabChip,fin:v5TabFin,co:v5TabCo}[t]();
   /* 2026-12-02（第三方審查／Codex 根因 7）：FinMind 資料晚到會改變評分；頁首與評分卡用同一次計算，避免 36 vs 53 */
   try{const hs=document.getElementById('v5-hd-score'),sc2=v5Score();if(hs){const ok=!!(sc2&&sc2.tot!=null);hs.hidden=!ok;hs.innerHTML=ok?v5HdScore(sc2):'';}}catch(e){}

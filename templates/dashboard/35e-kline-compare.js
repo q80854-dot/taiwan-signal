@@ -1,9 +1,17 @@
 /* 2026-12-26 K 線第 3 階段：疊加比較、圖表範本、換股換週期保留所選日期 */
 /* 換週期或換股票：沿用原本看的區間與右緣日期。用「全部」或預設根數時照舊；新的那檔沒有那天的資料，就落在離它最近的一端 */
-function v5Keep(){const w=_v5._vw;_v5.zn=null;_v5.zend=0;if(!w)return;const all=v5Bars(_v5.per),L=all.length-1;if(L<9)return;
+function v5Keep(){const w=_v5._vw,pv=_v5._pv||(_v5._pv={});_v5.zn=null;_v5.zend=0;if(!w)return;const all=v5Bars(_v5.per),L=all.length-1;if(L<9)return;
   const pos=d=>{const i=DR.idx(all,d);return i>=0?i:d>all[L].d?L:0;},e=w.b?pos(w.b):L;
-  if(w.zn!=null)_v5.zn=w.per===_v5.per||w.zn>=1e8?w.zn:Math.max(10,e-pos(w.a)+1);
-  _v5.zend=Math.max(0,L-e);}
+  /* 12/27：換到較長的週期至少看 40 根（3 個月換成月 K 只有 3 根，看不出走勢）；換回來時恢復原本的根數 */
+  if(w.per!==_v5.per)pv[w.per]={zn:w.zn,b:w.b};const p=pv[_v5.per],bk=w.per!==_v5.per&&p&&!p.b&&!w.b;
+  if(bk)_v5.zn=p.zn;else if(w.zn!=null)_v5.zn=w.per===_v5.per||w.zn>=1e8?w.zn:Math.min(L+1,Math.max(40,e-pos(w.a)+1));
+  if(w.b){const n=Math.min(L+1,_v5.zn||_v5._defN||66);_v5.zend=v5ZCl(n,L-e+v5Mg(n),L+1);}}
+/* 畫面位置：n 根＋右邊留白 mg 格。留白是根數的 6%，看一目均衡表時至少留先行帶那幾格 */
+function v5Mg(n){const x=(_v5.ovs||[]).includes('ichi')&&!(_v5.vo&&_v5.vo.x&&_v5.vo.x.ichi)?klP('ichi')[3]:0;return Math.max(2,Math.round(n*.06),x);}
+/* 往回最多到最舊一根；往右最多拖到半個畫面空白 */
+function v5ZCl(n,z,tot){const mg=v5Mg(n);return Math.max(Math.min(0,mg-Math.floor((n+mg)/2)),Math.min(tot-n,z));}
+/* 讓第 A 格留在畫面的 fr 位置（0～1）時，要往回捲幾格 */
+function v5ZAt(n,A,fr,tot){return v5ZCl(n,Math.round(tot-n-(A-fr*(n+v5Mg(n)))),tot);}
 /* ── 疊加比較：另一檔股票或加權指數，換算成「從畫面上第一個共同日期起，漲跌幅相同時本檔會在的價位」，直接畫在主圖。
    只用兩邊同一天都有的收盤；沒有的日子留空，不補值。 */
 const _cmpS={};
