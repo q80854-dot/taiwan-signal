@@ -185,6 +185,9 @@ def api_report(kind):
         d = request.args.get("date", "")
         d = d if _re.fullmatch(r"\d{4}-\d{2}-\d{2}", d or "") else None
         rep = reports.get_report(kind, date=d)
+        import research_access
+        if rep and not research_access.allowed():       # 12/27 B5：會員版拿掉國際段落，敘述改由規則產生
+            rep = reports.member_view(rep)
         if not rep:
             # 12/06 UI5（UI-11）：get_report 讀取失敗也回 None；資料庫讀不到時回 503，不說成「這一天沒有報告」
             from state_store import store as _st

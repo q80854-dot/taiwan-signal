@@ -21,7 +21,7 @@ _subscribers_lock = threading.Lock()
 
 from config import (
     TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID,
-    TELEGRAM_FREE_CHANNEL, TELEGRAM_PAID_CHANNEL,
+    TELEGRAM_FREE_CHANNEL,
     TELEGRAM_CONFIG, DISCLAIMER, DISCLAIMER_PUBLIC, SYSTEM, is_earnings_season,
 )
 import config as _config
@@ -76,9 +76,8 @@ def _load_subscribers(raw: bool = False) -> Dict:
             with open(SUBSCRIBERS_PATH, "r") as f:
                 data = json.load(f)
         else:
-            data = {"free": [], "paid": []}
+            data = {"free": []}
     data.setdefault("free", [])
-    data.setdefault("paid", [])
     # ★ 修正：2026-09-03——原本檔案存在時就直接回傳檔案內容，如果那個檔案
     # 是舊版邏輯建立的（沒有 "admin" 這個 key，或 admin 清單裡沒有
     # TELEGRAM_CHAT_ID），管理者/機主本人就永遠收不到任何推播，而且完全
@@ -132,14 +131,6 @@ def remove_subscriber(chat_id: str):
                 subs[tier].remove(chat_id)
         _save_subscribers(subs)
 
-def is_paid_subscriber(chat_id: str) -> bool:
-    try:
-        from state_store import store
-        return store.is_paid_subscriber(chat_id)
-    except Exception as e:
-        logger.error(f"is_paid_subscriber: state_store 無法使用，退回本機檔案: {e}")
-        return str(chat_id) in _load_subscribers().get("paid", [])
-
 def get_subscriber_counts() -> Dict:
     # ★ 新增：2026-09-03——給 /api/diagnostics 用，讓機主不用連進伺服器看檔案
     # 就能確認訂閱名單狀態（尤其 admin 清單裡有沒有真的包含自己的 chat_id）。
@@ -147,7 +138,6 @@ def get_subscriber_counts() -> Dict:
     return {
         "owner_only": owner_only(),     # 只給站主模式下，實際推播只送站主本人（admin 計數＝資料庫名單＋自動併入的站主）
         "free":  len(subs.get("free", [])),
-        "paid":  len(subs.get("paid", [])),
         "admin": len(subs.get("admin", [])),
         "admin_includes_owner": bool(TELEGRAM_CHAT_ID) and str(TELEGRAM_CHAT_ID) in [str(a) for a in subs.get("admin", [])],
     }
@@ -310,10 +300,7 @@ def broadcast(text: str, tier: str = "free") -> int:
     if owner_only():
         return 0          # 2026-12-03 使用者：Telegram 只給站主；訂閱者名單不再收到任何推播
     subs = _load_subscribers()
-    targets = (
-        list(set(subs.get("free", []) + subs.get("paid", [])))
-        if tier == "all" else subs.get(tier, [])
-    )
+    targets = subs.get(tier, [])
     success = 0
     for chat_id in targets:
         if send_message(chat_id, text):
@@ -374,10 +361,8 @@ def _data_age_str(sig: Dict, now_tw: datetime) -> str:
 # 免費/付費兩種格式，全部收訊者（含原本的免費名單）都收到完整版內容
 # （TP2/TP3、建議張數、法人動向）。原本的 format_signal_free()（帶
 # <tg-spoiler>升級付費版解鎖</tg-spoiler> 鎖住 TP2/TP3 的版本）已移除，
-# push_signal() 現在只用下面這個 format_signal_paid() 送給所有人。
-# TELEGRAM_FREE_CHANNEL/TELEGRAM_PAID_CHANNEL、subscribers 的 free/paid
-# 名單、is_paid_subscriber() 這些基礎設施刻意保留不刪，方便未來如果要
-# 重新拆分等級，不用重建整套訂閱名單。
+# push_signal() 現在只用下面這個 format_signal_full() 送給所有人。
+# 2026-12-27 站主決定 D2：付費頻道、付費名單的舊程式已移除（Telegram 只給站主，沒有分級）。
 #
 # ★ 修正：2026-09-19——排版整修。舊版用全形空白「　」手動對齊出一個假表格
 # （「價格／漲跌幅／盈虧比」表頭 + 對應欄位）。全形空白對齊只在等寬字型下
@@ -453,10 +438,10 @@ def is_private_roles(roles) -> bool:
 
 
 def format_signal_public(sig: Dict) -> str:
-    return format_signal_paid(sig, private=False)
+    return format_signal_full(sig, private=False)
 
 
-def format_signal_paid(sig: Dict, private: bool = True) -> str:
+def format_signal_full(sig: Dict, private: bool = True) -> str:
     now_tw   = datetime.now(timezone(timedelta(hours=8)))
     isBuy    = sig["direction"] == "buy"
     dir_str  = "📈 做多" if isBuy else "📉 做空"
@@ -539,13 +524,12 @@ def format_signal_paid(sig: Dict, private: bool = True) -> str:
     )
 
 # ══════════════════════════════════════════════
-# 盤前市場摘要（原「盤前集結建議」）（08:45 台北時間）
+# 盤前彙整（原「盤前市場摘要」）（08:45 台北時間）
 # ══════════════════════════════════════════════
-def send_morning_brief(market_overview: Dict):
+def send_morning_brief(market_overview: Dict, cache_check: Optional[str] = None, health_check: Optional[str] = None) -> bool:
+    """08:45 盤前彙整（12/27 D1：原本的盤前摘要＋08:00 資料檢查＋08:40 系統健檢，合成一則）。回傳是否至少送達一位站主／管理員。"""
     now_tw  = datetime.now(timezone(timedelta(hours=8)))
     idx     = market_overview.get("index", {})
-    sp500   = idx.get("sp500", {});  nasdaq = idx.get("nasdaq", {})
-    vix     = idx.get("vix",   {});  dxy    = idx.get("dxy",    {})
     twii    = idx.get("twii",  {})
     foreign = market_overview.get("foreign", {})
     emoji_s, mood, score_str = _mood(market_overview.get("sentiment_score"))
@@ -569,6 +553,8 @@ def send_morning_brief(market_overview: Dict):
     if market_overview.get("data_error_reason") == "vix_unavailable":
         status_zh = "⚠️ VIX 無法取得最新收盤，依風控設定今日暫停新單"
 
+    if health_check and len(health_check) > 2200:        # 單則上限 4096，留給其他段落
+        health_check = health_check[:2200].rstrip() + "…（其餘見網頁「系統健檢」）"
     from state_store import store
     pending = store.get_pending_signals()
     tracking_str = ""
@@ -586,17 +572,11 @@ def send_morning_brief(market_overview: Dict):
 
     weekdays = ['週一','週二','週三','週四','週五','週六','週日']
     msg = (
-        f"🌅 <b>盤前市場摘要</b> "
+        f"🌅 <b>盤前彙整</b> "
         f"{now_tw.strftime('%m/%d')}（{weekdays[now_tw.weekday()]}）\n"
         f"⏰ 台北時間 {now_tw.strftime('%H:%M')}\n"
         f"━━━━━━━━━━━━━━━━━\n"
         f"{emoji_s} <b>市場情緒：{mood}</b>（{score_str}）\n"
-        f"━━━━━━━━━━━━━━━━━\n"
-        f"🌏 <b>昨日美股收盤</b>\n"
-        f"S&P 500：{fmt(sp500)}\n"
-        f"Nasdaq：{fmt(nasdaq)}\n"
-        f"VIX：{fmt(vix, 1)}\n"
-        f"美元指數：{fmt(dxy)}\n"
         f"━━━━━━━━━━━━━━━━━\n"
         f"🇹🇼 <b>加權指數（昨收）</b>\n"
         f"{fmt(twii, 0)}\n"
@@ -608,16 +588,20 @@ def send_morning_brief(market_overview: Dict):
         f"📋 <b>今日大盤狀態</b>\n"
         f"{status_zh or '—'}\n"
         f"━━━━━━━━━━━━━━━━━\n"
-        f"<i>盤後 16:45 發送選股訊號</i>\n"
+        f"🗂 <b>08:00 資料檢查</b>\n"
+        f"{_h(cache_check) if cache_check else '沒有收到正常的結果（有問題時會另外通知；兩者都沒有請看網頁「系統健檢」）'}\n"
+        f"━━━━━━━━━━━━━━━━━\n"
+        f"{_h(health_check) if health_check else '📋 系統健檢：沒有收到 08:40 的結果，請看網頁「系統健檢」'}\n"
+        f"━━━━━━━━━━━━━━━━━\n"
+        f"<i>國際市場數字見 08:35 盤前報告</i>\n"
         f"<i>{DISCLAIMER_PUBLIC}</i>"
     )
 
     subs = _load_subscribers()
-    for admin_id in subs.get("admin", []):
-        send_message(admin_id, msg)
+    ok = [bool(send_message(admin_id, msg)) for admin_id in subs.get("admin", [])]
     broadcast(msg, tier="free")
-    broadcast(msg, tier="paid")
-    logger.info("盤前市場摘要已發送")
+    logger.info(f"盤前彙整：送達 {sum(ok)}/{len(ok)}")
+    return any(ok)
 
 # ══════════════════════════════════════════════
 # 盤後集結報告（16:45 台北時間）
@@ -718,7 +702,6 @@ def send_daily_report(signals: List[Dict], market_overview: Dict, scan_stats: Di
     for admin_id in subs.get("admin", []):
         send_message(admin_id, msg)
     broadcast(msg, tier="free")
-    broadcast(msg, tier="paid")
     logger.info(f"盤後集結報告已發送：{len(signals)} 個訊號")
 
 
@@ -842,7 +825,7 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
             # 記不下來就無法讓影子資料排除送達：保守回報未送出（寧可多一則告警，不把略過記成送達）
             return dict(_skip, any_ok=False, ledger=bool(occurrence))
         return dict(_skip, ledger=bool(occurrence))
-    paid_msg = format_signal_paid(sig)
+    full_msg = format_signal_full(sig)
     public_msg = format_signal_public(sig)
     if occurrence:
         try:
@@ -855,8 +838,8 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
                 rcpt = [rc for rc in delivery.resolve_signal_recipients()
                         if "owner" not in (rc.get("roles") or []) or set(rc.get("roles") or []) - {"owner", "admin"}]
             # guard：掃描器的執行權檢查，每位收件人傳送前都查（P0 租約 Codex 第 5 輪 HIGH）
-            r = delivery.deliver(occurrence, "signal", subject, paid_msg, ref=ref, recipients=rcpt,
-                                 text_for=lambda roles: paid_msg if is_private_roles(roles) else public_msg, guard=guard)
+            r = delivery.deliver(occurrence, "signal", subject, full_msg, ref=ref, recipients=rcpt,
+                                 text_for=lambda roles: full_msg if is_private_roles(roles) else public_msg, guard=guard)
             logger.info(f"訊號推播（帳本）：{sig.get('name','')} {sig.get('direction','')} score={sig.get('score')} "
                         f"accepted={r['accepted']} rejected={r['rejected']} unknown={r['unknown']}")
             if r["any_ok"]:
@@ -872,32 +855,27 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
                     "ledger_error": str(e)[:120], "ledger": True}
 
     if owner_only():
-        free_ok = paid_ok = False
+        free_ok = False
     else:
         if TELEGRAM_FREE_CHANNEL:
             free_ok = send_message(TELEGRAM_FREE_CHANNEL, public_msg)
         else:
             free_ok = broadcast(public_msg, tier="free") > 0
-        time.sleep(0.3)
-        if TELEGRAM_PAID_CHANNEL:
-            paid_ok = send_message(TELEGRAM_PAID_CHANNEL, public_msg)
-        else:
-            paid_ok = broadcast(public_msg, tier="paid") > 0
 
     subs = _load_subscribers()
     admin_ids = [a for a in subs.get("admin", []) if not (public_only and TELEGRAM_CHAT_ID and str(a) == str(TELEGRAM_CHAT_ID))]
     # ★ 2026-11-09 Phase C：逐 admin 記送達結果，才能單獨判斷「站主本人」有沒有收到。
     # 原本只算 admin_ok 總數，站主私訊失敗會被其他 admin/頻道的成功掩蓋（審查 §五）。
-    admin_results = {str(admin_id): send_message(admin_id, paid_msg) for admin_id in admin_ids}
+    admin_results = {str(admin_id): send_message(admin_id, full_msg) for admin_id in admin_ids}
     admin_ok  = sum(1 for v in admin_results.values() if v)
     owner_id = str(TELEGRAM_CHAT_ID) if (TELEGRAM_CHAT_ID and not public_only) else None
     owner_configured = bool(owner_id)
     if owner_configured and owner_id not in admin_results:
         # _load_subscribers 正常會把站主併入 admin；萬一沒有，直接補送一次確認本人送達。
-        owner_ok = bool(send_message(owner_id, paid_msg))
+        owner_ok = bool(send_message(owner_id, full_msg))
     else:
         owner_ok = bool(owner_configured and admin_results.get(owner_id))
-    any_ok = bool(free_ok or paid_ok or admin_ok > 0)
+    any_ok = bool(free_ok or admin_ok > 0)
     # ★ 修正：2026-09-03——把 admin 直送的成功/失敗數量記進 log；2026-11-09 另記 owner_ok，
     # 機主看 Render log 即可確認「本人」到底有沒有真的收到這一筆（而非只看有沒有人收到）。
     logger.info(
@@ -907,7 +885,7 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
     if any_ok:
         _note_pref_skip(sig.get("ticker"), skipped=False)
     return {"any_ok": any_ok, "admin_ok": admin_ok, "admin_total": len(admin_ids),
-            "free_ok": bool(free_ok), "paid_ok": bool(paid_ok),
+            "free_ok": bool(free_ok),
             "owner_ok": owner_ok, "owner_configured": owner_configured}
 
 # ══════════════════════════════════════════════
@@ -965,7 +943,6 @@ def send_intraday_digest(pending: List[Dict], prices: Dict[str, float]):
     for admin_id in subs.get("admin", []):
         send_message(admin_id, msg)
     broadcast(msg, tier="free")
-    broadcast(msg, tier="paid")
     logger.info("盤中持倉現況總覽已發送")
 
 # ══════════════════════════════════════════════
@@ -1143,7 +1120,7 @@ def handle_update(update: Dict) -> Optional[str]:
         return (
             f"👋 歡迎！<b>{SYSTEM['name']}</b>\n\n"
             f"📅 <b>推播時間</b>\n"
-            f"🌅 08:45 盤前市場摘要\n"
+            f"🌅 08:45 盤前彙整\n"
             f"📊 16:45 盤後選股報告（完整訊號清單）\n\n"
             f"📊 <b>訊號等級（依規則評分）</b>\n"
             f"🔥 A級（評分 85+）\n"
@@ -1202,7 +1179,7 @@ def handle_update(update: Dict) -> Optional[str]:
         return (
             f"📖 <b>使用說明</b>\n\n"
             f"每日掃描 1000+ 台股，波段策略選股。\n\n"
-            f"🌅 08:45 盤前市場摘要\n"
+            f"🌅 08:45 盤前彙整\n"
             f"美股昨收｜外資動向｜追蹤中的訊號｜大盤狀態\n\n"
             f"📊 16:45 盤後選股報告\n"
             f"今日大盤｜法人動向｜條件觸發的個股｜明日觀察清單\n\n"

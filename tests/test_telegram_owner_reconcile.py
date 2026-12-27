@@ -7,11 +7,10 @@ import telegram_bot as tb
 
 
 def _setup(monkeypatch, owner_id, admin_list, send_fn,
-           free_channel="freechan", paid_channel=""):
-    monkeypatch.setattr(tb, "format_signal_paid", lambda sig, private=True: "MSG")
+           free_channel="freechan"):
+    monkeypatch.setattr(tb, "format_signal_full", lambda sig, private=True: "MSG")
     monkeypatch.setattr(tb, "TELEGRAM_CHAT_ID", owner_id)
     monkeypatch.setattr(tb, "TELEGRAM_FREE_CHANNEL", free_channel)
-    monkeypatch.setattr(tb, "TELEGRAM_PAID_CHANNEL", paid_channel)
     monkeypatch.setattr(tb, "_load_subscribers",
                         lambda: {"free": [], "paid": [], "admin": list(admin_list)})
     monkeypatch.setattr(tb, "send_message", send_fn)

@@ -209,7 +209,7 @@ def test_s13_note_says_which_moment_the_price_is_from(monkeypatch):
     snap = {"quotes_cnyes": {"2330": [1080.0, 1000.0, 5, "09:01:07", _today()]}}
     assert members.check_member_alerts(snap=snap, network=False) == 1
     body = members.notes_of(sub)[0]["body"]
-    assert "鉅亨盤中報價" in body and "成交時間 09:01:07" in body
+    assert "成交在 09:01:07" in body and "鉅亨" not in body and "1080" not in body      # 12/27 B3：會員通知不寫現價與來源
 
 
 # ───────── S16 ─────────

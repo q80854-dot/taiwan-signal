@@ -81,7 +81,7 @@ def test_member_system_status_text_is_neutral():
                                                           "航運業": "✅ 適合交易"}, "env_score": None}
     out = members._strip_internal({"system_status": ss})["system_status"]
     assert out["env_status"] == "大盤資料暫缺"
-    assert out["category_advice"] == {"ETF": "⚠️ 暫不判斷", "半導體業": "⚠️ 謹慎（部分市場資料暫缺）", "航運業": "✅ 適合交易"}
+    assert out["category_advice"] == {"ETF": "⚠️ 大盤資料暫缺，暫不判斷", "半導體業": "⚠️ 謹慎（部分市場資料暫缺）", "航運業": "✅ 適合交易"}
     assert ss["env_status"] == "大盤資料異常"                     # 不改到原物件（站主的快取內容）
     # 對照：risk_manager 實際會產生的文字都有對應
     src = open(os.path.join(os.path.dirname(_HTML), "..", "risk_manager.py"), encoding="utf-8").read()

@@ -8,11 +8,10 @@ import telegram_bot as tb
 # ── push_signal any_ok ──
 def _patch_push(monkeypatch, send_ok=True, broadcast_n=1, admin=("A1",)):
     monkeypatch.setattr(tb, "TELEGRAM_FREE_CHANNEL", "", raising=False)
-    monkeypatch.setattr(tb, "TELEGRAM_PAID_CHANNEL", "", raising=False)
     monkeypatch.setattr(tb, "broadcast", lambda text, tier="free": broadcast_n)
     monkeypatch.setattr(tb, "_load_subscribers", lambda: {"admin": list(admin), "free": [], "paid": []})
     monkeypatch.setattr(tb, "send_message", lambda cid, text, *a, **k: send_ok)
-    monkeypatch.setattr(tb, "format_signal_paid", lambda sig, private=True: "msg")
+    monkeypatch.setattr(tb, "format_signal_full", lambda sig, private=True: "msg")
     monkeypatch.setattr(tb.time, "sleep", lambda *a, **k: None)
 
 

@@ -48,18 +48,64 @@ def job_morning_brief():
     # ★ 新增：2026-09-25——同 job_daily_scan 的修正：國定假日當天沒有開盤，
     # 早盤摘要照常推播會誤導使用者以為今天有交易，見 config.py
     # TW_MARKET_HOLIDAYS 的說明。
+    # 2026-12-27 站主決定 D1：盤前通知合併。08:00 資料檢查與 08:40 系統健檢沒有異常時不各發一則，寫進這一則彙整；
+    # 有異常時照舊當下就發（見 _brief_hold）。美股、匯率等數字 08:35 的盤前報告已經有，這裡不重複。
     from data_fetcher import get_market_session
     if get_market_session().get("session") == "holiday":
-        logger.info("⏰ 早盤摘要：今天是國定假日休市，跳過本次推播")
+        logger.info("⏰ 盤前彙整：今天休市，跳過")
+        held = _brief_take("health")
+        if held:                              # 08:40 之後才偵測到臨時休市：健檢結果改單獨送
+            _notify_owner(held, "info")
         return
-    logger.info("⏰ 早盤摘要")
+    logger.info("⏰ 盤前彙整")
+    checks = _brief_take("cache"), _brief_take("health")
     try:
         from data_fetcher import fetch_market_overview
         from telegram_bot import send_morning_brief
-        send_morning_brief(fetch_market_overview())
+        sent = send_morning_brief(fetch_market_overview(), checks[0], checks[1])
     except Exception as e:
         logger.error(f"job_morning_brief: {e}")
         _job_failed("job_morning_brief", e)
+        sent = False
+    if not sent:                              # 彙整沒送達：併進來的檢查結果改走一般通知（Telegram 不通時有備援信與網頁通知）
+        for text in checks:
+            if text:
+                _notify_owner(text, "info")
+
+
+_BRIEF_KEY = "premarket_brief_hold"
+
+
+def _brief_hold(part: str, text: str) -> bool:
+    """把正常的盤前檢查結果留給 08:45 盤前彙整。今天不會有彙整（週末、休市）、已過彙整時間或存不進去時回 False，由呼叫端照舊單獨發送。"""
+    try:
+        from data_fetcher import get_market_session
+        from state_store import store
+        now = datetime.now(TZ_TAIPEI)
+        if now.weekday() >= 5 or now.hour * 60 + now.minute >= 8 * 60 + 44 or get_market_session().get("session") in ("holiday", "weekend"):
+            return False
+        today = now.strftime("%Y-%m-%d")
+        st, rec = store.read_meta(_BRIEF_KEY)
+        if st == "error":
+            return False
+        rec = rec if isinstance(rec, dict) and rec.get("date") == today else {"date": today}
+        rec[part] = text
+        return store.set_meta(_BRIEF_KEY, rec) is not False
+    except Exception as e:
+        logger.warning(f"_brief_hold({part}): {type(e).__name__}")
+        return False
+
+
+def _brief_take(part: str):
+    """讀今天留給彙整的那一段；沒有就回 None（彙整會照實寫「沒有收到結果」）。"""
+    try:
+        from state_store import store
+        rec = store.get_meta(_BRIEF_KEY, None)
+        if isinstance(rec, dict) and rec.get("date") == datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d"):
+            return rec.get(part)
+    except Exception as e:
+        logger.warning(f"_brief_take({part}): {type(e).__name__}")
+    return None
 
 # ★ 新增：2026-10-16——使用者要求每日盤前（08:45 前發佈）／盤後（21:30 後發佈）
 # 的詳細市場報告，含美股、原油、匯率、利率等國際數據＋台股盤後，發佈在網頁上。
@@ -1024,6 +1070,9 @@ def job_prune_finmind_persist():
         from state_store import store
         n = store.prune_meta_prefix("fm:", 40)
         logger.info(f"job_prune_finmind_persist: 清除 {n} 筆過期的 FinMind 持久快取")
+        # 2026-12-27 D5：各時段掃描候選（session_cands:<交易日>:<時段>）只給當天 08:20 定案與備援讀，過了就用不到
+        n3 = store.prune_meta_prefix("session_cands:", 40)
+        logger.info(f"job_prune_finmind_persist: 清除 {n3} 筆 40 天以前的掃描候選暫存")
         n2 = store.prune_notice_log(40)
         logger.info(f"job_prune_finmind_persist: 清除 {n2} 筆 40 天以前的通知去重紀錄（notice_log）")
     except Exception as e:
@@ -1085,7 +1134,12 @@ def job_premarket_cache_refresh():
         msg += f"\nYahoo 實際連線：成功 {y_ok} 次、連線失敗 {y_down} 次"
         if yahoo_bad:
             msg += "\n⚠️ Yahoo 目前連不上（已熔斷或全數失敗），K 線改用資料庫快取＋官方末棒；週 K／小時 K 可能是舊資料"
-        send_alert(msg, "warning" if (stats["mismatches"] or yahoo_bad) else "info")
+        bad = bool(stats["mismatches"] or yahoo_bad)
+        if not bad and _brief_hold("cache", f"K 線快取 {stats['success']}/{stats['total']} 檔更新"
+                                   + (f"（{stats['failed_count']} 檔失敗）" if stats["failed_count"] else "")
+                                   + f"，抽樣 {stats['validated']} 檔、{stats['validated_ok']} 檔一致"):
+            return                                # 正常：併入 08:45 盤前彙整（D1）
+        send_alert(msg, "warning" if bad else "info")
     except Exception as e:
         logger.error(f"job_premarket_cache_refresh: {e}", exc_info=True)
         _job_failed("job_premarket_cache_refresh", e)
@@ -2796,12 +2850,14 @@ def job_world_warm():
         logger.warning(f"job_world_warm: {e}")
         _job_failed_repeat("job_world_warm", e, within=3000)
         b = None
-    # 2026-12-03 使用者：全球／台股／加密貨幣重大波動 → 站主與會員都看得到的市場公告（見 market_alerts.py）
+    # 全球市場重大波動 → 只通知站主；加權指數收盤大漲大跌（證交所官方日線）→ 會員公告（12/27 B6，見 market_alerts.py）
     try:
         import market_alerts
         n = market_alerts.run(b)
         if n:
-            logger.info(f"全球市場重大波動公告：{n} 則")
+            logger.info(f"全球市場重大波動通知（站主）：{n} 則")
+        if market_alerts.run_member_twii():
+            logger.info("加權指數收盤大幅波動：已發會員公告")
     except Exception as e:
         logger.warning(f"market_alerts: {type(e).__name__}")
         _job_failed_repeat("market_alerts", e, within=3000)
@@ -3010,8 +3066,8 @@ def _check_holiday_calendar(now=None) -> bool:
 
 
 def job_daily_health_report():
-    """★ 2026-12-01 使用者要求「每日偵測然後回報 TG」：每天 08:40 發一則系統日報（正常也發，
-    讓站主分得出「沒事」與「監測本身壞了」）。內容：健檢總結、異常／留意項目、證交所備用主機測試、
+    """★ 2026-12-01 使用者要求「每日偵測然後回報 TG」：每天 08:40 做一次系統日報（正常也回報，
+    讓站主分得出「沒事」與「監測本身壞了」；12/27 D1 起交易日沒有異常時併入 08:45 盤前彙整，不單獨發）。內容：健檢總結、異常／留意項目、證交所備用主機測試、
     今日 08:20 綜合定案狀態。"""
     try:                                   # 12/06 DATA-12：明年休市日曆檢查（獨立去重通知，失敗不影響日報）
         _check_holiday_calendar()
@@ -3048,7 +3104,10 @@ def job_daily_health_report():
                 lines.append(f"📊 今日 08:20 綜合定案：已完成，推出 {len(cd.get('sent') or [])} 檔")
             else:
                 lines.append("📊 今日 08:20 綜合定案：尚未完成（08:55 會備援定案；若是休市日可忽略）")
+        if verdict in ("ok", "warn") and _brief_hold("health", "\n".join(lines)):
+            return {"ok": True, "verdict": verdict, "held": True}      # 沒有異常：併入 08:45 盤前彙整（D1）；有異常照舊當下就發
         _notify_owner("\n".join(lines), "error" if verdict == "fail" else ("warning" if verdict == "warn" else "info"))
+        _brief_hold("health", "📋 系統健檢：08:40 已另外通知，詳見上一則")
         return {"ok": True, "verdict": verdict}
     except Exception as e:
         logger.error(f"job_daily_health_report: {e}", exc_info=True)
