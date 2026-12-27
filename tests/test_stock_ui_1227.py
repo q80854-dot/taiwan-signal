@@ -245,3 +245,37 @@ def test_header_three_numbers():
 def test_header_pe_same_as_card():
     assert run("rsPe()", _set(valuation={"pe": None}, fm={"valuation": {"per": {"cur": 29.5}}})) == 29.5
     assert run("rsPe()", _set(valuation={"pe": 20.1}, fm={"valuation": {"per": {"cur": 29.5}}})) == 20.1
+
+
+# ── P2-5 期間報酬 ──
+def test_period_return_blank_when_history_too_short():
+    r = run("rsRet(_B).rows.map(x=>[x.n,x.a==null?null:+x.a.toFixed(2)])",
+            "const _B=[['2026-11-20',100],['2026-12-17',110],['2026-12-24',121]].map(([d,c])=>({d,c}));")
+    assert r == [["1 週", 10.0], ["1 個月", 21.0], ["3 個月", None], ["6 個月", None], ["今年以來", None], ["1 年", None]]
+
+
+# ── P2-3 同業比較 ──
+ROWS = [{"code": "1101", "name": "甲", "close": 10, "change_pct": 1.0, "pe": 20, "pb": 1, "yield_pct": 0, "value_yi": 9},
+        {"code": "1102", "name": "乙", "close": 20, "change_pct": -2.0, "pe": None, "pb": 2, "yield_pct": 3, "value_yi": 5},
+        {"code": "1103", "name": "丙<b>", "close": None, "change_pct": None, "pe": 8, "pb": 3, "yield_pct": 5, "value_yi": None, "self": True, "other_time": True}]
+CP = "globalThis._cp={codes:['1101']};globalThis.CP_MAX=4;globalThis.cpRead=()=>{};"
+
+
+def test_peer_sort_puts_missing_last_both_ways():
+    ids = "rsPeerSort(%s,{k:'pe',d:%d}).map(x=>x.code)"
+    assert run("[" + ids % (json.dumps(ROWS), 1) + "," + ids % (json.dumps(ROWS), -1) + "]") == [["1103", "1101", "1102"], ["1101", "1103", "1102"]]
+    assert run(f"rsPeerSort({json.dumps(ROWS)},null).map(x=>x.code)") == ["1101", "1102", "1103"]
+
+
+def test_peer_card_rank_compare_and_keyboard():
+    pz = {"sector": "水泥工業", "n_ranked": 3, "quote_date": "2026-12-24", "phase": "close", "rank_by_change": 2, "n_change": 7, "avg_change_pct": 0.4, "rows": ROWS}
+    h = run("rsPeerC()", _set(peers=pz) + CP + "_v5.ps={k:'pe',d:1};")
+    assert "第 <b>2</b>／7 名" in h and "+0.40%" in h
+    assert h.count("<tr") == 4 and h.count('type="button" onclick="goToInstrument') == 3      # 每列名稱是按鈕，鍵盤可到
+    assert 'aria-sort="ascending"' in h and h.count("rsCmp(") == 3 and h.count(" disabled") == 1 and "丙<b>" not in h
+    assert "行情時間不同" in h and "0%" in h
+
+
+def test_company_tab_peers_first_and_people_folded():
+    s = dashboard_part("35b-research-v5-data.js")
+    assert "return rsPeerC()+coC+insC;" in s and "看名單（${pp.length} 位）" in s
