@@ -243,7 +243,8 @@ def test_header_three_numbers():
 
 
 def test_header_pe_same_as_card():
-    assert run("rsPe()", _set(valuation={"pe": None}, fm={"valuation": {"per": {"cur": 29.5}}})) == 29.5
+    assert run("rsPe()", _set(valuation=None, fm={"valuation": {"per": {"cur": 29.5}}})) == 29.5       # 官方整份沒有才用備援
+    assert run("rsPe()", _set(valuation={"pe": None}, fm={"valuation": {"per": {"cur": 29.5}}})) is None  # 官方這一期不適用：不復活舊值
     assert run("rsPe()", _set(valuation={"pe": 20.1}, fm={"valuation": {"per": {"cur": 29.5}}})) == 20.1
 
 
@@ -291,3 +292,144 @@ def test_overview_marks_reused_holder_data():
     dp = {"big_pct": 84.1, "date": "20261225"}
     assert "（12/25）" in run("rsFlowMini()", _set(dispersion=dp))
     assert "（12/25，沿用前次）" in run("rsFlowMini()", _set(dispersion=dict(dp, stale=True)))
+
+
+# ── Codex 複查 10 項（12/27） ──
+PER = {"date": "2026-12-18", "n_days": 240, "yield": 4.4, "per": {"cur": 12.3, "min": 8, "max": 20, "median": 11, "pctile": 88}, "pbr": {"cur": 1.9}}
+
+
+def _bars(n=30):
+    from datetime import date, timedelta
+    ds = [(date(2026, 11, 20) + timedelta(days=i)).isoformat() for i in range(n)]
+    v = [100.0 + i for i in range(n)]
+    return {"dates": ds, "opens": v, "highs": v, "lows": v, "closes": v, "volumes": [5] * n}
+
+
+def _build(monkeypatch, owner, inst=None, t86=()):
+    import app as A, data_fetcher, finmind, finmind_data, realtime, research_access, stock_universe
+    from state_store import store
+    hit = []
+    monkeypatch.setattr(stock_universe, "get_stock_info_any",
+                        lambda t, include_inactive=False: {"code": "020020", "name": "測試", "close": 10.0, "quote_date": "2026-12-24"} if t == "020020.TW" else None)
+    monkeypatch.setattr(realtime, "get_quote", lambda c, m=None: None)
+    monkeypatch.setattr(finmind_data, "latest_official_bar", lambda c: None)
+    monkeypatch.setattr(data_fetcher, "fill_from_finmind", lambda t: 0)
+    monkeypatch.setattr(data_fetcher, "fetch_ohlcv", lambda t, k="daily": None)
+    monkeypatch.setattr(A, "_long_history", lambda t: None)
+    monkeypatch.setattr(data_fetcher, "display_ohlcv_from_finmind", lambda t: hit.append(t) or dict(_bars(), source="finmind_display", adjusted=False))
+    monkeypatch.setattr(finmind, "institutional", lambda c, days=20: inst or [])
+    monkeypatch.setattr(store, "get_inst_dates", lambda limit=20: list(t86))
+    monkeypatch.setattr(store, "get_inst_since", lambda d, code=None: [])
+    monkeypatch.setattr(research_access, "allowed", lambda: owner)
+    from routes.research import _instrument_build
+    return _instrument_build("020020.TW"), hit
+
+
+def test_c1_member_never_gets_research_daily_bars(monkeypatch):
+    out, hit = _build(monkeypatch, owner=False)
+    assert hit == [] and out["ohlcv"] is None and out["indicators"] is None          # 沒有就是沒有，不查、不補
+
+
+def test_c1_c2_owner_keeps_backup_and_it_is_flagged_unadjusted(monkeypatch):
+    out, hit = _build(monkeypatch, owner=True)
+    assert hit == ["020020.TW"] and out["ohlcv"]["adjusted"] is False and len(out["ohlcv"]["closes"]) == 30
+
+
+def test_c2_real_backup_carries_flag(monkeypatch):
+    import data_fetcher as D, finmind_data as F
+    rows = [{"date": d, "open": 9, "max": 11, "min": 8, "close": 10, "Trading_Volume": 5000} for d in DAYS]
+    monkeypatch.setattr(F, "research_budget_ok", lambda: True)
+    monkeypatch.setattr(F, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})
+    D._DISPLAY_OHLCV.pop("9ZZZ.TW", None)
+    assert D.display_ohlcv_from_finmind("9ZZZ.TW")["adjusted"] is False
+
+
+def test_c2_unadjusted_bars_stop_returns_and_labels():
+    b = _bars()
+    ex = "[text(rsRetC()),rsRet(klvFull('d')).rows.map(x=>x.a),text(rsFlowC()),v5Bars('w').raw]"
+    raw = run(ex, _set(ohlcv=dict(b, adjusted=False)))
+    assert "只有未還原股價，不計算報酬" in raw[0] and "%" not in raw[0] and set(raw[1]) == {None}
+    assert "上方細線是未還原收盤價" in raw[2] and raw[3] is True
+    adj = run(ex, _set(ohlcv=dict(b, adjusted=True)))
+    assert "還原價 · 截至" in adj[0] and "%" in adj[0] and "上方細線是還原收盤價" in adj[2] and adj[3] is False
+    tail = dict(b, adjusted=False)
+    long = {k: v[:-3] for k, v in b.items()}
+    long = {k: [v[0]] * 10 + v if k != "dates" else ["2026-11-%02d" % d for d in range(1, 11)] + v for k, v in long.items()}
+    assert run("v5Bars('d').raw", _set(ohlcv=tail, ohlcv_long=dict(long, adjusted=True))) is True      # 只有最後幾根是原始價也算
+
+
+def test_c3_loss_making_stock_does_not_revive_old_pe():
+    pre = _set(valuation={"pe": None, "yield_pct": None, "pb": 1.1, "date": "2026-12-24"}, fm={"valuation": PER})
+    t = run("text(rsValC())", pre)
+    assert "官方未提供本益比" in t and "12.3" not in t and "4.4" not in t and "百分位" not in t and "12/24" in t and "1.10" in t
+
+
+def test_c3_history_uses_one_source_and_its_own_date():
+    t = run("text(rsValC())", _set(valuation={"pe": 15.0, "yield_pct": 2.0, "pb": 1.1, "date": "2026-12-24"}, fm={"valuation": PER}))
+    assert "本益比 15.0 倍" in t and "官方最新一期 12/24" in t
+    assert "第 88 百分位（240 日） · 資料到 12/18" in t and "本檔 12.3" in t                 # 定位點和百分位同一份
+    t = run("text(rsValC())", _set(valuation=None, fm={"valuation": PER}))
+    assert "本益比 12.3 倍" in t and "官方最新一期 12/18" in t and "1.90" in t               # 整份沒有才用備援，日期也換成備援的
+
+
+def _flow(vals, **kw):
+    rows = [{"date": d, "foreign": v, "trust": 0, "dealer": 1, "total": v + 1} for d, v in vals]
+    return dict({"days": rows[::-1]}, **kw)
+
+
+def test_c4_turn_needs_adjacent_trading_days():
+    say = "text(rsFlowSay(v5Inst()))"
+    assert "賣轉買" in run(say, _set(inst=_flow([("2026-12-23", -5), ("2026-12-24", 8)])))
+    gap = run(say, _set(inst=_flow([("2026-12-22", -5), ("2026-12-24", 8)])))                # 12/23 沒資料
+    assert "賣轉買" not in gap and "外資 買超 （+8 張）" in gap
+
+
+def test_c4_streak_sum_only_over_continuous_detail():
+    v = _flow([("2026-12-18", 7), ("2026-12-22", 1), ("2026-12-23", 2), ("2026-12-24", 3)], streak={"foreign": 4})
+    r = run("[v5Inst().streak.foreign,text(rsFlowSay(v5Inst()))]", _set(inst=v))              # 後端說連 4 天，明細中間缺 12/21
+    assert r[0] == 4 and "連 4 買" in r[1] and "+13" not in r[1]
+    ok = run("text(rsFlowSay(v5Inst()))", _set(inst=_flow([("2026-12-22", 1), ("2026-12-23", 2), ("2026-12-24", 3)])))
+    assert "連 3 買 （+6 張）" in ok
+
+
+def test_c5_lagging_flow_is_dated_not_called_today():
+    pre = _set(inst=_flow([("2026-12-21", 5), ("2026-12-22", 0)], latest_market_date="2026-12-24"))
+    r = run("[text(rsFlowC()),text(rsFlowMini())]", pre)
+    for t in r:
+        assert "該日持平" in t and "今日持平" not in t and "資料到 12/22（落後，市場已到 12/24）" in t
+    same = run("text(rsFlowMini())", _set(inst=_flow([("2026-12-24", 0)], latest_market_date="2026-12-24")))
+    assert "市場已到" not in same
+    st = {"chips": {"stale": True, "days": _inst()[:2]}}
+    assert run("[rsFlowC(),rsFlowMini()].every(x=>x.includes('部分沿用前次取得的資料'))", _set(fm=st)) is True
+
+
+def test_c5_backend_keeps_market_latest_date(monkeypatch):
+    fd = [{"date": "2026-12-22", "foreign": 1, "trust": 1, "dealer": 1, "total": 3}]
+    out, _ = _build(monkeypatch, owner=True, inst=fd, t86=["2026-12-24", "2026-12-23"])
+    assert out["inst"]["days"] == fd and out["inst"]["latest_market_date"] == "2026-12-24"
+
+
+def test_c6_margin_series_picks_newest_valid_quarter():
+    from routes.research import _margin_series
+
+    class S:
+        def __init__(self, **kw):
+            self.d = kw
+
+        def get_quarterly_margin_series(self, k, n):
+            return self.d.get("otc" if k.endswith("@OTC") else "tse", [])
+    q = lambda p, v: {"period": p, "gross_margin_pct": v, "operating_margin_pct": v}
+    old, new, empty = [q("99Q4", 5)], [q("115Q2", 8), q("115Q3", 9)], [q("115Q3", None)]
+    assert _margin_series(S(tse=old, otc=new), "1", "1.TWO") == new
+    assert _margin_series(S(tse=empty, otc=new), "1", "1.TWO") == new
+    assert _margin_series(S(tse=new, otc=old), "1", "1.TW") == new                          # 上櫃轉上市
+    assert _margin_series(S(tse=new, otc=[q("115Q3", 7)]), "1", "1.TWO")[0]["gross_margin_pct"] == 7     # 一樣新：用現在的市場
+    assert _margin_series(S(tse=empty), "1", "1.TW") == []
+
+
+def test_c9_name_is_data_not_script():
+    h = run("rsActs({code:'2330',name:\"O'Neil 台積電<b>\",close:10})", "_me={user:{}};")
+    assert 'data-n="O&#39;Neil 台積電&#60;b&#62;"' in h
+    on = "".join(x.split('"')[0] for x in h.split('onclick="')[1:])
+    assert "台積電" not in on and "O&#39;" not in on
+    assert "mwAlertOpen('2330',this.closest('.r-act').dataset.n,10)" in on and "instShare(this.closest('.r-act').dataset.n,'2330')" in on

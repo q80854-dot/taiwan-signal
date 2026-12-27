@@ -14,7 +14,7 @@ function cpFrom(c){cpRead();if(!_cp.codes.includes(c))cpSet([c,..._cp.codes].sli
 /* 讀一檔：後端回「背景讀取中」就再試，最多 3 次；換身分後才回來的結果丟掉 */
 function cpLoad(c,force){const o=_cp.s[c];if(o&&!force&&(o.st==='load'||(o.st==='ok'&&Date.now()-o.t<3e5)))return;const s=_cp.s[c]={st:'load',d:null,t:0},g=_sessGen;
   (async()=>{let d=await rsJson('/api/instruments/'+c);for(let k=0;k<3&&d&&d.pending;k++){await new Promise(r=>setTimeout(r,4000));d=await rsJson('/api/instruments/'+c);}
-    if(!d||d.error){s.st='err';s.m=d&&!d.pending&&!d.load_failed&&!d._srv?d.error:'';return;}s.d=d;s.bars=v5Bars('d',d).map(x=>({d:x.d,c:x.c}));s.t=Date.now();s.st='ok';})()
+    if(!d||d.error){s.st='err';s.m=d&&!d.pending&&!d.load_failed&&!d._srv?d.error:'';return;}s.d=d;const b=v5Bars('d',d);s.raw=b.raw;s.bars=b.map(x=>({d:x.d,c:x.c}));s.t=Date.now();s.st='ok';})()
   .catch(()=>{s.st='err';}).then(()=>{if(g===_sessGen&&_cp.s[c]===s&&window._curPage==='compare')cpBody();});}
 /* 各檔都有收盤的日子，取所選區間；第一天當 0% */
 function cpSeries(L,mon){const M=L.map(s=>new Map(s.bars.map(x=>[x.d,x.c]))),all=L[0].bars.map(x=>x.d).filter(d=>M.every(m=>m.has(d)));if(all.length<2)return null;
@@ -51,7 +51,7 @@ function cpChart(C,st){const el=document.getElementById('cp-ch'),mt=document.get
   const {ds,p}=q.r,W=Math.max(300,el.clientWidth||600),H=W<520?240:320,T=10,B=24,R=52,fl=p.flat();let lo=Math.min(0,...fl),hi=Math.max(0,...fl);const pad=(hi-lo||2)*.06;lo-=pad;hi+=pad;
   const X=i=>4+i/(ds.length-1)*(W-R-8),Y=v=>T+(hi-v)/(hi-lo)*(H-T-B),tk=v5Ticks(lo,hi,5).filter(v=>v>lo&&v<hi),dg=tk.every(Number.isInteger)?0:1;
   const n=W<520?3:5,xt=[...new Set(Array.from({length:n},(_,k)=>Math.round(k*(ds.length-1)/(n-1))))],fd=d=>_cp.rng>6?d.slice(0,7).replace('-','/'):d.slice(5).replace('-','/');
-  mt.textContent=`${ds[0].replace(/-/g,'/')} 為 0%，到 ${ds[ds.length-1].replace(/-/g,'/')}，還原價${q.r.short?'。其中有股票的資料較短，從共同的第一天算起':''}`;
+  mt.textContent=`${ds[0].replace(/-/g,'/')} 為 0%，到 ${ds[ds.length-1].replace(/-/g,'/')}，${q.ix.some(i=>st[i].raw)?`${q.ix.filter(i=>st[i].raw).map(i=>cpNm(C[i])||C[i]).join('、')} 只有未還原股價，跨過除權息或分割時漲跌會失真`:'還原價'}${q.r.short?'。其中有股票的資料較短，從共同的第一天算起':''}`;
   el.innerHTML=`<svg id="cp-svg" viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="${v5E(q.ix.map((i,k)=>`${cpNm(C[i])} ${v5SP(p[k][ds.length-1],1)}`).join('，'))}" style="touch-action:pan-y">
     ${tk.map(v=>`<line x1="4" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${W-R+6}" y="${Y(v)+4}" class="cp-ax">${v>0?'+':''}${v.toFixed(dg)}%</text>`).join('')}
     <line x1="4" x2="${W-R}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--t3)" stroke-width="1"/>
