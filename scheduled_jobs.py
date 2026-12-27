@@ -2886,9 +2886,11 @@ def job_security_weekly():
     """12/27：週日整理一頁資安週報，存進面板並用 Telegram 給站主本人。"""
     try:
         import security_weekly as wk
+        from state_store import store
         w = wk.run()
-        if w:
-            _notify_owner(wk.message(w), "warning" if w["todo"] else "info", private=True)
+        key = f"alert:sec_weekly:{w['week']}"
+        if store.claim_notice(key, 90 * 86400) and not _notify_owner(wk.message(w), "warning" if w["todo"] else "info", private=True):
+            store.release_notice(key)            # 沒送成功：當天稍後的排程會補送同一份
     except Exception as e:
         logger.warning(f"job_security_weekly: {type(e).__name__}")
         _job_failed("job_security_weekly", e, ttl_sec=86400)
@@ -2923,6 +2925,7 @@ def job_security_boot():
             job_vuln_watch()
     except Exception as e:
         logger.warning(f"job_security_boot: {type(e).__name__}")
+        _job_failed("job_security_boot", e, ttl_sec=86400)
 
 
 def job_world_warm():

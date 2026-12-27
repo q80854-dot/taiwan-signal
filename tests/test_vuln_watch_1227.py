@@ -50,7 +50,7 @@ class Fake:
 def osv(monkeypatch):
     f = Fake()
     monkeypatch.setattr(V, "_http", f)
-    monkeypatch.setattr(V, "inventory", lambda: ([dict(PKG)], []))
+    monkeypatch.setattr(V, "inventory", lambda: ([dict(PKG)], [], []))
     _clean()
     yield f
     _clean()
@@ -64,7 +64,8 @@ def _clean():
 
 
 def test_inventory_is_what_is_really_installed():
-    items, _skip = V.inventory()
+    items, _skip, part = V.inventory()
+    assert part == []
     names = {(x["eco"], x["pkg"].lower()): x for x in items}
     assert names[("PyPI", "flask")]["scope"] == "prod" and names[("PyPI", "flask")]["imported"] == 1
     assert ("npm", "chart.js") in names and names[("npm", "chart.js")]["scope"] == "web"
@@ -92,21 +93,66 @@ def test_same_problem_under_two_ids_is_one_item(osv):
     assert r[0]["due"] == T0 + 7 * 86400
 
 
-def test_exploited_is_due_today_and_unreadable_list_is_treated_as_urgent(osv):
+def test_exploited_is_due_today(osv):
     osv.vulns = {"GHSA-a": {"pkg": "demo-lib", "alias": ["CVE-2030-1"], "sev": "LOW"}}
     osv.kev = ["CVE-2030-1"]
     V.run(T0)
-    assert V.open_items(T0)[0]["due"] == T0 + 86400
-    osv.kev, osv.kev_down = [], True
+    assert V.open_items(T0)[0]["due"] == T0 + 86400 and "已有人實際利用" in V.alerts(T0)[0][1]
+
+
+def test_unreadable_exploited_list_is_never_called_exploited(osv):
+    osv.vulns = {"GHSA-a": {"pkg": "demo-lib", "alias": ["CVE-2030-1"], "sev": "HIGH"}}
+    osv.kev_down = True
     r = V.run(T0)
-    assert r["kev_ok"] is False and V.open_items(T0)[0]["kev"] == 1
-    osv.kev_down = False
+    x, t = V.open_items(T0)[0], V.alerts(T0)[0][1]
+    assert r["kev_ok"] is False and x["kev"] == 2 and "利用情況未確認" in t and "已有人" not in t
+    assert x["due"] == T0 + 7 * 86400, "清單讀不到時不縮短期限，免得舊的弱點一夜之間變成逾期"
+    assert "已被利用清單" in V.summary(T0)["part"]
+    osv.kev_down, osv.kev = False, ["CVE-2030-1"]
+    V.run(T0 + 86400)
+    assert V.open_items(T0)[0]["kev"] == 1
+    osv.kev_down = True
+    V.run(T0 + 2 * 86400)
+    assert V.open_items(T0)[0]["kev"] == 1, "確認過的不會因為這次讀不到就變成未確認"
+
+
+def test_panel_wording_for_unconfirmed():
+    js = open(os.path.join(ROOT, "templates", "dashboard", "40i-security-learn.js"), encoding="utf-8").read()
+    assert "x.kev===1?'・已有人實際利用':x.kev===2?'・利用情況未確認'" in js
+
+
+def test_unreadable_inventory_does_not_close_items(osv, monkeypatch):
+    act = {"eco": "GitHub Actions", "pkg": "a/b", "ver": "1.0.0", "scope": "ci", "imported": 0}
+    osv.vulns = {"GHSA-a": {"pkg": "a/b"}, "GHSA-b": {"pkg": "demo-lib"}}
+    monkeypatch.setattr(V, "inventory", lambda: ([dict(PKG), act], [], []))
     V.run(T0)
-    assert V.open_items(T0)[0]["kev"] == 0
+    monkeypatch.setattr(V, "inventory", lambda: ([dict(PKG, ver="1.2.5")], [], ["ci"]))
+    osv.vulns = {}
+    r = V.run(T0 + 86400)
+    assert [x["id"] for x in V.open_items(T0)] == ["GHSA-a"], "讀得到的照常結案，讀不到的保留"
+    assert r["part"] == ["測試與建置"] and V.control()["status"] == "unverified"
+    monkeypatch.setattr(V, "inventory", lambda: ([dict(PKG, ver="1.2.5")], ["a/b"], []))
+    V.run(T0 + 2 * 86400)
+    assert len(V.open_items(T0)) == 1, "這次看不出版本的也不結案"
+    monkeypatch.setattr(V, "inventory", lambda: ([dict(PKG, ver="1.2.5")], [], []))
+    V.run(T0 + 3 * 86400)
+    assert V.open_items(T0) == []
+
+
+@pytest.mark.parametrize("name,text,scope", [("package-lock.json", "{壞掉", "ci"), ("package-lock.json", "", "ci"), ("app.py", "", "web"), ("tests.yml", "", "ci")])
+def test_each_unreadable_source_is_reported(monkeypatch, name, text, scope):
+    real = V._read
+    monkeypatch.setattr(V, "_read", lambda *p: text if p[-1] == name else real(*p))
+    assert V.inventory()[2] == [scope]
+
+
+def test_missing_workflow_folder_is_reported(monkeypatch, tmp_path):
+    monkeypatch.setattr(V, "ROOT", str(tmp_path))
+    assert V.inventory()[2] == ["ci", "web"]
 
 
 @pytest.mark.parametrize("scope,imported,sev,kev,days", [("prod", 1, "HIGH", 0, 7), ("prod", 0, "CRITICAL", 0, 30), ("prod", 1, "LOW", 0, 30),
-                                                        ("prod", 1, "", 0, 7), ("ci", 0, "CRITICAL", 1, 30), ("web", 1, "MODERATE", 1, 1)])
+                                                        ("prod", 1, "", 0, 7), ("prod", 0, "LOW", 2, 30), ("ci", 0, "CRITICAL", 1, 30), ("web", 1, "MODERATE", 1, 1)])
 def test_deadlines(scope, imported, sev, kev, days):
     assert V.due_days({"scope": scope, "imported": imported, "sev": sev, "kev": kev}) == days
 
@@ -146,7 +192,7 @@ def test_fixed_after_upgrade_closes_and_first_seen_is_kept(osv, monkeypatch):
     V.run(T0)
     V.run(T0 + 86400)
     assert V.open_items(T0 + 86400)[0]["first_seen"] == T0
-    monkeypatch.setattr(V, "inventory", lambda: ([dict(PKG, ver="1.2.5")], []))
+    monkeypatch.setattr(V, "inventory", lambda: ([dict(PKG, ver="1.2.5")], [], []))
     assert V.changed()
     osv.vulns = {}
     V.run(T0 + 2 * 86400)

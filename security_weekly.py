@@ -36,6 +36,8 @@ def build(now: Optional[float] = None) -> Dict:
     todo = []
     if chk and chk["bad"]:
         todo.append("自我檢查曾經沒通過：" + "、".join(chk["bad"]))
+    if chk and chk["warn"]:
+        todo.append("自我檢查要留意：" + "、".join(chk["warn"]))
     items = (vul or {}).get("items") or []
     late = [x for x in items if x["late"]]
     if late:
@@ -45,6 +47,8 @@ def build(now: Optional[float] = None) -> Dict:
         todo.append(f"{len(urgent)} 個弱點要在期限內更新：" + "、".join(sorted({x["pkg"] for x in urgent})[:4]))
     if vul is not None and not vul["ok"]:
         todo.append("弱點比對最近沒有成功")
+    elif vul and vul["part"]:
+        todo.append("弱點比對只完成一部分，讀不到：" + "、".join(vul["part"]))
     todo += adv
     return {"week": (end - timedelta(days=7)).strftime("%Y-%m-%d"), "to": (end - timedelta(days=1)).strftime("%Y-%m-%d"), "at": now,
             "todo": todo, "check": chk, "events": cnt, "prev": prev, "fixed": fixed,
@@ -59,7 +63,8 @@ def _n(v) -> str:
 def lines(w: Dict) -> list:
     c, e, p, v = w.get("check"), w.get("events"), w.get("prev"), w.get("vuln")
     known = bool(v and v["ok_at"])
-    return [("自我檢查", f"{c['good']}／{c['days']} 天全部通過" + (f"（有 {c['days'] - c['ran']} 天沒有紀錄）" if c["ran"] < c["days"] else "") if c else "—"),
+    return [("自我檢查", f"{c['good']}／{c['days']} 天全部通過" + (f"（有 {c['days'] - c['ran']} 天沒有紀錄）" if c["ran"] < c["days"] else "")
+             + ("；無法確認：" + "、".join(c["unk"]) if c["unk"] else "") if c else "—"),
             ("套件弱點", (f"待處理 {v['open']} 個，這週處理完 {_n(w.get('fixed'))} 個" + ("" if v["ok"] else "（最近一次沒查到）")) if known else "—"),
             ("可疑來源", f"要留意 {e['notice']}、高 {e['high']}（只記錄，沒有封鎖）；前一週 {_n(p and p['notice'] + p['high'])}；你判誤報 {e['fp']}" if e else "—"),
             ("平常值", f"已學會 {w['learn']}／48 個時段" if w.get("learn") is not None else "—")]
@@ -80,16 +85,17 @@ def message(w: Dict) -> str:
     return "\n".join(out)
 
 
-def run(now: Optional[float] = None) -> Optional[Dict]:
-    """整理並存檔；同一週已經有了就回 None。存不進去丟例外，由排程回報。"""
+def run(now: Optional[float] = None) -> Dict:
+    """整理並存檔；同一週已經有了就回那一份（讓沒送成功的通知可以補送）。存不進去丟例外，由排程回報。"""
     from state_store import store
     w = build(now)
     st, rows = store.read_meta(META)
     if st == "error":
         raise RuntimeError("讀不到既有週報")
     rows = rows if isinstance(rows, list) else []
-    if any(r.get("week") == w["week"] for r in rows):
-        return None
+    old = next((r for r in rows if r.get("week") == w["week"]), None)
+    if old:
+        return old
     if not store.set_meta(META, (rows + [w])[-KEEP:]):
         raise RuntimeError("週報沒有存成功")
     return w

@@ -403,9 +403,9 @@ def setup_scheduler():
     scheduler.add_job(job_security_check, CronTrigger(hour=5, minute=26, timezone=TZ_TAIPEI), id="security_check", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
     # 弱點比對：只送套件名稱與版本到 OSV.dev（免金鑰、有逾時），查不到就標「今天沒查到」
     scheduler.add_job(job_vuln_watch, CronTrigger(hour=5, minute=29, timezone=TZ_TAIPEI), id="vuln_watch", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
-    # 資安觀察：計數寫入與平常值；週日 10:33 一頁週報（只給站主）
+    # 資安觀察：計數寫入與平常值；週日 10:33 一頁週報（只給站主），之後 3 次只補送沒送成功的
     scheduler.add_job(job_security_learn, "interval", minutes=10, id="security_learn", replace_existing=True, max_instances=1, coalesce=True)
-    scheduler.add_job(job_security_weekly, CronTrigger(day_of_week="sun", hour=10, minute=33, timezone=TZ_TAIPEI), id="security_weekly", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
+    scheduler.add_job(job_security_weekly, CronTrigger(day_of_week="sun", hour="10,13,16,19", minute=33, timezone=TZ_TAIPEI), id="security_weekly", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
     scheduler.add_job(job_security_boot, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=600), id="security_boot", replace_existing=True, misfire_grace_time=3600)
     # ★ 2026-11-06（載入加速）：大盤總覽每 4 分鐘背景預熱（快取 TTL 300s），避免 /api/state 冷抓卡頓。
     scheduler.add_job(job_market_overview_warm, "interval", minutes=4, id="market_overview_warm", replace_existing=True, max_instances=1, coalesce=True)

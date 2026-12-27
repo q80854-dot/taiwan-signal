@@ -1,5 +1,6 @@
 """2026-12-27 資安觀察與學習：只觀察、不改任何封鎖行為；會員不記；平常值、誤報、清理、週報、站主端點。"""
 import json
+import threading
 import time
 
 import pytest
@@ -11,6 +12,7 @@ import scheduled_jobs as J
 import security_center
 import security_events as E
 import security_rules as R
+import security_selftest as T
 import security_weekly as W
 import vuln_watch
 from state_store import store
@@ -39,6 +41,7 @@ def _clean():
     for d in (protect._rate, protect._heavy_rate, protect._denies, protect._banned, E._src, E._hours, E._events):
         d.clear()
     E._day.update(d="", n=0)
+    E._sweep["at"] = 0.0
     with E._conn() as c:
         c.execute("DELETE FROM sec_event")
         c.execute("DELETE FROM sec_hourly")
@@ -91,7 +94,7 @@ def test_expired_login_is_not_a_bad_signature(env):
     assert E._src == {}
     c.set_cookie(members.COOKIE, "aaa.bbb")
     c.get("/api/me", **_ip(9))
-    assert [r for _, r in E._src["198.51.100.9"]["h"]] == ["R4"]
+    assert [r for _, r in E._src[E._key("198.51.100.9")]["h"]] == ["R4"]
 
 
 def test_each_rule_is_counted(env):
@@ -101,7 +104,7 @@ def test_each_rule_is_counted(env):
         c.get("/api/admin/security", **_ip(10))
     c.get("/api/health", **_ip(10))
     c.post("/api/my/watchlist", json={}, **_ip(10))
-    assert [r for _, r in E._src[ip]["h"]] == ["R2", "R3", "R3", "R5"], "同一個站主端點只算一次"
+    assert [r for _, r in E._src[E._key(ip)]["h"]] == ["R2", "R3", "R3", "R5"], "同一個站主端點只算一次"
 
 
 def test_failed_login_without_identity_counts_and_member_failure_does_not(env):
@@ -110,7 +113,7 @@ def test_failed_login_without_identity_counts_and_member_failure_does_not(env):
         members.record_login("", "", False, "no_consent")
         members.record_login("some-sub", "a@example.com", False, "disabled")
         members.record_login("some-sub", "a@example.com", True, "ok")
-    assert [r for _, r in E._src["198.51.100.11"]["h"]] == ["R8"]
+    assert [r for _, r in E._src[E._key("198.51.100.11")]["h"]] == ["R8"]
 
 
 def test_selftest_requests_are_not_recorded(env):
@@ -161,7 +164,95 @@ def test_event_rows_per_day_are_capped(env):
     assert len(E._events) == 3 and E._hours[E._hour(NOW)]["over"] == 3
 
 
+def test_raw_address_is_never_kept_in_memory(env):
+    c = A.app.test_client()
+    c.get("/api/me", **_ip(31))
+    for _ in range(5):
+        c.get("/.env", **_ip(31))
+    assert E._hours and E._src and E._events
+    assert "198.51.100.31" not in repr((E._src, E._hours, E._events))
+
+
+def test_full_source_table_is_swept_at_most_every_30_seconds(env):
+    env.setattr(E, "SRC_MAX", 20)
+    n = []
+    real = E._drop_old
+    env.setattr(E, "_drop_old", lambda now: n.append(now) or real(now))
+    for i in range(220):
+        E._add(f"ip{i}", ["R2"], None, NOW)
+    assert len(n) == 1 and len(E._src) == 20 and E._hours[E._hour(NOW)]["over"] == 200, "略過的有累計"
+    E._add("x", ["R2"], None, NOW + E.SWEEP)
+    assert len(n) == 2
+
+
+def test_event_queue_is_bounded_when_database_is_down(env):
+    env.setattr(E, "EV_MAX", 5)
+    for d in range(4):
+        for i in range(3):
+            E._add(f"ip{d}-{i}", ["R1"] * 4, None, NOW + d * 86400)
+    assert len(E._events) == 5
+    E._add("ip0-0", ["R1"] * 4, None, NOW + 60)
+    assert len(E._events) == 5 and E._hours[E._hour(NOW + 3 * 86400)]["over"] == 3
+
+
+def test_high_event_marks_every_hour_it_lasts(env):
+    t = NOW - NOW % 3600 + 3540
+    E._add("a", ["R1"] * 4, None, t)
+    E._add("a", ["R1"], None, t + 60)
+    E._add("a", ["R1"], None, t + 120)
+    assert [E._hours[E._hour(x)]["hi"] for x in (t, t + 120)] == [1, 1]
+
+
 # ───────── 保存、清理、誤報 ─────────
+
+def test_two_flushes_never_overlap_and_requests_are_not_blocked(env):
+    """第一個 flush 卡在資料庫時：第二個要等它做完才取快照；請求照常記數。"""
+    gate, inside, real, first = threading.Event(), threading.Event(), E._conn, []
+
+    def slow():
+        if not first:
+            first.append(1)
+            inside.set()
+            gate.wait(5)
+        return real()
+    E._count("a", 404, NOW)
+    env.setattr(E, "_conn", slow)
+    a = threading.Thread(target=E.flush, args=(NOW,))
+    a.start()
+    assert inside.wait(5) and E._lock.acquire(timeout=1), "寫資料庫時不可佔住請求用的鎖"
+    E._lock.release()
+    E._count("a", 404, NOW)
+    b = threading.Thread(target=E.flush, args=(NOW,))
+    b.start()
+    b.join(0.3)
+    waited = b.is_alive()
+    gate.set()
+    a.join(5)
+    b.join(5)
+    assert waited and E._rows(NOW - 3600, NOW + 3600)[E._hour(NOW)]["n"] == 2
+
+
+def test_late_request_after_the_hour_does_not_overwrite_the_saved_hour(env):
+    t = NOW - NOW % 3600
+    for _ in range(9):
+        E._count("a", 200, t - 1)
+    E.flush(t + 1)
+    E._count("a", 200, t - 1)
+    E.flush(t + 700)
+    assert E._rows(t - 3600, t)[E._hour(t - 1)]["n"] == 10
+
+
+def test_steady_heavy_source_is_not_flagged(env):
+    env.setattr(E, "_trading", lambda now: 1)
+    row = json.dumps({"n": 2000, "nc": 600, "bad": 0, "src": 1, "hi": 0, "over": 0, "td": 1})
+    with E._conn() as c:
+        for i in [0] + list(range(2, 14)):
+            c.execute("INSERT INTO sec_hourly (hour, proc, data) VALUES (?, ?, ?)", (E._hour(NOW - i * 86400), "p", row))
+    E.learn(NOW)
+    r = E.usual(NOW + 3600)["rows"][0]
+    assert not r["over"] and (r["now"], r["all"], r["usual"]) == (600, 2000, 600), "每小時都一樣就不該提醒"
+
+
 
 def test_flush_failure_keeps_data_and_repeat_flush_does_not_double(env):
     E._count("a", 404, NOW)
@@ -246,7 +337,7 @@ def test_usual_flags_only_after_learning(env):
     _hour_row(NOW, 5000)
     env.setattr(E, "_trading", lambda now: 1)
     r = E.usual(t)["rows"][0]
-    assert r["over"] and r["usual"] == 100 and r["limit"] == 600
+    assert r["over"] and r["usual"] == 100 and r["limit"] == 600 and r["now"] == 5000
 
 
 # ───────── 週報 ─────────
@@ -263,10 +354,50 @@ def test_weekly_with_no_data_shows_dash_not_zero(env):
 def test_weekly_saved_once_and_eight_kept(env):
     for i in range(10):
         assert W.run(NOW + i * 7 * 86400)
-    assert W.run(NOW + 9 * 7 * 86400) is None and len(W.recent()) == 8
+    a, b = W.run(NOW + 9 * 7 * 86400), W.run(NOW + 9 * 7 * 86400 + 3600)
+    assert a["at"] == b["at"] and len(W.recent()) == 8
+
+
+def _forget_weekly():
+    with store._conn() as c:
+        c.execute("DELETE FROM notice_log WHERE k LIKE ?", ("alert:sec_weekly:%",))
+
+
+def test_weekly_not_delivered_is_sent_again(env):
+    _forget_weekly()
+    sent, ok = [], [False]
+    env.setattr(J, "_notify_owner", lambda m, lv="info", private=False: sent.append(m) or ok[0])
+    J.job_security_weekly()
+    ok[0] = True
+    J.job_security_weekly()
+    J.job_security_weekly()
+    assert len(sent) == 2 and sent[0] == sent[1], "沒送成功就補送同一份，送到後不再送"
+
+
+def test_weekly_with_warnings_is_not_all_good(env):
+    env.setattr(vuln_watch, "summary", lambda now=None: {"ok": True, "ok_at": NOW, "n": 9, "items": [], "miss": 0, "part": []})
+    end = W.datetime.fromtimestamp(NOW, W.TPE).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+
+    def fill(states):
+        for i in range(1, 8):
+            store.set_meta(T.PREFIX + T._day(end - i * 86400 + 3600), {"items": [{"k": k, "s": v} for k, v in states.items()], "bad": [],
+                                                                      "warn": [k for k, v in states.items() if v == "warn"]})
+    try:
+        fill({"freeze": "ok"})
+        assert W.headline(W.build(NOW)) == "防護正常"
+        fill({"freeze": "warn"})
+        w = W.build(NOW)
+        assert w["check"]["good"] == 0 and W.headline(w) != "防護正常" and "要留意：帳號凍結" in w["todo"][0]
+        fill({"freeze": "unk"})
+        w = W.build(NOW)
+        assert W.headline(w) != "防護正常" and "無法確認：帳號凍結" in dict(W.lines(w))["自我檢查"]
+    finally:
+        for i in range(1, 8):
+            store.set_meta(T.PREFIX + T._day(end - i * 86400 + 3600), None)
 
 
 def test_weekly_job_goes_to_owner_only(env):
+    _forget_weekly()
     sent = []
     env.setattr(J, "_notify_owner", lambda m, lv="info", private=False: sent.append((m, private)) or True)
     J.job_security_weekly()
@@ -301,7 +432,8 @@ def test_learn_actions(env):
     assert c.post(u, json={"action": "fp", "target": i}, headers=H).status_code == 404
     assert c.post(u, json={"action": "zz"}, headers=H).status_code == 400
     assert c.post(u, json={"action": "fp", "target": i}).status_code == 403
-    assert "檢查完成" in c.post(u, json={"action": "check"}, headers=H).get_json()["msg"]
+    env.setattr(A, "job_security_check", lambda why: {"items": [{"s": "ok"}, {"s": "warn"}, {"s": "unk"}, {"s": "unk"}]})
+    assert c.post(u, json={"action": "check"}, headers=H).get_json()["msg"] == "檢查完成，1 項要留意、2 項無法確認"
 
 
 def test_panel_block_and_leak_guard(env):

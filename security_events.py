@@ -2,7 +2,7 @@
 
 目前只觀察：不限速、不封鎖、不改任何現有防護，也沒有「執行」模式。SEC_AUTO=off 可以連觀察都關掉。
 - 只看沒帶有效登入的請求；會員與站主登入後的請求一律不計、不記（站主自己的動作另有操作紀錄）。
-- 原始來源位址只在記憶體裡停留 10 分鐘；資料庫只存每月換一次金鑰的雜湊代號，30 天後清掉。
+- 不保存原始來源位址：記憶體裡用每次啟動更換的隨機金鑰換成代號，資料庫只存每月換一次金鑰的代號，30 天後清掉。
 - 事件只記規則、次數、時間；不記網址參數、瀏覽器字串。紀錄 180 天、每小時統計 90 天後刪除。
 - 「平常值」用中位數與中位差計算，看得懂也查得到；站主按「誤報」只會記下來並產生建議，規則要改仍走 PR。
 任何錯誤都不影響網站回應。
@@ -24,10 +24,12 @@ import security_rules as R
 logger = logging.getLogger(__name__)
 TPE = timezone(timedelta(hours=8))
 SRC_MAX = 3000
+EV_MAX = 1000                 # 等著寫進資料庫的事件最多這麼多筆（資料庫一直寫不進去時不可無限成長）
+SWEEP = 30                    # 來源表滿了以後，最多每幾秒清一次過期的來源
 DAY_ROWS = 500                # 事件一天最多存這麼多筆，超過只累計筆數
 SRC_KEEP, ROW_KEEP, HOUR_KEEP = 30, 180, 90          # 天
 META_LEARN = "sec_learn"
-METRICS = {"n": "沒登入的請求", "bad": "被拒絕的請求"}
+METRICS = {"n": ("沒登入的請求", "nc"), "bad": ("被拒絕的請求", "bad")}     # 名稱、統計欄位；學習與比較都用同一欄（nc＝同一來源最多計 600 次）
 _DDL = """
     CREATE TABLE IF NOT EXISTS sec_hourly (hour TEXT, proc TEXT, data TEXT, PRIMARY KEY (hour, proc));
     CREATE TABLE IF NOT EXISTS sec_event (
@@ -37,8 +39,11 @@ _DDL = """
     CREATE INDEX IF NOT EXISTS sec_event_at ON sec_event (at);
 """
 _ready = {"ok": False}
-_lock = threading.Lock()
-_src: Dict[str, Dict] = {}     # 來源 -> {"h": [(時間, 規則)], "own": {端點}, "ev": 進行中的事件, "at": 最後時間}
+_lock = threading.Lock()       # 每個請求都會用到：只包記憶體運算，不可包住資料庫讀寫
+_flush_lock = threading.Lock()   # 一次只有一個 flush，較舊的內容才不會蓋掉較新的
+_salt = secrets.token_bytes(32)
+_sweep = {"at": 0.0}
+_src: Dict[str, Dict] = {}     # 來源代號（_key）-> {"h": [(時間, 規則)], "own": {端點}, "ev": 進行中的事件, "at": 最後時間}
 _hours: Dict[str, Dict] = {}   # 小時 -> 計數
 _events: Dict[str, Dict] = {}  # 還沒寫進資料庫的事件
 _day = {"d": "", "n": 0}
@@ -67,6 +72,11 @@ def _code(ip: str, now: float) -> str:
     import members
     k = hmac.new(members._key(), ("sec-src|" + datetime.fromtimestamp(now, TPE).strftime("%Y-%m")).encode(), hashlib.sha256).digest()
     return hmac.new(k, ip.encode(), hashlib.sha256).hexdigest()[:12]
+
+
+def _key(ip: str) -> str:
+    """記憶體裡用的代號：金鑰隨機產生、不保存，重啟就換。"""
+    return hashlib.blake2b(ip.encode(), key=_salt, digest_size=12).hexdigest()
 
 
 def _hour(now: float) -> str:
@@ -183,21 +193,29 @@ def _count(ip: str, status: int, now: float) -> None:
     b["codes"][str(status)] = b["codes"].get(str(status), 0) + 1
     if status >= 400 and status != 401:
         b["bad"] += 1
-    if ip in b["by"] or len(b["by"]) < SRC_MAX:
-        b["by"][ip] = b["by"].get(ip, 0) + 1
+    k = _key(ip)
+    if k in b["by"] or len(b["by"]) < SRC_MAX:
+        b["by"][k] = b["by"].get(k, 0) + 1
+
+
+def _drop_old(now: float) -> None:
+    for k in [k for k, v in _src.items() if now - v["at"] > R.WINDOW]:
+        _src.pop(k, None)
 
 
 def _add(ip: str, hits: List[str], own: Optional[str], now: float) -> None:
     if not hits:
         return
-    s = _src.get(ip)
+    key = _key(ip)
+    s = _src.get(key)
     if s is None:
+        if len(_src) >= SRC_MAX and abs(now - _sweep["at"]) >= SWEEP:
+            _sweep["at"] = now
+            _drop_old(now)
         if len(_src) >= SRC_MAX:
-            for k in [k for k, v in _src.items() if now - v["at"] > R.WINDOW]:
-                _src.pop(k, None)
-            if len(_src) >= SRC_MAX:
-                return
-        s = _src[ip] = {"h": [], "own": {}, "ev": None, "at": now}
+            _bucket(now)["over"] += 1
+            return
+        s = _src[key] = {"h": [], "own": {}, "ev": None, "at": now}
     s["at"] = now
     s["h"] = [x for x in s["h"] if now - x[0] <= R.WINDOW][-120:]
     s["own"] = {k: t for k, t in s["own"].items() if now - t <= R.WINDOW}
@@ -221,6 +239,9 @@ def _add(ip: str, hits: List[str], own: Optional[str], now: float) -> None:
         ev = s["ev"] = None
     if not lv:
         return
+    if len(_events) >= EV_MAX and (ev is None or ev["id"] not in _events):
+        b["over"] += 1
+        return
     if ev is None:
         d = datetime.fromtimestamp(now, TPE).strftime("%Y-%m-%d")
         if _day["d"] != d:
@@ -230,9 +251,10 @@ def _add(ip: str, hits: List[str], own: Optional[str], now: float) -> None:
             return
         _day["n"] += 1
         ev = s["ev"] = {"id": secrets.token_hex(8), "at": now, "last_at": now, "lv": lv, "src": _code(ip, now), "points": 0, "rules": {}}
-    if lv == "high" and not ev.get("hi"):
-        ev["hi"] = True
+    if lv == "high":
         ev["lv"] = "high"
+    if ev["lv"] == "high" and ev.get("hi") != _hour(now):       # 跨到下一個小時還在持續：那個小時也不拿來學平常值
+        ev["hi"] = _hour(now)
         b["hi"] += 1
     ev["last_at"] = now
     ev["points"] = max(ev["points"], total)
@@ -244,14 +266,17 @@ def _add(ip: str, hits: List[str], own: Optional[str], now: float) -> None:
 
 def flush(now: Optional[float] = None) -> int:
     """每 10 分鐘：把計數與事件寫進資料庫。寫不進去就留在記憶體，下次再寫。"""
-    now = now or time.time()
+    with _flush_lock:
+        return _flush(now or time.time())
+
+
+def _flush(now: float) -> int:
     cap = R.LEARN["per_source"]
     with _lock:
         hrs = {h: {**{k: v for k, v in b.items() if k != "by"}, "src": len(b["by"]), "nc": sum(min(v, cap) for v in b["by"].values()),
                    "codes": dict(b["codes"]), "rules": dict(b["rules"])} for h, b in _hours.items()}
         evs = [dict(e, rules=dict(e["rules"])) for e in _events.values()]
-        for k in [k for k, v in _src.items() if now - v["at"] > R.WINDOW]:
-            _src.pop(k, None)
+        _drop_old(now)
     if not hrs and not evs:
         return 0
     with _conn() as c:
@@ -262,7 +287,7 @@ def flush(now: Optional[float] = None) -> int:
             c.execute("INSERT INTO sec_event (id, at, last_at, lv, src, points, rules, rver, verdict, verdict_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', 0) "
                       "ON CONFLICT (id) DO UPDATE SET last_at=EXCLUDED.last_at, lv=EXCLUDED.lv, points=EXCLUDED.points, rules=EXCLUDED.rules",
                       (e["id"], int(e["at"]), int(e["last_at"]), e["lv"], e["src"], e["points"], json.dumps(e["rules"]), R.EXPECTED_HASH))
-    cur = _hour(now)
+    cur = _hour(now - 120)                    # 整點剛過時晚到的請求還會記到上一個小時，等 2 分鐘再移出記憶體
     with _lock:
         for h in [h for h in hrs if h < cur]:
             _hours.pop(h, None)
@@ -324,7 +349,7 @@ def learn(now: Optional[float] = None) -> Dict:
         if len(rows) < L["min_samples"]:
             continue
         old, new = slots.get(k) or {}, {}
-        for m, col in (("n", "nc"), ("bad", "bad")):
+        for m, (_name, col) in METRICS.items():
             t, o = threshold([r[col] for r in rows], L["floor"][m]), old.get(m) or {}
             base, ref, ref_at = o.get("base") or t["raw"], o.get("ref") or t["raw"], o.get("ref_at") or now
             thr = max(min(t["raw"], ref * L["week_up"], base * L["max_up"]), L["floor"][m])
@@ -344,9 +369,9 @@ def usual(now: Optional[float] = None) -> Dict:
     v = _store().get_meta(META_LEARN, None)
     s = ((v or {}).get("slots") or {}).get(f"{'t' if _trading(a) else 'h'}{_hour(a)[-2:]}") if isinstance(v, dict) else None
     out = {"hour": _hour(a), "ready": bool(s), "slots": len((v or {}).get("slots") or {}) if isinstance(v, dict) else 0, "rows": []}
-    for m, name in METRICS.items():
-        x, o = (cur or {}).get(m), (s or {}).get(m) or {}
-        out["rows"].append({"name": name, "now": x, "usual": o.get("med"), "limit": o.get("thr"), "samples": o.get("samples"),
+    for m, (name, col) in METRICS.items():
+        x, o = (cur or {}).get(col), (s or {}).get(m) or {}
+        out["rows"].append({"name": name, "now": x, "all": (cur or {}).get(m), "usual": o.get("med"), "limit": o.get("thr"), "samples": o.get("samples"),
                             "over": bool(o and x is not None and x > o["thr"])})
     return out
 

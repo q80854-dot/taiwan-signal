@@ -716,8 +716,9 @@ def api_admin_security_learn():
             r = _core.job_security_check("manual")
             if not r:
                 return jsonify({"ok": False, "error": "檢查沒有跑完，請稍後再試"}), 503
-            n = sum(i["s"] == "fail" for i in r["items"])
-            msg = f"檢查完成，{n} 項沒通過" if n else "檢查完成，沒有不通過的項目"
+            n = {s: sum(i["s"] == s for i in r["items"]) for s in ("fail", "warn", "unk")}
+            odd = [f"{n[s]} 項{t}" for s, t in (("fail", "沒通過"), ("warn", "要留意"), ("unk", "無法確認")) if n[s]]
+            msg = "檢查完成，" + ("、".join(odd) if odd else "全部通過")
     except Exception as e:
         _core.logger.warning(f"api_admin_security_learn: {type(e).__name__}")
         return jsonify({"ok": False, "error": "沒有完成，請稍後再試"}), 503

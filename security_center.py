@@ -198,13 +198,15 @@ def _learn(now: float, issues: List[Dict]) -> Dict:
         import vuln_watch
         v = vuln_watch.summary(now)
         keep = ("id", "pkg", "ver", "sev_zh", "scope_zh", "kev", "imported", "fixed_in", "due", "late")
-        out["vuln"] = {k: v[k] for k in ("ok", "ok_at", "n", "skip")}
+        out["vuln"] = {k: v[k] for k in ("ok", "ok_at", "n", "skip", "part")}
         out["vuln"].update(total=len(v["items"]), items=[{k: x[k] for k in keep} for x in v["items"][:40]])
         urgent = [x for x in v["items"] if not x["late"] and vuln_watch.due_days(x) <= 7]       # 逾期的由「必要控制」那一列提醒
         if urgent:
             issues.append({"lv": "warn", "text": f"{len(urgent)} 個套件弱點要在期限內更新"})
         if v["miss"] >= 3:
             issues.append({"lv": "warn", "text": f"套件弱點比對連續 {v['miss']} 次沒查到"})
+        elif v["ok"] and v["part"]:
+            issues.append({"lv": "warn", "text": "套件弱點只比對了一部分，這些讀不到：" + "、".join(v["part"])})
     except Exception as e:
         logger.warning(f"security_center vuln: {type(e).__name__}")
     try:

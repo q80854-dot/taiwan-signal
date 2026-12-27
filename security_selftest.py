@@ -192,7 +192,7 @@ def _day(ts: float) -> str:
 
 
 def run(why: str = "daily", now: Optional[float] = None) -> Dict:
-    """跑完所有檢查並存檔。一天跑很多次時存最後一次，並累計「今天曾經不通過」的項目。"""
+    """跑完所有檢查並存檔。一天跑很多次時存最後一次，並累計「今天曾經不通過／要留意」的項目。"""
     from state_store import store
     now = now or time.time()
     items = []
@@ -212,7 +212,8 @@ def run(why: str = "daily", now: Optional[float] = None) -> Dict:
     st, old = store.read_meta(key)
     old = old if st == "ok" and isinstance(old, dict) else {}
     res = {"at": now, "why": why, "commit": commit, "items": items, "fresh": fresh, "runs": int(old.get("runs") or 0) + 1,
-           "bad": sorted(set(old.get("bad") or []) | set(fails))}
+           "bad": sorted(set(old.get("bad") or []) | set(fails)),
+           "warn": sorted(set(old.get("warn") or []) | {i["k"] for i in items if i["s"] == "warn"})}
     res["saved"] = bool(store.set_meta(key, res))
     if why == "daily":
         store.prune_meta_prefix(PREFIX, KEEP_DAYS)
@@ -231,18 +232,20 @@ def last(now: Optional[float] = None) -> Optional[Dict]:
 
 
 def week(end: float, days: int = 7) -> Dict:
-    """end 當天往前 days 天：有跑的天數、全部通過的天數、曾經不通過的項目。"""
+    """end 當天往前 days 天：有跑的天數、全部通過的天數、曾經不通過與要留意的項目、最後仍無法確認的項目。"""
     from state_store import store
     ran = good = 0
-    bad = set()
+    bad, warn, unk = set(), set(), set()
     for i in range(days):
         v = store.get_meta(PREFIX + _day(end - i * 86400), None)
         if not isinstance(v, dict) or not v.get("items"):
             continue
         ran += 1
         bad |= set(v.get("bad") or [])
-        good += not v.get("bad") and all(x["s"] != "unk" for x in v["items"])
-    return {"days": days, "ran": ran, "good": good, "bad": [NAMES.get(k, k) for k in sorted(bad)]}
+        warn |= set(v.get("warn") or [])
+        unk |= {x["k"] for x in v["items"] if x["s"] == "unk"}
+        good += not v.get("bad") and not v.get("warn") and all(x["s"] == "ok" for x in v["items"])
+    return {"days": days, "ran": ran, "good": good, **{n: [NAMES.get(k, k) for k in sorted(s)] for n, s in (("bad", bad), ("warn", warn), ("unk", unk))}}
 
 
 def message(items: List[Dict], fresh: List[str]) -> str:

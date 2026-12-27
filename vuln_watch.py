@@ -54,51 +54,66 @@ def _read(*p) -> str:
     try:
         with open(os.path.join(ROOT, *p), encoding="utf-8") as f:
             return f.read()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return ""
 
 
-def _installed() -> List[Dict]:
+def _installed() -> Tuple[List[Dict], bool]:
+    """回傳（套件, 有沒有讀完整）。"""
     import importlib.metadata as im
-    used = set()
+    used, whole = set(), True
     for top, dists in im.packages_distributions().items():
         if top in sys.modules:
             used |= {d.lower() for d in dists}
     out = {}
     for d in im.distributions():
         n = (d.metadata["Name"] or "").strip()
-        if n and d.version:
+        if not n or not d.version:
+            whole = False
+        else:
             out[n.lower()] = {"eco": "PyPI", "pkg": n, "ver": d.version, "scope": "prod", "imported": int(n.lower() in used)}
-    return list(out.values())
+    return list(out.values()), whole and bool(out)
 
 
-def inventory() -> Tuple[List[Dict], List[str]]:
-    """回傳（可比對的項目, 看不出版本而無法比對的項目）。"""
-    out, skip = _installed(), []
+def inventory() -> Tuple[List[Dict], List[str], List[str]]:
+    """回傳（可比對的項目, 看不出版本而無法比對的項目, 清單沒有讀完整的範圍）。"""
+    out, whole = _installed()
+    skip, part = [], set() if whole else {"prod"}
     wf = os.path.join(ROOT, ".github", "workflows")
-    for f in sorted(os.listdir(wf)) if os.path.isdir(wf) else []:
-        for name, ref, note in re.findall(r"uses:\s*([\w.-]+/[\w.-]+)[\w./-]*@(\S+)[ \t]*(?:#[ \t]*(\S+))?", _read(".github", "workflows", f)):
+    files = sorted(f for f in os.listdir(wf) if f.endswith((".yml", ".yaml"))) if os.path.isdir(wf) else []
+    if not files:
+        part.add("ci")
+    for f in files:
+        text = _read(".github", "workflows", f)
+        if not text:
+            part.add("ci")
+        for name, ref, note in re.findall(r"uses:\s*([\w.-]+/[\w.-]+)[\w./-]*@(\S+)[ \t]*(?:#[ \t]*(\S+))?", text):
             v = next((m.group(1) for x in (note, ref) for m in [re.fullmatch(r"v?(\d+\.\d+(?:\.\d+)?)", x or "")] if m), "")
             if v:
                 out.append({"eco": "GitHub Actions", "pkg": name, "ver": v, "scope": "ci", "imported": 0})
             else:
                 skip.append(name)
     try:
-        for path, v in (json.loads(_read("package-lock.json") or "{}").get("packages") or {}).items():
+        pk = json.loads(_read("package-lock.json")).get("packages")
+        if not pk:
+            part.add("ci")
+        for path, v in (pk or {}).items():
             if path and v.get("version"):
                 out.append({"eco": "npm", "pkg": path.split("node_modules/")[-1], "ver": v["version"], "scope": "ci", "imported": 0})
-    except ValueError:
-        skip.append("package-lock.json")
+    except (ValueError, AttributeError):
+        part.add("ci")
     m = re.search(r"cdnjs\.cloudflare\.com/ajax/libs/Chart\.js/([\d.]+)/", _read("app.py"))
     if m:
         out.append({"eco": "npm", "pkg": "chart.js", "ver": m.group(1), "scope": "web", "imported": 1})
+    else:
+        part.add("web")
     seen, uniq = set(), []
     for x in out:
         k = (x["eco"], x["pkg"].lower(), x["ver"])
         if k not in seen:
             seen.add(k)
             uniq.append(x)
-    return uniq, sorted(set(skip))
+    return uniq, sorted(set(skip)), sorted(part)
 
 
 def digest(items: List[Dict]) -> str:
@@ -170,7 +185,7 @@ def _merge(ds: List[Dict]) -> List[Dict]:
 
 
 def _kev(cves: set) -> Optional[set]:
-    """哪些編號在「已被實際利用」清單。讀不到回 None（之後當成急件處理，不當成不在清單上）。"""
+    """哪些編號在「已被實際利用」清單。讀不到回 None（之後標「利用情況未確認」）。"""
     if not cves:
         return set()
     try:
@@ -185,11 +200,14 @@ def _kev(cves: set) -> Optional[set]:
 
 # ───────── 判斷與保存 ─────────
 
+KEV_ZH = {1: "已有人實際利用", 2: "利用情況未確認"}          # 0＝查過，不在清單上
+
+
 def due_days(r: Dict) -> int:
-    """幾天內要處理完。未評級當成高。"""
+    """幾天內要處理完。未評級當成高；利用情況未確認時照一般期限，不可因為清單讀不到就變成逾期。"""
     if r["scope"] == "ci":
         return 30
-    if r["kev"]:
+    if r["kev"] == 1:
         return 1
     return 7 if r["imported"] and r["sev"] in ("CRITICAL", "HIGH", "") else 30
 
@@ -202,7 +220,7 @@ def run(now: Optional[float] = None) -> Dict:
         prev = st.get_meta(META, None)
         prev = prev if isinstance(prev, dict) else {}
         try:
-            items, skip = inventory()
+            items, skip, part = inventory()
             found, left = [], DETAIL_MAX
             for x, ids in zip(items, _query(items)):
                 ds = []
@@ -218,19 +236,20 @@ def run(now: Optional[float] = None) -> Dict:
                 for d in found:
                     x = d["x"]
                     keep.add((d["id"], x["pkg"], x["ver"]))
-                    k = 1 if hit is None or d["names"] & hit else 0
+                    k = 2 if hit is None else int(bool(d["names"] & hit))
                     c.execute("INSERT INTO vuln_item (id, pkg, ver, first_seen, sev, kev, scope, imported, fixed_in, summary, closed_at) "
                               "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0) ON CONFLICT (id, pkg, ver) DO UPDATE SET sev=EXCLUDED.sev, "
-                              "kev=EXCLUDED.kev, scope=EXCLUDED.scope, imported=EXCLUDED.imported, fixed_in=EXCLUDED.fixed_in, closed_at=0",
+                              "kev=CASE WHEN EXCLUDED.kev = 2 AND vuln_item.kev = 1 THEN 1 ELSE EXCLUDED.kev END, scope=EXCLUDED.scope, imported=EXCLUDED.imported, fixed_in=EXCLUDED.fixed_in, closed_at=0",
                               (d["id"], x["pkg"], x["ver"], now, d["sev"], k, x["scope"], x["imported"], d["fixed_in"], d["summary"]))
-                for r in c.execute("SELECT id, pkg, ver FROM vuln_item WHERE closed_at = 0").fetchall():
-                    if (r["id"], r["pkg"], r["ver"]) not in keep:
+                # 清單沒讀完整的範圍、這次看不出版本的項目：不能證明已經修好，先不結案
+                for r in c.execute("SELECT id, pkg, ver, scope FROM vuln_item WHERE closed_at = 0").fetchall():
+                    if (r["id"], r["pkg"], r["ver"]) not in keep and r["scope"] not in part and r["pkg"] not in skip:
                         c.execute("UPDATE vuln_item SET closed_at = ? WHERE id = ? AND pkg = ? AND ver = ?", (now, r["id"], r["pkg"], r["ver"]))
-            res = {"ok": True, "at": now, "ok_at": now, "n": len(items), "skip": skip, "digest": digest(items), "miss": 0,
+            res = {"ok": True, "at": now, "ok_at": now, "n": len(items), "skip": skip, "part": [SCOPES[p] for p in part], "digest": digest(items), "miss": 0,
                    "kev_ok": hit is not None}
         except Exception as e:
             logger.warning(f"vuln_watch：今天沒查到（{type(e).__name__}）")
-            res = {**{k: prev.get(k) for k in ("ok_at", "n", "skip", "digest", "kev_ok")}, "ok": False, "at": now, "miss": int(prev.get("miss") or 0) + 1}
+            res = {**{k: prev.get(k) for k in ("ok_at", "n", "skip", "part", "digest", "kev_ok")}, "ok": False, "at": now, "miss": int(prev.get("miss") or 0) + 1}
         st.set_meta(META, res)
         return res
 
@@ -263,7 +282,7 @@ def summary(now: Optional[float] = None) -> Dict:
     v = _store().get_meta(META, None)
     v = v if isinstance(v, dict) else {}
     return {"ok": bool(v.get("ok")) and now - float(v.get("at") or 0) < 2 * 86400, "ok_at": v.get("ok_at"), "at": v.get("at"),
-            "n": v.get("n"), "skip": v.get("skip") or [], "miss": int(v.get("miss") or 0), "items": open_items(now) if v.get("ok_at") else []}
+            "n": v.get("n"), "skip": v.get("skip") or [], "part": (v.get("part") or []) + (["已被利用清單"] if v.get("kev_ok") is False else []), "miss": int(v.get("miss") or 0), "items": open_items(now) if v.get("ok_at") else []}
 
 
 def control() -> Dict:
@@ -279,6 +298,8 @@ def control() -> Dict:
     late = [x for x in s["items"] if x["late"]]
     if late:
         return dict(c, status="off", zh="有逾期", how=f"{len(late)} 個弱點超過處理期限，明細在「自我檢查與學習」")
+    if s["part"]:
+        return dict(c, status="unverified", how="只完成一部分，這些讀不到：" + "、".join(s["part"]))
     return dict(c, status="on", how=f"比對 {s['n']} 個套件")
 
 
@@ -287,7 +308,7 @@ def alerts(now: Optional[float] = None) -> List[Tuple[str, str]]:
     s, out = summary(now), []
     for r in s["items"]:
         k = f"{r['id']}:{r['pkg']}:{r['ver']}"
-        text = (f"{r['pkg']} {r['ver']}（{r['scope_zh']}，{r['sev_zh']}）{r['id']}" + ("，已有人實際利用" if r["kev"] else "")
+        text = (f"{r['pkg']} {r['ver']}（{r['scope_zh']}，{r['sev_zh']}）{r['id']}" + (f"，{KEV_ZH[r['kev']]}" if r["kev"] in KEV_ZH else "")
                 + (f"；升到 {r['fixed_in']} 可修好" if r["fixed_in"] else "；目前沒有修好的版本"))
         if r["late"]:
             out.append((f"vuln_late:{k}", "超過處理期限：" + text))
