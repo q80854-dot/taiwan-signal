@@ -226,8 +226,9 @@ const KlPrefs={
     catch(e){return {mas:D.mas.slice(),subs:D.subs.slice(),ovs:D.ovs.slice(),log:false,prm:{},sty:{},vo:KlPrefs.voParse('')};}},
   /* 第 8 段（12/27）：顯示設定，只存和預設不同的，例如 tha+vp+m420；不認得的丟掉 */
   voParse(s){const o=Object.assign({},KlPrefs.DEF.vo);String(s||'').split('+').forEach(t=>{let m;if(m=/^t(k|hk|ha|bar|line|area|base)$/.exec(t))o.t=m[1];else if(['vp','pa','gp','pc'].includes(t))o[t]=1;else if(t==='nohl')o.hl=0;
+    else if(m=/^x([a-z]+\d{0,3}(?:\.[23])?)$/.exec(t))(o.x=o.x||{})[m[1]]=1;
     else if((m=/^([ms])(\d{2,3})$/.exec(t))&&(m[1]==='m'?+m[2]>=160&&+m[2]<=900:+m[2]>=60&&+m[2]<=240))o[m[1]]=+m[2];});return o;},
-  voStr(o){if(!o)return '';return [o.t&&o.t!=='k'?'t'+o.t:'',o.hl?'':'nohl',...['vp','pa','gp','pc'].map(k=>o[k]?k:''),...['m','s'].map(k=>o[k]?k+o[k]:'')].filter(Boolean).join('+');},
+  voStr(o){if(!o)return '';return [o.t&&o.t!=='k'?'t'+o.t:'',o.hl?'':'nohl',...['vp','pa','gp','pc'].map(k=>o[k]?k:''),...['m','s'].map(k=>o[k]?k+o[k]:''),...Object.keys(o.x||{}).filter(k=>o.x[k]).sort().map(k=>'x'+k)].filter(Boolean).join('+');},
   /* 第 5 段：每一項「代號＋數值」，不認得的代號、數量不對、超出範圍的整項丟掉（用預設），不猜 */
   prmParse(s){const o={};String(s||'').split('+').forEach(t=>{const m=/^([a-z]+)([0-9.,]+)$/.exec(t);if(!m||!KL_PRM[m[1]]||o[m[1]])return;
     const v=m[2].split(',').map(x=>/^\d+(\.\d+)?$/.test(x)?Number(x):NaN);if(!KlPrefs.chk(m[1],v)&&!KlPrefs.isDef(m[1],v))o[m[1]]=v;});return o;},
@@ -297,7 +298,7 @@ const KL_LN={ma:['均線'],ema:['短週期','長週期'],boll:['上下緣','中�
   st:['多方','空方'],inst:['外資','投信'],hv:['波動率'],cmf:['CMF'],vr:['VR']};
 const KL_PAL=[['','預設'],['var(--kl-c1)','藍'],['var(--kl-c2)','棕'],['var(--kl-c3)','紫'],['var(--kl-c4)','綠'],['var(--kl-c5)','灰'],['var(--kl-c6)','橄欖'],['var(--amber)','琥珀'],['var(--ink)','黑白']];
 function v5KlInit(){const p=KlPrefs.get();_v5.ovs=p.ovs;_v5.subs=p.subs;_v5.log=p.log;_v5.mas=p.mas;_v5.prm=Object.assign({},p.prm);_v5.sty=Object.assign({},p.sty);_v5.vo=p.vo;_v5.ys=null;klvRpStop();_v5.rp=null;_v5._calc=null;v5Keep();}
-function v5KlSave(){const p=KlPrefs.get();p.subs=(_v5.subs||[]).slice();p.ovs=(_v5.ovs||[]).slice();p.log=!!_v5.log;if(_v5.prm)p.prm=Object.assign({},_v5.prm);if(_v5.sty)p.sty=Object.assign({},_v5.sty);if(_v5.vo)p.vo=Object.assign({},_v5.vo);KlPrefs.set(p);}   /* 均線週期由選單另外寫入（v5KliMa），這裡保留設定頁改過的值 */
+function v5KlSave(){const p=KlPrefs.get();p.subs=(_v5.subs||[]).slice();p.ovs=(_v5.ovs||[]).slice();p.log=!!_v5.log;if(_v5.prm)p.prm=Object.assign({},_v5.prm);if(_v5.sty)p.sty=Object.assign({},_v5.sty);if(_v5.vo){const x=_v5.vo.x;if(x)Object.keys(x).forEach(k=>{const n=+(/^ma(\d+)$/.exec(k)||[])[1];if(n?!(p.ovs.includes('ma')&&p.mas.includes(n)):!p.ovs.includes(k))delete x[k];});p.vo=Object.assign({},_v5.vo);}KlPrefs.set(p);}   /* 均線週期由選單另外寫入（v5KliMa），這裡保留設定頁改過的值 */
 /* 疊圖切換（可複選）；副圖新增／移除／上下移動 */
 function v5OvToggle(k){const a=(_v5.ovs||[]).slice(),i=a.indexOf(k);if(i>=0)a.splice(i,1);else a.push(k);_v5.ovs=klOvSort(a);v5KlSave();v5Chart();}
 /* 副圖上限依目前畫面：手機（K 線寬度 < 600）3 個、桌機 4 個（_v5._subMax 由 v5Chart 依實際寬度設定） */

@@ -168,10 +168,17 @@ def test_compare_line_uses_only_common_days():
 @needs_node
 def test_keep_dates_across_period_and_stock():
     code = (GEO + "var _v5={},BY={};const v5Bars=p=>BY[p];" + _between(D35E, "function v5Keep(){", "/* ── 疊加比較")
-            + """const D=[],W=[];for(let i=0;i<200;i++){const d=new Date(Date.UTC(2026,0,5)+i*864e5),w=d.getUTCDay();if(w===0||w===6)continue;const s=d.toISOString().slice(0,10);D.push({d:s});
+            + """const D=[],W=[];for(let i=0;i<700;i++){const d=new Date(Date.UTC(2024,7,26)+i*864e5),w=d.getUTCDay();if(w===0||w===6)continue;const s=d.toISOString().slice(0,10);D.push({d:s});
         if(w===1)W.push({k:s,d:s});W[W.length-1].d=s;}BY={d:D,w:W};const out=[];
-      const run=(vw,per)=>{_v5={per,_vw:vw};v5Keep();return [_v5.zn,_v5.zend];};
-      out.push(run({per:'d',zn:null,a:'2026-03-02',b:null},'w'),run({per:'d',zn:1e9,a:'2026-01-05',b:null},'w'),run({per:'d',zn:60,a:'2026-02-02',b:'2026-04-24'},'w'),run({per:'d',zn:60,a:'2026-02-02',b:'2026-04-24'},'d'),run({per:'d',zn:60,a:'2020-01-01',b:'2020-04-24'},'d'),run(null,'d'));
-      const i=DR.idx(W,'2026-04-24');out.push([i-DR.idx(W,'2026-02-02')+1,W.length-1-i,D.length-1-DR.idx(D,'2026-04-24'),D.length-1]);process.stdout.write(JSON.stringify(out));""")
-    a, b, c, d, e, f, want = _node(code)
-    assert a == [None, 0] and b == [1e9, 0] and c == want[:2] and d == [60, want[2]] and e == [60, want[3]] and f == [None, 0]
+      const run=(vw,per,pv)=>{_v5={per,_vw:vw,_pv:pv};v5Keep();return [_v5.zn,_v5.zend];};
+      /* 畫面最右一格（含留白 mg 格）是哪一天 */
+      const last=(vw,per)=>{const [n,z]=run(vw,per),A=BY[per];return A[A.length-1-z+v5Mg(n)].d;};
+      const v={per:'d',zn:60,a:'2026-02-02',b:'2026-04-24'},v0={per:'d',zn:66,a:'2026-04-01',b:null};
+      out.push(run({per:'d',zn:null,a:'2026-03-02',b:null},'w'),run({per:'d',zn:1e9,a:'2025-01-06',b:null},'w'),run(v,'w'),last(v,'w'),run(v,'d')[0],last(v,'d'),run(null,'d'));
+      const pv={};const w=run(v0,'w',pv);out.push(w,run({per:'w',zn:w[0],a:'2025-10-01',b:null},'d',pv));
+      out.push(run({per:'d',zn:60,a:'2020-01-01',b:'2020-04-24'},'d')[1]===D.length-60);process.stdout.write(JSON.stringify(out));""")
+    a, b, c, cl, dn, dl, f, w0, back, old = _node(code)
+    assert a == [None, 0] and b == [1e9, 0] and f == [None, 0]
+    assert c[0] == 40 and cl == dl == "2026-04-24" and dn == 60        # 換週期最少看 40 根，右緣仍停在同一天
+    assert w0 == [40, 0] and back == [66, 0]                             # 換回來恢復原本的根數
+    assert old                                                          # 比資料還早的日期：停在最舊一段
