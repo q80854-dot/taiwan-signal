@@ -437,6 +437,7 @@ _SAFE_5XX_CODES = frozenset({"revoke_failed", "positions_unreadable", "report_sa
 # 個人資料端點（自選股、本人公告、通知中心）：日誌只記路徑與狀態碼，不記回應內容（2026-12-03 自選股隱私）
 _PRIVATE_PREFIXES = ("/api/my/", "/api/news/watch", "/api/watchlist", "/api/events", "/api/admin/members",
                      "/api/diagnostics/proxy_headers",   # 12/06 SEC-02：代理標頭診斷含來源 IP，日誌不記內容
+                     "/api/admin/security/headers",   # 12/27：同上（位址已遮掉後半段）
                      "/api/admin/stepup",   # 12/27 兩步驟驗證：同上，含設定金鑰與備援碼
                      "/api/trading/")   # 12/24 交易安全中心：綁定回應含設定金鑰與備援碼，日誌一律不記內容
 
@@ -445,10 +446,20 @@ def _private_path(p: str) -> bool:
     return any(p.startswith(x) for x in _PRIVATE_PREFIXES)
 
 
+def _observe(status: int):
+    """12/27 資安觀察（security_events）：只記數，不影響這次回應，也不影響上面的封鎖計數。"""
+    try:
+        import security_events
+        security_events.note(status)
+    except Exception as e:
+        logger.debug(f"security_events: {type(e).__name__}")
+
+
 def after(resp):
     try:
         if not getattr(g, "stepup_denied", False):      # 已通過站主身分、只差兩步驟驗證：不是掃描，不累計封鎖
             _note_denied(resp.status_code)
+            _observe(resp.status_code)
         # 5xx 的 JSON 不外洩例外內容
         # ★ 2026-12-02：站外心跳端點刻意用 503 表示「需要處理」，內容只有狀態代碼、不含例外細節，保留原文
         if (resp.status_code >= 500 and request.path.startswith("/api/") and request.path not in _KEEP_5XX_BODY

@@ -113,7 +113,7 @@ def test_frontend_financial_display_rules():
     assert "function v5IsFin(" in html and "function v5Chg(" in html and "const v5Yp=" in html
     assert "na('負債比率'" in html and "na('營業現金流（近四季）'" in html
     assert "roa/(C.fin?0.3:4)" in html
-    assert "金融業不列入評分" in html
+    assert "金融業的營收含投資損益，波動大，評分不採計" in html
     # 不適用的雷達面向不能當 0 分
     assert ".length*100):0;}" not in html
 

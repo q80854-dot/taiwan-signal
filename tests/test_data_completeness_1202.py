@@ -492,7 +492,7 @@ def test_dashboard_wiring():
     assert "const _na=k=>!!(p[k]&&p[k].na);" in s and "ETF／ETN 沒有月營收、財報與本益比" in s
     assert "已逐日查過，不是取不到" in s and "nw.complete" in s and "部分日期暫時查不到" in s
     assert "info.from_master" in s and "當日沒有成交" in s
-    assert "近期沒有公告或新聞" in s and "annSure&&newsSure" in s                 # 只有兩邊都確認為空才說沒有
+    assert "近期沒有公告或新聞" in s and "return as&&ns?" in s                 # 只有兩邊都確認為空才說沒有
     assert "title=\"${kk} ${v5F((x[kk]||0)/1e8,0)} 億\"" not in s and "(lq.net||0)/1e8" not in s   # 缺值不再顯示 0
     assert "是<b>興櫃</b>股票" in s and "是興櫃股票（尚未上市櫃）" in s
     assert "可能已下市或尚未掛牌" in s
