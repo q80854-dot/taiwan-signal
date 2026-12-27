@@ -133,6 +133,31 @@ ITEMS: List[Dict] = [
      "sources": [_s("dgbas_unemp", "行政院主計總處", "ws.dgbas.gov.tw", "dgbas")], "on_fail": "沿用上次的值並標期別"},
     {"key": "macro_tw_signal", "name": "景氣對策信號", "cadence": "monthly", "publish": "",
      "sources": [_s("ndc", "國家發展委員會", "ws.ndc.gov.tw", "ndc")], "on_fail": "沿用上次的值並標期別"},
+    # 2026-12-27 財經日曆（calendar_macro.py、calendar_company.py；只供顯示，不進選股、評分、風控）
+    {"key": "cal_tw_sched", "name": "台灣統計發布時間表", "cadence": "daily", "publish": "",
+     "sources": [_s("stat_sched", "主計總處 預告統計資料發布時間表", "www.stat.gov.tw", "dgbas", note="一天看兩次；各機關共用的法定預告")], "on_fail": "沿用上次的內容並標資料時間"},
+    {"key": "cal_tw_stat", "name": "台灣總經數值（出口、外銷訂單、工業生產、GDP、薪資、M1B）", "cadence": "monthly", "publish": "",
+     "sources": [_s("nstatdb", "主計總處總體統計資料庫", "nstatdb.dgbas.gov.tw", "dgbas", note="公布後到拿到數字前每 10 分鐘看一次")], "on_fail": "沿用上次的內容並標資料時間"},
+    {"key": "cal_tw_fxr", "name": "外匯存底", "cadence": "monthly", "publish": "",
+     "sources": [_s("cbc_fxr", "中央銀行開放資料", "www.cbc.gov.tw", "cbc")], "on_fail": "沿用上次的內容並標資料時間"},
+    {"key": "cal_us_sched", "name": "美國商務部公布日程", "cadence": "daily", "publish": "",
+     "sources": [_s("us_sched", "經濟分析局、普查局", "apps.bea.gov", "us_commerce")], "on_fail": "沿用上次的內容並標資料時間"},
+    {"key": "cal_us_bea", "name": "美國 PCE、GDP", "cadence": "monthly", "publish": "",
+     "sources": [_s("bea", "經濟分析局 NIPA 檔", "apps.bea.gov", "us_commerce", note="檔案約 37 MB，串流過濾；只在公布後抓")], "on_fail": "沿用上次的內容並標資料時間"},
+    {"key": "cal_fed", "name": "聯準會行事曆", "cadence": "daily", "publish": "",
+     "sources": [_s("fed_json", "聯準會", "www.federalreserve.gov", "fed")], "on_fail": "沿用上次的內容並標資料時間"},
+    {"key": "cal_ecb", "name": "歐洲央行利率", "cadence": "event", "publish": "",
+     "sources": [_s("ecb", "歐洲央行資料庫", "data-api.ecb.europa.eu", "ecb")], "on_fail": "沿用上次的內容並標資料時間"},
+    {"key": "cal_boe", "name": "英國央行利率", "cadence": "event", "publish": "",
+     "sources": [_s("boe", "英國央行資料庫", "www.bankofengland.co.uk", "boe")], "on_fail": "沿用上次的內容並標資料時間"},
+    {"key": "cal_boj", "name": "日本央行利率", "cadence": "event", "publish": "",
+     "sources": [_s("boj", "日本銀行官網", "www.boj.or.jp", "boj", note="只引用現行目標利率一個數字")], "on_fail": "沿用上次的內容並標資料時間"},
+    {"key": "cal_lpr", "name": "中國 LPR", "cadence": "monthly", "publish": "",
+     "sources": [_s("pboc", "中國人民銀行公告", "www.pbc.gov.cn", "pboc")], "on_fail": "沿用上次的內容並標資料時間"},
+    {"key": "cal_agm", "name": "股東會日期", "cadence": "daily", "publish": "",
+     "sources": [_s("agm_openapi", "證交所、櫃買中心 OpenAPI", "openapi.twse.com.tw", TWSE)], "on_fail": "沿用上次的內容並標資料時間"},
+    {"key": "cal_ipo", "name": "新股掛牌日期", "cadence": "daily", "publish": "",
+     "sources": [_s("ipo_openapi", "證交所、櫃買中心 OpenAPI", "openapi.twse.com.tw", TWSE)], "on_fail": "沿用上次的內容並標資料時間"},
 ]
 
 # 合法第二來源候選（2026-12-25 實測查證；尚未接上，接上要另開 PR 並寫進上面的 sources）。
@@ -163,7 +188,19 @@ USES: Dict[str, str] = {'tse_quote': '全市場掃描的收盤價、成交量、
     'macro_cbc_rate': '市場環境：台灣央行利率小卡',
     'macro_tw_cpi': '市場環境：台灣通膨小卡',
     'macro_tw_unemp': '市場環境：台灣失業率小卡',
-    'macro_tw_signal': '市場環境：景氣燈號小卡'}
+    'macro_tw_signal': '市場環境：景氣燈號小卡',
+    'cal_tw_sched': '財經日曆：台灣統計發布時間表',
+    'cal_tw_stat': '財經日曆：台灣總經數值（出口、外銷訂單、工業生產、GDP、薪資、M1B）',
+    'cal_tw_fxr': '財經日曆：外匯存底',
+    'cal_us_sched': '財經日曆：美國商務部公布日程',
+    'cal_us_bea': '財經日曆：美國 PCE、GDP',
+    'cal_fed': '財經日曆：聯準會行事曆',
+    'cal_ecb': '財經日曆：歐洲央行利率',
+    'cal_boe': '財經日曆：英國央行利率',
+    'cal_boj': '財經日曆：日本央行利率',
+    'cal_lpr': '財經日曆：中國 LPR',
+    'cal_agm': '財經日曆：股東會日期',
+    'cal_ipo': '財經日曆：新股掛牌日期'}
 
 _BY_KEY = {it["key"]: it for it in ITEMS}
 
@@ -209,6 +246,7 @@ CATEGORY: Dict[str, str] = {
     "monthly_revenue": "基本面", "financials": "基本面", "dividend": "基本面",
     "etf_nav": "基本面", "etf_fee": "基本面", "etf_div": "基本面", "sector_index": "行情",
     "macro_ust": "總經", "macro_fed": "總經", "macro_us_labor": "總經", "macro_usdtwd": "總經", "macro_cbc_rate": "總經", "macro_tw_cpi": "總經", "macro_tw_unemp": "總經", "macro_tw_signal": "總經",
+    "cal_tw_sched": "事件與日曆", "cal_tw_stat": "事件與日曆", "cal_tw_fxr": "事件與日曆", "cal_us_sched": "事件與日曆", "cal_us_bea": "事件與日曆", "cal_fed": "事件與日曆", "cal_ecb": "事件與日曆", "cal_boe": "事件與日曆", "cal_boj": "事件與日曆", "cal_lpr": "事件與日曆", "cal_agm": "事件與日曆", "cal_ipo": "事件與日曆",
     "news_tse": "事件與日曆", "news_otc": "事件與日曆", "holidays": "事件與日曆", "typhoon": "事件與日曆",
 }
 CATEGORY_ORDER = ["行情", "籌碼", "期貨與選擇權", "基本面", "總經", "事件與日曆"]
@@ -275,6 +313,18 @@ _AUD = {
     "macro_tw_cpi": (_V0, {"on": 1, "where": "市場環境：台灣通膨小卡"}, "沒有另外的用途"),
     "macro_tw_unemp": (_V0, {"on": 1, "where": "市場環境：台灣失業率小卡"}, "沒有另外的用途"),
     "macro_tw_signal": (_V0, {"on": 1, "where": "市場環境：景氣燈號小卡"}, "沒有另外的用途"),
+    "cal_tw_sched": (_V0, {"on": 1, "where": "財經日曆：台灣統計發布時間表"}, "沒有另外的用途"),
+    "cal_tw_stat": (_V0, {"on": 1, "where": "財經日曆：台灣總經數值（出口、外銷訂單、工業生產、GDP、薪資、M1B）"}, "沒有另外的用途"),
+    "cal_tw_fxr": (_V0, {"on": 1, "where": "財經日曆：外匯存底"}, "沒有另外的用途"),
+    "cal_us_sched": (_V0, {"on": 1, "where": "財經日曆：美國商務部公布日程"}, "沒有另外的用途"),
+    "cal_us_bea": (_V0, {"on": 1, "where": "財經日曆：美國 PCE、GDP"}, "沒有另外的用途"),
+    "cal_fed": (_V0, {"on": 1, "where": "財經日曆：聯準會行事曆"}, "沒有另外的用途"),
+    "cal_ecb": (_V0, {"on": 1, "where": "財經日曆：歐洲央行利率"}, "沒有另外的用途"),
+    "cal_boe": (_V0, {"on": 1, "where": "財經日曆：英國央行利率"}, "沒有另外的用途"),
+    "cal_boj": (_V0, {"on": 1, "where": "財經日曆：日本央行利率"}, "沒有另外的用途"),
+    "cal_lpr": (_V0, {"on": 1, "where": "財經日曆：中國 LPR"}, "沒有另外的用途"),
+    "cal_agm": (_V0, {"on": 1, "where": "財經日曆：股東會日期"}, "沒有另外的用途"),
+    "cal_ipo": (_V0, {"on": 1, "where": "財經日曆：新股掛牌日期"}, "沒有另外的用途"),
 }
 
 
@@ -309,6 +359,14 @@ LICENCE: Dict[str, tuple] = {
     "static_cbc": ("A", "依央行理監事會新聞稿整理的內建表"),
     "dgbas_cpi": ("A", _OPEN + "（資料集 6019，要顯名）"), "dgbas_unemp": ("A", _OPEN + "（資料集 6637，要顯名）"),
     "ndc": ("A", _OPEN + "（資料集 6099，要顯名）"),
+    # 12/27 財經日曆：新增來源，站主於合併時核准
+    "stat_sched": ("A", "主計總處網站開放宣告：" + _OPEN + "（要顯名）"), "nstatdb": ("A", "主計總處網站開放宣告：" + _OPEN + "（要顯名）"),
+    "cbc_fxr": ("A", _OPEN + "（資料集 6025，要顯名）"),
+    "us_sched": ("A", "美國聯邦政府資料"), "bea": ("A", "美國聯邦政府資料"), "fed_json": ("A", "美國聯邦政府資料"),
+    "ecb": ("A", "歐洲央行網站聲明：可自由使用，須註明出處、改動要說明"), "boe": ("A", "英國央行資料庫：UK Open Government Licence，要顯名"),
+    "boj": ("B", "日本銀行：註明出處可引用，商業用途的重製要先聯絡；目前只引用利率數字與會議日期"),
+    "pboc": ("B", "官方公告；網站沒有找到開放授權條款，目前只引用利率數字與公布日期"),
+    "agm_openapi": ("A", _OPEN), "ipo_openapi": ("A", _OPEN),
     "twse_report": ("B", _WEB), "twse_margn": ("B", _WEB), "twse_index": ("B", _WEB),
     "twse_t86": ("B", _ASK), "twse_bfi82u": ("B", _ASK), "twse_qfiis": ("B", _ASK),
     "taifex_web": ("B", "網站下載；OpenAPI 與開放資料登記網址有同一份資料，待改用"),

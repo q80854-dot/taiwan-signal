@@ -5,7 +5,8 @@ SOURCES 每個來源一筆：
   cats         影響哪些類別
   fetch(old)   只有排程會呼叫；回 {"rows"｜"series"｜"extra"｜"part"}，回 None＝這次不用抓；抓不到就丟例外
   events(lo,hi) 把已存的內容整理成事件（不連外）
-  at           每天幾點該有新的一份（台北時間 "HH:MM"）；trading＝只算交易日
+  at           每天幾點該有新的一份（台北時間 "HH:MM"）；trading＝只算交易日、weekday＝週末不抓
+  extra_due(rec, now)  排定時刻以外也該抓的情形（公布時刻過了還沒拿到數字）
   max_age_h    超過幾小時沒成功就標「沿用」
   min_rows、shrink  筆數下限、是否檢查「比上一批少一半以上」
   item、sid    資料抓取監控（crawler/registry.py）的項目與來源代號
@@ -60,6 +61,23 @@ IND: Dict[str, tuple] = {
     "us_permits": ("營建許可", "萬戶", 1, "M", "US", 1, "年率", "新屋開工的先行數字"),
     "us_newhome": ("新屋銷售", "萬戶", 1, "M", "US", 1, "年率", "新成屋的買氣，對利率敏感"),
     "us_trade": ("貿易收支", "億美元", 1, "M", "US", 1, None, "商品與服務的出口減進口；負數是逆差"),
+    "us_umich": ("密西根大學消費者信心", "", 1, "M", "US", 2, None, "美國家庭對景氣與通膨的看法，市場常拿來看消費動能"),
+    "us_cci": ("經濟諮商會消費者信心", "", 1, "M", "US", 2, None, "美國家庭對就業與收入的信心"),
+    "tw_cpi": ("CPI 年增率", "%", 2, "M", "TW", 3, "年增率", "台灣物價漲幅；央行以 2% 為警戒線"),
+    "tw_core_cpi": ("核心 CPI 年增率", "%", 2, "M", "TW", 2, "年增率", "不含蔬果與能源的物價漲幅，看長期通膨走向"),
+    "tw_ppi": ("PPI 年增率", "%", 2, "M", "TW", 1, "年增率", "生產者端的物價，反映原料與出廠價格"),
+    "tw_gdp": ("經濟成長率", "%", 2, "Q", "TW", 3, "年增率", "台灣經濟和去年同季相比的成長；先公布概估，約一個月後公布修正"),
+    "tw_unemp": ("失業率", "%", 2, "M", "TW", 1, None, "台灣就業市場強弱"),
+    "tw_wage": ("經常性薪資年增率", "%", 2, "M", "TW", 1, "年增率", "受僱員工每月固定薪資的漲幅，和物價相比看實質購買力"),
+    "tw_export": ("出口年增率", "%", 1, "M", "TW", 3, "年增率（美元計）", "台灣出口動能，和電子業營收、台股獲利連動高"),
+    "tw_import": ("進口年增率", "%", 1, "M", "TW", 1, "年增率（美元計）", "原料與設備採購，反映後續生產與投資"),
+    "tw_orders": ("外銷訂單年增率", "%", 1, "M", "TW", 3, "年增率（美元計）", "接單領先出口約 1～3 個月，看電子業景氣"),
+    "tw_ip": ("工業生產年增率", "%", 2, "M", "TW", 2, "年增率", "工廠產出變化，製造業占九成以上"),
+    "tw_signal": ("景氣對策信號", "分", 0, "M", "TW", 3, None, "國發會綜合九項指標的分數：38 分以上紅燈、32～37 黃紅燈、23～31 綠燈、17～22 黃藍燈、16 以下藍燈"),
+    "tw_m1b": ("M1B 年增率", "%", 2, "M", "TW", 2, "年增率", "隨時可動用的資金；M1B 高於 M2 常代表資金往股市移動"),
+    "tw_m2": ("M2 年增率", "%", 2, "M", "TW", 1, "年增率", "整體貨幣數量的成長速度"),
+    "tw_fxr": ("外匯存底", "億美元", 1, "M", "TW", 1, None, "央行持有的外匯，變化反映匯率調節與外資進出"),
+    "tw_pmi": ("製造業採購經理人指數（PMI）", "", 1, "M", "TW", 2, None, "50 以上代表製造業擴張、以下代表緊縮"),
 }
 # econ_calendar 的事件名 → (指標鍵, 換算倍率)：FRED 的原始單位換成畫面單位
 _ECON: Dict[str, tuple] = {
@@ -111,11 +129,12 @@ def _fetch_us_fred(_old) -> Dict:
     return {"rows": rows}
 
 
-def _ev_us_fred(lo: str, hi: str) -> List[Dict]:
-    src, old, out = _src("us_fred"), stale("us_fred"), []
-    for r in rec("us_fred").get("rows") or []:
-        out.append(ind_event(r["k"], r["d"], src, time=r["t"], tz_note=r.get("et"), prev=r["p"], actual=r["a"], stale=old or r.get("s", False)))
-    return out
+def _us_fred_pending(r, now) -> bool:
+    """美國數據公布後 6 小時內還沒有實際值：每 10 分鐘再看一次。"""
+    if now.timestamp() - (r.get("t") or 0) < 600:
+        return False
+    a, b = (now - timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M"), (now - timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M")
+    return any(x["a"] is None and x["t"] and a <= f"{x['d']}T{x['t']}" <= b for x in r.get("rows") or [])
 
 
 # ── 聯準會、台灣央行（官網日程；程式登錄）─────────────────────────────────
@@ -156,6 +175,8 @@ def _ev_central(lo: str, hi: str) -> List[Dict]:
     out = []
     up, low = _macro_points("fed_target"), _macro_points("fed_lower")
     fsrc = _macro_src("fed_target")
+    import calendar_macro as cm
+    listed = cm.fed_minutes()
     for x in ec._FOMC_DECISIONS_UTC:
         t = datetime.fromisoformat(x)
         us, tp = t.astimezone(cr._ET).strftime("%Y-%m-%d"), t.astimezone(_TPE)
@@ -169,10 +190,13 @@ def _ev_central(lo: str, hi: str) -> List[Dict]:
                          detail={"kind": "decision", "sep": us in FOMC_SEP, "what": "決定聯邦資金利率區間，牽動美元、美債與全球資金",
                                  "low": _on_after(low, us), "prev_low": _before(low, us) if not fut else (low[-1][1] if low else None)}))
         md_, mt = cr.et((date.fromisoformat(us) + timedelta(days=21)).isoformat(), "14:00")
+        off = next((r for r in listed.values() if abs((date.fromisoformat(r["d"]) - date.fromisoformat(md_)).days) <= 7), None)
+        if off:                                              # 官網行事曆已列出這一次：以它為準
+            md_, mt = off["d"], off["t"]
         if lo <= md_ <= hi:
             out.append(event(f"us_fomc_min:{md_}", md_, "cb", "聯準會會議紀要", FED_CAL, country="US", time=mt, tz_note="14:00 ET", imp=2,
                              period=f"{int(us[5:7])} 月會議", detail={"kind": "minutes", "what": "上次會議的討論內容，常牽動利率預期", "no_value": "文字報告，沒有數值",
-                                                                 "note": "聯準會官網寫明：例行會議的紀要在決議日三週後公布"}))
+                                                                 "note": "聯準會行事曆已列出" if off else "聯準會官網寫明：例行會議的紀要在決議日三週後公布"}))
     cb, pend = _macro_points("cbc_rate"), mo.cbc_pending()
     csrc = _macro_src("cbc_rate")
     for d in mo.CBC_MEETINGS:
@@ -264,6 +288,10 @@ def _ev_ex(lo: str, hi: str) -> List[Dict]:
                          _src("ex", "證交所除權除息預告表" if r["m"] == "TSE" else "櫃買中心除權除息預告表"), code=r["c"], name=r["n"], unit="元", stale=old,
                          detail={"type": ty, "cash": cash, "stock": r.get("stock"), "prev_close": pc, "prev_close_date": r.get("pd"), "market": r["m"],
                                  "yield_pct": round(cash / pc * 100, 2) if cash and pc else None, "pay_date": pay.get(f"{r['c']}:{r['d']}")}))
+        pd_ = pay.get(f"{r['c']}:{r['d']}")
+        if pd_:                                              # 發放日取自公司公告；另外列一筆，領息那天看得到
+            out.append(event(f"pay:{r['c']}:{pd_}", pd_, "ex", f"{r['n']} 現金股利發放", _src("news"), code=r["c"], name=r["n"], unit="元", stale=stale("news"),
+                             detail={"kind": "pay", "type": "發放", "cash": cash, "ex_date": r["d"], "pay_date": pd_, "market": r["m"]}))
     return out
 
 
@@ -349,7 +377,7 @@ def _fred_on() -> bool:
 
 
 SOURCES: Dict[str, Dict] = {
-    "us_fred": {"name": "美國總經數據（FRED）", "url": FRED_URL, "cats": ("macro",), "fetch": _fetch_us_fred, "events": _ev_us_fred, "every": 1800,
+    "us_fred": {"name": "美國總經數據（FRED）", "url": FRED_URL, "cats": ("macro",), "fetch": _fetch_us_fred, "every": 1800, "extra_due": _us_fred_pending,
                 "max_age_h": 12, "configured": _fred_on, "off_note": "尚未設定 FRED 金鑰"},
     "central": {"name": "聯準會、台灣央行日程", "url": FED_CAL["url"], "cats": ("cb",), "events": _ev_central, "local": True},
     "ex": {"name": "除權除息預告表", "url": "https://www.twse.com.tw/zh/announcement/ex-right/twt48u.html", "cats": ("ex",), "fetch": _fetch_ex, "events": _ev_ex,
@@ -363,6 +391,15 @@ SOURCES: Dict[str, Dict] = {
 }
 
 
+def _join() -> None:
+    import calendar_company
+    import calendar_macro
+    SOURCES.update({**calendar_macro.SOURCES, **calendar_company.SOURCES})
+
+
+_join()
+
+
 # ── 排程時刻 ────────────────────────────────────────────────────────────
 def _trading(d: date) -> bool:
     return d.weekday() < 5 and d.isoformat() not in set(cr.holidays().get("dates") or [])
@@ -373,7 +410,7 @@ def _slots(key: str, now: datetime) -> List[datetime]:
     m, out = SOURCES[key], []
     for k in range(-14, 15):
         d = now + timedelta(days=k)
-        if m.get("trading") and not _trading(d.date()) or m.get("days") and d.day not in m["days"]:
+        if m.get("trading") and not _trading(d.date()) or m.get("weekday") and d.weekday() > 4:
             continue
         out += [d.replace(hour=int(h[:2]), minute=int(h[3:]), second=0, microsecond=0) for h in m.get("at") or ()]
     return out
@@ -405,14 +442,16 @@ _HIST_TITLE = {"fed_target": "聯準會利率（區間上緣）", "cbc_rate": "�
 
 
 def has_history(key: str) -> bool:
-    return key in _MACRO_HIST
+    import calendar_macro as cm
+    return key in _MACRO_HIST or cm.has_history(key)
 
 
 def history(key: str) -> Optional[Dict]:
     import macro_official as mo
+    import calendar_macro as cm
     k = _MACRO_HIST.get(key)
     if not k:
-        return {}
+        return cm.history(key) or {}
     pts = _macro_points(k)
     name, unit, freq, src, dg, _r = mo.SERIES[k]
     if freq == "S":

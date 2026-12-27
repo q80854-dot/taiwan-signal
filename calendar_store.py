@@ -156,6 +156,7 @@ def refresh(only=None, max_age_h: float = 0, force: bool = False) -> Dict[str, s
                     if got.get(k) is not None:
                         new[k] = got[k]
                 new["part"] = got.get("part")                # 部分失敗的說明（有的照用）
+                new["retry"] = (old.get("retry") or 0) + 1 if new["part"] and meta.get("part_retry", True) else 0
                 if meta.get("persist", True) and not store.set_meta(META + s, new):
                     logger.warning(f"calendar_store {s} 寫入資料庫失敗，先留在記憶體")
                 _put(s, new)
@@ -176,6 +177,8 @@ def refresh(only=None, max_age_h: float = 0, force: bool = False) -> Dict[str, s
 
 
 _BACKOFF = (600, 1800, 3600, 7200, 21600)      # 連續失敗第 1、2、3… 次之後，隔多久再試（秒）
+PART_MAX = 3
+FIRST_MAX = 10
 TICK_MAX = 4                                   # 一次 tick 最多跑幾個來源：錯開時間與記憶體
 
 
@@ -194,10 +197,14 @@ def due(src: str, now: Optional[datetime] = None) -> bool:
         return ts - t >= wait
     if not at:
         return True
+    if 0 < (r.get("retry") or 0) <= PART_MAX and ts - at >= _BACKOFF[r["retry"] - 1]:
+        return True                                          # 只抓到一部分：補抓幾次，還是缺就等下一個排定時刻
+    if m.get("extra_due") and m["extra_due"](r, now):
+        return True
     if m.get("every"):
         return ts - at >= m["every"]
     slot = last_slot(src, now)
-    return bool(slot) and at < slot.timestamp() or bool(m.get("extra_due")) and m["extra_due"](r, now)
+    return bool(slot) and at < slot.timestamp()
 
 
 def tick() -> Dict[str, str]:
@@ -205,7 +212,8 @@ def tick() -> Dict[str, str]:
     from calendar_sources import SOURCES
     if not load():
         return {}
-    todo = sorted((s for s in SOURCES if due(s)), key=lambda s: rec(s).get("t") or 0)[:TICK_MAX]
+    todo = sorted((s for s in SOURCES if due(s)), key=lambda s: rec(s).get("t") or 0)
+    todo = todo[:FIRST_MAX if todo and not rec(todo[0]).get("t") else TICK_MAX]      # 有從沒抓過的（剛上線）：一次多補幾個，仍是一個接一個抓
     return refresh(todo) if todo else {}
 
 
@@ -365,7 +373,8 @@ def problems() -> List[str]:
             out.append(f"{m['name']}筆數異常{why}")
         elif time.time() - r["at"] > m.get("max_age_h", 48) * 3600:
             out.append(f"{m['name']}超過 {m.get('max_age_h', 48)} 小時沒有抓成功{why}")
-    return out
+    import calendar_macro
+    return out + calendar_macro.dates_running_out()
 
 
 def _reset_for_test() -> None:

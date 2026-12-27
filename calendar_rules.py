@@ -4,6 +4,7 @@
 - 月營收、財報申報期限：證券交易法第 36 條；期限末日遇假日依行政程序法第 48 條順延；金管會公告延長者另列 REV_EXT
 - 休市：證交所開休市日期（calendar_sources 的 holidays）；美股休市依紐約證交所規則
 - 封關、開紅盤：由休市表推得（春節連續休市的前一個、後一個交易日）
+- 臺灣 50 季度審核：富時編製規則 6.1；經濟諮商會消費者信心：官網寫明的例行公布日
 """
 from datetime import date, datetime, timedelta, timezone
 from typing import Dict, Iterator, List, Set, Tuple
@@ -158,8 +159,44 @@ def closures(hol: Dict, lo: str, hi: str) -> List[Dict]:
     return out
 
 
+FTSE_TW = {"name": "富時臺灣證交所指數系列編製規則 6.1",
+           "url": "https://www.lseg.com/content/dam/ftse-russell/en_us/documents/ground-rules/ftse-twse-taiwan-index-series-ground-rules.pdf"}
+CONF_BOARD = {"name": "經濟諮商會", "url": "https://www.conference-board.org/topics/consumer-confidence"}
+
+
+def index_reviews(lo: str, hi: str) -> List[Dict]:
+    """臺灣 50、中型 100 季度審核：3、6、9、12 月第一個星期五收盤後公布，第三個星期五收盤後生效。"""
+    from calendar_store import event
+    out = []
+    for y, m in _months(lo, hi):
+        if m % 3:
+            continue
+        f = date(y, m, 1)
+        fri = f + timedelta(days=(4 - f.weekday()) % 7)
+        for d, k, t in ((fri, "announce", "臺灣 50、中型 100 成分股審核結果公布"), (fri + timedelta(days=14), "effective", "臺灣 50、中型 100 成分股調整生效")):
+            out.append(event(f"index:TW50:{k}:{d}", d.isoformat(), "index", t, FTSE_TW, imp=2, period=f"{m} 月季度審核", tz_note="收盤後",
+                             detail={"index_name": "臺灣 50、中型 100", "kind": k, "after_meeting": True,
+                                     "rule": ("審核月份第一個星期五收盤後公布" if k == "announce" else "審核月份第三個星期五收盤後生效，指數型基金多在當天尾盤換股")
+                                     + "；遇休市以指數公司公告為準"}))
+    return out
+
+
+def cci(lo: str, hi: str) -> List[Dict]:
+    """經濟諮商會消費者信心：官網寫明每月最後一個星期二 10:00（美東）公布。只列時間。"""
+    from calendar_sources import ind_event
+    out = []
+    for y, m in _months(lo, hi):
+        d = (date(y + m // 12, m % 12 + 1, 1) - timedelta(days=1))
+        d -= timedelta(days=(d.weekday() - 1) % 7)
+        td, tt = et(d.isoformat(), "10:00")
+        out.append(ind_event("us_cci", td, CONF_BOARD, period=f"{y}-{m:02d}", time=tt, tz_note="10:00 ET",
+                             detail={"no_value": "經濟諮商會的數值有授權限制，只列公布時間", "rule": "每月最後一個星期二公布；遇節日可能提前，以官網為準"}))
+    return out
+
+
 def events(lo: str, hi: str) -> List[Dict]:
     import calendar_store as cs
     hol = holidays()
     closed = set(hol.get("dates") or [])
-    return settlements(lo, hi, closed) + filings(lo, hi, closed, cs.rec("revenue").get("extra") or {}) + closures(hol, lo, hi)
+    return settlements(lo, hi, closed) + filings(lo, hi, closed, cs.rec("revenue").get("extra") or {}) + closures(hol, lo, hi) \
+        + index_reviews(lo, hi) + cci(lo, hi)
