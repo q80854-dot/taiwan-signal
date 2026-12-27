@@ -154,6 +154,10 @@ html[data-theme] body :is(.o-cb,.panel-body)>p{max-width:72ch}
   html[data-theme]:not(.force-mobile) body .top{height:56px!important}
   html[data-theme]:not(.force-mobile) body .statusbar{left:232px}
   html.sb9-mini[data-theme]:not(.force-mobile) body .statusbar{left:72px}}
+/* 641～1199px：頂列右側按鈕被切掉（改版前 1024 寬超出 127px）。開休市與資料狀態在側欄和底部狀態列都有，頂列收起，搜尋框可縮 */
+@media(min-width:641px) and (max-width:1199px){html[data-theme]:not(.force-mobile) body .top :is(.fresh-badge,.mkt-pill){display:none!important}
+  html[data-theme]:not(.force-mobile) body .top .gs{min-width:0;flex:1 1 120px}
+  html[data-theme]:not(.force-mobile) body .top .gs input{width:100%;min-width:0}}
 html[data-theme] body .top{background:var(--s1)!important;border-bottom:1px solid var(--line)!important}
 html[data-theme] body .statusbar{background:var(--s1)!important;border-top:1px solid var(--line)!important}
 html[data-theme] body .side .nav{border-radius:var(--rad-inset)!important;transition:background-color var(--mo-dur) var(--mo-ease),color var(--mo-dur) var(--mo-ease)}
