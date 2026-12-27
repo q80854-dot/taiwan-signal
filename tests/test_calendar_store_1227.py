@@ -517,3 +517,33 @@ def test_history_shapes():
     h = cs.history("tw_ip")
     assert len(h["points"]) == cs.HIST_MAX and h["points"][-1] == {"period": "2026-11", "value": 0.0, "released_at": "2026-12-23"} and h["unit"] == "%"
     assert cs.history("no_such") == {}
+
+
+def test_every_event_says_how_it_was_checked():
+    e = lambda **k: cs.event("us_cpi:2026-12-10", "2026-12-10", "macro", "CPI 年增率", {"name": "FRED", "as_of": "2026-12-10T21:40:00+08:00"}, k.pop("detail", None), **{"digits": 1, **k})
+    s = lambda ev, st="scheduled": cs.check(ev, st)["state"]
+    assert s(e()) == "official" and s(e(), "awaiting") == "waiting" and s(e(actual=2.7), "released") == "official"
+    x = {"cross": {"name": "勞工統計局", "value": 2.7}}
+    assert s(e(actual=2.7, detail=x), "released") == "matched"
+    r = cs.check(e(actual=2.8, detail=x), "released")
+    assert r["state"] == "differs" and "勞工統計局是 2.7" in r["note"] and "FRED" in r["note"]
+    assert s(e(detail={"date_note": "x"})) == "tentative" and s(e(detail={"rule": "x"})) == "rule"
+    assert "2026-12-10" in cs.check(e(stale=True), "scheduled")["note"] and s(e(stale=True), "awaiting") == "carried"
+    fomc = cs.event("us_fomc:2027-01-28", "2027-01-28", "cb", "聯準會利率決議", {"name": "聯準會"})
+    assert s(fomc) == "listed"
+    d = cs.feed("2026-12-20", "2027-02-27", set())
+    assert d["events"] and all(v["check"]["label"] and v["source"]["name"] and v["source"]["url"] for v in d["events"])
+
+
+def test_two_sources_are_compared_and_old_values_say_so(monkeypatch):
+    now = time.time()
+    monkeypatch.setattr(cm, "_today", lambda: "2026-12-27")
+    cs._mem["us_sched"] = {"at": now, "rows": [cm._et_row("us_pce", "2026-12-23", "08:30", "2026-11"), cm._et_row("us_pce", "2027-01-28", "08:30", "2026-12")]}
+    cs._mem["us_fred"] = {"at": now, "rows": [{"k": "us_pce", "d": "2026-12-23", "t": "21:30", "et": "08:30 ET", "p": 2.7, "a": 2.8}]}
+    monkeypatch.setattr(cm, "values", lambda k, p, d, nd: {"actual": 2.9 if d < "2026-12-27" else None, "prev": 2.7, "prev_revised": None, "light": None})
+    cs._mem["us_bea"] = {"at": now - 86400, "err": "HTTP 500", "series": {"us_pce": [["2026-11", 2.9]]}}
+    ev = {e["id"]: e for e in cm.ev_us("2026-12-01", "2027-02-28")}
+    a, b = ev["us_pce:2026-12-23"], ev["us_pce:2027-01-28"]
+    assert a["actual"] == 2.8 and a["detail"]["cross"]["value"] == 2.9 and not a["stale"]
+    assert cs.check(a, "released")["state"] == "differs"
+    assert b["stale"] and b["detail"]["carried"].startswith("前值沿用") and cs.check(b, "scheduled")["state"] == "carried"

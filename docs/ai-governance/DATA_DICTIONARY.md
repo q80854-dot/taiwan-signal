@@ -233,6 +233,14 @@
 | meta `sec_weekly` | 資安週報 | 最近 8 份 |
 | `vuln_item`、meta `vuln_watch:last` | 套件弱點：編號、套件、版本、嚴重度、是否已被利用、修好的版本、第一次看到與結案時間；上次比對的時間與結果 | 不刪（套件版本資料） |
 
+## 到價提醒（2026-12-27，`price_alerts.py`）
+
+| 位置 | 內容 |
+|---|---|
+| `member_alerts.fired` | JSON：`target`、`stop`＝最近一次通知的日期；`_set`＝各方向的設定時間（不回給畫面）。舊資料沒有 `_set` 時用 `created_at` |
+| `alert_latency` | 每日彙總：`day`、`how`（`price` 目前已到／`range` 盤中曾到）、`seg`（`recv` 成交→收到、`judge` 收到→判斷、`write` 判斷→寫好、`total` 全部）、`sec`（區間上界：5 分鐘內每 5 秒、之後每分鐘）、`n` 則數。沒有單則、代號、帳號；保留 400 天。`range` 的秒數從前一筆看過的成交算起，是上限；設定時就已到價的不列入 |
+| `/api/quote_status` 的 `alerts`（站主） | `codes` 待檢查檔數、`none` 今天還沒有成交價、`behind50`／`behind_max` 報價落後秒數、`over120` 超過 120 秒的檔數、`last_check` 幾秒前檢查、`unsure` 高低價無法確認而沒發的件數、`reset` 來源更正高低的次數 |
+
 ## 市場歷史存檔（2026-12-27，`market_history.py`；全站改版）
 
 只給畫面用，掃描、訊號、評分都不讀。全部沿用本來就在抓的官方回應，不增加連線；當天沒有觸發那份抓取就沒有那一天，不補值。
@@ -298,4 +306,6 @@
 | `detail.date_note` | 官方只寫「某日以前」，日期未定案 |
 | `detail.rule` | 日期依公開規則推算（結算、申報期限、指數審核、LPR、經濟諮商會） |
 | `status` | `scheduled` 未到、`released` 已公布或已發生、`awaiting` 時刻已過但還沒取得數字 |
-| `stale` | 這個來源最近一次沒抓成功或超過期限，內容是上次的 |
+| `stale` | 日程或數值來源最近一次沒抓成功或超過期限，內容是上次的；`detail.carried` 寫明哪一部分、何時取得 |
+| `check.state` | 核對到什麼程度，取第一個符合的：`carried` 沿用上次、`waiting` 等待數字、`matched` 兩個官方來源一致、`differs` 不一致（`note` 寫出另一個值）、`tentative` 日期未定案、`rule` 依規則推算、`listed` 官網日程由程式登錄、`official` 直接取自官方來源。`label`、`note` 可直接顯示 |
+| `detail.cross` | 同一次公布在另一個官方來源的值（BLS、BEA 對 FRED） |

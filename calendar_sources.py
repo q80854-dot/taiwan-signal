@@ -186,7 +186,7 @@ def _ev_central(lo: str, hi: str) -> List[Dict]:
         fut = us >= datetime.now(cr._ET).strftime("%Y-%m-%d")
         out.append(event(f"us_fomc:{d}", d, "cb", "聯準會利率決議", {**FED_CAL, "as_of": fsrc["as_of"]}, country="US", time=tp.strftime("%H:%M"),
                          tz_note="14:00 ET", imp=3, unit="%", prev=_before(up, us) if not fut else (up[-1][1] if up else None),
-                         actual=_on_after(up, us), hist_key="fed_target",
+                         actual=_on_after(up, us), hist_key="fed_target", stale=fut and mo.stale(mo.SERIES["fed_target"][3], "fed_target"),
                          detail={"kind": "decision", "sep": us in FOMC_SEP, "what": "決定聯邦資金利率區間，牽動美元、美債與全球資金",
                                  "low": _on_after(low, us), "prev_low": _before(low, us) if not fut else (low[-1][1] if low else None)}))
         md_, mt = cr.et((date.fromisoformat(us) + timedelta(days=21)).isoformat(), "14:00")
@@ -196,7 +196,8 @@ def _ev_central(lo: str, hi: str) -> List[Dict]:
         if lo <= md_ <= hi:
             out.append(event(f"us_fomc_min:{md_}", md_, "cb", "聯準會會議紀要", FED_CAL, country="US", time=mt, tz_note="14:00 ET", imp=2,
                              period=f"{int(us[5:7])} 月會議", detail={"kind": "minutes", "what": "上次會議的討論內容，常牽動利率預期", "no_value": "文字報告，沒有數值",
-                                                                 "note": "聯準會行事曆已列出" if off else "聯準會官網寫明：例行會議的紀要在決議日三週後公布"}))
+                                                                 "note": "聯準會行事曆已列出" if off else "聯準會官網寫明：例行會議的紀要在決議日三週後公布",
+                                                                 **({} if off else {"rule": "決議日三週後公布，以聯準會行事曆為準"})}))
     cb, pend = _macro_points("cbc_rate"), mo.cbc_pending()
     csrc = _macro_src("cbc_rate")
     for d in mo.CBC_MEETINGS:
@@ -208,6 +209,7 @@ def _ev_central(lo: str, hi: str) -> List[Dict]:
         act = next((p[1] for p in cb if p[0] == eff), prev) if done else None
         out.append(event(f"tw_cbc:{d}", d, "cb", "台灣央行理監事會議", {**CBC_CAL, "as_of": csrc["as_of"]}, time="14:00" if d < "2027" else None,
                          tz_note="14:00 開會，會後公布" if d < "2027" else "會後公布", imp=3, unit="%", digits=3, prev=prev, actual=act, hist_key="cbc_rate",
+                         stale=not done and mo.stale(mo.SERIES["cbc_rate"][3], "cbc_rate"),
                          detail={"kind": "decision", "after_meeting": True, "what": "決定重貼現率與信用管制，影響新台幣與金融、營建"}))
     return out
 

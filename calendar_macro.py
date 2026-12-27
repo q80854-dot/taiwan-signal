@@ -719,6 +719,21 @@ def _vsrc(key: str, sched: str) -> Dict:
     return _macro_src(s[6:]) if s.startswith("macro:") else _src(s if rec(s).get("at") else sched)
 
 
+def _md_hm(ts: Optional[float]) -> str:
+    return f"{datetime.fromtimestamp(ts, _TPE):%-m/%-d %H:%M}" if ts else "先前"
+
+
+def _value_stale(key: str) -> Optional[float]:
+    """數值來源最近一次沒更新成功時，回上次成功的時間；正常或從沒抓到過回 None。"""
+    s = _FROM.get(key)
+    if not s:
+        return None
+    if s.startswith("macro:"):
+        import macro_official as mo
+        return (mo._got(mo.SERIES[s[6:]][3], s[6:]) or None) if mo.stale(mo.SERIES[s[6:]][3], s[6:]) else None
+    return rec(s).get("at") if stale(s) else None
+
+
 def _events_of(rows: List[Dict], sched: str) -> List[Dict]:
     from calendar_sources import _src, ind_event, period_text
     same: Dict[tuple, List[str]] = {}
@@ -729,12 +744,16 @@ def _events_of(rows: List[Dict], sched: str) -> List[Dict]:
         k, p, d = r["k"], r.get("p"), r["d"]
         nd = min((x for x in same[(k, p)] if x > d), default=None) if p else None
         v = values(k, p, d, nd)
-        a, pv = v["actual"], v["prev"]
+        a, pv, other = v["actual"], v["prev"], None
         if r.get("fa") is not None or r.get("fp") is not None:           # FRED 當天的初值優先（econ_calendar 會取發布當天的版本）
+            if a is not None and r.get("fa") is not None:                  # 兩邊都有這次的值：留下另一邊的，讓畫面寫得出核對結果
+                other = {"name": _vsrc(k, sched)["name"], "value": a}
             a, pv = (r["fa"] if r.get("fa") is not None else a), (r["fp"] if r.get("fp") is not None else pv)
             v["prev_revised"] = None if pv == v["prev_revised"] else v["prev_revised"]
         lv = {x[0]: x[1] for x in (rec("tw_stat").get("series") or {}).get(k + ":lv") or []}
-        det = {"stage": r.get("s"), "light": v["light"]}
+        vat = _value_stale(k) if d >= _today() else None     # 已公布的數字不會再變，只有還沒公布的要看數值來源新不新
+        det = {"stage": r.get("s"), "light": v["light"], "cross": other,
+               "carried": f"日程沿用 {_md_hm(rec(sched).get('at'))} 取得的內容" if old else f"前值沿用 {_md_hm(vat)} 取得的內容" if vat else None}
         if r.get("by"):
             det["date_note"] = f"官方預告寫「{cr.md(d)} 以前」，確切日期公布前才會定"
         if lv.get(p) is not None and a is not None:
@@ -749,7 +768,7 @@ def _events_of(rows: List[Dict], sched: str) -> List[Dict]:
             det["no_value"] = _NO_VALUE[k]
         src = _src("us_fred") if r.get("fa") is not None or r.get("fp") is not None else _vsrc(k, sched)      # 用到 FRED 的值就寫 FRED（頁面要附聲明）
         out.append(ind_event(k, d, src, period=p, time=r.get("t"), tz_note=r.get("et"), actual=a, prev=pv, prev_revised=v["prev_revised"],
-                             stale=old or bool(r.get("fs")), detail={x: y for x, y in det.items() if y is not None}))
+                             stale=old or bool(vat) or bool(r.get("fs")), detail={x: y for x, y in det.items() if y is not None}))
     return out
 
 

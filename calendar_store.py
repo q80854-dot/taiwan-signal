@@ -310,8 +310,36 @@ def _view(e: Dict, now: datetime, mine: set) -> Dict:
     v["status"] = _status(e, now)
     if v["status"] == "scheduled" and e["cat"] in ("macro", "cb"):
         v["actual"] = v["prev_revised"] = None               # 還沒到公布時刻：不顯示實際值
+    v["check"] = check(e, v["status"])
     v["mine"] = bool(e["code"]) and str(e["code"]).upper() in mine
     return v
+
+
+_LISTED = ("us_fomc", "tw_cbc", "ecb_rate", "boj_rate", "boe_rate")      # 會議日期取自官網、登錄在程式裡的
+
+
+def check(e: Dict, status: str) -> Dict:
+    """這一筆核對到什麼程度：{"state", "label", "note"}，畫面可以直接顯示。由上到下取第一個符合的。"""
+    d, num = e["detail"] or {}, e["cat"] in ("macro", "cb")
+    if e["stale"]:
+        at = (e["source"].get("as_of") or "")[:10]
+        return {"state": "carried", "label": "沿用上次", "note": (d.get("carried") or (f"沿用 {at} 取得的內容" if at else "沿用上次取得的內容")) + "，最近一次還沒更新成功"}
+    if status == "awaiting":
+        return {"state": "waiting", "label": "等待數字", "note": "公布時刻已過，還沒從官方取得數字"}
+    if num and status == "released" and e["actual"] is not None:
+        x = d.get("cross")
+        if not x:
+            return {"state": "official", "label": "官方數值", "note": None}
+        if round(x["value"], e["digits"]) == round(e["actual"], e["digits"]):
+            return {"state": "matched", "label": "兩個來源一致", "note": f"和{x['name']}的數值相同"}
+        return {"state": "differs", "label": "兩個來源不同", "note": f"{x['name']}是 {x['value']:.{e['digits']}f}，這裡顯示 {e['source']['name']}"}
+    if d.get("date_note"):
+        return {"state": "tentative", "label": "日期未定案", "note": d["date_note"]}
+    if d.get("rule"):
+        return {"state": "rule", "label": "依規則推算", "note": d["rule"]}
+    if num and e["id"].split(":")[0] in _LISTED:
+        return {"state": "listed", "label": "官方日程", "note": "會議日期取自官網，由程式登錄"}
+    return {"state": "official", "label": "官方日程" if num else "官方公告", "note": None}
 
 
 def feed(frm: str, to: str, mine: Optional[set] = None, now: Optional[datetime] = None) -> Optional[Dict]:

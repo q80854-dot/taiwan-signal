@@ -781,6 +781,7 @@ def api_quote_status():
                         "backup_check": snap.get("backup_check"),
                         "cnyes": __import__("cnyes_quotes").status(),
                         "yahoo": __import__("yahoo_quotes").status(),
+                        "alerts": __import__("price_alerts").status(),     # 到價檢查落後幾秒（只有檔數與秒數）
                         "hot": realtime.hot_status()})          # 2026-12-09 重點清單 30 秒報價（只給站主）
     except Exception as e:
         return jsonify({"error": str(e)}), 500

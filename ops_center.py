@@ -451,6 +451,8 @@ def card_data(c: Dict, ctx: Dict) -> None:
         _fact(c, "中斷的來源", "、".join(str(x) for x in down[:4]))
     if minor:
         _fact(c, "中斷但不影響資料", "、".join(str(x) for x in minor[:4]))
+    import price_alerts
+    _fact(c, "到價檢查", price_alerts.status_text())
     gp = official_pack.stats(86400)
     # 2026-12-24 第二批：樣本太少時只列「x／n 次」，不顯示百分比、不參與燈號（單次成功不代表全市場完整）
     n_packs = int(gp.get("packs") or 0)

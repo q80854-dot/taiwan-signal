@@ -2151,24 +2151,31 @@ def _hot_holiday() -> bool:
     return _HOT_HOL["hol"]
 
 
-_HOT_ALERT = {"busy": False}
+_HOT_ALERT = {"busy": False, "again": False}
+_HOT_ALERT_LOCK = threading.Lock()
 
 
 def _hot_alerts_kick() -> bool:
     """背景檢查到價提醒（只用熱報價，不對外抓）。熱報價排程本身不同步讀資料庫（讀取卡住會錯過下一輪），
-    所以放背景執行緒，同時只跑一個；上一個還沒結束就略過這一輪。"""
-    if _HOT_ALERT["busy"]:
-        return False
-    _HOT_ALERT["busy"] = True
+    所以放背景執行緒，同時只跑一個；上一個還沒結束就記下來，結束後立刻再檢查一次（2026-12-27：原本直接略過這一輪）。"""
+    with _HOT_ALERT_LOCK:
+        if _HOT_ALERT["busy"]:
+            _HOT_ALERT["again"] = True
+            return False
+        _HOT_ALERT.update(busy=True, again=False)
 
     def _run():
-        try:
-            import members
-            members.check_member_alerts(network=False)
-        except Exception as e:
-            logger.warning(f"熱報價：到價提醒檢查失敗 {type(e).__name__}")
-        finally:
-            _HOT_ALERT["busy"] = False
+        while True:
+            try:
+                import members
+                members.check_member_alerts(network=False)
+            except Exception as e:
+                logger.warning(f"熱報價：到價提醒檢查失敗 {type(e).__name__}")
+            with _HOT_ALERT_LOCK:
+                if not _HOT_ALERT["again"]:
+                    _HOT_ALERT["busy"] = False
+                    return
+                _HOT_ALERT["again"] = False
     try:
         threading.Thread(target=_run, daemon=True, name="hot-alerts").start()
         return True
@@ -2180,13 +2187,15 @@ def _hot_alerts_kick() -> bool:
 
 def job_hot_quotes():
     """2026-12-09 站主核准：重點清單每 30 秒更新盤中即時報價（只供畫面顯示；見 realtime.hot_refresh）。
-    公開清單（今日成交值前 100 檔）與基本清單（進行中訊號、站主自選股）分開抓；會員的要求不影響抓什麼。"""
+    公開清單（今日成交值前 100 檔）、提醒清單（只供到價判斷）與基本清單（進行中訊號、站主自選股）分開抓；
+    會員在畫面上的要求不影響抓什麼。提醒清單每一輪抓完就檢查到價；13:30:40～13:36 只抓提醒清單，讓收盤價也能很快判斷。"""
+    import price_alerts
     import realtime
-    if not realtime.hot_window() or _hot_holiday():
+    if not (realtime.hot_window() or realtime.alert_close_window()) or _hot_holiday():
         return
     _hot_seed_pool()
     try:
-        r = realtime.hot_refresh(_hot_base_pairs)          # 傳函式：公開清單發布之後才讀基本清單
+        r = realtime.hot_refresh(_hot_base_pairs, price_alerts.choose, _hot_alerts_kick)   # 傳函式：公開清單發布之後才讀其他清單
     except Exception as e:
         logger.warning(f"熱報價更新失敗：{type(e).__name__}")
         _job_failed_repeat("job_hot_quotes", e, within=600)
@@ -2194,11 +2203,10 @@ def job_hot_quotes():
     if r.get("skipped"):
         return
     _HOT_LOG["n"] += 1
-    if _HOT_LOG["n"] % 2 == 0:              # 2026-12-24：約每分鐘用熱報價檢查一次到價提醒（不多打外部來源），降低延遲
-        _hot_alerts_kick()
     _HOT_LOG["zero"] = _HOT_LOG["zero"] + 1 if not ((r.get("pub_ok") or 0) + (r.get("base_ok") or 0)) else 0
     _msg = (f"公開清單 {r.get('pub_ok')}/{r.get('pool')} 檔、基本清單 {r.get('base_ok')}/{r.get('base')} 檔、"
-            f"鉅亨補 {r.get('cnyes')} 檔、耗時 {r.get('secs')}s"
+            f"提醒清單 {r.get('alert_ok', 0)}/{r.get('alert', 0)} 檔、鉅亨補 {r.get('cnyes')} 檔、耗時 {r.get('secs')}s"
+            + (f"、公開清單成交時間落後中位數 {r['lag50']}s／九成 {r['lag90']}s" if r.get("lag50") is not None else "")
             + ("、MIS 暫停中" if r.get("mis_paused") else "") + ("、基本清單這一輪時間不夠未抓" if r.get("base_skipped") else "") + (f"、鉅亨未用：{r.get('cnyes_skip')}" if r.get("cnyes_skip") else ""))
     if _HOT_LOG["zero"] == 2 or (_HOT_LOG["zero"] > 2 and _HOT_LOG["zero"] % 10 == 0):   # 連續 2 輪（約 1 分鐘）一檔都沒取到；之後每 10 輪再提一次
         logger.warning(f"熱報價：連續 {_HOT_LOG['zero']} 輪一檔都沒取到（{_msg}）")
