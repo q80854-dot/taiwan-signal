@@ -152,7 +152,7 @@ def test_frontend_auto_retry_and_labels():
     p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html")
     s = open(p, encoding="utf-8").read()
     assert "fm.retry_after&&n<3" in s and "'?r='+n" in s                    # 自動重試最多 3 次、避開快取
-    assert "inc.fallback==='official'&&inc.ytd" in s and "年前 ${nq||'?'} 季累計" in s
+    assert "inc.fallback==='official'&&inc.ytd" in s and "前 ${nq} 季累計" in s
     assert "rv.fallback==='official'" in s
 
 

@@ -363,6 +363,23 @@ def api_instrument(ticker: str):
     return jsonify(out)
 
 
+def _margin_series(store, code: str, ticker: str) -> list:
+    """每季利潤率：上市快照（代號）與上櫃快照（代號@OTC）選一份，不混用。
+    比「最新一個有數字的季度」，較新的那份優先；一樣新就用現在所屬市場的。整份都沒有數字就回空（Codex 複查 6）。"""
+    otc = str(ticker).upper().endswith(".TWO")
+    best, best_q = [], None
+    for key in ([f"{code}@OTC", code] if otc else [code, f"{code}@OTC"]):
+        rows = store.get_quarterly_margin_series(key, 12) or []
+        qs = []
+        for r in rows:
+            y, _, q = str(r.get("period") or "").partition("Q")
+            if y.isdigit() and q.isdigit() and (r.get("gross_margin_pct") is not None or r.get("operating_margin_pct") is not None):
+                qs.append((int(y), int(q)))
+        if qs and (best_q is None or max(qs) > best_q):
+            best, best_q = rows, max(qs)
+    return best
+
+
 def _instrument_build(ticker: str) -> dict:
     """★ 新增：2026-09-29——個股研究頁的主要資料來源，把已經存在、但分散在
     各個模組的資料聚合成一份回應：基本資料（stock_universe）、日線行情+
@@ -424,12 +441,12 @@ def _instrument_build(ticker: str) -> dict:
     except Exception as e:
         out["flags"] = {"flags": [], "error": str(e)}
     try:
-        # Codex #285 第 3 輪：法人「近 5／20 日合計」要確認交易日連續——給前端近 60 天的交易日曆（只讀本機假日表）
+        # Codex #285 第 3 輪：法人「近 5／20 日合計」要確認交易日連續——給前端近 100 天的交易日曆（只讀本機假日表；12/27 起法人明細有 60 個交易日）
         import freshness as _fr
         from datetime import timedelta as _td
         _t0 = _fr.now_tpe().replace(hour=0, minute=0, second=0, microsecond=0)
         from finmind_data import _tday as _tdy
-        out["trading_days"] = [(_t0 - _td(days=k)).strftime("%Y-%m-%d") for k in range(60, -1, -1)
+        out["trading_days"] = [(_t0 - _td(days=k)).strftime("%Y-%m-%d") for k in range(100, -1, -1)
                                if _tdy(_t0 - _td(days=k))]
     except Exception as e:
         out["trading_days"] = None      # 查不到日曆：前端退回原本的日曆天近似
@@ -521,7 +538,8 @@ def _instrument_build(ticker: str) -> dict:
         except Exception as _e:
             _core.logger.warning(f"fill_from_finmind {t}: {_e}")
         ohlcv = fetch_ohlcv(t, "daily")
-        if not ohlcv and out.get("info"):
+        if not ohlcv and out.get("info") and _core.research_access.allowed():
+            # 12/27（Codex 複查 1）：這份備援取自研究級來源，只給站主；會員沒有可用的日線就照實沒有
             try:   # Yahoo 沒有這檔（ETN、冷門新掛牌）→ FinMind 官方日行情，「只給畫面用」，不寫進掃描共用的行情表
                 from data_fetcher import display_ohlcv_from_finmind
                 ohlcv = display_ohlcv_from_finmind(t)
@@ -544,7 +562,8 @@ def _instrument_build(ticker: str) -> dict:
                               "last_bar_source_time": None})
         except Exception as _e:
             _core.logger.warning(f"append MIS bar {t}: {_e}")
-        out["ohlcv"] = ohlcv
+        # adjusted：是否為還原價（Yahoo 還原日線 True；交易所原始日行情 False）。複製一份再加，不動掃描共用的快取
+        out["ohlcv"] = dict(ohlcv, adjusted=ohlcv.get("adjusted") is not False) if ohlcv else ohlcv
         if ohlcv:
             from indicators import calc_all_indicators
             out["indicators"] = calc_all_indicators(ohlcv)
@@ -641,10 +660,10 @@ def _instrument_build(ticker: str) -> dict:
     except Exception as e:
         out["fundamentals_error"] = str(e)
     _tk("fundamentals_done")
-    try:   # 三大法人近 20 個交易日（T86，僅上市；張）
+    try:   # 三大法人近 60 個交易日（T86，僅上市；張）。合計與連買只看最前面幾筆，不受長度影響
         from state_store import store as _st3
         from finmind_data import _valid_raw_date as _vrd
-        dates = [x for x in (_st3.get_inst_dates(limit=25) or []) if _vrd(x)][:20]   # 先驗證日期再決定視窗與最新市場日
+        dates = [x for x in (_st3.get_inst_dates(limit=65) or []) if _vrd(x)][:60]   # 先驗證日期再決定視窗與最新市場日
         if dates:
             rows = [r for r in _st3.get_inst_since(dates[-1], code=code)
                     if r.get("code") == code and _vrd(r.get("trade_date"))]   # 日期不合法的列不採用（明細、合計、連買同一批）
@@ -653,6 +672,8 @@ def _instrument_build(ticker: str) -> dict:
                     "dealer": (None if None in (r["total_net"], r["foreign_net"], r["trust_net"])
                                else r["total_net"] - r["foreign_net"] - r["trust_net"]),
                     "total": r["total_net"]} for r in sorted(rows, key=lambda r: r["trade_date"], reverse=True)]
+            if seq and seq[0]["date"] < dates[:20][-1]:
+                seq = []                 # 最近 20 個交易日都沒有這一檔（例如已轉上櫃）：照舊視為沒有資料，由下方補位
             out["inst"] = {"days": seq, "latest_market_date": dates[0],
                            "sum5": {k: _core._inst_window_sum(seq, 5, k) for k in ("foreign", "trust", "dealer", "total")},
                            "sum20": {k: _core._inst_window_sum(seq, 20, k) for k in ("foreign", "trust", "dealer", "total")},
@@ -669,7 +690,9 @@ def _instrument_build(ticker: str) -> dict:
             from finmind_data import _valid_raw_date as _vrd2
             fdays = [x for x in (finmind.institutional(code, days=20) or []) if _vrd2(x.get("date"))]
             if fdays:
-                out["inst"] = {"days": fdays, "latest_market_date": fdays[0]["date"],
+                # 市場最新日取「全市場 T86」與這檔兩者較新的，畫面才看得出這檔落後
+                _lmd = max(str((out.get("inst") or {}).get("latest_market_date") or ""), str(fdays[0]["date"])[:10])
+                out["inst"] = {"days": fdays, "latest_market_date": _lmd,
                                # 天數不足、任一日缺值或交易日不連續：該欄合計留空，不把缺值當 0
                                "sum5": {k: _core._inst_window_sum(fdays, 5, k) for k in ("foreign", "trust", "dealer", "total")},
                                "sum20": {k: _core._inst_window_sum(fdays, 20, k) for k in ("foreign", "trust", "dealer", "total")},
@@ -771,6 +794,8 @@ def _instrument_build(ticker: str) -> dict:
     # （2026-10-15：以上四項與個股新聞已於前面並行送出，這裡只取回結果。）
     _resolve("company_profile")
     _resolve("foreign_holding")
+    if _ro and (out.get("foreign_holding") or {}).get("source") == "finmind":
+        out["foreign_holding"] = None    # 證交所端點連不上時的備援值取自研究級來源：會員版留空
     _resolve("dispersion")
     _resolve("board_holding")
     _resolve("efficiency_days")
@@ -795,7 +820,7 @@ def _instrument_build(ticker: str) -> dict:
         out["fin_series"] = {"revenue": rev,
                              # 保險業比率不適用；上櫃的季度快照另存在「代號@OTC」（12/27）
                              "margin": [] if (out.get("profitability_quality") or {}).get("industry_type") == "ins"
-                             else _stfs.get_quarterly_margin_series(code, 12) or _stfs.get_quarterly_margin_series(f"{code}@OTC", 12)}
+                             else _margin_series(_stfs, code, t)}
     except Exception as e:
         out["fin_series"] = None; out["fin_series_error"] = str(e)
     _resolve("news_items")   # 個股新聞（FinMind，選用）；已於前面並行送出

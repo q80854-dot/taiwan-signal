@@ -44,14 +44,14 @@ def test_dispersion_labels_match_definition():
 def test_chip_tab_margin_card_independent_and_daytrade_series():
     i = HTML.index("function v5TabChip(")
     body = HTML[i:HTML.index("function _v5IsFund(", i)]
-    assert "const mrgC=mgd.length>1" in body and "[brkC,brdC,mrgC].filter(Boolean)" in body
+    assert "const mrgC=mgd.length>1" in body and "const mC=mrgC||mgC" in body
     assert "當沖比例逐日" in body
 
 
 def test_company_tab_insiders_and_market_cap():
     i = HTML.index("function v5TabCo(")
     body = HTML[i:HTML.index("function v5Recent(", i)]
-    assert "董監事與經理人持股" in body and "bh.people" in body and "return coC+posC+insC+peC" in body
+    assert "董監事與經理人持股" in body and "bh.people" in body and "return rsPeerC()+coC+insC" in body
     assert "市值（估算）" in body and "bh.issued*info.close" in body
     assert "v5E(x.name)" in body and "v5E(x.title)" in body          # 名單文字一律轉義
 
@@ -63,9 +63,10 @@ def test_fin_tab_financing_cashflow_no_zero_fill():
 
 
 def test_timeline_has_meeting_announcements():
-    i = HTML.index("const ny=new Date(today+'T00:00:00Z')")
-    seg = HTML[i - 800:i]
-    assert "法說會公告" in seg and "股東會公告" in seg and "d.announcements" in seg
+    """法說會、股東會由公告標題認出（實際執行見 test_stock_ui_1227）。"""
+    i = HTML.index("function rsEventC()")
+    seg = HTML[i:HTML.index("function rsVal()", i)]
+    assert "法說會" in seg and "股東會" in seg and "d.announcements" in seg
 
 
 # ───────── #78 會員自選股收盤大漲大跌（每人只看自己的） ─────────

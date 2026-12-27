@@ -945,7 +945,7 @@ def _seg(name):
 def test_zero_yield_labelled_not_dash():
     v5 = _seg("35-research-v5.js")
     assert "const v5Yld=" in v5 and "0%（未配息）" in v5
-    assert "v5Yld(fvo.yield)" in v5
+    assert "yl:v5Num(v.yield_pct)" in v5 and "v5Num(val.yield_pct)??" not in v5      # 12/27：不逐欄拿備援的舊殖利率湊
     assert "v5Yld(" in _seg("34-radar-market.js")
     assert "0%（未配息）" in _seg("38-misc-fundamentals.js")
     assert "0%（未配息）" in _seg("32-research.js")

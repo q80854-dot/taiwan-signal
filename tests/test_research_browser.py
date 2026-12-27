@@ -99,7 +99,7 @@ def test_v5_render_header_streak_updates_after_finmind(server):
     assert "外資連買 4 日" in o["before"] and "投信連買 4 日" in o["before"]   # 4 筆也顯示
     assert "外資連買 7 日" in o["after"] and "投信連買 7 日" in o["after"]     # FinMind 補上前 3 日後更新
     assert o["err2"] is None, o["err2"]
-    assert "外資連買 20 日" in o["tag20"] and "外資連續買超20 日" in o["body2"].replace(" ", "").replace("買超20", "買超20 ")
+    assert "外資連買 20 日" in o["tag20"] and "外資連續買超：20日" in o["body2"].replace(" ", "")
     assert o["chip"] == 100 and o["tot"] is None        # 12/27 B1：這份假資料只有籌碼一項 → 不給總分
     assert o["hdHidden"] and "系統評分" not in (o["hdText"] or "")      # 沒有總分時，頁首也不顯示評分
 
@@ -237,3 +237,65 @@ def test_index_chart_axis_by_date_with_gaps(server):
     assert "區間起點缺資料" in o["lab5"] and "資料不足" not in o["lab5"], o
     assert "載入中" not in o["area6"] and "只有 1 個交易日" in o["area6"], o
     assert "%" not in o["lab6"] and "2026-11" in o["src6"], o
+
+
+# ── 12/27 個股頁改版複查：背景重畫不搶焦點、換股票回到最新一季、手機同業表看得到價格與淨值比 ──
+JS_REVIEW = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [base] = process.argv.slice(2);
+  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 360, height: 800 } });
+  const errs = []; p.on('pageerror', e => errs.push(String(e)));
+  await p.route('**/api/me', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ login_enabled: false, user: null }) }));
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => typeof v5Render === 'function');
+  const out = await p.evaluate(async () => {
+    const td = ['2026-11-26','2026-11-27','2026-11-30','2026-12-01','2026-12-02'], o = {}, of = window.fetch, tick = () => new Promise(r => setTimeout(r, 60));
+    let release; const gate = new Promise(r => release = r);
+    const inc = { ok: true, latest: {}, quarters: ['2025-12-31','2026-03-31','2026-06-30','2026-09-30'].map(d => ({ date: d, revenue: 100e8, gross: 40e8, op: 20e8, net: 10e8, eps: 1 })) };
+    window.fetch = (u, x) => String(u).includes('/api/finmind/stock/') ? gate.then(() => new Response(JSON.stringify({ failed: [], income: inc }), { headers: { 'Content-Type': 'application/json' } })) : of(u, x);
+    const el = document.createElement('div'); document.getElementById('content').appendChild(el);
+    document.querySelectorAll('.page').forEach(x => x.style.display = 'none');
+    const rows = [{ code: '2801', name: '測試銀行股份', close: 1234.5, change_pct: -1.2, pe: 123.4, pb: 1.21, yield_pct: 4.5, value_yi: 123.4 }, { code: '2802', name: '虧損股', close: 9.9, change_pct: 0.5, pe: null, pb: 0.45, yield_pct: 0, value_yi: 0.4, self: true }];
+    const mk = c => ({ code: c, ticker: c + '.TW', info: { code: c, name: '測試', close: 100, quote_date: '2026-12-02' }, ohlcv: { dates: [], closes: [], opens: [], highs: [], lows: [], volumes: [] },
+      inst: { days: td.map(d => ({ date: d, foreign: 5, trust: 3, dealer: 1, total: 9 })) }, trading_days: td, peers: { sector: '金融保險業', n_ranked: 2, quote_date: '2026-12-02', phase: 'close', rows } });
+    v5Render(el, mk('2330')); await tick();
+    v5Set('tab', 'chip');
+    const body = () => document.getElementById('v5-body'), dt = () => [...body().querySelectorAll('details')].find(d => d.textContent.includes('看每日明細'));
+    dt().open = true;
+    const pl = body().querySelector('.rm-pl'); pl.focus(); pl.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    const rd0 = body().querySelector('.rm-rd b').textContent;
+    release(); for (let k = 0; k < 40 && !_v5.fm; k++) await tick();
+    o.fm = !!_v5.fm; o.replaced = !pl.isConnected; o.open = dt().open;
+    o.focusChart = document.activeElement === body().querySelector('.rm-pl');
+    o.pick = [rd0, body().querySelector('.rm-rd b').textContent];
+    dt().querySelector('summary').focus(); v5Draw(); o.focusSummary = document.activeElement === dt().querySelector('summary') && dt().open;
+    const lg = () => body().querySelector('.rm-lg button'); lg().focus(); lg().click(); o.focusBtn = document.activeElement === lg() && lg().getAttribute('aria-pressed') === 'false';
+    v5Set('tab', 'co');
+    const srt = () => body().querySelector('.rs-pe .n button'); srt().focus(); v5Draw(); o.focusPeer = document.activeElement === srt();
+    const vis = q => [...body().querySelectorAll('.rs-pe tbody ' + q)].map(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && e.scrollWidth <= e.clientWidth + 1 && r.right <= innerWidth + .5; });
+    o.cells = Object.fromEntries(['td.close','td.pb','td.pe','td.yield_pct','td.value_yi','td.change_pct'].map(q => [q, vis(q)]));
+    const rc = [...body().querySelector('.rs-pe tbody tr').querySelectorAll('td')].map(e => e.getBoundingClientRect());
+    o.overlap = rc.some((a, i) => rc.some((c, j) => j > i && a.left < c.right - .5 && c.left < a.right - .5 && a.top < c.bottom - .5 && c.top < a.bottom - .5));
+    o.hscroll = document.documentElement.scrollWidth - innerWidth;
+    const q = () => (body().textContent.match(/20\d\d 第 \d 季/) || [])[0];
+    v5Set('tab', 'fin'); o.q0 = q(); rsSet('fq', 0); o.q1 = q();
+    v5Render(el, mk('2317')); for (let k = 0; k < 40 && !_v5.fm; k++) await tick(); o.q2 = q();
+    window.fetch = of; return o;
+  });
+  out.errs = errs; console.log(JSON.stringify(out)); await b.close();
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+
+
+def test_review_fixes_focus_quarter_and_mobile_peers(server):
+    r = _node(JS_REVIEW, server, timeout=80)
+    assert r.returncode == 0, r.stderr[-3000:]
+    o = json.loads(r.stdout.strip().splitlines()[-1])
+    assert not o["errs"], o["errs"]
+    assert o["fm"] and o["replaced"] and o["open"] and o["focusChart"], o            # 背景資料回來重畫後，焦點與展開都在
+    assert o["pick"][0] == o["pick"][1] == "12/01", o["pick"]                        # 小圖停在原本選的那一天
+    assert o["focusSummary"] and o["focusBtn"] and o["focusPeer"], o
+    assert all(v == [True, True] for v in o["cells"].values()), o["cells"]           # 360px 寬：價格、淨值比都看得到、沒有被切
+    assert not o["overlap"] and o["hscroll"] <= 0, o
+    assert (o["q0"], o["q1"], o["q2"]) == ("2026 第 3 季", "2025 第 4 季", "2026 第 3 季"), o
