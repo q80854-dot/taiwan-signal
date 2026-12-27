@@ -279,3 +279,15 @@ def test_peer_card_rank_compare_and_keyboard():
 def test_company_tab_peers_first_and_people_folded():
     s = dashboard_part("35b-research-v5-data.js")
     assert "return rsPeerC()+coC+insC;" in s and "看名單（${pp.length} 位）" in s
+
+
+def test_owner_is_told_when_revenue_history_failed():
+    off = {"fallback": "official"}
+    assert "歷史這次取不到" in run("rsRevC()", _set(fm={"revenue": off}, **REV))
+    assert "歷史這次取不到" not in run("rsRevC()", _set(fm={"public_only": True, "revenue": off}, **REV))
+
+
+def test_overview_marks_reused_holder_data():
+    dp = {"big_pct": 84.1, "date": "20261225"}
+    assert "（12/25）" in run("rsFlowMini()", _set(dispersion=dp))
+    assert "（12/25，沿用前次）" in run("rsFlowMini()", _set(dispersion=dict(dp, stale=True)))

@@ -59,7 +59,8 @@ function rsRevC(mini){const R=rsRev(),S=rsYoySeries(mini?12:24),has=S.filter(x=>
   const v=S.map(x=>[v5Num(x.yoy_pct),x.period]).filter(x=>x[0]!=null),hi=v.length&&v.reduce((a,x)=>x[0]>a[0]?x:a),lo=v.length&&v.reduce((a,x)=>x[0]<a[0]?x:a);
   const ch=has?`<div><div class="o-lbl" style="margin-bottom:6px">月營收年增率，近 ${S.length} 個月</div>${rsYoyChart(S,140)}${mini?'':`<div class="o-lbl" style="margin-top:6px">最高 ${v5SP(hi[0],1)}（${rsYm(hi[1])}） · 最低 ${v5SP(lo[0],1)}（${rsYm(lo[1])}）</div>`}</div>`:`<div class="o-lbl">年增率歷史從本站開始累積，目前只有 ${v.length} 個月，兩個月以上才畫圖。</div>`;
   const tb=!mini&&has?`<details class="r-more"><summary>看每月明細（${v.length} 個月）</summary><div class="x-sc"><table class="r-t"><thead><tr><th>月份</th><th>年增</th><th>月增</th></tr></thead><tbody>${S.slice().reverse().filter(x=>v5Num(x.yoy_pct)!=null).map(x=>`<tr><td class="o-mono">${rsYm(x.period)}</td><td class="${v5C(x.yoy_pct)}">${v5SP(x.yoy_pct,1)}</td><td class="${v5C(x.mom_pct)}">${v5SP(x.mom_pct,1)}</td></tr>`).join('')}</tbody></table></div></details>`:'';
-  return v5Card(mini?'o-c6':'o-c12','月營收',`${rsYm(R.ym)} · 官方每月公布`,`<div class="rs-col">${top}${pair&&has?`<div class="rs-2">${pair}${ch}</div>`:pair+ch}${rsFin()?'<div class="o-lbl">金融業的營收含投資損益，波動大，評分不採計。</div>':''}${tb}</div>`,lk);}
+  const fm=_v5.fm||{},rv=fm.revenue||{},nt=!mini&&rv.fallback==='official'&&!fm.public_only?'<div class="o-lbl">每月營收金額的歷史這次取不到，先顯示官方最新一個月；重新整理會重新載入。</div>':'';
+  return v5Card(mini?'o-c6':'o-c12','月營收',`${rsYm(R.ym)} · 官方每月公布`,`<div class="rs-col">${top}${pair&&has?`<div class="rs-2">${pair}${ch}</div>`:pair+ch}${rsFin()?'<div class="o-lbl">金融業的營收含投資損益，波動大，評分不採計。</div>':''}${nt}${tb}</div>`,lk);}
 /* 單季毛利率與營業利益率（官方逐期累積） */
 function rsMarC(cls){const pre=['fh','basi'].includes(((_v5.d||{}).profitability_quality||{}).industry_type),om=pre?'稅前淨利率':'營業利益率';
   const Q=(((_v5.d||{}).fin_series||{}).margin||[]).map(x=>{const m=/^(\d{2,3})Q([1-4])$/.exec(String(x.period));return m?{k:(+m[1]+1911)*4+(+m[2])-1,g:pre?null:v5Num(x.gross_margin_pct),o:v5Num(x.operating_margin_pct)}:null;}).filter(x=>x&&(x.g!=null||x.o!=null)).sort((a,b)=>a.k-b.k);
@@ -112,7 +113,7 @@ function rsKeyC(o){const {sc,bull,risk,rk,sess,sr,act,plan,more}=o,g=v5Num;
       <details class="r-more"><summary>評分怎麼算</summary><div class="o-lbl">技術 40% · 籌碼 30% · 基本面 30%，本頁規則計算，不是掃描訊號的分數。${[sc.tech,sc.chip,sc.fund].some(v=>v==null)?(sc.tot==null?'缺兩項以上，不給總分。':'缺資料的項目不計入，其餘依比例加權。'):''}${sc.chip==null?'籌碼面需要本頁連續 20 個交易日的三大法人明細，目前明細不足 20 日或中間有缺。':''}</div>${more||''}</details></div></div>`);}
 /* ── 籌碼縮圖（總覽） ── */
 function rsFlowMini(){const fm=_v5.fm,IV=v5Inst(),D=rsFlowDays(IV,20),z=IV.days[IV.days.length-1],H=rsHold(fm),lk=`<span class="o-lk" onclick="v5Set('tab','chip')">籌碼 →</span>`,dp=(_v5.d||{}).dispersion||{};
-  const ft=`<div class="rs-ft"><span>外資持股 <b>${v5FP(H.r,2)}</b>${H.d?`（${H.d}）`:''}</span><span>400 張以上大戶 <b>${v5FP(dp.big_pct,1)}</b>${dp.date?`（${v5Wd(dp.date)}）`:''}</span></div>`;
+  const ft=`<div class="rs-ft"><span>外資持股 <b>${v5FP(H.r,2)}</b>${H.d?`（${H.d}）`:''}</span><span>400 張以上大戶 <b>${v5FP(dp.big_pct,1)}</b>${dp.date?`（${v5Wd(dp.date)}${dp.stale?'，沿用前次':''}）`:''}</span></div>`;
   if(!z)return v5Card('o-c6','三大法人','',`<div class="rs-col"><div class="o-lbl">${fm?'目前沒有這檔的法人買賣超資料。':'載入中…'}</div>${ft}</div>`,lk);
   return v5Card('o-c6','三大法人',`單位：張 · 資料到 ${v5Md(IV.latest)}`,`<div class="rs-col"><p class="rs-say">${rsFlowSay(IV)}</p>${D.length>1?rsFlowChart(D,{},96):`<div class="o-inset rs-g4">${RS_IN.map(([k,n])=>`<div class="o-stat">${n}<b class="${v5C(z[k])}">${v5S(z[k])}</b></div>`).join('')}</div>`}${ft}</div>`,lk);}
 /* ── 事件與公告 ── 左：接下來的日期；右：已經發生的 */
