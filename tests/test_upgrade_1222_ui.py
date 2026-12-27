@@ -153,6 +153,7 @@ def test_learning_kpi_grid_4_cols_desktop_2_cols_narrow_and_note():
 
 
 _KPI_BODY = r"""
+ctx.pgSay=(id,h)=>{out.say=h};
 const cards=()=>{const h=H('lr-progress');return [...h.matchAll(/<div class="kpi-label">(.*?)<\/div><div class="kpi-val">(.*?)<\/div><div class="kpi-sub">([\s\S]*?)<\/div><\/div>/g)].map(m=>[m[1],m[2],m[3]]);};
 const p={days:42,first:'2026-11-01',candidates:12345,closed_candidates:9876,rejected:1234567,closed_rejected:12000,
   controls:5432,closed_controls:5000,pending:321,unresolved:12,unresolved_breakdown:{nodata:12}};
@@ -171,6 +172,7 @@ def test_learning_kpi_thousands_separator_and_missing_is_dash_not_zero():
     out = _run("39-learning-positions.js", _KPI_BODY)
     full = {a: (b, c) for a, b, c in out["full"]}
     assert len(out["full"]) == 8
+    assert out["say"] == "已累積 <b>1 個資料日</b>，候選 1 筆裡已結算 0 筆，0 筆還在追蹤。"
     assert full["候選"] == ("12,345", "已結算 9,876")
     assert full["被擋下"][0] == "1,234,567" and full["被擋下"][1].startswith("已結算 12,000")
     assert full["對照組"] == ("5,432", "已結算 5,000")
