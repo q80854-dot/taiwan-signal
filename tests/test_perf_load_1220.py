@@ -55,7 +55,7 @@ def gates():
     yield make
     for g in made:
         g.ev.set()
-    for _ in range(100):                 # 等背景工作收尾，避免影響下一個測試
+    for _ in range(400):                 # 等背景工作收尾（最多 20 秒），避免影響下一個測試；逾時也連不出去（conftest 全程擋外網）
         if req_budget is None or not req_budget.status()["inflight"]:
             break
         time.sleep(0.05)

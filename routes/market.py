@@ -121,7 +121,7 @@ def api_market_turnover():
                             "error": "成交統計向證交所讀取中，請稍後重試"})
         if lg:
             _core._mark_stale()            # 12/22：沿用上一份 → X-Data-Stale，不進回應快取
-        return jsonify({"ok": bool(st), "source": "臺灣證券交易所 FMTQIK（上市）",
+        return jsonify({"ok": bool(st), "source": "臺灣證券交易所 FMTQIK（上市）", "cmp": _core._turnover_cmp(st),
                         **({"stale": True, "fetched_at": lg.get("fetched_at")} if lg else {}),
                         "days": [{"d": k, **st[k]} for k in sorted(st)]})
     except Exception as e:
@@ -149,6 +149,7 @@ def api_market_breadth():
         from stock_universe import get_market_breadth, get_universe_data_meta
         result = get_market_breadth()
         result["data_sources"] = get_universe_data_meta()
+        result["cmp"] = _core._breadth_cmp(result)
         try:
             result["pool"] = _core._scan_pool_breadth()
         except Exception as e:
@@ -217,6 +218,13 @@ def api_market_rankings():
                 "excluded": sum(1 for s in uni0 if s.get("market") == mk) - len(L),   # 因日期或行情階段不同而未列入的檔數
                 "live_time": max((s.get("live_time") or "" for s in L), default="") or None if mk_phase.get(mk) == "intraday" else None,
             }
+        extra = _core._rank_extra()       # 12/27：第三欄可選的法人買賣超、本益比；以及爆量榜
+        for mk in ("TSE", "OTC"):
+            L = [s for s in uni if s.get("market") == mk]
+            out[mk]["surge"], out[mk]["surge_info"] = _core._rank_surge(L, mk_date.get(mk), mk_phase.get(mk))
+            for k in ("gain", "loss", "value", "volume", "surge"):
+                for r in out[mk][k] or []:
+                    r.update(_core._rank_extra_of(extra, r["code"], mk))
         heat, sectors, vol_unknown = _core._rk_sector_tables(uni)
         # 兩邊日期或階段不明、或不一致，都不算同一份資料
         # 行情階段不明（舊快取 13:33～14:00 寫入）時，即使兩邊同為「不明」也不算同一份（可能一邊盤中、一邊收盤；
@@ -237,7 +245,7 @@ def api_market_rankings():
         return jsonify({"date": mk_date.get("TSE") if same else None, "phase": mk_phase.get("TSE") if same else None,
                         "dates": mk_date, "phases": mk_phase, "dates_mismatch": not same,
                         "markets": out, "heat": heat, "sectors": sectors, "share_vol_unknown": vol_unknown if same else None,
-                        "sectors_by_market": by_mk,
+                        "sectors_by_market": by_mk, "extra_dates": extra["dates"], "surge_rule": _core.SURGE_RULE,
                         "data_sources": get_universe_data_meta()})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -697,6 +705,8 @@ def api_taifex():
         import taifex
         from state_store import store
         out = taifex.summary(store)
+        if isinstance(out, dict) and not _core.research_access.allowed():
+            out = taifex.hide_finmind_history(out)      # 12/27：歷史序列裡由 FinMind 補的日子只給站主
         # 2026-12-04 Codex 審查：原始抓取錯誤（含上游回應類型與開頭）只給站主；會員只知道「部分資料暫時抓不到」
         if isinstance(out, dict) and out.get("errors") and not _core._viewer_is_owner():
             out = dict(out)

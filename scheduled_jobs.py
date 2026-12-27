@@ -1077,6 +1077,8 @@ def job_prune_finmind_persist():
         logger.info(f"job_prune_finmind_persist: 清除 {n3} 筆 40 天以前的掃描候選暫存")
         n2 = store.prune_notice_log(40)
         logger.info(f"job_prune_finmind_persist: 清除 {n2} 筆 40 天以前的通知去重紀錄（notice_log）")
+        import market_history
+        logger.info(f"job_prune_finmind_persist: 市場歷史存檔清除 {market_history.prune()}")
     except Exception as e:
         logger.warning(f"job_prune_finmind_persist: {e}")
         _job_failed("job_prune_finmind_persist", e)

@@ -818,6 +818,9 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
         # 同一天這次少了某個法人：整份保留既有的完整版本，不混用兩個版本（與 taifex_last 一致；Codex 12/08 第 9、10 輪）
         _eq = _oe if (_old_ok and set(_ne) < set(_oe)) else _ne
         hist[d] = {"v": FUT_V, "equiv": _eq, "pcr_oi": _src_pcr["oi_ratio"] if _src_pcr else (_old.get("pcr_oi") if _old_ok else None), "fetched_at": _src_fa}
+        _fsrc = _old.get("src") if _eq is _oe else _af.get("source")
+        if _fsrc == "finmind":
+            hist[d]["src"] = "finmind"         # 12/27：由研究級來源補的日子留記號，歷史序列只給站主看
         for k in [k for k in hist if k > _today]:
             hist.pop(k, None)                  # 先清掉未來日期的歷史（舊版留下的），再套 40 日上限
         for k in sorted(hist)[:-40]:
@@ -826,6 +829,73 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
             logger.warning("taifex update_hist：寫入 taifex_hist 失敗")
             return None
     return d
+
+
+HIST_DAYS = 40
+_HIST_WHO = (("foreign", "外資及陸資"), ("trust", "投信"), ("dealer", "自營商"))
+
+
+def _drop_future_hist(h) -> Dict:
+    t = _tpe_now().strftime("%Y-%m-%d")
+    return {d: v for d, v in h.items() if d <= t} if isinstance(h, dict) else {}
+
+
+def history_fields(out: Dict, pcr, hist) -> Dict:
+    """12/27 全站改版：近 40 個交易日的期貨未平倉（大台等效，口）與 P/C 比（未平倉，%）序列，以及 5 個交易日前的值。
+    只用站內逐日存檔與期交所逐日清單真的有的數字；中間缺的交易日列在 missing，不補值。
+    · history：[{d, foreign, trust, dealer, pcr}] 舊到新；某一項沒有就是 None。
+    · d5：{futures: {date, foreign, trust, dealer}, pcr: {date, oi_ratio}}；那一天沒有資料就是 None，不拿更早的一天代替。"""
+    days: Dict[str, Dict] = {}
+    for d, h in (hist or {}).items():
+        if not isinstance(h, dict) or (h.get("v") or 0) < FUT_V:
+            continue
+        eq = h.get("equiv") or {}
+        days[d] = {"d": d, **{k: eq.get(w) for k, w in _HIST_WHO}, "pcr": h.get("pcr_oi"),
+                   **({"src": h["src"]} if h.get("src") else {})}
+    f = out.get("items") or {}
+    if out.get("date") and f:                      # 最新一天以畫面上同一份為準
+        row = days.setdefault(out["date"], {"d": out["date"], "pcr": None})
+        row.update({k: (f.get(w) or {}).get("equiv_net_oi") for k, w in _HIST_WHO})
+        row.pop("src", None)
+        if out.get("source") == "finmind":
+            row["src"] = "finmind"
+    for p in pcr or []:                            # P/C 比以期交所逐日清單為準
+        if p.get("oi_ratio") is not None:
+            row = days.setdefault(str(p["date"]), {"d": str(p["date"]), **{k: None for k, _ in _HIST_WHO}})
+            row["pcr"] = p["oi_ratio"]
+    seq = [days[d] for d in sorted(days)][-HIST_DAYS:]
+    missing, d5 = [], {"futures": None, "pcr": None}
+    try:
+        import market_history as mh
+        if len(seq) > 1:
+            want = set()
+            for d in mh.prev_days(seq[-1]["d"], HIST_DAYS):
+                if d < seq[0]["d"]:
+                    break
+                want.add(d)
+            missing = sorted(want - {x["d"] for x in seq})
+        by = {x["d"]: x for x in seq}
+        fd, pd_ = out.get("date"), (out.get("pcr") or {}).get("date")
+        if fd and (b := by.get((mh.prev_days(fd, 5) + [None] * 5)[4])) and b.get("foreign") is not None:
+            d5["futures"] = {"date": b["d"], **{k: b.get(k) for k, _ in _HIST_WHO}, **({"src": b["src"]} if b.get("src") else {})}
+        if pd_ and (b := by.get((mh.prev_days(str(pd_), 5) + [None] * 5)[4])) and b.get("pcr") is not None:
+            d5["pcr"] = {"date": b["d"], "oi_ratio": b["pcr"]}
+    except Exception as e:
+        logger.warning(f"taifex history_fields: {type(e).__name__}")
+    return {"history": seq, "history_missing": missing, "d5": d5}
+
+
+def hide_finmind_history(out: Dict) -> Dict:
+    """會員版：歷史序列與 5 日前的值裡，由 FinMind 補的日子期貨數字留空（P/C 比來自期交所，照留）。"""
+    blank = {k: None for k, _ in _HIST_WHO}
+    o = dict(out)
+    o["history"] = [dict({k: v for k, v in x.items() if k != "src"}, **(blank if x.get("src") else {}))
+                    for x in out.get("history") or []]
+    d5 = dict(out.get("d5") or {})
+    if (d5.get("futures") or {}).get("src"):
+        d5["futures"] = None
+    o["d5"] = d5
+    return o
 
 
 def summary(store=None) -> Dict:
@@ -907,4 +977,10 @@ def summary(store=None) -> Dict:
         n = f["equiv_net_oi"]
         out["foreign_note"] = ("外資大台等效淨空單，期貨端偏保守" if n <= -30000 else
                                "外資大台等效淨多單，期貨端偏積極" if n >= 30000 else "外資期貨部位接近中性")
+    try:
+        _h = (store.get_meta("taifex_hist") or {}) if store else {}
+        out.update(history_fields(out, pcr, _drop_future_hist(_h)))
+    except Exception as e:
+        logger.warning(f"taifex summary 歷史序列: {type(e).__name__}")
+        out.update({"history": None, "history_missing": None, "d5": {"futures": None, "pcr": None}})
     return out
