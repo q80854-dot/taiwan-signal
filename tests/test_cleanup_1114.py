@@ -42,7 +42,7 @@ def test_research_full_backtests_offline_by_default(cl, monkeypatch):
     monkeypatch.delenv("RESEARCH_BACKTEST_ONLINE", raising=False)
     started = []
     monkeypatch.setattr(app_module.threading, "Thread",
-                        lambda *a, **k: type("T", (), {"start": lambda self: started.append(1)})())
+                        lambda *a, **k: type("T", (), {"start": lambda self: None if k.get("name") == "op-confirm" else started.append(1)})())   # 站主足跡的背景寫入不算
     _login(cl, "owner@example.com")
     for p in ("compare", "short_gate_validation", "short_gate_validation_bear", "partial_exit", "ablation"):
         r = cl.post(f"/api/backtest/{p}/run", headers=H)

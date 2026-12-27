@@ -102,12 +102,12 @@ function klvOpen(){_kli.ret=document.activeElement;let dlg=document.getElementBy
 /* ── 跳到日期：把那一天放在畫面中間 ── */
 function klvGoto(d){if(!/^\d{4}-\d{2}-\d{2}$/.test(d||''))return;const all=v5Bars(_v5.per),L=all.length-1;if(L<9)return;let i=DR.idx(all,d);
   if(i<0){const old=d<all[0].d;i=old?0:L;toast(old?`資料從 ${all[0].d.replace(/-/g,'/')} 開始`:`最新一根是 ${all[L].d.replace(/-/g,'/')}`);}
-  const n=_v5._N||60;_v5.zn=_v5.zn==null?n:_v5.zn;_v5.zend=Math.max(0,Math.min(L+1-n,L-Math.min(L,i+Math.floor(n/2))));v5Chart();}
+  const n=_v5._N||60;_v5.zn=_v5.zn==null?n:_v5.zn;_v5.zend=Math.max(0,v5ZAt(n,i+.5,.5,L+1));v5Chart();}
 /* ── 回放：只用到某一天為止的日 K 重算整張圖（週、月、季也由那天以前的日 K 合成，不會看到之後的資料） ── */
 function klvFull(per){const r=_v5.rp;_v5.rp=null;try{return v5Bars(per);}finally{_v5.rp=r;}}
 function klvRpStop(){if(_v5.rp)clearInterval(_v5.rp.tm);}
 function klvRpOn(){if(_v5.rp){klvRpOff();return;}const a=v5Bars(_v5.per),n=_v5._N||60;if(a.length<60){toast('資料不夠長，沒辦法回放');return;}
-  const i=Math.max(30,a.length-1-(_v5.zend||0)-Math.floor(n/2));_v5.rp={d:a[i].d,sp:900};_v5.zend=0;v5Chart();}
+  const i=Math.max(30,_v5._r?Math.min(a.length-1,_v5._r.off+Math.floor(_v5._r.NS/2)):a.length-1-Math.floor(n/2));_v5.rp={d:a[i].d,sp:900};_v5.zend=0;v5Chart();}
 function klvRpOff(){klvRpStop();_v5.rp=null;_v5.zend=0;v5Chart();}
 function klvRpStep(k){const r=_v5.rp;if(!r)return false;const a=klvFull(_v5.per);let i=a.findIndex(x=>x.d>=r.d);if(i<0)i=a.length-1;i=Math.max(20,Math.min(a.length-1,i+k));const end=i>=a.length-1;r.d=a[i].d;if(end&&r.tm){klvRpStop();r.tm=0;}_v5.zend=0;v5Chart();return !end;}
 function klvRpPlay(){const r=_v5.rp;if(!r)return;if(r.tm){klvRpStop();r.tm=0;v5Chart();return;}if(!klvRpStep(1))return;
@@ -130,3 +130,25 @@ function klvBind(sv){const ax=sv.querySelector('#v5-axh'),hd=sv.querySelector('#
   hd.addEventListener('pointermove',e=>{if(!g)return;const R=_v5._r;let d=e.clientY-g.y;d=g.j?Math.max(g.j*(60-R.PH),Math.min(g.j*(240-R.PH),d)):Math.max(160-R.MH,Math.min(900-R.MH,d));g.dy=d;ln().setAttribute('d',`M0 ${g.y0+d}H${R.W}`);});
   ['pointerup','pointercancel'].forEach(t=>hd.addEventListener(t,()=>{if(!g)return;const R=_v5._r,q=g;g=null;ln().setAttribute('d','');if(t==='pointercancel'||Math.abs(q.dy)<2)return;
     klvSet(q.j?'s':'m',Math.round(q.j?R.PH+q.dy/q.j:R.MH+q.dy));}));}
+/* ── 12/27 就地小選單：點圖例＝隱藏、調整、移除；點副圖名稱＝換成別的指標 ── */
+function klMenuX(back){const m=document.getElementById('kl-menu');if(!m)return;const r=m._ret;document.removeEventListener('pointerdown',m._out,true);m.remove();
+  if(back&&r){const f=document.querySelector(r);if(f)f.focus({preventScroll:true});}}
+/* 選完會重畫，按鈕是新的：重新找到它，沒了（移除）就交給「＋」；開了設定視窗就不搶焦點 */
+function klBack(ret){if(document.getElementById('kli-dlg'))return;const f=document.querySelector(ret)||document.querySelector('#v5-ovl .kl-lga')||document.querySelector('svg.r-kx');if(f)f.focus({preventScroll:true});}
+function klMenu(an,lab,items,ret){klMenuX();const m=document.createElement('div');m.id='kl-menu';m.className='kl-menu';m.setAttribute('role','menu');m.setAttribute('aria-label',lab);m._ret=ret;
+  m.innerHTML=items.map(([t,on],i)=>`<button type="button" role="menuitem${on==null?'':'radio'}" data-i="${i}"${on==null?'':` aria-checked="${on}"`} class="${on?'on':''}">${v5E(t)}</button>`).join('');
+  /* 放在全螢幕卡片裡才不會被蓋住；位置跟著被點的東西，超出畫面就往回收 */
+  (an.closest('.o-card')||document.body).appendChild(m);const r=an.getBoundingClientRect(),h=m.offsetHeight,w=m.offsetWidth;
+  m.style.left=Math.max(8,Math.min(window.innerWidth-w-8,r.left))+'px';m.style.top=(r.bottom+4+h<=window.innerHeight-8?r.bottom+4:Math.max(8,r.top-4-h))+'px';
+  const bs=[...m.querySelectorAll('button')];bs.forEach((b,i)=>b.onclick=()=>{klMenuX();items[i][2]();klBack(ret);});
+  m.addEventListener('keydown',e=>{const i=bs.indexOf(document.activeElement),go=j=>{e.preventDefault();e.stopPropagation();bs[(j+bs.length)%bs.length].focus();};
+    if(e.key==='ArrowDown')go(i+1);else if(e.key==='ArrowUp')go(i-1);else if(e.key==='Home')go(0);else if(e.key==='End')go(-1);else if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();e.stopPropagation();klMenuX(true);}});
+  m._out=e=>{if(!m.contains(e.target))klMenuX();};document.addEventListener('pointerdown',m._out,true);
+  (bs.find(b=>b.classList.contains('on'))||bs[0]).focus({preventScroll:true});}
+/* 隱藏＝指標留著、線先不畫；存進會員自己的圖表設定 */
+function klVis(id){const x=Object.assign({},(_v5.vo||{}).x);if(x[id])delete x[id];else x[id]=1;_v5.vo=Object.assign({},_v5.vo,{x});v5KlSave();v5Chart();}
+function klLgMenu(b){const id=b.dataset.l,ma=+(/^ma(\d+)$/.exec(id)||[])[1]||0,k=ma?'ma':id,cur=_v5.mas&&_v5.mas.length?_v5.mas:KlPrefs.DEF.mas,off=!!((_v5.vo||{}).x||{})[id];
+  klMenu(b,b.textContent,[[off?'顯示':'隱藏',null,()=>klVis(id)],['調整參數與顏色',null,()=>v5KliOpen(k)],
+    ['移除',null,()=>{if(ma&&cur.length>1)v5KliMa(cur.filter(n=>n!==ma));else v5OvToggle(k);v5KlSave();}]],`#v5-ovl [data-l="${id}"]`);}
+function klSubMenu(g,j){const s=_v5.subs||[],now=klB(s[j]||'');
+  klMenu(g,'換成別的副圖',KL_SUBS.filter(([k])=>k===now||!s.some(x=>klB(x)===k)).map(([k,n])=>[n,k===now,()=>{if(k===now)return;const a=(_v5.subs||[]).slice();a[j]=k;_v5.subs=a;v5KlSave();v5Chart();}]),`#v5-hds .kl-pt[data-j="${j}"]`);}
