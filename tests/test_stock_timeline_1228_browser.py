@@ -124,7 +124,7 @@ const { chromium } = require('playwright'), fs = require('fs');
   /* 手機：輕滑是捲動、不改讀值；按住才讀值、頁面不動 */
   { const p = await open(390, 844, 'full'), c = await p.context().newCDPSession(p), T = (type, x, y) => c.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] }), S = () => p.evaluate(() => [_v5.tl.at, Math.round(document.getElementById('content').scrollTop || document.scrollingElement.scrollTop)]);
     const box = await p.evaluate(() => { const r = document.querySelector('.st-ch').getBoundingClientRect(); return [r.left, r.top]; }), y = Math.min(box[1] + 120, 700), a = await S();
-    await T('touchStart', 200, y); for (let k = 1; k <= 8; k++) { await T('touchMove', 200, y - k * 30); await p.waitForTimeout(8); } await T('touchEnd'); await p.waitForTimeout(500); const s1 = await S();
+    await T('touchStart', 200, y); for (let k = 1; k <= 8; k++) { await T('touchMove', 200, y - k * 30); await p.waitForTimeout(8); } await T('touchEnd'); let s1 = await S(); for (let k = 0; k < 20; k++) { await p.waitForTimeout(150); const z = await S(); if (z[1] === s1[1] && k > 1) break; s1 = z; }   /* 等慣性捲動停下 */
     const y2 = await p.evaluate(() => { const r = document.querySelector('.st-ch').getBoundingClientRect(); return Math.max(r.top + 60, 200); });
     await T('touchStart', 200, y2); await p.waitForTimeout(260); await T('touchMove', 150, y2 + 4); await p.waitForTimeout(40); await T('touchMove', 110, y2 + 6); await p.waitForTimeout(60); const s2 = await S(); await T('touchEnd'); out.touch = [a, s1, s2]; await p.context().close(); }
   /* 既有工具入口（登入會員） */

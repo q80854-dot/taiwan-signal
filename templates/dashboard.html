@@ -5021,7 +5021,7 @@ html[data-theme] body #content .r-tabs button{white-space:nowrap}
 @media(max-width:640px){
   html[data-theme] body #content .st-hd h1{font-size:20px;line-height:32px}.st-hd .r-nm{gap:0 10px}.st-cd{gap:10px;font-size:13px;line-height:20px}
   .st-hd{gap:0 8px}.st-px{min-height:52px;gap:0 12px}.st-px>b{line-height:52px}.st-px em{font-size:15px;line-height:24px}
-  html[data-theme]:not(.force-desktop) body #content .st-hr .r-act>.btn{padding:0!important;border-color:transparent!important;background:none!important;box-shadow:none}
+  html[data-theme]:not(.force-desktop) body #content .st-hr .r-act>.btn{padding:0!important;border-color:transparent!important;background:none!important;box-shadow:none}html[data-theme]:not(.force-desktop) body #content .st-hr .r-act>.r-mb{font-size:24px!important;font-weight:700!important}
   .st-hr{flex-direction:row;align-items:center;padding:0}.st-in>.st-rr{grid-template-columns:repeat(5,minmax(0,1fr))}.st-in>.st-rr u{display:block;margin:0;line-height:16px;font-weight:400}
   html[data-theme] body #content .st-in>.st-rr button{padding:5px 0;text-align:center}.st-in>.st-rr b{font-size:13px;line-height:20px}
   .st-say{min-height:72px;margin-bottom:10px}#st-tl{min-height:720px;margin-bottom:32px}.st-ft span{margin-left:8px}.st-ft .btn{min-height:44px}
@@ -10513,8 +10513,8 @@ function v5Chart(){
   const lo0=Math.min(...vals),hi0=Math.max(...vals),pad=(hi0-lo0)*.05||1;
   /* 主圖高度 MH（手機 300、桌機依視窗 360～560，可拖曳調整；全螢幕時把剩下的高度都給主圖），YB＝主圖底部座標 */
   const PH=_low?56:vo.s||(_nar?64:92),ST=PH+26,_ex=50+(volMain?42:0)+subs.length*ST,MH=fs?v5FsH(box,_ex,_low?140:240):vo.m?(_nar?Math.min(420,vo.m):vo.m):_nar?300:Math.max(360,Math.min(560,window.innerHeight-440)),YB=12+MH;
-  /* 圖例疊在圖內左上角：上方多留它的高度，K 棒不會被字蓋住 */
-  const _lh=_low?30:_nar?66:56;let lo=Math.max(lo0-pad,lo0>0?lo0*0.5:lo0-pad),hi=hi0+Math.max(pad,(hi0-lo0)*_lh/Math.max(120,MH-_lh));
+  /* 圖例疊在圖內左上角：上方多留它的高度，K 棒與最高價的字不會被蓋住 */
+  const _lh=_low?30:_nar?80:72;let lo=Math.max(lo0-pad,lo0>0?lo0*0.5:lo0-pad),hi=hi0+Math.max(pad,(hi0-lo0)*_lh/Math.max(120,MH-_lh));
   /* 對數座標：長區間（例如 5 年）漲幅大時，用比例看比較不失真；價格須為正 */
   const _lg=!!_v5.log&&lo>0,ys=_v5.ys;
   /* 手動縮放價格軸（拖曳右側價格軸）：以自動範圍的中心為準放大縮小，再加上下平移 */

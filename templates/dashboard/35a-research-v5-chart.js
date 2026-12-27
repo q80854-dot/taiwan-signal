@@ -51,8 +51,8 @@ function v5Chart(){
   const lo0=Math.min(...vals),hi0=Math.max(...vals),pad=(hi0-lo0)*.05||1;
   /* 主圖高度 MH（手機 300、桌機依視窗 360～560，可拖曳調整；全螢幕時把剩下的高度都給主圖），YB＝主圖底部座標 */
   const PH=_low?56:vo.s||(_nar?64:92),ST=PH+26,_ex=50+(volMain?42:0)+subs.length*ST,MH=fs?v5FsH(box,_ex,_low?140:240):vo.m?(_nar?Math.min(420,vo.m):vo.m):_nar?300:Math.max(360,Math.min(560,window.innerHeight-440)),YB=12+MH;
-  /* 圖例疊在圖內左上角：上方多留它的高度，K 棒不會被字蓋住 */
-  const _lh=_low?30:_nar?66:56;let lo=Math.max(lo0-pad,lo0>0?lo0*0.5:lo0-pad),hi=hi0+Math.max(pad,(hi0-lo0)*_lh/Math.max(120,MH-_lh));
+  /* 圖例疊在圖內左上角：上方多留它的高度，K 棒與最高價的字不會被蓋住 */
+  const _lh=_low?30:_nar?80:72;let lo=Math.max(lo0-pad,lo0>0?lo0*0.5:lo0-pad),hi=hi0+Math.max(pad,(hi0-lo0)*_lh/Math.max(120,MH-_lh));
   /* 對數座標：長區間（例如 5 年）漲幅大時，用比例看比較不失真；價格須為正 */
   const _lg=!!_v5.log&&lo>0,ys=_v5.ys;
   /* 手動縮放價格軸（拖曳右側價格軸）：以自動範圍的中心為準放大縮小，再加上下平移 */
