@@ -71,6 +71,7 @@ function v5Spark(vals,W,t,b){const ok=vals.map(v5Num),f=ok.filter(v=>v!=null);if
   const line=segs.map(sg=>sg.map((p,j)=>(j?'L':'M')+P(p)).join(' ')+(sg.length===1?' l0.01,0':'')).join(' ');
   const area=segs.filter(sg=>sg.length>1).map(sg=>sg.map((p,j)=>(j?'L':'M')+P(p)).join(' ')+` L${sg[sg.length-1][0].toFixed(1)},${b} L${sg[0][0].toFixed(1)},${b} Z`).join(' ');
   return {line,area,lo,hi,n:f.length,flat:hi===lo};}
+const v5PxN=raw=>raw?'未還原價':'還原價';
 const v5Md=s=>v5E(String(s||'').slice(5,10).replace('-','/'));   /* 日期 → MM/DD（已跳脫） */
 function v5Card(cls,title,mt,body,right,extra){return `<section class="o-card ${cls}"${extra||''}><div class="o-ch"><div><h2>${title}</h2>${mt?`<span class="o-mt">${mt}</span>`:''}</div>${right||''}</div><div class="o-cb">${body}</div></section>`;}
 /* 2026-12-06 站主回報圖表數字看不清。兩個工具，都只作用在個股研究頁（v5-body）裡有標記的元素：
@@ -159,16 +160,16 @@ function v5Bars(per,dd){
   if(!src||!src.closes)return [];
   /* 2026-12-06：開高低收任一缺值（或 ≤ 0）的 K 棒不畫（原本缺值變 0，影線拉到 0、整張圖比例壞掉）；缺量保留為 null（不當 0 進入量均線／OBV） */
   const _toB=s=>s.closes.map((c,i)=>({d:String((s.dates||[])[i]||''),o:v5Num((s.opens||[])[i]),h:v5Num((s.highs||[])[i]),l:v5Num((s.lows||[])[i]),c:v5Num(c),v:v5Num((s.volumes||[])[i])})).filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x.d)&&x.c>0&&x.o>0&&x.h>0&&x.l>0);
-  const b=_toB(src);
+  const b=_toB(src);b.raw=src.adjusted===false;   /* raw＝整串或其中一段不是還原價 */
   /* 長資料的最後幾天可能比 1 年那份舊（1 年那份會補當日定案 K 棒）：把較新的日期接在後面，不遺失最新一根 */
-  if(src!==d.ohlcv&&_nS&&b.length){const last=b[b.length-1].d;_toB(d.ohlcv).forEach(x=>{if(x.d>last)b.push(x);});}
+  if(src!==d.ohlcv&&_nS&&b.length){const last=b[b.length-1].d;_toB(d.ohlcv).forEach(x=>{if(x.d>last){b.push(x);if(d.ohlcv.adjusted===false)b.raw=true;}});}
   if(!dd&&_v5.rp){let n=b.length;while(n&&b[n-1].d>_v5.rp.d)n--;b.length=n;}   /* 回放：之後的日子先拿掉再合成週、月、季 */
   if(per==='d')return b;
   const key=x=>{if(per==='m')return x.d.slice(0,7);if(per==='q')return x.d.slice(0,5)+String(Math.floor((+x.d.slice(5,7)-1)/3)*3+1).padStart(2,'0');const t=new Date(x.d+'T00:00:00Z'),wd=(t.getUTCDay()+6)%7;return new Date(t.getTime()-wd*864e5).toISOString().slice(0,10);};
   const out=[];b.forEach(x=>{const k=key(x),p=out[out.length-1];if(p&&p.k===k){p.h=Math.max(p.h,x.h);p.l=Math.min(p.l,x.l);p.c=x.c;p.v=p.v==null||x.v==null?null:p.v+x.v;p.d=x.d;}else out.push({k,d:x.d,o:x.o,h:x.h,l:x.l,c:x.c,v:x.v});});
   /* 2026-12-03（獨立審查）：資料起點多半落在週／月中間，第一根只有部分天數、開盤價也不是當週／月的開盤，直接不畫 */
   if(out.length>1)out.shift();
-  return out;
+  out.raw=b.raw;return out;
 }
 const v5Sma=(a,n)=>a.map((_,i)=>{if(i<n-1)return null;let s=0;for(let j=i-n+1;j<=i;j++){if(a[j]==null)return null;s+=a[j];}return s/n;});   /* 視窗內有缺值（例如缺量）就不算，不當 0 */
 const v5Ema=(a,n)=>{const k=2/(n+1);let e=a[0];return a.map(v=>(e=v*k+e*(1-k)));};
