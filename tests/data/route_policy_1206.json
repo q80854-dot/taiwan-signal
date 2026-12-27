@@ -82,6 +82,8 @@
  "GET /api/learning/score_calibration": "owner",
  "GET /api/learning/train": "owner",
  "GET /api/learning/weekly": "owner",
+ "GET /api/macro": "member",
+ "GET /api/macro/<key>": "member",
  "GET /api/market": "member",
  "GET /api/market/breadth": "member",
  "GET /api/market/index-contrib": "member",

@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402
 from flask import jsonify, request
 
-__all__ = ['api_etf', 'api_world', 'api_econ_calendar', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener']
+__all__ = ['api_etf', 'api_macro', 'api_macro_history', 'api_world', 'api_econ_calendar', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener']
 
 
 @_core.app.route("/api/world")
@@ -840,6 +840,38 @@ def api_calendar():
         return jsonify({"ex": ex, "watch": wt, "revenue": rv, "holidays": hol, "conferences": conf})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/macro")
+@_core._shared_cache(60)
+def api_macro():
+    """官方總經資料（12/27）：只讀已存的結果，不連外；抓取由排程負責。全部來自可公開使用的官方來源，會員可看。"""
+    try:
+        import macro_official
+        d = macro_official.payload()
+        if d is None:
+            _core._no_resp_cache()
+            return jsonify({"error": "總經資料暫時讀不到，請稍後再試", "load_failed": True}), 503
+        return jsonify(d)
+    except Exception as e:
+        _core.logger.warning(f"api_macro: {type(e).__name__}: {str(e)[:150]}")
+        return jsonify({"error": "總經資料暫時讀不到，請稍後再試", "load_failed": True}), 500
+
+
+@_core.app.route("/api/macro/<key>")
+def api_macro_history(key):
+    """單一總經指標的完整歷史（白名單鍵，其餘 404）。"""
+    try:
+        import macro_official
+        d = macro_official.history(key)
+        if d is None:
+            return jsonify({"error": "總經資料暫時讀不到，請稍後再試", "load_failed": True}), 503
+        if not d:
+            return jsonify({"error": "沒有這個指標"}), 404
+        return jsonify(d)
+    except Exception as e:
+        _core.logger.warning(f"api_macro_history: {type(e).__name__}: {str(e)[:150]}")
+        return jsonify({"error": "總經資料暫時讀不到，請稍後再試", "load_failed": True}), 500
 
 
 @_core.app.route("/api/etf")

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<DataSet 
+ Sender_NAME="行政院主計總處" 
+ Tab_NAME="消費者物價基本分類指數"> 
+<Obs><Item>總指數(指數基期：民國110年=100)</Item><TIME_PERIOD>2025M11</TIME_PERIOD><FREQ>M</FREQ><TYPE>原始值</TYPE>
+<Item_VALUE>110.16</Item_VALUE></Obs>
+<Obs><Item>總指數(指數基期：民國110年=100)</Item><TIME_PERIOD>2025M11</TIME_PERIOD><FREQ>M</FREQ><TYPE>年增率(%)</TYPE>
+<Item_VALUE>1.21</Item_VALUE></Obs>
+<Obs><Item>總指數(指數基期：民國110年=100)</Item><TIME_PERIOD>2026M06</TIME_PERIOD><FREQ>M</FREQ><TYPE>原始值</TYPE>
+<Item_VALUE>111.96</Item_VALUE></Obs>
+<Obs><Item>總指數(指數基期：民國110年=100)</Item><TIME_PERIOD>2026M06</TIME_PERIOD><FREQ>M</FREQ><TYPE>年增率(%)</TYPE>
+<Item_VALUE>2.56</Item_VALUE></Obs>
+<Obs><Item>總指數(指數基期：民國110年=100)</Item><TIME_PERIOD>2026M07</TIME_PERIOD><FREQ>M</FREQ><TYPE>原始值</TYPE>
+<Item_VALUE>112.33</Item_VALUE></Obs>
+<Obs><Item>總指數(指數基期：民國110年=100)</Item><TIME_PERIOD>2026M07</TIME_PERIOD><FREQ>M</FREQ><TYPE>年增率(%)</TYPE>
+<Item_VALUE>2.52</Item_VALUE></Obs>
+<Obs><Item>總指數(指數基期：民國110年=100)</Item><TIME_PERIOD>2026M08</TIME_PERIOD><FREQ>M</FREQ><TYPE>原始值</TYPE>
+<Item_VALUE>112.33</Item_VALUE></Obs>
+<Obs><Item>總指數(指數基期：民國110年=100)</Item><TIME_PERIOD>2026M08</TIME_PERIOD><FREQ>M</FREQ><TYPE>年增率(%)</TYPE>
+<Item_VALUE>2.05</Item_VALUE></Obs>
+<Obs><Item>總指數(指數基期：民國110年=100)</Item><TIME_PERIOD>2026M09</TIME_PERIOD><FREQ>M</FREQ><TYPE>原始值</TYPE>
+<Item_VALUE>112.85</Item_VALUE></Obs>
+<Obs><Item>總指數(指數基期：民國110年=100)</Item><TIME_PERIOD>2026M09</TIME_PERIOD><FREQ>M</FREQ><TYPE>年增率(%)</TYPE>
+<Item_VALUE>2.76</Item_VALUE></Obs>
+<Obs><Item>總指數(指數基期：民國110年=100)</Item><TIME_PERIOD>2026M10</TIME_PERIOD><FREQ>M</FREQ><TYPE>原始值</TYPE>
+<Item_VALUE>112.92</Item_VALUE></Obs>
+<Obs><Item>總指數(指數基期：民國110年=100)</Item><TIME_PERIOD>2026M10</TIME_PERIOD><FREQ>M</FREQ><TYPE>年增率(%)</TYPE>
+<Item_VALUE>2.35</Item_VALUE></Obs>
+<Obs><Item>總指數(指數基期：民國110年=100)</Item><TIME_PERIOD>2026M11</TIME_PERIOD><FREQ>M</FREQ><TYPE>原始值</TYPE>
+<Item_VALUE>112.95</Item_VALUE></Obs>
+<Obs><Item>總指數(指數基期：民國110年=100)</Item><TIME_PERIOD>2026M11</TIME_PERIOD><FREQ>M</FREQ><TYPE>年增率(%)</TYPE>
+<Item_VALUE>2.53</Item_VALUE></Obs>
+<Obs><Item>一.食物類(指數基期：民國110年=100)</Item><TIME_PERIOD>2026M10</TIME_PERIOD><FREQ>M</FREQ><TYPE>原始值</TYPE>
+<Item_VALUE>121.16</Item_VALUE></Obs>
+<Obs><Item>一.食物類(指數基期：民國110年=100)</Item><TIME_PERIOD>2026M10</TIME_PERIOD><FREQ>M</FREQ><TYPE>年增率(%)</TYPE>
+<Item_VALUE>2.06</Item_VALUE></Obs>
+<Obs><Item>一.食物類(指數基期：民國110年=100)</Item><TIME_PERIOD>2026M11</TIME_PERIOD><FREQ>M</FREQ><TYPE>原始值</TYPE>
+<Item_VALUE>121.86</Item_VALUE></Obs>
+<Obs><Item>一.食物類(指數基期：民國110年=100)</Item><TIME_PERIOD>2026M11</TIME_PERIOD><FREQ>M</FREQ><TYPE>年增率(%)</TYPE>
+<Item_VALUE>2.48</Item_VALUE></Obs>
+</DataSet>
