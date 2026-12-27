@@ -191,6 +191,35 @@
 | `d20`、`y1` | 20 筆日資料前的值；最近一年最低與最高（不足 200 筆為 `null`） |
 | `curve.m1`、`curve.y1` | 該日或之前 10 天內最近一筆；沒有就是 `null`，不拿別天代替 |
 
+## ETF 官方淨值、費用、配息（2026-12-27，`etf_official.py`）
+
+來源是投信投顧公會的開放資料檔（政府資料開放授權條款第 1 版；提供機關：金管會證券期貨局），畫面一定要顯示回應裡的 `attribution`。官方只給最新一份，歷史靠每天自己存。只供顯示，不接策略。
+
+| 位置 | 內容 | 保留 |
+|---|---|---|
+| meta `etf_official:nav` | `{at, t, err, period, ids: {代號: 基金統編}, items: {代號: {id, ccy, d 淨值日, nav, close 同一天的官方收盤, split 最近一次淨值大幅跳動日}}}`（資料集 11109） | 最近值；400 天沒有新淨值的移除 |
+| meta `etf_official:fee` | `items: {代號: {row: [月份, 合計, 交易成本, 經理費, 保管費, 其他], y 連續 12 個月合計}}`，單位 %（資料集 46443） | 最近值 |
+| meta `etf_official:div` | `{months 已收到的月份, from, to, items: {代號: {ex: [除息日, 金額, 幣別, 發放日], n, sum, ccy, first}}}`（資料集 160547） | 最近值；`months` 36 個月 |
+| meta `etf_official:closes` | `{日期: {代號: 官方收盤}}`，等海外成分 ETF 晚一天以上公布的淨值來配對 | 15 個交易日 |
+| meta `etf_official_h:<代號>` | `{nav: [[日期, 淨值, 收盤]], fee: […], div: […]}` | 淨值 400 筆、費用與配息 36 個月；每檔上限約 18 KB |
+
+`GET /api/etf` 每列與 `GET /api/instruments/<代號>` 的 `etf_official`（只有 ETF）都有下列欄位，會員可讀，只讀已存資料：
+
+| 欄位 | 意義 |
+|---|---|
+| `nav`、`nav_date`、`nav_ccy` | 每單位淨值、淨值日（每檔不同）、幣別 |
+| `premium_pct`、`premium_close`、`premium_why` | 折溢價 %＝（官方收盤－淨值）÷淨值，本站計算；正數是溢價。只有淨值日與收盤日同一天、新臺幣計價才算，否則 `null` 並附原因代碼（文字在 `official.why`） |
+| `fee_pct`、`fee_month` | 當月實際費用率（含交易成本）%，官方合計。不可乘 12，不是年度的內扣費用率 |
+| `fee_12m_pct` | 連續 12 個月加總；未滿是 `null` |
+| `div_sum`、`div_n`、`div_from`、`div_to`、`div_why` | 依除息日累計的每單位配息、次數、起訖月；中間漏一個月就從漏掉之後重算。`0` 是這段期間沒有配息，`null` 是沒有資料或不能相加 |
+| `last_ex_date`、`last_ex_cash`、`last_ex_ccy` | 公會月檔裡最近一次除息（約落後一個月）；和 `ex_date`（財經日曆的預告）不同 |
+| `fee_history[].parts_match` | `false`：官方合計和細項相加不同（2026-11 的 ETF 約一半如此），以官方合計為準 |
+
+## 上市類股指數（2026-12-27，`sector_index.py`）
+
+存在 meta `tse_sector_index`：`{d: [日期], t: [加權指數收盤], s: {名稱: [收盤]}, last: {date, taiex: [收盤, 漲跌%], items: {名稱: [收盤, 漲跌%]}}}`，最多 400 天、約 130 KB。取自 `index_contrib` 本來就會抓的 MI_INDEX OpenAPI（資料集 11555），交易日 20:14 的 `etf_official` 工作最後檢查，當天還沒存到就請 `index_contrib` 照原流程更新一次；仍沒有的日子不補。
+`GET /api/market/rankings` 的 `official_index`：`date`、`taiex`、`items[]`（`name`、`label`、`close`、`change_pct`、`vs_taiex` 比加權多幾個百分點）、`days` 已累積天數、`since`；滿 20 天才有 `history`（最近 60 天，缺值是 `null`）。
+
 ## 資安自我檢查與學習（2026-12-27，站主專用）
 
 都不含會員資料與原始 IP；寫入與清理都在排程，任何一步失敗都不影響網站回應。

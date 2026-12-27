@@ -101,6 +101,18 @@ ITEMS: List[Dict] = [
     {"key": "tdcc", "name": "集保股權分散", "cadence": "weekly", "publish": "",
      "sources": [_s("tdcc", "集保結算所", "opendata.tdcc.com.tw", "tdcc")],
      "on_fail": "資料庫內最後一份並標示過期"},
+    # 2026-12-27 ETF 官方資料（etf_official.py）與上市類股指數（sector_index.py）；只供顯示，不進選股、評分、風控
+    {"key": "etf_nav", "name": "ETF 每日淨值", "cadence": "daily", "publish": "",
+     "sources": [_s("sitca_nav", "投信投顧公會開放資料", "www.sitca.org.tw", "sitca", note="只給最新一份；每檔的淨值日期不同")],
+     "on_fail": "沿用上次的淨值並標淨值日期"},
+    {"key": "etf_fee", "name": "ETF 每月實際費用率", "cadence": "monthly", "publish": "",
+     "sources": [_s("sitca_fee", "投信投顧公會開放資料", "www.sitca.org.tw", "sitca", note="只給最新一個月")], "on_fail": "沿用上次的值並標月份"},
+    {"key": "etf_div", "name": "ETF 每月配息", "cadence": "monthly", "publish": "",
+     "sources": [_s("sitca_div", "投信投顧公會開放資料", "www.sitca.org.tw", "sitca", note="只給最新一個月，約落後一個月")],
+     "on_fail": "沿用上次的值並標月份"},
+    {"key": "sector_index", "name": "上市類股指數", "cadence": "daily", "publish": "",
+     "sources": [_s("twse_openapi", "證交所 OpenAPI MI_INDEX", "openapi.twse.com.tw", TWSE, note="和加權指數同一份回應；當天沒存到時 20:14 補更新一次")],
+     "on_fail": "沿用上次存的那一天並標日期；沒存到的日子不補"},
     # 2026-12-27 官方總經資料（macro_official.py；只供顯示，不進選股、評分、風控）
     {"key": "macro_ust", "name": "美債殖利率", "cadence": "daily", "publish": "",
      "sources": [_s("us_treasury", "美國財政部", "home.treasury.gov", "us_treasury")], "on_fail": "沿用上次的值並標資料日期"},
@@ -140,6 +152,10 @@ CANDIDATES: Dict[str, List[str]] = {
 
 # 這份資料在網站上用在哪裡（給站主看，判斷缺了會影響什麼）
 USES: Dict[str, str] = {'tse_quote': '全市場掃描的收盤價、成交量、漲跌；選股與風控的基礎', 'otc_quote': '上櫃股票的收盤價、成交量、漲跌', 'inst': '個股籌碼分數（外資、投信、自營商買賣超）', 'foreign': '大盤頁外資金額、市場氣氛判斷', 'margin': '融資餘額變化（市場過熱／斷頭風險觀察）', 'foreign_holding': '個股外資持股比率', 'taifex_futures': '期貨籌碼：外資、投信、自營商台指期淨部位', 'taifex_options': '選擇權籌碼：三大法人買權、賣權淨部位', 'taifex_pcr': 'Put/Call 比（市場避險情緒）', 'taifex_large': '大額交易人前五／前十大淨部位', 'news_tse': '重大訊息通知（上市）', 'news_otc': '重大訊息通知（上櫃）', 'monthly_revenue': '基本面：月營收年增、月增', 'financials': '基本面：獲利品質、毛利率等', 'taiex': '加權指數，判斷大盤狀態與是否開新倉', 'intraday': '盤中即時報價、警示（站主）', 'vix': '美股恐慌指數，過高時停開新倉', 'ohlcv': '日 K 歷史，技術指標與回測', 'holidays': '判斷今天是否交易日、排程是否執行', 'typhoon': '颱風臨時休市判斷', 'dividend': '除權息日與還原價', 'tdcc': '集保股權分散（大戶、散戶持股）',
+    'etf_nav': 'ETF 專區、個股頁：淨值與折溢價',
+    'etf_fee': 'ETF 專區、個股頁：當月實際費用率',
+    'etf_div': 'ETF 專區、個股頁：近 12 個月配息、最近除息',
+    'sector_index': '市場總覽：上市官方類股指數和加權指數的差距',
     'macro_ust': '市場環境：美債殖利率與殖利率曲線',
     'macro_fed': '市場環境：聯準會利率小卡',
     'macro_us_labor': '市場環境：美國 CPI、失業率小卡',
@@ -191,6 +207,7 @@ CATEGORY: Dict[str, str] = {
     "inst": "籌碼", "foreign": "籌碼", "margin": "籌碼", "foreign_holding": "籌碼", "tdcc": "籌碼",
     "taifex_futures": "期貨與選擇權", "taifex_options": "期貨與選擇權", "taifex_pcr": "期貨與選擇權", "taifex_large": "期貨與選擇權",
     "monthly_revenue": "基本面", "financials": "基本面", "dividend": "基本面",
+    "etf_nav": "基本面", "etf_fee": "基本面", "etf_div": "基本面", "sector_index": "行情",
     "macro_ust": "總經", "macro_fed": "總經", "macro_us_labor": "總經", "macro_usdtwd": "總經", "macro_cbc_rate": "總經", "macro_tw_cpi": "總經", "macro_tw_unemp": "總經", "macro_tw_signal": "總經",
     "news_tse": "事件與日曆", "news_otc": "事件與日曆", "holidays": "事件與日曆", "typhoon": "事件與日曆",
 }
@@ -246,6 +263,10 @@ _AUD = {
     "dividend": ({"on": 0, "where": "看不到（首頁只有風控設定的天數，不是這份資料）"},
                  {"on": 1, "where": "財經日曆（除權息）、個股研究"}, "日曆的「與持倉重疊」標記"),
     "tdcc": (_V0, {"on": 1, "where": "個股研究（集保股權分散）"}, "研究快照匯出"),
+    "etf_nav": (_V0, {"on": 1, "where": "ETF 專區、個股研究（淨值、折溢價）"}, "沒有另外的用途"),
+    "etf_fee": (_V0, {"on": 1, "where": "ETF 專區、個股研究（當月實際費用率）"}, "沒有另外的用途"),
+    "etf_div": (_V0, {"on": 1, "where": "ETF 專區、個股研究（配息累計、最近除息）"}, "沒有另外的用途"),
+    "sector_index": (_V0, {"on": 1, "where": "市場總覽（上市官方類股指數）"}, "沒有另外的用途"),
     "macro_ust": (_V0, {"on": 1, "where": "市場環境：美債殖利率與殖利率曲線"}, "沒有另外的用途"),
     "macro_fed": (_V0, {"on": 1, "where": "市場環境：聯準會利率小卡"}, "沒有另外的用途"),
     "macro_us_labor": (_V0, {"on": 1, "where": "市場環境：美國 CPI、失業率小卡"}, "沒有另外的用途"),
@@ -277,6 +298,9 @@ LICENCE: Dict[str, tuple] = {
     "official_openapi_fin": ("A", _OPEN), "official_div": ("A", _OPEN), "twse_holiday": ("A", _OPEN),
     "tdcc": ("A", _OPEN + "（要標示集保結算所）"),
     "static_holiday": ("A", "依官方公告整理的內建表"),
+    # 12/27 投信投顧公會（提供機關：金管會證券期貨局；端點的 attribution 有完整出處，畫面要顯示）
+    "sitca_nav": ("A", _OPEN + "（資料集 11109，要顯名）"), "sitca_fee": ("A", _OPEN + "（資料集 46443，要顯名）"),
+    "sitca_div": ("A", _OPEN + "（資料集 160547，要顯名）"),
     # 12/27 官方總經資料：新增來源，站主於合併時核准
     "us_treasury": ("A", "美國聯邦政府資料；沒有找到財政部網站另訂的著作權聲明頁"),
     "nyfed": ("A", "紐約聯邦準備銀行使用條款：可引用，須附指定聲明（頁面已附）"),
