@@ -2849,6 +2849,29 @@ def job_op_confirm_sweep():
         _job_failed_repeat("job_op_confirm_sweep", e, within=1800)
 
 
+def job_security_check(why: str = "daily"):
+    """12/27：每日資安自我檢查（只讀）。有項目不通過才通知站主本人；同一項目一天最多一次。"""
+    try:
+        import security_selftest as st
+        from state_store import store
+        res = st.run(why)
+        day = datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d")
+        new = [i for i in res["items"] if i["s"] == "fail" and store.claim_notice(f"alert:sec_check:{i['k']}:{day}", 86400)]
+        if new and not _notify_owner(st.message(new, res["fresh"]), "error", private=True):
+            for i in new:                       # 沒有任何管道收下：放掉登記，下次檢查再通知
+                store.release_notice(f"alert:sec_check:{i['k']}:{day}")
+        logger.info(f"資安自我檢查（{why}）：{sum(i['s'] == 'ok' for i in res['items'])}／{len(res['items'])} 項通過")
+        return res
+    except Exception as e:
+        logger.warning(f"job_security_check: {type(e).__name__}")
+        _job_failed("job_security_check", e, ttl_sec=86400)
+
+
+def job_security_boot():
+    """上線後 10 分鐘檢查一次：這一版有沒有把防護弄壞。"""
+    job_security_check("boot")
+
+
 def job_world_warm():
     """預熱首頁全球市場看板（指數期貨／全球指數／商品／外匯／債券），讓訪客開首頁直接命中快取。"""
     try:
