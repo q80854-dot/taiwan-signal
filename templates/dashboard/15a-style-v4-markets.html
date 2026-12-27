@@ -57,7 +57,7 @@
   html[data-theme]:not(.force-desktop) .k6-t td:nth-child(2) .o-av{display:none}
   html[data-theme]:not(.force-desktop) #k6-src{width:100%}}
 /* 基本面雷達／績效回測／每日報告／財經日曆（2026-10-28 Design 定稿）；舊區塊保留給既有 JS，畫面上隱藏 */
-#page-radar>.pad>*:not(.x6),#page-backtest>.pad>*:not(.x6),#page-report>.pad>*:not(.x6){display:none!important}
+#page-radar>.pad>*:not(.x6),#page-backtest>.pad>*:not(.x6){display:none!important}
 .f7-pr{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
 .f7-pr button{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:16px;border:0;border-radius:var(--rad-card);background:var(--s1);box-shadow:var(--card-sh);text-align:left;cursor:pointer;color:var(--ink);min-width:0}
 .f7-pr button.on{background:var(--s1);color:var(--ink);box-shadow:0 0 0 2px var(--acc),var(--card-sh)}
@@ -93,15 +93,14 @@ form.b7-fld{margin:0}
 .b7-l{position:absolute;font:400 11px/12px var(--mono);color:var(--t3);background:var(--s1);background:color-mix(in srgb,var(--s1) 72%,transparent);padding:0 3px;border-radius:3px;pointer-events:none;white-space:nowrap}
 .b7-l.dd{font:500 11px/12px var(--sans)}
 /* 2026-12-06 版面檢查：表格放不下時，還能捲動的那一側邊緣內容淡出，提示可以左右滑動（捲到底就不再淡出） */
-.x-sc{overflow-x:auto;--xf:32px}.panel-body.x-sc,#page-freshness .panel>.x-sc{--xf:54px}
+.x-sc{overflow-x:auto;--xf:32px}.panel-body.x-sc{--xf:54px}
 /* 遮罩畫在內容上方，不會被表頭或列底色蓋住；xl／xr 由 x9ScSync() 依實際剩餘捲動距離切換 */
 .x-sc.xl{-webkit-mask-image:linear-gradient(90deg,rgba(0,0,0,.12),#000 var(--xf));mask-image:linear-gradient(90deg,rgba(0,0,0,.12),#000 var(--xf))}
 .x-sc.xr{-webkit-mask-image:linear-gradient(270deg,rgba(0,0,0,.12),#000 var(--xf));mask-image:linear-gradient(270deg,rgba(0,0,0,.12),#000 var(--xf))}
 .x-sc.xl.xr{-webkit-mask-image:linear-gradient(90deg,rgba(0,0,0,.12),#000 var(--xf),#000 calc(100% - var(--xf)),rgba(0,0,0,.12));mask-image:linear-gradient(90deg,rgba(0,0,0,.12),#000 var(--xf),#000 calc(100% - var(--xf)),rgba(0,0,0,.12))}
-html[data-theme] #page-freshness .panel>.x-sc{padding:4px 22px 18px}
 .r-tw .r-t td:first-child{white-space:normal;min-width:6em}
 #guide-terms .tbl td+td{white-space:normal;min-width:12em}
-#page-method .tbl td{white-space:normal}#page-method .tbl td:first-child{min-width:7em}
+
 #fr-tbody td:first-child{white-space:normal;min-width:7em}
 .b7-rg{display:grid;grid-template-columns:72px 1fr 1.4fr 1fr;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);font-size:13px}.b7-rg:last-child{border-bottom:0}
 #b7 .r-t td:first-child,#b7 .r-t th:first-child{text-align:left}

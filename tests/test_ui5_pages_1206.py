@@ -280,14 +280,14 @@ def test_portfolio_result_has_undefined_metrics_field():
 def test_frontend_wiring_strings():
     assert "if(!(j&&(j.load_failed||j.equity_curve_basis==='unavailable'))){_x6.c[u]=j;_x6.t[u]=n;}return j;" in HTML      # 原有：失敗回應不寫快取
     assert "function x6FailNote(list)" in HTML
-    for k in ("x6FailNote(E6_SRC)", "x6FailNote(M6_SRC)", "x6FailNote(K6_SRC)", "x6FailNote(document.documentElement.classList.contains('is-owner')?R7_SRC:R7_SRC.filter(x=>x[1]!=='/api/positions'))",
+    for k in ("x6FailNote(E6_SRC)", "x6FailNote(M6_SRC)", "x6FailNote(K6_SRC)", "x6FailNote(own?R7_SRC:R7_SRC.filter(x=>x[1]!=='/api/positions'))",
               "x6FailNote([['月營收與估值','/api/fundamentals_radar?kind=all']])"):
         assert k in HTML, k
     assert "['db','自營商買超']" in HTML and "['as','三大法人賣超']" in HTML
     assert "serOld=!!(ser&&ser.date&&ser.date!==td)" in HTML and "td=x7Today()" in HTML   # 12/08 搬進 m6IntraBody
-    assert "rep&&rep.dates_load_failed?(dates.length?`近 ${dates.length} 份（部分日期這次讀不到）`:'日期清單這次讀不到')" in HTML   # 部分讀不到時照列讀到的（p2sec 合併審查）
+    assert "dates.length?'部分日期這次讀不到':'日期清單這次讀不到'" in HTML   # 部分讀不到時照列讀到的（p2sec 合併審查）
     assert "if(ifs&&!(ifs.dates||[]).length)_x6.t['/api/market/inst-flow-sectors?days=5']=0;" in HTML                       # 沿用的舊分時不畫成今日
-    assert "then(j=>(j&&typeof j==='object')?((!r.ok&&!j.error)?Object.assign({},j,{error:'http_'+r.status}):j):{error:'bad_response_'+r.status})" in HTML   # 代理回空的 5xx 不說成「尚未產生」
+    assert "(st!==503&&(st===0||st>=500||!rep))" in HTML   # 代理回空的 5xx 不說成「尚未產生」（12/28：舊報告函式移除，只剩 r7Draw 這一處）
     assert "onclick=\"b7Run('${jsA(String(r.ticker).split('.')[0])}')" in HTML
     assert "ser&&!serOld&&ser.prev" in HTML and ".concat(pv?[[+pv,'昨收',_pvL?'left':'right']]:[])" in HTML   # 12/08 昨收改標在圖上（與其他標籤太近時放左邊）
 

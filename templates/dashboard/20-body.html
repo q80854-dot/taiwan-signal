@@ -102,56 +102,31 @@
 
   <!-- 2026-10-28 v7：財經日曆（Design 定稿 Calendar.dc.html） -->
   <div class="page" id="page-etf"><div class="pad"><div id="etf"></div></div></div>
-  <div class="page" id="page-compare"><div class="pad"><div id="cp"></div></div></div>
+  <div class="page rs" id="page-compare"><div class="pad"><div id="cp"></div></div></div>
 
   <div class="page" id="page-calendar"><div class="pad">
     <div class="x6" id="c7"><div class="x6-bar" id="c7-bar"></div><div class="c7-chips" id="c7-chips"></div><div class="c7-wrap" id="c7-body"><div class="o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></div></div></div>
   </div></div>
 
-  <div class="page" id="page-report"><div class="pad">
-    <!-- 2026-10-28 v7：每日報告依 Design 定稿（Report.dc.html） -->
-    <div class="x6" id="r7"><div class="x6-bar" id="r7-bar"></div><div class="r-g" id="r7-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></div></div></div>
-    <div class="rp-tabbar">
-      <button id="rp-tab-premarket" class="rp-tab" onclick="rpTab('premarket')">盤前報告</button>
-      <button id="rp-tab-postmarket" class="rp-tab on" onclick="rpTab('postmarket')">盤後報告</button>
-      <button class="btn own-only" style="margin-left:auto" onclick="rpRebuild()">立即重新產生</button>
-    </div>
-    <!-- 新：每日詳細市場報告（國際盤勢／原油／利率匯率／台股＋AI 分析） -->
-    <div id="rp-detail"><div class="empty">載入中…</div></div>
-    <!-- 盤後附帶的台股產業與訊號摘要（沿用既有資料） -->
-    <div id="rp-legacy" hidden>
-      <div class="sec-label"><div class="bar"></div><div class="tx">台股市場概況</div></div>
-      <div class="kpi-strip" id="rp-kpi" style="grid-template-columns:repeat(4,1fr)"></div>
-      <div class="sec-label"><div class="bar"></div><div class="tx">台股產業強弱</div></div>
-      <div class="grid2"><div class="panel"><div class="panel-head"><div class="bar" style="background:var(--up)"></div><span class="panel-title">領漲產業</span></div><div id="rp-top" class="panel-body"></div></div>
-        <div class="panel"><div class="panel-head"><div class="bar" style="background:var(--down)"></div><span class="panel-title">落後產業</span></div><div id="rp-bot" class="panel-body"></div></div></div>
-      <div class="sec-label own-only"><div class="bar"></div><div class="tx">今日訊號與持倉</div></div>
-      <div class="panel card own-only"><div class="panel-body" id="rp-sig"></div></div>
-    </div>
-    <div class="note-box" style="margin-top:14px" id="rp-note"></div>
-  </div></div>
+  <div class="page rs" id="page-report"><div class="pad"><div class="rs-bar" id="r7-bar"></div><div id="r7-body"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div></div>
 
-  <div class="page" id="page-method">
-    <div class="pad" style="max-width:860px;line-height:1.85;font-size:13.5px">
-      <div class="ab9-hero o-card"><div><h2>規則公開、結果可驗證</h2><p>訊號怎麼產生、績效怎麼算、資料從哪裡來，全部寫在這一頁；被規則擋下的候選也一併追蹤對照。</p></div><div class="ab9-lk"><button type="button" onclick="go('perf')">績效分析<span>→</span></button><button type="button" onclick="go('freshness')">資料更新狀態<span>→</span></button><button type="button" onclick="go('guide')">使用說明<span>→</span></button></div></div>
-      <div class="note-box" style="margin-bottom:16px"><b>本站僅為研究與教育用途，不構成任何投資建議或邀約。本站非證券投資顧問事業，未經主管機關許可，不提供個別有價證券之分析意見或推介建議。</b>所有訊號皆為量化規則的機械輸出，過去績效不代表未來結果；實際交易請自行評估並承擔風險。</div>
-      <div class="sec-label"><div class="bar"></div><div class="tx">訊號如何產生</div></div>
-      <div class="panel"><div class="panel-body ab9-steps">
-        <p>1. <b>股票池</b>全部上市櫃普通股，先以成交量與流動性門檻過濾，排除處置股與全額交割股。</p>
-        <p>2. <b>多週期技術面</b>日線 12 項條件（趨勢、動能、量能、型態等）計分，再加上小時線共振；<b>做多</b>總分須達 75 分且週線偏多，並通過趨勢強度（ADX）、量比、風險報酬比（≥1.5）才成為正式訊號；65～74 分只記成觀察對照，不發訊號。<b>做空</b>目前不發正式訊號，只做研究追蹤。<span style="color:var(--t3)">以上門檻為現行部署值，歷史訊號依其產生當時的參數判讀<span class="own-only">（實際參數與版本以「系統檢查與設定」頁的 config_version 為準）</span>。</span></p>
-        <p>3. <b>追高防護</b>漲停附近、股價高於 20 日均線超過 3 倍 ATR、停損距離過大者一律不發出。</p>
-        <p>4. <b>籌碼與基本面</b>三大法人買賣超、融資券、月營收、估值與重大訊息作為加減分或風險提示。</p>
-        <p>5. <b>大盤環境</b>大盤中期趨勢偏空、或趨勢資料不全時，不發新的做多訊號；外資大額賣超、融資急縮時扣分，極端情況停發新的做多。做空僅供研究，不計入實際績效。</p>
-        <p>6. <b>部位與風控</b>每筆停損最多虧本金約 2%；全部未平倉部位同時停損的風險合計不超過本金 6%（超過時縮小股數或不發新訊號，這是實際的硬性閘門）；單日（台北時間午夜起算）已實現虧損達本金 6% 即暫停新訊號，延續到下一個交易日的盤前場次；所有部位最壞同時停損的估算合計超過 15% 只在組合風險面板警示，不擋新訊號；同時最多 5 檔持倉，同產業有上限；停損以 ATR 為基礎，達目標 1 後移動停損。</p>
-      </div></div>
-      <div class="sec-label" style="margin-top:20px"><div class="bar"></div><div class="tx">績效如何計算</div></div>
-      <div class="panel"><div class="panel-body">
+  <div class="page rs rs-tx" id="page-method">
+    <div class="pad">
+      <p class="rs-lead"><b>本站僅為研究與教育用途，不構成任何投資建議或邀約。本站非證券投資顧問事業，未經主管機關許可，不提供個別有價證券之分析意見或推介建議。</b>所有訊號皆為量化規則的機械輸出，過去績效不代表未來結果；實際交易請自行評估並承擔風險。</p>
+      <section class="rs-sec"><header><h2>訊號如何產生</h2></header><ol class="b">
+        <li><b>股票池</b><p>全部上市櫃普通股，先以成交量與流動性門檻過濾，排除處置股與全額交割股。</p></li>
+        <li><b>多週期技術面</b><p>日線 12 項條件（趨勢、動能、量能、型態等）計分，再加上小時線共振；<b>做多</b>總分須達 75 分且週線偏多，並通過趨勢強度（ADX）、量比、風險報酬比（≥1.5）才成為正式訊號；65～74 分只記成觀察對照，不發訊號。<b>做空</b>目前不發正式訊號，只做研究追蹤。<span style="color:var(--t3)">以上門檻為現行部署值，歷史訊號依其產生當時的參數判讀<span class="own-only">（實際參數與版本以「系統檢查與設定」頁的 config_version 為準）</span>。</span></p></li>
+        <li><b>追高防護</b><p>漲停附近、股價高於 20 日均線超過 3 倍 ATR、停損距離過大者一律不發出。</p></li>
+        <li><b>籌碼與基本面</b><p>三大法人買賣超、融資券、月營收、估值與重大訊息作為加減分或風險提示。</p></li>
+        <li><b>大盤環境</b><p>大盤中期趨勢偏空、或趨勢資料不全時，不發新的做多訊號；外資大額賣超、融資急縮時扣分，極端情況停發新的做多。做空僅供研究，不計入實際績效。</p></li>
+        <li><b>部位與風控</b><p>每筆停損最多虧本金約 2%；全部未平倉部位同時停損的風險合計不超過本金 6%（超過時縮小股數或不發新訊號，這是實際的硬性閘門）；單日（台北時間午夜起算）已實現虧損達本金 6% 即暫停新訊號，延續到下一個交易日的盤前場次；所有部位最壞同時停損的估算合計超過 15% 只在組合風險面板警示，不擋新訊號；同時最多 5 檔持倉，同產業有上限；停損以 ATR 為基礎，達目標 1 後移動停損。</p></li>
+      </ol></section>
+      <section class="rs-sec"><header><h2>績效如何計算</h2></header><div class="b">
         <p>每筆訊號自發出當日起持續追蹤，以 <b>R</b>（進場價到停損價的距離）為單位；+1R 代表賺一個風險單位。結果為「假想成交」，已估列<b>滑價、手續費、證交稅與放空借券費</b>（估計值，實際成交仍會有落差）。</p>
         <p>績效頁的夏普值是「逐筆」計算（每筆已平倉損益占當時資金的平均÷標準差），未年化、未扣除無風險利率，少於 10 筆不計算。回測頁的年化報酬與夏普值依實際日期跨度年化，並扣除年無風險利率（預設臺灣銀行一年期定期存款固定利率，數值與查核日期標示在回測結果旁）；樣本期間少於 20 個交易日不計算，顯示「—」。</p>
         <p>另設「影子追蹤」：把被規則擋下的候選與隨機對照組一併追蹤，用來檢驗規則是否真的有效，並作為日後調整的依據，而非事後挑選好看的結果。</p>
-      </div></div>
-      <div class="sec-label" style="margin-top:20px"><div class="bar"></div><div class="tx">資料來源與更新頻率</div></div>
-      <div class="panel"><div class="panel-body x-sc"><table class="tbl"><thead><tr><th>資料</th><th>來源</th><th>更新</th></tr></thead><tbody>
+      </div></section>
+      <section class="rs-sec"><header><h2>資料來源與更新頻率</h2></header><div class="b x-sc"><table class="tbl"><thead><tr><th>資料</th><th>來源</th><th>更新</th></tr></thead><tbody>
         <tr><td>盤中現價</td><td>證交所 MIS 盤中即時成交（備援：富果 Fugle）</td><td>盤中每 5 分鐘全市場快照；個股頁即時查詢</td></tr>
         <tr><td>日線與 K 線</td><td>Yahoo Finance（還原價）；成交量以官方數字覆蓋</td><td>每日收盤後</td></tr>
         <tr><td>行情、漲跌家數、產業</td><td>證交所／櫃買中心 OpenAPI</td><td>每日收盤後</td></tr>
@@ -159,14 +134,14 @@
         <tr><td>月營收、重大訊息</td><td>公開資訊觀測站、TWSE OpenAPI</td><td>每日</td></tr>
         <tr><td>財報、股利、上櫃法人、個股新聞</td><td>FinMind（彙整官方資料；額度不足時改用公開資訊觀測站／TWSE／TPEx 官方資料）；新聞已排除論壇貼文</td><td>依官方公布時程</td></tr>
         <tr><td>國際市場（VIX、S&amp;P 500、黃金、比特幣）</td><td>Yahoo Finance</td><td>約 15 分鐘延遲</td></tr>
-      </tbody></table></div></div>
-      <div class="sec-label" style="margin-top:20px"><div class="bar"></div><div class="tx">已知限制</div></div>
-      <div class="panel"><div class="panel-body">
-        <p>・免費資料源可能延遲、缺漏或事後修正，系統會標示資料日期與失敗狀態，不會用假資料補洞。</p>
-        <p>・還原價在除權息日的漲跌幅可能與官方參考價略有差異。</p>
-        <p>・樣本期間有限，勝率與報酬可能因市場風格轉換而改變。</p>
-      </div></div>
+      </tbody></table></div></section>
+      <section class="rs-sec"><header><h2>已知限制</h2></header><div class="b">
+        <p>免費資料源可能延遲、缺漏或事後修正，系統會標示資料日期與失敗狀態，不會用假資料補洞。</p>
+        <p>還原價在除權息日的漲跌幅可能與官方參考價略有差異。</p>
+        <p>樣本期間有限，勝率與報酬可能因市場風格轉換而改變。</p>
+      </div></section>
+      <div class="rs-go"><button type="button" class="rs-lk" onclick="go('perf')">績效分析</button><button type="button" class="rs-lk" onclick="go('freshness')">資料更新狀態</button><button type="button" class="rs-lk" onclick="go('guide')">使用說明</button></div>
     </div>
   </div>
 
-  <div class="page" id="page-settings"><div class="pad"><div id="st-root"></div></div></div>
+  <div class="page rs rs-tx" id="page-settings"><div class="pad"><div id="st-root"></div></div></div>

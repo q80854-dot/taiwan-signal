@@ -61,14 +61,10 @@ html[data-theme] body #content :is(.v4o,.r-g,.r-wrap,.x6,.r7-aside,.st-wrap,.wlx
 html[data-theme] body #content :is(.v4o,.r-g,.r-wrap,.x6,.r7-aside,.st-wrap,.wlx-main,#rec-list,#rec-box,.c7-wrap,.c7-aside,.rd-main,#cp-body,.pad,.fb-grid,.guide-sec)>:is(.o-card,.st-card,.panel,.note-box,.c9-day,#watchlist-container):not(.v4o>.o-dark){border-radius:var(--card-r)!important}
 /* 卡內區塊：純數字格不再套灰底方塊，用一條細線分開；有說明文字的才留淺底 */
 html[data-theme] body :is(.note-box,.sb9-foot,.c7-ev,.o-wc,.v3-area .skel){border-radius:var(--rad-inset)!important}
-html[data-theme] body #page-guide .ab9-steps>p{border-radius:var(--rad-inset)!important}
 html[data-theme] body .o-inset:has(>.o-stat):not([style*=background]){background:none;border-top:1px solid var(--line);border-radius:0!important;padding:12px 0 0}
 html[data-theme] body :is(.e9-kp>div,.o-wm>div){padding:6px 0 0;border-top:1px solid var(--line);border-radius:0;background:none}
 html[data-theme] body .x6-t{border-radius:var(--rad-sm)}
 html[data-theme] body .o-foot{margin-top:4px;padding:8px 0;border-radius:0;background:none}
-html[data-theme] body .o-empty{border:0;background:var(--s2);border-radius:var(--rad-inset);padding:20px}
-html[data-theme] body .o-empty .ic{background:var(--s1);box-shadow:var(--card-sh)}
-html[data-theme] body .o-empty p{max-width:320px;color:var(--t2)}
 html[data-theme] body .ab9-hero{background:var(--s1)!important;box-shadow:var(--card-sh)!important;border:0!important;border-radius:var(--rad-card)!important}
 html[data-theme] body #watchlist-container :is(.wl-tblw,.wl-cards){margin-inline:calc(-1*var(--card-px));border-top:1px solid var(--line)!important;border-radius:0!important;box-shadow:none!important}
 /* 股票頭像：五種粉彩底色沒有意義，統一中性色、縮小 */
@@ -84,7 +80,6 @@ html[data-theme] body .phd-crumb{display:none}
 html[data-theme] body .o-ch h2{letter-spacing:-.01em}
 html[data-theme] body .panel-title{font-size:var(--ty-16)!important;letter-spacing:-.01em!important}
 html[data-theme] body .o-mt{line-height:18px}
-html[data-theme] body .o-empty b{font-size:var(--ty-16)}
 html[data-theme] body .side .logo-nm{font-size:var(--ty-16)!important}
 html[data-theme] body .side .logo-mark{font-size:var(--ty-18)!important}
 html[data-theme] body .side .nav,html[data-theme] body .side .nav .nl{font-size:var(--ty-14)!important}
@@ -116,11 +111,9 @@ html[data-theme] body .h8-v{font-size:var(--ty-24)!important}
 html[data-theme] body .st-sc{font-size:var(--ty-12)}
 html[data-theme] body .st-note{font-size:var(--ty-13)}
 /* 使用說明 */
-html[data-theme] body #page-guide .note-box,html[data-theme] body #page-guide .note-box b{font-size:var(--ty-13)!important}
-html[data-theme] body :is(#page-watchlist,#page-news,#page-freshness,#page-guide,#page-method,#page-feedback) .tabs button{font-size:var(--ty-13)!important}
+html[data-theme] body :is(#page-watchlist) .tabs button{font-size:var(--ty-13)!important}
 /* 內文基準 13.5px → 14px；空狀態同 */
 html[data-theme] body{font-size:var(--ty-14)}
-html[data-theme] body .empty{font-size:var(--ty-14)}
 html[data-theme] body :is(.e9-sc span,.e9-f>b){font-size:var(--ty-16)}
 html[data-theme] body .r-t td small{font-size:var(--ty-11)}
 @media(max-width:640px){
@@ -206,7 +199,6 @@ html[data-theme] body .c7-nav button{border-radius:var(--rad-inset)}
 html[data-theme] body #page-radar :is(.f7-pr button,.rd-tg,.rd-b,.f7-rule){border-radius:var(--rad-inset)}
 html[data-theme] body :is(.ab9-hero button,.ab9-hero a,.dg-nav button){border-radius:var(--rad-inset)!important}
 html[data-theme] body #content .r7-dts{padding:6px 4px 0 0}
-html[data-theme] body .rec-c .btn{flex:none;white-space:nowrap}
 /* 小紅標、小黃標上的數字：深色模式底色變亮，白字只剩 3.0 與 1.7 → 用卡片底色當字色 */
 html[data-theme] body :is(.r7-dt.on .s8-c,.dg-nav .dg-badge){color:var(--s1)}
 /* 規則試算股數那格（33 段行內寫死灰字）在深色只有 3.1 */
@@ -264,7 +256,6 @@ html[data-theme] body .v3-area>.skel-wrap>.skel:first-child{width:100%;height:ca
 /* ── 9. 對齊：手機頁首副標與內容同一條左緣；使用說明內容與頁首同一條左緣 ── */
 @media(max-width:640px){html[data-theme]:not(.force-desktop) body .phd{padding:10px 12px 0!important}}
 html.force-mobile[data-theme] body .phd{padding:10px 12px 0!important}
-html[data-theme] body #page-guide .pad,html[data-theme] body #page-method .pad{margin-left:0!important;margin-right:auto!important}
 
 /* ── 11. 動態：只保留回應操作的過場，時間 150–250ms；長於此的改短；減少動態時一律關閉 ── */
 html[data-theme] body .meter i{transition:width 240ms var(--mo-ease)}
@@ -297,10 +288,10 @@ html[data-theme] body #v4o-attn-card>.o-cb{padding-top:8px;padding-bottom:14px}
 @media(max-width:1024px){html[data-theme]:not(.force-desktop) body #lr-progress.lr-kpg{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
 html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:repeat(2,minmax(0,1fr))!important}
 /* ── 15. 卡片分級（2026-12-27）：每頁只有一張主卡（標題較大、框線較深），其餘是次卡（標題較小、框線較淡），先看哪裡一眼可辨。不改內容與順序 ── */
-html[data-theme] body :is(#page-overview,#page-market,#page-marketoverview,#page-radar,#page-perf) .o-card .o-ch h2{font-size:16px!important;font-weight:600!important}
-html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8){--card-sh:0 0 0 1px var(--line2)}
-html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8) .o-ch h2{font-size:20px!important;font-weight:600!important;letter-spacing:-.01em}
-@media(max-width:760px){html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8) .o-ch h2{font-size:18px!important}}
+html[data-theme] body :is(#page-overview,#page-market,#page-marketoverview,#page-radar) .o-card .o-ch h2{font-size:16px!important;font-weight:600!important}
+html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc){--card-sh:0 0 0 1px var(--line2)}
+html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc) .o-ch h2{font-size:20px!important;font-weight:600!important;letter-spacing:-.01em}
+@media(max-width:760px){html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc) .o-ch h2{font-size:18px!important}}
 /* 12/28 新標誌：中文引號「」圈住一段波（形狀與 brand.py 同一組）。深底：引號白、波黃；淺底：引號赭黃、波深青 */
 .ts-mark{flex:none;display:block;width:30px;height:30px}
 .ts-mark svg{display:block;width:100%;height:100%;fill:none}

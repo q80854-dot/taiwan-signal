@@ -68,7 +68,7 @@ def test_inventory_is_what_is_really_installed():
     assert part == []
     names = {(x["eco"], x["pkg"].lower()): x for x in items}
     assert names[("PyPI", "flask")]["scope"] == "prod" and names[("PyPI", "flask")]["imported"] == 1
-    assert ("npm", "chart.js") in names and names[("npm", "chart.js")]["scope"] == "web"
+    assert ("npm", "chart.js") not in names          # 12/28：網頁不再載入外部圖表套件
     assert ("GitHub Actions", "actions/checkout") in names and names[("npm", "playwright")]["scope"] == "ci"
     assert all(re.match(r"\d", x["ver"]) for x in items) and V.digest(items) == V.digest(list(reversed(items)))
 

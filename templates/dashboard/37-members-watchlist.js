@@ -37,9 +37,9 @@ function clearPrivateState(){
   try{mkbDraw(null);}catch(e){}   /* 市場列：站主才有的指數不留給下一個登入的人 */
   _wl=[];setEl('wl-count-badge',0);
   try{clearInterval(_wlx.t);Object.assign(_wlx,{row:null,news:null,newsAt:0,code:null});}catch(e){}
-  try{_events=[];updateEvBadge();}catch(e){}
+  try{_events=[];updateEvBadge();}catch(e){}try{_newsW=null;_newsF='';}catch(e){}
   try{_v4o.wl=null;_v4o.wlFull=null;_v4o.wlSt=null;_v4o.loaded=false;}catch(e){}try{_x9.wl=null;}catch(e){}try{_x6.k6=null;_x7.c=null;_pgSay={};pgSayDraw(window._curPage);}catch(e){}
-  ['events-body','ev9-body','news-watch','wlx-p-news','wlx-p-sig','wlx-swn','watchlist-container','v4o-wl','v4o-nt','v4o-sum','wl9-cards','mnotif-list','acct-menu'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+  ['events-body','ev9-body','news-watch','wlx-p-news','wlx-p-sig','wlx-swn','watchlist-container','v4o-wl','v4o-nt','v4o-sum','wl9-cards','mnotif-list','acct-menu','my-alerts-card','fb-mine'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
 }
 const TS_H={'X-TS':'1','Content-Type':'application/json'};
 /* 12/27：伺服器暫時不能確認身分（資料庫不通等）≠ 登出。這一頁確認過的身分記在 _meOk，查不到時沿用它的外觀與畫面，
@@ -1096,9 +1096,9 @@ const MyNotif={_t:null,
   _render(d){const b=document.getElementById('mnotif');if(b)b.hidden=false;
     const n=d.unread||0,c=document.getElementById('mnotif-cnt');if(c){c.textContent=n>99?'99+':String(n);c.hidden=!n;}
     const m=document.getElementById('mnotif-list'),mh=document.getElementById('mnotif-h');if(mh)mh.hidden=false;nvBell();if(m)m.innerHTML=(d.notes&&d.notes.length)
-      ?d.notes.map(x=>`<div class="mnotif-item${x.read?'':' unread'}" onclick="MyNotif.click('${escA(x.code||'')}','${x.kind==='events'?'calendar':''}')"><div style="font-weight:600;font-size:13px">${escH(x.title||'')}</div><div class="mut" style="font-size:12px">${escH(x.body||'')}</div><div class="mut" style="font-size:11px">${escH(_fbTime(x.at))}</div></div>`).join('')
-      :'<div class="mnotif-empty">還沒有通知</div>';
-    const al=this._alerts;if(m&&Array.isArray(al))m.innerHTML+=`<div class="mnotif-set"><div class="mnotif-sh">已設定的提醒（${al.length}）</div>${al.length?al.slice(0,6).map(x=>`<div class="mnotif-item" onclick="MyNotif.click('${escA(x.code||'')}')"><div style="font-size:13px"><b>${escH(x.name||x.code||'')}</b> <span class="mut">${escH(x.code||'')}</span></div><div class="mut" style="font-size:12px">${[x.target!=null?'漲到 '+_fmtN(x.target,2):'',x.stop!=null?'跌到 '+_fmtN(x.stop,2):''].filter(Boolean).join('　')||'—'}</div></div>`).join('')+(al.length>6?`<div class="mnotif-sh" style="text-align:right">還有 ${al.length-6} 個</div>`:''):'<div class="mnotif-empty" style="padding:12px 14px">在自選股任一檔按「到價提醒」設定提醒價</div>'}<button class="mnotif-mg" onclick="MyNotif.manage()">管理到價提醒</button></div>`;},
+      ?d.notes.map(x=>`<button type="button" class="mn-i${x.read?'':' new'}" onclick="MyNotif.click('${escA(x.code||'')}','${x.kind==='events'?'calendar':''}')"><b>${escH(x.title||'')}</b><time>${escH(_fbTime(x.at))}</time><span>${escH(x.body||'')}</span></button>`).join('')
+      :'<p class="mn-e">還沒有通知</p>';
+    const al=this._alerts;if(m&&Array.isArray(al))m.innerHTML+=`<div class="mn-s"><div class="mnotif-sh">已設定的到價提醒<span class="nv-n">${al.length}</span></div>${al.length?al.slice(0,6).map(x=>`<button type="button" class="mn-i" onclick="MyNotif.click('${escA(x.code||'')}')"><b>${escH(x.name||x.code||'')}</b><time>${escH(x.code||'')}</time><span>${[x.target!=null?'漲到 '+_fmtN(x.target,2):'',x.stop!=null?'跌到 '+_fmtN(x.stop,2):''].filter(Boolean).join('　')||'—'}</span></button>`).join('')+(al.length>6?`<p class="mn-e">還有 ${al.length-6} 個</p>`:''):'<p class="mn-e">在自選股或個股頁按「到價提醒」就能設定。</p>'}<button type="button" class="acct-i" onclick="MyNotif.manage()">管理到價提醒</button></div>`;},
   manage(){nvMenusOff();go('watchlist');setTimeout(()=>{try{wlxFeedTab('alert');wlxTab('feed');}catch(e){}},300);},/* 12/05 會員審查：手機預設顯示「清單」，要一併切到「動態」才看得到提醒 */
   async toggle(e){if(e)e.stopPropagation();const m=document.getElementById('mnotif-menu');if(!m)return;
     const open=!m.classList.contains('on');document.querySelectorAll('.acct-menu.on').forEach(x=>x.classList.remove('on'));
@@ -1113,15 +1113,21 @@ document.addEventListener('click',e=>{if(!e.target.closest('#mnotif,#acct'))nvMe
 // 到價提醒設定視窗（從自選股每列／個股頁的 🔔 開啟；只有被明確呼叫時才會打開）
 /* 升降單位：股票六級距；00／02 開頭的 ETF、ETN 未滿 50 元 0.01、以上 0.05。上漲往上取、下跌往下取，換算後一定在目前股價的外側 */
 function pxTick(v,code,up){const t=/^0[02]/.test(code)?(v<50?.01:.05):v<10?.01:v<50?.05:v<100?.1:v<500?.5:v<1000?1:5,n=v/t;return +((up?Math.ceil(n-1e-6):Math.floor(n+1e-6))*t).toFixed(2);}
+let _amBack=null;
+function amShow(el){_amBack=document.activeElement;el.hidden=false;}
+function amHide(el){if(el.hidden)return;el.hidden=true;const b=_amBack;_amBack=null;if(b&&b.isConnected)b.focus({preventScroll:true});}
+document.addEventListener('keydown',e=>{const m=e.key==='Tab'&&document.querySelector('.amodal:not([hidden])');if(!m)return;
+  const L=[...m.querySelectorAll('button,input,textarea')].filter(x=>!x.disabled&&x.offsetParent),a=L[0],z=L[L.length-1],c=document.activeElement;
+  if(!m.contains(c)||c===(e.shiftKey?a:z)){e.preventDefault();(e.shiftKey?z:a).focus();}});
 async function mwAlertOpen(code,name,price){
   if(!(_me&&_me.user)){toast('請先用 Google 登入，才能設定到價提醒');return;}
   const el=document.getElementById('alert-modal');
-  setEl('am-title',`到價提醒：${name||code}（${code}）`);
+  setEl('am-title',`到價提醒：${name?name+"（"+code+"）":code}`);
   setEl('am-cur',price!=null&&price!==''?`目前股價 ${_fmtN(price,2)}`:'');
   const tI=document.getElementById('am-target'),sI=document.getElementById('am-stop');
   const _p=(price!=null&&price!==''&&+price>0)?+price:null,_r=v=>v>=100?Math.round(v):Math.round(v*10)/10;
   tI.placeholder=_p?`例如 ${_r(_p*1.05)}`:'';sI.placeholder=_p?`例如 ${_r(_p*0.95)}`:'';   // 依目前股價 ±5% 示範，沒有股價就不放範例
-  tI.value='';sI.value='';el.dataset.code=code;el.dataset.price=_p||'';el.hidden=false;
+  tI.value='';sI.value='';el.dataset.code=code;el.dataset.price=_p||'';amShow(el);
   /* 12/27 快捷：依目前股價換算，取到升降單位 */
   [['am-qt','am-target',[3,5,10]],['am-qs','am-stop',[-3,-5,-10]]].forEach(([q,i,L])=>setHtml(q,_p?L.map(k=>{const v=pxTick(_p*(1+k/100),code,k>0);return `<button type="button" onclick="document.getElementById('${i}').value='${v}'">${k>0?'+':'−'}${Math.abs(k)}%<small>${v}</small></button>`;}).join(''):''));
   document.getElementById('am-del').style.display='none';
@@ -1131,7 +1137,7 @@ async function mwAlertOpen(code,name,price){
   }catch(e){}
   setTimeout(()=>{try{tI.focus();}catch(e){}},50);
 }
-function mwAlertClose(){const el=document.getElementById('alert-modal');if(el)el.hidden=true;}
+function mwAlertClose(){const el=document.getElementById('alert-modal');if(el)amHide(el);}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const el=document.getElementById('alert-modal');if(el&&!el.hidden)mwAlertClose();}});
 async function mwAlertSave(){
   const el=document.getElementById('alert-modal'),code=el.dataset.code;
@@ -1163,11 +1169,11 @@ async function renderMyAlerts(){
     const today=new Date(Date.now()+8*3600e3).toISOString().slice(0,10);
     const row=x=>{const f=x.fired||{};
       return `<div class="ma-row">
-        <div class="ma-nm" onclick="goToInstrument('${jsA(escA(x.code))}')"><b>${escH(x.name||x.code)}</b> <span class="mut">${escH(x.code)}</span></div>
+        <button type="button" class="ma-nm" onclick="goToInstrument('${jsA(escA(x.code))}')">${escH(x.name||x.code)}<small>${escH(x.code)}</small></button>
         <div class="ma-px">${x.target!=null?`漲到 ${_fmtN(x.target,2)}${f.target===today?' <span style="color:var(--up)">（今日已到）</span>':''}`:''}${x.target!=null&&x.stop!=null?'　':''}${x.stop!=null?`跌到 ${_fmtN(x.stop,2)}${f.stop===today?' <span style="color:var(--down)">（今日已破）</span>':''}`:''}</div>
-        <div class="ma-act"><button class="btn" onclick="mwAlertOpen('${escA(x.code)}','${escA(x.name||'')}')">編輯</button><button class="btn" onclick="myAlertDel('${jsA(escA(x.code))}')">刪除</button></div>
+        <div class="ma-act"><button type="button" class="tx-b" onclick="mwAlertOpen('${escA(x.code)}','${escA(x.name||'')}')">編輯</button><button type="button" class="tx-b" onclick="myAlertDel('${jsA(escA(x.code))}')">刪除</button></div>
       </div>`;};
-    el.innerHTML=`<div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">到價提醒（${a.length}）</span></div><div class="panel-body" style="padding:4px 0">${a.map(row).join('')}</div></div>`;
+    el.innerHTML=a.map(row).join('');
   }catch(e){el.innerHTML='';}
 }
 async function myAlertDel(code){

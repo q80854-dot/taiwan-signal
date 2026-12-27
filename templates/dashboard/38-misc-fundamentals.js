@@ -175,7 +175,6 @@ function _themeApply(next){
   const html=document.documentElement;
   html.setAttribute('data-theme',next);
   const m=document.querySelector('meta[name=theme-color]');if(m)m.content=next==='dark'?'#15181c':'#ffffff';
-  try{if(_eqChart){const d=_eqChart.data.datasets[0],sc=_eqChart.options.scales;d.borderColor=_cv('--ink');d.backgroundColor=_cv('--ink')+'12';sc.x.ticks.color=_cv('--t3');sc.y.ticks.color=_cv('--t3');sc.y.grid.color=_cv('--line');_eqChart.update();}}catch(e){}
 }
 /* ★ 2026-12-02 個人設定（使用者：「參考大型金融網站，讓大家自行調整，先從簡單的做」；Codex 建議第一批 8 項，
    docs/research/codex/codex_20261202_personalization_answer.md）。全部只改「畫面怎麼顯示」，
@@ -209,48 +208,39 @@ function uiRepaint(){
   try{if(window._curPage==='instrument'&&typeof v5Draw==='function')v5Draw();}catch(e){}
   try{if(window._curPage==='settings')stRender();}catch(e){}
 }
+var _stOpen={};
 function stRender(){
-  const el=document.getElementById('st-root');if(!el)return;const P=UiPrefs.get(),login=!!(typeof _me!=='undefined'&&_me&&_me.user);
-  const opt=(name,cur,items,fn)=>`<div class="st-opts" role="radiogroup" aria-label="${escA(name)}">${items.map(([v,l,sub])=>`<button type="button" class="st-opt${cur===v?' on':''}" role="radio" aria-checked="${cur===v}" onclick="${fn}('${v}');stRender()"><b>${escH(l)}</b>${sub?`<small>${escH(sub)}</small>`:''}</button>`).join('')}</div>`;
-  const row=(t,d,ctl,scope)=>`<div class="st-row"><div class="st-l"><div class="st-t">${escH(t)}</div><div class="st-d">${escH(d)}</div><div class="st-sc">${escH(scope)}</div></div><div class="st-c">${ctl}</div></div>`;
-  const sync=login?(MyPrefs.syncErr?'上次同步到帳號失敗，目前只存在這台瀏覽器':MyPrefs.loadErr?'帳號設定暫時讀不到，目前使用這台瀏覽器的設定':'已同步到你的帳號'):'存在這台瀏覽器（登入後可同步到帳號）',local='只存在這台裝置';
-  const prev=`<div class="st-prev" aria-label="配色預覽"><div class="st-pn">配色範例，不是真實行情</div>
-    <div class="st-pq"><span>範例股 A</span><b class="up">▲ +12.50（+1.15%）</b></div>
-    <div class="st-pq"><span>範例股 B</span><b class="down">▼ −2.00（−0.95%）</b></div>
-    <div class="st-pq"><span>範例股 C</span><b style="color:var(--t3)">— 0.00（0.00%）</b></div>
-    <svg viewBox="0 0 120 64" class="st-k" role="img" aria-label="K 線與成交量預覽"><line x1="22" y1="6" x2="22" y2="40" style="stroke:var(--chart-up)"/><rect x="15" y="12" width="14" height="20" style="fill:var(--chart-up)"/>
-      <line x1="52" y1="10" x2="52" y2="44" style="stroke:var(--chart-down)"/><rect x="45" y="18" width="14" height="20" style="fill:var(--chart-down)"/>
-      <line x1="82" y1="4" x2="82" y2="34" style="stroke:var(--chart-up)"/><rect x="75" y="8" width="14" height="16" style="fill:var(--chart-up)"/>
-      <rect x="15" y="50" width="14" height="12" style="fill:var(--chart-up);opacity:.6"/><rect x="45" y="54" width="14" height="8" style="fill:var(--chart-down);opacity:.6"/><rect x="75" y="46" width="14" height="16" style="fill:var(--chart-up);opacity:.6"/></svg>
-    <div class="st-br" aria-label="漲跌家數預覽"><i style="flex:5;background:var(--chart-up)"></i><i style="flex:2;background:var(--s3)"></i><i style="flex:3;background:var(--chart-down)"></i></div>
-    <div class="st-pl"><span class="up">上漲 512 家</span><span style="color:var(--t3)">平盤 198 家</span><span class="down">下跌 301 家</span></div></div>`;
-  el.innerHTML=`<div class="st-wrap">
-  <section class="st-card"><h3>行情與圖表</h3>
-    ${row('漲跌配色','K 線、報價、漲跌家數、熱力圖、成交量柱一起換色。台股慣例是紅漲綠跌。',opt('漲跌配色',P.mp,[['tw','紅漲綠跌','台股慣例'],['intl','綠漲紅跌','海外慣例'],['acc','橘漲藍跌','色弱友善']],'UiPrefs.setMp'),sync)}
-    ${prev}
-    ${(()=>{const K=KlPrefs.get();return row('K 線均線',`個股 K 線要畫哪幾條均線（可複選，至少一條、最多 ${KL_MA_MAX} 條）。120／240 日約等於半年線、年線。其他週期（2～400）可在 K 線的「指標」選單裡設定。`,`<div class="st-opts" role="group" aria-label="K 線均線">${[...new Set([...KL_MA_ALL,...K.mas])].sort((a,b)=>a-b).map(n=>`<button type="button" class="st-opt${K.mas.includes(n)?' on':''}" aria-pressed="${K.mas.includes(n)}" onclick="stKlMa(${n})"><b>MA${n}</b></button>`).join('')}</div>`,sync)
-      +row('K 線預設副圖',`打開個股時，K 線下方要顯示哪些指標（可複選，最多 ${KL_SUB_MAX_D} 個、手機只顯示前 ${KL_SUB_MAX} 個，依點選順序由上往下排）。看圖時也可以隨時新增、移除、上下移動，會記住。`,`<div class="st-opts" role="group" aria-label="K 線預設副圖">${KL_SUBS.map(([v,l])=>`<button type="button" class="st-opt${K.subs.includes(v)?' on':''}" aria-pressed="${K.subs.includes(v)}" onclick="stKlSub('${v}')"><b>${escH(l)}</b></button>`).join('')}</div>`,sync)
-      +row('K 線預設疊圖','主圖上預設疊加哪些指標（可複選，也可以都不選）：均線、EMA、布林通道、SAR、一目均衡表、唐奇安、肯特納、包絡線、超級趨勢等。參數在 K 線的「指標」選單裡調整。',`<div class="st-opts" role="group" aria-label="K 線預設疊圖">${KL_OVS.map(([v,l])=>`<button type="button" class="st-opt${K.ovs.includes(v)?' on':''}" aria-pressed="${K.ovs.includes(v)}" onclick="stKlOv('${v}')"><b>${escH(l)}</b></button>`).join('')}</div>`,sync)
-      +row('K 線價格座標','一般座標看價差；對數座標看漲跌比例，拉長到 3 年、5 年時比較不失真。',opt('K 線價格座標',K.log?'log':'lin',[['lin','一般'],['log','對數']],'stKlLog'),sync);})()}
-    ${row('行情更新閃動','報價更新時，該格底色短暫閃一下。覺得干擾可以關掉（系統設定「減少動態效果」時本來就不會閃）。',opt('行情更新閃動',P.qflash,[['on','開啟'],['off','關閉']],'UiPrefs.setQflash'),local)}
-  </section>
-  <section class="st-card"><h3>外觀與版面</h3>
-    ${row('主題','淺色、深色，或跟隨這台裝置的系統設定（手機、電腦切換深淺色時自動跟著換）。',opt('主題',P.theme,[['light','淺色'],['dark','深色'],['system','跟隨系統']],'UiPrefs.setTheme'),sync)}
-    ${row('版型','自動會依螢幕大小、直放或橫放判斷；也可以固定成手機版或電腦版。',opt('版型',P.view,[['auto','自動','建議'],['mobile','手機版'],['desktop','電腦版']],'UiPrefs.setView'),local)}
-    ${row('資訊密度','緊湊會縮小表格列距，一個畫面看到更多股票；字級不變。',opt('資訊密度',P.density,[['comfort','舒適'],['compact','緊湊']],'UiPrefs.setDensity'),local)}
-  </section>
-  <section class="st-card"><h3>自選股</h3>
-    ${row('預設樣式','打開自選股時先顯示哪一種欄位組合。',opt('自選股預設樣式',P.wlView,[['quote','報價'],['basic','基本面'],['chips','籌碼']],'UiPrefs.setWlView'),sync)}
-    ${row('預設排序','自選清單預設的排列方式。',`<div class="st-sort"><select aria-label="自選股排序欄位" onchange="UiPrefs.setWlSort(this.value,UiPrefs.get().wlDir);stRender()">${[['code','代號'],['name','名稱'],['price','成交價'],['change_pct','漲跌幅'],['volume_lots','成交量']].map(([v,l])=>`<option value="${v}"${P.wlSort===v?' selected':''}>${l}</option>`).join('')}</select>${opt('排序方向',String(P.wlDir),[['1','由小到大'],['-1','由大到小']],'stDir')}</div>`,sync)}
-    ${login?row('事件提醒','交易日開盤前，自選股隔天要除權息、或這幾天有法說會時，在右上角鈴鐺放一則通知；每天最多一則，沒有事件就不通知。',opt('事件提醒',(MyPrefs._server||{}).events===false?'off':'on',[['on','開啟'],['off','關閉']],'stEvents'),sync):''}
-  </section>
-  ${(typeof _me!=='undefined'&&_me&&_me.login_enabled&&_me.user&&!_me.user.owner)?`<section class="st-card"><h3>刪除我的帳號</h3>
-    <p class="st-note">永久刪除帳號，以及自選股、分組、到價提醒、個人設定、K 線畫線、圖表範本、個股筆記與持股成本、站內通知、問題回報、登入與同意紀錄，刪除後無法復原。詳見<a href="/privacy" target="_blank" rel="noopener">隱私說明</a>。</p>
-    <div class="st-del"><input id="st-del-in" aria-label="輸入「刪除」兩個字確認" placeholder="輸入「刪除」兩個字確認" autocomplete="off"><button type="button" class="btn" onclick="stDelAcct()">永久刪除帳號</button></div>
-    <p id="st-del-msg" class="st-note" role="status" aria-live="polite"></p></section>`:''}
-  <div class="st-foot"><button type="button" class="btn" onclick="UiPrefs.reset();KlPrefs.set(Object.assign({},KlPrefs.DEF,{mas:KlPrefs.DEF.mas.slice(),vo:Object.assign({},KlPrefs.DEF.vo)}));stRender();try{toast('已恢復預設：紅漲綠跌、淺色、自動版型、舒適密度、行情閃動開啟、自選股報價／代號排序、K 線 MA5／20／60＋成交量')}catch(e){}">恢復全部預設</button>
-    <span class="st-note">這些設定只改變你自己的畫面，不會影響任何訊號、評分、風控、推播或掃描結果。</span></div>
-  </div>`;
+  const el=document.getElementById('st-root');if(!el)return;const B=()=>[...el.querySelectorAll('.st-opt')],fi=B().indexOf(document.activeElement);
+  stDraw(el);if(fi>=0&&B()[fi])B()[fi].focus({preventScroll:true});   /* 重畫後焦點留在原來的選項，鍵盤可以接著按 */
+}
+function stDraw(el){
+  const P=UiPrefs.get(),login=!!(typeof _me!=='undefined'&&_me&&_me.user);
+  const local={};
+  /* 選項是一排文字，選到的用角框；可複選的長清單收在「選擇」裡，外面只寫目前選了什麼 */
+  const btn=(on,v,l,sub,act,role)=>`<button type="button" class="st-opt${on?' on':''}" ${role?`role="radio" aria-checked="${on}"`:`aria-pressed="${on}"`} onclick="${act}">${escH(l)}${sub?`<small>${escH(sub)}</small>`:''}</button>`;
+  const opt=(name,cur,items,fn)=>`<div class="st-opts" role="radiogroup" aria-label="${escA(name)}">${items.map(([v,l,sub])=>btn(cur===v,v,l,sub,`${fn}('${v}');stRender()`,1)).join('')}</div>`;
+  const multi=(name,has,items,fn)=>{const o=_stOpen[name];return `<details class="st-mu"${o?' open':''} ontoggle="_stOpen['${name}']=this.open"><summary><b>${items.filter(x=>has.includes(x[0])).map(x=>escH(x[1])).join('、')||'都不選'}</b><span>選擇</span></summary><div class="st-opts" role="group" aria-label="${escA(name)}">${items.map(([v,l])=>btn(has.includes(v),v,l,'',`${fn}('${v}')`)).join('')}</div></details>`;};
+  const row=(t,d,ctl,scope)=>`<div class="st-row"><div class="st-l"><h3 class="st-t">${escH(t)}</h3><p class="st-d">${escH(d)}${scope===local?'只存在這台裝置。':''}</p></div><div class="st-c">${ctl}</div></div>`;
+  const sec=(t,h)=>`<section class="st-sec"><h2>${t}</h2><div>${h}</div></section>`;
+  const sync=login?(MyPrefs.syncErr?'上次同步到帳號失敗，目前只存在這台瀏覽器':MyPrefs.loadErr?'帳號設定暫時讀不到，目前使用這台瀏覽器的設定':'已同步到你的帳號'):'存在這台瀏覽器（登入後可同步到帳號）';
+  const prev=`<figure class="st-prev" aria-label="配色預覽，不是真實行情"><svg viewBox="0 0 132 72" aria-hidden="true">${[[8,30,14,40],[30,16,8,34],[52,18,12,38],[74,26,20,46],[96,12,6,32],[118,20,10,30]].map(([x,a,h,l],i)=>{const u=i%3!==2,c=`var(--chart-${u?'up':'down'})`;return `<path d="M${x} ${h}V${l+8}" stroke="${c}"/><rect x="${x-6}" y="${a}" width="12" height="${u?14:18}" fill="${c}"/>`;}).join('')}</svg><p><b class="up">+12.50（+1.15%）</b><b class="down">−2.00（−0.95%）</b><span>配色預覽，不是真實行情</span></p></figure>`;
+  const K=KlPrefs.get(),mas=[...new Set([...KL_MA_ALL,...K.mas])].sort((a,b)=>a-b);
+  pgSay('settings',`${escH(sync)}。只改變你自己的畫面，不影響任何訊號、評分、風控、推播或掃描結果。`);
+  el.innerHTML=sec('外觀',row('主題','淺色、深色，或跟著這台裝置的系統設定自動切換。',opt('主題',P.theme,[['light','淺色'],['dark','深色'],['system','跟隨系統']],'UiPrefs.setTheme'),sync)
+    +row('漲跌配色','K 線、報價、漲跌家數、熱力圖、成交量一起換色。',opt('漲跌配色',P.mp,[['tw','紅漲綠跌','台股慣例'],['intl','綠漲紅跌','海外慣例'],['acc','橘漲藍跌','色弱友善']],'UiPrefs.setMp')+prev,sync)
+    +row('資訊密度','緊湊會縮小表格列距，一個畫面看到更多股票；字級不變。',opt('資訊密度',P.density,[['comfort','舒適'],['compact','緊湊']],'UiPrefs.setDensity'),local)
+    +row('版型','自動會依螢幕大小、直放或橫放判斷；也可以固定成一種。',opt('版型',P.view,[['auto','自動'],['mobile','手機版'],['desktop','電腦版']],'UiPrefs.setView'),local)
+    +row('行情更新閃動','報價更新時，那一格的底色短暫閃一下。系統開了「減少動態效果」時本來就不會閃。',opt('行情更新閃動',P.qflash,[['on','開啟'],['off','關閉']],'UiPrefs.setQflash'),local))
+  +sec('K 線',row('均線',`可複選，至少一條、最多 ${KL_MA_MAX} 條。120、240 日約等於半年線、年線；其他週期（2～400）在 K 線的「指標」選單裡設定。`,`<div class="st-opts" role="group" aria-label="K 線均線">${mas.map(n=>btn(K.mas.includes(n),n,n+' 日','',`stKlMa(${n})`)).join('')}</div>`,sync)
+    +row('預設副圖',`打開個股時，K 線下方要顯示哪些指標。最多 ${KL_SUB_MAX_D} 個、手機只顯示前 ${KL_SUB_MAX} 個，依點選順序由上往下排。`,multi('K 線預設副圖',K.subs,KL_SUBS,'stKlSub'),sync)
+    +row('預設疊圖','主圖上預設疊加哪些指標，也可以都不選。參數在 K 線的「指標」選單裡調整。',multi('K 線預設疊圖',K.ovs,KL_OVS,'stKlOv'),sync)
+    +row('價格座標','一般座標看價差；對數座標看漲跌比例，拉長到 3 年、5 年時比較不失真。',opt('K 線價格座標',K.log?'log':'lin',[['lin','一般'],['log','對數']],'stKlLog'),sync))
+  +sec('自選股',row('預設樣式','打開自選股時先顯示哪一種欄位。',opt('自選股預設樣式',P.wlView,[['quote','報價'],['basic','基本面'],['chips','籌碼']],'UiPrefs.setWlView'),sync)
+    +row('預設排序','自選清單預設的排列方式。',`<div class="st-sort"><select aria-label="自選股排序欄位" onchange="UiPrefs.setWlSort(this.value,UiPrefs.get().wlDir);stRender()">${[['code','代號'],['name','名稱'],['price','成交價'],['change_pct','漲跌幅'],['volume_lots','成交量']].map(([v,l])=>`<option value="${v}"${P.wlSort===v?' selected':''}>${l}</option>`).join('')}</select>${opt('排序方向',String(P.wlDir),[['1','由小到大'],['-1','由大到小']],'stDir')}</div>`,sync)
+    +(login?row('事件提醒','開盤前，自選股隔天要除權息、或這幾天有法說會時，在鈴鐺放一則通知；每天最多一則，沒有事件就不通知。',opt('事件提醒',(MyPrefs._server||{}).events===false?'off':'on',[['on','開啟'],['off','關閉']],'stEvents'),sync):''))
+  +sec('重設與帳號',`<div class="st-row"><div class="st-l"><h3 class="st-t">恢復全部預設</h3><p class="st-d">紅漲綠跌、淺色、自動版型、舒適密度、報價樣式、代號排序、均線 5／20／60 日加成交量。</p></div><div class="st-c"><button type="button" class="btn" onclick="UiPrefs.reset();KlPrefs.set(Object.assign({},KlPrefs.DEF,{mas:KlPrefs.DEF.mas.slice(),vo:Object.assign({},KlPrefs.DEF.vo)}));stRender();try{toast('已恢復預設')}catch(e){}">恢復預設</button></div></div>`
+    +((typeof _me!=='undefined'&&_me&&_me.login_enabled&&_me.user&&!_me.user.owner)?`<div class="st-row"><div class="st-l"><h3 class="st-t">刪除我的帳號</h3><p class="st-d">永久刪除帳號，以及自選股、分組、到價提醒、個人設定、K 線畫線、圖表範本、個股筆記與持股成本、站內通知、問題回報、登入與同意紀錄，刪除後無法復原。詳見<a href="/privacy" target="_blank" rel="noopener">隱私說明</a>。</p></div>
+      <div class="st-c"><div class="st-del"><input id="st-del-in" aria-label="輸入「刪除」兩個字確認" placeholder="輸入「刪除」兩個字確認" autocomplete="off"><button type="button" class="btn" onclick="stDelAcct()">永久刪除帳號</button></div><p id="st-del-msg" class="rs-no" role="status" aria-live="polite"></p></div></div>`:''));
 }
 /* 2026-12-03 全站檢視：本人可自行永久刪除帳號（後端同時刪掉所有個人資料表與問題回報）。確認在頁面上完成，不用瀏覽器對話框 */
 async function stDelAcct(){const i=document.getElementById('st-del-in'),m=document.getElementById('st-del-msg');if(!i||!m)return;

@@ -42,8 +42,8 @@ def test_member_never_gets_yahoo_index():
 def test_guide_has_member_version_and_owner_terms_hidden():
     g = dashboard_part("20a-")
     assert "html.is-owner .mem-only{display:none!important}" in dashboard_part("13a-")
-    mem = g[g.index('<div class="panel mem-only">'):g.index('<div class="panel own-only">')]
-    assert mem.count("<p><b>") == 5 and "訊號" not in mem and "持倉" not in mem
+    mem = g[g.index('<ol class="b mem-only">'):g.index('<ol class="b own-only">')]
+    assert mem.count("<li><b>") == 5 and "訊號" not in mem and "持倉" not in mem
     for t in ("評級 甲", "進場區", "停損", "影子追蹤", "有效期"):
         assert re.search(r'<tr class="own-only"><td>' + t, g), t
     for t in ("還原價", "KD", "MACD", "乖離", "本益比", "股價淨值比", "殖利率", "券資比", "千張大戶", "未平倉",
@@ -75,7 +75,7 @@ def test_calendar_opens_next_week_on_weekend():
 def test_misc_wording_and_keyboard():
     st = dashboard_part("38-")
     prev = st[st.index("const prev="):st.index("const prev=") + 900]
-    assert "範例股 A" in prev and "不是真實行情" in prev and "台積電" not in prev
+    assert "不是真實行情" in prev and "台積電" not in prev
     assert "function rowKey(e)" in st
     assert dashboard_part("34-").count('onkeydown="rowKey(event)"') >= 1 and 'onkeydown="rowKey(event)"' in dashboard_part("37-")
-    assert "if(!r.ok)throw new Error('HTTP '+r.status);const d=await r.json();" in dashboard_part("39-")
+    assert "if(!r.ok)throw 0;const d=await r.json();if(g!==_sessGen)return;" in dashboard_part("39-")

@@ -2,7 +2,7 @@
 /* ═══ 12/28 新外框與全站變數（只覆蓋、不改舊層） ═══
    黑白中性底，顏色只留給漲跌、金色只用來強調與框選；字級 12／13／15／20／32／48；邊角收直（卡片 4、卡內 2）。
    選到的東西用標誌的金色角框框住，不用色塊、不用膠囊。玻璃只給浮動控制項（頂列、手機底部列）。
-   分段規則：樣式層由上往下是 16a（質感）→ 16b（外框，class 用 nv-）→ 16c（總覽，class 用 ovk-）→ 16d（個股）→ 16e（市場各頁與自選股，class 用 mp-、wt-，頁首的結尾標籤在它最後一行；
+   分段規則：樣式層由上往下是 16a（質感）→ 16b（外框，class 用 nv-）→ 16c（總覽，class 用 ovk-）→ 16d（個股）→ 16e（市場各頁與自選股，class 用 mp-、wt-）→ 16f（其餘頁面，page 加 rs，頁首的結尾標籤在它最後一行；
    之後再加樣式段，結尾標籤要跟著移到最後一段；註解裡不可寫出那個標籤，後端會用它切樣式檔）。中文字型用裝置內建，不再下載；只下載 Geist 一支。 */
 
 /* ── 1. 變數 ── */
@@ -45,8 +45,6 @@ html[data-theme] .body{position:relative}
 html[data-theme] body #content{padding-top:var(--nvh)!important;padding-bottom:0!important;scroll-padding-top:8px;overflow-x:clip}
 html[data-layout=mobile][data-theme] body #content{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))!important}
 html[data-theme] body .pad{padding:8px 0 40px!important;width:var(--nv-w);max-width:1360px!important;margin:0 auto!important}
-html[data-theme] body #content :is(#page-guide,#page-method) .pad{max-width:1360px!important;margin:0 auto!important}   /* 蓋掉舊的 980px 靠左，不然內容會貼齊螢幕邊 */
-html[data-theme] body :is(#page-guide,#page-method) .pad>*{max-width:880px}
 html[data-layout=mobile][data-theme]{--bleed:-20px}
 html[data-layout=mobile][data-theme] body #content .page .pad{padding:4px 0 24px!important;margin:0 auto!important}
 html[data-theme] body .phd{padding:16px 0 4px!important;width:var(--nv-w);max-width:1360px;margin:0 auto}

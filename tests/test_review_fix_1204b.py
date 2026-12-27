@@ -353,7 +353,7 @@ def test_risk_page_503_after_success_clears_old_tables():
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html"),
                encoding="utf-8").read()
     esc = re.search(r"const escH=.*?;\n", src).group(0)
-    fr = src[src.index("async function fetchRisk"):src.index("// ★ 2026-10-16：每日詳細市場報告")]
+    fr = src[src.index("async function fetchRisk"):src.index("async function addInstEvents")]
     js = esc + fr + """
     const els={};const document={getElementById:id=>(els[id]=els[id]||{innerHTML:''})};
     let resp;globalThis.fetch=async()=>resp;

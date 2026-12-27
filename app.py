@@ -1445,7 +1445,7 @@ import time as _time
 from collections import deque as _deque
 
 _CSP = ("default-src 'self'; "
-        "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js; "
+        "script-src 'self' 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src https://fonts.gstatic.com data:; "
         "img-src 'self' data: blob:; connect-src 'self'; "
@@ -1453,7 +1453,7 @@ _CSP = ("default-src 'self'; "
 
 
 def _page_csp() -> str:
-    """12/27：頁面端點有交代自己的內嵌腳本（flask.g.csp_scripts）時，<script> 只允許那幾段的雜湊、本站檔案與圖表套件；
+    """12/27：頁面端點有交代自己的內嵌腳本（flask.g.csp_scripts）時，<script> 只允許那幾段的雜湊與本站檔案（12/28：圖表套件已不再使用）；
     沒有交代的頁面照舊。按鈕上的 onclick 屬性還沒改寫，先用 script-src-attr 維持原樣。
     不認得 -elem／-attr 的舊瀏覽器會用 script-src，行為不變。回復方式：環境變數 CSP_SCRIPT_HASH=0。"""
     hs = getattr(_flask_g, "csp_scripts", None)

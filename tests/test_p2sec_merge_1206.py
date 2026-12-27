@@ -96,7 +96,7 @@ def test_api_report_dates_partial_failure_flagged(monkeypatch):
 
 def test_report_history_label_partial(monkeypatch):
     src = _src("templates/dashboard/34-radar-market.js")
-    assert "（部分日期這次讀不到）" in src
+    assert "dates.length?'部分日期這次讀不到':'日期清單這次讀不到'" in src
 
 
 def test_radar_negative_pe_pb_shown_as_missing(monkeypatch):

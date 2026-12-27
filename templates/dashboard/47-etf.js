@@ -24,7 +24,7 @@ const etfDay=L=>L.reduce((m,r)=>r.quote_date&&r.quote_date>m?r.quote_date:m,'');
 const etfMed=a=>{const s=a.filter(v=>v!=null).sort((x,y)=>x-y),n=s.length;return n?(s[(n-1)>>1]+s[n>>1])/2:null;};
 function etfDraw(){
   const el=document.getElementById('etf');if(!el)return;
-  if(!_etf.d){el.innerHTML=`<p class="etf-no">${_etf.st==='err'?'ETF 資料暫時讀不到。<button type="button" class="btn sm" onclick="etfLoad(1)">重新讀取</button>':'讀取中…'}</p>`;return;}
+  if(!_etf.d){el.innerHTML=_etf.st==='err'?failBox('ETF 資料暫時讀不到','伺服器這次沒有回應，不代表沒有資料。','etfLoad(1)'):'<p class="etf-no">讀取中…</p>';return;}
   if(!document.getElementById('etf-q'))el.innerHTML=`<section><div class="mp-hd"><h2>各類型的漲跌</h2><p id="etf-sm"></p></div><div id="etf-sw" role="group" aria-label="ETF 類型，選一類只看那一類"></div></section>
     <section><div class="mp-hd etf-h"><div><h2 id="etf-tt"></h2><p id="etf-m"></p></div><label class="etf-s"><span class="sr">排序</span><select id="etf-k" onchange="etfSort2(this.value)"></select></label><input id="etf-q" type="search" autocomplete="off" aria-label="搜尋 ETF" placeholder="代號、名稱或追蹤指數" oninput="etfSet('q',this.value)"></div><div id="etf-b"></div></section>`;
   document.getElementById('etf-q').value=_etf.q;etfSay();etfSwarm();etfList();

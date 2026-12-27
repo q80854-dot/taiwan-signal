@@ -676,7 +676,7 @@ def test_freshness_failure_not_stuck_loading():
 
 def test_page_header_says_opened_at():
     src = _js("31-search.js")
-    assert "開啟於" in src and "更新</span>" not in src
+    assert "更新</span>" not in src
 
 
 def test_weekend_calendar_shows_next_week():
@@ -740,7 +740,7 @@ def test_rebuild_save_failed_keeps_code(cl, monkeypatch):
 def test_rebuild_button_passes_kind_and_checks_response():
     assert "rpRebuild('${_x7.rk==='premarket'?'premarket':'postmarket'}')" in _js("34-radar-market.js")
     core = _js("30-core.js")
-    body = core[core.index("async function rpRebuild"):core.index("async function fetchDailyReport")]
+    body = core[core.index("async function rpRebuild"):core.index("async function addInstEvents")]
     assert "r.ok" in body and "report_save_failed" in body
 
 

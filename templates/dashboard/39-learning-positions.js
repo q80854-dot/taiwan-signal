@@ -497,15 +497,10 @@ function adRenderLearning(d){
   setHtml('lr-dims',d.dimensions.length?d.dimensions.map(dm=>`<div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>${dm.name}</span></div><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>分組</th><th>n</th><th>觸及停利率</th><th>停損率</th><th>平均 R</th><th></th></tr></thead><tbody>${dm.items.map(i=>`<tr style="${i.enough?'':'opacity:.55'}"><td><b style="color:var(--t1)">${escH(i.label||'')}</b></td><td>${i.n}</td><td><div style="display:flex;align-items:center;gap:6px;min-width:90px"><div style="flex:1;height:6px;background:var(--line2)"><i style="display:block;height:100%;width:${Math.min(100,i.win_rate)}%;background:var(--t1)"></i></div>${i.win_rate}%</div></td><td>${i.stop_rate}%</td><td>${f(i.avg_r)}</td><td style="white-space:nowrap;font-size:11px;color:var(--t3)">${i.enough?(i.level?((i.z>0?'顯著較佳':'顯著較差')+(i.level==='tent'?'（初步）':'')):''):'樣本不足'}</td></tr>`).join('')}</tbody></table></div></div>`).join(''):'<div class="panel card"><div class="panel-body"><div class="empty">已結算樣本還不夠分組。第一批候選要等到停損或停利觸及後才會出現，通常需要數個交易日。</div></div></div>');
 }
 async function fetchNewsWatch(){
-  const el=document.getElementById('news-watch');if(!el)return;
-  try{
-    const g=_sessGen,r=await fetch('/api/news/watch',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const d=await r.json();
-    if(g!==_sessGen)return;
-    if(!d.codes||!d.codes.length){el.innerHTML='<div class="empty">還沒有自選股。加入自選股後，這裡會顯示它們的最新公告。</div>';return;}
-    const _nd=n=>{const a=String(n.date||''),t=String(n.time||'');   /* 官方原始格式 1151202／142320 → 115/12/02 14:23 */
-      const dd=rocP(a),tt=/^\d{6}$/.test(t)?`${t.slice(0,2)}:${t.slice(2,4)}`:t;return (dd+' '+tt).trim();};
-    el.innerHTML=d.news.length?d.news.map(n=>`<button type="button" class="nw-it" onclick="goToInstrument('${jsA(escH(n.code||''))}')"><time title="${escH(_nd(n))}">${escH(newsMd(n.date))}</time><span><b>${escH(n.name||'')} <small>${escH(n.code||'')}</small>${n.negative?' <i class="o-tag alert">留意</i>':''}</b><em>${escH(n.subject||'')}</em></span></button>`).join(''):(d.source_ok===false?`<div class="empty">證交所重大訊息來源暫時無法讀取，無法確認追蹤的 ${d.codes.length} 檔今天是否有新公告；恢復後會自動更新。</div>`:`<div class="empty">追蹤的 ${d.codes.length} 檔標的今天都沒有新公告。</div>`);
-  }catch(e){el.innerHTML=failBox('自選股公告暫時讀不到','連線或伺服器這次沒有回應。','fetchNewsWatch()');}
+  const g=_sessGen;
+  try{const r=await fetch('/api/news/watch',{cache:'no-store'});if(!r.ok)throw 0;const d=await r.json();if(g!==_sessGen)return;_newsW={codes:d.codes||[],news:d.news||[],source_ok:d.source_ok};}
+  catch(e){if(g!==_sessGen)return;if(!_newsW||_newsW.err)_newsW={codes:[],news:[],err:true};}
+  renderMaterialNewsPage();
 }
 // ===== 今日戰報 =====
 function renderMast(d){
@@ -661,16 +656,10 @@ function updateEvBadge(){
 var _eventsOk=false;
 function evDedupe(a){const k=new Set();return a.filter(e=>{const x=(e.kind||'')+'|'+(e.title||'')+'|'+(e.body||'')+'|'+(e.ticker||'');if(k.has(x))return false;k.add(x);return true;});}
 async function loadEvents(){try{const g=_sessGen,r=await fetch('/api/events',{cache:'no-store'});if(!r.ok)return;const d=await r.json();if(g!==_sessGen)return;_events=evDedupe(d.events||[]);_eventsOk=true;updateEvBadge();}catch(e){}}
-async function fetchEvents(){
-  const g=_sessGen;await loadEvents();if(g!==_sessGen)return;
-  const seen=evLastSeen();
-  const el=document.getElementById('events-body');
-  el.innerHTML=_events.length?_events.map(e=>`<div class="ev ${e.ts>seen?'new':''}"><div class="tt">${escH(e.title||'')}</div>${e.body?`<div class="bd">${escH(e.body).replace(/追高風險 (low|mid|high)/g,(m,k)=>'追高風險 '+({low:'低',mid:'中',high:'高'})[k])}</div>`:''}<div class="tm">${toTaipeiStr(e.ts)||''}${e.ticker?`　<a href="#" onclick="goToInstrument('${jsA(e.ticker)}');return false" style="color:var(--accent)">看個股</a>`:''}</div></div>`).join(''):'<div class="empty"><div class="empty-label">通知</div>還沒有通知，下次掃描出訊號後會出現在這裡</div>';
-}
 function markEventsRead(){
   const t=_events.length?_events[0].ts:new Date().toISOString();
   try{localStorage.setItem('dashEvSeen',t);}catch(e){}
-  updateEvBadge();fetchEvents();
+  updateEvBadge();ev9Draw();
 }
 loadEvents();setInterval(()=>{if(!document.hidden)loadEvents();},60000);
 /* 2026-12-07 隱私方案 B：持倉只給站主——等角色確認是站主才請求，會員不打必然 403 的請求（最多等 10 秒） */

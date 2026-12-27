@@ -66,7 +66,7 @@ html:not([data-theme=dark]) body,html:not([data-theme=dark]) .content,html:not([
 body{font-family:'IBM Plex Sans','Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif!important;-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1}
 .ic{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:block}
 /* 標題與數字：去掉襯線字，改為交易平台常見的無襯線＋等寬數字 */
-.sec-label .tx,.panel-title,.ledger>header h3,.top-l,#page-title,.sig-name,.empty,.kpi-val,.hero-val,.ticker-val,.tv,.pos-r,.mast .dt b,.seal b,.seal i{font-family:var(--serif)!important;letter-spacing:0!important}
+.sec-label .tx,.panel-title,.ledger>header h3,.top-l,#page-title,.sig-name,.kpi-val,.hero-val,.ticker-val,.tv,.pos-r,.mast .dt b,.seal b,.seal i{font-family:var(--serif)!important;letter-spacing:0!important}
 .sec-label .tx{font-weight:600!important;font-size:15px!important}
 .panel-title{font-weight:600!important;font-size:14px!important}
 .kpi-val,.ticker-val,.hero-val,.tv,.pos-r{font-weight:500!important;font-variant-numeric:tabular-nums}
@@ -155,8 +155,6 @@ body{font-family:'IBM Plex Sans','Noto Sans TC','PingFang TC','Microsoft JhengHe
 .sfoot .sfr{color:#dbe3f0;font-size:12.5px}
 #breadth-row{grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:0!important}
 #inst-result .hero-row>.kpi{padding:14px 18px!important}
-#page-freshness .tbl th:first-child,#page-freshness .tbl td:first-child{padding-left:18px!important}
-@media(max-width:640px){#page-freshness .fr-x{display:none}#page-freshness .tbl{width:100%}#page-freshness .tbl td:first-child{white-space:normal!important}#page-freshness .tbl td,#page-freshness .tbl th{padding:10px 8px!important;font-size:13px}}
 #breadth-row>.kpi{padding:16px 20px!important;border-left:1px solid var(--line)!important}
 #breadth-row>.kpi:first-child{border-left:0!important}
 .content select,.content input[type=text],.content input:not([type]),.content input[type=number]{border-radius:6px!important;border:1px solid var(--line2)!important;background-color:var(--s1)!important;color:var(--t1)!important;min-height:34px}
@@ -224,10 +222,6 @@ html.force-mobile .nav{height:44px;font-size:15px!important}
 .phd-crumb{font-size:12px;color:var(--t3);letter-spacing:.04em;margin-bottom:4px}
 .phd h1{margin:0;font-size:22px;font-weight:600;color:var(--t1);letter-spacing:0}
 .phd p{margin:6px 0 0;font-size:13.5px;color:var(--t2)}
-.phd-ts{font-size:12px;color:var(--t3);font-variant-numeric:tabular-nums;white-space:nowrap}
-.empty{display:flex;flex-direction:column;align-items:center;gap:6px;padding:44px 20px!important;color:var(--t3);font-size:13.5px;line-height:1.7}
-.empty::before{content:"";width:44px;height:44px;border-radius:12px;margin-bottom:6px;background:var(--s2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 3v18h18'/%3E%3Cpath d='M7 15l4-4 3 3 5-6'/%3E%3C/svg%3E") center/22px no-repeat;border:1px solid var(--line)}
-.empty-label{font-size:14px!important;font-weight:600!important;color:var(--t1)!important;letter-spacing:0!important;margin:0!important}
 .tbl thead th{position:sticky;top:0;z-index:1}
 .tbl tbody tr{transition:background .1s}
 .tbl tbody tr:hover{background:var(--s2)}
@@ -236,8 +230,7 @@ html.force-mobile .nav{height:44px;font-size:15px!important}
 .panel-head{display:flex;align-items:center;gap:8px}
 .panel-head .bar{display:none}
 .sec-label .bar{width:3px!important;height:16px!important;border-radius:2px;background:var(--accent)!important}
-@media(max-width:640px){.phd{padding:14px 14px 12px}.phd h1,.phd-crumb,.phd-r{display:none}.phd p{margin:0;font-size:12.5px}}
-html[data-theme=dark] .empty::before{background-color:var(--s2)}
+@media(max-width:640px){.phd{padding:14px 14px 12px}.phd h1,.phd-crumb{display:none}.phd p{margin:0;font-size:12.5px}}
 </style>
 <style id="skin-ios">
 /* 2026-10-09 iPhone Safari 修正（使用者實機截圖）：頁面被撐寬、頂部列被捲走、側邊欄被蓋、點擊殘留高亮、持倉尺標重疊 */

@@ -216,17 +216,26 @@ function renderMaterialNewsPreview(){
 }
 /* 官方日期是民國格式（1151224 或 115/12/24）→ 12/24；認不得就照原文 */
 const newsMd=d=>{const m=String(d||'').match(/^(?:\d{3,4})[\/-]?(\d{2})[\/-]?(\d{2})$/);return m?m[1]+'/'+m[2]:String(d||'—');};
+/* 公告清單：依日期分組（日期在左欄），每則一列。兩份來源的日期格式不同（民國 1151224、西元 2026-12-24），先轉成同一種 */
+const newsIso=d=>{const s=String(d||''),m=s.match(/^(1\d{2})[\/-]?(\d{2})[\/-]?(\d{2})$/);return m?`${+m[1]+1911}-${m[2]}-${m[3]}`:ovIso(s);};
+const newsHm=t=>{const m=String(t||'').match(/^(\d{1,2}):?(\d{2})(?::?\d{2})?$/);return m?m[1].padStart(2,'0')+':'+m[2]:'';};
+function newsRows(L){
+  const G=[],by={};L.forEach(n=>{const d=newsIso(n.date)||'';if(!by[d])G.push(by[d]={d,a:[]});by[d].a.push(n);});
+  G.sort((a,b)=>a.d<b.d?1:-1);
+  return G.map(g=>`<section class="rs-day"><h2>${g.d?`${+g.d.slice(5,7)}/${+g.d.slice(8)}<small>週${x7Wk(g.d)}</small>`:'—'}</h2><div>${g.a.map(n=>`<button type="button" class="nw-it" onclick="goToInstrument('${jsA(escH(n.code||''))}')"><b>${escH(n.name||'')} <small>${escH(n.code||'')}</small></b><em>${n.negative?'<i>留意</i>':''}${escH(n.subject||'')}</em><time>${escH(newsHm(n.time))}</time></button>`).join('')}</div></section>`).join('');
+}
+var _newsW=null;   /* 自選股公告（/api/news/watch）：null＝還沒讀到 */
 function renderMaterialNewsPage(){
-  const note=document.getElementById('news-source-note');
-  if(note)note.textContent='資料來源：證交所公開資料（上市公司重大訊息，只列近期公告）。上櫃公司的公告（櫃買中心）會出現在自選股頁，只列你清單裡的股票。'+
-    (_materialNewsOk===false?'　本次抓取失敗，以下可能非最新':_materialNewsOk===true?'　✓ 本次抓取正常':'');
-  const box=document.getElementById('news-list');if(!box)return;
-  const mine=new Set((getWatchlist()||[]).map(w=>String(w.code||w.ticker||'').split('.')[0])),f=window._newsF==='mine'?'mine':'all';
-  const rows=f==='mine'?_materialNews.filter(n=>mine.has(String(n.code))):_materialNews;
-  setHtml('news-filter',[['all','全部',_materialNews.length],['mine','我的自選',_materialNews.filter(n=>mine.has(String(n.code))).length]].map(([k,l,c])=>`<button type="button" class="tab${f===k?' on':''}" aria-pressed="${f===k}" onclick="_newsF='${k}';renderMaterialNewsPage()">${l} ${c}</button>`).join(''));
-  if(!_materialNews.length&&_materialNewsOk!==true){box.innerHTML=_materialNewsOk===false?failBox('重大訊息暫時讀不到','來源這次沒有回應，不代表沒有公告。','fetchMaterialNews()'):'<div class="empty">載入中…</div>';return;}
-  if(!rows.length){box.innerHTML=`<div class="empty">${f==='mine'?'自選股近期沒有命中風險關鍵字的公告':'目前沒有命中風險關鍵字的公告'}</div>`;return;}
-  box.innerHTML=rows.map(n=>`<button type="button" class="nw-it" onclick="goToInstrument('${jsA(escH(n.code||''))}')"><time>${escH(newsMd(n.date))}</time><span><b>${escH(n.name||'')} <small>${escH(n.code||'')}</small></b><em>${escH(n.subject||'')}</em></span></button>`).join('');
+  const box=document.getElementById('news-list'),wb=document.getElementById('news-watch');if(!box||!wb)return;
+  const W=_newsW,codes=new Set([...(getWatchlist()||[]).map(w=>String(w.code||w.ticker||'').split('.')[0]),...((W&&W.codes)||[])]),k=n=>n.code+'|'+newsIso(n.date)+'|'+n.subject,hit=_materialNews.filter(n=>codes.has(String(n.code))),hk=new Set(hit.map(k)),
+    seen=new Set(),mine=[...((W&&W.news)||[]).map(n=>hk.has(k(n))?{...n,negative:true}:n),...hit.map(n=>({...n,negative:true}))].filter(n=>!seen.has(k(n))&&seen.add(k(n))),f=window._newsF||(mine.length?'mine':'all');
+  setHtml('news-filter',[['mine','我的自選',W||hit.length?mine.length:''],['all','全市場風險公告',_materialNewsOk==null?'':_materialNews.length]].map(([x,l,c])=>`<button type="button" class="tab${f===x?' on':''}" aria-pressed="${f===x}" onclick="_newsF='${x}';renderMaterialNewsPage()">${l} ${c}</button>`).join(''));
+  wb.hidden=f!=='mine';box.hidden=f==='mine';
+  wb.innerHTML=mine.length?(W&&W.err?'<div class="x6-fail" role="status"><b>自選股公告這次沒有讀到</b><span>下面只有帶風險用語的公告，可能不完整。</span><button type="button" class="btn sm" onclick="fetchNewsWatch()">重新讀取</button></div>':'')+newsRows(mine):!W?'<div class="empty">載入中…</div>':W.err?failBox('自選股公告暫時讀不到','連線或伺服器這次沒有回應。','fetchNewsWatch()'):!codes.size?v5Empty('還沒有自選股','加入自選股後，這裡會列出它們的最新公告。'):W.source_ok===false?failBox('公告來源暫時讀不到',`無法確認追蹤的 ${codes.size} 檔今天有沒有新公告，恢復後會自動更新。`,'fetchNewsWatch()'):v5Empty('目前沒有新公告',`追蹤的 ${codes.size} 檔都沒有新公告。`);
+  box.innerHTML=_materialNews.length?newsRows(_materialNews):_materialNewsOk===false?failBox('重大訊息暫時讀不到','來源這次沒有回應，不代表沒有公告。','fetchMaterialNews()'):_materialNewsOk===true?v5Empty('目前沒有風險公告','近期的上市公司重大訊息都沒有出現列管的風險用語。'):'<div class="empty">載入中…</div>';
+  const ds=[...mine,..._materialNews].map(n=>newsIso(n.date)).filter(Boolean).sort(),d=ds[ds.length-1];
+  pgSay('news',d?`最新公告 ${ovWd(d)}${[W&&!W.err?`你的自選股 <b>${mine.length}</b> 則`:'',_materialNewsOk==null?'':`全市場帶風險用語的 <b>${_materialNews.length}</b> 則`].filter(Boolean).map((x,i)=>(i?'，':'：')+x).join('')}。`:'');
+  setEl('news-source-note','「留意」是標題出現風險用語的公告，例如下市、重大虧損、起訴。全市場風險公告只涵蓋上市公司（證交所公開資料）；自選股另含上櫃公司（櫃買中心）。每 10 到 15 分鐘更新。'+(_materialNewsOk===false?'本次抓取失敗，以下可能不是最新。':''));
 }
 
 let _btTicker=null;

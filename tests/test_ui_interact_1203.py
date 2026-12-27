@@ -112,14 +112,14 @@ def test_notification_counts_share_one_source():
     assert "if(!_eventsOk)await loadEvents();" in HTML
     assert "_events=evDedupe(d.events||[]);_eventsOk=true;" in HTML
     assert "則未讀通知`,'events']" in HTML
-    assert "已設定的提醒（${al.length}）" in HTML and "await this.refresh(true)" in HTML
+    assert "已設定的到價提醒<span" in HTML and "await this.refresh(true)" in HTML
 
 
 def test_performance_numbers_consistent_for_members():
     assert "function x9Sgn(t)" in HTML and "win:t=>x9Sgn(t)>0,loss:t=>x9Sgn(t)<0" in HTML
     assert "筆出場 · 勝 ${rw} 敗" not in HTML
-    assert "v5F((w.total||0)+(w.pending||0),0),`已結案 ${w.total||0} · 追蹤中 ${w.pending||0}`" in HTML
-    assert "不具統計代表性" in HTML and "ks+smp+eqC" in HTML
+    assert "v5F(n+(w.pending||0),0),`已結案 ${n}，追蹤中 ${w.pending||0}`" in HTML
+    assert "不具統計代表性" in HTML and "bar+ks+smp+sl" in HTML
     assert "e0=(((pf.equity_curve||[]).find(" in HTML
     assert "'最新 8 筆'" not in HTML
 
@@ -195,7 +195,7 @@ def test_index_prev_close_cross_wired_is_dropped(monkeypatch):
 
 
 def test_roc_periods_shown_as_western_year():
-    assert "function rocP(v)" in HTML and "const dd=rocP(a)," in HTML
+    assert "function rocP(v)" in HTML and "const newsIso=" in HTML
     assert HTML.count("<td>${v5E(rocP(r.period))}</td>") == 2
     import re, subprocess, json
     fn = re.search(r"function rocP\(v\)\{[\s\S]*?return s;\}", HTML).group(0)
@@ -213,10 +213,10 @@ def test_alert_dialog_plain_wording_and_checks():
     assert 'placeholder="例如 1050"' not in HTML and "_r(_p*1.05)" in HTML
     assert "上漲提醒價要高於下跌提醒價" in HTML and "上漲提醒價要高於目前股價" in HTML
     assert "請至少輸入目標價或停損價" not in HTML
-    # 同一功能只叫「到價提醒」；頂端入口是鬧鐘圖示，說明不再指向 🔔「我的提醒」
+    # 同一功能只叫「到價提醒」；說明指向右上角的通知，不再寫 🔔「我的提醒」
     for old in ("設價格提醒", ">價格提醒<", "🔔 提醒", "「<b>我的提醒</b>」", "我的到價提醒（"):
         assert old not in HTML, old
-    assert 'aria-label="到價提醒"' in HTML and "鬧鐘圖示「到價提醒」" in HTML
+    assert 'aria-label="到價提醒"' in HTML and "右上角的通知會提醒你" in HTML
 
 
 def test_report_empty_state_names_day_and_offers_latest():

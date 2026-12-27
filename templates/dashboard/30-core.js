@@ -31,7 +31,7 @@
 /* 2026-12-03 資安稽核：行內 onclick 只放代號字元（防字串跳脫）；外部連結只接受 http/https */
 const jsA=v=>String(v==null?'':v).replace(/[^0-9A-Za-z._\-]/g,'');
 const safeU=u=>/^https?:\/\//i.test(String(u||'').trim())?String(u).trim():'#';
-let _state=null,_signals=[],_eqChart=null;
+let _state=null,_signals=[];
 // 2026-10-08 安全性：safe() 會被插進 innerHTML，外部資料（公告標題、股名、來源說明）一律做 HTML 跳脫，避免 XSS
 const escH=v=>String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const _unescH=v=>String(v).replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&');
@@ -206,16 +206,6 @@ async function fetchRisk(){
     const fl=n=>`<tr><td colspan="${n}" style="text-align:center;padding:20px;color:var(--t3)">持倉資料暫時讀不到</td></tr>`;
     document.getElementById('risk-sec').innerHTML=fl(5);document.getElementById('risk-pos').innerHTML=fl(7);}
 }
-// ★ 2026-10-16：每日詳細市場報告（盤前／盤後，含美股／原油／匯率／利率＋AI 分析）
-window._rpKind=window._rpKind||'postmarket';
-function rpTab(kind){
-  window._rpKind=kind;
-  document.getElementById('rp-tab-premarket').classList.toggle('on',kind==='premarket');
-  document.getElementById('rp-tab-postmarket').classList.toggle('on',kind==='postmarket');
-  const lg=document.getElementById('rp-legacy'); if(lg)lg.hidden=(kind!=='postmarket');
-  fetchDailyReport(kind);
-  if(kind==='postmarket')fetchReport();
-}
 /* 12/06 Codex 審查：新版報告頁的按鈕要重建「目前這一區」的場次（傳入 kind），並依回應告知成功或失敗 */
 /* 12/20 UI 稽核：重建會呼叫 AI，連點會送出多個重建請求 → 產生中再按只提示 */
 async function rpRebuild(kind){
@@ -223,59 +213,13 @@ async function rpRebuild(kind){
   window._rpBusy=1;try{await rpRebuild0(kind);}finally{window._rpBusy=0;}
 }
 async function rpRebuild0(kind){
-  kind=kind||window._rpKind;
-  const d=document.getElementById('rp-detail');if(d)d.innerHTML='<div class="empty">重新產生中，請稍候…</div>';
+  kind=kind==='premarket'?kind:'postmarket';if(typeof toast==='function')toast('重新產生中，請稍候');
   let ok=false,code='';
   try{const r=await fetch('/api/report/'+kind+'/rebuild',{method:'POST',headers:TS_H});ok=r.ok;if(!ok){try{code=((await r.json())||{}).code||'';}catch(e){}}}catch(e){}
   const kn=kind==='premarket'?'盤前':'盤後';
   if(typeof toast==='function')toast(ok?`${kn}報告已重新產生`:code==='report_save_failed'?`${kn}報告已產生但存檔失敗，畫面仍是舊版，請稍後再試`:`${kn}報告重新產生失敗，請稍後再試`);
-  if((window._rpKind||'postmarket')===kind){fetchDailyReport(kind);if(kind==='postmarket')fetchReport();}   /* 等待期間已切到另一場次就不覆蓋 */
-  if(typeof r7Load==='function'&&typeof _x7!=='undefined'&&_x7.rk===kind){if(ok)_x7.rd=null;try{r7Load();}catch(e){}}   /* 重建產生的是今天的報告：回到最新一份 */
-}
-async function fetchDailyReport(kind){
-  const esc=x=>escH(x==null?'':x);  /* 2026-11-28 資安稽核：完整 HTML 實體轉義 */
-  const box=document.getElementById('rp-detail');if(!box)return;
-  const seq=window._rpSeq=(window._rpSeq||0)+1;   /* 快速切換盤前／盤後時，只採用最後一次請求的結果 */
-  let d;try{d=await fetch('/api/report/'+kind,{cache:'no-store'}).then(r=>r.json().catch(()=>null).then(j=>(j&&typeof j==='object')?((!r.ok&&!j.error)?Object.assign({},j,{error:'http_'+r.status}):j):{error:'bad_response_'+r.status}));}catch(e){if(seq===window._rpSeq)box.innerHTML='<div class="empty">報告載入失敗</div>';return;}
-  if(seq!==window._rpSeq)return;
-  if(!d||!d.ok||!d.report){box.innerHTML='<div class="empty">'+esc((d&&d.msg)||(d&&d.error?'報告讀取失敗，請稍後再試':'報告尚未產生'))+'</div>';return;}   /* UI5 審查 12/06：503 不說成「尚未產生」 */
-  const r=d.report,f=r.facts||{},kindZh=kind==='premarket'?'盤前':'盤後';
-  // 數據卡：每個 section 一塊，紅漲綠跌（台股慣例）
-  const col=c=>c==null?'var(--t3)':(c>=0?'var(--up)':'var(--down)');
-  const card=(sec)=>`<div class="panel card" style="margin-bottom:10px"><div class="panel-head"><div class="bar"></div><span class="panel-title">${esc(sec.title)}</span></div>
-    <div class="panel-body"><div class="rp-grid">${(sec.items||[]).map(it=>`<div class="rp-stat"><div class="rp-k">${esc(it.label)}</div><div class="rp-v${it.value==='暫無'?' rp-na':''}">${esc(it.value)}</div>${it.chg?`<div class="rp-c" style="color:${col(it.raw_chg)}">${esc(it.chg)}</div>`:'<div class="rp-c"></div>'}</div>`).join('')}</div></div></div>`;
-  const cards=(f.sections||[]).map(card).join('');
-  // 分析敘述：把【標題】轉成小標、導言強調，其餘為段落（_rpNarrHtml 全程 escape，避免注入）
-  const narr=_rpNarrHtml(r.narrative);
-  const srcBadge=r.narrative_source==='ai'
-    ?`<span class="rp-badge rp-ai">AI 分析${r.model?'（'+esc(r.model)+'）':''}</span>`
-    :`<span class="rp-badge rp-rule">規則式摘要</span>`;
-  const miss=(r.missing&&r.missing.length)?`<div class="note-box" style="margin:10px 0">本次無法取得（已標暫無、未以舊值充數）：${r.missing.map(esc).join('、')}</div>`:'';
-  box.innerHTML=`<div class="mast" style="grid-template-columns:1fr"><div class="say"><b>${esc(r.date)} ${kindZh}市場報告</b>
-      <small>產生時間 ${esc(r.generated_at)}（台北）　${srcBadge}</small></div></div>
-    <div class="rp-narr">${narr||'<p class="empty">暫無分析內容</p>'}</div>
-    ${miss}
-    <div class="sec-label"><div class="bar"></div><div class="tx">市場數據（來源：${r.member_view?'證交所、櫃買中心':'官方／yfinance'}，延遲資料）</div></div>
-    ${cards}`;
-}
-async function fetchReport(){
-  const esc=x=>escH(x==null?'':x);  /* 2026-11-28 資安稽核：完整 HTML 實體轉義 */
-  try{
-    const [st,br,sc,ps]=await Promise.all([fetch('/api/state').then(r=>r.json()),fetch('/api/market/breadth').then(r=>r.json()).catch(()=>({})),fetch('/api/market/sectors').then(r=>r.json()).catch(()=>({})),(document.documentElement.classList.contains('is-owner')?fetch('/api/positions').then(r=>r.json()).catch(()=>({})):Promise.resolve({}))]);
-    const mo=st.market_overview||{},fn=(mo.foreign&&typeof mo.foreign.net_buy_twd==='number'&&isFinite(mo.foreign.net_buy_twd))?mo.foreign.net_buy_twd:null,sigs=st.active_signals||[],open=ps.open||[];
-    const adv=br.advancers,dec=br.decliners;
-    const kpi=document.getElementById('rp-kpi');if(kpi)kpi.innerHTML=[
-      ['市場情緒',esc(st.sentiment_score),esc(st.sentiment_zh)+((mo.sentiment_missing||[]).length?'（缺 '+esc(mo.sentiment_missing.join('、'))+'，分數不計算）':'')],['外資買賣超',fn==null?'—':(fn>=0?'+':'−')+Math.abs(fn/1e8).toFixed(0)+' 億','外資及陸資（不含自營）'],
-      ['上漲／下跌家數',adv!=null?adv+' / '+dec:'—',br.date?('官方 '+esc(br.date)):''],['漲停／跌停',br.limit_up!=null?br.limit_up+' / '+br.limit_down:'—','']
-    ].map(k=>`<div class="kpi"><div class="kpi-label">${k[0]}</div><div class="kpi-val">${k[1]}</div><div class="kpi-sub">${k[2]}</div></div>`).join('');
-    const secs=(sc.sectors||[]).filter(x=>x.n>=8&&x.sector!=='其他'),row=x=>`<div class="kv"><span>${esc(x.sector)}（${x.n}）</span><span style="color:${x.avg_change_pct>=0?'var(--up)':'var(--down)'}">${x.avg_change_pct>=0?'+':''}${x.avg_change_pct}%</span></div>`;
-    const rt=document.getElementById('rp-top');if(rt)rt.innerHTML=secs.slice(0,5).map(row).join('')||'<div class="empty">無資料</div>';
-    const rb=document.getElementById('rp-bot');if(rb)rb.innerHTML=secs.slice(-5).reverse().map(row).join('')||'<div class="empty">無資料</div>';
-    const rsig=document.getElementById('rp-sig');if(rsig&&!document.documentElement.classList.contains('is-owner'))rsig.innerHTML='';   /* 方案 B：今日訊號與持倉只給站主 */
-    if(rsig&&document.documentElement.classList.contains('is-owner'))rsig.innerHTML=(sigs.length?'<div style="margin-bottom:10px"><b>今日訊號</b></div>'+sigs.map(s=>`<div class="kv"><span>${esc(s.code||'')} ${esc(s.name||'')}　${s.direction==='sell'?'做空':'做多'}</span><span>評分 ${esc(s.score)}　進場 ${esc(s.entry_price||s.entry||'')}</span></div>`).join(''):'<div style="color:var(--t3)">今日沒有新訊號</div>')+
-      (open.length?'<div style="margin:16px 0 10px"><b>持倉</b></div>'+open.map(p=>`<div class="kv"><span>${esc(p.code)} ${esc(p.name)}</span><span style="color:${(p.r_now||0)>=0?'var(--up)':'var(--down)'}">${p.r_now==null?'—':(p.r_now>=0?'+':'')+p.r_now.toFixed(2)+'R'}</span></div>`).join(''):'');
-    const note=document.getElementById('rp-note');if(note)note.textContent='本報告由系統根據公開資料自動彙整，僅供研究參考，不構成投資建議。官方統計常晚一天公布，日期以卡片標示為準。';
-  }catch(e){}
+  if(_x7.rk===kind){   /* 等待期間已切到另一場次就不覆蓋 */
+    if(ok)_x7.rd=null;try{r7Load();}catch(e){}}   /* 重建產生的是今天的報告：回到最新一份 */
 }
 async function addInstEvents(code){
   try{

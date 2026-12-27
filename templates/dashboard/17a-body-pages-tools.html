@@ -41,13 +41,7 @@
     </div>
   </div>
   <!-- Events -->
-  <div class="page" id="page-events">
-    <div class="pad">
-    <div class="x6" id="ev9"><div class="r-g" id="ev9-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div></div></div>
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:10px"><div class="note-box" style="flex:1">通知會留在這裡，換裝置或系統重啟也不會消失。</div><button class="btn" onclick="markEventsRead()">全部標為已讀</button></div>
-    <div class="tl" id="events-body"><div class="empty">載入中…</div></div>
-    </div>
-  </div>
+  <div class="page rs" id="page-events"><div class="pad"><div id="ev9-body" aria-live="polite"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div></div>
 
   <!-- Watchlist -->
   <div class="page" id="page-watchlist">
@@ -82,29 +76,7 @@
   </div>
 
   <!-- Performance -->
-  <div class="page" id="page-perf">
-    <div class="pad">
-    <div class="x6" id="p9"><div class="r-g" id="p9-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div></div></div>
-    <div class="hero-row" style="grid-template-columns:repeat(5,1fr);margin-bottom:2px">
-      <div class="kpi" style="border-left:none"><div class="kpi-label">總交易</div><div class="kpi-val" id="p-total">—</div></div>
-      <div class="kpi"><div class="kpi-label">勝率</div><div class="kpi-val" id="p-wr">—%</div><div class="kpi-sub" id="p-wr-sub">—</div></div>
-      <div class="kpi"><div class="kpi-label">總損益</div><div class="kpi-val" id="p-pnl">—</div><div class="kpi-sub">TWD</div></div>
-      <div class="kpi"><div class="kpi-label">最大回撤</div><div class="kpi-val" id="p-dd">—%</div></div>
-      <div class="kpi" title="逐筆夏普：每筆已平倉損益÷當時帳戶資金的平均÷標準差，未年化、未扣除無風險利率；少於 10 筆不計算"><div class="kpi-label">夏普值</div><div class="kpi-val" id="p-sharpe">—</div><div class="kpi-sub">逐筆・未年化・未扣無風險利率</div></div>
-    </div>
-    <div class="sec-label" style="margin-top:24px"><div class="bar"></div><div class="tx">績效明細</div></div>
-    <div class="grid2">
-      <div class="panel"><div class="panel-head"><div class="bar"></div><span class="panel-title">資金曲線</span></div><div class="panel-body"><div style="position:relative;height:300px"><canvas id="equity-chart"></canvas></div></div></div>
-      <div class="panel"><div class="panel-head"><div class="bar"></div><span class="panel-title">近期交易</span></div>
-        <div id="recent-trades-note" style="font-size:10.5px;color:var(--t3);padding:0 12px"></div>
-        <div style="overflow-x:auto"><table class="tbl">
-          <thead><tr><th>股票</th><th>方向</th><th>進場</th><th>結果</th><th>損益</th></tr></thead>
-          <tbody id="recent-trades"></tbody>
-        </table></div>
-      </div>
-    </div>
-    </div>
-  </div>
+  <div class="page rs" id="page-perf"><div class="pad"><div id="p9-body"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div></div>
 
   <!-- Market -->
   <div class="page" id="page-market">
@@ -118,10 +90,8 @@
   </div>
 
   <!-- Material News -->
-  <div class="page" id="page-feedback"><div class="pad">
-    <div class="ab9-hero o-card"><div><h2>看到問題，直接告訴我們</h2><p>畫面錯誤、數字和官方不一致、想要的新功能都可以回報；送出後可在右側追蹤處理進度。</p></div><div class="ab9-lk"><button type="button" onclick="go('freshness')">先看資料狀態<span>→</span></button><button type="button" onclick="go('guide')">使用說明<span>→</span></button></div></div>
-    <div class="fb-grid">
-      <div class="panel card"><div class="panel-head"><span class="panel-title">回報問題或建議</span></div><div class="panel-body">
+  <div class="page rs" id="page-feedback"><div class="pad fb-g">
+    <section><h2 class="rs-h">回報問題或建議</h2>
         <form id="fb-form" onsubmit="fbSubmit(event)">
           <div class="fb-cats" role="radiogroup" aria-label="回報類別">
             <label><input type="radio" name="fbcat" value="bug" checked><span>錯誤回報</span><small>畫面壞掉、按鈕沒反應</small></label>
@@ -130,37 +100,31 @@
             <label><input type="radio" name="fbcat" value="other"><span>其他</span><small>任何想告訴我們的事</small></label>
           </div>
           <label class="fb-lab" for="fb-msg">詳細說明</label>
-          <textarea id="fb-msg" maxlength="2000" rows="6" placeholder="例如：在「持倉追蹤」頁，千興（2025）的進場價顯示 13.90，但訊號通知是 13.80。&#10;如果是資料問題，請附上股票代號與日期。"></textarea>
-          <div class="fb-foot"><span class="mut" id="fb-cnt">0 / 2000</span><span class="mut">送出時會一併附上：目前頁面、瀏覽器、螢幕尺寸（不含其他個人資料）</span></div>
-          <div class="fb-act"><button class="btn primary" type="submit" id="fb-btn">送出回報</button><span id="fb-msg-st" class="mut"></span></div>
-        </form>
-      </div></div>
-      <div class="panel card"><div class="panel-head"><span class="panel-title">我的回報</span></div><div class="panel-body" id="fb-mine" style="padding:0"><div class="empty">載入中…</div></div></div>
-    </div>
+          <textarea id="fb-msg" maxlength="2000" rows="7" placeholder="哪一頁、哪個數字、你預期看到什麼。&#10;如果是資料問題，請附上股票代號與日期。"></textarea>
+          <p class="rs-no"><span id="fb-cnt">0 / 2000</span>　送出時會一併附上目前頁面、瀏覽器與螢幕尺寸，不含其他個人資料。</p>
+          <div class="fb-act"><button class="btn primary" type="submit" id="fb-btn">送出回報</button><span id="fb-msg-st" role="status"></span></div>
+        </form></section>
+    <section><h2 class="rs-h">我的回報</h2><div id="fb-mine"><div class="empty">載入中…</div></div></section>
   </div></div>
   <div class="page" id="page-fbadmin"><div class="pad">
     <div class="fb-tabs" id="fb-adm-tabs"></div>
     <div class="panel card"><div class="panel-body" id="fb-adm" style="padding:0"><div class="empty">載入中…</div></div></div>
   </div></div>
-  <div class="page" id="page-freshness"><div class="pad">
-    <div class="x6" id="fr9"><div class="r-g" id="fr9-body"></div></div>
-    <div class="sec-label" style="margin-top:0"><div class="bar"></div><div class="tx">各項資料目前的日期</div></div>
-    <div class="panel card"><div class="x-sc"><table class="tbl"><thead><tr><th>資料</th><th>目前日期</th><th>應有日期</th><th>狀態</th><th class="fr-x">來源</th><th class="fr-x">官方約</th></tr></thead><tbody id="fr-tbody"><tr><td colspan="6" style="text-align:center;padding:20px;color:var(--t3)">載入中…</td></tr></tbody></table></div></div>
-    <div id="fr-note" style="font-size:12px;color:var(--t3);margin-top:10px;line-height:1.7"></div>
+  <div class="page rs" id="page-freshness"><div class="pad">
+    <div class="x-sc"><table class="fr-t"><thead><tr><th>資料</th><th>資料日期</th><th>狀態</th><th class="ax"><span class="fr-ax" id="fr-ax"></span><span class="sr-only">官方公布時間</span></th><th class="src">來源</th></tr></thead><tbody id="fr-tbody"><tr><td colspan="5">載入中…</td></tr></tbody></table></div>
+    <div id="fr-note"></div>
     <div id="sh-wrap" hidden>
-    <div class="sec-label"><div class="bar"></div><div class="tx">資料來源連線檢測</div><div class="lnk" onclick="pollFreshness(true)">重新整理</div></div>
-    <div class="panel card"><div class="x-sc"><table class="tbl"><thead><tr><th>來源</th><th>狀態</th><th>近期成功率</th><th>延遲 (中位/最近)</th><th class="fr-x">最後成功</th><th class="fr-x">備註</th></tr></thead><tbody id="sh-tbody"><tr><td colspan="6" style="text-align:center;padding:20px;color:var(--t3)">載入中…</td></tr></tbody></table></div></div>
-    <div id="sh-note" style="font-size:12px;color:var(--t3);margin-top:10px;line-height:1.7">「連線檢測」看的是每個外部來源最近幾次請求「連不連得上、多快、成功率」；上面的「資料日期」看的是「抓到的是哪一天」。兩者互補：日期落後可能只是官方還沒公布，連線異常才是來源本身出問題。統計自本次服務啟動後累積，只保留每個來源最近 40 次請求。</div></div>
+    <h2 class="rs-h">資料來源連線檢測 <button type="button" class="rs-lk" onclick="pollFreshness(true)">重新整理</button></h2>
+    <div class="x-sc"><table class="tbl"><thead><tr><th>來源</th><th>狀態</th><th>近期成功率</th><th>延遲（中位／最近）</th><th class="fr-x">最後成功</th><th class="fr-x">備註</th></tr></thead><tbody id="sh-tbody"><tr><td colspan="6">載入中…</td></tr></tbody></table></div>
+    <p class="rs-no" id="sh-note">這裡看每個外部來源最近幾次請求連不連得上、多快、成功率；上面看抓到的是哪一天。日期落後可能只是官方還沒公布，連線異常才是來源本身出問題。統計自本次服務啟動後累積，只保留每個來源最近 40 次請求。</p></div>
   </div></div>
-  <div class="page" id="page-news">
-    <div class="pad">
-    <div class="note-box" style="border-left-color:var(--alert);margin-bottom:16px" id="news-source-note">資料來源：TWSE OpenAPI（上市公司重大訊息公告）· 載入中…</div>
-    <div class="panel card" style="margin-bottom:14px"><div class="panel-head"><div class="bar"></div><span class="panel-title">我的標的公告（你的自選股<span class="own-only">＋目前有效的訊號</span>，每 15 分鐘更新）</span></div><div class="panel-body" id="news-watch"><div class="empty">載入中…</div></div></div>
-    <div class="panel card"><div class="panel-head"><div class="bar" style="background:var(--alert)"></div><span class="panel-title">重大訊息公告（風險關鍵字命中）</span></div>
-      <div class="panel-body"><div class="o-tabs" id="news-filter" role="group" aria-label="篩選公告"></div><div id="news-list"><div class="empty">載入中…</div></div></div>
-    </div>
-    </div>
-  </div>
+
+  <div class="page rs" id="page-news"><div class="pad">
+    <div class="rs-bar"><div class="o-tabs" id="news-filter" role="group" aria-label="公告範圍"></div></div>
+    <div id="news-watch" aria-live="polite"><div class="empty">載入中…</div></div>
+    <div id="news-list" hidden></div>
+    <p class="rs-no" id="news-source-note"></p>
+  </div></div>
 
   <!-- Health -->
   <div class="page" id="page-health">
