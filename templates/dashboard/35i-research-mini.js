@@ -57,9 +57,9 @@ function rmPick(h,i){const o=h._o,sv=h.querySelector('svg');if(!o||!sv)return;co
   sv.querySelector('.rm-d').innerHTML=n==null?'':h._dot.map(f=>f(n)).join('');}
 const rmKey=(c,t,line)=>`<span class="rm-k"><i${line?' class="l"':''} style="background:${c}"></i>${t}</span>`;
 /* 位置條：q=[最低,25%,中位,75%,95%,最高]，軸到 95% 為止（極端值會把其他人擠成一團），超出的放在邊界並標「>」 */
-function rmStrip(q,cur,f){if(!Array.isArray(q)||q.length<6||q.some(v=>v5Num(v)==null)||!(q[4]>q[0]))return '';
+function rmStrip(q,cur,f){if(!Array.isArray(q)||q.length<6||[0,2,4,5].some(k=>v5Num(q[k])==null)||!(q[4]>q[0]))return '';
   const P=v=>Math.max(0,Math.min(100,(v-q[0])/(q[4]-q[0])*100)),c=v5Num(cur),ov=c!=null&&c>q[4],x=c==null?null:P(c);
-  return `<div class="rm-st" role="img" aria-label="${v5E(`同業最低 ${f(q[0])}、中位 ${f(q[2])}、第 95 百分位 ${f(q[4])}${c==null?'':`；本檔 ${f(c)}`}`)}"><div class="rm-sb"><i style="left:${P(q[1]).toFixed(1)}%;width:${(P(q[3])-P(q[1])).toFixed(1)}%"></i><u style="left:${P(q[2]).toFixed(1)}%"></u>${x==null?'':`<b style="left:${x.toFixed(1)}%"></b><em style="${x>70?`right:${(100-x).toFixed(1)}%`:x<30?`left:${x.toFixed(1)}%`:`left:${x.toFixed(1)}%;transform:translateX(-50%)`}">${ov?'&gt; ':''}本檔 ${f(c)}</em>`}</div>
+  return `<div class="rm-st" role="img" aria-label="${v5E(`同業最低 ${f(q[0])}、中位 ${f(q[2])}、第 95 百分位 ${f(q[4])}${c==null?'':`；本檔 ${f(c)}`}`)}"><div class="rm-sb">${q[1]==null||q[3]==null?'':`<i style="left:${P(q[1]).toFixed(1)}%;width:${(P(q[3])-P(q[1])).toFixed(1)}%"></i>`}<u style="left:${P(q[2]).toFixed(1)}%"></u>${x==null?'':`<b style="left:${x.toFixed(1)}%"></b><em style="${x>70?`right:${(100-x).toFixed(1)}%`:x<30?`left:${x.toFixed(1)}%`:`left:${x.toFixed(1)}%;transform:translateX(-50%)`}">${ov?'&gt; ':''}本檔 ${f(c)}</em>`}</div>
     <div class="rm-sl"><span>低 ${f(q[0])}</span><span>中位 ${f(q[2])}</span><span>${ov||q[5]>q[4]?'第 95 百分位':'高'} ${f(q[4])}</span></div></div>`;}
 /* 拆解圖（橫向）：rows=[{n 名稱, a 起點, b 終點, t 顯示金額, p 占比文字, k:'sum'|'cut'|'add'}] */
 function rmFall(rows){const vs=rows.flatMap(r=>[r.a,r.b]),lo=Math.min(0,...vs),hi=Math.max(0,...vs),W=hi-lo||1,P=v=>(v-lo)/W*100;

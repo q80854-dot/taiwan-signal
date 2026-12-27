@@ -3363,6 +3363,16 @@ def _peers_block(code, sec):
 
     def _rk(arr, val):
         return [arr.index(val) + 1, len(arr)] if (val is not None and val in arr) else None
+
+    def _q(arr):                          # 12/27 位置圖：最低、25%、中位、75%、95%、最高（線性內插）；不到 5 檔不給
+        a = sorted(arr)
+        if len(a) < 5:
+            return None
+        def at(p):
+            i = p * (len(a) - 1)
+            k = int(i)
+            return round(a[k] + (a[min(k + 1, len(a) - 1)] - a[k]) * (i - k), 2)
+        return [at(p) for p in (0, .25, .5, .75, .95, 1)]
     return {"sector": sec, "n": len(same), "avg_change_pct": round(sum(chg) / len(chg), 2) if chg else None,
                     "rank_by_change": rank, "n_change": len(chg), "n_ranked": n_ranked,
                     "quote_date": _pk[0] if _pk else None, "phase": _pk[1] if _pk else None,
@@ -3371,6 +3381,7 @@ def _peers_block(code, sec):
                     "rank_by_pe": _rk(pes, self_pe), "rank_by_yield": _rk(yds, self_yield),
                     "median_pe": round(_stats.median(pes), 2) if pes else None,
                     "median_yield": round(_stats.median(yds), 2) if yds else None,
+                    "pe_q": _q(pes), "yield_q": _q(yds),
                     "rows": [{"code": x.get("code"), "name": x.get("name"), "market": x.get("market"),
                               # 行情時間不同的列不顯示價格（避免把別的時點價格放進同一欄）
                               "close": x.get("close") if (_pk and (x.get("quote_date"), quote_phase(x)) == _pk and _trd(x)) else None,

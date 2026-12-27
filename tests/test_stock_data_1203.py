@@ -51,7 +51,7 @@ def test_chip_tab_margin_card_independent_and_daytrade_series():
 def test_company_tab_insiders_and_market_cap():
     i = HTML.index("function v5TabCo(")
     body = HTML[i:HTML.index("function v5Recent(", i)]
-    assert "董監事與經理人持股" in body and "bh.people" in body and "return coC+posC+insC+peC" in body
+    assert "董監事與經理人持股" in body and "bh.people" in body and "return coC+insC+peC" in body
     assert "市值（估算）" in body and "bh.issued*info.close" in body
     assert "v5E(x.name)" in body and "v5E(x.title)" in body          # 名單文字一律轉義
 
