@@ -63,7 +63,7 @@ const mpTnTx=x=>`${ovWd(x[0])}<b>${x[1]==null?'—':v5F(x[1]/1e8,0)+' 億'}</b>$
 
 /* ---------- 排行榜：前幾名的柱狀圖；畫面放得下幾檔就畫幾檔 ---------- */
 function mpCols(top,val,fmt,cls,mine){
-  const w=document.getElementById('k6-body'),n=Math.min(20,top.length,Math.max(5,Math.floor(((w&&w.clientWidth)||350)/68))),L=top.slice(0,n),V=L.map(r=>Math.abs(v5Num(val(r))||0)),mx=Math.max(...V)||1;if(n<2)return '';
+  const w=document.getElementById('k6-body'),n=Math.min(20,top.length,Math.max(4,Math.floor(((w&&w.clientWidth)||350)/70))),L=top.slice(0,n),V=L.map(r=>Math.abs(v5Num(val(r))||0)),mx=Math.max(...V)||1;if(n<2)return '';
   return `<div class="mp-top" style="--n:${n}">${L.map((r,i)=>`<button type="button" onclick="goToInstrument('${jsA(v5E(r.code))}')" aria-label="第 ${r._rk} 名 ${v5E(r.name)} ${v5E(fmt(r))}${mine.has(String(r.code).toUpperCase())?'，你的自選股':''}"><b class="${cls(r)}">${fmt(r)}</b><i class="${cls(r)}" style="height:${Math.max(2,V[i]/mx*112).toFixed(0)}px"></i><span${mine.has(String(r.code).toUpperCase())?' class="me"':''}>${v5E(r.name)}</span></button>`).join('')}</div>`;
 }
 /* 換寬度時重畫會依寬度排版的圖 */
