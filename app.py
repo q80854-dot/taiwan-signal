@@ -4708,7 +4708,7 @@ _WARM_STEPS = (
     ("radar_valuation", lambda: __import__("fundamentals").fetch_valuation_map_status()),
     ("official_pack", lambda: __import__("official_pack").warm()),       # 會員個股頁的官方資料包（12/27）
     ("macro_official", lambda: __import__("macro_official")._load()),       # 官方總經資料：只從資料庫讀回，不連外
-    ("calendar_store", lambda: __import__("calendar_store").load()),        # 財經日曆：只從資料庫讀回，不連外
+    ("calendar_store", lambda: __import__("calendar_store").warm()),        # 財經日曆：從資料庫讀回並整理好，不連外
     ("etf_official", lambda: __import__("etf_official")._load()),           # ETF 官方淨值、費用、配息：只從資料庫讀回，不連外
     ("tdcc_history", lambda: __import__("company_info").refresh_dispersion_history()),   # 大戶持股每週表：只讀資料庫留存的原始檔
 )

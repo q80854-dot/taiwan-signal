@@ -720,7 +720,7 @@ def _vsrc(key: str, sched: str) -> Dict:
 
 
 def _events_of(rows: List[Dict], sched: str) -> List[Dict]:
-    from calendar_sources import ind_event, period_text
+    from calendar_sources import _src, ind_event, period_text
     same: Dict[tuple, List[str]] = {}
     for r in rows:
         same.setdefault((r["k"], r.get("p")), []).append(r["d"])
@@ -747,7 +747,8 @@ def _events_of(rows: List[Dict], sched: str) -> List[Dict]:
             det["no_value"] = "這次公布時的數字沒有留存，請看同一期後來公布的修正值"
         if k in _NO_VALUE:
             det["no_value"] = _NO_VALUE[k]
-        out.append(ind_event(k, d, _vsrc(k, sched), period=p, time=r.get("t"), tz_note=r.get("et"), actual=a, prev=pv, prev_revised=v["prev_revised"],
+        src = _src("us_fred") if r.get("fa") is not None or r.get("fp") is not None else _vsrc(k, sched)      # 用到 FRED 的值就寫 FRED（頁面要附聲明）
+        out.append(ind_event(k, d, src, period=p, time=r.get("t"), tz_note=r.get("et"), actual=a, prev=pv, prev_revised=v["prev_revised"],
                              stale=old or bool(r.get("fs")), detail={x: y for x, y in det.items() if y is not None}))
     return out
 

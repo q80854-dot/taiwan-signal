@@ -69,6 +69,19 @@ def test_empty_and_shrunk_batches_do_not_overwrite(one):
     assert cs.refresh() == {"x": "ok"} and cs.rec("x")["fails"] == 0
 
 
+def test_lasting_shrink_is_accepted_after_three_days(one, monkeypatch):
+    cs.refresh()
+    one["fn"] = lambda old: {"rows": [{"k": i} for i in range(12)]}
+    cs.refresh()
+    assert len(cs.rec("x")["rows"]) == 30 and cs.rec("x")["low"]["n"] == 12
+    t = time.time()
+    monkeypatch.setattr(cs.time, "time", lambda: t + 2 * 86400)
+    cs.refresh()
+    assert len(cs.rec("x")["rows"]) == 30
+    monkeypatch.setattr(cs.time, "time", lambda: t + 3 * 86400 + 60)
+    assert cs.refresh() == {"x": "ok"} and len(cs.rec("x")["rows"]) == 12
+
+
 def test_restart_reads_database(one):
     cs.refresh()
     cs._reset_for_test()
@@ -360,6 +373,7 @@ def test_us_rows_merge_and_periods(monkeypatch):
     assert r["us_pce", "2026-12-23"]["fa"] == 2.8 and r["us_core_cpi", "2027-01-13"]["p"] == "2026-12"
     assert r["us_claims", "2026-12-24"]["p"] == "2026-12-19" and r["us_cclaims", "2026-12-24"]["p"] == "2026-12-12"
     ev = {e["id"]: e for e in cm.ev_us("2026-12-01", "2027-02-28")}
+    assert "FRED" in ev["us_pce:2026-12-23"]["source"]["name"]                   # 用到 FRED 的值一定標出來，頁面才會附聲明
     assert ev["us_pce:2026-12-23"]["actual"] == 2.8 and ev["us_claims:2026-12-24"]["period"] == "12/19 當週"
     # 手上的序列和慣例對不上（例如停擺改期）：不寫資料期
     cs._mem["us_bls"]["series"]["us_core_cpi"] = [["2026-07", 3.0], ["2026-08", 3.1]]

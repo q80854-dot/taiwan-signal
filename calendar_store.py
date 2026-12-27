@@ -122,6 +122,16 @@ def _shrunk(src: str, meta: Dict, new: Dict, old: Dict) -> Optional[str]:
     return None
 
 
+def _near_n(n: int, low: Optional[Dict]) -> bool:
+    return bool(low) and abs(n - low["n"]) <= max(3, low["n"] * 0.2)
+
+
+def _settled(n: int, old: Dict) -> bool:
+    """變少的筆數連續 3 天都差不多（例如股東會旺季過了、新年度換表）：當成真的變少，收下新的一批，不會永遠卡在舊資料。"""
+    low = old.get("low")
+    return n > 0 and _near_n(n, low) and time.time() - low["t"] >= 3 * 86400
+
+
 def refresh(only=None, max_age_h: float = 0, force: bool = False) -> Dict[str, str]:
     """抓一輪。only：來源鍵清單（None＝全部）。max_age_h>0：上次成功未滿這個時數的略過（開機補抓用）。
     回 {來源: ok／skip／失敗原因}。同時只跑一輪。"""
@@ -150,7 +160,8 @@ def refresh(only=None, max_age_h: float = 0, force: bool = False) -> Dict[str, s
                 new = {"at": round(time.time()), "t": round(time.time()), "ms": round((time.time() - t0) * 1000), "err": None, "fails": 0,
                        "n": len(rows) if rows is not None else sum(len(v) for v in (series or {}).values())}
                 bad = None if force else _shrunk(s, meta, new, old)
-                if bad:
+                if bad and not _settled(new["n"], old):
+                    old = {**old, "low": old["low"] if _near_n(new["n"], old.get("low")) else {"n": new["n"], "t": new["t"]}}
                     raise SourceError(bad + "，沿用上一批")
                 for k in ("rows", "series", "extra"):
                     if got.get(k) is not None:
@@ -285,6 +296,11 @@ def _events(now: datetime) -> Optional[Dict]:
         if not (b and b["rev"] == _state["rev"] and time.time() - b["at"] < _REBUILD and b["day"] == now.date()):
             b = _built["v"] = _build(now)
     return b
+
+
+def warm() -> None:
+    """開機預熱：讀回資料庫的內容並先整理好，第一個開頁的人不用等。不連外。"""
+    _events(_now())
 
 
 # ── 給網頁的內容 ────────────────────────────────────────────────────────

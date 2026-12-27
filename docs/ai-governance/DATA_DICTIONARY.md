@@ -270,3 +270,32 @@
 | `ohlcv`（會員） | Yahoo 沒有日線時不改用 FinMind 備援（只給站主），值為 `null`，畫面照實顯示沒有資料 |
 | `inst.latest_market_date` | 全市場三大法人的最新資料日；比這一檔的最新日新，畫面就標「落後」 |
 | `fin_series.margin` | 上市快照與上櫃快照（`代號@OTC`）擇一、不混用：取最新一個有數字的季度較新的那份，一樣新用現在所屬市場 |
+
+## 財經日曆（2026-12-27，`calendar_store.py`；只供顯示）
+
+存在 `meta`，一個來源一個鍵 `cal_src:<來源>`：`{"at": 上次成功的 epoch 秒, "t": 上次嘗試, "ms": 耗時, "n": 筆數, "err": 失敗原因或 null, "fails": 連續失敗次數, "part": 部分失敗說明, "retry": 部分失敗已補抓次數, "low": 筆數異常時記下的筆數與開始時間, "rows"／"series"／"extra": 內容}`。
+`cal_quota:bls` 記 BLS 當天送過幾次（上限 4）；`econ_fmp_plan` 記 FMP 回 402 後到何時才再試（只存金鑰摘要）。FRED 序列（`us_fred_more`）只在記憶體，不寫資料庫。
+`GET /api/calendar/feed?from&to`（最多 70 天）、`GET /api/calendar/history?key`（最多 24 期）只讀已存內容；`mine` 依登入者自己的自選股逐次計算，不進共用快取。
+
+| 來源鍵 | 出處 | 內容 |
+|---|---|---|
+| `tw_sched` | 主計總處「預告統計資料發布時間表」 | 台灣各機關統計的公布日、時刻、資料期（未來 12 個月） |
+| `tw_stat` | 主計總處總體統計資料庫 | 核心 CPI、PPI、經常性薪資、出口、進口、外銷訂單、工業生產、GDP、M1B、M2；年增率由官方水準值自算（GDP 為官方值）；M1B、M2 最新一月取官方「重要經社指標」頁 |
+| `tw_fxr`、`tw_pmi` | 央行資料集 6025、國發會資料集 6100 | 外匯存底（億美元）、製造業 PMI |
+| `us_fred` | `econ_calendar`（FRED） | 勞工部等發布日與當次公布值 |
+| `us_sched`、`fed_cal`、`us_umich` | BEA、普查局、聯準會、密西根大學 | 公布日程；密大只有日期 |
+| `us_bls`、`us_bea` | BLS API、BEA NIPA 檔 | 核心 CPI、時薪、非農、PPI、JOLTS；PCE、核心 PCE、GDP |
+| `cb_ecb`、`cb_boj`、`cb_boe`、`cb_lpr` | 各央行官網 | 利率；會議日期登錄在 `calendar_macro.CB_DATES`，剩 90 天時提醒站主補登 |
+| `ex`、`conf`、`disp`、`holidays`、`revenue` | 沿用既有官方來源 | 除權息、法說會、處置、休市、營收公布進度 |
+| `agm`、`ipo` | 證交所、櫃買中心 OpenAPI | 股東常會與臨時會、已排定的上市櫃日 |
+| `news` | 已存檔的重大訊息 | 現金股利發放日、股東臨時會、減資等停止買賣起訖；整行符合公告格式才收 |
+
+| 事件欄位 | 意義 |
+|---|---|
+| `actual` | 那次公布後第一次看到的值；之後的修正不會改寫它。建檔前已被修正的那次，寫 `detail.no_value` |
+| `prev`、`prev_revised` | 公布前看到的前一期的值；公布當時一併修正後的值（沒有修正或不知道＝`null`） |
+| `detail.latest` | 前一期還沒公布時，目前最新的一期；此時 `prev` 是 `null`，不拿更早的月份代替 |
+| `detail.date_note` | 官方只寫「某日以前」，日期未定案 |
+| `detail.rule` | 日期依公開規則推算（結算、申報期限、指數審核、LPR、經濟諮商會） |
+| `status` | `scheduled` 未到、`released` 已公布或已發生、`awaiting` 時刻已過但還沒取得數字 |
+| `stale` | 這個來源最近一次沒抓成功或超過期限，內容是上次的 |
