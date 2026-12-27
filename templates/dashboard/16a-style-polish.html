@@ -302,5 +302,10 @@ html[data-theme] body :is(#page-overview,#page-market,#page-marketoverview,#page
 html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8){--card-sh:0 0 0 1px var(--line2)}
 html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8) .o-ch h2{font-size:20px!important;font-weight:600!important;letter-spacing:-.01em}
 @media(max-width:760px){html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8) .o-ch h2{font-size:18px!important}}
+/* 12/28 新標誌：中文引號「」圈住一段波（形狀與 brand.py 同一組）。深底：引號白、波黃；淺底：引號赭黃、波深青 */
+.ts-mark{flex:none;display:block;width:30px;height:30px}
+.ts-mark svg{display:block;width:100%;height:100%;fill:none}
+.ts-mark .q{stroke:#B7820E}.ts-mark .w{stroke:#12313D}
+html[data-theme="dark"] .ts-mark .q{stroke:#F4F8F9}html[data-theme="dark"] .ts-mark .w{stroke:#F4CE5A}
 </style>
 </head>
