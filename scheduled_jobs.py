@@ -3117,6 +3117,33 @@ def job_collect_inst():
         _job_failed("job_collect_inst", e)
 
 
+def job_inst_recheck():
+    """12/27 站主核准：證交所晚上會修訂前一天的投信與合計，早上掃描前再核對一次。"""
+    if _tw_market_closed_today():
+        return
+    try:
+        import inst_fix
+        from state_store import store
+        inst_fix.recheck(store)
+    except Exception as e:
+        logger.warning(f"job_inst_recheck: {type(e).__name__}: {e}")
+        _job_failed("job_inst_recheck", e)
+
+
+def job_inst_fix_once():
+    """12/27 站主核准的兩批法人舊資料補正，只做一次（meta inst_fix_1227 有完成時間就不再跑）。"""
+    try:
+        from scanner import scanner
+        if _mem_hold("法人舊資料補正") or scanner.is_scanning:
+            return
+        import inst_fix
+        from state_store import store
+        inst_fix.apply_audit_fix(store)
+    except Exception as e:
+        logger.error(f"job_inst_fix_once: {e}", exc_info=True)
+        _job_failed("job_inst_fix_once", e)
+
+
 def job_refresh_universe():
     logger.info("⏰ 品種清單更新")
     try:
