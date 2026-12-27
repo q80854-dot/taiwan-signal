@@ -10,6 +10,7 @@ templates/dashboard.html 是由 templates/dashboard/ 分段原始檔串接產生
 上線分兩段：P2a 先讓所有實例具備 /assets/ 路由與資料庫資產（首頁仍是原本內嵌版）；P2b 再把首頁切成殼。
 保留的內嵌部分（執行順序敏感）：最前面的小樣式、主題初始化腳本、Chart.js（SRI）、最後的小腳本。
 """
+import base64
 import hashlib
 import logging
 import os
@@ -132,6 +133,23 @@ def page(owner: bool = True) -> Tuple[bytes, str]:
     if owner:
         return st[key], st[key + "_etag"]
     return _public(st, key)
+
+
+_inline: Dict[str, Tuple[str, ...]] = {}
+
+
+def inline_script_hashes(body: bytes, etag: str) -> Tuple[str, ...]:
+    """這一份首頁裡每段內嵌腳本的 SHA-256（給 CSP 的 script-src-elem 用，見 app._page_csp）。
+    從實際送出的內容算，所以頁面改了不必手動更新；同一個 ETag 只算一次。"""
+    v = _inline.get(etag)
+    if v is None:
+        html = body.decode("utf-8")
+        v = tuple(sorted({"'sha256-" + base64.b64encode(hashlib.sha256(html[b[2]:b[3]].encode("utf-8")).digest()).decode() + "'"
+                          for b in _blocks(html) if b[0] == "script" and "src=" not in b[5]}))
+        if len(_inline) >= 8:
+            _inline.clear()
+        _inline[etag] = v
+    return v
 
 
 # ───────── 資料庫保存（跨版本交接）─────────

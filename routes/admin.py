@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402  由 app.py 後段匯入；app 已在 sys.modules（見 app.py 的 setdefault）
 from flask import g, jsonify, request
 
-__all__ = ['api_admin_manual_import', 'api_admin_deliveries', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_diag', 'api_admin_security', 'api_admin_security_act', 'api_admin_security_headers', 'api_admin_security_learn']
+__all__ = ['api_admin_manual_import', 'api_admin_deliveries', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_health_watch_run', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_diag', 'api_admin_security', 'api_admin_security_act', 'api_admin_security_headers', 'api_admin_security_learn']
 
 
 def _body():
@@ -377,18 +377,26 @@ def api_admin_export():
 @_core.members.owner_required
 @_core.admin_auth.admin_required
 def api_admin_health_watch():
-    """站主：健檢主動告警的最近狀態；?run=1 可立即跑一次健檢（異常時會依節流規則發 Telegram，供測試）。"""
+    """站主：健檢主動告警的最近狀態（只讀；立即執行一次是下面的 POST）。"""
+    if "run" in request.args:       # 更新前就開著的頁面才會這樣呼叫：回純文字，那一版頁面會顯示「健檢執行失敗」，不會看起來像做完了
+        return _core.app.response_class("頁面已更新，請重新整理後再試", status=409, mimetype="text/plain")
     try:
         from state_store import store
-        if request.args.get("run") == "1":
-            if request.headers.get("X-TS") != "1":     # 2026-12-03 資安稽核：會發告警的動作要求自訂標頭
-                return jsonify({"error": "需要由網站按鈕觸發"}), 403
-            return jsonify({"ran": True, "result": _core.job_health_watch(),
-                            "state": store.get_meta(_core._HEALTH_WATCH_KEY)})
         return jsonify({"ran": False, "state": store.get_meta(_core._HEALTH_WATCH_KEY),
                         "note": "每交易日 09:17／13:17／17:17（台北）自動健檢；異常會主動 Telegram 通知站主。"})
     except Exception as e:
         _core.logger.error(f"api_admin_health_watch: {e}", exc_info=True); return jsonify({"error": "無法讀取健檢狀態"}), 500
+
+
+@_core.app.route("/api/admin/health_watch", methods=["POST"])
+@_core.owner_action("health_watch_run")
+def api_admin_health_watch_run():
+    """站主：立即跑一次健檢（異常時會依節流規則發 Telegram）。12/27 從 GET ?run=1 改成 POST，並留站主操作紀錄。"""
+    try:
+        from state_store import store
+        return jsonify({"ran": True, "result": _core.job_health_watch(), "state": store.get_meta(_core._HEALTH_WATCH_KEY)})
+    except Exception as e:
+        _core.logger.error(f"api_admin_health_watch_run: {e}", exc_info=True); return jsonify({"error": "健檢沒有完成，請稍後再試"}), 500
 
 
 @_core.app.route("/api/admin/notify_prefs", methods=["GET", "POST"])
@@ -405,7 +413,7 @@ def api_admin_notify_prefs():
         if request.headers.get("X-TS") != "1":
             return jsonify({"error": "請求來源不正確"}), 403
         data = request.get_json(silent=True)
-        if not isinstance(data, dict):
+        if not isinstance(data, dict) or not data:          # 空物件會把設定全部改回預設，不接受
             return jsonify({"error": "格式錯誤：需為 JSON 物件"}), 400
         mg = data.get("min_grade"); d = data.get("direction")
         prefs = {"min_grade": mg if mg in ("A", "B", "C") else "C",
@@ -536,7 +544,7 @@ def api_admin_crawler_feedback():
     """站主對抓取事件的回饋（已知道／預期內／誤報／真問題）。只影響監控頁之後怎麼顯示與提議，不改正式抓取與資料。"""
     try:
         from crawler import incidents
-        b = request.get_json(silent=True) or {}
+        b = _core.request_safety.json_body()
         iid, label = str(b.get("id") or "")[:16], str(b.get("label") or "")
         if not iid.isalnum() or label not in incidents.LABELS:
             return jsonify({"error": "參數不正確"}), 400
@@ -557,7 +565,7 @@ def api_admin_crawler_decide():
         import time as _time
         import crawler.monitor as _cm
         from crawler import proposals
-        b = request.get_json(silent=True) or {}
+        b = _core.request_safety.json_body()
         pid, st = str(b.get("id") or "")[:16], str(b.get("status") or "")
         if not pid.isalnum() or st not in ("approved", "rejected", "pending"):
             return jsonify({"error": "參數不正確"}), 400
@@ -653,7 +661,7 @@ def api_admin_security():
 def api_admin_security_act():
     """站主處置：嚴格防護開關、解除封鎖、解除後台鎖定、登出所有後台。每次都記稽核並通知站主本人。"""
     import security_center
-    b = request.get_json(silent=True) or {}
+    b = _core.request_safety.json_body()
     action = str(b.get("action") or "")
     try:
         r = security_center.act(action, b.get("hours"), who=b.get("who"), mode=b.get("mode"), target=b.get("target"))

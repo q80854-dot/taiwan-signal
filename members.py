@@ -29,6 +29,7 @@ from flask import Blueprint, g, jsonify, redirect, request
 
 import owner_audit
 import stepup
+from request_safety import client_ip, json_body, rate_key, same_text
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("members", __name__)
@@ -590,8 +591,10 @@ def unread_count(sub: str) -> int:
 def mark_notes_read(sub: str, ids=None) -> int:
     ensure_tables()
     with _store()._conn() as conn:
-        if ids:
+        if ids is not None:                    # 有指定就只標那幾則；空清單＝一則都不標
             ids = [str(x) for x in ids][:200]
+            if not ids:
+                return 0
             ph = ",".join("?" for _ in ids)
             cur = conn.execute(f"UPDATE member_notes SET read=1 WHERE sub=? AND id IN ({ph})", (sub, *ids))
         else:
@@ -895,16 +898,8 @@ _AUTH_RATE: dict = {}
 
 
 def _ip() -> str:
-    # ★ 資安（2026-11-09）：X-Forwarded-For 的『最左段』是用戶端可偽造的（可任意塞假 IP），
-    # 可信代理（Render/CF）會把真實用戶端 IP 附在『最右段』。作為限流/辨識鍵改取最右段或
-    # CF-Connecting-IP（Cloudflare 設定、可信），避免攻擊者輪替假 XFF 繞過登入限流。
-    cf = (request.headers.get("CF-Connecting-IP") or "").strip()
-    if cf:
-        return cf
-    xff = (request.headers.get("X-Forwarded-For") or "").strip()
-    if xff:
-        return xff.split(",")[-1].strip()
-    return request.remote_addr or "?"
+    """來源位址（登入偵測、登入紀錄用；次數限制用 rate_key）。判斷規則見 request_safety.client_ip。"""
+    return client_ip()
 
 
 def _ip_hash() -> str:
@@ -915,7 +910,7 @@ def _ip_hash() -> str:
 def auth_rate_ok(limit: int = 30, window: int = 600) -> bool:
     """登入入口與回呼的每 IP 頻率限制（預設 10 分鐘 30 次），避免被拿來灌請求或暴力嘗試。"""
     now = time.time()
-    k = _ip()
+    k = rate_key(_ip())
     q = [t for t in _AUTH_RATE.get(k, []) if now - t < window]
     # ★ 2026-11-12（承接 security/hardening-auth-rate-limits 分支）：表滿時原本整張清空——
     # 等於只要湊滿 5000 個來源，所有人（含正在被限流的攻擊者）的計數都被歸零。改為只清掉已過期
@@ -1640,7 +1635,7 @@ def auth_callback():
         return redirect("/?login=busy")
     ck = unsign(request.cookies.get(OAUTH_COOKIE, ""))
     state, code = request.args.get("state", ""), request.args.get("code", "")
-    if request.args.get("error") or not ck or not code or not hmac.compare_digest(str(ck.get("s", "")), state):
+    if request.args.get("error") or not ck or not code or not same_text(ck.get("s"), state):
         record_login("", "", False, "state_or_error")
         return redirect("/?login=failed")
     if ck.get("c") != TERMS_VERSION:      # 12/26：這次登入不是從「已勾選同意目前版本」開始的（含登入途中條款改版）
@@ -1868,15 +1863,17 @@ def admin_members():
 
 @bp.route("/api/admin/members/status", methods=["POST"])
 @owner_audit.kept("member_disable")
-@stepup.required(lambda: "停用會員" if (request.get_json(silent=True) or {}).get("disabled") else "恢復會員")
+@stepup.required(lambda: "停用會員" if json_body().get("disabled") else "恢復會員")
 def admin_member_status():
     m = current_member()
     if not is_owner(m):
         return _forbid()
     if request.headers.get("X-TS") != "1":
         return jsonify({"error": "請求來源不正確"}), 403
-    d = request.get_json(silent=True) or {}
-    sub, dis = str(d.get("sub") or ""), 1 if d.get("disabled") else 0
+    d = json_body()
+    if d.get("disabled") not in (True, False):         # 沒寫清楚要停權還是恢復，就不動作
+        return jsonify({"error": "缺少必要欄位：disabled"}), 400
+    sub, dis = str(d.get("sub") or ""), 1 if d["disabled"] else 0
     if not dis:
         g.audit_name = "member_enable"
     target = get_member(sub)
@@ -1904,7 +1901,7 @@ def admin_member_suspend():
         return _forbid()
     if request.headers.get("X-TS") != "1":
         return jsonify({"error": "請求來源不正確"}), 403
-    d = request.get_json(silent=True) or {}
+    d = json_body()
     sub = str(d.get("sub") or "")
     try:
         days = int(d.get("days") or 0)
@@ -1936,7 +1933,7 @@ def admin_member_logout():
         return _forbid()
     if request.headers.get("X-TS") != "1":
         return jsonify({"error": "請求來源不正確"}), 403
-    sub = str((request.get_json(silent=True) or {}).get("sub") or "")
+    sub = str(json_body().get("sub") or "")
     if not get_member(sub):
         return jsonify({"error": "找不到會員"}), 404
     with _store()._conn() as conn:
@@ -1956,7 +1953,7 @@ def admin_member_delete():
         return _forbid()
     if request.headers.get("X-TS") != "1":
         return jsonify({"error": "請求來源不正確"}), 403
-    sub = str((request.get_json(silent=True) or {}).get("sub") or "")
+    sub = str(json_body().get("sub") or "")
     target = get_member(sub)
     if not target:
         return jsonify({"error": "找不到會員"}), 404
@@ -2024,7 +2021,7 @@ def my_account_delete():
         return jsonify({"error": "請先登入"}), 401
     if is_owner(m):
         return jsonify({"error": "站主帳號不能在這裡刪除"}), 400
-    if str((request.get_json(silent=True) or {}).get("confirm") or "").strip() != "刪除":
+    if str(json_body().get("confirm") or "").strip() != "刪除":
         return jsonify({"error": "請輸入「刪除」確認"}), 400
     try:
         delete_member_data(m["sub"])
@@ -2377,7 +2374,7 @@ def my_watch_news():
 @login_required
 def my_watch_add():
     from stock_universe import build_full_universe
-    j = request.get_json(silent=True) or {}
+    j = json_body()
     code = str(j.get("code", "")).strip().upper()
     grp = _clean_group(j.get("grp")) or DEFAULT_GROUP
     if isinstance(j.get("codes"), list):          # 12/27：一次貼上多個代號；check=true 只查名稱、不寫入
@@ -2424,7 +2421,7 @@ def my_watch_remove():
 @bp.route("/api/my/groups", methods=["POST"])
 @login_required
 def my_group_add():
-    name = _clean_group((request.get_json(silent=True) or {}).get("name"))
+    name = _clean_group(json_body().get("name"))
     if not name:
         return jsonify({"error": "請輸入清單名稱"}), 400
     r = add_group(request.member["sub"], name)
@@ -2455,7 +2452,7 @@ def my_prefs_get():
 @bp.route("/api/my/prefs", methods=["PUT", "POST"])
 @login_required
 def my_prefs_set():
-    j = request.get_json(silent=True) or {}
+    j = json_body()
     if "prefs" in j:                       # {"prefs": {...}} 形式：prefs 必須是物件
         patch = j["prefs"]
     else:                                   # 也接受直接把偏好當 body（{...}）
@@ -2475,7 +2472,7 @@ def my_alerts_get():
 @login_required
 def my_alerts_set():
     from stock_universe import build_full_universe
-    j = request.get_json(silent=True) or {}
+    j = json_body()
     code = str(j.get("code", "")).strip().upper()
     if not _CODE_RE.match(code):
         return jsonify({"error": "代號格式不正確"}), 400
@@ -2659,7 +2656,9 @@ def my_notes_get():
 @bp.route("/api/my/notifications/read", methods=["POST"])
 @login_required
 def my_notes_read():
-    j = request.get_json(silent=True) or {}
-    ids = j.get("ids") if isinstance(j.get("ids"), list) else None
+    j = json_body()
+    ids = j.get("ids")                      # 沒有 ids 欄位＝全部已讀（通知中心開啟時）；有的話必須是清單
+    if "ids" in j and not isinstance(ids, list):
+        return jsonify({"error": "格式不正確"}), 400
     n = mark_notes_read(request.member["sub"], ids)
     return jsonify({"ok": True, "marked": n, "unread": unread_count(request.member["sub"])})

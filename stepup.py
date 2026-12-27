@@ -26,6 +26,7 @@ import urllib.parse
 from functools import wraps
 from typing import Dict, List, Optional, Tuple
 
+from request_safety import same_text
 from trading_auth import (HARD_LOCK_AFTER, LOCK_AFTER, LOCK_BASE, LOCK_MAX, RECOVERY_CODES, Denied, _aesgcm, _mins,
                           _new_recovery, lock_state, match_step, new_seed)
 
@@ -348,7 +349,7 @@ def enroll_confirm(sub: str, code: str, eid: str = "", now=None) -> List[str]:
             raise Denied("no_pending", "沒有進行中的綁定，請重新開始。", 409)
         if now - int(row.get("created_at") or 0) >= ENROLL_TTL:
             raise Denied("enroll_expired", "超過 10 分鐘了，請重新開始綁定。", 409)
-        if not hmac.compare_digest(str(eid), _mac("enroll", row["seed_enc"])[:24]):
+        if not same_text(eid, _mac("enroll", row["seed_enc"])[:24]):
             raise Denied("enroll_replaced", "這次綁定已被另一個分頁重新開始取代，請用最新的 QR 碼，或重新開始。", 409)
         _check_lock(row, now)
         step = match_step(_dec(row["seed_enc"], sub), code, now)

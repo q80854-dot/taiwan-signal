@@ -5708,6 +5708,7 @@ html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#p
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+<p><b>2026-12-27（資安基礎整理）</b></p><p>這次都是收緊，畫面和操作方式不變。輸入檢查更嚴格，格式不對的內容會直接被退回；系統告警和日誌改用同一套遮蔽規則；次數限制的來源判斷合成一套，一般 IPv4 網路的結果不變；訓練模型、模型競賽、備份學習資料、立即健檢這四個動作開始留在「站主操作紀錄」（更新前就開著的頁面按下去會提示重新整理，不會執行）；測試工具的版本也固定下來。首頁只執行這一版自己的程式區塊，如果更新後首頁打不開，可以在 Render 設定 CSP_SCRIPT_HASH=0 回到原本的規則。</p>
 <p><b>2026-12-27（市場環境與財經日曆改版）</b></p><p>市場環境一打開先看到「現在的環境」：用一句話和 6 列數字說明利率、通膨、匯率與台股波動，點一列就到對應的圖。新增 8 項官方總經數字、美債殖利率曲線和美元兌新台幣，點卡片可以看 1 年、5 年或全部走勢。文字由固定規則算出，不預測、不影響訊號與風控。類股熱力圖與成交值前 10 移到市場總覽看。</p><p>財經日曆改成一列一件事，前值和實際並排；重要性只看事件本身，自選股另外標示。可以只看重要、只看自選、只看台灣或美國，選擇會記在這台裝置。</p><p>新資料來自中央銀行、主計總處、國發會、美國財政部、美國勞工統計局、紐約聯邦準備銀行，每天早上 7:36 和傍晚 5:41 更新；抓不到會沿用上次數字並標「沿用」，從沒抓到過就顯示「—」。央行 2027 年會議日期已補上，之後手動日期過期時，系統工具會提醒你更新。</p>
 <p><b>2026-12-27（個股頁重新整理）</b></p><p>個股總覽把系統評分、研究摘要、風險警示合成一張「重點整理」，正面和留意各最多三句，其餘可以展開。下面接期間報酬、月營收、三大法人、獲利拆解、估值在同業的位置，最後是「事件與公告」。籌碼分頁的三大法人改成 60 天的堆疊圖，配同一段時間的收盤價；大股東持股有每週走勢。財務分頁新增「獲利拆解」，看得出營收扣掉成本、費用後剩多少。同業比較可以按欄位排序，也能直接加入比較。手機頁首改成三個重點數字，筆記、比較、分享收進「⋯」。評分和風險規則的算法沒有改。</p>
 <p><b>2026-12-27（休市日不再重複抓資料）</b></p><p>12/25 休市，系統卻一直去問那天的三大法人，全市場行情也最快每 10 分鐘就整份重抓，證交所因此暫時不回應，你就收到了「三大法人取得失敗」。現在一律先看官方休市表，休市日不去問。休市日備用主機連不上，只在畫面註記，不再推播。取得失敗的通知也改成看得懂的說明。</p>
@@ -8705,7 +8706,10 @@ function b7Job(x){const p=(x&&x.progress)||{},st=p.status;if(!st||st==='never_ru
   return `<div style="font-size:12px;line-height:1.6;color:var(--t2);margin-bottom:10px" role="status" aria-live="polite">本次狀態：<b>${v5E(oc)}</b>${cv?'・'+cv:''}${p.run_id?`<span class="o-mono" style="color:var(--t3)">（${v5E(p.run_id)}）</span>`:''}${p.error?`<div style="color:var(--warn)">${v5E(p.error)}</div>`:''}${ls}${items}</div>`;}
 /* B06：報表標頭；unknown＝這份報告沒有記錄（舊報告不以現在的設定回填） */
 function b7Hdr(r){const h=r&&r.report_header;if(!h)return '';const f=(k,n)=>`${n} ${v5E(String(h[k]??'unknown'))}`;
-  return `<div style="font-size:11px;line-height:1.6;color:var(--t3);margin-top:6px;word-break:break-all">報表標頭：${[f('run_id','執行編號'),f('code_sha','程式版本'),f('config_hash','策略設定'),f('data_snapshot_id','資料快照'),f('universe_asof','股票池時點'),f('cost_version','成本模型'),f('execution_version','成交模型'),f('cut_off','資料截止'),f('result_schema','結果格式')].join(' · ')}（unknown＝這份報告沒有記錄）</div>`;}
+  return `<div style="font-size:11px;line-height:1.6;color:var(--t3);margin-top:6px;word-break:break-all">報表標頭：${[f('run_id','執行編號'),f('code_sha','程式版本'),f('config_hash','策略設定'),f('data_snapshot_id','資料快照'),f('universe_asof','股票池時點'),f('cost_version','成本模型'),f('execution_version','成交模型'),f('cut_off','資料截止'),f('result_schema','結果格式')].join(' · ')}（unknown＝這份報告沒有記錄）</div>${b7Diff(r.snapshot_diff)}`;}
+/* 12/27：和上一份報告比對輸入價格——還原價會因除權息整段改寫，結果不同時先看是不是資料變了 */
+function b7Diff(d){if(!d)return '';const cu=v=>v&&v!=='unknown'?v5E(v):'',mv=cu(d.prev_cut_off)&&cu(d.cut_off)&&d.prev_cut_off!==d.cut_off;const o=[d.same_code?'':'程式版本不同',d.same_config?'':'策略設定不同'].filter(Boolean).join('、');
+  return `<div style="font-size:11px;line-height:1.6;color:var(--t3);margin-top:4px">和上一份報告相比：${d.same_data?'輸入價格完全相同':mv?`資料截止日不同（${cu(d.prev_cut_off)} → ${cu(d.cut_off)}），輸入價格本來就會不同`:`資料截止日相同，但輸入價格被改過（${v5F(d.n_changed,0)} 檔不同${d.changed&&d.changed.length?'：'+d.changed.slice(0,5).map(v5E).join('、')+(d.n_changed>5?' 等':''):''}${d.n_added?`，新增 ${v5F(d.n_added,0)} 檔`:''}${d.n_removed?`，減少 ${v5F(d.n_removed,0)} 檔`:''}）`}${o?`；${o}`:''}。</div>`;}
 /* U03：逐筆交易只保留最近幾筆時標示「最近 N 筆／共 M 筆」 */
 const b7Rec=(n,m)=>(m!=null&&m>n)?`最近 ${n} 筆／共 ${m} 筆`:`共 ${n} 筆`;
 function b7Draw(){
@@ -14804,16 +14808,20 @@ function lmProbRow(o,pre){
   if(!o||!['log_loss','pr_auc','pr_auc_base_rate','base_pr_auc'].some(k=>k in o))return '';   /* 舊後端沒有這些欄位：整列不顯示 */
   return '<div>'+(pre||'')+'Log loss '+lmFmt(o.log_loss)+'・'+lmPR(o)+('base_pr_auc' in o?'・規則分數 PR-AUC '+lmFmt(o.base_pr_auc):'')+'</div>';
 }
-async function lmCall(url){
+async function lmCall(url,post){
   const el=document.getElementById('lm-out');if(el)el.innerHTML='<div class="empty">計算中…</div>';
   try{
-    const r=await fetch(url,{cache:'no-store',headers:{'X-TS':'1'}});
+    const r=await fetch(url,{method:post?'POST':'GET',cache:'no-store',headers:{'X-TS':'1'}});
     if(r.status===401){adAuthed=false;adGate('login','登入已逾時，請重新登入。');return null;}
-    const d=await r.json();if(d.error)throw new Error(d.error);return d;
+    if(r.status===405)throw new Error('頁面已更新，請重新整理後再試');
+    const d=await r.json().catch(()=>null);
+    if(!d)throw new Error('伺服器沒有正常回應（'+r.status+'），請稍後再試');
+    if(d.error||!r.ok)throw new Error(d.error||'伺服器沒有正常回應（'+r.status+'），請稍後再試');
+    return d;
   }catch(e){if(el)el.innerHTML='<div class="empty">失敗：'+esc2(e.message)+'</div>';return null;}
 }
 async function lmTrain(){
-  const d=await lmCall('/api/learning/train');if(!d)return;const el=document.getElementById('lm-out');
+  const d=await lmCall('/api/learning/train',1);if(!d)return;const el=document.getElementById('lm-out');
   if(!d.ok){el.innerHTML='<div class="empty">資料不足（'+lmFmt(d.n)+' 筆，需 '+lmFmt(d.min_samples)+' 筆）</div>';return;}
   el.innerHTML='<div>樣本 '+d.n+'（評估 '+lmFmt(d.n_eval)+'）・基準勝率 '+lmFmt(d.win_base_rate,'%')+'</div>'
     +'<div>模型 AUC <b>'+lmFmt(d.model_auc)+'</b>／規則基準 '+lmFmt(d.baseline_auc_rule_score)+'（提升 '+lmFmt(d.auc_lift)+'）・Brier '+lmFmt(d.brier)+'</div>'
@@ -14886,7 +14894,7 @@ async function lmExperiments(){
   el.innerHTML='<div style="margin-bottom:6px">預登錄實驗（樣本外起點 '+safe(d.oos_start||'—')+'；只評估、不改正式訊號、不自動採用）</div>'+lmExpTable(d);
 }
 async function lmCompete(){
-  const d=await lmCall('/api/learning/compete');if(!d)return;const el=document.getElementById('lm-out');
+  const d=await lmCall('/api/learning/compete',1);if(!d)return;const el=document.getElementById('lm-out');
   if(!d.ok){el.innerHTML='<div class="empty">資料不足</div>';return;}
   el.innerHTML='<div style="margin-bottom:6px">多模型競賽（樣本 '+d.n+'、評估 '+lmFmt(d.n_eval)+'、規則基準 AUC '+lmFmt(d.baseline_auc_rule_score)+'）</div>'
     +'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>#</th><th>模型</th><th>AUC</th><th>vs 基準</th><th>Brier</th><th>特徵數</th></tr></thead><tbody>'
@@ -15811,9 +15819,12 @@ async function saveNotifyPrefs(btn){
 async function opsHealthWatch(btn){
   const el=document.getElementById('ops-out');if(btn){btn.disabled=true;var _t=btn.textContent;btn.textContent='健檢中…';}
   try{
-    const r=await fetch('/api/admin/health_watch?run=1',{cache:'no-store',headers:{'X-TS':'1'}});
+    const r=await fetch('/api/admin/health_watch',{method:'POST',cache:'no-store',headers:{'X-TS':'1'}});
     if(r.status===401){if(el)el.textContent='登入已逾時，請重新登入。';return;}
-    const d=await r.json(),res=(d&&d.result)||{};
+    if(r.status===405||r.status===409){if(el)el.textContent='頁面已更新，請重新整理後再試。';return;}
+    const d=await r.json().catch(()=>null);
+    if(!r.ok||!d||d.ran!==true||!d.result||!d.result.verdict){if(el)el.textContent='健檢沒有執行完成：'+((d&&d.error)||(d&&d.ran?'檢查過程出錯，詳見伺服器紀錄':'伺服器沒有正常回應'))+'。';return;}
+    const res=d.result;
     const v=res.verdict||'—',c={ok:'var(--up)',warn:'var(--warn)',fail:'var(--down)'}[v]||'var(--t2)';
     if(el)el.innerHTML='<b>健檢告警</b>：結果 <span style="color:'+c+'">'+escH(v)+'</span>　異常項 '+(res.fails!=null?res.fails:'—')
       +(res.alerted?'　<span style="color:var(--down)">已發出 Telegram 告警</span>':'　未達告警條件（正常或節流中）')

@@ -753,6 +753,29 @@ def _bt_config_version():
         return None
 
 
+# ── 資料快照編號（2026-12-27）：同一份輸入價格一定得到同一個編號；隔月重跑結果不同時，查得出是資料變了還是程式變了。
+#    只涵蓋日線與週線價量（還原價會因除權息整段改寫），不含加權指數、融資與基本資料。只記錄，不影響計算。
+def _ohlcv_digest(daily, weekly=None) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    for name, d in (("d", daily), ("w", weekly)):
+        h.update(name.encode())
+        for k in ("dates", "opens", "highs", "lows", "closes", "volumes"):
+            h.update(repr(list((d or {}).get(k) or [])).encode())
+            h.update(b"|")
+    return h.hexdigest()[:12]
+
+
+def _snapshot_fields(items: Dict[str, str]) -> Dict:
+    """items：{代號: 該檔編號} → 整體編號與逐檔編號（逐檔用來指出是哪幾檔變了）。沒有資料就不給編號。"""
+    import hashlib
+    items = {k: v for k, v in sorted(items.items()) if v}
+    if not items:
+        return {}
+    sid = hashlib.sha256("\n".join(f"{k}:{v}" for k, v in items.items()).encode()).hexdigest()[:16]
+    return {"data_snapshot_id": sid, "data_snapshot_items": items}
+
+
 def _asof_size(closes, volumes, i, fallback="中型股", detail=False):
     """★ 2026-11-13（外部審查 P0：歷史屬性洩漏）回測第 i 根進場時，股票的規模分類與均量一律以「訊號日
     （第 i−1 根）當時」的收盤與近 20 日均量（張）計算，公式與掃描池相同（stock_universe._classify_size）。
@@ -965,6 +988,7 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
     closes=data["closes"]; highs=data["highs"]; lows=data["lows"]; opens=data["opens"]; volumes=data["volumes"]
     dates=data.get("dates",[])
     weekly_raw=weekly_override if weekly_override is not None else fetch_ohlcv(ticker,"weekly")
+    _snap=_ohlcv_digest(data,weekly_raw)
     w_dates  =weekly_raw.get("dates",[])   if weekly_raw else []
     w_closes =weekly_raw.get("closes",[])  if weekly_raw else []
     w_highs  =weekly_raw.get("highs",[])   if weekly_raw else []
@@ -1189,7 +1213,7 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
     by_direction={"buy":_dir_stats("buy"),"sell":_dir_stats("sell")}
     _status="ok" if trades else ("no_signal" if n_decision_days>0 else "insufficient")
     return {"ticker":ticker,"n_bars":n,"n_trades":len(trades),"n_wins":len(wins),"n_losses":len(losses),
-            "status":_status,"n_decision_days":n_decision_days,
+            "status":_status,"n_decision_days":n_decision_days,"data_digest":_snap,"cut_off":(str(dates[-1])[:10] if dates else None),
             **_net_outcome_stats(trades),**_target_hit_stats(trades,_hit_by_result),
             "win_rate_basis":"舊口徑：停利標籤（tp1／tp2）或到期淨損益>0 算勝；期末估值不計。扣費淨勝見 net_win_rate",
             "metrics_version":METRICS_VERSION,"result_schema":RESULT_SCHEMA,
@@ -1514,6 +1538,8 @@ def run_full_backtest_tw(tickers=None, min_score=65.0, progress_cb=None, use_mac
     _net=_sum_net_stats(results)
     return {"total":len(results),"completed_at":datetime.now(timezone.utc).isoformat(),
             "coverage":cov,"metrics_version":METRICS_VERSION,"result_schema":RESULT_SCHEMA,**_net,
+            **_snapshot_fields({r["ticker"]:r.get("data_digest") for r in results}),
+            "cut_off":max((r["cut_off"] for r in results if r.get("cut_off")),default=None),
             "avg_return_basis":"只平均有決策機會的標的（成交或無訊號）；資料不足、失敗者不進分母（見 coverage）",
             "use_macro_overlay":use_macro_overlay,"use_fundamentals_filter":use_fundamentals_filter,
             "overall_win_rate":overall_win_rate,"n_trades_total":n_trades_total,"n_decided_total":n_decided_total,
@@ -1814,6 +1840,7 @@ def portfolio_backtest_tw(tickers=None, min_score=None, max_positions=None,
             "universe_pit": _pit_label(_pit), "n_unfilled_limit": n_unfilled_limit,
             "n_skipped_same_sector": n_skip_sector, "n_skipped_group_limit": n_skip_group,
             "n_skipped_no_budget": n_skip_budget, "n_shrunk_to_budget": n_shrunk,
+            **_snapshot_fields({t: _ohlcv_digest(v["d"], v["w"]) for t, v in data.items()}),
             "config_version": _bt_config_version(),      # 這次回測所用的策略版本：須與線上 /healthz 的 config_version 相同才可比
             "risk_policy": "risk_manager.open_risk_cap（與正式發訊相同：全部未平倉＋新單的停損風險合計上限）",
             "attributes_asof": _attr_txt,

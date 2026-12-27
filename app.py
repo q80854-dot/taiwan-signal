@@ -36,20 +36,21 @@ except Exception as _e:
 
 # ★ 2026-10-06：日誌一律遮蔽 Telegram Bot Token（原本 Webhook 網址會連 token 一起寫進日誌）
 import re as _re
+import redact
+import request_safety
 import intraday_access  # 2026-12-22 盤中即時資料只給站主
 import research_access  # 2026-12-26 研究級來源只給站主（OWNER-1226-DATA-SCOPE）
 class _RedactFilter(logging.Filter):
-    _pat = _re.compile(r"\d{8,}:[A-Za-z0-9_-]{30,}")
-    # 12/06 系統檢查：FRED／FMP 等以網址參數帶金鑰，requests 連線錯誤會把整段網址（含金鑰）寫進日誌
-    _qpat = _re.compile(r"((?:api_?key|access_?token|token|key)=)[^&\s'\"]+", _re.IGNORECASE)
+    """日誌遮蔽：規則在 redact.py（12/27 起與告警共用，另涵蓋環境變數裡的金鑰值與連線字串）。"""
     def _clean(self, s):
-        return self._qpat.sub(r"\1<redacted>", self._pat.sub("<bot-token>", s))
+        return redact.text(s, "<redacted>")
 
     def filter(self, record):
         try:
             msg = record.getMessage()
-            if self._pat.search(msg) or self._qpat.search(msg):
-                record.msg = self._clean(msg)
+            clean = self._clean(msg)
+            if clean != msg:
+                record.msg = clean
                 record.args = ()
             # 12/06 Codex 審查：logger.exception／exc_info=True 附上的 traceback 也會印出例外訊息裡的網址金鑰。
             # 先把例外格式化成文字並遮蔽，放進 exc_text（Formatter 看到已有 exc_text 就直接沿用、不再重新格式化）。
@@ -569,6 +570,7 @@ def index():
     try:
         import assets
         body, etag = assets.page(owner=owner)
+        _flask_g.csp_scripts = assets.inline_script_hashes(body, etag)
         if request.if_none_match and request.if_none_match.contains(etag):
             r = Response(status=304)
             r.set_etag(etag)
@@ -578,6 +580,7 @@ def index():
         return _priv(r)
     except Exception as e:
         logger.warning(f"index: 首頁讀取失敗，改直接讀檔：{e}")
+        _flask_g.csp_scripts = None
     try:
         if not owner:
             import assets
@@ -1287,6 +1290,7 @@ except Exception as _e:
 import feedback
 app.register_blueprint(feedback.bp)   # 問題回報（會員送出、站主管理）
 app.before_request(members.gate)   # 登入牆：登入功能啟用後，/api/* 需登入（沒設 GOOGLE_CLIENT_ID／SECRET 時整個功能關閉）
+app.before_request(request_safety.require_object)   # 寫入端點的本體必須是 JSON 物件（12/27）
 
 
 def _intraday_bind():
@@ -1395,6 +1399,20 @@ _CSP = ("default-src 'self'; "
         "font-src https://fonts.gstatic.com data:; "
         "img-src 'self' data: blob:; connect-src 'self'; "
         "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'")
+
+
+def _page_csp() -> str:
+    """12/27：頁面端點有交代自己的內嵌腳本（flask.g.csp_scripts）時，<script> 只允許那幾段的雜湊、本站檔案與圖表套件；
+    沒有交代的頁面照舊。按鈕上的 onclick 屬性還沒改寫，先用 script-src-attr 維持原樣。
+    不認得 -elem／-attr 的舊瀏覽器會用 script-src，行為不變。回復方式：環境變數 CSP_SCRIPT_HASH=0。"""
+    hs = getattr(_flask_g, "csp_scripts", None)
+    if hs is None or os.environ.get("CSP_SCRIPT_HASH", "1").strip() == "0":
+        return _CSP
+    base = next(d for d in _CSP.split("; ") if d.startswith("script-src "))
+    elem = " ".join(["script-src-elem"] + [x for x in base.split()[1:] if x != "'unsafe-inline'"] + list(hs))
+    return _CSP.replace(base, f"{base}; {elem}; script-src-attr 'unsafe-inline'")
+
+
 _RATE = {}                    # ip -> 近 60 秒的請求時間
 _RATE_LIMIT = 300             # 每個 IP 每分鐘最多 300 次 /api 請求（網頁一次載入約 20 次）
 _ERR_ALERT = {}               # 「方法 路由樣板 例外類型」-> 上次告警時間（15 分鐘內同一鍵只通知一次）
@@ -1403,11 +1421,7 @@ _ERR_ALERT_HOURLY = 6         # 每小時最多送幾則未預期錯誤告警（
 
 
 def _client_ip():
-    # ★ 2026-10-15 資安稽核 M2：改用可信的最右段（非用戶端可偽造的最左段）當頻率限制鍵。
-    xff = request.headers.get("X-Forwarded-For", "")
-    return (request.headers.get("CF-Connecting-IP")
-            or (xff.split(",")[-1].strip() if xff else "")
-            or request.remote_addr or "?")
+    return request_safety.client_ip()
 
 
 # ★ 2026-11-29 機構級審查：移除舊版 _rate_guard（before_request）。它與 protect.first_guard
@@ -1437,7 +1451,7 @@ def _security_headers(resp):
     else:
         h.setdefault("X-Robots-Tag", "noai, noimageai")
     if "text/html" in (resp.content_type or ""):
-        h.setdefault("Content-Security-Policy", _CSP)
+        h.setdefault("Content-Security-Policy", _page_csp())
         # 應用殼（dashboard.html）每次都重新驗證，避免瀏覽器用 12 小時舊快取、部署後看不到新版
         # 12/20：首頁依身分不同（站主專屬段落只給站主），保留 index() 設的 private
         # 12/24 交易安全中心：本身設 no-store 的頁面（/trading）維持不快取
@@ -1556,27 +1570,19 @@ _APPLE_ICON_B64 = (
     "iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAIAAACyr5FlAAALwElEQVR42u2dW6xcVRnH/99aa+7X055CL5AWgWg0IAlYLcYqiY9eeQADarw8KA2hQjQmSIIKohF9UIEYEw3BaKQ8yAMiCIlIBFEh4WJioBoo5bSl9JRzZmbPZe+11ufDnF5sKT0zs2dmz8z3z3mYh0m7M/uX7/uttddamwqbL4VE8lZR8hNIBA6JwCEROCQCh0TgkAgcEoFDInBIBA6JwCGRCBwSgUMicEgEDonAIRE4JAKHROCQCBwSgUMiETgkAodE4JAIHBKBQyJwSJIdIz/BxIWOfGCBQ3K0yCuCZUQMAIqQIgDwPCxKBI7JiCYEjh0jq2itIQAdxqL1YBQ0KcALHDPbRGqWL8ybK6qZrfnU2WlNjKbnf7Xtw/Xw/uVO03NBk4u7gJCcz5FwMjzQYf7GusLOdbmypg4jZO52mawiDXoqCG/Y13iuZSuabKx86HT1bLkHSa4Zbc8/2lT65pn5wHPDwwIMeMABLY/A87kZ/YlK5onAvhK6LFGMeMhQNsGeATQcf2dDccd8bl/kGTAEBdCRP01IEZYcl5W6d3P5/IxuMSuBY/rnGAjLnj9USl87nztovaFjI9iTv9nwfEZK3bqhGO/IReBIaEMJGRVNt6wvOIBxSjK66daPj5bS24qpwLMWOKZ7SqPl+JYNxa1503CrutmekSZsL6SZQSRwTG9DqTn+3Nrsl9ZkDzk2q7vTRHCMi7KGCJ4FjqmUUELD8YV5c9v6Yt31bJeG4rwYgSNZqmEZBU13bCoVNUWMXu91vPMcAkeyVKPp+NYNxYvzZtmx7gUNZmjCs23LDCXOMcWqseg41eMNVoSQ8XgQEoHFOUQ1jiZiVDU9Wg//1ogKipy0FVGNlUEskFc4GPmb9jcUIUYlFTgmXDUAQ+h4fGZPbXfH5YhifHYvj+zHrxrLtn/V8EBV0Y599X8GUcWQjFZENY6pxlpNvzrcvmexXY77eb3AMcGq4RgVTc807U37G3lNw1gJJnBMqmqkCA3H1y7UA8eGhrKMVJxjYlVD0zWv1Z9v2thVQyrHNKjGr4ejGgKHqIbAIaohziGqIZVDVGMUqiFwiGoIHKIa4hyiGlI5RDVGR4bAIaohcIhqiHOIakjlENUQOEQ1xqQaAoeohjiHqIZUjkSpRn3CVWN64FBHzrtRx30e48VEHnNG3XnWBKvGNLSVLgQNz8efSNH9XFSE4Zy+eNq0me/aWLo4Zw7a3hrKCaoxjNMBZwUOTWh69owPFlLbi+mLcsYQLOPZln28ET4ZRIqQVyP9fbuqsWNd7opq5g07wapxbMw1iUdNdvccn5fR39tQ/GgpnaFjRw8YQofxaD381v7GfzpuZG1bA3XPHyik7j+nYvn0BzWdrBrrDP3ycPu6vfWyjm2z68zBoYGa50vyqXs3l89IqSXHvtvaCWAwoAhVTQcjf+We2tPNqKJHsWIqYhQ1PfSO6jlpHXBvp3I5RknTCy37sZeXLEMBnIyfWk0cGU3P782ZXVvKFa0WLXclVBM0oGlFSBctV7S6b0v5gpypr/rkpEHSYb59Y/FdWd3o8by25MxqTDwcDsgo+vHG0rxWgT9lX08RAs9zWt11VmlOq2Z8B+y9ZY+rO75mPndFNbNoewbRAyVNNx5oPN+0xQRI6KTCkSIEjj9dzVxaMIdPVw8MYdnxhVmza0ulrFSLh8KHBmqOtxVTN68vLPU4E5q0WY0JhkMBbY/5lLpuPh/4Vd0GQ1hyvLVgdm2plHX8fCggZKw16mebSgbkepRQy6gmaVZjsitHt6+/O6ubfrXXbQiLlrcWzK7NQ+Gjb9XwQEbhsPMJVI0Jg2OQvp4aDh8DqgaAHNENC43nm7aUMNWYJDgG7OvD4GPAS7KMtZruONS6f6lTMRRxQn/5pMMxYF8fBh+DqgZQ1fSXRnTLgaCQ1JoxMZWj774+PD4GUY0s4ZD11y3ULVgDDIFjTH09dj4Gv6Qs0df3NXa3XYxnQs4cHIOrRux8xKUav1/qJOTR2kTCEZdqxMjH7KjGBFSOuFQjRj5mRDUSDUfsqjE4HzOlGsmFY0iqMQgfs6YaCYVjqKrRHx8zqBrJrRyDqIbvq5eflo9ZU40kwjFgX2egqIji44NnVTUSB8eAfd0DWaLHGqEHTF/rzk/mI0O0PJOqceymJOF15d01mFWjfru5slarTo/MWqCq6M9BePl/l970+HglEzF8776iCQ2P87P60nz6gVq47Py8Ub/p+5I0/TWIdrxWzyiaQDASAwcBLeY7zyp9uJha7nHJZ7ev77d81Z5lS/R0EB2w/pMD87Etn3qk1rl1Y+myUmqp90vKEJYcX/1q7bDzGUriQp5VNfokqMbR7R6Heu/rBBiinQu1hchXNKUN3b3YBugnm4oNz773xpkivOn4onzqkfPXzGl60/WpGl/dV9/ddhPaUBJRObrbPbYVUz8/u9T0IOp5pd28odsONu9ZbHdvgwfymv4eRAcs910/usPXkiaLfl7eOW/op4dad77RmmgyxgzH4Koxp+mhenj9Qr2gj/X1WPggoI9ZlulQjUTAEYtqXL1nucU4YQ1mXHz0OmKaDtUY/1B2wCmEI6pRX4h8jt5i7GoZFUN3L7Z2LjSKitRI9lVP9KxGUuAY/GnFGk0/PNh8tBZWNNlTf21kfEzBrEYi2sqQVONUpX7w/jJrqjFOOIanGmPhY/pUY2xtZdiqMZb+MmWqMR44RqMao+RjKlVjDG1llKoxmv4yraoxBjhGrBrD5mOKVWPUbWUsqjHs/jKtqjFSOMaoGkPiw2KaVWN0bWXsqhF7f3FARU2zaowOjiSoxir5WM0RgAwYoN5VDTudqjGitpIc1Thtf8kr4lWsP40YVU2/ONze3XZFPZ2qMYrKEfNajeFc5Er9aIQNxuXVTN2xore7pKqmFzvua/saRGBMeYYFRzJV41SdIqPoySBaY9RHiqk6rxStE75jGSVNS85//tX6no7LTnVDGS4ciVWNU3dAeqDWmdNqezFFRCHDM/yRvTCGsMbQvshftaf2TBCVzZQ3lCHC0T1+ese63PXr8v1t98go+vLe2nMtWxzVFAIBaaI/1MKXOv7cjF5vVFlTQVFeUZqo5vm+pc5X9tZf7NgpHrue+JvEfrx1l4y+TwG3jHWGvvt68wcHghHfBgIIqDsuaLogay7Jm7JWDLzUsc807Ssdl1GUUXCzQUb8cGigxVzW6uG+TgG3wJyiP9XDK19ZzinCOPYPaoJjND3zcf93WlFWwTNmBgwg3q0JCmgzylrdu7lyXkbXet9ZmiPsjfzOhbomojG9MKVbGIqKjg5bGPA8QwUj/nmO7vsQ8wq/21x5f8Esu563QQ97VqPXIa7llT83YwUjfjgU0PJ845mF7cVUH3uTYn+AIkkKHApoMt6TM5+dyx6yPt0rGcCcpgdr4e2vB8VJO8RC4Djdv0Kwni8rpft4883JqiFsTBUc3dfuvS9n3HHv4ptE1ZAMAQ4AQLn359eiGjMhpH3MSYhqzIpzMOOl0GkCr+4ei2rMkHOA8EQQeazWOUQ1ZgUOD+QVPVYPX2jZgsJpH5VFohozJaQGqHu++UBgQPptZ75DxhlGVGMCEtsjewZyRP/uuP3Wf6qS8UDIUMet/uIjS2bONPRkYL+4t2YZmkQ1ZgCOo3z8I7CvRv6yYnreKA+4I1gYIK+oounBWviFvbUl67OKRDVmBY4VPjQ9Hdg/1kNDmDM0pymnKE3U8Hiubb9/sPntA0HEEDKSn6G8y14Tmp6txxqj3pnVBUUA9oTu5dBZj6Iez0INSa8ZylGTjpEjIoMW81PByssPU4QskTIQA51pOLqDWzB09zxyAnhlpa6QIXD83whFWshMz3NIBA6JwCGRCBwSgUMicEgEDonAIRE4JAKHROCQCBwSgUMicEgkAodE4JAIHBKBQyJwSAQOicAhETgkAodE4JBIBA6JwCEROCQCh0TgkAgcEoFDInBIBA6JwCGRCBwSgUMicEgEDonAIRE4JAKHROCQCBwSgUMy6/kfoOgMSFC6mSQAAAAASUVORK5CYII=")
 
 
-_SECRET_ENV_HINTS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASS", "DATABASE_URL", "DSN", "CREDENTIAL")
-
-
 def _redact(text: str) -> str:
-    """2026-12-24 資安 PR-B：送到 Telegram 的錯誤訊息先遮蔽金鑰。例外字串可能夾帶連線字串、權杖或密碼
-    （例如資料庫連線失敗時的 URL），Telegram 不是存放金鑰的地方。"""
-    import re as _re
-    s = str(text or "")
-    for k, v in os.environ.items():
-        if v and len(v) >= 8 and any(h in k.upper() for h in _SECRET_ENV_HINTS) and v in s:
-            s = s.replace(v, "***")
-    s = _re.sub(r"(://[^/\s:@]+):[^@\s/]+@", r"\1:***@", s)                       # 網址裡的帳號密碼
-    s = _re.sub(r"(?i)\b(token|key|secret|password|passwd|pwd|apikey|api_key)=([^&\s]+)", r"\1=***", s)
-    s = _re.sub(r"\b\d{6,}:[A-Za-z0-9_-]{30,}\b", "***", s)                          # Telegram Bot token 格式
-    return s
+    """送到 Telegram 的錯誤訊息先遮蔽金鑰（規則在 redact.py，日誌與所有告警共用）。"""
+    return redact.text(text)
 
 
 @app.errorhandler(Exception)
 def _unhandled(e):
     from werkzeug.exceptions import HTTPException
     if isinstance(e, HTTPException):
+        if e.code == 405 and request.path.startswith("/api/"):     # 12/27：更新前就開著的頁面會用舊的方式呼叫，要看得懂該怎麼做
+            resp = e.get_response()                                # 保留 Allow 標頭
+            resp.data, resp.mimetype = jsonify({"error": "頁面已更新，請重新整理後再試"}).data, "application/json"
+            return resp
         return e
     logger.exception(f"未處理的錯誤 {request.method} {request.path}: {e}")
     try:
@@ -1802,7 +1808,7 @@ def api_watchlist():
         return jsonify({"watchlist": store.watchlist_get()})
     if request.headers.get("X-TS") != "1":     # 2026-12-24 資安 PR-B：寫入也要求自訂標頭（擋跨站觸發），與其他寫入一致
         return jsonify({"error": "請求來源不正確"}), 403
-    j = request.get_json(silent=True) or {}
+    j = request_safety.json_body()
     t = (j.get("ticker") or request.args.get("ticker") or "").strip()
     if not t: return jsonify({"error": "ticker required"}), 400
     if not _WL_TICKER_RE.match(t):
@@ -3803,6 +3809,18 @@ def _bt_outcome(result, cov, n_trades):
     return "ok", None
 
 
+def _bt_snapshot_diff(prev, res):
+    """和上一份成功報告比對輸入資料：股票池範圍相同才由呼叫端拿來比。回傳 None＝沒有可比的上一份。"""
+    a, b = (prev or {}).get("data_snapshot_items"), (res or {}).get("data_snapshot_items")
+    if not (isinstance(a, dict) and isinstance(b, dict) and a and b):
+        return None
+    ph, rh = prev.get("report_header") or {}, res.get("report_header") or {}
+    changed = sorted(k for k in a.keys() & b.keys() if a[k] != b[k])
+    return {"prev_run_id": prev.get("run_id"), "same_data": prev.get("data_snapshot_id") == res.get("data_snapshot_id"),
+            "same_code": ph.get("code_sha") == rh.get("code_sha"), "same_config": ph.get("config_hash") == rh.get("config_hash"),
+            "prev_cut_off": ph.get("cut_off"), "cut_off": rh.get("cut_off"), "n_changed": len(changed), "changed": changed[:10], "n_added": len(b.keys() - a.keys()), "n_removed": len(a.keys() - b.keys())}
+
+
 def _bt_finish(job, result, succeeded=None, n_trades=None):
     """寫入終態。成功類（ok／ok_no_trades／partial）結果與進度同一筆交易寫入；失敗類只寫進度、不覆蓋上一個成功報告。"""
     from state_store import store
@@ -3835,6 +3853,12 @@ def _bt_finish(job, result, succeeded=None, n_trades=None):
             res["universe_requested_mode"] = job.universe_mode
         if job.tickers is not None:
             res["universe_actual_count"] = len(job.tickers)
+        try:
+            _prev = store.get_meta(job.res_key, None)
+            if isinstance(_prev, dict) and _prev.get("universe_requested_mode") == res.get("universe_requested_mode"):
+                res["snapshot_diff"] = _bt_snapshot_diff(_prev, res)
+        except Exception as e:
+            logger.warning(f"_bt_finish 資料快照比對失敗（不影響結果）：{type(e).__name__}")
         if store.set_meta_many({job.res_key: res, job.prog_key: prog}):
             return outcome
         prog = dict(prog, status="error", outcome="failed", write_failed=True,
@@ -4269,11 +4293,10 @@ def _tg_webhook_secret() -> str:
 @app.route(_TG_WEBHOOK_PATH, methods=["POST"])
 def telegram_webhook():
     # 2026-10-08 攻擊模擬：沒設 TELEGRAM_BOT_TOKEN 時不能變成開放端點
-    import hmac as _hmac
     sec = _tg_webhook_secret()
     if not sec:
         return jsonify({"error": "not found"}), 404
-    if not _hmac.compare_digest(request.headers.get("X-Telegram-Bot-Api-Secret-Token", ""), sec):
+    if not request_safety.same_text(request.headers.get("X-Telegram-Bot-Api-Secret-Token"), sec):
         return jsonify({"error": "forbidden"}), 403
     try:
         from telegram_bot import handle_update, send_message
@@ -4322,10 +4345,9 @@ def set_webhook():
     # 改為固定訊息，不再回傳 str(e)（避免內部細節外洩）。
     # ★ F-03（2026-11-04 續）：改用「獨立管理密鑰」WEBHOOK_ADMIN_SECRET，不再把 Bot Token 本身
     # 當成管理憑證（降低 token 外洩面）；未設 WEBHOOK_ADMIN_SECRET 時回退為 Bot Token 以維持相容。
-    import hmac as _hmac
     _secret = (os.environ.get("WEBHOOK_ADMIN_SECRET") or "").strip() or (TELEGRAM_BOT_TOKEN or "")
     auth = request.headers.get("X-Admin-Token", "")
-    if not _secret or not _hmac.compare_digest(auth, _secret):
+    if not _secret or not request_safety.same_text(auth, _secret):
         return jsonify({"error": "unauthorized"}), 401
     data = request.get_json(silent=True)
     data = data if isinstance(data, dict) else {}

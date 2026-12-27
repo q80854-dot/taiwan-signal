@@ -112,14 +112,11 @@ def api_learning_score_calibration():
         _core.logger.error(f"api_learning_score_calibration: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
 
 
-@_core.app.route("/api/learning/train")
-@_core.members.owner_required
-@_core.admin_auth.admin_required
+@_core.app.route("/api/learning/train", methods=["POST"])      # 12/27：會寫入資料，改用 POST 並留站主操作紀錄（備份、競賽同）
+@_core.owner_action("learning_train")
 def api_learning_train():
     """站主：用已累積 shadow 資料訓練暖啟動勝率模型並回報評估（交叉驗證 AUC vs 規則基準、
     十分位勝率/平均 R、重要特徵）。只訓練＋評估＋存模型係數，不改即時訊號。"""
-    if request.headers.get("X-TS") != "1":      # 2026-12-03 資安稽核：會寫入資料的動作要求自訂標頭（擋跨站觸發）
-        return jsonify({"error": "需要由網站按鈕觸發"}), 403
     try:
         import learning_model
         out = learning_model.train_and_eval()
@@ -133,15 +130,12 @@ def api_learning_train():
         _core.logger.error(f"api_learning_train: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
 
 
-@_core.app.route("/api/learning/backup")
-@_core.members.owner_required
-@_core.admin_auth.admin_required
+@_core.app.route("/api/learning/backup", methods=["POST"])
+@_core.owner_action("learning_backup")
 @_core.stepup.required("備份學習資料並寄出")
 def api_learning_backup_now():
     """站主：立即執行一次策略學習資料備份並寄送（Gmail 優先，未設 SMTP 退回 Telegram）。
     用於「現在先備份」；每月 1 號仍會自動執行。回報就緒度與送出管道。"""
-    if request.headers.get("X-TS") != "1":      # 2026-12-03 資安稽核：會寄出資料的動作要求自訂標頭（擋跨站觸發）
-        return jsonify({"error": "需要由網站按鈕觸發"}), 403
     try:
         import shadow
         ov = shadow.overview() or {}
@@ -158,14 +152,11 @@ def api_learning_backup_now():
         _core.logger.error(f"api_learning_backup_now: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
 
 
-@_core.app.route("/api/learning/compete")
-@_core.members.owner_required
-@_core.admin_auth.admin_required
+@_core.app.route("/api/learning/compete", methods=["POST"])
+@_core.owner_action("learning_compete")
 def api_learning_compete():
     """站主：多模型競賽——同一批 shadow 資料、同一套時序 walk-forward，比較多種特徵組合／
     正則強度，產出排行榜。只評估比較，不改 champion、不自動晉升（維持暫停自動進化）。"""
-    if request.headers.get("X-TS") != "1":      # 2026-12-03 資安稽核：會寫入競賽紀錄，要求自訂標頭
-        return jsonify({"error": "需要由網站按鈕觸發"}), 403
     try:
         import learning_model
         out = learning_model.run_competition()
@@ -252,7 +243,7 @@ def api_learning_promote():
         return jsonify({"error": "請求來源不正確"}), 403
     try:
         import learning_model
-        data = request.get_json(silent=True) or {}
+        data = _core.request_safety.json_body()
         cid = data.get("config_id")
         cid = cid.strip() if isinstance(cid, str) else ""
         eid = data.get("evaluation_id")

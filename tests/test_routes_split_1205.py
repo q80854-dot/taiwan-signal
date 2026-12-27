@@ -60,14 +60,20 @@ ADDED_AFTER_SPLIT = [
     ["/api/admin/crawler/decide", ["OPTIONS", "POST"], "api_admin_crawler_decide"],        # 12/25 v2 學習提議決定
     ["/api/admin/crawler/diag/<int:at_ms>", ["GET", "HEAD", "OPTIONS"], "api_admin_crawler_diag"],  # 12/25 v2 診斷包樣本
     ["/api/admin/crawler/feedback", ["OPTIONS", "POST"], "api_admin_crawler_feedback"],    # 12/25 v2 事件回饋
+    ["/api/admin/health_watch", ["OPTIONS", "POST"], "api_admin_health_watch_run"],         # 12/27 立即健檢（原為 GET ?run=1）
     ["/api/admin/security", ["GET", "HEAD", "OPTIONS"], "api_admin_security"],                # 12/26 資安風控面板
     ["/api/admin/security/act", ["OPTIONS", "POST"], "api_admin_security_act"],             # 12/26 資安處置
 ]
 
 
+# 12/27：會寫入資料的三個站主端點由 GET 改成 POST（拆分前的快照檔保持原樣，在這裡記錄差異）
+NOW_POST = {"/api/learning/train", "/api/learning/backup", "/api/learning/compete"}
+
+
 def _want_routes():
     with open(os.path.join(ROOT, "tests", "fixtures", "route_table_pre_split3.json"), encoding="utf-8") as f:
-        return sorted(json.load(f) + ADDED_AFTER_SPLIT)
+        old = [[r, ["OPTIONS", "POST"], e] if r in NOW_POST else [r, m, e] for r, m, e in json.load(f)]
+        return sorted(old + ADDED_AFTER_SPLIT)
 
 
 def test_route_table_identical_to_pre_split_snapshot(tmp_path):

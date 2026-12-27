@@ -170,9 +170,12 @@ async function saveNotifyPrefs(btn){
 async function opsHealthWatch(btn){
   const el=document.getElementById('ops-out');if(btn){btn.disabled=true;var _t=btn.textContent;btn.textContent='健檢中…';}
   try{
-    const r=await fetch('/api/admin/health_watch?run=1',{cache:'no-store',headers:{'X-TS':'1'}});
+    const r=await fetch('/api/admin/health_watch',{method:'POST',cache:'no-store',headers:{'X-TS':'1'}});
     if(r.status===401){if(el)el.textContent='登入已逾時，請重新登入。';return;}
-    const d=await r.json(),res=(d&&d.result)||{};
+    if(r.status===405||r.status===409){if(el)el.textContent='頁面已更新，請重新整理後再試。';return;}
+    const d=await r.json().catch(()=>null);
+    if(!r.ok||!d||d.ran!==true||!d.result||!d.result.verdict){if(el)el.textContent='健檢沒有執行完成：'+((d&&d.error)||(d&&d.ran?'檢查過程出錯，詳見伺服器紀錄':'伺服器沒有正常回應'))+'。';return;}
+    const res=d.result;
     const v=res.verdict||'—',c={ok:'var(--up)',warn:'var(--warn)',fail:'var(--down)'}[v]||'var(--t2)';
     if(el)el.innerHTML='<b>健檢告警</b>：結果 <span style="color:'+c+'">'+escH(v)+'</span>　異常項 '+(res.fails!=null?res.fails:'—')
       +(res.alerted?'　<span style="color:var(--down)">已發出 Telegram 告警</span>':'　未達告警條件（正常或節流中）')
