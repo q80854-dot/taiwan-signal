@@ -950,16 +950,28 @@ def _load_raw_from_db():
 
 
 def _expected_latest_date(now=None) -> str:
-    """推估官方日行情「現在應該至少是哪一天」：平日 15:30 之後＝今天；其餘時間＝前一個平日。
-    （不判斷國定假日；假日時官方不會更新，只會多抓幾次，成本很低。）"""
+    """官方日行情「現在應該至少是哪一天」：交易日 15:30 之後＝今天；其餘時間＝前一個交易日。
+    ★ 2026-12-27：原本不判斷國定假日（以為「只會多抓幾次」）。實際上 12/25 休市後到下週一收盤前，每 10 分鐘就把全市場
+    日行情整份重抓一次，證交所回應連線中斷。改用 freshness 的同一份官方休市判斷（含颱風臨時休市）；讀不到時當成開市（同原本）。"""
     import pytz
     from datetime import datetime, timedelta
     now = now or datetime.now(pytz.timezone("Asia/Taipei"))
+
+    def _open(x) -> bool:
+        if x.weekday() > 4:
+            return False
+        try:
+            import freshness
+            return freshness.is_trading_day(datetime(x.year, x.month, x.day, 12))
+        except Exception:
+            return True
     d = now.date()
-    if d.weekday() <= 4 and now.hour * 60 + now.minute >= 15 * 60 + 30:
+    if now.hour * 60 + now.minute >= 15 * 60 + 30 and _open(d):
         return d.isoformat()
     d -= timedelta(days=1)
-    while d.weekday() > 4:
+    for _ in range(40):
+        if _open(d):
+            break
         d -= timedelta(days=1)
     return d.isoformat()
 
@@ -1519,7 +1531,9 @@ def _master_ttl(m) -> float:
     30 分鐘就重抓（原本固定 6 小時，13 點抓的表會把前一天收盤用到晚上 7 點）。"""
     try:
         now = datetime.now(timezone(timedelta(hours=8)))
-        if now.weekday() < 5 and (now.hour, now.minute) >= (15, 30) and _master.get("qd", "") < now.date().isoformat():
+        # 12/27：應有日期改用官方休市判斷（休市日不再每 30 分鐘重抓）
+        if ((now.hour, now.minute) >= (15, 30) and _expected_latest_date(now) == now.date().isoformat()
+                and _master.get("qd", "") < now.date().isoformat()):
             return 1800
     except Exception:
         pass
