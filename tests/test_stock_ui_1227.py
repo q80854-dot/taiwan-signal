@@ -272,7 +272,7 @@ def test_peer_card_rank_compare_and_keyboard():
     h = run("rsPeerC()", _set(peers=pz) + CP + "_v5.ps={k:'pe',d:1};")
     assert "第 <b>2</b>／7 名" in h and "+0.40%" in h
     assert h.count("<tr") == 4 and h.count('type="button" onclick="goToInstrument') == 3      # 每列名稱是按鈕，鍵盤可到
-    assert 'aria-sort="ascending"' in h and h.count("rsCmp(") == 3 and h.count(" disabled") == 1 and "丙<b>" not in h
+    assert 'aria-sort="ascending"' in h and h.count("rsCmp(") == 3 and h.count(">已加入<") == 1 and "丙<b>" not in h
     assert "行情時間不同" in h and "0%" in h
 
 
