@@ -1,22 +1,7 @@
-// ===== 12/28 自選股的表：和大盤比（樣式在 16d，class 用 wt-）=====
+// ===== 12/28 自選股的表：和大盤比（樣式在 16e，class 用 wt-）=====
 /* 大盤自己也是一列，照同一個排序插進表裡當分界。走勢粗線是個股、細線是加權指數，從同一天的 0% 起算，中間塗紅＝贏過大盤、塗綠＝落後。
    近 60 日序列跟著原本那支清單請求一起要（series=1），換清單、加了股票、有新的收盤日才再要一次，不另外發請求。
    序列屬於個人清單：換帳號時跟清單一起清掉（clearPrivateState）。 */
-const WL_IC=[[/^ETF$/,'<path d="M12 4l8.500 4.250L12 12.500 3.500 8.250zM3.500 12.200l8.500 4.250 8.500-4.250M3.500 16l8.500 4.250L20.500 16"/>'],
-  [/半導體/,'<rect x="7" y="7" width="10" height="10" rx="1.500"/><path d="M10 3.500V7M14 3.500V7M10 17v3.500M14 17v3.500M3.500 10H7M3.500 14H7M17 10h3.500M17 14h3.500"/>'],
-  [/零組件/,'<path d="M3 12h5M16 12h5M10 5.500v13M14 5.500v13M8 12h2M14 12h2"/>'],
-  [/電腦|其他電子|電子通路/,'<rect x="3.500" y="5" width="17" height="11" rx="1.500"/><path d="M9 20h6M12 16v4"/>'],
-  [/光電/,'<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4"/><path d="M12 3.500V8M20.500 12H16M12 20.500V16M3.500 12H8"/>'],
-  [/通信/,'<path d="M12 12v8M8.500 20h7M8.800 14.200a4.500 4.500 0 1 1 6.400 0M6 17a8.500 8.500 0 1 1 12 0"/>'],
-  [/資訊|數位/,'<path d="M7 18.500a4 4 0 0 1-.5-7.970A5.500 5.500 0 0 1 17.200 9.600 4.500 4.500 0 0 1 17 18.500z"/>'],
-  [/金融|保險/,'<path d="M4 9.500L12 4.500l8 5zM6 9.500V17M10 9.500V17M14 9.500V17M18 9.500V17M4 19.500h16"/>'],
-  [/航運/,'<path d="M4 13h16l-2.500 5.500h-11zM7 13V8.500h10V13M12 8.500V4.500"/>'],[/鋼鐵/,'<path d="M5 5h14v3.500h-5v7h5V19H5v-3.500h5v-7H5z"/>'],
-  [/塑膠|化學|橡膠/,'<path d="M12 3.500l7.300 4.250v8.500L12 20.500l-7.300-4.250v-8.500z"/><circle cx="12" cy="12" r="2.800"/>'],
-  [/生技|醫療/,'<path d="M9.500 4h5v5.500H20v5h-5.500V20h-5v-5.500H4v-5h5.500z"/>'],[/電機|電器|油電|綠能/,'<path d="M13.500 3.500L5.500 13.500h6l-1 7 8-10h-6z"/>'],
-  [/汽車|運動/,'<path d="M4 16.500v-4l2-5.500h12l2 5.500v4zM4 12.500h16M7 16.500V19M17 16.500V19"/>'],[/建材|水泥|玻璃|居家/,'<path d="M5 20V8l7-4v16M12 9l7 3v8M3 20h18M8 11v0M8 15v0M15.500 15.500v0"/>'],
-  [/食品|農業|觀光/,'<path d="M5 8h11v5.500a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 9.500h1.500a2.500 2.500 0 0 1 0 5H16M4 21h13"/>'],[/貿易|百貨|紡織|造紙|文化/,'<path d="M5 8.500h14l-1 11.500H6zM9 8.500V7a3 3 0 0 1 6 0v1.500"/>']];
-function wlIc(r){const s=r.sector||(/^00/.test(r.code)?'ETF':''),m=WL_IC.find(x=>x[0].test(s));
-  return `<svg class="wt-ic" viewBox="0 0 24 24" aria-hidden="true">${m?m[1]:'<path d="M5 19.500v-6M12 19.500v-13M19 19.500v-9"/>'}</svg>`;}
 /* 這一份序列是不是目前這張清單的 */
 const wlSer=()=>_mw.ser&&_mw.ser.ok&&_mw.data&&_mw.serG===_mw.data.grp?_mw.ser:null;
 function wlSerWant(){
@@ -36,7 +21,7 @@ function wlRel(cl,ix){
     const quad=(X0,A,B,X1,C,D,s)=>{const t=`M${X0} ${Y(A)}L${X1} ${Y(C)}L${X1} ${Y(D)}L${X0} ${Y(B)}z`;if(s>0)up+=t;else dn+=t;};
     if(p*q<0){const r=p/(p-q),xm=+(x0+(x1-x0)*r).toFixed(1),m=a+(c-a)*r;quad(x0,a,b,xm,m,m,p);quad(xm,m,m,x1,c,d,q);}else if(p||q)quad(x0,a,b,x1,c,d,p||q);}
   const ln=k=>Q.map((q,i)=>(i?'L':'M')+q[0]+' '+Y(q[k])).join(''),e=Q[Q.length-1];
-  return `<svg class="wt-l${cl?'':' ix'}" viewBox="0 0 ${W} 34" preserveAspectRatio="none" aria-hidden="true">${cl?`<path class="u" d="${up}"/><path class="d" d="${dn}"/>`:''}<path class="b" d="${ln(2)}"/>${cl?`<path class="a" d="${ln(1)}"/>`:''}</svg><i class="wt-e" style="left:${(e[0]/W*100).toFixed(1)}%;top:${(Y(e[1])/34*100).toFixed(1)}%"></i>`;}
+  return `<svg class="wt-l${cl?'':' tx'}" viewBox="0 0 ${W} 34" preserveAspectRatio="none" aria-hidden="true">${cl?`<path class="u" d="${up}"/><path class="d" d="${dn}"/>`:''}<path class="b" d="${ln(2)}"/>${cl?`<path class="a" d="${ln(1)}"/>`:''}</svg><i class="wt-e" style="left:${(e[0]/W*100).toFixed(1)}%;top:${(Y(e[1])/34*100).toFixed(1)}%"></i>`;}
 function wlInst(a){const V=(a||[]).map(v5Num),mx=Math.max(0,...V.filter(v=>v!=null).map(Math.abs));if(!mx)return '';let u='',d='';
   V.forEach((v,j)=>{if(!v)return;const h=Math.max(.7,Math.abs(v)/mx*11).toFixed(1),p=`M${j*4} 13h3v${v>0?'-':''}${h}h-3z`;v>0?u+=p:d+=p;});
   return `<svg class="wt-in" width="80" height="26" aria-hidden="true"><path class="u" d="${u}"/><path class="d" d="${d}"/></svg>`;}
@@ -85,7 +70,7 @@ function mwDraw(keep){
       <td class="sn" data-c="${esc2(r.code)}">${big(v5SP(r.pct60,2),v5C(r.pct60),part&&x.since?`${ovSd(x.since)} 起才有資料`:r.pct60!=null&&x.pct60_ex!==false?'未還原除權息':'')}</td>
       <td class="vo">${wlVol(r.vol_x)}<span>${big(r.vol_x!=null?v5F(r.vol_x,2)+' 倍':'—','',r.volume_lots!=null?_fmtN(r.volume_lots)+' 張':'')}</span></td>
       <td class="iv">${wlInst(x.inst)}<span>${big(sg(r.inst3,0)+(r.inst3!=null?' 張':''),v5C(r.inst3),x.inst_date&&ovIso(x.inst_date)!==ovIso(S.date)?ovSd(x.inst_date):'')}</span></td>`;};
-  const line=r=>{const a=alt(r),o=_wlx.row===r.code;return `<tr class="${o?'wlx-open':''}" onclick="wlxRow('${jsA(esc2(r.code))}')" tabindex="0" onkeydown="rowKey(event)" aria-expanded="${o}"><td class="nm"><div class="wt-n">${wlIc(r)}<span class="t"><b>${esc2(r.name||r.code)}</b><small>${esc2(r.code)}${r.market==='OTC'?' 上櫃':''}<span class="su">${cardSub(r)}</span></small></span><span class="tg">${tags(r)}</span></div></td>
+  const line=r=>{const a=alt(r),o=_wlx.row===r.code;return `<tr class="${o?'wlx-open':''}" onclick="wlxRow('${jsA(esc2(r.code))}')" tabindex="0" onkeydown="rowKey(event)" aria-expanded="${o}"><td class="nm"><div class="wt-n"><span class="t"><b>${esc2(r.name||r.code)}</b><span class="tg"><small>${esc2(r.code)}${r.market==='OTC'?' 上櫃':''}</small>${tags(r)}</span><small class="su">${cardSub(r)}</small></span></div></td>
       <td class="px${fl(r)}">${big(r.price!=null?_fmtN(r.price,2):'—','',day&&r.quote_date&&ovIso(r.quote_date)!==day?ovSd(r.quote_date):'')}<b class="mv ${a[1]}">${a[0]}</b></td>
       <td class="ch">${big(v5SP(r.change_pct,2),v5C(r.change_pct),r.change!=null?mwArrow(r.change)+' '+_fmtN(Math.abs(r.change),2):'')}</td>
       ${V==='quote'?q(r):COLS[V].map(c=>`<td class="x ${c[3]||''}">${c[2](r)}</td>`).join('')}${act(r)}</tr>${o?`<tr class="wlx-det"><td colspan="${ncol}">${wlxDetail(r)}</td></tr>`:''}`;};

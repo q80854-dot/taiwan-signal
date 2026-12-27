@@ -29,6 +29,10 @@ function m6XCard(w){const k=_x6.ix,m=M6_IX[k],x=m&&!roOnly(w)?m6IxRow(w,k):null,
 /* 桌機直接攤開；手機先收起來，開過的記住（盤中重畫不會自己關上） */
 function m6More(k,label,html){if(!html)return '';if(!sb9Mobile())return html;const o=(_x6.more=_x6.more||{});
   return `<details class="m6-more"${o[k]?' open':''} ontoggle="_x6.more['${k}']=this.open"><summary>${label}</summary>${html}</details>`;}
+/* 手機與 iPad：整段先收成一行「標題＋重點」，點開才看內容；開過的記住 */
+const m6Nar=()=>sb9Mobile()||((document.documentElement.dataset||{}).layout||'desktop')!=='desktop';
+function m6Fold(k,line,card){if(!m6Nar())return card;const o=(_x6.more=_x6.more||{}),h=/<h2>([\s\S]*?)<\/h2>/.exec(card),id=/ id="([\w-]+)"/.exec(card);
+  return `<details class="o-card o-c12 m6-fold"${id?id[0]:''}${o[k]?' open':''} ontoggle="_x6.more['${k}']=this.open"><summary><h2>${h?h[1]:''}</h2><span>${line||''}</span></summary>${card.replace(h?h[0]:'','').replace(id?id[0]:'','')}</details>`;}
 /* 站主當日 K 線卡：手機先只留圖和一排數字 */
 function m6KFull(){_x6.kfull=!_x6.kfull;const c=document.getElementById('m6-kcard');if(c){c.classList.toggle('k8-slim',!_x6.kfull);const b=c.querySelector('.m6-kf');if(b){b.setAttribute('aria-expanded',String(!!_x6.kfull));b.textContent=_x6.kfull?'收合':'展開完整看盤';}
   if(!_x6.kfull)c.scrollIntoView({block:'start'});}}
@@ -39,7 +43,7 @@ const M6_SPY=[['mo-sector','mo-sector'],['m6-kcard','m6-kcard'],['mo-ix','mo-ix'
 let _m6Io=null,_m6Pick='';
 function m6NavOn(id){const nav=document.getElementById('m6-nav');if(!nav)return;nav.querySelectorAll('button').forEach(b=>{const on=b.dataset.to===id;b.classList.toggle('on',on);if(on){b.setAttribute('aria-current','true');
   const l=b.offsetLeft-16,r=b.offsetLeft+b.offsetWidth+16;if(l<nav.scrollLeft)nav.scrollLeft=l;else if(r>nav.scrollLeft+nav.clientWidth)nav.scrollLeft=r-nav.clientWidth;}else b.removeAttribute('aria-current');});}
-function m6Nav(id){const e=document.getElementById(id);if(!e)return;window._moTo=null;_m6Pick=id;m6NavOn(id);e.scrollIntoView({block:'start'});}
+function m6Nav(id){const e=document.getElementById(id);if(!e)return;if(e.tagName==='DETAILS')e.open=true;window._moTo=null;_m6Pick=id;m6NavOn(id);e.scrollIntoView({block:'start'});}
 /* 目前段落：看導覽列下方這一帶是哪一段；同一列有兩張卡時，剛點過的那張優先 */
 function m6Spy(){if(_m6Io){_m6Io.disconnect();_m6Io=null;}if(!window.IntersectionObserver)return;const seen={};
   _m6Io=new IntersectionObserver(es=>{es.forEach(e=>{seen[e.target.id]=e.isIntersecting;});
