@@ -21,7 +21,7 @@ def _lw():
 
 def test_headline_and_schedule_factual():
     w = _lw()
-    assert '<h1 id="lp-h1">台股盤前波段研究</h1>' in w
+    assert '<h1 id="lp-h1">每一段波段<s>，</s><br>都有來處。</h1>' in w
     assert "收盤後 30 分鐘" not in w and "收盤後三小時" not in w
     assert "例行定案時間：每個交易日 08:20（台北時間）" in w and "18:30、22:00、06:00" in w
 
@@ -251,3 +251,43 @@ def test_public_summary_final_confirmed_flag(monkeypatch):
         A._RESP_CACHE.clear()
         j = A.app.test_client().get("/api/public/summary").get_json()
         assert j["scan"]["final_confirmed"] == want and type(j["scan"]["final_confirmed"]) is type(want), cons
+
+
+def test_hero_images_1228():
+    """12/28 首屏山脊圖：四個固定檔名、長期快取、其他檔名 404；前後端版本一致；只對沒登入的訪客預載。"""
+    import re
+    import app as A
+    import members
+    w = _lw()
+    v = re.search(r"LP_IMG_V='([^']+)'", w).group(1)
+    assert v == A.LANDING_HERO_V
+    c = A.app.test_client()
+    for n, ct, cap in (("ridge-d.avif", "image/avif", 70), ("ridge-m.avif", "image/avif", 45),
+                       ("ridge-d.webp", "image/webp", 70), ("ridge-m.webp", "image/webp", 45)):
+        r = c.get(f"/hero/{n}?v={v}")
+        assert r.status_code == 200 and r.content_type == ct and "immutable" in r.headers["Cache-Control"]
+        assert 5_000 < len(r.data) < cap * 1024, (n, len(r.data))
+        assert f"/hero/{n}?v=${{LP_IMG_V}}" in w
+    for bad in ("x.avif", "..%2fdashboard.html", "ridge-d.png"):
+        assert c.get("/hero/" + bad).status_code == 404
+    old = members.enabled
+    try:
+        members.enabled = lambda: True
+        ls = c.get("/").headers.getlist("Link")
+        assert len(ls) == 2 and all(f"?v={v}>" in x and "rel=preload" in x for x in ls)
+        c.set_cookie(members.COOKIE, "x")
+        assert not c.get("/").headers.getlist("Link")
+        members.enabled = lambda: False
+        assert not A.app.test_client().get("/").headers.getlist("Link")
+    finally:
+        members.enabled = old
+
+
+def test_hero_states_data_and_antifraud():
+    """圖上的歷史收盤都要標日期；圖的資料範圍寫清楚；防詐提醒在首屏。"""
+    w = _lw()
+    for x in ("4,089.93", "2008/11/20", "8,681.34", "2020/3/19", "17,391.76", "2025/4/9", "1999 年到 2026/12/24"):
+        assert x in w, x
+    hero = w[w.index('class="lp-hero'):w.index('class="lp-edge')]
+    assert "防詐提醒" in hero and "165" in hero and "驗證碼" in hero
+    assert "勝率" not in w and "報酬率" not in hero

@@ -564,6 +564,9 @@ def setup_scheduler():
     logger.info("✅ 排程器已啟動")
 
 # ── Routes ──
+LANDING_HERO_V = "1228a"      # 未登入頁首屏圖的版本，要和前端 37-members-watchlist.js 的 LP_IMG_V 相同（測試會比對）
+
+
 @app.route("/")
 def index():
     """★ 改用 send_from_directory，完全繞過 Jinja2 解析
@@ -576,6 +579,12 @@ def index():
     def _priv(r):
         r.headers["Cache-Control"] = "private, no-cache"
         r.headers["Vary"] = "Cookie"
+        try:   # 12/28：還沒登入的訪客先抓首屏主圖（只抓符合螢幕方向的那一張）；已登入的人看不到這張圖，不送
+            if members.enabled() and not request.cookies.get(members.COOKIE):
+                for n, m in (("d", "not all and (max-aspect-ratio: 1/1)"), ("m", "(max-aspect-ratio: 1/1)")):
+                    r.headers.add("Link", f'</hero/ridge-{n}.avif?v={LANDING_HERO_V}>; rel=preload; as=image; type="image/avif"; media="{m}"; fetchpriority=high')
+        except Exception as e:
+            logger.debug(f"index: 首屏圖預載標頭略過：{type(e).__name__}")
         return r
     try:
         import assets
