@@ -36,8 +36,8 @@ function clearPrivateState(){
   _wl=[];setEl('wl-count-badge',0);
   try{clearInterval(_wlx.t);Object.assign(_wlx,{row:null,news:null,newsAt:0,code:null});}catch(e){}
   try{_events=[];updateEvBadge();}catch(e){}
-  try{_v4o.wl=null;_v4o.loaded=false;}catch(e){}try{_x9.wl=null;}catch(e){}try{_x6.k6=null;_x7.c=null;}catch(e){}
-  ['events-body','ev9-body','news-watch','wlx-p-news','wlx-p-sig','wlx-swn','watchlist-container','v4o-wl','v4o-nt','wl9-cards'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+  try{_v4o.wl=null;_v4o.wlFull=null;_v4o.wlSt=null;_v4o.loaded=false;}catch(e){}try{_x9.wl=null;}catch(e){}try{_x6.k6=null;_x7.c=null;}catch(e){}
+  ['events-body','ev9-body','news-watch','wlx-p-news','wlx-p-sig','wlx-swn','watchlist-container','v4o-wl','v4o-nt','v4o-sum','wl9-cards'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
 }
 const TS_H={'X-TS':'1','Content-Type':'application/json'};
 /* 身分查詢共用同一個進行中的請求：直接開 /#watchlist 時頁面比身分先畫，各處各自 loadMe() 會重複打 /api/me。 */
@@ -1397,5 +1397,4 @@ function tickerHint(){const t=document.getElementById('idx-row');if(!t)return;t.
 (function(){const t=document.getElementById('idx-row');if(t)t.addEventListener('scroll',tickerHint,{passive:true});window.addEventListener('resize',tickerHint);setInterval(tickerHint,1500);setTimeout(tickerHint,400);})();
 
 loadWatchlist();
-fetchLiveStrip();
 

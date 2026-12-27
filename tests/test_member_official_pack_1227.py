@@ -76,7 +76,9 @@ def test_market_pack_is_owner_only_and_not_fetched_for_members(ask, monkeypatch)
 def test_member_page_does_not_blame_finmind():
     js = dashboard_part("35b-research-v5-data.js")
     assert "const V5_PUB=" in js and "if(fm.public_only){" in js
-    assert "roOnly(m)" in dashboard_part("32a-research-kline-fin.js")
+    # 12/27：只給站主的 FinMind 大盤附加區（fmMarketAppend）已移除，前端不再讀 /api/finmind/market
+    from pathlib import Path
+    assert not any("/api/finmind/market" in p.read_text(encoding="utf-8") for p in Path("templates/dashboard").glob("*.js"))
 
 
 def test_tpex_blank_table_means_no_company_not_failure(monkeypatch):

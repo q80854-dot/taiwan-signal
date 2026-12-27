@@ -50,6 +50,8 @@ function v4oAttn(){
   }
   /* 12/22：欄標題從「上方一行」改到「左側一欄」（標題｜內容），兩欄並排；窄螢幕各自換行成整列 */
   const colB=(lb,body,fb)=>`<div style="flex:1 1 ${fb}px;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 12px;align-items:start"><div class="o-lbl" style="line-height:20px;padding:2px 0;white-space:nowrap">${lb}</div><div style="min-width:0">${body}</div></div>`;
+  /* 12/27：會員這張卡收成一行（有延遲或異常時仍逐行列出），待辦由通知卡顯示 */
+  if(!document.documentElement.classList.contains('is-owner')){el.innerHTML=`<div class="ov-dq"><div>${frB}</div><button type="button" onclick="go('freshness')">資料狀態 ›</button></div>`;return;}
   el.innerHTML=tfRow+`<div style="display:flex;gap:4px 28px;flex-wrap:wrap">${colB('你的待辦',nd,320)}${colB('資料可信狀態',frB,400)}</div>`;
   /* ★ 2026-12-02 外行人檢查：副標先講系統是否正常（與第一行同一件事），再講個人待辦，避免「無需處理」與「定案沒完成」互相矛盾 */
   const _tfBad=tf&&(tf.state==='missing'||tf.state==='unknown')&&document.documentElement.classList.contains('is-owner');   /* 方案 B：訊號定案狀態只給站主 */
@@ -104,10 +106,11 @@ async function v4oNotes(){
   /* 2026-12-03 外行人首測 #8：原本這張卡讀另一份資料（到價通知），鈴鐺顯示 45 則、這裡卻寫 0 則。
      改成與鈴鐺、通知中心同一份清單、同一個「已讀到哪裡」基準，三處數字一致。 */
   if(!_eventsOk)await loadEvents();
-  if(!_eventsOk){el.innerHTML='<div class="o-lbl" style="padding:12px 0">通知暫時無法載入，稍後會自動重試</div>';if(mt)mt.textContent='—';return;}
+  if(!_eventsOk){const c=document.getElementById('v4o-nt-card');if(c)c.hidden=false;el.innerHTML='<div class="o-lbl" style="padding:12px 0">通知暫時無法載入，稍後會自動重試</div>';if(mt)mt.textContent='—';return;}
   const seen=evLastSeen(),unread=evUnreadMkt(seen),sysN=_events.filter(e=>e.ts>seen&&evIsSys(e)).length;
   const rows=_events.filter(e=>!evIsSys(e)).slice(0,5).map(e=>({t:String(e.title||'').replace(/^[ℹ⚠️\s]+/,''),m:e.body||'',at:e.ts,c:e.ts>seen?'var(--acc)':'var(--t3)'}));
   window._v4oUnread=unread;try{v4oAttn();}catch(e){}
+  {const c=document.getElementById('v4o-nt-card');if(c)c.hidden=!unread;}   /* 12/27：沒有未讀就不占位；讀取失敗時照樣顯示說明 */
   if(mt)mt.textContent=`${unread} 則未讀${sysN?` · 系統 ${sysN}`:''}`;
   if(!rows.length){el.innerHTML='<div class="o-lbl" style="padding:12px 0">目前沒有通知</div>';return;}
   el.innerHTML=rows.map(n=>`<div class="o-row2"><i style="width:8px;height:8px;border-radius:50%;margin-top:6px;flex:none;background:${n.c}"></i><span style="flex:1;min-width:0"><span style="display:block;font:500 13px/18px var(--sans)">${v4oE(n.t)}</span><span style="display:block;font-size:12px;line-height:17px;color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${v4oE(n.m)}</span></span><span style="font:400 11px/18px var(--mono);color:var(--t3)">${n.at?toTaipeiHM(n.at)||'':''}</span></div>`).join('');
@@ -129,14 +132,13 @@ function v4oCal(){
     ${de.length?de.slice(0,4).map(e=>`<div class="o-ev${e.importance==='高'?' hi':''}${x.iso<today?' past':''}"><div class="m"><span>${v4oE(e.time||'—')}</span><span class="o-cc">US</span>${e.importance==='高'?'<i class="c10-hi" style="--cc:var(--acc)">重要</i>':''}</div><div class="t">${v4oE(e.zh)}</div></div>`).join(''):'<div class="o-lbl" style="padding:4px 10px">—</div>'}</div>`;}).join('')}</div>`;
 }
 
-// 類股漲跌（等權平均）：/api/market/rankings 的產業平均漲跌（前 4＋後 4）；不是資金流（12/21 E06 改名）
+// 類股強弱（等權平均）：/api/market/rankings 的產業平均漲跌，最強 3、最弱 3；不是資金流（12/21 E06 改名）
 function v4oSectors(heat,date){
   const el=document.getElementById('v4o-sec');if(!el)return;
-  const h=heat||[];if(!h.length){el.innerHTML='<div class="o-lbl">暫無資料</div>';return;}
-  const hs=[...h.slice(0,4),...h.slice(-4)].filter((x,i,a)=>a.indexOf(x)===i).sort((a,b)=>b.avg-a.avg);
-  const mx=Math.max(...hs.map(x=>Math.abs(x.avg)))||1;
-  const mt=document.getElementById('v4o-sec-mt');if(mt)mt.textContent=(date?date.slice(5).replace('-','/')+' · ':'')+'產業平均漲跌幅';
-  el.innerHTML=hs.map(x=>{const w=(Math.abs(x.avg)/mx*100).toFixed(0)+'%';return `<div class="o-sb" onclick="goToInstrument('${jsA(v4oE((x.leader||{}).code))}')" title="領漲：${v4oE((x.leader||{}).name)}"><span>${v4oE(x.sector)}</span><span class="l"><i style="width:${x.avg<0?w:'0%'};background:var(--o-cd)"></i></span><span><i style="width:${x.avg>0?w:'0%'};background:var(--o-cu)"></i></span><span class="v ${v3Cls(x.avg)}">${(x.avg>0?'+':x.avg<0?'−':'')+Math.abs(x.avg).toFixed(2)}%</span></div>`;}).join('');
+  const h=[...(heat||[])].filter(x=>v5Num(x.avg)!=null).sort((a,b)=>b.avg-a.avg);if(!h.length){el.innerHTML='<div class="o-lbl">暫無資料</div>';return;}
+  const hs=h.length>6?[...h.slice(0,3),...h.slice(-3)]:h,mx=Math.max(1e-9,...hs.map(x=>Math.abs(x.avg)));
+  const mt=document.getElementById('v4o-sec-mt');if(mt)mt.textContent=(date?date.slice(5).replace('-','/')+' · ':'')+'成分股等權平均漲跌';
+  el.innerHTML=hs.map(x=>ovRow(secS(x.sector),x.avg,mx,v5SP(x.avg,2),'moSec(this.dataset.s)',`${x.sector} 平均 ${v5SP(x.avg,2)}`,x.sector)).join('');
 }
 
 function renderLatestSignals(sigs){
@@ -401,7 +403,7 @@ async function pollFreshness(render){
     const changed=d.items.filter(i=>i.date&&i.date!==prev[i.key]);
     if(changed.length){
       try{fetchState();fetchOverviewDash();}catch(e){}
-      if(typeof _marketOverviewLoaded!=='undefined'&&_marketOverviewLoaded){try{fetchLiveStrip();fetchTaifexStrip();fetchMarketBreadth();fetchSectorPerf();}catch(e){}}
+      if(window._curPage==='marketoverview'){try{M6_SRC.forEach(x=>{_x6.t[x[1]]=0;});m6Load();}catch(e){}}
       if(window._curPage==='instrument'){try{const c=(document.getElementById('inst-ticker')||{}).value;if(c&&document.getElementById('inst-result')&&document.getElementById('inst-result').innerHTML)fetchInstrument();}catch(e){}}
       if(typeof toast==='function')toast('已更新最新資料：'+changed.map(i=>i.name+' '+i.date.slice(5)).join('、'));
     }
@@ -492,7 +494,6 @@ function _wcard(it){
 const _wAd=a=>a?String(a).slice(5).replace('-','/'):'';
 const _wgrid=list=>`<div class="wgrid">${(list||[]).map(_wcard).join('')}</div>`;
 function worldDraw(){
-  try{v4oWorld();}catch(e){}
   const el=document.getElementById('world-body');if(!el||!_world.data)return;
   const d=_world.data;let html='';
   if(roOnly(d)){el.innerHTML=roNoteHTML('國際行情');return;}   /* 12/26 OWNER-1226-DATA-SCOPE */

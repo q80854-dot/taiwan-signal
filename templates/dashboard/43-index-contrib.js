@@ -22,7 +22,7 @@ async function icLoad(force){
   catch(e){_ic.err=e&&e.name==='AbortError'?'官方資料回應太慢':'暫時連不上伺服器';_ic.computing=false;changed=true;}
   finally{if(tm)clearTimeout(tm);_ic.busy=0;}
   if(!_ic.d&&_ic.err&&_ic.retry<12){_ic.retry++;setTimeout(()=>icLoad(true),10e3);}   /* 冷啟動時後端在背景計算，稍後自動重試 */
-  if(changed)icDraw();
+  if(changed){icDraw();try{v4oMovers();}catch(e){}}
   if(_ic.again){_ic.again=0;icLoad(true);}
 }
 const IC_TABS=[['w','權值前 30',0],['map','熱力圖',0],['up','拉抬最多',1],['dn','拖累最多',1],['sec','產業',0],['all','全部',0]];
@@ -121,7 +121,7 @@ function icDrawList(){
       (all.length>_ic.n?`<button type="button" class="ic-more" onclick="icMore()">再顯示 ${Math.min(100,all.length-_ic.n)} 檔（還有 ${all.length-_ic.n} 檔）</button>`:'');
     return;}
   /* 各頁以本頁數值定比例（大跌日拉抬頁若與拖累頁共用比例，條會全部只剩細線） */
-  const cut=!_ic.full&&rows.length>5&&matchMedia('(max-width:640px)').matches;   /* 12/26 UX-3：手機先看前 5 檔 */
+  const cut=!_ic.full&&rows.length>5;   /* 12/26 UX-3：先看前 5 檔（12/27 起桌機也是：卡片改放市場總覽，和成交值排行並排） */
   icMix(ok?rows.map(r=>r.points):[]);const mx=icMax(ok?rows.map(r=>r.points):[]);
   if(_ic.tab!=='w')note=note.replace(/）$/,'');
   el.innerHTML=`<div class="o-lbl" style="margin-bottom:6px">${_ic.tab==='w'?note.replace(/。$/,''):note}${icCutNote()}${_ic.tab==='w'?'。':'）。'}</div>`+(rows.length?(cut?rows.slice(0,5):rows).map(r=>icRow(r,mx,ok)).join('')+(cut?`<button type="button" class="ic-more" onclick="_ic.full=true;icDrawList()">顯示全部 ${rows.length} 檔</button>`:''):'<div class="o-lbl" style="padding:12px 6px">本交易日沒有這類個股</div>');

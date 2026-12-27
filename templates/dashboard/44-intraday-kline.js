@@ -158,10 +158,18 @@ function k8Flow(B){const d=_k8.d||{},O=d.orders||[],o=O[O.length-1],cmp=d.compar
   else od=`<div class="o-lbl">委買委賣力道只有證交所官方「每 5 秒委託成交統計」提供；${(_k8.d||{}).source==='official'?'這天的委託統計暫時讀不到（—）':'目前顯示的來源沒有這項資料'}。${(_k8.d||{}).source!=='official'?`<button type="button" class="k8-lnk" onclick="k8Set('src','official')">改看證交所官方</button>`:''}</div>`;
   return `<div class="k8-blk"><h3>量能</h3><div class="o-inset" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px">${vc}</div><div class="o-lbl" style="margin-top:6px">前一交易日為證交所官方每 5 秒統計；${o?'今日為證交所官方':'今日為目前來源的逐分鐘成交金額加總'}${!o&&cum==null?(vN?'（這個來源有部分分鐘缺 K 棒或成交金額，加總會偏低，所以不加總，顯示「—」）':'（這個來源沒有成交金額，顯示「—」）'):''}。</div></div>
     <div class="k8-blk"><h3>委買委賣力道</h3>${od}</div>`;}
+/* 盤中快照的品質說明（12/27 從已移除的隱藏區塊搬到看得到的漲跌家數下方）：報價涵蓋不到 9 成標「部分資料」、
+   備援補了幾檔、快照不是今天、昨收核對結果。沒抓到任何股票時只留說明，不顯示 0／0 */
+function k8Cov(ov){if(!ov)return '';const b=ov.breadth||{},n=(b.up||0)+(b.down||0)+(b.flat||0),cv=ov.coverage,w=[],i=[];
+  if(cv!=null&&cv<0.9)w.push(ov.n_stock_req!=null?`部分資料：股票只取得 ${v5F(ov.n_stock_today,0)}／${v5F(ov.n_stock_req,0)} 檔的當日報價${n?'，上面的漲跌家數只算這些':''}`:`部分資料：這一輪只取得約 ${Math.floor(cv*100)}% 的報價${n?'，上面的漲跌家數只算這些':''}`);
+  if(_bkAny(ov))i.push(`MIS 報價不足，${_bkList(ov)}備援補${_bkBr(ov)?`（漲跌家數含其中 ${_bkBr(ov)} 檔股票）`:''}`);
+  const q=ov.quality;if(q&&q.mismatch_rate!=null)i.push(`資料核對：昨收與官方吻合 ${((1-q.mismatch_rate)*100).toFixed(1)}%（${v5F(q.checked,0)} 檔）`);
+  return (w.length?`<div class="o-lbl" style="color:var(--warn)">${w.join('；')}</div>`:'')+(i.length?`<div class="o-lbl">${i.join('；')}</div>`:'');}
 /* 資訊欄：每項都標來源與資料時間 */
 function k8Info(){const d=_k8.d||{},ov=_k8.ov,ic=_k8.ic,tx=(_x6.m||{}).tx;
-  const b=ov&&ov.breadth,bt=b&&(b.up||0)+(b.down||0)+(b.flat||0);
-  const br=bt?`<div class="k8-iv"><b class="up">上漲 ${v5F(b.up,0)}</b><b class="down">下跌 ${v5F(b.down,0)}</b><b>平盤 ${v5F(b.flat,0)}</b>${b.limit_known?`<small>漲停 ${v5F(b.limit_up,0)}／跌停 ${v5F(b.limit_down,0)}</small>`:''}</div><div class="o-lbl">${v5E(b.scope||'')}${ov.snap_time?' · 快照 '+v5E(ov.snap_time):''}${ov.breadth_fresh?'':' · 非即時'}</div>`:'<div class="k8-iv">—</div><div class="o-lbl">盤中快照暫無漲跌家數</div>';
+  const b=ov&&ov.breadth,bt=b&&(b.up||0)+(b.down||0)+(b.flat||0),lm=b&&(b.limit_known==null?b.limit_up!=null:b.limit_known*10>=bt*9);   /* 漲跌停價缺太多時家數未知，顯示「—」 */
+  const tm=ov&&ov.snap_time?'報價取樣 '+v5E(ov.snap_time)+(ov.snap_today===false?'（非今日）':''):'';
+  const br=bt?`<div class="k8-iv"><b class="up">上漲 ${v5F(b.up,0)}</b><b class="down">下跌 ${v5F(b.down,0)}</b><b>平盤 ${v5F(b.flat,0)}</b><small>漲停 ${lm?v5F(b.limit_up,0):'—'}／跌停 ${lm?v5F(b.limit_down,0):'—'}</small></div><div class="o-lbl">${v5E(b.scope||'')}${tm?' · '+tm:''}${ov.breadth_fresh?'':' · 非即時'}</div>${k8Cov(ov)}`:'<div class="k8-iv">—</div><div class="o-lbl">'+(_bkAny(ov)?'這一輪能判定漲跌的股票不足':'盤中快照暫無漲跌家數')+(tm?' · '+tm:'')+'</div>'+k8Cov(ov);
   const F=tx&&tx.items&&tx.items['外資及陸資'];
   const fx=F&&F.tx_net_oi!=null?`<div class="k8-iv"><b class="${v5C(F.tx_net_oi)}">${v5S(F.tx_net_oi)} 口</b>${F.equiv_net_oi!=null?`<small>等效大台 ${v5S(F.equiv_net_oi)} 口</small>`:''}</div><div class="o-lbl">期交所三大法人 · ${v5E(x6Md(tx.date))}${tx.date&&String(tx.date).slice(0,10)!==x7Today()?'（非今日；期交所盤後公布）':''}</div>`:'<div class="k8-iv">—</div><div class="o-lbl">期交所資料暫時讀不到</div>';
   let ct;if(ic&&ic.ok){const ok=icPtsOk(ic),g=(ic.gainers||[]).slice(0,3),l=(ic.losers||[]).slice(0,3);

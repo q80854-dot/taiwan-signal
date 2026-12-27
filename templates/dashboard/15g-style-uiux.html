@@ -27,19 +27,13 @@ html[data-theme] #page-watchlist .mw-tab.on small{color:inherit!important;opacit
 .s8-cd>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--t2);list-style:none}
 .s8-cd>summary::-webkit-details-marker{display:none}.s8-cd>summary::after{content:'';width:7px;height:7px;border:solid var(--t3);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin-left:auto;margin-right:6px}
 .s8-cd[open]>summary::after{transform:rotate(-135deg)}
-/* 總覽順序：會員沒有訊號與持倉卡，加權指數補到第一列，通知收成整列（桌機） */
-@media(min-width:1101px){
-  html:not(.is-owner) #v4o-ix{order:-6}html:not(.is-owner) #v4o-tr-card{order:-5}html:not(.is-owner) #v4o-attn-card{order:-4}
-  html:not(.is-owner) #v4o-nt-card{order:-3;grid-column:span 12}
-}
+/* 總覽順序（12/27）：預設照 HTML；會員的資料狀態放最後一行 */
+html:not(.is-owner) #v4o-attn-card{order:9}
 @media(max-width:640px){
-  /* 手機總覽：先看大盤，再看自選股、市場脈動；站主的訊號與持倉排在今日狀態後面 */
-  html[data-theme]:not(.force-desktop) #v4o-ix{order:-9}
-  html[data-theme]:not(.force-desktop):not(.is-owner) #v4o-wl-card{order:-8}
-  html[data-theme]:not(.force-desktop):not(.is-owner) #v9p{order:-7}html[data-theme]:not(.force-desktop):not(.is-owner) #v4o-tr-card{order:-6}
-  html[data-theme]:not(.force-desktop):not(.is-owner) #v4o-attn-card{order:-5}html[data-theme]:not(.force-desktop):not(.is-owner) #v4o-nt-card{order:-4}
-  html[data-theme]:not(.force-desktop).is-owner #v4o-attn-card{order:-8}html[data-theme]:not(.force-desktop).is-owner #v4o>.own-only{order:-7}
-  html[data-theme]:not(.force-desktop).is-owner #v4o-wl-card{order:-6}html[data-theme]:not(.force-desktop).is-owner #v9p{order:-5}
+  /* 手機總覽：一句話 → 加權 → 三格 → 站主待處理、訊號、持倉 → 自選股 → 誰在動 → 日曆 */
+  html[data-theme]:not(.force-desktop) #v4o-top{order:-9}html[data-theme]:not(.force-desktop) #v4o-tr-card{order:-8}html[data-theme]:not(.force-desktop) #v9p{order:-7}
+  html[data-theme]:not(.force-desktop).is-owner #v4o-attn-card{order:-6}html[data-theme]:not(.force-desktop).is-owner #v4o>.own-only{order:-5}
+  html[data-theme]:not(.force-desktop) #v4o-nt-card{order:-4}html[data-theme]:not(.force-desktop) #v4o-wl-card{order:-3}
   /* 自選股：一列一檔，到價提醒收進展開區 */
   html:not(.force-desktop) .wl-cards{background:var(--s1);border-radius:16px;box-shadow:var(--card-sh);overflow:hidden}
   html[data-theme]:not(.force-desktop) .wl-card{margin:0!important;border:0!important;border-bottom:1px solid var(--line)!important;border-radius:0!important;box-shadow:none!important;padding:8px 14px!important;min-height:58px;gap:2px 10px;align-items:center}

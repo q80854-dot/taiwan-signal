@@ -948,7 +948,17 @@ def api_screener():
                 raise ValueError
         except ValueError:
             return jsonify({"error": "limit 需為正整數"}), 400
+        # 12/27 排行榜「條件篩選」：可指定排序，截前 limit 檔才是真正的前幾名；缺值排最後，不當 0
+        _sort = request.args.get("sort") or ""
+        _keys = {"chg_desc": (lambda s: s.get("change_pct"), -1), "chg_asc": (lambda s: s.get("change_pct"), 1),
+                 "vol_desc": (lambda s: s.get("volume_lots"), -1),
+                 "val_desc": (lambda s: _core._rk_value(s)[0] if s.get("close") is not None and s.get("volume_lots") is not None else None, -1)}
+        if _sort and _sort not in _keys:
+            return jsonify({"error": "不支援的排序方式"}), 400
         results = screen_universe(filters)
+        if _sort:
+            _kf, _sg = _keys[_sort]
+            results = sorted(results, key=lambda s: (_kf(s) is None, (_kf(s) or 0) * _sg))
         # 標記目前有沒有對應的有效訊號，讓篩選結果可以直接跳去個股研究頁看訊號原因
         signal_tickers = {s.get("ticker") for s in scanner.get_status().get("signals", [])}
         for s in results:
