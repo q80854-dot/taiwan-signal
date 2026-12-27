@@ -3825,6 +3825,27 @@ html[data-theme] .o-card.kl-fs{position:fixed;inset:0;z-index:1200;margin:0;bord
   #sec-panel .sec-tw td:first-child{overflow-wrap:anywhere}
   #sec-panel .sec-tw th,#sec-panel .sec-tw td{padding-left:4px;padding-right:4px}
 }
+/* 12/27 自我檢查與學習：四格摘要＋收合明細 */
+#sec-panel .sec-lr{margin-bottom:12px}
+#sec-panel .sec-lks.sec-lks4{grid-template-columns:repeat(4,minmax(0,1fr))}
+#sec-panel .sec-dt{border-top:1px solid var(--line)}
+#sec-panel .sec-dt>summary{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;font-size:13px;font-weight:600;color:var(--t1);list-style:none}
+#sec-panel .sec-dt>summary::-webkit-details-marker{display:none}
+#sec-panel .sec-dt>summary::before{content:"";width:6px;height:6px;margin:0 4px;border-right:1.5px solid var(--t2);border-bottom:1.5px solid var(--t2);transform:rotate(-45deg);flex:none}
+#sec-panel .sec-dt[open]>summary::before{transform:rotate(45deg)}
+#sec-panel .sec-dt>summary:focus-visible{outline:2px solid var(--navy);outline-offset:-2px;border-radius:6px}
+#sec-panel .sec-dt>summary span{margin-left:auto;font-weight:400;font-size:12px;color:var(--t2);text-align:right}
+#sec-panel .sec-dt>div{padding:0 0 14px}
+#sec-panel .sec-lr .sec-ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#sec-panel .sec-lr td:not(:first-child){white-space:nowrap;overflow-wrap:normal;word-break:normal}
+#sec-panel .sec-dt .sec-btn{min-height:40px}
+#sec-panel .sec-dt p{margin:0 0 8px;font-size:12px;line-height:1.7;color:var(--t2);overflow-wrap:anywhere}
+#sec-panel .sec-vl{list-style:none;margin:0;padding:0}
+#sec-panel .sec-vl li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:13px;color:var(--t1);overflow-wrap:anywhere}
+#sec-panel .sec-vl li:first-child{border-top:0}
+#sec-panel .sec-vl small{display:block;font-size:12px;color:var(--t2);line-height:1.6}
+#sec-panel .sec-vl a{color:var(--navy);display:inline-block;padding:4px 0}
+@media(max-width:1000px){#sec-panel .sec-lks.sec-lks4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* 兩步驟驗證：重大操作的確認視窗（#su）＋面板內的設定區（#sec-su） */
 #su-mask{position:fixed;inset:0;z-index:10000;background:rgba(10,14,22,.52);display:grid;place-items:center;padding:16px;overflow:auto}
 #su{width:min(420px,100%);box-sizing:border-box;background:var(--paper,#fff);color:var(--t1);border:1px solid var(--line);border-radius:14px;box-shadow:0 30px 70px -20px rgba(0,0,0,.45);font-size:14px}
@@ -5472,6 +5493,7 @@ html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#p
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+<p><b>2026-12-27（資安自我檢查與學習）</b></p><p>「系統工具 → 資安」新增「自我檢查與學習」。系統每天清晨和每次上線後 10 分鐘，會自己確認 9 項防護都還在，有一項沒通過就用 Telegram 通知你，同一項一天最多一次。每天拿網站實際安裝的套件版本比對公開的弱點資料，標出要在幾天內處理；查不到會寫「今天沒查到」和上次成功的日期。另外會學習每個時段平常的請求量，記錄沒登入的可疑請求，只記代號、30 天後清掉，不記會員。目前只觀察和提醒，不會自動封鎖，也不會自己改規則或改版本；按「誤報」會列入統計與建議。每週日上午 10:33 有一頁資安週報。</p>
           <p><b>2026-12-27（K 線圖更好用）</b></p><p>・縮放會以游標（手機是兩指中間）那一根為準，不會越縮越跑掉。<br>・最新一根右邊留了空白，也可以往右拖出更多空間畫線；空白處不會推算日期。<br>・開高低收和指標數值移到圖內左上角。點指標名稱可以隱藏、調整或移除；點副圖名稱可以直接換成別的指標。<br>・手機長按後左右拖，可以一根一根看數值；橫放全螢幕只留最重要的內容，圖更大。<br>・日期列也能左右拖曳拉長或壓縮。「技術」分頁的圖改成整排寬。<br>・換成週 K、月 K 時至少看 40 根，換回日 K 會恢復原本的範圍。</p>
           <p><b>2026-12-27（排程更整齊）</b></p><p>・80 個排程整理成一張表（docs/ops/SCHEDULE.md），由程式自動產生；改了排程沒更新表，測試會擋。<br>・把同一秒啟動太多工作的時間錯開幾十秒，交易日同一秒最多 4 個。<br>・影子紀錄的查詢加了索引，資料變多也不會變慢。</p>
 <p><b>2026-12-27（證據包更完整）</b></p><p>按「不是我」之後寄給你的證據包，多了一份可以直接列印的報告：這次登入做過什麼、看過和改過哪些功能、和平常哪裡不同、每個 IP 的網路業者與主機名稱、是不是 Tor 出口，還有給警方調閱用的時間與編號。另附一封請對方網路業者保存紀錄的草稿，要不要寄由你決定。也修正台灣 IP 常查不到業者的問題。</p>
@@ -5954,6 +5976,13 @@ html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#p
           每一個處置都會記下來，並用 Telegram 通知你；收到通知但不是你按的，代表後台登入可能外洩，請立刻「登出所有後台登入」並到 Render 更換後台密碼。</p>
         <div class="sec-verdict" id="sec-verdict" aria-live="polite"><p class="sec-load">載入中…</p></div>
         <div class="sec-tiles" id="sec-tiles"></div>
+        <section class="sec-box sec-lr" data-fold0 aria-labelledby="sec-lr-h">
+          <h3 id="sec-lr-h">自我檢查與學習</h3>
+          <p class="sec-help">系統每天清晨與每次上線後自己檢查防護有沒有少掉，每天拿套件版本比對公開的弱點資料，並學習每個時段平常的請求量。
+            目前只觀察、記錄與提醒，不會自動封鎖，也不會自己改規則或改版本。只記沒登入的請求，來源換成代號（每月更換，30 天後清掉）。</p>
+          <div id="sec-lr"></div>
+          <p class="sec-msg" id="sec-lr-msg" role="status" aria-live="polite"></p>
+        </section>
         <section class="sec-box sec-lw" data-fold0 aria-labelledby="sec-lw-h">
           <h3 id="sec-lw-h">登入偵測與分析</h3>
           <p class="sec-help">每次登入都比對：常用裝置、網段（只存雜湊，不存 IP）、瀏覽器與作業系統、平常登入的時段、登入前的失敗次數。
@@ -15971,7 +16000,7 @@ let _secLast=null,_secBusy=false,_secRetry=0;
 const _SEC_ST={on:'已啟用',off:'未啟用',unverified:'站內無法確認'};
 function _secT(t){if(!t)return '—';const d=new Date(Number(t)*1000);if(isNaN(d))return '—';
   return d.toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});}
-function _secClear(){_secLast=null;['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-opsv','sec-ops','sec-msg','sec-su','sec-cf'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});_suEnr=false;
+function _secClear(){_secLast=null;['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-opsv','sec-ops','sec-msg','sec-su','sec-cf','sec-lr'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});_suEnr=false;
   const v=document.getElementById('sec-verdict');if(v){v.removeAttribute('data-lv');v.innerHTML='';}}
 async function fetchSecurity(manual){
   const v=document.getElementById('sec-verdict');if(!v||_secBusy)return;_secBusy=true;if(manual)_secRetry=0;
@@ -15992,7 +16021,7 @@ function _secRender(d){
   const v=document.getElementById('sec-verdict'),is=d.issues||[];
   v.setAttribute('data-lv',d.level||'ok');
   v.innerHTML='<i class="sec-mark" aria-hidden="true"></i><strong>'
-    +(d.level==='alert'?'有緊急狀況，請先處理':d.level==='warn'?`有 ${is.length} 項要留意`:'目前沒有異常，必要控制都已啟用')+'</strong>'
+    +(d.level==='alert'?'有緊急狀況，請先處理':d.level==='warn'?`有 ${is.length} 項要處理`:'今天防護正常')+'</strong>'
     +(is.length?'<ul>'+is.map(x=>`<li>${x.lv==='alert'?'【緊急】':''}${escH(x.text)}</li>`).join('')+'</ul>':'');
   const a=d.admin||{},g=d.guard||{},lim=g.limits||{};
   const tile=(lab,val,sub,lv)=>`<div class="sec-tile"${lv?` data-lv="${lv}"`:''}><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`;
@@ -16006,6 +16035,7 @@ function _secRender(d){
   document.getElementById('sec-lw').innerHTML=_secLw(d.logins);
   {const pr=document.getElementById('sec-pr');if(pr)pr.innerHTML=_secPr(d);}
   if(typeof dgBadge==='function')dgBadge('sec',d.level==='alert'||d.level==='warn'?is.length:0,d.level==='alert'?'alert':'warn');
+  if(typeof slRender==='function')slRender(d.learn);
   suPanel();
   if(typeof dgFoldInit==='function'){dgFoldInit();if((d.logins||{}).pending_trust&&typeof dgOpen==='function')dgOpen(document.querySelector('#sec-panel .sec-lw'));}   // 有待確認的可疑登入：手機上直接攤開
   const st=lim.strict,sn=(g.strict||{}),nm=(g.normal||{});
@@ -16020,7 +16050,7 @@ function _secRender(d){
     +`<div class="sec-act"><b>登出所有後台登入</b><p>懷疑後台登入外洩、換裝置或遺失手機時用。包含這個瀏覽器，之後要重新輸入後台密碼。</p><div class="sec-ctl"><button type="button" class="sec-btn" data-sec="revoke_admin" data-danger="1">全部登出</button></div></div>`;
   const C=d.controls||[];
   document.getElementById('sec-ctl').innerHTML=C.length?'<table><thead><tr><th>項目</th><th>狀態</th></tr></thead><tbody>'
-    +C.map(c=>`<tr><td>${escH(c.name)}${c.status!=='on'&&c.how?'<small>'+escH(c.how)+'</small>':''}</td><td><span class="sec-st" data-s="${escH(c.status)}">${escH(_SEC_ST[c.status]||'—')}</span></td></tr>`).join('')
+    +C.map(c=>`<tr><td>${escH(c.name)}${c.status!=='on'&&c.how?'<small>'+escH(c.how)+'</small>':''}</td><td><span class="sec-st" data-s="${escH(c.status)}">${escH(c.zh||_SEC_ST[c.status]||'—')}</span></td></tr>`).join('')
     +'</tbody></table>':'<p class="sec-none">—</p>';
   const L=d.log||[];
   document.getElementById('sec-log').innerHTML=L.length?L.map(x=>`<li><time>${escH(_secT(x.at))}</time><span><b>${escH(x.name||x.action||'')}</b>：${escH(x.note||'')}${x.ok===false?'（沒有完成）':''}</span></li>`).join('')
@@ -16336,6 +16366,75 @@ function suQrMatrix(text){const D=new TextEncoder().encode(text),N=41;if(D.lengt
 function suQr(text){const M=suQrMatrix(text);if(!M)return '';let d='';M.forEach((r,y)=>r.forEach((v,x)=>{if(v)d+=`M${x+4} ${y+4}h1v1h-1z`;}));
   return `<svg viewBox="0 0 49 49" role="img" aria-label="驗證器設定用的 QR 碼" shape-rendering="crispEdges"><rect width="49" height="49" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;}
 
+// 2026-12-27 資安風控「自我檢查與學習」（站主）：資料在 /api/admin/security 的 learn。只觀察與提醒，不會自動封鎖。
+// 缺的一律「—」；查不到與沒有問題分開寫，不可把查不到顯示成 0。
+const _SL_ST={ok:['on','正常'],fail:['off','沒通過'],warn:['off','要留意'],unk:['unverified','無法確認']};
+function _slDay(t){return t?_secT(t).split(' ')[0]:'—';}
+function slRender(L){
+  const box=document.getElementById('sec-lr');if(!box)return;
+  if(!L){box.innerHTML='<p class="sec-none">自我檢查與學習暫時讀不到。</p>';return;}
+  const was={};box.querySelectorAll('details[data-k]').forEach(x=>{was[x.dataset.k]=x.open;});
+  const hd=document.getElementById('sl-hdr'),keep=hd?hd.innerHTML:'';
+  const c=L.check,v=L.vuln,w=L.watch,W=L.weekly;
+  const k=(lab,val,sub,lv)=>`<div class="sec-lk"${lv?` data-lv="${lv}"`:''}><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`;
+  const dt=(key,name,sub,body)=>`<details class="sec-dt" data-k="${key}"${was[key]?' open':''}><summary>${name}<span>${sub}</span></summary><div>${body}</div></details>`;
+  const I=(c&&c.items)||[],ok=I.filter(x=>x.s==='ok').length,bad=I.filter(x=>x.s==='fail').length;
+  const t=(w&&w.today)||null,u=(w&&w.usual)||null,off=w&&w.on===false;
+  let h='<div class="sec-lks sec-lks4">'
+    +k('自我檢查',I.length?`${ok}／${I.length} 項正常`:'—',!c?'讀不到':I.length?`${escH(_secT(c.at))} 檢查${bad?`，${bad} 項沒通過`:''}`:'還沒有檢查過，每天清晨會自動跑',bad?'alert':'')
+    +k('套件弱點',v&&v.ok_at?`${escH(String(v.total))} 個待處理`:'—',!v?'讀不到':v.ok?`已比對 ${escH(String(v.n))} 個項目${v.part&&v.part.length?'，部分清單讀不到':''}`:v.ok_at?`今天沒查到，這是 ${escH(_slDay(v.ok_at))} 的結果`:'還沒有比對過',v&&v.items.some(x=>x.late)?'alert':v&&v.total?'warn':'')
+    +k('可疑來源',t?`${escH(String(t.notice+t.high))} 筆`:'—',off?'觀察已關閉（SEC_AUTO=off）':t?`近 24 小時，其中「高」${escH(String(t.high))} 筆；只記錄，沒有封鎖`:'讀不到',t&&t.high?'warn':'')
+    +k('平常值',u?`${escH(String(u.slots))}／48 個時段`:'—',off?'觀察已關閉':u?(u.slots<48?'學習中：每個時段要累積 10 天':'每個時段都已學會'):'讀不到','')
+    +'</div>';
+  h+=dt('chk','檢查明細',I.length?`${I.length} 項`:'—',
+    (I.length?'<div class="sec-tw"><table><thead><tr><th>項目</th><th>結果</th></tr></thead><tbody>'
+      +I.map(x=>{const s=_SL_ST[x.s]||_SL_ST.unk;return `<tr><td>${escH(x.name)}<small>${escH(x.d)}</small></td><td><span class="sec-st" data-s="${s[0]}">${s[1]}</span></td></tr>`;}).join('')
+      +'</tbody></table></div>':'<p class="sec-none">還沒有檢查結果。</p>')
+    +'<div class="sec-ctl" style="margin-top:10px"><button type="button" class="sec-btn" data-sl="check">現在檢查一次</button></div>');
+  const V=(v&&v.items)||[];
+  h+=dt('vul','套件弱點',v&&v.ok_at?`${escH(String(v.total))} 個`:'—',
+    (V.length?'<ul class="sec-vl">'+V.map(x=>`<li><span>${escH(x.pkg)} ${escH(x.ver)}<small>${escH(x.scope_zh)}・${escH(x.sev_zh)}${x.kev===1?'・已有人實際利用':x.kev===2?'・利用情況未確認':''}${x.imported?'・執行中有用到':''}・${x.fixed_in?'升到 '+escH(x.fixed_in)+' 可修好':'目前沒有修好的版本'}</small>`
+        +`<a href="${escH(safeU('https://osv.dev/vulnerability/'+encodeURIComponent(x.id)))}" target="_blank" rel="noopener noreferrer">${escH(x.id)}</a></span>`
+        +`<span class="sec-lchip" data-lv="${x.late?'suspicious':'notice'}">${x.late?'已逾期':escH(_slDay(x.due))+' 前處理'}</span></li>`).join('')+'</ul>'
+        +(v.total>V.length?`<p>另外還有 ${escH(String(v.total-V.length))} 個。</p>`:'')
+      :`<p class="sec-none">${v&&v.ok?(v.part&&v.part.length?'已比對的部分沒有已知弱點。':'目前沒有已知弱點。'):v&&v.ok_at?'上次成功比對時沒有弱點；今天沒查到。':'還沒有比對結果。'}</p>`)
+    +(v&&v.part&&v.part.length?`<p>這次讀不到：${escH(v.part.join('、'))}。讀不到的部分不會當成沒有弱點或已經修好。</p>`:'')
+    +(v&&v.skip&&v.skip.length?`<p>看不出版本、沒有比對：${escH(v.skip.join('、'))}</p>`:'')
+    +'<p>資料來源：OSV.dev 與美國 CISA「已被實際利用」清單。更新要開 PR、測試全過、你同意才上線。</p>');
+  const E=(w&&w.events)||[],R=(u&&u.rows)||[];
+  h+=dt('ev','可疑來源與平常值',off?'已關閉':w?`近 7 天 ${E.length>=12?'12 筆以上':E.length+' 筆'}`:'—',
+    off?'<p class="sec-none">觀察已關閉。</p>':!w?'<p class="sec-none">讀不到。</p>':
+    (E.length?'<ul class="sec-vl">'+E.map(x=>`<li><span>${escH(x.rules.join('、')||'—')}<small>${escH(_secT(x.at))}・來源代號 ${escH(x.src||'已清除')}・${escH(String(x.points))} 分</small></span>`
+        +(x.verdict==='fp'?'<span class="sec-lchip" data-lv="normal">已標誤報</span>':`<span class="sec-ctl"><span class="sec-lchip" data-lv="${x.lv==='high'?'suspicious':'notice'}">${escH(x.lv_name)}</span><button type="button" class="sec-btn" data-sl="fp" data-t="${escH(x.id)}">誤報</button></span>`)+'</li>').join('')+'</ul>'
+      :'<p class="sec-none">近 7 天沒有可疑來源。</p>')
+    +((w.advice||[]).map(x=>`<p>建議：${escH(x)}</p>`).join(''))
+    +(R.length?`<div class="sec-tw" style="margin-top:10px"><table><thead><tr><th>${escH(u.hour.slice(5).replace('-','/'))} 點</th><th>實際</th><th>平常</th><th>提醒線</th></tr></thead><tbody>`
+      +R.map(x=>`<tr><td>${escH(x.name)}${x.over?'<small>比平常多很多</small>':''}${x.all!=null&&x.all!==x.now?`<small>全部 ${_secN(x.all)} 次；同一來源最多計 600 次</small>`:''}</td><td>${_secN(x.now)}</td><td>${x.usual==null?'學習中':_secN(Math.round(x.usual))}</td><td>${_secN(x.limit)}</td></tr>`).join('')+'</tbody></table></div>':''));
+  h+=dt('wk','資安週報',W==null?'讀不到':W.length?`${W.length} 份`:'每週日上午',
+    W==null?'<p class="sec-none">讀不到。</p>':W.length?W.map(x=>`<ul class="sec-vl"><li><span><b>${escH(x.week.slice(5).replace('-','/'))}～${escH(x.to.slice(5).replace('-','/'))}　${escH(x.head)}</b>`
+      +x.lines.map(l=>`<small>${escH(l[0])}：${escH(l[1])}</small>`).join('')+x.todo.map(l=>`<small>待處理：${escH(l)}</small>`).join('')+'</span></li></ul>').join('')
+      :'<p class="sec-none">第一份會在下個週日上午 10:33 整理好，同時用 Telegram 給你。</p>');
+  h+=dt('hdr','這次連線的標頭','診斷用',
+    '<p>用來確認網站看到的是你真正的位址。只列名稱與遮掉後半段的位址，只反映你這一次連線，不保存。</p>'
+    +'<div class="sec-ctl"><button type="button" class="sec-btn" data-sl="hdr">看這次連線</button></div><div id="sl-hdr" style="margin-top:10px"></div>');
+  box.innerHTML=h;
+  if(keep)document.getElementById('sl-hdr').innerHTML=keep;}
+async function _slDo(b){
+  const act=b.dataset.sl,msg=document.getElementById('sec-lr-msg'),lab=b.textContent;
+  const say=(t,err)=>{if(msg){msg.textContent=t;if(err)msg.setAttribute('data-k','err');else msg.removeAttribute('data-k');}};
+  b.disabled=true;b.textContent='處理中…';say('');
+  try{
+    const r=await (act==='hdr'?fetch('/api/admin/security/headers',{cache:'no-store'})
+      :fetch('/api/admin/security/learn',{method:'POST',headers:{'Content-Type':'application/json','X-TS':'1'},body:JSON.stringify({action:act,target:b.dataset.t||''})}));
+    const j=await r.json().catch(()=>({}));
+    if(r.status===401){_secClear();if(typeof adLock==='function')adLock('登入已逾時，請重新登入。');return;}
+    if(!r.ok){say(j.error||'沒有完成，請稍後再試',true);return;}
+    if(act==='hdr'){const o=document.getElementById('sl-hdr');
+      if(o)o.innerHTML=`<p>網站認定的來源：${escH(j.used)}</p><p>經過的位址（由外到內）：${j.hops.length?j.hops.map(escH).join(' → '):'沒有'}</p><p>標頭名稱：${escH(j.names.join('、'))}</p>`;}
+    else{say(j.msg||'已完成');if(typeof toast==='function')toast(j.msg||'已完成');fetchSecurity(true);}
+  }catch(e){say('連線不穩，請稍後再試。',true);}
+  finally{b.disabled=false;b.textContent=lab;}}
+document.addEventListener('click',e=>{const b=e.target.closest('#sec-lr [data-sl]');if(b&&!b.disabled)_slDo(b);});
 // ===== v3 總覽頁（2026-10-23）：加權指數走勢圖（TWSE 官方每日收盤）＋焦點卡＋自選股＋快速前往＋最新訊號卡 =====
 let _v3Hist=null,_v3HistT=0,_v3Rng=12,_v3Brd=null,_v3BrdT=0,_v3State=null;
 /* 12/06 前端檢查：null／空字串原本經 Number() 變成 0，缺資料會顯示成「0.00」「持平」；一律顯示「—」 */

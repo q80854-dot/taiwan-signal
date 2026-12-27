@@ -2,7 +2,7 @@
 
 由 `python scripts/schedule_table.py` 從程式產生，不要手改。時間都是台北時間；國定假日由各工作自己判斷跳過。
 
-共 80 個。交易日同一秒最多同時啟動 4 個。
+共 85 個。交易日同一秒最多同時啟動 4 個。
 
 ## 固定時刻
 
@@ -51,9 +51,12 @@
 | `research_snapshot` | 週一至五 18:40 | 研究用官方資料每日快照（停牌、處置、注意股、全額交割、產業別、股權分散） |
 | `revenue_watch` | 每月 1-15 日 8-23 時，分 */10，第 40 秒 | 公告期（每月 1～15 日）每 10 分鐘重抓全市場月營收 |
 | `scan_watchdog` | 週一至五 17:00 | `job_scan_watchdog` |
+| `security_check` | 每天 05:26 | 每日資安自我檢查（只讀） |
+| `security_weekly` | 週日 10,13,16,19 時，分 33 | 週日整理一頁資安週報，存進面板並用 Telegram 給站主本人 |
 | `shadow_resolve_daily` | 週一至五 17:25 | `<lambda>` |
 | `twse_alt_probe` | 週一至五 08:05 | 證交所備用主機 wwwc.twse.com.tw 自我測試（主站正常時不會用到它，定期確認它連得上） |
 | `typhoon_watch` | 週一至五 5-21 時，分 3,18,33,48 | `job_typhoon_watch` |
+| `vuln_watch` | 每天 05:29 | 每天把正式環境裝的套件拿去比對公開弱點資料 |
 | `watch_ohlcv_warm` | 每天 7-21 時，分 5,25,45 | 速度：收盤後與週末，日 K 快取 1 小時過期，之後第一位打開自選股卡片的會員要等 Yahoo |
 | `weekly_review` | 週六、日 10:18 | 每週學習摘要（站主）：週六整理，週日補沒算完的 |
 
@@ -68,6 +71,7 @@
 | `op_confirm_sweep` | 每 5 分鐘 | 重大操作本人確認：補寄失敗的信、接著做沒做完的證據包、清掉到期的來源資料 |
 | `perf_daily_flush` | 每 10 分鐘 | 排程呼叫：把這個程序的每日分布寫進 meta |
 | `scheduler_tick` | 每 1 分鐘 | `_scheduler_tick` |
+| `security_learn` | 每 10 分鐘 | 每 10 分鐘把資安觀察的計數寫進資料庫 |
 | `warm_instrument` | 每 20 分鐘 | 預熱個股研究頁會用到的資料（估值、月營收、重大訊息、掃描池），避免部署或重啟後第一位使用者等一兩分鐘 |
 | `warm_research_maps` | 每 10 分鐘 | 記憶體／效能計畫 Step 2（站主核准）：個股研究頁要等的兩張全市場表提前換新 |
 | `world_warm` | 每 10 分鐘 | 預熱首頁全球市場看板（指數期貨／全球指數／商品／外匯／債券），讓訪客開首頁直接命中快取 |
@@ -93,6 +97,7 @@
 | `rescale_open_once` | 開機後一次 | 使用者要求：把舊規則（單檔 30%）開出的追蹤部位，依新規則（單檔 ≤ 資金÷持倉上限、 |
 | `research_snapshot_boot` | 開機後一次 | 重啟後補做：平日 18:40 之後、今天尚未快照才執行（不在盤中或掃描時段補） |
 | `scan_boot_catchup` | 開機後一次 | 啟動時補跑被砍掉的盤後掃描 |
+| `security_boot` | 開機後一次 | 上線後 10 分鐘檢查一次：這一版有沒有把防護弄壞 |
 | `shadow_resolve_boot` | 開機後一次 | `<lambda>` |
 | `typhoon_watch_boot` | 開機後一次 | `job_typhoon_watch` |
 | `unpushed_boot_check` | 開機後一次 | 開機對帳 |
