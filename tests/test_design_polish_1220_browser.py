@@ -9,6 +9,7 @@ templates/dashboard/16a-style-polish.html 建立的規則，用瀏覽器逐頁�
 （不連外網、不污染程序內快取；量的是外框、標題、空狀態與錯誤狀態）。
 需要 node＋playwright；沒有時略過（設 REQUIRE_BROWSER=1 時改判失敗，見 conftest）。"""
 import json
+from pathlib import Path
 
 import pytest
 
@@ -143,7 +144,10 @@ def test_polish_layer_rules_present():
     """樣式段在 </head> 前載入，觸控規則（44px／16px）沒有被這一段覆蓋。"""
     from tests._appsrc import dashboard_part
     css = dashboard_part("16a-style-polish.html")
-    assert css.rstrip().endswith("</style>") and dashboard_part("16c-style-overview.html").rstrip().endswith("</head>")
+    parts = sorted((Path(__file__).resolve().parents[1] / "templates" / "dashboard").glob("16*.html"))
+    assert [p.name for p in parts if "</head>" in p.read_text(encoding="utf-8")] == [parts[-1].name]      # 只在最後一段樣式的結尾
+    assert parts[-1].read_text(encoding="utf-8").rstrip().endswith("</head>")
+    assert css.rstrip().endswith("</style>")
     frame = dashboard_part("16b-style-frame.html")        # 12/28：外框層蓋過圓角；觸控高度只加大、不縮小
     assert "--rad-card:4px" in frame and "min-height:44px" in frame and "prefers-reduced-motion:reduce" in frame
     assert "min-height" not in css, "美編層不可設定 min-height（會削弱觸控目標 44px 規則）"

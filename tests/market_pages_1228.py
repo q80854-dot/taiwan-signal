@@ -87,6 +87,10 @@ const { chromium } = require('playwright');
     for (const id of P) { await p.evaluate(id => go(id), id); await p.waitForTimeout(650); const k = w + ' ' + id; out.scan[k] = await p.evaluate(scan);
       if (w === 820) out.say[id] = await p.evaluate(() => document.getElementById('phd-d').innerText);
       out.rows[k] = await p.evaluate(() => { const H = document.getElementById('page-' + _curPage), T = [...H.querySelectorAll('.m6-nav,.k6-rt,.mp-who,.f7-pr,#e6-tabs,.mw-tabs,.mw-segs')].filter(e => e.checkVisibility()); return new Set(T.flatMap(e => [...e.children].filter(c => c.checkVisibility()).map(c => Math.round(c.getBoundingClientRect().top / 12)))).size; }); }
+    if (w === 390 || w === 820) { await p.evaluate(() => go('radar')); await p.waitForTimeout(500);
+      (out.rad = out.rad || {})[w] = await p.evaluate(() => { const T = document.querySelector('.rd-t'), H = () => [...document.querySelectorAll('.rd-t thead button')].map(e => e.dataset.k), a = H(), tr = [...T.querySelectorAll('tbody tr')], s = T.querySelector('tr.sel');
+        const r = { cols: a, h: Math.max(...tr.map(e => e.offsetHeight)), foot: document.getElementById('f7-foot').innerText, cells: s ? [...new Set([...s.children].map(e => getComputedStyle(e).backgroundColor))] : [], frame: s ? getComputedStyle(s).backgroundImage : '' };
+        r.when = [f7When('2026-12-24T10:40:00Z'), f7When('2026-12-24 18:40'), f7When('2026-12-24')]; return r; }); }
     out.calls.push(...p.calls); if (w === 820) {
       await p.evaluate(() => go('watchlist')); await p.waitForTimeout(300);
       out.wl = await p.evaluate(() => { const t = document.querySelector('.wt-t'), W = innerWidth, q = s => [...t.querySelectorAll(s)].map(e => e.getBoundingClientRect()), tg = [...t.querySelectorAll('.tg')].find(e => e.children.length > 2), R = [...tg.children].map(e => e.getBoundingClientRect());
@@ -96,6 +100,9 @@ const { chromium } = require('playwright');
       await p.evaluate(() => go('marketoverview')); await p.waitForTimeout(500);
       out.fold = await p.evaluate(() => { const e = document.getElementById('mo-inst'), a = [e.tagName, e.open, e.querySelector('summary').innerText.replace(/\s+/g, ' ')]; m6Nav('mo-inst'); return [...a, e.open]; });
       out.contrib = await p.evaluate(() => { const T = () => document.getElementById('ic-b').innerText.replace(/\s+/g, ' '), full = T(); _ic.d = { ok: true, date: _ic.d.date, computed_at: 1, points_ok: true, index: { close: 38040.02 }, check: { status: 'pass' }, summary: {}, top_weight: _ic.d.top_weight }; icDraw(); return [full, T()]; });
+      await p.evaluate(() => go('etf')); await p.waitForTimeout(500);
+      out.etf = await p.evaluate(() => { const T = () => [[...document.querySelectorAll('.etf-t thead th')].map(e => e.className.split(' ')[0]), [...document.querySelectorAll('#etf-b .mp-no')].at(-1).innerText], a = T(); _etf.d.items[5].nav = 21.5; _etf.d.items[5].premium_pct = .3; etfList(); const c = T(); _etf.k = 'fee_12m_pct'; etfList(); return [a, c, _etf.k]; });
+      await p.evaluate(() => go('marketoverview')); await p.waitForTimeout(300);
       await p.evaluate(() => { _x6.m = { ..._x6.m, dy: { ..._x6.m.dy, sectors: { ..._x6.m.dy.sectors, pct_basis: null, items: _x6.m.dy.sectors.items.map(x => ({ ...x, pct: null })) } }, rk: null }; m6SecPaint(); });
       out.nosec = await p.evaluate(() => document.getElementById('mo-sector').innerText); }
     await p.context().close(); }
@@ -149,6 +156,22 @@ def test_market_overview_folds_and_missing_values_leave_no_hollow_sentences(mp):
     assert "合計權重 62.98%" in full and "成分股 1,077 檔" in full.replace("1077", "1,077") and "注意 1 檔" in full
     assert not re.search(r"— ?%|— 點|注意 檔|成分股 檔|前 — ", bare) and "依前一日市值權重排序的前 6 檔。" in bare, bare
     assert "漲跌尚未取得" in mp["nosec"]
+
+
+def test_radar_phone_rows_are_two_lines_and_empty_column_is_dropped(mp):
+    m, t = mp["rad"]["390"], mp["rad"]["820"]
+    assert m["cols"] == ["code", "yoy", "pe", "yld", "score"] and m["h"] <= 80, m
+    assert "per" not in t["cols"] and {"rev", "cum", "pe"} <= set(t["cols"])           # 各產業有效資料不到 5 檔，算不出「本益比 / 產業」就不列
+    assert len(m["cells"]) == 1 and "linear-gradient" in m["frame"]                     # 選到的那一檔：角框圍整列，不是一格一格底色
+    assert "18:40" in m["foot"] and "T18" not in m["foot"] and "+08:00" not in m["foot"]
+    assert m["when"] == ["12/24 18:40", "12/24 18:40", "12/24"]
+
+
+def test_etf_columns_without_any_value_are_not_listed(mp):
+    (cols, foot), (cols2, foot2), key = mp["etf"]
+    assert not {"etf-nav", "etf-fee_12m_pct", "etf-div_sum"} & set(cols) and "淨值與折溢價、費用率、配息的官方資料還沒有取得" in foot
+    assert "etf-nav" in cols2 and "etf-fee_12m_pct" not in cols2 and "費用率、配息的官方資料還沒有取得" in foot2 and "淨值與折溢價" not in foot2      # 有任何一檔有值才出現
+    assert key == "value"                                                               # 排序不會停在沒列出的欄位
 
 
 __all__ = ["mp"] + [n for n in dir() if n.startswith("test_")]

@@ -359,6 +359,9 @@ def test_member_timeline_reads_official_unadjusted(bars, monkeypatch):
     assert j["close"][i[DS[-2]]] == _px(DS[-2], "2330")[3] and j["open"][i[DS[-2]]] == _px(DS[-2], "2330")[0]
     assert j["close"][i[DS[-71]]] is None and "ohlc" not in j["limits"] and "margin" in j["limits"]
     assert bars["ex"] in j["breaks"]
+    assert j["change_pct"][i[bars["ex"]]] is None and j["change_pct"][i[DS[-71]]] is None              # 官方標「X」＝不比漲跌；沒存檔的日子留空
+    k = i[DS[-2]]
+    assert abs(j["change_pct"][k] - (j["close"][k] / j["close"][k - 1] - 1) * 100) < 0.02             # 平常日＝照前一天收盤
     r = j["returns"]
     assert r["d5"]["ex"] is False and r["d5"]["pct"] is not None and r["d1"]["ex"] is False
     assert r["m1"]["ex"] is True and r["m1"]["pct"] is not None                                # 跨除權息：給數字並標未還原
