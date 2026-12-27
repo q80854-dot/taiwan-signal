@@ -12,6 +12,7 @@ import hashlib
 import io
 import logging
 import re
+import threading
 from datetime import date, datetime, timedelta, timezone
 from typing import Dict, List
 
@@ -24,6 +25,7 @@ _TPE = timezone(timedelta(hours=8))
 KIND_ZH = {"inst": "三大法人買賣超日報（個股）", "futures": "期貨三大法人（各期貨契約）"}
 _T86_HEAD = {4: ("外", "買賣超"), 10: ("投信", "買賣超"), 18: ("三大法人", "買賣超")}
 WHO = ("外資及陸資", "投信", "自營商")
+_lock = threading.Lock()             # 一次只寫一個檔案：檢查到寫入之間不讓另一個匯入插進來
 
 
 class Bad(ValueError):
@@ -115,17 +117,25 @@ def parse(raw: bytes) -> Dict:
 
 def _futures_now(store) -> Dict:
     import taifex
-    v = taifex._cache["v"]
-    if not v:
-        st, v = taifex._read(store, "taifex_last")
-        if st == "error":
-            raise RuntimeError("資料庫讀取失敗")
-        v = taifex._drop_future(v or {}, _now().strftime("%Y-%m-%d"))
-    return v or {}
+    st, db = taifex._read(store, "taifex_last")
+    if st == "error":
+        raise RuntimeError("資料庫讀取失敗")
+    db = taifex._drop_future(db or {}, _now().strftime("%Y-%m-%d")) or {}
+    mem = taifex._cache["v"] or {}
+    day = lambda v: (v.get("futures") or {}).get("date") or ""
+    return mem if day(mem) and day(mem) >= day(db) else db      # 剛重啟時記憶體可能比資料庫舊：取日期較新的
 
 
 def _net(fut: Dict) -> Dict[str, float]:
     return {w: (i or {}).get("equiv_net_oi") for w, i in (fut.get("items") or {}).items()}
+
+
+_LEG = {"tx_net_oi": "臺股期貨淨額", "tx_long": "臺股期貨多方", "tx_short": "臺股期貨空方"}
+
+
+def _leg_diff(a: Dict, b: Dict) -> List[str]:
+    """大台等效相同、但大台口數不同的欄位（例如大台多 1 口、小台少 4 口）。"""
+    return [k for k in _LEG if (a or {}).get(k) != (b or {}).get(k)]
 
 
 def preview(store, raw: bytes) -> Dict:
@@ -149,15 +159,24 @@ def preview(store, raw: bytes) -> Dict:
         if (cur.get("date") or "") > p["date"]:
             raise Bad(f"系統已有較新的 {cur['date']}，不用匯入 {p['date']}")
         same_day = cur.get("date") == p["date"]
-        ch = [w for w in WHO if not same_day or a.get(w) != b[w]]
+        ia, ib = cur.get("items") or {}, p["data"]["items"]
+        legs = {w: _leg_diff(ia.get(w), ib[w]) for w in WHO} if same_day else {}
+        ch = [w for w in WHO if not same_day or a.get(w) != b[w] or legs[w]]
         out.update(have=cur.get("date"), added=0 if same_day else len(ch), changed=len(ch) if same_day else 0, unit="口（大台等效）",
-                   sample=[{"code": "", "name": w, "old": a.get(w) if same_day else None, "new": b[w]} for w in WHO])
+                   sample=[{"code": "", "name": w, "old": a.get(w) if same_day else None, "new": b[w]} for w in WHO]
+                   + [{"code": "", "name": f"{w}（{_LEG[k]}，口）", "old": (ia.get(w) or {}).get(k), "new": ib[w].get(k)}
+                      for w in legs for k in legs[w]])
         out["todo"] = bool(ch)
     return out
 
 
 def apply(store, raw: bytes, sha: str) -> Dict:
     """寫入。sha 要和預覽時同一個檔案；寫入前再完整檢查一次。"""
+    with _lock:
+        return _apply(store, raw, sha)
+
+
+def _apply(store, raw: bytes, sha: str) -> Dict:
     pv = preview(store, raw)
     if not sha or sha != pv["sha"]:
         raise Bad("檔案和剛才預覽的不同，請重新選檔")
@@ -165,10 +184,12 @@ def apply(store, raw: bytes, sha: str) -> Dict:
         raise Bad("內容和目前的資料相同，不用匯入")
     p = parse(raw)
     if p["kind"] == "inst":
-        _apply_inst(store, p)
+        note = _apply_inst(store, p)
     else:
-        _apply_futures(store, p)
+        note = _apply_futures(store, p)
     rec = {"at": _now().isoformat(timespec="seconds"), "sha": pv["sha"][:16], **{k: pv[k] for k in ("kind", "kind_zh", "date", "rows", "added", "changed")}}
+    if note:
+        rec["note"] = note
     st, log = store.read_meta(LOG_KEY)
     if st != "error":
         store.set_meta(LOG_KEY, ([rec] + list(log or []))[:30])
@@ -176,21 +197,19 @@ def apply(store, raw: bytes, sha: str) -> Dict:
     return rec
 
 
-def _apply_inst(store, p: Dict) -> None:
+def _apply_inst(store, p: Dict) -> str:
     import data_fetcher as df
     import inst_fix
-    st, log = store.read_meta(INST_KEY)
-    if st == "error":
-        raise RuntimeError("資料庫讀取失敗")
-    r = inst_fix.reconcile(store, p["date"], p["data"], INST_KEY, dict(log or {}), sha=p["sha"][:16])
+    r = inst_fix.reconcile(store, p["date"], p["data"], INST_KEY, sha=p["sha"][:16])
     if not r["ok"]:
         raise RuntimeError("資料庫讀取失敗")
     prev = df.prev_trading_day(_now())
     if prev and p["date"] >= prev:           # 最近一個交易日：之後的掃描直接用這份，不再等自動抓取
         df._inst_memo_put(p["date"].replace("-", ""), p["data"])
+    return ""
 
 
-def _apply_futures(store, p: Dict) -> None:
+def _apply_futures(store, p: Dict) -> str:
     import time
     import taifex
     with taifex._refresh_lock:               # 和自動更新排隊，不互相蓋掉
@@ -199,10 +218,17 @@ def _apply_futures(store, p: Dict) -> None:
             raise Bad("系統剛剛已自動取得較新的資料，不用匯入")
         v = dict(base, futures=p["data"], futures_source="期交所網站 CSV（站主手動匯入）", fetched_at=time.time(),
                  stale=[k for k in (base.get("stale") or []) if k != "futures"])
+        note = ""
         if not taifex.update_hist(store, v):
-            raise RuntimeError("資料庫寫入失敗")
+            # 分兩步寫（最新一日、歷史）：第一步已成功就照實說，畫面同步用新數字；歷史缺的那天下次自動更新會補
+            st, now = taifex._read(store, "taifex_last")
+            fut = (now or {}).get("futures") or {}
+            if st == "error" or fut.get("date") != p["date"] or fut.get("items") != p["data"]["items"]:
+                raise RuntimeError("資料庫寫入失敗")
+            note = "最新一日已更新；歷史走勢的這一天還沒存成功，下次自動更新會補上"
         with taifex._lock:
             taifex._cache["v"], taifex._cache["ts"] = v, time.time()
+    return note
 
 
 def recent(store) -> List[Dict]:

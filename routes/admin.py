@@ -578,7 +578,7 @@ def api_admin_manual_import():
         if getattr(e, "code", None) == 413:
             return jsonify({"error": "檔案超過 4 MB"}), 413
         _core.logger.warning(f"api_admin_manual_import: {type(e).__name__}: {e}")
-        return jsonify({"error": "沒有匯入，資料維持原狀，請稍後再試"}), 503
+        return jsonify({"error": "匯入沒有完成。請稍後重新選同一個檔案，檢查結果會列出還差哪些"}), 503
 
 
 @_core.app.route("/api/admin/crawler/diag/<int:at_ms>")

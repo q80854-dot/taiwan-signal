@@ -11025,11 +11025,11 @@ const DR={
   rul(p,bars){const [a,b]=p,i=DR.idx(bars,a[0]),j=DR.idx(bars,b[0]);return {dv:b[1]-a[1],pc:a[1]>0?(b[1]/a[1]-1)*100:null,n:i<0||j<0?null:Math.abs(j-i),days:Math.abs(Math.round((Date.parse(b[0])-Date.parse(a[0]))/864e5))};},
   /* 兩點工具不收沒有意義的第二點（同一點、沒有高度的矩形與斐波那契） */
   ok2(t,a,b){return t==='rect'?a[0]!==b[0]&&a[1]!==b[1]:t==='fib'?a[1]!==b[1]:t==='ch'?a[0]!==b[0]:a[0]!==b[0]||a[1]!==b[1];},
-  /* 還原價遇除權息會整段重算：用「第一個錨點那天的收盤，現在÷畫的當下」把價位換算過來。
+  /* 還原價遇除權息會整段重算：用「第一個錨點那天（畫在最新一根時是前一根，記在 rd）的收盤，現在÷畫的當下」把價位換算過來。
      只換算早於除權息的圖形（錨點都在畫的那天之前，比例相同）；不需要換算、或比例不合理時原樣回傳 */
   adj(it,c){const k=it.r>0&&c>0?c/it.r:1;if(Math.abs(k-1)<=.002||k<.02||k>50)return it;
     return Object.assign({},it,{p:it.p.map(a=>[a[0],Math.round(a[1]*k*1e4)/1e4]),r:c});},
-  key(items){return JSON.stringify((items||[]).map(o=>[o.t,o.p,o.c,o.w,o.x||'',o.r||0]));}
+  key(items){return JSON.stringify((items||[]).map(o=>[o.t,o.p,o.c,o.w,o.x||'',o.r||0,o.rd||'']));}
 };
 /* 畫面狀態：每檔股票一份內容（_drS[代號]），工具列狀態共用 */
 var _dr={open:false,tool:null,tmp:[],cur:null,sel:-1,hid:false,mag:true,c:1,w:2,meas:null,ask:null},_drS={};
@@ -11073,11 +11073,12 @@ function v5DrEsc(){if(_dr.ask||_dr.tmp.length){_dr.ask=null;_dr.tmp=[];_dr.cur=n
 function v5DrTxt(){const st=drSt(),a=_dr.ask,e=document.getElementById('v5-drtx');if(!st||!a||!e)return;const x=e.value.trim().slice(0,80);if(!x){e.focus();return;}
   _dr.ask=null;if(a.i!=null)drChange(st,st.items.map((o,i)=>i===a.i?Object.assign({},o,{x}):o));else drAdd(st,Object.assign(a.it,{x}));}
 function v5DrTxEd(){const st=drSt(),i=_dr.sel;if(!st||i<0||st.items[i].t!=='txt')return;_dr.ask={i,x:st.items[i].x};v5DrBar();}
-function drAdd(st,it){const d=drDay(),r=d[it.p[0][0]];
-  if(r&&it.p[0][0]!==d._last)it.r=r;   /* 最新一根的收盤可能還會變，不拿來當基準 */
+function drAdd(st,it){drBase(it);
   _dr.tool=null;_dr.tmp=[];_dr.cur=null;_dr.sel=st.items.length;drChange(st,[...st.items,it]);}
 /* 每日收盤對照（日期 → 收盤），同一份個股資料只建一次 */
-function drDay(){if(_dr._d!==_v5.d){_dr._d=_v5.d;const m={};let l='';klvFull('d').forEach(b=>{m[b.d]=b.c;l=b.d;});m._last=l;_dr._m=m;}return _dr._m;}
+function drDay(){if(_dr._d!==_v5.d){_dr._d=_v5.d;const m={};let l='',q='';klvFull('d').forEach(b=>{m[b.d]=b.c;q=l;l=b.d;});m._last=l;m._prev=q;_dr._m=m;}return _dr._m;}
+/* 換算基準：第一個錨點那天的收盤。最新一根的收盤可能還會變，改用前一根的收盤，並記下日期 rd */
+function drBase(it){const d=drDay(),a=it.p[0][0],k=a===d._last?d._prev:a;delete it.r;delete it.rd;if(k&&d[k]>0){it.r=d[k];if(k!==a)it.rd=k;}return it;}
 function drPut(a){const st=drSt(),t=_dr.tool;if(!st||!t)return;const n=DR_N[t],p=_dr.tmp;
   if(p.length===1&&!DR.ok2(t,p[0],a)){toast(t==='ch'?'第二點請選不同日期':'第二點和第一點太近，請換個位置');_dr.cur=null;v5DrDraw();return;}
   p.push(a);_dr.cur=null;if(p.length<n){v5DrDraw();return;}
@@ -11090,7 +11091,7 @@ function v5DrDraw(only){const R=_v5._r,g=document.getElementById('v5-drs'),h=doc
   const code=(_v5.d||{}).code||'';if(!code)return;const st=drLoad(code),bx={x0:0,x1:R.PX,y0:12,y1:R.YB,Y:R.yd,f:R.pf};
   const px=p=>{const i=DR.idx(R.all,p[0]);return i<0?null:[R.cx(i-R.off),R.yd(p[1])];};
   let s='',ht='',miss=0;const edit=_dr.open&&!_dr.tool&&!_dr.ask;
-  if(!_dr.drag&&st.st==='ok'){const day=drDay(),a=st.items.map(it=>DR.adj(it,day[it.p[0][0]])),n=a.filter((o,i)=>o!==st.items[i]).length;
+  if(!_dr.drag&&st.st==='ok'){const day=drDay(),a=st.items.map(it=>DR.adj(it,day[it.rd||it.p[0][0]])),n=a.filter((o,i)=>o!==st.items[i]).length;
     if(n){st.items=a;st.shift=Math.max(n,st.shift||0);}}   /* 只換算畫面；下次你改動畫線時才一起存回去 */
   const one=(it,i,ghost)=>{const P=it.p.map(p=>it.t==='h'?[R.PX/2,R.yd(p[1])]:px(p));if(P.some(x=>!x)){miss++;return;}
     const G=DR.geo(it,P,bx),c=it.t==='rul'?'var(--ink)':drCol(it.c),w=drW(it.w),on=i===_dr.sel&&!ghost,q=v=>v.toFixed(1);
@@ -11155,7 +11156,7 @@ function v5DrBind(sv){const g=sv.querySelector('#v5-dr');let dn=null;
     else{const y=(e.clientY-dn.y)/sv.getBoundingClientRect().height*R.Ht,ix=dn.o.p.map(a=>DR.idx(R.all,a[0])),di=Math.max(-Math.min(...ix),Math.min(R.all.length-1-Math.max(...ix),p.i-dn.a.i));
       q=dn.o.p.map((a,k)=>[di?R.all[ix[k]+di].d:a[0],DR.rp(R.yinv(R.yd(a[1])+y))]);}
     if(q.length===2&&!DR.ok2(dn.o.t,q[0],q[1])||dn.o.t==='ch'&&q[0][0]===q[1][0])return;
-    const it=Object.assign({},dn.o,{p:q}),d=drDay(),c=d[q[0][0]];delete it.r;if(c&&q[0][0]!==d._last)it.r=c;
+    const it=drBase(Object.assign({},dn.o,{p:q}));
     _dr.sel=dn.i;_dr.drag={items:st.items.map((o,i)=>i===dn.i?it:o)};v5DrDraw(1);});
   const up=e=>{if(!dn||e.pointerId!==dn.id)return;const o=dn,st=drSt();_v5._lt=Date.now();
     if(o.t==='new'){const p=at(e,lift(e));dn=null;if(e.pointerType!=='touch'&&o.mv&&!_dr.tmp.length&&DR_N[_dr.tool]>1)drPut(o.a.a);   /* 滑鼠：按住拉到第二點再放開也可以 */
@@ -16043,7 +16044,7 @@ function _miView(j){const day=escH(j.date);
     +(j.todo?`<div class="mi-act"><button type="button" class="btn mi-go" onclick="miApply('${v5E(j.sha)}',this)">確認匯入 ${day}</button><button type="button" class="btn" onclick="miCancel()">取消</button></div>`:'')+'</div>');}
 function miCancel(){_miBuf=null;_miSay('');}
 async function miApply(sha,b){if(!_miBuf||b.disabled)return;b.disabled=true;b.textContent='匯入中…';
-  try{const j=await _miSend('?sha='+encodeURIComponent(sha));_miBuf=null;_miSay(`<p class="mi-ok">已匯入 ${escH(j.date)} ${escH(j.kind_zh)}：補上 ${_miN(j.added)}、更正 ${_miN(j.changed)}。</p>`);}
+  try{const j=await _miSend('?sha='+encodeURIComponent(sha));_miBuf=null;_miSay(`<p class="mi-ok">已匯入 ${escH(j.date)} ${escH(j.kind_zh)}：補上 ${_miN(j.added)}、更正 ${_miN(j.changed)}。${j.note?escH(j.note)+'。':''}</p>`);}
   catch(e){b.disabled=false;b.textContent='再試一次';toast(String(e.message||'沒有匯入'));}}
 // ===== v3 總覽頁（2026-10-23）：加權指數走勢圖（TWSE 官方每日收盤）＋焦點卡＋自選股＋快速前往＋最新訊號卡 =====
 let _v3Hist=null,_v3HistT=0,_v3Rng=12,_v3Brd=null,_v3BrdT=0,_v3State=null;

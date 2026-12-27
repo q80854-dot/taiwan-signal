@@ -65,6 +65,14 @@ def clean(items) -> List[dict]:
             o["x"] = x
         if it.get("r") is not None:        # 畫的當下，第一個錨點那天的收盤：之後除權息整段重算時，前端用它換算價位
             o["r"] = _price(it["r"])
+            if it.get("rd") is not None:   # 錨點在畫的當天（收盤還會變）：改用前一個交易日的收盤當基準，記下是哪一天
+                try:
+                    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(it["rd"])):
+                        raise ValueError
+                    date.fromisoformat(it["rd"])
+                except (TypeError, ValueError):
+                    raise Bad("畫線的日期不正確")
+                o["rd"] = it["rd"]
         out.append(o)
     if len(json.dumps(out, ensure_ascii=False).encode()) > MAX_BYTES:
         raise Bad("這檔的畫線太多了，請刪掉一些再存")

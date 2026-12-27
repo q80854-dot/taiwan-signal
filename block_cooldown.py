@@ -36,7 +36,7 @@ def load(st: Dict, key: str) -> None:
         if now < v["until"] <= now + MAX:
             st.update(until=float(v["until"]), since=v.get("since"), n=int(v.get("n") or 1))
         elif now - FORGET < v["until"] <= now:       # 冷卻剛過：可以試了，但再被擋要接著加長
-            st.update(since=v.get("since"), n=int(v.get("n") or 1))
+            st.update(until=float(v["until"]), since=v.get("since"), n=int(v.get("n") or 1))   # until 留著，才算得出隔了多久
     except Exception as e:
         logger.info(f"block_cooldown 讀取 {key}：{type(e).__name__}")
 

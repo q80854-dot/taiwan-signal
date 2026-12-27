@@ -339,7 +339,6 @@ def fetch_futures_web(day: Optional[datetime] = None) -> Dict:
         wait = block_cooldown.hit(_web_block, _WEB_BLOCK_META)
         raise Blocked(f"期交所網站回安全驗證頁（HTTP {r.status_code}，Cloudflare），{block_cooldown.label(wait)}後再試；"
                       f"期貨籌碼改用 OpenAPI／FinMind")
-    block_cooldown.clear(_web_block, _WEB_BLOCK_META)      # 網站恢復正常回應：清掉被擋紀錄
     if r.status_code != 200 or not r.content.strip():
         raise RuntimeError(f"期交所網站 HTTP {r.status_code}")
     for enc in ("utf-8-sig", "cp950", "big5"):
@@ -350,7 +349,13 @@ def fetch_futures_web(day: Optional[datetime] = None) -> Dict:
             continue
     else:
         raise RuntimeError("期交所網站 CSV 無法解碼")
-    return parse_futures_csv(text)
+    try:
+        out = parse_futures_csv(text)
+    except NoData:                                         # 「該日無資料」頁也是網站正常回應
+        block_cooldown.clear(_web_block, _WEB_BLOCK_META)
+        raise
+    block_cooldown.clear(_web_block, _WEB_BLOCK_META)      # 真的拿到內容才算恢復（HTTP 500、空白回應不算）
+    return out
 
 
 def _expected_dt(now: Optional[datetime] = None) -> datetime:
