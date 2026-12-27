@@ -29,7 +29,7 @@ const measure = id => {
   const ct = document.getElementById('content');
   if (pg.scrollWidth > pg.clientWidth + 1 || ct.scrollWidth > ct.clientWidth + 1) bad.push(`頁面橫捲 ${pg.scrollWidth}>${pg.clientWidth}`);
   const scr = e => { for (let a = e; a && a !== ct; a = a.parentElement) if (/(auto|scroll)/.test(CS(a).overflowX)) return a; return null; };
-  const roots = [pg, document.querySelector('.top'), document.querySelector('.tabbar')];
+  const roots = [pg, ...document.querySelectorAll('.nvt,.nvb,.nv-sub')];
   let n = 0;
   for (const R of roots) {
     const w = document.createTreeWalker(R, NodeFilter.SHOW_TEXT);
@@ -47,7 +47,7 @@ const measure = id => {
   pg.querySelectorAll('.ic-tc :is(b,small)').forEach(e => { if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth) bad.push('熱力圖切字 ' + e.textContent); });
   pg.querySelectorAll('.o-pos').forEach(e => { const i = e.querySelector('i'), a = e.getBoundingClientRect(); if (!i || !a.width) return; const b = i.getBoundingClientRect(); if (b.left < a.left - 1 || b.right > a.right + 1) bad.push('圓點凸出軌道'); });
   pg.querySelectorAll('.x-rs,.x-sc').forEach(e => { if (e.clientWidth && /(auto|scroll)/.test(CS(e).overflowX) && e.scrollWidth > e.clientWidth + 1 && !/\bx[lr]\b/.test(e.className)) bad.push('可左右滑但沒有淡出提示 ' + e.className); });
-  const pt = document.getElementById('page-title'); if (pt.scrollWidth > pt.clientWidth + 1) bad.push('頂列標題被切 ' + pt.textContent);
+  const pt = document.getElementById('page-title'); if (pt && CS(pt).clipPath === 'none' && pt.scrollWidth > pt.clientWidth + 1) bad.push('頂列標題被切 ' + pt.textContent);
   return { n, bad: [...new Set(bad)].slice(0, 15) };
 };
 (async () => {
@@ -66,18 +66,17 @@ const measure = id => {
       if (id === 'instrument') { await p.evaluate(() => goToInstrument('9002.TW')); await p.waitForTimeout(1300); } else { await p.evaluate(x => go(x), id); await p.waitForTimeout(700); }
       await p.evaluate(id => document.querySelectorAll('#page-' + id + ' details:not([open])').forEach(d => { d.open = true; }), id); await p.waitForTimeout(200);
       out[w][id] = await p.evaluate(measure, id);
-      if (id === 'overview') out[w].week = await p.evaluate(() => { const c = document.getElementById('v4o-cal'), d = [...c.querySelectorAll('.o-day')].filter(e => e.offsetHeight); return { n: d.length, tops: new Set(d.map(e => Math.round(e.getBoundingClientRect().top))).size, over: c.scrollWidth - c.clientWidth }; });
+      if (id === 'overview') out[w].week = await p.evaluate(async () => { await cxOv(); const c = document.getElementById('v4o-cal'), d = [...c.querySelectorAll('.cx-rs li')].filter(e => e.offsetHeight); return { n: d.length, tops: new Set(d.map(e => Math.round(e.getBoundingClientRect().top))).size, over: c.scrollWidth - c.clientWidth }; });
       if (id === 'marketoverview') out[w].map = await p.evaluate(() => { const t = [...document.querySelectorAll('#m6-sec-b .ic-tc')]; return { n: t.length, txt: t.filter(e => e.textContent.trim()).length, title: t.every(e => e.title && /%|—/.test(e.title)) }; });
       if (id === 'rank') { await p.evaluate(() => k6Set('k', 'ds')); await p.waitForTimeout(400);
         out[w].rt = await p.evaluate(() => { const e = document.getElementById('k6-rt'), a = e.getBoundingClientRect(), o = e.querySelector('.on').getBoundingClientRect(); return { l: o.left - a.left, r: a.right - o.right, sl: e.scrollLeft }; }); }
     }
     await p.context().close();
   }
-  // 桌機：權值股與類股都沒資料時整塊縮成一列；只缺一塊時另一塊多列幾筆
-  const p = await open(1280, 900, { '/api/market/index-contrib': { __503: 1 }, '/api/market/rankings': { __503: 1 } });
-  out.nil = await p.evaluate(() => { const c = document.getElementById('v4o-mv-card'); return { cls: c.className, h: c.offsetHeight, w: c.offsetWidth, pw: c.parentElement.offsetWidth, ic: document.getElementById('v4o-ic').textContent, sec: document.getElementById('v4o-sec').textContent }; });
-  await p.context().close(); const q = await open(1280, 900, { '/api/market/index-contrib': { __503: 1 } });
-  out.half = await q.evaluate(() => ({ slim: document.getElementById('v4o-mv-card').classList.contains('ov-slim'), rows: document.querySelectorAll('#v4o-sec .ov-r').length }));
+  // 桌機：沒資料時縮成一行並寫原因（12/28 起類股在上方的熱力圖，這塊只剩權值股）
+  const p = await open(1280, 900, { '/api/market/index-contrib': { __503: 1 } });
+  out.nil = await p.evaluate(() => { const c = document.getElementById('v4o-mv-card'); return { cls: c.className, h: c.offsetHeight, ic: document.getElementById('v4o-ic').textContent }; });
+  await p.context().close();
   await b.close(); console.log(JSON.stringify(out));
 })().catch(e => { console.error(e); process.exit(1); });
 """
@@ -95,7 +94,7 @@ def test_nothing_leaves_its_box(of_m, w):
     d = {p: of_m[str(w)][p] for p in PAGES}
     assert not [p for p, v in d.items() if v.get("missing")]
     assert not {p: v["n"] for p, v in d.items() if v["n"] < 25}, "頁面沒有畫出內容，量測不算數"
-    assert {p: v["bad"] for p, v in d.items() if v["bad"]} == {}, w
+    assert {p: v["bad"] for p, v in d.items() if v["bad"]} == {}, (w, {p: v["bad"] for p, v in d.items() if v["bad"]})
 
 
 @pytest.mark.parametrize("w", WIDTHS)
@@ -118,7 +117,4 @@ def test_heatmap_drops_text_but_keeps_full_label(of_m, w):
 
 def test_missing_movers_collapse_to_one_line_with_reason(of_m):
     d = of_m["nil"]
-    assert "ov-slim" in d["cls"] and d["h"] < 130 and d["w"] > d["pw"] * .9, d
-    for t in (d["ic"], d["sec"]):
-        assert t.strip() and "0" not in t, d
-    assert of_m["half"]["slim"] is False and of_m["half"]["rows"] > 6, of_m["half"]
+    assert d["h"] < 130 and d["ic"].strip() and "0" not in d["ic"], d

@@ -1,4 +1,5 @@
-"""2026-12-27 財經日曆：重要性只看事件本身、篩選、列表列、較前值、手機收合。"""
+"""2026-12-27 財經日曆（12/28 重做畫面後改寫）：數值、等待與過去的判斷、篩選、記憶的內容、收合規則。
+畫面本身由 tests/calendar_timeline_1228.py 用瀏覽器量。"""
 import json
 import pathlib
 import re
@@ -14,99 +15,74 @@ CAL = (DASH / "34e-calendar.js").read_text(encoding="utf-8")
 V5 = (DASH / "35-research-v5.js").read_text(encoding="utf-8")
 
 
-def _run(expr, cal=None, ec=None, wl=(), store=None, owner=False, now="2026-12-27T04:00:00Z"):
+def _run(expr, ev=(), store=None, now="2026-12-28T14:32:00", mobile=False):
     if not shutil.which("node"):
         pytest.skip("no node")
     v5 = "\n".join(x for x in V5.splitlines() if re.match(r"const v5(E|F|S|SP|FP|Num|C|Empty)=|function v5(Card|Num)\(", x))
+    v5 = next(x for x in (DASH / "30-core.js").read_text(encoding="utf-8").splitlines() if x.startswith("const escH=")) + "\n" + v5
     head = "\n".join(x for x in SRC.splitlines()[:10] if x.startswith(("const x7Wk", "const x7Today", "const x7Add")))
-    ev = SRC[SRC.index("// 聯準會官網 FOMC 行事曆"):SRC.index("// 12/26 FRED API 使用條款要求")]
-    js = (f"Date.now=()=>Date.parse({json.dumps(now)});const window={{addEventListener(){{}}}},S={json.dumps(store or {})};"
-          "const localStorage={getItem:k=>k in S?S[k]:null,setItem:(k,v)=>{S[k]=v},removeItem:k=>{delete S[k]}};"
-          f"const document={{documentElement:{{classList:{{contains:()=>{json.dumps(owner)}}}}},querySelector:()=>null}};"
-          "const jsA=String,escH=String;function c7Draw(){}\n" + v5 + "\n" + head + "\n" + ev + "\n" + CAL
-          + f"\nvar _x7={{c:{{ec:{json.dumps(ec)},cal:{json.dumps(cal or {})},s:null,wl:new Set({json.dumps(list(wl))})}}}};"
-          "const all=c7Events().map((e,i)=>{e._i=i;return e;});_x7.all=all;"
-          f"console.log(JSON.stringify({expr}));")
+    d = {"from": "2026-12-21", "to": "2027-01-10", "today": now[:10], "now": now + "+08:00", "events": list(ev), "mine_next": [], "sources": []}
+    js = (f"const window={{}},S={json.dumps(store or {})};const localStorage={{getItem:k=>k in S?S[k]:null,setItem:(k,v)=>{{S[k]=v}}}};"
+          f"const document={{getElementById:()=>null}},stM=()=>{json.dumps(mobile)},_rmQ=[];let _me=null;" + v5 + "\n" + head + "\n" + CAL
+          + f"\ncxPut({json.dumps(d)});_cx.sel=_cx.M.today;console.log(JSON.stringify({expr}));")
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr[-1500:]
     return json.loads(r.stdout)
 
 
-CALD = {"ex": {"items": [{"date": "2026-12-29", "code": "2330", "name": "甲", "type": "息", "cash": 5, "mine": False},
-                         {"date": "2026-12-29", "code": "9001", "name": "乙", "type": "權息", "cash": 1}]},
-        "conferences": {"items": [{"date": "2026-12-30", "code": "2330", "name": "甲", "announced": "2026-12-20"}]},
-        "holidays": {"dates": ["2027-01-01"], "names": {}, "us_dates": ["2027-01-01"]}}
-EC = {"status": "ok", "events": [
-    {"date": "2026-12-30", "time": "21:30", "importance": "高", "zh": "美國初領失業金人數", "prev": 221000, "actual": None, "unit": "人"},
-    {"date": "2026-12-28", "time": "21:30", "importance": "中", "zh": "美國耐久財訂單（月增）", "prev": 0.4, "actual": 0.6, "unit": "%"}]}
+def _e(d, t=None, **k):
+    e = {"id": f"{d}{t}{k.get('title', '')}{k.get('code', '')}", "date": d, "time": t, "country": "TW", "cat": "macro", "title": "指標", "imp": 1, "prev": None, "prev_revised": None,
+         "actual": None, "unit": "%", "digits": 2, "status": "scheduled", "code": None, "mine": False, "detail": {}, "source": {"name": "來源"}}
+    e.update(k)
+    return e
 
 
-def test_watchlist_stock_events_are_not_important():
-    ex = _run("all.filter(e=>['ex','conf'].includes(e.cat)).map(e=>[e.cc,e.imp,!!e.mine,c7Imp(e),c7Mine(e)])", CALD, EC, ["2330"])
-    assert len(ex) == 3
-    for code, imp, mine, marks, tag in ex:
-        assert imp == 0 and marks == "" and mine == (code == "2330")
-        assert ("自選" in tag) == mine
-    assert "c10-hi" not in SRC and ">重要<" not in SRC
+def test_diff_uses_revised_previous_and_never_guesses():
+    j = json.dumps
+    a = _e("2026-12-28", "09:00", prev=8.21, prev_revised=8.35, actual=9.02, status="released")
+    assert _run(f"cxDiff({j(a)})") == "高 0.67"
+    assert _run(f"cxDiff({j(dict(a, actual=8.35))})") == "持平"
+    assert _run(f"cxDiff({j(dict(a, actual=-1.0))})") == "低 9.35"
+    for miss in ({"actual": None}, {"prev": None, "prev_revised": None}, {"status": "awaiting"}):
+        assert _run(f"cxDiff({j(dict(a, **miss))})") == "—"
+    assert _run(f"cxVal(null,{j(a)})") == "—" and _run(f"cxVal(0,{j(a)})") == "0.00%"     # 0 是數值，缺值才寫「—」
 
 
-def test_importance_marks_have_text_alternative():
-    a = _run("all.filter(e=>e.cat==='macro'&&e.date>='2026-12-28'&&e.nums).map(e=>c7Imp(e))", CALD, EC)
-    assert sorted(x.count('class="on"') for x in a) == [2, 3] and all("aria-label=\"重要性" in x for x in a)
+def test_past_time_without_number_is_waiting_not_unpublished():
+    j = json.dumps
+    assert _run(f"cxAct({j(_e('2026-12-28', '14:00'))})") == ["等待數字", "w"]
+    assert _run(f"cxAct({j(_e('2026-12-28', '16:00'))})") == ["尚未公布", "n"]
+    assert _run(f"cxAct({j(_e('2026-12-24', '16:00'))})") == ["等待數字", "w"]
+    assert _run(f"cxAct({j(_e('2026-12-28', '14:00', cat='cb', detail={'after_meeting': True}))})") == ["尚未公布", "n"]
+    assert _run(f"cxAct({j(_e('2026-12-28', '14:00', detail={'no_value': '只列時間'}))})")[0] == "不列數值"
 
 
-def test_filters_combine():
-    q = "(f=>{_x7.flt=Object.assign({cf:'all',hi:false,mine:false,rg:''},f);return all.filter(e=>e.date>='2026-12-28'&&e.date<='2027-01-03'&&c7Hit(e)).map(e=>e.cat+e.cc);})"
-    r = _run(f"[{q}({{hi:true}}),{q}({{mine:true}}),{q}({{cf:'fh',rg:'US'}}),{q}({{cf:'mc',rg:'TW'}}),{q}({{cf:'ex',mine:true}})]", CALD, EC, ["2330"])
-    assert r == [["macroUS"], ["ex2330", "conf2330"], ["holUS"], [], ["ex2330"]]
+def test_filters_combine_and_watchlist_is_not_important_by_itself():
+    ev = [_e("2026-12-28", "16:00", imp=3), _e("2026-12-28", cat="ex", code="9901", title="甲 除息", mine=True, imp=None), _e("2026-12-28", cat="ex", code="9902", title="乙 除息", imp=None),
+          _e("2026-12-28", "21:30", country="US", imp=2), _e("2026-12-28", cat="hol", title="台股休市", imp=2)]
+    q = "((k,c,t)=>{Object.assign(_cx,{k,c,t});return cxEv('2026-12-28').map(e=>e.cat+(e.code||e.country));})"
+    assert _run(f"[{q}('all',[],[]).length,{q}('hi',[],[]),{q}('mine',[],[]),{q}('all',['US'],[]),{q}('all',[],['ex']),{q}('mine',['US'],[])]", ev) == [
+        5, ["macroTW", "holTW"], ["ex9901"], ["macroUS"], ["ex9901", "ex9902"], []]
 
 
-def test_filter_choice_is_remembered_and_validated():
-    r = _run("(()=>{c7FltSet('cf','ex');c7FltSet('hi',true);const a=S.c7Flt;_x7.flt=null;const b=c7Flt();c7FltClear();return [a,b,S.c7Flt===undefined,c7FltOn()]})()")
-    assert json.loads(r[0]) == {"cf": "ex", "hi": True, "mine": False, "rg": ""}
-    assert r[1] == json.loads(r[0]) and r[2] is True and r[3] is False
-    for bad in ('{"cf":"<img>","hi":"x","rg":"JP"}', "not json", "null"):
-        assert _run("c7Flt()", store={"c7Flt": bad}) == {"cf": "all", "hi": False, "mine": False, "rg": ""}
+def test_choice_is_remembered_and_validated():
+    keep = "[_cx.v,_cx.k,_cx.c,_cx.t]"
+    assert _run(keep, store={"cxV": '{"v":"month","k":"hi","c":["US","XX"],"t":["ex","__proto__","<img>"]}'}) == ["month", "hi", ["US"], ["ex"]]
+    for bad in ('{"v":"<img>","k":9,"c":"US","t":{}}', "not json", "null"):
+        assert _run(keep, store={"cxV": bad}) == ["week", "all", [], []]
 
 
-def test_row_shows_previous_and_actual_and_diff_is_neutral():
-    rows = _run("all.filter(e=>e.nums).map(e=>c7Row(e,x=>x.date<'2026-12-29'))", CALD, EC)
-    done = next(x for x in rows if "耐久財" in x)
-    wait = next(x for x in rows if "初領" in x)
-    assert "前值" in done and "0.40%" in done and "0.60%" in done and "▲ 0.20%" not in done and "▲ 0.20" in done
-    assert "待公布" in wait and "尚未取得" not in wait and 'class="up"' not in done
-    late = _run("all.filter(e=>e.nums).map(e=>c7Row(e,()=>true))", CALD, EC)
-    assert any("尚未取得" in x and "待公布" not in x for x in late)
-    assert _run("[{nums:1,p:1,a:1,u:'%'},{nums:1,p:2,a:1.5,u:'%（年增）'},{nums:1,p:1,a:null,u:''}].map(e=>c7Diff(e,1))") == ["和前值相同", "▼ 0.50 個百分點", ""]
+def test_company_events_fold_but_own_stocks_never_do():
+    ev = [_e("2026-12-28", cat="ex", code=str(9910 + i), name=f"公司{i}", title=f"公司{i} 除息", imp=None, mine=i == 4) for i in range(6)]
+    h = _run("cxDayH('2026-12-28')", ev)
+    assert "除權息 5 檔" in h and h.count('data-cx="ev"') == 1 and "公司4 除息" in h
+    h = _run("cxDayH('2026-12-28')", ev[:2])
+    assert "除權息 2 檔" not in h and h.count('data-cx="ev"') == 2            # 不到三筆就直接列
 
 
-def test_day_counter_and_no_seconds_countdown():
-    assert _run("['2026-12-27','2026-12-28','2027-01-08'].map(d=>c7Days({date:d},'2026-12-27'))") == ["今天", "明天", "還有 12 天"]
-    assert "c7Cd" not in SRC and "cdT" not in SRC
-
-
-def test_empty_state_warning_and_sources_stay_visible():
-    assert "目前篩選下沒有事件" in SRC and "清除篩選" in SRC and "c7FltClear()" in SRC
-    assert "main=c16Warn+" in SRC                                         # 來源讀不到的警示不受篩選影響
-    body = SRC[SRC.index("function c11Src(fold)"):SRC.index("// 這一週超出美國總經資料的時間窗時明講")]
-    vis = body[body.index("return fold?"):body.index("<details")]
-    assert "_FRED_NOTE" in vis and "st" in vis                             # 指定聲明與沿用說明不可收進展開區
-
-
-def test_fold_keeps_title_and_body():
-    h = _run("c7Fold(v5Card('','營收','截止 1/11','<div class=\"o-lbl\">內容</div>'))")
-    assert h.startswith('<details class="o-card c7-fold"><summary>') and h.endswith("</details>")
-    assert "營收" in h.split("</summary>")[0] and "內容" in h.split("</summary>")[1] and "section" not in h
-
-
-def test_group_panel_puts_watchlist_first_then_time():
-    mk = lambda c, t: {"date": "2026-12-30", "code": c, "name": "公司" + c, "time": t, "announced": "2026-12-20"}
-    items = [mk("1101", "14:00"), mk("2330", "15:00"), mk("1102", ""), mk("2317", "10:00"), mk("1103", "14:00"), mk("1104", "09:00")]
-    want = ["2317", "2330", "1104", "1101", "1103", "1102"]
-    for seq in (items, items[::-1], items[3:] + items[:3]):
-        got = _run("(()=>{let h='';macShell=()=>({set innerHTML(v){h=v},querySelector:()=>({focus(){}})});c7Grp('conf','2026-12-30');"
-                   "return [...h.matchAll(/o-mono\">(\\d{4})</g)].map(m=>m[1])})()", {"conferences": {"items": seq}}, EC, ["2330", "2317"])
-        assert got[:3] == want[:3] and set(got[3:5]) == {"1101", "1103"} and got[5] == "1102", got
+def test_titles_are_escaped():
+    h = _run("cxDayH('2026-12-28')+cxSay()", [_e("2026-12-28", "16:00", imp=3, title="<img src=x onerror=1>")])
+    assert "<img" not in h and "&lt;img" in h
 
 
 def test_wording_never_judges_against_forecast():

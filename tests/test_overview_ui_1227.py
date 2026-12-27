@@ -221,11 +221,6 @@ def test_heatmap_sector_click_keeps_chinese_and_says_basis():
     assert re.search(r'class="t x [^"]*"[^>]*data-s="航運業"', h) and ">—</em>" in h      # 缺漲跌：中性底色、寫「—」
 
 
-def test_calendar_watch_list_not_loaded_is_not_zero():
-    s = dashboard_part("34-radar-market.js")
-    assert "wNo=!(_x7.c.cal||{}).watch" in s and "wEk=k=>wNo||" in s
-
-
 def test_heatmap_tiles_are_always_big_enough_to_tap():
     """12/28：比重很接近、畫面很窄時也不可切出點不到的小格；放不下的併進「其他 N 類」，總成交比重不變。"""
     names = ["數位雲端", "電子通路", "資訊服務", "航運", "玻璃陶瓷", "油電燃氣", "電子零組件", "通信網路", "電腦週邊", "生技醫療", "半導體", "其他電子"]

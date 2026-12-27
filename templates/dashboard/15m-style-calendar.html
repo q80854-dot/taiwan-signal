@@ -77,7 +77,7 @@ html[data-theme] body #content :is(.cx-ml,.cx-rs) button{display:grid;grid-templ
 :is(.cx-ml,.cx-rs) span{font-weight:600}:is(.cx-ml,.cx-rs) small{display:block;font:400 12px/18px var(--sans);color:var(--t3)}.cx-ml b{font-weight:500;overflow-wrap:anywhere}.cx-rs .cx-me{margin-right:6px;vertical-align:2px}:is(.cx-ml,.cx-rs) button:hover b{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 .cx-nt{margin:12px 0 0;font:400 12px/18px var(--sans);color:var(--t3)}
 .cx-0{margin:0;padding:12px 0;border-top:1px solid var(--line);font:400 13px/20px var(--sans);color:var(--t2)}.cx-x .cx-0{border:0;padding:0}
-html[data-theme] body #content :is(.cx-0,#cx-er) button{display:inline;min-height:0!important;height:auto;margin-left:8px;padding:0;border:0;background:none;box-shadow:none;color:var(--acc);font:400 13px/20px var(--sans);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+html[data-theme] body #content :is(.cx-0,#cx-er) button{display:inline-flex;align-items:center;min-width:44px;min-height:44px;height:44px;margin:-12px 0 -12px 8px;padding:0;vertical-align:middle;border:0;background:none;box-shadow:none;color:var(--acc);font:400 13px/20px var(--sans);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 #cx-er{margin:0 0 16px;font:400 13px/20px var(--sans);color:var(--warn)}#cx-er:empty{display:none}
 .cx-sk{display:flex;flex-direction:column;gap:14px;padding:12px 0}.cx-sk .skel{display:block;width:100%;height:32px}.cx-hi .cx-sk .skel{height:130px}
 #c7.busy .cx-g{opacity:.72}
@@ -91,7 +91,8 @@ html[data-theme] body #content :is(.cx-0,#cx-er) button{display:inline;min-heigh
 /* 手機 */
 html[data-layout=mobile] #c7{--cx-g:44px 14px minmax(0,1fr) auto}
 html[data-layout=mobile] #cx-bar{display:block;margin-bottom:4px}html[data-layout=mobile] :is(.cx-b1,.cx-b2){justify-content:space-between;gap:8px}
-html[data-layout=mobile] .cx-nv b{min-width:84px}html[data-layout=mobile][data-theme] body #content .cx-nv button{min-width:36px}html[data-layout=mobile][data-theme] body #content .cx-nv .cx-td{margin:0;min-width:0}
+html[data-layout=mobile] .cx-nv b{min-width:84px}html[data-layout=mobile][data-theme] body #content .cx-nv button{min-width:36px}html[data-layout=mobile][data-theme] body #content .cx-nv .cx-td{margin:0;min-width:0;white-space:nowrap}
+@media(max-width:359px){html[data-layout=mobile] .cx-b1{gap:0}html[data-layout=mobile] .cx-nv b{font-size:13px}html[data-layout=mobile][data-theme] body #content .cx-b1 .cx-sg button{padding:0 7px}}
 html[data-layout=mobile][data-theme] body #content .cx-c{min-height:86px;padding:8px 5px 6px;align-items:center}html[data-layout=mobile][data-theme] body #content .cx-c:not(#x){border-left-color:transparent}
 html[data-layout=mobile] .cx-g:not(.mo) .cx-dt{flex-wrap:wrap;justify-content:center;position:relative;height:auto;gap:0}html[data-layout=mobile] .cx-g:not(.mo) .cx-dt small{flex:1 0 100%;text-align:center;font-size:12px;line-height:18px;white-space:nowrap}
 html[data-layout=mobile] .cx-dt .cx-me{position:absolute;right:-9px;top:20px}html[data-layout=mobile] .cx-dt em{display:none}html[data-layout=mobile] .cx-ru{align-self:stretch;margin:4px 0}html[data-layout=mobile] .cx-ru.al{margin-bottom:2px}html[data-layout=mobile] .cx-n{margin:0}

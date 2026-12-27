@@ -44,12 +44,14 @@ async function cxGet(force){const [a,b]=cxClamp(...cxSpan()),wk=cxMon(cxToday())
   let [lo,hi]=need;if(!_cx.M&&_cx.v==='week'&&lo===wk)hi=x7Add(lo,13);if(_cx.M&&!_cx.D[wk]&&lo>wk&&cxDn(wk,hi)<69)lo=wk;
   const q=++_cx.q;_cx.busy=1;clearTimeout(_cx.rt);cxDraw();
   try{await cxFetch(lo,hi);if(q!==_cx.q)return;_cx.err=null;_cx.fail=0;
+    /* 第一次先用裝置日期挑天；拿到伺服器時間後不同就改過來（裝置時鐘不準、剛跨日） */
+    if(_cx.au){const s=cxFirst(),k=_cx.au===_cx.sel&&s!==_cx.sel;_cx.au=null;if(k){_cx.sel=s;_cx.busy=0;return cxGet(0);}}
     /* 篩成「與你有關」卻沒有自選股：另外確認清單是不是空的，才不會把「沒加股票」寫成「沒有事件」 */
     if(!_cx.M.mine.length&&_cx.wl==null&&!_cx.M.noMine)k6Watch().then(w=>{_cx.wl=(w||[]).length;cxDraw();}).catch(()=>{});
   }catch(e){if(q!==_cx.q)return;_cx.err=1;_cx.fail=(_cx.fail||0)+1;if(_cx.fail<5)_cx.rt=setTimeout(()=>{if(window._curPage==='calendar')cxGet(1);},[4e3,15e3,60e3,180e3][_cx.fail-1]);}
   _cx.busy=0;cxDraw();}
 function c7Load(){if(!_cx.on){_cx.on=1;cxBind();setInterval(cxTick,30e3);}
-  if(!_cx.sel)_cx.sel=cxFirst();cxGet(_cx.M&&Date.now()-_cx.M.at>60e3?1:0);}
+  if(!_cx.sel){_cx.sel=cxFirst();if(!_cx.M)_cx.au=_cx.sel;}cxGet(_cx.M&&Date.now()-_cx.M.at>60e3?1:0);}
 /* 週末先看下一週：這一週的事已經過完 */
 const cxFirst=()=>{const t=cxToday(),w=(new Date(t+'T00:00:00Z').getUTCDay()+6)%7;return w>=5&&_cx.v!=='list'?x7Add(t,7-w):t;};
 function cxTick(){if(window._curPage!=='calendar'||document.hidden||!_cx.M)return;const age=Date.now()-_cx.M.at,t=cxToday(),
@@ -190,9 +192,9 @@ function cxSrc(){const M=_cx.M;if(!M)return '';const S=M.src.filter(s=>s.key!=='
     <details${_cx.so?' open':''}><summary>資料來源 ${ok}／${N} 個正常，${cxAt(new Date(M.t0).toISOString())} 更新</summary><ul>${S.map(s=>`<li><span>${v5E(s.name)}</span><span>${ST[s.status]||''}</span><span>${s.as_of?cxAt(s.as_of)+' 取得':s.status==='ok'?'官網日程，登錄在程式裡':'—'}${s.next_at?`，下次 ${cxAt(s.next_at)}`:''}${s.status==='ok'&&s.note?`，${v5E(s.note)}`:''}</span></li>`).join('')}</ul></details>`;}
 
 // ---------- 控制列與畫面 ----------
-function cxBar(){const [a,b]=cxSpan(),M=_cx.M||{},t=cxToday(),mo=_cx.v==='month',lb=mo?`${+_cx.sel.slice(0,4)} 年 ${+_cx.sel.slice(5,7)} 月`:`${cxMd(a)} – ${cxMd(b)}`,u=mo?'月':_cx.v==='list'?'兩週':'週',nc=_cx.c.length+_cx.t.length;
+function cxBar(){const [a,b]=cxSpan(),M=_cx.M||{},t=cxToday(),mo=_cx.v==='month',lb=mo?(stM()?`${_cx.sel.slice(0,4)}/${+_cx.sel.slice(5,7)}`:`${+_cx.sel.slice(0,4)} 年 ${+_cx.sel.slice(5,7)} 月`):`${cxMd(a)} – ${cxMd(b)}`,u=mo?'月':_cx.v==='list'?'兩週':'週',nc=_cx.c.length+_cx.t.length;
   const sg=(A,k,c,l)=>`<div class="cx-sg" role="group" aria-label="${l}">${A.map(([v,n])=>`<button type="button" data-cx="${k}" data-v="${v}" aria-pressed="${v===c}">${n}</button>`).join('')}</div>`;
-  return `<div class="cx-b1">${sg(CX_V,'view',_cx.v,'看法')}<div class="cx-nv"><button type="button" data-cx="nav" data-v="-1" aria-label="上一${u}"${M.lo&&(mo?_cx.sel.slice(0,7)<=M.lo.slice(0,7):a<=M.lo)?' disabled':''}>‹</button><b aria-live="polite">${lb}</b><button type="button" data-cx="nav" data-v="1" aria-label="下一${u}"${M.hi&&b>=M.hi?' disabled':''}>›</button>${_cx.sel!==t?'<button type="button" class="cx-td" data-cx="today">回今天</button>':''}</div></div>
+  return `<div class="cx-b1">${sg(CX_V,'view',_cx.v,'看法')}<div class="cx-nv"><button type="button" data-cx="nav" data-v="-1" aria-label="上一${u}"${M.lo&&(mo?_cx.sel.slice(0,7)<=M.lo.slice(0,7):a<=M.lo)?' disabled':''}>‹</button><b aria-live="polite">${lb}</b><button type="button" data-cx="nav" data-v="1" aria-label="下一${u}"${M.hi&&b>=M.hi?' disabled':''}>›</button>${_cx.sel!==t?'<button type="button" class="cx-td" data-cx="today" aria-label="回今天">'+(stM()?'今天':'回今天')+'</button>':''}</div></div>
     <div class="cx-b2">${sg(CX_K,'kind',_cx.k,'篩選')}<button type="button" class="cx-cd" data-cx="cond" aria-haspopup="dialog">條件${nc?` <b>${nc}</b>`:''}</button></div>`;}
 /* 內容沒變就不重畫：捲動位置、打開的項目、正在讀的圖都留著 */
 function cxSet(id,h){const e=document.getElementById(id);if(!e||e._h===h)return false;e._h=h;e.innerHTML=h;return true;}

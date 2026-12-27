@@ -15,7 +15,7 @@ def _run(expr, now_utc="2026-12-27T04:00:00Z", cal=None, ec=None, wl=()):
     if not shutil.which("node"):
         pytest.skip("no node")
     head = "\n".join(x for x in SRC.splitlines()[:10] if x.startswith(("const x7Wk", "const x7Today", "const x7Add")))
-    body = SRC[SRC.index("// 聯準會官網 FOMC 行事曆"):SRC.index("// 美國重要指標一句話說明")]
+    body = SRC[SRC.index("// 聯準會官網 FOMC 行事曆"):SRC.index("// 12/26 FRED API 使用條款要求")]
     cal = cal or {"ex": {"items": []}, "holidays": {"dates": [], "names": {}, "us_dates": []}}
     js = (f"Date.now=()=>Date.parse({json.dumps(now_utc)});const v5F=(v,d)=>Number(v).toFixed(d),v5E=x=>String(x??'');"
           + head + "\n" + body
@@ -46,7 +46,7 @@ def test_manual_date_lists_flag_when_all_passed():
 def test_reminder_only_on_owner_ops_page():
     assert "c16OpsCard()" in DIAG
     assert SRC.count("c16OpsCard") == 1                       # 只有定義；會員的日曆頁不呼叫
-    assert "下次公布日期尚未更新" in SRC
+    assert "c16OpsCard" not in (ROOT / "templates" / "dashboard" / "34e-calendar.js").read_text(encoding="utf-8")
 
 
 def test_market_page_description():

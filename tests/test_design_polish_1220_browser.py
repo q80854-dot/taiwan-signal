@@ -66,7 +66,7 @@ const { chromium, devices } = require('playwright');
           if (!SCALE.includes(v)) offScale.push(`${v}px ${e.className || e.tagName}「${e.textContent.trim().slice(0, 8)}」`);
         }
         // 主要文字對比（行內指定顏色的圖表圖例除外）
-        const SEL = '.phd h1,.phd p,.o-ch h2,.o-mt,.panel-title,.o-empty b,.o-empty p,.o-lk,.btn,.tab,.st-t,.st-d,.st-sc,.tbl td,.tbl th,.x6-t span,.x6-t b,.c10-hi,.c7-cd small,.c7-cd b,.ic-bd,.o-av,.o-tag';
+        const SEL = '.phd h1,.phd p,.o-ch h2,.o-mt,.panel-title,.o-empty b,.o-empty p,.o-lk,.btn,.tab,.st-t,.st-d,.st-sc,.tbl td,.tbl th,.x6-t span,.x6-t b,.cx-m b,.cx-m small,.cx-v b,.cx-tp,.ic-bd,.o-av,.o-tag';
         const low = [];
         const chk = e => { if (!own(e) || !vis(e) || e.closest('svg')) return; const cs = getComputedStyle(e), fg = rgba(cs.color); if (fg[3] < 128) return;
           const bg = bgOf(e), a = lum(fg), c = lum(bg), cr = (Math.max(a, c) + .05) / (Math.min(a, c) + .05);
