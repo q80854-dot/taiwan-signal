@@ -13,6 +13,7 @@
 - revoke_admin：登出所有後台登入（含自己）
 - trust_login：最近一次站主「可疑」登入是自己 → 加入常用裝置（login_watch）
 - forget_devices：清除站主常用裝置紀錄，重新建立基準
+- confirm_test：寄一封測試確認信（op_confirm），按「不是我」只走演練、不凍結
 - mail_mode：登入通知寄信時機（站主／會員各自：新環境與可疑才寄、每次登入都寄、不寄）
 
 這裡只顯示數字與狀態，不列出弱點、攻擊路徑或任何 IP。
@@ -37,9 +38,10 @@ ACTIONS = {
     "forget_devices": "重設站主常用裝置",
     "mail_mode": "變更登入通知寄信時機",
     "usage_release": "解除帳號的當日查詢上限",
+    "confirm_test": "寄測試確認信",
 }
 # 放寬防護或改掉警示的處置要兩步驟驗證；收緊防護（strict_on、revoke_admin）只要後台密碼（12/27 站主決定 C1）
-TWO_STEP = frozenset(ACTIONS) - {"strict_on", "revoke_admin"}
+TWO_STEP = frozenset(ACTIONS) - {"strict_on", "revoke_admin", "confirm_test"}
 _restored = {"done": False}
 
 
@@ -135,7 +137,13 @@ def act(action: str, hours: Optional[float] = None, who: Optional[str] = None, m
             raise ValueError("沒有指定帳號")
         ok = usage_watch.release(target)
         msg = "已解除這個帳號今天的查詢上限（今天不再自動限制，明天重新計算）" if ok else "找不到這個帳號今天的用量紀錄（可能已換日或重新部署）"
+    elif action == "confirm_test":
+        import op_confirm
+        ok = bool(op_confirm.confirmed_test())
+        msg = "測試確認信寄送中，1 分鐘內看信箱與 Telegram" if ok else "測試信沒有寄出（紀錄寫不進去），請稍後再試"
     _log(action, ok, msg)
+    if action in TWO_STEP or action == "confirm_test":      # 這幾個由 op_confirm 通知（附「不是我」連結），不重複發
+        return {"ok": ok, "msg": msg}
     _notify(f"🛡 資安風控：{ACTIONS[action]}（{msg}）。不是你本人操作的話，請立刻登出所有後台登入並更換後台密碼。")
     return {"ok": ok, "msg": msg}
 
@@ -263,8 +271,14 @@ def snapshot() -> Dict:
     except Exception as e:
         logger.warning(f"security_center owner_bind: {e}")
     lv = "alert" if any(i["lv"] == "alert" for i in issues) else "warn" if issues else "ok"
+    confirm = None
+    try:
+        import op_confirm
+        confirm = op_confirm.panel()
+    except Exception as e:
+        logger.warning(f"security_center op_confirm: {type(e).__name__}")
     return {
-        "at": now, "level": lv, "issues": issues,
+        "at": now, "level": lv, "issues": issues, "confirm": confirm,
         "controls": ctrls,
         "admin": fs, "member_fail_24h": mfail, "member_fail_warn": warn_n,
         "guard": {"limits": lim, "strict_until": protect.STRICT.get("until") if lim["strict"] else None,

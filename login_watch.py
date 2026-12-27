@@ -279,11 +279,13 @@ def on_login(channel: str, resp, req, owner: bool, sub: str = "", email: str = "
                 st.set_meta(_prof_key(acct), learn(prof, dev, net, kind, now))
         ev = {"at": now, "via": channel, "kind": kind, "level": r["level"], "score": r["score"],
               "signals": r["signals"], "dev": dev, "net": net, "fresh_dev": fresh}
-        mailed = _maybe_mail(acct, owner, email, ev)
+        import op_confirm
+        link = op_confirm.login_link(channel, sub, dev) if owner else ""      # 12/27：站主登入通知附「不是我」的凍結連結（不存進登入紀錄）
+        mailed = _maybe_mail(acct, owner, email, ev, link)
         ev["mail"] = mailed
         _record(owner, ev)
         if owner and r["level"] in ("notice", "suspicious"):
-            _telegram(ev)
+            _telegram(ev, link)
         return ev
     except Exception as e:
         logger.warning(f"login_watch on_login: {type(e).__name__}")
@@ -404,7 +406,7 @@ def mail_ready() -> bool:
     return bool(os.environ.get("BACKUP_SMTP_USER", "").strip() and os.environ.get("BACKUP_SMTP_PASS", "").strip())
 
 
-def _maybe_mail(acct: str, owner: bool, email: str, ev: Dict) -> str:
+def _maybe_mail(acct: str, owner: bool, email: str, ev: Dict, link: str = "") -> str:
     """回傳寄信結果代碼：sent／queued／skip_mode／skip_gap／skip_cap／no_mail／no_addr／baseline_skip。"""
     who = "owner" if owner else "member"
     mode = config()[who]
@@ -431,7 +433,7 @@ def _maybe_mail(acct: str, owner: bool, email: str, ev: Dict) -> str:
     if _day_mail_count(now) >= MAIL_DAY_MAX:
         _bump(now, who, "mail_cap")
         return "skip_cap"
-    subj, body = _compose(ev, owner)
+    subj, body = _compose(ev, owner, link)
     _send_async(to, subj, body, who, now)
     return "queued"
 
@@ -446,7 +448,7 @@ def _day_mail_count(now: float) -> int:
         return 0
 
 
-def _compose(ev: Dict, owner: bool):
+def _compose(ev: Dict, owner: bool, link: str = ""):
     lv = ev["level"]
     sig = "、".join(SIGNAL_NAMES.get(s, s) for s in ev["signals"]) or "沒有異常訊號"
     head = {"suspicious": "【Taiwan Signal】可疑登入提醒", "notice": "【Taiwan Signal】新環境登入提醒"}.get(
@@ -458,7 +460,8 @@ def _compose(ev: Dict, owner: bool):
     if owner:
         lines += ["如果是你本人，不用處理；若是新裝置，可在「系統工具 → 資安風控」按「這次是我」。",
                   "如果不是你：",
-                  "1. 到「系統工具 → 資安風控」按「登出所有後台登入」。",
+                  f"1. 打開 {link} 按「不是我」：系統會立刻凍結站主帳號、登出所有裝置、保存證據並寄給你。" if link
+                  else "1. 到「系統工具 → 資安風控」按「登出所有後台登入」。",
                   "2. 到 Render 更換 ADMIN_PASSWORD，並檢查 Google 帳戶安全性（https://myaccount.google.com/security）。"]
     else:
         lines += ["如果是你本人，不用處理。",
@@ -477,8 +480,8 @@ def _send_async(to: str, subj: str, body: str, who: str, now: float) -> None:
     threading.Thread(target=run, daemon=True, name="login-watch-mail").start()
 
 
-def send_mail(to: str, subject: str, body: str) -> bool:
-    """用每月備份的 Gmail 寄件設定寄一封純文字信；失敗回 False（不記收件人到日誌）。"""
+def send_mail(to: str, subject: str, body: str, files=None) -> bool:
+    """用每月備份的 Gmail 寄件設定寄一封純文字信（files＝[(檔名, 內容)] 附件）；失敗回 False（不記收件人到日誌）。"""
     user = os.environ.get("BACKUP_SMTP_USER", "").strip()
     pwd = os.environ.get("BACKUP_SMTP_PASS", "").strip()
     if not (user and pwd and to):
@@ -494,7 +497,9 @@ def send_mail(to: str, subject: str, body: str) -> bool:
         msg["From"] = formataddr(("Taiwan Signal 安全通知", user))
         msg["To"], msg["Subject"] = to, subject
         msg.set_content(body)
-        s = smtplib.SMTP_SSL(host, port, timeout=20, context=ssl.create_default_context())
+        for name, data in files or []:
+            msg.add_attachment(data, maintype="application", subtype="zip", filename=name)
+        s = smtplib.SMTP_SSL(host, port, timeout=60 if files else 20, context=ssl.create_default_context())
         try:
             s.login(user, pwd)
             s.send_message(msg)
@@ -509,7 +514,7 @@ def send_mail(to: str, subject: str, body: str) -> bool:
         return False
 
 
-def _telegram(ev: Dict) -> None:
+def _telegram(ev: Dict, link: str = "") -> None:
     try:
         import scheduled_jobs
         sig = "、".join(SIGNAL_NAMES.get(s, s) for s in ev["signals"]) or "—"
@@ -518,6 +523,9 @@ def _telegram(ev: Dict) -> None:
             f"🔐 站主帳號{LEVEL_NAMES.get(ev['level'])}登入（{where}）：{ev['kind']}；{sig}。"
             "是你就到資安風控按「這次是我」；不是你就立刻「登出所有後台登入」並更換後台密碼。",
             "warning", private=True)
+        if link:      # 上面那則也會進網頁通知中心，凍結連結不能放那裡，另外只送 Telegram
+            import op_confirm
+            op_confirm._telegram(f"🔐 剛才的登入不是你？打開連結按「不是我」，立刻凍結站主帳號並保存證據：\n{link}")
     except Exception as e:
         logger.debug(f"login_watch telegram: {e}")
 

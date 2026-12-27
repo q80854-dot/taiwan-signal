@@ -10,7 +10,7 @@ import app as _core  # noqa: E402
 from flask import jsonify, request  # noqa: E402
 
 __all__ = ['api_admin_stepup_status', 'api_admin_stepup_verify', 'api_admin_stepup_enroll_start',
-           'api_admin_stepup_enroll_confirm', 'api_admin_stepup_reset']
+           'api_admin_stepup_enroll_confirm', 'api_admin_stepup_reset', 'op_confirm_page']
 
 
 def _run(fn, write=True):
@@ -65,7 +65,7 @@ def api_admin_stepup_enroll_start():
 @_core.members.owner_required
 @_core.admin_auth.admin_required
 def api_admin_stepup_enroll_confirm():
-    return _run(lambda su, idn, b: {"ok": True, "recovery_codes": su.enroll_confirm(idn[0], b.get("code", ""), b.get("eid", ""))})
+    return _core.op_confirm.confirmed("綁定手機驗證器", _run(lambda su, idn, b: {"ok": True, "recovery_codes": su.enroll_confirm(idn[0], b.get("code", ""), b.get("eid", ""))}))
 
 
 @_core.app.route("/api/admin/stepup/reset", methods=["POST"])
@@ -73,4 +73,23 @@ def api_admin_stepup_enroll_confirm():
 @_core.admin_auth.admin_required
 def api_admin_stepup_reset():
     """換手機：用一組備援碼作廢舊的驗證器。"""
-    return _run(lambda su, idn, b: su.reset(idn[0], b.get("password", ""), b.get("recovery", "")) or {"ok": True})
+    return _core.op_confirm.confirmed("用備援碼重設手機驗證器", _run(lambda su, idn, b: su.reset(idn[0], b.get("password", ""), b.get("recovery", "")) or {"ok": True}))
+
+
+@_core.app.route("/op/<tok>", methods=["GET", "POST"])
+def op_confirm_page(tok):
+    """重大操作本人確認（op_confirm）：信裡的專用連結，不用登入。GET 只顯示，按下按鈕（POST）才算數。"""
+    from flask import render_template
+    try:
+        oc = _core.op_confirm
+        ans = request.form.get("ans") if request.method == "POST" else None
+        v = oc.answer(tok, ans == "yes") if ans in ("yes", "no") else oc.view(tok)
+        body, code = render_template("op_confirm.html", v=v), 200 if v else 404
+    except Exception as e:
+        _core.logger.error(f"op_confirm page: {type(e).__name__}")
+        body, code = ("暫時無法處理，沒有確認你的回覆有沒有存好。請馬上再試一次；仍然不行，請登入 Render 更換 ADMIN_PASSWORD，"
+                      "並到 Google 帳戶登出所有裝置。"), 503
+    r = _core.app.make_response((body, code))
+    r.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow, noarchive",
+                      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"})
+    return r

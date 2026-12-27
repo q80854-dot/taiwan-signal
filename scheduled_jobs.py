@@ -2839,6 +2839,16 @@ def job_llm_usage_flush():
         _job_failed_repeat("job_llm_usage_flush", e, within=1800)
 
 
+def job_op_confirm_sweep():
+    """重大操作本人確認：補寄失敗的信、接著做沒做完的證據包、清掉到期的來源資料。"""
+    try:
+        import op_confirm
+        op_confirm.sweep()
+    except Exception as e:
+        logger.warning(f"重大操作確認補寄失敗（下次再試）：{type(e).__name__}")
+        _job_failed_repeat("job_op_confirm_sweep", e, within=1800)
+
+
 def job_world_warm():
     """預熱首頁全球市場看板（指數期貨／全球指數／商品／外匯／債券），讓訪客開首頁直接命中快取。"""
     try:

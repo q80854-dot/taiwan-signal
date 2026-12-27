@@ -4,7 +4,7 @@ let _secLast=null,_secBusy=false,_secRetry=0;
 const _SEC_ST={on:'已啟用',off:'未啟用',unverified:'站內無法確認'};
 function _secT(t){if(!t)return '—';const d=new Date(Number(t)*1000);if(isNaN(d))return '—';
   return d.toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});}
-function _secClear(){_secLast=null;['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-opsv','sec-ops','sec-msg','sec-su'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});_suEnr=false;
+function _secClear(){_secLast=null;['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-opsv','sec-ops','sec-msg','sec-su','sec-cf'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});_suEnr=false;
   const v=document.getElementById('sec-verdict');if(v){v.removeAttribute('data-lv');v.innerHTML='';}}
 async function fetchSecurity(manual){
   const v=document.getElementById('sec-verdict');if(!v||_secBusy)return;_secBusy=true;if(manual)_secRetry=0;
@@ -58,7 +58,17 @@ function _secRender(d){
   const L=d.log||[];
   document.getElementById('sec-log').innerHTML=L.length?L.map(x=>`<li><time>${escH(_secT(x.at))}</time><span><b>${escH(x.name||x.action||'')}</b>：${escH(x.note||'')}${x.ok===false?'（沒有完成）':''}</span></li>`).join('')
     :'<li class="sec-none">還沒有處置紀錄。</li>';
-  _secOps(d.ops);}
+  _secOps(d.ops);_secCf(d.confirm);}
+// 12/27 重大操作本人確認（op_confirm.panel）：最近通知過的操作與你的回覆
+const _SEC_CF={open:'notice',mine:'normal',notmine:'suspicious'};
+function _secCf(c){const u=document.getElementById('sec-cf');if(!u)return;
+  if(!c){u.innerHTML='<p class="sec-none">確認紀錄暫時讀不到。</p>';return;}
+  const R=c.rows||[];
+  u.innerHTML=(c.mail_ready?'':'<p class="sec-none">還沒設定寄件信箱（Render 的 BACKUP_SMTP_USER／BACKUP_SMTP_PASS），目前只會送 Telegram。</p>')
+    +'<div class="sec-ctl"><button type="button" class="sec-btn" data-sec="confirm_test">寄一封測試確認信</button></div>'
+    +(R.length?'<ul class="sec-llog">'+R.map(x=>`<li><time>${escH(_secT(x.at))}</time><span class="sec-lchip" data-lv="${_SEC_CF[x.state]||'notice'}">${escH(x.state_name||'—')}</span>`
+      +`<span>${escH(x.label||'—')}・${escH(x.dev_kind||'—')}</span><span class="sec-lsub">信：${escH(x.mail)}・Telegram：${x.tg?'已送出':'沒有送出'}</span></li>`).join('')+'</ul>'
+      :'<p class="sec-none">還沒有重大操作。</p>');}
 // 12/27 站主操作紀錄（owner_audit）：每一筆都簽章串接，改動或刪除都驗得出來
 function _secOps(o){
   const v=document.getElementById('sec-opsv'),u=document.getElementById('sec-ops');if(!v||!u)return;

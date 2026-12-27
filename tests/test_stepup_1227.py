@@ -328,7 +328,7 @@ def test_every_listed_operation_is_blocked_without_the_phone(env):
         r = _get(c, url) if m == "GET" else _post(c, url, body)
         assert r.status_code == 403 and r.get_json()["code"] == "stepup_required" and r.get_json()["action"], (url, body, r.get_json())
     assert protect.guard_stats()["watching"] == 0, "被請去輸入 6 位數不算可疑的大量被拒，不會把自己封鎖"
-    assert set(security_center.ACTIONS) - security_center.TWO_STEP == {"strict_on", "revoke_admin"}
+    assert set(security_center.ACTIONS) - security_center.TWO_STEP == {"strict_on", "revoke_admin", "confirm_test"}
 
 
 def test_daily_work_does_not_ask(env):
