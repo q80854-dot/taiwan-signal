@@ -100,8 +100,8 @@ def test_v5_render_header_streak_updates_after_finmind(server):
     assert "外資連買 7 日" in o["after"] and "投信連買 7 日" in o["after"]     # FinMind 補上前 3 日後更新
     assert o["err2"] is None, o["err2"]
     assert "外資連買 20 日" in o["tag20"] and "外資連續買超20 日" in o["body2"].replace(" ", "").replace("買超20", "買超20 ")
-    assert o["chip"] == 100 and o["tot"] is None        # 12/27 B1：這份假資料只有籌碼一項 → 不給總分                       # 籌碼滿分；頁首評分與 v5Score 一致
-    assert not o["hdHidden"] and f"系統評分 {o['tot']}" in (o["hdText"] or "")
+    assert o["chip"] == 100 and o["tot"] is None        # 12/27 B1：這份假資料只有籌碼一項 → 不給總分
+    assert o["hdHidden"] and "系統評分" not in (o["hdText"] or "")      # 沒有總分時，頁首也不顯示評分
 
 
 JS_PROFIT = r"""
