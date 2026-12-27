@@ -177,8 +177,18 @@ def _shared_cache(ttl: float):
                     ent = _RESP_LOCKS[key] = [threading.Lock(), 0]
                 ent[1] += 1
             try:
-                with ent[0]:
-                    return _compute(key, a, kw)
+                # ★ 2026-12-27：等別人算同一份資料有上限（規則與 protect 相同，見 protect.wait_fill）
+                old = _RESP_CACHE.get(key)
+                old = old if old and _t.time() - old[0] < ttl + protect.FILL_STALE_MAX else None
+                if protect.wait_fill(ent[0], old is not None):
+                    try:
+                        return _compute(key, a, kw)
+                    finally:
+                        ent[0].release()
+                if old is None:
+                    return protect.busy_pending()
+                _no_resp_cache()               # 上一份不再放進快取（不會越用越舊）
+                return protect.stale_headers(Response(old[1], status=200, mimetype=old[2], headers=old[3]), old[0])
             finally:
                 with _RESP_GUARD:
                     ent[1] -= 1
@@ -964,6 +974,32 @@ def _bounded_payload(key: str, build, budget: float, fresh_ttl: float = 60.0, st
         raise
 
 
+def _owner_bounded(what: str, key: str, fn, budget: float = 20.0):
+    """站主的診斷／單檔回測（12/27）：要抓外部來源、可能跑好幾分鐘。改在背景跑、網頁最多等 budget 秒，
+    等不到回 503 load_pending，再按一次就拿得到背景跑完的結果（成功結果保留 2 分鐘；更久以前的不沿用）。"""
+    import req_budget as _rb
+    try:
+        v, _lg = _bounded_payload(key, fn, budget, fresh_ttl=120, stale_max=0,
+                                  ok=lambda x: isinstance(x, dict) and not x.get("error"))
+    except _rb.Pending:
+        return _pending_response(what)
+    return jsonify(v)
+
+
+def _single_backtest(what: str, key: str, fn):
+    """單檔回測（12/27）：同時最多 2 個（_SINGLE_BT_SEM）；名額由背景工作自己拿、跑完才還，網頁先回應後不會多開。"""
+    def _job():
+        if not _SINGLE_BT_SEM.acquire(blocking=False):
+            return {"error": _SINGLE_BT_BUSY["error"], "_busy": True}
+        try:
+            return fn()
+        finally:
+            _SINGLE_BT_SEM.release()
+    r = _owner_bounded(what, key, _job, budget=45.0)
+    j = r.get_json(silent=True) if isinstance(r, Response) else None
+    return (jsonify(_SINGLE_BT_BUSY), 503) if isinstance(j, dict) and j.get("_busy") else r
+
+
 def _pending_response(what: str):
     """背景還在抓、手上也沒有可沿用的資料：503＋load_failed＋pending（前端顯示「讀取中，稍後重試」）。
     錯誤代碼 load_pending 列在 protect 的可回傳代碼中，5xx 換成固定訊息時仍保留，前端據此顯示可重試狀態。"""
@@ -1295,6 +1331,8 @@ app.before_request(request_safety.require_object)   # 寫入端點的本體必�
 
 def _intraday_bind():
     """★ 2026-12-22 OWNER-1222-MIS-OWNER-ONLY：記下這個請求看不看得到盤中即時資料（背景組裝工作沿用同一個值）。"""
+    if request.path == "/healthz":        # 12/27：健康檢查不看身分（帶登入 cookie 時原本會去讀資料庫）
+        return
     from flask import g as _g
     _g._ia_token = intraday_access.bind_request()
 
@@ -1339,6 +1377,7 @@ def _scrub_member_watch_stats(resp):
 
 
 app.after_request(_scrub_member_watch_stats)
+app.after_request(lambda resp: _db_down_503(resp))     # 函式定義在後面，呼叫當下才查
 
 
 # ★ 2026-11-04（第三方 brief §3 權限 / §4#4）：敏感「寫入」操作（掃描、回填、重跑回測、資料刷新、
@@ -1584,14 +1623,22 @@ def _unhandled(e):
             resp.data, resp.mimetype = jsonify({"error": "頁面已更新，請重新整理後再試"}).data, "application/json"
             return resp
         return e
-    logger.exception(f"未處理的錯誤 {request.method} {request.path}: {e}")
+    import req_budget as _rbx
+    if isinstance(e, _rbx.Pending):          # 12/27：外部來源還在讀（各端點沒有自己處理時）→ 503 可重試，不是程式錯誤
+        return _pending_response("資料")
+    import db_guard
+    db_down = db_guard.is_down_error(e)
+    if db_down:
+        logger.error(f"資料庫暫時不能用 {request.method} {request.url_rule.rule if request.url_rule else request.path}: {type(e).__name__}")
+    else:
+        logger.exception(f"未處理的錯誤 {request.method} {request.path}: {e}")
     try:
         # 12/16 系統審查：原本以實際路徑去重，帶參數的端點（/api/x/<code>）換一個代號就是新鍵，告警會洗版、字典只增不減，
         # 而且在請求執行緒內同步送出（Telegram 重試＋SMTP 可佔住執行緒數十秒）。
         # 改以路由樣板＋例外類型去重、加鎖、過期即清、每小時最多 _ERR_ALERT_HOURLY 則，送出改到背景執行緒。
         now = _time.time()
         rule = getattr(request.url_rule, "rule", None) or request.path
-        key = f"{request.method} {rule} {type(e).__name__}"
+        key = "資料庫暫時不能用" if db_down else f"{request.method} {rule} {type(e).__name__}"    # 資料庫斷線時每個端點都會出錯，只通知一次
         msg = f"網站發生未預期錯誤\n{request.method} {request.path}\n{type(e).__name__}: {_redact(str(e))[:160]}"
         send = False
         with _ERR_ALERT_LOCK:
@@ -1611,9 +1658,35 @@ def _unhandled(e):
             threading.Thread(target=_bg, daemon=True, name="err-alert").start()
     except Exception:
         pass
+    if db_down:
+        return _db_down_response()
     if request.path.startswith("/api/"):
         return jsonify({"error": "伺服器發生錯誤，已通知管理員"}), 500
     return "伺服器發生錯誤", 500
+
+
+def _db_down_response():
+    """★ 2026-12-27：資料庫暫時不能用 → 503＋Retry-After（可重試），不回 500，也不回看起來正常的空資料。"""
+    if request.path.startswith("/api/"):
+        r = jsonify({"error": "資料庫暫時讀不到，請稍後再試", "code": "db_unavailable"})
+    else:
+        r = Response("網站暫時忙碌，請稍後重新整理", mimetype="text/plain; charset=utf-8")
+    r.status_code = 503
+    r.headers["Retry-After"] = "5"
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+def _db_down_503(resp):
+    """after_request：端點自己接住例外、回了 500，但原因是資料庫用不了 → 同樣改成 503＋Retry-After。
+    註冊在 protect 之後＝比它先執行（protect 保留代碼 db_unavailable）。只改 500，不動其他狀態。"""
+    try:
+        from flask import g as _g
+        if resp.status_code == 500 and getattr(_g, "_db_down", False) and request.path.startswith("/api/"):
+            return _db_down_response()
+    except Exception:
+        pass
+    return resp
 
 
 # ★ 2026-12-02 挑戰者策略（新量化）影子並行：docs/design/CHALLENGER_INTERFACE_1202.md
@@ -1789,7 +1862,7 @@ def api_events():
         # （資料庫原文不改）。其餘類別與會員看到的內容維持原本的整段攔截（protect 回應淨化）。
         if owner and e.get("kind") == "system":
             e["title"], e["body"] = mask_internal(e.get("title")), mask_internal(e.get("body"))
-    return jsonify({"events": evs})
+    return jsonify({"events": evs, **({"watch_news_unread": True} if getattr(_flask_g, "watch_news_unread", False) else {})})
 
 
 # ── 2026-11-28 全站資安稽核：自選股寫入消毒（防儲存型 XSS；只清輸入、不改既有正常行為）──
@@ -2180,7 +2253,14 @@ def _member_watch_news_events(limit: int = 20, codes=None) -> list:
         if not codes:
             return []
         from fundamentals import fetch_all_news_rows_with_status
-        rows, _ok = fetch_all_news_rows_with_status()
+        import req_budget as _rb
+        try:                       # 12/27：背景抓（與 /api/news/watch 同一份），最多等 3 秒；原本同步抓，來源逾時整個通知中心跟著等
+            rows, _ok = _rb.run("all_news_rows", fetch_all_news_rows_with_status, 3.0)
+        except _rb.Pending:
+            _no_resp_cache()
+            rows, _ok = [], False
+        if not _ok:                # 這次沒讀到公告：回應要說得出來，不可看起來像「自選股沒有公告」
+            _flask_g.watch_news_unread = True
         out = []
         for r in rows:
             if r.get("code") in codes:

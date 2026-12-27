@@ -40,6 +40,15 @@ function clearPrivateState(){
   ['events-body','ev9-body','news-watch','wlx-p-news','wlx-p-sig','wlx-swn','watchlist-container','v4o-wl','v4o-nt','v4o-sum','wl9-cards'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
 }
 const TS_H={'X-TS':'1','Content-Type':'application/json'};
+/* 12/27：伺服器暫時不能確認身分（資料庫不通等）≠ 登出。這一頁確認過的身分記在 _meOk，查不到時沿用它的外觀與畫面，
+   背景重試；權限一律由伺服器判斷（讀不到身分時 API 全部回 503），畫面沿用不會多給任何資料。真的換了人才清畫面。 */
+var _meOk=null;
+function meBack(first){   /* 恢復後自動回來：這一頁從沒確認過身分（內容都沒載到）→ 重新載入一次；否則只補讀目前畫面 */
+  if(first){let t=0;try{t=+sessionStorage.getItem('tsMeBack')||0;}catch(e){}
+    if(Date.now()-t>60e3){try{sessionStorage.setItem('tsMeBack',String(Date.now()));}catch(e){}setTimeout(()=>location.reload(),Math.random()*2000);}
+    return;}
+  [()=>fetchState(),()=>loadEvents(),()=>{if(window._curPage==='watchlist')renderMyWatch();},()=>{if(window._curPage==='overview'){fetchOverviewDash();v4oWatch();}}].forEach(f=>{try{f();}catch(e){}});
+}
 /* 身分查詢共用同一個進行中的請求：直接開 /#watchlist 時頁面比身分先畫，各處各自 loadMe() 會重複打 /api/me。 */
 var _meInflight=null;
 function loadMe(force){
@@ -57,7 +66,9 @@ async function _loadMeImpl(force){
   for(let a=0;a<2&&!j;a++){if(a)await new Promise(r=>setTimeout(r,900));
     try{const r=await fetch('/api/me',{cache:'no-store'});if(!r.ok)throw 0;const x=await r.json();
       if(!x||typeof x!=='object'||typeof x.login_enabled!=='boolean')throw 0;j=x;}catch(e){}}
-  _me=j||{login_enabled:true,user:null,_err:true};   // 查不到身分時一律當一般會員，不顯示站主功能
+  const wasErr=!!_me._err,first=!_meOk;
+  _me=j||Object.assign({login_enabled:true,user:null},_meOk,{_err:true});   // 查不到身分：沿用這一頁確認過的；從沒確認過就當一般會員
+  if(j)_meOk=j;
   meRetryUI(!!_me._err);
   _meLoaded=true;
   /* 身分鍵含登入模式：單人模式↔登入模式、登出、換帳號都算改變。改變時先清畫面，再整頁重新載入——
@@ -65,18 +76,18 @@ async function _loadMeImpl(force){
   if(!_me._err){const k=_idHash(JSON.stringify([!!_me.login_enabled,_me.user||null]));
     try{const pk=localStorage.getItem('tsIdent');if(pk!==k){if(pk)['v5-recent','is9-recent','tsCompare'].forEach(x=>localStorage.removeItem(x));localStorage.setItem('tsIdent',k);}}catch(e){}   /* 確認登出或換了人：查過的股票、比較清單不留給下一位（暫時查不到身分時不清）；同時通知同一瀏覽器的其他分頁 */
     try{if(_me.login_enabled&&!_me.user)localStorage.setItem('tsOut','1');else localStorage.removeItem('tsOut');}catch(e){}   /* 首測 #29：下次載入時先等身分再決定要不要打會員 API */
-    if(_meKey!==null&&k!==_meKey){clearPrivateState();_meKey=k;location.reload();return _me;}_meKey=k;}
-  else if(_meKey!==null)clearPrivateState();   /* 查不到身分：先把私人資料從畫面拿掉，等下次確認 */
+    if(_meKey!==null&&k!==_meKey){clearPrivateState();_meKey=k;location.reload();return _me;}_meKey=k;
+    if(wasErr&&_me.user)meBack(first);}
   const b=document.getElementById('login-btn');
   /* 2026-12-04 設計觀察員 #1／#28：平板寬度按鈕只有 96px，名字被從中間切掉（「試用會」）；名字放獨立 span，平板只留「登出」 */
-  if(b){b.hidden=!_me.login_enabled;b.textContent=_me.user?'登出':'Google 登入';
+  if(b){b.hidden=!_me.login_enabled;b.textContent=_me.user?'登出':_me._err?'確認登入中':'Google 登入';
     if(_me.user){const nm=document.createElement('span');nm.className='lb-nm';nm.textContent='　'+String(_me.user.name||'').slice(0,8);b.appendChild(nm);}}
-  loginWall();applyRoleUI();renderAcct();try{sb9User();}catch(e){}
+  loginWall();applyRoleUI();renderAcct();try{sb9User();if(_me._err&&!_me.user)setEl('sb9-plan','確認登入中');}catch(e){}
   try{MyNotif.start();}catch(e){}   // 會員站內到價通知輪詢
   try{termsNews();}catch(e){}
   const q=new URLSearchParams(location.search).get('login');
   if(q){history.replaceState(null,'',location.pathname+location.hash);
-    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',banned:'此帳號已被停用，如有疑問請聯絡站主',frozen:'這個帳號已凍結。確認安全後，到 Render 設定 OWNER_UNFREEZE 再登入',consent:'登入前請先確認並勾選同意服務條款與隱私說明'})[q]||'尚未啟用會員登入');
+    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',retry:'登入沒有完成：網站暫時無法保存同意與登入紀錄，請稍後再登入一次',banned:'此帳號已被停用，如有疑問請聯絡站主',frozen:'這個帳號已凍結。確認安全後，到 Render 設定 OWNER_UNFREEZE 再登入',consent:'登入前請先確認並勾選同意服務條款與隱私說明'})[q]||'尚未啟用會員登入');
     if(q==='consent'&&_me.login_enabled&&!_me.user){try{loginConsent();}catch(e){}}}   /* 12/26：直接開登入網址或條款改版後的舊連結會被送回這裡 */
   return _me;
 }
@@ -86,7 +97,7 @@ function meRetryUI(err){
   if(!err){_meRetry.n=0;clearTimeout(_meRetry.t);_meRetry.t=null;if(b)b.remove();return;}
   if(!b){b=document.createElement('div');b.id='me-retry';b.setAttribute('role','status');
     b.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:10050;max-width:calc(100vw - 24px);padding:8px 14px;border-radius:10px;background:var(--ink,#1f2937);color:#fff;font:500 13px/18px var(--sans,system-ui);box-shadow:0 4px 16px rgba(0,0,0,.18);display:flex;gap:10px;align-items:center';
-    b.innerHTML='<span>連線不穩，正在重新確認登入狀態…</span><button type="button" style="all:unset;cursor:pointer;text-decoration:underline;padding:4px 2px">立即重試</button>';
+    b.innerHTML='<span>連線不穩，正在重新確認登入狀態，恢復後會自動更新…</span><button type="button" style="all:unset;cursor:pointer;text-decoration:underline;padding:4px 2px">立即重試</button>';
     b.querySelector('button').onclick=()=>{clearTimeout(_meRetry.t);_meRetry.t=null;loadMe(true);};
     document.body.appendChild(b);}
   clearTimeout(_meRetry.t);const d=Math.min(30000,3000*Math.pow(2,_meRetry.n++));
@@ -985,10 +996,17 @@ async function memberDelete(sub,label){
   const x=await r.json().catch(()=>({}));if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){toast(x.error||'操作失敗');return;}
   toast('已永久刪除');loadMembersPage();
 }
+/* 12/27：登出沒有確定完成時要講明，不可當成功。回 null＝完成；否則回伺服器說明 */
+async function outPost(u){
+  try{const r=await fetch(u,{method:'POST',headers:TS_H});if(r.ok)return null;
+    const j=await r.json().catch(()=>({}));return {code:j.code||'',error:j.error||'登出沒有完成，請稍後再試一次。'};
+  }catch(e){return {code:'',error:'連不上網站，登出沒有完成，請稍後再試一次。'};}
+}
 async function logoutAll(){
   if(!confirm('要登出所有裝置嗎？包含這台，之後都需要重新登入。'))return;
-  try{await fetch('/auth/logout_all',{method:'POST',headers:TS_H});}catch(e){}
-  clearPrivateState();location.reload();
+  const m=await outPost('/auth/logout_all');
+  if(m&&m.code!=='logout_incomplete'){alert(m.error);return;}   /* 一台都沒登出：留在原畫面，可以再按一次 */
+  if(m){clearPrivateState();alert(m.error);}clearPrivateState();location.reload();
 }
 /* 2026-10-08：站主專用的頁面與按鈕（含需密碼的後台）預設隱藏，確認是站主後才顯示；一般會員完全看不到 */
 /* 身分確認後才判斷是否站主（直接開連結進頁面時，身分可能尚未載入） */
@@ -1001,9 +1019,10 @@ function applyRoleUI(){
   if(owner&&_me.login_enabled)fetch('/api/admin/feedback?status=open',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.counts)setEl('fb-open-badge',d.counts.open?String(d.counts.open):'');}).catch(()=>{});
 }
 async function memberBtn(){
+  if(!_me.user&&_me._err){loadMe(true);return;}
   if(!_me.user){loginConsent();return;}
-  try{await fetch('/auth/logout',{method:'POST',headers:TS_H});}catch(e){}
-  clearPrivateState();location.reload();   /* 整頁重新載入：上一位的資料與進行中的請求全部作廢 */
+  const m=await outPost('/auth/logout');
+  if(m){clearPrivateState();alert(m.error);}clearPrivateState();location.reload();   /* 整頁重新載入：上一位的資料與進行中的請求全部作廢 */
 }
 async function loadMyStarList(){
   if(!_me.user){_wl=[];setEl('wl-count-badge',0);renderLatestSignals(_signals||[]);renderSignals();return;}
@@ -1177,6 +1196,7 @@ async function mwFetch(){
 }
 async function renderMyWatch(){
   const el=document.getElementById('watchlist-container');if(!el)return;
+  if(!_me.user&&_me._err){el.innerHTML=failBox('正在重新確認登入狀態','網站暫時連不上，清單還在；恢復後會自動顯示。','loadMe(true)');return;}
   if(!_me.user){
     el.innerHTML='<div class="empty"><div class="empty-label">自選股</div>用 Google 登入後，就能建立自己的自選股清單（多組分類、即時報價、訊號與處置注意提示）。<div style="margin-top:14px"><button class="btn primary" onclick="loginConsent()">Google 登入</button></div></div>';
     return;
@@ -1204,6 +1224,14 @@ async function renderMyWatch(){
 const mwCol=n=>n==null?'var(--t3)':n>0?'var(--up)':n<0?'var(--down)':'var(--t2)';
 const mwBg=n=>n==null?'var(--s3)':n>0?'var(--up-soft)':n<0?'var(--down-soft)':'var(--s3)';
 const mwArrow=n=>n==null?'':n>0?'▲':n<0?'▼':'';
+/* 12/27：交易限制名單（暫停交易、變更交易、處置、注意）還沒讀到時要講明，不可讓沒有標示看起來像沒有限制 */
+function mwNote(d){
+  const s=d.flags_status||{},p=d.pending||[],t=[];
+  if(s.state==='pending'||s.state==='unavailable')t.push('交易限制名單讀取中：暫停交易、變更交易、處置與注意的標示還沒有取得，沒有標示不代表沒有限制。');
+  else if(s.state==='stale')t.push(`交易限制名單暫時更新不到，目前是 ${esc2(s.date||'—')} 的名單。`);
+  else if(s.state==='partial')t.push('部分交易限制名單暫時讀不到，標示可能不完整。');
+  if(p.length)t.push(`${esc2(p.join('、'))}讀取中，先顯示「—」或上一份，稍後自動更新。`);
+  return t.length?`<div class="mut" role="status" id="mw-note" style="font-size:13px;line-height:20px;margin:10px 0">${t.join('<br>')}</div>`:'';}
 function mwDraw(keep){
   const el=document.getElementById('watchlist-container');if(!el||!_mw.data)return;
   const d=_mw.data,old=document.getElementById('mw-in'),had=old&&document.activeElement===old,typed=old?old.value:_mw.q||'';
@@ -1283,6 +1311,7 @@ function mwDraw(keep){
   el.innerHTML=`<div class="wl-bar"><div class="mw-tabs">${tabs}<button class="mw-tab add" onclick="mwNewGroup()">＋ 新清單</button></div>${d.items.length?`<button class="wl-edit" onclick="mwEdit()">${_mw.edit?'完成':'編輯'}</button>`:''}</div>${ng}
     <div class="wl-search${typed?' has':''}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/></svg><input id="mw-in" aria-label="搜尋代號或名稱，加入自選股" type="search" inputmode="search" enterkeyhint="search" placeholder="搜尋代號或名稱，加入「${escA(d.grp)}」" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="mwSearch()" onpaste="mwPaste(event)" onfocus="mwOpen(true)" onkeydown="if(event.key==='Enter')mwEnter()" value="${escA(typed)}"><button class="wl-clr" aria-label="清除" onclick="mwClear()">×</button></div>
     <div id="mw-res" onmousedown="event.preventDefault()"></div>
+    ${d.items.length?mwNote(d):''}
     ${d.items.length?wlxSummary(d.items):''}
     ${toolbar}
     ${rows.length?`<div class="wl-tblw panel card"><div style="overflow-x:auto"><table class="tbl mw-tbl"><thead><tr>${th('code','代號')}${th('name','名稱')}${th('price','成交價','r')}${headCols}${tailTh}<th></th></tr></thead><tbody>${body}</tbody></table></div></div><div class="wl-cards">${cards}</div>`

@@ -37,7 +37,8 @@ def api_diag_finmind():
     路徑在 /api/diagnostics/ 之下，已由 members.gate 限站主存取。"""
     try:
         import finmind
-        return jsonify(finmind.schema_probe(request.args.get("code", "2382")))
+        code = str(request.args.get("code", "2382"))[:10]
+        return _core._owner_bounded("FinMind 診斷", f"diag:finmind:{code}", lambda: finmind.schema_probe(code))
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -49,7 +50,8 @@ def api_diag_finmind_inst():
     用來核對『外資／投信／自營商』名稱是否如預期（供放心採用上櫃個股法人）。"""
     try:
         import finmind
-        return jsonify(finmind.institutional_probe(request.args.get("code", "2330")))
+        code = str(request.args.get("code", "2330"))[:10]
+        return _core._owner_bounded("FinMind 法人診斷", f"diag:finmind-inst:{code}", lambda: finmind.institutional_probe(code))
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -62,7 +64,7 @@ def diagnostics_universe_thresholds():
     get_volume_threshold_distribution() 的說明。"""
     try:
         from stock_universe import get_volume_threshold_distribution
-        return jsonify(get_volume_threshold_distribution())
+        return _core._owner_bounded("成交量門檻分布", "diag:universe_thresholds", get_volume_threshold_distribution)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -79,22 +81,25 @@ def diagnostics_fundamentals_extra():
     try:
         from fundamentals import fetch_valuation_map, fetch_margin_short_map, fetch_market_daytrading_overlay
         code = (request.args.get("code") or "").strip()
-        valuation = fetch_valuation_map()
-        margin_short = fetch_margin_short_map()
-        overlay = fetch_market_daytrading_overlay()
-        if code:
-            return jsonify({
-                "code": code,
-                "valuation": valuation.get(code),
-                "margin_short": margin_short.get(code),
+
+        def _build():
+            valuation = fetch_valuation_map()
+            margin_short = fetch_margin_short_map()
+            overlay = fetch_market_daytrading_overlay()
+            if code:
+                return {
+                    "code": code,
+                    "valuation": valuation.get(code),
+                    "margin_short": margin_short.get(code),
+                    "market_daytrading_overlay": overlay,
+                }
+            return {
+                "valuation_coverage": len(valuation),
+                "margin_short_coverage": len(margin_short),
                 "market_daytrading_overlay": overlay,
-            })
-        return jsonify({
-            "valuation_coverage": len(valuation),
-            "margin_short_coverage": len(margin_short),
-            "market_daytrading_overlay": overlay,
-            "sample_codes": list(valuation.keys())[:5],
-        })
+                "sample_codes": list(valuation.keys())[:5],
+            }
+        return _core._owner_bounded("估值與融券診斷", f"diag:fund_extra:{code[:10]}", _build)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -109,26 +114,29 @@ def diagnostics_quality_and_news():
     try:
         from fundamentals import fetch_profitability_quality_map, get_profitability_quality, fetch_material_news_risk_map
         code = (request.args.get("code") or "").strip()
-        news = fetch_material_news_risk_map()
-        if code:
-            # 只有帶 ?code= 查單一檔時才呼叫 get_profitability_quality()
-            # 做資料庫讀寫算趨勢——不帶 code 的整體檢視絕對不能對全市場
-            # 900+ 檔都做一次，那是這次上線後修掉的效能問題（見
-            # fundamentals.py fetch_profitability_quality_map() 的說明）。
-            return jsonify({
-                "code": code,
-                "profitability_quality": get_profitability_quality(code),
-                "material_news_risk": news.get(code),
-            })
-        quality = fetch_profitability_quality_map()  # 只抓資料+快取，不碰DB
-        return jsonify({
-            "profitability_quality_coverage": len(quality),
-            "material_news_risk_hits": len(news),
-            "sample_quality_codes": list(quality.keys())[:5],
-            "sample_news_codes": list(news.keys())[:5],
-            "note": "profitability_quality_coverage 是當期資料覆蓋率，不含季度趨勢；"
-                    "trend 只在帶 ?code= 查單一檔時才會計算並寫入資料庫。",
-        })
+
+        def _build():
+            news = fetch_material_news_risk_map()
+            if code:
+                # 只有帶 ?code= 查單一檔時才呼叫 get_profitability_quality()
+                # 做資料庫讀寫算趨勢——不帶 code 的整體檢視絕對不能對全市場
+                # 900+ 檔都做一次，那是這次上線後修掉的效能問題（見
+                # fundamentals.py fetch_profitability_quality_map() 的說明）。
+                return {
+                    "code": code,
+                    "profitability_quality": get_profitability_quality(code),
+                    "material_news_risk": news.get(code),
+                }
+            quality = fetch_profitability_quality_map()  # 只抓資料+快取，不碰DB
+            return {
+                "profitability_quality_coverage": len(quality),
+                "material_news_risk_hits": len(news),
+                "sample_quality_codes": list(quality.keys())[:5],
+                "sample_news_codes": list(news.keys())[:5],
+                "note": "profitability_quality_coverage 是當期資料覆蓋率，不含季度趨勢；"
+                        "trend 只在帶 ?code= 查單一檔時才會計算並寫入資料庫。",
+            }
+        return _core._owner_bounded("獲利品質與重大訊息診斷", f"diag:quality_news:{code[:10]}", _build)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 

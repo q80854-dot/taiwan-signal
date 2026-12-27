@@ -143,6 +143,12 @@ def _redirect_uri() -> str:
 
 
 # ───────── 資料庫 ─────────
+def _must():
+    """安全寫入一定真的試一次（state_store.must_try）。"""
+    import state_store
+    return state_store.must_try()
+
+
 def _store():
     from state_store import store
     return store
@@ -886,6 +892,20 @@ def effective_disabled(st: dict) -> bool:
     return bool(st.get("disabled")) or _suspended(st)
 
 
+class AuthUnavailable(RuntimeError):
+    """現在無法確認登入身分（資料庫讀不到）。不是「沒登入」：回 503 請網頁稍後再試，不可放行。"""
+
+
+def auth_unavailable():
+    """無法確認身分時的固定回應：503＋Retry-After＋代碼 auth_unavailable。前端據此保留原本的登入畫面並自動再試；
+    不帶 login_required（那是「請重新登入」的意思）。"""
+    r = jsonify({"error": "暫時無法確認登入狀態，請稍後再試", "code": "auth_unavailable"})
+    r.status_code = 503
+    r.headers["Cache-Control"] = "no-store"
+    r.headers["Retry-After"] = "5"
+    return r
+
+
 _REVOKED = {"loaded": False, "h": {}, "try": 0.0}     # 單次登出作廢的 cookie（雜湊 → 到期時間）；單一 worker
 
 
@@ -895,19 +915,72 @@ def _cookie_h(tok: str) -> str:
 
 def _is_revoked(tok: str) -> bool:
     """2026-12-24 資安 PR-B：單次登出後，這張 cookie 在伺服器端也作廢（原本只刪瀏覽器裡的，複製出去的副本還能用 30 天）。
-    名單啟動後第一次用到時從資料庫載入一次（之後登出直接加進記憶體）；載入失敗不擋登入（下一次請求再載），
-    其餘的身分檢查（簽章、期限、停權、登出全部裝置）照常有效。"""
+    名單啟動後第一次用到時從資料庫載入一次（之後登出直接加進記憶體）。
+    ★ 2026-12-27：載入失敗改為「無法確認身分」（丟出例外，端點回 503、網頁自動再試）。原本是先放行、30 秒後再載，
+    等於資料庫不通的那段時間，已登出作廢的 cookie 又能用；權限檢查做不了就不放行。"""
     now = time.time()
-    if not _REVOKED["loaded"] and now - _REVOKED["try"] >= 30:
-        _REVOKED["try"] = now
+    if not _REVOKED["loaded"]:
         try:
+            ensure_tables()
             with _store()._conn() as conn:
                 rows = conn.execute("SELECT h, exp FROM member_revoked WHERE exp > ?", (int(now),)).fetchall()
             _REVOKED["h"].update({dict(r)["h"]: int(dict(r)["exp"]) for r in rows})
             _REVOKED["loaded"] = True
         except Exception as e:
-            logger.warning(f"member_revoked 載入失敗，稍後再試: {type(e).__name__}")
+            if now - _REVOKED["try"] >= 30:            # 每 30 秒最多記一行
+                _REVOKED["try"] = now
+                logger.warning(f"member_revoked 載入失敗，暫時無法確認身分: {type(e).__name__}")
+            raise AuthUnavailable("登出作廢名單讀不到") from e
     return _cookie_h(tok) in _REVOKED["h"]
+
+
+# ───────── 安全紀錄的補寫（12/27）─────────
+# 登出作廢、登入紀錄當下寫不進資料庫時：先如實回報失敗，同時留在記憶體，由背景補寫（重新部署前沒補完會遺失，寫 ERROR 日誌）。
+_SEC_PEND: list = []
+_SEC_LOCK = __import__("threading").Lock()
+_SEC_RETRY_S = (5, 10, 20, 30, 60)          # 每次間隔；用完後固定用最後一個
+_SEC_KEEP = 500
+_sec_thread = None
+
+
+def _sec_write(sql: str, params: tuple) -> None:
+    with _must():
+        ensure_tables()
+        with _store()._conn() as conn:
+            conn.execute(sql, params)
+
+
+def _sec_later(what: str, sql: str, params: tuple) -> None:
+    global _sec_thread
+    with _SEC_LOCK:
+        if len(_SEC_PEND) >= _SEC_KEEP:
+            logger.error(f"安全紀錄待補寫已滿 {_SEC_KEEP} 筆，這筆沒有留下：{what}")
+            return
+        _SEC_PEND.append((what, sql, params))
+        logger.error(f"{what} 寫不進資料庫，已排入背景補寫（待補 {len(_SEC_PEND)} 筆）")
+        if _sec_thread is None or not _sec_thread.is_alive():
+            _sec_thread = __import__("threading").Thread(target=_sec_flush, daemon=True, name="sec-rewrite")
+            _sec_thread.start()
+
+
+def _sec_flush() -> None:
+    n = 0
+    while True:
+        time.sleep(_SEC_RETRY_S[min(n, len(_SEC_RETRY_S) - 1)])
+        n += 1
+        while True:
+            with _SEC_LOCK:
+                if not _SEC_PEND:
+                    return
+                item = _SEC_PEND[0]
+            try:
+                _sec_write(item[1], item[2])
+            except Exception:
+                break
+            with _SEC_LOCK:
+                if _SEC_PEND and _SEC_PEND[0] is item:
+                    _SEC_PEND.pop(0)
+            logger.warning(f"{item[0]} 已補寫")
 
 
 def revoke_cookie(tok: str) -> bool:
@@ -920,14 +993,19 @@ def revoke_cookie(tok: str) -> bool:
     now = int(time.time())
     for k in [k for k, e in list(_REVOKED["h"].items()) if e <= now]:
         _REVOKED["h"].pop(k, None)
+    sql = "INSERT INTO member_revoked (h, exp) VALUES (?, ?) ON CONFLICT (h) DO NOTHING"
     try:
+        _sec_write(sql, (h, exp))
+    except Exception as e:
+        logger.error(f"member_revoked 寫入失敗（本程序內仍已作廢，補寫完成前重新部署會恢復有效）: {type(e).__name__}")
+        _sec_later("登出作廢", sql, (h, exp))
+        return False
+    try:                                 # 清過期列另外做：失敗不影響這次登出
         with _store()._conn() as conn:
             conn.execute("DELETE FROM member_revoked WHERE exp <= ?", (now,))
-            conn.execute("INSERT INTO member_revoked (h, exp) VALUES (?, ?) ON CONFLICT (h) DO NOTHING", (h, exp))
-        return True
     except Exception as e:
-        logger.error(f"member_revoked 寫入失敗（本程序內仍已作廢，重新部署後會恢復有效）: {type(e).__name__}")
-        return False
+        logger.debug(f"member_revoked prune: {type(e).__name__}")
+    return True
 
 
 def current_member():
@@ -1040,15 +1118,24 @@ def login_fail_count(hours: int = 24) -> int:
     return int(dict(r).get("n") or 0) if r else 0
 
 
-def record_login(sub: str,email: str, ok: bool, reason: str = ""):
+def record_login(sub: str,email: str, ok: bool, reason: str = "") -> bool:
+    """登入紀錄。回傳有沒有寫成。12/27：失敗的登入寫不進去會排入背景補寫；成功的登入寫不進去回 False，
+    由 auth_callback 決定不發 cookie（那次就不是成功登入，改補一筆 record_failed）。"""
+    sql = "INSERT INTO login_events (id, at, sub, email, ok, reason, ip_hash, ua) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "\
+          "ON CONFLICT (id) DO NOTHING"          # 補寫時上一次其實已寫成（只是沒收到回覆）→ 不重複、不卡住後面的
+    wrote = False
     try:
-        ensure_tables()
-        with _store()._conn() as conn:
-            conn.execute("INSERT INTO login_events (id, at, sub, email, ok, reason, ip_hash, ua) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                         (secrets.token_hex(8), _now(), sub or "", email or "", 1 if ok else 0, reason[:40],
-                          _ip_hash(), (request.headers.get("User-Agent") or "")[:120]))
+        row = (secrets.token_hex(8), _now(), sub or "", email or "", 1 if ok else 0, reason[:40],
+               _ip_hash(), (request.headers.get("User-Agent") or "")[:120])
+        try:
+            _sec_write(sql, row)
+            wrote = True
+        except Exception as e:
+            logger.error(f"record_login 寫入失敗: {type(e).__name__}")
+            if not ok:
+                _sec_later("登入紀錄", sql, row)
     except Exception as e:
-        logger.warning(f"record_login: {e}")
+        logger.error(f"record_login: {type(e).__name__}")
     if not ok and not sub and reason != "no_consent":       # 12/27：還不知道是誰的失敗登入才列入資安觀察；會員的不記
         try:
             import security_events
@@ -1056,6 +1143,7 @@ def record_login(sub: str,email: str, ok: bool, reason: str = ""):
         except Exception as e:
             logger.debug(f"security_events: {type(e).__name__}")
     purge_expired()
+    return wrote
 
 
 # ★ 2026-12-03（全站檢視：登入紀錄原本是隨機 1/50 機率才清，可能久久不清；意見回饋沒有保存期限）：
@@ -1090,7 +1178,11 @@ def login_required(f):
     def w(*a, **k):
         if not enabled():
             return jsonify({"error": "尚未啟用會員登入"}), 503
-        m = current_member()
+        try:
+            m = current_member()
+        except Exception as e:
+            logger.warning(f"login_required: {type(e).__name__}")
+            return auth_unavailable()
         if not m:
             return jsonify({"error": "請先登入", "login": True}), 401
         if request.method in ("POST", "PUT", "DELETE") and request.headers.get("X-TS") != "1":
@@ -1278,13 +1370,11 @@ def gate():
         # ★ 資安（2026-11-09）：認證過程發生例外時改為 fail-closed——對受保護的 /api/ 路徑
         # （非開放清單）一律擋下（503），不再無聲 return None＝放行。原本的 fail-open 會在
         # 資料庫/驗證服務出錯時讓受保護 API 被放行。靜態頁與開放路徑不受影響。
+        # 12/27：回應改用 auth_unavailable（與「沒登入」分開，網頁不會像被登出）。
         try:
             p = request.path
             if p.startswith("/api/") and not p.startswith(_OPEN_PATHS):
-                r = jsonify({"error": "暫時無法驗證身分，請稍後再試", "login_required": True})
-                r.status_code = 503
-                r.headers["Cache-Control"] = "no-store"
-                return r
+                return auth_unavailable()
         except Exception:
             pass
         return None
@@ -1680,7 +1770,9 @@ def api_me():
     try:
         m = current_member()
     except Exception as e:
-        logger.warning(f"/api/me: {e}")
+        # 12/27：原本回 200＋user:null，網頁會當成「沒登入」而變成登出畫面。讀不到就照實說讀不到。
+        logger.warning(f"/api/me: {type(e).__name__}")
+        return auth_unavailable()
     u = None
     if m:
         u = {"name": m.get("name") or m.get("email"), "email": m.get("email"), "owner": is_owner(m)}
@@ -1742,9 +1834,10 @@ def auth_callback():
         record_login("", "", False, "no_consent")
         return redirect("/?login=consent")
     try:
+        # 逾時上限：連線 5 秒、讀取 8 秒（12/27，原本各 15 秒）；逾時照舊回「登入失敗，請再試一次」
         r = requests.post(GOOGLE_TOKEN, data={
             "code": code, "client_id": client_id(), "client_secret": _client_secret(),
-            "redirect_uri": _redirect_uri(), "grant_type": "authorization_code"}, timeout=15)
+            "redirect_uri": _redirect_uri(), "grant_type": "authorization_code"}, timeout=(5, 8))
         if r.status_code != 200:
             # 只記錄 Google 回傳的錯誤代碼／描述，不記整包原始回應（資安：避免萬一記到敏感內容）
             try:
@@ -1768,9 +1861,10 @@ def auth_callback():
         if _st0.get("disabled") or _suspended(_st0):
             record_login(sub, claims.get("email", ""), False, "disabled")
             return redirect("/?login=banned")
-        upsert_member(sub, claims.get("email", ""), (claims.get("name") or "")[:40])
+        with _must():
+            upsert_member(sub, claims.get("email", ""), (claims.get("name") or "")[:40])
     except Exception as e:
-        logger.warning(f"auth_callback: {e}")
+        logger.warning(f"auth_callback: {type(e).__name__}")
         return redirect("/?login=failed")
     # ★ 2026-12-06（Codex MEDIUM）：登入 cookie 一定要綁定帳號世代；讀不到會員列（資料庫暫時錯誤等）就走登入失敗，
     # 不發一張下一個請求必定被拒絕的 cookie 卻顯示「登入成功」。
@@ -1793,8 +1887,10 @@ def auth_callback():
         if not tok:   # 稽核紀錄要和使用者看到的結果一致（Codex 第 3 輪）
             record_login(sub, claims.get("email", ""), False, "sign_failed")
             return redirect("/?login=failed")
-        record_login(sub, claims.get("email", ""), True, "ok")
-        record_consent(sub)
+        # 12/27：同意紀錄與登入紀錄都寫成了才發 cookie；任一沒寫成就請本人重試（12/27 審查）
+        if not (record_consent(sub) and record_login(sub, claims.get("email", ""), True, "ok")):
+            record_login(sub, claims.get("email", ""), False, "record_failed")
+            return redirect("/?login=retry")
     except Exception as e:
         logger.warning(f"auth_callback record: {type(e).__name__}")
         return redirect("/?login=failed")
@@ -1812,34 +1908,53 @@ def auth_callback():
 
 def _end_admin_login(resp, everywhere: bool = False):
     """★ 12/26：後台登入是掛在 Google 登入上的第二層，Google 登出時一起在伺服器端作廢（原本會留到自己過期）。
-    everywhere=True（站主按「登出所有裝置」）＝所有後台登入都作廢。失敗只記錄，不擋登出。"""
+    everywhere=True（站主按「登出所有裝置」）＝所有後台登入都作廢。回傳有沒有確定作廢（12/27：沒作廢成不可回報登出成功）。"""
     try:
         import admin_auth
         if not admin_auth.REQUIRED:
-            return
+            return True
+        if resp is not None:
+            resp.delete_cookie(admin_auth.COOKIE, path="/")
         if everywhere:
-            admin_auth.revoke_all()
-        else:
-            admin_auth.revoke(request.cookies.get(admin_auth.COOKIE, ""))
-        resp.delete_cookie(admin_auth.COOKIE, path="/")
+            return bool(admin_auth.revoke_all())
+        return admin_auth.revoke(request.cookies.get(admin_auth.COOKIE, "")) != "unknown"
     except Exception as e:
-        logger.warning(f"end_admin_login: {type(e).__name__}")
+        logger.error(f"end_admin_login: {type(e).__name__}")
+        return False
+
+
+def _logout_failed(code: str, msg: str):
+    r = jsonify({"ok": False, "code": code, "error": msg})
+    r.status_code = 503
+    r.headers["Cache-Control"] = "no-store"
+    r.headers["Retry-After"] = "10"
+    return r
 
 
 @bp.route("/auth/logout", methods=["POST"])
 def auth_logout():
     if request.headers.get("X-TS") != "1":
         return jsonify({"error": "請求來源不正確"}), 403
+    done = revoke_cookie(request.cookies.get(COOKIE, ""))      # 12/27：最重要的先做，不排在別的查詢後面
     # 2026-12-24 交易安全中心：綁在這一次會員登入上的交易登入一起在伺服器端作廢（不只刪瀏覽器 cookie）
     try:
         import trading_auth
-        trading_auth.revoke_member_bind(request.cookies.get(COOKIE, ""))
+        done = trading_auth.revoke_member_bind(request.cookies.get(COOKIE, "")) is not False and done
     except Exception as e:
-        logger.warning(f"auth_logout trading revoke: {type(e).__name__}")
-    revoke_cookie(request.cookies.get(COOKIE, ""))
+        logger.error(f"auth_logout trading revoke: {type(e).__name__}")
+        done = False
     resp = jsonify({"ok": True})
+    done = _end_admin_login(resp) and done
+    if not done:                         # 伺服器端沒有全部作廢：這台照樣登出，但不可回報成功
+        resp = _logout_failed("logout_incomplete",
+                              "這台裝置已登出，但伺服器端的登出紀錄還沒寫成，其他裝置可能還沒登出。"
+                              "請幾分鐘後重新登入，再按一次「登出所有裝置」。")
+        try:
+            import admin_auth
+            resp.delete_cookie(admin_auth.COOKIE, path="/")
+        except Exception:
+            pass
     resp.delete_cookie(COOKIE, path="/")
-    _end_admin_login(resp)
     return resp
 
 
@@ -1848,11 +1963,15 @@ def auth_logout_all():
     """登出所有裝置：把會員的工作階段版本 +1，之前發出的所有登入 cookie 立刻失效。"""
     if request.headers.get("X-TS") != "1":
         return jsonify({"error": "請求來源不正確"}), 403
-    m = current_member()
+    try:
+        m = current_member()
+        if m:
+            _sec_write("INSERT INTO member_status (sub, disabled, sess_ver, login_count) VALUES (?, 0, 1, 0) "
+                       "ON CONFLICT (sub) DO UPDATE SET sess_ver=member_status.sess_ver+1", (m["sub"],))
+    except Exception as e:               # 12/27：一台都沒登出 → 留著這台的登入，才能再按一次
+        logger.error(f"auth_logout_all: {type(e).__name__}")
+        return _logout_failed("logout_all_failed", "登出沒有完成，所有裝置（包含這台）都還在登入中，請稍後再按一次。")
     if m:
-        with _store()._conn() as conn:
-            conn.execute("INSERT INTO member_status (sub, disabled, sess_ver, login_count) VALUES (?, 0, 1, 0) "
-                         "ON CONFLICT (sub) DO UPDATE SET sess_ver=member_status.sess_ver+1", (m["sub"],))
         invalidate_member(m["sub"])
         try:   # 12/26 登入偵測：登出所有裝置＝懷疑被冒用 → 常用裝置紀錄清空、重新學習
             import login_watch
@@ -1861,8 +1980,10 @@ def auth_logout_all():
             pass
     resp = jsonify({"ok": True})
     resp.delete_cookie(COOKIE, path="/")
-    if m:
-        _end_admin_login(resp, everywhere=is_owner(m))
+    if m and not _end_admin_login(resp, everywhere=is_owner(m)):
+        resp = _logout_failed("logout_incomplete", "所有裝置的網站登入已登出，但後台登入還沒確定作廢。"
+                              "請重新登入，到「系統工具 → 資安」再按一次登出所有後台登入。")
+        resp.delete_cookie(COOKIE, path="/")
     return resp
 
 
@@ -1982,7 +2103,7 @@ def admin_member_status():
     if is_owner(target):
         return jsonify({"error": "不能停權站主帳號"}), 400
     # 恢復（disabled=0）時一併清掉暫時停權的到期時間，避免「解除了永久停權卻還卡在暫時停權」。
-    with _store()._conn() as conn:
+    with _must(), _store()._conn() as conn:
         conn.execute("INSERT INTO member_status (sub, disabled, sess_ver, login_count, disabled_until) VALUES (?, ?, ?, 0, NULL) "
                      "ON CONFLICT (sub) DO UPDATE SET disabled=EXCLUDED.disabled"
                      # 2026-12-06（Codex）：停權時一併作廢既有登入，解除停權後須重新登入，舊 cookie 不會自動恢復
@@ -2015,7 +2136,7 @@ def admin_member_suspend():
     if is_owner(target):
         return jsonify({"error": "不能停權站主帳號"}), 400
     until = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat()
-    with _store()._conn() as conn:
+    with _must(), _store()._conn() as conn:
         conn.execute("INSERT INTO member_status (sub, disabled, sess_ver, login_count, disabled_until) VALUES (?, 0, 1, 0, ?) "
                      "ON CONFLICT (sub) DO UPDATE SET disabled_until=EXCLUDED.disabled_until, "
                      "sess_ver=member_status.sess_ver+1", (sub, until))   # 暫時停權也作廢既有登入（同上）
@@ -2036,7 +2157,7 @@ def admin_member_logout():
     sub = str(json_body().get("sub") or "")
     if not get_member(sub):
         return jsonify({"error": "找不到會員"}), 404
-    with _store()._conn() as conn:
+    with _must(), _store()._conn() as conn:
         conn.execute("INSERT INTO member_status (sub, disabled, sess_ver, login_count) VALUES (?, 0, 1, 0) "
                      "ON CONFLICT (sub) DO UPDATE SET sess_ver=member_status.sess_ver+1", (sub,))
     invalidate_member(sub)
@@ -2090,7 +2211,7 @@ def delete_member_data(sub: str):
     # 停權中的帳號保留 member_status 這一列（只有 sub 與停權旗標，沒有 email／姓名等個資），並讓舊登入失效。
     keep_ban = effective_disabled(status_of(sub))
     try:
-        with _store()._conn() as conn:
+        with _must(), _store()._conn() as conn:
             for tbl in MEMBER_TABLES:
                 if keep_ban and tbl == "member_status":
                     conn.execute("UPDATE member_status SET sess_ver=sess_ver+1, login_count=0 WHERE sub=?", (sub,))
@@ -2137,14 +2258,15 @@ def my_account_delete():
 TERMS_VERSION = "2026-12-27"      # 12/27：補上個股筆記、持股成本、圖表範本，並更正「畫面偏好存在哪裡」；legal.html 內容有改就要換版本（有測試）。12/26：隱私說明補上登入安全資料與 cookie 清單、條款補上禁止 AI 訓練與轉售；登入前要先勾選同意
 
 
-def record_consent(sub: str):
+def record_consent(sub: str) -> bool:
+    """同意條款的紀錄。回傳有沒有寫成；沒寫成就不可讓這次登入完成（見 auth_callback）。"""
     try:
-        ensure_tables()
-        with _store()._conn() as conn:
-            conn.execute("INSERT INTO member_consent (sub, ver, at) VALUES (?, ?, ?) ON CONFLICT (sub, ver) DO NOTHING",
-                         (sub, TERMS_VERSION, _now()))
+        _sec_write("INSERT INTO member_consent (sub, ver, at) VALUES (?, ?, ?) ON CONFLICT (sub, ver) DO NOTHING",
+                   (sub, TERMS_VERSION, _now()))
+        return True
     except Exception as e:
-        logger.warning(f"record_consent: {e}")
+        logger.error(f"record_consent 寫入失敗: {type(e).__name__}")
+        return False
 
 
 # ───────── 路由：自選股 ─────────
@@ -2198,7 +2320,42 @@ def _flags_for(code, market, fx, black):
     return out
 
 
-def build_rows(items, view="quote"):
+_ROWS_WEB_S = 5.0        # 自選股一次請求等外部來源的總上限（秒）；各來源同時在背景抓，不是一段接一段
+
+
+def _left(t0) -> float:
+    return max(0.3, _ROWS_WEB_S - (time.time() - t0))
+
+
+def _web_kick(key, fn):
+    """網頁請求一開始先排進背景（同一份同時只抓一次），不等。"""
+    import req_budget as _rb
+    if _rb.in_request():
+        _rb.kick(key, _rb.web_job(fn))
+
+
+def _valuation_hot():
+    """記憶體裡還沒過期的估值表；沒有回 None。現成的就直接用，不去排背景池（池子被別的冷抓占滿時會白等）。"""
+    import fundamentals as _fu
+    e = _fu._cache.get("valuation_map") or {}
+    ok = e.get("data") and time.time() - e.get("ts", 0) < _fu._TTL_OVERRIDE.get("valuation_map", _fu._CACHE_TTL_SEC)
+    return e["data"] if ok else None
+
+
+def _web_or(key, fn, budget, fallback, info, what):
+    """網頁請求在背景抓（同一份同時只抓一次），最多等 budget 秒；等不到用 fallback()，並在 info["pending"] 記下哪一項還在讀。
+    不是網頁請求就照舊直接呼叫。"""
+    import req_budget as _rb
+    if not _rb.in_request():
+        return fn()
+    try:
+        return _rb.run(key, _rb.web_job(fn), budget)
+    except _rb.Pending:
+        info.setdefault("pending", []).append(what)
+        return fallback()
+
+
+def build_rows(items, view="quote", info=None):
     """把清單代號補上即時報價、訊號、旗標。報價用 build_live_universe（盤中為官方即時快照）。
 
     view 控制「看盤樣式」要帶哪些額外欄位（像三竹可切換報價／基本／籌碼）：
@@ -2206,15 +2363,28 @@ def build_rows(items, view="quote"):
       - basic：加本益比／殖利率／淨值比，取自 fetch_valuation_map()（全市場一次、已快取）。
       - chips：加「今日三大法人買賣超（張）」，取自 fetch_institutional_flow()（全市場一次、已快取）。
     兩個額外來源都是整個市場一張快取表、每檔只做字典查詢，不逐檔對外抓取，所以切換樣式不會變慢；
-    抓不到就留 None（前端顯示「—」），不以推估或舊值充數。"""
+    抓不到就留 None（前端顯示「—」），不以推估或舊值充數。
+    ★ 2026-12-27：網頁請求等外部來源都有上限。info（選填的 dict）會帶回：
+      flags＝交易限制名單的狀態與日期（pending／unavailable 時不可當成沒有限制）、pending＝這次還沒讀到的項目。"""
+    info = info if info is not None else {}
+    t0 = time.time()
+    import data_fetcher as _df
+    import fundamentals as _fu
+    import market_extras
+    market_extras.kick_web()              # 名單過期就先在背景更新，和下面的行情同時進行
+    if view == "basic" and _valuation_hot() is None:
+        _web_kick("valuation_map", _fu.fetch_valuation_map)
+    elif view in ("chips", "cards") and not _df._inst_cache_pair("inst_today"):
+        _web_kick("wl_inst", _df.fetch_institutional_flow)
     from stock_universe import build_live_universe, watch_codes
     uni = {s["code"]: s for s in build_live_universe()}
     _watch = watch_codes()
     try:
-        import market_extras
-        fx = market_extras.get_flags()
-    except Exception:
-        fx = {}
+        fx, info["flags"] = market_extras.get_flags_web(_left(t0))
+    except Exception as e:
+        logger.warning(f"build_rows flags: {type(e).__name__}")
+        fx, info["flags"] = {}, {"state": "unavailable", "date": None}
+    _unknown = info["flags"]["state"] in ("pending", "unavailable")
     sigs = {}
     try:
         # ★ 2026-12-06 隱私方案 B：哪幾檔有進行中的訊號只給站主看；會員的自選股不標訊號
@@ -2226,15 +2396,22 @@ def build_rows(items, view="quote"):
     vm = {}
     if view == "basic":
         try:
-            from fundamentals import fetch_valuation_map
-            vm = fetch_valuation_map() or {}
+            vm = _valuation_hot() or _web_or("valuation_map", _fu.fetch_valuation_map, _left(t0),
+                         lambda: (_fu._cache.get("valuation_map") or {}).get("data"), info, "本益比等估值") or {}
         except Exception:
             vm = {}
     inst = {}
+    _inst_nowait = {}
     if view in ("chips", "cards"):
         try:
-            from data_fetcher import fetch_institutional_flow
-            inst = fetch_institutional_flow() or {}
+            def _inst_prev():             # 等不到：用手上最近一份，日期跟著那一份走
+                d, _inst_nowait["info"] = _df._inst_web_nowait("inst_today")
+                return d
+            hit = _df._inst_cache_pair("inst_today")
+            if hit and hit[0]:
+                inst, _inst_nowait["info"] = hit          # 還新鮮的快取（fetch_institutional_flow 第一步回的同一份），日期跟著它
+            else:
+                inst = _web_or("wl_inst", _df.fetch_institutional_flow, _left(t0), _inst_prev, info, "法人買賣超") or {}
         except Exception:
             inst = {}
     # 2026-12-04 資料新鮮度稽核 B3：T86 當天還沒公布時，fetch_institutional_flow 會往前拿最近一個交易日的資料，
@@ -2243,7 +2420,11 @@ def build_rows(items, view="quote"):
     if inst:
         try:
             from data_fetcher import inst_used_date
-            inst_date = inst_used_date()
+            if _inst_nowait:
+                _d = str((_inst_nowait.get("info") or {}).get("date") or "").replace("-", "")
+                inst_date = f"{_d[:4]}-{_d[4:6]}-{_d[6:8]}" if len(_d) == 8 and _d.isdigit() else None
+            else:
+                inst_date = inst_used_date()
         except Exception:
             inst_date = None
     rows = []
@@ -2270,6 +2451,8 @@ def build_rows(items, view="quote"):
             "flag_details": flag_details(c, fx, _watch),
             "listed": bool(u),
         }
+        if _unknown:
+            row["flags_pending"] = True       # 名單還沒拿到：flags 空的是「不知道」，不是沒有限制
         if view == "basic":
             v = vm.get(c) or {}
             row.update({"pe": v.get("pe"), "yield_pct": v.get("yield_pct"), "pb": v.get("pb")})
@@ -2281,6 +2464,8 @@ def build_rows(items, view="quote"):
     _overlay_fresh_quotes(rows)
     if view == "cards":
         _attach_card_metrics(rows)
+        if any(r.get("metrics_pending") for r in rows):
+            info.setdefault("pending", []).append("走勢與均線等指標")
     return rows
 
 
@@ -2354,7 +2539,57 @@ def warm_watch_ohlcv(limit: int = 80, refresh_older_than: float = 0) -> int:
     return len(items)
 
 
+# 自選股卡片的日 K：網頁另外最多等 _CARD_WEB_WAIT 秒，抓取用固定 4 條執行緒、同一檔同時只抓一次（12/27）
+_CARD_WEB_WAIT = 2.5
+_CARD_POOL = None
+_CARD_JOBS: dict = {}
+_CARD_LOCK = __import__("threading").Lock()
+
+
+def _attach_card_metrics_web(rows):
+    """網頁請求版：日 K 已在快取的直接算；沒有的排進背景抓，全部合計最多等 _CARD_WEB_WAIT 秒。
+    等不到的那幾檔指標留空並標 metrics_pending（背景抓完、下一次更新就有），不推估。"""
+    global _CARD_POOL
+    import concurrent.futures as cf
+    import data_fetcher as _df
+    import req_budget as _rb
+    jobs = []
+    for r in rows:
+        t = r["code"] + (".TWO" if str(r.get("market") or "").upper() in ("OTC", "TPEX", "TWO") else ".TW")
+        try:
+            if _df._cache_get(f"ohlcv_{t}_daily", _df._effective_ohlcv_ttl()):
+                r.update(_card_metrics(r["code"], r.get("market")))
+                continue
+        except Exception as e:
+            logger.warning(f"watchlist cards {r.get('code')}: {e}")
+            continue
+        with _CARD_LOCK:
+            f = _CARD_JOBS.get(t)
+            if f is None or f.done():
+                if _CARD_POOL is None:
+                    _CARD_POOL = cf.ThreadPoolExecutor(max_workers=4, thread_name_prefix="wl-card")
+                f = _CARD_JOBS[t] = _CARD_POOL.submit(_card_metrics, r["code"], r.get("market"))
+        jobs.append((t, r, f))
+    if not jobs:
+        return
+    cf.wait([f for _, _, f in jobs], timeout=_CARD_WEB_WAIT * _rb.SCALE)
+    for t, r, f in jobs:
+        if not f.done():
+            r["metrics_pending"] = True
+            continue
+        with _CARD_LOCK:
+            if _CARD_JOBS.get(t) is f:
+                _CARD_JOBS.pop(t, None)
+        try:
+            r.update(f.result())
+        except Exception as e:
+            logger.warning(f"watchlist cards {r.get('code')}: {e}")
+
+
 def _attach_card_metrics(rows):
+    import req_budget as _rb
+    if _rb.in_request():
+        return _attach_card_metrics_web(rows)
     from concurrent.futures import ThreadPoolExecutor
     def one(r):
         try:
@@ -2417,7 +2652,8 @@ def _overlay_fresh_quotes(rows):
         return
     try:
         import realtime
-        got = _mis_cached([(r["code"], r.get("market")) for r in rows if r.get("code")])
+        _pairs = [(r["code"], r.get("market")) for r in rows if r.get("code")]
+        got = _web_or(f"wl_mis:{hash(tuple(_pairs))}", lambda: _mis_cached(_pairs), 3.0, dict, {}, "即時報價")
     except Exception as e:
         logger.warning(f"watchlist MIS overlay 失敗：{e}")
         return
@@ -2445,7 +2681,10 @@ def my_watch_get():
     view = (request.args.get("view") or "quote").strip().lower()
     if view not in ("quote", "basic", "chips", "cards"):
         view = "quote"
-    return jsonify({"groups": gs, "grp": grp, "view": view, "items": build_rows(items_of(sub, grp), view)})
+    info = {}
+    rows = build_rows(items_of(sub, grp), view, info)
+    return jsonify({"groups": gs, "grp": grp, "view": view, "items": rows,
+                    "flags_status": info.get("flags"), "pending": info.get("pending") or []})
 
 
 @bp.route("/api/my/watchlist/news", methods=["GET"])

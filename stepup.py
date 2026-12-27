@@ -112,7 +112,8 @@ _DDL = """
 
 
 def _conn():
-    from state_store import store
+    from state_store import SecureStore, store as _raw
+    store = SecureStore(_raw)      # 12/27：安全寫入一定真的試一次（state_store.must_try）
     if not _ready["ok"]:
         with store._conn() as c:
             c.executescript(_DDL)

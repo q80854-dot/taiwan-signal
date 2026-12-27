@@ -1540,17 +1540,62 @@ def _master_ttl(m) -> float:
     return _MASTER_TTL
 
 
+_MASTER_WEB_WAIT = 2.5        # 網頁請求在完全沒有掛牌總表時最多等幾秒
+
+
+def listing_ready() -> bool:
+    """手上有沒有掛牌總表。沒有時搜尋不到只能說「讀取中」，不能說查無此股。"""
+    return bool(_master.get("map"))
+
+
 def listing_master() -> Dict[str, Dict]:
+    """掛牌總表。★ 2026-12-27：網頁請求不陪等下載（兩個行情端點各 25 秒、公司基本資料 30 秒×3 次）——
+    有上一份就先用、背景更新；完全沒有就最多等 _MASTER_WEB_WAIT 秒，等不到丟 req_budget.Pending。排程照舊同步。"""
+    import req_budget as _rb
+    if not _rb.in_request():
+        return _listing_master_sync()
+    if not _master["loaded"]:
+        _master_load_saved()
+    m = _master["map"]
+    if m is not None and not _master_due(m):
+        return m
+    return _rb.run("listing_master", _listing_master_sync, _MASTER_WEB_WAIT) if not m else _master_kick(_rb, m)
+
+
+def kick_listing() -> None:
+    """網頁搜尋一開始先在背景準備掛牌總表（還沒有或過期時），和全市場清單同時進行；不等。"""
+    import req_budget as _rb
+    if _rb.in_request() and (_master["map"] is None or _master_due(_master["map"])):
+        _rb.kick("listing_master", _listing_master_sync)
+
+
+def _master_kick(_rb, m):
+    _rb.kick("listing_master", _listing_master_sync)
+    return m
+
+
+def _master_due(m) -> bool:
+    now = time.time()
+    if "qd" not in _master:
+        _master["qd"] = _master_max_date(m)
+    return not (now - _master["at"] < _master_ttl(m) or now < float(_master.get("retry_at") or 0))
+
+
+def _master_load_saved():
+    _master["loaded"] = True
+    try:
+        from state_store import store
+        saved = store.get_meta("listing_master") or {}
+        if isinstance(saved, dict) and isinstance(saved.get("map"), dict) and time.time() - float(saved.get("at") or 0) < 36 * 3600:
+            _master.update(map=saved["map"], at=float(saved["at"]))
+    except Exception as ex:
+        logger.warning(f"掛牌總表載入失敗：{ex}")
+
+
+def _listing_master_sync() -> Dict[str, Dict]:
     now = time.time()
     if not _master["loaded"]:
-        _master["loaded"] = True
-        try:
-            from state_store import store
-            saved = store.get_meta("listing_master") or {}
-            if isinstance(saved, dict) and isinstance(saved.get("map"), dict) and now - float(saved.get("at") or 0) < 36 * 3600:
-                _master.update(map=saved["map"], at=float(saved["at"]))
-        except Exception as ex:
-            logger.warning(f"掛牌總表載入失敗：{ex}")
+        _master_load_saved()
     m = _master["map"]
     if m is not None and "qd" not in _master:
         _master["qd"] = _master_max_date(m)

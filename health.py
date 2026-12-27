@@ -699,6 +699,8 @@ def check_signal(key, owner: bool = True):
         from state_store import store as _store
         _sf = market_extras.stock_flags(code, info.get("volume_lots"), _store)
         for _f in _sf["flags"]:
+            if _f["key"] == "flags_pending":
+                out.append(_c("交易限制", "unknown", _f["text"]))
             if _f["key"] in ("halt", "altered", "margin_stop", "no_limit"):
                 out.append(_c({"halt": "暫停交易", "altered": "變更交易", "margin_stop": "停資停券", "no_limit": "無漲跌幅"}[_f["key"]], _f["level"], _f["text"]))
         _sh = _sf.get("short")

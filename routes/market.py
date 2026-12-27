@@ -890,13 +890,16 @@ def api_etf():
         import etf_info
         import req_budget as _rb
         from stock_universe import build_live_universe
+        # 12/27：兩個外部來源先一起在背景開始，和行情同時進行（原本三段依序等，最壞 12 秒以上）
+        _rb.kick("etf_info", etf_info.get_info)
+        _rb.kick("calendar_ex", calendar_events.get_ex_dividend)
         uni = build_live_universe(include_backup=True)
         try:
-            info = _rb.run("etf_info", etf_info.get_info, 5.0)
+            info = _rb.run("etf_info", etf_info.get_info, 3.0)
         except _rb.Pending:                      # 等不到就先給行情，分類與規模下次補上；前端照實說明
             info = {"date": None, "funds": {}, "stale": True, "pending": True}
         try:
-            ex = _rb.run("calendar_ex", calendar_events.get_ex_dividend, 4.0)
+            ex = _rb.run("calendar_ex", calendar_events.get_ex_dividend, 1.5)
         except Exception:
             ex = None
         if ex is None or info.get("stale"):
@@ -922,7 +925,7 @@ def api_screener():
     is_disposal_or_attention（是否為目前列管的處置/注意股）兩個旗標，讓使用
     者篩到成交量很低或列管中的股票時，能清楚知道這點、不會誤以為是一般股票。"""
     try:
-        from stock_universe import screen_universe, get_universe_data_meta
+        from stock_universe import kick_listing, listing_ready, screen_universe, get_universe_data_meta
         from scanner import scanner
         filters = {
             "q": request.args.get("q"),
@@ -956,6 +959,8 @@ def api_screener():
                  "val_desc": (lambda s: _core._rk_value(s)[0] if s.get("close") is not None and s.get("volume_lots") is not None else None, -1)}
         if _sort and _sort not in _keys:
             return jsonify({"error": "不支援的排序方式"}), 400
+        if filters.get("q"):
+            kick_listing()
         results = screen_universe(filters)
         if _sort:
             _kf, _sg = _keys[_sort]
@@ -965,12 +970,18 @@ def api_screener():
         for s in results:
             s["has_signal"] = s.get("ticker") in signal_tickers
         extra = {}
+        if (filters.get("q") and not results and get_universe_data_meta().get("fetch_ok") is not False
+                and not listing_ready()):          # 整份行情都沒抓到時照舊走下面的 no_universe_data
+            # 12/27：掛牌總表還沒讀到（今天沒成交的標的都在這張表）→ 不能說「查無此股」，回讀取中讓前端再試
+            return _core._pending_response("股票名單")
         if filters.get("q") and not results:
             try:   # 上市櫃／ETF 都找不到時，查是不是興櫃（只用來給明確提示，不提供分析）
                 import company_info
                 extra["emerging"] = company_info.find_emerging(filters["q"])
             except Exception as _e:
-                _core.logger.warning(f"find_emerging: {_e}")
+                extra["emerging_pending"] = True         # 興櫃名單這次沒讀到：不能確定不是興櫃股票
+                _core._no_resp_cache()
+                _core.logger.warning(f"find_emerging: {type(_e).__name__}")
         _meta = get_universe_data_meta()
         if not results:   # 12/06：空結果明確標示原因（產業分類資料暫缺時不說成「沒有這類股票」）
             extra["empty"] = True
