@@ -8,6 +8,7 @@ import pytest
 import app as A
 import admin_auth
 import members
+import op_confirm
 import owner_audit
 import protect
 import scheduled_jobs as J
@@ -26,6 +27,11 @@ def env(monkeypatch):
     monkeypatch.setitem(members._ready, "ok", False)
     A._RATE.clear()
     protect._rate.clear()
+    owner_audit._ready["ro"] = op_confirm._ready["ro"] = False      # 別的測試會拿掉觸發器再清空，這裡先補回來
+    owner_audit._ensure()
+    with op_confirm._conn():
+        pass
+    monkeypatch.setattr(owner_audit, "verify", lambda: {"ok": True, "rows": 0})   # 鏈結本身由 test_owner_audit_1227 驗
     _clean()
     yield monkeypatch
     protect._rate.clear()
@@ -148,6 +154,13 @@ def test_removed_append_only_protection_fails(env):
     assert T._missing_triggers() == []
 
 
+def test_broken_audit_chain_fails_and_unreadable_is_unknown(env):
+    env.setattr(owner_audit, "verify", lambda: {"ok": False, "broken_at": 3})
+    assert _s("audit")[0] == "fail"
+    env.setattr(owner_audit, "verify", lambda: {"ok": None})
+    assert _s("audit")[0] == "unk"
+
+
 def test_unfreeze_left_behind_is_a_warning(env):
     env.setenv("OWNER_UNFREEZE", "abc")
     assert _s("freeze")[0] == "warn"
@@ -164,10 +177,11 @@ def test_fresh_after_deploy_and_week(env):
     env.setenv("RENDER_GIT_COMMIT", "a" * 40)
     T.run("daily", now - 86400)
     env.setenv("RENDER_GIT_COMMIT", "b" * 40)
+    gate = members.gate
     env.setattr(members, "gate", lambda: None)
     r = T.run("boot", now)
     assert r["fresh"] == ["access"] and "上線後才出現" in T.message([i for i in r["items"] if i["s"] == "fail"], r["fresh"])
-    env.undo()
+    env.setattr(members, "gate", gate)
     T.run("daily", now + 1)
     assert T.last(now + 2)["bad"] == ["access"], "修好了也保留「今天曾經不通過」"
     w = T.week(now + 2)

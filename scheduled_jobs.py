@@ -2867,6 +2867,33 @@ def job_security_check(why: str = "daily"):
         _job_failed("job_security_check", e, ttl_sec=86400)
 
 
+def job_security_learn():
+    """12/27：每 10 分鐘把資安觀察的計數寫進資料庫；一天重算一次每個時段的平常值。只統計，不擋任何人。"""
+    try:
+        import security_events as ev
+        if not ev.enabled():
+            return
+        ev.flush()
+        from state_store import store
+        if store.claim_notice(f"sec_learn:{datetime.now(TZ_TAIPEI):%Y-%m-%d}", 86400):
+            ev.learn()
+    except Exception as e:
+        logger.warning(f"job_security_learn: {type(e).__name__}")
+        _job_failed_repeat("job_security_learn", e, within=3600)
+
+
+def job_security_weekly():
+    """12/27：週日整理一頁資安週報，存進面板並用 Telegram 給站主本人。"""
+    try:
+        import security_weekly as wk
+        w = wk.run()
+        if w:
+            _notify_owner(wk.message(w), "warning" if w["todo"] else "info", private=True)
+    except Exception as e:
+        logger.warning(f"job_security_weekly: {type(e).__name__}")
+        _job_failed("job_security_weekly", e, ttl_sec=86400)
+
+
 def job_vuln_watch():
     """12/27：每天把正式環境裝的套件拿去比對公開弱點資料。急件、逾期、連續 3 天查不到才通知站主，其餘放週報。"""
     try:
@@ -3071,6 +3098,12 @@ def job_privacy_purge():
         members.purge_expired(force=True)
     except Exception as e:
         logger.warning(f"privacy purge: {type(e).__name__}")
+        _job_failed("job_privacy_purge", e)
+    try:                                         # 12/27：資安觀察紀錄（來源代號 30 天、事件 180 天、每小時統計 90 天）
+        import security_events
+        security_events.purge()
+    except Exception as e:
+        logger.warning(f"privacy purge security_events: {type(e).__name__}")
         _job_failed("job_privacy_purge", e)
 
 

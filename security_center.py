@@ -179,6 +179,50 @@ def _controls() -> List[Dict]:
     return out
 
 
+def _learn(now: float, issues: List[Dict]) -> Dict:
+    """12/27 自我檢查與學習：檢查結果、套件弱點、可疑來源、平常值、週報。任一塊讀不到就是 None，面板顯示「讀不到」。"""
+    out: Dict = {"check": None, "vuln": None, "watch": None, "weekly": None}
+    try:
+        import security_selftest
+        r = security_selftest.last(now)
+        out["check"] = {"at": None, "items": [], "stale": False} if r is None else \
+            {"at": r["at"], "items": r["items"], "stale": now - float(r["at"]) > 2 * 86400}
+        for i in out["check"]["items"]:
+            if i["s"] == "fail":
+                issues.append({"lv": "alert", "text": f"自我檢查沒通過：{i['name']}（{i['d']}）"})
+        if out["check"]["stale"]:
+            issues.append({"lv": "warn", "text": "自我檢查超過 2 天沒有跑"})
+    except Exception as e:
+        logger.warning(f"security_center selftest: {type(e).__name__}")
+    try:
+        import vuln_watch
+        v = vuln_watch.summary(now)
+        keep = ("id", "pkg", "ver", "sev_zh", "scope_zh", "kev", "imported", "fixed_in", "due", "late")
+        out["vuln"] = {k: v[k] for k in ("ok", "ok_at", "n", "skip")}
+        out["vuln"].update(total=len(v["items"]), items=[{k: x[k] for k in keep} for x in v["items"][:40]])
+        urgent = [x for x in v["items"] if not x["late"] and vuln_watch.due_days(x) <= 7]       # 逾期的由「必要控制」那一列提醒
+        if urgent:
+            issues.append({"lv": "warn", "text": f"{len(urgent)} 個套件弱點要在期限內更新"})
+        if v["miss"] >= 3:
+            issues.append({"lv": "warn", "text": f"套件弱點比對連續 {v['miss']} 次沒查到"})
+    except Exception as e:
+        logger.warning(f"security_center vuln: {type(e).__name__}")
+    try:
+        import security_events
+        w = out["watch"] = security_events.panel(now)
+        for r in (w.get("usual") or {}).get("rows", []):
+            if r["over"]:
+                issues.append({"lv": "warn", "text": f"上一個小時{r['name']}有 {r['now']} 次，比平常多很多（平常約 {round(r['usual'])} 次）"})
+    except Exception as e:
+        logger.warning(f"security_center watch: {type(e).__name__}")
+    try:
+        import security_weekly
+        out["weekly"] = security_weekly.recent()
+    except Exception as e:
+        logger.warning(f"security_center weekly: {type(e).__name__}")
+    return out
+
+
 def snapshot() -> Dict:
     import admin_auth
     import protect
@@ -270,6 +314,7 @@ def snapshot() -> Dict:
             issues.append({"lv": "alert", "text": "OWNER_SUBS 格式不正確：目前沒有任何帳號會被認成站主（要填純數字的 Google 帳號編號）"})
     except Exception as e:
         logger.warning(f"security_center owner_bind: {e}")
+    learn = _learn(now, issues)
     lv = "alert" if any(i["lv"] == "alert" for i in issues) else "warn" if issues else "ok"
     confirm = None
     try:
@@ -278,7 +323,7 @@ def snapshot() -> Dict:
     except Exception as e:
         logger.warning(f"security_center op_confirm: {type(e).__name__}")
     return {
-        "at": now, "level": lv, "issues": issues, "confirm": confirm,
+        "at": now, "level": lv, "issues": issues, "confirm": confirm, "learn": learn,
         "controls": ctrls,
         "admin": fs, "member_fail_24h": mfail, "member_fail_warn": warn_n,
         "guard": {"limits": lim, "strict_until": protect.STRICT.get("until") if lim["strict"] else None,

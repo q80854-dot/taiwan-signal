@@ -111,6 +111,26 @@
   #sec-panel .sec-tw td:first-child{overflow-wrap:anywhere}
   #sec-panel .sec-tw th,#sec-panel .sec-tw td{padding-left:4px;padding-right:4px}
 }
+/* 12/27 自我檢查與學習：四格摘要＋收合明細 */
+#sec-panel .sec-lr{margin-bottom:12px}
+#sec-panel .sec-lks.sec-lks4{grid-template-columns:repeat(4,minmax(0,1fr))}
+#sec-panel .sec-dt{border-top:1px solid var(--line)}
+#sec-panel .sec-dt>summary{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;font-size:13px;font-weight:600;color:var(--t1);list-style:none}
+#sec-panel .sec-dt>summary::-webkit-details-marker{display:none}
+#sec-panel .sec-dt>summary::before{content:"";width:6px;height:6px;margin:0 4px;border-right:1.5px solid var(--t2);border-bottom:1.5px solid var(--t2);transform:rotate(-45deg);flex:none}
+#sec-panel .sec-dt[open]>summary::before{transform:rotate(45deg)}
+#sec-panel .sec-dt>summary:focus-visible{outline:2px solid var(--navy);outline-offset:-2px;border-radius:6px}
+#sec-panel .sec-dt>summary span{margin-left:auto;font-weight:400;font-size:12px;color:var(--t2);text-align:right}
+#sec-panel .sec-dt>div{padding:0 0 14px}
+#sec-panel .sec-lr .sec-ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#sec-panel .sec-dt .sec-btn{min-height:40px}
+#sec-panel .sec-dt p{margin:0 0 8px;font-size:12px;line-height:1.7;color:var(--t2);overflow-wrap:anywhere}
+#sec-panel .sec-vl{list-style:none;margin:0;padding:0}
+#sec-panel .sec-vl li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:13px;color:var(--t1);overflow-wrap:anywhere}
+#sec-panel .sec-vl li:first-child{border-top:0}
+#sec-panel .sec-vl small{display:block;font-size:12px;color:var(--t2);line-height:1.6}
+#sec-panel .sec-vl a{color:var(--navy);display:inline-block;padding:4px 0}
+@media(max-width:1000px){#sec-panel .sec-lks.sec-lks4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* 兩步驟驗證：重大操作的確認視窗（#su）＋面板內的設定區（#sec-su） */
 #su-mask{position:fixed;inset:0;z-index:10000;background:rgba(10,14,22,.52);display:grid;place-items:center;padding:16px;overflow:auto}
 #su{width:min(420px,100%);box-sizing:border-box;background:var(--paper,#fff);color:var(--t1);border:1px solid var(--line);border-radius:14px;box-shadow:0 30px 70px -20px rgba(0,0,0,.45);font-size:14px}
