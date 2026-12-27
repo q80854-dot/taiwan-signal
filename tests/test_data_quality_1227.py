@@ -579,3 +579,23 @@ def test_inst_daily_works_without_dealer_column(tmp_path, monkeypatch):
     monkeypatch.setattr(ss.StateStore, "_migrate_add_column", real)
     st._inst_dealer_at = -1e9                       # 等同過了 10 分鐘
     assert st.upsert_inst_daily("20261224", row) == 1 and st.get_inst_day("20261224")["2330"]["dealer_net"] == 2
+
+
+def test_index_check_failure_does_not_drop_index(monkeypatch):
+    """類股指數檢查只是記錄：它出錯時，加權指數照樣要拿得到。"""
+    import index_contrib
+    from engine import checks
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return [{"x": 1}]
+
+    def boom(rows):
+        raise RuntimeError("db")
+
+    monkeypatch.setattr(index_contrib, "_get", lambda *a, **k: R())
+    monkeypatch.setattr(index_contrib, "_index_openapi", lambda rows: {"ok": len(rows)})
+    monkeypatch.setattr(checks, "note_index", boom)
+    assert index_contrib._fetch_index("openapi") == {"ok": 1}

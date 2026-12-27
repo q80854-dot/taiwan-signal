@@ -421,8 +421,11 @@ def _fetch_index(kind: str) -> Optional[Dict]:
         if kind != "openapi":
             return _index_report(r.json())
         rows = r.json()
-        from engine import checks
-        checks.note_index(rows)                         # 順手檢查類股指數齊不齊（只記錄）
+        try:
+            from engine import checks
+            checks.note_index(rows)                     # 順手檢查類股指數齊不齊（只記錄；檢查失敗不可影響指數）
+        except Exception as ex:
+            logger.warning(f"index_contrib: 類股指數檢查失敗：{type(ex).__name__}")
         import sector_index
         sector_index.record(rows)                       # 同一份回應裡的類股指數順手存下（不另外連線；失敗不影響這裡）
         return _index_openapi(rows)
