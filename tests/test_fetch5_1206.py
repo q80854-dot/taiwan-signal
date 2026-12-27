@@ -784,6 +784,7 @@ def test_screener_empty_result_marked(monkeypatch):
     j = c.get("/api/screener?sector=" + "水泥工業").get_json()
     assert j["empty_reason"] == "sector_data_unavailable"
     monkeypatch.setattr(su, "get_universe_data_meta", lambda: {"fetch_ok": False, "tse_quote_date": None, "otc_quote_date": None})
+    monkeypatch.setattr(su, "raw_known_failed", lambda: True)          # 12/28：是否整份抓不到改看手上的結果，不另外下載
     j = c.get("/api/screener?q=2330").get_json()
     assert j["empty_reason"] == "no_universe_data"
 

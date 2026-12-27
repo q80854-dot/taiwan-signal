@@ -242,3 +242,51 @@ def test_diag_page_mobile_sections_and_folding_1226(server):
     for name in ("phone", "tablet", "desktop"):
         assert o[name]["ops"]["narrow"] == 0 and o[name]["ops"]["ddW"] > 200 and o[name]["ops"]["ddH"] < 160, name
         assert o[name]["ops"]["long"] == 1 and o[name]["ops"]["segs"] == 4, name
+
+
+# ── 首屏文字不可互相疊到（2026-12-28 站主 iPad 直式回報：指數標籤疊在登入說明上） ──
+HERO_SIZES = [(320, 568), (375, 553), (375, 667), (390, 664), (390, 844), (430, 740), (507, 950), (744, 1000), (768, 900),
+              (768, 954), (820, 1048), (820, 1180), (834, 1060), (1024, 1240), (1024, 768), (1133, 630), (1180, 690),
+              (1280, 720), (1440, 900), (1920, 1080), (844, 390)]
+JS_HERO = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [base, sumJson, pulseJson, sizes] = process.argv.slice(2);
+  const b = await chromium.launch(), p = await b.newPage(), out = {};
+  const j = (u, body) => p.route(u, r => r.fulfill({ contentType: 'application/json', body }));
+  await j('**/api/me', JSON.stringify({ login_enabled: true, user: null })); await j('**/api/public/pulse', pulseJson); await j('**/api/public/summary', sumJson);
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => /\d/.test((document.getElementById('lp-ix-ch') || {}).textContent || ''));
+  for (const [w, h] of JSON.parse(sizes)) {
+    await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150);
+    out[w + 'x' + h] = await p.evaluate(() => {
+      const H = document.querySelector('.lp-hero'), end = H.getBoundingClientRect().bottom, L = [];
+      const box = (r, t, g) => { if (r.width > 2) L.push({ x: r.left, y: r.top, r: r.right, b: r.bottom, t, g }); };
+      const tw = document.createTreeWalker(H, 4);
+      while (tw.nextNode()) { const n = tw.currentNode, e = n.parentElement; if (!n.textContent.trim()) continue;
+        const g = e.closest('.lp-mk,.lp-yr span,.lp-now,h1,.lp-lede,.lp-cta a,.lp-cta button,.lp-note,.lp-hb p') || e, q = document.createRange(); q.selectNodeContents(n);
+        for (const r of q.getClientRects()) box(r, n.textContent.trim().slice(0, 10), g); }
+      for (const e of H.querySelectorAll('.lp-cta a,.lp-cta button')) box(e.getBoundingClientRect(), '按鈕', e);
+      const bad = new Set();
+      L.forEach((a, i) => { const year = /^20\d\d$/.test(a.t);
+        if (!year && (a.x < 0 || a.r > innerWidth + 1) || a.b > end + 1) bad.add('出界：' + a.t);
+        for (const c of L.slice(i + 1)) if (a.g !== c.g && Math.min(a.r, c.r) - Math.max(a.x, c.x) > 1 && Math.min(a.b, c.b) - Math.max(a.y, c.y) > 2) bad.add(a.t + ' × ' + c.t); });
+      return { bad: [...bad], n: L.length };
+    });
+  }
+  await b.close(); console.log(JSON.stringify(out));
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+
+
+def test_landing_hero_text_never_overlaps_1228(server):  # noqa: F811
+    pulse = {"ok": True, "name": "TAIEX", "date": "2026-12-24", "price": 38040.02, "prev": 37271.13, "chg": 768.89, "pct": 2.06,
+             "price_type": "official_close", "market_open": False, "live_restricted": True, "series": [], "stale": False,
+             "as_of": None, "feed": None, "session": "pre_market", "session_zh": "盤前", "source": "twse_MI_5MINS_HIST"}
+    s = dict(SUM, index=[{"d": "2026-12-23", "o": 38658.49, "h": 38658.49, "l": 37263.14, "c": 37271.13},
+                         {"d": "2026-12-24", "o": 37460.48, "h": 38215.63, "l": 37460.48, "c": 38040.02}])
+    r = _node(JS_HERO, server, json.dumps(s, ensure_ascii=False), json.dumps(pulse, ensure_ascii=False), json.dumps(HERO_SIZES))
+    assert r.returncode == 0, r.stderr[-3000:]
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert len(out) == len(HERO_SIZES) and all(v["n"] > 8 for v in out.values()), out
+    assert {k: v["bad"] for k, v in out.items() if v["bad"]} == {}

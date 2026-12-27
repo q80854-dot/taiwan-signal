@@ -88,6 +88,11 @@ ITEMS: List[Dict] = [
      "sources": [_s("yahoo_ohlcv", "Yahoo Finance", "query1.finance.yahoo.com", YAHOO, "third"),
                  _s("db_cache", "資料庫快取＋官方收盤核對", "(本機資料庫)", "local")],
      "on_fail": "沿用資料庫快取"},
+    {"key": "official_hist", "name": "官方日線回補（未還原）", "cadence": "event", "publish": "",
+     "sources": [_s("twse_mi_index", "證交所每日收盤行情（指定日期）", "www.twse.com.tw", TWSE, note="每晚最多 40 次，補完就不再連線"),
+                 _s("tpex_otc_day", "櫃買每日收盤行情（指定日期）", "www.tpex.org.tw", TPEX,
+                    note="預設不抓；要站主本人確認後開啟（docs/research/F22_TPEX_CLOUDFLARE_20261117.md）")],
+     "on_fail": "沒有存到的日子顯示「—」"},
     {"key": "holidays", "name": "休市表", "cadence": "yearly", "publish": "",
      "sources": [_s("twse_holiday", "證交所 OpenAPI holidaySchedule", "openapi.twse.com.tw", TWSE),
                  _s("static_holiday", "程式內建休市表", "(程式內建)", "local")],
@@ -139,7 +144,7 @@ CANDIDATES: Dict[str, List[str]] = {
 }
 
 # 這份資料在網站上用在哪裡（給站主看，判斷缺了會影響什麼）
-USES: Dict[str, str] = {'tse_quote': '全市場掃描的收盤價、成交量、漲跌；選股與風控的基礎', 'otc_quote': '上櫃股票的收盤價、成交量、漲跌', 'inst': '個股籌碼分數（外資、投信、自營商買賣超）', 'foreign': '大盤頁外資金額、市場氣氛判斷', 'margin': '融資餘額變化（市場過熱／斷頭風險觀察）', 'foreign_holding': '個股外資持股比率', 'taifex_futures': '期貨籌碼：外資、投信、自營商台指期淨部位', 'taifex_options': '選擇權籌碼：三大法人買權、賣權淨部位', 'taifex_pcr': 'Put/Call 比（市場避險情緒）', 'taifex_large': '大額交易人前五／前十大淨部位', 'news_tse': '重大訊息通知（上市）', 'news_otc': '重大訊息通知（上櫃）', 'monthly_revenue': '基本面：月營收年增、月增', 'financials': '基本面：獲利品質、毛利率等', 'taiex': '加權指數，判斷大盤狀態與是否開新倉', 'intraday': '盤中即時報價、警示（站主）', 'vix': '美股恐慌指數，過高時停開新倉', 'ohlcv': '日 K 歷史，技術指標與回測', 'holidays': '判斷今天是否交易日、排程是否執行', 'typhoon': '颱風臨時休市判斷', 'dividend': '除權息日與還原價', 'tdcc': '集保股權分散（大戶、散戶持股）',
+USES: Dict[str, str] = {'official_hist': '會員看的個股歷史收盤價（交易所原始成交價）；掃描、評分、回測都不讀', 'tse_quote': '全市場掃描的收盤價、成交量、漲跌；選股與風控的基礎', 'otc_quote': '上櫃股票的收盤價、成交量、漲跌', 'inst': '個股籌碼分數（外資、投信、自營商買賣超）', 'foreign': '大盤頁外資金額、市場氣氛判斷', 'margin': '融資餘額變化（市場過熱／斷頭風險觀察）', 'foreign_holding': '個股外資持股比率', 'taifex_futures': '期貨籌碼：外資、投信、自營商台指期淨部位', 'taifex_options': '選擇權籌碼：三大法人買權、賣權淨部位', 'taifex_pcr': 'Put/Call 比（市場避險情緒）', 'taifex_large': '大額交易人前五／前十大淨部位', 'news_tse': '重大訊息通知（上市）', 'news_otc': '重大訊息通知（上櫃）', 'monthly_revenue': '基本面：月營收年增、月增', 'financials': '基本面：獲利品質、毛利率等', 'taiex': '加權指數，判斷大盤狀態與是否開新倉', 'intraday': '盤中即時報價、警示（站主）', 'vix': '美股恐慌指數，過高時停開新倉', 'ohlcv': '日 K 歷史，技術指標與回測', 'holidays': '判斷今天是否交易日、排程是否執行', 'typhoon': '颱風臨時休市判斷', 'dividend': '除權息日與還原價', 'tdcc': '集保股權分散（大戶、散戶持股）',
     'macro_ust': '市場環境：美債殖利率與殖利率曲線',
     'macro_fed': '市場環境：聯準會利率小卡',
     'macro_us_labor': '市場環境：美國 CPI、失業率小卡',
@@ -187,7 +192,7 @@ def source_name(item_key: str, sid: str) -> str:
 
 # ── 2026-12-25 v2：分類與重要性（監控頁分組、健康分數加權；不影響抓取）──
 CATEGORY: Dict[str, str] = {
-    "tse_quote": "行情", "otc_quote": "行情", "taiex": "行情", "intraday": "行情", "ohlcv": "行情", "vix": "行情",
+    "tse_quote": "行情", "otc_quote": "行情", "taiex": "行情", "intraday": "行情", "ohlcv": "行情", "official_hist": "行情", "vix": "行情",
     "inst": "籌碼", "foreign": "籌碼", "margin": "籌碼", "foreign_holding": "籌碼", "tdcc": "籌碼",
     "taifex_futures": "期貨與選擇權", "taifex_options": "期貨與選擇權", "taifex_pcr": "期貨與選擇權", "taifex_large": "期貨與選擇權",
     "monthly_revenue": "基本面", "financials": "基本面", "dividend": "基本面",
@@ -239,6 +244,7 @@ _AUD = {
                  "即時報價、盤中總覽／分時／分 K、個股即時價"),
     "vix": (_V0, {"on": "i", "where": "只看得到用它合成的情緒分數與市場狀態；數值本身只給站主（12/26）"}, "沒有另外的用途"),
     "ohlcv": (_FUNNEL, {"on": 1, "where": "個股研究（K 線、技術指標）"}, "今日訊號、回測（未逐項確認）"),
+    "official_hist": (_V0, {"on": 1, "where": "個股時間軸、自選股與搜尋結果的歷史收盤（未還原）"}, "沒有另外的用途（站主看還原日 K）"),
     "holidays": ({"on": "i", "where": "只看得到首頁的休市狀態文字"}, {"on": 1, "where": "財經日曆（休市日）、個股研究（交易日曆）"},
                  "沒有另外的用途"),
     "typhoon": ({"on": 1, "where": "首頁顯示「臨時休市（颱風／天災）」"}, {"on": 1, "where": "同一個休市狀態，總覽也會顯示"},
@@ -286,6 +292,8 @@ LICENCE: Dict[str, tuple] = {
     "dgbas_cpi": ("A", _OPEN + "（資料集 6019，要顯名）"), "dgbas_unemp": ("A", _OPEN + "（資料集 6637，要顯名）"),
     "ndc": ("A", _OPEN + "（資料集 6099，要顯名）"),
     "twse_report": ("B", _WEB), "twse_margn": ("B", _WEB), "twse_index": ("B", _WEB),
+    "twse_mi_index": ("B", "官方公開；網站報表，開放資料管道只有最新一天，指定日期的部分待向證交所詢問"),
+    "tpex_otc_day": ("B", "官方公開；網站報表，自動抓取待站主確認，預設關閉"),
     "twse_t86": ("B", _ASK), "twse_bfi82u": ("B", _ASK), "twse_qfiis": ("B", _ASK),
     "taifex_web": ("B", "網站下載；OpenAPI 與開放資料登記網址有同一份資料，待改用"),
     "mops": ("B", "網頁；開放資料檔與 OpenAPI 有同一份資料，待改用"),

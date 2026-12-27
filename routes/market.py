@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402
 from flask import jsonify, request
 
-__all__ = ['api_etf', 'api_macro', 'api_macro_history', 'api_world', 'api_econ_calendar', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener']
+__all__ = ['api_etf', 'api_macro', 'api_macro_history', 'api_world', 'api_econ_calendar', 'api_market', 'api_index_history', 'api_market_daily', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener']
 
 
 @_core.app.route("/api/world")
@@ -103,6 +103,26 @@ def api_index_history():
                         "series": [{"d": d, "o": o, "h": h, "l": l, "c": c, "v": val.get(d)} for d, o, h, l, c in pts]})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e), "series": []}), 500
+
+
+@_core.app.route("/api/market/daily")
+@_core._shared_cache(60)
+def api_market_daily():
+    """2026-12-28 新版總覽：加權指數一年收盤、成交金額、漲跌家數、類股、三大法人、外資台指期一次給完（全部官方盤後，見 ui_data.py）。"""
+    import req_budget as _rb
+    try:
+        import ui_data
+        out, full = ui_data.market_daily(_core._inst_flow_mark_partial, _core._inst_streak)
+        if out.get("stale"):
+            _core._mark_stale()
+        elif not full:
+            _core._no_resp_cache()        # 有區塊這次沒讀到：下一個請求再試，不沿用缺一塊的結果
+        return jsonify(out)
+    except _rb.Pending:
+        return _core._pending_response("盤後資料")
+    except Exception as e:
+        _core.logger.warning(f"api_market_daily: {type(e).__name__}: {str(e)[:120]}")
+        return jsonify({"ok": False, "error": "盤後資料暫時讀不到"}), 500
 
 
 @_core.app.route("/api/market/turnover")
@@ -950,7 +970,7 @@ def api_screener():
     者篩到成交量很低或列管中的股票時，能清楚知道這點、不會誤以為是一般股票。"""
     import req_budget as _rb
     try:
-        from stock_universe import kick_listing, listing_ready, screen_universe, get_universe_data_meta
+        from stock_universe import kick_listing, listing_ready, raw_known_failed, screen_universe, get_universe_data_meta
         from scanner import scanner
         filters = {
             "q": request.args.get("q"),
@@ -995,8 +1015,7 @@ def api_screener():
         for s in results:
             s["has_signal"] = s.get("ticker") in signal_tickers
         extra = {}
-        if (filters.get("q") and not results and get_universe_data_meta().get("fetch_ok") is not False
-                and not listing_ready()):          # 整份行情都沒抓到時照舊走下面的 no_universe_data
+        if filters.get("q") and not results and not raw_known_failed() and not listing_ready():          # 整份行情都沒抓到時照舊走下面的 no_universe_data
             # 12/27：掛牌總表還沒讀到（今天沒成交的標的都在這張表）→ 不能說「查無此股」，回讀取中讓前端再試
             return _core._pending_response("股票名單")
         if filters.get("q") and not results:
@@ -1014,7 +1033,14 @@ def api_screener():
                                                          (_meta.get("tse_quote_date") or _meta.get("otc_quote_date")))
                                      else "sector_data_unavailable" if (_sec and not _meta.get("sector_data_ok"))
                                      else "no_match")
-        return jsonify({"count": len(results), "total_matched": len(results), "items": results[:limit],
+        items = results[:limit]
+        if request.args.get("spark") == "1" and (filters.get("q") or "").strip():     # 12/28 搜尋：前幾檔附 60 日走勢、名稱相符的類股
+            import ui_data
+            items, extra["spark"] = ui_data.search_series(items)
+            extra["sectors"] = ui_data.sector_matches(filters["q"])
+            if not extra["spark"]["ok"]:
+                _core._no_resp_cache()
+        return jsonify({"count": len(results), "total_matched": len(results), "items": items,
                          "data_sources": _meta, **extra})
     except _rb.Pending:                          # 12/28：完全沒有清單、來源又卡住 → 讀取中（前端會再試），不是程式錯誤
         return _core._pending_response("股票名單")

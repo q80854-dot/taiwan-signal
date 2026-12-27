@@ -148,6 +148,7 @@ def test_watchlist_views_bounded(cl, uni, gate, monkeypatch):
     monkeypatch.setattr(df, "_inst_web_nowait", lambda k: ({"2330": {"foreign_net": 7, "trust_net": 1, "total_net": 8}}, {"date": "20261223"}))
     monkeypatch.setattr(df, "fetch_ohlcv", gate.fn)
     fu._cache.pop("valuation_map", None)
+    df._cache.pop("ohlcv_2330.TW_daily", None)          # 前面的測試可能留下日 K 快取：這裡要量的是「還沒有快取」的等待
     _add(cl)
     for view, what in (("basic", "本益比等估值"), ("chips", "法人買賣超"), ("cards", "走勢與均線等指標")):
         dt, r = timed_get(cl, "/api/my/watchlist?view=" + view)
@@ -167,11 +168,28 @@ def no_master(monkeypatch):
 
 def test_search_listing_hang_is_pending_not_not_found(cl, uni, no_master, gate, monkeypatch):
     monkeypatch.setattr(su, "_master_fetch", gate.fn)
+    monkeypatch.setattr(su, "_raw_mem_cache", None)
+    monkeypatch.setattr(su, "_RAW_LAST_TRY", {})
+    monkeypatch.setattr(su, "_get_raw_universe", lambda *a, **k: pytest.fail("等不到名單時不可再下載整份行情"))
     dt, r = timed_get(cl, "/api/screener?q=1199&limit=8")
-    assert dt < 7.0 and r.status_code == 503 and r.get_json()["code"] == "load_pending"   # 前端 8 秒放棄
+    assert dt < 4.0 and r.status_code == 503 and r.get_json()["code"] == "load_pending"   # 前端 8 秒放棄
+    monkeypatch.setattr(su, "_get_raw_universe", lambda *a, **k: {"stocks": [], "fetch_ok": True})
     dt, r = timed_get(cl, "/api/screener?q=2330&limit=8")
     assert dt < 7.0 and r.status_code == 200 and r.get_json()["items"][0]["code"] == "2330"   # 清單裡有的照常找得到
     assert gate.calls == 1
+
+
+def test_search_does_not_redownload_after_failed_try(cl, no_master, gate, monkeypatch):
+    """12/28：同一個請求剛試過整份行情而失敗，附資料日期時沿用那次的結果，不再等第二輪。"""
+    monkeypatch.setattr(su, "screen_universe", lambda f: [])
+    monkeypatch.setattr(su, "_master_fetch", gate.fn)
+    monkeypatch.setattr(company_info, "find_emerging", lambda q: None)
+    monkeypatch.setattr(su, "_raw_mem_cache", None)
+    monkeypatch.setattr(su, "_RAW_LAST_TRY", {"done_at": time.time(), "result": {"stocks": [], "fetch_ok": False}})
+    monkeypatch.setattr(su, "_get_raw_universe", lambda *a, **k: pytest.fail("不可再下載一次"))
+    dt, r = timed_get(cl, "/api/screener?q=1199&limit=8")
+    j = r.get_json()
+    assert dt < 4.0 and r.status_code == 200 and j["empty_reason"] == "no_universe_data" and j["data_sources"]["fetch_ok"] is False
 
 
 def test_search_emerging_hang_marks_pending(cl, uni, gate, monkeypatch):
@@ -179,6 +197,7 @@ def test_search_emerging_hang_marks_pending(cl, uni, gate, monkeypatch):
                                         "loaded": True, "building": False, "qd": "2999-01-01"})
     monkeypatch.setattr(company_info, "_build_emerging_map", gate.fn)
     monkeypatch.setitem(company_info._cache, "emerging", None)
+    monkeypatch.setattr(su, "_get_raw_universe", lambda *a, **k: {"stocks": [], "fetch_ok": True})
     dt, r = timed_get(cl, "/api/screener?q=7777&limit=8")
     j = r.get_json()
     assert dt < 7.0 and r.status_code == 200 and j["count"] == 0 and j["emerging_pending"] is True

@@ -2682,9 +2682,16 @@ def my_watch_get():
     if view not in ("quote", "basic", "chips", "cards"):
         view = "quote"
     info = {}
-    rows = build_rows(items_of(sub, grp), view, info)
+    mine = items_of(sub, grp)
+    rows = build_rows(mine, view, info)
+    extra = {}
+    if request.args.get("series") == "1":          # 12/28 新版自選股：近 60 個交易日的盤後序列（只算本人這份清單，不進共用快取）
+        import sys
+        import ui_data
+        core = sys.modules.get("app") or sys.modules["__main__"]       # app 已載入；不重新匯入（會再跑一次開機流程）
+        extra["series"] = ui_data.watch_series(mine, core._inst_flow_mark_partial)
     return jsonify({"groups": gs, "grp": grp, "view": view, "items": rows,
-                    "flags_status": info.get("flags"), "pending": info.get("pending") or []})
+                    "flags_status": info.get("flags"), "pending": info.get("pending") or [], **extra})
 
 
 @bp.route("/api/my/watchlist/news", methods=["GET"])
