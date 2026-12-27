@@ -1,0 +1,63 @@
+<style id="ts-kit">
+/* ===== 2026-12-27 全站共用元件（ts-）：股票列、區塊標題、說明小視窗、篩選面板、三種控制項、沒資料的一行。
+   各頁不要再自己畫一套；用法見 30a-kit.js 最上面 ===== */
+/* 一檔股票一列：左邊名稱與第二行，右邊 1～3 欄數字。--n 欄數、--cw 欄寬由列表容器給，同一張表每列才會對齊 */
+.ts-list{--n:1;--cw:92px;display:block;margin:0;padding:0}
+.ts-row,.ts-lh{display:grid;grid-template-columns:minmax(0,1fr) repeat(var(--n),var(--cw));align-items:center;gap:2px 10px;width:100%;padding:9px 20px;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);text-align:left;font-family:var(--sans)}
+.ts-row{min-height:60px;cursor:pointer}.ts-list>.ts-row:first-child,.ts-list>.ts-rw:first-child>.ts-row{border-top:0}
+.ts-row:hover{background:var(--s2)}.ts-row:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}.ts-row[aria-pressed=true],.ts-row[aria-expanded=true]{background:var(--acc-soft)}
+.ts-lh{min-height:36px;padding-block:6px;font:500 12px/16px var(--sans);color:var(--t3)}.ts-lh>*{text-align:right}.ts-lh>:first-child{text-align:left}
+.ts-lh button{border:0;background:none;padding:0;min-height:36px;color:inherit;font:inherit;cursor:pointer}.ts-lh button.on{color:var(--ink);font-weight:600}
+.ts-nm{min-width:0;display:block}
+.ts-nm b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font:600 16px/20px var(--sans);overflow-wrap:anywhere}
+.ts-nm small{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;font:400 12px/18px var(--sans);color:var(--t3)}.ts-nm small i{font-style:normal;white-space:nowrap}
+.ts-ev{grid-column:1/-1;font:400 12px/18px var(--sans);color:var(--t2)}.ts-ev.w{color:var(--warn)}
+.ts-v{min-width:0;text-align:right;font-variant-numeric:tabular-nums}.ts-v b{display:block;font:600 16px/20px var(--sans);white-space:nowrap}.ts-v small{display:block;font:500 13px/18px var(--sans);color:var(--t2);white-space:nowrap}
+.ts-v :is(b,small).up{color:var(--up)}.ts-v :is(b,small).down{color:var(--down)}
+.ts-sk svg{display:block;width:100%;height:28px}
+/* 區塊標題：標題一行、日期與單位一行、右邊一個連結；說明收進 ⓘ */
+.ts-h{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 20px 0}.ts-h>div{min-width:0}
+.ts-h h2{display:flex;align-items:center;gap:2px;margin:0;font:600 16px/24px var(--sans);color:var(--ink)}.ts-h p{margin:0;font:400 12px/18px var(--sans);color:var(--t3)}
+.ts-h>:is(a,button){flex:none;display:inline-flex;align-items:center;min-height:24px;padding:0;border:0;background:none;color:var(--acc);font:500 13px/24px var(--sans);cursor:pointer;text-decoration:none}
+.ts-i{position:relative;flex:none;display:inline-grid;place-items:center;width:24px;height:24px;margin:0;padding:0;border:0;background:none;color:var(--t3);cursor:pointer;vertical-align:middle}
+.ts-i::after{content:"";position:absolute;inset:-10px}   /* 看起來 24，點得到 44 */
+.ts-i svg{width:14px;height:14px}.ts-i:hover{color:var(--ink)}.ts-i:focus-visible{outline:2px solid var(--ink);outline-offset:0;border-radius:var(--rad-sm)}
+/* 觸控裝置的「按鈕至少 44px」會把標題列撐高：這兩個改用看不見的外框補足點擊範圍 */
+@media(pointer:coarse){html[data-theme] body #content .page :is(.ts-i,.ts-h>button){min-height:24px!important}.ts-h>button{position:relative}.ts-h>button::after{content:"";position:absolute;inset:-10px -8px}}
+/* 沒資料：一行說原因和最後成功的日期，不留大空白 */
+.ts-0{margin:0;padding:12px 20px;font:400 13px/20px var(--sans);color:var(--t3)}.ts-0 button{border:0;background:none;padding:0 0 0 8px;color:var(--acc);font:inherit;cursor:pointer}
+.ts-cmp{display:block;font:400 12px/18px var(--sans);color:var(--t3);font-variant-numeric:tabular-nums}.ts-cmp b{font-weight:600;color:var(--t2)}
+/* 控制項只有三種：底線分頁 ts-tabs、灰底二選到四選 ts-seg、小籤篩選 ts-chips */
+.ts-tabs,.ts-chips{display:flex;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}:is(.ts-tabs,.ts-chips)::-webkit-scrollbar{display:none}:is(.ts-tabs,.ts-chips)>*{flex:none}
+.ts-tabs{gap:20px;border-bottom:1px solid var(--line)}
+.ts-tabs button{min-height:44px;padding:0;border:0;border-bottom:2px solid transparent;background:none;color:var(--t2);font:500 14px/20px var(--sans);white-space:nowrap;cursor:pointer}
+.ts-tabs button.on{color:var(--ink);font-weight:600;border-bottom-color:var(--ink)}
+.ts-seg{display:inline-flex;max-width:100%;padding:3px;border-radius:var(--rad-card);background:var(--s2)}
+.ts-seg button{flex:1 1 auto;min-height:34px;padding:0 14px;border:0;border-radius:var(--rad-inset);background:none;color:var(--t2);font:500 13px/18px var(--sans);white-space:nowrap;cursor:pointer}
+.ts-seg button.on{background:var(--s1);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(17,17,19,.1)}
+.ts-chips{gap:8px;padding:2px 0}
+.ts-chips button,.ts-fb{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 14px;border:0;border-radius:999px;background:var(--s1);box-shadow:inset 0 0 0 1px var(--line2);color:var(--t1);font:500 13px/18px var(--sans);white-space:nowrap;cursor:pointer}
+.ts-chips button.on{background:var(--ink);box-shadow:none;color:var(--s1)}.ts-chips button small{font:500 12px/16px var(--sans);color:inherit;opacity:.72;font-variant-numeric:tabular-nums}
+.ts-fb svg{width:16px;height:16px}.ts-fb b{font-weight:600;color:var(--acc)}
+:is(.ts-tabs,.ts-seg,.ts-chips) button:focus-visible,.ts-fb:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+/* 小視窗：桌機在中間，手機從下面滑出。用瀏覽器原生 dialog：背景不可點、Esc 可關、關掉後焦點回到原本的按鈕 */
+.ts-dlg{width:min(480px,calc(100vw - 32px));max-height:min(80vh,720px);margin:auto;padding:0;border:0;border-radius:var(--rad-card);background:var(--s1);color:var(--ink);box-shadow:0 16px 48px rgba(17,17,19,.24);overflow:hidden;flex-direction:column}
+.ts-dlg[open]{display:flex}.ts-dlg::backdrop{background:rgba(17,17,19,.44)}
+.ts-dlg>header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 8px 8px 20px}.ts-dlg>header h2{margin:0;min-width:0;font:600 18px/26px var(--sans)}
+.ts-x{flex:none;display:grid;place-items:center;width:44px;height:44px;border:0;background:none;color:var(--t2);cursor:pointer}.ts-x svg{width:18px;height:18px}.ts-x:focus-visible{outline:2px solid var(--ink);outline-offset:-4px}
+.ts-db{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 20px 20px;font:400 14px/24px var(--sans);color:var(--t1)}.ts-db p{margin:0 0 10px}.ts-db h3{margin:16px 0 8px;font:600 13px/20px var(--sans);color:var(--t2)}
+.ts-db dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:12px 0 0;padding-top:12px;border-top:1px solid var(--line);font:400 13px/20px var(--sans)}.ts-db dt{color:var(--t3)}.ts-db dd{margin:0}
+.ts-db .ts-chips{flex-wrap:wrap}
+.ts-dlg>footer{display:flex;gap:10px;padding:12px 20px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line)}.ts-dlg>footer button{flex:1;min-height:44px}
+html[data-theme=dark] .ts-dlg{box-shadow:0 0 0 1px var(--line2)}
+@media(max-width:760px){
+  html:not(.force-desktop) .ts-h{padding:14px 16px 0}html:not(.force-desktop) :is(.ts-row,.ts-lh){padding-inline:16px}html:not(.force-desktop) .ts-0{padding:12px 16px}
+  html:not(.force-desktop) .ts-chips button,html:not(.force-desktop) .ts-fb{min-height:44px}html:not(.force-desktop) .ts-seg button{min-height:40px}
+  html:not(.force-desktop) .ts-dlg{width:100%;max-width:none;max-height:86vh;margin:auto 0 0;border-radius:var(--rad-card) var(--rad-card) 0 0}
+  html:not(.force-desktop) .ts-dlg[open]{animation:tsUp .2s ease-out}
+}
+@media(max-width:430px){.ts-list.n3{--cw:68px!important}.ts-list.n3 .ts-v b{font-size:14px}.ts-list.n3 .ts-v small{font-size:12px}.ts-list .ts-row,.ts-list .ts-lh{column-gap:8px}}
+@media(max-width:359px){.ts-list.n3 :is(.ts-row,.ts-lh){grid-template-columns:minmax(0,1fr) repeat(2,var(--cw))}.ts-list.n3 .ts-o{display:none}}
+@keyframes tsUp{from{transform:translateY(24px);opacity:.4}}
+@media(prefers-reduced-motion:reduce){.ts-dlg[open]{animation:none!important}}
+</style>
