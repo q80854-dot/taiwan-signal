@@ -85,7 +85,7 @@ const { chromium } = require('playwright'), fs = require('fs');
       if (u === '/api/state') return J({ signals: [], market_overview: {} });
       return J({ ok: false, error: 'test' }, 503); });
     await p.goto(base + '/', { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => typeof c7Load === 'function'); if (o.stay) return p;
-    await p.evaluate(() => go('calendar')); await p.waitForFunction(() => _cx.M || _cx.err, null, { timeout: 15000 }); await p.waitForTimeout(200); return p; };
+    await p.evaluate(() => go('calendar')); await p.waitForFunction(() => (_cx.M || _cx.err) && !_cx.busy, null, { timeout: 15000 }); await p.waitForTimeout(200); return p; };
   /* 文字框兩兩不重疊、不出界、不被自己的格子切掉；對比至少 4.5 */
   const scan = sel => {
     const H = document.querySelector(sel), C = document.getElementById('content'), W = innerWidth, M = [], bad = new Set(), tw = document.createTreeWalker(H, 4);
@@ -101,7 +101,7 @@ const { chromium } = require('playwright'), fs = require('fs');
     const p = await open(w, h, 'std', { t }), k = `${w} ${t}`; out.scan[k + ' 週'] = await p.evaluate(scan, '#c7');
     await p.click('#cx-say [data-cx=go]'); await p.waitForFunction(() => document.querySelector('#cx-x .rm'), null, { timeout: 8000 }); await p.waitForTimeout(150); out.scan[k + ' 展開'] = await p.evaluate(scan, '#c7');
     await p.click('#cx-pick [data-d="2026-12-29"]'); await p.click('[data-cx=grp]'); await p.waitForTimeout(80); out.scan[k + ' 群組'] = await p.evaluate(scan, '#c7');
-    for (const v of ['month', 'list']) { await p.click(`[data-cx=view][data-v=${v}]`); await p.waitForTimeout(200); out.scan[`${k} ${v}`] = await p.evaluate(scan, '#c7'); }
+    for (const v of ['month', 'list']) { await p.click(`[data-cx=view][data-v=${v}]`); await p.waitForFunction(() => !_cx.busy); await p.waitForTimeout(200); out.scan[`${k} ${v}`] = await p.evaluate(scan, '#c7'); }
     { await p.evaluate(() => { document.querySelector('#cx-src details').open = true; }); await p.waitForTimeout(80); out.scan[k + ' 來源'] = await p.evaluate(scan, '#cx-src'); }
     await p.context().close(); }
   /* 內容與請求 */
