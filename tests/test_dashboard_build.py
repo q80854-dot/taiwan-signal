@@ -214,3 +214,18 @@ def test_top_level_names_are_unique():
                 dup.append(f"{n}：{seen[n]}、{f}")
             seen[n] = f
     assert not dup, dup
+
+
+def test_owner_pages_show_taipei_time_not_utc():
+    """站主頁的時間一律台北時間（投遞帳本與登入紀錄在資料庫存的是 UTC）。"""
+    from tests._appsrc import dashboard_part
+    misc, mem = dashboard_part("38-misc-fundamentals.js"), dashboard_part("37-members-watchlist.js")
+    assert misc.count("toTaipeiStr(r.updated_at)") == 2 and "（UTC）" not in misc
+    assert "toTaipeiStr(e.at)" in mem and "new Date(e.at).toLocaleString" not in mem
+
+
+def test_owner_member_numbers_have_their_style():
+    """會員數字與說明分兩行；這組樣式曾被清理工具誤刪。"""
+    from tests._appsrc import dashboard_part
+    css = dashboard_part("16g-style-owner.html")
+    assert ".mem-k b{display:block" in css and ".mem-k.warn b" in css and 'class="mem-k' in dashboard_part("37-members-watchlist.js")
