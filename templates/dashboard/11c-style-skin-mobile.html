@@ -80,7 +80,8 @@ html[data-theme=dark] .wtabs button.on{background:var(--navy2);border-color:var(
 .acct-i:last-child{border-bottom:0}.acct-i:active{background:var(--wash)}
 .acct-i.danger{color:var(--up);font-weight:700}
 .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:90;background:color-mix(in srgb,var(--s1) 94%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line2);padding:6px 4px calc(6px + env(safe-area-inset-bottom));justify-content:space-around}
-.tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;min-height:48px;justify-content:center;font-size:11.5px;color:var(--t3);cursor:pointer;border:0;background:none;font-family:inherit;-webkit-tap-highlight-color:transparent;position:relative}
+.tabbar .tab{min-height:48px}   /* 只給底部分頁列；原本寫在 .tab 上，會把桌機的分段切換撐成 48px 高 */
+.tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;justify-content:center;font-size:11.5px;color:var(--t3);cursor:pointer;border:0;background:none;font-family:inherit;-webkit-tap-highlight-color:transparent;position:relative}
 .tab svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .tab.on{color:var(--ink);font-weight:700}
 .tab.on::before{content:"";position:absolute;top:-7px;width:26px;height:3px;border-radius:0 0 3px 3px;background:var(--navy)}

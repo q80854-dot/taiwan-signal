@@ -16,7 +16,7 @@
 #cp .cp-chip .cp-go{padding:0}#cp .cp-go small{font:400 12px/1 var(--mono);color:var(--t2)}#cp .cp-chip .cp-x{width:40px;font-size:20px;font-weight:400;color:var(--t2)}
 #cp .cp-key{flex:none;vertical-align:middle}
 #cp .cp-none{margin:0;padding:20px 0;color:var(--t2);font:400 14px/22px var(--sans)}
-#cp .cp-err{padding:12px 16px;border-radius:12px;background:var(--s2);color:var(--ink);font:400 13px/20px var(--sans)}
+#cp .cp-err{padding:12px 16px;border-radius:var(--rad-inset);background:var(--s2);color:var(--ink);font:400 13px/20px var(--sans)}
 #cp .cp-leg{display:flex;flex-wrap:wrap;gap:4px 18px;min-height:22px;margin-bottom:10px;font:400 13px/22px var(--sans);font-variant-numeric:tabular-nums}
 #cp .cp-leg>span{display:inline-flex;align-items:center;gap:6px}
 #cp #cp-svg{display:block}#cp .cp-ax{font:400 11px/1 var(--mono);fill:var(--t3)}
@@ -32,7 +32,7 @@
 /* 2026-12-27 已經在看個股（或正在載入）時收起查詢卡：頂列搜尋有同樣功能；沒選股票、查不到時照常出現 */
 html[data-theme] .is9:has(+#inst-result[data-code]:not([data-code=""])),html[data-theme] .is9:has(+#inst-result .inst-skel){display:none!important}
 /* 2026-12-27 權值股熱力圖 */
-.ic-tm{position:relative;border-radius:12px;overflow:hidden}
+.ic-tm{position:relative;border-radius:var(--rad-inset);overflow:hidden}
 .ic-tc{position:absolute;display:block;box-sizing:border-box;min-width:0;min-height:0;margin:0;padding:0;border:0;background:none;color:var(--ink);text-align:left}
 .ic-tc>span{position:absolute;inset:1px;display:flex;flex-direction:column;padding:6px 7px;overflow:hidden}
 .ic-tm>.ic-tc{background-color:var(--s2);background-clip:padding-box;border:1px solid var(--s1)}
@@ -48,12 +48,12 @@ button.ic-tc{cursor:pointer}button.ic-tc:hover{filter:brightness(.94)}button.ic-
 .am-q button{min-height:44px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--ink);font:600 13px/16px var(--sans);cursor:pointer}
 .am-q small{display:block;font:400 12px/16px var(--mono);color:var(--t2)}
 .k6-t .k6-h{display:inline-flex;align-items:center;justify-content:flex-end;gap:3px;min-height:32px;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer;white-space:nowrap}
-.k6-t .k6-h i{width:9px;font-size:9px;font-style:normal}
+.k6-t .k6-h i{width:9px;font-size:11px;font-style:normal}
 @media(max-width:640px){.k6-t .k6-h{min-height:44px}#ins-nav{gap:4px}#ins-nav .btn{width:44px;height:44px;padding:0;font-size:20px;justify-content:center}#ins-nav .btn span{display:none}#ins-nav small{font-size:0}#ins-nav small b{font:500 12px/16px var(--sans)}}
 /* 2026-12-27 頂部市場列 */
 .mkb{flex-shrink:0;display:flex;align-items:stretch;gap:0;padding:0 16px;background:var(--s1);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
 .mkb[hidden],.body:has(#page-overview.on) .mkb{display:none}.mkb::-webkit-scrollbar{display:none}
-.mkb button{flex:none;display:inline-flex;align-items:baseline;gap:7px;min-height:34px;padding:8px 12px;border:0;background:none;color:var(--ink);font:400 12.5px/18px var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer}
+.mkb button{flex:none;display:inline-flex;align-items:baseline;gap:7px;min-height:34px;padding:8px 12px;border:0;background:none;color:var(--ink);font:400 13px/18px var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer}
 .mkb button+button{position:relative}.mkb button+button:before{content:'';position:absolute;left:0;top:11px;bottom:11px;border-left:1px solid var(--line)}
 .mkb .mkb-d{flex:none;align-self:center;padding:0 4px 0 12px;font:400 12px/18px var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap}
 .mkb button:hover{background:var(--s2)}.mkb button:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
@@ -81,8 +81,8 @@ button.ic-tc{cursor:pointer}button.ic-tc:hover{filter:brightness(.94)}button.ic-
 .c7-ev[data-c="conf"]{--cc:#0e8f8a}.c27-a{display:block;padding:0;border:0;background:none;color:inherit;font:500 14px/22px var(--sans);text-align:left;cursor:pointer}.c27-a .o-mono{font-size:12px;color:var(--t3)}
 /* 2026-12-27 ETF 專區 */
 #etf{display:block}
-#etf-q{width:100%;box-sizing:border-box;min-height:44px;padding:0 14px;border:1px solid var(--line2);border-radius:10px;background:var(--s1);color:var(--ink);font:400 16px/1 var(--sans)}
-.etf-f{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.etf-f button{min-height:40px;padding:0 14px;border:1px solid var(--line2);border-radius:20px;background:none;color:var(--t2);font:500 13px/1 var(--sans);cursor:pointer}.etf-f button.on{background:var(--ink);border-color:var(--ink);color:var(--s1)}.etf-f b{font-weight:400;opacity:.7}
+#etf-q{width:100%;box-sizing:border-box;min-height:44px;padding:0 14px;border:1px solid var(--line2);border-radius:var(--rad-inset);background:var(--s1);color:var(--ink);font:400 16px/1 var(--sans)}
+.etf-f{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.etf-f button{min-height:40px;padding:0 14px;border:1px solid var(--line2);border-radius:var(--rad-card);background:none;color:var(--t2);font:500 13px/1 var(--sans);cursor:pointer}.etf-f button.on{background:var(--ink);border-color:var(--ink);color:var(--s1)}.etf-f b{font-weight:400;opacity:.7}
 .etf-m{display:flex;align-items:center;padding:4px 20px 8px;font:400 13px/20px var(--sans);color:var(--t3)}.etf-s{display:none;margin-left:auto}
 .etf-t{table-layout:fixed}.etf-t th:first-child{width:36%}.etf-t td.r,.etf-t th.r{text-align:right;font-variant-numeric:tabular-nums}.etf-t th button{min-height:36px;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}.etf-t td small{display:block;font:400 12px/17px var(--sans);color:var(--t3);white-space:normal;overflow-wrap:anywhere}
 .etf-t .rec-a{width:100%;white-space:normal}#etf .etf-t td.up{color:var(--up)}#etf .etf-t td.down{color:var(--down)}#etf .etf-t th{padding-block:6px}.etf-t .etf-x{display:none}.etf-c{font-style:normal}
