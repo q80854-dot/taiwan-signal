@@ -47,8 +47,6 @@ def test_member_pages_use_chinese_only_error_helper():
         i = HTML.index(marker)
         seg = HTML[i:i + 160]
         assert "_uMsg(e)" in seg and "e.message" not in seg, marker
-    i = HTML.index('<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">載入失敗：')
-    assert "_uMsg(e)" in HTML[i:i + 160]
 
 
 def test_umsg_keeps_chinese_and_replaces_english():

@@ -6008,20 +6008,8 @@ html[data-theme] body #content :is(.rec-l,.rec-c) .up,.rec-l .rec-pl.up small{co
   <!-- Radar -->
   <div class="page" id="page-radar">
     <div class="pad">
-    <!-- 2026-10-28 v7：基本面雷達依 Design 定稿（Fundamentals.dc.html）；舊區塊保留給既有 JS，CSS 隱藏 -->
     <!-- 2026-12-20 基本面雷達改版：頁首資料日期 → 預設條件 → 目前條件 → 自訂條件 → 地圖／名單＋個股摘要（樣式在 15c-style-radar.html，程式在 34／34a） -->
     <div class="x6 rd" id="f7"><div class="rd-head" id="f7-head"></div><nav class="f7-pr" id="f7-pr" aria-label="預設篩選條件"></nav><div class="f7-rules" id="f7-rules"></div><div class="rd-tools" id="f7-tools" role="search" aria-label="自訂篩選"></div><div class="rd-sv" id="f7-sv" role="group" aria-label="我存的條件"></div><div class="rd-body" id="f7-body"><div class="o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></div></div></div>
-    <div class="note-box" style="margin-bottom:14px">不看 K 線，只看基本面：用最新月營收（單月、累計）與估值，在全市場找出轉強的公司。單月營收低於 1 億的不列入。標 <span class="dot-sig"></span> 的代表近 7 天也有技術面訊號，兩邊都過關。</div>
-    <div class="tabs" id="radar-tabs">
-      <button class="on" onclick="fetchRadar('growth',this)">營收動能</button>
-      <button onclick="fetchRadar('accel',this)">營收加速</button>
-      <button onclick="fetchRadar('value',this)">高息低本益比</button>
-    </div>
-    <div class="note-box" id="radar-desc" style="margin-bottom:12px;border-left-color:var(--line2)"></div>
-    <div class="panel card"><div style="overflow-x:auto"><table class="tbl">
-      <thead><tr><th>代號</th><th>名稱</th><th>產業</th><th>月營收(億)</th><th>單月年增</th><th>月增</th><th>累計年增</th><th>本益比</th><th>殖利率</th><th>基本面</th></tr></thead>
-      <tbody id="radar-tbody"><tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">載入中…</td></tr></tbody>
-    </table></div></div>
     </div>
   </div>
 
@@ -15274,24 +15262,6 @@ function fundBlock(f){
     ${r.revenue?`<div style="font-size:11px;color:var(--t3);margin-top:10px">${fmtMinguoYM(r.period)} 營收 ${(r.revenue/100000).toFixed(1)} 億（去年同月 ${r.revenue_ly?(r.revenue_ly/100000).toFixed(1):'—'} 億）　累計 ${r.cum_revenue?(r.cum_revenue/100000).toFixed(1):'—'} 億</div>`:''}
     ${spark}
     <div style="font-size:10.5px;color:var(--t3);margin-top:10px">「涵蓋 ${f.coverage}%」＝這次有多少比例的基本面資料抓得到；越高越完整。本區只客觀說明數字，僅供研究參考，不構成投資建議。</div></div>`;
-}
-let _radarLoaded=false;
-const RADAR_DESC={growth:'單月年增 ≥ 20%，且累計年增 ≥ 10%：營收不是只有這個月好看。',accel:'單月年增 ≥ 15%，且比累計年增高 8 個百分點以上、月增為正：成長正在加速。',value:'營收年增為正、本益比 15 倍以下、殖利率 4% 以上：便宜又還在成長。'};
-let _radarSeq=0;   /* UI5 第 3 輪：快速切換頁籤時只讓最新一次請求更新說明與表格 */
-async function fetchRadar(kind,btn){
-  _radarLoaded=true;const seq=++_radarSeq;
-  if(btn){document.querySelectorAll('#radar-tabs button').forEach(b=>b.classList.remove('on'));btn.classList.add('on');}
-  setEl('radar-desc',RADAR_DESC[kind]||'');
-  const tb=document.getElementById('radar-tbody');tb.innerHTML='<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">載入中…</td></tr>';
-  try{
-    const d=await(await fetch('/api/fundamentals_radar?kind='+kind,{cache:'no-store'})).json();
-    if(seq!==_radarSeq)return;
-    if(d.error)throw new Error(d.error);
-    if(kind==='value'&&d.valuation_missing&&d.rows.length){const m=d.valuation_missing_markets||[];setEl('radar-desc',(RADAR_DESC[kind]||'')+(m.length===1?`（${m[0]==='TSE'?'上市':'上櫃'}估值暫時讀不到，名單只含${m[0]==='TSE'?'上櫃':'上市'}公司）`:''));}
-    {const _ms=(kind==='value'&&d.valuation_missing)?(d.valuation_missing_markets||[]):[];   /* 空榜時也排除（p2sec Codex R1 LOW） */const st=(d.valuation_stale_markets||[]).filter(m=>!_ms.includes(m));if(st.length)setEl('radar-desc',((document.getElementById('radar-desc')||{}).textContent||'')+'（'+st.map(m=>m==='TSE'?'上市':'上櫃').join('、')+'估值這次沒更新，沿用較早的資料）');}   /* UI5 第 5 輪：舊版雷達也標出沿用舊值 */
-    const pc=v=>v===null||v===undefined?'—':`<span style="color:${clr(v)}">${v>0?'+':''}${Number(v).toFixed(1)}%</span>`;
-    tb.innerHTML=d.rows.length?d.rows.map(r=>`<tr style="cursor:pointer" onclick="goToInstrument('${jsA(r.code)}')"><td>${r.code}${r.has_signal?'<i class="dot-sig" title="近 7 天也有技術訊號"></i>':''}</td><td><b style="color:var(--t1)">${safe(r.name)}</b></td><td>${safe(r.sector)}</td><td>${r.revenue_yi}</td><td>${pc(r.yoy)}</td><td>${pc(r.mom)}</td><td>${pc(r.cum_yoy)}</td><td>${safe(r.pe)}</td><td>${r.yield===null||r.yield===undefined?'—':r.yield_anomaly?`<span style="color:var(--warn)" title="殖利率 >15%，多為資料問題，待核對；不列為高殖利率">${r.yield}% 待核對`:(+r.yield===0?'0%（未配息）':r.yield+'%')}</td><td>${r.score!==null?`<b>${r.score}</b>`:'—'}</td></tr>`).join(''):`<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">${d.empty_reason==='no_valuation_data'?'估值資料（本益比、殖利率）暫時讀不到，稍後重新整理再試；這不代表沒有符合條件的公司。':'目前沒有符合條件的公司'}</td></tr>`;
-  }catch(e){if(seq!==_radarSeq)return;tb.innerHTML='<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">載入失敗：'+esc2(_uMsg(e))+'</td></tr>';}
 }
 let _auditTimer=null;
 async function fetchAudit(refresh){

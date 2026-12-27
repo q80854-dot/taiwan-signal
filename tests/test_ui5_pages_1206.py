@@ -364,19 +364,6 @@ const { chromium } = require('playwright');
     k6Draw(); o.dmPartial = document.getElementById('k6-body').textContent;                         // 第 4 輪：有名單但部分缺明細
     _x6.ksec = '水泥工業'; k6Draw(); o.dmPartialOut = document.getElementById('k6-body').textContent; _x6.ksec = '';
     _x6.k6.ir = _ir0; _x6.k = 'db';
-    // 舊版雷達：快速切換頁籤時，較晚回來的舊請求不得改寫說明與表格
-    if (document.getElementById('radar-tbody') && document.getElementById('radar-desc')) {
-      const of2 = window.fetch; const pend = {};
-      window.fetch = (u, opt) => { const m = String(u).match(/kind=(\w+)/); if (m && String(u).includes('fundamentals_radar')) return new Promise(res => { pend[m[1]] = res; }); return of2(u, opt); };
-      const pv = fetchRadar('value'); const pg = fetchRadar('growth');
-      const mk = (body) => ({ json: async () => body });
-      pend.growth(mk({ kind: 'growth', rows: [], empty: true, empty_reason: 'no_match' })); await pg;
-      pend.value(mk({ kind: 'value', rows: [{ code: '6488', name: '環球晶', sector: '半導體業', revenue_yi: 10, yoy: 5, mom: 1, cum_yoy: 3, pe: 10, yield: 5, score: 70 }], valuation_missing: true, valuation_missing_markets: ['TSE'] })); await pv;
-      o.raceDesc = document.getElementById('radar-desc').textContent; o.raceBody = document.getElementById('radar-tbody').textContent;
-      const ps = fetchRadar('growth'); pend.growth(mk({ kind: 'growth', rows: [], empty: true, empty_reason: 'no_match', valuation_stale_markets: ['TSE'] })); await ps;
-      o.raceStale = document.getElementById('radar-desc').textContent;                             // 第 5 輪：舊版雷達也標沿用舊值
-      window.fetch = of2; o.raceRan = true;
-    }
     // 排行榜：法人資料讀取失敗且沒有舊資料 → 不說成「沒有符合條件」
     _x6.fl['/api/market/inst-rank'] = { at: Date.now(), cachedAt: null }; _x6.k6.ir = null; k6Draw(); o.k6fail = document.getElementById('k6-body').innerHTML;
     { const _k0 = _x6.k, _m0 = _x6.kmk; _x6.k = 'ds'; _x6.kmk = 'OTC'; k6Draw(); o.k6failOtc = document.getElementById('k6-body').textContent; _x6.k = _k0; _x6.kmk = _m0; }   // 第 4 輪：上櫃限制先於讀取失敗
@@ -477,9 +464,6 @@ def test_pages_behaviour_in_browser(server):
     assert "台泥" in o["dmPartial"] and "名單可能不完整" in o["dmPartial"], o["dmPartial"][:300]
     assert "台泥" in o["dmPartialOut"] and "名單可能不完整" not in o["dmPartialOut"]               # 缺明細的股票不在篩選範圍內
     assert "只有上市資料" in o["dmOtc"] and "自營商排行暫時沒有資料" not in o["dmOtc"]      # 上櫃說明優先
-    assert "上市估值這次沒更新，沿用較早的資料" in o.get("raceStale", ""), o.get("raceStale")
-    assert o.get("raceRan") and "單月年增 ≥ 20%" in o["raceDesc"] and "上市估值暫時讀不到" not in o["raceDesc"], o.get("raceDesc")
-    assert "環球晶" not in o["raceBody"]                                                 # 舊請求不蓋掉目前頁籤的表格
     assert "基本面資料讀取失敗" in o["f7"] and "<b>沒有符合條件的股票</b>" not in o["f7"]
     assert "0 檔" not in o["f7pr"] and "— 檔" in o["f7pr"]                         # 讀取失敗不顯示「0 檔」
     assert "淨值比" in o["f7ok"] and "5.20" in o["f7ok"] and "上市 12/04・上櫃 —" in o["f7ok"]
