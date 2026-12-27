@@ -277,6 +277,18 @@ def _mis_breaker_open() -> bool:
     return True
 
 
+def _mis_paused() -> bool:
+    """只供判斷與統計：MIS 現在是不是暫停中。不登記試探權——真正要送請求的執行緒才可以呼叫 _mis_breaker_open。
+    2026-12-27：原本排程主執行緒用 _mis_breaker_open 問狀態，試探權就登記在主執行緒名下，實際送請求的並行執行緒
+    反而被當成「別人正在試探」擋掉；MIS 恢復後，熱報價與全市場快照仍一直是 0 檔。"""
+    if not _stats.get("mis_breaker_until"):
+        return False
+    if _mis_cooling():
+        return True
+    tid = _probe["tid"]
+    return tid is not None and tid != threading.get_ident() and time.time() - _probe["at"] <= _PROBE_STALE
+
+
 def _mis_is_prober() -> bool:
     return _probe["tid"] == threading.get_ident()
 
@@ -537,7 +549,12 @@ def fetch_mis(pairs: Iterable[tuple], workers: int = 3, deadline: Optional[float
         ex = ThreadPoolExecutor(max_workers=max(1, min(workers, len(parts) or 1)), thread_name_prefix="mis")
         try:
             rrs = [({} if raw is not None else None) for _p in parts]   # 每批各自的診斷欄位：只合併期限內完成的批次
-            futs = [ex.submit(_one, p_, rr) for p_, rr in zip(parts, rrs)]
+            n0 = 1 if _stats.get("mis_breaker_until") else len(parts)   # 半開：先送一批試探
+            futs = [ex.submit(_one, p_, rr) for p_, rr in list(zip(parts, rrs))[:n0]]
+            if n0 < len(parts):
+                wait(futs, timeout=max(0.0, deadline - time.time()))
+                if not _stats.get("mis_breaker_until"):             # 試探成功（斷路解除）才送其餘；失敗、空回應、逾時都不送
+                    futs += [ex.submit(_one, p_, rr) for p_, rr in list(zip(parts, rrs))[n0:]]
             done, pend = wait(futs, timeout=max(0.0, deadline - time.time()))
             for f, rr in zip(futs, rrs):
                 if f not in done:
@@ -558,6 +575,11 @@ def fetch_mis(pairs: Iterable[tuple], workers: int = 3, deadline: Optional[float
         for p_ in parts:
             out.update(_one(p_))
         return out
+    if _stats.get("mis_breaker_until"):              # 半開：先送一批，斷路解除才展開其餘（與有期限的路徑一致）
+        out.update(_one(parts[0]))
+        if _stats.get("mis_breaker_until"):
+            return out
+        parts = parts[1:]
     from concurrent.futures import ThreadPoolExecutor
     _get_session()                                   # 先建好 session，避免並行時重複建立
     with ThreadPoolExecutor(max_workers=workers) as ex:
@@ -889,6 +911,7 @@ def _fetch_indices_inner(fallback: bool = True, deadline: Optional[float] = None
         _stats["idx_consec_fail"] = _stats.get("idx_consec_fail", 0) + 1
         if _stats["idx_consec_fail"] >= 2 or _mis_is_prober():
             _mis_note_batch_failure()                # 試探失敗：直接重新冷卻（2026-12-23）
+    _mis_probe_release()                             # MIS 這一段已結束：先放掉試探權，不讓下面較慢的備援擋住個股批次
     # 第一備援（2026-12-08 站主核准）：鉅亨網今天的盤中指數（只收資料日期是今天、成交時段內的值，標來源；不是舊值）。
     # MIS 回的是前一交易日的值時也先試鉅亨（不讓昨天的值卡住今天的備援；Codex 12/08 第 7 輪）
     # MIS 今天的值若已落後 2 分鐘以上（例如還停在 09:01），也問鉅亨，兩者取成交時間較新的（Codex 12/08 第 8 輪）
@@ -1756,7 +1779,7 @@ def snapshot(universe: List[Dict]) -> Dict:
     pairs = [(s["code"], s.get("market")) for s in universe if s.get("code")]
     t0 = time.time()
     deadline = t0 + _SNAP_BUDGET
-    _skipped0 = _mis_breaker_open()                  # 這一輪一開始 MIS 就在暫停中（沒送請求，不是又被拒一次）
+    _skipped0 = _mis_paused()                        # 這一輪一開始 MIS 就在暫停中（沒送請求，不是又被拒一次）
     _now = now_tpe()
     _today0 = _now.strftime("%Y-%m-%d")
     _hm = _now.hour * 60 + _now.minute
@@ -2330,7 +2353,7 @@ def _hot_part(pairs: List[tuple], st0: datetime, t0: float, today: str, cn_dl: f
     got: Dict[str, tuple] = {}
     info: Dict = {"cnyes": 0, "cnyes_skip": None}
     q: Dict[str, Dict] = {}
-    if not _mis_breaker_open():
+    if not _mis_paused():
         q = fetch_mis(pairs, deadline=mis_dl or (t0 + _HOT_MIS_SEC))
     n1 = now_tpe()
     for c, x in q.items():
@@ -2420,7 +2443,7 @@ def hot_refresh(base) -> Dict:
         _hot_stats.update(rounds=_hot_stats["rounds"] + 1, last_at=t0, last_pool=len(pool), last_base=0,
                           last_pub_ok=len(g_pub), last_base_ok=0, last_cnyes=i_pub["cnyes"], last_secs=secs, last_skip=None)
         return {"pool": len(pool), "pub_ok": len(g_pub), "base": 0, "base_ok": 0, "cnyes": i_pub["cnyes"],
-                "cnyes_skip": i_pub["cnyes_skip"], "mis_paused": _mis_breaker_open(), "base_skipped": True, "secs": secs}
+                "cnyes_skip": i_pub["cnyes_skip"], "mis_paused": _mis_paused(), "base_skipped": True, "secs": secs}
     bset: set = set()
     bpairs: List[tuple] = []
     for code, mk in base or []:
@@ -2450,7 +2473,7 @@ def hot_refresh(base) -> Dict:
     secs = round(time.time() - t0, 1)
     out = {"pool": len(pool), "pub_ok": len(g_pub), "base": len(bpairs), "base_ok": len(g_base),
            "cnyes": i_pub["cnyes"] + i_base["cnyes"], "cnyes_skip": i_pub["cnyes_skip"] or i_base["cnyes_skip"],
-           "mis_paused": _mis_breaker_open(), "base_skipped": bool(i_base.get("base_skipped")), "secs": secs}
+           "mis_paused": _mis_paused(), "base_skipped": bool(i_base.get("base_skipped")), "secs": secs}
     _hot_stats.update(rounds=_hot_stats["rounds"] + 1, last_at=t0, last_pool=len(pool), last_base=len(bpairs),
                       last_pub_ok=len(g_pub), last_base_ok=len(g_base), last_cnyes=out["cnyes"], last_secs=secs, last_skip=None)
     return out
