@@ -74,10 +74,10 @@ def test_overview_index_tiles_label_close_after_hours_and_prefer_newer_official(
 
 def test_sector_average_and_inst_scope_labelled():
     """財經 #19 類股漲跌為等權平均；#7 法人張數為全部上市證券加總（含 ETF）。"""
-    assert "成分股等權平均漲跌幅" in HTML and "'今日等權平均漲跌幅'" in HTML
+    assert "成分股等權平均漲跌幅" in HTML and "nm,`成分股等權平均漲跌幅 · ${" in HTML      # 12/27：強勢／弱勢類股卡
     assert "上市 · 近 ${dd.length||0} 個交易日 · 張（全部證券加總，含 ETF）" in HTML
     # 個股研究的法人卡是本檔 T86 逐檔資料（不是全市場加總），2026-12-06 改正標示
-    assert "'三大法人買賣超',`近 ${days.length} 個交易日 · 張" in HTML
+    assert "單位：張 · 資料到 ${v5Md(IV.latest)}" in HTML
     assert "上市 · 近 ${days.length} 日 · 張（全部證券加總，含 ETF）" not in HTML
 
 
@@ -136,7 +136,11 @@ def test_source_notes_truthful_about_finmind_and_yahoo():
     assert "function x6SrcNote(mk)" in HTML
     assert "mt.textContent=x6SrcNote(mk)" in HTML
     assert "'資料來源：證交所、櫃買中心、期交所（每格標註資料日期）'" not in HTML
-    assert "情緒分數含美國 VIX（Yahoo Finance 延遲報價，非官方）" in HTML
+    # 12/27：總覽不再放情緒分數（分數只在市場環境），脈動沒有 VIX，來源列改列實際用到的證交所、櫃買中心
+    i = HTML.index("function x6SrcNote(mk)")
+    assert "三大法人金額本次經 FinMind 轉載官方數字" in HTML[i:i + 400] and "外資與成交只含上市" in HTML[i:i + 400]
+    j = HTML.index("function v9PulseDraw(")
+    assert "sentiment" not in HTML[j:HTML.index("\n}\n", j)]
     assert "經 FinMind 轉載）':''}`" in HTML
 
 

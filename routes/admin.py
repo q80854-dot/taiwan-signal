@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402  由 app.py 後段匯入；app 已在 sys.modules（見 app.py 的 setdefault）
 from flask import g, jsonify, request
 
-__all__ = ['api_admin_manual_import', 'api_admin_deliveries', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_health_watch_run', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_diag', 'api_admin_security', 'api_admin_security_act']
+__all__ = ['api_admin_manual_import', 'api_admin_deliveries', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_health_watch_run', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_diag', 'api_admin_security', 'api_admin_security_act', 'api_admin_security_headers', 'api_admin_security_learn']
 
 
 def _body():
@@ -680,6 +680,59 @@ def api_admin_security_act():
     if action == "revoke_admin" and r.get("ok"):
         resp.delete_cookie(_core.admin_auth.COOKIE, path="/")
     return resp, (200 if r.get("ok") else 503)
+
+
+def _mask_ip(s):
+    """只留網段：203.0.113.9 → 203.0.x.x；IPv6 留前兩段。不是位址就回「（無法辨識）」。"""
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address((s or "").strip().strip("[]"))
+    except ValueError:
+        return "（無法辨識）"
+    p = ip.exploded.split("." if ip.version == 4 else ":")
+    return ".".join(p[:2]) + ".x.x" if ip.version == 4 else ":".join(p[:2]) + ":…"
+
+
+@_core.app.route("/api/admin/security/headers")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_security_headers():
+    """12/27 連線診斷（站主專用、唯讀）：只反映這一次請求，只回標頭名稱與遮掉後半段的位址，不回任何標頭內容。不快取、不保存。"""
+    xff = [x for x in request.headers.get("X-Forwarded-For", "").split(",") if x.strip()][:10]
+    resp = jsonify({"names": sorted({k for k, _ in request.headers.items()}, key=str.lower)[:60],
+                    "hops": [_mask_ip(x) for x in xff], "used": _mask_ip(_core.protect._ip())})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@_core.app.route("/api/admin/security/learn", methods=["POST"])
+@_core.owner_action("security_learn")
+def api_admin_security_learn():
+    """12/27 自我檢查與學習：fp＝把一筆可疑來源標成誤報（只記下來，不改規則）；check＝現在跑一次自我檢查（只讀）。"""
+    b = _body()
+    act = b.get("action")
+    if act not in ("fp", "check"):
+        return jsonify({"ok": False, "error": "不支援的動作"}), 400
+    g.audit_name = "security_learn_" + act
+    try:
+        if act == "fp":
+            import security_events
+            if not security_events.mark_fp(b.get("target") or ""):
+                return jsonify({"ok": False, "error": "找不到這一筆，或已經標記過"}), 404
+            msg = "已標成誤報。只會列入統計與建議，規則不會自動改。"
+        else:
+            r = _core.job_security_check("manual")
+            if not r:
+                return jsonify({"ok": False, "error": "檢查沒有跑完，請稍後再試"}), 503
+            n = {s: sum(i["s"] == s for i in r["items"]) for s in ("fail", "warn", "unk")}
+            odd = [f"{n[s]} 項{t}" for s, t in (("fail", "沒通過"), ("warn", "要留意"), ("unk", "無法確認")) if n[s]]
+            msg = "檢查完成，" + ("、".join(odd) if odd else "全部通過")
+    except Exception as e:
+        _core.logger.warning(f"api_admin_security_learn: {type(e).__name__}")
+        return jsonify({"ok": False, "error": "沒有完成，請稍後再試"}), 503
+    with _core._VIEW_LAST_LOCK:
+        _core._VIEW_LAST.pop("admin_security", None)
+    return jsonify({"ok": True, "msg": msg})
 
 
 @_core.app.route("/api/admin/deliveries/<int:row_id>/resend", methods=["POST"])

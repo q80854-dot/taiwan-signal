@@ -949,6 +949,12 @@ def record_login(sub: str,email: str, ok: bool, reason: str = ""):
                           _ip_hash(), (request.headers.get("User-Agent") or "")[:120]))
     except Exception as e:
         logger.warning(f"record_login: {e}")
+    if not ok and not sub and reason != "no_consent":       # 12/27：還不知道是誰的失敗登入才列入資安觀察；會員的不記
+        try:
+            import security_events
+            security_events.note_login_fail()
+        except Exception as e:
+            logger.debug(f"security_events: {type(e).__name__}")
     purge_expired()
 
 

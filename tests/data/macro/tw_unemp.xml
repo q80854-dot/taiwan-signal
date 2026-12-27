@@ -1,0 +1,28 @@
+<?xml version='1.0' encoding='utf-8'?>
+<DataCollection>
+  <失業率>
+    <年月別_Year_and_month>2025</年月別_Year_and_month>
+    <總計_Total_百分比>3.35</總計_Total_百分比>
+    <男_Male_百分比>3.37</男_Male_百分比>
+  </失業率>
+  <失業率>
+    <年月別_Year_and_month>2026M08</年月別_Year_and_month>
+    <總計_Total_百分比>3.41</總計_Total_百分比>
+    <男_Male_百分比>3.43</男_Male_百分比>
+  </失業率>
+  <失業率>
+    <年月別_Year_and_month>2026M09</年月別_Year_and_month>
+    <總計_Total_百分比>3.36</總計_Total_百分比>
+    <男_Male_百分比>3.4</男_Male_百分比>
+  </失業率>
+  <失業率>
+    <年月別_Year_and_month>2026M10</年月別_Year_and_month>
+    <總計_Total_百分比>3.35</總計_Total_百分比>
+    <男_Male_百分比>3.41</男_Male_百分比>
+  </失業率>
+  <失業率>
+    <年月別_Year_and_month>2026M11</年月別_Year_and_month>
+    <總計_Total_百分比>3.31</總計_Total_百分比>
+    <男_Male_百分比>3.43</男_Male_百分比>
+  </失業率>
+</DataCollection>

@@ -377,13 +377,21 @@ def parse_twt93u(j: Dict) -> Dict[str, List[int]]:
     return out
 
 
+def _open_day(d) -> bool:
+    try:
+        import freshness
+        return freshness.is_trading_day(d)
+    except Exception:
+        return d.weekday() < 5
+
+
 def update_short_hist(store, max_days: int = 8) -> Dict:
     """補齊最近交易日的融券／借券賣出餘額，存在 meta short_hist（保留 12 個交易日）。"""
     hist = store.get_meta("short_hist") or {}
     added = []
     d = _now_tpe()
     for _ in range(max_days + 6):
-        if d.weekday() < 5:
+        if _open_day(d):                          # 12/27：官方休市日沒有報表，不再每次重問
             iso = d.strftime("%Y-%m-%d")
             if iso not in hist:
                 try:

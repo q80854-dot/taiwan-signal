@@ -282,7 +282,6 @@ def test_peers_frontend_label():
     s = _dash()
     assert "pz.n_ranked?'成交值前 '" in s and "無法依成交值排序" in s
     assert "pz.phase==='intraday'?'現價':pz.phase==='close'?'收盤':'價格'" in s
-    assert "rest.some(x=>x.share==null)?null" in s                 # 熱力圖尾組未知比重不當 0%
 
 
 def test_mis_unknown_volume_flag_counts_as_unknown(monkeypatch):

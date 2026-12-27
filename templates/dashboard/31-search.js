@@ -172,13 +172,12 @@ function go(id){
    if(m){setEl('phd-crumb',m[0]);setEl('phd-t',TITLES[id]||id);setEl('phd-d',m[1]);setHtml('phd-r',`<span class="phd-ts" title="這是你打開這一頁的時間；各項資料的實際日期見各卡片標示">開啟於 ${new Date(Date.now()+8*3600e3).toISOString().slice(11,16)}（台北）</span>`);}}}
   if(id==='history'&&_state)renderHistory(_state);
   if(id==='perf'&&_state)renderPerf(_state.win_rate||{});
-  if(id==='market'&&_state){renderMarket(_state);fetchUniverse();}
   if(id==='news'){renderMaterialNewsPage();fetchNewsWatch();}
   if(id==='watchlist'){renderWatchlistPage();try{recWatch();}catch(e){}try{wlnLoad();}catch(e){console.error(e);}try{wlxFeedTab(_wlx.tab||'news');}catch(e){}}
   if(id==='instrument')instQuick();
   if(id==='settings'){try{stRender();}catch(e){console.error(e);}}
   if(id==='rank'){fetchRank();try{k6Load();}catch(e){console.error(e);}}
-  if(id==='marketoverview'){try{m6Load();}catch(e){console.error(e);}}
+  if(id==='marketoverview'){try{m6Load();icLoad();}catch(e){console.error(e);}}
   if(id==='market'){try{e6Load();}catch(e){console.error(e);}}
   if(id==='signals'){renderSignals();try{s8Load();}catch(e){console.error(e);}}
   /* 12/20 雷達改版：舊版榜單區塊早已隱藏（15a），不再每次進頁就多抓一份 kind=growth（冷啟動時會和 kind=all 搶同一把鎖） */
@@ -201,8 +200,6 @@ function go(id){
   if(id==='report')rpTab(window._rpKind||'postmarket');
   if(id==='autopsy')fetchAutopsy();
   if(id==='events')fetchEvents();
-  if(id==='marketoverview'&&!_marketOverviewLoaded){_marketOverviewLoaded=true;fetchLiveStrip();fetchTaifexStrip();fetchMarketBreadth();fetchSectorPerf();fetchCalendar();loadRegime();}
-  if(id==='marketoverview'&&!window._moTimer){window._moTimer=setInterval(()=>{if(document.hidden||window._curPage!=='marketoverview')return;fetchTaifexStrip();fetchMarketBreadth();fetchSectorPerf();},300000);}
   if(id==='diag'){fetchOps();fetchDiag();fetchAdminTools();loadNotifyPrefs();}
   if(id==='freshness')pollFreshness(true);
   if(id==='feedback')fbLoadMine();

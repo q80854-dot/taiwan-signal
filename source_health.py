@@ -40,6 +40,13 @@ _FRIENDLY = {
     "api.fugle.tw": "富果 Fugle",
     "api.finmindtrade.com": "FinMind 財報",
     "www.fubon.com": "富邦 公開報價",
+    "home.treasury.gov": "美國財政部（殖利率）",
+    "markets.newyorkfed.org": "紐約聯邦準備銀行",
+    "api.bls.gov": "美國勞工統計局 BLS",
+    "cpx.cbc.gov.tw": "中央銀行 開放資料",
+    "www.cbc.gov.tw": "中央銀行",
+    "ws.dgbas.gov.tw": "行政院主計總處",
+    "ws.ndc.gov.tw": "國家發展委員會",
     "generativelanguage.googleapis.com": "Google Gemini（AI 報告，可選）",
     "api.groq.com": "Groq（AI 報告，可選）",
     "api.anthropic.com": "Anthropic（AI 報告，可選）",
@@ -61,6 +68,15 @@ _OPTIONAL_HOSTS = {
 # 但收盤後的訊號、風控、掃描都不依賴它（當日定案日 K 於 13:40／14:10 另存），因此非交易時段連不上
 # 只標「留意」，不發紅色「異常」；交易時段（週一至週五 08:45～14:15）連不上照舊標 fail。
 _SESSION_ONLY_HOSTS = {"mis.twse.com.tw"}
+
+
+def _closed_day(now=None) -> bool:
+    """今天是不是休市日（週末、官方休市日、已判定的颱風休市）。判斷不了時當成開市（照舊提醒）。"""
+    try:
+        import freshness
+        return not freshness.is_trading_day(now or freshness.now_tpe())
+    except Exception:
+        return False
 
 
 def _in_trading_window(now=None) -> bool:
@@ -411,7 +427,8 @@ def summary():
             return "warn", (f"{off_note.lstrip('；')}（共監測 {total} 個來源）")
         if bak and not crit:
             # 只有備用主機連不上：主站正常時不影響資料，標留意（不發紅燈），提醒「主站故障時將沒有這層備援」
-            return "warn", (f"證交所備用主機連線異常（主站正常，目前資料不受影響；主站故障時將少一層備援）"
+            # 12/27：休市日不需要抓新資料，這種情況只在畫面照實寫，不推播（站主收到也沒有事情要做）；交易日照舊標留意
+            return ("info" if _closed_day() else "warn"), (f"證交所備用主機連線異常（主站正常，目前資料不受影響；主站故障時將少一層備援）"
                             f"（共監測 {total} 個來源）{off_note}")
         if crit:
             names = [r["name"] for r in crit][:4]

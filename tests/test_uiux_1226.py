@@ -1,5 +1,6 @@
 """2026-12-26 手機操作與版面：個股網址、失敗重試、總覽順序、自選股一列一檔、訊號卡、公告清單。"""
 import json
+import re
 import shutil
 import subprocess
 
@@ -43,10 +44,12 @@ def test_failures_offer_retry():
 
 
 def test_overview_mobile_order_targets_existing_cards():
+    """12/27：手機順序＝一句話、大盤圖、脈動、（站主：待辦、訊號、持倉）、自選股、誰在動、日曆；排序規則不指到不存在的卡片。"""
     css, body = dashboard_part("15g-style-uiux.html"), dashboard_part("17-body-pages.html")
-    for cid in ("v4o-ix", "v4o-wl-card", "v9p", "v4o-tr-card", "v4o-attn-card", "v4o-nt-card"):
+    ids = set(re.findall(r"#(v4o-[a-z-]+|v9p)\{order:", css + dashboard_part("15j-style-market-overview.html")))
+    assert ids, "手機排序規則不見了"
+    for cid in ids | {"v4o-top", "v4o-tr-card", "v4o-mv-card", "v9p", "v4o-attn-card", "v4o-nt-card", "v4o-wl-card"}:
         assert body.count(f'id="{cid}"') == 1, cid
-        assert f"html[data-theme]:not(.force-desktop)" in css and f"#{cid}{{order:-" in css, cid
 
 
 def test_watchlist_card_has_volume_once_and_bell_in_expanded_area():

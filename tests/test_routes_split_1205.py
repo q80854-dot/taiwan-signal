@@ -18,6 +18,8 @@ ADDED_AFTER_SPLIT = [
     ["/.well-known/tdmrep.json", ["GET", "HEAD", "OPTIONS"], "tdmrep_json"],   # 12/26 文字與資料探勘權利保留宣告
     ["/apple-touch-icon-precomposed.png", ["GET", "HEAD", "OPTIONS"], "apple_touch_icon"],   # 12/06 iOS 主畫面圖示
     ["/apple-touch-icon.png", ["GET", "HEAD", "OPTIONS"], "apple_touch_icon"],
+    ["/api/admin/security/headers", ["GET", "HEAD", "OPTIONS"], "api_admin_security_headers"],   # 12/27 連線診斷（站主）
+    ["/api/admin/security/learn", ["OPTIONS", "POST"], "api_admin_security_learn"],   # 12/27 自我檢查與學習（站主）
     ["/api/diagnostics/proxy_headers", ["GET", "HEAD", "OPTIONS"], "diagnostics_proxy_headers"],   # 12/06 SEC-02 站主唯讀診斷
     ["/api/market/index-contrib", ["GET", "HEAD", "OPTIONS"], "api_market_index_contrib"],   # 12/06 權值股貢獻點數
     ["/api/admin/engine/bars", ["GET", "HEAD", "OPTIONS"], "api_admin_engine_bars"],   # 12/27 異常日 K 明細（站主唯讀）
@@ -32,6 +34,8 @@ ADDED_AFTER_SPLIT = [
     ["/api/my/layouts", ["GET", "HEAD", "OPTIONS"], "members.my_layouts_get"],   # 12/26 圖表範本（本人）
     ["/api/my/layouts", ["OPTIONS", "PUT"], "members.my_layouts_put"],
     ["/api/etf", ["GET", "HEAD", "OPTIONS"], "api_etf"],   # 12/27 ETF 專區
+    ["/api/macro", ["GET", "HEAD", "OPTIONS"], "api_macro"],   # 12/27 官方總經資料
+    ["/api/macro/<key>", ["GET", "HEAD", "OPTIONS"], "api_macro_history"],
     ["/api/my/records", ["GET", "HEAD", "OPTIONS"], "members.my_records_get"],   # 12/27 個股筆記與持股成本（本人）
     ["/api/my/records", ["OPTIONS", "PUT"], "members.my_records_put"],
     ["/api/intraday/kline", ["GET", "HEAD", "OPTIONS"], "api_intraday_kline"],   # 12/08 加權指數當日 K 線

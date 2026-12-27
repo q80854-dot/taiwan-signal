@@ -68,8 +68,8 @@ def test_indicator_calc_cached_per_stock_and_period():
 def test_wheel_zoom_only_with_modifier_key():
     bind = _fn(_dash(), "function v5KlBind(sv,box){")
     i = bind.index("addEventListener('wheel'")
-    seg = bind[i:i + 200]
-    assert "if(!e.ctrlKey&&!e.metaKey)return;" in seg     # 一般滾輪照常捲動頁面
+    seg = bind[i:i + 330]
+    assert "m=e.ctrlKey||e.metaKey" in seg and "if(!R||(!m&&!hz&&!_v5._fs))return;" in seg     # 一般滾輪照常捲動頁面（全螢幕除外）
     assert "box._klw" in bind                               # 只掛一次，不會越掛越多
 
 
@@ -94,7 +94,7 @@ def test_crosshair_updates_legends_without_redraw():
     s = _dash()
     xat = _fn(s, "function v5XAt(sv,cxp,cyp){", "}}\n")
     assert "v5Chart(" not in xat                            # 移動游標不重畫整張圖
-    assert "R.legAt(i)" in xat and "R.slegAt(i)" in xat and "R.ib(i)" in xat
+    assert "R.legAt(i)" in xat and "R.slegAt(i)" in xat and "R.ib(i,1)" in xat
     chart = _fn(s, "function v5Chart(){")
     assert "a[i]==null?'—'" in chart                        # 那一根沒有數值就顯示「—」，不補值
 

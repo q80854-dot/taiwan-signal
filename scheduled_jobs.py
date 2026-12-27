@@ -2814,6 +2814,25 @@ def job_econ_warm():
         _job_failed_repeat("job_econ_warm", e, within=7200)
 
 
+def job_macro_official(region: str = "", boot: bool = False):
+    """12/27 官方總經資料（利率、殖利率、通膨、失業率、匯率、景氣燈號）。每天早上抓美國、傍晚抓台灣；
+    開機後只補「從沒抓過或超過 26 小時」的來源。不碰 MIS、不用金鑰。單一來源失敗沿用上次的值，連續拿不到才通知站主。"""
+    if _mem_hold("官方總經資料"):
+        return
+    try:
+        import macro_official
+        r = macro_official.refresh(region or None, max_age_h=26 if boot else 0)
+        if r:
+            logger.info(f"官方總經資料：{r}")
+        p = macro_official.problems()
+        if p:
+            _alert_once("macro_official:" + "|".join(x.split("（")[0][:40] for x in p)[:150],
+                        "總經資料需要處理：\n" + "\n".join("・" + x for x in p), "warning", ttl_sec=3 * 86400)
+    except Exception as e:
+        logger.warning(f"job_macro_official: {type(e).__name__}: {e}")
+        _job_failed_repeat("job_macro_official", e, within=3 * 86400)
+
+
 def job_market_overview_warm():
     """★ 2026-11-06（載入加速）：背景預熱大盤總覽快取。
     fetch_market_overview() 快取僅 300 秒，冷掉時 /api/state（每頁每 30 秒輪詢）會同步打 4 個外部
@@ -2849,6 +2868,85 @@ def job_op_confirm_sweep():
     except Exception as e:
         logger.warning(f"重大操作確認補寄失敗（下次再試）：{type(e).__name__}")
         _job_failed_repeat("job_op_confirm_sweep", e, within=1800)
+
+
+def job_security_check(why: str = "daily"):
+    """12/27：每日資安自我檢查（只讀）。有項目不通過才通知站主本人；同一項目一天最多一次。"""
+    try:
+        import security_selftest as st
+        from state_store import store
+        res = st.run(why)
+        day = datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d")
+        new = [i for i in res["items"] if i["s"] == "fail" and store.claim_notice(f"alert:sec_check:{i['k']}:{day}", 86400)]
+        if new and not _notify_owner(st.message(new, res["fresh"]), "error", private=True):
+            for i in new:                       # 沒有任何管道收下：放掉登記，下次檢查再通知
+                store.release_notice(f"alert:sec_check:{i['k']}:{day}")
+        logger.info(f"資安自我檢查（{why}）：{sum(i['s'] == 'ok' for i in res['items'])}／{len(res['items'])} 項通過")
+        return res
+    except Exception as e:
+        logger.warning(f"job_security_check: {type(e).__name__}")
+        _job_failed("job_security_check", e, ttl_sec=86400)
+
+
+def job_security_learn():
+    """12/27：每 10 分鐘把資安觀察的計數寫進資料庫；一天重算一次每個時段的平常值。只統計，不擋任何人。"""
+    try:
+        import security_events as ev
+        if not ev.enabled():
+            return
+        ev.flush()
+        from state_store import store
+        if store.claim_notice(f"sec_learn:{datetime.now(TZ_TAIPEI):%Y-%m-%d}", 86400):
+            ev.learn()
+    except Exception as e:
+        logger.warning(f"job_security_learn: {type(e).__name__}")
+        _job_failed_repeat("job_security_learn", e, within=3600)
+
+
+def job_security_weekly():
+    """12/27：週日整理一頁資安週報，存進面板並用 Telegram 給站主本人。"""
+    try:
+        import security_weekly as wk
+        from state_store import store
+        w = wk.run()
+        key = f"alert:sec_weekly:{w['week']}"
+        if store.claim_notice(key, 90 * 86400) and not _notify_owner(wk.message(w), "warning" if w["todo"] else "info", private=True):
+            store.release_notice(key)            # 沒送成功：當天稍後的排程會補送同一份
+    except Exception as e:
+        logger.warning(f"job_security_weekly: {type(e).__name__}")
+        _job_failed("job_security_weekly", e, ttl_sec=86400)
+
+
+def job_vuln_watch():
+    """12/27：每天把正式環境裝的套件拿去比對公開弱點資料。急件、逾期、連續 3 天查不到才通知站主，其餘放週報。"""
+    try:
+        import vuln_watch as vw
+        res = vw.run()
+        logger.info(f"弱點比對：{'完成，' + str(res['n']) + ' 個項目' if res['ok'] else '今天沒查到'}")
+        from state_store import store
+        # 急件與查不到：同一件只通知一次；逾期：每 7 天再提醒一次
+        new = [(k, t) for k, t in vw.alerts() if store.claim_notice("alert:" + k, 7 * 86400 if k.startswith("vuln_late:") else 90 * 86400)]
+        if new:
+            more = f"\n• 另外還有 {len(new) - 8} 個，見面板" if len(new) > 8 else ""
+            if not _notify_owner("🧩 套件弱點\n" + "\n".join("• " + t for _, t in new[:8]) + more
+                                 + "\n更新要開 PR、測試全過、你同意才上線；系統不會自己改版本。明細在「系統工具 → 資安」。", "warning", private=True):
+                for k, _ in new:
+                    store.release_notice("alert:" + k)
+    except Exception as e:
+        logger.warning(f"job_vuln_watch: {type(e).__name__}")
+        _job_failed("job_vuln_watch", e, ttl_sec=86400)
+
+
+def job_security_boot():
+    """上線後 10 分鐘檢查一次：這一版有沒有把防護弄壞；裝的套件和上次不同就重新比對弱點。"""
+    job_security_check("boot")
+    try:
+        import vuln_watch
+        if vuln_watch.changed():
+            job_vuln_watch()
+    except Exception as e:
+        logger.warning(f"job_security_boot: {type(e).__name__}")
+        _job_failed("job_security_boot", e, ttl_sec=86400)
 
 
 def job_world_warm():
@@ -3024,6 +3122,12 @@ def job_privacy_purge():
         members.purge_expired(force=True)
     except Exception as e:
         logger.warning(f"privacy purge: {type(e).__name__}")
+        _job_failed("job_privacy_purge", e)
+    try:                                         # 12/27：資安觀察紀錄（來源代號 30 天、事件 180 天、每小時統計 90 天）
+        import security_events
+        security_events.purge()
+    except Exception as e:
+        logger.warning(f"privacy purge security_events: {type(e).__name__}")
         _job_failed("job_privacy_purge", e)
 
 

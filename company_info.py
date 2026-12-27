@@ -302,8 +302,8 @@ def _build_twse_foreign_map() -> dict:
     _dt = __import__("datetime")
     now = _dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(hours=8)
     broken, fails = set(), []
-    for back in range(0, 8):                       # 今天往前試幾個交易日（假日／尚未公布時往回找）
-        ds = (now - _dt.timedelta(days=back)).strftime("%Y%m%d")
+    # 12/27：只問最近 6 個交易日（尚未公布時往回找）；原本連週末、國定假日也逐日去問，白打證交所
+    for ds in _open_days(now, 6):
         ok_empty = False                           # 本日端點回 stat=OK 但每種分類皆無資料列
         for tmpl in _QFIIS_URLS:
             if tmpl in broken:
@@ -360,6 +360,12 @@ def _build_twse_foreign_map() -> dict:
     return {}
 
 
+def _open_days(now, n: int) -> list:
+    """now（台北）起往前最近 n 個交易日（YYYYMMDD，新到舊），依官方休市表。"""
+    import data_fetcher
+    return data_fetcher.recent_open_days(n, now)
+
+
 def _foreign_holding_from_finmind(now) -> dict:
     """MI_QFIIS 的備援：FinMind TaiwanStockShareholding（資料源同為證交所／櫃買外資持股統計）。
     由今天往前找最近一個有資料的平日（日期必須相符），欄位對應：
@@ -368,11 +374,8 @@ def _foreign_holding_from_finmind(now) -> dict:
     _dt = __import__("datetime")
     try:
         import finmind_data as fd
-        for back in range(0, 8):
-            d = now - _dt.timedelta(days=back)
-            if d.weekday() >= 5:
-                continue
-            iso = d.strftime("%Y-%m-%d")
+        for ds in _open_days(now, 6):
+            iso = f"{ds[:4]}-{ds[4:6]}-{ds[6:]}"
             res = fd.fm_get("TaiwanStockShareholding", None, iso, iso)
             if not res.get("ok"):
                 logger.warning(f"外資持股比率 FinMind 備援 {iso} 失敗：{str(res.get('error'))[:120]}；"
@@ -386,7 +389,7 @@ def _foreign_holding_from_finmind(now) -> dict:
                 m[code] = {"ratio": _num(r.get("ForeignInvestmentSharesRatio")),
                            "ceiling": _num(r.get("ForeignInvestmentUpperLimitRatio")),
                            "held_shares": _num(r.get("ForeignInvestmentShares")),
-                           "date": d.strftime("%Y%m%d"), "source": "finmind"}
+                           "date": ds, "source": "finmind"}
             if m:
                 return m
     except Exception as e:
@@ -634,7 +637,7 @@ def get_dispersion(code: str) -> Optional[dict]:
             "small_pct": row.get("small"), "holders": row.get("holders"),
             "levels": "大戶＝400 張以上（集保分級 12–15）；千張大戶＝1,000 張以上（分級 15）；散戶＝10 張以下（分級 1–3）"}
     try:
-        res["weeks"] = dispersion_weeks(code, res)
+        res["weeks"] = dispersion_weeks(code, res, n=_HIST_WEEKS)
     except Exception as e:               # 每週變化是附加資訊：算不出來就不列，不影響最新一週
         logger.warning(f"dispersion_weeks {code}: {type(e).__name__}")
         res["weeks"] = []

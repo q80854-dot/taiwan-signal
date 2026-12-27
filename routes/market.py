@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402
 from flask import jsonify, request
 
-__all__ = ['api_etf', 'api_world', 'api_econ_calendar', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener']
+__all__ = ['api_etf', 'api_macro', 'api_macro_history', 'api_world', 'api_econ_calendar', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener']
 
 
 @_core.app.route("/api/world")
@@ -36,10 +36,16 @@ def api_world():
 
 @_core.app.route("/api/econ-calendar")
 def api_econ_calendar():
-    """首頁美國財經日曆（FMP＋FRED，兩者結合）。讀快取，由排程預熱；未設金鑰回 status=no_source。"""
+    """首頁美國財經日曆（FMP＋FRED，兩者結合）。讀快取，由排程預熱；未設金鑰回 status=no_source。
+    12/27：最多等 4 秒（背景繼續抓）；等不到用上一次成功的內容並標 stale，沒有就回 503 load_pending。"""
+    import req_budget as _rb
     try:
         import econ_calendar
-        return jsonify(econ_calendar.fetch_economic_calendar())
+        d, lg = _core._bounded_payload("econ-calendar", econ_calendar.fetch_economic_calendar, 4.0, fresh_ttl=0,
+                                       ok=lambda v: v.get("status") == "ok")
+        return jsonify({**d, **lg} if lg else d)
+    except _rb.Pending:
+        return _core._pending_response("財經日曆")
     except Exception as e:
         _core.logger.warning(f"api_econ_calendar: {e}")
         return jsonify({"error": str(e)}), 500
@@ -842,6 +848,38 @@ def api_calendar():
         return jsonify({"error": str(e)}), 500
 
 
+@_core.app.route("/api/macro")
+@_core._shared_cache(60)
+def api_macro():
+    """官方總經資料（12/27）：只讀已存的結果，不連外；抓取由排程負責。全部來自可公開使用的官方來源，會員可看。"""
+    try:
+        import macro_official
+        d = macro_official.payload()
+        if d is None:
+            _core._no_resp_cache()
+            return jsonify({"error": "總經資料暫時讀不到，請稍後再試", "load_failed": True}), 503
+        return jsonify(d)
+    except Exception as e:
+        _core.logger.warning(f"api_macro: {type(e).__name__}: {str(e)[:150]}")
+        return jsonify({"error": "總經資料暫時讀不到，請稍後再試", "load_failed": True}), 500
+
+
+@_core.app.route("/api/macro/<key>")
+def api_macro_history(key):
+    """單一總經指標的完整歷史（白名單鍵，其餘 404）。"""
+    try:
+        import macro_official
+        d = macro_official.history(key)
+        if d is None:
+            return jsonify({"error": "總經資料暫時讀不到，請稍後再試", "load_failed": True}), 503
+        if not d:
+            return jsonify({"error": "沒有這個指標"}), 404
+        return jsonify(d)
+    except Exception as e:
+        _core.logger.warning(f"api_macro_history: {type(e).__name__}: {str(e)[:150]}")
+        return jsonify({"error": "總經資料暫時讀不到，請稍後再試", "load_failed": True}), 500
+
+
 @_core.app.route("/api/etf")
 @_core._shared_cache(30)
 def api_etf():
@@ -910,7 +948,17 @@ def api_screener():
                 raise ValueError
         except ValueError:
             return jsonify({"error": "limit 需為正整數"}), 400
+        # 12/27 排行榜「條件篩選」：可指定排序，截前 limit 檔才是真正的前幾名；缺值排最後，不當 0
+        _sort = request.args.get("sort") or ""
+        _keys = {"chg_desc": (lambda s: s.get("change_pct"), -1), "chg_asc": (lambda s: s.get("change_pct"), 1),
+                 "vol_desc": (lambda s: s.get("volume_lots"), -1),
+                 "val_desc": (lambda s: _core._rk_value(s)[0] if s.get("close") is not None and s.get("volume_lots") is not None else None, -1)}
+        if _sort and _sort not in _keys:
+            return jsonify({"error": "不支援的排序方式"}), 400
         results = screen_universe(filters)
+        if _sort:
+            _kf, _sg = _keys[_sort]
+            results = sorted(results, key=lambda s: (_kf(s) is None, (_kf(s) or 0) * _sg))
         # 標記目前有沒有對應的有效訊號，讓篩選結果可以直接跳去個股研究頁看訊號原因
         signal_tickers = {s.get("ticker") for s in scanner.get_status().get("signals", [])}
         for s in results:

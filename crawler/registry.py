@@ -101,6 +101,26 @@ ITEMS: List[Dict] = [
     {"key": "tdcc", "name": "集保股權分散", "cadence": "weekly", "publish": "",
      "sources": [_s("tdcc", "集保結算所", "opendata.tdcc.com.tw", "tdcc")],
      "on_fail": "資料庫內最後一份並標示過期"},
+    # 2026-12-27 官方總經資料（macro_official.py；只供顯示，不進選股、評分、風控）
+    {"key": "macro_ust", "name": "美債殖利率", "cadence": "daily", "publish": "",
+     "sources": [_s("us_treasury", "美國財政部", "home.treasury.gov", "us_treasury")], "on_fail": "沿用上次的值並標資料日期"},
+    {"key": "macro_fed", "name": "聯準會利率", "cadence": "daily", "publish": "",
+     "sources": [_s("nyfed", "紐約聯邦準備銀行", "markets.newyorkfed.org", "nyfed")], "on_fail": "沿用上次的值並標資料日期"},
+    {"key": "macro_us_labor", "name": "美國 CPI、失業率", "cadence": "monthly", "publish": "",
+     "sources": [_s("bls", "美國勞工統計局 BLS", "api.bls.gov", "bls", note="免金鑰端點以 IP 計每日額度，每天最多抓一次")],
+     "on_fail": "沿用上次的值並標期別"},
+    {"key": "macro_usdtwd", "name": "美元兌新台幣", "cadence": "daily", "publish": "",
+     "sources": [_s("cbc_fx", "中央銀行開放資料", "cpx.cbc.gov.tw", "cbc")], "on_fail": "沿用上次的值並標資料日期"},
+    {"key": "macro_cbc_rate", "name": "台灣央行利率", "cadence": "event", "publish": "",
+     "sources": [_s("cbc_rate", "中央銀行開放資料", "www.cbc.gov.tw", "cbc", note="檔案停在 2024/3，之後依新聞稿登錄"),
+                 _s("static_cbc", "程式內建（依央行新聞稿）", "(程式內建)", "local")],
+     "on_fail": "會議結果沒確認前顯示「—」"},
+    {"key": "macro_tw_cpi", "name": "台灣 CPI 年增率", "cadence": "monthly", "publish": "",
+     "sources": [_s("dgbas_cpi", "行政院主計總處", "ws.dgbas.gov.tw", "dgbas")], "on_fail": "沿用上次的值並標期別"},
+    {"key": "macro_tw_unemp", "name": "台灣失業率", "cadence": "monthly", "publish": "",
+     "sources": [_s("dgbas_unemp", "行政院主計總處", "ws.dgbas.gov.tw", "dgbas")], "on_fail": "沿用上次的值並標期別"},
+    {"key": "macro_tw_signal", "name": "景氣對策信號", "cadence": "monthly", "publish": "",
+     "sources": [_s("ndc", "國家發展委員會", "ws.ndc.gov.tw", "ndc")], "on_fail": "沿用上次的值並標期別"},
 ]
 
 # 合法第二來源候選（2026-12-25 實測查證；尚未接上，接上要另開 PR 並寫進上面的 sources）。
@@ -119,7 +139,15 @@ CANDIDATES: Dict[str, List[str]] = {
 }
 
 # 這份資料在網站上用在哪裡（給站主看，判斷缺了會影響什麼）
-USES: Dict[str, str] = {'tse_quote': '全市場掃描的收盤價、成交量、漲跌；選股與風控的基礎', 'otc_quote': '上櫃股票的收盤價、成交量、漲跌', 'inst': '個股籌碼分數（外資、投信、自營商買賣超）', 'foreign': '大盤頁外資金額、市場氣氛判斷', 'margin': '融資餘額變化（市場過熱／斷頭風險觀察）', 'foreign_holding': '個股外資持股比率', 'taifex_futures': '期貨籌碼：外資、投信、自營商台指期淨部位', 'taifex_options': '選擇權籌碼：三大法人買權、賣權淨部位', 'taifex_pcr': 'Put/Call 比（市場避險情緒）', 'taifex_large': '大額交易人前五／前十大淨部位', 'news_tse': '重大訊息通知（上市）', 'news_otc': '重大訊息通知（上櫃）', 'monthly_revenue': '基本面：月營收年增、月增', 'financials': '基本面：獲利品質、毛利率等', 'taiex': '加權指數，判斷大盤狀態與是否開新倉', 'intraday': '盤中即時報價、警示（站主）', 'vix': '美股恐慌指數，過高時停開新倉', 'ohlcv': '日 K 歷史，技術指標與回測', 'holidays': '判斷今天是否交易日、排程是否執行', 'typhoon': '颱風臨時休市判斷', 'dividend': '除權息日與還原價', 'tdcc': '集保股權分散（大戶、散戶持股）'}
+USES: Dict[str, str] = {'tse_quote': '全市場掃描的收盤價、成交量、漲跌；選股與風控的基礎', 'otc_quote': '上櫃股票的收盤價、成交量、漲跌', 'inst': '個股籌碼分數（外資、投信、自營商買賣超）', 'foreign': '大盤頁外資金額、市場氣氛判斷', 'margin': '融資餘額變化（市場過熱／斷頭風險觀察）', 'foreign_holding': '個股外資持股比率', 'taifex_futures': '期貨籌碼：外資、投信、自營商台指期淨部位', 'taifex_options': '選擇權籌碼：三大法人買權、賣權淨部位', 'taifex_pcr': 'Put/Call 比（市場避險情緒）', 'taifex_large': '大額交易人前五／前十大淨部位', 'news_tse': '重大訊息通知（上市）', 'news_otc': '重大訊息通知（上櫃）', 'monthly_revenue': '基本面：月營收年增、月增', 'financials': '基本面：獲利品質、毛利率等', 'taiex': '加權指數，判斷大盤狀態與是否開新倉', 'intraday': '盤中即時報價、警示（站主）', 'vix': '美股恐慌指數，過高時停開新倉', 'ohlcv': '日 K 歷史，技術指標與回測', 'holidays': '判斷今天是否交易日、排程是否執行', 'typhoon': '颱風臨時休市判斷', 'dividend': '除權息日與還原價', 'tdcc': '集保股權分散（大戶、散戶持股）',
+    'macro_ust': '市場環境：美債殖利率與殖利率曲線',
+    'macro_fed': '市場環境：聯準會利率小卡',
+    'macro_us_labor': '市場環境：美國 CPI、失業率小卡',
+    'macro_usdtwd': '市場環境：新台幣匯率',
+    'macro_cbc_rate': '市場環境：台灣央行利率小卡',
+    'macro_tw_cpi': '市場環境：台灣通膨小卡',
+    'macro_tw_unemp': '市場環境：台灣失業率小卡',
+    'macro_tw_signal': '市場環境：景氣燈號小卡'}
 
 _BY_KEY = {it["key"]: it for it in ITEMS}
 
@@ -163,9 +191,10 @@ CATEGORY: Dict[str, str] = {
     "inst": "籌碼", "foreign": "籌碼", "margin": "籌碼", "foreign_holding": "籌碼", "tdcc": "籌碼",
     "taifex_futures": "期貨與選擇權", "taifex_options": "期貨與選擇權", "taifex_pcr": "期貨與選擇權", "taifex_large": "期貨與選擇權",
     "monthly_revenue": "基本面", "financials": "基本面", "dividend": "基本面",
+    "macro_ust": "總經", "macro_fed": "總經", "macro_us_labor": "總經", "macro_usdtwd": "總經", "macro_cbc_rate": "總經", "macro_tw_cpi": "總經", "macro_tw_unemp": "總經", "macro_tw_signal": "總經",
     "news_tse": "事件與日曆", "news_otc": "事件與日曆", "holidays": "事件與日曆", "typhoon": "事件與日曆",
 }
-CATEGORY_ORDER = ["行情", "籌碼", "期貨與選擇權", "基本面", "事件與日曆"]
+CATEGORY_ORDER = ["行情", "籌碼", "期貨與選擇權", "基本面", "總經", "事件與日曆"]
 CRITICAL = {"tse_quote", "otc_quote", "inst", "taiex", "ohlcv", "holidays", "taifex_futures"}
 
 
@@ -217,6 +246,14 @@ _AUD = {
     "dividend": ({"on": 0, "where": "看不到（首頁只有風控設定的天數，不是這份資料）"},
                  {"on": 1, "where": "財經日曆（除權息）、個股研究"}, "日曆的「與持倉重疊」標記"),
     "tdcc": (_V0, {"on": 1, "where": "個股研究（集保股權分散）"}, "研究快照匯出"),
+    "macro_ust": (_V0, {"on": 1, "where": "市場環境：美債殖利率與殖利率曲線"}, "沒有另外的用途"),
+    "macro_fed": (_V0, {"on": 1, "where": "市場環境：聯準會利率小卡"}, "沒有另外的用途"),
+    "macro_us_labor": (_V0, {"on": 1, "where": "市場環境：美國 CPI、失業率小卡"}, "沒有另外的用途"),
+    "macro_usdtwd": (_V0, {"on": 1, "where": "市場環境：新台幣匯率"}, "沒有另外的用途"),
+    "macro_cbc_rate": (_V0, {"on": 1, "where": "市場環境：台灣央行利率小卡"}, "沒有另外的用途"),
+    "macro_tw_cpi": (_V0, {"on": 1, "where": "市場環境：台灣通膨小卡"}, "沒有另外的用途"),
+    "macro_tw_unemp": (_V0, {"on": 1, "where": "市場環境：台灣失業率小卡"}, "沒有另外的用途"),
+    "macro_tw_signal": (_V0, {"on": 1, "where": "市場環境：景氣燈號小卡"}, "沒有另外的用途"),
 }
 
 
@@ -240,6 +277,14 @@ LICENCE: Dict[str, tuple] = {
     "official_openapi_fin": ("A", _OPEN), "official_div": ("A", _OPEN), "twse_holiday": ("A", _OPEN),
     "tdcc": ("A", _OPEN + "（要標示集保結算所）"),
     "static_holiday": ("A", "依官方公告整理的內建表"),
+    # 12/27 官方總經資料：新增來源，站主於合併時核准
+    "us_treasury": ("A", "美國聯邦政府資料；沒有找到財政部網站另訂的著作權聲明頁"),
+    "nyfed": ("A", "紐約聯邦準備銀行使用條款：可引用，須附指定聲明（頁面已附）"),
+    "bls": ("A", "公共領域，要註明 BLS 與取得日期（頁面已附）"),
+    "cbc_fx": ("A", _OPEN + "（資料集 7232，要顯名）"), "cbc_rate": ("A", _OPEN + "（資料集 6022，要顯名）"),
+    "static_cbc": ("A", "依央行理監事會新聞稿整理的內建表"),
+    "dgbas_cpi": ("A", _OPEN + "（資料集 6019，要顯名）"), "dgbas_unemp": ("A", _OPEN + "（資料集 6637，要顯名）"),
+    "ndc": ("A", _OPEN + "（資料集 6099，要顯名）"),
     "twse_report": ("B", _WEB), "twse_margn": ("B", _WEB), "twse_index": ("B", _WEB),
     "twse_t86": ("B", _ASK), "twse_bfi82u": ("B", _ASK), "twse_qfiis": ("B", _ASK),
     "taifex_web": ("B", "網站下載；OpenAPI 與開放資料登記網址有同一份資料，待改用"),

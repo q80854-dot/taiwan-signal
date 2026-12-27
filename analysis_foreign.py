@@ -63,6 +63,14 @@ def _bucket(nb_yi):
 ORDER = ["≤ -50億（暫停多單）", "-50 ~ -20億（降信心）", "-20 ~ 0億", "0 ~ +20億", "≥ +20億（偏多）"]
 
 
+def _open_day(d) -> bool:
+    try:
+        import freshness
+        return freshness.is_trading_day(d)
+    except Exception:
+        return d.weekday() < 5
+
+
 def _corr(xs, ys):
     n = len(xs)
     if n < 5: return None
@@ -78,7 +86,7 @@ def compute(want_days=100):
     d = datetime.now(timezone.utc) + timedelta(hours=8)
     tried = 0
     while len([k for k, v in hist.items() if v is not None]) < want_days and tried < want_days * 2:
-        if d.weekday() < 5:
+        if _open_day(d):                          # 12/27：官方休市日不問
             iso = d.strftime("%Y-%m-%d")
             if iso not in hist:
                 tried += 1

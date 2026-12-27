@@ -52,10 +52,21 @@ def test_snapshot_structure(monkeypatch):
     # 全部資料源失敗 → 各維度標暫無、仍回 ok 結構
     import data_fetcher
     monkeypatch.setattr(data_fetcher, "fetch_market_regime", lambda: {"available": False})
-    monkeypatch.setattr(data_fetcher, "_twse_index_daily_closes", lambda months=3: [])
+    monkeypatch.setattr(data_fetcher, "_twse_index_daily_points", lambda months=3: [])
     monkeypatch.setattr(data_fetcher, "twse_market_stats", lambda months=2: {})
     snap = R.regime_snapshot()
     assert snap["ok"] is True
     for k in ("trend", "volatility", "liquidity", "breadth"):
         assert snap["components"][k]["state"] == "unknown"
     assert snap["composite"] == "市場狀態資料暫無"
+    assert snap["components"]["volatility"]["asof"] is None
+
+
+def test_volatility_reports_its_data_date(monkeypatch):
+    import data_fetcher
+    monkeypatch.setattr(data_fetcher, "fetch_market_regime", lambda: {"available": False})
+    monkeypatch.setattr(data_fetcher, "_twse_index_daily_points",
+                        lambda months=3: [(f"2026-11-{i + 1:02d}", 100 + i % 3) for i in range(25)])
+    monkeypatch.setattr(data_fetcher, "twse_market_stats", lambda months=2: {})
+    v = R.regime_snapshot()["components"]["volatility"]
+    assert v["asof"] == "2026-11-25" and v["annualized_pct"] is not None

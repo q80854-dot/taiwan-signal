@@ -4,7 +4,7 @@
 .r-mini{display:none;align-items:baseline;gap:8px;padding:2px 4px 6px;font-size:14px;line-height:20px;color:var(--ink);white-space:nowrap}
 .r-mini>b:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0}.r-mini i{flex:1}.r-mini span:nth-child(2){color:var(--t3);font-size:12px}
 .r-stick.stuck .r-mini{display:flex}.r-stick.stuck{box-shadow:0 1px 0 var(--line2)}
-.r-stale{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 14px;border-radius:12px;background:var(--s2);font-size:13px;line-height:1.55;color:var(--t2)}
+.r-stale{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 14px;border-radius:var(--rad-inset);background:var(--s2);font-size:13px;line-height:1.55;color:var(--t2)}
 .fail-box .btn{margin-top:12px;min-height:44px}
 .x6-fail .btn{min-height:32px}
 .nw-it{display:flex;gap:14px;width:100%;padding:12px 4px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;font:inherit;color:inherit;cursor:pointer}
@@ -16,40 +16,34 @@
 #news-filter{margin-bottom:6px}
 .k6-px{display:none}
 html[data-theme] #page-watchlist .mw-tab.on small{color:inherit!important;opacity:.7}
-.kl-more{flex:1 1 auto;min-width:0}.kl-more>summary{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:14px;background:var(--s2);font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;list-style:none}
+.kl-more{flex:1 1 auto;min-width:0}.kl-more>summary{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:var(--rad-inset);background:var(--s2);font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;list-style:none}
 .kl-more>summary::-webkit-details-marker{display:none}.kl-more>summary::after{content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
 .kl-more[open]{flex-basis:100%}.kl-more[open]>summary::after{transform:translateY(1px) rotate(-135deg)}
 .kl-more>div{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 /* 今日訊號：價位四格、條件清單預設收合 */
-.s8-plan{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;border-radius:14px;overflow:hidden;background:var(--line)}
+.s8-plan{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;border-radius:var(--rad-inset);overflow:hidden;background:var(--line)}
 .s8-plan>div{background:var(--s2);padding:12px 14px;min-width:0}.s8-plan span{display:block;font-size:12px;line-height:17px;color:var(--t3)}
 .s8-plan b{display:block;margin-top:2px;font:600 16px/22px var(--sans);color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .s8-cd>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--t2);list-style:none}
 .s8-cd>summary::-webkit-details-marker{display:none}.s8-cd>summary::after{content:'';width:7px;height:7px;border:solid var(--t3);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin-left:auto;margin-right:6px}
 .s8-cd[open]>summary::after{transform:rotate(-135deg)}
-/* 總覽順序：會員沒有訊號與持倉卡，加權指數補到第一列，通知收成整列（桌機） */
-@media(min-width:1101px){
-  html:not(.is-owner) #v4o-ix{order:-6}html:not(.is-owner) #v4o-tr-card{order:-5}html:not(.is-owner) #v4o-attn-card{order:-4}
-  html:not(.is-owner) #v4o-nt-card{order:-3;grid-column:span 12}
-}
+/* 總覽順序（12/27）：預設照 HTML；會員的資料狀態放最後一行 */
+html:not(.is-owner) #v4o-attn-card{order:9}
 @media(max-width:640px){
-  /* 手機總覽：先看大盤，再看自選股、市場脈動；站主的訊號與持倉排在今日狀態後面 */
-  html[data-theme]:not(.force-desktop) #v4o-ix{order:-9}
-  html[data-theme]:not(.force-desktop):not(.is-owner) #v4o-wl-card{order:-8}
-  html[data-theme]:not(.force-desktop):not(.is-owner) #v9p{order:-7}html[data-theme]:not(.force-desktop):not(.is-owner) #v4o-tr-card{order:-6}
-  html[data-theme]:not(.force-desktop):not(.is-owner) #v4o-attn-card{order:-5}html[data-theme]:not(.force-desktop):not(.is-owner) #v4o-nt-card{order:-4}
-  html[data-theme]:not(.force-desktop).is-owner #v4o-attn-card{order:-8}html[data-theme]:not(.force-desktop).is-owner #v4o>.own-only{order:-7}
-  html[data-theme]:not(.force-desktop).is-owner #v4o-wl-card{order:-6}html[data-theme]:not(.force-desktop).is-owner #v9p{order:-5}
+  /* 手機總覽：一句話 → 加權 → 三格 → 站主待處理、訊號、持倉 → 自選股 → 誰在動 → 日曆 */
+  html[data-theme]:not(.force-desktop) #v4o-top{order:-9}html[data-theme]:not(.force-desktop) #v4o-tr-card{order:-8}html[data-theme]:not(.force-desktop) #v9p{order:-7}
+  html[data-theme]:not(.force-desktop).is-owner #v4o-attn-card{order:-6}html[data-theme]:not(.force-desktop).is-owner #v4o>.own-only{order:-5}
+  html[data-theme]:not(.force-desktop) #v4o-nt-card{order:-4}html[data-theme]:not(.force-desktop) #v4o-wl-card{order:-3}
   /* 自選股：一列一檔，到價提醒收進展開區 */
-  html:not(.force-desktop) .wl-cards{background:var(--s1);border-radius:16px;box-shadow:var(--card-sh);overflow:hidden}
-  html[data-theme]:not(.force-desktop) .wl-card{margin:0!important;border:0!important;border-bottom:1px solid var(--line)!important;border-radius:0!important;box-shadow:none!important;padding:8px 14px!important;min-height:58px;gap:2px 10px;align-items:center}
+  html:not(.force-desktop) .wl-cards{background:var(--s1);border-radius:var(--rad-card);box-shadow:var(--card-sh);overflow:hidden}
+  html[data-theme]:not(.force-desktop) .wl-card{margin:0!important;border:0!important;border-bottom:1px solid var(--line)!important;border-radius:0!important;box-shadow:none!important;padding:8px 16px!important;min-height:58px;gap:2px 10px;align-items:center}
   html:not(.force-desktop) .wl-card:last-child{border-bottom:0!important}
-  html:not(.force-desktop) .wl-card .nm{font-size:15px;line-height:21px}html:not(.force-desktop) .wl-card .cd{margin-top:0;line-height:18px}
+  html:not(.force-desktop) .wl-card .nm{font-size:16px;line-height:21px}html:not(.force-desktop) .wl-card .cd{margin-top:0;line-height:18px}
   html:not(.force-desktop) .wl-card .tg{margin-top:3px}
   html[data-theme]:not(.force-desktop) body #content .page .wl-card .wlx-nb{min-height:24px!important;min-width:0!important;height:24px!important;padding:0 8px!important}
   html:not(.force-desktop) .wl-card .r{display:grid;gap:2px;justify-items:end}
-  html:not(.force-desktop) .wl-card .cd .vs{margin-left:8px;font-size:11.5px;font-variant-numeric:tabular-nums}
-  html:not(.force-desktop) .wl-card .px{font-size:16.5px;line-height:20px}html:not(.force-desktop) .wl-card .ch{margin-top:0;font-size:12px;line-height:16px;padding:1px 7px}
+  html:not(.force-desktop) .wl-card .cd .vs{margin-left:8px;font-size:12px;font-variant-numeric:tabular-nums}
+  html:not(.force-desktop) .wl-card .px{font-size:16px;line-height:20px}html:not(.force-desktop) .wl-card .ch{margin-top:0;font-size:12px;line-height:16px;padding:1px 7px}
   html:not(.force-desktop) .wl-card .wl-bell{display:none}
   html:not(.force-desktop) .wl-card[aria-expanded=true] .wl-bell{display:block;min-height:44px;margin-top:6px}
   .s8-plan{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -76,7 +70,7 @@ html[data-theme] #page-watchlist .mw-tab.on small{color:inherit!important;opacit
 #ad-weekly{font-size:13px;line-height:1.7;color:var(--t2)}#ad-weekly p{margin:4px 0;max-width:68em}#ad-weekly b{color:var(--t1)}
 #ad-weekly h4{margin:18px 0 2px;font-size:14px;color:var(--t1)}#ad-weekly .wk-n{font-size:12px;color:var(--t3)}
 #ad-weekly .wk-l{list-style:none;margin:12px 0 6px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
-#ad-weekly .wk-c{border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:2px}
+#ad-weekly .wk-c{border:1px solid var(--line);border-radius:var(--rad-inset);padding:14px;display:flex;flex-direction:column;gap:2px}
 #ad-weekly .wk-c>small{font-size:12px;color:var(--t3)}#ad-weekly .wk-c>b{font-size:14px}#ad-weekly .wk-c[data-st]{background:var(--bg2,transparent)}
 #ad-weekly .wk-act{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:8px}#ad-weekly .wk-act .btn{min-height:44px}
 #ad-weekly .wk-ch{margin:4px 0;padding-left:18px}#ad-weekly details{margin-top:8px}#ad-weekly summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px;color:var(--t1)}
@@ -102,7 +96,7 @@ html[data-theme] body #ad-recon .rc-t :is(tbody th,tfoot th,tfoot td){color:var(
 #s8-why input{width:120px;min-height:44px;font-size:16px;padding:0 12px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--t1)}#s8-why .btn{min-height:44px}
 #s8-why ul{list-style:none;margin:8px 0;padding:0}#s8-why li{padding:8px 0;border-bottom:1px solid var(--line)}#s8-why li b{color:var(--t1)}#s8-why li small{display:block;font-size:12px;color:var(--t3)}
 #s8-why details>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px;color:var(--t1)}#s8-why details details{margin-left:14px}#s8-why p{margin:4px 0;max-width:68em}
-.tn-bar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:12px;padding:10px 14px;border:1px solid var(--line2);border-radius:12px;background:var(--s1);color:var(--t2);font-size:13px;line-height:1.6}.tn-bar span{flex:1 1 240px}.tn-bar a{color:var(--t1);padding:12px 0}.tn-bar .btn{min-height:44px}
+.tn-bar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:12px;padding:10px 14px;border:1px solid var(--line2);border-radius:var(--rad-inset);background:var(--s1);color:var(--t2);font-size:13px;line-height:1.6}.tn-bar span{flex:1 1 240px}.tn-bar a{color:var(--t1);padding:12px 0}.tn-bar .btn{min-height:44px}
 /* 12/27 一次貼上多個代號 */
 .wl-sug.bk .wl-chip.on:not(:disabled){color:var(--ink);background:var(--acc-soft,var(--s2));border-style:solid;border-color:var(--acc)}.wl-sug.bk .wl-chip.on:not(:disabled) i{color:var(--acc)}
 .bk-un{font-size:12px;margin:0;padding:0 16px 12px}.bk-ft{padding:0 16px 16px}.bk-ft .btn{width:100%;height:44px}

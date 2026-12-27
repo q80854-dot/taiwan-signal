@@ -272,7 +272,7 @@ def test_security_no_anomaly_but_control_off_is_not_ok(monkeypatch):
 def test_security_unverifiable_controls_show_part_not_ok(monkeypatch):
     c = _sec(monkeypatch, enabled=True, fails=0)
     assert c["state"] == "part" and c["controls_ok"] is False      # 兩步驟驗證與 CI 結果站內無法確認
-    assert "站內無法確認" in c["note"] and ["必要控制", "1／3 項已確認啟用"] in c["facts"]
+    assert "站內無法確認" in c["note"] and ["必要控制", "1／4 項已確認啟用"] in c["facts"]
 
 
 def test_security_anomaly_still_warns_and_unreadable_is_unk(monkeypatch):

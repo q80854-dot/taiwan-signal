@@ -6,7 +6,11 @@ async function _suPost(path,body){const r=await fetch('/api/admin/stepup/'+path,
   if(!r.ok)throw new Error(j.error||'沒有完成，請稍後再試');return j;}
 /* 任何 /api 回 403＋stepup_required：請站主驗證，通過後用同樣的內容重送一次；取消就照原樣回 403（各畫面自己顯示訊息） */
 (function(){const F=window.fetch.bind(window);
-  window.fetch=function(u,o){const g=_sessGen;return F(u,o).then(async r=>{
+  /* 站主做寫入操作時附上時區與螢幕大小：之後要查「是不是本人」時可以比對。會員不送 */
+  const env=()=>{try{return `tz=${Intl.DateTimeFormat().resolvedOptions().timeZone};scr=${screen.width}x${screen.height}x${window.devicePixelRatio||1};touch=${navigator.maxTouchPoints||0}`;}catch(e){return '';}};
+  window.fetch=function(u,o){const g=_sessGen;
+    if(o&&o.method&&o.method!=='GET'&&typeof u==='string'&&u.startsWith('/api/')&&document.documentElement.classList.contains('is-owner')&&!(o.headers instanceof Headers))o=Object.assign({},o,{headers:Object.assign({},o.headers,{'X-TS-Env':env()})});
+    return F(u,o).then(async r=>{
     if(r.status!==403||typeof u!=='string'||!u.startsWith('/api/')||u.startsWith('/api/admin/stepup/'))return r;
     const t=await r.text();let j=null;try{j=JSON.parse(t);}catch(e){}
     const back=x=>new Response(x,{status:403,headers:{'Content-Type':r.headers.get('Content-Type')||'application/json'}});

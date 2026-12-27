@@ -828,7 +828,13 @@ def _val_date(v) -> Optional[str]:
 
 
 def _twse_web_days(n: int = 2) -> List[str]:
-    """要向證交所網站查的日期：今天，再往前 n-1 個平日（YYYYMMDD，台北時間）。"""
+    """要向證交所網站查的日期：最近 n 個交易日（YYYYMMDD，台北時間，新到舊）。
+    ★ 2026-12-27：原本只跳週末，12/25 休市後會去問 12/25 的報表；改用同一份官方休市判斷。"""
+    try:
+        import data_fetcher
+        return data_fetcher.recent_open_days(n, _taipei_now())
+    except Exception as e:
+        logger.warning(f"_twse_web_days: {type(e).__name__}，改用平日")
     d = _taipei_now()
     out = []
     while len(out) < n:

@@ -2224,13 +2224,49 @@ _INST_NONE = {"date": None, "stale": False, "source": None}
 _inst_stale_miss: Dict[str, float] = {}      # cache_k -> 這個時間前不再查資料庫找較早一天（剛查過沒有）
 
 
-def _inst_today_days() -> List[str]:
-    """date_str=None 時要找的日子：台北今天起往前最近 4 個平日（YYYYMMDD，新到舊）。"""
-    days = []; d = datetime.now(timezone.utc) + timedelta(hours=8)
-    while len(days) < 4:
-        if d.weekday() < 5: days.append(d.strftime("%Y%m%d"))
+def _weekdays_back(n: int, now=None) -> List[str]:
+    """台北今天起往前 n 個平日（YYYYMMDD，新到舊；不看國定假日）。"""
+    out, d = [], (now or datetime.now(timezone.utc) + timedelta(hours=8))
+    while len(out) < n:
+        if d.weekday() < 5:
+            out.append(d.strftime("%Y%m%d"))
         d -= timedelta(days=1)
-    return days
+    return out
+
+
+def recent_open_days(n: int, now=None) -> List[str]:
+    """台北今天起往前最近 n 個交易日（YYYYMMDD，新到舊）：跳過週末、官方休市日與已判定的颱風休市日。
+    ★ 2026-12-27（站主截圖）：12/25 行憲紀念日休市，三大法人仍一直向證交所要 12/25 的報表，被當成短時間請求過多
+    而擋下，還發出「三大法人取得失敗」通知；資料庫其實已有最新交易日 12/24。最多往回看 40 個日曆日。"""
+    out = []
+    for ds in _weekdays_back(40, now):
+        if not _inst_is_holiday(ds):
+            out.append(ds)
+            if len(out) >= n:
+                break
+    return out or _weekdays_back(n, now)      # 不會發生（除非休市表壞掉整份都是休市）；退回平日，不回空清單
+
+
+def _open_in_last_weekdays(n: int = 4, now=None) -> List[str]:
+    """最近 n 個平日裡有開市的日子；整段都休市（長假中）時只給最近一個交易日。
+    掃描會用到的查詢走這個：只是不再問休市日，不會比原本找到更早的日子（長假後第一天的選股輸入不因此改變）。"""
+    return [ds for ds in _weekdays_back(n, now) if not _inst_is_holiday(ds)] or recent_open_days(1, now)
+
+
+def _inst_scan_ok(info: Dict, date_str=None) -> bool:
+    """快取裡這份法人資料，掃描與指定日期查詢能不能用：資料庫備援不用；沒指定日期時，資料日要在掃描自己會問的
+    範圍內（12/27 Codex 複查：長假後第一天網頁先查到封關日的資料放進共用快取，掃描會直接拿去加減分）。"""
+    if info.get("source") == "db":
+        return False
+    if date_str:
+        return True
+    d = str(info.get("date") or "")
+    return d >= _weekdays_back(4)[-1] or d == _open_in_last_weekdays(4)[0]
+
+
+def _inst_today_days() -> List[str]:
+    """date_str=None 時要找的日子（網頁）：最近 4 個交易日。"""
+    return recent_open_days(4)
 
 
 def _inst_web_stale(cache_k: str, ref_day: str):
@@ -2259,7 +2295,7 @@ def fetch_institutional_flow_info(date_str=None, wait: Optional[float] = None):
     # 12/06（Codex 抓資料稽核 #8）：兩個來源都失敗時，網頁可暫用資料庫較早一天的資料（標原資料日期與 stale）；
     # 掃描（wait=-1）與指定日期查詢不退回較早的日子，也不用資料庫同日資料，維持原本的日期與資料品質條件（獨立複審 12/06 M1）
     allow_stale = not date_str and wait != -1            # 與 cache_k 同一個判斷（"" 也是 inst_today；Codex 第 4 輪 #3）
-    if (hit := _inst_cache_pair(cache_k)) and hit[0] and (allow_stale or hit[1].get("source") != "db"):
+    if (hit := _inst_cache_pair(cache_k)) and hit[0] and (allow_stale or _inst_scan_ok(hit[1], date_str)):
         return hit                                                     # 掃描與指定日期不用網頁的資料庫同日備援（見 _inst_fetch_locked）
     if time.time() < _inst_fail_until.get(cache_k, 0):                 # 剛失敗過，短時間內不再重打（避免每檔股票各等一次逾時）
         if not allow_stale:
@@ -2422,7 +2458,7 @@ def _inst_web_same_day(cache_k: str):
 
 def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
     """回傳 (資料, {date, stale, source})。"""
-    if (hit := _inst_cache_pair(cache_k)) and hit[0] and (allow_stale or hit[1].get("source") != "db"):
+    if (hit := _inst_cache_pair(cache_k)) and hit[0] and (allow_stale or _inst_scan_ok(hit[1], date_str)):
         return hit
     if time.time() < _inst_fail_until.get(cache_k, 0):
         if allow_stale:
@@ -2431,7 +2467,7 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
         return {}, dict(_INST_NONE)
     t0 = time.time()
     # 今天還沒公布就往前找最近 4 個平日（回測指定日期時不回退）
-    days = _inst_today_days() if not date_str else [date_str]
+    days = [date_str] if date_str else (_inst_today_days() if allow_stale else _open_in_last_weekdays(4))
     result, used, st, src = {}, None, "empty", None
     err_day = None
     for ds in days:
@@ -2881,10 +2917,8 @@ def fetch_margin_change() -> Dict:
         # ★ 2026-10-06：原本用伺服器（UTC）當天日期、且只試一天——融資融券統計通常收盤後才公布，
         # 掃描時（16:30）或白天查詢一律「沒有符合條件的資料」，每 5 分鐘一筆警告，融資急縮扣分等於從未生效。
         # 改成台北日期，從今天起往前找最近 4 個平日，取第一個有資料的日子。
-        days = []; d = datetime.now(timezone.utc) + timedelta(hours=8)
-        while len(days) < 4:
-            if d.weekday() < 5: days.append(d.strftime("%Y%m%d"))
-            d -= timedelta(days=1)
+        # ★ 2026-12-27：這 4 個平日裡的官方休市日不問（問了也沒有資料，只會多打證交所）。
+        days = _open_in_last_weekdays(4)
         data = None; parsed = None; last_reason = "no_trading_day_or_not_published"
         src = "twse_official"
         www_err = None
@@ -2967,7 +3001,7 @@ def backfill_margin_history(days_back: int = 400, progress_cb=None) -> Dict:
     dates = []
     d = today - timedelta(days=1)  # 從昨天開始往回抓，今天盤中的餘額可能還沒定案
     while len(dates) < days_back:
-        if d.weekday() < 5:
+        if d.weekday() < 5 and not _is_tw_market_holiday(d):     # 12/27：休市日沒有資料，不必每次重問
             dates.append(d)
         d -= timedelta(days=1)
     total = len(dates); done = 0; fetched = 0; skipped = 0; failed = 0; diag_logged = 0

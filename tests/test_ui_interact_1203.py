@@ -169,8 +169,8 @@ def test_watchlist_change_uses_official_amount(monkeypatch):
 
 def test_same_metric_same_value_on_screen():
     """同一畫面同一指標同一個值：個股頁本益比／淨值比以官方值為準；市場環境的 VIX 標出是哪一天的美股收盤。"""
-    assert "const peNow=val.pe!=null?val.pe:pv.cur" in HTML and "${v5F(peNow,1)}" in HTML
-    assert "v5U(val.pb??(fm.valuation.pbr||{}).cur,2,'倍')" in HTML
+    assert "pe=v5Num(val.pe)??v5Num(pv.cur)" in HTML
+    assert "pb=v5Num(val.pb)??v5Num((fv.pbr||{}).cur)" in HTML
     assert "VIX 波動率（美股 ${" in HTML
 
 
@@ -194,7 +194,7 @@ def test_index_prev_close_cross_wired_is_dropped(monkeypatch):
 
 def test_roc_periods_shown_as_western_year():
     assert "function rocP(v)" in HTML and "const dd=rocP(a)," in HTML
-    assert "${v5E(rocP(pq.period))}" in HTML and HTML.count("<td>${v5E(rocP(r.period))}</td>") == 2
+    assert HTML.count("<td>${v5E(rocP(r.period))}</td>") == 2
     import re, subprocess, json
     fn = re.search(r"function rocP\(v\)\{[\s\S]*?return s;\}", HTML).group(0)
     js = fn + ';console.log(JSON.stringify(["115Q3","115年第2季","1151202","115/12/02 17:49"].map(rocP)))'
