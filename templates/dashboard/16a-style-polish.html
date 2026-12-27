@@ -91,9 +91,9 @@ html[data-theme] body .o-dh b{font-size:var(--ty-18)}
 @media(max-width:640px){html[data-theme]:not(.force-desktop) body .s8-fs .bx{font-size:var(--ty-13)}}
 html.force-mobile[data-theme] body .s8-fs .bx{font-size:var(--ty-13)}
 /* 財經日曆 */
-html[data-theme] body :is(.c10-tm small,.c10-hi,.c11-n){font-size:var(--ty-11)!important}
+html[data-theme] body :is(.c10-tm small,.c11-n){font-size:var(--ty-11)!important}
 html[data-theme] body :is(.c11-src,.c9-lg,.c9-focus small){font-size:var(--ty-12)!important}
-html[data-theme] body :is(.c9-dh span,.c11-why){font-size:var(--ty-13)!important}
+html[data-theme] body .c9-dh span{font-size:var(--ty-13)!important}
 html[data-theme] body .c10-tt{font-size:var(--ty-14)!important}
 html[data-theme] body .c9-dh b{font-size:var(--ty-18)!important}
 /* 市場環境（#page-market；基本面雷達 #page-radar 由另一批改版，這裡不碰） */
@@ -179,8 +179,6 @@ html[data-theme] body .x6-t.f{color:var(--t2)}
 /* 狀態列右側資料來源：寫死的 #5f6f8c 在深色底只有 3.9 */
 html[data-theme] body .statusbar .sb-r{color:var(--t3)}
 /* 財經日曆「重要」標籤：分類色直接當字色對比 3.9 → 往文字色混一點 */
-html[data-theme] body .c10-hi{color:color-mix(in srgb,var(--cc,var(--acc)) 70%,var(--ink))}
-html[data-theme] body .c10-cd .c7-cd small{color:var(--t2)}
 
 /* ── 8. 骨架畫面：文字行形狀（圓角 6、標題行較粗），淡淡流光、不閃爍；圖表區骨架佔滿圖表高度 ── */
 html[data-theme] body .skel{border-radius:6px!important;height:12px;background:var(--s3)!important}

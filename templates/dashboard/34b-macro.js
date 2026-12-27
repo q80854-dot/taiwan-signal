@@ -124,12 +124,14 @@ function macSay(k,e,cut,rng){if(e.value==null)return e.pending?`${c16Md(e.pendin
   if(k==='us_cpi_yoy'||k==='tw_cpi_yoy')o.push(e.value>2?'高於 2%':e.value<2?'低於 2%':'正好 2%');
   const v=cut.map(p=>p[1]);if(v.length>5||e.freq==='S'&&v.length>1){const lo=Math.min(...v),hi=Math.max(...v),nm=rng?`近 ${rng} 年`:'有資料以來';if(hi>lo)o.push(e.value===hi?`是${nm}最高`:e.value===lo?`是${nm}最低`:`在${nm}高低區間的 ${v5F((e.value-lo)/(hi-lo)*100,0)}% 位置`);}
   return o.length?`${k==='tw_signal'?`${e.light}燈，`:''}${o.join('，')}。`:'';}
-function macOpen(k){let g=document.getElementById('mac-dlg');if(!g){_mac.ret=document.activeElement;const b=document.createElement('div');b.id='mac-back';b.className='kli-back';b.onclick=macClose;
-    g=document.createElement('div');g.id='mac-dlg';g.className='mac-dlg';g.setAttribute('role','dialog');g.setAttribute('aria-modal','true');g.setAttribute('aria-labelledby','mac-h');g.addEventListener('keydown',macKey);document.body.appendChild(b);document.body.appendChild(g);document.body.classList.add('kli-on');}
+/* 面板外殼（日曆共用）：sel＝關閉後焦點要回到哪裡（原按鈕已重畫時用） */
+function macShell(sel){let g=document.getElementById('mac-dlg');_mac.sel=sel;if(!g){_mac.ret=document.activeElement;const b=document.createElement('div');b.id='mac-back';b.className='kli-back';b.onclick=macClose;
+    g=document.createElement('div');g.id='mac-dlg';g.className='mac-dlg';g.setAttribute('role','dialog');g.setAttribute('aria-modal','true');g.setAttribute('aria-labelledby','mac-h');g.addEventListener('keydown',macKey);document.body.appendChild(b);document.body.appendChild(g);document.body.classList.add('kli-on');}return g;}
+function macOpen(k){const g=macShell(`#e6-body [data-k="${k}"]`);
   _mac.key=k;const e=((_mac.d||{}).series||{})[k];_mac.rng=e&&e.freq==='D'?1:5;macPanel();const x=g.querySelector('.kli-x');if(x)x.focus();
   if(!_mac.h[k])x6Get('/api/macro/'+k,600e3).then(h=>{if(h&&h.points)_mac.h[k]=h;else _mac.h[k]={bad:1};if(_mac.key===k)macPanel();if(_mac.h[k].bad)delete _mac.h[k];});}
-function macClose(){['mac-dlg','mac-back'].forEach(i=>{const x=document.getElementById(i);if(x)x.remove();});document.body.classList.remove('kli-on');const k=_mac.key,r=_mac.ret;_mac.key=null;_mac.ret=null;
-  try{(r&&r.isConnected?r:document.querySelector(`#e6-body [data-k="${k}"]`)).focus();}catch(e){}}
+function macClose(){['mac-dlg','mac-back'].forEach(i=>{const x=document.getElementById(i);if(x)x.remove();});document.body.classList.remove('kli-on');const s=_mac.sel,r=_mac.ret;_mac.key=null;_mac.ret=null;
+  try{(r&&r!==document.body&&r.isConnected?r:document.querySelector(s)).focus();}catch(e){}}
 function macKey(e){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();macClose();return;}if(e.key!=='Tab')return;
   const f=[...document.querySelectorAll('#mac-dlg button,#mac-dlg a[href]')].filter(x=>x.offsetParent!==null),a=f[0],z=f[f.length-1];if(!a)return;
   if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus();}else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus();}}
