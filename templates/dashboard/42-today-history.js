@@ -133,13 +133,6 @@ function v4oCal(){
 }
 
 // 類股強弱（等權平均）：/api/market/rankings 的產業平均漲跌，最強 3、最弱 3；不是資金流（12/21 E06 改名）
-function v4oSectors(heat,date){
-  const el=document.getElementById('v4o-sec');if(!el)return;
-  const h=[...(heat||[])].filter(x=>v5Num(x.avg)!=null).sort((a,b)=>b.avg-a.avg);if(!h.length){el.innerHTML='<div class="o-lbl">暫無資料</div>';return;}
-  const hs=h.length>6?[...h.slice(0,3),...h.slice(-3)]:h,mx=Math.max(1e-9,...hs.map(x=>Math.abs(x.avg)));
-  const mt=document.getElementById('v4o-sec-mt');if(mt)mt.textContent=(date?date.slice(5).replace('-','/')+' · ':'')+'成分股等權平均漲跌';
-  el.innerHTML=hs.map(x=>ovRow(secS(x.sector),x.avg,mx,v5SP(x.avg,2),'moSec(this.dataset.s)',`${x.sector} 平均 ${v5SP(x.avg,2)}`,x.sector)).join('');
-}
 
 function renderLatestSignals(sigs){
   // 2026-10-23 v3：改為三欄訊號卡（名稱代號、現價與漲跌、評分、進場／停損／目標、規則試算股數、產生時間）
@@ -402,7 +395,7 @@ async function pollFreshness(render){
     const prev={};(_frLast.items||[]).forEach(i=>prev[i.key]=i.date);
     const changed=d.items.filter(i=>i.date&&i.date!==prev[i.key]);
     if(changed.length){
-      try{fetchState();fetchOverviewDash();}catch(e){}
+      try{fetchState();if(window._curPage==='overview')ovdLoad(1);}catch(e){}
       if(window._curPage==='marketoverview'){try{M6_SRC.forEach(x=>{_x6.t[x[1]]=0;});m6Load();}catch(e){}}
       if(window._curPage==='instrument'){try{const c=(document.getElementById('inst-ticker')||{}).value;if(c&&document.getElementById('inst-result')&&document.getElementById('inst-result').innerHTML)fetchInstrument();}catch(e){}}
       if(typeof toast==='function')toast('已更新最新資料：'+changed.map(i=>i.name+' '+i.date.slice(5)).join('、'));
@@ -440,68 +433,6 @@ async function pollSourceHealth(){
       `<td class="num" style="color:var(--t3)">${lat}</td>`+
       `<td class="num fr-x" style="color:var(--t3)">${_agoTxt(r.last_success_ago)}</td>`+
       `<td class="fr-x" style="color:var(--alert);white-space:normal;font-size:11px">${r.last_err?safe(r.last_err):''}</td></tr>`;}).join('');
-}
-/* 2026-10-08 總覽市場儀表板：排行速覽、籌碼速覽、產業熱度；底部狀態列 */
-const _ovdPct=v=>v==null?'—':(v>0?'+':'')+Number(v).toFixed(2)+'%';
-const _ovdBg=v=>v>0?'background:color-mix(in srgb,var(--up) 12%,transparent);color:var(--up)':v<0?'background:color-mix(in srgb,var(--down) 12%,transparent);color:var(--down)':'color:var(--t3)';
-function _ovdRows(list,valFn){
-  if(!list||!list.length)return '<div class="empty" style="padding:18px">暫無資料</div>';
-  return list.map(r=>`<div class="ovd-row" onclick="goToInstrument('${jsA(escH(r.code))}')"><span class="nm">${safe(r.name)}<small>${safe(r.code)}${r.market==='OTC'?'・櫃':''}${r.backup?'・'+safe(r.backup_src||'Yahoo')+' 備援':''}</small></span><span class="px">${r.close!=null?_fmtN(r.close,2):'—'}</span><span class="ch" style="${_ovdBg(valFn?0:r.change_pct)}">${valFn?valFn(r):_ovdPct(r.change_pct)}</span></div>`).join('');
-}
-async function fetchOverviewDash(){
-  try{
-    const d=await(await fetch('/api/market/rankings',{cache:'no-store'})).json();if(d.error)throw 0;
-    /* 兩市場日期或行情階段不同時不跨市場混排：各取前 3 名（Codex 排行榜審查） */
-    const M=d.markets||{},_sp=!!d.dates_mismatch,all=(k,f)=>_sp?[...((M.TSE||{})[k]||[]).slice().sort(f).slice(0,3),...((M.OTC||{})[k]||[]).slice().sort(f).slice(0,3)]:[...((M.TSE||{})[k]||[]),...((M.OTC||{})[k]||[])].sort(f).slice(0,6);
-    const g=all('gain',(a,b)=>b.change_pct-a.change_pct),l=all('loss',(a,b)=>a.change_pct-b.change_pct),v=all('value',(a,b)=>b.value_yi-a.value_yi);
-    setHtml('ovd-gain',_ovdRows(g));setHtml('ovd-loss',_ovdRows(l));
-    setHtml('ovd-value',_ovdRows(v,r=>`<span style="color:var(--t1)"${r.value_est?' title="盤中估算＝成交價×成交量；收盤後改用官方成交金額"':''}>${r.value_est?'≈':''}${_fmtN(r.value_yi,1)} 億</span>`));
-    setEl('ovd-date',d.date?`${d.date}${d.phase==='intraday'?' 盤中':''}　上市＋上櫃；漲跌幅排除 ETF 與成交量未滿 500 張，成交值含 ETF`:(_sp?`${x6RkLbl(d,'ALL')}　上市、上櫃各前 3 名（行情時間不同，不混排）`:''));
-    const _xo=x6Sec(d),h=_xo.heat,hs=[...h.slice(0,4),...h.slice(-4).reverse()];
-    try{v4oSectors(h,d.date||(_xo.only&&((d.sectors_by_market||{})[_xo.only]||{}).date));}catch(e){}
-    setHtml('ovd-heat',hs.length?`<div class="ovd-heat">${hs.map(x=>`<div class="hr" onclick="goToInstrument('${jsA(escH(x.leader.code))}')" title="領漲：${escH(x.leader.name)}"><span>${safe(x.sector)}</span><b style="color:${_col(x.avg)}">${_ovdPct(x.avg)}</b></div>`).join('')}</div>`:'<div class="empty" style="padding:18px">暫無資料</div>');
-  }catch(e){['ovd-gain','ovd-loss','ovd-value','ovd-heat'].forEach(id=>setHtml(id,'<div class="empty" style="padding:18px">載入失敗，稍後自動重試</div>'));}
-  try{
-    const t=await(await fetch('/api/taifex',{cache:'no-store'})).json();
-    const it=t.items||{},_tx=w=>{const x=it[w]||{};return x.tx_net_oi!=null?x.tx_net_oi:(x.equiv_net_oi!=null?x.equiv_net_oi:null);},f=_tx('外資及陸資'),tr=_tx('投信'),dl=_tx('自營商');
-    const fn=(_state&&_state.market_overview&&_state.market_overview.foreign)||{};const fv=typeof fn.net_buy_twd==='number'?fn.net_buy_twd:null;
-    const cell=(lab,v,u)=>`<div><dt>${lab}</dt><dd style="color:${v==null?'var(--t3)':_col(v)}">${v==null?'—':_sg(v)}<small style="font-size:11px;color:var(--t3);margin-left:3px">${u}</small></dd></div>`;
-    setHtml('ovd-chip',`<dl class="ovd-kv" style="margin:0">${cell('外資期貨淨部位',f,'口')}${cell('投信期貨淨部位',tr,'口')}${cell('自營商期貨淨部位',dl,'口')}
-      <div><dt>Put/Call 未平倉比</dt><dd>${t.pcr?t.pcr.oi_ratio+'<small style="font-size:11px;color:var(--t3);margin-left:3px">%</small>':'—'}</dd></div>
-      <div><dt>前十大交易人淨部位</dt><dd style="color:${t.large?_col(t.large.top10_net):'var(--t3)'}">${t.large?_sg(t.large.top10_net):'—'}<small style="font-size:11px;color:var(--t3);margin-left:3px">口</small></dd></div>
-      <div><dt>外資現貨買賣超</dt><dd style="color:${fv==null?'var(--t3)':_col(fv)}">${fv==null?'—':_sg(fv/1e8,1)}<small style="font-size:11px;color:var(--t3);margin-left:3px">億</small></dd></div></dl>`);
-    setEl('ovd-chip-date',t.date?`期貨 ${t.date}・臺股期貨(TX)`:'');
-  }catch(e){setHtml('ovd-chip','<div class="empty" style="padding:18px">載入失敗，稍後自動重試</div>');}
-  try{loadMarketInstFlow('ovd-inst-flow');}catch(e){}
-  try{loadWorld();}catch(e){}
-  try{loadEcon();}catch(e){}
-}
-// 全球市場看板（指數期貨／全球指數／商品·外匯·債券）——資料來自 /api/world（yfinance，排程預熱）
-var _world={data:null,tab:'futures'};
-async function loadWorld(){
-  try{const r=await fetch('/api/world',{cache:'no-store'});if(!r.ok)return;_world.data=await r.json();worldDraw();}catch(e){}
-}
-function _wcard(it){
-  const c=it.chg,up=c>0,down=c<0,col=(!it.ok||c==null)?'var(--t3)':up?'var(--up)':down?'var(--down)':'var(--t2)';
-  const arrow=(!it.ok||c==null)?'':up?'▲':down?'▼':'';
-  const val=(it.ok&&it.price!=null)?_fmtN(it.price,2):'<span style="color:var(--t3);font-size:13px;font-weight:500">暫無</span>';
-  const chg=(it.ok&&c!=null)?`${arrow} ${it.chg_pt!=null?_sg(it.chg_pt,2):''}（${_sg(c,2)}%）`:'';
-  // LIVE08 資料契約：逐項顯示來源資料日（該標的最後一根日線的交易日），後端沒給就不顯示、不以全板時間冒充
-  const asof=it.asof?`<div class="wc" style="color:var(--t3);font-size:10px" title="此標的資料自身最後交易日（日線，延遲）">資料日 ${escH(_wAd(it.asof))}</div>`:'';
-  return `<div class="wcard"><div class="wn" title="${escH(it.name)}">${escH(it.name)}</div>`
-    +`<div class="wp" style="color:${col}">${val}</div><div class="wc" style="color:${col}">${chg}</div>${asof}</div>`;
-}
-const _wAd=a=>a?String(a).slice(5).replace('-','/'):'';
-const _wgrid=list=>`<div class="wgrid">${(list||[]).map(_wcard).join('')}</div>`;
-function worldDraw(){
-  const el=document.getElementById('world-body');if(!el||!_world.data)return;
-  const d=_world.data;let html='';
-  if(roOnly(d)){el.innerHTML=roNoteHTML('國際行情');return;}   /* 12/26 OWNER-1226-DATA-SCOPE */
-  if(_world.tab==='futures')html=_wgrid(d.futures);
-  else if(_world.tab==='indices')html=_wgrid(d.indices);
-  else html=`<div class="wsub">商品</div>${_wgrid(d.commodities)}<div class="wsub">外匯</div>${_wgrid(d.fx)}<div class="wsub">債券殖利率（%）</div>${_wgrid(d.bonds)}`;
-  el.innerHTML=html||'<div class="empty" style="padding:18px">暫無資料</div>';
-  try{setEl('world-at',d.at?('更新 '+(toTaipeiStr(new Date(d.at*1000).toISOString())||'')):'');}catch(e){}
 }
 // 美國財經日曆（FMP＋FRED，兩者結合）——/api/econ-calendar（排程預熱）。時間為台北時間。
 var _econ={data:null,filter:'key'};
@@ -607,7 +538,7 @@ function toast(msg){
 document.addEventListener('DOMContentLoaded',()=>{
   fetchState();setInterval(()=>{if(!document.hidden)fetchState();},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)fetchState();});  /* 2026-12-03 稽核：背景分頁不再每 30 秒打 /api/state，切回來立刻補一次 */
   pollFreshness();setInterval(()=>{if(!document.hidden)pollFreshness();},60000);
-  fetchOverviewDash();setInterval(()=>{if(!document.hidden&&window._curPage!=='marketoverview')fetchOverviewDash();},120000);
+  loadMe().then(ovStart).catch(()=>{});
   updateStatusBar();setInterval(()=>{if(!document.hidden)updateStatusBar();},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateStatusBar();});  /* 2026-11-29：背景分頁不再每秒更新時鐘 */
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollFreshness();});
   /* 2026-12-03 自選股隱私：回到這個分頁時重新確認身分；若其他分頁已登出或換了帳號，清掉上一位的私人資料並重新載入 */

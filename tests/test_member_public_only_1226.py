@@ -167,7 +167,7 @@ def test_frontend_shows_note_instead_of_gaps():
     assert "roOnly(W)?[]:[['費城半導體'" in mk and "roOnly(W)?v5Card('o-c12','國際市場','',roNoteHTML(" in mk
     assert "roHas(mo,'vix')?[]:[[" in mk and "波動一項的資料僅供站主研究，不計入" in mk
     th = dashboard_part("42-today-history.js")
-    assert "if(roOnly(d)){el.innerHTML=roNoteHTML('國際行情');return;}" in th and "roHas(mo,'vix')?''" in th
+    assert "/api/world" not in th and "roHas(mo,'vix')?''" in th     # 12/28：總覽隱藏區塊的國際行情已移除，不再抓
 
 
 def test_registry_reflects_first_batch():

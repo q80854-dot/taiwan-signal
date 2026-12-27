@@ -422,6 +422,15 @@ function c11Src(fold){const ec=(_x7.c||{}).ec||{},src=ec.sources||{};
 // 這一週超出美國總經資料的時間窗時明講（不是沒有數據公布）
 function c16Out(mon,sun){const w=(((_x7.c||{}).ec)||{}).window;if(!w||!w.from||!w.to||(mon>=w.from&&sun<=w.to))return '';return `<b>美國總經數據目前只提供 ${c16Md(w.from)} – ${c16Md(w.to)}，這週${mon>w.to||sun<w.from?'不在':'部分不在'}範圍內。</b> `;}
 function c7Set(k,v){_x7[k]=v;c7Draw();}
+/* 週表比畫面寬：右緣淡出並寫明右邊還有哪幾天；捲到底就收掉 */
+function c7More(){
+  const b=document.querySelector('#page-calendar .c7-board'),m=document.getElementById('c7-more');if(!b||!m)return;
+  const wide=b.scrollWidth-b.clientWidth>4,R=b.getBoundingClientRect().right,L=wide?[...b.querySelectorAll('.c7-col')].filter(c=>c.getBoundingClientRect().right>R+4).map(c=>(c.querySelector('.c7-h span')||{}).firstChild).map(n=>n?n.textContent.split(' ')[0]:'').filter(Boolean):[];
+  if(wide)b.tabIndex=0;else b.removeAttribute('tabindex');
+  b.classList.toggle('more',L.length>0);m.hidden=!wide;
+  m.textContent=L.length?`往右滑看${L.join('、')} →`:'← 往左滑看前面幾天';
+}
+if(window.addEventListener)window.addEventListener('resize',()=>{if(window._curPage==='calendar')c7More();},{passive:true});
 function c7Draw(){
   const bar=document.getElementById('c7-bar'),ch=document.getElementById('c7-chips'),el=document.getElementById('c7-body');if(!el||!_x7.c)return;
   const all=c7Events().map((e,i)=>{e._i=i;return e;}),t=x7Today(),wd=(new Date(t+'T00:00:00Z').getUTCDay()+6)%7;if(_x7.cw==null)_x7.cw=wd>=5?1:0;   /* 週六、週日先看下一週：本週已經過完 */
@@ -455,7 +464,7 @@ function c7Draw(){
   const rowH=e=>e.cat==='exg'?c7GrpRow(e,e.date<t):c7Row(e,gone),none=`<div class="o-card"><div class="o-cb c7-0">${c7FltOn()?'<b>目前篩選下沒有事件</b><button type="button" class="btn" onclick="c7FltClear()">清除篩選</button>':'<b>這週沒有事件</b>'}</div></div>`;
   if(!inWk.some(f))main=`<section class="c7-week">${c16Out(mon,sun)?`<div class="c11-src c16-out">${c16Out(mon,sun)}</div>`:''}${none}${c11Src(1)}</section>`;
   else if(_x7.cv==='week'){const days=[0,1,2,3,4].map(i=>x7Add(mon,i));
-    main=`<section class="c7-week o-card c7-board" aria-label="${wkL}行事曆"><div class="c7-grid">${days.map(d=>{const ev=inWk.filter(e=>e.date===d&&f(e)),{ad,tm}=dayCol(ev);let nowDone=d!==t;const ho=all.some(e=>e.date===d&&e.cat==='hol'&&e.cc==='TW');return `<div class="c7-col${d===t?' today':''}${ho?' hol':''}"><div class="c7-h${d===t?' today':''}"><span>週${x7Wk(d)}${d===t?' · 今天':''}${ho?' · 休市':''}${ev.length?`<em class="c11-n">${ev.length}</em>`:''}</span><b>${+d.slice(8)}</b></div>${ad.map(anyH).join('')}${tm.map(e=>{let pre='';if(!nowDone&&e.time>hm){nowDone=true;pre=`<div class="c7-now"><span>現在 ${hm}</span><i></i></div>`;}return pre+anyH(e);}).join('')}${!nowDone?`<div class="c7-now"><span>現在 ${hm}</span><i></i></div>`:''}${ev.length?'':'<div class="c7-none">無事件</div>'}</div>`;}).join('')}
+    main=`<p class="c7-more" id="c7-more" hidden></p><section class="c7-week o-card c7-board" onscroll="c7More()" aria-label="${wkL}行事曆"><div class="c7-grid">${days.map(d=>{const ev=inWk.filter(e=>e.date===d&&f(e)),{ad,tm}=dayCol(ev);let nowDone=d!==t;const ho=all.some(e=>e.date===d&&e.cat==='hol'&&e.cc==='TW');return `<div class="c7-col${d===t?' today':''}${ho?' hol':''}"><div class="c7-h${d===t?' today':''}"><span>週${x7Wk(d)}${d===t?' · 今天':''}${ho?' · 休市':''}${ev.length?`<em class="c11-n">${ev.length}</em>`:''}</span><b>${+d.slice(8)}</b></div>${ad.map(anyH).join('')}${tm.map(e=>{let pre='';if(!nowDone&&e.time>hm){nowDone=true;pre=`<div class="c7-now"><span>現在 ${hm}</span><i></i></div>`;}return pre+anyH(e);}).join('')}${!nowDone?`<div class="c7-now"><span>現在 ${hm}</span><i></i></div>`:''}${ev.length?'':'<div class="c7-none">無事件</div>'}</div>`;}).join('')}
       <div class="c7-col"><div class="c7-h wk"><span>週末</span><b style="font-size:15px">${+x7Add(mon,5).slice(8)}–${+sun.slice(8)}</b></div>${c9G(inWk.filter(e=>e.date>=x7Add(mon,5)&&f(e))).map(anyH).join('')||'<div class="c7-none">休市</div>'}</div></div><div class="c11-src">${c16Out(mon,sun)}${c11Src()}</div></section>`;}
   else{const ev=inWk.filter(f),ds=[...new Set(ev.map(e=>e.date))];main=`<section class="c7-week">${c16Out(mon,sun)?`<div class="c11-src c16-out">${c16Out(mon,sun)}</div>`:''}<div class="c7-list">${ds.length?ds.map(d=>{const g=c9G(ev.filter(e=>e.date===d));return `<div class="c9-day"><div class="c9-dh${d===t?' today':''}"><b>${+d.slice(5,7)}/${+d.slice(8)}</b><span>週${x7Wk(d)}${d===t?' · 今天':''}</span><em>${ev.filter(e=>e.date===d).length} 項</em></div><div class="c9-de">${g.map(rowH).join('')}</div></div>`;}).join(''):none}</div>${c11Src(1)}</section>`;}
   // 本週焦點
@@ -490,7 +499,7 @@ function c7Draw(){
   for(let dd=1;dd<=nd;dd++){const ds=`${my}-${String(mm+1).padStart(2,'0')}-${String(dd).padStart(2,'0')}`,ev=all.filter(e=>e.date===ds),cats=[...new Set(ev.filter(e=>e.cat!=='hol').map(e=>e.cat))].slice(0,3),inW=ds>=mon&&ds<=sun,wk=Math.round((new Date(x7Add(ds,-((new Date(ds+'T00:00:00Z').getUTCDay()+6)%7))+'T00:00:00Z')-new Date(tMon+'T00:00:00Z'))/6048e5);
     const ho=ev.some(e=>e.cat==='hol'&&e.cc==='TW');cells.push(`<button type="button" class="${ds===t?'td ':''}${inW?'wk ':''}${[0,6].includes(new Date(ds+'T00:00:00Z').getUTCDay())||ho?'we ':''}${ho?'ho':''}" onclick="c7Set('cw',${wk})" title="${ev.map(e=>v5E(e.t)).join('、')}" aria-label="${mm+1} 月 ${dd} 日${ho?'，台股休市':''}${ev.length?`，${ev.length} 項事件`:''}">${dd}<i>${cats.map(c=>`<em data-c="${c}"></em>`).join('')}</i></button>`);}
   const moC=v5Card('c9-mo',`${my} 年 ${mm+1} 月`,'點日期跳到該週',`<div class="c9-mg">${['一','二','三','四','五','六','日'].map(w=>`<b>${w}</b>`).join('')}${cells.join('')}</div><div class="c9-lg"><span><em data-c="macro"></em>總經</span><span><em data-c="cb"></em>央行</span><span><em data-c="fut"></em>期權結算</span><span><em data-c="ex"></em>除權息</span><span><em data-c="rev"></em>營收</span><span><s>25</s>台股休市</span></div>`);
-  el.innerHTML=main+`<aside class="c7-aside">${cd+moC+[mC,cfC,rC,wC].map(x=>mob?c7Fold(x):x).join('')}</aside>`;
+  el.innerHTML=main+`<aside class="c7-aside">${cd+moC+[mC,cfC,rC,wC].map(x=>mob?c7Fold(x):x).join('')}</aside>`;c7More();
 }
 
 // ===== 2026-10-28 v6：市場總覽／市場環境／排行榜依 Design 定稿（Markets／Market／Rank.dc.html，手機 MMarkets／MMarket／MRank） =====

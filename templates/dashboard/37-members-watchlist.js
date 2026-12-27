@@ -32,12 +32,14 @@ function clearPrivateState(){
   try{_mw.data=null;}catch(e){}try{_cp.s={};_cp.hit=[];_insNav=null;setHtml('gs-dd','');document.getElementById('gs-dd').classList.remove('on');}catch(e){}try{v5DrClear();_lay={st:'',items:[],rev:0,local:false,msg:'',busy:false};}catch(e){}
   try{clearTimeout(MyPrefs._t);MyPrefs._ok=false;MyPrefs._server=null;MyPrefs._dirty=null;f7SvDraw();}catch(e){}
   try{recClear();}catch(e){}
+  try{nvFindClose();closeSide();nvMenusOff();['mnotif-cnt','bell-cnt'].forEach(i=>setEl(i,'0'));nvBell();}catch(e){}
+  try{ovdHeat();}catch(e){}   /* 類股格裡的自選股 */
   try{mkbDraw(null);}catch(e){}   /* 市場列：站主才有的指數不留給下一個登入的人 */
   _wl=[];setEl('wl-count-badge',0);
   try{clearInterval(_wlx.t);Object.assign(_wlx,{row:null,news:null,newsAt:0,code:null});}catch(e){}
   try{_events=[];updateEvBadge();}catch(e){}
   try{_v4o.wl=null;_v4o.wlFull=null;_v4o.wlSt=null;_v4o.loaded=false;}catch(e){}try{_x9.wl=null;}catch(e){}try{_x6.k6=null;_x7.c=null;}catch(e){}
-  ['events-body','ev9-body','news-watch','wlx-p-news','wlx-p-sig','wlx-swn','watchlist-container','v4o-wl','v4o-nt','v4o-sum','wl9-cards'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+  ['events-body','ev9-body','news-watch','wlx-p-news','wlx-p-sig','wlx-swn','watchlist-container','v4o-wl','v4o-nt','v4o-sum','wl9-cards','mnotif-list','acct-menu'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
 }
 const TS_H={'X-TS':'1','Content-Type':'application/json'};
 /* 12/27：伺服器暫時不能確認身分（資料庫不通等）≠ 登出。這一頁確認過的身分記在 _meOk，查不到時沿用它的外觀與畫面，
@@ -47,7 +49,7 @@ function meBack(first){   /* 恢復後自動回來：這一頁從沒確認過身
   if(first){let t=0;try{t=+sessionStorage.getItem('tsMeBack')||0;}catch(e){}
     if(Date.now()-t>60e3){try{sessionStorage.setItem('tsMeBack',String(Date.now()));}catch(e){}setTimeout(()=>location.reload(),Math.random()*2000);}
     return;}
-  [()=>fetchState(),()=>loadEvents(),()=>{if(window._curPage==='watchlist')renderMyWatch();},()=>{if(window._curPage==='overview'){fetchOverviewDash();v4oWatch();}}].forEach(f=>{try{f();}catch(e){}});
+  [()=>fetchState(),()=>loadEvents(),()=>{if(window._curPage==='watchlist')renderMyWatch();},()=>{if(window._curPage==='overview'){ovdLoad(1);v4oWatch();}}].forEach(f=>{try{f();}catch(e){}});
 }
 /* 身分查詢共用同一個進行中的請求：直接開 /#watchlist 時頁面比身分先畫，各處各自 loadMe() 會重複打 /api/me。 */
 var _meInflight=null;
@@ -80,7 +82,7 @@ async function _loadMeImpl(force){
     if(wasErr&&_me.user)meBack(first);}
   const b=document.getElementById('login-btn');
   /* 2026-12-04 設計觀察員 #1／#28：平板寬度按鈕只有 96px，名字被從中間切掉（「試用會」）；名字放獨立 span，平板只留「登出」 */
-  if(b){b.hidden=!_me.login_enabled;b.textContent=_me.user?'登出':_me._err?'確認登入中':'Google 登入';
+  if(b){b.hidden=!_me.login_enabled||!!_me.user;b.textContent=_me.user?'登出':_me._err?'確認登入中':'Google 登入';
     if(_me.user){const nm=document.createElement('span');nm.className='lb-nm';nm.textContent='　'+String(_me.user.name||'').slice(0,8);b.appendChild(nm);}}
   loginWall();applyRoleUI();renderAcct();try{sb9User();if(_me._err&&!_me.user)setEl('sb9-plan','確認登入中');}catch(e){}
   try{MyNotif.start();}catch(e){}   // 會員站內到價通知輪詢
@@ -1090,20 +1092,20 @@ const MyNotif={_t:null,
       this._render(d);}catch(e){}},
   _render(d){const b=document.getElementById('mnotif');if(b)b.hidden=false;
     const n=d.unread||0,c=document.getElementById('mnotif-cnt');if(c){c.textContent=n>99?'99+':String(n);c.hidden=!n;}
-    const m=document.getElementById('mnotif-menu');if(m)m.innerHTML=(d.notes&&d.notes.length)
+    const m=document.getElementById('mnotif-list'),mh=document.getElementById('mnotif-h');if(mh)mh.hidden=false;nvBell();if(m)m.innerHTML=(d.notes&&d.notes.length)
       ?d.notes.map(x=>`<div class="mnotif-item${x.read?'':' unread'}" onclick="MyNotif.click('${escA(x.code||'')}','${x.kind==='events'?'calendar':''}')"><div style="font-weight:600;font-size:13px">${escH(x.title||'')}</div><div class="mut" style="font-size:12px">${escH(x.body||'')}</div><div class="mut" style="font-size:11px">${escH(_fbTime(x.at))}</div></div>`).join('')
       :'<div class="mnotif-empty">還沒有通知</div>';
     const al=this._alerts;if(m&&Array.isArray(al))m.innerHTML+=`<div class="mnotif-set"><div class="mnotif-sh">已設定的提醒（${al.length}）</div>${al.length?al.slice(0,6).map(x=>`<div class="mnotif-item" onclick="MyNotif.click('${escA(x.code||'')}')"><div style="font-size:13px"><b>${escH(x.name||x.code||'')}</b> <span class="mut">${escH(x.code||'')}</span></div><div class="mut" style="font-size:12px">${[x.target!=null?'漲到 '+_fmtN(x.target,2):'',x.stop!=null?'跌到 '+_fmtN(x.stop,2):''].filter(Boolean).join('　')||'—'}</div></div>`).join('')+(al.length>6?`<div class="mnotif-sh" style="text-align:right">還有 ${al.length-6} 個</div>`:''):'<div class="mnotif-empty" style="padding:12px 14px">在自選股任一檔按「到價提醒」設定提醒價</div>'}<button class="mnotif-mg" onclick="MyNotif.manage()">管理到價提醒</button></div>`;},
-  manage(){const m=document.getElementById('mnotif-menu');if(m)m.classList.remove('on');go('watchlist');setTimeout(()=>{try{wlxFeedTab('alert');wlxTab('feed');}catch(e){}},300);},/* 12/05 會員審查：手機預設顯示「清單」，要一併切到「動態」才看得到提醒 */
+  manage(){nvMenusOff();go('watchlist');setTimeout(()=>{try{wlxFeedTab('alert');wlxTab('feed');}catch(e){}},300);},/* 12/05 會員審查：手機預設顯示「清單」，要一併切到「動態」才看得到提醒 */
   async toggle(e){if(e)e.stopPropagation();const m=document.getElementById('mnotif-menu');if(!m)return;
     const open=!m.classList.contains('on');document.querySelectorAll('.acct-menu.on').forEach(x=>x.classList.remove('on'));
-    if(open){m.classList.add('on');await this.refresh(true);this.markRead();}},
+    const b=document.getElementById('nv-bell');if(b)b.setAttribute('aria-expanded',String(open));if(open){closeSide();m.classList.add('on');if(_me&&_me.user){await this.refresh(true);this.markRead();}}},
   async markRead(){try{await fetch('/api/my/notifications/read',{method:'POST',headers:TS_H,body:'{}'});
-    const c=document.getElementById('mnotif-cnt');if(c)c.hidden=true;setTimeout(()=>this.refresh(),500);}catch(e){}},
-  click(code,pg){const m=document.getElementById('mnotif-menu');if(m)m.classList.remove('on');if(code)goToInstrument(code);else if(pg)go(pg);},
+    const c=document.getElementById('mnotif-cnt');if(c)c.hidden=true;nvBell();setTimeout(()=>this.refresh(),500);}catch(e){}},
+  click(code,pg){nvMenusOff();if(code)goToInstrument(code);else if(pg)go(pg);},
   start(){if(!(_me&&_me.user))return;this.refresh();if(this._t)clearInterval(this._t);
     this._t=setInterval(()=>{if(!document.hidden)this.refresh();},60000);}};
-document.addEventListener('click',e=>{if(!e.target.closest('#mnotif')){const m=document.getElementById('mnotif-menu');if(m)m.classList.remove('on');}});
+document.addEventListener('click',e=>{if(!e.target.closest('#mnotif,#acct'))nvMenusOff();});
 
 // 到價提醒設定視窗（從自選股每列／個股頁的 🔔 開啟；只有被明確呼叫時才會打開）
 /* 升降單位：股票六級距；00／02 開頭的 ETF、ETN 未滿 50 元 0.01、以上 0.05。上漲往上取、下跌往下取，換算後一定在目前股價的外側 */

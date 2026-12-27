@@ -115,7 +115,7 @@ const { chromium, devices } = require('playwright');
           .map(e => `${(e.textContent || e.id).trim().slice(0, 10)} ${Math.round(e.getBoundingClientRect().height)}px`);
         const inp = [...pg.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea')]
           .filter(vis).map(e => `${e.id || e.className} ${getComputedStyle(e).fontSize}`).filter(s => parseFloat(s.split(' ').pop()) < 16);
-        const nav = [...document.querySelectorAll('.side .nav')].filter(vis).filter(e => e.getBoundingClientRect().height < 44).length;
+        const nav = [...document.querySelectorAll('.nvt a, .nvt button, .nvb .tab, .nv-sub a')].filter(vis).filter(e => e.getBoundingClientRect().height < 44).length;
         return { coarse: matchMedia('(pointer:coarse)').matches, vw: de.clientWidth, sw: de.scrollWidth, small, inp, nav };
       }, id);
     }

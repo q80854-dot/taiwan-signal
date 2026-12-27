@@ -63,6 +63,6 @@ def test_missing_values_sort_last_and_search():
 
 
 def test_page_is_registered():
-    assert 'id="page-etf"' in dashboard_part("20-body.html") and "go('etf')" in dashboard_part("17-body-pages.html")
+    assert 'id="page-etf"' in dashboard_part("20-body.html") and 'data-go="etf"' in dashboard_part("17-body-pages.html")
     s = dashboard_part("31-search.js")
     assert "['etf','ETF 專區'" in s and "if(id==='etf')" in s and "'etf'" not in s.split("const _OWN_PAGES=")[1].split("];")[0]
