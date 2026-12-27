@@ -70,7 +70,8 @@ python scripts/build_dashboard.py           # --check 只檢查是否一致
 | `templates/dashboard.html` | 由上列分段檔串接產生的**產物**（會員頁、站主「系統工具」頁 `page-diag`）；正式環境與測試讀它 |
 | `scanner.py`、`signal_engine.py`、`risk_manager.py` | 掃描、訊號、風控（Champion，受凍結保護） |
 | `data_fetcher.py`、`realtime.py`、`taifex.py`、`fundamentals.py`、`finmind*.py`、`official_pack.py` | 資料抓取（K 線、MIS 即時報價、期交所、財報、FinMind 與官方補位） |
-| `engine/*.py` | 資料引擎（12/26，階段 2，只記錄、預設關閉）：官方原始檔、版本差異、資料日帳本、應有清單、唯讀盤點、掃描取樣。不寫正式資料表；掃描、訊號、會員頁不可讀它。新增資料集只在 `engine/catalog.py` 加一筆。開關：`DATA_ENGINE_OBSERVE`、`DATA_ENGINE_PROFILE` |
+| `engine/*.py` | 資料引擎（12/26，階段 2，只記錄、預設關閉）：官方原始檔、版本差異、資料日帳本、應有清單、唯讀盤點、掃描取樣。不寫正式資料表；掃描、訊號、會員頁不可讀它。新增資料集只在 `engine/catalog.py` 加一筆。12/27 加內容檢查（`rules.py`、`checks.py`）與官方末棒比對（`bardiff.py`）。開關：`DATA_ENGINE_OBSERVE`、`DATA_ENGINE_PROFILE` |
+| `inst_dealer.py` | 自營商買賣超的唯一算法（股數相減後換張）；顯示處一律呼叫這裡，不自己相減 |
 | `freshness.py`、`health.py`、`data_quality.py` | 資料新鮮度、健檢、品質檢查 |
 | `members.py`、`admin_auth.py`、`protect.py` | 會員、站主登入（失敗鎖定）、存取保護 |
 | `security_rules.py`、`security_selftest.py`、`security_events.py`、`security_weekly.py`、`vuln_watch.py` | 資安自我檢查與學習（12/27，站主）：固定規則與上限（改了要換 `EXPECTED_HASH`、附站主核准）、每日防護檢查、沒登入請求的觀察與平常值（**只觀察，不封鎖**，`SEC_AUTO=off` 可關）、週報、套件弱點比對（OSV.dev，只送套件名與版本）。新的不用登入的端點要同步 `security_rules.PUBLIC_GET` |
