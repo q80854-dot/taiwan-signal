@@ -13,7 +13,7 @@ def _row(f, t, a, name="甲"):
 @pytest.fixture
 def clean():
     days = ("2026-11-11", "2026-12-02", "2026-12-03", "2026-12-24")
-    keys = ("engine_audit", inst_fix.FIX_KEY, inst_fix.RECHECK_KEY, inst_fix.RECHECK_KEY + "_pending")
+    keys = ("engine_audit", inst_fix.FIX_KEY, inst_fix.RECHECK_KEY)
 
     def wipe():
         with store._conn() as c:
@@ -29,7 +29,7 @@ def clean():
 def _audit():
     store.upsert_inst_daily("2026-12-02", {"1216": _row(-2982, -16, -2949), "2330": _row(100, 5, 105), "1303": _row(9, 9, 9)})
     store.upsert_inst_daily("2026-11-11", {"2330": _row(1, 2, 3)})
-    store.set_meta("engine_audit", {"inst": [
+    store.set_meta("engine_audit", {"inst_done": True, "inst": [
         {"date": "2026-12-02", "missing": ["9999"], "extra": [], "changed": [
             {"code": "1216", "db": [-2982, -16, -2949], "official": [-2982, 70, -2863]},
             {"code": "2330", "db": [100, 5, 105], "official": [100, 6, 106]},          # 只差 1 張：不動
@@ -122,6 +122,38 @@ def test_recheck_never_writes_bad_responses(clean, monkeypatch, rows, date, st):
     assert inst_fix.recheck(store, "2026-12-24") == {"day": "2026-12-24", "ok": False}
     assert inst_fix._vals(store.get_inst_day("2026-12-24")["2330"]) == [1, 2, 3]
     assert not store.get_meta(inst_fix.RECHECK_KEY)                                              # 之後還會再試
+
+
+def test_fix_waits_for_complete_audit_and_readable_originals(clean, monkeypatch):
+    _audit()
+    a = store.get_meta("engine_audit")
+    store.set_meta("engine_audit", {"inst": a["inst"]})                                          # 盤點還沒跑完
+    assert inst_fix.apply_audit_fix(store) is None and not store.get_meta(inst_fix.FIX_KEY)
+    store.set_meta("engine_audit", a)
+    monkeypatch.setattr(inst_fix, "_official_gap", lambda d: {"1101": _row(1, 1, 2)})            # 1102 的原始檔讀不到
+    out = inst_fix.apply_audit_fix(store)
+    assert (out["added"], out["unread"]) == (1, 1) and "done" not in store.get_meta(inst_fix.FIX_KEY)
+    monkeypatch.setattr(inst_fix, "_official_gap", lambda d: {"1101": _row(1, 1, 2), "1102": _row(0, 0, 3)})
+    out = inst_fix.apply_audit_fix(store)
+    assert (out["added"], out["unread"]) == (2, 0) and store.get_meta(inst_fix.FIX_KEY)["done"]
+
+
+def test_recheck_keeps_first_originals_when_log_save_fails(clean, monkeypatch):
+    base = {f"{i:04d}": _row(1, 2, 3, "舊名") for i in range(1100, 2200)}
+    store.upsert_inst_daily("2026-12-24", base)
+    _t86(monkeypatch, {**base, "1500": _row(1, 60, 61, "新名")})
+    real, n = store.set_meta, {"n": 0}
+
+    def flaky(k, v):
+        n["n"] += k == inst_fix.RECHECK_KEY
+        return False if k == inst_fix.RECHECK_KEY and n["n"] == 2 else real(k, v)                # 資料寫成功，但「已核對」沒存成功
+    monkeypatch.setattr(store, "set_meta", flaky)
+    inst_fix.recheck(store, "2026-12-24")
+    assert store.get_meta(inst_fix.RECHECK_KEY)["2026-12-24"]["done"] is False
+    inst_fix.recheck(store, "2026-12-24")
+    log = store.get_meta(inst_fix.RECHECK_KEY)["2026-12-24"]
+    assert log["done"] is True and log["changed"] == 1 and log["rows"]["1500"] == [[1, 2, 3], [1, 60, 61]]
+    assert store.get_inst_day("2026-12-24")["1500"]["name"] == "舊名"                             # 只改數字
 
 
 def test_insurer_margins_do_not_score(monkeypatch):
