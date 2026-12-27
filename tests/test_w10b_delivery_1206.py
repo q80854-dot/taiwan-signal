@@ -782,7 +782,9 @@ def _clock(monkeypatch, left0):
     """假時鐘：距推播期限剩 left0 秒；_time.sleep 會讓時間前進（資料庫退避的等待也算進去）。"""
     t = [0.0]
     monkeypatch.setattr(sj, "_report_seconds_left", lambda kind, d=None: left0 - t[0])
-    monkeypatch.setattr(sj._time, "sleep", lambda s: t.__setitem__(0, t[0] + s))
+    # time.sleep 是整個程序共用的：只有測試這條執行緒的等待才推進假時鐘，其他背景執行緒照常睡（12/27 平行跑時偶爾不過的原因）
+    me, real = threading.get_ident(), sj._time.sleep
+    monkeypatch.setattr(sj._time, "sleep", lambda s: t.__setitem__(0, t[0] + s) if threading.get_ident() == me else real(s))
     return t
 
 
