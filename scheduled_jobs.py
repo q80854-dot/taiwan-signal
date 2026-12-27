@@ -2850,6 +2850,14 @@ def job_etf_official(only: str = "", boot: bool = False):
     except Exception as e:
         logger.warning(f"job_etf_official: {type(e).__name__}: {e}")
         _job_failed_repeat("job_etf_official", e, within=3 * 86400)
+    if only or boot:
+        return
+    try:                                       # 晚上那一輪的最後：當天類股指數還沒存到就請 index_contrib 更新一次；抓取失敗只記日誌
+        import sector_index
+        sector_index.ensure_today(datetime.now(TZ_TAIPEI))
+    except Exception as e:
+        logger.warning(f"類股指數補抓檢查：{type(e).__name__}: {str(e)[:120]}")
+        _job_failed_repeat("sector_index_check", e, within=3 * 86400)
 
 
 def job_market_overview_warm():
