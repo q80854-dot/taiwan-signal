@@ -17,7 +17,7 @@ def _clean(monkeypatch):
     monkeypatch.setattr(LW, "_send_async", lambda to, subj, body, who, now: sent.append((to, subj, body, who)))
     monkeypatch.setattr(LW, "mail_ready", lambda: True)
     monkeypatch.setattr(LW, "_owner_email", lambda: "owner@example.com")
-    monkeypatch.setattr(LW, "_telegram", lambda ev: sent.append(("telegram", ev["level"], "", "")))
+    monkeypatch.setattr(LW, "_telegram", lambda ev, link="": sent.append(("telegram", ev["level"], "", "")))
     yield sent
 
 

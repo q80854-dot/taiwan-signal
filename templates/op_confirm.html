@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>確認是不是你本人</title>
+<style>
+:root{--bg:#f3f5f9;--card:#fff;--ink:#16243a;--mut:#52617a;--line:#d8dfea;--pri:#1d4f9e;--bad:#b3261e;--ok:#1c6b45;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1626;--card:#17223a;--ink:#e8eef8;--mut:#a9b7cf;--line:#2c3b58;--pri:#2f66bd;--bad:#c93a31;--ok:#7fd0a8;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 system-ui,-apple-system,"PingFang TC","Noto Sans TC",sans-serif;padding:24px 16px calc(24px + env(safe-area-inset-bottom))}
+main{max-width:520px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:24px 20px}
+.site{margin:0 0 12px;font-size:14px;color:var(--mut)}
+h1{margin:0 0 16px;font-size:24px;line-height:1.35;text-wrap:balance}
+dl{margin:0 0 20px;display:grid;grid-template-columns:auto 1fr;gap:6px 16px;border-block:1px solid var(--line);padding:14px 0}
+dt{color:var(--mut)}dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+p{margin:0 0 14px}ul,ol{margin:0 0 16px;padding-left:22px}li{margin-bottom:6px}
+form{display:grid;gap:12px;margin-top:20px}
+button{min-height:52px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink);font-family:inherit;font-size:17px;font-weight:600;line-height:1.3;padding:10px 16px;cursor:pointer}
+button.no{background:var(--bad);border-color:var(--bad);color:#fff}
+button:focus-visible{outline:3px solid var(--pri);outline-offset:2px}
+.note{font-size:14px;color:var(--mut);margin:0}
+.done{color:var(--ok);font-weight:600}.fail{color:var(--bad);font-weight:600}
+</style>
+</head>
+<body><main>
+<p class="site">Taiwan Signal 安全確認</p>
+{% if not v %}
+<h1>這個連結無效</h1>
+<p>請從最新的通知信或 Telegram 訊息重新打開，網址要完整。</p>
+{% else %}
+{% if v.state == 'notmine' %}<h1>{{ '演練完成，帳號沒有凍結' if v.kind == 'test' else '站主帳號已凍結' }}</h1>
+{% elif v.state == 'mine' %}<h1>已記錄：是你本人</h1>
+{% elif v.state == 'expired' %}<h1>這個連結已超過 7 天</h1>
+{% else %}<h1>這是你本人做的嗎？</h1>{% endif %}
+<dl><dt>操作</dt><dd>{{ v.label }}</dd><dt>時間</dt><dd>{{ v.at }}</dd><dt>裝置</dt><dd>{{ v.dev_kind }}</dd></dl>
+{% if v.unclear and v.state == 'open' %}<p>伺服器回報出錯，這個操作可能只做到一半。</p>{% endif %}
+{% if v.state == 'notmine' %}
+<ul>{% for n, ok in v.freeze %}<li>{{ n }}：<span class="{{ 'done' if ok else 'fail' }}">{{ '完成' if ok else '失敗，請用下面的步驟手動處理' }}</span></li>{% endfor %}</ul>
+<p>證據正在保存與整理，幾分鐘內會寄到你的信箱和 Telegram。</p>
+{% if v.kind != 'test' %}<p>接下來請你：</p>
+<ol><li>到 Google 帳戶的「安全性」登出所有裝置，更換密碼。</li><li>登入 Render，更換 Render 密碼和 ADMIN_PASSWORD。</li>
+<li>確認安全後，在 Render 新增 OWNER_UNFREEZE，填一個新的字（6 個字以上），再重新登入網站，凍結就會解除。</li></ol>{% endif %}
+<p class="note">掃描、報告、通知和會員使用都不受影響。</p>
+{% elif v.state == 'expired' %}
+<p>如果懷疑帳號被別人使用，請登入網站，到「系統工具」的「資安」按「登出所有後台登入」，並更換 Google 與 Render 的密碼。</p>
+{% else %}
+<form method="post">
+{% if v.state == 'open' %}<button name="ans" value="yes">是我，沒問題</button>{% else %}<p class="note">按錯了，或後來發現不是你，還是可以回報：</p>{% endif %}
+<button class="no" name="ans" value="no">{{ '不是我（演練，不會凍結）' if v.kind == 'test' else '不是我，立刻凍結帳號' }}</button>
+</form>
+{% if v.kind != 'test' %}<p class="note" style="margin-top:14px">按「不是我」會停用站主帳號、登出所有裝置、保存證據並寄給你。解除凍結要到 Render 設定。</p>{% endif %}
+{% endif %}
+{% endif %}
+</main></body>
+</html>

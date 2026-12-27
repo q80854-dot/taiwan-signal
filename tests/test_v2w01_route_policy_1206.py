@@ -132,13 +132,15 @@ def test_policy_table_invariants():
     """不論政策表怎麼更新，這些類別不得放寬。"""
     with open(POLICY, encoding="utf-8") as f:
         want = json.load(f)
+    # 12/27 信裡的本人確認連結：不用登入，但網址要帶伺服器簽章（test_op_confirm_1227 驗證偽造、過期都擋下），且只會收緊、不會放寬權限
+    signed_link = "POST /op/<tok>"
     bad = []
     for k, v in want.items():
         method, path = k.split(" ", 1)
         if path.startswith(("/api/admin", "/api/settings", "/api/learning", "/api/diagnostics", "/api/backtest",
                             "/api/backfill", "/api/audit", "/api/ops")) and v not in ("owner", "closed"):
             bad.append((k, v))
-        if method != "GET" and v == "public" and not path.startswith(("/auth/", "/webhook", "/api/public/")):
+        if method != "GET" and v == "public" and k != signed_link and not path.startswith(("/auth/", "/webhook", "/api/public/")):
             bad.append((k, v))
         if path.startswith("/api/my/") and v not in ("member", "closed"):
             bad.append((k, v))

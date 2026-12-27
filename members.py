@@ -1658,6 +1658,10 @@ def auth_callback():
             record_login("", "", False, "bad_id_token")
             return redirect("/?login=failed")
         sub = str(claims["sub"])
+        import op_confirm
+        if op_confirm.try_unfreeze(sub) == "frozen":        # 12/27：站主回報「不是我」後凍結；只有能改 Render 設定的人能解除
+            record_login(sub, claims.get("email", ""), False, "frozen")
+            return redirect("/?login=frozen")
         _st0 = status_of(sub)
         # Codex 第 4 輪 HIGH：暫時停權期間也不能登入（否則停權中簽發的 cookie 在解除後就直接有效）
         if _st0.get("disabled") or _suspended(_st0):

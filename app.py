@@ -283,7 +283,7 @@ from scheduled_jobs import (  # noqa: F401
     _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, _job_failed_repeat, job_econ_warm, job_market_overview_warm,
-    job_llm_usage_flush, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
+    job_llm_usage_flush, job_op_confirm_sweep, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
     job_refresh_universe_if_stale, job_typhoon_watch, job_freshness_poll, _alert_overdue,
     _other_jobs_running, _drain_jobs,
     job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_member_events, job_collect_inst, _BRIEF_KEY, _brief_hold, _brief_take, job_inst_recheck, job_inst_fix_once, job_refresh_universe,
@@ -398,6 +398,7 @@ def setup_scheduler():
     scheduler.add_job(job_world_warm, "interval", minutes=10, id="world_warm", replace_existing=True, max_instances=1, coalesce=True)
     # ★ 12/05 稽核 F-06：AI 用量暫存（資料庫暫時讀寫失敗時留在記憶體）每 5 分鐘補寫；沒有暫存時不碰資料庫
     scheduler.add_job(job_llm_usage_flush, "interval", minutes=5, id="llm_usage_flush", replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(job_op_confirm_sweep, "interval", minutes=5, id="op_confirm_sweep", replace_existing=True, max_instances=1, coalesce=True)
     # ★ 2026-11-06（載入加速）：大盤總覽每 4 分鐘背景預熱（快取 TTL 300s），避免 /api/state 冷抓卡頓。
     scheduler.add_job(job_market_overview_warm, "interval", minutes=4, id="market_overview_warm", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_market_overview_warm, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=50), id="market_overview_warm_boot", replace_existing=True)
@@ -1252,6 +1253,7 @@ app.after_request(_stale_header)
 app.teardown_request(lambda _exc: _mem_watch.after_request(request.path, _exc))
 app.before_request(admin_auth.guard)
 import members
+import op_confirm  # noqa: F401  12/27 重大操作本人確認、凍結與證據保全
 import stepup  # noqa: F401  12/27 重大操作兩步驟驗證（預設關閉）；路由用 _core.stepup.required
 app.register_blueprint(members.bp)
 # 2026-12-06（Codex 第 9 輪）：啟動時就建好會員表並補 gen 欄位，不留到第一個登入請求才跑 DDL。

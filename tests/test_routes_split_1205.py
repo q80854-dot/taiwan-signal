@@ -45,6 +45,7 @@ ADDED_AFTER_SPLIT = [
     ["/api/trading/lock", ["OPTIONS", "POST"], "api_trading_lock"],
     ["/api/trading/recover", ["OPTIONS", "POST"], "api_trading_recover"],
     # 12/27 重大操作兩步驟驗證
+    ["/op/<tok>", ["GET", "HEAD", "OPTIONS", "POST"], "op_confirm_page"],   # 12/27 重大操作本人確認（信裡的專用連結）
     ["/api/admin/stepup/status", ["GET", "HEAD", "OPTIONS"], "api_admin_stepup_status"],
     ["/api/admin/stepup/verify", ["OPTIONS", "POST"], "api_admin_stepup_verify"],
     ["/api/admin/stepup/enroll/start", ["OPTIONS", "POST"], "api_admin_stepup_enroll_start"],

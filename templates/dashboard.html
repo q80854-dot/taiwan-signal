@@ -5452,6 +5452,7 @@ html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#p
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+<p><b>2026-12-27（重大操作本人確認）</b></p><p>停用或刪除會員、匯出資料、放寬防護、改通知設定、綁定驗證器這類重大操作一做完，系統會馬上寄信並用 Telegram 問你是不是本人；站主帳號的登入通知信也附上同一種連結。按「不是我」，系統會立刻停用站主帳號、登出所有裝置，把相關紀錄存成不能修改的證據，查詢來源網路的公開登記資料，再把壓縮檔寄給你。解除凍結要在 Render 設定 OWNER_UNFREEZE 後重新登入。寄信需要先設定 BACKUP_SMTP_USER 與 BACKUP_SMTP_PASS；另外可用 OWNER_SAFE_EMAIL 加一個備用信箱。「系統工具 → 資安 → 重大操作本人確認」可以寄一封測試信演練。</p>
 <p><b>2026-12-27（異常日 K 明細）</b></p><p>系統工具 → 抓取 → 官方原始資料把關 → 資料庫盤點，新增「看異常日 K 明細」。價格或成交量不合理的逐根列出；落在非交易日的依日期彙總，並標明是和前後交易日相同、沒有成交量，還是數字都不同。只列出來，不修改任何資料，要不要處理由你決定。</p>
           <p><b>2026-12-27（重大操作兩步驟驗證）</b></p>
           <p>「系統工具 → 資安」新增「兩步驟驗證」，預設關閉，照畫面在 Render 設好才會開始。開啟後，放寬防護、動到會員、改通知設定、匯出資料前，要輸入後台密碼加手機驗證器的 6 位數，通過後 10 分鐘內不用再輸入。開啟嚴格防護、登出所有後台登入仍然只要後台密碼。</p>
@@ -5959,6 +5960,11 @@ html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#p
         <section class="sec-box" data-fold0 aria-labelledby="sec-su-h">
           <h3 id="sec-su-h">兩步驟驗證</h3>
           <div id="sec-su"></div>
+        </section>
+        <section class="sec-box" data-fold0 aria-labelledby="sec-cf-h">
+          <h3 id="sec-cf-h">重大操作本人確認</h3>
+          <p class="sec-help">每次做完重大操作，系統會馬上寄信並用 Telegram 問你是不是本人。按「不是我」會立刻凍結站主帳號、登出所有裝置、保存證據並寄給你。</p>
+          <div id="sec-cf"></div>
         </section>
         <section class="sec-box" data-fold0 aria-labelledby="sec-log-h">
           <h3 id="sec-log-h">處置紀錄</h3>
@@ -11974,7 +11980,7 @@ async function _loadMeImpl(force){
   try{termsNews();}catch(e){}
   const q=new URLSearchParams(location.search).get('login');
   if(q){history.replaceState(null,'',location.pathname+location.hash);
-    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',banned:'此帳號已被停用，如有疑問請聯絡站主',consent:'登入前請先確認並勾選同意服務條款與隱私說明'})[q]||'尚未啟用會員登入');
+    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',banned:'此帳號已被停用，如有疑問請聯絡站主',frozen:'這個帳號已凍結。確認安全後，到 Render 設定 OWNER_UNFREEZE 再登入',consent:'登入前請先確認並勾選同意服務條款與隱私說明'})[q]||'尚未啟用會員登入');
     if(q==='consent'&&_me.login_enabled&&!_me.user){try{loginConsent();}catch(e){}}}   /* 12/26：直接開登入網址或條款改版後的舊連結會被送回這裡 */
   return _me;
 }
@@ -15871,7 +15877,7 @@ let _secLast=null,_secBusy=false,_secRetry=0;
 const _SEC_ST={on:'已啟用',off:'未啟用',unverified:'站內無法確認'};
 function _secT(t){if(!t)return '—';const d=new Date(Number(t)*1000);if(isNaN(d))return '—';
   return d.toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});}
-function _secClear(){_secLast=null;['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-opsv','sec-ops','sec-msg','sec-su'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});_suEnr=false;
+function _secClear(){_secLast=null;['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-opsv','sec-ops','sec-msg','sec-su','sec-cf'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});_suEnr=false;
   const v=document.getElementById('sec-verdict');if(v){v.removeAttribute('data-lv');v.innerHTML='';}}
 async function fetchSecurity(manual){
   const v=document.getElementById('sec-verdict');if(!v||_secBusy)return;_secBusy=true;if(manual)_secRetry=0;
@@ -15925,7 +15931,17 @@ function _secRender(d){
   const L=d.log||[];
   document.getElementById('sec-log').innerHTML=L.length?L.map(x=>`<li><time>${escH(_secT(x.at))}</time><span><b>${escH(x.name||x.action||'')}</b>：${escH(x.note||'')}${x.ok===false?'（沒有完成）':''}</span></li>`).join('')
     :'<li class="sec-none">還沒有處置紀錄。</li>';
-  _secOps(d.ops);}
+  _secOps(d.ops);_secCf(d.confirm);}
+// 12/27 重大操作本人確認（op_confirm.panel）：最近通知過的操作與你的回覆
+const _SEC_CF={open:'notice',mine:'normal',notmine:'suspicious'};
+function _secCf(c){const u=document.getElementById('sec-cf');if(!u)return;
+  if(!c){u.innerHTML='<p class="sec-none">確認紀錄暫時讀不到。</p>';return;}
+  const R=c.rows||[];
+  u.innerHTML=(c.mail_ready?'':'<p class="sec-none">還沒設定寄件信箱（Render 的 BACKUP_SMTP_USER／BACKUP_SMTP_PASS），目前只會送 Telegram。</p>')
+    +'<div class="sec-ctl"><button type="button" class="sec-btn" data-sec="confirm_test">寄一封測試確認信</button></div>'
+    +(R.length?'<ul class="sec-llog">'+R.map(x=>`<li><time>${escH(_secT(x.at))}</time><span class="sec-lchip" data-lv="${_SEC_CF[x.state]||'notice'}">${escH(x.state_name||'—')}</span>`
+      +`<span>${escH(x.label||'—')}・${escH(x.dev_kind||'—')}</span><span class="sec-lsub">信：${escH(x.mail)}・Telegram：${x.tg?'已送出':'沒有送出'}</span></li>`).join('')+'</ul>'
+      :'<p class="sec-none">還沒有重大操作。</p>');}
 // 12/27 站主操作紀錄（owner_audit）：每一筆都簽章串接，改動或刪除都驗得出來
 function _secOps(o){
   const v=document.getElementById('sec-opsv'),u=document.getElementById('sec-ops');if(!v||!u)return;

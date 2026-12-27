@@ -178,7 +178,8 @@ NAMES = {"admin_login": "登入後台", "admin_login_fail": "後台密碼輸錯"
          "member_disable": "停用會員", "member_enable": "恢復會員", "member_suspend": "暫停會員", "member_logout": "強制會員登出",
          "member_delete": "永久刪除會員", "feedback_status": "更新問題回報狀態", "webhook_set": "變更通知接收網址",
          "stepup_verify": "兩步驟驗證通過", "stepup_verify_fail": "兩步驟驗證輸錯", "stepup_lock": "兩步驟驗證鎖定",
-         "stepup_recovery": "使用備援碼", "stepup_enroll": "綁定驗證器", "stepup_reset": "重設驗證器"}
+         "stepup_recovery": "使用備援碼", "stepup_enroll": "綁定驗證器", "stepup_reset": "重設驗證器", "op_mine": "回覆「是我」", "op_not_mine": "回報「不是我」",
+         "account_freeze": "凍結站主帳號", "account_unfreeze": "解除凍結", "security_confirm_test": "寄測試確認信"}
 _vc = {"at": 0.0, "r": None}
 
 
