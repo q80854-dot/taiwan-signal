@@ -138,7 +138,7 @@ function v4oSectors(heat,date){
   const h=[...(heat||[])].filter(x=>v5Num(x.avg)!=null).sort((a,b)=>b.avg-a.avg);if(!h.length){el.innerHTML='<div class="o-lbl">暫無資料</div>';return;}
   const hs=h.length>6?[...h.slice(0,3),...h.slice(-3)]:h,mx=Math.max(1e-9,...hs.map(x=>Math.abs(x.avg)));
   const mt=document.getElementById('v4o-sec-mt');if(mt)mt.textContent=(date?date.slice(5).replace('-','/')+' · ':'')+'成分股等權平均漲跌';
-  el.innerHTML=hs.map(x=>ovRow(secS(x.sector),x.avg,mx,v5SP(x.avg,2),`moSec('${jsA(v5E(x.sector))}')`,`${x.sector} 平均 ${v5SP(x.avg,2)}`)).join('');
+  el.innerHTML=hs.map(x=>ovRow(secS(x.sector),x.avg,mx,v5SP(x.avg,2),'moSec(this.dataset.s)',`${x.sector} 平均 ${v5SP(x.avg,2)}`,x.sector)).join('');
 }
 
 function renderLatestSignals(sigs){

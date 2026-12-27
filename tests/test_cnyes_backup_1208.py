@@ -422,8 +422,9 @@ def test_backup_labels_present_in_frontend_and_api():
     assert "${L.src?`（${v5E(L.src)} 備援價）`:''}" in js34
     js31 = open("templates/dashboard/31-search.js", encoding="utf-8").read()
     assert "cnyes:'鉅亨網'" in js31 and "備援價" in js31
-    js36 = open("templates/dashboard/36-market-overview.js", encoding="utf-8").read()
-    assert "其中 ${_nbk} 檔價格來自備援來源" in js36
+    # 12/27：看不到的舊篩選結果移除；新的「條件篩選」逐檔標出價格來自哪個備援來源
+    js34b = open("templates/dashboard/34b-market-overview-sections.js", encoding="utf-8").read()
+    assert "K6F_BK[r.live_source]+' 備援價'" in js34b and "cnyes:'鉅亨'" in js34b
 
 
 def test_breadth_counts_backup_rows(monkeypatch):
@@ -1458,8 +1459,20 @@ def test_round12_overview_marks_index_final_official():
     from tests._appsrc import app_source
     src = app_source()          # 12/20 路由拆到 routes/，改讀 app 全部原始碼
     assert "final_official=realtime.index_final_official(v)" in src and "or not realtime.index_fresh(v)" in src
-    js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
-    assert "x.final_official===false" in js and "（非官方收盤值）" in js
+    _assert_intraday_index_values_only_shown_with_their_time()
+
+
+def _assert_intraday_index_values_only_shown_with_their_time():
+    """12/27：原本顯示盤中指數值的隱藏區塊（live-strip）移除，畫面不再用 /api/intraday/overview 的 indices；
+    還看得到的當日數值（市場總覽分時卡）要寫明是盤中快照、取點時間，以及官方日線公布後改以日線為準。"""
+    from pathlib import Path
+    js = {p.name: p.read_text(encoding="utf-8") for p in Path("templates/dashboard").glob("*.js")}
+    m6 = js["34-radar-market.js"]
+    assert "開高低${done?'收':'與現價'}為今日證交所盤中快照" in m6 and "取點'" in m6 and "官方日線公布後改以日線為準" in m6
+    assert "（非今日）" in m6
+    for n in ("36-market-overview.js", "44-intraday-kline.js", "34-radar-market.js"):
+        assert "d.indices" not in js[n] and "ov.indices" not in js[n], n
+    assert "'<span style=\"color:var(--warn)\">非即時</span>'" in js["44-intraday-kline.js"]
 
 
 # ── Codex 12/08 第 13 輪 ──────────────────────────────────────────
@@ -1496,8 +1509,7 @@ def test_round13_snapshot_merge_keeps_confirmed_close():
     from pathlib import Path
     src = Path("scheduled_jobs.py").read_text(encoding="utf-8")
     assert "if c in _late or c not in _old[\"bars\"]" in src
-    js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
-    assert "（延遲，非即時）" in js
+    _assert_intraday_index_values_only_shown_with_their_time()
 
 
 # ── Codex 第 14 輪 ──
@@ -1574,9 +1586,11 @@ def test_round14_cnyes_index_rejects_request_overlapping_auction(monkeypatch):
 
 
 def test_round14_frontend_renders_each_index_tile():
-    from pathlib import Path
-    js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
-    assert "[['TAIEX','加權指數'],['OTC','櫃買指數']].map" in js
+    # 12/27：加權、櫃買各自一張小卡（市場總覽最上面一列），缺一個只有那張顯示「—」
+    from tests._appsrc import dashboard_part
+    js = dashboard_part("34-radar-market.js")
+    assert "['加權指數','TW',twiiV,twiiChg," in js and "['櫃買指數','TW',(I.tpex||{}).price" in js
+    assert "${v==null?'—':v5F(v,dg)}" in js
 
 
 # ── Claude 審查 12/08（第 14 輪修正後） ──
@@ -1612,6 +1626,4 @@ def test_close_seen_merges_dict_rows_from_backfill():
 
 
 def test_frontend_post_close_stale_index_labelled():
-    from pathlib import Path
-    js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
-    assert "(d.market_open?'（延遲，非即時）':'（非收盤值）')" in js
+    _assert_intraday_index_values_only_shown_with_their_time()

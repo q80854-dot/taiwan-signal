@@ -62,4 +62,5 @@ def test_dashboard_shows_per_item_asof():
                      "templates", "dashboard.html")
     s = open(p, encoding="utf-8").read()
     assert "資料日" in s and "it.asof" in s                        # 首頁 wcard 逐項資料日
-    assert "_wN(x,'日線')" in s and "_wN(x,'24h')" in s            # 總覽 tile note 帶 asof
+    # 12/27：國際行情移到市場總覽——小卡逐格標日期，表格寫共同資料日、不同天的逐列標
+    assert "x.asof?x6Md(x.asof)+' · 延遲':null" in s and "x.asof&&x.asof!==wMode" in s

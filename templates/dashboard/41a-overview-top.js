@@ -91,8 +91,8 @@ function v4oMovers(){
   el.innerHTML=g.length+l.length?[...g,...l].map(r=>ovRow(r.name,icN(r.points),mx,icS(r.points,1)+' 點',`goToInstrument('${jsA(v5E(r.code))}')`,`${r.name} 貢獻 ${icS(r.points,1)} 點`)).join(''):'<div class="o-lbl">這個交易日沒有可列的個股</div>';
 }
 /* 分向條一列：左跌右漲，整列可按 */
-function ovRow(n,v,mx,tx,act,aria){const w=(Math.abs(v||0)/mx*100).toFixed(0)+'%';
-  return `<button type="button" class="ov-r" onclick="${act}" aria-label="${v5E(aria)}"><span>${v5E(n)}</span><span class="l"><i style="width:${v<0?w:0};background:var(--o-cd)"></i></span><span><i style="width:${v>0?w:0};background:var(--o-cu)"></i></span><b class="${v5C(v)}">${v5E(tx)}</b></button>`;}
+function ovRow(n,v,mx,tx,act,aria,key){const w=(Math.abs(v||0)/mx*100).toFixed(0)+'%';
+  return `<button type="button" class="ov-r"${key?` data-s="${v5E(key)}"`:''} onclick="${act}" aria-label="${v5E(aria)}"><span>${v5E(n)}</span><span class="l"><i style="width:${v<0?w:0};background:var(--o-cd)"></i></span><span><i style="width:${v>0?w:0};background:var(--o-cu)"></i></span><b class="${v5C(v)}">${v5E(tx)}</b></button>`;}
 
 /* ---------- 加權指數：K 線模式 ----------
    只開放 1 月、3 月（更長在手機每根不到 2px）。缺月留一段灰底，不把前後兩根接在一起。成交金額只有近兩個月，所以只在 1 月畫量。 */
