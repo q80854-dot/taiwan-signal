@@ -67,6 +67,7 @@ def test_daily_report_sent_even_when_all_ok(monkeypatch):
     monkeypatch.setattr(state_store, "store", mem)
     alerts = []
     monkeypatch.setattr(scheduled_jobs, "_notify_owner", lambda m, l="info": alerts.append((l, m)))
+    monkeypatch.setattr(scheduled_jobs, "_brief_hold", lambda part, text: False)      # 今天沒有盤前彙整（週末、休市）→ 單獨發
     monkeypatch.setattr(health, "run_health", lambda: _h([{"name": "資料庫", "status": "ok", "detail": "ok"}], "ok"))
     mem.box["twse_alt_probe"] = {"ok": True, "at": time.time(), "items": [{"ms": 120}, {"ms": 140}]}
     r = app.job_daily_health_report()

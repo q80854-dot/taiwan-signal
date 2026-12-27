@@ -35,6 +35,7 @@ bp = Blueprint("members", __name__)
 COOKIE = "ts_member"
 OAUTH_COOKIE = "ts_oauth"
 SESSION_TTL = 30 * 24 * 3600
+OWNER_SESSION_TTL = 7 * 24 * 3600      # 2026-12-27 OWNER-1227-OWNER-SESSION（C3）：站主登入有效 7 天，會員照舊 30 天
 OAUTH_TTL = 600
 MAX_GROUPS = 10
 MAX_PER_GROUP = 100
@@ -597,7 +598,6 @@ def mark_notes_read(sub: str, ids=None) -> int:
         return cur.rowcount if cur.rowcount is not None else 0
 
 
-_SRC_ZH = {"mis": "證交所", "fugle": "富果", "cnyes": "鉅亨", "yahoo": "Yahoo"}
 
 
 def _alert_prices(pairs, snap=None, network=True, today=None):
@@ -648,22 +648,22 @@ def check_member_alerts(snap=None, network=True) -> int:
         got = prices.get(r["code"])
         if not got:
             continue
-        price, src, traded_at = got
+        price, _, traded_at = got
         try:
             fired = json.loads(r["fired"]) if r.get("fired") else {}
         except Exception:
             fired = {}
         name = r.get("name") or r["code"]
-        # 2026-12-26 S13：寫出這個價是幾點成交的（冷門股的「現價」可能是很早以前的最後一筆）；來源沒給就照實說
-        basis = (f"現價 {price:g}（{_SRC_ZH.get(src, src)}盤中報價）"
-                 + (f"，成交時間 {traded_at}，" if traded_at else "，來源未提供成交時間，"))
+        # 2026-12-27 OWNER-1227-MEMBER-VIEW（B3）：盤中即時行情只給站主，會員的到價通知不寫現價、也不寫報價來源，只說到了。
+        # 保留 12/26 S13 的精神：冷門股觸發的那一筆可能是很早以前成交的，照實寫成交時間；來源沒給就說沒有。
+        tail = f"觸發的那一筆成交在 {traded_at}。" if traded_at else "來源沒有提供成交時間。"
         hit = None
         if r.get("target") and price >= r["target"] and fired.get("target") != today:
             hit = "target"
-            note = ("price_up", f"🔔 {name}（{r['code']}）到目標價", f"{basis}已達你設定的目標價 {r['target']}。")
+            note = ("price_up", f"🔔 {name}（{r['code']}）到目標價", f"已達你設定的目標價 {r['target']}。{tail}")
         elif r.get("stop") and price <= r["stop"] and fired.get("stop") != today:
             hit = "stop"
-            note = ("price_down", f"⚠️ {name}（{r['code']}）跌破停損價", f"{basis}已跌破你設定的停損價 {r['stop']}。")
+            note = ("price_down", f"⚠️ {name}（{r['code']}）跌破停損價", f"已跌破你設定的停損價 {r['stop']}。{tail}")
         if hit:
             # ★ 2026-12-26 S12：先搶到「今天這個方向」的觸發權才寫通知，兩者同一個交易。熱報價（約每分鐘）與快照
             # （每 5 分鐘）兩條路徑可能同時檢查，原本兩邊都讀到「還沒觸發」就各發一則。條件更新只有一邊會成功；
@@ -843,6 +843,10 @@ def current_member():
     # 再登入會重建會員列、版本從 0 開始，刪除前留下的舊 cookie 會重新有效。cookie 必須帶簽發當下的帳號世代 g，
     # 且要和現在這個帳號的世代完全相同（字串比對，不受時區、秒數精度影響）；沒有 g 的舊格式 cookie 一律作廢、請重新登入。
     if not hmac.compare_digest(str(p.get("g") or ""), _gen(m)):
+        return None
+    # C3：站主的 7 天用簽發時間判斷，不只看 cookie 自己寫的到期日——改規則前簽出的 30 天 cookie 也一起適用
+    # （沒有 iat 的 cookie 是 12/06 以前簽的，當時也沒有 g，上面已經擋掉）
+    if p.get("iat") and is_owner(m) and time.time() - int(p["iat"]) > OWNER_SESSION_TTL:
         return None
     return {k: v for k, v in m.items() if k not in ("created_at", "gen")}
 
@@ -1275,13 +1279,23 @@ _MEMBER_STATUS_TEXT = {
     "⚠️ 謹慎（VIX 資料缺漏，熔斷判斷不完整）": "⚠️ 謹慎（部分市場資料暫缺）",
 }
 
+# 分類建議裡只跟站主自己有關的兩句（單日虧損熔斷、風控資料庫讀不到），見 _member_system_status
+_OWNER_ONLY_ADVICE = {"🔴 單日虧損熔斷中，暫停新訊號", "🔴 風控狀態讀取失敗，暫停判斷"}
+
 
 def _member_system_status(ss: dict) -> dict:
     out = dict(ss)
     if isinstance(out.get("env_status"), str):
         out["env_status"] = _MEMBER_STATUS_TEXT.get(out["env_status"], out["env_status"])
+    # 2026-12-27（B7 時發現）：can_trade 會因「站主自己的單日虧損熔斷」或「風控資料庫讀不到」變成 False，分類建議也會直接寫出來，
+    # 等於把站主的虧損狀態與系統問題給會員看。會員端只用公開的大盤資料重算：同一套門檻，拿掉這兩個原因。
+    sc, stop = out.get("env_score"), bool(out.get("stop_buy"))
+    if "can_trade" in out:
+        out["can_trade"] = (not stop) and isinstance(sc, (int, float)) and sc >= 50
     ca = out.get("category_advice")
     if isinstance(ca, dict):
+        pub = ("⚠️ 大盤資料暫缺，暫不判斷" if sc is None else "🔴 觀望" if stop or sc < 40 else "⚠️ 謹慎" if sc < 70 else "✅ 適合交易")
+        ca = {c: (pub if a in _OWNER_ONLY_ADVICE else a) for c, a in ca.items()}
         out["category_advice"] = {c: (_MEMBER_STATUS_TEXT.get(a, a) if isinstance(a, str) else a) for c, a in ca.items()}
     return out
 
@@ -1662,7 +1676,8 @@ def auth_callback():
         if st.get("disabled") or _suspended(st):
             record_login(sub, claims.get("email", ""), False, "disabled")
             return redirect("/?login=banned")
-        tok = sign({"sub": sub, "exp": int(time.time()) + SESSION_TTL, "iat": int(time.time()),
+        ttl = OWNER_SESSION_TTL if is_owner({"email": claims.get("email", ""), "sub": sub}) else SESSION_TTL
+        tok = sign({"sub": sub, "exp": int(time.time()) + ttl, "iat": int(time.time()),
                     "v": int(st.get("sess_ver") or 0), "g": _gen(m),
                     "j": secrets.token_hex(8)}) if m else None     # 12/24 PR-B：每次登入的 cookie 都不同（單次登出作廢不會誤傷新登入）
     except Exception as e:
@@ -1678,7 +1693,7 @@ def auth_callback():
         logger.warning(f"auth_callback record: {type(e).__name__}")
         return redirect("/?login=failed")
     resp = redirect("/?login=ok")
-    _set_cookie(resp, COOKIE, tok, SESSION_TTL)
+    _set_cookie(resp, COOKIE, tok, ttl)
     resp.delete_cookie(OAUTH_COOKIE, path="/")
     try:   # 12/26 登入偵測：比對這個帳號的常用裝置／網段，新環境或可疑就寄信提醒本人（失敗不影響登入）
         import login_watch

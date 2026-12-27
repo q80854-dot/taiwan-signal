@@ -8,7 +8,9 @@
   另外各抓一次（每 10 分鐘 3 個請求）。
 - 漲跌幅是「最新一根日線相對前一日收盤」，與看板顯示的數字同一個來源（Yahoo Finance）；資料日期太舊、漲跌幅超出
   合理範圍（疑似資料錯誤）一律不發，不猜。
-- 達「公告」門檻：寫入 kind='market' 通知（站主與所有會員的通知中心都看得到），並送站主 Telegram。
+- 2026-12-27 OWNER-1227-MEMBER-VIEW（B6）：全球標的（Yahoo Finance）只通知站主——站內通知用 OWNER_KIND，另送站主 Telegram。
+  會員只收到加權指數的公告，而且用證交所官方收盤價算（member_twii_notice），不用 Yahoo 的盤中數字。
+- 達「公告」門檻：寫站主通知並送站主 Telegram。
   達「緊急」門檻：同上，等級改為 error，Telegram 送不出去時改寄 Email 給站主（telegram_bot.send_alert 既有備援）。
 - 同一標的、同一資料日期、同一方向只發一次；先達公告後又擴大到緊急，會再發一次緊急。
 - 內容只有公開市場數字，不含任何站主持倉、訊號或系統狀態。
@@ -42,6 +44,7 @@ RULES = [
 VIX_RULE = ("vix", "VIX 恐慌指數", "^VIX", (3, 200), 35.0, 45.0)
 MAX_AGE_DAYS = 2          # 資料日期距今超過 2 天（例如長假、來源停更）不發
 META_PREFIX = "mkt_alert:"
+OWNER_KIND = "global"     # 站主專用的通知類別（會員只看得到 kind='market'，見 state_store.PUBLIC_EVENT_SQL）
 
 
 def _today_tpe():
@@ -113,6 +116,48 @@ def evaluate(quotes: Dict[str, Dict]) -> List[Dict]:
     return out
 
 
+def member_twii_notice(series: List, today=None) -> Optional[Dict]:
+    """用證交所官方日線（由舊到新的 (日期, 開, 高, 低, 收)）判斷加權指數要不要發會員公告；不到門檻或資料不是今天的回 None。
+    日線在收盤後才公布，所以這是收盤公告，不是盤中警示。"""
+    try:
+        (d0, *_, c0), (d1, *_, c1) = series[-2], series[-1]
+        c0, c1 = float(c0), float(c1)
+    except (TypeError, ValueError, IndexError):
+        return None
+    if str(d1)[:10] != str(today or _today_tpe()) or c0 <= 0 or c1 <= 0:
+        return None
+    _, name, _, rng, notice, urgent, sane = RULES[0]
+    chg = (c1 / c0 - 1) * 100
+    if not (rng[0] <= c1 <= rng[1]) or abs(chg) > sane or abs(chg) < notice:
+        return None
+    word = "上漲" if chg > 0 else "下跌"
+    return {"level": 2 if abs(chg) >= urgent else 1, "dir": "up" if chg > 0 else "down", "asof": str(d1)[:10],
+            "title": f"{'🚨' if abs(chg) >= urgent else '⚠️'} {name}收盤{word} {abs(chg):.1f}%",
+            "body": f"{str(d1)[:10]} 收盤 {c1:,.2f}，前一交易日 {str(d0)[:10]} 收盤 {c0:,.2f}（證交所官方日線）。"
+                    f"僅供參考，非投資建議。"}
+
+
+def run_member_twii() -> int:
+    """加權指數收盤大漲大跌的會員公告；同一天同方向只發一次。任何錯誤都不往外拋。"""
+    try:
+        now = datetime.now(timezone(timedelta(hours=8)))
+        if now.weekday() >= 5 or now.hour * 60 + now.minute < 13 * 60 + 40:
+            return 0
+        from data_fetcher import twse_index_history
+        from state_store import store
+        a = member_twii_notice(twse_index_history(1) or [])
+        if not a:
+            return 0
+        mk = f"{META_PREFIX}twii_close:{a['asof']}:{a['dir']}"
+        st, _ = store.read_meta(mk)
+        if st != "missing" or not store.set_meta(mk, a["level"]):
+            return 0              # 發過了，或去重紀錄讀寫失敗：不發（寧可漏發，不重複）
+        return 1 if store.add_event("market", a["title"], a["body"]) else 0
+    except Exception as e:
+        logger.warning(f"market_alerts member_twii: {type(e).__name__}: {e}")
+        return 0
+
+
 def run(board: Optional[Dict] = None) -> int:
     """抓價、判斷、去重、發送。回傳本次發出的公告數。任何錯誤都不往外拋（不影響看板預熱）。"""
     try:
@@ -134,7 +179,7 @@ def run(board: Optional[Dict] = None) -> int:
                 continue
             if not store.set_meta(mk, a["level"]):
                 continue          # 去重紀錄寫不進去就不發（寧可漏發，不重複轟炸）
-            store.add_event("market", a["title"], a["body"])
+            store.add_event(OWNER_KIND, a["title"], a["body"])
             try:
                 from telegram_bot import send_alert
                 send_alert(f"{a['title']}\n{a['body']}", "error" if a["level"] == 2 else "warning",

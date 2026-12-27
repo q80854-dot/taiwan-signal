@@ -110,11 +110,6 @@ def resolve_signal_recipients() -> List[Dict]:
         else:
             for c in subs.get("free", []):
                 add(c, "free")
-        if tb.TELEGRAM_PAID_CHANNEL:
-            add(tb.TELEGRAM_PAID_CHANNEL, "paid_channel")
-        else:
-            for c in subs.get("paid", []):
-                add(c, "paid")
     for c in subs.get("admin", []):
         add(c, "admin")
     if tb.TELEGRAM_CHAT_ID:
@@ -513,7 +508,7 @@ def summarize(results: Dict[str, str], recipients: List[Dict]) -> Dict:
     acc = [k for k, s in results.items() if s == "accepted"]
     return {"by_recipient": results, "accepted": len(acc),
             "rejected": sum(s == "rejected" for s in results.values()),
-            # 站主以外（付費頻道等）被拒收的收件人數：站主收到不能掩蓋其他應送對象的終局失敗（Codex 第 5 輪 MEDIUM）
+            # 站主以外（頻道等）被拒收的收件人數：站主收到不能掩蓋其他應送對象的終局失敗（Codex 第 5 輪 MEDIUM）
             "rejected_non_owner": sum(s == "rejected" for k, s in results.items() if k not in owner),
             "unknown": sum(s == "unknown" for s in results.values()),
             "pending": sum(s in ("pending", "retryable", "sending") for s in results.values()),

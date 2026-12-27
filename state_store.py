@@ -2658,7 +2658,8 @@ class StateStore:
     # 自選股衍生的重大訊息／月營收／警示（帶個股代號的 risk）與系統通知（可能含站主追蹤標的或內部錯誤）都只給站主。
     # 2026-12-03 使用者：系統問題、波段訊號與進出場結果都只給站主；會員只收全站性的重大／緊急市場通知
     # （kind='market'，例如大盤急跌急漲、交易制度重大變更）。會員自己的自選股公告走 /api/news/watch（只看自己的）。
-    PUBLIC_EVENT_SQL = "(kind = 'market')"
+    # 2026-12-27 B6：全球標的（Yahoo Finance）改成只通知站主；改版前已存的那些舊公告也不再給會員看（內文都寫了來源）。
+    PUBLIC_EVENT_SQL = "(kind = 'market' AND REPLACE(COALESCE(body,''), 'Yahoo Finance', '') = COALESCE(body,''))"
 
     def get_events(self, limit: int = 60, public_only: bool = False) -> List[Dict]:
         try:
@@ -2712,18 +2713,6 @@ class StateStore:
             return True
         except Exception as e:
             logger.warning(f"watchlist_remove {ticker}: {e}")
-            return False
-
-    def is_paid_subscriber(self, chat_id: str) -> bool:
-        try:
-            chat_id = str(chat_id)
-            with self._conn() as conn:
-                rows = conn.execute(
-                    "SELECT 1 FROM subscribers WHERE chat_id=? AND tier='paid'", (chat_id,)
-                ).fetchall()
-            return bool(rows)
-        except Exception as e:
-            logger.warning(f"is_paid_subscriber {chat_id}: {e}")
             return False
 
 

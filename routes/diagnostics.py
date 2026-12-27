@@ -199,7 +199,6 @@ def diagnostics():
     telegram_status = {
         "telegram_chat_id_set":      bool(_core.TELEGRAM_CHAT_ID),
         "telegram_free_channel_set": bool(_core.TELEGRAM_FREE_CHANNEL),
-        "telegram_paid_channel_set": bool(_core.TELEGRAM_PAID_CHANNEL),
     }
     try:
         from telegram_bot import get_subscriber_counts

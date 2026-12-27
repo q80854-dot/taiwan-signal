@@ -9,7 +9,6 @@ load_dotenv()
 TELEGRAM_BOT_TOKEN    = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID      = os.getenv("TELEGRAM_CHAT_ID", "")
 TELEGRAM_FREE_CHANNEL = os.getenv("TELEGRAM_FREE_CHANNEL", "")
-TELEGRAM_PAID_CHANNEL = os.getenv("TELEGRAM_PAID_CHANNEL", "")
 
 FUBON_API_KEY    = os.getenv("FUBON_API_KEY", "")
 FUBON_API_SECRET = os.getenv("FUBON_API_SECRET", "")
@@ -417,7 +416,6 @@ WATCHLIST_CORE = {
 
 TELEGRAM_CONFIG = {
     "free_signal_fields":  ["symbol","name","direction","score_grade","entry_zone","stop_loss","tp1","reason_brief"],
-    "paid_signal_fields":  ["symbol","name","direction","score","entry_price","stop_loss","tp1","tp2","tp3","suggested_lots","risk_twd","reason_full","inst_signal"],
     "daily_report_time":   "16:45",
     "morning_brief_time":  "08:45",
     "max_signals_per_day": 10,

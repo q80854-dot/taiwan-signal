@@ -18,7 +18,7 @@ warnings.filterwarnings("ignore", message=r"The inplace keyword in DataFrame\.\w
                         module=r"yfinance")
 from flask import Flask, Response, jsonify, request, send_from_directory
 from flask import g as _flask_g
-from config import SYSTEM, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_FREE_CHANNEL, TELEGRAM_PAID_CHANNEL
+from config import SYSTEM, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_FREE_CHANNEL
 
 logging.basicConfig(
     level=getattr(logging, SYSTEM["log_level"], logging.INFO),
