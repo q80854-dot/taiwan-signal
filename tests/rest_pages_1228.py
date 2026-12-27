@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from tests.my_feed_page_1228 import _feed, _it
 from tests.market_pages_1228 import _SCAN
 from tests.market_pages_1228 import _mocks as _market_mocks
 from tests.test_landing_browser import _node
@@ -35,6 +36,12 @@ def _rest_mocks():
         "/api/performance": {"total": 0, "closed": 0, "wins": 0, "losses": 0, "win_rate": 0, "equity_curve": [], "recent_trades": [], "slippage_stats": {}},
         "/api/my/feedback": {"items": [{"id": "a", "status": "done", "status_zh": "已處理", "category_zh": "資料不正確", "at": day + "T10:22:00+08:00", "page": "instrument", "message": "測試回報", "note": "測試回覆"}]},
         "/api/my/alerts": {"alerts": [{"code": "9001", "name": "測試股A", "target": 650, "stop": 560, "fired": {}}]},
+        "/api/me": {"login_enabled": True, "user": {"name": "測試會員甲", "email": "a@example.invalid", "owner": False, "picture": None}},
+        "/api/my/feed": _feed("測試會員甲", "a***@example.invalid", unread=2, today=[
+            _it("a1", "price", "到價提醒", "9001", "測試股A", "漲到 650.00 元", importance=3, unread=True, time="10:24"), _it("a2", "news", "重大訊息", "9002", "測試股B", "公告本公司重大虧損（測試公告）", unread=True, time="16:21"),
+            _it("a3", "revenue", "月營收", "9001", "測試股A", "11 月營收年增 5.0%", importance=1)]),
+        "/api/my/notify": {"prefs": {"move_pct": 5, "am": True, "pm": True, "quiet": True, "quiet_from": "22:00", "quiet_to": "07:00", "push_detail": False}, "kinds": [], "move_choices": [3, 5, 7, 9], "day_cap": 12},
+        "/api/my/push": {"enabled": False},
         "/api/my/notifications": {"unread": 1, "notes": [{"id": 1, "title": "測試股A 漲到 650", "body": "測試", "code": "9001", "read": False, "kind": "", "at": day + "T13:31:00+08:00"}]},
         "/api/my/records": {"items": [{"code": "9001", "rev": 1, "note": "測試筆記", "q": 2000, "p": 560}], "quotes": {"9001": {"name": "測試股A", "price": 612, "quote_date": day}}},
     })
@@ -61,7 +68,7 @@ const { chromium } = require('playwright');
       for (let i = 0; i < 14; i++) await p.keyboard.press('Tab'); out.trap = await p.evaluate(() => document.getElementById('alert-modal').contains(document.activeElement));
       await p.keyboard.press('Escape'); out.back = await p.evaluate(() => [document.getElementById('alert-modal').hidden, document.activeElement.id]);
       await p.evaluate(() => document.getElementById('nv-bell').click()); await p.waitForTimeout(400);
-      out.menu = await p.evaluate(() => { const L = [...document.querySelectorAll('#mnotif-menu .mn-i')]; return { n: L.length, btn: L.every(e => e.tagName === 'BUTTON'), text: document.getElementById('mnotif-menu').innerText }; });
+      out.menu = await p.evaluate(() => { const L = [...document.querySelectorAll('#mnotif-list .mf-m')]; return { n: L.length, btn: L.every(e => e.tagName === 'BUTTON'), text: document.getElementById('mnotif-menu').innerText }; });
       out.clear = await p.evaluate(() => { const a = !!_newsW; clearPrivateState(); return [a, !!_newsW, document.getElementById('news-watch').innerText.includes('測試股A')]; }); }
     if (w === 820) { p.down = /news\/watch/; await p.evaluate(() => { _newsW = null; go('news'); }); await p.waitForTimeout(500);
       out.part = await p.evaluate(() => { const t = document.getElementById('news-watch').innerText; return [t.includes('自選股公告這次沒有讀到'), t.includes('測試股B')]; });
@@ -91,7 +98,7 @@ def test_rest_pages_text_never_overlaps_or_leaves_the_screen(rs):
 def test_rest_pages_open_with_the_point_of_the_day(rs):
     assert "38,040.02" in rs["say"]["report"] and "中性偏多" in rs["say"]["report"]
     assert "自選股 2 則" in rs["say"]["news"] and "風險用語的 1 則" in rs["say"]["news"]          # 民國日期、六位數時間也認得；自選股裡帶風險用語的那則算在兩邊
-    assert "未讀" in rs["say"]["events"] and "上市日行情" in rs["say"]["freshness"]
+    assert "3 件和你的股票有關" in rs["say"]["events"] and "1 件要留意" in rs["say"]["events"] and "上市日行情" in rs["say"]["freshness"]
 
 
 def test_rest_pages_do_not_repeat_requests(rs):
@@ -108,7 +115,7 @@ def test_price_alert_dialog_keeps_focus_and_gives_it_back(rs):
     m = rs["modal"]
     assert m["open"] and m["inside"] and m["v"] == "650" and m["focus"] == "am-target" and m["h"] >= 44, m
     assert rs["trap"] is True and rs["back"] == [True, "nv-bell"]
-    assert rs["menu"]["n"] == 2 and rs["menu"]["btn"] and "漲到 650.00" in rs["menu"]["text"]
+    assert rs["menu"]["n"] == 3 and rs["menu"]["btn"] and "漲到 650.00" in rs["menu"]["text"]
 
 
 def test_switching_account_clears_watchlist_news(rs):
