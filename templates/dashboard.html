@@ -17264,6 +17264,7 @@ async function v4oWatch(){
 }
 function v4oWlView(v){_v4o.wlView=v;document.querySelectorAll('#v4o-wlv .tab').forEach(b=>b.classList.toggle('on',b.dataset.v===v));v4oWlDraw();}
 function v4oWlTag(s){
+  if(s.flags_pending)return ['限制名單讀取中','o-tag alert'];   /* 12/27：名單還沒讀到，不可看起來像沒有限制 */
   if(s.signal)return [`${s.signal.direction==='buy'?'多':'空'}方訊號 · ${s.signal.score??''}`,'o-tag solid-'+(s.signal.direction==='buy'?'up':'dn')];
   const fl=(s.flags||[]).map(f=>typeof f==='string'?f:(f.label||f.name||'')).filter(Boolean);
   if(fl.length)return [fl[0],'o-tag alert'];
