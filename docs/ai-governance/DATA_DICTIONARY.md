@@ -220,3 +220,12 @@
 | `ohlcv`（會員） | Yahoo 沒有日線時不改用 FinMind 備援（只給站主），值為 `null`，畫面照實顯示沒有資料 |
 | `inst.latest_market_date` | 全市場三大法人的最新資料日；比這一檔的最新日新，畫面就標「落後」 |
 | `fin_series.margin` | 上市快照與上櫃快照（`代號@OTC`）擇一、不混用：取最新一個有數字的季度較新的那份，一樣新用現在所屬市場 |
+
+## 新版畫面盤後資料（2026-12-28，`ui_data.py`、`sector_index.py`）
+
+只讀站內存檔與記憶體裡的官方回應，只供畫面顯示；掃描、訊號、評分、風控都不讀。端點：`/api/market/daily`、`/api/timeline/<code>`、
+`/api/my/watchlist?series=1`、`/api/screener?q=…&spark=1`。會員看不到研究級來源（Yahoo 日 K、FinMind），對應欄位為 null 並列在 `limits`。
+
+- meta `tse_sector_index`：上市官方類股指數，`{d: [日期], t: [加權指數收盤], s: {名稱: [收盤]}, last: {date, taiex, items}}`，最多 400 天。
+  權值股貢獻本來就會抓的證交所 MI_INDEX 回應順手存下，不另外連線；沒存到的日子不補。
+- meta `taifex_hist` 每一天多一個 `src`：`taifex`＝期交所、`finmind`＝FinMind 補的；沒有這個欄位＝加記號之前存的，來源不明，不給會員。

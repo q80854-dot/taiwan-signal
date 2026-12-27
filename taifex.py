@@ -724,6 +724,11 @@ def _read(store, key):
     return ("ok", v) if v is not None else ("missing", None)
 
 
+def _fut_src(fut: Dict) -> str:
+    """期貨三大法人這份數字的來源。期交所（OpenAPI、網站 CSV、站主手動匯入）沒有 source 欄；FinMind 補的一律有。"""
+    return fut.get("source") or "taifex"
+
+
 def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
     """把當日外資／投信／自營商大台等效淨未平倉與 P/C 比記進 meta taifex_hist（保留 40 日），回傳日期。
     資料庫讀取或寫入失敗回 None（不把失敗回報成已更新）。"""
@@ -792,7 +797,7 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
                      or ((hist.get(_prev) or {}).get("fetched_at") or 0) < _pfa)):
             _pp = next((p for p in reversed(_prev_all.get("pcr") or []) if (p or {}).get("date") == _prev), None)
             hist[_prev] = {"v": FUT_V, "equiv": {k: v.get("equiv_net_oi") for k, v in _pf0["items"].items()},
-                           "pcr_oi": _pp["oi_ratio"] if _pp else None, "fetched_at": _pfa}
+                           "pcr_oi": _pp["oi_ratio"] if _pp else None, "fetched_at": _pfa, "src": _fut_src(_pf0)}
         # 歷史該日一律取自「資料庫裡該日最權威的那份」：這次寫入的 taifex_last（rec），或較早的結果晚到時沿用的
         # taifex_last（_prev_all）；只有這次是比 taifex_last 舊的另一天，才用這次抓到的資料。
         # 上次寫歷史失敗後，之後不論晚到或只拿到部分法人，都能把該日補成 taifex_last 的版本（Codex 12/08 第 11 輪）
@@ -818,6 +823,9 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
         # 同一天這次少了某個法人：整份保留既有的完整版本，不混用兩個版本（與 taifex_last 一致；Codex 12/08 第 9、10 輪）
         _eq = _oe if (_old_ok and set(_ne) < set(_oe)) else _ne
         hist[d] = {"v": FUT_V, "equiv": _eq, "pcr_oi": _src_pcr["oi_ratio"] if _src_pcr else (_old.get("pcr_oi") if _old_ok else None), "fetched_at": _src_fa}
+        _fsrc = _old.get("src") if _eq is _oe else _fut_src(_af)
+        if _fsrc:                              # 沿用沒有來源記號的舊紀錄時不補記號（來源不明，會員端不顯示）
+            hist[d]["src"] = _fsrc
         for k in [k for k in hist if k > _today]:
             hist.pop(k, None)                  # 先清掉未來日期的歷史（舊版留下的），再套 40 日上限
         for k in sorted(hist)[:-40]:

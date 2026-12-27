@@ -418,7 +418,12 @@ def _fetch_index(kind: str) -> Optional[Dict]:
         r = _get(INDEX_OPENAPI if kind == "openapi" else INDEX_REPORT)
         if r.status_code != 200:
             return None
-        return _index_openapi(r.json()) if kind == "openapi" else _index_report(r.json())
+        if kind != "openapi":
+            return _index_report(r.json())
+        rows = r.json()
+        import sector_index
+        sector_index.record(rows)                       # 同一份回應裡的類股指數順手存下（不另外連線；失敗不影響這裡）
+        return _index_openapi(rows)
     except Exception as ex:
         logger.warning(f"index_contrib: 加權指數（{kind}）取不到：{type(ex).__name__}")
         return None

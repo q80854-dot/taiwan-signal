@@ -34,6 +34,8 @@ ADDED_AFTER_SPLIT = [
     ["/api/my/drawings", ["OPTIONS", "PUT"], "members.my_drawings_put"],
     ["/api/my/layouts", ["GET", "HEAD", "OPTIONS"], "members.my_layouts_get"],   # 12/26 圖表範本（本人）
     ["/api/my/layouts", ["OPTIONS", "PUT"], "members.my_layouts_put"],
+    ["/api/market/daily", ["GET", "HEAD", "OPTIONS"], "api_market_daily"],   # 12/28 新版總覽盤後資料
+    ["/api/timeline/<code>", ["GET", "HEAD", "OPTIONS"], "api_timeline"],   # 12/28 個股時間軸
     ["/api/etf", ["GET", "HEAD", "OPTIONS"], "api_etf"],   # 12/27 ETF 專區
     ["/api/macro", ["GET", "HEAD", "OPTIONS"], "api_macro"],   # 12/27 官方總經資料
     ["/api/macro/<key>", ["GET", "HEAD", "OPTIONS"], "api_macro_history"],
