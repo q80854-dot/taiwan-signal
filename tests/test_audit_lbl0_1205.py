@@ -72,7 +72,7 @@ def test_backtest_card_labels():
 def test_freshness_copy_matches_schedule():
     src = app_source()
     assert re.search(r'job_freshness_poll, CronTrigger\(hour="14-23", minute="\*/5", day_of_week="mon-fri"', src)
-    assert re.search(r'job_freshness_poll, CronTrigger\(hour="0-13", minute="\*/20", day_of_week="mon-sat"', src)
+    assert re.search(r'job_freshness_poll, CronTrigger\(hour="0-13", minute="\*/20", second=30, day_of_week="mon-sat"', src)
     assert "每 3 分鐘自動檢查" not in SRC
     assert "平日 14:00～24:00 每 5 分鐘、0:00～14:00 每 20 分鐘（週六上午也會補查週五深夜才公布的資料，週日不排程）" in SRC
     assert "不是資料算錯" not in SRC and "也可能是抓取暫時失敗" in SRC

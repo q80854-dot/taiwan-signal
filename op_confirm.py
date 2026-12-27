@@ -12,24 +12,24 @@
 - 凍結不影響掃描、報告、通知與會員使用。
 - 來源位址與完整瀏覽器字串加密保存，只留站主帳號自己的操作；沒有被回報的 30 天後清掉。會員的資料不經過這裡。
 - 證據表只能新增（資料庫觸發器擋掉修改與刪除），每份附 SHA-256 與簽章。
-- 追查只查公開登記資料（RDAP），不連線、不掃描對方的設備；只在站主按「不是我」之後才查。
+- 追查只查公開登記資料（op_trace.lookup），不連線、不掃描對方的設備；只在站主按「不是我」之後才查。
+- 當下的線索與站主帳號的使用足跡由 op_trace 記；整理成報告在 op_report。
 任何一步失敗都照實寫進結果，不影響原本的操作。
 """
 import base64
-import csv
 import hashlib
 import hmac
-import io
-import ipaddress
 import json
 import logging
 import os
 import secrets
 import threading
 import time
-import zipfile
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
+
+import op_trace
+from op_trace import rdap  # noqa: F401  （測試在這裡替換）
 
 logger = logging.getLogger(__name__)
 TPE = timezone(timedelta(hours=8))
@@ -191,7 +191,7 @@ def _source() -> Dict:
             "dev": lw._h("dev:" + tok) if lw._DEV_RE.match(tok) else ""}
 
 
-def create(label: str, kind: str = "op", result: str = "ok", sub: str = "", dev: str = "") -> str:
+def create(label: str, kind: str = "op", result: str = "ok", sub: str = "", dev: str = "", sess: str = "") -> str:
     """記一筆待確認，回傳編號；不是站主帳號或寫不進去回空字串。要在請求裡呼叫。"""
     from flask import request
     import members
@@ -201,11 +201,18 @@ def create(label: str, kind: str = "op", result: str = "ok", sub: str = "", dev:
             return ""
         sub = str(m["sub"])
     s, oid = _source(), secrets.token_urlsafe(12)
+    try:                                     # 線索記不全不影響通知與凍結
+        ctx = op_trace.context()
+    except Exception as e:
+        logger.error(f"op_confirm context: {type(e).__name__}")
+        ctx = {}
+    if sess:
+        ctx["登入代碼"] = sess
     with _conn() as c:
         c.execute("INSERT INTO op_confirm (id, at, kind, label, route, result, sub, dev_kind, dev, net, src_enc, state, mail, tg) "
                   "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 'queued', '')",
                   (oid, int(time.time()), kind, str(label)[:60], (request.url_rule.rule if request.url_rule else "")[:80], result,
-                   sub, s["dev_kind"], dev or s["dev"], s["net"], _enc({"ip": s["ip"], "ua": s["ua"]}, oid)))
+                   sub, s["dev_kind"], dev or s["dev"], s["net"], _enc({"ip": s["ip"], "ua": s["ua"], "ctx": ctx}, oid)))
     return oid
 
 
@@ -234,10 +241,10 @@ def confirmed(label: str, resp):
     return resp
 
 
-def login_link(channel: str, sub: str, dev: str) -> str:
+def login_link(channel: str, sub: str, dev: str, resp=None) -> str:
     """站主帳號的登入通知信附上同一種連結；做不出來回空字串（信照寄）。"""
     try:
-        oid = create("登入後台" if channel == "admin" else "用 Google 登入網站", "login", "ok", sub, dev)
+        oid = create("登入後台" if channel == "admin" else "用 Google 登入網站", "login", "ok", sub, dev, op_trace.sess_of(resp))
         if oid:
             _set(oid, mail="login")                      # 連結放進登入通知信，寄送結果記在 login_watch
         return f"{_base()}/op/{token(oid)}" if oid else ""
@@ -439,7 +446,7 @@ def snapshot(oid: str) -> Dict:
         with _conn() as c:
             rows = [dict(x) for x in c.execute("SELECT * FROM op_confirm WHERE sub=? AND at >= ? ORDER BY at", (sub, since)).fetchall()]
         return [{"編號": x["id"], "時間": _tpe(x["at"]), "類型": x["kind"], "操作": x["label"], "路由": x["route"], "結果": x["result"], "裝置": x["dev_kind"],
-                 "裝置代碼": x["dev"], "網段代碼": x["net"], **{k: v for k, v in _dec(x["src_enc"], x["id"]).items() if k in ("ip", "ua")},
+                 "裝置代碼": x["dev"], "網段代碼": x["net"], **{("線索" if k == "ctx" else k): v for k, v in _dec(x["src_enc"], x["id"]).items() if k in ("ip", "ua", "ctx")},
                  "回覆": STATE_NAMES.get(x["state"], x["state"]), "回覆時間": _tpe(x["answered_at"]), "回覆來源": _dec(x["answered_by"], x["id"])} for x in rows]
 
     def logins():
@@ -463,10 +470,27 @@ def snapshot(oid: str) -> Dict:
     def fails():
         import admin_auth
         return admin_auth.fail_summary()
+
+    def trail():
+        return op_trace.trail(sub, since, ((_dec(r["src_enc"], oid).get("ctx") or {}).get("登入代碼") or ""), r["dev"] or "")
+
+    def size():
+        return op_trace.trail_size(sub, since)
+
+    def same_ip():                           # 登入失敗的那幾次可能是別的會員：不列帳號，只列站主自己的或沒有帳號的
+        ip = _dec(r["src_enc"], oid).get("ip") or ""
+        if not ip:
+            return []
+        import members
+        h = hmac.new(members._key(), ip.encode(), hashlib.sha256).hexdigest()[:16]
+        with _store()._conn() as c:
+            return [dict(x) for x in c.execute("SELECT at, reason, ua FROM login_events WHERE ip_hash=? AND ok=0 AND (sub=? OR sub='' OR sub IS NULL) "
+                                               "ORDER BY at DESC LIMIT 200", (h, sub)).fetchall()]
     out = {"說明": "只含站主帳號自己的紀錄；時間都是台北時間", "產生時間": _tpe(time.time()), "被回報的操作": oid, "凍結結果": json.loads(r["steps"] or "[]"),
            "程式版本": _env("RENDER_GIT_COMMIT") or "—"}
     for name, fn in (("重大操作與登入（30 天）", ops), ("登入偵測", logins), ("Google 登入紀錄", google), ("站主操作紀錄", audit),
-                     ("資安處置紀錄", actions), ("後台密碼失敗", fails)):
+                     ("資安處置紀錄", actions), ("後台密碼失敗", fails),
+                     ("使用足跡（30 天）", trail), ("使用足跡完整度", size), ("同一個 IP 的 Google 登入失敗", same_ip)):
         for i in range(3):                   # 證據只存一次，讀不到先多試兩次
             try:
                 out[name] = fn()
@@ -477,125 +501,88 @@ def snapshot(oid: str) -> Dict:
     return out
 
 
-_RDAP_HOSTS = frozenset({"rdap.arin.net", "rdap.db.ripe.net", "rdap.apnic.net", "rdap.lacnic.net", "rdap.afrinic.net"})
-
-
-def rdap(ip: str) -> Dict:
-    """查 IP 的公開登記資料。只連五大網路登記機構，轉址也只在名單內；只送出 IP。"""
-    import requests
-    from urllib.parse import urljoin, urlparse
-    try:
-        a = ipaddress.ip_address(str(ip).strip())
-    except ValueError:
-        return {"結果": "沒有可查的 IP"}
-    if not a.is_global:
-        return {"結果": "內部或保留位址，沒有公開登記資料"}
-    url = f"https://rdap.arin.net/registry/ip/{a}"
-    try:
-        for _ in range(4):
-            u = urlparse(url)
-            if u.scheme != "https" or u.hostname not in _RDAP_HOSTS:
-                return {"結果": "登記機構轉到名單外的網站，沒有跟過去"}
-            r = requests.get(url, timeout=8, allow_redirects=False, headers={"Accept": "application/rdap+json"})
-            if r.status_code not in (301, 302, 303, 307, 308):
-                break
-            url = urljoin(url, r.headers.get("Location", ""))
-        if r.status_code != 200:
-            return {"結果": f"登記機構回應 {r.status_code}，沒有查到"}
-        d = r.json()
-    except Exception as e:
-        return {"結果": f"查詢失敗（{type(e).__name__}）"}
-    orgs, abuse = [], []
-
-    def walk(es, depth=0):
-        for e in es if isinstance(es, list) and depth < 4 else []:
-            if not isinstance(e, dict):
-                continue
-            card = e.get("vcardArray")
-            for it in card[1] if isinstance(card, list) and len(card) > 1 and isinstance(card[1], list) else []:
-                if isinstance(it, list) and len(it) > 3 and isinstance(it[3], str):
-                    if it[0] == "fn" and "registrant" in (e.get("roles") or []):
-                        orgs.append(it[3][:120])
-                    if it[0] == "email" and "abuse" in (e.get("roles") or []):
-                        abuse.append(it[3][:120])
-            walk(e.get("entities"), depth + 1)
-    walk(d.get("entities"))
-    return {"結果": "查到", "網段": f"{d.get('startAddress', '—')} - {d.get('endAddress', '—')}", "網路名稱": str(d.get("name") or "—")[:120],
-            "國家或地區": str(d.get("country") or "—")[:20], "登記單位": sorted(set(orgs)) or ["—"], "濫用回報信箱": sorted(set(abuse)) or ["—"], "資料來源": url}
-
-
-def trace(oid: str) -> Dict:
+def trace(oid: str, raw: Optional[Dict] = None) -> Dict:
+    """把散在各處的紀錄串成一次登入的經過，和平常比對，再查來源的公開資料。原文放進 raw。"""
+    raw = {} if raw is None else raw
     r = _get(oid)
     src = _dec(r["src_enc"], oid)
+    ctx = src.get("ctx") or {}
+    sess, since = ctx.get("登入代碼") or "", int(r["at"]) - 30 * 86400
     with _conn() as c:
-        rows = [dict(x) for x in c.execute("SELECT id, at, label, dev, net FROM op_confirm WHERE sub=? AND id <> ? ORDER BY at", (r["sub"], oid)).fetchall()]
+        rows = [dict(x) for x in c.execute("SELECT * FROM op_confirm WHERE sub=? ORDER BY at", (r["sub"],)).fetchall()]
+    for x in rows:
+        x["src"] = _dec(x["src_enc"], x["id"])
+        x["sess"] = (x["src"].get("ctx") or {}).get("登入代碼") or ""
     try:
         import login_watch as lw
         ev = [e for e in _store().get_meta(lw._META_EVENTS, None) or [] if isinstance(e, dict)]
     except Exception:
         ev = []
+    try:
+        steps = op_trace.trail(r["sub"], since, sess, r["dev"] or "")
+    except Exception as e:
+        logger.error(f"op_confirm trail: {type(e).__name__}")
+        steps = None
+    others = [x for x in rows if x["id"] != oid]
 
     def seen(k):                             # 登入在兩份紀錄都有：差 5 秒內算同一次，也不算這一次
-        t = sorted([int(x["at"]) for x in rows if r[k] and x[k] == r[k]] + [int(e.get("at") or 0) for e in ev if r[k] and e.get(k) == r[k]])
+        t = sorted([int(x["at"]) for x in others if r[k] and x[k] == r[k]] + [int(e.get("at") or 0) for e in ev if r[k] and e.get(k) == r[k]])
         t = [x for i, x in enumerate(t) if abs(x - int(r["at"])) > 5 and (not i or x - t[i - 1] > 5)]
         return {"紀錄中出現次數（不含這一次）": len(t), "最早": _tpe(t[0]) if t else "—", "最近": _tpe(t[-1]) if t else "—"}
-    reg = {"結果": "演練，沒有查詢"} if r["kind"] == "test" else rdap(src.get("ip") or "")
-    if reg["結果"].startswith("查詢失敗"):
-        time.sleep(RETRY_WAIT)
-        reg = rdap(src.get("ip") or "")
+
+    def same(row_sess, dev):                 # 同一次登入；沒有登入代碼的舊紀錄才退回用裝置比
+        return row_sess == sess if sess and row_sess else bool(r["dev"]) and dev == r["dev"]
+    mine = [x for x in rows if x["id"] == oid or same(x["sess"], x["dev"])]
+    walked = [x for x in steps or [] if same(x["登入代碼"], x["裝置代碼"])]
+    base = [x for x in others if x not in mine and x["state"] != "notmine" and since <= int(x["at"]) < int(r["at"])]      # 只和事發以前比
+
+    def cmp(name, now, get):                 # 「以前」＝近 30 天、不是這次登入、也沒有被回報的操作與登入
+        known = [v for v in (get(x) for x in base) if v]
+        n = sum(1 for v in known if v == now)
+        return {"項目": name, "這一次": now or "沒有紀錄", "以前有紀錄": len(known), "以前一樣": n,
+                "判讀": "沒有紀錄可以比" if not now else "以前的紀錄太少，沒辦法比較" if len(known) < 3 else "以前沒有出現過" if not n else "以前也出現過"}
+
+    def hint(k):
+        return lambda x: (x["src"].get("ctx") or {}).get(k)
+
+    def hours(ts):
+        h = datetime.fromtimestamp(int(ts), TPE).hour
+        return ("凌晨 0–6 點", "上午 6–12 點", "下午 12–18 點", "晚上 18–24 點")[h // 6]
+    diff = [cmp("裝置", r["dev"], lambda x: x["dev"]), cmp("網段", r["net"], lambda x: x["net"]), cmp("瀏覽器與系統", r["dev_kind"], lambda x: x["dev_kind"])]
+    diff += [cmp(n, ctx.get(k), hint(k)) for n, k in (("國家（Cloudflare 判斷）", "Cloudflare 判斷的國家"), ("語言", "語言"), ("時區與螢幕", "瀏覽器回報的時區與螢幕"))]
+    diff.append(cmp("時段", hours(r["at"]), lambda x: hours(x["at"])))
+    story = [{"時間": _tpe(x["at"]), "事情": x["label"] + ("（結果不確定）" if x["result"] == "unclear" else "") + ("　← 被回報的操作" if x["id"] == oid else ""),
+              "IP": x["src"].get("ip") or "—", "裝置": x["dev_kind"], "編號": x["id"], "線索": x["src"].get("ctx") or {}} for x in mine]
+    ips = []
+    for ip in [src.get("ip")] + [x["src"].get("ip") for x in reversed(mine)] + [x.get("ip") for x in reversed(walked)]:
+        if ip and ip not in ips:
+            ips.append(ip)
+    test = r["kind"] == "test"
+    found = {ip: {"公開登記資料": {"結果": "演練，沒有查詢"}} for ip in ips} if test else op_trace.lookup(ips, raw, RETRY_WAIT)
+    if not ips:
+        found[""] = {"公開登記資料": {"結果": "沒有可查的 IP"}}
+    first = found[ips[0] if ips else ""]
+    pages: Dict[tuple, List] = {}
+    for x in walked:
+        w = pages.setdefault((x["動作"], x["功能"], x["路由"]), [0, 0, x["開始"], x["最後"]])
+        w[0 if int(x["回應"]) < 400 else 1] += int(x["次數"])
+        w[2], w[3] = min(w[2], x["開始"]), max(w[3], x["最後"])
     return {"查詢時間": _tpe(time.time()), "來源 IP": src.get("ip") or "沒有留下或解不開", "瀏覽器字串": src.get("ua") or "—", "裝置": r["dev_kind"],
-            "同一個裝置": seen("dev"), "同一個網段": seen("net"),
-            "公開登記資料": reg,
+            "當下的線索": ctx or "這筆是舊版留下的，沒有記", "同一個裝置": seen("dev"), "同一個網段": seen("net"),
+            "這次登入的操作": story,
+            "這次登入用過的功能": [{"動作": k[0], "功能": k[1], "路由": k[2], "成功": v[0], "被拒絕或失敗": v[1], "第一次": v[2], "最後一次": v[3]}
+                                  for k, v in sorted(pages.items(), key=lambda kv: (kv[0][0] != "寫入", kv[1][2]))] if steps is not None else "讀取失敗",
+            "和平常比對（近 30 天）": diff, "公開登記資料": first["公開登記資料"], "每個 IP 的來源": found,
             "限制": "登記資料只能看出是哪家網路業者、哪個國家，看不出是誰。對方若用 VPN、代理或公共網路，查到的是那個服務。"
+                  "行動網路常由很多人共用同一個 IP，業者可能還需要連接埠；主機商沒有把連接埠交給我們，所以沒有這項。"
+                  "語言、時區、螢幕和瀏覽器版本由對方的瀏覽器回報，可以造假。"
                   "IP 背後的使用者姓名，只有警方或檢調依法向業者調閱才拿得到；本系統不會連線或入侵對方的設備。"}
-
-
-def _guide(r: Dict, t: Dict) -> str:
-    reg, test = t.get("公開登記資料") or {}, r["kind"] == "test"
-    steps = "\n".join(f"- {n}：{'完成' if ok else '失敗，請照下面第 1 步手動處理'}" for n, ok in json.loads(r["steps"] or "[]"))
-    return (("【演練】這是你自己按的測試，帳號沒有凍結。\n\n" if test else "") +
-            f"被回報的操作：{r['label']}\n時間：{_tpe(r['at'])}（台北時間）\n裝置：{r['dev_kind']}\n\n已經做的處理：\n{steps}\n\n"
-            f"來源追查：\n- IP：{t.get('來源 IP')}\n- 網路業者：{'、'.join(reg.get('登記單位') or ['—'])}（{reg.get('網路名稱', '—')}）\n- 國家或地區：{reg.get('國家或地區', '—')}\n"
-            f"- 濫用回報信箱：{'、'.join(reg.get('濫用回報信箱') or ['—'])}\n- 查詢結果：{reg.get('結果', '—')}\n"
-            f"- 同一個裝置之前出現過 {(t.get('同一個裝置') or {}).get('紀錄中出現次數（不含這一次）', '—')} 次，"
-            f"同一個網段 {(t.get('同一個網段') or {}).get('紀錄中出現次數（不含這一次）', '—')} 次\n- {t.get('限制', '')}\n\n"
-            "接下來請你做（照順序）：\n1. 到 https://myaccount.google.com/security 登出所有裝置、更換 Google 密碼、檢查兩步驟驗證。\n"
-            "2. 登入 Render，更換 Render 密碼，並把 ADMIN_PASSWORD 換成新的。\n3. 確認安全後，在 Render 新增 OWNER_UNFREEZE，填一個新的字（6 個字以上，"
-            "不能和凍結前一樣），存檔後重新用 Google 登入，帳號就解除凍結；成功後刪掉 OWNER_UNFREEZE。\n"
-            "4. 要報案的話，把整個壓縮檔原封不動交給警察局（可指定刑事警察局科技犯罪偵查單位），不要改檔案內容。\n\n"
-            "掃描、報告、通知和會員使用都不受凍結影響。")
 
 
 def pack(oid: str):
     """用已保存的證據組出壓縮檔：(檔名, 內容, 說明文字)。"""
-    r, parts = _get(oid), _parts(oid)
-    snap = json.loads(parts["snapshot"]["body"]) if "snapshot" in parts else {}
-    t = json.loads(parts["trace"]["body"]) if "trace" in parts else {}
-    guide, buf = _guide(r, t), io.StringIO()
-    w = csv.writer(buf)
-    w.writerow(["時間（台北）", "來源", "內容", "裝置", "裝置代碼", "網段代碼", "IP", "回覆"])
-
-    def cell(v):                             # 試算表會把 = + - @ 開頭當公式
-        s = str(v if v is not None else "")
-        return "'" + s if s[:1] in "=+-@\t\r" else s
-    ops, ev = snap.get("重大操作與登入（30 天）"), snap.get("登入偵測")
-    lines = [(x["時間"], "重大操作與登入", x["操作"], x["裝置"], x["裝置代碼"], x["網段代碼"], x.get("ip", ""), x["回覆"]) for x in (ops if isinstance(ops, list) else [])]
-    lines += [(x.get("at"), "登入偵測", f"{x.get('via')} {x.get('level')}", x.get("kind"), x.get("dev"), x.get("net"), "", "") for x in (ev if isinstance(ev, list) else [])]
-    au = snap.get("站主操作紀錄")
-    lines += [(x["at"], "站主操作紀錄", f"{x['action']} {x['result']}", "", "", "", "", "") for x in (au.get("最近 500 筆") or [] if isinstance(au, dict) else [])]
-    w.writerows([[cell(v) for v in x] for x in sorted(lines, key=lambda x: str(x[0]))])
-    files = {"1-說明與下一步.txt": guide.encode("utf-8-sig"), "2-時間軸.csv": buf.getvalue().encode("utf-8-sig")}
-    for i, (k, name) in enumerate((("snapshot", "原始證據"), ("trace", "來源追查")), 3):
-        if k in parts:
-            files[f"{i}-{name}.json"] = parts[k]["body"].encode()
-    files["5-檔案雜湊值.txt"] = ("SHA-256（檔案有沒有被改過，用這個比對）\n" + "\n".join(f"{hashlib.sha256(b).hexdigest()}  {n}" for n, b in files.items())
-                            + "\n\n伺服器簽章（資料庫另存一份，只能新增不能改）\n"
-                            + "\n".join(f"{p['part']}  {p['at']}  {p['sha256']}  {p['mac']}" for p in parts.values())).encode("utf-8-sig")
-    out = io.BytesIO()
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for n, b in files.items():
-            z.writestr(n, b)
-    return f"taiwan-signal-evidence-{datetime.fromtimestamp(int(r['at']), TPE):%Y%m%d-%H%M}.zip", out.getvalue(), guide
+    import op_report
+    return op_report.build(_get(oid), _parts(oid))
 
 
 _PACK_LOCK = threading.Lock()
@@ -612,7 +599,17 @@ def make_pack(oid: str) -> None:
         if "snapshot" not in have:
             _save_part(oid, "snapshot", snapshot(oid))
         if "trace" not in have:
-            _save_part(oid, "trace", trace(oid))
+            raw: Dict = {}
+            try:
+                t = trace(oid, raw)
+            except Exception as e:           # 先重試兩次；還是不行就先把已保存的證據寄出去
+                logger.error(f"op_confirm trace: {type(e).__name__}")
+                if int(r["pack_tries"] or 0) < 2:
+                    raise
+                t = {"查詢時間": _tpe(time.time()), "公開登記資料": {"結果": f"追查失敗（{type(e).__name__}）"}, "限制": "這次沒有完成追查，原始證據已保存，可以另外查詢。"}
+            if raw and "registry" not in have:
+                _save_part(oid, "registry", raw)
+            _save_part(oid, "trace", t)
         name, data, guide = pack(oid)
         title = ("【演練】" if r["kind"] == "test" else "【緊急】") + "Taiwan Signal 證據包：" + r["label"]
         done = set(str(r["pack"] or "").split("+"))        # 送到過的管道不重送
@@ -637,6 +634,11 @@ def sweep(now: Optional[float] = None) -> None:
                                              "AND answered_at + 300 + 300 * pack_tries * pack_tries < ?", (MAX_TRIES, int(now))).fetchall()]
         c.execute("UPDATE op_confirm SET src_enc='', answered_by='' WHERE state <> 'notmine' AND src_enc <> '' AND at < ?", (int(now) - SRC_KEEP,))
         c.execute("DELETE FROM op_confirm WHERE state <> 'notmine' AND at < ?", (int(now) - ROW_KEEP,))
+    for fn in (op_trace.flush, lambda: op_trace.purge(now - SRC_KEEP)):
+        try:
+            fn()
+        except Exception as e:
+            logger.error(f"op_confirm sweep trail: {type(e).__name__}")
     for fn, ids in ((deliver, a), (make_pack, b)):
         for oid in ids:
             try:
