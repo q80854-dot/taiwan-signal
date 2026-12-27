@@ -38,7 +38,7 @@ function clearPrivateState(){
   _wl=[];setEl('wl-count-badge',0);
   try{clearInterval(_wlx.t);Object.assign(_wlx,{row:null,news:null,newsAt:0,code:null});}catch(e){}
   try{_events=[];updateEvBadge();}catch(e){}
-  try{_v4o.wl=null;_v4o.wlFull=null;_v4o.wlSt=null;_v4o.loaded=false;}catch(e){}try{_x9.wl=null;}catch(e){}try{_x6.k6=null;_x7.c=null;}catch(e){}
+  try{_v4o.wl=null;_v4o.wlFull=null;_v4o.wlSt=null;_v4o.loaded=false;}catch(e){}try{_x9.wl=null;}catch(e){}try{_x6.k6=null;_x7.c=null;_pgSay={};pgSayDraw(window._curPage);}catch(e){}
   ['events-body','ev9-body','news-watch','wlx-p-news','wlx-p-sig','wlx-swn','watchlist-container','v4o-wl','v4o-nt','v4o-sum','wl9-cards','mnotif-list','acct-menu'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
 }
 const TS_H={'X-TS':'1','Content-Type':'application/json'};

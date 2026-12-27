@@ -1,0 +1,70 @@
+// ===== 12/28 市場六頁共用：頁首的當天重點、類股強弱圖、成交金額圖、排行前幾名的柱狀圖（樣式在 16d）=====
+/* 規則：頁首先給一句當天重點與資料日期，接著圖，最後表。沒有的數字寫「—」或整段不寫，不補值。
+   這一段的函式只讀各頁已經抓好的資料，不另外發請求。 */
+var _pgSay={};
+/* 頁首那一句：h 是組好的 HTML（外部文字要先過 v5E）；空字串＝回到原本的頁面說明 */
+function pgSay(id,h){if(h)_pgSay[id]=h;else delete _pgSay[id];if(window._curPage===id)pgSayDraw(id);}
+function pgSayDraw(id){const p=document.getElementById('phd'),m=PAGE_META[id];if(!p||!m)return;const h=_pgSay[id];p.classList.toggle('say',!!h);if(h)setHtml('phd-d',h);else setEl('phd-d',m[1]);}
+
+/* ---------- 類股強弱：每一類畫一條「跌最多的那檔 — 漲最多的那檔」，圓點是這一類的漲跌 ----------
+   漲跌與成交金額用證交所類股指數、上市成交（和總覽同一份）；家數與領漲領跌用排行榜資料，兩份同一天才合在一起。
+   官方類股指數還沒有時，改用成分股平均，並在副標寫明。 */
+function mpSecs(){
+  const {rk,dy}=_x6.m||{},S=dy&&dy.sectors&&(dy.sectors.items||[]).length?dy.sectors:null,xs=x6Sec(rk),bm=((rk||{}).sectors_by_market||{}).TSE,T=bm&&(bm.sectors||[]).length?bm:null;
+  const newer=T&&S&&ovIso(T.date)>ovIso(S.date),off=S&&S.pct_basis&&!newer,src=T||(xs.sectors.length?xs:null),td=T?ovIso(T.date):src&&rk?ovIso(rk.date||(rk.dates||{})[xs.only]):'';
+  const live=T?T.phase==='intraday':!!(rk&&rk.phase==='intraday');
+  if(!off&&!src)return {items:[],date:S?ovIso(S.date):'',none:!!S};
+  const same=src&&(!off||td===ovIso(S.date)&&!live),by={},ht={};if(same){src.sectors.forEach(s=>{by[s.sector]=s;});(src.heat||[]).forEach(h=>{ht[h.sector]=h;});}
+  const L=off?S.items.map(x=>({k:x.name,lb:/^觀光/.test(x.name)?'觀光餐旅':x.label||'',p:v5Num(x.pct),amt:v5Num(x.amt)})):src.sectors.map(s=>({k:s.sector,p:v5Num(s.avg_change_pct),amt:!newer&&S&&td===ovIso(S.date)?v5Num((S.items.find(x=>x.name===s.sector)||{}).amt):null}));
+  const items=L.filter(x=>x.k&&x.k!=='其他').map(x=>{const s=by[x.k]||{},h=ht[x.k]||{},g=o=>o&&o.code&&v5Num(o.chg)!=null?o:null;return {...x,n:x.lb||secS(x.k),s,h:ht[x.k]||null,up:g(h.leader),dn:g(h.laggard)};}),tot=items.reduce((a,x)=>a+(x.amt||0),0);
+  items.forEach(x=>{x.sh=x.amt!=null&&tot?x.amt/tot*100:v5Num(x.s.share);});
+  return {items,off,live,date:off?ovIso(S.date):td,scope:off||T?'上市':xs.only?(xs.only==='TSE'?'上市':'上櫃'):'上市＋上櫃',basis:off?({official_index:'漲跌是證交所類股指數',cap_weighted:'漲跌以官方收盤、市值加權估算',avg:'漲跌是成分股平均'}[S.pct_basis]||''):'漲跌是成分股平均',time:live&&T?String(T.live_time||((rk.markets||{}).TSE||{}).live_time||'').slice(0,5):''};
+}
+const mpDay=(d,live,t)=>`${ovWd(d)}${live?`盤中${t?' '+v5E(t):''}`:'收盤'}`;
+/* 頁首的一句話：漲跌類數、最強、成交集中在哪 */
+function mpSecSay(X){
+  const P=X.items.filter(x=>x.p!=null);if(!P.length||!X.date)return '';const u=P.filter(x=>x.p>.004).length,d=P.filter(x=>x.p<-.004).length,top=P.slice().sort((a,b)=>b.p-a.p),A=X.items.filter(x=>x.sh!=null).sort((a,b)=>b.sh-a.sh)[0],a=u>=d?top[0]:top[top.length-1];
+  return `${mpDay(X.date,X.live,X.time)}，${X.scope} ${P.length} 類股裡 <b class="up">${u}</b> 類漲、<b class="down">${d}</b> 類跌，${u>=d?'漲':'跌'}最多的是<b>${v5E(a.n)}</b> <b class="${v5C(a.p)}">${v5SP(a.p,2)}</b>${A?`；成交最集中在<b>${v5E(A.n)}</b>，占 <b>${v5FP(A.sh,0)}</b>`:''}。`;
+}
+const MP_SN=6;   /* 一欄時先列最強與最弱各幾類 */
+function mpSecHtml(X,mode){
+  const P=X.items.filter(x=>mode==='amt'?x.sh!=null||x.amt!=null:x.p!=null).sort((a,b)=>mode==='amt'?(b.amt??b.sh)-(a.amt??a.sh):b.p-a.p),no=X.items.length-P.length;
+  if(!P.length)return v5Empty(mode==='amt'?'類股成交金額尚未取得':'類股漲跌尚未取得',X.date?v5E(ovWd(X.date))+'的資料還沒有公布。':'稍後重新整理會再讀一次。');
+  const two=innerWidth>1100&&!sb9Mobile(),all=two||_x6.secAll||P.length<=MP_SN*2,mxA=Math.max(...P.map(x=>x.amt??x.sh??0)),b=v5Num((_x6.twB||{}).v);
+  const M=Math.max(5,...P.flatMap(x=>[x.p,x.up&&x.up.chg,x.dn&&x.dn.chg]).filter(v=>v!=null).map(Math.abs)),R=M>5?10:5,at=v=>(50+Math.max(-R,Math.min(R,v))/R*50).toFixed(2)+'%';
+  const row=x=>{const lo=Math.min(x.p??0,x.dn?+x.dn.chg:x.p??0),hi=Math.max(x.p??0,x.up?+x.up.chg:x.p??0),s=x.s,q=(s.up||0)+(s.down||0),on=_x6.secSel===x.k,am=x.amt!=null?v5F(x.amt,x.amt<10?1:0)+' 億':v5FP(x.sh,1);
+    const pic=mode==='amt'?`<span class="mp-p a"><i style="width:${((x.amt??x.sh)/(mxA||1)*100).toFixed(1)}%"></i></span>`:`<span class="mp-p">${b!=null?`<i class="w" style="left:${at(b)}"></i>`:''}<i class="r" style="left:${at(lo)};right:calc(100% - ${at(hi)})"></i><i class="d ${v5C(x.p)}" style="left:${at(x.p)}"></i></span>`;
+    return `<button type="button" class="mp-r" data-s="${v5E(x.k)}" aria-pressed="${on}" onclick="m6SecPick(this.dataset.s)" aria-label="${v5E(x.n)}，漲跌 ${v5SP(x.p,2)}，成交 ${am}${q?`，漲 ${s.up} 檔、跌 ${s.down} 檔`:''}"><span class="n">${v5E(x.n)}</span>${pic}<b class="${v5C(x.p)}">${v5SP(x.p,2)}</b><span class="m">${am}</span><span class="h">${q?`<i class="up">${s.up}</i><i class="down">${s.down}</i>`:'—'}</span></button>${on?mpSecOpen(X,x):''}`;};
+  const hd=`<div class="mp-r hd" aria-hidden="true"><span class="n">類股</span>${mode==='amt'?'<span class="mp-p a">成交金額</span>':`<span class="mp-p"><u>−${R}%</u><u>0</u><u>+${R}%</u></span>`}<span>漲跌</span><span class="m">${P[0].amt!=null?'成交':'成交占比'}</span><span class="h">漲跌家數</span></div>`;
+  const col=(L,h)=>`<div>${h?`<p class="mp-cl">${h}</p>`:''}${hd}${L.map(row).join('')}</div>`,h2=Math.ceil(P.length/2);
+  return `<div class="mp-sec${mode==='amt'?' amt':''}">${two?col(P.slice(0,h2))+col(P.slice(h2)):all?col(P):mode==='amt'?col(P.slice(0,MP_SN*2)):col(P.slice(0,MP_SN),'最強')+col(P.slice(-MP_SN),'最弱')}</div>
+    ${all?'':`<button type="button" class="mp-all" onclick="_x6.secAll=true;m6SecPaint()">全部 ${P.length} 類</button>`}
+    <p class="mp-no">${mode==='amt'?'':`橫線兩端是這一類漲最多與跌最多的股票，圓點是這一類的漲跌${b!=null?`，直虛線是加權指數 ${v5SP(b,2)}`:''}。`}點一類看領漲、領跌的股票。${no?`${no} 類沒有${mode==='amt'?'成交':'漲跌'}資料，未列入。`:''}</p>`;
+}
+const mpSecOpen=(X,x)=>m6SecInfo({sectors:[{...x.s,sector:x.k,n:x.s.n??null,avg_change_pct:x.p,share:x.sh}],heat:x.h?[x.h]:[]});
+
+/* ---------- 上市成交金額：近 30 個交易日的柱子，顏色跟當天加權指數漲跌 ---------- */
+function mpTurn(days,hist){
+  const D=(days||[]).filter(x=>x&&x.d).slice(-30),V=D.map(x=>v5Num(x.value)),ok=V.filter(v=>v!=null);if(ok.length<2)return '';
+  const H=(hist||[]),C={};H.forEach((p,i)=>{const q=H[i-1];if(q&&p.c!=null&&q.c)C[String(p.d).slice(0,10)]=p.c-q.c;});
+  const L=(days||[]).slice(-21,-1).map(x=>v5Num(x.value)),av=L.length===20&&L.every(v=>v!=null)?L.reduce((a,b)=>a+b,0)/20:null,mx=Math.max(...ok,av||0)*1.04,n=D.length;_x6.tnA=av;_x6.tnD=D.map((x,i)=>[x.d,V[i],C[String(x.d).slice(0,10)]]);
+  const cols=D.map((x,i)=>{const c=C[String(x.d).slice(0,10)];return `<i class="${c>0?'u':c<0?'d':''}${i===n-1?' on':''}" style="height:${V[i]==null?0:(V[i]/mx*100).toFixed(1)}%"></i>`;}).join('');
+  const tk=[];D.forEach((x,i)=>{const m=ovIso(x.d).slice(5,7);if(i&&m!==ovIso(D[i-1].d).slice(5,7)&&i>2&&i<n-4)tk.push([i,+m+' 月']);});
+  return `<div class="mp-tn" role="img" aria-label="上市成交金額近 ${n} 個交易日，最新 ${v5F(V[n-1]==null?null:V[n-1]/1e8,0)} 億元${av?`，20 日平均 ${v5F(av/1e8,0)} 億元`:''}" onpointermove="mpTnAt(event)" onpointerdown="mpTnAt(event)" onpointerleave="mpTnAt()">${av?`<u style="bottom:${(av/mx*100).toFixed(1)}%"></u>`:''}<div class="c">${cols}</div></div>
+    <div class="mp-ax" aria-hidden="true"><span style="left:0">${ovSd(D[0].d)}</span>${tk.map(([i,t])=>`<span style="left:${((i+.5)/n*100).toFixed(1)}%">${t}</span>`).join('')}<span style="right:0">${ovSd(D[n-1].d)}</span></div>`;
+}
+/* 指到哪一天，標題旁就換成那一天的數字；離開回到最新一天 */
+function mpTnAt(e){
+  const D=_x6.tnD||[],el=document.getElementById('mp-tv');if(!el||!D.length)return;let i=D.length-1;const bx=document.querySelector('.mp-tn .c');
+  if(e&&bx){const r=bx.getBoundingClientRect();i=Math.max(0,Math.min(D.length-1,Math.floor((e.clientX-r.left)/r.width*D.length)));}
+  if(bx)[...bx.children].forEach((c,j)=>c.classList.toggle('on',j===i));el.innerHTML=mpTnTx(D[i]);
+}
+const mpTnTx=x=>`${ovWd(x[0])}<b>${x[1]==null?'—':v5F(x[1]/1e8,0)+' 億'}</b>${x[2]==null?'':`加權 <b class="${v5C(x[2])}">${v5S(x[2],2)}</b> 點`}${_x6.tnA?`<span class="av">20 日均 ${v5F(_x6.tnA/1e8,0)} 億</span>`:''}`;
+
+/* ---------- 排行榜：前幾名的柱狀圖；畫面放得下幾檔就畫幾檔 ---------- */
+function mpCols(top,val,fmt,cls,mine){
+  const w=document.getElementById('k6-body'),n=Math.min(20,top.length,Math.max(5,Math.floor(((w&&w.clientWidth)||350)/68))),L=top.slice(0,n),V=L.map(r=>Math.abs(v5Num(val(r))||0)),mx=Math.max(...V)||1;if(n<2)return '';
+  return `<div class="mp-top" style="--n:${n}">${L.map((r,i)=>`<button type="button" onclick="goToInstrument('${jsA(v5E(r.code))}')" aria-label="第 ${r._rk} 名 ${v5E(r.name)} ${v5E(fmt(r))}${mine.has(String(r.code).toUpperCase())?'，你的自選股':''}"><b class="${cls(r)}">${fmt(r)}</b><i class="${cls(r)}" style="height:${Math.max(2,V[i]/mx*112).toFixed(0)}px"></i><span${mine.has(String(r.code).toUpperCase())?' class="me"':''}>${v5E(r.name)}</span></button>`).join('')}</div>`;
+}
+/* 換寬度時重畫會依寬度排版的圖 */
+{let t=0,w=window.innerWidth;if(window.addEventListener)window.addEventListener('resize',()=>{if(window.innerWidth===w)return;w=window.innerWidth;clearTimeout(t);t=setTimeout(()=>{const p=window._curPage;if(p==='marketoverview')m6SecPaint();else if(p==='rank'&&_x6.k!=='scr')k6Draw();},140);});}

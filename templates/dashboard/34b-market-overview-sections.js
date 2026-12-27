@@ -73,4 +73,4 @@ function moToRun(){const id=window._moTo;if(!id)return;if(window._curPage!=='mar
   e.scrollIntoView({block:'start'});}
 ['wheel','touchmove','keydown'].forEach(k=>window.addEventListener(k,()=>{window._moTo=null;},{passive:true}));
 /* 總覽點類股：到類股段落並展開那一類 */
-function moSec(n){_x6.secSel=n;if(_x6.sect==='inst')_x6.sect='map';moGo('mo-sector');}
+function moSec(n){_x6.secSel=n;if(_x6.sect==='inst')_x6.sect='pct';moGo('mo-sector');}
