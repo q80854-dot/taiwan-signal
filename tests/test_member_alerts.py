@@ -174,7 +174,7 @@ def test_watchlist_mis_overlay_owner_only_1224(monkeypatch):
 
 def _no_mis(monkeypatch, calls=None):
     import realtime
-    monkeypatch.setattr(realtime, "hot_get", lambda codes=None, **k: {})
+    monkeypatch.setattr(realtime, "alert_get", lambda codes=None, **k: {})
     monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: (calls.append(pairs) if calls is not None else None) or {})
 
 
@@ -189,7 +189,7 @@ def test_alert_uses_snapshot_backup_when_mis_blocked_1224(monkeypatch):
     snap = {"quotes": {}, "quotes_cnyes": {"2330": [1080.0, 1000.0, 5, "10:31:00", _today()]}}
     assert members.check_member_alerts(snap=snap) == 1
     note = members.notes_of(sub)[0]
-    assert "目標價 1050" in note["body"] and "10:31:00" in note["body"]
+    assert "目標價 1,050 元" in note["body"] and "10:31:00" in note["body"]
     assert "1080" not in note["body"] and "鉅亨" not in note["body"]      # 12/27 B3：不寫現價、不寫來源
     assert calls == []                      # 快照已有價：不再多打 MIS
 
@@ -217,7 +217,7 @@ def test_alert_hot_check_does_not_fetch_1224(monkeypatch):
     calls = []
     _no_mis(monkeypatch, calls)
     assert members.check_member_alerts(network=False) == 0 and calls == []
-    monkeypatch.setattr(realtime, "hot_get", lambda codes=None, **k: {"2330": {"price": 950.0, "date": _today(), "hot_src": "fugle"}})
+    monkeypatch.setattr(realtime, "alert_get", lambda codes=None, **k: {"2330": [{"price": 950.0, "date": _today(), "hot_src": "fugle"}]})
     assert members.check_member_alerts(network=False) == 1 and calls == []
     body = members.notes_of(sub)[0]["body"]
     assert "停損價 960" in body and "950" not in body and "富果" not in body
@@ -240,10 +240,10 @@ def test_hot_alert_kick_single_flight_1224(monkeypatch):
     monkeypatch.setattr(M, "check_member_alerts", lambda snap=None, network=True: ran.append(network) or gate.wait(2) and 0)
     monkeypatch.setitem(scheduled_jobs._HOT_ALERT, "busy", False)
     assert scheduled_jobs._hot_alerts_kick() is True
-    assert scheduled_jobs._hot_alerts_kick() is False        # 上一個還在跑：略過
+    assert scheduled_jobs._hot_alerts_kick() is False        # 上一個還在跑：不另開，記下來等它結束再補一次
     gate.set()
     for _ in range(100):
         if not scheduled_jobs._HOT_ALERT["busy"]:
             break
         time.sleep(0.01)
-    assert ran == [False] and scheduled_jobs._HOT_ALERT["busy"] is False
+    assert ran == [False, False] and scheduled_jobs._HOT_ALERT["busy"] is False

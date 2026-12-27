@@ -204,6 +204,14 @@
 | meta `sec_weekly` | 資安週報 | 最近 8 份 |
 | `vuln_item`、meta `vuln_watch:last` | 套件弱點：編號、套件、版本、嚴重度、是否已被利用、修好的版本、第一次看到與結案時間；上次比對的時間與結果 | 不刪（套件版本資料） |
 
+## 到價提醒（2026-12-27，`price_alerts.py`）
+
+| 位置 | 內容 |
+|---|---|
+| `member_alerts.fired` | JSON：`target`、`stop`＝最近一次通知的日期；`_set`＝各方向的設定時間（不回給畫面）。舊資料沒有 `_set` 時用 `created_at` |
+| `alert_latency` | 每日彙總：`day`、`how`（`price` 目前已到／`range` 盤中曾到）、`seg`（`recv` 成交→收到、`judge` 收到→判斷、`write` 判斷→寫好、`total` 全部）、`sec`（區間上界：5 分鐘內每 5 秒、之後每分鐘）、`n` 則數。沒有單則、代號、帳號；保留 400 天。`range` 的秒數從前一筆看過的成交算起，是上限；設定時就已到價的不列入 |
+| `/api/quote_status` 的 `alerts`（站主） | `codes` 待檢查檔數、`none` 今天還沒有成交價、`behind50`／`behind_max` 報價落後秒數、`over120` 超過 120 秒的檔數、`last_check` 幾秒前檢查、`unsure` 高低價無法確認而沒發的件數、`reset` 來源更正高低的次數 |
+
 ## 個股研究 `/api/instruments/<代號>` 補充欄位（2026-12-27）
 
 | 欄位 | 意義 |
