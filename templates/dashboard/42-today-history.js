@@ -129,7 +129,7 @@ function v4oCal(){
   const hi=evs.filter(e=>e.importance==='高').length;
   if(mt)mt.textContent=`${wd>=5?'下週 ':''}${days[0].iso.slice(5).replace('-','/')} – ${days[4].iso.slice(5).replace('-','/')} · 高重要度 ${hi} 則 · 時間為台北時間`;
   el.innerHTML=`<div class="o-week">${days.map(x=>{const de=evs.filter(e=>e.date===x.iso);return `<div class="o-day"><div class="o-dh${x.iso===today?' today':''}"><span>${x.wk}</span><b>${x.n}</b></div>
-    ${de.length?de.slice(0,4).map(e=>`<div class="o-ev${e.importance==='高'?' hi':''}${x.iso<today?' past':''}"><div class="m"><span>${v4oE(e.time||'—')}</span><span class="o-cc">US</span>${e.importance==='高'?'<i class="c10-hi" style="--cc:var(--acc)">重要</i>':''}</div><div class="t">${v4oE(e.zh)}</div></div>`).join(''):'<div class="o-lbl" style="padding:4px 10px">—</div>'}</div>`;}).join('')}</div>`;
+    ${de.length?de.slice(0,4).map(e=>`<div class="o-ev${e.importance==='高'?' hi':''}${x.iso<today?' past':''}"><div class="m"><span>${v4oE(e.time||'—')}</span><span class="o-cc">US</span>${e.importance==='高'?'<i class="o-tag">重要</i>':''}</div><div class="t">${v4oE(e.zh)}</div></div>`).join(''):'<div class="o-lbl" style="padding:4px 10px">—</div>'}</div>`;}).join('')}</div>`;
 }
 
 // 類股強弱（等權平均）：/api/market/rankings 的產業平均漲跌，最強 3、最弱 3；不是資金流（12/21 E06 改名）

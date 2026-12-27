@@ -64,8 +64,9 @@ def test_hidden_legacy_blocks_and_calls_removed():
               "function fetchLiveStrip(", "function fetchTaifexStrip(", "function fetchSectorPerf(", "function loadRegime("):
         assert x not in s, x
     js = "".join(_seg(n) for n in sorted(os.listdir(DASH)) if n.endswith(".js"))
-    for u in ("/api/finmind/market'", "/api/regime"):
-        assert u not in js, u
+    assert "/api/finmind/market'" not in js
+    # 大盤環境評分只剩「市場環境」頁（34d）在用；總覽與市場總覽不再抓
+    assert [n for n in sorted(os.listdir(DASH)) if n.endswith(".js") and "/api/regime" in _seg(n)] == ["34d-macro.js"]
     assert "/api/market/sectors" not in dashboard_part("34-radar-market.js")      # 市場總覽與排行榜不再抓（每日報告頁仍在用）
 
 

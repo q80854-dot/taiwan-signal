@@ -1,7 +1,7 @@
 """2026-12-20 站主要求：整體美編質感參考 Apple／Stripe／Linear（克制與一致）。
 templates/dashboard/16a-style-polish.html 建立的規則，用瀏覽器逐頁量測守住：
 - 字級只用定義好的 12 級階梯（11／12／13／14／16／18／20／24／28／32／36／44px；圖表 SVG 內文字除外）
-- 主要卡片圓角一致（16px）、卡片內距一致（桌機 20px、手機 16px）
+- 主要卡片圓角一致（桌機 8px；手機貼齊螢幕兩側、圓角 0）、卡片內距一致（16px）（2026-12-27 改版）
 - 深淺色主題的主要文字（頁標、卡片標題與說明、側欄、按鈕、分頁籤、表格、熱力圖、設定頁）對比 ≥ 4.5
 - 沒有水平捲動
 裝置：桌機 1440、iPad Mini、iPhone 15 Pro、Pixel 7（Chromium 模擬；沙箱沒有 WebKit）。
@@ -72,7 +72,7 @@ const { chromium, devices } = require('playwright');
           if (cr < 4.5) low.push(`${(e.className || e.tagName).toString().slice(0, 24)}「${e.textContent.trim().slice(0, 8)}」${cr.toFixed(2)}`); };
         pg.querySelectorAll(SEL).forEach(e => { chk(e); e.querySelectorAll(':scope > span, :scope > b, :scope > small').forEach(chk); });
         document.querySelectorAll('.side .nav, .side .nav .nl, .side .nav-g, .tabbar .tab, .statusbar span').forEach(chk);
-        // 主要卡片：圓角 16、標題列左右內距一致
+        // 主要卡片：圓角、標題列左右內距一致
         // 手機總覽的「市場」區塊刻意做成無底色的橫滑區（不是卡片），只量有底色的卡片
         const solid = e => rgba(getComputedStyle(e).backgroundColor)[3] > 0;
         const cards = [...pg.querySelectorAll('.o-card,.panel,.st-card')].filter(vis).filter(solid);
@@ -111,12 +111,13 @@ def test_font_sizes_on_scale(m, name):
 
 @pytest.mark.parametrize("name", DEVICES)
 def test_cards_radius_and_padding_consistent(m, name):
-    want_pad = "16px" if name in ("iPhone 15 Pro", "Pixel 7") else "20px"
+    want_pad = "16px"
+    want_rad = "0px" if name in ("iPhone 15 Pro", "Pixel 7") else "8px"
     bad = {}
     for th, pid, d in _each(m, name):
         issues = []
-        if d["rad"] and d["rad"] != ["16px"]:
-            issues.append(f"卡片圓角 {d['rad']}")
+        if d["rad"] and d["rad"] != [want_rad]:
+            issues.append(f"卡片圓角 {d['rad']}（應為 {want_rad}）")
         if d["pads"] and d["pads"] != [want_pad]:
             issues.append(f"卡片標題列內距 {d['pads']}（應為 {want_pad}）")
         if d["ncards"] and "0px 0px 0px 1px" not in d["cardSh"]:
@@ -144,6 +145,6 @@ def test_polish_layer_rules_present():
     css = dashboard_part("16a-style-polish.html")
     assert css.rstrip().endswith("</head>")
     assert "min-height" not in css, "美編層不可設定 min-height（會削弱觸控目標 44px 規則）"
-    for token in ("--ty-11:11px", "--ty-44:44px", "--rad-card:16px", "--rad-inset:12px", "--card-px:20px"):
+    for token in ("--ty-11:11px", "--ty-44:44px", "--rad-card:8px", "--rad-inset:6px", "--rad-sm:4px", "--card-px:16px"):
         assert token in css
     assert "prefers-reduced-motion:reduce" in css

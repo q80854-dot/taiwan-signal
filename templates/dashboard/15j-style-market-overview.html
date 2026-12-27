@@ -2,9 +2,9 @@
 /* ===== 12/27 總覽、市場總覽、排行榜條件篩選 ===== */
 /* 排行榜：條件篩選 */
 .k6-rt button.scr{box-shadow:inset 0 0 0 1px var(--line2)}.k6-rt button.scr.on{box-shadow:none}
-.k6-ff{flex:1 1 100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:16px;border-radius:18px;background:var(--s1);box-shadow:var(--card-sh)}
+.k6-ff{flex:1 1 100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:16px;border-radius:var(--rad-card);background:var(--s1);box-shadow:var(--card-sh)}
 .k6-ff label{display:flex;flex-direction:column;gap:6px;min-width:0;font:400 12px/16px var(--sans);color:var(--t2)}
-html[data-theme] .k6-ff :is(input,select){width:100%;height:44px;box-sizing:border-box;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--s1);color:var(--ink);font:400 16px/1.2 var(--sans)}
+html[data-theme] .k6-ff :is(input,select){width:100%;height:44px;box-sizing:border-box;padding:0 12px;border:1px solid var(--line2);border-radius:var(--rad-inset);background:var(--s1);color:var(--ink);font:400 16px/1.2 var(--sans)}
 .k6-ff :is(input,select):focus-visible{outline:2px solid var(--focus,var(--acc));outline-offset:1px}
 .k6-fb{display:flex;gap:8px;align-items:flex-end}.k6-fb .btn{flex:1;justify-content:center;height:44px;min-height:44px}
 /* 市場總覽頁尾：資料日期與來源 */
@@ -25,7 +25,7 @@ html[data-theme] .k6-ff :is(input,select){width:100%;height:44px;box-sizing:bord
 #v4o-sum p>span{white-space:nowrap}#v4o-sum p strong{font-weight:600}#v4o-sum p b{font-weight:600}
 #v4o-sum small{font:400 12px/1 var(--sans);color:var(--t3)}#v4o-sum .ia-note{margin:4px 0 0!important;font-size:12px!important}
 .ov-wl{display:flex;align-items:center;flex-wrap:wrap;gap:0 16px;width:100%;min-height:44px;padding:4px 0;border:0;background:none;color:var(--t2);font:400 14px/22px var(--sans);font-variant-numeric:tabular-nums;text-align:left;cursor:pointer}
-div.ov-wl{cursor:default;color:var(--t3)}.ov-wl i{font-style:normal;color:var(--t3)}.ov-wl:focus-visible,.ov-r:focus-visible,.v9p-c:focus-visible,.ov-seg button:focus-visible,.ov-lk:focus-visible,.v3-plot:focus-visible{outline:2px solid var(--acc);outline-offset:-2px;border-radius:8px}
+div.ov-wl{cursor:default;color:var(--t3)}.ov-wl i{font-style:normal;color:var(--t3)}.ov-wl:focus-visible,.ov-r:focus-visible,.v9p-c:focus-visible,.ov-seg button:focus-visible,.ov-lk:focus-visible,.v3-plot:focus-visible{outline:2px solid var(--acc);outline-offset:-2px;border-radius:var(--rad-inset)}
 /* 加權指數：數字、期間、圖 */
 .ov-ix{padding:8px 20px 0;display:flex;flex-direction:column;gap:6px}
 .ov-px{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 12px;font-variant-numeric:tabular-nums}.ov-px b{font:600 32px/40px var(--sans);letter-spacing:-.02em}.ov-px span{font:500 14px/20px var(--sans)}
@@ -48,7 +48,7 @@ div.ov-wl{cursor:default;color:var(--t3)}.ov-wl i{font-style:normal;color:var(--
 @media(hover:hover){.ov-r:hover,.v9p-c:hover{background:var(--s2)}.ov-wl:not(div):hover{color:var(--ink)}}
 /* 三格 */
 #v9p>.o-cb{padding:6px}.v9p .v9p-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0}
-.v9p button.v9p-c{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px 16px!important;border:0;border-left:1px solid var(--line)!important;border-radius:12px;background:none;color:var(--ink);text-align:left;cursor:pointer;font-variant-numeric:tabular-nums}
+.v9p button.v9p-c{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px 16px!important;border:0;border-left:1px solid var(--line)!important;border-radius:var(--rad-card);background:none;color:var(--ink);text-align:left;cursor:pointer;font-variant-numeric:tabular-nums}
 .v9p button.v9p-c:first-child{border-left:0!important}
 .v9p-l{font:400 12px/16px var(--sans);color:var(--t2)}.v9p-l small{margin-left:6px;font-size:12px;color:var(--t3)}
 .v9p-c>b{font:600 24px/28px var(--sans);letter-spacing:-.01em;white-space:nowrap}.v9p-c em{margin-left:3px;font:400 12px/16px var(--sans);color:var(--t2);letter-spacing:0}
@@ -85,11 +85,11 @@ html:not(.is-owner) #v4o-attn-card>.o-ch{display:none}html:not(.is-owner) body #
 /* 類股 */
 #mo-sector>.o-ch{flex-wrap:wrap;gap:4px 16px}#mo-sector .ov-seg{margin:0 -10px}
 .ic-tc[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:-3px;z-index:1}
-.m6-secd{display:flex;flex-direction:column;gap:10px;margin-top:14px;padding:14px 16px;border-radius:14px;background:var(--s2)}.ov-r+.m6-secd{margin:2px 0 10px}
+.m6-secd{display:flex;flex-direction:column;gap:10px;margin-top:14px;padding:14px 16px;border-radius:var(--rad-card);background:var(--s2)}.ov-r+.m6-secd{margin:2px 0 10px}
 .m6-sdh{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px;font:500 14px/20px var(--sans);font-variant-numeric:tabular-nums}.m6-sdh b{font-size:16px;font-weight:600}.m6-sdh small{font:400 12px/18px var(--sans);color:var(--t2)}
 .m6-ud{display:flex;justify-content:space-between;margin-bottom:4px;font:500 12px/18px var(--sans)}.m6-secd .o-bar{height:8px}
 .m6-lds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.m6-ld{display:flex;align-items:center;flex-wrap:wrap;gap:0 8px;min-height:44px;padding:6px 12px;border:0;border-radius:10px;background:var(--s1);color:var(--ink);font:500 13px/20px var(--sans);text-align:left;cursor:pointer}
+.m6-ld{display:flex;align-items:center;flex-wrap:wrap;gap:0 8px;min-height:44px;padding:6px 12px;border:0;border-radius:var(--rad-inset);background:var(--s1);color:var(--ink);font:500 13px/20px var(--sans);text-align:left;cursor:pointer}
 .m6-ld small{font:400 12px/18px var(--sans);color:var(--t2)}.m6-ld em{font:400 12px/18px var(--sans);color:var(--t2)}.m6-ld b{margin-left:auto;font-weight:600;font-variant-numeric:tabular-nums}
 .m6-sall{align-self:flex-start;min-height:44px}
 .m6-s2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px}

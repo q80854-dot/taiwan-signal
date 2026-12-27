@@ -2,7 +2,7 @@
 /* ===== 2026-12-27 市場環境：總經小卡、殖利率曲線、詳細面板（.mac-）。數字一律中性色：利率、通膨升降沒有絕對好壞，不套紅漲綠跌 ===== */
 .mac-g8{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .mac-card .x6-fail{margin-bottom:12px}
-.mac-c{display:flex;flex-direction:column;gap:4px;min-width:0;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--s1);color:var(--ink);text-align:left;font-family:var(--sans);cursor:pointer}
+.mac-c{display:flex;flex-direction:column;gap:4px;min-width:0;padding:14px;border:1px solid var(--line);border-radius:var(--rad-card);background:var(--s1);color:var(--ink);text-align:left;font-family:var(--sans);cursor:pointer}
 .mac-c:hover{border-color:var(--t3)}
 :is(.mac-c,.mac-ten button,.mac-rg button,.mac-src summary,.mac-dlg button,.mac-dlg a):focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .mac-n{font:500 13px/18px var(--sans);color:var(--t2)}
@@ -28,7 +28,7 @@
 .mac-p{fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linejoin:round}.mac-p.mac-l1{stroke:var(--t2);stroke-width:1.6;stroke-dasharray:6 4}.mac-p.mac-l2{stroke:var(--t3);stroke-width:1.6;stroke-dasharray:2 4}
 .mac-pt{fill:var(--s1);stroke:var(--ink);stroke-width:2}
 .mac-ten{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin-top:-8px}
-.mac-ten button,.mac-rg button{min-height:40px;border:0;border-radius:8px;background:none;color:var(--t2);font:500 13px/1 var(--sans);cursor:pointer;padding:0 4px}
+.mac-ten button,.mac-rg button{min-height:40px;border:0;border-radius:var(--rad-inset);background:none;color:var(--t2);font:500 13px/1 var(--sans);cursor:pointer;padding:0 4px}
 :is(.mac-ten,.mac-rg) button[aria-pressed=true]{background:var(--s2);color:var(--ink);font-weight:600}
 .mac-rd{display:flex;flex-wrap:wrap;gap:2px 14px;margin:0;font:400 13px/20px var(--sans);color:var(--t2);font-variant-numeric:tabular-nums}.mac-rd b{color:var(--ink);font-weight:600}
 .mac-tw{overflow-x:auto}.mac-t{width:100%;border-collapse:collapse;font:400 13px/20px var(--sans);font-variant-numeric:tabular-nums}
@@ -69,7 +69,7 @@
   html:not(.force-desktop) .mac-er{padding:5px 2px;gap:0 8px}html:not(.force-desktop) .mac-cl{gap:8px}html:not(.force-desktop) .mac-cr{gap:10px}
   html:not(.force-desktop) .e9-top{grid-template-columns:120px minmax(0,1fr);gap:14px}
   html:not(.force-desktop) .mac-er{grid-template-columns:auto auto minmax(0,1fr)}html:not(.force-desktop) .mac-ew{grid-row:2;grid-column:1/-1}html:not(.force-desktop) .mac-ea{justify-self:end}
-  html:not(.force-desktop) .mac-dlg{top:auto;left:0;width:100%;max-height:90vh;border:1px solid var(--line2);border-width:1px 0 0;border-radius:16px 16px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.2);padding-bottom:env(safe-area-inset-bottom,0px)}
+  html:not(.force-desktop) .mac-dlg{top:auto;left:0;width:100%;max-height:90vh;border:1px solid var(--line2);border-width:1px 0 0;border-radius:var(--rad-card) var(--rad-card) 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.2);padding-bottom:env(safe-area-inset-bottom,0px)}
 }
 @media(prefers-reduced-motion:no-preference){.mac-dlg{animation:macIn .16s ease-out}@keyframes macIn{from{opacity:0}to{opacity:1}}}
 </style>

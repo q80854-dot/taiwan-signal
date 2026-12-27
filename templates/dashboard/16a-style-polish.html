@@ -1,69 +1,87 @@
 <style id="ts-polish">
-/* ═══ 2026-12-20 整體質感（站主：參考 Apple／Stripe／Linear 的美編）：克制與一致，不加裝飾 ═══
-   修前盤點（4 種裝置 × 深淺色 × 13 頁截圖＋量測）：字級 22 種（含 10.5／11.5／12.5／13.5 等半級）、卡片圓角 5 種、
-   深色卡片沒有邊界、卡片裡再套虛線空狀態框、側欄選中與圖示方塊太重、深色熱力圖中間級比最強級還亮、淺色熱力圖白字對比 3:1、
-   手機頁首副標與標題不齊、使用說明內容置中但頁首靠左。
-   原則：只在這一段覆蓋（舊層的字串有測試在讀，不改舊層）；只改顯示，不改資料、文案、結構與任何策略。
-   觸控規則（16-style-tokens 結尾「2026-12-20 多裝置檢查」：輸入框 16px、觸控目標 44px）不覆蓋：這裡不設任何最小高度與輸入框字級。 */
+/* ═══ 全站共用樣式層（12/20 建立；12/27 改版：數字優先、平面、少框線） ═══
+   12/27 盤點（9 頁 × 桌機／手機 × 深淺色）：每頁首屏 20～30 個膠囊、分頁籤有 5 種長相、兩字的選中籤變成白色圓球、卡片圓角 4～9 種、
+   卡片裡再套灰底方塊、手機左右各損失 28px、37% 的數字沒有等寬對齊、紫色同時當連結／選取／底色。
+   方向：像看盤工具——畫面最深、最大的是數字；框線與底色只用來分組；顏色只留給漲跌。
+   三層圓角：卡片 8／卡內與控制項 6／標籤 4（圓形只給計數、頭像、狀態點）。
+   選取只有三種長相：頁內分頁＝底線、分段切換＝淺色軌道裡的白色方塊、篩選＝深色方塊。
+   原則：改字級、顏色、間距先改這裡的 token；只改顯示，不改資料、文案、結構與任何策略。
+   觸控規則（16-style-tokens 結尾：輸入框 16px、觸控目標 44px）不覆蓋：這裡不設任何最小高度與輸入框字級。 */
 
-/* ── 1. 設計 token：字級階梯、圓角、層次、動態（深淺色各一組） ── */
+/* ── 1. 設計 token（深淺色各一組） ── */
 html[data-theme]{
   /* 字級階梯（只用這 12 級）：說明 11／12、內文 13／14、小標 16／18、標題 20／24／28、數字 32／36／44 */
   --ty-11:11px;--ty-12:12px;--ty-13:13px;--ty-14:14px;--ty-16:16px;--ty-18:18px;
   --ty-20:20px;--ty-24:24px;--ty-28:28px;--ty-32:32px;--ty-36:36px;--ty-44:44px;
-  /* 圓角三層：卡片 16／卡內區塊 12／小元件 8（膠囊 999 只給按鈕、分頁籤、標籤） */
-  --r:16px;--rad-card:16px;--rad-inset:12px;--rad-sm:8px;
-  /* 卡片內距（4/8 基準）：桌機 20、手機 16 */
-  --card-px:20px;
+  /* 圓角：卡片 8／卡內區塊與控制項 6／標籤 4 */
+  --r:8px;--rad-card:8px;--rad-inset:6px;--rad-sm:4px;--card-r:8px;
+  /* 節奏：卡片內距 16、卡片間距 12（手機 8）、手機卡片貼齊螢幕兩側 */
+  --card-px:16px;--grid-gap:12px;--bleed:0px;
+  /* 日期、代號、時間原本用等寬英文字型，和中文混排像機器輸出 → 同一套字型＋等寬數字 */
+  --mono:var(--sans);
   --mo-dur:180ms;--mo-ease:cubic-bezier(.2,.8,.2,1);
+  --card-sh:0 0 0 1px var(--line);--card-sh-h:0 0 0 1px var(--line2);
 }
 html[data-theme=light],html:not([data-theme=dark]){
-  /* 畫布：原本偏黃的 #f3f1ec 改成帶一點暖意的中性灰（接近 Apple #f5f5f7，但不偏冷） */
-  --bg:#f5f5f2;--desk:#f5f5f2;
-  /* 對比（WCAG AA ≥4.5）：次要字 #6b6c74 放在灰底／淡紫底只有 4.4 → 略加深；品牌紫 #6f55e0 放在淡紫底 4.4 → 略加深（白底 6.4） */
-  --t3:#65666e;--acc:#5e45d4;--chart-line:#5e45d4;
-  --hair:rgba(17,17,19,.07);--sel:rgba(17,17,19,.06);--sel-strong:rgba(17,17,19,.09);
-  /* 層次：卡片＝髮絲線＋極淡陰影；浮起（hover）＝多一層柔光；彈出層＝明顯陰影 */
-  --card-sh:0 0 0 1px var(--hair),0 1px 2px rgba(17,17,19,.04);
-  --card-sh-h:0 0 0 1px var(--hair),0 6px 16px -4px rgba(17,17,19,.10);
-  --pop-sh:0 0 0 1px rgba(17,17,19,.06),0 18px 40px -12px rgba(17,17,19,.24),0 2px 6px rgba(17,17,19,.05);
+  /* 中性偏冷的淺灰：紅綠在上面最準；米色底會讓紅色偏橘、綠色偏黃 */
+  --bg:#f1f3f5;--desk:#f1f3f5;--s2:#f5f6f8;--paper2:#f5f6f8;--wash:#f5f6f8;--s3:#e8ebef;
+  --line:#e2e5ea;--line2:#cdd2da;--ink:#14181f;--t1:#14181f;--t2:#434a55;--t3:#5d6470;
+  --acc:#5e45d4;--acc-soft:#f0eff6;--chart-line:#5e45d4;
+  --hair:var(--line);--seg-on:#fff;--sel:rgba(20,24,31,.05);--sel-strong:rgba(20,24,31,.08);
+  --pop-sh:0 0 0 1px rgba(20,24,31,.08),0 12px 32px -8px rgba(20,24,31,.22);
 }
 html[data-theme=dark]{
-  --hair:rgba(255,255,255,.07);--sel:rgba(255,255,255,.08);--sel-strong:rgba(255,255,255,.12);
-  /* 次要字 #85858d 放在深灰元件底（#26262a）只有 4.1 → 略提亮 */
-  --t3:#909098;
-  /* 深色原本 --card-sh:none，卡片和畫布只差一點亮度、看不出邊界 → 補一圈髮絲線 */
-  --card-sh:0 0 0 1px var(--hair);
-  --card-sh-h:0 0 0 1px rgba(255,255,255,.11);
-  --pop-sh:0 0 0 1px rgba(255,255,255,.09),0 18px 40px -8px rgba(0,0,0,.7);
+  --bg:#0d0f12;--desk:#0d0f12;--s1:#15181c;--paper:#15181c;--s2:#1d2126;--paper2:#1d2126;--wash:#1d2126;--s3:#292e35;
+  --line:#262b31;--line2:#3a414a;--ink:#e9ebee;--t1:#e9ebee;--t2:#adb3bc;--t3:#939aa5;
+  --acc-soft:#23232f;
+  --hair:var(--line);--seg-on:#3a414a;--sel:rgba(255,255,255,.06);--sel-strong:rgba(255,255,255,.1);
+  --pop-sh:0 0 0 1px rgba(255,255,255,.1),0 18px 40px -8px rgba(0,0,0,.7);
 }
+@media(max-width:640px){html[data-theme]:not(.force-desktop){--grid-gap:8px;--bleed:-12px;--card-r:0px}}
+html.force-mobile[data-theme]{--grid-gap:8px;--bleed:-12px;--card-r:0px}
+/* 數字一律等寬（font 簡寫會把它重設掉，所以逐一指定；圖表 SVG 不動） */
+html[data-theme] body :not(svg *){font-variant-numeric:tabular-nums!important}
+/* 沒有自己設定的 <small>、<b> 用階梯內的大小與字重（瀏覽器預設會算出 11.67px、700） */
+:where(html[data-theme] body) small{font-size:var(--ty-12)}
+:where(html[data-theme] body) :is(b,strong){font-weight:600}
+html[data-theme] body :is(code,pre){font-family:ui-monospace,Menlo,Consolas,monospace!important}
 
-/* ── 2. 卡片：同一層級同一種圓角、陰影、內距 ── */
-html[data-theme] body #content :is(.o-card,.panel,.card,.box,.kpi,.st-card,.note-card,.ovd,.sig-card,.pos,.c9-day){border-radius:var(--rad-card)!important}
-html[data-theme] body .o-card{box-shadow:var(--card-sh)!important}
-html[data-theme] body .st-card{border:0!important;box-shadow:var(--card-sh)}
-/* 焦點卡上緣的紫色裝飾條拿掉（強調色只留給選取與連結） */
-html[data-theme] body .o-dark{box-shadow:var(--card-sh)!important}
-html[data-theme] body .o-ch{padding:var(--card-px) var(--card-px) 0}
-html[data-theme] body .o-cb{padding:16px var(--card-px) var(--card-px)}
-html[data-theme] body .panel-head{padding:var(--card-px) var(--card-px) 4px!important}
+/* ── 2. 卡片：平面、一圈細線；主次只用標題大小區分 ── */
+html[data-theme] body #content :is(.o-card,.panel,.card,.box,.kpi,.st-card,.note-card,.ovd,.sig-card,.pos,.c9-day,#watchlist-container){border-radius:var(--rad-card)!important}
+html[data-theme] body :is(.o-card,.st-card,.o-dark){box-shadow:var(--card-sh)!important}
+html[data-theme] body .st-card{border:0!important;padding:var(--card-px)}
+html[data-theme] body .o-ch{padding:14px var(--card-px) 0}
+html[data-theme] body .o-cb{padding:12px var(--card-px) var(--card-px)}
+html[data-theme] body .panel-head{padding:14px var(--card-px) 4px!important}
 html[data-theme] body .panel-body{padding:12px var(--card-px) var(--card-px)!important}
-html[data-theme] body .st-card{padding:var(--card-px)}
-/* 卡內區塊：圓角 12、只用底色區分，不再加邊框或陰影 */
-html[data-theme] body :is(.o-inset,.note-box,.st-prev,.sb9-foot,.o-mk,.v9p-sum,.c7-ev){border-radius:var(--rad-inset)!important}
+html[data-theme] body #page-instrument .r-hd{padding:14px var(--card-px)}
+html[data-theme] body #page-watchlist #watchlist-container:has(.mw-toolbar){padding:14px var(--card-px)}
+html[data-theme] body :is(.v4o,.r-g,.r-wrap,.x6,.r7-aside,#c7 .c7-aside,#c7 .c7-wrap,.st-wrap){gap:var(--grid-gap)}
+/* 手機：卡片貼齊螢幕兩側，用 8px 底色分段，內容寬 334→358 */
+html[data-theme] body #content :is(.v4o,.r-g,.r-wrap,.x6,.r7-aside,.st-wrap,.wlx-main,#rec-list,#rec-box,.wlx-side,.rd-main,#cp-body,.pad,.fb-grid,.guide-sec)>:is(.o-card,.st-card,.panel,.note-box,#watchlist-container):not(.v4o>.o-dark),html[data-theme] body #content .c7-wrap{margin-inline:var(--bleed)}
+html[data-theme] body #content :is(.v4o,.r-g,.r-wrap,.x6,.r7-aside,.st-wrap,.wlx-main,#rec-list,#rec-box,.c7-wrap,.c7-aside,.rd-main,#cp-body,.pad,.fb-grid,.guide-sec)>:is(.o-card,.st-card,.panel,.note-box,.c9-day,#watchlist-container):not(.v4o>.o-dark){border-radius:var(--card-r)!important}
+/* 卡內區塊：純數字格不再套灰底方塊，用一條細線分開；有說明文字的才留淺底 */
+html[data-theme] body :is(.note-box,.sb9-foot,.c7-ev,.o-wc,.v3-area .skel){border-radius:var(--rad-inset)!important}
 html[data-theme] body #page-guide .ab9-steps>p{border-radius:var(--rad-inset)!important}
+html[data-theme] body .o-inset:has(>.o-stat):not([style*=background]){background:none;border-top:1px solid var(--line);border-radius:0!important;padding:12px 0 0}
+html[data-theme] body :is(.e9-kp>div,.o-wm>div){padding:6px 0 0;border-top:1px solid var(--line);border-radius:0;background:none}
 html[data-theme] body .x6-t{border-radius:var(--rad-sm)}
-/* 空狀態：卡片裡再套一層虛線框（卡中卡）→ 改成淺底圓角區塊，內容不變 */
-html[data-theme] body .o-empty{border:0;background:var(--s2);border-radius:var(--rad-inset);padding:28px 20px}
+html[data-theme] body .o-foot{margin-top:4px;padding:8px 0;border-radius:0;background:none}
+html[data-theme] body .o-empty{border:0;background:var(--s2);border-radius:var(--rad-inset);padding:20px}
 html[data-theme] body .o-empty .ic{background:var(--s1);box-shadow:var(--card-sh)}
 html[data-theme] body .o-empty p{max-width:320px;color:var(--t2)}
-/* 使用說明首卡：淡紫漸層底 → 一般卡片（不加裝飾色） */
 html[data-theme] body .ab9-hero{background:var(--s1)!important;box-shadow:var(--card-sh)!important;border:0!important;border-radius:var(--rad-card)!important}
+html[data-theme] body #watchlist-container :is(.wl-tblw,.wl-cards){margin-inline:calc(-1*var(--card-px));border-top:1px solid var(--line)!important;border-radius:0!important;box-shadow:none!important}
+/* 股票頭像：五種粉彩底色沒有意義，統一中性色、縮小 */
+html[data-theme] body :is(td,.o-row2,.o-wc) .o-av{width:28px;height:28px;font-size:var(--ty-12)}
 
 /* ── 3. 字級：頁標、卡片標題、內文、說明對齊階梯；數字一律等寬 ── */
-html[data-theme] body .phd h1{font:600 var(--ty-28)/36px var(--sans)!important;letter-spacing:-.022em!important}
-html[data-theme] body .phd p{font-size:var(--ty-14)!important;line-height:20px;color:var(--t2)!important;max-width:72ch}
-html[data-theme] body .phd-crumb{font-size:var(--ty-11)!important}
+/* 頁首收成一行：標題＋說明同列；分類小字和側欄重複，拿掉 */
+html[data-theme] body .phd{padding:14px 24px 0!important}
+html[data-theme] body .phd-l{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}
+html[data-theme] body .phd h1{font:600 var(--ty-20)/28px var(--sans)!important;letter-spacing:-.01em!important}
+html[data-theme] body .phd p{margin:0!important;font-size:var(--ty-13)!important;line-height:20px;color:var(--t3)!important;max-width:72ch}
+html[data-theme] body .phd-crumb{display:none}
 html[data-theme] body .o-ch h2{letter-spacing:-.01em}
 html[data-theme] body .panel-title{font-size:var(--ty-16)!important;letter-spacing:-.01em!important}
 html[data-theme] body .o-mt{line-height:18px}
@@ -79,10 +97,6 @@ html[data-theme] body #hamburger{font-size:var(--ty-20)!important}
 html[data-theme] body .bell .cnt{font-size:var(--ty-11)!important}
 /* 總覽 */
 html[data-theme] body #v4o-sess .ax span,html[data-theme] body .o-mk .hd .o-cc,html[data-theme] body .v9p-kv small{font-size:var(--ty-11)!important}
-html[data-theme] body :is(.v9p-sub,.v9p-bn,.v9p-bh>span:last-child){font-size:var(--ty-12)}
-html[data-theme] body :is(.v9p-bh,.v9p-fl,.v9p-tot,.v9p-kv span){font-size:var(--ty-13)}
-html[data-theme] body .v9p-kv b{font-size:var(--ty-14)}
-html[data-theme] body .v9p-gv b{font-size:var(--ty-32);line-height:36px}
 html[data-theme] body .o-mk .o-mkv .vl{font-size:var(--ty-24)!important}
 /* 今日訊號：篩選漏斗數字 22→24、計數小徽章 10→11；總覽交易階梯刻度、日曆小標 */
 html[data-theme] body .s8-fs .bx{font-size:var(--ty-24)}
@@ -123,50 +137,107 @@ html[data-theme] body :is(#content,.side,.top) :is([style*="font-size:17px"],[st
 html[data-theme] body :is(#content,.side,.top) :is([style*="font-size:22px"],[style*="font:600 22px"]):not(svg *):not(#hamburger){font-size:var(--ty-24)!important}
 html[data-theme] body :is(#content,.side,.top) :is([style*="font-size:26px"],[style*="font:600 26px"]):not(svg *){font-size:var(--ty-28)!important}
 html[data-theme] body :is(#content,.side,.top) :is([style*="font-size:30px"],[style*="font:600 30px"]):not(svg *){font-size:var(--ty-32)!important}
+html[data-theme] body #content :is([style*="500 64px"],[style*="500 40px"]):not(svg *){font-size:var(--ty-44)!important}
+html[data-theme] body #content [style*="500 30px"]:not(svg *){font-size:var(--ty-32)!important}
 /* 中文內文行寬：說明段落不超過約 72 字寬 */
 html[data-theme] body :is(.o-cb,.panel-body)>p{max-width:72ch}
 
-/* ── 4. 側欄：選中改成柔和底色（原本淺色黑底、深色白底太重），圖示去掉灰色方塊 ── */
-html[data-theme] body .side .nav{transition:background-color var(--mo-dur) var(--mo-ease),color var(--mo-dur) var(--mo-ease)}
+/* ── 4. 外框：側欄、頂列、行情列、狀態列連成一個框，不再是浮在畫布上的圓角白卡 ── */
+@media(min-width:641px){html[data-theme]:not(.force-mobile) body .side{margin:0!important;height:100vh!important;border-radius:0!important;box-shadow:1px 0 0 var(--line)!important}
+  /* 頂列已有搜尋框，側欄那顆重複的收起來 */
+  html[data-theme]:not(.force-mobile) body .side .sb9-search{display:none}
+  html[data-theme]:not(.force-mobile) body .top{height:56px!important}
+  html[data-theme]:not(.force-mobile) body .statusbar{left:232px}
+  html.sb9-mini[data-theme]:not(.force-mobile) body .statusbar{left:72px}}
+/* 641～1199px：頂列右側按鈕被切掉（改版前 1024 寬超出 127px）。開休市與資料狀態在側欄和底部狀態列都有，頂列收起，搜尋框可縮 */
+@media(min-width:641px) and (max-width:1199px){html[data-theme]:not(.force-mobile) body .top :is(.fresh-badge,.mkt-pill){display:none!important}
+  html[data-theme]:not(.force-mobile) body .top .gs{min-width:0;flex:1 1 120px}
+  html[data-theme]:not(.force-mobile) body .top .gs input{width:100%;min-width:0}}
+html[data-theme] body .top{background:var(--s1)!important;border-bottom:1px solid var(--line)!important}
+html[data-theme] body .statusbar{background:var(--s1)!important;border-top:1px solid var(--line)!important}
+html[data-theme] body .side .nav{border-radius:var(--rad-inset)!important;transition:background-color var(--mo-dur) var(--mo-ease),color var(--mo-dur) var(--mo-ease)}
 html[data-theme] body .side .nav>svg{background:transparent!important;color:var(--t3)!important}
 html[data-theme] body .side .nav:hover{background:var(--sel)!important;color:var(--ink)!important}
-html[data-theme] body .side .nav:hover>svg{background:transparent!important;color:var(--ink)!important}
-html[data-theme] body .side .nav.on,html[data-theme] body .side .nav.active{background:var(--sel-strong)!important;color:var(--ink)!important;font-weight:600!important}
-html[data-theme] body .side .nav.on>svg,html[data-theme] body .side .nav.active>svg{background:transparent!important;color:var(--ink)!important;stroke:var(--ink)!important}
+html[data-theme] body .side .nav:is(.on,.active){background:var(--sel-strong)!important;color:var(--ink)!important;font-weight:600!important}
+html[data-theme] body .side .nav:is(:hover,.on,.active)>svg{background:transparent!important;color:var(--ink)!important;stroke:var(--ink)!important}
 html[data-theme] body .side .nav.on .nbadge{background:var(--s1)!important;color:var(--ink)!important}
 html.sb9-mini[data-theme] body .side:not(:hover):not(:focus-within) .nav.on .nbadge:not(:empty){border-color:var(--s1)}
-html[data-theme] body .side .nav-g{font-weight:500!important;letter-spacing:.04em!important}
-html[data-theme] body .side .nav-g::after{background:var(--hair)}
-/* 手機底部分頁列：毛玻璃底；選中只用柔和底色＋深色字（原本黑色膠囊＋上方短槓兩種標示重複） */
-html[data-theme] body .tabbar{background:color-mix(in srgb,var(--s1) 84%,transparent)!important;backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-top:1px solid var(--hair)!important}
-html[data-theme] body .tabbar .tab.on svg{background:var(--sel-strong);color:var(--ink);stroke:var(--ink)}
+html[data-theme] body .side .nav-g{font-weight:500!important;letter-spacing:0!important}
+html[data-theme] body .side .nav-g::after{display:none}
+/* 頂列的圖示鈕、狀態：拿掉外框（原本 9 個膠囊排成一排），滑過才出現底色 */
+html[data-theme] body .top :is(.bell,.srch-btn,.btn-ic,#theme-btn,.fresh-badge,.mkt-pill,.btn:not(.primary)){background:transparent!important;border-color:transparent!important;box-shadow:none!important;border-radius:var(--rad-inset)!important}
+html[data-theme] body .top :is(.bell,.srch-btn,.btn-ic,#theme-btn,.fresh-badge,.btn:not(.primary)):hover{background:var(--sel)!important}
+html[data-theme] body .top :is(.fresh-badge,.mkt-pill){padding:0 6px!important}
+html[data-theme] body .top .bell .cnt{border-color:var(--s1)!important}
+html[data-theme] body .gs input{height:36px!important;border-radius:var(--rad-inset)!important;background-color:var(--s2)!important;box-shadow:none!important}
+html[data-theme] body .gs input:focus{box-shadow:0 0 0 1px var(--focus)!important}
+html[data-theme] body .gs-dd,html[data-theme] body .acct-menu{border-radius:var(--rad-card)!important;box-shadow:var(--pop-sh)!important}
+html[data-theme] body :is(.acct-btn,.sb9-me){background:var(--s3)!important;color:var(--ink)!important;border-color:transparent!important}
+/* 手機底部分頁列：選中只加深圖示與字 */
+html[data-theme] body .tabbar{background:var(--s1)!important;border-top:1px solid var(--line)!important}
+html[data-theme] body .tabbar .tab.on svg{background:none;color:var(--ink);stroke:var(--ink);stroke-width:2.2}
 html[data-theme] body .tabbar .tab.on{font-weight:600}
 html[data-theme] body .tabbar .tab.on::before{display:none}
 
-/* ── 5. 控制項：按鈕、分頁籤、晶片的狀態細緻一致 ── */
-html[data-theme] body :is(.btn,.tab,.o-tag[onclick],.st-opt,.bt-chip,.is9-chip,.o-lk){transition:background-color var(--mo-dur) var(--mo-ease),color var(--mo-dur) var(--mo-ease),box-shadow var(--mo-dur) var(--mo-ease),border-color var(--mo-dur) var(--mo-ease),opacity var(--mo-dur) var(--mo-ease)}
-html[data-theme] body .btn:not(.primary){border-color:var(--line2)!important}
+/* ── 5. 控制項 ── */
+html[data-theme] body :is(.btn,.tab,.o-tag[onclick],.st-opt,.bt-chip,.is9-chip,.o-lk){transition:background-color var(--mo-dur) var(--mo-ease),color var(--mo-dur) var(--mo-ease),border-color var(--mo-dur) var(--mo-ease),opacity var(--mo-dur) var(--mo-ease)}
+html[data-theme] body .btn{border-radius:var(--rad-inset)!important;padding-inline:14px!important}
+html[data-theme] body .btn.btn-ic{padding:0!important}
 html[data-theme] body .btn:not(.primary):hover{background:var(--s2)!important;border-color:var(--t3)!important}
 html[data-theme] body .btn.primary:hover{opacity:.86}
 html[data-theme] body .btn:disabled,html[data-theme] body .btn[aria-disabled=true]{opacity:.45;cursor:not-allowed}
-/* 分段控制的灰底軌道：改用半透明疊色——放在白卡上或直接放在畫布上都看得出軌道（畫布改中性灰後，實色 --s2 會和畫布同色） */
-html[data-theme] body :is(.o-tabs,.content .tabs,.k8-seg){background:var(--sel-strong)!important}
-/* 分段控制（灰底軌道裡的白色選中）：選中加一圈髮絲線，深色也看得出邊界 */
-html[data-theme] body .o-tabs .tab.on,html[data-theme] body .content .tabs:not(.v3-rng) .tab.on{box-shadow:0 0 0 1px var(--hair),0 1px 2px rgba(17,17,19,.08)!important}
+/* 5-1 分段切換（二選一到五選一，換同一塊內容的看法） */
+html[data-theme] body :is(.o-tabs,.content .tabs,.k8-seg,.r-tl,#page-watchlist .mw-segs,.wlx-sw,#page-radar .rd-seg){padding:2px!important;gap:2px!important;border-radius:var(--rad-inset)!important;background:var(--sel-strong)!important}
+html[data-theme] body :is(.o-tabs .tab,.content .tabs button,.k8-seg button,.r-tl button,#page-watchlist .mw-seg,.wlx-sw button,#page-radar .rd-seg button){border-radius:var(--rad-sm)!important}
+html[data-theme] body :is(.o-tabs .tab.on,.content .tabs button.on,.k8-seg button.on,.r-tl button.on,#page-watchlist .mw-seg.on,.wlx-sw button.on,#page-radar .rd-seg button[aria-pressed=true]){background:var(--seg-on)!important;color:var(--ink)!important;box-shadow:0 0 0 1px var(--line)!important;font-weight:600!important}
 html[data-theme] body :is(.o-tabs,.content .tabs) .tab:not(.on):hover{color:var(--ink)!important}
-/* 設定頁選項：選中用 1.5px 深色框（原本 1px 框＋1px 內陰影＝2px，太粗） */
-html[data-theme] body .st-opt{border-color:var(--line2);border-radius:var(--rad-inset)}
+/* 5-2 頁內分頁（換一整頁內容）：底線 */
+html[data-theme] body #content :is(.r-tabs,#e6-tabs){align-self:stretch;gap:4px!important;padding:0!important;border-radius:0!important;background:none!important;box-shadow:inset 0 -1px 0 var(--line2)}
+html[data-theme] body #e6-tabs{flex:1 1 100%}
+html[data-theme] body #content :is(.r-tabs button,#e6-tabs .tab){height:40px;padding:0 14px;border-radius:0!important;background:none!important;box-shadow:none!important;color:var(--t2)!important;font:500 var(--ty-14)/1 var(--sans)!important}
+html[data-theme] body #content :is(.r-tabs button,#e6-tabs .tab).on{box-shadow:inset 0 -2px 0 var(--ink)!important;color:var(--ink)!important;font-weight:600!important}
+/* 5-3 篩選（從很多項裡挑）：平常只有字，選中是深色方塊 */
+html[data-theme] body :is(.k6-rt button,.c7-cl button,.etf-f button,.wlx-chip,.mw-tab){border:0!important;border-radius:var(--rad-inset)!important;padding-inline:12px;box-shadow:none;background:transparent;color:var(--t2)}
+html[data-theme] body :is(.k6-rt button,.c7-cl button,.etf-f button,.wlx-chip,.mw-tab):hover{background:var(--sel);color:var(--ink)}
+html[data-theme] body :is(.k6-rt button,.c7-cl button,.etf-f button,.wlx-chip,.mw-tab).on{background:var(--ink)!important;color:var(--s1)!important}
+html[data-theme] body :is(.k6-rt,.c7-cl,.etf-f,.wlx-chips,.mw-tabs){gap:4px}
+/* 5-4 其他框選元件同一種圓角與邊線 */
+html[data-theme] body :is(.k6-sel,.r-sel,.c7-nav,.is9-box){border-radius:var(--rad-inset);box-shadow:inset 0 0 0 1px var(--line2)}
+html[data-theme] body .c7-nav button{border-radius:var(--rad-inset)}
+html[data-theme] body #page-radar :is(.f7-pr button,.rd-tg,.rd-b,.f7-rule){border-radius:var(--rad-inset)}
+html[data-theme] body :is(.ab9-hero button,.ab9-hero a,.dg-nav button){border-radius:var(--rad-inset)!important}
+html[data-theme] body #content .r7-dts{padding:6px 4px 0 0}
+html[data-theme] body .rec-c .btn{flex:none;white-space:nowrap}
+/* 小紅標、小黃標上的數字：深色模式底色變亮，白字只剩 3.0 與 1.7 → 用卡片底色當字色 */
+html[data-theme] body :is(.r7-dt.on .s8-c,.dg-nav .dg-badge){color:var(--s1)}
+/* 規則試算股數那格（33 段行內寫死灰字）在深色只有 3.1 */
+html[data-theme=dark] body #page-signals [style*="color:#6b6c74"]{color:var(--t3)!important}
+html[data-theme] body .r7-dt.on{background:var(--ink);color:var(--s1)}
+html[data-theme] body .r7-dt.on small{color:inherit;opacity:.75}
+html[data-theme] body .st-opt{border-color:var(--line2)}
 html[data-theme] body .st-opt:hover{background:var(--s2)}
 html[data-theme] body .st-opt.on{border-color:var(--ink);box-shadow:inset 0 0 0 .5px var(--ink);background:var(--s2)}
+/* 5-5 標籤：方角小字；卡片右上角的連結用文字色，不再整頁紫色 */
+html[data-theme] body :is(.o-tag,.ic-bd,.wlx-nb){border-radius:var(--rad-sm);padding-inline:6px}
+html[data-theme] body :is(.o-tag,.ic-bd):not(.o-tag-wrap){height:20px}
+html[data-theme] body :is(.o-lk,.lnk,.sec-label .lnk){color:var(--t2)!important}
+html[data-theme] body :is(.o-lk,.lnk):hover{color:var(--ink)!important;text-decoration:underline;text-underline-offset:3px}
 /* 鍵盤焦點：一致、清楚（滑鼠點擊不出現） */
 html[data-theme] body :is(.btn,.tab,.nav,.o-lk,.st-opt,summary,[role=tab],[role=button]):focus-visible{outline:2px solid var(--focus)!important;outline-offset:2px}
-/* 頂欄浮起元件（搜尋框、圓鈕、狀態膠囊）：與卡片同一層級的髮絲線 */
-html[data-theme] body :is(.bell,.srch-btn,.btn-ic,#theme-btn,.fresh-badge,.mkt-pill){box-shadow:var(--card-sh)!important}
-html[data-theme] body .gs-dd,html[data-theme] body .acct-menu{box-shadow:var(--pop-sh)!important}
+html[data-theme] body :is(.r-tabs button,#e6-tabs .tab,.o-tabs .tab):focus-visible{outline-offset:-2px}
+html[data-theme] body #content select:focus-visible{outline:2px solid var(--focus)!important;outline-offset:1px}
+/* 自選股「公告 N」小標只有 24px 高：看起來不變，可點範圍上下各加 9px */
+html[data-theme] body .wlx-nb[onclick]{position:relative}
+html[data-theme] body .wlx-nb[onclick]::after{content:"";position:absolute;inset:-9px 0;height:42px}
 
-/* ── 6. 表格：表頭淡、列線用髮絲線 ── */
-html[data-theme] body :is(.tbl,.panel table) td{border-bottom-color:var(--hair)!important}
+/* ── 6. 表格：列高收緊、滑過整列變色；排序欄用淺灰，不用紫色 ── */
+html[data-theme] body :is(.tbl,.panel table) td{border-bottom-color:var(--line)!important}
 html[data-theme] body :is(.tbl,.panel table) th{font-weight:500!important;color:var(--t3)!important}
+html[data-theme] body .k6-t td{padding-top:6px;padding-bottom:6px}
+html[data-theme] body .k6-t :is(th,td).k{background:var(--s2);border-radius:0}
+html[data-theme] body .k6-rn{background:none;color:var(--t3)}
+html[data-theme] body .k6-rn.t3{color:var(--ink)}
+@media(hover:hover){html[data-theme] body :is(.r-t,.tbl) tbody tr:hover>td{background:var(--s2)}}
 
 /* ── 7. 熱力圖：深色模式中間級原本比最強級還亮（#3ecf7a 大面積螢光綠）、淺色中間級白字對比 3:1 ──
    改成「最強＝飽和實色白字、中間＝半混色、最弱＝淡底」三級由深到淺；跟著漲跌配色（台股／海外／色弱）自動換色 */
@@ -180,7 +251,7 @@ html[data-theme] body .statusbar .sb-r{color:var(--t3)}
 /* 財經日曆「重要」標籤：分類色直接當字色對比 3.9 → 往文字色混一點 */
 
 /* ── 8. 骨架畫面：文字行形狀（圓角 6、標題行較粗），淡淡流光、不閃爍；圖表區骨架佔滿圖表高度 ── */
-html[data-theme] body .skel{border-radius:6px!important;height:12px;background:var(--s3)!important}
+html[data-theme] body .skel{border-radius:var(--rad-sm)!important;height:12px;background:var(--s3)!important}
 html[data-theme] body .skel-wrap>.skel:first-child{height:14px;width:56%}
 html[data-theme] body .skel-wrap>.skel.s2{width:88%}
 html[data-theme] body .skel-wrap>.skel.s3{width:64%}
@@ -192,14 +263,9 @@ html[data-theme] body .v3-area>.skel-wrap>.skel:first-child{width:100%;height:ca
 }
 
 /* ── 9. 對齊：手機頁首副標與內容同一條左緣；使用說明內容與頁首同一條左緣 ── */
-@media(max-width:640px){html[data-theme]:not(.force-desktop) body .phd{padding:8px 12px 0!important}}
-html.force-mobile[data-theme] body .phd{padding:8px 12px 0!important}
+@media(max-width:640px){html[data-theme]:not(.force-desktop) body .phd{padding:10px 12px 0!important}}
+html.force-mobile[data-theme] body .phd{padding:10px 12px 0!important}
 html[data-theme] body #page-guide .pad,html[data-theme] body #page-method .pad{margin-left:0!important;margin-right:auto!important}
-
-/* ── 10. 手機：卡片內距 16、卡片間距 12 ── */
-@media(max-width:640px){html[data-theme]:not(.force-desktop){--card-px:16px}
-  html[data-theme]:not(.force-desktop) body .o-card{border-radius:var(--rad-card)!important}}
-html.force-mobile[data-theme]{--card-px:16px}
 
 /* ── 11. 動態：只保留回應操作的過場，時間 150–250ms；長於此的改短；減少動態時一律關閉 ── */
 html[data-theme] body .meter i{transition:width 240ms var(--mo-ease)}
@@ -211,9 +277,8 @@ html[data-theme] body .meter i{transition:width 240ms var(--mo-ease)}
    分組標題與品牌列、搜尋鈕、資料狀態卡、使用者列的上下留白縮小；字級不變（選單 14px、說明 11～13px，都在字級階梯上）。
    觸控裝置（pointer:coarse）不套用，不削弱 44px 觸控規則；手機版（force-mobile）不套用。 */
 @media (min-width:1025px) and (max-height:820px) and (pointer:fine){
-  html[data-theme]:not(.force-mobile) body .side{margin:8px 0 8px 12px!important;height:calc(100vh - 16px)!important;padding:3px 0!important}
-  html[data-theme]:not(.force-mobile) body .side .sb9-brand{padding:2px 12px 0 18px!important}
-  html[data-theme]:not(.force-mobile) body .side .sb9-search{height:32px;margin:0 12px 2px}
+  html[data-theme]:not(.force-mobile) body .side{padding:6px 0 3px!important}
+  html[data-theme]:not(.force-mobile) body .side .sb9-brand{padding:2px 12px 4px 18px!important}
   html[data-theme]:not(.force-mobile) body .side .side-scroll{padding:0!important}
   html[data-theme]:not(.force-mobile) body .side .nav-g{padding:3px 22px 0!important}
   html[data-theme]:not(.force-mobile) body .side .nav{height:32px!important;margin-top:0!important;margin-bottom:0!important}
@@ -232,11 +297,10 @@ html[data-theme] body #v4o-attn-card>.o-cb{padding-top:8px;padding-bottom:14px}
 /* ── 14. 策略學習頁統計卡（2026-12-22）：桌機 4 欄、平板與手機 2 欄（17a 行內預設 4 欄，這裡只在較窄時改 2 欄） ── */
 @media(max-width:1024px){html[data-theme]:not(.force-desktop) body #lr-progress.lr-kpg{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
 html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:repeat(2,minmax(0,1fr))!important}
-/* ── 15. 卡片分級（2026-12-27）：每頁只有一張主卡（標題較大、保留陰影），其餘是次卡（標題較小、只留細框），先看哪裡一眼可辨。不改內容與順序 ── */
-html[data-theme] body :is(#page-overview,#page-market,#page-marketoverview,#page-radar,#page-perf) .o-card{--card-sh:0 0 0 1px var(--line)}
+/* ── 15. 卡片分級（2026-12-27）：每頁只有一張主卡（標題較大、框線較深），其餘是次卡（標題較小、框線較淡），先看哪裡一眼可辨。不改內容與順序 ── */
 html[data-theme] body :is(#page-overview,#page-market,#page-marketoverview,#page-radar,#page-perf) .o-card .o-ch h2{font-size:16px!important;font-weight:600!important}
-html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8){--card-sh:0 0 0 1px var(--line-2,var(--line)),0 10px 28px -18px rgba(16,24,40,.35)}
-html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8) .o-ch h2{font-size:20px!important;font-weight:700!important;letter-spacing:-.01em}
+html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8){--card-sh:0 0 0 1px var(--line2)}
+html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8) .o-ch h2{font-size:20px!important;font-weight:600!important;letter-spacing:-.01em}
 @media(max-width:760px){html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8) .o-ch h2{font-size:18px!important}}
 </style>
 </head>

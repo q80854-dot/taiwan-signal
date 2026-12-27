@@ -1,11 +1,3 @@
-// ★ 新增：2026-09-29——首頁定位說明只需要看過一次，記在 localStorage，不用
-// 每次載入都佔畫面空間。
-(function initPositioningNote(){
-  let dismissed=null;
-  try{dismissed=localStorage.getItem('dashPositioningNoteDismissed');}catch(e){}
-  if(dismissed==='1'){const el=document.getElementById('positioning-note');if(el)el.style.display='none';}
-})();
-
 // Mobile sidebar drawer
 function syncTabbar(id){
   document.querySelectorAll('#tabbar .tab').forEach(t=>t.classList.toggle('on',t.dataset.p===id));
@@ -217,7 +209,7 @@ function toggleTheme(){
 function _themeApply(next){
   const html=document.documentElement;
   html.setAttribute('data-theme',next);
-  const m=document.querySelector('meta[name=theme-color]');if(m)m.content=next==='dark'?'#0b0b0d':'#f1f1ef';
+  const m=document.querySelector('meta[name=theme-color]');if(m)m.content=next==='dark'?'#15181c':'#ffffff';
   try{if(_eqChart){const d=_eqChart.data.datasets[0],sc=_eqChart.options.scales;d.borderColor=_cv('--ink');d.backgroundColor=_cv('--ink')+'12';sc.x.ticks.color=_cv('--t3');sc.y.ticks.color=_cv('--t3');sc.y.grid.color=_cv('--line');_eqChart.update();}}catch(e){}
 }
 /* ★ 2026-12-02 個人設定（使用者：「參考大型金融網站，讓大家自行調整，先從簡單的做」；Codex 建議第一批 8 項，
