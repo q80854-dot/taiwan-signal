@@ -13598,7 +13598,7 @@ async function logoutAll(){
   if(!confirm('要登出所有裝置嗎？包含這台，之後都需要重新登入。'))return;
   const m=await outPost('/auth/logout_all');
   if(m&&m.code!=='logout_incomplete'){alert(m.error);return;}   /* 一台都沒登出：留在原畫面，可以再按一次 */
-  clearPrivateState();if(m)alert(m.error);location.reload();
+  if(m){clearPrivateState();alert(m.error);}clearPrivateState();location.reload();
 }
 /* 2026-10-08：站主專用的頁面與按鈕（含需密碼的後台）預設隱藏，確認是站主後才顯示；一般會員完全看不到 */
 /* 身分確認後才判斷是否站主（直接開連結進頁面時，身分可能尚未載入） */
@@ -13614,7 +13614,7 @@ async function memberBtn(){
   if(!_me.user&&_me._err){loadMe(true);return;}
   if(!_me.user){loginConsent();return;}
   const m=await outPost('/auth/logout');
-  clearPrivateState();if(m)alert(m.error);location.reload();   /* 整頁重新載入：上一位的資料與進行中的請求全部作廢 */
+  if(m){clearPrivateState();alert(m.error);}clearPrivateState();location.reload();   /* 整頁重新載入：上一位的資料與進行中的請求全部作廢 */
 }
 async function loadMyStarList(){
   if(!_me.user){_wl=[];setEl('wl-count-badge',0);renderLatestSignals(_signals||[]);renderSignals();return;}
