@@ -55,8 +55,8 @@ def enabled() -> bool:
 
 
 def _store():
-    from state_store import store
-    return store
+    from state_store import SecureStore, store
+    return SecureStore(store)      # 12/27：安全寫入一定真的試一次（state_store.must_try）
 
 
 def _conn():

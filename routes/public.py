@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402
 from flask import Response, g, jsonify, request
 
-__all__ = ['public_heartbeat', 'manifest', 'robots_txt', 'tdmrep_json', 'legal_page', 'sitemap_xml', 'favicon_ico', 'apple_touch_icon', 'api_public_summary', 'api_public_research_snapshots', 'api_public_research_snapshot', 'api_public_pulse']
+__all__ = ['public_heartbeat', 'manifest', 'robots_txt', 'tdmrep_json', 'legal_page', 'sitemap_xml', 'favicon_ico', 'apple_touch_icon', 'hero_image', 'api_public_summary', 'api_public_research_snapshots', 'api_public_research_snapshot', 'api_public_pulse']
 
 
 @_core.app.route("/api/public/heartbeat")
@@ -36,9 +36,10 @@ def public_heartbeat():
 @_core.app.route("/manifest.webmanifest")
 def manifest():
     import json as _j
-    icon = "data:image/svg+xml," + ("%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b1f3a'/%3E%3Cpath d='M6 22l6-8 5 5 9-12' stroke='%23e5484d' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    import brand
+    icon = brand.icon_data_uri(small=False, radius=0)
     m = {"name": "台股波段智慧交易系統", "short_name": "台股波段", "start_url": "/", "display": "standalone",
-         "background_color": "#0b1f3a", "theme_color": "#0b1f3a", "lang": "zh-TW",
+         "background_color": brand.NAVY, "theme_color": brand.NAVY, "lang": "zh-TW",
          "icons": [{"src": icon, "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]}
     return (_j.dumps(m, ensure_ascii=False), 200, {"Content-Type": "application/manifest+json; charset=utf-8", "Cache-Control": "public, max-age=86400"})
 
@@ -87,8 +88,8 @@ def sitemap_xml():
 
 @_core.app.route("/favicon.ico")
 def favicon_ico():
-    svg = ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='#0b1f3a'/>"
-           "<path d='M6 22l6-8 5 5 9-12' stroke='#e5484d' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>")
+    import brand
+    svg = brand.icon_svg()
     return (svg, 200, {"Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=604800"})
 
 
@@ -97,6 +98,19 @@ def favicon_ico():
 def apple_touch_icon():
     import base64 as _b64
     return (_b64.b64decode(_core._APPLE_ICON_B64), 200, {"Content-Type": "image/png", "Cache-Control": "public, max-age=604800"})
+
+
+@_core.app.route("/hero/<name>")
+def hero_image(name):
+    """12/28 未登入頁首屏的山脊圖（依加權指數每日收盤事先算好的圖檔，不在伺服器上繪製）。只給固定的四個檔名；
+    網址帶版本參數，換圖時一起改，所以可以長期快取。"""
+    from flask import abort, send_from_directory
+    kinds = {"ridge-d.avif": "image/avif", "ridge-m.avif": "image/avif", "ridge-d.webp": "image/webp", "ridge-m.webp": "image/webp"}
+    if name not in kinds:
+        abort(404)
+    r = send_from_directory(_core.os.path.join(_core.TEMPLATE_DIR, "hero"), name, mimetype=kinds[name])
+    r.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return r
 
 
 @_core.app.route("/api/public/summary")

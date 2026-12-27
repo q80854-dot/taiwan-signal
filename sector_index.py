@@ -1,8 +1,8 @@
 """上市官方類股指數（2026-12-27）：最新值與每天累積的歷史。
 
 來源：證交所 OpenAPI「每日收盤行情－大盤統計資訊」MI_INDEX（政府資料開放授權條款第 1 版，https://data.gov.tw/dataset/11555 ）。
-index_contrib 本來就會抓這一份來取加權指數，這裡只多存同一份回應裡的「…類指數」列。那一天沒有人打開用到權值股貢獻的頁面時，
-由 20:14 的 ETF 工作最後請 index_contrib 更新一次（ensure_today）。官方只給最新一天，缺的日子不補。
+存檔時機：收盤後更新全市場清單的既有排程（16:00 與 15～21 時每小時 35 分）呼叫 ensure()，當天還沒存到才抓一次；
+另外 index_contrib 抓這一份取加權指數時也會順手存。不依賴有人打開頁面。官方只給最新一天，缺的日子不補。
 名稱以回應為準、不寫死清單；「…類報酬指數」與其他指數不收。官方只有收盤，沒有開高低。只供顯示，不接策略。
 儲存：meta `tse_sector_index`，最多 400 天；約 35 類 × 400 天 × 9 位元組 ≒ 130 KB。
 """
@@ -90,27 +90,22 @@ def record(rows) -> bool:
         return False
 
 
-def saved(day: str) -> Optional[bool]:
-    """這一天存過了沒有；資料庫讀不到回 None。"""
-    from state_store import store
-    st, v = store.read_meta(META)
-    return None if st == "error" else day in ((v or {}).get("d") or [])
+def ensure(day: str) -> bool:
+    """收盤後流程呼叫：day（應有的最新交易日）還沒存到，就向證交所 OpenAPI 取一次。回傳那一天是否已存。"""
+    try:
+        from state_store import store
 
-
-def ensure_today(now) -> str:
-    """晚上的排程最後檢查一次：交易日而且當天還沒存到，才請 index_contrib 照它原本的流程更新一次（同一套快取時間與單一執行緒，
-    剛抓過就不會再抓）。在背景跑、不等結果；當天官方還沒更新就不會有紀錄，不補。"""
-    import freshness
-    day = now.strftime("%Y-%m-%d")
-    if not freshness.is_trading_day(now):
-        return "closed"
-    got = saved(day)
-    if got is not False:
-        return "saved" if got else "db_error"
-    import index_contrib
-    index_contrib.get()
-    logger.info(f"sector_index：{day} 的類股指數還沒存到，已請 index_contrib 更新一次")
-    return "asked"
+        def have() -> bool:
+            st, v = store.read_meta(META)
+            return st == "error" or (((v or {}).get("last") or {}).get("date") or "") >= day       # 讀不到就先不抓
+        if have():
+            return True
+        import index_contrib
+        index_contrib._fetch_index("openapi")            # 回應裡的類股指數由 record() 存下
+        return have()
+    except Exception as e:
+        logger.warning(f"sector_index.ensure: {type(e).__name__}: {str(e)[:120]}")
+        return False
 
 
 def payload() -> Optional[Dict]:

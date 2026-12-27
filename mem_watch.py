@@ -672,6 +672,19 @@ def cache_inventory(top: int = 12, max_age: float = 60.0) -> List[Dict]:
         _INV_LOCK.release()
 
 
+def tick():
+    """★ 2026-12-27：排程器每分鐘呼叫（原本只在 30 分鐘一次的概況裡檢查，記憶體在兩次之間衝高時沒有人處理）。
+    占比到 FAIL_PCT（80%）以上就在背景處置；兩次處置至少隔 RELIEF_GAP（30 分鐘）的規則不變。讀一次 /proc 與 cgroup，不到 1 毫秒。"""
+    try:
+        if level(rss_mb(), container_limit_mb()) != "fail" or _relief["busy"] or time.time() - _relief["last"] < RELIEF_GAP:
+            return False
+        threading.Thread(target=relieve, args=("每分鐘檢查：占比 80% 以上",), daemon=True, name="mem-relief").start()
+        return True
+    except Exception as e:
+        logger.debug(f"mem tick: {type(e).__name__}")
+        return False
+
+
 def log_summary():
     """排程每 30 分鐘呼叫：記一行記憶體概況＋前五大快取，供事後比對記憶體曲線。"""
     try:

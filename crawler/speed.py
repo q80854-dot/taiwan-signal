@@ -25,6 +25,8 @@ _RULES = [(re.compile(h), re.compile(p), i, s) for h, p, i, s in (
     (_OA, r"/STOCK_DAY_ALL$", "tse_quote", "twse_openapi"),
     (_TW, r"/STOCK_DAY_ALL$", "tse_quote", "twse_report"),
     (_TP, r"/tpex_mainboard_quotes$", "otc_quote", "tpex_openapi"),
+    (_TW, r"/afterTrading/MI_INDEX\?(.*&)?type=ALLBUT0999(&|$)", "official_hist", "twse_mi_index"),
+    (_TP, r"/afterTrading/otc$", "official_hist", "tpex_otc_day"),
     (_TW, r"/fund/T86$", "inst", "twse_t86"),
     (_TW, r"/fund/BFI82U$", "foreign", "twse_bfi82u"),
     (_TW, r"/MI_MARGN$", "margin", "twse_margn"),
@@ -103,6 +105,7 @@ def classify(url: str, hint: Optional[str] = None) -> Optional[tuple]:
     """網址（FinMind 用資料集名稱、Yahoo 用代號當 hint）→（資料, 來源）；不在對照表回 None。"""
     p = urlsplit(str(url))
     host, path = (p.hostname or "").lower(), p.path.rstrip("/")
+    full = f"{path}?{p.query}"                      # 同一路徑、用參數分辨內容的報表（MI_INDEX）
     if host == "api.finmindtrade.com":
         return _FINMIND.get(hint or "")
     if host.endswith("finance.yahoo.com"):
@@ -110,7 +113,7 @@ def classify(url: str, hint: Optional[str] = None) -> Optional[tuple]:
             return None
         return _YAHOO.get(hint) or (("ohlcv", "yahoo_ohlcv") if re.fullmatch(r"[0-9A-Z]{4,6}\.TWO?", hint) else None)
     for h, r, item, src in _RULES:
-        if h.fullmatch(host) and r.search(path):
+        if h.fullmatch(host) and (r.search(path) or r.search(full)):
             return item, src
     return None
 

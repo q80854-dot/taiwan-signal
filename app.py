@@ -177,8 +177,18 @@ def _shared_cache(ttl: float):
                     ent = _RESP_LOCKS[key] = [threading.Lock(), 0]
                 ent[1] += 1
             try:
-                with ent[0]:
-                    return _compute(key, a, kw)
+                # ★ 2026-12-27：等別人算同一份資料有上限（規則與 protect 相同，見 protect.wait_fill）
+                old = _RESP_CACHE.get(key)
+                old = old if old and _t.time() - old[0] < ttl + protect.FILL_STALE_MAX else None
+                if protect.wait_fill(ent[0], old is not None):
+                    try:
+                        return _compute(key, a, kw)
+                    finally:
+                        ent[0].release()
+                if old is None:
+                    return protect.busy_pending()
+                _no_resp_cache()               # 上一份不再放進快取（不會越用越舊）
+                return protect.stale_headers(Response(old[1], status=200, mimetype=old[2], headers=old[3]), old[0])
             finally:
                 with _RESP_GUARD:
                     ent[1] -= 1
@@ -285,7 +295,7 @@ from scheduled_jobs import (  # noqa: F401
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, _job_failed_repeat, job_econ_warm, job_macro_official, job_calendar, job_etf_official, job_market_overview_warm,
     job_llm_usage_flush, job_op_confirm_sweep, job_security_check, job_security_learn, job_security_weekly, job_vuln_watch, job_security_boot, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
-    job_refresh_universe_if_stale, job_typhoon_watch, job_freshness_poll, _alert_overdue,
+    job_refresh_universe_if_stale, _keep_sector_index, job_official_bars_backfill, job_typhoon_watch, job_freshness_poll, _alert_overdue,
     _other_jobs_running, _drain_jobs,
     job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_member_events, job_collect_inst, _BRIEF_KEY, _brief_hold, _brief_take, job_inst_recheck, job_inst_fix_once, job_refresh_universe,
     _last_scan_tpe_date, _close_scan_done, _SCAN_AUTORETRY_MAX, _try_autoretry_scan, job_unpushed_boot_check,
@@ -480,6 +490,9 @@ def setup_scheduler():
     scheduler.add_job(job_positions_warm, CronTrigger(hour="9-13", minute="*/4", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="positions_warm", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_watch_ohlcv_warm_offhours, CronTrigger(hour="7-21", minute="5,25,45", timezone=TZ_TAIPEI), id="watch_ohlcv_warm", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_refresh_universe_if_stale, CronTrigger(hour="15-21", minute=35, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="refresh_universe_stale", replace_existing=True, max_instances=1, coalesce=True)
+    # 12/28 官方日線回補：每晚 02、03 時，每分鐘最多一個請求、整晚最多 40 個（official_bars.py）。分鐘避開同時段的
+    # 健檢（17）、新聞（8,23,38,53）、資料引擎（11,41）、資料補抓（0,20,40）、個資清理（03:23）、週日 03:47；補完就不再連線
+    scheduler.add_job(job_official_bars_backfill, CronTrigger(hour="2,3", minute="1-6,13-15,25-35,43-46,48-51,55-58", second=50, timezone=TZ_TAIPEI), id="official_bars_backfill", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=30)
     # 2026-10-08：各資料是否已更新到應有日期，沒到就只重抓那一種（freshness.py）。
     # 原本只跑 14:00–22:00，過 22:00 就停到隔天早上——證交所 STOCK_DAY_ALL（上市日行情）與期交所三大法人
     # 這兩個官方端點常比別人晚公布（甚至拖到深夜／長假前後），落在這個空窗就要等隔天或靠有人開頁面才補。
@@ -561,6 +574,9 @@ def setup_scheduler():
     logger.info("✅ 排程器已啟動")
 
 # ── Routes ──
+LANDING_HERO_V = "1228a"      # 未登入頁首屏圖的版本，要和前端 37-members-watchlist.js 的 LP_IMG_V 相同（測試會比對）
+
+
 @app.route("/")
 def index():
     """★ 改用 send_from_directory，完全繞過 Jinja2 解析
@@ -573,6 +589,12 @@ def index():
     def _priv(r):
         r.headers["Cache-Control"] = "private, no-cache"
         r.headers["Vary"] = "Cookie"
+        try:   # 12/28：還沒登入的訪客先抓首屏主圖（只抓符合螢幕方向的那一張）；已登入的人看不到這張圖，不送
+            if members.enabled() and not request.cookies.get(members.COOKIE):
+                for n, m in (("d", "not all and (max-aspect-ratio: 1/1)"), ("m", "(max-aspect-ratio: 1/1)")):
+                    r.headers.add("Link", f'</hero/ridge-{n}.avif?v={LANDING_HERO_V}>; rel=preload; as=image; type="image/avif"; media="{m}"; fetchpriority=high')
+        except Exception as e:
+            logger.debug(f"index: 首屏圖預載標頭略過：{type(e).__name__}")
         return r
     try:
         import assets
@@ -971,6 +993,32 @@ def _bounded_payload(key: str, build, budget: float, fresh_ttl: float = 60.0, st
         raise
 
 
+def _owner_bounded(what: str, key: str, fn, budget: float = 20.0):
+    """站主的診斷／單檔回測（12/27）：要抓外部來源、可能跑好幾分鐘。改在背景跑、網頁最多等 budget 秒，
+    等不到回 503 load_pending，再按一次就拿得到背景跑完的結果（成功結果保留 2 分鐘；更久以前的不沿用）。"""
+    import req_budget as _rb
+    try:
+        v, _lg = _bounded_payload(key, fn, budget, fresh_ttl=120, stale_max=0,
+                                  ok=lambda x: isinstance(x, dict) and not x.get("error"))
+    except _rb.Pending:
+        return _pending_response(what)
+    return jsonify(v)
+
+
+def _single_backtest(what: str, key: str, fn):
+    """單檔回測（12/27）：同時最多 2 個（_SINGLE_BT_SEM）；名額由背景工作自己拿、跑完才還，網頁先回應後不會多開。"""
+    def _job():
+        if not _SINGLE_BT_SEM.acquire(blocking=False):
+            return {"error": _SINGLE_BT_BUSY["error"], "_busy": True}
+        try:
+            return fn()
+        finally:
+            _SINGLE_BT_SEM.release()
+    r = _owner_bounded(what, key, _job, budget=45.0)
+    j = r.get_json(silent=True) if isinstance(r, Response) else None
+    return (jsonify(_SINGLE_BT_BUSY), 503) if isinstance(j, dict) and j.get("_busy") else r
+
+
 def _pending_response(what: str):
     """背景還在抓、手上也沒有可沿用的資料：503＋load_failed＋pending（前端顯示「讀取中，稍後重試」）。
     錯誤代碼 load_pending 列在 protect 的可回傳代碼中，5xx 換成固定訊息時仍保留，前端據此顯示可重試狀態。"""
@@ -1302,6 +1350,8 @@ app.before_request(request_safety.require_object)   # 寫入端點的本體必�
 
 def _intraday_bind():
     """★ 2026-12-22 OWNER-1222-MIS-OWNER-ONLY：記下這個請求看不看得到盤中即時資料（背景組裝工作沿用同一個值）。"""
+    if request.path == "/healthz":        # 12/27：健康檢查不看身分（帶登入 cookie 時原本會去讀資料庫）
+        return
     from flask import g as _g
     _g._ia_token = intraday_access.bind_request()
 
@@ -1346,6 +1396,7 @@ def _scrub_member_watch_stats(resp):
 
 
 app.after_request(_scrub_member_watch_stats)
+app.after_request(lambda resp: _db_down_503(resp))     # 函式定義在後面，呼叫當下才查
 
 
 # ★ 2026-11-04（第三方 brief §3 權限 / §4#4）：敏感「寫入」操作（掃描、回填、重跑回測、資料刷新、
@@ -1572,9 +1623,21 @@ def _heartbeat_token_ok() -> bool:
 
 
 # 2026-12-06 系統檢查：iOS「加入主畫面」與 Safari 會固定要 /apple-touch-icon(-precomposed).png，原本 404。
-# 與 /favicon.ico 同一個圖案（深藍底、紅色走勢線），180×180 PNG，內嵌避免另外放靜態檔。
+# 與 /favicon.ico 同一個標誌（12/28 換新標誌，形狀見 brand.py），180×180 PNG，內嵌避免另外放靜態檔。
 _APPLE_ICON_B64 = (
-    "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")
+    "iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAMAAAAKE/YAAAAAwFBMVEX0+Pn0zlrzzVnyzFnxzFnuylnsyVnsyFjqx1jpxljnxVjlxFjkwlfhwVfgwFfc"
+    "vVbWuVbMslTFrVPAqlO9p1K7p1K2o1KzoVGRoaeklk+Ui02PiEyMhUyJhEuFgUuAfUt7ekpyd1dedX1ddHxdc3ttcEhrb0dma0dfZkZeZkZdZkZdZUZK"
+    "YmxSXUVKWERKWENEVEM+UEI2TEkuSVUxRkApQkMnQD8kPT8iPD8fOj4dOD4cNz4ZNj4WND0TMj0SMT3LD6rxAAADK0lEQVR42u3ca0/iUBAGYI8sCoJy"
+    "W1GuNu6CFxaBUCiUyvz/f7XRD5rszimnxtK3yTvfCU8mcHrmAieSwzghmmiiiSaaaKKJJppoookmmmiiiSaaaKKJJppoookmmmiiiSaa6JTQqz/2WH7l"
+    "3aPAX8xnbxGkhr4/scdtMq4/ueu0yuYjJujo6fCmYv4JaPR+2qkaJZ5x0duhKkbO9M6zkXEzPakZkzP0qm1MztB7r2Tyht60jMkb2q+Z7NC/P433CR7j"
+    "07IxEJlOcNV4PDW5Qz+4mMHQbmYs9IubGQq9rpjcoV+bJn/orskf+slBW2tev8UMBR1cxHLb3tzfpl/YJkR37OCr7jQ6UjWeDL2wki+Gu+O1EJKhGxZy"
+    "sRuIgKLHFnN1cdxmTRJ0eKmb677goge6uREILjrQy6v2ToDRff2zEQowenOmnhsLQUbriR4JMlpPdEug0T3N/MOHRofnGror0GhPM1dCaPS+lua3MCW0"
+    "evev77HR6vXuQaDRczXRr1mh3UItWMYCjV4XtPL1FRvdT/noSAO903pK1QgbPdISPRBsdF0xF1bY6KmW6I5go9XB2wwb7avFrGCju6k/WL4fvdVq8EqE"
+    "jb7TEt0XaLT6YCmssdHeMc67b0ZH6lRobn/B8vOq+ysrtJropkCjI7VP+oSNVo+O2h4avVa7Sp5Ao9Uq6zyERqvlrOkJNFrtG5xtoNHqt/BQxZIxeq6V"
+    "4Ka0RUaH+mbVUIDRO31R8FCiM0VvLLPZQ4nOEu3XLUP7CBe9sIxmzaOgooPumcXsMBbKBr0dWJcbXcZCGaA345uYVd2eoKG3/tz7GbvrcxmioGfvO1LN"
+    "wzu6xkwFBe2y/ZWkTYqFbu3zh646tjqQ0Kcvkjv0qfPIEAjtPubEQScYZKGgi0l+hAWCvorbUrqN+cVJhuhG7FkHiS704q/9iOj6oQU2PHRxcHBmj4Yu"
+    "dhzu/FjoUs/psoGEbo4cN/uzQT//By5fD91XBAHQ9XZvnGzhNRt0MPuIr+znLmP+lWCVGholiCaaaKKJJppoookmmmiiiSaaaKKJJppoookmmmiiiSaa"
+    "aKKJJjpB/AU9kbnb76ZhZgAAAABJRU5ErkJggg==")
 
 
 def _redact(text: str) -> str:
@@ -1591,14 +1654,22 @@ def _unhandled(e):
             resp.data, resp.mimetype = jsonify({"error": "頁面已更新，請重新整理後再試"}).data, "application/json"
             return resp
         return e
-    logger.exception(f"未處理的錯誤 {request.method} {request.path}: {e}")
+    import req_budget as _rbx
+    if isinstance(e, _rbx.Pending):          # 12/27：外部來源還在讀（各端點沒有自己處理時）→ 503 可重試，不是程式錯誤
+        return _pending_response("資料")
+    import db_guard
+    db_down = db_guard.is_down_error(e)
+    if db_down:
+        logger.error(f"資料庫暫時不能用 {request.method} {request.url_rule.rule if request.url_rule else request.path}: {type(e).__name__}")
+    else:
+        logger.exception(f"未處理的錯誤 {request.method} {request.path}: {e}")
     try:
         # 12/16 系統審查：原本以實際路徑去重，帶參數的端點（/api/x/<code>）換一個代號就是新鍵，告警會洗版、字典只增不減，
         # 而且在請求執行緒內同步送出（Telegram 重試＋SMTP 可佔住執行緒數十秒）。
         # 改以路由樣板＋例外類型去重、加鎖、過期即清、每小時最多 _ERR_ALERT_HOURLY 則，送出改到背景執行緒。
         now = _time.time()
         rule = getattr(request.url_rule, "rule", None) or request.path
-        key = f"{request.method} {rule} {type(e).__name__}"
+        key = "資料庫暫時不能用" if db_down else f"{request.method} {rule} {type(e).__name__}"    # 資料庫斷線時每個端點都會出錯，只通知一次
         msg = f"網站發生未預期錯誤\n{request.method} {request.path}\n{type(e).__name__}: {_redact(str(e))[:160]}"
         send = False
         with _ERR_ALERT_LOCK:
@@ -1618,9 +1689,35 @@ def _unhandled(e):
             threading.Thread(target=_bg, daemon=True, name="err-alert").start()
     except Exception:
         pass
+    if db_down:
+        return _db_down_response()
     if request.path.startswith("/api/"):
         return jsonify({"error": "伺服器發生錯誤，已通知管理員"}), 500
     return "伺服器發生錯誤", 500
+
+
+def _db_down_response():
+    """★ 2026-12-27：資料庫暫時不能用 → 503＋Retry-After（可重試），不回 500，也不回看起來正常的空資料。"""
+    if request.path.startswith("/api/"):
+        r = jsonify({"error": "資料庫暫時讀不到，請稍後再試", "code": "db_unavailable"})
+    else:
+        r = Response("網站暫時忙碌，請稍後重新整理", mimetype="text/plain; charset=utf-8")
+    r.status_code = 503
+    r.headers["Retry-After"] = "5"
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+def _db_down_503(resp):
+    """after_request：端點自己接住例外、回了 500，但原因是資料庫用不了 → 同樣改成 503＋Retry-After。
+    註冊在 protect 之後＝比它先執行（protect 保留代碼 db_unavailable）。只改 500，不動其他狀態。"""
+    try:
+        from flask import g as _g
+        if resp.status_code == 500 and getattr(_g, "_db_down", False) and request.path.startswith("/api/"):
+            return _db_down_response()
+    except Exception:
+        pass
+    return resp
 
 
 # ★ 2026-12-02 挑戰者策略（新量化）影子並行：docs/design/CHALLENGER_INTERFACE_1202.md
@@ -1796,7 +1893,7 @@ def api_events():
         # （資料庫原文不改）。其餘類別與會員看到的內容維持原本的整段攔截（protect 回應淨化）。
         if owner and e.get("kind") == "system":
             e["title"], e["body"] = mask_internal(e.get("title")), mask_internal(e.get("body"))
-    return jsonify({"events": evs})
+    return jsonify({"events": evs, **({"watch_news_unread": True} if getattr(_flask_g, "watch_news_unread", False) else {})})
 
 
 # ── 2026-11-28 全站資安稽核：自選股寫入消毒（防儲存型 XSS；只清輸入、不改既有正常行為）──
@@ -2187,7 +2284,14 @@ def _member_watch_news_events(limit: int = 20, codes=None) -> list:
         if not codes:
             return []
         from fundamentals import fetch_all_news_rows_with_status
-        rows, _ok = fetch_all_news_rows_with_status()
+        import req_budget as _rb
+        try:                       # 12/27：背景抓（與 /api/news/watch 同一份），最多等 3 秒；原本同步抓，來源逾時整個通知中心跟著等
+            rows, _ok = _rb.run("all_news_rows", fetch_all_news_rows_with_status, 3.0)
+        except _rb.Pending:
+            _no_resp_cache()
+            rows, _ok = [], False
+        if not _ok:                # 這次沒讀到公告：回應要說得出來，不可看起來像「自選股沒有公告」
+            _flask_g.watch_news_unread = True
         out = []
         for r in rows:
             if r.get("code") in codes:

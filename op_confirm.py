@@ -75,9 +75,14 @@ def _env(k: str) -> str:
     return (os.environ.get(k) or "").strip()
 
 
+def must_try():
+    import state_store
+    return state_store.must_try()
+
+
 def _store():
-    from state_store import store
-    return store
+    from state_store import SecureStore, store
+    return SecureStore(store)      # 12/27：安全寫入一定真的試一次（state_store.must_try）
 
 
 def _conn():
@@ -372,7 +377,7 @@ def freeze(sub: str, oid: str) -> List:
         members.ensure_tables()
         old = frozen(sub) or {}              # 已經凍結著：沿用當時的字，站主剛設好的新字才不會被當成舊的
         v = {"at": int(time.time()), "op": oid, "sub": sub, "word": old.get("word") or _mac("word", _env("OWNER_UNFREEZE"))}
-        with members._store()._conn() as c:
+        with must_try(), members._store()._conn() as c:
             c.execute("INSERT INTO meta(key,value,updated_at) VALUES(?,?,?) "
                       "ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=EXCLUDED.updated_at",
                       (FREEZE_META + sub, json.dumps(v), datetime.now(timezone.utc).isoformat()))
@@ -413,7 +418,7 @@ def try_unfreeze(sub: str) -> str:
     if len(word) < 6 or hmac.compare_digest(str(v.get("word") or ""), _mac("word", word)):
         return "frozen"
     import members
-    with members._store()._conn() as c:
+    with must_try(), members._store()._conn() as c:
         c.execute("UPDATE member_status SET disabled=0 WHERE sub=?", (sub,))
         c.execute("DELETE FROM meta WHERE key=?", (FREEZE_META + sub,))
     members.invalidate_member(sub)

@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402
 from flask import jsonify, request
 
-__all__ = ['api_fundamentals', 'api_fundamentals_radar', 'api_news_watch', 'api_material_news', 'api_report', 'api_report_rebuild', 'api_stock_report', 'api_finmind_stock', 'api_finmind_market', 'api_finmind_status', 'api_instrument']
+__all__ = ['api_fundamentals', 'api_fundamentals_radar', 'api_news_watch', 'api_material_news', 'api_report', 'api_report_rebuild', 'api_stock_report', 'api_finmind_stock', 'api_finmind_market', 'api_finmind_status', 'api_instrument', 'api_timeline']
 
 
 @_core.app.route("/api/fundamentals/<code>")
@@ -127,6 +127,7 @@ def api_material_news():
     資料源見 fundamentals.py：TWSE OpenAPI t187ap04_L（上市公司重大訊息），
     只保留主旨命中負面關鍵字的筆數（見 MATERIAL_NEWS_NEGATIVE_KEYWORDS），
     僅涵蓋上市（無對應的上櫃公開資料源）。"""
+    import req_budget
     try:
         from fundamentals import fetch_material_news_risk_map, material_news_fetch_ok, MATERIAL_NEWS_NEGATIVE_KEYWORDS
         from stock_universe import build_universe
@@ -175,6 +176,8 @@ def api_material_news():
                       "text": "只含上市公司最近一批重大訊息；上櫃公司的公告請看個股頁或自選股公告"},
             "keywords": list(MATERIAL_NEWS_NEGATIVE_KEYWORDS),
         })
+    except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
+        return _core._pending_response("重大訊息")
     except Exception as e:
         _core.logger.error(f"api_material_news: {e}")
         return jsonify({"error": str(e), "ok": False, "count": 0, "items": []}), 500
@@ -928,3 +931,28 @@ def _instrument_build(ticker: str) -> dict:
         out["data_sources_error"] = str(e)
     _tk("total")
     return out
+
+
+@_core.app.route("/api/timeline/<code>")
+@_core._shared_cache(120)         # 鍵含身分（intraday_access.role_tag），站主與會員分開存
+def api_timeline(code: str):
+    """2026-12-28 個股時間軸：同一組交易日對齊的價、量、法人、融資，加上月營收、每股盈餘、股利與各期間漲跌幅（見 ui_data.py）。"""
+    import req_budget as _rb
+    try:
+        import ui_data
+        from stock_universe import get_stock_info_any
+        t = code.upper()
+        info = next((x for x in (get_stock_info_any(k, include_inactive=True) for k in ([t] if "." in t else [t + ".TW", t + ".TWO"])) if x), None)
+        if not info:
+            return jsonify({"ok": False, "error": "查無此代號"}), 404
+        out, full = ui_data.timeline(info)
+        if out.get("stale"):
+            _core._mark_stale()
+        elif not full:
+            _core._no_resp_cache()
+        return jsonify(out)
+    except _rb.Pending:
+        return _core._pending_response("個股時間軸")
+    except Exception as e:
+        _core.logger.warning(f"api_timeline: {type(e).__name__}: {str(e)[:120]}")
+        return jsonify({"ok": False, "error": "個股時間軸暫時讀不到"}), 500

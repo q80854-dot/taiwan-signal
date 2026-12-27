@@ -146,8 +146,8 @@ def _now_iso() -> str:
 # ───────── 資料表 ─────────
 
 def _store():
-    from state_store import store
-    return store
+    from state_store import SecureStore, store
+    return SecureStore(store)      # 12/27：安全寫入一定真的試一次（state_store.must_try）
 
 
 _DDL = """
@@ -655,14 +655,17 @@ def close_session(tok: str) -> bool:
 
 
 def revoke_member_bind(member_tok: str):
-    """會員登出時呼叫：綁在這次會員登入上的交易登入一起作廢（不靠瀏覽器刪 cookie）。"""
+    """會員登出時呼叫：綁在這次會員登入上的交易登入一起作廢（不靠瀏覽器刪 cookie）。回傳有沒有確定作廢。"""
     if not member_tok or not enabled():      # 功能沒開就不碰資料庫（也不在登出時建表）
-        return
+        return True
     try:
-        if ensure_tables():
-            _exec("DELETE FROM trading_sessions WHERE member_bind=?", (_h(member_tok),))
+        if not ensure_tables():
+            return False
+        _exec("DELETE FROM trading_sessions WHERE member_bind=?", (_h(member_tok),))
+        return True
     except Exception as e:
-        logger.warning(f"trading revoke_member_bind: {type(e).__name__}")
+        logger.error(f"trading revoke_member_bind: {type(e).__name__}")
+        return False
 
 
 def break_glass(sub: str) -> bool:

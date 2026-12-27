@@ -2,7 +2,7 @@
 
 由 `python scripts/schedule_table.py` 從程式產生，不要手改。時間都是台北時間；國定假日由各工作自己判斷跳過。
 
-共 93 個。交易日同一秒最多同時啟動 4 個。
+共 94 個。交易日同一秒最多同時啟動 4 個。
 
 ## 固定時刻
 
@@ -41,6 +41,7 @@
 | `member_events_retry` | 週一至五 08:12 | 交易日開盤前：把會員自選股「下一個交易日除權息、今天起的法說會」彙整成一則站內通知 |
 | `morning_brief` | 週一至五 08:45 | `job_morning_brief` |
 | `news_watch` | 每天 * 時，分 8,23,38,53 | 每 15 分鐘巡一次重大訊息（上市＋上櫃官方，見 material_news.py）：全部存檔 |
+| `official_bars_backfill` | 每天 2,3 時，分 1-6,13-15,25-35,43-46,48-51,55-58，第 50 秒 | 會員看的官方日線：每晚小量補過去的交易日，每次最多一個請求（official_bars.py） |
 | `positions_warm` | 週一至五 9-13 時，分 */4 | 速度：盤中每 4 分鐘先算一次部位頁、再讀一次會員自選股的日 K（讓這些日 K 快取保持在 5 分鐘有效期內） |
 | `postmarket_report` | 週一至五 21:35 | `job_postmarket_report` |
 | `pre_scan_restart` | 週一至五 16:15 | `job_pre_scan_restart` |

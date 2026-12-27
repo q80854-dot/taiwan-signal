@@ -18,6 +18,7 @@ ADDED_AFTER_SPLIT = [
     ["/.well-known/tdmrep.json", ["GET", "HEAD", "OPTIONS"], "tdmrep_json"],   # 12/26 文字與資料探勘權利保留宣告
     ["/apple-touch-icon-precomposed.png", ["GET", "HEAD", "OPTIONS"], "apple_touch_icon"],   # 12/06 iOS 主畫面圖示
     ["/apple-touch-icon.png", ["GET", "HEAD", "OPTIONS"], "apple_touch_icon"],
+    ["/hero/<name>", ["GET", "HEAD", "OPTIONS"], "hero_image"],   # 12/28 未登入頁首屏圖
     ["/api/admin/security/headers", ["GET", "HEAD", "OPTIONS"], "api_admin_security_headers"],   # 12/27 連線診斷（站主）
     ["/api/admin/security/learn", ["OPTIONS", "POST"], "api_admin_security_learn"],   # 12/27 自我檢查與學習（站主）
     ["/api/diagnostics/proxy_headers", ["GET", "HEAD", "OPTIONS"], "diagnostics_proxy_headers"],   # 12/06 SEC-02 站主唯讀診斷
@@ -33,6 +34,8 @@ ADDED_AFTER_SPLIT = [
     ["/api/my/drawings", ["OPTIONS", "PUT"], "members.my_drawings_put"],
     ["/api/my/layouts", ["GET", "HEAD", "OPTIONS"], "members.my_layouts_get"],   # 12/26 圖表範本（本人）
     ["/api/my/layouts", ["OPTIONS", "PUT"], "members.my_layouts_put"],
+    ["/api/market/daily", ["GET", "HEAD", "OPTIONS"], "api_market_daily"],   # 12/28 新版總覽盤後資料
+    ["/api/timeline/<code>", ["GET", "HEAD", "OPTIONS"], "api_timeline"],   # 12/28 個股時間軸
     ["/api/etf", ["GET", "HEAD", "OPTIONS"], "api_etf"],   # 12/27 ETF 專區
     ["/api/calendar/feed", ["GET", "HEAD", "OPTIONS"], "api_calendar_feed"],      # 12/27 財經日曆
     ["/api/calendar/history", ["GET", "HEAD", "OPTIONS"], "api_calendar_history"],

@@ -354,8 +354,6 @@ def test_job_passes_source_and_swallows_errors(monkeypatch):
     import scheduled_jobs as J
     calls = []
     monkeypatch.setattr(J, "_mem_hold", lambda n: False)
-    asked = []
-    monkeypatch.setattr(X, "ensure_today", lambda now: asked.append(now) or 1 / 0)      # 出錯只記日誌
     monkeypatch.setattr(E, "refresh", lambda only=None, max_age_h=0: calls.append((only, max_age_h)) or {})
     monkeypatch.setattr(E, "problems", lambda: ["投信投顧公會「x」還沒有成功抓過（HTTP 500）"])
     sent = []
@@ -364,28 +362,8 @@ def test_job_passes_source_and_swallows_errors(monkeypatch):
     J.job_etf_official("nav")
     J.job_etf_official("", True)
     assert calls == [(None, 0), (["nav"], 0), (None, 26)] and "HTTP" not in sent[0]
-    assert len(asked) == 1                                     # 只有晚上那一輪檢查類股指數
     monkeypatch.setattr(E, "refresh", lambda *a, **k: 1 / 0)
-    J.job_etf_official()
-    assert len(asked) == 2                                     # ETF 那段失敗也照樣檢查
-
-
-def test_sector_backfill_only_when_missing_on_trading_day(env, monkeypatch):
-    from datetime import datetime
-    import freshness
-    import index_contrib as ic
-    calls, trading = [], [True]
-    monkeypatch.setattr(freshness, "is_trading_day", lambda *a, **k: trading[0])
-    monkeypatch.setattr(ic, "get", lambda *a, **k: calls.append(k) or {"ok": False})
-    now = datetime(2026, 12, 24, 20, 14, tzinfo=E._TPE)
-    assert X.ensure_today(now) == "asked" and calls == [{}]    # 不帶 force：照 index_contrib 自己的快取時間
-    trading[0] = False
-    assert X.ensure_today(now) == "closed"
-    trading[0] = True
-    X.record(_mi())
-    assert X.ensure_today(now) == "saved"
-    env.down = True
-    assert X.ensure_today(now) == "db_error" and len(calls) == 1
+    J.job_etf_official()                                       # 失敗不往外丟
 
 
 # ── 上市類股指數 ──
