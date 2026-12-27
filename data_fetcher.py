@@ -1762,6 +1762,7 @@ def display_ohlcv_from_finmind(ticker: str, days: int = 400) -> Optional[Dict]:
                     "current_price": closes[-1], "prev_close": closes[-2],
                     "change_pct": round((closes[-1] - closes[-2]) / closes[-2] * 100, 2),
                     "bar_count": len(bars), "source": "finmind_display", "display_only": True,
+                    "adjusted": False,         # 交易所原始成交價，沒有還原除權息與分割；畫面據此標示、不算報酬（12/27）
                     "stale": bool(res.get("stale")), "last_bar_final": 1, "last_bar_source": "finmind",
                     "last_bar_session": "regular"}
     except Exception as e:

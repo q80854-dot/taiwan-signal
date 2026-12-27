@@ -226,3 +226,12 @@
 
 **個股最近事件**（`stock_events.py`，`event`／`events`）：`kind` 為 `disposal` 處置、`exdiv` 除權息、`attention` 注意股、`news` 重大訊息、
 `revenue_due` 月營收法定申報期限（不是公司的公布日，官方彙總檔沒有逐家公布日）。`event` 為 null 且沒有「讀不到」清單才代表沒有事件。
+
+## 個股研究 `/api/instruments/<代號>` 補充欄位（2026-12-27）
+
+| 欄位 | 意義 |
+|---|---|
+| `ohlcv.adjusted`、`ohlcv_long.adjusted` | `true`＝還原價；`false`＝交易所原始成交價（沒有還原除權息與分割）。`false` 時畫面標「未還原價」，不計算期間報酬與區間漲跌 |
+| `ohlcv`（會員） | Yahoo 沒有日線時不改用 FinMind 備援（只給站主），值為 `null`，畫面照實顯示沒有資料 |
+| `inst.latest_market_date` | 全市場三大法人的最新資料日；比這一檔的最新日新，畫面就標「落後」 |
+| `fin_series.margin` | 上市快照與上櫃快照（`代號@OTC`）擇一、不混用：取最新一個有數字的季度較新的那份，一樣新用現在所屬市場 |

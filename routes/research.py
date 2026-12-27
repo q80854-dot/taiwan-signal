@@ -369,6 +369,23 @@ def api_instrument(ticker: str):
     return jsonify(out)
 
 
+def _margin_series(store, code: str, ticker: str) -> list:
+    """每季利潤率：上市快照（代號）與上櫃快照（代號@OTC）選一份，不混用。
+    比「最新一個有數字的季度」，較新的那份優先；一樣新就用現在所屬市場的。整份都沒有數字就回空（Codex 複查 6）。"""
+    otc = str(ticker).upper().endswith(".TWO")
+    best, best_q = [], None
+    for key in ([f"{code}@OTC", code] if otc else [code, f"{code}@OTC"]):
+        rows = store.get_quarterly_margin_series(key, 12) or []
+        qs = []
+        for r in rows:
+            y, _, q = str(r.get("period") or "").partition("Q")
+            if y.isdigit() and q.isdigit() and (r.get("gross_margin_pct") is not None or r.get("operating_margin_pct") is not None):
+                qs.append((int(y), int(q)))
+        if qs and (best_q is None or max(qs) > best_q):
+            best, best_q = rows, max(qs)
+    return best
+
+
 def _instrument_build(ticker: str) -> dict:
     """★ 新增：2026-09-29——個股研究頁的主要資料來源，把已經存在、但分散在
     各個模組的資料聚合成一份回應：基本資料（stock_universe）、日線行情+
@@ -527,7 +544,8 @@ def _instrument_build(ticker: str) -> dict:
         except Exception as _e:
             _core.logger.warning(f"fill_from_finmind {t}: {_e}")
         ohlcv = fetch_ohlcv(t, "daily")
-        if not ohlcv and out.get("info"):
+        if not ohlcv and out.get("info") and _core.research_access.allowed():
+            # 12/27（Codex 複查 1）：這份備援取自研究級來源，只給站主；會員沒有可用的日線就照實沒有
             try:   # Yahoo 沒有這檔（ETN、冷門新掛牌）→ FinMind 官方日行情，「只給畫面用」，不寫進掃描共用的行情表
                 from data_fetcher import display_ohlcv_from_finmind
                 ohlcv = display_ohlcv_from_finmind(t)
@@ -550,7 +568,8 @@ def _instrument_build(ticker: str) -> dict:
                               "last_bar_source_time": None})
         except Exception as _e:
             _core.logger.warning(f"append MIS bar {t}: {_e}")
-        out["ohlcv"] = ohlcv
+        # adjusted：是否為還原價（Yahoo 還原日線 True；交易所原始日行情 False）。複製一份再加，不動掃描共用的快取
+        out["ohlcv"] = dict(ohlcv, adjusted=ohlcv.get("adjusted") is not False) if ohlcv else ohlcv
         if ohlcv:
             from indicators import calc_all_indicators
             out["indicators"] = calc_all_indicators(ohlcv)
@@ -677,7 +696,9 @@ def _instrument_build(ticker: str) -> dict:
             from finmind_data import _valid_raw_date as _vrd2
             fdays = [x for x in (finmind.institutional(code, days=20) or []) if _vrd2(x.get("date"))]
             if fdays:
-                out["inst"] = {"days": fdays, "latest_market_date": fdays[0]["date"],
+                # 市場最新日取「全市場 T86」與這檔兩者較新的，畫面才看得出這檔落後
+                _lmd = max(str((out.get("inst") or {}).get("latest_market_date") or ""), str(fdays[0]["date"])[:10])
+                out["inst"] = {"days": fdays, "latest_market_date": _lmd,
                                # 天數不足、任一日缺值或交易日不連續：該欄合計留空，不把缺值當 0
                                "sum5": {k: _core._inst_window_sum(fdays, 5, k) for k in ("foreign", "trust", "dealer", "total")},
                                "sum20": {k: _core._inst_window_sum(fdays, 20, k) for k in ("foreign", "trust", "dealer", "total")},
@@ -818,7 +839,7 @@ def _instrument_build(ticker: str) -> dict:
         out["fin_series"] = {"revenue": rev, "revenue_amount": rev_amt,
                              # 保險業比率不適用；上櫃的季度快照另存在「代號@OTC」（12/27）
                              "margin": [] if (out.get("profitability_quality") or {}).get("industry_type") == "ins"
-                             else _stfs.get_quarterly_margin_series(code, 12) or _stfs.get_quarterly_margin_series(f"{code}@OTC", 12)}
+                             else _margin_series(_stfs, code, t)}
     except Exception as e:
         out["fin_series"] = None; out["fin_series_error"] = str(e)
     _resolve("news_items")   # 個股新聞（FinMind，選用）；已於前面並行送出

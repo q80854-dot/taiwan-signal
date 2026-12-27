@@ -3468,7 +3468,7 @@ def _long_history(t):
         if h is None or h.empty:
             return None
         h = h.dropna(subset=["Open", "High", "Low", "Close"])
-        d = {"dates": [i.strftime("%Y-%m-%d") for i in h.index],
+        d = {"dates": [i.strftime("%Y-%m-%d") for i in h.index], "adjusted": True,
              "opens": [round(float(x), 2) for x in h["Open"]], "highs": [round(float(x), 2) for x in h["High"]],
              "lows": [round(float(x), 2) for x in h["Low"]], "closes": [round(float(x), 2) for x in h["Close"]],
              # 缺量保留為 None（前端顯示「—」、量價分布不計入），真正的 0 量仍為 0（Codex 第 8 輪 #3）
