@@ -428,7 +428,6 @@ function drawEquity(pts){
   g.strokeStyle=col;g.lineWidth=2;g.lineJoin='round';g.stroke();
   g.lineTo(X(pts.length-1),Y(0));g.lineTo(X(0),Y(0));g.closePath();g.globalAlpha=.12;g.fillStyle=col;g.fill();g.globalAlpha=1;
 }
-function adRender(d,o){adRenderLearning(d);adRenderShadow(o);adRenderProgress(d,o);}
 /* 12/21 E13：拆成三段各自渲染——adRenderLearning（/api/learning）、adRenderShadow（/api/admin/shadow）、
    adRenderProgress（進度 KPI，兩支都要；fetchLearning 兩支都到了才呼叫）。各段內容與原本相同。 */
 function adRenderProgress(d,o){

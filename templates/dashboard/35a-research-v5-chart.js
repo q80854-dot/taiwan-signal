@@ -333,5 +333,4 @@ function v5Fr(sv,cx){const r=sv.getBoundingClientRect(),R=_v5._r;return Math.max
 function v5Zoom(f,fr,A){const tot=_v5._tot||0,cur=_v5._N||60,z=_v5.zend||0;if(!tot)return;const n=Math.max(10,Math.min(tot,Math.round(cur*f)));if(n===cur)return;
   const R=_v5._r,at=fr==null?.5:fr;
   _v5.zend=fr==null&&z<=R.mg?v5ZCl(n,Math.round(z*n/cur),tot):v5ZAt(n,A==null?R.off+at*R.NS:A,at,tot);_v5.zn=n;v5Chart();}
-function v5Pan(dir){const tot=_v5._tot||0,n=_v5._N||60,step=Math.max(1,Math.round(n/3));_v5.zend=v5ZCl(n,(_v5.zend||0)+dir*step,tot);v5Chart();}
 function v5Log(){_v5.log=!_v5.log;v5KlSave();v5Chart();}

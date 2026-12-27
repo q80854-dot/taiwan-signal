@@ -147,14 +147,6 @@ function guideTab(k){
 function _cv(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
 /* 2026-12-02 個人設定：目前漲跌配色（圖表用）。紅漲綠跌／綠漲紅跌／色弱友善由 html[data-mp] 決定，見 #ux-palette */
 function _pal(){return {u:_cv('--chart-up')||'#e5484d',d:_cv('--chart-down')||'#18a957',um:_cv('--chart-up-mid')||'#f08b8e',dm:_cv('--chart-down-mid')||'#5fbf86'};}
-// ★ 2026-11-11 P2-A B01：資訊密度切換——compact 只縮表格/列間距（主要閱讀文字維持 14px 下限），
-//   偏好存本機 localStorage（try/catch，私密模式失敗也能用），不影響任何模型參數或會員資料。
-function toggleDensity(){
-  const on=document.documentElement.classList.toggle('density-compact');
-  try{localStorage.setItem('dashDensity',on?'compact':'comfort');}catch(e){}
-  const b=document.getElementById('density-btn');if(b)b.setAttribute('aria-pressed',String(on));
-  try{toast(on?'已切換為緊湊密度（只縮間距，偏好存於本機）':'已切換為舒適密度');}catch(e){}
-}
 /* 2026-12-02（使用者：可調整的東西集中到設定頁）：主題三選一——淺色／深色／跟隨系統（裝置切換深淺色時自動跟著換） */
 function themeMode(){try{const t=localStorage.getItem('dashTheme');if(t==='system'||t==='dark'||t==='light')return t;}catch(e){}return document.documentElement.getAttribute('data-theme')==='dark'?'dark':'light';}
 function applyThemeMode(mode,fromServer){
@@ -165,12 +157,6 @@ function applyThemeMode(mode,fromServer){
   if(!fromServer){try{MyPrefs.set({theme:mode});}catch(e){}}
 }
 try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(themeMode()==='system'){applyThemeMode('system',true);try{uiRepaint();}catch(e){}}});}catch(e){}
-function toggleTheme(){
-  const next=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark';
-  try{localStorage.setItem('dashTheme',next);}catch(e){}
-  try{MyPrefs.set({theme:next});}catch(e){}   // 主題偏好同步到帳號（登入時）
-  _themeApply(next);
-}
 function _themeApply(next){
   const html=document.documentElement;
   html.setAttribute('data-theme',next);
@@ -190,7 +176,7 @@ const UiPrefs={
   setView(v){applyForcedMode(v==='mobile'||v==='desktop'?v:null);},
   setDensity(v){const on=v==='compact';document.documentElement.classList.toggle('density-compact',on);
     try{localStorage.setItem('dashDensity',on?'compact':'comfort');}catch(e){}
-    const b=document.getElementById('density-btn');if(b)b.setAttribute('aria-pressed',String(on));},
+  },   /* 只縮表格與列間距，字級不變；存在這台裝置 */
   setMp(v,fromServer){v=['tw','intl','acc'].includes(v)?v:'tw';document.documentElement.setAttribute('data-mp',v);
     try{localStorage.setItem('dashMarketPalette',v);}catch(e){}
     if(!fromServer){try{MyPrefs.set({marketPalette:v});}catch(e){}}
@@ -274,9 +260,6 @@ function rowKey(e){if(e.target===e.currentTarget&&(e.key==='Enter'||e.key===' ')
   fix(document);
   new MutationObserver(sched).observe(document.body,{childList:true,subtree:true});
 })();
-function toggleViewMode(){
-  applyForcedMode(effectiveViewMode()==='mobile'?'desktop':'mobile');
-}
 // 「回到自動版型」浮動鈕：只在強制套用版型時出現（CSS 控制），一鍵清除強制、恢復照螢幕自動判斷。
 function resetViewMode(){applyForcedMode(null);}
 (function mountAutoBtn(){
@@ -305,12 +288,6 @@ window.addEventListener('resize',()=>{
 
 
 // ===== 基本面 =====
-const FG_CLS={強:'s',中:'m',弱:'w',差:'x'};
-function fundChip(s){
-  if(s.fund_grade===undefined&&s.fund_score===undefined)return '';
-  if(s.fund_score===null||s.fund_score===undefined)return `<div class="fchip"><span class="k">基本面</span><span class="t" style="color:var(--t3)">資料不足，未納入評分</span></div>`;
-  return `<div class="fchip"><span class="k">基本面</span><span class="g ${FG_CLS[s.fund_grade]||'w'}">${s.fund_grade}</span><b>${s.fund_score}</b><span class="t">${(s.fund_tags||[]).slice(0,3).join('　')}</span></div>`;
-}
 function fundBlock(f){
   if(!f||f.error)return '';
   if(f.score===null||f.score===undefined)return `<div class="sec-label" style="margin-top:0"><div class="bar"></div><div class="tx">基本面體檢</div></div><div class="fund"><div class="empty" style="padding:20px">這檔的基本面資料涵蓋不足（${f.coverage}%），不評分。缺：${(f.missing||[]).join('、')||'—'}。</div></div>`;

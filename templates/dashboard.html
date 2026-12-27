@@ -6975,7 +6975,6 @@ const escH=v=>String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,
 const _unescH=v=>String(v).replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&');
 const safe=(v,fb='—')=>(v===null||v===undefined||v===''||v!==v)?fb:(typeof v==='string'?escH(v):v);
 const safeN=(v,d=2,fb='—')=>{const n=parseFloat(v);return isNaN(n)?fb:n.toFixed(d);};
-const chgStr=(c,u='%')=>{const n=parseFloat(c);if(isNaN(n))return '—';return(n>=0?'+':'')+n.toFixed(2)+u;};
 // ★ 修正：2026-09-29——參考凱基證券官網大盤ticker的配色慣例重新核對：台股
 // 慣例是「紅漲藍跌」，不是西方常見的「綠漲紅跌」。原本這裡沿用西方配色
 // （漲用綠色、跌用紅色），對習慣台股報價的使用者來說反而是相反、容易誤判
@@ -6985,7 +6984,6 @@ const chgStr=(c,u='%')=>{const n=parseFloat(c);if(isNaN(n))return '—';return(n
 const clr=(v)=>v>0?'var(--up)':v<0?'var(--down)':'var(--t3)';
 const setEl=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=typeof v==='string'?_unescH(v):v;};
 const setHtml=(id,v)=>{const e=document.getElementById(id);if(e)e.innerHTML=v;};
-const setColor=(id,c)=>{const e=document.getElementById(id);if(e)e.style.color=c;};
 
 // ★ 修正：2026-09-19——舊版把後端傳來的 UTC ISO 時間字串直接切片印出（例如
 // last_scan_time.slice(11,16)+' UTC'），跟畫面右上角即時跳動的台北時間時鐘
@@ -7021,7 +7019,6 @@ function iaNoteHTML(sm){return `<div class="ia-note" style="font-size:${sm?11:12
    畫面據此改顯示官方資料或這段說明，不顯示成「暫無」或缺值 */
 function roOnly(j){return !!(j&&j.research_only===true);}
 function roHas(mo,k){return !!(mo&&Array.isArray(mo.research_only)&&mo.research_only.indexOf(k)>=0);}
-function roNoteHTML(what,sm){return `<div class="ro-note" style="font-size:${sm?11:12}px;color:var(--t3);line-height:1.6">${what||'這項資料'}的來源條款不開放對外提供，目前只供站主研究使用。</div>`;}
 async function liveQuote(code){
   const box=document.getElementById('live-quote');if(!box){clearInterval(_lqTimer);return;}
   try{
@@ -9393,7 +9390,6 @@ const x6Asc=a=>(a||[]).slice().sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:0);
 /* 2026-12-04 財經觀察員 A5：同一張卡各區塊資料日不同時，在該數字旁註明日期（不掛在別人的日期底下） */
 const x6OtherDay=(d,ref)=>d&&ref&&d!==ref?`<small style="font-size:11px;color:var(--t3);margin-left:4px">${v5E(x6Md(d))}</small>`:'';
 const x6BrLbl=o=>o?x6Md(o.quote_date)+(o.phase==='intraday'?' 盤中':''):'';   /* 漲跌家數的日期＋行情階段 */
-function x6Breadth(b,mk){if(!b)return null;if(mk==='TSE')return b.tse?{...b.tse,date:b.tse.quote_date}:null;if(mk==='OTC')return b.otc?{...b.otc,date:b.otc.quote_date}:null;return {advancers:b.advancers,decliners:b.decliners,unchanged:b.unchanged,limit_up:b.limit_up,limit_down:b.limit_down,total:b.total,date:b.dates_mismatch?'上市 '+x6BrLbl(b.tse)+'／上櫃 '+x6BrLbl(b.otc):''};}
 function x6BarHtml(br){if(br&&br.advancers==null&&br.dates_mismatch&&!br.date)br={...br,date:'上市 '+x6BrLbl(br.tse)+'／上櫃 '+x6BrLbl(br.otc)};   /* 12/17：市場環境卡直接傳 API 原始物件（沒有 date），原本落到「暫無資料」 */if(br&&br.advancers==null&&/上市.*上櫃/.test(String(br.date||'')))return `<div class="o-lbl">上市、上櫃的最新資料不是同一個交易日或行情階段（${v5E(br.date)}），不合計；請切換「上市」或「上櫃」查看。</div>`;if(!br||br.advancers==null)return '<div class="o-lbl">漲跌家數暫無資料</div>';return `<div><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px"><span class="up">▲ ${br.advancers}</span><span style="color:var(--t3)">平 ${br.unchanged??'—'}</span><span class="down">▼ ${br.decliners}</span></div><div class="o-bar" style="height:10px"><i style="flex:${br.advancers};background:var(--o-cu)"></i><i style="flex:${br.unchanged||0};background:var(--s3)"></i><i style="flex:${br.decliners};background:var(--o-cd)"></i></div></div>`;}
 /* ★ 2026-11-11 LIVE08：tile 可帶各自 as_of（第 7 參數），即時報價與日線收盤分開標示，
    不以全頁更新時間代替各欄位實際時間。 */
@@ -10525,7 +10521,6 @@ const v5Empty=(t,m)=>`<div class="o-empty" style="min-height:120px"><b>${t}</b><
 /* 12/26 UX-12：讀取失敗一律給「重新讀取」按鈕，act 是固定的函式呼叫字串，不放外部資料 */
 const staleAt=t=>{const n=Number(t);return isFinite(n)&&n>1e9?new Date((n+8*3600)*1000).toISOString().slice(5,16).replace('-','/').replace('T',' '):String(t||'');};
 const failBox=(t,m,act)=>`<div class="o-empty fail-box" role="alert"><b>${t}</b><p>${m}</p><button type="button" class="btn" onclick="${act}">重新讀取</button></div>`;
-const v5NA=m=>v5Empty('資料尚未接上',m);
 /* 官方補位這次重抓失敗、沿用前次資料時的標示（含原本取得時間，台北時間；Codex 第 7 輪 #5） */
 const v5Stale=o=>{if(!o||!o.stale)return '';const t=v5Num(o.fetched_at);let w='';if(t!=null&&t>0){try{w=new Date(t*1000).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});}catch(e){w='';}}return ' · 沿用前次取得'+(w?'（'+v5E(w)+'）':'');};
 /* 走勢線（依區間高低點縮放）：缺值斷開不畫、不當 0；全部相同時畫在中線；前後都缺的單點畫成一個點。
@@ -10752,7 +10747,6 @@ const KL_PRM={
   vr:{d:[26],p:[['週期',2,200,1]]}
 };
 /* 同一指標多組：代號＝基本代號（第 1 組）或「基本代號.2／.3」；有可調參數、且不是一目（雲帶疊在一起看不清楚）的才能加組 */
-const KL_INST_MAX=3;
 function klB(id){return String(id).split('.')[0];}
 function klN(id){return +String(id).split('.')[1]||1;}
 function klMulti(b){return !!KL_PRM[b]&&b!=='ichi';}
@@ -11108,7 +11102,6 @@ function v5Fr(sv,cx){const r=sv.getBoundingClientRect(),R=_v5._r;return Math.max
 function v5Zoom(f,fr,A){const tot=_v5._tot||0,cur=_v5._N||60,z=_v5.zend||0;if(!tot)return;const n=Math.max(10,Math.min(tot,Math.round(cur*f)));if(n===cur)return;
   const R=_v5._r,at=fr==null?.5:fr;
   _v5.zend=fr==null&&z<=R.mg?v5ZCl(n,Math.round(z*n/cur),tot):v5ZAt(n,A==null?R.off+at*R.NS:A,at,tot);_v5.zn=n;v5Chart();}
-function v5Pan(dir){const tot=_v5._tot||0,n=_v5._N||60,step=Math.max(1,Math.round(n/3));_v5.zend=v5ZCl(n,(_v5.zend||0)+dir*step,tot);v5Chart();}
 function v5Log(){_v5.log=!_v5.log;v5KlSave();v5Chart();}
 // 三大法人逐日買賣超：證交所 T86（僅上市，歷史常有缺日）與 FinMind（上市櫃、連續）依日期合併，同日以 T86 為準；單位皆為張
 function v5StfTag(){const st=v5Inst().streak||{},t=(k,n)=>{const f=st[k];return f&&Math.abs(f)>=3?`<span class="o-tag">${n}連${f>0?'買':'賣'} ${Math.abs(f)} 日</span>`:'';};return t('foreign','外資')+t('trust','投信');}   // 外資、投信共用合併明細
@@ -14432,7 +14425,6 @@ async function renderMyWatch(){
   },60000);
 }
 const mwCol=n=>n==null?'var(--t3)':n>0?'var(--up)':n<0?'var(--down)':'var(--t2)';
-const mwBg=n=>n==null?'var(--s3)':n>0?'var(--up-soft)':n<0?'var(--down-soft)':'var(--s3)';
 const mwArrow=n=>n==null?'':n>0?'▲':n<0?'▼':'';
 /* 12/27：交易限制名單（暫停交易、變更交易、處置、注意）還沒讀到時要講明，不可讓沒有標示看起來像沒有限制 */
 function mwNote(d){
@@ -14985,14 +14977,6 @@ function guideTab(k){
 function _cv(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
 /* 2026-12-02 個人設定：目前漲跌配色（圖表用）。紅漲綠跌／綠漲紅跌／色弱友善由 html[data-mp] 決定，見 #ux-palette */
 function _pal(){return {u:_cv('--chart-up')||'#e5484d',d:_cv('--chart-down')||'#18a957',um:_cv('--chart-up-mid')||'#f08b8e',dm:_cv('--chart-down-mid')||'#5fbf86'};}
-// ★ 2026-11-11 P2-A B01：資訊密度切換——compact 只縮表格/列間距（主要閱讀文字維持 14px 下限），
-//   偏好存本機 localStorage（try/catch，私密模式失敗也能用），不影響任何模型參數或會員資料。
-function toggleDensity(){
-  const on=document.documentElement.classList.toggle('density-compact');
-  try{localStorage.setItem('dashDensity',on?'compact':'comfort');}catch(e){}
-  const b=document.getElementById('density-btn');if(b)b.setAttribute('aria-pressed',String(on));
-  try{toast(on?'已切換為緊湊密度（只縮間距，偏好存於本機）':'已切換為舒適密度');}catch(e){}
-}
 /* 2026-12-02（使用者：可調整的東西集中到設定頁）：主題三選一——淺色／深色／跟隨系統（裝置切換深淺色時自動跟著換） */
 function themeMode(){try{const t=localStorage.getItem('dashTheme');if(t==='system'||t==='dark'||t==='light')return t;}catch(e){}return document.documentElement.getAttribute('data-theme')==='dark'?'dark':'light';}
 function applyThemeMode(mode,fromServer){
@@ -15003,12 +14987,6 @@ function applyThemeMode(mode,fromServer){
   if(!fromServer){try{MyPrefs.set({theme:mode});}catch(e){}}
 }
 try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(themeMode()==='system'){applyThemeMode('system',true);try{uiRepaint();}catch(e){}}});}catch(e){}
-function toggleTheme(){
-  const next=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark';
-  try{localStorage.setItem('dashTheme',next);}catch(e){}
-  try{MyPrefs.set({theme:next});}catch(e){}   // 主題偏好同步到帳號（登入時）
-  _themeApply(next);
-}
 function _themeApply(next){
   const html=document.documentElement;
   html.setAttribute('data-theme',next);
@@ -15028,7 +15006,7 @@ const UiPrefs={
   setView(v){applyForcedMode(v==='mobile'||v==='desktop'?v:null);},
   setDensity(v){const on=v==='compact';document.documentElement.classList.toggle('density-compact',on);
     try{localStorage.setItem('dashDensity',on?'compact':'comfort');}catch(e){}
-    const b=document.getElementById('density-btn');if(b)b.setAttribute('aria-pressed',String(on));},
+  },   /* 只縮表格與列間距，字級不變；存在這台裝置 */
   setMp(v,fromServer){v=['tw','intl','acc'].includes(v)?v:'tw';document.documentElement.setAttribute('data-mp',v);
     try{localStorage.setItem('dashMarketPalette',v);}catch(e){}
     if(!fromServer){try{MyPrefs.set({marketPalette:v});}catch(e){}}
@@ -15112,9 +15090,6 @@ function rowKey(e){if(e.target===e.currentTarget&&(e.key==='Enter'||e.key===' ')
   fix(document);
   new MutationObserver(sched).observe(document.body,{childList:true,subtree:true});
 })();
-function toggleViewMode(){
-  applyForcedMode(effectiveViewMode()==='mobile'?'desktop':'mobile');
-}
 // 「回到自動版型」浮動鈕：只在強制套用版型時出現（CSS 控制），一鍵清除強制、恢復照螢幕自動判斷。
 function resetViewMode(){applyForcedMode(null);}
 (function mountAutoBtn(){
@@ -15143,12 +15118,6 @@ window.addEventListener('resize',()=>{
 
 
 // ===== 基本面 =====
-const FG_CLS={強:'s',中:'m',弱:'w',差:'x'};
-function fundChip(s){
-  if(s.fund_grade===undefined&&s.fund_score===undefined)return '';
-  if(s.fund_score===null||s.fund_score===undefined)return `<div class="fchip"><span class="k">基本面</span><span class="t" style="color:var(--t3)">資料不足，未納入評分</span></div>`;
-  return `<div class="fchip"><span class="k">基本面</span><span class="g ${FG_CLS[s.fund_grade]||'w'}">${s.fund_grade}</span><b>${s.fund_score}</b><span class="t">${(s.fund_tags||[]).slice(0,3).join('　')}</span></div>`;
-}
 function fundBlock(f){
   if(!f||f.error)return '';
   if(f.score===null||f.score===undefined)return `<div class="sec-label" style="margin-top:0"><div class="bar"></div><div class="tx">基本面體檢</div></div><div class="fund"><div class="empty" style="padding:20px">這檔的基本面資料涵蓋不足（${f.coverage}%），不評分。缺：${(f.missing||[]).join('、')||'—'}。</div></div>`;
@@ -15945,7 +15914,6 @@ function drawEquity(pts){
   g.strokeStyle=col;g.lineWidth=2;g.lineJoin='round';g.stroke();
   g.lineTo(X(pts.length-1),Y(0));g.lineTo(X(0),Y(0));g.closePath();g.globalAlpha=.12;g.fillStyle=col;g.fill();g.globalAlpha=1;
 }
-function adRender(d,o){adRenderLearning(d);adRenderShadow(o);adRenderProgress(d,o);}
 /* 12/21 E13：拆成三段各自渲染——adRenderLearning（/api/learning）、adRenderShadow（/api/admin/shadow）、
    adRenderProgress（進度 KPI，兩支都要；fetchLearning 兩支都到了才呼叫）。各段內容與原本相同。 */
 function adRenderProgress(d,o){
@@ -16594,16 +16562,6 @@ function qnBadge(v,label){
   return `<span style="color:${c}">${label} ${tx}</span>`;
 }
 
-const GRADE_ZH={A:'甲',B:'乙',C:'丙'};
-function sealHtml(s){const g=s.grade||'C';return `<div class="seal ${s.direction==='buy'?'':'sell'} g${g}" title="評分 ${s.score||0}"><b>${s.score||0}</b><i>${GRADE_ZH[g]||g}</i></div>`;}
-function chaseHtml(s){
-  if(!s.chase_level)return '';
-  const lv=s.chase_level,zh={low:'低',mid:'中',high:'高'}[lv];
-  const bits=[];
-  if(s.ext_atr!==undefined&&s.ext_atr!==null)bits.push('離20日線 '+safeN(s.ext_atr,1)+' ATR');
-  if(s.sl_atr!==undefined&&s.sl_atr!==null)bits.push('停損 '+safeN(s.sl_atr,1)+' ATR');
-  return `<div class="chase ${lv}"><span class="k">追高風險</span><span class="m"><u></u><u></u><u></u></span><span class="tx ${lv}">${zh}</span><span style="color:var(--t3)">${bits.join('　')}</span></div>`;
-}
 
 // 2026-12-26 手機版：系統工具頁原本六大塊直排，手機上約 40 個畫面長。改成「分區切換」（一次只看一區）、
 // 區塊可收合（先看結論與要處理的事，其餘點開再看）、長說明收到「說明」按鈕裡。桌機版面不變。

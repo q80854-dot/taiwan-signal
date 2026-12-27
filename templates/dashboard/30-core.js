@@ -37,7 +37,6 @@ const escH=v=>String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,
 const _unescH=v=>String(v).replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&');
 const safe=(v,fb='—')=>(v===null||v===undefined||v===''||v!==v)?fb:(typeof v==='string'?escH(v):v);
 const safeN=(v,d=2,fb='—')=>{const n=parseFloat(v);return isNaN(n)?fb:n.toFixed(d);};
-const chgStr=(c,u='%')=>{const n=parseFloat(c);if(isNaN(n))return '—';return(n>=0?'+':'')+n.toFixed(2)+u;};
 // ★ 修正：2026-09-29——參考凱基證券官網大盤ticker的配色慣例重新核對：台股
 // 慣例是「紅漲藍跌」，不是西方常見的「綠漲紅跌」。原本這裡沿用西方配色
 // （漲用綠色、跌用紅色），對習慣台股報價的使用者來說反而是相反、容易誤判
@@ -47,7 +46,6 @@ const chgStr=(c,u='%')=>{const n=parseFloat(c);if(isNaN(n))return '—';return(n
 const clr=(v)=>v>0?'var(--up)':v<0?'var(--down)':'var(--t3)';
 const setEl=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=typeof v==='string'?_unescH(v):v;};
 const setHtml=(id,v)=>{const e=document.getElementById(id);if(e)e.innerHTML=v;};
-const setColor=(id,c)=>{const e=document.getElementById(id);if(e)e.style.color=c;};
 
 // ★ 修正：2026-09-19——舊版把後端傳來的 UTC ISO 時間字串直接切片印出（例如
 // last_scan_time.slice(11,16)+' UTC'），跟畫面右上角即時跳動的台北時間時鐘
@@ -83,7 +81,6 @@ function iaNoteHTML(sm){return `<div class="ia-note" style="font-size:${sm?11:12
    畫面據此改顯示官方資料或這段說明，不顯示成「暫無」或缺值 */
 function roOnly(j){return !!(j&&j.research_only===true);}
 function roHas(mo,k){return !!(mo&&Array.isArray(mo.research_only)&&mo.research_only.indexOf(k)>=0);}
-function roNoteHTML(what,sm){return `<div class="ro-note" style="font-size:${sm?11:12}px;color:var(--t3);line-height:1.6">${what||'這項資料'}的來源條款不開放對外提供，目前只供站主研究使用。</div>`;}
 async function liveQuote(code){
   const box=document.getElementById('live-quote');if(!box){clearInterval(_lqTimer);return;}
   try{
