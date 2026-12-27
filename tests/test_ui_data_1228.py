@@ -88,7 +88,7 @@ def env(monkeypatch):
     with store._conn() as conn:
         for t in ("official_daily_bars", "ohlcv_bars", "inst_daily", "monthly_revenue_history", "official_volume"):
             conn.execute(f"DELETE FROM {t}")
-        conn.execute("DELETE FROM meta WHERE key LIKE 'inst_source:%' OR key IN "
+        conn.execute("DELETE FROM meta WHERE substr(key,1,12)='inst_source:' OR key IN "
                      "('tse_sector_index','taifex_hist','taifex_last','bfi82u_hist','index_contrib_last','exdiv_last_good:上市','exdiv_last_good:上櫃')")
         for r in uni:
             for i, d in enumerate(DS[-90:]):
@@ -354,7 +354,8 @@ def test_deadlines_and_unknown_status(env, monkeypatch):
 
 
 # ───────── 搜尋 ─────────
-def test_screener_spark_and_sectors(member):
+def test_screener_spark_and_sectors(member, monkeypatch):
+    monkeypatch.setattr(su, "listing_ready", lambda: True)          # 掛牌總表已讀到；還沒讀到時照規則回「讀取中」
     c = member["c"]
     assert "spark" not in _get(c, "/api/screener?q=測試&limit=20")
     j = _get(c, "/api/screener?q=測試&limit=20&spark=1")

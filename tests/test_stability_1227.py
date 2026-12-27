@@ -148,6 +148,7 @@ def test_watchlist_views_bounded(cl, uni, gate, monkeypatch):
     monkeypatch.setattr(df, "_inst_web_nowait", lambda k: ({"2330": {"foreign_net": 7, "trust_net": 1, "total_net": 8}}, {"date": "20261223"}))
     monkeypatch.setattr(df, "fetch_ohlcv", gate.fn)
     fu._cache.pop("valuation_map", None)
+    df._cache.pop("ohlcv_2330.TW_daily", None)          # 前面的測試可能留下日 K 快取：這裡要量的是「還沒有快取」的等待
     _add(cl)
     for view, what in (("basic", "本益比等估值"), ("chips", "法人買賣超"), ("cards", "走勢與均線等指標")):
         dt, r = timed_get(cl, "/api/my/watchlist?view=" + view)

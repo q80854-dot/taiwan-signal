@@ -1952,7 +1952,8 @@ def get_universe_data_meta() -> Dict:
     import req_budget
     # 12/28：完全沒有清單又斷線時，同一個請求剛剛才試過下載就沿用那次的結果，不再等第二輪（前端 8 秒就放棄）
     recent = _raw_mem_cache is None and req_budget.in_request() and time.time() - _RAW_LAST_TRY.get("done_at", 0) < 10
-    raw = (_RAW_LAST_TRY.get("result") if recent else None) or _get_raw_universe()
+    last = _RAW_LAST_TRY.get("result") if recent else None
+    raw = last if last is not None and last.get("fetch_ok") is False else _get_raw_universe()
     return {
         "fetched_at": raw.get("fetched_at"),
         "fetch_ok": raw.get("fetch_ok", False),
