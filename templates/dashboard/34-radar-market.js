@@ -350,8 +350,15 @@ const C16_MIN=['2026-02-18','2026-04-08','2026-05-20','2026-07-08','2026-08-19',
 // 美國調查類數據（不在 FRED 發布排程內）：只列發布機構官網寫明的「下一次」日期（2026-12-17 查證），之後的日期官網公布後再加，不推算。
 const C16_USX=[['2026-12-18','密西根大學消費者信心（12 月終值）','密西根大學 Surveys of Consumers 官網：12/18 美東 10:00 公布 12 月終值'],
   ['2026-12-22','美國消費者信心指數（世界大型企業研究會）','The Conference Board 官網：12/22 美東 10:00 公布']];
-// 台灣央行理監事聯席會議（央行 2025/12/18 新聞稿公布的 2026 年日程；下午 2 時開會，會後發布決議並舉行記者會）。2027 年日程尚未公布。
-const C16_CBC=['2026-03-19','2026-06-18','2026-09-17','2026-12-17'];
+// 台灣央行理監事聯席會議。2026 年：央行 2025/12/18 新聞稿（下午 2 時開會，會後發布決議並舉行記者會）。
+// 2027 年：央行 2026/12/17（115）新聞發布第 203 號，只寫日期與「會後舉行記者會」，沒寫開會時刻，所以不沿用 14:00。
+// https://www.cbc.gov.tw/tw/cp-302-197354-6795d-1.html
+const C16_CBC=['2026-03-19','2026-06-18','2026-09-17','2026-12-17','2027-03-18','2027-06-17','2027-09-23','2027-12-16'];
+/* 手動維護的日期清單：最後一筆也過了，就提醒站主去官網補（會員頁不出現這則提醒） */
+function c16Exp(t){const mi=C16_USX.filter(x=>/密西根/.test(x[1])).map(x=>x[0]),cb=C16_USX.filter(x=>!/密西根/.test(x[1])).map(x=>x[0]);
+  return [['FOMC 會議日程',C9_FOMC,'聯準會官網會議日程'],['FOMC 會議紀要公布日',C16_MIN,'聯準會官網會議日程'],['密西根大學消費者信心',mi,'密西根大學 Surveys of Consumers 官網'],['世界大型企業研究會消費者信心',cb,'The Conference Board 官網'],['台灣央行理監事會',C16_CBC,'中央銀行官網新聞稿']].map(([n,a,u])=>({n,u,last:a.slice().sort().pop()||''})).filter(x=>x.last<t);}
+function c16OpsCard(){const a=c16Exp(x7Today());if(!a.length)return '';
+  return `<section class="ops-card" data-st="warn" data-fold="0" data-t="財經日曆的手動日期"><h4><span>財經日曆的手動日期</span><span class="ops-st" data-st="warn">注意</span></h4><div class="ops-scope">這些日期沒有可自動讀取的官方清單，要到官網查到後補進程式</div><dl>${a.map(x=>`<div class="ops-kv"><dt>${v5E(x.n)}</dt><dd>最後一筆 ${v5E(x.last||'—')} 已過；到 ${v5E(x.u)} 查下一次</dd></div>`).join('')}</dl><div class="ops-note">官網還沒公布就先不補，不推算。</div></section>`;}
 // 月營收申報期限經金管會公告延長者（期限月份 → [截止日, 說明]）
 const C16_REVX={'2027-02':['2027-02-15','金管會 2026/12/03 公告：116 年 1 月營收申報期限延長至 2/15（保險業及有保險子公司者至 2/19）']};
 // 美東夏令時間（3 月第二個週日～11 月第一個週日）
@@ -392,7 +399,8 @@ function c7Events(){
   C9_FOMC.forEach(d=>{const ann=x7Add(d,1);if(out.some(e=>e.cat==='cb'&&e.date===ann&&/FOMC/.test(e.t||'')&&!/紀要/.test(e.t||'')))return;out.push({date:ann,time:c16Dst(d)?'02:00':'03:00',et:'14:00 ET',cc:'US',imp:3,t:'美國 FOMC 利率決議',note:`聯準會 ${c16Md(d)}（美東）會議結束後公布${C16_SEP.has(d)?'，同時公布經濟預測摘要（點陣圖）':''}；來源：聯準會官網會議日程`,cat:'cb'});});
   C16_MIN.forEach(d=>{const ann=x7Add(d,1);if(out.some(e=>e.date===ann&&/紀要/.test(e.t||'')))return;out.push({date:ann,time:c16Dst(d)?'02:00':'03:00',et:'14:00 ET',cc:'US',imp:2,t:'FOMC 會議紀要',note:'聯準會官網公布的會議紀要發布日',cat:'cb'});});
   C16_USX.forEach(([d,t,n])=>{if(out.some(e=>e.cc==='US'&&e.date===d&&(/密西根/.test(t)?/密西根/:/消費者信心/).test(e.t||'')))return;const dst=c16Dst(d);out.push({date:d,time:dst?'22:00':'23:00',et:'10:00 ET',cc:'US',imp:2,t,note:n,cat:'macro'});});
-  C16_CBC.forEach(d=>out.push({date:d,time:'14:00',tl:'14:00 開會',until:'23:59',cc:'TW',imp:3,t:'台灣央行理監事會（利率決議）',note:'下午 2 時開會，會後發布決議新聞稿並舉行記者會（央行未公布確切時刻）；日程來源：央行新聞稿',cat:'cb'}));
+  C16_CBC.forEach(d=>out.push(d<'2027'?{date:d,time:'14:00',tl:'14:00 開會',until:'23:59',cc:'TW',imp:3,t:'台灣央行理監事會（利率決議）',note:'下午 2 時開會，會後發布決議新聞稿並舉行記者會（央行未公布確切時刻）；日程來源：央行新聞稿',cat:'cb'}
+    :{date:d,time:'',tl:'會後公布',until:'23:59',cc:'TW',imp:3,t:'台灣央行理監事會（利率決議）',note:'當天開會，會後公布決議並舉行記者會（央行新聞稿沒有寫開會時刻）；日程來源：央行 2026/12/17 新聞稿',cat:'cb'}));
   return out.sort((a,b)=>(a.date+a.time)<(b.date+b.time)?-1:1);
 }
 // 美國重要指標一句話說明（固定知識，非數據）
@@ -406,7 +414,7 @@ function c10N(v,u){const n=Number(v);if(v==null||!isFinite(n))return '—';u=u||
 // 12/26 FRED API 使用條款要求：顯眼處放這句指定聲明、附條款連結（服務條款頁另載明使用者受其拘束）。ADP 數列依其標籤標示出處
 const _FRED_NOTE='<span lang="en">This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.</span> <a href="https://fred.stlouisfed.org/docs/api/terms_of_use.html" target="_blank" rel="noopener noreferrer">FRED® API 使用條款</a>；ADP 民間就業：Source: Automatic Data Processing, Inc. via FRED®';
 function c11Src(){const ec=(_x7.c||{}).ec||{},src=ec.sources||{};
-  return `美國總經數據：${src.fmp?'FMP 財經日曆（含市場預測值）':src.fred?'FRED 聯準會經濟資料庫（提供前值與公布值，不含市場預測值）':ec.status==='fetch_failed'?'資料來源這次抓不到，稍後自動重試':'暫不提供'}${ec.stale&&ec.at?` · 來源這次抓不到，沿用 ${v5E(new Date(ec.at*1e3+8*3600e3).toISOString().slice(5,16).replace('T',' ').replace('-','/'))} 的資料`:''}${Object.entries(ec.stale_sources||{}).map(([k,t])=>` · ${k==='fmp'?'FMP':'FRED'} 本次未取得，沿用 ${v5E(new Date(t*1e3+8*3600e3).toISOString().slice(5,16).replace('T',' ').replace('-','/'))} 的資料`).join('')} · 期權結算依期交所規則推算（遇休市順延） · FOMC 依聯準會公布日程 · 台灣央行依央行新聞稿 · 休市：證交所開休市日期（美股依交易所規則推算） · 除權息、營收：證交所／櫃買中心${src.fred?' · '+_FRED_NOTE:''}`;}
+  return `美國總經數據：${src.fmp?'FMP 財經日曆（含市場預測值）':src.fred?'FRED 聯準會經濟資料庫（提供前值與公布值，不含市場預測值）':ec.status==='fetch_failed'?'資料來源這次抓不到，稍後自動重試':'暫不提供'}${ec.stale&&ec.at?` · 來源這次抓不到，沿用 ${v5E(new Date(ec.at*1e3+8*3600e3).toISOString().slice(5,16).replace('T',' ').replace('-','/'))} 的資料`:''}${Object.entries(ec.stale_sources||{}).map(([k,t])=>` · ${k==='fmp'?'FMP':'FRED'} 本次未取得，沿用 ${v5E(new Date(t*1e3+8*3600e3).toISOString().slice(5,16).replace('T',' ').replace('-','/'))} 的資料`).join('')} · 期權結算依期交所規則推算（遇休市順延） · FOMC 依聯準會公布日程 · 台灣央行依央行新聞稿${c16Exp(x7Today()).some(x=>/密西根/.test(x.n))?' · 密西根大學消費者信心下次公布日期尚未更新':''} · 休市：證交所開休市日期（美股依交易所規則推算） · 除權息、營收：證交所／櫃買中心${src.fred?' · '+_FRED_NOTE:''}`;}
 // 這一週超出美國總經資料的時間窗時明講（不是沒有數據公布）
 function c16Out(mon,sun){const w=(((_x7.c||{}).ec)||{}).window;if(!w||!w.from||!w.to||(mon>=w.from&&sun<=w.to))return '';return `<b>美國總經數據目前只提供 ${c16Md(w.from)} – ${c16Md(w.to)}，這週${mon>w.to||sun<w.from?'不在':'部分不在'}範圍內。</b> `;}
 function c7Set(k,v){_x7[k]=v;c7Draw();}
@@ -455,7 +463,7 @@ function c7Draw(){
   const focus=`<section class="o-card c9-focus" aria-label="${wkL}焦點">${fk(wkL+'事件',inWk.length+' 項',`${mon.slice(5).replace('-','/')} – ${sun.slice(5).replace('-','/')}`)}${fk('除權息',inWk.filter(e=>e.cat==='ex').length+' 檔',inWk.some(e=>e.cat==='ex'&&e.mine)?wkL+'含你的'+_mineN:wkL+'沒有你的'+_mineN)}${fk('下次台指期結算',nxSet?`${+nxSet.date.slice(5,7)}/${+nxSet.date.slice(8)}（${x7Wk(nxSet.date)}）`:'—',nxSet?(()=>{const n=Math.round((new Date(nxSet.date+'T00:00:00Z')-new Date(t+'T00:00:00Z'))/864e5);return (n===0?'今天':`${n} 天後`)+' 13:30 收盤';})():'')}${(()=>{const cbOn=nxCb&&nxCb.date===t&&nxCb.time&&nxCb.time<=hm;return fk(cbOn?'央行決議':'下次央行決議',nxCb?`${cbOn?'今天 ':`${+nxCb.date.slice(5,7)}/${+nxCb.date.slice(8)}（${x7Wk(nxCb.date)}）`}${v5E(nxCb.tl||nxCb.time||'')}`:'—',nxCb?v5E(nxCb.t)+(cbOn?' · 已開會，結果以官方新聞稿為準':''):'');})()}</section>`;
   main=c16Warn+focus+main;
   // 側欄
-  const nx=all.find(e=>e.imp===3&&e.cat!=='ex'&&e.cat!=='hol'&&(e.date>t||(e.date===t&&(e.time||'')>hm)));_x7.cdE=nx;
+  const nx=all.find(e=>e.imp===3&&e.cat!=='ex'&&e.cat!=='hol'&&(e.date>t||(e.date===t&&(e.until||e.time||'')>hm)));_x7.cdE=nx;
   const cd=`<section class="o-card c10-cd"><div class="o-cb">${nx?`<div class="c10-cdh"><span>下一個重要事件</span><span class="o-cc">${v5E(nx.cc)}</span></div><div class="c10-cdt">${v5E(nx.t)}</div>${c11Why(nx.t)?`<div class="c11-why">${v5E(c11Why(nx.t))}</div>`:''}<div class="c7-cd" id="c7-cd"></div><div class="c10-cdf"><span>${v5E(nx.date.slice(5).replace('-','/'))}（${x7Wk(nx.date)}）${v5E(nx.tl||nx.time||'全日')}</span>${nx.p!=null?`<span>前值 ${c10N(nx.p,(/^(.*?)（/.exec(nx.u||'')||[0,nx.u||''])[1])}</span>`:''}</div>`:`<div class="c10-cdh"><span>下一個重要事件</span></div><div class="c10-cdt">近期沒有重要事件</div>`}</div></section>`;
   const mine=all.filter(e=>e.mine&&e.date>=t).slice(0,5);
   const mC=v5Card('','與我相關',`今天起 · 自選 ${_x7.c.wl.size} 檔${document.documentElement.classList.contains('is-owner')?` · 訊號 ${(((_x7.c.s||{}).active_signals)||[]).length} 檔`:''}`,mine.length?mine.map(e=>`<div class="c7-rel"><span class="c7-db">${+e.date.slice(8)}<small>週${x7Wk(e.date)}</small></span><span style="min-width:0"><span style="display:block;font:500 13px/18px var(--sans)">${v5E(e.t)}</span><span style="display:block;font-size:12px;color:var(--t3)">${v5E(e.note||'')}</span></span><span class="o-tag">${e.cat==='ex'?'除權息':'事件'}</span></div>`).join(''):'<div class="o-lbl" style="padding:8px 0">近期沒有與自選股或訊號相關的事件</div>');
