@@ -120,7 +120,7 @@ def test_overview_reads_one_daily_source_and_labels_scope_unit_date(m):
     assert m["market"].count("/api/market/daily") == 1
     assert not {"/api/index/history", "/api/market/turnover", "/api/market/breadth", "/api/market/rankings", "/api/market/inst-flow", "/api/taifex", "/api/world"} & set(m["market"])
     t = m["text"]
-    for s in ("上市成交", "上市", "上櫃", "12/23", "連 2 天買超", "連 3 天賣超", "近 20 日買賣超（張）", "近 40 日（口）", "面積是成交金額"):
+    for s in ("上市成交", "上市", "上櫃", "12/23", "連 2 天買超", "連 3 天賣超", "近 20 日買賣超（張）", "近 40 日，", "面積是成交金額"):
         assert s in t, s
     assert m["lines"] >= 3 and m["ticks"] >= m["lines"] - 1          # 每條格線都標數字，只有被目前價蓋到的那一條可以不標
 

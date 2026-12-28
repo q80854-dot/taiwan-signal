@@ -48,10 +48,11 @@ def test_max_drawdown():
 
 
 def test_inst_sum_needs_five_complete_days():
-    full = "Array.from({length:6},(_,i)=>({date:'2026-12-0'+(i+1),foreign:i+1}))"
-    assert _node(f"cpInst({{inst:{{days:{full}}}}},'foreign')") == 2 + 3 + 4 + 5 + 6
-    assert _node("cpInst({inst:{days:[{date:'2026-12-01',foreign:5}]}},'foreign')") is None
-    assert _node(f"cpInst({{inst:{{days:{full}.map((x,i)=>i===5?{{date:x.date,foreign:null}}:x)}}}},'foreign')") is None
+    # 12/28：改用後端的近 5 日合計（交易日曆必須連續、每天都有數字才給），前端不再自己把 5 列相加
+    days = "[{date:'2026-12-01',foreign:1},{date:'2026-12-02',foreign:2},{date:'2026-12-03',foreign:3},{date:'2026-12-04',foreign:4},{date:'2026-12-08',foreign:5}]"
+    assert _node(f"cpInst({{inst:{{days:{days},sum5:{{foreign:20}}}}}},'foreign')") == 20
+    assert _node(f"cpInst({{inst:{{days:{days},sum5:null}}}},'foreign')") is None
+    assert _node(f"cpInst({{inst:{{days:{days},sum5:{{foreign:null}}}}}},'foreign')") is None
     assert _node("cpInst({},'foreign')") is None
 
 
