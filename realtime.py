@@ -1567,14 +1567,20 @@ def _in_close_auction(n: Optional[datetime] = None) -> bool:
     return 13 * 3600 + 24 * 60 + 30 <= sec < 13 * 3600 + 30 * 60 + 30
 
 
-def _same_time_check(ref: Dict[str, Dict], other: Dict[str, Dict], today: str) -> Dict:
+def _same_time_check(ref: Dict[str, Dict], other: Dict[str, Dict], today: str, raw: Optional[Dict[str, Dict]] = None) -> Dict:
     """第二關（交叉核對）：同一代號、同一成交時間（到秒）的成交價必須相同。回傳可比檔數、不符檔數與前幾個例子。
     量的比對（Codex＋Claude 12/08 第 8 輪）：兩邊都有累計張數時——
     - 差 1.5 倍以上：單位錯誤（例如差 10 倍），算不符；
     - 差不到 1.5 倍但不相等：同一秒內有好幾筆成交、兩邊停在不同筆，不算可比（不算對也不算錯）；
     - 相等：同一筆成交狀態，價格必須相同。
-    回傳的 conf 是確定不符的代號（呼叫端逐檔剔除，不論整個來源是否降級）。"""
-    n = bad = 0
+    回傳的 conf 是確定不符的代號（呼叫端逐檔剔除，不論整個來源是否降級）。
+    ★ 2026-12-28 開盤誤判（正式環境 09:02 日誌：35 檔裡 6 檔「不符」，鉅亨被停用 10 分鐘，剛好 MIS 也暫停，
+    重點清單 20 輪一檔都沒有）：那 6 檔都不是同一筆成交——
+    - MIS 這一盤沒有成交（raw 的 z 是 "-"）時，價格取自 trade（同一秒裡的某一筆），累計張數 v 卻算到揭示時間 t，
+      已含後面的成交；例 2484：trade 20 張、v 21 張，鉅亨的價是第 21 張那一筆。
+    - 開盤第一分鐘同一秒內成交很多筆，張數差幾成到幾倍是正常的（例 7714：34 對 56 張）。
+    這兩種只記在 soft，不當成確定不符；soft 比相符的還多時仍判定來源不可靠（見 _too_many_bad）。"""
+    n = bad = soft = 0
     eg: List[str] = []
     conf: List[str] = []
     for c, a in ref.items():
@@ -1585,11 +1591,16 @@ def _same_time_check(ref: Dict[str, Dict], other: Dict[str, Dict], today: str) -
         if not a.get("price") or not b.get("price") or len(ta) != 8 or ta != tb:
             continue
         va, vb = a.get("volume_lots"), b.get("volume_lots")
+        _rw = (raw or {}).get(c)
+        loose = bool(_rw) and _num(_rw.get("z")) is None         # 價格取自 trade，和累計張數不是同一個時間點
         if isinstance(va, (int, float)) and isinstance(vb, (int, float)) and va > 0 and vb > 0:
             if min(va, vb) < 20:
                 if abs(va - vb) > 0.5:
                     continue                  # 小量股（1 對 2 張）差一筆就超過 1.5 倍，不能據此判單位錯誤：不可比（Claude 審查第 9 輪）
             elif max(va, vb) >= 1.5 * min(va, vb):
+                if (loose and va > vb) or (ta < "09:01" and max(va, vb) < 5 * min(va, vb)):
+                    soft += 1
+                    continue
                 n += 1
                 bad += 1
                 conf.append(c)
@@ -1598,13 +1609,16 @@ def _same_time_check(ref: Dict[str, Dict], other: Dict[str, Dict], today: str) -
                 continue
             if abs(va - vb) > 0.5:
                 continue                      # 同一秒內不同筆：無從比較
+        if loose and abs(a["price"] - b["price"]) > 1e-6:
+            soft += 1
+            continue
         n += 1
         if abs(a["price"] - b["price"]) > 1e-6:
             bad += 1
             conf.append(c)
             if len(eg) < 5:
                 eg.append(f"{c} {a['price']}≠{b['price']}")
-    return {"n": n, "bad": bad, "eg": eg, "conf": conf}
+    return {"n": n, "bad": bad, "eg": eg, "conf": conf, "soft": soft}
 
 
 def _too_many_bad(chk: Dict, min_n: int = 10) -> bool:
@@ -1613,7 +1627,8 @@ def _too_many_bad(chk: Dict, min_n: int = 10) -> bool:
     min_n 保留參數相容（第 8 輪起不再用單檔不符判定整個來源）。"""
     n = chk.get("n", chk.get("checked", 0))
     bad = chk.get("bad", 0)
-    return bad * 20 > n and bad >= 2
+    soft = chk.get("soft", 0)                # 不能確定是同一筆的不符：少數是正常現象，比相符的還多才是來源有問題
+    return (bad * 20 > n and bad >= 2) or (soft >= 5 and bad + soft > n - bad)
 
 
 def _demoted(src: str) -> bool:
@@ -1855,7 +1870,7 @@ def snapshot(universe: List[Dict]) -> Dict:
     elif cn_fut is not None and not cq:
         chk["cnyes"] = {"fetched": 0, "used": 0}
     if cq:
-        same = _same_time_check(quotes, cq, _today0)
+        same = _same_time_check(quotes, cq, _today0, _mis_raw)
         if same.get("conf"):
             # 2026-12-09 診斷：把不符的代號兩邊原始欄位寫進日誌（最多 8 檔），加上這一輪 MIS 時間欄位統計，供事後判斷誰的時間對不上
             try:
@@ -1874,7 +1889,7 @@ def snapshot(universe: List[Dict]) -> Dict:
             _prev_ok(c, q, off_prev, pv)
         why = None
         if _too_many_bad(same):
-            why = f"與 MIS 同時間成交價不符 {same['bad']}/{same['n']}（例 {'、'.join(same['eg'])}）"
+            why = f"與 MIS 同時間成交價不符 {same['bad']}/{same['n']}、同一秒對不上 {same['soft']}（例 {'、'.join(same['eg'])}）"
         elif _too_many_bad(pv, min_n=20):
             why = f"昨收與官方不符 {pv['bad']}/{pv['checked']}"
         if why:
@@ -2354,6 +2369,21 @@ def _cn_hot(miss: Dict, today: str, dl: float) -> Dict:
     return cnyes_quotes.fetch(miss, today, dl, record_stats=False)
 
 
+def _tick_lag(q: Dict, n: datetime) -> float:
+    """成交時間落後 n 幾秒；時間不明回 0（不據此換來源）。"""
+    t = hms_sec(q.get("time"))
+    return 0.0 if t is None else float(_dsec(n) - t)
+
+
+def _newer_tick(a: Dict, b: Dict) -> bool:
+    """b 的成交時間確實比 a 新，而且累計張數沒有比較少（容許截整張差 1 張）：較新的時間配較少的量，不可信。"""
+    ta, tb = hms_sec(a.get("time")), hms_sec(b.get("time"))
+    if ta is None or tb is None or tb <= ta:
+        return False
+    va, vb = a.get("volume_lots"), b.get("volume_lots")
+    return not (isinstance(va, (int, float)) and isinstance(vb, (int, float)) and vb + 1 < va)
+
+
 def _hot_part(pairs: List[tuple], st0: datetime, t0: float, today: str, cn_dl: float,
               mis_dl: Optional[float] = None, use_mis: bool = True, locked_ok: bool = False) -> Tuple[Dict[str, tuple], Dict]:
     """抓一份清單（MIS → 鉅亨補位）：回 ({code: (列, 來源)}, 統計)。各份清單分開呼叫，彼此的代號不互相影響批次與判斷。
@@ -2375,6 +2405,11 @@ def _hot_part(pairs: List[tuple], st0: datetime, t0: float, today: str, cn_dl: f
     # MIS 明確回報今天成交量 0 的代號不再問鉅亨（與快照補位同一規則）；MIS 沒回、回的不是今天、或沒通過檢查的才問
     miss = {c: mk for c, mk in pairs
             if c not in got and not ((q.get(c) or {}).get("date") == today and (q.get(c) or {}).get("vol_zero") is True)}
+    # ★ 2026-12-28（正式環境 09:43 日誌：MIS 短暫恢復那一輪，成交值前 100 檔的成交時間落後中位數 103 秒，
+    # 前後幾輪用鉅亨是 13～32 秒）：MIS 列的成交時間落後太久時，同一個請求順便問鉅亨，較新才換。
+    old = {c: mk for c, mk in pairs if c in got and _tick_lag(got[c][0], n1) > _PICK_LAG_SEC}
+    if old and not _demoted("cnyes"):
+        miss.update(old)
     if not miss:
         return got, info
     _off = _off_cache.get("map") if _off_cache.get("day") == today else {}
@@ -2404,6 +2439,10 @@ def _hot_part(pairs: List[tuple], st0: datetime, t0: float, today: str, cn_dl: f
                         x = cq.get(c)
                         if (x and _row_ok(x, today, e1.hour * 60 + e1.minute, now_sec=_dsec(e1)) and fresh(x, s1)
                                 and mk in (None, "", x.get("market")) and _prev_ok(c, x, _off, {"checked": 0, "bad": 0})):
+                            if c in got:
+                                if not _newer_tick(got[c][0], x):
+                                    continue
+                                info["newer"] = info.get("newer", 0) + 1
                             got[c] = (x, "cnyes")
                             info["cnyes"] += 1
         except Exception as e:
@@ -2563,7 +2602,7 @@ def hot_refresh(base, alerts=None, on_alerts=None) -> Dict:
         _hot_prune(_hot_brows, t0, today)
     secs = round(time.time() - t0, 1)
     out = {"pool": len(pool), "pub_ok": len(g_pub), "base": len(bpairs), "base_ok": len(g_base),
-           "cnyes": i_pub["cnyes"] + i_base["cnyes"], "cnyes_skip": i_pub["cnyes_skip"] or i_base["cnyes_skip"],
+           "cnyes": i_pub["cnyes"] + i_base["cnyes"], "newer": i_pub.get("newer", 0) + i_base.get("newer", 0), "cnyes_skip": i_pub["cnyes_skip"] or i_base["cnyes_skip"],
            "mis_paused": _mis_paused(), "base_skipped": bool(i_base.get("base_skipped")), "secs": secs, **al}
     _hot_stats.update(rounds=_hot_stats["rounds"] + 1, last_at=t0, last_pool=len(pool), last_base=len(bpairs),
                       last_pub_ok=len(g_pub), last_base_ok=len(g_base), last_cnyes=out["cnyes"], last_secs=secs, last_skip=None)
