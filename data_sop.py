@@ -101,7 +101,7 @@ def _periodic_rows() -> List[Dict]:
         n = int(st["checked"].get(k) or 0)
         h, g = held.get(pre, 0), [r for r in st["guard"] if r[0] == pre]
         chk = "none" if not n else "fail" if (h or g) else "pass"
-        nxt = ("規則一次命中太多檔，先確認官方有沒有改格式" if g else f"{h} 項先不顯示，到下方「數字核對」逐項看" if h
+        nxt = ("規則一次命中太多檔，先確認官方有沒有改格式" if g else f"{h} 項{'先不顯示' if ca.mode() == 'on' else '對不上（目前只記錄，畫面照常顯示）'}，到下方「數字核對」逐項看" if h
                else "" if n else "第一次用到時載入，載入後自動核對")
         out.append({"key": "audit_" + k, "name": name, "source": "", "plan": plan, "usual": None, "days": 0, "date": None, "arrived": None,
                     "state": "ok" if n else "none", "state_zh": STATE_ZH["ok" if n else "none"], "check": chk, "check_zh": CHECK_ZH[chk],

@@ -139,7 +139,7 @@ def test_quarter_view_needs_previous_quarter():
     r = {x["period"]: x for x in q["quarters"]}
     assert r["2026Q1"]["revenue"] == 100 and r["2026Q2"]["revenue"] is None and r["2026Q3"]["revenue"] is None
     assert r["2026Q3"]["cum"]["revenue"] == 330 and q["eps_ttm"] is None
-    q = fh.quarter_view({"2025Q3": {"eps": 3.0}, "2025Q4": {"eps": 5.0}, "2026Q3": {"eps": 4.0}})
+    q = fh.quarter_view({"2025Q3": {"eps": 3.0, "net_parent": 300}, "2025Q4": {"eps": 5.0, "net_parent": 500}, "2026Q3": {"eps": 4.0, "net_parent": 400}})
     assert q["eps_ttm"] == {"to": "2026Q3", "value": 6.0} and q["years"][0]["eps"] == 5.0
 
 

@@ -9,6 +9,7 @@
 """
 import copy
 import hashlib
+import json
 import logging
 import os
 import threading
@@ -108,7 +109,9 @@ def check_valuation(v: Dict, bvps: Optional[float], bal_period: Optional[str], c
 
 
 def check_inst(x: Dict) -> List[Tuple]:
-    f, t, d, s = (_n(x.get(k)) for k in ("foreign", "trust", "dealer", "total"))
+    f, t, d, s, gap = (_n(x.get(k)) for k in ("foreign", "trust", "dealer", "total", "gap"))
+    if gap:                                                      # 上櫃：用官方原始股數核對
+        return [("inst", "C1", str(x.get("date") or ""), s, f"官方四個分項相加和合計差 {gap:,.0f} 股")]
     if None not in (f, t, d, s) and abs(f + t + d - s) > 3:      # 股數換成張各自四捨五入，最多差 2～3 張
         return [("inst", "C1", str(x.get("date") or ""), s, f"外資 {f:,.0f}＋投信 {t:,.0f}＋自營商 {d:,.0f} ≠ 合計 {s:,.0f}（張）")]
     return []
@@ -131,6 +134,16 @@ def _bio(r: Dict) -> float:
         if "生物資產" in k or "農產品" in k:
             t += _num(v) or 0.0
     return t
+
+
+def _profile_sig():
+    """公司基本資料（股數）也是核對的輸入：它比財報晚載入時要重算一次。"""
+    try:
+        import company_info
+        e = company_info._cache.get("profile") or {}
+        return id(e.get("data")), e.get("ts")
+    except Exception:
+        return None
 
 
 def _shares() -> Dict[str, float]:
@@ -174,7 +187,8 @@ def evaluate(cs: Optional[Dict[str, Dict]] = None) -> Dict:
     run("inst", data["inst"], lambda c, r: check_inst(r))
     counts = Counter(x[1] for _, x in raw)
     base = {"R": "revenue", "F": "income", "B": "balance", "V": "valuation", "C": "inst"}
-    guard = [k for k, n in counts.items() if RULES[k][1] == HOLD and checked[base[k[0]]] >= MIN_FOR_SHARE and n > checked[base[k[0]]] * MAX_HOLD_SHARE]
+    firms = Counter(r for _, r in {(c, x[1]) for c, x in raw})          # 一家公司可能同時命中三個欄位，比例要用家數算
+    guard = [k for k, n in firms.items() if RULES[k][1] == HOLD and checked[base[k[0]]] >= MIN_FOR_SHARE and n > checked[base[k[0]]] * MAX_HOLD_SHARE]
     items: Dict[str, List[Dict]] = {}
     for c, (f, rule, p, v, why) in raw:
         items.setdefault(c, []).append({"field": f, "rule": rule, "period": p, "value": v, "why": why,
@@ -185,7 +199,7 @@ def evaluate(cs: Optional[Dict[str, Dict]] = None) -> Dict:
 def current() -> Dict:
     """目前的核對結果；來源快取沒變就用上次的。全市場重算約 0.1 秒。"""
     cs = _caches()
-    sig = tuple((k, id(v.get("data")), v.get("ts")) for k, v in sorted(cs.items()))
+    sig = tuple((k, id(v.get("data")), v.get("ts")) for k, v in sorted(cs.items())) + (_profile_sig(),)
     with _lock:
         if _state["sig"] == sig:
             return _state
@@ -208,13 +222,16 @@ def _releases() -> Dict[str, str]:
 
 
 def release(code: str, field: str, vid: str, on: bool = True) -> bool:
-    """放行（或收回）某一檔某一欄目前這個值。值對不上（官方剛改過）就不放行，回 False。"""
+    """放行（或收回）某一檔某一欄目前這個值。值對不上（官方剛改過）就不放行，回 False。
+    讀不到既有清單或沒有寫進資料庫都丟例外（端點回 503），不會說成功卻沒存，也不會把舊的放行清單蓋掉。"""
     hit = [x for x in current()["items"].get(code, []) if x["field"] == field and value_id(x) == vid]
     if on and not hit:
         return False
     from state_store import store
     with _lock:
-        cur = store.get_meta(RELEASE_KEY)
+        with store._conn() as conn:
+            row = conn.execute("SELECT value FROM meta WHERE key=?", (RELEASE_KEY,)).fetchone()
+        cur = json.loads(row["value"]) if row else {}
         cur = dict(cur) if isinstance(cur, dict) else {}
         k = f"{code}|{field}"
         if on:
@@ -223,7 +240,8 @@ def release(code: str, field: str, vid: str, on: bool = True) -> bool:
             cur.pop(k, None)
         while len(cur) > 500:
             cur.pop(next(iter(cur)))
-        store.set_meta(RELEASE_KEY, cur)
+        if store.set_meta(RELEASE_KEY, cur) is False:
+            raise RuntimeError("content_audit release 沒有寫進資料庫")
         _rel.update(at=time.time(), v=cur)
     return True
 
@@ -243,6 +261,10 @@ def held(code: str) -> List[Dict]:
 
 def held_fields(code: str) -> set:
     return {x["field"] for x in held(code)}
+
+
+# 核對欄位 → 逐季、年度列裡要一起清掉的數字
+_QCOLS = {"eps": ("eps",), "gross": ("gross", "cost", "gm", "opex"), "balance": ("assets", "equity", "debt", "current", "bvps", "roe_ytd", "roa_ytd", "roe")}
 
 
 def _checking(h: List[Dict], use) -> List[Dict]:
@@ -275,18 +297,26 @@ def apply_instrument(code: str, out: Dict) -> Dict:
         i = out["inst"]
         out["inst"] = {**i, "days": [x for x in i["days"] if x.get("date") != per["inst"]], "sum5": {}, "sum20": {}, "streak": {}}
     q = (out.get("fin_series") or {}).get("quarters")
-    if q and F & {"eps", "gross", "balance"}:
+    if q and F & set(_QCOLS):
         q = copy.deepcopy(q)
-        drop = [k for f, ks in (("eps", ("eps",)), ("gross", ("gross", "cost", "gm", "opex")),
-                                ("balance", ("assets", "equity", "debt", "current", "bvps", "roe_ytd", "roa_ytd"))) if f in F for k in ks]
-        for x in q.get("quarters") or []:
-            if x["period"] in {per.get(f) for f in ("eps", "gross", "balance")}:
-                x.update({k: None for k in drop if k in x})
-                if "eps" in F and x.get("cum"):
-                    x["cum"]["eps"] = None
+        # 損益表和資產負債表可能差一季：各欄位只清自己那一期。年度列就是第 4 季的累計，一起清
+        rows = [(x["period"], x) for x in q.get("quarters") or []] + [(f"{y.get('year')}Q4", y) for y in q.get("years") or []]
+        for f, ks in _QCOLS.items():
+            for p, x in rows if f in F else []:
+                if p == per[f]:
+                    x.update({k: None for k in ks if k in x})
+                    if f == "eps" and x.get("cum"):
+                        x["cum"] = {**x["cum"], "eps": None}
         if "eps" in F:
             q["eps_ttm"] = None
         out["fin_series"] = {**out["fin_series"], "quarters": q}
+    pq = out.get("profitability_quality")
+    if pq and "gross" in F:                                     # 同一份毛利也會出現在重點數字與每季利潤率
+        out["profitability_quality"] = {**pq, **{k: None for k in ("gross_profit", "gross_margin_pct", "gross_margin_chg") if k in pq}}
+        fs = out.get("fin_series") or {}
+        if fs.get("margin"):
+            roc = f"{int(per['gross'][:4]) - 1911}{per['gross'][4:]}" if per["gross"][:4].isdigit() else ""
+            out["fin_series"] = {**fs, "margin": [{**x, "gross_margin_pct": None} if str(x.get("period")) in (roc, per["gross"]) else x for x in fs["margin"]]}
     iv = (out.get("industry_view") or {}).get("structure")
     if iv and "balance" in F:                                   # 淨值核對中：不給用淨值算的占比
         out["industry_view"] = {**out["industry_view"], "structure": {**iv, "oci_equity": None}}
@@ -354,12 +384,12 @@ def daily() -> Optional[str]:
     seen = set((old or {}).get("ids") or []) if isinstance(old, dict) else set()
     new = [r for r in v["rows"] if r["action"] == HOLD and not r["released"] and f"{r['code']}|{r['field']}|{r['id']}" not in seen]
     store.set_meta(DAILY_KEY, {"at": time.time(), "ids": ids[:2000], "checked": v["checked"], "counts": v["counts"], "miss": miss, "guard": v["guard"]})
-    logger.info(f"content_audit：核對 {v['checked']}，先不顯示 {v['n_hold']} 項，未核對 {miss or '無'}")
+    logger.info(f"content_audit：核對 {v['checked']}，對不上 {v['n_hold']} 項（{v['mode']}），未核對 {miss or '無'}")
     if not (new or v["guard"] or miss):
         return None
     L = ["數字核對："]
     if new:
-        L.append(f"新增 {len(new)} 項對不上，會員端先顯示「核對中」：" + "、".join(f"{r['code']} {r['label']}" for r in new[:8]) + ("…" if len(new) > 8 else ""))
+        L.append(f"新增 {len(new)} 項對不上，{'畫面先顯示「核對中」' if mode() == 'on' else '目前設定只記錄，畫面照常顯示'}：" + "、".join(f"{r['code']} {r['label']}" for r in new[:8]) + ("…" if len(new) > 8 else ""))
     if v["guard"]:
         L.append("這些規則一次命中太多，先不擋，請看是不是官方改了格式：" + "、".join(RULES[k][0] for k in v["guard"]))
     if miss:

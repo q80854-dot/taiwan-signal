@@ -3660,13 +3660,17 @@ def _peers_block(code, sec):
     import statistics as _stats
     _self = vm.get(code) or {}
     self_pe, self_yield = _self.get("pe"), _fund.yield_shown(_self)
-    pes = sorted(v for v in ((vm.get(x.get("code")) or {}).get("pe") for x in same) if v and v > 0)
+    # 12/28：上市、上櫃的估值表各自更新，一邊沿用舊的時候不混著排名；以本檔的資料日為準，日期不同的留空
+    _vday = _self.get("date")
+    _vsame = lambda c: (vm.get(c) or {}).get("date") == _vday or not _vday
+    _pev = lambda c: (vm.get(c) or {}).get("pe") if _vsame(c) else None
+    pes = sorted(v for v in (_pev(x.get("code")) for x in same) if v and v > 0)
     # 12/28：超過上限的殖利率是待核對值，不進排名與中位數；官方明寫 0.00（未配息）的上市股要算進去，和上櫃一致
-    _yd = lambda c: _fund.yield_shown(vm.get(c))
+    _yd = lambda c: _fund.yield_shown(vm.get(c)) if _vsame(c) else None
     yds = sorted((v for v in (_yd(x.get("code")) for x in same) if v is not None and v <= YIELD_ANOMALY_PCT), reverse=True)
 
     import content_audit
-    _pbv = lambda c: None if "pb" in content_audit.held_fields(c) else (vm.get(c) or {}).get("pb")
+    _pbv = lambda c: None if not _vsame(c) or "pb" in content_audit.held_fields(c) else (vm.get(c) or {}).get("pb")
 
     def _rk(arr, val):
         return [arr.index(val) + 1, len(arr)] if (val is not None and val in arr) else None
@@ -3725,7 +3729,7 @@ def _peers_block(code, sec):
                               "change_pct": x.get("change_pct") if (_pk and (x.get("quote_date"), quote_phase(x)) == _pk) else None,
                               "value_yi": (round(_rk_value(x)[0] / 1e8, 2)
                                            if x.get("volume_lots") is not None and not x.get("volume_unknown") and _trd(x) and (_pk and (x.get("quote_date"), quote_phase(x)) == _pk) else None),
-                              "pe": (vm.get(x.get("code")) or {}).get("pe"),
+                              "pe": _pev(x.get("code")),
                               "yield_pct": _yd(x.get("code")), "yield_anomaly": (_yd(x.get("code")) or 0) > YIELD_ANOMALY_PCT,
                               "pb": _pbv(x.get("code")), "self": x.get("code") == code, **_fin(x.get("code")),
                               "backup": bool(x.get("live_source")), "backup_src": _BK_SRC.get(x.get("live_source")),

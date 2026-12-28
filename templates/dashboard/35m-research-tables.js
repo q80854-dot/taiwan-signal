@@ -21,11 +21,13 @@ function rfYearTable(){const T=rfT();if(!T||!T.ttm&&!(T.years||[]).length)return
     ${Y.map(x=>`<tr><td>${x.year}${x.months<12?`<small>1～${x.months} 月</small>`:''}</td><td>${U.f(rfK(x.revenue))}</td><td class="${v5C(x.yoy)}">${v5Yp(x.yoy,1)}</td></tr>`).join('')}</tbody></table></div></div>`;}
 /* 逐季損益：官方只公布今年累計，單季＝這一季累計減上一季累計；缺上一季就留空 */
 const rfQn=p=>`${p.slice(0,4)} Q${p.slice(5)}`;
+/* 損益表和資產負債表不一定同一天公布：每個數字各找「最新一個有值的季度」，並寫明是哪一季 */
+const rfPick=(A,g)=>A.find(x=>v5Num(g(x))!=null)||A[0]||{},rfSpan=x=>{const q=+String(x.period||'').slice(5);return q===1?'第 1 季':q===4?'全年':`前 ${q} 季累計`;};
 function rfQuarterC(){const Q=((_v5.d||{}).fin_series||{}).quarters;if(!Q||!(Q.quarters||[]).length||_v5IsFund())return '';
-  const A=Q.quarters.slice().reverse(),one=A.filter(x=>['revenue','net','net_parent','eps'].some(k=>v5Num(x[k])!=null)),L=A[0],fin=rsFin();
+  const A=Q.quarters.slice().reverse(),one=A.filter(x=>['revenue','net','net_parent','eps'].some(k=>v5Num(x[k])!=null)),L=rfPick(A,x=>(x.cum||{}).net??(x.cum||{}).eps),fin=rsFin();
   const st=(n,v)=>`<div class="o-stat">${n}<b>${v}</b></div>`,c=L.cum||{},U=rfUnit([...one.flatMap(x=>[rfK(x.revenue),rfK(x.net_parent)]),...(one.length?[]:[rfK(c.revenue)])]);
-  const q=+L.period.slice(5),span=q===1?'第 1 季':q===4?'全年':`前 ${q} 季累計`;
-  const seen=new Set((ivF()||{}).keys||[]),top=`<div class="o-inset rs-g4">${st('EPS（'+span+'）',v5U(c.eps,2,'元'))}${Q.eps_ttm&&!seen.has('eps')?st('EPS（近四季）',v5U(Q.eps_ttm.value,2,'元')):''}${st('屬於母公司的淨利',v5Yi(rfK(c.net_parent)))}${seen.has('bvps')?'':st('每股淨值',v5U(L.bvps,2,'元'))}${seen.has('roe')?'':st('股東權益報酬率（'+span+'）',v5FP(L.roe_ytd,1))}${st('資產報酬率（'+span+'）',v5FP(L.roa_ytd,2))}</div>`;
+  const span=rfSpan(L),lb=x=>(x.period===L.period?'':x.period.slice(0,4)+' ')+rfSpan(x),B=rfPick(A,x=>x.bvps),E=rfPick(A,x=>x.roe_ytd),R=rfPick(A,x=>x.roa_ytd);
+  const seen=new Set((ivF()||{}).keys||[]),top=`<div class="o-inset rs-g4">${st('EPS（'+span+'）',v5U(c.eps,2,'元'))}${Q.eps_ttm&&!seen.has('eps')?st('EPS（近四季）',v5U(Q.eps_ttm.value,2,'元')):''}${st('屬於母公司的淨利',v5Yi(rfK(c.net_parent)))}${seen.has('bvps')?'':st('每股淨值'+(B.period===L.period?'':`（${rfQn(B.period)} 季底）`),v5U(B.bvps,2,'元'))}${seen.has('roe')?'':st('股東權益報酬率（'+lb(E)+'）',v5FP(E.roe_ytd,1))}${st('資產報酬率（'+lb(R)+'）',v5FP(R.roa_ytd,2))}</div>`;
   const tb=(hd,f)=>`<div class="x-sc"><table class="r-t rf-t"><thead><tr><th>季度</th>${hd.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${one.map(x=>`<tr><td class="o-mono">${rfQn(x.period)}</td>${f(x).join('')}</tr>`).join('')}</tbody></table></div>`,
     td=v=>`<td>${v}</td>`,up=v=>`<td class="${v5C(v)}">${v5Yp(v,1)}</td>`,a=(x,k)=>td(U.f(rfK(x[k])));
   /* 各業別的欄位：金控、銀行看收益來源、呆帳與費用；保險沒有可比的營收；證券沒有毛利 */
@@ -35,7 +37,7 @@ function rfQuarterC(){const Q=((_v5.d||{}).fin_series||{}).quarters;if(!Q||!(Q.q
     ${fin||!one.some(x=>v5Num(x.pretax)!=null)?'':`<details class="r-more" data-k="rf-q"><summary>損益科目金額</summary>${tb(['成本','毛利','營業費用','營業利益','業外','稅前淨利','所得稅','淨利'],x=>['cost','gross','opex','op','nonop','pretax','tax','net'].map(k=>a(x,k)))}</details>`}`
     :`<div class="o-lbl">官方每季只公布今年累計，要有上一季才能算單季。本站從 ${rfQn(Q.since||L.period)} 開始每季保存，下一季公布後就會出現。</div>`;
   const Y=Q.years||[],V=rfUnit(Y.flatMap(x=>[rfK(x.revenue),rfK(x.net_parent)])),yr=Y.length?`<div><h3 class="rf-h">年度<small>${V.n}</small></h3><div class="x-sc"><table class="r-t rf-t"><thead><tr><th>年度</th>${fc?fh.map(h=>`<th>${h}</th>`).join(''):`<th>營收</th><th>年增</th>${fin?'':'<th>毛利率</th><th>營業利益率</th>'}<th>淨利率</th><th>母公司淨利</th><th>EPS</th>`}<th>股東權益報酬率</th></tr></thead><tbody>${Y.map(x=>fc?`<tr><td>${x.year}</td>${fr(x,V).join('')}${td(v5FP(x.roe,1))}</tr>`:`<tr><td>${x.year}</td>${td(V.f(rfK(x.revenue)))}${up(x.rev_yoy)}${fin?'':td(v5FP(x.gm,1))+td(v5FP(x.om,1))}${td(v5FP(x.nm,1))}${td(V.f(rfK(x.net_parent)))}${td(v5F(x.eps,2).replace('-','−'))}${td(v5FP(x.roe,1))}</tr>`).join('')}</tbody></table></div></div>`:'';
-  return v5Card('o-c12','逐季獲利',`${rfQn(L.period)} · 官方財報`,`<div class="rs-col">${top}${main}${yr}<div class="o-lbl">股東權益報酬率＝屬於母公司的淨利 ÷ 期末母公司權益；資產報酬率＝合併淨利 ÷ 期末總資產。兩者都是該期間的數字，沒有換算成一年。</div></div>`);}
+  return v5Card('o-c12','逐季獲利',`${rfQn(L.period)} · 官方財報`,`<div class="rs-col">${top}${main}${yr}<div class="o-lbl">股東權益報酬率＝屬於母公司的淨利 ÷ 期末母公司權益；資產報酬率＝合併淨利 ÷ 期末總資產。兩者都是該期間的數字，沒有換算成一年。${one.some(x=>x.eps_note)?'單季 EPS 留空的季度，是增資或減資讓股數變動太大，不能用兩季累計相減。':''}</div></div>`);}
 /* 自己的估值歷史：滿 20 個交易日才畫，滿 120 天才寫百分位 */
 function rfValHist(skipPe){const V=((_v5.d||{}).fin_series||{}).valuation;if(!V)return '';
   const it=[['pe','本益比',v=>v5F(v,1)],['pb','股價淨值比',v=>v5F(v,2)],['yield_pct','殖利率',v=>v5FP(v,2)]].filter(([k])=>!(k==='pe'&&skipPe)&&V[k]&&V[k].n>=20&&V[k].cur!=null);

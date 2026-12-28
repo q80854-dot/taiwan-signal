@@ -253,7 +253,7 @@ def _statement(key: str, r: Dict) -> Dict:
     k = lambda *names: next((_num(r.get(n)) for n in names if _num(r.get(n)) is not None), None)
     q = str(r.get("季別") or r.get("Season") or "").strip()
     end = _qend(r.get("年度") or r.get("Year"), q)
-    out = {"period": f"{end[:4]}Q{q}" if end else None, "kind": r.get("_kind")}
+    out = {"period": f"{end[:4]}Q{int(q)}" if end else None, "kind": r.get("_kind")}
     if key == "balance":
         return {**out, "assets": k("資產總計", "資產總額"), "liabilities": k("負債總計", "負債總額"), "equity": k("權益總計", "權益總額"),
                 "equity_parent": k("歸屬於母公司業主之權益合計", "歸屬於母公司業主之權益"), "current_assets": k("流動資產"),
@@ -399,7 +399,9 @@ def _tpex_inst_map() -> Dict[str, Dict]:
                   "foreign": _lots_half_up(f1), "trust": _lots_half_up(tr),
                   # 與上市、FinMind 同一個算法（inst_dealer：合計−外資−投信，含外資自營商；12/28 找錯，審查 8）
                   "dealer": inst_dealer.from_shares(tot, f1, tr), "total": _lots_half_up(tot),
-                  "foreign_dealer": _lots_half_up(f2) if f2 is not None else None}
+                  "foreign_dealer": _lots_half_up(f2) if f2 is not None else None,
+                  # 核對用：官方四個分項的原始股數相加，和官方合計差多少（正常是 0）。上面的自營商是相減出來的，拿它核對永遠會過
+                  "gap": None if f2 is None else tot - f1 - f2 - tr - dl}
     try:                                             # 12/27：另存逐日歷史（官方只給最新一日），失敗不影響這次結果
         import market_history
         market_history.save_otc_inst(out)

@@ -143,7 +143,12 @@ def revenue_backfill(per_night: int = BACKFILL_PER_NIGHT, gap: float = 6.0) -> D
             store.set_meta(BACKFILL_META, {"fails": fails})
             continue
         mh.save_revenue(rows)
-        done.append(p)
+        with store._conn() as conn:                                               # 存檔失敗只會記 log：回頭數一次，真的進資料庫才算完成
+            n = conn.execute("SELECT COUNT(*) AS n FROM revenue_monthly WHERE own=1 AND period=?", (p,)).fetchone()["n"]
+        if n >= BACKFILL_MIN_ROWS:
+            done.append(p)
+        else:
+            logger.warning(f"revenue_backfill {p}：抓到 {len(rows)} 列，資料庫只有 {n} 列，下次再補")
     return {"done": done, "left": left - len(done)}
 
 
@@ -227,24 +232,43 @@ def latest_cumulative(codes: Iterable[str]) -> Dict[str, Dict]:
 
 
 def _snapshots(code: str) -> Dict[str, Dict]:
-    """既有的季度快照（只讀）：這張表比本模組早開始存，可補幾季的營收、毛利、營業利益、淨利累計。"""
+    """既有的季度快照（只讀）：這張表比本模組早開始存，可補幾季的營收、毛利、營業利益、淨利累計。
+    上市與上櫃（代號@OTC）各有一份，只選較新的那份，不混用：兩邊口徑或重編不同時，相減會算錯。"""
     from state_store import store
-    out = {}
+    best: Dict[str, Dict] = {}
     for key in (code, f"{code}@OTC"):
         with store._conn() as conn:
             rows = conn.execute("SELECT period,cum_revenue,cum_gross_profit,cum_operating_income,cum_net_income "
                                 "FROM quarterly_margin_snapshot WHERE code=?", (key,)).fetchall()
+        out = {}
         for r in rows:
             y, _, q = str(r["period"]).partition("Q")
             if y.isdigit() and q in ("1", "2", "3", "4") and r["cum_revenue"] is not None:
                 out.setdefault(f"{int(y) + 1911}Q{q}", {"revenue": r["cum_revenue"], "gross": r["cum_gross_profit"],
                                                        "op": r["cum_operating_income"], "net": r["cum_net_income"]})
-    return out
+        if out and (not best or max(out) > max(best)):
+            best = out
+    return best
 
 
 def _pq(p: str, n: int) -> str:
     k = int(p[:4]) * 4 + int(p[5]) - 1 + n
     return f"{k // 4}Q{k % 4 + 1}"
+
+
+def _same_shares(*rows: Dict) -> bool:
+    """這幾期的加權平均股數（母公司淨利÷每股盈餘）是否相近。增資、減資後分母變了，每股盈餘不能直接相加減；
+    看不出股數（沒有淨利）也當成不能算。每股盈餘只到分，數字小時要放寬進位誤差。"""
+    v = []
+    for r in rows:
+        e, p = r.get("eps"), r.get("net_parent") if r.get("net_parent") is not None else r.get("net")
+        if e is None or p is None:
+            return False
+        if abs(e) >= 0.05:                                # 接近 0 時推不出股數，對加減結果的影響也只有幾分錢
+            if p / e <= 0:
+                return False
+            v.append((p / e, 0.005 / abs(e)))
+    return all(abs(a / b - 1) <= 0.02 + ea + eb for i, (a, ea) in enumerate(v) for b, eb in v[i + 1:])
 
 
 def quarter_view(cum: Dict[str, Dict], n: int = 12) -> Dict:
@@ -258,13 +282,18 @@ def quarter_view(cum: Dict[str, Dict], n: int = 12) -> Dict:
         c, prev = cum[p], cum.get(_pq(p, -1)) or {}
         one = p.endswith("Q1")
         single[p] = {f: (c.get(f) if one else None if c.get(f) is None or prev.get(f) is None else round(c[f] - prev[f], 2)) for f in flow}
+        if not one and single[p]["eps"] is not None and not _same_shares(c, prev):
+            single[p].update(eps=None, eps_note="shares")
     out, k = [], max(ks[0], _pq(ks[-1], 1 - n))
     while k <= ks[-1]:
         s, c, ly = single.get(k) or {}, cum.get(k) or {}, single.get(_pq(k, -4)) or {}
         rev = s.get("revenue")
-        eq, ta = c.get("equity_parent") if c.get("equity_parent") is not None else c.get("equity"), c.get("assets")
-        np_c = c.get("net_parent") if c.get("net_parent") is not None else c.get("net")
-        out.append({"period": k, **{f: s.get(f) for f in flow},
+        ta = c.get("assets")
+        # 分子分母要同一個口徑：母公司淨利配母公司權益。只有兩邊都沒有母公司數字（沒有子公司的個別報表）才用合併數字
+        np_c, eq = c.get("net_parent"), c.get("equity_parent")
+        if np_c is None and eq is None:
+            np_c, eq = c.get("net"), c.get("equity")
+        out.append({"period": k, **{f: s.get(f) for f in flow}, "eps_note": s.get("eps_note"),
                     "gm": ratio(s.get("gross"), rev), "om": ratio(s.get("op"), rev), "nm": ratio(s.get("net"), rev),
                     "rev_yoy": pct(rev, ly.get("revenue")), "np_yoy": pct(s.get("net_parent"), ly.get("net_parent")),
                     "cum": {f: c.get(f) for f in ("revenue", "net", "net_parent", "eps")},
@@ -273,7 +302,8 @@ def quarter_view(cum: Dict[str, Dict], n: int = 12) -> Dict:
                     # 今年累計、沒有換算成一年；權益 0 或負數不算
                     "roe_ytd": ratio(np_c, eq), "roa_ytd": ratio(c.get("net"), ta)})
         k = _pq(k, 1)
-    return {"quarters": out, "eps_ttm": _eps_ttm(cum, ks[-1]), "years": _fin_years(cum)}
+    return {"quarters": out, "eps_ttm": _eps_ttm(cum, next((p for p in reversed(ks) if cum[p].get("eps") is not None), ks[-1])),      # 資產負債表常比損益表早一步到，不能因此把已有的盈餘清空
+            "years": _fin_years(cum)}
 
 
 def _eps_ttm(cum: Dict[str, Dict], p: str) -> Optional[Dict]:
@@ -282,8 +312,9 @@ def _eps_ttm(cum: Dict[str, Dict], p: str) -> Optional[Dict]:
         return None
     if p.endswith("Q4"):
         return {"to": p, "value": e(p)}
-    full, ly = e(f"{int(p[:4]) - 1}Q4"), e(_pq(p, -4))
-    return None if full is None or ly is None else {"to": p, "value": round(e(p) + full - ly, 2)}
+    kf, kl = f"{int(p[:4]) - 1}Q4", _pq(p, -4)
+    full, ly = e(kf), e(kl)
+    return None if full is None or ly is None or not _same_shares(cum[p], cum[kf], cum[kl]) else {"to": p, "value": round(e(p) + full - ly, 2)}
 
 
 def _fin_years(cum: Dict[str, Dict]) -> List[Dict]:
@@ -325,5 +356,5 @@ def valuation_view(rows: List[Dict], cap: float) -> Optional[Dict]:
         cur = cur if cur is not None and ok(cur) else None
         out[f] = None if len(v) < 2 else {
             "min": round(min(v), 2), "median": round(statistics.median(v), 2), "max": round(max(v), 2), "cur": cur, "n": len(v),
-            "pctile": round(sum(x <= cur for x in v) / len(v) * 100) if cur is not None and len(v) >= MIN_PCTILE_DAYS else None}
+            "pctile": round(sum(x < cur for x in v) / len(v) * 100) if cur is not None and len(v) >= MIN_PCTILE_DAYS else None}
     return out if any(out[f] for f in ("pe", "pb", "yield_pct")) else None

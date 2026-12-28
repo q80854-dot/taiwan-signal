@@ -221,6 +221,8 @@ def save_valuation(market: str, rows: Dict[str, Dict]) -> None:
     try:
         def pick(v):
             t = tuple(float(v[k]) if isinstance(v.get(k), (int, float)) else None for k in ("pe", "yield_pct", "pb"))
+            if t[1] is None and v.get("no_dividend"):      # 官方明寫 0.00（未配息）是真的 0，歷史區間要算進去
+                t = (t[0], 0.0, t[2])
             return t if any(x is not None for x in t) else None
         for day, m in _by_day(rows, pick).items():
             if len(m) >= MIN_VALUATION.get(market, 10 ** 9) and writable_day(day):
