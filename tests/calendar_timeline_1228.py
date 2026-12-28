@@ -85,7 +85,7 @@ const { chromium } = require('playwright'), fs = require('fs');
       if (u === '/api/state') return J({ signals: [], market_overview: {} });
       return J({ ok: false, error: 'test' }, 503); });
     await p.goto(base + '/', { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => typeof c7Load === 'function'); if (o.stay) return p;
-    await p.evaluate(() => go('calendar')); await p.waitForFunction(() => (_cx.M || _cx.err) && !_cx.busy, null, { timeout: 15000 }); await p.waitForTimeout(200); return p; };
+    await p.evaluate(() => go('calendar')); await p.waitForFunction(() => typeof _cx !== 'undefined' && (_cx.M || _cx.err) && !_cx.busy, null, { timeout: 15000 }); await p.waitForTimeout(200); return p; };
   /* 文字框兩兩不重疊、不出界、不被自己的格子切掉；對比至少 4.5 */
   const scan = sel => {
     const H = document.querySelector(sel), C = document.getElementById('content'), W = innerWidth, M = [], bad = new Set(), tw = document.createTreeWalker(H, 4);

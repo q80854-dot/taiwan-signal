@@ -1,3 +1,4 @@
+/*lazy:start mkt*/
 // ===== 2026-12-27 總經：指標小卡、美債殖利率曲線、詳細面板。資料是 /api/macro（官方來源、排程更新），沒有就顯示「—」 =====
 /* key＝面板目前的指標、rng＝區間（年，0＝全部）、h＝各指標完整歷史、ten＝曲線選到的年期 */
 var _mac={d:void 0,ec:null,rg:void 0,key:null,rng:5,h:{},ten:3,ret:null};
@@ -192,3 +193,4 @@ function macBigDraw(k,e,cut,id='mac-big'){const el=document.getElementById(id);i
   s.addEventListener('pointermove',ev=>{const x=ev.clientX-s.getBoundingClientRect().left;let i=0;if(ty==='step')xs.forEach((z,j)=>{if(z<=x)i=j;});else xs.forEach((z,j)=>{if(Math.abs(z-x)<Math.abs(xs[i]-x))i=j;});
     cx.setAttribute('d',`M${xs[i].toFixed(1)} 8 V${H-B}`);cx.setAttribute('visibility','visible');const p=cut[i];hv.textContent=p[1]==null?`${macP(p[0])}　官方沒有公布`:`${macP(p[0])}${e.freq==='S'?' 起':''}　${macN(e,p[1])}${e.unit==='%'?'%':' '+(e.unit||'')}${p[2]?'　'+p[2]+'燈':''}`;});}
 var _macRs=null;window.addEventListener('resize',()=>{clearTimeout(_macRs);_macRs=setTimeout(()=>{if(window._curPage==='market')macDraw();if(_mac.key){const h=_mac.h[_mac.key];if(h&&h.points)macBigDraw(_mac.key,h,macCut(h,_mac.rng));}},150);});
+/*lazy:end*/

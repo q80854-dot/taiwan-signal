@@ -1,3 +1,4 @@
+/*lazy:start stk*/
 /* 2026-12-26 K 線第 3 階段：疊加比較、圖表範本、換股換週期保留所選日期 */
 /* 換週期或換股票：沿用原本看的區間與右緣日期。用「全部」或預設根數時照舊；新的那檔沒有那天的資料，就落在離它最近的一端 */
 function v5Keep(){const w=_v5._vw,pv=_v5._pv||(_v5._pv={});_v5.zn=null;_v5.zend=0;if(!w)return;const all=v5Bars(_v5.per),L=all.length-1;if(L<9)return;
@@ -64,3 +65,4 @@ function layDraw(){const b=document.getElementById('lay-list'),f=document.getEle
     :'<p class="kli-none">還沒有範本。把圖調成你習慣的樣子，取個名字存起來，之後換任何股票都能一鍵套用。</p>';
   document.querySelectorAll('#kli-dlg .lay-add button,#lay-list button').forEach(e=>{e.disabled=_lay.busy||_lay.st==='load';});if(_lay.st==='err'){const a=document.querySelector('#kli-dlg .lay-add button');if(a)a.disabled=true;}
   f.innerHTML=`<span>存週期、區間、指標、參數、顏色與比較對象；最多 ${LAY_MAX} 組，同名會更新。${_lay.local?'只存在這台裝置。':''}</span>${_lay.msg?`<b role="status">${v5E(_lay.msg)}</b>`:''}`;}
+/*lazy:end*/

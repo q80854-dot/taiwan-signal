@@ -1,3 +1,4 @@
+/*lazy:start mkt*/
 // ===== 12/27 市場總覽、排行榜的新區塊（主程式在 34-radar-market.js） =====
 /* 期交所資料的來源狀態（從已移除的隱藏區塊搬來）：沿用前次、當日還沒公布、改用 FinMind，都寫在日期旁 */
 function m6TxNote(tx){if(!tx||!tx.date)return '';const m=m6TpeMin(),late=m!=null&&m>=900&&String(tx.date).slice(0,10)<x7Today();
@@ -74,3 +75,4 @@ function moToRun(){const id=window._moTo;if(!id)return;if(window._curPage!=='mar
 ['wheel','touchmove','keydown'].forEach(k=>window.addEventListener(k,()=>{window._moTo=null;},{passive:true}));
 /* 總覽點類股：到類股段落並展開那一類 */
 function moSec(n){_x6.secSel=n;if(_x6.sect==='inst')_x6.sect='pct';moGo('mo-sector');}
+/*lazy:end*/

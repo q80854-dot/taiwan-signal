@@ -189,6 +189,7 @@ notification_deliveries、report_snapshots、run_lease、llm_usage_events、stat
   服務水準目標（SLO：08:20 定案成功率 ≥99%／30 交易日、首頁 API p95 ≤3 秒、推播平台接受率 ≥98%／30 天；定義見 `docs/ops/SLO.md`）。
 - 備份：Render Postgres 內建 PITR＋每月手動匯出（`docs/ops/BACKUP_RESTORE.md`）；工作區方案（PITR 3 天或 7 天）**待確認**。
   `taiwan-signal-pg-upgrade-clone-*` 不查詢、不刪除。
+- 用到才載入（12/28）：分段檔的 `lazy:start` 段落各自成檔，`DASH_LAZY=0` 退回一次載完。主程式不可直接呼叫這些段落裡的函式，要先列進 `30-core.js` 的 `lazy:entry`（`tests/test_lazy_1228.py` 會檢查）。
 - 回滾：首頁殼可用 `DASH_SPLIT_SHELL=0` 退回整份內嵌版；程式回滾以 revert PR 合併。
 
 ## 7. 仍未建置／限制

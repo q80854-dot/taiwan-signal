@@ -1,3 +1,4 @@
+/*lazy:start stk*/
 /* 2026-12-28 財報歷史表（站主：個股研究要一次查完）：近 36 個月營收、近 12 月合計、年營收、逐季損益、年度損益。
    資料＝後端 fin_series.revenue_table／quarters（fin_history.py）；金額一律千元進來，這裡換成元再選單位。缺的寫「—」，不推估。 */
 const rfK=v=>{const n=v5Num(v);return n==null?null:n*1e3;};
@@ -52,3 +53,4 @@ function rfValHist(skipPe){const V=((_v5.d||{}).fin_series||{}).valuation;if(!V)
 /* 顯示前核對沒通過的欄位：數字已經先拿掉，這裡說明原因 */
 function rfChk(){const L=[...((_v5.d||{}).checking||[]),...((_v5.fm||{}).checking||[])].map(x=>x.label).filter((x,i,a)=>x&&a.indexOf(x)===i);
   return L.length?`<div class="rf-chk" role="status"><b>核對中：${L.map(v5E).join('、')}</b><span>這些數字和官方的其他資料對不上，核對完才會顯示。</span></div>`:'';}
+/*lazy:end*/

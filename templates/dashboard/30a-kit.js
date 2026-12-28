@@ -1,31 +1,11 @@
 // ===== 2026-12-27 全站共用元件（樣式在 15p-style-kit.html）=====
 /* 用法（全部回傳 HTML 字串；文字都在這裡跳脫，呼叫端直接給原始值）
-   tsList(列[], {n:欄數, cw:'92px', head:['股票','月營收','年增']})   head 可省略
-   tsRow({code, name, sub:['上市','半導體'], cells:[{v:'529.15', s:'−0.15%', c:'down'}], ev:'12/30 除息', evw:true, badge:HTML, opt:0, act:'屬性字串'})
-     沒給 act：點了就到個股頁。cells 的 c＝up／down，套在 s；要連 v 一起上色給 cv。opt＝320 寬時先藏第幾欄（三欄才需要）
-   tsHead(標題, 日期與單位, {i:'名詞鍵', link:['文字','onclick 內容']})
-   tsInfo('名詞鍵')   ⓘ 按鈕；內容在 TS_TERMS
-   tsNone('原因', '最後成功日期')
-   tsTabs／tsSeg／tsChips([[值,文字,檔數]], 目前值, '函式名')   點了呼叫 函式名(值)
    tsSheet(標題, HTML, {ok:['看 32 檔','onclick 內容'], alt:['清除','onclick 內容'], onclose:函式})、tsSheetClose() */
 const tsE=v=>escH(v==null?'':v);
 const TS_IC={i:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.3"/><path d="M8 7.2v3.6M8 5v.1"/></svg>',
   x:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg>',
   f:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 4h12M4.5 8h7M7 12h2"/></svg>'};
 const tsUd=v=>{const n=Number(v);return v==null||v===''||!isFinite(n)||n===0?'':n>0?'up':'down';};
-function tsCell(c,o){if(c&&c.html!=null)return `<span class="ts-v ts-sk${o?' ts-o':''}">${c.html}</span>`;const v=c&&c.v!=null&&c.v!==''?c.v:'—';
-  return `<span class="ts-v${o?' ts-o':''}"><b${c&&c.cv?` class="${c.cv}"`:''}>${tsE(v)}</b>${c&&c.s!=null&&c.s!==''?`<small${c.c?` class="${c.c}"`:''}>${tsE(c.s)}</small>`:''}</span>`;}
-function tsRow(r){const nm=r.name==null||r.name===''?r.code:r.name,act=r.act||`data-stk="${jsA(r.code)}"`;
-  return `<button type="button" class="ts-row" ${act}><span class="ts-nm"><b title="${tsE(nm)}">${tsE(nm)}</b><small><i>${tsE(String(r.code==null?'':r.code).replace(/\.TWO?$/,''))}</i>${(r.sub||[]).filter(x=>x!=null&&x!=='').map(x=>`<i>${tsE(x)}</i>`).join('')}${r.badge||''}</small></span>`+
-    (r.cells||[]).map((c,i)=>tsCell(c,r.opt===i)).join('')+(r.ev?`<span class="ts-ev${r.evw?' w':''}">${tsE(r.ev)}</span>`:'')+'</button>';}
-function tsList(rows,o){o=o||{};const n=o.n||1,h=o.head;
-  return `<div class="ts-list n${n}" style="--n:${n}${o.cw?`;--cw:${o.cw}`:''}">${h?`<div class="ts-lh">${h.map((x,i)=>`<span${o.opt!=null&&i===o.opt+1?' class="ts-o"':''}>${x&&x.html!=null?x.html:tsE(x)}</span>`).join('')}</div>`:''}${rows.join('')}</div>`;}
-function tsInfo(k){const t=TS_TERMS[k];return t?`<button type="button" class="ts-i" data-tsi="${tsE(k)}" aria-label="${tsE(t[0])}是什麼">${TS_IC.i}</button>`:'';}
-function tsHead(t,sub,o){o=o||{};return `<div class="ts-h"><div><h2>${tsE(t)}${o.i?tsInfo(o.i):''}</h2>${sub?`<p>${tsE(sub)}</p>`:''}</div>${o.link?`<button type="button" onclick="${o.link[1]}">${tsE(o.link[0])}</button>`:''}</div>`;}
-function tsNone(why,last){return `<p class="ts-0">${tsE(why)}${last?`，最後一次成功是 ${tsE(last)}`:''}。</p>`;}
-const _tsOpt=(cls,a,cur,fn,role)=>`<div class="${cls} x-rs" role="${role?'tablist':'group'}">${a.map(([v,t,n])=>`<button type="button" class="${String(v)===String(cur)?'on':''}" ${role?'role="tab" aria-selected':'aria-pressed'}="${String(v)===String(cur)}" data-tsv="${tsE(v)}" data-tsf="${tsE(fn)}">${tsE(t)}${n!=null?`<small>${tsE(n)}</small>`:''}</button>`).join('')}</div>`;
-const tsTabs=(a,cur,fn)=>_tsOpt('ts-tabs',a,cur,fn,1),tsSeg=(a,cur,fn)=>_tsOpt('ts-seg',a,cur,fn),tsChips=(a,cur,fn)=>_tsOpt('ts-chips',a,cur,fn);
-const tsFilterBtn=(n,act,t)=>`<button type="button" class="ts-fb" onclick="${act}" aria-haspopup="dialog">${TS_IC.f}${tsE(t||'篩選')}${n?`<b>${n}</b>`:''}</button>`;
 
 var _tsDlg=null;
 function tsSheet(title,html,o){o=o||{};let d=document.getElementById('ts-dlg');

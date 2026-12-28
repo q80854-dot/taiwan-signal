@@ -1,3 +1,4 @@
+/*lazy:start mkt*/
 // ===== 2026-12-20 基本面雷達改版（續）：名單欄位與排序、自訂條件、成長×估值地圖（canvas）、個股摘要各區塊 =====
 /* 介面狀態另放 _f7（_x7 已有月曆、回測等其他頁面的欄位，避免撞名）。lim＝名單目前顯示幾檔；sk／sd＝排序欄與方向（-1 高到低）；
    q／sec／mk／c＝搜尋、產業、市場、自訂數值條件；map＝地圖展開；sheet＝手機／平板底部摘要是否開著 */
@@ -228,3 +229,4 @@ function f7ValRange(fm,r){const h3='<h3 class="rd-h3">估值在近一年的位�
     return `<div class="rd-vr"><div class="rd-vrh"><span>${lb}</span><b>${v5F(o.cur,2)} 倍</b><small>第 ${o.pctile} 百分位${o.n?`，${o.n} 天`:''}</small></div><div class="rd-rng" role="img" aria-label="${lb}近一年 ${o.min} 到 ${o.max} 倍、中位數 ${o.median} 倍，目前 ${o.cur} 倍，位於第 ${o.pctile} 百分位"><i class="rd-rngm" style="left:${pos(o.median)}%"></i><i class="rd-rngc" style="left:${pos(o.cur)}%"></i></div><div class="rd-rngl"><span>低 ${v5F(o.min,1)}</span><span>中位 ${v5F(o.median,1)}</span><span>高 ${v5F(o.max,1)}</span></div></div>`;};
   if(!v.ok&&!v.per&&!v.pbr)return h3+'<p class="rd-na">估值歷史暫時讀不到（顯示「—」）。</p>';
   return h3+`<p class="rd-sub">百分位越低＝比自己過去一年便宜。FinMind 每日估值（彙整證交所），百分位只用有數字的天數，至 ${v.date?x6Md(v.date):'—'}${v.stale?'；這次沒更新，沿用較早的資料':''}。</p>${one('本益比',v.per)}${one('股價淨值比',v.pbr)}`;}
+/*lazy:end*/

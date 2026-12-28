@@ -1,3 +1,4 @@
+/*lazy:start stk*/
 /* 2026-12-26 K 線第 2 階段：自己畫線（趨勢線、射線、水平線、垂直線、平行通道、矩形、斐波那契、文字、量尺）。
    資料格式和繪圖方式無關：每個圖形只存「日期＋價格」的錨點，日／週／月切換、縮放、對數座標都由畫面當下的座標換算。
    登入後存在自己的帳號（其他人看不到，站主也看不到）；沒有登入功能時只存在這台瀏覽器。
@@ -178,3 +179,4 @@ document.addEventListener('keydown',e=>{if(!_dr.open||!document.getElementById('
   else if(inp)return;else if((k==='Delete'||k==='Backspace')&&_dr.sel>=0)v5DrDel();
   else if(mod&&(k==='z'||k==='Z'))v5DrUndo(e.shiftKey?1:0);else if(mod&&(k==='y'||k==='Y'))v5DrUndo(1);else return;
   e.preventDefault();e.stopImmediatePropagation();},true);
+/*lazy:end*/

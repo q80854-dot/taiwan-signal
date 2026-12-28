@@ -1,11 +1,14 @@
+/*lazy:start mkt*/
 // ===== 12/28 市場六頁共用：頁首的當天重點、類股強弱圖、成交金額圖、排行前幾名的柱狀圖（樣式在 16e）=====
 /* 規則：頁首先給一句當天重點與資料日期，接著圖，最後表。沒有的數字寫「—」或整段不寫，不補值。
    這一段的函式只讀各頁已經抓好的資料，不另外發請求。 */
+/*lazy:end*/
 var _pgSay={};
 /* 頁首那一句：h 是組好的 HTML（外部文字要先過 v5E）；空字串＝回到原本的頁面說明 */
 function pgSay(id,h){if(h)_pgSay[id]=h;else delete _pgSay[id];if(window._curPage===id)pgSayDraw(id);}
 function pgSayDraw(id){const p=document.getElementById('phd'),m=PAGE_META[id];if(!p||!m)return;const h=_pgSay[id];p.classList.toggle('say',!!h);if(h)setHtml('phd-d',h);else setEl('phd-d',m[1]);}
 
+/*lazy:start mkt*/
 /* ---------- 類股強弱：每一類畫一條「跌最多的那檔 — 漲最多的那檔」，圓點是這一類的漲跌 ----------
    漲跌與成交金額用證交所類股指數、上市成交（和總覽同一份）；家數與領漲領跌用排行榜資料，兩份同一天才合在一起。
    官方類股指數還沒有時，改用成分股平均，並在副標寫明。 */
@@ -63,3 +66,4 @@ const mpTnTx=x=>`${ovWd(x[0])}<b>${x[1]==null?'—':v5F(x[1]/1e8,0)+' 億'}</b>$
 
 /* 換寬度時重畫會依寬度排版的圖 */
 {let t=0,w=window.innerWidth;if(window.addEventListener)window.addEventListener('resize',()=>{if(window.innerWidth===w)return;w=window.innerWidth;clearTimeout(t);t=setTimeout(()=>{const p=window._curPage;if(p==='marketoverview')m6SecPaint();},140);});}
+/*lazy:end*/

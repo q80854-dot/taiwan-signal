@@ -1,3 +1,4 @@
+/*lazy:start stk*/
 /* 2026-12-28 個股頁「走勢」：價格、事件、成交量、外資、投信、融資、月營收、每股盈餘共用同一條日期軸，一條讀取線同時讀所有列。
    資料 /api/timeline/<代號>（官方盤後；會員是未還原價），一檔只讀一次；站主的補充資料或剛重啟還沒載入的期別，等 /api/finmind/stock 回來後再讀一次。
    只畫有的資料：缺的日子線斷開、讀值「—」，整列沒有就在那一列寫原因，不補值、不猜。
@@ -187,3 +188,4 @@ function stEpsC(){const T=_v5.tl||{},x=T.d,E=(x&&x.EP||[]).slice(-5),yr=p=>`${St
   return v5Card('o-c12','每股盈餘','官方季報',`<div class="rs-col">${b}</div>`,'',' data-stc="ep"');}
 /* 走勢資料晚到時，只換掉要用到它的那張卡，不重畫整頁 */
 function stFill(){const F={ev:stEvC,ep:stEpsC};document.querySelectorAll('[data-stc]').forEach(e=>{const f=F[e.dataset.stc];if(f)e.outerHTML=f();});}
+/*lazy:end*/

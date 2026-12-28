@@ -1,3 +1,4 @@
+/*lazy:start mkt*/
 /* ===== 2026-12-08 站主：加權指數「當日 K 線」看盤圖 =====
    「把加權指數的今日分時做成一個完整看盤的當日 K 線圖，套用相關指標以及即時成交量與相關資訊」；
    「盤中也試官方資料並搭配其他備援，可以即時切換」。
@@ -206,3 +207,4 @@ function k8Timer(){if(_k8.tm)return;_k8.tm=setInterval(()=>{if(_k8.rs||window._c
   const m=m6TpeMin(),d=_k8.d;if(m==null)return;
   if(_mktOpenNow()){if(_k8.k%3===0)k8Load(true);return;}
   if(m>=810&&m<=960&&d&&k8Today(d)&&!(d.source==='official'&&d.fresh&&(d.sources.official||{}).last==='13:30')&&_k8.k%15===0)k8Load(true);},20e3);}
+/*lazy:end*/

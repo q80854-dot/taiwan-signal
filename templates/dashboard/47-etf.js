@@ -1,3 +1,4 @@
+/*lazy:start mkt*/
 /* ===== 2026-12-27 ETF 專區：官方行情＋證交所基金基本資料（/api/etf）。上櫃沒有官方彙總表，指數與規模顯示「—」。 */
 var _etf={st:'',d:null,cat:'all',q:'',k:'value',dir:-1,n:40};
 /* [鍵, 欄名, 需要官方淨值費用配息那一份] */
@@ -7,7 +8,9 @@ var ETF_COL=ETF_BASE;
 const etfFee=L=>L.some(r=>r.fee_12m_pct!=null)?'fee_12m_pct':'fee_pct';
 /* 每檔資料日不同：欄名寫最多檔的那一期，不同的寫在自己那一列 */
 const etfMode=(L,g)=>{const c={};L.forEach(r=>{const v=g(r);if(v)c[v]=(c[v]||0)+1;});return Object.keys(c).sort((a,b)=>c[b]-c[a]||(a<b?1:-1))[0]||'';};
+/*lazy:end*/
 const etfMon=m=>m?`${m.slice(0,4)}/${+m.slice(5,7)}`:'';
+/*lazy:start mkt*/
 async function etfLoad(force){
   if(_etf.st==='load'||(!force&&_etf.st==='ok'&&Date.now()-_etf.t<12e4)){etfDraw();return;}
   const g=_sessGen;_etf.st='load';etfDraw();
@@ -92,3 +95,4 @@ function etfList(){
     +`<p class="mp-no">${d.info_pending?'基本資料還在讀取，分類與規模稍後補上。':d.info_date?`基本資料：證交所 ${v5E(d.info_date.replace(/-/g,'/'))} 出表${d.info_stale?'（這次讀不到新的，沿用這一份）':''}，只有上市 ETF；上櫃 ETF 的追蹤指數與規模沒有官方彙總表。`:'基本資料這次讀不到，追蹤指數與規模顯示「—」。'}規模估算＝發行單位數 × 市價，不是官方淨資產。${(d.ex_missing||[]).length?`除息：${v5E(d.ex_missing.join('、'))}名單這次讀不到。`:'近期除息是公告中的未來三週。'}${ofT}</p>`+(of&&no.length<3?`<p class="mp-no">${[['nav','premium','折溢價：'],[FK,'fee','費用率：'],['div_sum','div','配息：']].filter(x=>on(x[0])&&(of.notes||{})[x[1]]).map(x=>x[2]+(x[0]==='fee_12m_pct'?'這欄是連續 12 個月的合計。':'')+v5E(of.notes[x[1]])).join('<br>')}</p>${(Array.isArray(of.attribution)?of.attribution:[]).map(a=>`<p class="mp-no">${v5E(a.t)}${a.u?`<a href="${v5E(safeU(a.u))}" target="_blank" rel="noopener noreferrer">${v5E(a.l||'授權條款')}</a>`:''}</p>`).join('')}`:'');
 }
 function etfSort2(k){_etf.k=k;_etf.dir=-1;_etf.n=40;etfList();}
+/*lazy:end*/

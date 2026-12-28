@@ -1,3 +1,4 @@
+/*lazy:start mkt*/
 // ===== 12/27 市場總覽：指數小卡換主圖、段落導覽、類股三個分頁 =====
 /* ---------- 指數小卡：點了換下方主圖 ----------
    只有拿得到走勢的才做成按鈕；拿不到的照實寫「走勢準備中／暫缺」，不做點了沒反應的按鈕。
@@ -76,3 +77,4 @@ function m6SecInfo(xs){const n=_x6.secSel;if(!n)return '';const s=xs.sectors.fin
     ${n==='其他'?'':`<button type="button" class="btn m6-sall" data-s="${v5E(n)}" onclick="m6SecRank(this.dataset.s)">看這一類的全部股票</button>`}</div>`;}
 /* 到排行榜的「條件篩選」：排行榜的類股選單只在前 20 名裡找，會漏掉，所以改用全市場篩選 */
 function m6SecRank(n){const f=document.querySelector('#k6-fl .k6-ff');if(f)f.remove();Object.assign(_k6f,{q:'',sec:n,size:'',lo:'',hi:'',vol:'',sort:'chg_desc',d:null,err:null});_x6.k='scr';go('rank');k6fRun();}
+/*lazy:end*/

@@ -323,16 +323,6 @@ function renderAll(d){
   const sh=(d.scan_history||[])[0];if(sh)setEl('scan-dur-side','上次掃描 '+(sh.scan_date||'')+'　耗時 '+(sh.duration_min!=null?Number(sh.duration_min).toFixed(1)+' 分':'—'));
 }
 
-// ★ 新增：2026-09-29——scanner.py 早就有幫每筆訊號標「獲利品質(quality_check)」
-// 跟「重大訊息(news_check)」三態（checked/not_covered/unavailable，見
-// scanner.py 加減分邏輯段落的說明），但前端從未渲染出來，使用者只能靠加減分
-// 有沒有動猜，看不出這檔到底「查過確認乾淨」還是「本來就沒查」。這裡統一用
-// 一個 helper 把三態轉成清楚的中文徽章。
-function qnBadge(v,label){
-  const map={checked:['已查·正常','var(--ok)'],not_covered:['未涵蓋','var(--t3)'],not_applicable:['不適用','var(--t3)'],unavailable:['資料異常','var(--warn)']};
-  const [tx,c]=map[v]||['—','var(--t3)'];
-  return `<span style="color:${c}">${label} ${tx}</span>`;
-}
 
 
 /*owner-only:start*/

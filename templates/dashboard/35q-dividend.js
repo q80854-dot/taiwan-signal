@@ -1,3 +1,4 @@
+/*lazy:start stk*/
 /* 2026-12-28 個股頁股利：年度合計（現金、股票、配發率）＋逐次紀錄（除息、除權、發放日）。
    配發率＝那一年度現金股利 ÷ 同年度每股盈餘；還沒配完的年度、虧損或缺每股盈餘的年度不算。 */
 function dvYears(fm){const D=(fm||{}).dividend||{},E={};((((((_v5.d||{}).fin_series||{}).quarters)||{}).years)||[]).forEach(y=>{E[y.year]=v5Num(y.eps);});
@@ -11,3 +12,4 @@ function dvCard(fm,dr){const D=(fm||{}).dividend||{},dt=s=>s?v5E(String(s).repla
   const rT=hx||hp||!Y.length?`<table class="r-t mp-t"><thead><tr><th>期別</th><th>現金</th>${st?'<th>股票</th>':''}${hx?'<th>除權息日</th>':''}${hp?'<th>發放日</th>':''}</tr></thead><tbody>${dr.map(r=>`<tr><td>${v5E(rocP(r.period))}</td><td>${v5F(r.cash,2)}</td>${st?`<td>${v5F(r.stock,2)}</td>`:''}${hx?`<td>${dt(ex(r))}</td>`:''}${hp?`<td>${dt(r.pay)}</td>`:''}</tr>`).join('')}</tbody></table>`:'';
   const nt=[he?`配發率是現金股利除以同一年度的每股盈餘${open?'，還沒配完的年度不算':''}；虧損年度不適用。`:'',D.recent_only?'官方彙總表只有今年董事會決議的股利，過去年度與除權息日不在表裡。':''].filter(Boolean);
   return v5Card('o-c12','股利',`單位：元${v5Stale(D)}`,(yT&&rT?`<div class="dv-2"><div><h3>年度合計</h3>${yT}</div><div><h3>逐次紀錄，近 ${dr.length} 次</h3>${rT}</div></div>`:yT||rT)+nt.map(x=>`<div class="o-lbl">${x}</div>`).join(''));}
+/*lazy:end*/

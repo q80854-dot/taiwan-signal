@@ -1,3 +1,4 @@
+/*lazy:start stk*/
 // 三大法人逐日買賣超：證交所 T86（僅上市，歷史常有缺日）與 FinMind（上市櫃、連續）依日期合併，同日以 T86 為準；單位皆為張
 function v5StfTag(){const st=v5Inst().streak||{},t=(k,n)=>{const f=st[k];return f&&Math.abs(f)>=3?`<span class="o-tag">${n}連${f>0?'買':'賣'} ${Math.abs(f)} 日</span>`:'';};return t('foreign','外資')+t('trust','投信');}   // 外資、投信共用合併明細
 function v5Inst(){
@@ -98,12 +99,15 @@ function v5Lv(){return v5Levels().map(([k,m,v,c])=>`<div class="r-lv"><span>${k}
 // 財報體質 12 項（FinMind 財報指標，最新一季）
 /* 2026-12-03 STRAT-1203-FINGROWTH 顯示：金融保險業判斷（FinMind 產業別；研究頁另可用官方季報分類） */
 /* 外行人首測 #28 合併：另可傳產業名稱（雷達頁只有 sector），銀行／證券／金控一併判斷 */
+/*lazy:end*/
 function v5IsFin(fm,pq,sector){return /金融|銀行|保險|證券|金控/.test(String(((fm||{}).indicators||{}).industry||sector||''))||['bd','fh','basi','ins'].includes((pq||{}).industry_type);}
+/*lazy:start stk*/
 /* 小基期防呆：基期 ≤ 0 不算百分比（轉盈／續虧）；漲幅超過 +400% 照實顯示數值，旁邊加小字「基期低」提醒（2026-12-06 Codex D） */
 const v5LowB='<small style="font-weight:400;color:var(--t3);margin-left:3px" title="年增率超過 400%：百分比很大時參考性較低，請對照實際金額（不代表基期一定偏低）">增幅逾 400%</small>';
 function v5Chg(cur,base,dg){cur=v5Num(cur);base=v5Num(base);if(cur==null||base==null)return {t:'—',v:null};
   if(base<=0)return {t:base<0&&cur>0?'轉盈':base<0&&cur<0?'續虧':'—',v:null};const r=(cur/base-1)*100;return {t:v5SP(r,dg==null?1:dg)+(r>400?v5LowB:''),v:r};}
 const v5Yp=(v,dg)=>v5Num(v)==null?'—':v5SP(v,dg==null?1:dg)+(+v>400?v5LowB:'');   /* 年增率 > +400%：照實顯示數值，另加小字「基期低」 */
+/*lazy:end*/
 function v5Checks(fmIn,finIn){
   const fm=fmIn||_v5.fm;if(!fm||!fm.indicators||!fm.indicators.ok)return null;
   const fin=finIn!=null?!!finIn:v5IsFin(fm,fmIn?null:((_v5.d||{}).profitability_quality),fmIn?null:(((_v5.d||{}).info||{}).sector));
@@ -141,6 +145,7 @@ function v5Checks(fmIn,finIn){
   tagP(G);const all=G.flatMap(g=>g[1]),pass=all.filter(c=>c.ok===true).length,n=all.filter(c=>c.ok!=null).length;
   return {G,pass,n,fin,na:all.filter(c=>c.na).length,period:(L('eps')||{}).period,M,ttm,v};
 }
+/*lazy:start stk*/
 /* 2026-12-06：/api/instruments 有區塊讀取失敗時列出是哪幾塊（站主滑過可看原因；會員只看中性說明），缺的欄位顯示「—」不是 0 */
 function v5ErrNote(){const E=(((_v5.d||{}).failed_blocks)||[]).filter(e=>e&&e.label);if(!E.length)return '';
   return `<div class="o-lbl" role="status" style="margin:0 0 10px;color:var(--warn)">部分資料暫時讀取失敗：${E.map(e=>e.detail?`<span title="${v5E(e.detail)}">${v5E(e.label)}</span>`:v5E(e.label)).join('、')}（相關欄位顯示「—」，不代表數值為 0）</div>`;}
@@ -616,78 +621,5 @@ function v5Render(el,d){
 }
 (function(){let w0=window.innerWidth,t=0;window.addEventListener('resize',()=>{if(window.innerWidth===w0)return;w0=window.innerWidth;clearTimeout(t);t=setTimeout(()=>{if(!_v5.d||window._curPage!=='instrument')return;if(_v5.tab==='tech')v5Chart();else if(_v5.tab==='ov'&&_v5.stm!==stM())v5Draw();},120);});})();   // 只在寬度改變時、停手 120ms 後重畫一次（手機網址列伸縮不重畫）
 
-// ===== 2026-10-28 v4：個股研究五個分頁 =====
-// 不改各區塊的渲染與資料來源；依區塊標題（.sec-label .tx）把既有區塊分到「總覽／技術／籌碼／財務／公司」。
-// FinMind 深度分析、財報體質體檢是之後才非同步寫入的，用 MutationObserver 偵測到就再分一次。
-// K 線圖同時屬於總覽與技術，放在共用區（只在這兩個分頁顯示）。
-const V4_TABS=[['ov','總覽'],['tech','技術'],['chip','籌碼'],['fin','財務'],['co','公司']];
-const V4_TAB_RULES=[
-  ['head',/^基本資料與行情/],
-  ['kl',/^K 線圖/],
-  ['tech',/^(技術指標|區間績效)/],
-  ['chip',/^(籌碼結構|三大法人|融資融券|賣空數據)/],
-  ['fin',/^(基本面|財報體質|財務指標|估值位置|月營收|每季獲利|財務體質|股利(?!公告)|近期除權息|深度分析|AI 財報)/],
-  ['co',/^(公司概況|同產業比較|相關新聞|近期新聞|重大訊息公告|FinMind)/],
-  ['ov',/^(目前有效訊號|近期歷史訊號)/]];
-function v4TabOf(t){t=(t||'').trim();for(const [k,re] of V4_TAB_RULES)if(re.test(t))return k;return 'ov';}
-function v4InstInit(el,d){
-  if(!window._v4Tab)window._v4Tab='ov';
-  el.classList.add('v4i');el.dataset.tab=window._v4Tab;
-  const nav=document.createElement('nav');nav.className='v4i-tabs';nav.setAttribute('aria-label','個股研究分頁');
-  nav.innerHTML=V4_TABS.map(([k,n])=>`<button type="button" data-t="${k}" class="${k===window._v4Tab?'on':''}" onclick="v4InstTab('${k}')">${n}</button>`).join('');
-  const panes=document.createElement('div');panes.className='v4i-panes';
-  panes.innerHTML=`<div class="v4i-pane" data-pane="kl"></div>`+V4_TABS.map(([k])=>`<div class="v4i-pane" data-pane="${k}"></div>`).join('');
-  const head=document.createElement('div');head.className='v4i-head';
-  // 原本的頂端兩個節點（資料日期說明、即時報價）一律放在共用頁首
-  [...el.children].slice(0,2).forEach(n=>head.appendChild(n));
-  el.prepend(head);head.after(nav);nav.after(panes);
-  panes.querySelector('[data-pane="ov"]').innerHTML=v4InstSummary(d);
-  v4InstSort(el);
-  if(el._v4obs)el._v4obs.disconnect();
-  let t=null;el._v4obs=new MutationObserver(()=>{clearTimeout(t);t=setTimeout(()=>v4InstSort(el),60);});
-  el._v4obs.observe(el,{childList:true,subtree:true});
-}
-function v4InstSort(el){
-  const panes=el.querySelector('.v4i-panes'),head=el.querySelector('.v4i-head'),nav=el.querySelector('.v4i-tabs');if(!panes)return;
-  if(el._v4obs)el._v4obs.disconnect();
-  // 非同步容器（深度分析、財報體檢）寫入後，把裡面的區塊攤平到外層再分配；容器本身留著給之後的寫入
-  ['fm-stock','fund-quality'].forEach(id=>{const c=document.getElementById(id);if(c&&c.children.length&&!c.querySelector('.ld')){const frag=document.createDocumentFragment();[...c.children].forEach(n=>frag.appendChild(n));el.appendChild(frag);}});
-  let cur='ov';
-  [...el.children].filter(n=>n!==panes&&n!==head&&n!==nav).forEach(n=>{
-    const lab=n.classList&&n.classList.contains('sec-label')?n.querySelector('.tx'):null;
-    if(lab)cur=v4TabOf(lab.textContent);
-    if(n.id==='fm-stock'||n.id==='fund-quality'){panes.querySelector('[data-pane="fin"]').appendChild(n);return;}
-    (cur==='head'?head:panes.querySelector(`[data-pane="${cur}"]`)).appendChild(n);
-  });
-  if(el._v4obs)el._v4obs.observe(el,{childList:true,subtree:true});
-}
-function v4InstTab(k){
-  window._v4Tab=k;const el=document.getElementById('inst-result');if(!el)return;
-  el.dataset.tab=k;el.querySelectorAll('.v4i-tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===k));
-  // 原本隱藏著的圖表（K 線、財務指標）切出來時重新依寬度繪製
-  setTimeout(()=>{window.dispatchEvent(new Event('resize'));try{if(typeof finChartDraw==='function'&&_finD)finChartDraw(_finMetric);}catch(e){}},30);
-}
-// 研究摘要：只用本頁已有的數字（技術判斷、估值、營收、訊號、風險旗標），沒有的就不寫
-function v4InstSummary(d){
-  const ind=d.indicators||{},val=d.valuation||{},rev=d.monthly_revenue||{},sig=d.active_signal,fl=(d.flags&&d.flags.flags)||[],fp=d.fundamental_profile||{};
-  const good=[],warn=[];
-  const BIAS={strong_bullish:'強烈偏多',bullish:'偏多',neutral:'中性',bearish:'偏空',strong_bearish:'強烈偏空'};
-  if(ind.valid){const b=BIAS[ind.overall_bias]||'—';(/多/.test(b)?good:/空/.test(b)?warn:good).push(`技術面${b}（綜合分數 ${ind.total_score}，${ind.valid_count} 項指標）`);
-    if(ind.ema&&ind.ema.valid)(/多頭/.test(ind.ema.alignment)?good:warn).push(`均線${ind.ema.alignment}`);
-    if(ind.rsi&&ind.rsi.valid&&(ind.rsi.value>=70||ind.rsi.value<=30))warn.push(`RSI ${safeN(ind.rsi.value,1)}（${ind.rsi.status}）`);
-    if(ind.volume&&ind.volume.valid)(ind.volume.ratio>=1.5?good:ind.volume.ratio<0.8?warn:good).push(`成交量${ind.volume.status}（${ind.volume.ratio}x）`);}
-  if(rev.yoy_pct!=null)(rev.yoy_pct>=10?good:rev.yoy_pct<0?warn:good).push(`月營收年增 ${safeN(rev.yoy_pct,1)}%${rev.cum_yoy_pct!=null?`、累計年增 ${safeN(rev.cum_yoy_pct,1)}%`:''}`);
-  if(val.pe!=null)(val.pe>30?warn:good).push(`本益比 ${safeN(val.pe,1)} 倍${val.yield_pct!=null?`、殖利率 ${v5Yld(val.yield_pct)}`:''}`);
-  if(fp.score!=null)(fp.score>=70?good:fp.score<50?warn:good).push(`基本面體檢 ${fp.score} 分（${safe(fp.grade)}）`);
-  fl.filter(f=>f.level==='fail'||f.level==='warn').forEach(f=>warn.push(safe(f.text)));
-  if(d.info&&d.info.is_disposal_or_attention)warn.push('目前列為處置或注意股票');
-  const li=(arr,ic,c)=>arr.length?arr.map(t=>`<li><span style="color:${c}">${ic}</span>${t}</li>`).join(''):'<li class="mut">目前沒有</li>';
-  const act=sig?`今日有<b>${sig.direction==='buy'?'多方':'空方'}訊號</b>（評分 ${safe(sig.score,0)}）：停損 ${safeN(sig.stop_loss,2)}、目標 1 ${safeN(sig.tp1,2)}、建議 ${safe(sig.suggested_lots,'—')} 張。`
-    :!document.documentElement.classList.contains('is-owner')?`${ind.support_resistance&&ind.support_resistance.valid&&ind.support_resistance.nearest_resistance?`最近壓力 ${safe(ind.support_resistance.nearest_resistance)}、支撐 ${safe(ind.support_resistance.nearest_support,'—')}。`:'支撐與壓力資料不足。'}`
-    :`目前沒有有效訊號。${ind.support_resistance&&ind.support_resistance.valid&&ind.support_resistance.nearest_resistance?`最近壓力 ${safe(ind.support_resistance.nearest_resistance)}、支撐 ${safe(ind.support_resistance.nearest_support,'—')}。`:''}`;
-  return `<section class="panel v4i-sum" aria-label="研究摘要"><div class="panel-head"><span class="panel-title">研究摘要</span><span class="mut">依本頁技術、估值、營收與風險資料整理</span></div>
-    <div class="panel-body"><div class="v4i-sum-g"><div><div class="v4i-lbl">值得注意的優勢</div><ul>${li(good,'▲','var(--up)')}</ul></div>
-    <div><div class="v4i-lbl">需要留意</div><ul>${li(warn,'◆','var(--warn)')}</ul></div>
-    <div class="v4i-act"><div class="v4i-lbl">目前狀態</div><p>${act}</p></div></div></div></section>`;
-}
 
+/*lazy:end*/
