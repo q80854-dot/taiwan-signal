@@ -14,7 +14,7 @@ MEM = assets.strip_owner_only(SRC)
 TOP = re.compile(r"^(?:async\s+)?(?:function\s*\*?\s*|const |let |var |class )([A-Za-z_$][\w$]*)", re.M)
 # 會員版仍寫著名字、但只有站主頁或站主後台會走到的地方：換頁 go()、後台登入 adGate／adLock
 OWNER_ENTRY = {"_crwClear", "_secClear", "adminTool", "au9Load", "b7Load", "fetchAdminTools", "fetchDiag", "fetchLearning", "fetchOps", "h8Load", "hi9Draw",
-               "loadMembersPage", "loadNotifyPrefs", "renderPortfolioRisk", "rk9Load", "runBacktest", "s8Load"}
+               "loadMembersPage", "loadNotifyPrefs", "p9Load", "renderPortfolioRisk", "rk9Load", "runBacktest", "s8Load"}
 
 
 def test_member_script_does_not_call_removed_functions():

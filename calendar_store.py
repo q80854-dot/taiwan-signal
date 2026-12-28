@@ -342,15 +342,25 @@ def check(e: Dict, status: str) -> Dict:
     return {"state": "official", "label": "官方日程" if num else "官方公告", "note": None}
 
 
-def feed(frm: str, to: str, mine: Optional[set] = None, now: Optional[datetime] = None) -> Optional[Dict]:
+# 2026-12-28（OWNER-1228-OK 第 9 項）：日本央行、中國 LPR 的網站沒有寫明可以再提供，先只給站主看。
+# 判斷用事件 id 的開頭（日期前那一段）與來源代號；呼叫端沒說是站主就一律當成會員（不給）。
+_OWNER_EV = ("boj_rate", "cn_lpr")
+_OWNER_SRC = ("cb_boj", "cb_lpr")
+
+
+def _visible(evs: List[Dict], owner: bool) -> List[Dict]:
+    return evs if owner else [e for e in evs if e["id"].split(":", 1)[0] not in _OWNER_EV]
+
+
+def feed(frm: str, to: str, mine: Optional[set] = None, now: Optional[datetime] = None, owner: bool = False) -> Optional[Dict]:
     """/api/calendar/feed 的內容。mine：目前登入者自己的自選股代號（大寫）。讀不到任何資料回 None。"""
     now = now or _now()
     mine = {str(c).upper() for c in (mine or ())}
     b = _events(now)
     if b is None:
         return None
-    today = now.strftime("%Y-%m-%d")
-    evs = [_view(e, now, mine) for e in b["events"] if frm <= e["date"] <= to]
+    today, every = now.strftime("%Y-%m-%d"), _visible(b["events"], owner)
+    evs = [_view(e, now, mine) for e in every if frm <= e["date"] <= to]
     counts: Dict = {"total": len(evs), "mine": 0, "by_cat": {}, "by_country": {}, "by_day": {}}
     for e in evs:
         counts["mine"] += e["mine"]
@@ -359,12 +369,12 @@ def feed(frm: str, to: str, mine: Optional[set] = None, now: Optional[datetime] 
         d = counts["by_day"].setdefault(e["date"], {"n": 0, "hi": 0})
         d["n"] += 1
         d["hi"] += e["imp"] == 3
-    nxt = next((_view(e, now, mine) for e in b["events"] if e["date"] >= today and e["imp"] == 3 and e["cat"] != "hol"
+    nxt = next((_view(e, now, mine) for e in every if e["date"] >= today and e["imp"] == 3 and e["cat"] != "hol"
                 and _status(e, now) == "scheduled"), None)
     lim = (now.date() + timedelta(days=45)).isoformat()
-    my = [_view(e, now, mine) for e in b["events"] if mine and e["code"] and today <= e["date"] <= lim and str(e["code"]).upper() in mine][:8]
+    my = [_view(e, now, mine) for e in every if mine and e["code"] and today <= e["date"] <= lim and str(e["code"]).upper() in mine][:8]
     return {"from": frm, "to": to, "today": today, "now": now.isoformat(timespec="seconds"), "events": evs, "next_event": nxt,
-            "mine_next": my, "window": b["window"], "counts": counts, "sources": source_status()}
+            "mine_next": my, "window": b["window"], "counts": counts, "sources": source_status(owner)}
 
 
 def span_end(e: Dict) -> str:
@@ -381,16 +391,18 @@ def pick(codes, frm: str, to: str, macro: bool = False, now: Optional[datetime] 
     b = _events(now)
     if b is None:
         return None
-    evs = [_view(e, now, mine) for e in b["events"] if e["date"] <= to and span_end(e) >= frm
+    evs = [_view(e, now, mine) for e in _visible(b["events"], False) if e["date"] <= to and span_end(e) >= frm
            and (str(e["code"]).upper() in mine if e["code"] else macro and e["imp"] == 3 and e["cat"] in ("macro", "cb"))]
     return {"events": evs, "sources": source_status()}
 
 
-def source_status() -> List[Dict]:
-    """給會員看的來源狀態：不含錯誤原文（那是維運資訊，只給站主）。"""
+def source_status(owner: bool = False) -> List[Dict]:
+    """給會員看的來源狀態：不含錯誤原文（那是維運資訊，只給站主），也不含只給站主看的來源。"""
     from calendar_sources import SOURCES, next_at
     out = []
     for s, m in SOURCES.items():
+        if s in _OWNER_SRC and not owner:
+            continue
         r = rec(s)
         cfg = m.get("configured")
         if m.get("local"):                                   # 官網日程登錄在程式裡，不必抓
@@ -409,9 +421,11 @@ def source_status() -> List[Dict]:
     return out
 
 
-def history(key: str) -> Optional[Dict]:
-    """/api/calendar/history 的內容。沒有這個鍵回 {}；資料讀不到回 None。"""
+def history(key: str, owner: bool = False) -> Optional[Dict]:
+    """/api/calendar/history 的內容。沒有這個鍵（或只給站主看而不是站主）回 {}；資料讀不到回 None。"""
     import calendar_sources
+    if key in _OWNER_EV and not owner:
+        return {}
     if not load() and not _mem:
         return None
     h = calendar_sources.history(key)

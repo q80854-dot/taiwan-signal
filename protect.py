@@ -226,6 +226,7 @@ def _ttl(p: str, rule: str = None):
 #   tests/test_p2sec_1206.py 逐條比對兩者，新增路由沒分類、或分類與本表不一致，測試會失敗。
 #   這一層排在登入牆（members.gate）之後：未登入的人照舊先拿到 401。
 # ★ 2026-12-06 隱私方案 B（站主核准）：今日訊號、持倉、進出場價、訊號解說／檢討只給站主；會員只看已結案績效彙總。
+# ★ 2026-12-28（站主核准，OWNER-1228-OK 第 16 項）：已結案績效彙總也改為只給站主，等律師看過再決定要不要開放。
 MEMBER_GET_RULES = frozenset({
     "/api/calendar", "/api/calendar/feed", "/api/calendar/history", "/api/econ-calendar", "/api/etf", "/api/events", "/api/finmind/market", "/api/finmind/stock/<code>",
     "/api/freshness", "/api/fundamentals/<code>", "/api/fundamentals_radar", "/api/index/history",
@@ -233,8 +234,8 @@ MEMBER_GET_RULES = frozenset({
     "/api/market/breadth", "/api/market/daily", "/api/market/index-contrib", "/api/market/inst-flow", "/api/market/inst-flow-sectors",
     "/api/market/inst-rank", "/api/market/inst-streak", "/api/market/rankings", "/api/market/sectors",
     "/api/market/turnover", "/api/market_extras", "/api/material_news", "/api/me", "/api/my/alerts",
-    "/api/my/drawings", "/api/my/feed", "/api/my/feedback", "/api/my/layouts", "/api/my/notifications", "/api/my/notify", "/api/my/prefs", "/api/my/push", "/api/my/records", "/api/my/watchlist", "/api/my/watchlist/news",
-    "/api/news/watch", "/api/performance", "/api/public/heartbeat", "/api/public/pulse",
+    "/api/my/drawings", "/api/my/export", "/api/my/feed", "/api/my/feedback", "/api/my/layouts", "/api/my/notifications", "/api/my/notify", "/api/my/prefs", "/api/my/push", "/api/my/records", "/api/my/watchlist", "/api/my/watchlist/news",
+    "/api/news/watch", "/api/public/heartbeat", "/api/public/pulse",
     "/api/public/summary",
     "/api/quote/<code>", "/api/quote_status", "/api/quotes/live", "/api/regime", "/api/report/<kind>", "/api/screener", "/api/state",
     "/api/stock_report/<code>", "/api/taifex", "/api/timeline/<code>", "/api/universe", "/api/world",

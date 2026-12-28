@@ -550,7 +550,7 @@ function loginWall(){
         <div><h3>回頭檢查</h3><ul>
           <li><b>盤前與盤後報告</b>大盤、資金與類股整理，各一份</li>
           <li><b>重大訊息</b>上市櫃公司公告</li>
-          <li><b>已結案績效彙總</b>全部來自已結案的紀錄；當日正式訊號與持倉限站主查看</li></ul></div>
+          <li><b>資料更新狀態</b>每一項資料是哪一天的、從哪裡來</li></ul></div>
       </div>
     </div></section>
 
@@ -667,7 +667,7 @@ function loginWall(){
 
     <div class="lp-edge up2" id="lp-edge2" aria-hidden="true"></div>
     <section class="lp-end" aria-labelledby="lp-h-end"><div class="lp-wrap">
-      <h2 id="lp-h-end">下一段波段，<br>從收盤後開始看。</h2><p class="lp-sub">登入後可以看上市櫃個股研究、已結案績效彙總，以及你的自選股與到價提醒。</p>
+      <h2 id="lp-h-end">下一段波段，<br>從收盤後開始看。</h2><p class="lp-sub">登入後可以看上市櫃個股研究、財經日曆，以及你的自選股與到價提醒。</p>
       ${gBtn('')}<p class="lp-note">登入前會先請你確認<a href="/terms">服務條款</a>與<a href="/privacy">隱私說明</a>，勾選同意才會前往 Google。</p>
     </div></section>
   </main>

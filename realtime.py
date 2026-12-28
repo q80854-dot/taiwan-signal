@@ -2500,6 +2500,16 @@ def alert_get(codes: Iterable[str], max_age: float = HOT_MAX_AGE) -> Dict[str, L
     return out
 
 
+def in_auction_rounds(n: Optional[datetime] = None) -> bool:
+    """收盤集合競價前後、快照幾乎沒有新成交的那幾分鐘（13:24:30～13:36，含 13:35 那一輪完成前）。"""
+    return 13 * 3600 + 24 * 60 + 30 <= _dsec(n or now_tpe()) < 13 * 3600 + 36 * 60
+
+
+def snap_max_age() -> int:
+    """盤中快照多舊還算「盤中資料」：平常 10 分鐘；集合競價期間沿用 13:20 那一輪，放寬到 16 分鐘（12/28 引擎決定 4）。"""
+    return 960 if in_auction_rounds() else 600
+
+
 def alert_close_window(n: Optional[datetime] = None) -> bool:
     """收盤撮合剛結束的幾分鐘：只抓提醒清單。"""
     n = n or now_tpe()

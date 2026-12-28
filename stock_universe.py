@@ -1715,7 +1715,9 @@ def _get_live_snapshot():
     if not snap or not snap.get("at"):
         return None
     if now - snap["at"] > _LIVE_MAX_AGE and not snap_is_final(snap, now):
-        return None
+        import realtime
+        if now - snap["at"] > realtime.snap_max_age():
+            return None
     return snap
 
 

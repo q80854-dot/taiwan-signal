@@ -12,7 +12,7 @@ from tests.market_pages_1228 import _mocks as _market_mocks
 from tests.test_landing_browser import _node
 
 RS_SIZES = [(320, 640), (390, 844), (820, 1048), (1440, 900)]
-RS_PAGES = ["report", "news", "events", "freshness", "perf", "compare", "settings", "guide", "feedback", "method"]
+RS_PAGES = ["report", "news", "events", "freshness", "compare", "settings", "guide", "feedback", "method"]
 
 
 def _rest_mocks():
@@ -33,7 +33,6 @@ def _rest_mocks():
         "/api/news/watch": {"codes": ["9001"], "news": news[:1], "source_ok": True}, "/api/material_news": {"ok": True, "items": news[1:]},
         "/api/events": {"events": [ev("market", "市場公告（測試）", day, "05:12", ""), ev("watch", "測試股C 收盤大漲（測試）", prev, "14:41", "9003.TW")]},
         "/api/freshness": {"now": day + " 20:10", "calendar": "ok", "version": "t", "late": ["b"], "abnormal": [], "items": [fr("a", "上櫃日行情", "15:30", day), fr("b", "上市日行情", "18:00", prev, "late"), fr("c", "融資餘額", "21:30", prev)]},
-        "/api/performance": {"total": 0, "closed": 0, "wins": 0, "losses": 0, "win_rate": 0, "equity_curve": [], "recent_trades": [], "slippage_stats": {}},
         "/api/my/feedback": {"items": [{"id": "a", "status": "done", "status_zh": "已處理", "category_zh": "資料不正確", "at": day + "T10:22:00+08:00", "page": "instrument", "message": "測試回報", "note": "測試回覆"}]},
         "/api/my/alerts": {"alerts": [{"code": "9001", "name": "測試股A", "target": 650, "stop": 560, "fired": {}}]},
         "/api/me": {"login_enabled": True, "user": {"name": "測試會員甲", "email": "a@example.invalid", "owner": False, "picture": None}},
@@ -62,7 +61,7 @@ const { chromium } = require('playwright');
   for (const [w, h] of JSON.parse(sizes)) { const p = await open(w, h, w === 390 || w === 1440 ? 'dark' : 'light');
     for (const id of P) { p.calls.length = 0; await p.evaluate(id => go(id), id); await p.waitForTimeout(650); out.scan[w + ' ' + id] = await p.evaluate(scan);
       if (w === 1440) { out.say[id] = await p.evaluate(() => document.getElementById('phd-d').innerText); out.calls[id] = [...p.calls]; } }
-    if (w === 390) { await p.evaluate(() => go('perf')); await p.waitForTimeout(300); out.perf = await p.evaluate(() => document.getElementById('p9-body').innerText);
+    if (w === 390) { out.perf = await p.evaluate(() => { try { go('perf'); } catch (e) { return String(e); } return [!!document.getElementById('page-perf'), !!document.querySelector('.page.on,.page.active')]; });
       await p.evaluate(() => { go('events'); document.getElementById('nv-bell').focus(); }); await p.evaluate(() => mwAlertOpen('9001', '測試股A', 612)); await p.waitForTimeout(200);
       out.modal = await p.evaluate(() => { const m = document.getElementById('alert-modal'), x = m.querySelector('.box').getBoundingClientRect(); return { open: !m.hidden, inside: x.left >= 0 && x.right <= innerWidth && x.bottom <= innerHeight + 1, v: document.getElementById('am-target').value, focus: document.activeElement.id, h: Math.min(...[...m.querySelectorAll('input,.am-q button,.act .btn')].filter(e => e.offsetParent).map(e => e.offsetHeight)) }; });
       for (let i = 0; i < 14; i++) await p.keyboard.press('Tab'); out.trap = await p.evaluate(() => document.getElementById('alert-modal').contains(document.activeElement));
@@ -72,8 +71,8 @@ const { chromium } = require('playwright');
       out.clear = await p.evaluate(() => { const a = !!_newsW; clearPrivateState(); return [a, !!_newsW, document.getElementById('news-watch').innerText.includes('測試股A')]; }); }
     if (w === 820) { p.down = /news\/watch/; await p.evaluate(() => { _newsW = null; go('news'); }); await p.waitForTimeout(500);
       out.part = await p.evaluate(() => { const t = document.getElementById('news-watch').innerText; return [t.includes('自選股公告這次沒有讀到'), t.includes('測試股B')]; });
-      p.down = /report|performance|news|feedback|freshness/; await p.evaluate(() => { _x7.rep = null; _x9.pf = null; _x6.c = {}; _x6.t = {}; _newsW = null; _materialNews = []; _frLast = null; }); out.fail = {};
-      for (const [id, box] of [['report', 'r7-body'], ['perf', 'p9-body'], ['news', 'news-watch'], ['freshness', 'fr-tbody']]) { await p.evaluate(id => go(id), id); await p.waitForTimeout(500); out.fail[id] = await p.evaluate(b => document.getElementById(b).innerText, box); } }
+      p.down = /report|news|feedback|freshness/; await p.evaluate(() => { _x7.rep = null; _x6.c = {}; _x6.t = {}; _newsW = null; _materialNews = []; _frLast = null; }); out.fail = {};
+      for (const [id, box] of [['report', 'r7-body'], ['news', 'news-watch'], ['freshness', 'fr-tbody']]) { await p.evaluate(id => go(id), id); await p.waitForTimeout(500); out.fail[id] = await p.evaluate(b => document.getElementById(b).innerText, box); } }
     await p.context().close(); }
   out.errs = errs; await b.close(); console.log(JSON.stringify(out));
 })().catch(e => { console.error(e); process.exit(1); });
@@ -107,8 +106,13 @@ def test_rest_pages_do_not_repeat_requests(rs):
         assert len(c) <= limit and len(c) == len(set(c)), (page, c)
 
 
-def test_no_closed_trade_shows_a_sentence_not_a_row_of_dashes(rs):
-    assert "第一筆結案後" in rs["perf"] and "—" not in rs["perf"] and "0.0%" not in rs["perf"]
+def test_performance_page_is_not_sent_to_members(rs):
+    """12/28（OWNER-1228-OK 第 16 項）：績效分析只有站主；會員用舊連結進來不會出現空白頁。"""
+    import assets
+    from pathlib import Path
+    html = (Path(__file__).resolve().parent.parent / "templates/dashboard.html").read_text(encoding="utf-8")
+    assert 'id="page-perf"' in html and 'id="page-perf"' not in assets.strip_owner_only(html)   # 測試伺服器沒有開會員登入，送的是站主版
+    assert rs["perf"][1] is True, rs["perf"]
 
 
 def test_price_alert_dialog_keeps_focus_and_gives_it_back(rs):
@@ -125,7 +129,7 @@ def test_switching_account_clears_watchlist_news(rs):
 def test_failed_pages_say_so_and_never_stay_loading(rs):
     f = rs["fail"]
     assert rs["part"] == [True, True]                                        # 只有一半讀到：照列讀到的，並說明不完整
-    assert "重新讀取" in f["report"] and "績效資料讀取失敗" in f["perf"] and "暫時讀不到" in f["news"] and "暫時讀不到" in f["freshness"], f
+    assert "重新讀取" in f["report"] and "暫時讀不到" in f["news"] and "暫時讀不到" in f["freshness"], f
     assert not any("載入中" in v for v in f.values()), f
 
 

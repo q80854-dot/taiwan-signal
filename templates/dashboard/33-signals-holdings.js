@@ -279,10 +279,11 @@ function h8Draw(){
 function h8Trades(cl){
   return v5Card('o-c12','交易紀錄','已結案的系統追蹤部位',cl.length?`<div style="overflow-x:auto"><table class="r-t s8-t"><thead><tr><th>訊號日</th><th>股票</th><th>方向</th><th>股數</th><th>進場</th><th>停損</th><th>損益</th><th>報酬</th><th>結果</th></tr></thead><tbody>${cl.map(p=>`<tr><td class="o-mono">${v5E(x8Date(p.generated_at).slice(5).replace('-','/'))}</td><td style="color:var(--ink)">${v5E(p.name)} <span class="o-mono" style="color:var(--t3)">${v5E(p.code||'')}</span></td><td><span class="o-tag solid-${p.direction==='buy'?'up':'dn'}">${p.direction==='buy'?'多':'空'}</span></td><td>${v5F(x8Sh(p),0)}</td><td>${x9Px(p.entry)}</td><td>${x9Px(p.stop)}</td><td class="${v5C(p.pnl_twd)}" style="font-weight:500">${v5S(p.pnl_twd)}</td><td>${p.pnl_pct!=null?`<span class="o-tag ${v5C(p.pnl_pct)}">${v5SP(p.pnl_pct,2)}</span>`:'—'}</td><td>${v5E(x8ResL(p.result,p.pnl_twd))}</td></tr>`).join('')}</tbody></table></div>`:v5Empty('還沒有結案紀錄',''),`<span class="o-lk" onclick="go('history')">全部紀錄 →</span>`);
 }
-/*owner-only:end*/
 
+/*owner-only:end*/
 // ===== 2026-10-28 v9：績效分析／交易歷史／風險管理／停損解剖／通知中心，沿用定稿卡片語言（o-card、h8-ks、r-t） =====
 var _x9={hf:'all',hq:'',ef:'all'};
+/*owner-only:start*/
 const x9Res={tp1:['目標 1','up'],tp2:['目標 2','up'],tp3:['目標 3','up'],sl:['停損','down'],expired:['到期出場','']};
 /* ★ LIVE06：出場事件標籤依『實際淨損益』上色（達目標≠淨獲利），非依事件型別；pnl 省略或 0/空時中性。 */
 function x9ResTag(r,pnl){const x=x9Res[r],lab=r==='sl'&&pnl>0?'停損觸發出場（費後淨獲利）':x?x[0]:'追蹤中';const c=(pnl==null||pnl===0)?'':(pnl>0?'up':'down');return `<span class="o-tag ${c}">${lab}</span>`;}
@@ -351,6 +352,7 @@ function p9Draw(){
   }
   el.innerHTML=eq+st+(own?ow:wbC)+`<div class="rs-go"><button type="button" class="rs-lk" onclick="go('method')">績效怎麼計算</button></div>`;
 }
+/*owner-only:end*/
 // 手機版表格→卡片：依表頭替每格加 data-l 標籤；含股票名稱的格子佔滿整列
 const X9_CARD='table.x9-t,table.h8-t,table.s8-t,table.f7-t,table.m6-sec';
 function x9LabT(tb){const hs=[...tb.querySelectorAll('thead th')].map(h=>h.textContent.trim());tb.querySelectorAll('tbody tr').forEach(tr=>[...tr.children].forEach((td,i)=>{if(td.dataset.l!=null||td.classList.contains('x9-full'))return;if(td.querySelector('.x9-stk,.o-av')||/^(股票|類股|名稱)$/.test(hs[i]||''))td.classList.add('x9-full');else if(td.querySelector('.h8-prg'))td.classList.add('x9-wide');if(hs[i]&&!td.classList.contains('x9-full'))td.setAttribute('data-l',hs[i]);}));}
@@ -358,10 +360,10 @@ try{new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes){if(
 function x9Lab(html){const t=document.createElement('template');t.innerHTML=html;t.content.querySelectorAll('table').forEach(tb=>{const hs=[...tb.querySelectorAll('thead th')].map(h=>h.textContent.trim());tb.querySelectorAll('tbody tr').forEach(tr=>[...tr.children].forEach((td,i)=>{if(td.querySelector('.x9-stk'))td.classList.add('x9-full');else if(hs[i])td.setAttribute('data-l',hs[i]);}));});return t.innerHTML;}
 /* 外行人首測 #23：價格 0 或缺值一律顯示「—」（原本顯示 0.00，像是真的以 0 元進場） */
 const x9Px=v=>(v==null||v===''||!(+v>0))?'—':v5F(v);
+/*owner-only:start*/
 function x9Tbl(rows,short){
   return x9Lab(`<div style="overflow-x:auto"><table class="r-t x9-t"><thead><tr><th>訊號日</th><th>股票</th><th>方向</th><th>進場</th><th>停損</th><th>目標 1</th>${short?'':'<th>評分</th><th>ADX · RSI · 量比</th>'}<th>結果</th><th>損益 TWD</th></tr></thead><tbody>${rows.map((t,i)=>{const p=x9Pnl(t),c=t.code||String(t.ticker||'').split('.')[0];return `<tr onclick="goToInstrument('${jsA(v5E(c))}')"><td class="o-mono">${x9Dt(t.generated_at)}</td><td><span class="x9-stk">${v4oAv(t.name||c,i)}<span><b>${v5E(t.name||c||'—')}</b><small>${v5E(c)}${t.sector?' · '+v5E(t.sector):''}${t.research_only?' · 研究':''}</small></span></span></td><td><span class="o-tag solid-${t.direction==='buy'?'up':'dn'}">${t.direction==='buy'?'多':'空'}</span></td><td>${x9Px(t.entry_price||t.entry)}</td><td>${x9Px(t.stop_loss)}</td><td>${x9Px(t.tp1)}</td>${short?'':`<td>${t.score!=null?v5F(t.score,0):'—'}</td><td class="o-mono" style="color:var(--t3)">${v5F(t.adx_value,0)} · ${v5F(t.rsi_value,0)} · ${t.vol_ratio!=null?v5F(t.vol_ratio,1)+' 倍':'—'}</td>`}<td>${x9ResTag(t.result,p)}</td><td class="${v5C(p)}">${p?v5S(p,0):'—'}</td></tr>`;}).join('')}</tbody></table></div>`);
 }
-/*owner-only:start*/
 function hi9Draw(){
   const el=document.getElementById('hi9-body');if(!el)return;
   if(!_x9.pf){p9Load();return;}

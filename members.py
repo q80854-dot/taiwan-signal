@@ -25,7 +25,7 @@ from functools import wraps
 from typing import Dict, List, Optional
 
 import requests
-from flask import Blueprint, g, jsonify, redirect, request
+from flask import Blueprint, g, jsonify, redirect, request, Response
 
 import owner_audit
 import stepup
@@ -530,7 +530,7 @@ def alerts_of(sub: str) -> list:
             d["fired"] = json.loads(d["fired"]) if d.get("fired") else {}
         except Exception:
             d["fired"] = {}
-        d["fired"].pop("_set", None)                 # 設定時間只供判斷用，不給畫面
+        d["fired"] = {k: v for k, v in d["fired"].items() if not k.startswith("_")}   # 設定時間、是否已回到門檻內只供判斷用
         out.append(d)
     return out
 
@@ -554,7 +554,7 @@ def set_alert(sub: str, code: str, name: str, market: str, target, stop) -> str:
                     return "full"
             # 價位有改的方向才清掉「今天已通知」並重新計算設定時間；同一個價位再存一次不會重複通知（2026-12-27）
             was = _alert_fired(old["fired"]) if old else {}
-            fired, stamps = {}, {}
+            fired, stamps, back = {}, {}, {}
             for k, v in (("target", t), ("stop", s)):
                 if v is None:
                     continue
@@ -562,7 +562,11 @@ def set_alert(sub: str, code: str, name: str, market: str, target, stop) -> str:
                 stamps[k] = ((was.get("_set") or {}).get(k) or old["created_at"]) if same else now
                 if same and was.get(k):
                     fired[k] = was[k]
+                    if (was.get("_re") or {}).get(k):
+                        back[k] = was["_re"][k]
             fired["_set"] = stamps
+            if back:
+                fired["_re"] = back
             if not old:
                 cur = conn.execute("INSERT INTO member_alerts (sub, code, name, market, target, stop, enabled, created_at, fired) "
                                    "VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?) ON CONFLICT (sub, code) DO NOTHING",
@@ -579,7 +583,8 @@ def set_alert(sub: str, code: str, name: str, market: str, target, stop) -> str:
 
 
 def _alert_fired(raw) -> dict:
-    """fired 欄位：{"target": 最近通知日, "stop": 最近通知日, "_set": {"target": 設定時間, "stop": 設定時間}}。"""
+    """fired 欄位：{"target": 最近通知日, "stop": 最近通知日, "_set": {方向: 設定時間},
+    "_re": {方向: 通知之後價格回到門檻內的日期}}。"""
     try:
         d = json.loads(raw) if raw else {}
         return d if isinstance(d, dict) else {}
@@ -654,9 +659,10 @@ def _alert_prices(pairs, snap=None, network=True, today=None):
     """到價提醒用的盤中價：code → (價格, 來源代號, 成交時間或 None, 收到時間)。只收「今天」、真正會成交時段的價
     （開盤前 MIS 可能回上一交易日的價，Codex 12/04；13:25～13:30 是試撮）。
     2026-12-24 站主指示：到價提醒要用盤中價判斷，MIS 從新加坡抓不到時改用備援。依序：
-    ① 30 秒熱報價（公開清單、提醒清單；MIS 或已通過核對的備援）；② 這一輪 5 分鐘全市場快照（MIS → 富果 → 鉅亨 → Yahoo，備援已逐檔核對）；
+    ① 30 秒熱報價（公開清單、提醒清單；MIS 或已通過核對的備援）；② 這一輪 5 分鐘全市場快照（MIS → 鉅亨 → Yahoo，備援已逐檔核對）；
     ③ 前兩者都沒有的代號才直接問 MIS（network=False 時不對外抓）。
-    每一份報價也交給 price_alerts 記下當日高低（各來源分開記）。"""
+    每一份報價也交給 price_alerts 記下當日高低（各來源分開記）。
+    ★ 2026-12-28（OWNER-1228-OK 第 8 項）：富果的價格不再用來判斷會員提醒（條款沒有同意提供給第三人）；站主自己的盤中畫面照舊。"""
     import price_alerts
     import realtime
     codes = {c for c, _ in pairs}
@@ -664,6 +670,8 @@ def _alert_prices(pairs, snap=None, network=True, today=None):
 
     def take(c, src, q, at, got):
         t = q.get("time")
+        if src == "fugle":
+            return
         if not q.get("price") or q.get("date") != today or (t and not realtime._trade_time_ok(t)):
             return
         price_alerts.observe(c, src, q, at, today)
@@ -680,7 +688,7 @@ def _alert_prices(pairs, snap=None, network=True, today=None):
     if snap:
         end = snap.get("at") or realtime.time.time()
         got, at = price_alerts.day_sec(end), price_alerts.day_sec(snap.get("started_at") or end)
-        for key, src in (("quotes", "mis"), ("quotes_fugle", "fugle"), ("quotes_cnyes", "cnyes"), ("quotes_yahoo", "yahoo")):
+        for key, src in (("quotes", "mis"), ("quotes_cnyes", "cnyes"), ("quotes_yahoo", "yahoo")):
             for c, row in (snap.get(key) or {}).items():
                 if c in codes and row and row[0] and len(row) > 4:
                     x = list(row) + [None] * 10
@@ -710,6 +718,20 @@ def _set_sec(fired: dict, key: str, created_at, today: str):
     return sec if d.strftime("%Y-%m-%d") == today and sec > 9 * 3600 else None
 
 
+def _alert_armed(fired: dict, key: str, today: str) -> bool:
+    """這個方向現在可不可以通知。2026-12-28 站主核准（引擎決定 5）：只有穿越那天通知一次；之後一直待在門檻外不再每天重複，
+    要先看到價格回到門檻內（_re 記下日期）才算重新等待。設定了新價位時 fired 會清掉，等於重新開始。"""
+    d = fired.get(key)
+    return not d or (d != today and bool((fired.get("_re") or {}).get(key)))
+
+
+def _alert_back(r: dict, fired: dict, price: float) -> list:
+    """已通知過、而現在的成交價回到門檻內的方向（要記下來，下次穿越才會再通知）。"""
+    re_ = fired.get("_re") or {}
+    return [k for k in ("target", "stop") if r.get(k) and fired.get(k) and not re_.get(k)
+            and (price < r[k] if k == "target" else price > r[k])]
+
+
 def _alert_hit(r: dict, fired: dict, got, today: str):
     """這一筆提醒現在該不該通知：回 (方向, 種類, 標題, 內文, 成交秒數) 或 None。一次只回一個方向，另一個方向下一輪再判斷。
     種類：price＝目前已到；set＝設定時就已經到；range＝兩次檢查之間曾到（用當日最高／最低判斷）。
@@ -721,7 +743,7 @@ def _alert_hit(r: dict, fired: dict, got, today: str):
         return f"{x // 3600:02d}:{x % 3600 // 60:02d}:{x % 60:02d}"
     name = f"{r.get('name') or r['code']}（{r['code']}）"
     ways = [w for w in (("target", "up", "目標價", "漲到"), ("stop", "down", "停損價", "跌到"))
-            if r.get(w[0]) and fired.get(w[0]) != today]
+            if r.get(w[0]) and _alert_armed(fired, w[0], today)]
     exdiv = "今天是這檔的除權息日，參考價已調低。" if r["code"] in realtime.exdiv_codes(today) else ""
     title = f"{name}已觸及你設的價位"
     for key, way, label, verb in ways:
@@ -743,7 +765,7 @@ def _alert_hit(r: dict, fired: dict, got, today: str):
 
 
 def check_member_alerts(snap=None, network=True) -> int:
-    """盤中檢查所有會員到價提醒，到價就寫站內通知（同方向每天最多一次）。回傳發出的通知數。
+    """盤中檢查所有會員到價提醒，到價就寫站內通知（同方向每天最多一次，而且只在穿越那天）。回傳發出的通知數。
     排程：每 30 秒熱報價之後（network=False，只用已取得的報價，不多打外部來源）、以及每 5 分鐘全市場快照之後（帶 snap）。
     來源全部沒有回應時沒有價格可比，不會發；恢復後以同一來源的當日高低補判斷中間有沒有碰到。"""
     import price_alerts
@@ -765,6 +787,20 @@ def check_member_alerts(snap=None, network=True) -> int:
     sent = 0
     for r, fired in zip(rows, marks):
         got = prices.get(r["code"])
+        back = _alert_back(r, fired, got[0]) if got else []
+        if back:
+            fired = {**fired, "_re": {**(fired.get("_re") or {}), **{k: today for k in back}}}
+            raw = json.dumps(fired)
+            try:
+                with _store()._conn() as conn:       # 剛好被會員改掉就不寫，下一輪用新的設定重算
+                    cur = conn.execute("UPDATE member_alerts SET fired=? WHERE sub=? AND code=? AND COALESCE(fired,'')=?",
+                                       (raw, r["sub"], r["code"], r.get("fired") or ""))
+                if (cur.rowcount or 0) != 1:
+                    continue
+            except Exception as e:
+                logger.warning(f"check_member_alerts: 重新等待的紀錄寫入失敗，下一輪再試 {type(e).__name__}")
+                continue
+            r = {**r, "fired": raw}
         hit = _alert_hit(r, fired, got, today)
         if not hit:
             continue
@@ -780,7 +816,7 @@ def check_member_alerts(snap=None, network=True) -> int:
                 continue
             with _store()._conn() as conn:
                 cur = conn.execute("UPDATE member_alerts SET fired=? WHERE sub=? AND code=? AND COALESCE(fired,'')=?",
-                                   (json.dumps({**fired, key: today}), r["sub"], r["code"], r.get("fired") or ""))
+                                   (json.dumps({**fired, key: today, "_re": {k: v for k, v in (fired.get("_re") or {}).items() if k != key}}), r["sub"], r["code"], r.get("fired") or ""))
                 if (cur.rowcount or 0) != 1:
                     continue
                 nid = _insert_note(conn, r["sub"], "price_up" if key == "target" else "price_down", title, body, r["code"])
@@ -2937,6 +2973,25 @@ def my_records_get():
             logger.warning(f"my_records_get quotes: {type(e).__name__}")
             bad = True
     return jsonify({"items": items, "quotes": quotes, "quotes_failed": bad})
+
+
+@bp.route("/api/my/export", methods=["GET"])
+@login_required
+def my_export():
+    """下載自己輸入的資料（2026-12-28 站主核准，OWNER-1228-OK 第 15 項）：自選股、持股、筆記、到價提醒，一份 CSV。
+    只有登入者自己填的欄位；不含行情、財報、法人等市場資料（會員仍不能匯出那些）。"""
+    import records
+    try:
+        ensure_tables()
+        with _store()._conn() as conn:
+            rows = records.export_rows(conn, request.member["sub"])
+    except Exception as e:
+        logger.warning(f"my_export: {type(e).__name__}")            # 不印內容
+        return jsonify({"error": "資料暫時讀不到，請稍後再試"}), 503
+    r = Response(records.to_csv(rows), content_type="text/csv; charset=utf-8")
+    r.headers["Content-Disposition"] = f'attachment; filename="taiwan-signal-my-data-{_now()[:10]}.csv"'
+    r.headers["Cache-Control"] = "private, no-store"
+    return r
 
 
 @bp.route("/api/my/records", methods=["PUT"])

@@ -254,9 +254,9 @@ def _clear():
 
 
 # 同時有內層或外層快取、且在測試環境不需外部資料就能回 200 的端點
-_ENDPOINTS = ["/api/state", "/api/performance"]
+_ENDPOINTS = ["/api/state"]
 # 2026-12-06 隱私方案 B：今日訊號、持倉只給站主；站主先暖快取後，會員仍必須 403 且拿不到任何快取內容
-_OWNER_ONLY = ["/api/signals", "/api/positions"]
+_OWNER_ONLY = ["/api/signals", "/api/positions", "/api/performance"]      # 12/28：績效也改為只有站主
 
 
 @pytest.mark.parametrize("path", _ENDPOINTS)

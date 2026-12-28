@@ -1891,7 +1891,12 @@ def _take_snapshot(save_live=True, save_bars=False):
         logger.warning(f"source_watch(mis): {type(_e).__name__}")
     if save_live and snap["n_ok"] > 0:
         # 2026-12-03（MIS 限流事件）：照實存最新一輪（不沿用舊報價、不保留舊快照），涵蓋率不足由畫面標示「部分資料」
-        store.set_meta("intraday_snapshot", snap)
+        # 2026-12-28 例外（站主核准，引擎決定 4）：收盤集合競價那兩輪沒有連續成交、備援也不採用，幾乎是空的，
+        # 原本會蓋掉 13:20 完整的那一輪；改為保留舊的那一輪，它帶自己的取樣時間，畫面照實顯示 13:20
+        if _auction_keeps_old(store, snap):
+            logger.info(f"盤中快照：收盤集合競價這一輪只有 {snap.get('coverage')} 涵蓋率，保留前一輪完整的快照（畫面標它自己的時間）")
+        else:
+            store.set_meta("intraday_snapshot", snap)
     # 個股一檔都沒拿到時不覆蓋上一份快照（畫面依快照時間標示，超過 10 分鐘標過期），
     # 但這一輪抓到的指數照存（Codex 12/08 第 5 輪：不可因個股全失敗連指數都丟掉）
     if save_live:
@@ -1986,6 +1991,22 @@ def _take_snapshot(save_live=True, save_bars=False):
 
 _MIS_LOW = {"streak": 0}
 SNAP_USER_MIN_COVERAGE = 0.5      # 股票今日涵蓋率（含已核對的備援）低於五成才算使用者真的缺資料
+
+
+def _auction_keeps_old(store, snap) -> bool:
+    """收盤集合競價（13:25～13:33 之間開始的輪次）拿到的比前一輪少一半以上時，要不要保留前一輪。
+    只保留今天、20 分鐘內、自己涵蓋率夠（SNAP_USER_MIN_COVERAGE 以上）的那一輪；其他時段照舊存最新一輪。"""
+    import realtime
+    if not realtime.in_auction_rounds():
+        return False
+    try:
+        old = store.get_meta("intraday_snapshot", None) or {}
+        at, a, b = float(old.get("at") or 0), old.get("coverage"), snap.get("coverage") or 0
+        return bool(a and a >= SNAP_USER_MIN_COVERAGE and b < a / 2 and 0 <= float(snap.get("at") or 0) - at <= 1200
+                    and datetime.fromtimestamp(at, realtime.TZ).date() == realtime.now_tpe().date())
+    except Exception as e:
+        logger.warning(f"_auction_keeps_old: {type(e).__name__}")
+        return False
 
 
 def _snapshot_users_ok(snap):

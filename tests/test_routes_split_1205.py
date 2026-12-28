@@ -35,6 +35,7 @@ ADDED_AFTER_SPLIT = [
     ["/api/admin/recon", ["GET", "HEAD", "OPTIONS"], "api_admin_recon"],   # 12/26 數字對照（站主唯讀）
     ["/api/admin/scan_funnel/stocks", ["GET", "HEAD", "OPTIONS"], "api_admin_scan_funnel_stocks"],   # 12/26 漏斗逐檔（站主唯讀）
     ["/api/admin/scan_funnel", ["GET", "HEAD", "OPTIONS"], "api_admin_scan_funnel"],   # 12/08 篩選漏斗站主檢查
+    ["/api/my/export", ["GET", "HEAD", "OPTIONS"], "members.my_export"],   # 12/28 下載自己輸入的資料
     ["/api/my/drawings", ["GET", "HEAD", "OPTIONS"], "members.my_drawings_get"],   # 12/26 K 線畫線（本人）
     ["/api/my/drawings", ["OPTIONS", "PUT"], "members.my_drawings_put"],
     ["/api/my/layouts", ["GET", "HEAD", "OPTIONS"], "members.my_layouts_get"],   # 12/26 圖表範本（本人）

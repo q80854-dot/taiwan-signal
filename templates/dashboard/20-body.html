@@ -97,7 +97,7 @@
       </ol></section>
       <section class="rs-sec"><header><h2>績效如何計算</h2></header><div class="b">
         <p>每筆訊號自發出當日起持續追蹤，以 <b>R</b>（進場價到停損價的距離）為單位；+1R 代表賺一個風險單位。結果為「假想成交」，已估列<b>滑價、手續費、證交稅與放空借券費</b>（估計值，實際成交仍會有落差）。</p>
-        <p>績效頁的夏普值是「逐筆」計算（每筆已平倉損益占當時資金的平均÷標準差），未年化、未扣除無風險利率，少於 10 筆不計算。回測頁的年化報酬與夏普值依實際日期跨度年化，並扣除年無風險利率（預設臺灣銀行一年期定期存款固定利率，數值與查核日期標示在回測結果旁）；樣本期間少於 20 個交易日不計算，顯示「—」。</p>
+        <p class="own-only">績效頁的夏普值是「逐筆」計算（每筆已平倉損益占當時資金的平均÷標準差），未年化、未扣除無風險利率，少於 10 筆不計算。回測頁的年化報酬與夏普值依實際日期跨度年化，並扣除年無風險利率（預設臺灣銀行一年期定期存款固定利率，數值與查核日期標示在回測結果旁）；樣本期間少於 20 個交易日不計算，顯示「—」。</p>
         <p>另設「影子追蹤」：把被規則擋下的候選與隨機對照組一併追蹤，用來檢驗規則是否真的有效，並作為日後調整的依據，而非事後挑選好看的結果。</p>
       </div></section>
       <section class="rs-sec"><header><h2>資料來源與更新頻率</h2></header><div class="b x-sc"><table class="tbl"><thead><tr><th>資料</th><th>來源</th><th>更新</th></tr></thead><tbody>
@@ -114,7 +114,7 @@
         <p>還原價在除權息日的漲跌幅可能與官方參考價略有差異。</p>
         <p>樣本期間有限，勝率與報酬可能因市場風格轉換而改變。</p>
       </div></section>
-      <div class="rs-go"><button type="button" class="rs-lk" onclick="go('perf')">績效分析</button><button type="button" class="rs-lk" onclick="go('freshness')">資料更新狀態</button><button type="button" class="rs-lk" onclick="go('guide')">使用說明</button></div>
+      <div class="rs-go"><button type="button" class="rs-lk own-only" onclick="go('perf')">績效分析</button><button type="button" class="rs-lk" onclick="go('freshness')">資料更新狀態</button><button type="button" class="rs-lk" onclick="go('guide')">使用說明</button></div>
     </div>
   </div>
 
