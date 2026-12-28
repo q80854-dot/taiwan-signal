@@ -232,3 +232,4 @@ from tests.etf_columns_1228 import *  # noqa: E402,F401,F403
 
 from tests.radar_official_1228 import *  # noqa: E402,F401,F403  （12/28 官方財報欄位與會員側欄）
 from tests.trade_limits_page_1228 import *  # noqa: E402,F401,F403  12/28 公告頁交易限制
+from tests.text_contrast_1229 import *  # noqa: E402,F401,F403  12/29 反白標籤與所有填色規則的字色對比

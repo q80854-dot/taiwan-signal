@@ -5,7 +5,7 @@ html[data-theme=dark],html[data-theme=dark] body,html[data-theme=dark] .content{
 html[data-theme=dark] .top,html[data-theme=dark] .btn,html[data-theme=dark] .mkt-pill,html[data-theme=dark] .mkt-pill.open,html[data-theme=dark] .sig-card,html[data-theme=dark] .panel .sig-card,html[data-theme=dark] .pos,html[data-theme=dark] .fund,html[data-theme=dark] .tl .ev,html[data-theme=dark] #ad-gate .panel,html[data-theme=dark] .gs input:focus,html[data-theme=dark] .gs-dd,html[data-theme=dark] .tl .ev::before{background:var(--s1)}
 html[data-theme=dark] .ticker{background:var(--navy)}
 html[data-theme=dark] .btn:hover,html[data-theme=dark] .sig-card:hover{background:var(--s2)}
-html[data-theme=dark] .btn.primary{background:var(--navy2);border-color:var(--navy2);color:#fff}
+html[data-theme=dark] .btn.primary{background:var(--navy2);border-color:var(--navy2);color:var(--s1)}
 html[data-theme=dark] .btn.primary:hover{background:#2a5190}
 html[data-theme=dark] .top{border-bottom-color:var(--line);box-shadow:none}
 html[data-theme=dark] .tag,html[data-theme=dark] .sig-badge{color:#0d1420}
@@ -14,7 +14,7 @@ html[data-theme=dark] ::selection{background:#2a4a7c;color:#fff}
 html[data-theme=dark] *{scrollbar-color:#33466a #0d1420}
 /* ═══ 無障礙：焦點樣式、跳到主要內容 ═══ */
 [role=button]:focus-visible,.gs-dd *:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
-.skip-link{position:absolute;left:-9999px;top:0;z-index:10000;background:var(--navy);color:#fff;padding:10px 16px;font-size:13px}
+.skip-link{position:absolute;left:-9999px;top:0;z-index:10000;background:var(--navy);color:var(--s1);padding:10px 16px;font-size:13px}
 .skip-link:focus{left:8px;top:8px}
 .guide-sec{display:none;margin-top:14px}.guide-sec.on{display:block}
 </style>
@@ -46,7 +46,7 @@ html[data-theme=dark] *{scrollbar-color:#33466a #0d1420}
 .mw-tabs{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .mw-tab{border:1px solid var(--line2);background:transparent;color:var(--ink);border-radius:999px;padding:5px 15px;font:inherit;font-size:13px;cursor:pointer}
 .mw-tab small{margin-left:7px;color:var(--t3)}
-.mw-tab.on{background:var(--navy);border-color:var(--navy);color:#fff}.mw-tab.on small{color:#c9d3e3}
+.mw-tab.on{background:var(--navy);border-color:var(--navy);color:var(--s1)}.mw-tab.on small{color:#c9d3e3}
 .mw-tab.add{border-style:dashed;color:var(--t2)}
 html[data-theme=dark] .mw-tab.on{background:var(--navy2);border-color:var(--navy2)}
 /* 看盤樣式切換 + 排序工具列 */
@@ -54,7 +54,7 @@ html[data-theme=dark] .mw-tab.on{background:var(--navy2);border-color:var(--navy
 .mw-segs{display:inline-flex;border:1px solid var(--line2);border-radius:999px;overflow:hidden;background:var(--s1)}
 .mw-seg{border:0;background:transparent;color:var(--t2);font:inherit;font-size:13px;font-weight:600;padding:7px 16px;cursor:pointer}
 .mw-seg+.mw-seg{border-left:1px solid var(--line2)}
-.mw-seg.on{background:var(--accent);color:#fff}
+.mw-seg.on{background:var(--accent);color:var(--s1)}
 .mw-sortsel{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--t3);margin-left:auto}
 .mw-sortsel select{height:34px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--t1);font:inherit;font-size:13px;padding:0 8px;cursor:pointer}
 .mw-dir{height:34px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--t1);font:inherit;font-size:13px;padding:0 10px;cursor:pointer}
@@ -83,8 +83,8 @@ body{font-family:var(--sans)}
 .mkt-pill{border-radius:999px;padding:4px 11px;font-size:13px;font-weight:600;letter-spacing:0}
 .btn{border-radius:8px;height:34px;padding:0 14px;font-size:13px;font-weight:600;letter-spacing:0;background:var(--s1);border:1px solid var(--line2);color:var(--t2)}
 .btn:hover{border-color:var(--accent);color:var(--accent);background:var(--s1)}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-.btn.primary:hover{background:var(--navy2);border-color:var(--navy2);color:#fff}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--s1)}
+.btn.primary:hover{background:var(--navy2);border-color:var(--navy2);color:var(--s1)}
 .btn.arrow::after{content:none}
 /* 側欄 */
 /* 指數列：可左右滑動 */
@@ -128,7 +128,7 @@ html .ticker,html.force-desktop .ticker,html.force-mobile .ticker{overflow-x:aut
 .mw-tabs::-webkit-scrollbar{display:none}
 .mw-tab{flex:0 0 auto;border:1px solid var(--line2);background:var(--s1);color:var(--t2);border-radius:999px;padding:7px 16px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
 .mw-tab small{margin-left:6px;color:var(--t3);font-weight:500}
-.mw-tab.on{background:var(--accent);border-color:var(--accent);color:#fff}.mw-tab.on small{color:rgba(255,255,255,.8)}
+.mw-tab.on{background:var(--accent);border-color:var(--accent);color:var(--s1)}.mw-tab.on small{color:rgba(255,255,255,.8)}
 .mw-tab.add{border-style:dashed;color:var(--accent)}
 .wl-edit{flex:0 0 auto;border:0;background:none;color:var(--accent);font:inherit;font-size:14px;font-weight:600;padding:8px 4px;cursor:pointer}
 .wl-ng{display:flex;gap:8px;margin-bottom:12px}
@@ -148,7 +148,7 @@ html .ticker,html.force-desktop .ticker,html.force-mobile .ticker{overflow-x:aut
 .wl-r .nm{flex:1;min-width:0}.wl-r .nm b{display:block;font-size:16px;color:var(--t1);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wl-r .nm span{font-size:13px;color:var(--t3)}
 .wl-r .qt{text-align:right;font-variant-numeric:tabular-nums;font-size:13px}.wl-r .qt b{display:block;font-size:16px;font-weight:600}
-.wl-add{flex:0 0 auto;min-width:68px;height:36px;border-radius:999px;border:1.5px solid var(--accent);background:var(--accent);color:#fff;font:inherit;font-size:14px;font-weight:600;cursor:pointer;padding:0 14px}
+.wl-add{flex:0 0 auto;min-width:68px;height:36px;border-radius:999px;border:1.5px solid var(--accent);background:var(--accent);color:var(--s1);font:inherit;font-size:14px;font-weight:600;cursor:pointer;padding:0 14px}
 .wl-add.on{background:var(--s2);border-color:var(--line2);color:var(--t3);cursor:default}
 .wl-sug{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px 14px}
 .wl-chip{border:1px solid var(--line2);background:var(--s1);color:var(--t1);border-radius:999px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer}
@@ -204,7 +204,7 @@ html .ticker,html.force-desktop .ticker,html.force-mobile .ticker{overflow-x:aut
 .wlx-chip{border:1px solid var(--line2);background:transparent;color:var(--t2);border-radius:999px;padding:3px 11px;font:inherit;font-size:12px;cursor:pointer}
 .wlx-chip.on{background:var(--ink);border-color:var(--ink);color:var(--s1)}
 .wlx-ft{display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:4px;font-size:11px;font-weight:700;margin-left:6px;vertical-align:1px;white-space:nowrap}
-.wlx-ft.fail{color:#fff;background:var(--alert)}.wlx-ft.warn{color:var(--warn);background:var(--warn-soft);border:1px solid var(--warn)}
+.wlx-ft.fail{color:var(--s1);background:var(--alert)}.wlx-ft.warn{color:var(--warn);background:var(--warn-soft);border:1px solid var(--warn)}
 .wlx-warn,.wlx-warnbox{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:var(--rad-inset);background:var(--alert-soft);border:1px solid var(--alert);font-size:13px;line-height:20px}
 .wlx-warnbox{margin:0 0 12px}
 .wlx-warn .wf,.wlx-warnbox .wf{display:flex;flex-direction:column;gap:2px}
