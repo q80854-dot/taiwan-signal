@@ -271,6 +271,23 @@ def _checking(h: List[Dict], use) -> List[Dict]:
     return [{"field": f, "label": FIELDS[f]} for f in dict.fromkeys(x["field"] for x in h) if f in use]
 
 
+REV_FIELDS = {"yoy", "mom", "cum_yoy", "cum"}
+
+
+def _mask_revenue_table(rt: Dict, F, per: Dict[str, str]) -> Dict:
+    """每月營收、年營收表的百分比是站內用金額重算的：金額本身在核對時，這些也一起留空，不在同一頁出現兩種說法。"""
+    iso = {f: f"{int(p[:-2]) + 1911}-{p[-2:]}" for f, p in per.items() if f in REV_FIELDS and p.isdigit()}
+    cols = {"yoy": ("yoy",), "mom": ("mom",), "cum_yoy": ("cum_yoy",), "cum": ("cum", "cum_yoy")}
+    out = {**rt, "months": [{**m, **{c: None for f, p in iso.items() if m.get("period") == p for c in cols[f]}} for m in rt.get("months") or []]}
+    last = max(iso.values(), default="")
+    t = rt.get("ttm")
+    if t and t.get("to") == last:                               # 近 12 個月、今年累計都包含這個月
+        out["ttm"] = None if "cum" in F else {**t, "yoy": None}
+    if F & {"cum", "cum_yoy"}:
+        out["years"] = [({**y, "yoy": None, **({"revenue": None} if "cum" in F else {})} if str(y.get("year")) == last[:4] else y) for y in rt.get("years") or []]
+    return out
+
+
 def apply_instrument(code: str, out: Dict) -> Dict:
     """個股頁主資料。回傳新的外層物件；只複製要改的巢狀欄位。"""
     h = held(code)
@@ -288,6 +305,9 @@ def apply_instrument(code: str, out: Dict) -> Dict:
             ym = f"{int(p[:-2]) + 1911}-{p[-2:]}" if p.isdigit() else None
             fs["revenue"] = [{**x, **{v: None for k, v in pc.items() if k in F and v in x}} if x.get("period") == ym else x for x in fs["revenue"]]
             out["fin_series"] = fs
+    rt = (out.get("fin_series") or {}).get("revenue_table")
+    if rt and F & REV_FIELDS:
+        out["fin_series"] = {**out["fin_series"], "revenue_table": _mask_revenue_table(rt, F, per)}
     if "pb" in F and out.get("valuation"):
         out["valuation"] = {**out["valuation"], "pb": None}
         vh = (out.get("fin_series") or {}).get("valuation")

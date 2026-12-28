@@ -182,3 +182,17 @@ def test_fall_chart_needs_same_quarter():
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout) == [None, True]
+
+
+def test_revenue_tables_follow_the_hold_list(monkeypatch):
+    rt = {"months": [{"period": "2026-10", "yoy": 5.0, "mom": 1.0, "cum": 9, "cum_yoy": 2.0}, {"period": "2026-11", "yoy": 9.0, "mom": 3.0, "cum": 10, "cum_yoy": 4.0}],
+          "ttm": {"to": "2026-11", "revenue": 12, "yoy": 8.0}, "years": [{"year": 2026, "revenue": 10, "yoy": 4.0}, {"year": 2025, "revenue": 8, "yoy": 1.0}]}
+    f = lambda: ca.apply_instrument("2330", {"fin_series": {"revenue_table": rt}})["fin_series"]["revenue_table"]
+    _held(monkeypatch, ("yoy", "11511"))
+    r = f()
+    assert [m["yoy"] for m in r["months"]] == [5.0, None] and r["months"][1]["mom"] == 3.0 and r["ttm"] == {"to": "2026-11", "revenue": 12, "yoy": None}
+    assert r["years"] == rt["years"]
+    _held(monkeypatch, ("cum", "11511"))
+    r = f()
+    assert (r["months"][1]["cum"], r["months"][1]["cum_yoy"], r["months"][0]["cum"]) == (None, None, 9)
+    assert r["ttm"] is None and r["years"][0]["revenue"] is None and r["years"][1]["revenue"] == 8 and rt["months"][1]["cum"] == 10
