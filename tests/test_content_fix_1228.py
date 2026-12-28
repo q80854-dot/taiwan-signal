@@ -154,7 +154,7 @@ def test_padded_season_and_single_market_snapshot(monkeypatch):
         assert set(fh._snapshots("9811")) == {"2025Q4"}
     finally:
         with store._conn() as c:
-            c.execute("DELETE FROM quarterly_margin_snapshot WHERE code LIKE '9811%'")
+            c.execute("DELETE FROM quarterly_margin_snapshot WHERE code LIKE ?", ("9811%",))
 
 
 def test_peers_do_not_rank_across_valuation_days(monkeypatch):
