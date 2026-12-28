@@ -16,7 +16,7 @@ html[data-theme] .lnk:hover{color:var(--ink)!important}
 
 /* 側欄：分組標題縮小、0 不顯示徽章、今日訊號徽章朱紅、底部狀態卡可點 */
 html[data-theme] .nbadge:empty,html[data-theme] .nbadge.v4-zero{display:none!important}
-html[data-theme] #sig-count-badge{background:var(--seal)!important;color:#fff!important}
+html[data-theme] #sig-count-badge{background:var(--seal)!important;color:var(--s1)!important}
 
 /* 手機底部分頁列：選中項的圖示為黑色 pill */
 html[data-theme] .tabbar .tab{color:var(--t3)!important}
@@ -95,7 +95,7 @@ html[data-theme] .v4i-pane[data-pane=kl]+.v4i-pane{margin-top:16px}
 /* 2026-12-03 美編觀察員：警示標籤原本與「上漲紅」同色易誤讀，改為橘褐＋細框；深色模式不再用淺色粉底 */
 html[data-theme=dark] .o-tag.warn{background:rgba(242,197,92,.14);color:#f2c55c}
 html[data-theme=dark] .o-tag.alert{background:rgba(255,150,70,.14);color:#ffae6e;box-shadow:inset 0 0 0 1px rgba(255,174,110,.3)}
-.o-tag.solid-up{background:var(--o-cu);color:#fff}.o-tag.solid-dn{background:var(--o-cd);color:#fff}
+.o-tag.solid-up{background:var(--o-cu);color:var(--s1)}.o-tag.solid-dn{background:var(--o-cd);color:var(--s1)}
 /* 2026-12-06 權值股貢獻點數（43-index-contrib.js） */
 .ic-wrap{display:flex;flex-direction:column;gap:14px;min-width:0}
 .ic-sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
@@ -112,7 +112,7 @@ html[data-theme=dark] .o-tag.alert{background:rgba(255,150,70,.14);color:#ffae6e
 .ic-ck.wn .ic-bd{background:var(--s3);color:var(--ink)}
 .ic-ck.bad .ic-bd{background:var(--ink);color:var(--s1)}
 .ic-ckt{flex:1 1 280px;min-width:0;font-variant-numeric:tabular-nums}.ic-ckt b{color:var(--ink);font-weight:600}
-.ic-more-lk{color:var(--acc);white-space:nowrap}.ic-ck[open] .ic-more-lk{opacity:.6}
+.ic-more-lk{color:var(--acc);white-space:nowrap}.ic-ck[open] .ic-more-lk{color:var(--t2)}
 .ic-ckb{margin-top:10px;display:flex;flex-direction:column;gap:6px}.ic-ckb p{margin:0}.ic-ckb ul{margin:0;padding-left:18px}
 .ic-tabs-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between}
 .ic-tabs-row .o-tabs{max-width:100%;overflow-x:auto;scrollbar-width:none}

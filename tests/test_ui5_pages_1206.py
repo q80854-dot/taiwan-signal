@@ -9,6 +9,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 
 import pytest
@@ -763,7 +764,11 @@ def _radar_get(monkeypatch, rev, val, failed=(), kind="all", n=None):
     monkeypatch.setattr(fd, "fetch_valuation_map_status", lambda: (val, list(failed)))
 
     def sigs(**k):
-        if n is not None:
+        # 只數雷達計算的呼叫：前面瀏覽器測試還沒回完的請求（例如自選股卡片）也會讀訊號（CI 12/28）
+        f = sys._getframe(1)
+        while f and f.f_code.co_name != "_radar_compute":
+            f = f.f_back
+        if n is not None and f:
             n["sig"] += 1
         return []
     monkeypatch.setattr(_st, "get_recent_signals", sigs)
