@@ -196,3 +196,13 @@ def test_layout_error_does_not_fall_back_to_the_old_charts():
     s = ALL_JS["32a-research-kline-fin.js"]
     body = s[s.index("function renderInstrument(d){"):]
     assert "klInit(" not in body and "finChartInit(" not in body and "x6-fail" in body
+
+
+def test_unread_stock_is_not_called_unknown():
+    """清單這次沒讀到時要說沒讀到，不可說成查無這個代號；前端只看旗標，不讀錯誤原文。"""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[1]
+    js = (root / "templates" / "dashboard" / "32a-research-kline-fin.js").read_text(encoding="utf-8")
+    body = js[js.index("function renderInstrument"):]
+    assert body.index("d.info_failed") < body.index("查無 ${safe(d.code)}") and "info_" + "error" not in js
+    assert 'out["info_failed"] = True' in (root / "routes" / "research.py").read_text(encoding="utf-8")

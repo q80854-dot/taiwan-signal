@@ -447,7 +447,7 @@ def _instrument_build(ticker: str) -> dict:
             except Exception:
                 pass
     except Exception as e:
-        out["info"] = None; out["info_error"] = str(e)
+        out["info"] = None; out["info_error"] = str(e); out["info_failed"] = True       # 前端只看旗標，不讀錯誤原文
     try:
         import market_extras
         from state_store import store as _st2
