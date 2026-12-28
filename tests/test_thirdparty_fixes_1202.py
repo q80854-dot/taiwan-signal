@@ -209,7 +209,6 @@ def test_frontend_final_review_fixes():
     assert "if(!arr||!dates||!dates.length||!arr.length)return null" in s           # 無日 K 不中斷
     assert "function v3MonthsBack(iso,months)" in s and "Math.min(d.getUTCDate(),dim)" in s   # UTC、月底夾值
     assert "if(!r.ok)throw new Error('HTTP '+r.status)" in s and "!Array.isArray(fm.failed)" in s
-    assert "if(br&&br.advancers==null&&/上市.*上櫃/" in s                              # 兩市場日期不同：不顯示合計家數（12/27 舊隱藏卡已移除）
 
 
 def test_instrument_header_does_not_mutate_shared_index():

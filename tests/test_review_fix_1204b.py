@@ -41,17 +41,16 @@ def test_check_signal_has_no_raw_exception_detail():
     assert '"unknown", str(e))' not in body
 
 
-def test_member_pages_use_chinese_only_error_helper():
-    assert "function _uMsg(e)" in HTML
-    for marker in ("質檢失敗：'",):
-        i = HTML.index(marker)
-        seg = HTML[i:i + 160]
-        assert "_uMsg(e)" in seg and "e.message" not in seg, marker
-
-
-def test_umsg_keeps_chinese_and_replaces_english():
-    m = re.search(r"function _uMsg\(e\)\{.*?\}", HTML)
-    assert m and "\\u4e00-\\u9fff" in m.group(0) and "連線不穩" in m.group(0)
+def test_member_pages_never_show_raw_exception_text():
+    """會員畫面不顯示瀏覽器的英文例外原文。12/28 舊的 _uMsg 沒有地方在用已移除，改成直接守住：非站主段落裡用到
+    e.message 的只有下列幾處（站主頁的載入失敗、站主登入、只判斷 401、本站自己丟的中文訊息），多出來就要檢查。"""
+    pub = re.sub(r"/\*owner-only:start.*?owner-only:end\*/|<!--owner-only:start.*?owner-only:end-->", "", HTML, flags=re.S)
+    known = ["e.name==='Error'&&e.message)||'資料暫時讀不到'", "載入失敗：'+esc2(e.message)+'</td></tr>'", "if(e.message==='401'){adLock(", "健檢失敗：'+esc2(e.message)",
+             "er.textContent='連線失敗：'+e.message", "/401/.test(String(e.message))", "error:'連線失敗：'+((e&&e.message)||'網路錯誤')"]
+    for t in known:
+        pub = pub.replace(t, "")
+    left = [pub[max(0, m.start() - 80):m.end() + 40] for m in re.finditer(r"\b(?:e|err|error)\.message\b", pub)]
+    assert left == []
 
 
 def test_live_quote_message_has_no_internal_source():

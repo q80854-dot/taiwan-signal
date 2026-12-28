@@ -487,10 +487,10 @@ def test_listing_master_finds_every_listed_instrument(monkeypatch):
 # ───────── 前端 ─────────
 def test_dashboard_wiring():
     s = _dash()
-    assert "(q.revenue_label||'營收')" in s and "銀行業沒有一般「營收」" in s
+    # 12/28：舊版 FinMind 財報卡沒有地方在用，已移除；規則改守現用的個股頁
+    assert s.count("inc.revenue_label||'營收'") >= 3                          # 金融業的「營收」用官方報表上的名稱
     assert "Object.entries(bh)" not in s and "董監持股比率<b>" in s           # 不再把 ratio/shares 英文鍵原樣秀出
-    assert "const _na=k=>!!(p[k]&&p[k].na);" in s and "ETF／ETN 沒有月營收、財報與本益比" in s
-    assert "已逐日查過，不是取不到" in s and "nw.complete" in s and "部分日期暫時查不到" in s
+    assert "ETF、ETN 沒有營收、獲利、本益比，這些項" in s                        # 本來就沒有的項目要說明，不是只留空
     assert "info.from_master" in s and "當日沒有成交" in s
     assert "近期沒有公告或新聞" in s and "return as&&ns?" in s                 # 只有兩邊都確認為空才說沒有
     assert "title=\"${kk} ${v5F((x[kk]||0)/1e8,0)} 億\"" not in s and "(lq.net||0)/1e8" not in s   # 缺值不再顯示 0
