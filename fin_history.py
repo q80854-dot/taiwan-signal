@@ -213,6 +213,19 @@ def _stored(code: str) -> Dict[str, Dict]:
     return {r["period"]: dict(r) for r in rows}
 
 
+def latest_cumulative(codes: Iterable[str]) -> Dict[str, Dict]:
+    """同業比較用：這幾檔各自最新一季的今年累計 {代號: {period, eps, revenue, gross}}。一次查完，不逐檔查。"""
+    cs = sorted({str(c) for c in codes if c})[:60]
+    if not cs:
+        return {}
+    ensure_table()
+    from state_store import store
+    with store._conn() as conn:
+        rows = conn.execute(f"SELECT code,period,eps,revenue,gross FROM statement_quarterly WHERE code IN ({','.join('?' * len(cs))}) "
+                            "AND (eps IS NOT NULL OR revenue IS NOT NULL) ORDER BY period", tuple(cs)).fetchall()
+    return {r["code"]: dict(r) for r in rows}                       # 由舊到新，後面的蓋掉前面的
+
+
 def _snapshots(code: str) -> Dict[str, Dict]:
     """既有的季度快照（只讀）：這張表比本模組早開始存，可補幾季的營收、毛利、營業利益、淨利累計。"""
     from state_store import store

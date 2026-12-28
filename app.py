@@ -3671,6 +3671,33 @@ def _peers_block(code, sec):
     def _rk(arr, val):
         return [arr.index(val) + 1, len(arr)] if (val is not None and val in arr) else None
 
+    # 12/28：同業一起看月營收年增率、累計每股盈餘與毛利率。只拿「同一個月、同一季」相比，期別不同的列留空並標明；讀不到就不給
+    rev_p, yoy, ytd, ytd_p = None, {}, {}, None
+    try:
+        rm = _fund.fetch_monthly_revenue_map() or {}
+        _rs = {x["code"]: rm[x["code"]] for x in same if x.get("code") in rm and rm[x["code"]].get("yoy_pct") is not None
+               and (rm[x["code"]].get("revenue_ly") is None or rm[x["code"]]["revenue_ly"] > 0)}        # 去年同月是 0 或負數：年增率沒有意義
+        if _rs:
+            rev_p = max(r.get("period") or "" for r in _rs.values())          # 最新一個月；還沒申報的公司不拿上個月來比
+            if sum(r.get("period") == rev_p for r in _rs.values()) < 0.5 * len(_rs):
+                rev_p = _stats.mode(r.get("period") or "" for r in _rs.values())
+            yoy = {c: r["yoy_pct"] for c, r in _rs.items() if r.get("period") == rev_p and "yoy" not in content_audit.held_fields(c)}
+    except Exception as e:
+        logger.warning(f"peers 月營收：{type(e).__name__}")
+    try:
+        import fin_history
+        _lc = fin_history.latest_cumulative([x.get("code") for x in top])
+        if _lc:
+            ytd_p = (_lc.get(str(code)) or {}).get("period") or _stats.mode(r["period"] for r in _lc.values())
+            ytd = {c: r for c, r in _lc.items() if r["period"] == ytd_p}
+    except Exception as e:
+        logger.warning(f"peers 財報：{type(e).__name__}")
+
+    def _fin(c):
+        r, h = ytd.get(str(c)) or {}, content_audit.held_fields(c) if c in ytd else set()
+        return {"rev_yoy": yoy.get(c), "eps_ytd": None if "eps" in h else r.get("eps"),
+                "gm_ytd": None if "gross" in h else fin_history.ratio(r.get("gross"), r.get("revenue"), 1) if r else None}
+
     def _q(arr):                          # 12/27 位置圖：最低、25%、中位、75%、95%、最高（線性內插）；不到 5 檔不給
         a = sorted(arr)
         if len(a) < 5:
@@ -3689,6 +3716,9 @@ def _peers_block(code, sec):
                     "median_pe": round(_stats.median(pes), 2) if pes else None,
                     "median_yield": round(_stats.median(yds), 2) if yds else None,
                     "pe_q": _q(pes), "yield_q": _q(yds),
+                    "rev_period": f"{int(rev_p[:-2]) + 1911}-{rev_p[-2:]}" if rev_p and rev_p.isdigit() else None, "ytd_period": ytd_p,
+                    "rank_by_yoy": _rk(sorted(yoy.values(), reverse=True), yoy.get(str(code))),
+                    "median_yoy": round(_stats.median(yoy.values()), 1) if len(yoy) >= 3 else None,
                     "rows": [{"code": x.get("code"), "name": x.get("name"), "market": x.get("market"),
                               # 行情時間不同的列不顯示價格（避免把別的時點價格放進同一欄）
                               "close": x.get("close") if (_pk and (x.get("quote_date"), quote_phase(x)) == _pk and _trd(x)) else None,
@@ -3697,7 +3727,7 @@ def _peers_block(code, sec):
                                            if x.get("volume_lots") is not None and not x.get("volume_unknown") and _trd(x) and (_pk and (x.get("quote_date"), quote_phase(x)) == _pk) else None),
                               "pe": (vm.get(x.get("code")) or {}).get("pe"),
                               "yield_pct": _yd(x.get("code")), "yield_anomaly": (_yd(x.get("code")) or 0) > YIELD_ANOMALY_PCT,
-                              "pb": _pbv(x.get("code")), "self": x.get("code") == code,
+                              "pb": _pbv(x.get("code")), "self": x.get("code") == code, **_fin(x.get("code")),
                               "backup": bool(x.get("live_source")), "backup_src": _BK_SRC.get(x.get("live_source")),
                               "other_time": not _pk or (x.get("quote_date"), quote_phase(x)) != _pk}
                              for x in top]}
