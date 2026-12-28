@@ -218,9 +218,9 @@ def _stored(code: str) -> Dict[str, Dict]:
     return {r["period"]: dict(r) for r in rows}
 
 
-def latest_cumulative(codes: Iterable[str]) -> Dict[str, Dict]:
+def latest_cumulative(codes: Iterable[str], limit: int = 60) -> Dict[str, Dict]:
     """同業比較用：這幾檔各自最新一季的今年累計 {代號: {period, eps, revenue, gross}}。一次查完，不逐檔查。"""
-    cs = sorted({str(c) for c in codes if c})[:60]
+    cs = sorted({str(c) for c in codes if c})[:limit]
     if not cs:
         return {}
     ensure_table()

@@ -2363,7 +2363,8 @@ def build_rows(items, view="quote", info=None):
 
     view 控制「看盤樣式」要帶哪些額外欄位（像三竹可切換報價／基本／籌碼）：
       - quote（預設）：只有報價＋訊號＋旗標，不額外抓任何資料（零延遲）。
-      - basic：加本益比／殖利率／淨值比，取自 fetch_valuation_map()（全市場一次、已快取）。
+      - basic：加本益比／殖利率／淨值比，取自 fetch_valuation_map()（全市場一次、已快取）；
+        12/28 再加月營收年增率（帶月份）與今年累計每股盈餘（帶季別），只讀快取與資料庫，不為此對外抓。
       - chips：加「今日三大法人買賣超（張）」，取自 fetch_institutional_flow()（全市場一次、已快取）。
     兩個額外來源都是整個市場一張快取表、每檔只做字典查詢，不逐檔對外抓取，所以切換樣式不會變慢；
     抓不到就留 None（前端顯示「—」），不以推估或舊值充數。
@@ -2403,6 +2404,7 @@ def build_rows(items, view="quote", info=None):
                          lambda: (_fu._cache.get("valuation_map") or {}).get("data"), info, "本益比等估值") or {}
         except Exception:
             vm = {}
+    fund = _watch_fund([it["code"] for it in items]) if view == "basic" else {}
     inst = {}
     _inst_nowait = {}
     if view in ("chips", "cards"):
@@ -2461,7 +2463,7 @@ def build_rows(items, view="quote", info=None):
             from fundamentals import yield_shown
             v = vm.get(c) or {}
             row.update({"pe": v.get("pe"), "yield_pct": yield_shown(v),
-                        "pb": None if "pb" in content_audit.held_fields(c) else v.get("pb")})
+                        "pb": None if "pb" in content_audit.held_fields(c) else v.get("pb"), **(fund.get(c) or {})})
         elif view in ("chips", "cards"):
             q = inst.get(c) or {}
             row.update({"inst_foreign": q.get("foreign_net"), "inst_trust": q.get("trust_net"),
@@ -2476,6 +2478,35 @@ def build_rows(items, view="quote", info=None):
     return rows
 
 
+def _watch_fund(codes):
+    """自選股「基本」：{代號: {rev_yoy, rev_period, eps_ytd, eps_period}}。全市場月營收用記憶體裡現成的那份，季報一次查完。
+    核對中的數字不給；去年同月營收是 0 或負數時年增率沒有意義，留空。"""
+    import content_audit
+    out = {c: {"rev_yoy": None, "rev_period": None, "eps_ytd": None, "eps_period": None} for c in codes}
+    try:
+        import fundamentals as _fu
+        rm = (_fu._cache.get("monthly_revenue") or {}).get("data")
+        if rm is None:
+            _web_kick("wl_revenue", _fu.fetch_monthly_revenue_map)          # 還沒有就背景先抓，這次留空
+        for c in codes:
+            r = (rm or {}).get(c) or {}
+            p = str(r.get("period") or "")
+            if len(p) == 5 and p.isdigit() and r.get("yoy_pct") is not None:
+                ly = r.get("revenue_ly")
+                bad = "yoy" in content_audit.held_fields(c) or (ly is not None and ly <= 0)
+                out[c].update(rev_period=f"{int(p[:3]) + 1911}-{p[3:]}", rev_yoy=None if bad else r["yoy_pct"])
+    except Exception as e:
+        logger.warning(f"watch 月營收：{type(e).__name__}")
+    try:
+        import fin_history
+        for c, r in fin_history.latest_cumulative(codes, limit=120).items():
+            if c in out and r.get("eps") is not None:
+                out[c].update(eps_period=r["period"], eps_ytd=None if "eps" in content_audit.held_fields(c) else r["eps"])
+    except Exception as e:
+        logger.warning(f"watch 每股盈餘：{type(e).__name__}")
+    return out
+
+
 def _attach_events(rows):
     """2026-12-27：每檔最近一件事件（除權息、處置／注意、重大訊息、月營收期限）。整份清單一次查完，只讀快取與資料庫。
     event 為 None 且 event_unavailable 是空的＝目前沒有事件；event_unavailable 有內容＝那幾類這次讀不到，不能說沒有。"""
@@ -2488,6 +2519,9 @@ def _attach_events(rows):
     for r in rows:
         x = (m or {}).get(r["code"]) or {}
         r["event"] = x.get("event")
+        # 12/28：下一件還沒發生（或進行中）的事；重大訊息是已經發生的，不算
+        r["next_event"] = min((e for e in x.get("events") or [] if e.get("kind") != "news" and (e.get("days") or 0) >= 0 and e.get("date")),
+                              key=lambda e: e["days"], default=None)
         r["event_unavailable"] = x.get("unavailable") if m is not None else ["全部"]
 
 

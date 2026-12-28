@@ -282,10 +282,12 @@ def test_watchlist_extra_columns_use_memory_without_queueing(web, monkeypatch, v
     monkeypatch.setitem(X._cache, "v", {"date": "2026-12-24", "flags": {}, "errors": []})
     monkeypatch.setitem(X._cache, "ts", time.time())
     monkeypatch.setitem(F._cache, "valuation_map", {"data": {"2330": {"pe": 15.0, "pb": 2.0, "yield_pct": 3.0}}, "ts": time.time(), "failed": []})
+    monkeypatch.setitem(F._cache, "monthly_revenue", {"data": {}, "ts": time.time()})      # 12/28：基本欄位多了營收年增，同樣只用現成的
     monkeypatch.setattr(D, "_inst_cache_pair", lambda k: ({"2330": {"foreign_net": 7}}, {"date": "20261224"}))
     monkeypatch.setattr(D, "fetch_institutional_flow", lambda *a, **k: {"2330": {"foreign_net": 7}})
     monkeypatch.setattr(members, "_overlay_fresh_quotes", lambda rows: None)      # MIS 補價另有自己的名額，與這項無關
     started = []
     monkeypatch.setattr(req_budget, "_start", lambda k, fn: started.append(k) or (_ for _ in ()).throw(AssertionError(k)))
     row = members.build_rows([{"code": "2330"}], view)[0]
+    started = [k for k in started if k != "official_holidays"]       # 休市表是另一份資料，單獨跑這個檔案時還沒暖機
     assert started == [] and (row["pe"] == 15.0 if view == "basic" else row["inst_foreign"] == 7)
