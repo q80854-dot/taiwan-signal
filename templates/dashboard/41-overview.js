@@ -68,8 +68,9 @@ function v3DrawChart(){
   if(_ms.length<3&&pts.length>2){   /* 第三方（低）：1 個月區間只會跨 1～2 個月，月份標籤只剩一個甚至沒有——改成約每週一個「月/日」 */
     const _sw=Math.max(1,Math.ceil(pts.length/(box.clientWidth<520?4:6)));
     for(let i=pts.length-1;i>=0;i-=_sw){const fx=_fx(pts[i].d);if(fx>0.04&&fx<0.96)ax.push(`<span style="left:${(fx*100).toFixed(2)}%">${+pts[i].d.slice(5,7)}/${+pts[i].d.slice(8,10)}</span>`);}
-  }else
-  _ms.forEach(([i,d],k)=>{const fx=_fx(d);if(fx>0.02&&fx<0.98&&(_ms.length-1-k)%_st===0)ax.push(`<span style="left:${(fx*100).toFixed(2)}%">${+d.slice(5,7)===1?d.slice(2,4)+'/1月':(+d.slice(5,7))+'月'}</span>`);});
+  }else{
+  let _nx=9;const _mg=44/(box.clientWidth||700);   /* 從最近的月份往回放，離下一個太近就不標（區間從月底開始時，頭兩個月會疊在一起） */
+  for(let k=_ms.length-1;k>=0;k--){const [i,d]=_ms[k],fx=_fx(d);if(fx>0.02&&fx<0.98&&(_ms.length-1-k)%_st===0&&_nx-fx>=_mg){_nx=fx;ax.push(`<span style="left:${(fx*100).toFixed(2)}%">${+d.slice(5,7)===1?d.slice(2,4)+'/1月':(+d.slice(5,7))+'月'}</span>`);}}}
   const _hx=xy[vals.indexOf(Math.max(...vals))][0]/W*100;
   box.innerHTML=`<div class="v3-plot" tabindex="0" role="img" aria-label="加權指數收盤走勢，${escH(pts[0].d)} 到 ${escH(pts[pts.length-1].d)}，最後收盤 ${v3Fmt(pts[pts.length-1].c)}。按左右鍵逐日看"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="v3-ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="a0"/><stop offset="1" class="a1"/></linearGradient></defs>${_gapSvg}${grid}<path class="fill" d="${_fill}"/><path class="ln" d="${line}"/><path class="last" d="M0 0H${W}"/></svg><span class="v3-hi" style="left:clamp(48px,${_hx.toFixed(2)}%,calc(100% - 48px));top:${(PT/H*100).toFixed(2)}%">最高收盤 ${v3Fmt(Math.max(...vals),0)}</span><div class="v3-cross"><i></i><i></i></div><div class="v3-dot"></div><b class="v3-date"></b><div class="v3-axis">${ax.join('')}</div>${_gapLab?`<div class="v3-axis" style="top:0;bottom:auto">${_gapLab}</div>`:''}</div><div class="v3-yax">${yax}<span class="v3-lp"></span></div>`;
   const plot=box.querySelector('.v3-plot');
