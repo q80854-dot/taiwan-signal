@@ -389,6 +389,14 @@ def load(codes_by_market: Dict[str, List[str]], since: str) -> Tuple[Dict[str, D
     return out, days
 
 
+def latest_days() -> Dict[str, str]:
+    """各市場存檔裡最新的一天。"""
+    _ensure()
+    from state_store import store
+    with store._conn() as c:
+        return {r["market"]: str(r["d"])[:10] for r in c.execute("SELECT market, MAX(bar_date) AS d FROM official_daily_bars GROUP BY market").fetchall()}
+
+
 def day_rows(market: str, day: str) -> Dict[str, Bar]:
     """某市場某一天存下來的全部個股；沒有存檔回空。"""
     _ensure()
@@ -529,7 +537,11 @@ def backfill_step() -> Dict:
     status, why = "ok", None
     try:
         if market == "TSE":
-            rows = parse_mi_index(_fetch(MI_INDEX.format(d=day.replace("-", ""))), day)
+            raw = _fetch(MI_INDEX.format(d=day.replace("-", "")))
+            rows = parse_mi_index(raw, day)
+            import sector_index
+            sector_index.record_report(raw, day)       # 同一份回應裡的類股指數順手存（只供顯示；失敗不影響日線）
+            del raw
         else:
             rows = parse_tpex_day(_fetch(TPEX_DAY.format(d=day.replace("-", "/"))), day)
         got = save(market, day, rows, "twse_mi_index" if market == "TSE" else "tpex_otc_day", only_missing=True)

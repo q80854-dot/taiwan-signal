@@ -87,7 +87,19 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
     now_s = now.strftime("%Y-%m-%d %H:%M:%S")
     out = {"date": today, "at": time.time(), "halt": {}, "altered": [], "margin_stop": {}, "margin_stop_next": {},
            "no_limit": [], "daytrade_ok": [], "daytrade_suspended": [], "sbl_avail": {},
-           "otc_disposal": {}, "otc_attention": {}, "twse_disposal": {}, "twse_attention": {}, "errors": []}
+           "otc_disposal": {}, "otc_attention": {}, "twse_disposal": {}, "twse_attention": {}, "names": {}, "altered_info": {}, "errors": []}
+
+    def named(r, code, mk):
+        n = str(r.get("Name") or r.get("CompanyName") or "").strip()
+        if code and (n or code not in out["names"]):
+            out["names"][code] = [n, mk]
+
+    def put_disposal(key, code, d):
+        """同一檔可能有兩段處置期間（前一段還沒結束又被處置）：留結束日較晚的那一段，不因列出順序被舊的蓋掉。"""
+        from stock_events import parse_period
+        old = out[key].get(code)
+        if not old or (parse_period(d["period"])[1] or "") >= (parse_period(old["period"])[1] or ""):
+            out[key][code] = d
 
     def run(name, fn):
         src = _status["sources"].setdefault(name, {"last_ok": None, "last_error": None})
@@ -110,15 +122,20 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
             end = f"{rd} {_tm(r.get('TradingResumptionTime'))}" if rd else None
             if start <= now_s and (end is None or end > now_s):
                 out["halt"][code] = {"from": start, "to": end}
+                named(r, code, "TSE")
 
     def altered():
-        out["altered"] = sorted({str(r.get("Code", "")).strip() for r in _get(OPENAPI + "exchangeReport/TWT85U") if r.get("Code")})
+        rows = [r for r in _get(OPENAPI + "exchangeReport/TWT85U") if r.get("Code")]
+        out["altered"] = sorted({str(r.get("Code", "")).strip() for r in rows})
+        for r in rows:
+            named(r, str(r["Code"]).strip(), "TSE")
 
     def mstop():
         for r in _get(OPENAPI + "exchangeReport/BFI84U"):
             code, s, e = str(r.get("Code", "")).strip(), _roc(r.get("StartDate")), _roc(r.get("EndDate"))
             if code and s and e and today <= e:            # 官方是預告表：還沒開始的另外放，不算目前的限制
                 out["margin_stop" if s <= today else "margin_stop_next"].setdefault(code, {"from": s, "to": e, "reason": r.get("Reason", "")})
+                named(r, code, "TSE")
 
     def nolimit():
         out["no_limit"] = sorted({str(r.get("SecurCode", "")).strip() for r in _get(OPENAPI + "exchangeReport/TWT88U")
@@ -148,15 +165,17 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
         for r in _get(TPEX + "tpex_disposal_information"):
             c = str(r.get("SecuritiesCompanyCode", "")).strip()
             if c:
-                out["otc_disposal"][c] = {"name": str(r.get("CompanyName", "")).strip(),
-                                          "period": str(r.get("DispositionPeriod", "")).strip(),
-                                          "reason": str(r.get("DispositionReasons", "")).strip()[:80]}
+                put_disposal("otc_disposal", c, {"name": str(r.get("CompanyName", "")).strip(),
+                                                 "period": str(r.get("DispositionPeriod", "")).strip(),
+                                                 "reason": str(r.get("DispositionReasons", "")).strip()[:80],
+                                                 "detail": str(r.get("DisposalCondition", "")).strip()[:800],
+                                                 "announced": _roc(r.get("Date")) or ""})
         for r in _get(TPEX + "tpex_trading_warning_information"):
             c = str(r.get("SecuritiesCompanyCode", "")).strip()
             if c:
                 out["otc_attention"][c] = {"name": str(r.get("CompanyName", "")).strip(),
                                            "period": _roc(r.get("Date")) or "",
-                                           "reason": str(r.get("TradingInformation", "")).strip()[:80]}
+                                           "reason": str(r.get("TradingInformation", "")).strip()[:300]}
 
     def twse_watch():
         # ★ 2026-11-30：上市處置／注意股的原因、期間、措施（證交所 OpenAPI announcement/punish、notice）。
@@ -165,12 +184,12 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
         for r in _get(OPENAPI + "announcement/punish"):
             c = str(r.get("Code", "")).strip()
             if c:
-                out["twse_disposal"][c] = {"name": str(r.get("Name", "")).strip(),
-                                           "period": str(r.get("DispositionPeriod", "")).strip(),
-                                           "reason": str(r.get("ReasonsOfDisposition", "")).strip(),
-                                           "measures": str(r.get("DispositionMeasures", "")).strip(),
-                                           "detail": str(r.get("Detail", "")).strip()[:800],
-                                           "announced": _roc(r.get("Date")) or ""}
+                put_disposal("twse_disposal", c, {"name": str(r.get("Name", "")).strip(),
+                                                  "period": str(r.get("DispositionPeriod", "")).strip(),
+                                                  "reason": str(r.get("ReasonsOfDisposition", "")).strip(),
+                                                  "measures": str(r.get("DispositionMeasures", "")).strip(),
+                                                  "detail": str(r.get("Detail", "")).strip()[:800],
+                                                  "announced": _roc(r.get("Date")) or ""})
         for r in _get(OPENAPI + "announcement/notice"):
             c = str(r.get("Code", "")).strip()
             if not c:
@@ -189,9 +208,12 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
             if not c:
                 continue
             if _yes(r.get("SuspensionOfTrading")):
-                out["halt"].setdefault(c, {"from": _roc(r.get("Date")) or today, "to": None})
+                out["halt"].setdefault(c, {"from": _roc(r.get("Date")) or today, "to": None, "since": False})   # 官方只給名單日期，不是暫停起日
+                named(r, c, "OTC")
             if any(_yes(r.get(k)) for k in ("AlteredTrading", "PeriodicTrading", "ManagedStock")):
                 alt.add(c)
+                named(r, c, "OTC")
+                out["altered_info"][c] = {"every": _num(r.get("MatchingFrequency")), "managed": _yes(r.get("ManagedStock"))}
         out["altered"] = sorted(alt)
 
     def otc_halt_today():
@@ -199,6 +221,7 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
             c = str(r.get("SecuritiesCompanyCode", "")).strip()
             if c and str(r.get("暫停交易", "")).strip() and not str(r.get("恢復交易", "")).strip():
                 out["halt"].setdefault(c, {"from": today, "to": None})
+                named(r, c, "OTC")
 
     for n, f in (("暫停交易", halts), ("變更交易", altered), ("停資停券", mstop), ("首五日無漲跌幅", nolimit),
                  ("當沖標的", daytrade), ("可借券", sbl),
@@ -359,6 +382,8 @@ def _merge_prev(v: Dict, prev: Dict) -> Dict:
             continue
         out[k] = sorted(set(prev.get(k) or []) | set(v.get(k) or []))
     failed = bad
+    for k in ("names", "altered_info"):               # 顯示用的名稱與撮合間隔：這次沒有的沿用上一份
+        out[k] = {**(prev.get(k) or {}), **(v.get(k) or {})}
     # 12/16 系統審查：沿用上一份的資訊類欄位原本只換內容、整份仍標今天日期 → 昨天的當沖資格、可借券被當成今天。
     # 改為逐欄記下沿用資料的原始日期（key_dates），個股彙整時一併帶出。
     kd = dict(v.get("key_dates") or {})

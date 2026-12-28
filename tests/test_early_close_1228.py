@@ -115,8 +115,9 @@ def test_learns_real_arrival_before_listed_time(monkeypatch):
     from crawler import planner
     monkeypatch.setattr(planner, "_learn_mem", {"loaded": True, "v": {}})
     it = next(x for x in planner.registry.ITEMS if x.get("freshness") == "inst")
+    planner.learn_from_freshness({"items": [{"key": "inst", "status": "ok", "date": "2026-12-24", "expected": "2026-12-24"}]}, _n(16, 0), tried={"inst"})
     got = planner.learn_from_freshness({"items": [{"key": "inst", "status": "ok", "date": DAY, "expected": "2026-12-24"}]}, _n(16, 5))
-    assert got == [it["key"]] and planner._load()[it["key"]][-1] == [DAY, 965]
+    assert got == [it["key"]] and planner._load()[it["key"]][-1] == [DAY, 965, 960, 960, 1]
 
 
 def test_quick_poll_fetches_only_that_item(monkeypatch):

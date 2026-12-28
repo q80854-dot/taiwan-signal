@@ -68,8 +68,9 @@ function v3DrawChart(){
   if(_ms.length<3&&pts.length>2){   /* 第三方（低）：1 個月區間只會跨 1～2 個月，月份標籤只剩一個甚至沒有——改成約每週一個「月/日」 */
     const _sw=Math.max(1,Math.ceil(pts.length/(box.clientWidth<520?4:6)));
     for(let i=pts.length-1;i>=0;i-=_sw){const fx=_fx(pts[i].d);if(fx>0.04&&fx<0.96)ax.push(`<span style="left:${(fx*100).toFixed(2)}%">${+pts[i].d.slice(5,7)}/${+pts[i].d.slice(8,10)}</span>`);}
-  }else
-  _ms.forEach(([i,d],k)=>{const fx=_fx(d);if(fx>0.02&&fx<0.98&&(_ms.length-1-k)%_st===0)ax.push(`<span style="left:${(fx*100).toFixed(2)}%">${+d.slice(5,7)===1?d.slice(2,4)+'/1月':(+d.slice(5,7))+'月'}</span>`);});
+  }else{
+  let _nx=9;const _mg=44/(box.clientWidth||700);   /* 從最近的月份往回放，離下一個太近就不標（區間從月底開始時，頭兩個月會疊在一起） */
+  for(let k=_ms.length-1;k>=0;k--){const [i,d]=_ms[k],fx=_fx(d);if(fx>0.02&&fx<0.98&&(_ms.length-1-k)%_st===0&&_nx-fx>=_mg){_nx=fx;ax.push(`<span style="left:${(fx*100).toFixed(2)}%">${+d.slice(5,7)===1?d.slice(2,4)+'/1月':(+d.slice(5,7))+'月'}</span>`);}}}
   const _hx=xy[vals.indexOf(Math.max(...vals))][0]/W*100;
   box.innerHTML=`<div class="v3-plot" tabindex="0" role="img" aria-label="加權指數收盤走勢，${escH(pts[0].d)} 到 ${escH(pts[pts.length-1].d)}，最後收盤 ${v3Fmt(pts[pts.length-1].c)}。按左右鍵逐日看"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="v3-ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="a0"/><stop offset="1" class="a1"/></linearGradient></defs>${_gapSvg}${grid}<path class="fill" d="${_fill}"/><path class="ln" d="${line}"/><path class="last" d="M0 0H${W}"/></svg><span class="v3-hi" style="left:clamp(48px,${_hx.toFixed(2)}%,calc(100% - 48px));top:${(PT/H*100).toFixed(2)}%">最高收盤 ${v3Fmt(Math.max(...vals),0)}</span><div class="v3-cross"><i></i><i></i></div><div class="v3-dot"></div><b class="v3-date"></b><div class="v3-axis">${ax.join('')}</div>${_gapLab?`<div class="v3-axis" style="top:0;bottom:auto">${_gapLab}</div>`:''}</div><div class="v3-yax">${yax}<span class="v3-lp"></span></div>`;
   const plot=box.querySelector('.v3-plot');
@@ -210,8 +211,8 @@ function v4oSessions(){
     const twOff=n==='台股'&&window._mktClosed===true;
     const open=!twOff&&segs.some(([a,b])=>{if(h>=a&&h<b&&days.includes(wd))return true;const h2=h+24,wd2=(wd+6)%7;return h2>=a&&h2<b&&days.includes(wd2);});
     let st='已收盤',sc='var(--t2)';
-    if(open){st='● 交易中';sc='#4ee08a';}
-    else{const nx=segs.map(([a])=>a%24).map(a=>((a-h+24)%24)*60).filter(m=>m>0);const m=Math.min(...nx);if(!twOff&&m<=180&&days.includes(segs[0][0]>=24?(wd+6)%7:wd)){st=fmtM(m)+'後開盤';sc='#fff';}}
+    if(open){st='● 交易中';sc='var(--acc)';}
+    else{const nx=segs.map(([a])=>a%24).map(a=>((a-h+24)%24)*60).filter(m=>m>0);const m=Math.min(...nx);if(!twOff&&m<=180&&days.includes(segs[0][0]>=24?(wd+6)%7:wd)){st=fmtM(m)+'後開盤';sc='var(--ink)';}}
     const bars=segs.flatMap(([a,b])=>b<=24?[[a,b]]:[[a,24],[0,b-24]]).map(([a,b])=>`<b class="${open?'live':''}" style="left:${(a/24*100).toFixed(2)}%;width:${((b-a)/24*100).toFixed(2)}%"></b>`).join('');
     return `<span class="nm"><span>${n}</span><span style="color:${sc}">${st}</span></span><div class="tr">${bars}<i class="now" style="left:${(h/24*100).toFixed(2)}%"></i></div>`;
   }).join('');
@@ -278,7 +279,7 @@ function v4oWlDraw(){
       ${line?`<svg viewBox="0 0 240 60" preserveAspectRatio="none" style="display:block;width:100%;height:60px" aria-hidden="true">${mal?`<path d="${mal}" fill="none" stroke="var(--t3)" stroke-width="1.4" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>`:''}<path d="${line}" fill="none" stroke="var(--o-${up?'cu':'cd'})" stroke-width="1.8" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>
       <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--t3);margin-top:-6px"><span>近 20 日</span><span>距 20 日線 ${s.ma20_gap!=null?(s.ma20_gap>0?'+':'')+s.ma20_gap.toFixed(1)+'%':'—'}</span></div>`:'<div class="o-lbl">日線資料暫缺</div>'}
       ${s.pos52!=null?`<div><div style="display:flex;justify-content:space-between;font-size:11px;color:var(--t3);margin-bottom:7px"><span>${wl52Lb(s)} ${v3Fmt(s.lo52)}</span><span>${v3Fmt(s.hi52)}</span></div><div class="o-pos"><i style="${oDot(s.pos52)}"></i></div></div>`:''}
-      <div class="o-wm"><div>${s.vol_prev?'前一日量比':'量比'}<b>${s.vol_ratio!=null?s.vol_ratio.toFixed(1)+' 倍':'—'}</b></div><div>外資<b class="${v3Cls(s.inst_foreign)}">${fi(s.inst_foreign)}</b></div><div>RSI<b>${s.rsi14??'—'}</b></div></div>
+      <div class="o-wm"><div>${s.vol_prev?'前一日量比 5 日':'量比 5 日'}<b>${s.vol_ratio!=null?s.vol_ratio.toFixed(1)+' 倍':'—'}</b></div><div>外資<b class="${v3Cls(s.inst_foreign)}">${fi(s.inst_foreign)}</b></div><div>RSI<b>${s.rsi14??'—'}</b></div></div>
     </article>`;}).join('')}</div>`;
 }
 window.addEventListener('resize',()=>{if(_v4o.wl){if(_v4o.wlFull&&_v4o.wlN!==v4oWlN())v4oWlPick();v4oWlDraw();}});

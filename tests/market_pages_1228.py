@@ -17,6 +17,9 @@ MP_PAGES = ["marketoverview", "rank", "watchlist", "etf", "radar", "market"]
 _SCAN = _FRAME_JS[_FRAME_JS.index("const scan = "):_FRAME_JS.index("  for (const [w, h] of JSON.parse(sizes))")].replace("getElementById('page-overview')", "getElementById('page-' + _curPage)")
 
 
+SP = "水泥 食品 塑膠 紡織纖維 電機機械 電器電纜 玻璃陶瓷 造紙 鋼鐵 橡膠 汽車 半導體 電腦及週邊設備 光電 通信網路 電子零組件 電子通路 建材營造 航運 金融保險".split()
+
+
 def _mocks():
     dy = _daily()
     days, day = dy["index"]["dates"], dy["index"]["dates"][-1]
@@ -53,7 +56,8 @@ def _mocks():
                                            "foreign": {"net_buy_twd": 25.3e9, "date": day}, "margin": {"balance": 3.412e8, "chg_pct": .42, "date": day}}, "market_session": {"is_open": False}, "system_status": {"env_score": 95}},
         "/api/market/daily": dy,
         "/api/index/history": {"ok": True, "months": 14, "source": "測試", "missing_months": [], "series": [{"d": d, "o": c, "h": c + 90, "l": c - 90, "c": c, "v": 5e11} for d, c in zip(days, dy["index"]["closes"])]},
-        "/api/market/rankings": {"date": day, "dates": {"TSE": day, "OTC": day}, "dates_mismatch": False, "phase": "close", "phases": {"TSE": "close", "OTC": "close"}, "markets": {"TSE": mk, "OTC": mk}, "sectors": sec, "heat": heat, "sectors_by_market": {"TSE": st, "OTC": st}},
+        "/api/market/rankings": {"date": day, "dates": {"TSE": day, "OTC": day}, "dates_mismatch": False, "phase": "close", "phases": {"TSE": "close", "OTC": "close"}, "markets": {"TSE": mk, "OTC": mk}, "sectors": sec, "heat": heat, "official_index": {"date": day, "items": [{"name": n + "類指數", "label": n, "change_pct": .3 * i - 3} for i, n in enumerate(SP)],
+                                     "spans": {"20": {"from": days[-21], "taiex": 4.2, "items": {n + "類指數": 1.7 * i - 14 for i, n in enumerate(SP)}}}}, "sectors_by_market": {"TSE": st, "OTC": st}},
         "/api/market/inst-flow": {"days": [{"date": d, "foreign": 101200, "trust": -19960, "dealer": 8280, "total": 89520} for d in reversed(days[-20:])], "headline": {"foreign": {"sum5": 365040}, "trust": {"sum5": -53840}, "total": {"sum5": 342280}},
                                   "foreign_amount": {"date": day, "amounts": {"foreign": 25.3e9}}, "latest_date": day},
         "/api/market/breadth-trend": {"market": "TSE", "date": day, "run": 121, "series": [
@@ -63,6 +67,9 @@ def _mocks():
                                     "markets": {"TSE": {"date": day, "have": 21, "need": 21}, "OTC": {"date": day, "have": 3, "need": 21}},
                                     "items": [{**stk[i], "market": "TSE", "close": 100 + 7.5 * i, "change_pct": 1.2, "volume_lots": 9000, "v": round(48.31 - 2 * i, 2), "over": round(6.13 - i * .2, 2),
                                                "prev": 94.2 + i, "prev_date": days[-9]} for i in range(20)]},
+        "/api/market/chip-ranks": {"kind": "mg_up", "group": "mg", "min_lots": 500, "date": day, "dates_mismatch": True, "source": "official", "total": 20,
+                                   "markets": {"TSE": {"date": day}, "OTC": {"date": days[-2]}},
+                                   "items": [{**stk[i], "market": "TSE", "close": 100 + 7.5 * i, "change_pct": -1.2, "volume_lots": 9000, "v": 12480 - 500 * i, "pct": 8.31 if i else None, "balance": 162480} for i in range(20)]},
         "/api/taifex": {"date": day, "foreign_equiv_net_oi": -99484, "items": who, "large": {"date": day, "top10_net": -12480, "market_oi": 128640}, "options": {}, "options_date": day, "pcr": {"date": day, "oi_ratio": 118.4}, "stale": []},
         "/api/market/turnover": {"ok": True, "days": [{"d": d, "value": 5.8e11 + i * 1e9, "shares": 9.4e9, "trades": 2.2e6} for i, d in enumerate(days[-40:])]},
         "/api/market/breadth": {**br, "date": day, "dates_mismatch": False, "tse": br, "otc": br},
@@ -99,11 +106,13 @@ const { chromium } = require('playwright');
         const r = { cols: a, h: Math.max(...tr.map(e => e.offsetHeight)), foot: document.getElementById('f7-foot').innerText, cells: s ? [...new Set([...s.children].map(e => getComputedStyle(e).backgroundColor))] : [], frame: s ? getComputedStyle(s).backgroundColor : '' };
         r.when = [f7When('2026-12-24T10:40:00Z'), f7When('2026-12-24 18:40'), f7When('2026-12-24')]; return r; }); }
     if (w === 390 || w === 820) { const q = (out.pr = out.pr || {})[w] = {}; await p.evaluate(() => { go('rank'); k6Set('k', 'gain'); }); await p.waitForTimeout(300);
-      for (const [k, t] of [['g20', '20 日'], ['hi', '新高新低'], ['vr', '量比']]) { await p.locator('#page-rank :is(.k6-rt,.mp-who) button', { hasText: new RegExp('^' + t + '$') }).click(); await p.waitForTimeout(350);
-        q[k] = { scan: await p.evaluate(scan), ...await p.evaluate(() => ({ on: [...document.querySelectorAll('#page-rank :is(.k6-rt,.mp-who) button.on')].map(e => e.innerText.trim()), say: document.getElementById('phd-d').innerText, src: document.getElementById('k6-src').innerText,
+      for (const [k, t] of [['g20', '20 日'], ['hi', '新高新低'], ['vr', '量比'], ['mg', '融資增減']]) { await p.locator('#page-rank :is(.k6-rt,.mp-who) button', { hasText: new RegExp('^' + t + '$') }).click(); await p.waitForTimeout(350);
+        q[k] = { scan: await p.evaluate(scan), ...await p.evaluate(() => ({ mask: getComputedStyle(document.querySelector('.k6-rt')).maskImage, on: [...document.querySelectorAll('#page-rank :is(.k6-rt,.mp-who) button.on')].map(e => e.innerText.trim()), say: document.getElementById('phd-d').innerText, src: document.getElementById('k6-src').innerText,
           th: [...document.querySelectorAll('.k6-t thead th')].map(e => e.innerText.trim()).filter(Boolean), r1: document.querySelector('.k6-t tbody tr').innerText.replace(/\s+/g, ' ') })) }; }
       q.wait = await p.evaluate(() => { _x6.k6.pr = { kind: 'vr', days: 20, items: [], markets: { TSE: { date: '2026-12-28', have: 9, need: 21 } } }; k6Draw(); return document.getElementById('k6-body').innerText; });
-      await p.evaluate(() => go('marketoverview')); await p.waitForTimeout(500); q.brd = await p.evaluate(() => document.getElementById('m6-brd').innerText); }
+      await p.evaluate(() => go('marketoverview')); await p.waitForTimeout(500); q.brd = await p.evaluate(() => document.getElementById('m6-brd').innerText);
+      const S = async t => { await p.locator('#m6-sec-tab button', { hasText: new RegExp('^' + t + '$') }).click(); await p.waitForTimeout(200); return await p.evaluate(() => document.getElementById('mo-sector').innerText.replace(/\s+/g, ' ')); };
+      q.sp = [await S('20 日'), await p.evaluate(scan), await p.evaluate(() => { const r = [...document.querySelectorAll('.mp-r.sp:not(.hd)')].find(e => e.innerText.includes('水泥')), P = r.querySelector('.mp-p').getBoundingClientRect(), f = e => { const b = r.querySelector(e).getBoundingClientRect(); return ((b.left + b.width / 2 - P.left) / P.width * 2 - 1); }; return [f('.d'), f('.w'), document.querySelectorAll('.mp-r.sp:not(.hd)').length]; }), await S('60 日')]; await S('當天'); }
     out.calls.push(...p.calls); if (w === 820) {
       await p.evaluate(() => go('watchlist')); await p.waitForTimeout(300);
       out.wl = await p.evaluate(() => { const t = document.querySelector('.wt-t'), W = innerWidth, q = s => [...t.querySelectorAll(s)].map(e => e.getBoundingClientRect()), tg = [...t.querySelectorAll('.tg')].find(e => e.children.length > 2), R = [...tg.children].map(e => e.getBoundingClientRect());
@@ -154,6 +163,19 @@ def test_multi_day_rankings_and_breadth(mp):
         assert q["hi"]["on"] == ["新高新低", "創 60 日新高"] and "6.13" in q["hi"]["r1"] and (w == "390" or "94.2" in q["hi"]["r1"])
         assert "量比" in " ".join(q["vr"]["th"]) and "目前上市有 9 天" in q["wait"] and "21 個交易日" in q["wait"]
         assert "市場廣度" in q["brd"] and "1 個交易日沒有官方收盤存檔" in q["brd"] and "分母不同" in q["brd"]
+
+
+def test_chip_ranking_and_multi_day_sector_strength(mp):
+    """12/28：融資增減照實寫出沒列入的市場；類股 20 日的點和線照數值定位，沒有基準日就寫明，不用別天代替。"""
+    for w, q in mp["pr"].items():
+        m = q["mg"]
+        assert not m["scan"]["bad"] and m["scan"]["sw"] <= 0 and m["scan"]["dw"] <= 0, (w, m["scan"])
+        assert m["on"] == ["融資增減", "增加"] and "融資增減（張）" in " ".join(m["th"]) and "+12,480" in m["r1"] and "上櫃的資料日是" in m["src"] and "融資增加最多" in m["say"]
+        assert m["mask"] == "none"                                                       # 遮罩會把滿版黑底一起裁掉
+        t, scan, (dot, line, n), wait = q["sp"]
+        assert not scan["bad"] and scan["sw"] <= 0 and scan["dw"] <= 0, (w, scan)
+        assert "比加權強" in t and n == len(SP) and abs(dot - (-14 / 20)) < .02 and abs(line - 4.2 / 20) < .02, (dot, line)
+        assert "還算不出 60 日漲跌" in wait
 
 
 def test_member_pages_never_ask_for_world_or_intraday_data(mp):

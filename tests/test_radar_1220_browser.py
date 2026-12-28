@@ -228,3 +228,8 @@ def test_tablet_table_and_sheet_above_sidebar(result):
 # 2026-12-28 ETF 專區官方欄位的瀏覽器測試寫在 etf_columns_1228.py；從這裡帶進來跑，CI 的瀏覽器工作清單不用改
 pytest.register_assert_rewrite("tests.etf_columns_1228")
 from tests.etf_columns_1228 import *  # noqa: E402,F401,F403
+
+
+from tests.radar_official_1228 import *  # noqa: E402,F401,F403  （12/28 官方財報欄位與會員側欄）
+from tests.trade_limits_page_1228 import *  # noqa: E402,F401,F403  12/28 公告頁交易限制
+from tests.text_contrast_1229 import *  # noqa: E402,F401,F403  12/29 反白標籤與所有填色規則的字色對比

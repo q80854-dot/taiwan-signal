@@ -55,7 +55,7 @@
 | `premarket_cache_refresh` | 週一至五 08:00 | `job_premarket_cache_refresh` |
 | `premarket_report` | 週一至五 08:35 | `job_premarket_report` |
 | `premarket_scan` | 週一至五 08:20 | 盤前全市場掃描（平日 08:20）：與盤後 16:30 掃描互補 |
-| `price_ranks` | 每天 5,14,17,20 時，分 52，第 40 秒 | 多日漲跌、創新高新低、均線上方家數：官方日線存檔有變動才重算（price_ranks.py，只讀站內存檔、不連外） |
+| `price_ranks` | 每天 5,14,17,20,23 時，分 52，第 40 秒 | 多日漲跌、新高新低、均線上方家數與籌碼排行：官方存檔有變動才重算（price_ranks.py… |
 | `privacy_purge` | 每天 03:23 | `job_privacy_purge` |
 | `prune_finmind_persist` | 週日 03:23 | 每週清理 meta 表裡 finmind_data 持久快取（fm:<雜湊>）中 40 天以上沒更新的鍵 |
 | `prune_ohlcv_hourly` | 週日 03:47 | 小時 K 只保留 180 天（程式最多讀最近 220 根≈40 個交易日，180 天為 4 倍以上餘裕） |

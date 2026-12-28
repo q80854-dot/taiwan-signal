@@ -231,6 +231,33 @@ def latest_cumulative(codes: Iterable[str], limit: int = 60) -> Dict[str, Dict]:
     return {r["code"]: dict(r) for r in rows}                       # 由舊到新，後面的蓋掉前面的
 
 
+def latest_periods(n: int = 2) -> List[Dict]:
+    """全市場最近 n 季的今年累計（代號、季別、營收、毛利、營業利益、每股盈餘）。雷達名單用，一次查完。"""
+    ensure_table()
+    from state_store import store
+    with store._conn() as conn:
+        ps = [r["period"] for r in conn.execute("SELECT DISTINCT period FROM statement_quarterly ORDER BY period DESC LIMIT ?", (int(n),)).fetchall()]
+        return [dict(r) for r in conn.execute(f"SELECT code,period,revenue,gross,op,eps FROM statement_quarterly WHERE period IN ({','.join('?' * len(ps))})",
+                                              tuple(ps)).fetchall()] if ps else []
+
+
+def brief(code: str) -> Dict:
+    """雷達側欄用：近 24 個月營收、近 8 季獲利、估值區間。全部是站內存好的官方資料；某一塊讀不到就是 None。"""
+    import market_history as mh
+    from config import YIELD_ANOMALY_PCT
+    from state_store import store
+    out = {}
+    for k, fn in (("revenue", lambda: revenue_view(mh.revenue_series(code, 48), store.get_monthly_revenue_series(code, 24), 24)),
+                  ("quarters", lambda: quarters(code, 8)),
+                  ("valuation", lambda: valuation_view(mh.valuation_series(code), YIELD_ANOMALY_PCT))):
+        try:
+            out[k] = fn()
+        except Exception as e:
+            logger.warning(f"brief {k} {code}: {type(e).__name__}")
+            out[k] = None
+    return out
+
+
 def _snapshots(code: str) -> Dict[str, Dict]:
     """既有的季度快照（只讀）：這張表比本模組早開始存，可補幾季的營收、毛利、營業利益、淨利累計。
     上市與上櫃（代號@OTC）各有一份，只選較新的那份，不混用：兩邊口徑或重編不同時，相減會算錯。"""
@@ -297,6 +324,7 @@ def quarter_view(cum: Dict[str, Dict], n: int = 12) -> Dict:
                     "gm": ratio(s.get("gross"), rev), "om": ratio(s.get("op"), rev), "nm": ratio(s.get("net"), rev),
                     "rev_yoy": pct(rev, ly.get("revenue")), "np_yoy": pct(s.get("net_parent"), ly.get("net_parent")),
                     "cum": {f: c.get(f) for f in ("revenue", "net", "net_parent", "eps")},
+                    "gm_ytd": ratio(c.get("gross"), c.get("revenue")), "om_ytd": ratio(c.get("op"), c.get("revenue")),
                     "debt": ratio(c.get("liabilities"), ta), "current": ratio(c.get("current_assets"), c.get("current_liabilities")),
                     "bvps": c.get("bvps"), "assets": ta, "equity": c.get("equity"),
                     # 今年累計、沒有換算成一年；權益 0 或負數不算

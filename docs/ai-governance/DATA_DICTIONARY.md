@@ -338,8 +338,26 @@
 `/api/my/watchlist?series=1`、`/api/screener?q=…&spark=1`。會員看不到研究級來源（Yahoo 日 K、FinMind）；個股歷史價改讀下面的官方日線，其餘對應欄位為 null 並列在 `limits`。
 
 - meta `tse_sector_index`：上市官方類股指數，`{d: [日期], t: [加權指數收盤], s: {名稱: [收盤]}, last: {date, taiex, items}}`，最多 400 天。
-  收盤後更新清單的排程（16:00、15～21 時每小時 35 分）在當天還沒存到時向證交所 OpenAPI 取一次；權值股貢獻抓同一份時也順手存。沒存到的日子不補。
+  收盤後更新清單的排程（16:00、15～21 時每小時 35 分）在當天還沒存到時向證交所 OpenAPI 取一次；權值股貢獻抓同一份時也順手存。過去的日子由晚上回補官方日線時的同一份回應取得，還缺的由 `gap_repair`（`sector`，近 61 個交易日）補；補不到就空著。`/api/market/rankings` 的 `official_index.spans` 是 5／20／60 個交易日漲跌（%），基準日沒存到就不列。
 - meta `taifex_hist` 每一天多一個 `src`：`taifex`＝期交所、`finmind`＝FinMind 補的；沒有這個欄位＝加記號之前存的，來源不明，不給會員。
+
+### 學習紀錄 `learn_job_run`、`learn_daily`（`crawler/learn_store.py`）
+
+只給站主「學習與升級」看，掃描、訊號、會員頁不讀，也不會改抓取時程。
+- `learn_job_run`：排程工作前後的記憶體（MB）、耗時、是否和別的工作重疊；同一工作 30 分鐘最多一筆，每個工作留 120 筆、最多 60 天、合計 12,000 筆。只量得到開始與結束兩點，量不到中間的尖峰。
+- `learn_daily`：每種學習、每個項目、每天一筆成績（JSON）；最多 180 天、8,000 筆。
+- meta `crawler_learn`：每項資料一列＝［資料日, 第一次拿到, 前一次試還沒有, 前一次看到舊日期, 白試次數］，時間是資料日 00:00 起算的台北分鐘，隔天才到的超過 1440；空值＝不知道，不推測。
+
+### 籌碼排行 `chip_ranks_v1`、個股融資 `display_fill`（`chip_ranks.py`）
+
+只供排行榜顯示，掃描、選股、評分、風控、回測都不讀（`tests/test_chip_ranks_1228.py` 會擋）。
+- `display_fill` 種類 `margin_stk_tse`、`margin_stk_otc`：一天一列 `{代號: [今日餘額, 前日餘額]}`，單位張，來自證交所 MI_MARGN、櫃買中心 OpenAPI；留 90 天。
+- meta `chip_ranks_v1`：`iv` 買賣超占成交量（%＝張數÷同一天官方成交張數）、`mg` 融資增減（張、%，今日餘額−前日餘額）、`bg` 千張大戶每週增減（百分點，本週−上一週）。資料日各市場分開記。
+
+### 雷達補充欄位（`radar_extra.py`，不存檔）
+
+`/api/fundamentals_radar?kind=all` 每列多 `gm`、`om`（%）、`eps`（元）、`cap`（億元），另給 `fin_period`（季別，今年累計）、`cap_dates`（各市場收盤日）。十分鐘算一次，沒有的欄位不列。只給雷達頁用。
+`/api/finmind/stock/<code>` 的會員版多 `official`：`revenue`、`quarters`、`valuation`，格式同個股頁的 `fin_series`。
 
 ### 官方日線 `official_daily_bars`（`official_bars.py`）
 

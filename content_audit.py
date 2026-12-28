@@ -264,7 +264,7 @@ def held_fields(code: str) -> set:
 
 
 # 核對欄位 → 逐季、年度列裡要一起清掉的數字
-_QCOLS = {"eps": ("eps",), "gross": ("gross", "cost", "gm", "opex"), "balance": ("assets", "equity", "debt", "current", "bvps", "roe_ytd", "roa_ytd", "roe")}
+_QCOLS = {"eps": ("eps",), "gross": ("gross", "cost", "gm", "gm_ytd", "opex"), "balance": ("assets", "equity", "debt", "current", "bvps", "roe_ytd", "roa_ytd", "roe")}
 
 
 def _checking(h: List[Dict], use) -> List[Dict]:
@@ -286,6 +286,25 @@ def _mask_revenue_table(rt: Dict, F, per: Dict[str, str]) -> Dict:
     if F & {"cum", "cum_yoy"}:
         out["years"] = [({**y, "yoy": None, **({"revenue": None} if "cum" in F else {})} if str(y.get("year")) == last[:4] else y) for y in rt.get("years") or []]
     return out
+
+
+def _mask_quarters(q: Dict, F, per: Dict[str, str]) -> Dict:
+    q = copy.deepcopy(q)
+    # 損益表和資產負債表可能差一季：各欄位只清自己那一期。年度列就是第 4 季的累計，一起清
+    rows = [(x["period"], x) for x in q.get("quarters") or []] + [(f"{y.get('year')}Q4", y) for y in q.get("years") or []]
+    for f, ks in _QCOLS.items():
+        for p, x in rows if f in F else []:
+            if p == per[f]:
+                x.update({k: None for k in ks if k in x})
+                if f == "eps" and x.get("cum"):
+                    x["cum"] = {**x["cum"], "eps": None}
+    if "eps" in F:
+        q["eps_ttm"] = None
+    return q
+
+
+def _mask_valuation(v: Dict) -> Dict:
+    return {**v, "pb": {**v["pb"], "cur": None, "pctile": None}} if v.get("pb") else v
 
 
 def apply_instrument(code: str, out: Dict) -> Dict:
@@ -312,24 +331,13 @@ def apply_instrument(code: str, out: Dict) -> Dict:
         out["valuation"] = {**out["valuation"], "pb": None}
         vh = (out.get("fin_series") or {}).get("valuation")
         if vh and vh.get("pb"):
-            out["fin_series"] = {**out["fin_series"], "valuation": {**vh, "pb": {**vh["pb"], "cur": None, "pctile": None}}}
+            out["fin_series"] = {**out["fin_series"], "valuation": _mask_valuation(vh)}
     if "inst" in F and (out.get("inst") or {}).get("days"):
         i = out["inst"]
         out["inst"] = {**i, "days": [x for x in i["days"] if x.get("date") != per["inst"]], "sum5": {}, "sum20": {}, "streak": {}}
     q = (out.get("fin_series") or {}).get("quarters")
     if q and F & set(_QCOLS):
-        q = copy.deepcopy(q)
-        # 損益表和資產負債表可能差一季：各欄位只清自己那一期。年度列就是第 4 季的累計，一起清
-        rows = [(x["period"], x) for x in q.get("quarters") or []] + [(f"{y.get('year')}Q4", y) for y in q.get("years") or []]
-        for f, ks in _QCOLS.items():
-            for p, x in rows if f in F else []:
-                if p == per[f]:
-                    x.update({k: None for k in ks if k in x})
-                    if f == "eps" and x.get("cum"):
-                        x["cum"] = {**x["cum"], "eps": None}
-        if "eps" in F:
-            q["eps_ttm"] = None
-        out["fin_series"] = {**out["fin_series"], "quarters": q}
+        out["fin_series"] = {**out["fin_series"], "quarters": _mask_quarters(q, F, per)}
     pq = out.get("profitability_quality")
     if pq and "gross" in F:                                     # 同一份毛利也會出現在重點數字與每季利潤率
         out["profitability_quality"] = {**pq, **{k: None for k in ("gross_profit", "gross_margin_pct", "gross_margin_chg") if k in pq}}
@@ -364,6 +372,17 @@ def apply_pack(code: str, out: Dict) -> Dict:
     v = out.get("valuation") or {}
     if "pb" in F and v.get("fallback") == "official":
         out["valuation"] = {**v, "pbr": {}}
+    o = out.get("official")
+    if o:                                                       # 雷達側欄的官方摘要，和個股頁同一套規則
+        per = {x["field"]: x["period"] for x in h}
+        o = dict(o)
+        if o.get("revenue") and F & REV_FIELDS:
+            o["revenue"] = _mask_revenue_table(o["revenue"], F, per)
+        if o.get("quarters") and F & set(_QCOLS):
+            o["quarters"] = _mask_quarters(o["quarters"], F, per)
+        if o.get("valuation") and "pb" in F:
+            o["valuation"] = _mask_valuation(o["valuation"])
+        out["official"] = o
     out["checking"] = _checking(h, F)
     return out
 

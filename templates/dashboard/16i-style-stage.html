@@ -22,6 +22,12 @@ html[data-theme] body #content #page-overview .ovk:not(#_){border-image:linear-g
 html[data-theme] body #content #page-overview .ovk{padding-bottom:40px;margin:-8px 0 40px}
 html[data-theme] body #content #page-overview.on{background:linear-gradient(transparent 0 170px,var(--bg) 170px)}
 html[data-theme] body #content :is(#e6-tabs,.k6-rt,.m6-nav):not(#_){margin:0!important;padding:4px 0 8px!important}
+/* 分頁列可以橫捲時的邊緣淡出：不用遮罩（遮罩會把滿版黑底一起裁掉），改在兩端疊一段同色漸層 */
+html[data-theme] body #content :is(#e6-tabs,.k6-rt).x-rs:not(#_){-webkit-mask-image:none;mask-image:none}
+:is(#e6-tabs,.k6-rt).x-rs.xl::before,:is(#e6-tabs,.k6-rt).x-rs.xr::after{content:"";position:sticky;z-index:1;flex:0 0 36px;align-self:stretch;pointer-events:none}
+:is(#e6-tabs,.k6-rt).x-rs.xl::before{left:0;margin-right:calc(-36px - var(--tg,8px));background:linear-gradient(270deg,rgba(5,8,11,0),#05080B)}
+:is(#e6-tabs,.k6-rt).x-rs.xr::after{right:0;margin-left:calc(-36px - var(--tg,8px));background:linear-gradient(90deg,rgba(5,8,11,0),#05080B)}
+#e6-tabs{--tg:4px}html[data-layout=mobile] .k6-rt{--tg:0px}
 html[data-theme] body #content :is(#page-market,#page-rank,#page-marketoverview,#page-instrument) .pad:not(#_){padding-top:0!important}html[data-theme] body #content #e6:not(#_){gap:0!important}html[data-theme] body #content #k6:not(#_)>.k6-rt{margin-bottom:12px!important}html[data-theme] body #content :is(#e6,#k6,#m6).x6{padding-top:0;margin-top:0}
 html[data-theme] body #content #e6 #e6-body:not(#_){margin-top:0;gap:0 40px}html[data-theme] body #content #e6 #e6-body>:not(.sg):not(#_){margin-top:48px!important}
 html[data-theme] body #content #page-instrument #inst-result:not(#_){margin-top:0;padding-top:0}html[data-theme] body #content .st-wrap2:not(#_){gap:0!important}

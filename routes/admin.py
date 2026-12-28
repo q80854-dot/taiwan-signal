@@ -582,7 +582,7 @@ def api_admin_crawler_decide():
             p = next((x for x in (pr_.get("open") or []) + (pr_.get("decided") or []) if x.get("id") == pid), None)
         if not p:
             snap = _cm.snapshot()
-            p = proposals.find(pid, snap["items"], snap["incidents"])
+            p = proposals.find(pid, snap["items"], snap["incidents"], snap.get("cards"))
         if not p:
             return jsonify({"error": "找不到這則提議（條件可能已消失）"}), 404
         r = proposals.decide(pid, st, str(b.get("note") or ""), pr, p)

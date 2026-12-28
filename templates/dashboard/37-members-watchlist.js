@@ -98,8 +98,8 @@ function meRetryUI(err){
   let b=document.getElementById('me-retry');
   if(!err){_meRetry.n=0;clearTimeout(_meRetry.t);_meRetry.t=null;if(b)b.remove();return;}
   if(!b){b=document.createElement('div');b.id='me-retry';b.setAttribute('role','status');
-    b.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:10050;max-width:calc(100vw - 24px);padding:8px 14px;border-radius:10px;background:var(--ink,#1f2937);color:#fff;font:500 13px/18px var(--sans,system-ui);box-shadow:0 4px 16px rgba(0,0,0,.18);display:flex;gap:10px;align-items:center';
-    b.innerHTML='<span>連線不穩，正在重新確認登入狀態，恢復後會自動更新…</span><button type="button" style="all:unset;cursor:pointer;text-decoration:underline;padding:4px 2px">立即重試</button>';
+    b.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:10050;max-width:calc(100vw - 24px);padding:8px 14px;border-radius:10px;background:var(--ink,#1f2937);color:var(--bg,#fff);font:500 13px/18px var(--sans,system-ui);box-shadow:0 4px 16px rgba(0,0,0,.18);display:flex;gap:10px;align-items:center';
+    b.innerHTML='<span>連線不穩，正在重新確認登入狀態，恢復後會自動更新…</span><button type="button" style="all:unset;cursor:pointer;flex:none;text-decoration:underline;padding:4px 2px">立即重試</button>';
     b.querySelector('button').onclick=()=>{clearTimeout(_meRetry.t);_meRetry.t=null;loadMe(true);};
     document.body.appendChild(b);}
   clearTimeout(_meRetry.t);const d=Math.min(30000,3000*Math.pow(2,_meRetry.n++));

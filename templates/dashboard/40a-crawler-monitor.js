@@ -114,6 +114,15 @@ function _crwIncidents(d){const el=document.getElementById('crw-inc');if(!el)ret
   if(rest.length)h+=`<details class="crw-more"><summary>已恢復、其他來源已供應或已確認的（${rest.length}）</summary><ul class="crw-cards">${rest.map(_crwIncCard).join('')}</ul></details>`;
   el.innerHTML=h;}
 
+// 12/28 學習成績：一種學習一列。比什麼、累積到哪、目前誰贏；樣本不夠就寫還在累積，不先下結論
+function _crwLearn(cs){if(!(cs||[]).length)return '';
+  return '<ul class="crw-lc" aria-label="學習成績">'+cs.map(c=>{const pc=c.have==null?null:Math.min(100,c.have/c.need*100);
+    return `<li data-s="${escH(c.state)}"><div class="crw-lh"><b>${escH(c.name)}</b><span class="crw-ls">${escH(c.state_zh)}</span></div>`
+      +`<p>${escH(c.learns)}</p>`
+      +`<div class="crw-lp"><i aria-hidden="true"><i style="width:${pc==null?0:pc.toFixed(1)}%"></i></i><span>${c.have==null?'—':escH(String(c.have))}／${escH(String(c.need))} ${escH(c.unit)}</span></div>`
+      +(c.lines||[]).map(x=>`<p class="crw-ln2">${escH(x)}</p>`).join('')
+      +`<details class="crw-more"><summary>怎麼比</summary><dl><dt>對照的固定做法</dt><dd>${escH(c.fixed)}</dd><dt>比什麼</dt><dd>${escH(c.metric)}</dd><dt>怎樣才算贏</dt><dd>${escH(c.win)}</dd></dl>`
+      +((c.more||[]).length?`<ul>${c.more.map(x=>`<li>${escH(x)}</li>`).join('')}</ul>`:'')+`</details></li>`;}).join('')+'</ul>';}
 function _crwPropCard(p,done){
   return `<li class="crw-card" data-lv="${done?'done':'mid'}"><div class="crw-ct"><span class="crw-badge">${escH(p.type_zh||'提議')}</span><b>${escH(p.item_name||'—')}</b>`
     +(done?`<span class="crw-lvl">${escH(p.status_zh||'')}</span>`:'')+`</div>`
@@ -121,14 +130,15 @@ function _crwPropCard(p,done){
     +(p.evidence?`<div class="crw-err">依據：${escH(p.evidence)}</div>`:'')
     +(p.effect?`<div class="crw-im">預期效果：${escH(p.effect)}</div>`:'')
     +(done?`<div class="crw-im">${escH(_crwTime(p.decided_at))} 決定${p.note?'：'+escH(p.note):''}${p.pr?'・PR #'+escH(String(p.pr)):''}${p.gone?'（目前條件已消失）':''}</div>`
+      +(p.after?`<div class="crw-af" data-s="${escH(p.after.state)}">${escH(p.after.text)}</div>`:'')
       +(p.gone?'':`<div class="crw-acts" data-prop="${escH(p.id)}"><button type="button" data-dec="pending">改回待決定</button></div>`)
     :`<div class="crw-acts" data-prop="${escH(p.id)}"><input type="text" maxlength="200" placeholder="備註（選填）" aria-label="備註"><button type="button" class="crw-pri" data-dec="approved">同意，開 PR</button><button type="button" data-dec="rejected">不採用</button></div>`)
     +`</li>`;}
 function _crwProposals(d){const el=document.getElementById('crw-prop');if(!el)return;const P=d.proposals||{},o=P.open||[],dn=P.decided||[];
   document.getElementById('crw-prop-n').textContent=o.length?`${o.length} 則待決定`:'';
   const learnt=(d.items||[]).filter(i=>(i.learned||{}).days).map(i=>`${i.name} ${i.learned.days} 天（中位數 ${i.learned.p50}）`);
-  let h=o.length?'<ul class="crw-cards">'+o.map(p=>_crwPropCard(p,false)).join('')+'</ul>'
-    :'<p class="crw-none">目前沒有提議。來源排名要每個來源各有 5 次以上紀錄、公布時間要累積 5 個交易日，才會提出。</p>';
+  let h=_crwLearn(d.cards)+'<h4 class="crw-h4">提議</h4>'+(o.length?'<ul class="crw-cards">'+o.map(p=>_crwPropCard(p,false)).join('')+'</ul>'
+    :'<p class="crw-none">目前沒有提議。來源排名要每個來源各有 5 次以上紀錄、公布時間要累積 5 個交易日，才會提出。</p>');
   h+=`<p class="crw-help" style="margin-top:10px">已經學到的公布時間：${learnt.length?escH(learnt.join('；')):'還沒有（每天官方到齊時記一次）'}</p>`;
   if(dn.length)h+=`<details class="crw-more"><summary>已決定的提議（${dn.length}）</summary><ul class="crw-cards">${dn.map(p=>_crwPropCard(p,true)).join('')}</ul></details>`;
   el.innerHTML=h;}

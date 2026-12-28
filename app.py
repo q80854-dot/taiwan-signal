@@ -542,7 +542,7 @@ def setup_scheduler():
                       id="prune_ohlcv_hourly", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
     scheduler.add_job(job_gap_repair, CronTrigger(hour="4,23", minute="2-35/3", second=25, timezone=TZ_TAIPEI),
                       id="gap_repair", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=120)
-    scheduler.add_job(job_price_ranks, CronTrigger(hour="5,14,17,20", minute=52, second=40, timezone=TZ_TAIPEI),
+    scheduler.add_job(job_price_ranks, CronTrigger(hour="5,14,17,20,23", minute=52, second=40, timezone=TZ_TAIPEI),
                       id="price_ranks", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
     scheduler.add_job(job_revenue_backfill, CronTrigger(hour=4, minute=37, second=15, timezone=TZ_TAIPEI),
                       id="revenue_backfill", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
@@ -570,7 +570,7 @@ def setup_scheduler():
         import scheduled_jobs as _sj
         _sj.wire_memory_relief()                      # 12/26 資料引擎階段 1：記憶體處置要驗證是否有效
         scheduler.add_listener(mem_watch.on_job_submitted, EVENT_JOB_SUBMITTED)
-        scheduler.add_listener(mem_watch.on_job_done, EVENT_JOB_EXECUTED | EVENT_JOB_ERROR)
+        scheduler.add_listener(mem_watch.on_job_done, EVENT_JOB_EXECUTED | EVENT_JOB_ERROR | EVENT_JOB_MISSED)
         scheduler.add_job(mem_watch.log_summary, "interval", minutes=30, id="mem_summary", replace_existing=True,
                           max_instances=1, coalesce=True)
         # 2026-12-24 第一批：首頁 API 延遲分布每 10 分鐘寫進 meta（服務水準目標跨部署累計）
@@ -2242,7 +2242,13 @@ def _radar_compute(kind, rev, val):
         # 不把只剩一個市場的名單當成完整結果（UI5 合併審查 12/06，Claude 複審）
         if kind == "value":    # 低估值榜要同一檔同時有本益比和殖利率才能判斷（UI5 第 3 輪審查）；殖利率超過異常上限的不算（第 4 輪）
             _resp["valuation_missing_markets"] = _valuation_missing_markets(val, need=("pe", "yield_pct"), yield_cap=YIELD_ANOMALY_PCT)
-        elif kind == "all":    # 新版雷達各條件要的欄位不同：逐欄位列出整批沒有有效值的市場，前端依條件判斷（UI5 第 4 輪審查）
+        elif kind == "all":    # 12/28：毛利率、營業利益率、累計每股盈餘、市值只供顯示與排序，不影響上面的分數與條件
+            import radar_extra
+            _ex = radar_extra.get()
+            for x in rows:
+                x.update(_ex["rows"].get(str(x["code"])) or {})
+            _resp["fin_period"], _resp["cap_dates"] = _ex["period"], _ex["cap_dates"]
+            # 新版雷達各條件要的欄位不同：逐欄位列出整批沒有有效值的市場，前端依條件判斷（UI5 第 4 輪審查）
             _resp["valuation_missing_fields"] = {f: _valuation_missing_markets(val, need=(f,), yield_cap=YIELD_ANOMALY_PCT)
                                                  for f in ("pe", "yield_pct", "pb")}
             _resp["valuation_missing_markets"] = sorted(set(_resp["valuation_missing_fields"]["pe"])

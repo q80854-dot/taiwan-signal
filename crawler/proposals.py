@@ -7,7 +7,9 @@
   order    來源排名：同層級（官方對官方、第三方對第三方）的後順位分數明顯較高且樣本夠（planner.ranking）
   window   公布時間：近 N 個交易日實際到齊時間的中位數和程式設定差 30 分鐘以上（planner.window）
   loosen   檢查規則：同一項資料的校驗被站主標「誤報」2 次以上 → 提議放寬（學出來的範圍已自動放寬一級）
+  learn    學習卡達到先登記的贏法（cards.py）→ 提議改用學到的做法
   source   接第二來源：單一來源的資料近期失敗 2 天以上，且有已查證的合法候選來源（registry.CANDIDATES）
+同意之後由 effect.py 自動量改動前後的差異（程式設定真的變了才開始量）。
 決定存 meta crawler_proposals（上限 100 筆），只有站主能寫。提議本身每次即時算，條件消失就不再出現（已決定的保留紀錄）。
 """
 import hashlib
@@ -15,11 +17,11 @@ import threading
 import time
 from typing import Dict, List, Optional
 
-from . import incidents, ledger, planner, registry
+from . import effect, incidents, ledger, planner, registry
 
 MAX = 100
 STATUS_ZH = {"pending": "待決定", "approved": "已同意（等 PR）", "rejected": "不採用", "applied": "已套用"}
-TYPE_ZH = {"order": "調換來源順序", "window": "調整試抓時間", "loosen": "放寬檢查規則", "source": "接上第二來源"}
+TYPE_ZH = {"order": "調換來源順序", "window": "調整試抓時間", "loosen": "放寬檢查規則", "source": "接上第二來源", "learn": "改用學到的做法"}
 _lock = threading.Lock()
 _mem = {"loaded": False, "v": {}}
 
@@ -34,9 +36,9 @@ def _decisions() -> Dict:
             try:
                 from state_store import store
                 v = store.get_meta("crawler_proposals") or {}
-                _mem["v"] = v if isinstance(v, dict) else {}
+                _mem["v"], _mem["ok"] = (v if isinstance(v, dict) else {}), True
             except Exception:
-                _mem["v"] = {}
+                _mem["v"], _mem["ok"] = {}, False
             _mem["loaded"] = True
         return {k: dict(v) for k, v in _mem["v"].items()}
 
@@ -59,6 +61,7 @@ def _decide(prop_id: str, status: str, note: str, pr: Optional[int], snapshot: O
         rec["pr"] = int(pr)
     if snapshot:
         rec["what"] = {k: snapshot.get(k) for k in ("type", "item", "item_name", "text", "evidence")}
+    effect.on_decide(rec, status)
     d[prop_id] = rec
     if len(d) > MAX:
         for k in sorted(d, key=lambda k: d[k].get("at") or 0)[:len(d) - MAX]:
@@ -71,8 +74,39 @@ def _decide(prop_id: str, status: str, note: str, pr: Optional[int], snapshot: O
     return rec
 
 
-def build(items: List[Dict], incs: Optional[List[Dict]] = None) -> Dict:
+_eff_day = {"v": ""}
+
+
+def track_effect(today: str) -> None:
+    """freshness.job_poll 每輪呼叫，一天做一次：看已同意的提議有沒有真的改了，改了就開始量。"""
+    if _eff_day["v"] == today:
+        return
+    with _wlock:
+        d = _decisions()
+        if not _mem.get("ok", True):                 # 舊決定讀不到：下一輪再試，不用空的蓋掉
+            return
+        if any([effect.advance(rec, today) for rec in d.values()]):
+            with _lock:
+                _mem["v"] = d
+            from state_store import store
+            store.set_meta("crawler_proposals", d)
+        _eff_day["v"] = today
+
+
+def _effect(rec: Dict) -> Optional[Dict]:
+    try:
+        return effect.measure(rec)
+    except Exception:
+        return {"state": "unknown", "text": "前後對照：紀錄暫時讀不到。"}
+
+
+def build(items: List[Dict], incs: Optional[List[Dict]] = None, cards: Optional[List[Dict]] = None) -> Dict:
     out: List[Dict] = []
+    for c in cards or []:
+        if c["state"] == "ready" and c["key"] in ("start", "jobmem"):       # 公布時間、來源順序有逐項的提議，不重複
+            out.append({"type": "learn", "item": "learn_" + c["key"], "item_name": c["name"],
+                        "text": f"「{c['name']}」學到的做法已經比固定做法好，建議改用",
+                        "evidence": " ".join(c["lines"]), "effect": f"現在是{c['fixed']}；改了之後會自動量前後差異", "core": "v1"})
     for i in items:
         rk = i.get("ranking") or {}
         if rk.get("suggest"):
@@ -115,6 +149,7 @@ def build(items: List[Dict], incs: Optional[List[Dict]] = None) -> Dict:
         p["status_zh"] = STATUS_ZH[p["status"]]
         p["type_zh"] = TYPE_ZH[p["type"]]
         p["decided_at"], p["note"], p["pr"] = d.get("at"), d.get("note"), d.get("pr")
+        p["after"] = _effect(d)
     decided = []
     for k, d in dec.items():
         if k in live or d.get("status") == "pending":
@@ -123,14 +158,14 @@ def build(items: List[Dict], incs: Optional[List[Dict]] = None) -> Dict:
         decided.append({"id": k, "type": w.get("type"), "type_zh": TYPE_ZH.get(w.get("type"), "提議"),
                         "item": w.get("item"), "item_name": w.get("item_name") or "—", "text": w.get("text") or "（條件已消失）",
                         "evidence": w.get("evidence"), "status": d.get("status"), "status_zh": STATUS_ZH.get(d.get("status"), "—"),
-                        "decided_at": d.get("at"), "note": d.get("note"), "pr": d.get("pr"), "gone": True})
+                        "decided_at": d.get("at"), "note": d.get("note"), "pr": d.get("pr"), "after": _effect(d), "gone": True})
     decided.sort(key=lambda x: -(x["decided_at"] or 0))
     return {"open": [p for p in out if p["status"] == "pending"],
             "decided": [p for p in out if p["status"] != "pending"] + decided[:20]}
 
 
-def find(prop_id: str, items: List[Dict], incs: List[Dict]) -> Optional[Dict]:
-    b = build(items, incs)
+def find(prop_id: str, items: List[Dict], incs: List[Dict], cards: Optional[List[Dict]] = None) -> Optional[Dict]:
+    b = build(items, incs, cards)
     for p in b["open"] + b["decided"]:
         if p["id"] == prop_id:
             return p
@@ -139,4 +174,5 @@ def find(prop_id: str, items: List[Dict], incs: List[Dict]) -> Optional[Dict]:
 
 def reset() -> None:
     with _lock:
-        _mem.update({"loaded": True, "v": {}})
+        _mem.update({"loaded": True, "v": {}, "ok": True})
+    _eff_day["v"] = ""
