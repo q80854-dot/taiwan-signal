@@ -13,7 +13,7 @@ const k6pMk=m=>m==='OTC'?'上櫃':'上市';
 /* 哪個市場的官方收盤還不夠長 */
 function k6pShort(d){return Object.entries((d||{}).markets||{}).filter(([,x])=>x.have<x.need);}
 function k6pSrc(){const d=(_x6.k6||{}).pr;if(!d)return '';const k=_x6.k,sh=k6pShort(d),n=d.days;
-  const how=k[0]==='g'||k[0]==='l'&&k!=='lo'?`今天收盤和 ${n} 個交易日前的收盤比`:k==='vr'?`今天成交量除以前 ${n} 個交易日平均成交量`:`今天收盤${k==='hi'?'高':'低'}於前 ${n} 個交易日的每一個收盤，依超過的幅度排序`;
+  const how=k[0]==='g'||k[0]==='l'&&k!=='lo'?`當天收盤和 ${n} 個交易日前的收盤比`:k==='vr'?`當天成交量除以前 ${n} 個交易日平均成交量`:`當天收盤${k==='hi'?'高':'低'}於前 ${n} 個交易日的每一個收盤，依超過的幅度排序`;
   return `${x6Md(d.date)||'日期未知'}收盤 · ${how} · 排除 ETF 與成交量未滿 ${d.min_lots} 張`
     +(d.adjusted?` · 期間內有除權息或減資的 ${d.adjusted} 檔價格不能直接比，不列入`:'')
     +(sh.length&&(d.items||[]).length?` · ${sh.map(([m,x])=>`${k6pMk(m)}連續的官方收盤只有 ${x.have} 天，還沒列入`).join('、')}`:'')
