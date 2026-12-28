@@ -216,7 +216,7 @@ def test_sections_below_the_chart_by_role(st_m):
     for x in ("掃描池", "本檔歷史訊號", "尚未觸發訊號", "VIX", "國際行情"):
         assert x not in w["member"]["t"] and x not in w["phone"]["t"] and x in w["owner"]["t"], x
     assert "近 180 天沒有訊號" in w["owner"]["t"]
-    for x in ("行情與估值", "重點整理", "月營收年增率", "每季利潤率", "估值在同業的位置", "事件與公告"):
+    for x in ("行情與估值", "重點整理", "月營收年增率", "單季獲利率", "估值在同業的位置", "事件與公告"):
         assert x in w["member"]["t"] and x in w["owner"]["t"], x
 
 

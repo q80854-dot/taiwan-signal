@@ -1001,7 +1001,7 @@ def _instrument_build(ticker: str) -> dict:
                 "monthly_revenue_source": (out.get("monthly_revenue") or {}).get("source", "twse_openapi／tpex_openapi（月營收）"),
                 "note": "估值與營收資料可能落後（非即時），實際期間以回傳的 period 欄位為準",
             },
-            "material_news": {"source": "TWSE OpenAPI t187ap04_L（重大訊息公告，僅涵蓋上市、非全歷史；上櫃無對應公開資料源）"},
+            "material_news": {"source": "TWSE OpenAPI t187ap04_L、櫃買中心 mopsfin_t187ap04_O（重大訊息公告，本站逐日累積，非全歷史）"},
         }
     except Exception as e:
         out["data_sources_error"] = str(e)

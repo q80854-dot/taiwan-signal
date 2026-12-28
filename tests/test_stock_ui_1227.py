@@ -56,7 +56,7 @@ def test_flow_sentence_and_single_day():
     s = run("text(rsFlowSay(v5Inst()))", _set())
     assert "外資 連 3 買 （+600 張）" in s and "投信 連 6 買 （+60 張）" in s
     one = run("[text(rsFlowC()),_rmQ.length]", _set(ticker="6488.TWO", inst={"days": _inst()[:1]}))
-    assert one[1] == 0 and "只提供最新一日" in one[0] and "+300" in one[0]           # 上櫃只有一日：不畫圖，數字照列
+    assert one[1] == 0 and "每次只公布最新一日" in one[0] and "+300" in one[0]           # 上櫃只有一日：不畫圖，數字照列
 
 
 def test_flow_legend_keeps_at_least_one():
@@ -126,8 +126,8 @@ def _inc(**y):
 def test_waterfall_adds_up_to_net():
     rows = run("rsFallRows(_v5.fm.income.ytd)", _set(fm=_inc()))
     d = {r["n"]: r["b"] - r["a"] for r in rows}
-    assert d["營收"] + d["營業成本"] == d["毛利"] and d["毛利"] + d["營業費用等"] == d["營業利益"]
-    assert d["營業利益"] + d["業外與稅"] == d["淨利"] and next(r for r in rows if r["n"] == "業外與稅")["k"] == "add"
+    assert d["營收"] + d["營業成本"] == d["毛利"] and d["毛利"] + d["營業費用及其他"] == d["營業利益"]
+    assert d["營業利益"] + d["業外損益與所得稅"] == d["淨利"] and next(r for r in rows if r["n"] == "業外損益與所得稅")["k"] == "add"
     t = run("text(rsFallC())", _set(fm=_inc()))
     assert "2026 年前 3 季累計" in t and "最後留下 16.3 元" in t and "相減" in t
 

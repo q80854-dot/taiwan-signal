@@ -1446,6 +1446,13 @@ SECTIONS = {"chips": sec_chips, "margin": sec_margin, "lending": sec_lending, "f
             "balance": sec_balance, "cashflow": sec_cashflow, "dividend": sec_dividend, "news": sec_news}
 
 
+def _q_zh(d) -> str:
+    """財報截止日 → 「2026 年第 3 季」；不是季底月份就照原字（不猜季別）。"""
+    s = str(d or "")
+    q = {"03": 1, "06": 2, "09": 3, "12": 4}.get(s[5:7])
+    return f"{s[:4]} 年第 {q} 季" if q else f"{s[:7]} "
+
+
 def insights(p: Dict) -> List[Dict]:
     """把數字翻成白話（只描述，不下買賣建議）。level: good/warn/info。"""
     out = []
@@ -1469,13 +1476,13 @@ def insights(p: Dict) -> List[Dict]:
         elif (st.get("foreign") or 0) <= -3:
             add("warn", f"外資連續賣超 {-st['foreign']} 天。")
         if (st.get("trust") or 0) >= 3:
-            add("good", f"投信連續買超 {st['trust']} 天，投信偏好中長線，連買常代表有計畫布局。")
+            add("good", f"投信連續買超 {st['trust']} 天。")
     m = p.get("margin") or {}
     if m.get("ok"):
         la = m["latest"]
         if la.get("ratio") is not None and la["ratio"] >= 15:
             _w = ("（官方最新一期，" + (m.get("date") or "官方未附日期") + "）") if m.get("fallback") == "official" else ""
-            add("warn", f"券資比 {la['ratio']}%{_w}，空方部位偏高，若股價轉強有軋空可能，反之表示市場看空意願強。")
+            add("warn", f"券資比 {la['ratio']}%{_w}（融券餘額 ÷ 融資餘額），達 15% 以上。")
         if la.get("margin_chg") is not None and m["days"] and len(m["days"]) >= 5 \
                 and all(x.get("margin_chg") is not None for x in m["days"][-5:]) \
                 and _chips_window_complete([str(x.get("date") or "") for x in m["days"][-5:]]):   # 任一天缺值或日期不連續就不算「近 5 日」
@@ -1483,11 +1490,11 @@ def insights(p: Dict) -> List[Dict]:
             _ch = p.get("chips") or {}
             _same = [str(x.get("date") or "") for x in (_ch.get("days") or [])[-5:]] == [str(x.get("date") or "") for x in m["days"][-5:]]
             if tot > 0 and _same and ((_ch.get("sum5") or {}).get("total") or 0) < 0:   # 法人與融資必須是同一組 5 個交易日才說「同期」（Codex 第 7 輪 #6）
-                add("warn", f"融資近 5 日增加 {tot:,} 張、但法人同期賣超：籌碼由散戶承接，較不穩。")
+                add("warn", f"融資近 5 日增加 {tot:,} 張，三大法人同期賣超 {abs(_ch['sum5']['total']):,} 張。")
         if m.get("margin_use_pct") and m["margin_use_pct"] >= 60:
             _when = (f"（官方最新一期，{m.get('date')}）" if m.get("date") else "（官方最新一期，官方未附日期）") \
                 if m.get("fallback") == "official" else (f"（{m.get('date')}）" if m.get("date") else "")
-            add("warn", f"融資使用率 {m['margin_use_pct']}%{_when}，偏高，下跌時可能引發斷頭賣壓。")
+            add("warn", f"融資使用率 {m['margin_use_pct']}%{_when}（融資餘額 ÷ 融資限額），達 60% 以上。")
     v = p.get("valuation") or {}
     if v.get("ok") and v.get("per") and v["per"].get("pctile") is not None:   # 官方補位只有當期值，沒有近一年位置
         pe = v["per"]
@@ -1505,8 +1512,8 @@ def insights(p: Dict) -> List[Dict]:
     i = p.get("income") or {}
     if i.get("ok") and i.get("latest"):
         lt = i["latest"]
-        bits = [f"{lt['date'][:7]} 季毛利率 {lt['gm']}%" if lt.get("gm") is not None else "",
-                f"營益率 {lt['om']}%" if lt.get("om") is not None else "",
+        bits = [f"{_q_zh(lt['date'])}毛利率 {lt['gm']}%" if lt.get("gm") is not None else "",
+                f"營業利益率 {lt['om']}%" if lt.get("om") is not None else "",
                 f"EPS {lt['eps']}" if lt.get("eps") is not None else ""]
         if any(bits) or i.get("eps_ttm") is not None:
             add("info", "、".join(b for b in bits if b) + (f"；近四季 EPS 合計 {i['eps_ttm']}" if i.get("eps_ttm") is not None else "") + "。")
