@@ -1094,13 +1094,16 @@ def job_revenue_backfill():
 
 
 def job_price_ranks():
-    """多日漲跌、創新高新低、均線上方家數：官方日線存檔有變動才重算（price_ranks.py，只讀站內存檔、不連外）。"""
+    """多日漲跌、新高新低、均線上方家數與籌碼排行：官方存檔有變動才重算（price_ranks.py、chip_ranks.py）；個股融資還缺最新一天時補抓一次。"""
     try:
         from scanner import scanner
         if _mem_hold("多日排行") or scanner.is_scanning:
             return
+        import chip_ranks
         import price_ranks
         price_ranks.refresh()
+        chip_ranks.collect()
+        chip_ranks.refresh()                       # 12/28 籌碼排行：法人占成交量、融資增減、大戶每週增減
     except Exception as e:
         logger.warning(f"job_price_ranks: {type(e).__name__}: {e}")
         _job_failed("job_price_ranks", e)

@@ -232,7 +232,7 @@ MEMBER_GET_RULES = frozenset({
     "/api/freshness", "/api/fundamentals/<code>", "/api/fundamentals_radar", "/api/index/history",
     "/api/instruments/<ticker>", "/api/intraday/kline", "/api/intraday/overview", "/api/intraday/series", "/api/macro", "/api/macro/<key>", "/api/market",
     "/api/market/breadth", "/api/market/daily", "/api/market/index-contrib", "/api/market/inst-flow", "/api/market/inst-flow-sectors",
-    "/api/market/breadth-trend", "/api/market/inst-rank", "/api/market/inst-streak", "/api/market/price-ranks", "/api/market/rankings", "/api/market/sectors",
+    "/api/market/breadth-trend", "/api/market/chip-ranks", "/api/market/inst-rank", "/api/market/inst-streak", "/api/market/price-ranks", "/api/market/rankings", "/api/market/sectors",
     "/api/market/turnover", "/api/market_extras", "/api/material_news", "/api/me", "/api/my/alerts",
     "/api/my/drawings", "/api/my/export", "/api/my/feed", "/api/my/feedback", "/api/my/layouts", "/api/my/notifications", "/api/my/notify", "/api/my/prefs", "/api/my/push", "/api/my/records", "/api/my/watchlist", "/api/my/watchlist/news",
     "/api/news/watch", "/api/public/heartbeat", "/api/public/pulse",

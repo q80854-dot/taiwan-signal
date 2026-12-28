@@ -701,7 +701,7 @@ function e6Draw(){
 }
 
 // ---------- 排行榜 ----------
-const K6_TABS=[['gain','漲幅'],['loss','跌幅'],['value','成交值'],['volume','成交量'],['scr','條件篩選'],['fb','外資買超'],['fs','外資賣超'],['tb','投信買超'],['ts','投信賣超'],['db','自營商買超'],['ds','自營商賣超'],['ab','三大法人買超'],['as','三大法人賣超'],['fst','外資連買'],['tst','投信連買'],['g5','5 日漲幅'],['g20','20 日漲幅'],['g60','60 日漲幅'],['l5','5 日跌幅'],['l20','20 日跌幅'],['l60','60 日跌幅'],['hi','創 60 日新高'],['lo','創 60 日新低'],['vr','量比']];
+const K6_TABS=[['gain','漲幅'],['loss','跌幅'],['value','成交值'],['volume','成交量'],['scr','條件篩選'],['fb','外資買超'],['fs','外資賣超'],['tb','投信買超'],['ts','投信賣超'],['db','自營商買超'],['ds','自營商賣超'],['ab','三大法人買超'],['as','三大法人賣超'],['fst','外資連買'],['tst','投信連買'],['g5','5 日漲幅'],['g20','20 日漲幅'],['g60','60 日漲幅'],['l5','5 日跌幅'],['l20','20 日跌幅'],['l60','60 日跌幅'],['hi','創 60 日新高'],['lo','創 60 日新低'],['vr','量比'],['iv_fb','外資買超占成交量'],['iv_fs','外資賣超占成交量'],['iv_tb','投信買超占成交量'],['iv_ts','投信賣超占成交量'],['mg_up','融資增加'],['mg_dn','融資減少'],['bg_up','千張大戶增加'],['bg_dn','千張大戶減少']];
 /* 12/06 UI5：法人買賣超榜（證交所 T86，僅上市）——自營商、三大法人合計與外資、投信同一份資料 */
 const K6_INST={fb:'foreign_buy',fs:'foreign_sell',tb:'trust_buy',ts:'trust_sell',db:'dealer_buy',ds:'dealer_sell',ab:'total_buy',as:'total_sell'};
 const K6_SRC=[['漲跌與成交排行','/api/market/rankings'],['法人買賣超','/api/market/inst-rank'],['法人連買','/api/market/inst-streak']];
@@ -720,7 +720,7 @@ async function k6Watch(){try{let r=await fetch('/api/my/watchlist',{cache:'no-st
 /*lazy:start mkt*/
 function k6Set(k,v){_x6[k]=v;if(k!=='kso')_x6.kso=null;k6Draw();}
 /* 12/27 點表頭排序：只重排榜上這幾檔，名次欄維持原榜名次；再點一次反向，第三次回到原榜 */
-const K6_VAL={close:r=>r.close,chg:r=>r.change_pct,val:r=>r.value_yi,vol:r=>r.volume_lots,fi:r=>r.foreign,ti:r=>r.trust,di:r=>r.dealer,ai:r=>r.total,st:r=>r.streak,cum:r=>r.cum,pv:r=>r.v,ov:r=>r.over};
+const K6_VAL={close:r=>r.close,chg:r=>r.change_pct,val:r=>r.value_yi,vol:r=>r.volume_lots,fi:r=>r.foreign,ti:r=>r.trust,di:r=>r.dealer,ai:r=>r.total,st:r=>r.streak,cum:r=>r.cum,pv:r=>r.v,ov:r=>r.over,net:r=>r.net,mp:r=>r.pct,mb:r=>r.balance,k1:r=>r.k1000,k0:r=>r.k1000_prev};
 function k6Sort(c){const s=_x6.kso;_x6.kso=!s||s.c!==c?{c,d:-1}:s.d<0?{c,d:1}:null;k6Draw();const b=document.getElementById('k6-h-'+c);if(b)b.focus();}
 function k6Ord(L){const s=_x6.kso;if(!s||!K6_VAL[s.c])return L;const f=r=>v5Num(K6_VAL[s.c](r));return L.slice().sort((a,b)=>{const x=f(a),y=f(b);return x==null?(y==null?0:1):y==null?-1:(x-y)*s.d;});}
 function k6Rows(){
@@ -750,9 +750,9 @@ function k6Rows(){
   return {rows,key,src,split};
 }
 /* 12/28：分頁最多兩排。第一排選看什麼，第二排只在看法人時出現（選哪個法人）；市場、類股、成交值、期間、只看自選收進「條件」 */
-const K6_TOP=[['gain','漲幅'],['loss','跌幅'],['value','成交值'],['volume','成交量'],['hi','新高新低'],['vr','量比'],['b','法人買超'],['s','法人賣超'],['st','法人連買'],['scr','條件篩選']],K6_WHO=[['f','外資'],['t','投信'],['d','自營商'],['a','三大法人']];
-const k6Top=k=>/^g\d/.test(k)?'gain':/^l\d/.test(k)?'loss':k==='lo'?'hi':K6_INST[k]?k[1]:k==='fst'||k==='tst'?'st':k;
-function k6Go(t,w){if(w)_x6.kw=w;w=_x6.kw||'f';k6Set('k',t==='b'||t==='s'?w+t:t==='st'?(w==='t'?'t':'f')+'st':t);const b=document.querySelector(w&&arguments[1]?'#k6-fl .mp-who .on':'#k6-rt .on');if(b)b.focus({preventScroll:true});}
+const K6_TOP=[['gain','漲幅'],['loss','跌幅'],['value','成交值'],['volume','成交量'],['hi','新高新低'],['vr','量比'],['b','法人買超'],['s','法人賣超'],['st','法人連買'],['iv','占成交量'],['mg','融資增減'],['bg','大戶增減'],['scr','條件篩選']],K6_WHO=[['f','外資'],['t','投信'],['d','自營商'],['a','三大法人']];
+const k6Top=k=>K6_CH[k]?k.slice(0,2):/^g\d/.test(k)?'gain':/^l\d/.test(k)?'loss':k==='lo'?'hi':K6_INST[k]?k[1]:k==='fst'||k==='tst'?'st':k;
+function k6Go(t,w){if(w)_x6.kw=w;w=_x6.kw||'f';k6Set('k',K6_DF[t]?K6_DF[t]:t==='b'||t==='s'?w+t:t==='st'?(w==='t'?'t':'f')+'st':t);const b=document.querySelector(w&&arguments[1]?'#k6-fl .mp-who .on':'#k6-rt .on');if(b)b.focus({preventScroll:true});}
 function k6Cond(){_x6.kcd=!_x6.kcd;const p=document.getElementById('k6-cd'),b=document.getElementById('k6-cb');if(p)p.hidden=!_x6.kcd;if(b)b.setAttribute('aria-expanded',String(!!_x6.kcd));}
 function k6CondClear(){Object.assign(_x6,{kmk:'ALL',ksec:'',kval:0,kmine:false,kso:null});if(_x6.kper>1)k6Per(1);else k6Draw();}
 function k6Draw(){
@@ -770,7 +770,7 @@ function k6Draw(){
   const instOnly=!['gain','loss','value','volume'].includes(k),cum=!!K6_INST[k]&&_x6.kper>1,pt=k6pTabs(tp);
   const sel=(f,n,opts,v,on)=>`<label>${n}<select data-f="${f}" onchange="${on}">${opts.map(([x,t])=>`<option value="${v5E(x)}"${String(x)===String(v)?' selected':''}>${v5E(t)}</option>`).join('')}</select></label>`,KV=[[0,'不限'],[1,'> 1 億'],[5,'> 5 億'],[20,'> 20 億']];
   const act=[_x6.kmk!=='ALL'&&(_x6.kmk==='TSE'?'上市':'上櫃'),_x6.ksec&&secS(_x6.ksec),!instOnly&&_x6.kval&&'成交值'+(KV.find(x=>x[0]===_x6.kval)||[])[1],cum&&(K6_PER.find(x=>x[0]===_x6.kper)||[])[1]+'累計',_x6.kmine&&'只看自選'].filter(Boolean);
-  fl.innerHTML=`<div class="mp-who${who||pt?'':' tx'}"${who||pt?` role="group" aria-label="${who?'法人':tp==='hi'?'新高或新低':'期間'}"`:''}>${pt?pt.map(([w,n])=>`<button type="button" class="${k===w?'on':''}" aria-pressed="${k===w}" onclick="k6Set('k','${w}')">${n}</button>`).join(''):who?who.map(([w,n])=>`<button type="button" class="${k[0]===w?'on':''}" aria-pressed="${k[0]===w}" onclick="k6Go('${tp}','${w}')">${n}</button>`).join(''):`<span class="mp-ca">${act.length?act.map(v5E).join('、'):'上市＋上櫃，全部類股'}</span>`}</div>
+  fl.innerHTML=`<div class="mp-who${who||pt?'':' tx'}"${who||pt?` role="group" aria-label="${who?'法人':tp==='hi'?'新高或新低':K6_DF[tp]?'增加或減少':'期間'}"`:''}>${pt?pt.map(([w,n])=>`<button type="button" class="${k===w?'on':''}" aria-pressed="${k===w}" onclick="k6Set('k','${w}')">${n}</button>`).join(''):who?who.map(([w,n])=>`<button type="button" class="${k[0]===w?'on':''}" aria-pressed="${k[0]===w}" onclick="k6Go('${tp}','${w}')">${n}</button>`).join(''):`<span class="mp-ca">${act.length?act.map(v5E).join('、'):'上市＋上櫃，全部類股'}</span>`}</div>
     <div class="mp-cr">${act.length?`${who||pt?`<span class="mp-ca">${act.map(v5E).join('、')}</span>`:''}<button type="button" class="mp-cx" onclick="k6CondClear()">清除</button>`:''}<button type="button" class="mp-cb" id="k6-cb" aria-expanded="${!!_x6.kcd}" aria-controls="k6-cd" onclick="k6Cond()"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6h8M15 6h3M2 14h3M10 14h8"/><circle cx="12.5" cy="6" r="2.5"/><circle cx="7.5" cy="14" r="2.5"/></svg>條件</button></div>
     <div class="mp-cd" id="k6-cd" role="group" aria-label="條件"${_x6.kcd?'':' hidden'}>${sel('kmk','市場',[['ALL','上市＋上櫃'],['TSE','上市'],['OTC','上櫃']],_x6.kmk,"k6Set('kmk',this.value)")}${sel('ksec','類股',[['','全部'],...secs.map(s=>[s,secS(s)])],_x6.ksec,"k6Set('ksec',this.value)")}${instOnly?'':sel('kval','成交值',KV,_x6.kval,"k6Set('kval',+this.value)")}${K6_INST[k]?sel('kper','期間',K6_PER,_x6.kper,'k6Per(+this.value)'):''}<label class="ck"><input type="checkbox" data-f="kmine" ${_x6.kmine?'checked':''} onchange="k6Set('kmine',this.checked)">只看自選</label></div>`;
   if(_fk){const f=fl.querySelector(`[data-f="${_fk}"]`);if(f)f.focus({preventScroll:true});}
@@ -778,7 +778,8 @@ function k6Draw(){
   const _src=`依「${lab}」排序 · ${src}${K6_PR[k]?(_x6.kmine?' · 只看自選是在這 20 名內挑':''):(_x6.ksec||_x6.kval||_x6.kmine)?' · 篩選只在全市場前 20 名內進行':''}`;
   const C=[['close',instOnly?'收盤':x6PxHd(rk,_x6.kmk),r=>v5F(r.close),''],['chg','漲跌幅',r=>x6Pct(r.change_pct),r=>v5C(r.change_pct)],['val','成交值（億）',r=>r.value_yi!=null?(r.value_est?'<span title="盤中估算＝成交價×成交量；收盤後改用官方成交金額">≈'+v5F(r.value_yi,1)+'</span>':v5F(r.value_yi,1)):'—',''],['vol','成交量（張）',r=>r.volume_lots!=null?v5F(r.volume_lots,0):'—',''],['fi','外資（張）',r=>r.foreign!=null?v5S(r.foreign):'—',r=>v5C(r.foreign)],['ti','投信（張）',r=>r.trust!=null?v5S(r.trust):'—',r=>v5C(r.trust)],['di','自營商（張）',r=>r.dealer!=null?v5S(r.dealer):'—',r=>v5C(r.dealer)],['ai','三大法人（張）',r=>key!=='st'&&r.total!=null?v5S(r.total):'—',r=>v5C(r.total)]];
   if(key==='st')C.push(['st','連買天數',r=>r.streak!=null?r.streak+' 日'+(r.unc?'<small title="再往前一個交易日缺資料，實際天數可能更長">（未確認）</small>':''):'—',''],['cum','累計（張）',r=>v5S(r.cum),r=>v5C(r.cum)]);
-  if(key==='pv')C.push(['pv',k==='vr'?'量比（倍）':K6_PR[k].match(/\d+/)[0]+' 日漲跌幅',r=>k==='vr'?v5F(r.v,2):x6Pct(r.v),r=>k==='vr'?'':v5C(r.v)]);
+  if(K6_CH[k])C.push(...k6cCols(tp));
+  else if(key==='pv')C.push(['pv',k==='vr'?'量比（倍）':K6_PR[k].match(/\d+/)[0]+' 日漲跌幅',r=>k==='vr'?v5F(r.v,2):x6Pct(r.v),r=>k==='vr'?'':v5C(r.v)]);
   if(key==='ov')C.push(['ov',k==='hi'?'高於前高':'低於前低',r=>x6Pct(r.over),r=>v5C(r.over)],['pp','前 60 日收盤'+(k==='hi'?'最高':'最低'),r=>`${v5F(r.prev)}<small> ${v5E(x6Md(r.prev_date))}</small>`,'']);
   let cols=C.filter(c=>top.some(r=>c[2](r)!=='—')||c[0]===key);
   if(sb9Mobile()&&key!=='close'){const by=x=>cols.find(c=>c[0]===x);cols=[by('close'),by(key)].filter(Boolean).concat(cols.filter(c=>!['close',key,'chg'].includes(c[0])));
@@ -796,8 +797,8 @@ function k6Draw(){
   el.innerHTML=x6FailNote(K6_SRC)+(cum?x6FailNote([['法人多日累計',k6CumU()]]):'')+`<section class="o-card o-c12">${top.length?`<div class="mp-nt">${nt}${nw}</div>`:''}${tbl}${dGap}<p class="mp-no" id="k6-src"></p></section>`;
   setEl('k6-src',_src);
   /* 頁首一句話：日期、第一名、上榜最多的類股 */
-  const t0=W[0],dt=K6_PR[k]?`${ovWd(((_x6.k6||{}).pr||{}).date)}收盤`:cum?`${ovSd((_x6.k6.cu||{}).from)}～${ovWd((_x6.k6.cu||{}).date)}累計`:K6_INST[k]?`${ovWd((_x6.k6.ir||{}).date)}盤後`:key==='st'?`到 ${ovWd((_x6.k6.is||{}).latest)}`:rk&&rk.phase==='intraday'?v5E(x6RkLbl(rk,_x6.kmk)):`${ovWd(t0&&(((rk||{}).markets||{})[t0.market]||{}).date)}收盤`;
-  const ttl={gain:'漲幅最大',loss:'跌幅最大',value:'成交值最大',volume:'成交量最大',fst:'外資連買最久',tst:'投信連買最久',hi:'創 60 日新高、超過前高最多',lo:'創 60 日新低、低於前低最多',vr:'量比最高'}[k]||lab+(K6_PR[k]?'最大':'最多'),vt=t0?{chg:x6Pct(t0.change_pct),val:v5F(t0.value_yi,1)+' 億',vol:v5F(t0.volume_lots,0)+' 張',st:t0.streak+' 個交易日',pv:k==='vr'?v5F(t0.v,2)+' 倍':x6Pct(t0.v),ov:x6Pct(t0.over)}[key]||v5S(kv(t0))+' 張':'';
+  const t0=W[0],dt=K6_PR[k]?`${ovWd(((_x6.k6||{}).pr||{}).date)}${K6_CH[k]?tp==='bg'?'集保資料':'盤後':'收盤'}`:cum?`${ovSd((_x6.k6.cu||{}).from)}～${ovWd((_x6.k6.cu||{}).date)}累計`:K6_INST[k]?`${ovWd((_x6.k6.ir||{}).date)}盤後`:key==='st'?`到 ${ovWd((_x6.k6.is||{}).latest)}`:rk&&rk.phase==='intraday'?v5E(x6RkLbl(rk,_x6.kmk)):`${ovWd(t0&&(((rk||{}).markets||{})[t0.market]||{}).date)}收盤`;
+  const ttl={gain:'漲幅最大',loss:'跌幅最大',value:'成交值最大',volume:'成交量最大',fst:'外資連買最久',tst:'投信連買最久',hi:'創 60 日新高、超過前高最多',lo:'創 60 日新低、低於前低最多',vr:'量比最高'}[k]||lab+(tp==='iv'?'最高':K6_CH[k]?'最多':K6_PR[k]?'最大':'最多'),vt=t0?K6_CH[k]?k6cVal(tp,t0.v):{chg:x6Pct(t0.change_pct),val:v5F(t0.value_yi,1)+' 億',vol:v5F(t0.volume_lots,0)+' 張',st:t0.streak+' 個交易日',pv:k==='vr'?v5F(t0.v,2)+' 倍':x6Pct(t0.v),ov:x6Pct(t0.over)}[key]||v5S(kv(t0))+' 張':'';
   pgSay('rank',t0&&!/^收盤|^盤後|^到 $/.test(dt)?`${dt}，${ttl}的是<b>${v5E(t0.name)}</b> <b class="${key==='chg'||key==='ov'||key==='pv'&&k!=='vr'||/i$/.test(key)?v5C(kv(t0)):''}">${vt}</b>${dist.length&&dist[0][1]>1?`；前 ${nn} 名裡${v5E(secS(dist[0][0]))}最多，有 <b>${dist[0][1]}</b> 檔`:''}。`:'');
 }
 /*lazy:end*/

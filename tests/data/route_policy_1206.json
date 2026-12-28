@@ -95,6 +95,7 @@
  "GET /api/market/inst-flow-sectors": "member",
  "GET /api/market/breadth-trend": "member",
  "GET /api/market/inst-rank": "member",
+ "GET /api/market/chip-ranks": "member",
  "GET /api/market/price-ranks": "member",
  "GET /api/market/inst-streak": "member",
  "GET /api/market/rankings": "member",

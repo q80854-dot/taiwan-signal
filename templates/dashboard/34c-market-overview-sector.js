@@ -52,8 +52,8 @@ function m6IcPark(){const c=document.getElementById('ic-card'),h=document.getEle
 function m6IcSeat(){const c=document.getElementById('ic-card'),s=document.getElementById('m6-ic-seat');if(c&&s){c.classList.replace('o-c12','o-c6');s.replaceWith(c);}}
 function m6After(){const kc=document.getElementById('m6-kcard');if(kc)kc.classList.toggle('k8-slim',!_x6.kfull&&!!kc.querySelector('.m6-kf'));m6IcSeat();m6SecPaint();const f=document.getElementById('mo-flow');if(f)rmMount(f,1);m6Brd();m6Spy();moToRun();}
 
-/* ---------- 類股：漲跌、成交、法人三種看法（圖在 34f；熱力圖在總覽，這裡不重複） ---------- */
-const M6_STAB=[['pct','漲跌'],['amt','成交'],['inst','法人']],M6_IFS='/api/market/inst-flow-sectors?days=5';
+/* ---------- 類股：當天漲跌、多日漲跌、成交、法人四種看法（圖在 34f；熱力圖在總覽，這裡不重複） ---------- */
+const M6_STAB=[['pct','當天'],['5','5 日'],['20','20 日'],['60','60 日'],['amt','成交'],['inst','法人']],M6_IFS='/api/market/inst-flow-sectors?days=5';
 function m6SecCard(){return `<section class="o-card o-c12" id="mo-sector" aria-label="類股強弱"><div class="o-ch"><div><h2>類股強弱</h2><span class="o-mt" id="m6-sec-mt"></span></div><div class="ov-seg" id="m6-sec-tab" role="group" aria-label="類股看法">${M6_STAB.map(([k,n])=>`<button type="button" data-k="${k}" aria-pressed="${k===(_x6.sect||'pct')}" onclick="m6SecTab('${k}')">${n}</button>`).join('')}</div></div><div class="o-cb" id="m6-sec-b"></div></section>`;}
 function m6SecTab(k){_x6.sect=k;document.querySelectorAll('#m6-sec-tab button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.k===k)));m6SecPaint();}
 function m6SecPick(n){_x6.secSel=_x6.secSel===n?'':n;m6SecPaint();const e=document.getElementById('m6-secd');if(e&&_x6.secSel)e.scrollIntoView({block:'nearest'});
@@ -62,6 +62,7 @@ function m6SecPaint(){const el=document.getElementById('m6-sec-b'),mt=document.g
   const {hist}=_x6.m,t=_x6.sect||'pct';
   if(t==='inst'){const f=_x6.ifs;if(f===undefined){m6IfsLoad();if(mt)mt.textContent='';el.innerHTML='<div class="skel-wrap" role="status" aria-label="讀取中"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div>';return;}
     if(mt)mt.innerHTML=e6IfsMeta(f,hist);el.innerHTML=`<div class="m6-ifs">${e6IfsHtml(f)}</div>${f&&(f.dates||[]).length?'':'<button type="button" class="btn" style="margin-top:10px;min-height:44px" onclick="_x6.ifs=undefined;m6SecPaint()">重新讀取</button>'}`;return;}
+  if(+t){mpSpan(el,mt,t);return;}
   const X=mpSecs();
   if(mt)mt.textContent=X.date?`${mpDay(X.date,X.live,X.time)}，${X.scope}。${X.items.length?X.basis:'漲跌尚未取得'}`:'';
   const rd=(_x6.m.rk||{}).dates_mismatch&&!X.items.length;

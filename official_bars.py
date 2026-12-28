@@ -529,7 +529,11 @@ def backfill_step() -> Dict:
     status, why = "ok", None
     try:
         if market == "TSE":
-            rows = parse_mi_index(_fetch(MI_INDEX.format(d=day.replace("-", ""))), day)
+            raw = _fetch(MI_INDEX.format(d=day.replace("-", "")))
+            rows = parse_mi_index(raw, day)
+            import sector_index
+            sector_index.record_report(raw, day)       # 同一份回應裡的類股指數順手存（只供顯示；失敗不影響日線）
+            del raw
         else:
             rows = parse_tpex_day(_fetch(TPEX_DAY.format(d=day.replace("-", "/"))), day)
         got = save(market, day, rows, "twse_mi_index" if market == "TSE" else "tpex_otc_day", only_missing=True)

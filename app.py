@@ -542,7 +542,7 @@ def setup_scheduler():
                       id="prune_ohlcv_hourly", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
     scheduler.add_job(job_gap_repair, CronTrigger(hour="4,23", minute="2-35/3", second=25, timezone=TZ_TAIPEI),
                       id="gap_repair", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=120)
-    scheduler.add_job(job_price_ranks, CronTrigger(hour="5,14,17,20", minute=52, second=40, timezone=TZ_TAIPEI),
+    scheduler.add_job(job_price_ranks, CronTrigger(hour="5,14,17,20,23", minute=52, second=40, timezone=TZ_TAIPEI),
                       id="price_ranks", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
     scheduler.add_job(job_revenue_backfill, CronTrigger(hour=4, minute=37, second=15, timezone=TZ_TAIPEI),
                       id="revenue_backfill", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)

@@ -44,6 +44,17 @@ function mpSecHtml(X,mode){
     ${all?'':`<button type="button" class="mp-all" onclick="_x6.secAll=true;m6SecPaint()">全部 ${P.length} 類</button>`}
     <p class="mp-no">${mode==='amt'?'':`橫線兩端是這一類漲最多與跌最多的股票，圓點是這一類的漲跌${b!=null?`，直虛線是加權指數 ${v5SP(b,2)}`:''}。`}點一類看領漲、領跌的股票。${no?`${no} 類沒有${mode==='amt'?'成交':'漲跌'}資料，未列入。`:''}${P.some(x=>x.miss&&x.amt!=null)?`${v5E(P.filter(x=>x.miss&&x.amt!=null).map(x=>`${x.n}缺 ${x.miss} 檔`).join('、'))}的成交金額，合計只含有資料的。`:''}</p>`;
 }
+/* 多日強弱（12/28）：官方類股指數和 N 個交易日前比；線段從加權指數拉到這一類，長度就是差多少 */
+function mpSpan(el,mt,t){
+  const o=((_x6.m||{}).rk||{}).official_index,s=((o||{}).spans||{})[t],L=s?(o.items||[]).map(x=>({n:/^觀光/.test(x.label)?'觀光餐旅':/^電腦及/.test(x.label)?'電腦週邊':secS(x.label||x.name),p:v5Num(s.items[x.name]),d:v5Num(x.change_pct)})).filter(x=>x.p!=null).sort((a,b)=>b.p-a.p):[];
+  if(!L.length){if(mt)mt.textContent='';el.innerHTML=v5Empty(`還算不出 ${t} 日漲跌`,`要有第 ${t} 個交易日前的官方類股指數。每天晚上會自動往前補抓，存到那一天就會出現。`);return;}
+  const b=v5Num(s.taiex),w=L.filter(x=>x.p>b).length,mx=Math.max(1,Math.abs(b),...L.map(x=>Math.abs(x.p))),R=[5,10,15,20,30,40,50,75,100].find(v=>v>=mx)||Math.ceil(mx/50)*50,at=v=>(50+v/R*50).toFixed(2)+'%';
+  if(mt)mt.textContent=`${ovSd(s.from)} 至 ${ovWd(o.date)}收盤，證交所類股指數（不含股息）`;
+  const row=x=>`<div class="mp-r sp" role="listitem"><span class="n">${v5E(x.n)}</span><span class="mp-p" aria-hidden="true"><i class="w" style="left:${at(b)}"></i><i class="r" style="left:${at(Math.min(b,x.p))};right:calc(100% - ${at(Math.max(b,x.p))})"></i><i class="d ${v5C(x.p)}" style="left:${at(x.p)}"></i></span><b class="${v5C(x.p)}">${v5SP(x.p,2)}</b><span class="m ${v5C(x.p-b)}">${v5S(x.p-b,2)}</span><span class="h ${v5C(x.d)}">${v5SP(x.d,2)}</span></div>`;
+  const hd=`<div class="mp-r hd sp" aria-hidden="true"><span class="n">類股</span><span class="mp-p"><u>−${R}%</u><u>0</u><u>+${R}%</u></span><span>${t} 日漲跌</span><span class="m">比加權</span><span class="h">當天</span></div>`;
+  const two=innerWidth>1100&&!sb9Mobile(),h2=Math.ceil(L.length/2),col=A=>`<div role="list">${hd}${A.map(row).join('')}</div>`;
+  el.innerHTML=`<p class="mp-sp">加權指數 ${t} 個交易日 <b class="${v5C(b)}">${v5SP(b,2)}</b>，${L.length} 類裡有 <b>${w}</b> 類比加權強。</p><div class="mp-sec">${two?col(L.slice(0,h2))+col(L.slice(h2)):col(L)}</div><p class="mp-no">直虛線是加權指數，圓點是這一類，中間的線就是差距。「比加權」的單位是百分點。</p>`;
+}
 const mpSecOpen=(X,x)=>m6SecInfo({sectors:[{...x.s,sector:x.k,n:x.s.n??null,avg_change_pct:x.p,share:x.sh}],heat:x.h?[x.h]:[]});
 
 /* ---------- 上市成交金額：近 30 個交易日的柱子，顏色跟當天加權指數漲跌 ---------- */

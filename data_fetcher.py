@@ -3003,6 +3003,8 @@ def fetch_margin_change() -> Dict:
                     continue
                 parsed = _parse_margin_balance_response(data)
                 if parsed:
+                    import chip_ranks
+                    chip_ranks.record_margin_report(data)      # 12/28 同一份報表裡的個股融資順手存（只供排行顯示，失敗不影響這裡）
                     break
                 _tables = data.get("tables") or []
                 logger.warning(f"margin_change: {ds} 解析不到資料，tables數={len(_tables)}，"

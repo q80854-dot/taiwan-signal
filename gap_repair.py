@@ -17,13 +17,14 @@ from typing import Dict, List, Optional, Set, Tuple
 logger = logging.getLogger(__name__)
 
 META = "gap_repair"
-GOAL = {"breadth": 60, "margin": 60, "inst_amt": 60, "tx": 60, "valuation": 250}     # 各補最近幾個交易日
-NAMES = {"breadth": "上市漲跌家數", "margin": "上市融資餘額", "inst_amt": "三大法人買賣金額", "tx": "期貨三大法人未平倉", "valuation": "上市估值"}
+GOAL = {"breadth": 60, "margin": 60, "inst_amt": 60, "tx": 60, "sector": 61, "valuation": 250}     # 各補最近幾個交易日
+NAMES = {"breadth": "上市漲跌家數", "margin": "上市融資餘額", "inst_amt": "三大法人買賣金額", "tx": "期貨三大法人未平倉", "sector": "上市類股指數", "valuation": "上市估值"}
 NIGHT_MAX = 24
 FAIL_STOP = 3
 SKIP_AFTER = 3
 KEEP_DAYS = 400
 MARGIN = "https://www.twse.com.tw/exchangeReport/MI_MARGN?response=json&date={d}&selectType=ALL"
+SECTOR = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={d}&type=IND&response=json"
 INST_AMT = "https://www.twse.com.tw/fund/BFI82U?response=json&type=day&dayDate={d}"
 _PROBE = ("2330", "2317", "2412")            # 估值整個市場一次存：這幾檔有那一天＝那一天存過
 _ready_for = None
@@ -70,11 +71,13 @@ def _have(since: str) -> Dict[str, Set[str]]:
     st, m = store.read_metas(["margin_balance_history", "taifex_hist"])
     if st == "error":
         raise RuntimeError("meta")
+    import sector_index
+    sec = sector_index.stored_days()
     with store._conn() as c:
         val = c.execute(f"SELECT DISTINCT trade_date FROM valuation_daily WHERE code IN ({','.join('?' * len(_PROBE))}) AND trade_date>=?",
                         (*_PROBE, since)).fetchall()
         mg = c.execute("SELECT DISTINCT bar_date FROM margin_chg_daily_history WHERE bar_date>=? AND balance>0", (since,)).fetchall()
-    return {"breadth": set(mh.breadth_history("TSE", since)),
+    return {"sector": sec, "breadth": set(mh.breadth_history("TSE", since)),
             "margin": {str(r["bar_date"])[:10] for r in mg} | {h.get("date") for h in m.get("margin_balance_history") or [] if h.get("src") == "twse_official"} | set(filled("margin", since)),
             "inst_amt": set(filled("inst_amt", since)),
             "tx": {d for d, h in (m.get("taifex_hist") or {}).items()
@@ -105,10 +108,20 @@ def _twse(url: str, day: str) -> Dict:
 def _margin(day: str) -> None:
     import data_fetcher as df
     import official_bars as ob
-    p = df._parse_margin_balance_response(_twse(MARGIN.format(d=day.replace("-", "")), day))
+    j = _twse(MARGIN.format(d=day.replace("-", "")), day)
+    import chip_ranks
+    chip_ranks.record_margin_report(j)             # 同一份報表裡的個股融資順手存
+    p = df._parse_margin_balance_response(j)
     if not p or not p[1] or p[1] <= 0:
         raise ob.FormatChanged("找不到融資金額")
     _put("margin", day, {"balance": p[1]}, "twse_mi_margn")
+
+
+def _sector(day: str) -> None:
+    import official_bars as ob
+    import sector_index
+    if not sector_index.record_report(_twse(SECTOR.format(d=day.replace("-", "")), day), day):
+        raise ob.FormatChanged("沒有可用的類股指數")
 
 
 def _inst_amt(day: str) -> None:
@@ -169,7 +182,7 @@ def breadth_from_bars(day: str) -> Optional[Dict]:
     return {**out, "phase": "close"}
 
 
-FETCH = {"margin": _margin, "inst_amt": _inst_amt, "tx": _tx, "valuation": _valuation}
+FETCH = {"margin": _margin, "inst_amt": _inst_amt, "tx": _tx, "sector": _sector, "valuation": _valuation}
 
 
 # ───────── 每次補一筆 ─────────
@@ -249,5 +262,8 @@ def prune() -> int:
     import market_history as mh
     from state_store import store
     cut = (mh._now() - timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%d")
+    import chip_ranks
+    near = (mh._now() - timedelta(days=90)).strftime("%Y-%m-%d")      # 個股融資一天一列全市場，體積大，只留 90 天
     with store._conn() as c:
-        return int(c.execute("DELETE FROM display_fill WHERE trade_date<?", (cut,)).rowcount or 0)
+        n = int(c.execute("DELETE FROM display_fill WHERE trade_date<?", (cut,)).rowcount or 0)
+        return n + int(c.execute("DELETE FROM display_fill WHERE kind IN (?,?) AND trade_date<?", (*chip_ranks.MARGIN_KIND.values(), near)).rowcount or 0)
