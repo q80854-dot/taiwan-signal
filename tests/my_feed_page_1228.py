@@ -51,6 +51,8 @@ const { chromium } = require('playwright');
   const [base, file, sizes] = process.argv.slice(2), M = JSON.parse(require('fs').readFileSync(file, 'utf8')), b = await chromium.launch(), out = { scan: {}, text: {} }, errs = [];
   __SCAN__
   const user = n => ({ login_enabled: true, user: { name: n, email: n + '@example.invalid', owner: false, picture: null } });
+  /* 等設定內容真的出現，不用固定秒數（CI 機器慢時會還沒載完） */
+  const setReady = p => p.waitForFunction(() => /交易日/.test((document.getElementById('mf-set') || {}).innerText || ''));
   const open = async (w, h, o = {}) => { const ctx = await b.newContext({ viewport: { width: w, height: h }, hasTouch: w < 1200, isMobile: w < 768, reducedMotion: 'reduce' }), p = await ctx.newPage(); p.on('pageerror', e => errs.push(String(e.stack).slice(0, 300)));
     p.S = { feed: 'A', who: 'A', wait: 0, push: 0, posts: [], calls: [], me: 1, ...o };
     await p.clock.install({ time: new Date('2026-12-28T06:20:00Z') });
@@ -72,7 +74,7 @@ const { chromium } = require('playwright');
   for (const [w, h] of JSON.parse(sizes)) { const p = await open(w, h);
     for (const t of ['today', 'upcoming', 'read', 'mkt']) { await p.evaluate(t => { mfTab(t); if (t === 'today') mfLines('a3'); }, t); await p.waitForTimeout(60); out.scan[w + ' ' + t] = await p.evaluate(scan); }
     const box = await p.evaluate(() => { document.getElementById('nv-bell').click(); const m = document.getElementById('mnotif-menu'), r = m.getBoundingClientRect(); return [r.left >= 0, r.right <= innerWidth, r.bottom <= innerHeight, m.scrollWidth <= m.clientWidth]; }); out.scan[w + ' menu'] = { box };
-    await p.evaluate(() => { nvMenusOff(); go('settings'); }); await p.waitForTimeout(250); out.scan[w + ' settings'] = await p.evaluate(scan);
+    await p.evaluate(() => { nvMenusOff(); go('settings'); }); await setReady(p); out.scan[w + ' settings'] = await p.evaluate(scan);
     if (w < 1200) { await p.evaluate(() => go('events')); await p.evaluate(() => mfTab('today')); await p.waitForTimeout(60); out.touch = (out.touch || []).concat(await p.evaluate(() => [...document.querySelectorAll('.mf-tabs button,.mf-ha .btn,.mf-a :is(a,button),.mf-tl select')].filter(e => e.checkVisibility() && e.getBoundingClientRect().height < 43.5).map(e => innerWidth + ' ' + e.innerText))); }
     await p.context().close(); }
   { const p = await open(1440, 900); out.nums = await nums(p); out.text.today = await T(p, 'mf-root'); out.text.say = await T(p, 'phd-d');
@@ -84,10 +86,10 @@ const { chromium } = require('playwright');
     await p.evaluate(() => nvMenusOff()); await p.click('#mf-root [data-f=ra1]'); await p.waitForTimeout(200); out.after = await nums(p); out.posts = p.S.posts;
     await p.evaluate(() => mfTab('mkt')); out.text.mkt = await T(p, 'mf-root');
     const feeds = () => p.S.calls.filter(c => c === 'GET /api/my/feed').length, n0 = feeds(); await p.clock.runFor(121000); await p.waitForTimeout(100); out.poll = [feeds() - n0, p.S.calls.filter(c => c === 'GET /api/my/notifications').length];
-    await p.evaluate(() => go('settings')); await p.waitForTimeout(250); out.text.set = await T(p, 'mf-set'); await p.click('#mf-set .mf-sw'); await p.waitForTimeout(150); out.saved = [p.S.posts.at(-1), await T(p, 'mf-sm')];
+    await p.evaluate(() => go('settings')); await setReady(p); out.text.set = await T(p, 'mf-set'); await p.click('#mf-set .mf-sw'); await p.waitForFunction(() => (document.getElementById('mf-sm') || {}).innerText?.startsWith('已儲存')); out.saved = [p.S.posts.at(-1), await T(p, 'mf-sm')];
     out.nopush = await p.evaluate(() => /mfPush(On|Off|Test)/.test(document.body.innerHTML)) || p.S.calls.some(c => /POST \/api\/my\/push/.test(c));
     await p.context().close(); }
-  { const p = await open(1440, 900, { push: 1 }); await p.evaluate(() => go('settings')); await p.waitForTimeout(300); out.text.push = await T(p, 'mf-set'); await p.context().close(); }
+  { const p = await open(1440, 900, { push: 1 }); await p.evaluate(() => go('settings')); await setReady(p); out.text.push = await T(p, 'mf-set'); await p.context().close(); }
   for (const f of ['empty', 'gap', 'none', 'fail']) { const p = await open(1440, 900, { feed: f }); out.text[f] = await T(p, 'phd-d') + '｜' + await T(p, 'mf-root'); await p.context().close(); }
   { const p = await open(1440, 900, { solo: 1 }); out.solo = [await p.evaluate(() => [document.getElementById('mf-root').hidden, document.getElementById('ev9').hidden, document.getElementById('mnotif-h').hidden]), p.S.calls.filter(c => c.includes('/api/my/feed'))]; await p.context().close(); }
   /* 換帳號：甲的畫面與還在路上的請求，都不能留給乙 */
