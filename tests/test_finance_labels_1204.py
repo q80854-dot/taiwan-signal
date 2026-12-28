@@ -55,7 +55,7 @@ def test_inst_rank_returns_price_date(monkeypatch):
         r = A.api_market_inst_rank()
     d = r.get_json()
     assert d["date"] == "20261203" and d["px_date"] == "2026-12-04"
-    assert "function irPxNote(d)" in HTML and "${irPxNote(ir)}" in HTML
+    assert "function irPxNote(d)" in HTML and "irPxNote(mk==='OTC'?{date:d8(O.date),px_date:D.px_date}:ir)" in HTML
 
 
 def test_radar_discloses_exclusions_and_mixed_periods():
@@ -77,7 +77,7 @@ def test_sector_average_and_inst_scope_labelled():
     # 12/28：類股只在市場總覽顯示，漲跌的算法依當次來源照實寫
     for w in ("official_index:'漲跌是證交所類股指數'", "cap_weighted:'漲跌以官方收盤、市值加權估算'", "avg:'漲跌是成分股平均'"):
         assert w in HTML, w
-    assert "上市 · 近 ${dd.length||0} 個交易日 · 張（全部證券加總，含 ETF）" in HTML
+    assert "近 ${dd.length} 個交易日 · 張（全部證券加總，含 ETF）" in HTML
     # 個股研究的法人卡是本檔 T86 逐檔資料（不是全市場加總），2026-12-06 改正標示
     assert "單位：張 · 資料到 ${v5Md(IV.latest)}" in HTML
     assert "上市 · 近 ${days.length} 日 · 張（全部證券加總，含 ETF）" not in HTML

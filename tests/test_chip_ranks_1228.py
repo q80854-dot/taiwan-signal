@@ -189,7 +189,7 @@ def test_only_display_code_touches_chip_ranks():
                     seen[os.path.relpath(os.path.join(base, f), ROOT)] = set(re.findall(r"\bchip_ranks\.(?!py\b)(\w+)", s))
     seen.pop("chip_ranks.py")
     assert seen == {"scheduled_jobs.py": {"collect", "refresh"}, "gap_repair.py": {"record_margin_report", "MARGIN_KIND"}, "data_fetcher.py": {"record_margin_report"},
-                    os.path.join("routes", "market.py"): {"KINDS", "ranking"}}
+                    os.path.join("routes", "market.py"): {"KINDS", "ranking"}, "members.py": {"margin_latest"}}          # 12/29 自選股「籌碼」欄，只供顯示
 
 
 def test_old_per_stock_margin_is_pruned(w):

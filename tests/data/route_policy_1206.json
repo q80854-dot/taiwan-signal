@@ -118,6 +118,8 @@
  "GET /api/my/records": "member",
  "GET /api/my/watchlist": "member",
  "GET /api/my/watchlist/news": "member",
+ "GET /api/news/detail": "member",
+ "GET /api/news/market": "member",
  "GET /api/news/watch": "member",
  "GET /api/paper": "owner",
  "GET /api/performance": "owner",

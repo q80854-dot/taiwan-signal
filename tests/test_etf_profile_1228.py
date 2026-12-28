@@ -101,3 +101,28 @@ def test_drivers_use_the_previous_us_day_and_leave_gaps():
     gap = ep.drivers(ax, etf, [r for r in rate if r[0] != ax[5]], [])
     assert {x[0]: x[2] for x in gap["series"]}[ax[5]] is None                      # 當天沒公布：圖上斷開，不把前一天的數字帶過來
     assert ep.drivers(ax, [None] * 10, [], []) is None
+
+
+def test_same_index_peers(monkeypatch):
+    """12/29：只湊官方指數名稱、類型、倍數都相同的；規模＝單位數×官方淨值，外幣計價不換算；沒有名稱或只有自己就不列。資料虛構。"""
+    import etf_info
+    import etf_official
+    import stock_universe
+    tw, lev = "國內成分證券指數股票型基金", "槓桿/反向指數股票型基金"
+    funds = {"0091": _f(tw, "測試臺灣 指數"), "0092": _f(tw, "測試台灣指數"), "0093": _f(tw, "測試臺灣指數報酬"), "0094L": _f(lev, "測試臺灣指數"),
+             "0095": _f(tw, "測試臺灣指數"), "0096K": _f(tw, "測試臺灣指數"), "0097": _f("主動式", "")}
+    monkeypatch.setattr(etf_info, "peek", lambda: {"date": "2026-12-28", "funds": funds})
+    monkeypatch.setitem(stock_universe._master, "map", {f"{c}.TW": {"name": n} for c, n in (("0091", "測試一"), ("0092", "測試二"), ("0093", "測試三"), ("0094L", "測試正2"), ("0096K", "測試一美元"))})
+    nav = {"0091": 20.0, "0092": 50.0, "0096K": 1.5}
+
+    def attach(items):
+        for r in items:
+            r.update(nav=nav.get(r["code"]), nav_ccy="USD" if r["code"].endswith("K") else "TWD", nav_date="2026-12-28", fee_12m_pct=.4, premium_pct=None)
+        return items
+    monkeypatch.setattr(etf_official, "attach", attach)
+    L = ep.profile("0091", "測試一", "TSE")["same_index"]
+    assert [(r["code"], r["size"]) for r in L] == [("0092", 5000), ("0091", 2000), ("0096K", None)]        # 0095 不在掛牌總表：不列
+    assert "units" not in L[0] and L[0]["fee_12m_pct"] == .4
+    assert ep.profile("0093", "測試三", "TSE")["same_index"] == [] and ep.profile("0097", "主動", "TSE")["same_index"] == []
+    monkeypatch.setitem(stock_universe._master, "map", None)
+    assert ep.profile("0091", "測試一", "TSE")["same_index"] == []                                             # 名稱還沒讀到：不列一串代號

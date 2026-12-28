@@ -56,10 +56,13 @@ function macSpark(k,e){const ty=macC(k)[2],a0=((e&&e.spark)||[]).filter(p=>p[1]!
   const X=p=>((macT(p)-t0)/((t1-t0)||1)*W).toFixed(2),Y=n=>(2+(1-(n-lo)/rg)*(H-4)).toFixed(2);
   const d=a.map((p,i)=>i?(ty==='step'?`H${X(p[0])} V${Y(p[1])}`:p[1]==null?'':`L${X(p[0])} ${Y(p[1])}`):`M${X(p[0])} ${Y(p[1])}`).join(' ')+(ty==='step'?` H${W}`:'');
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${ty==='line'?`<path d="M0 ${Y(2)} H${W}" class="mac-ref"/>`:''}<path d="${d}" class="mac-ln"/></svg>`;}
+/* 小圖的起訖期別：畫幾期就標幾期（長條與燈號只畫最後幾期），不讓人猜橫軸有多長 */
+function macAxis(k,e){const ty=macC(k)[2],a0=((e&&e.spark)||[]).filter(p=>p[1]!=null),a=ty==='step'?a0:macFill(a0);if(a.length<2)return '';
+  const b=ty==='sig'?a.slice(-12):ty==='bar0'||ty==='bar'?a.slice(-24):a,z=ty==='step'&&e.period&&macT(e.period)>macT(b[b.length-1][0])?e.period:b[b.length-1][0];return `<span class="mac-x"><span>${v5E(macP(b[0][0]))}</span><span>${v5E(macP(z))}</span></span>`;}
 function macCard(k){const e=((_mac.d||{}).series||{})[k]||null,c=macC(k),big=macBig(k,e),lt=k==='tw_signal'&&e&&e.light&&e.value!=null?e.light:'',nx=macNext(k),per=macPer(k,e),chg=e?macChg(k,e):'';
   return `<button type="button" class="mac-c" data-k="${k}" onclick="macOpen('${k}')" aria-haspopup="dialog" aria-label="${v5E(`${c[1]} ${big}${e&&e.value!=null&&e.unit==='億美元'?' 億美元':''}${lt?' 分，'+lt+'燈':''}，${per}${chg?'，'+chg:''}${nx?'，'+nx:''}。看走勢`)}">
     <span class="mac-n">${c[1]}</span><span class="mac-v"><b>${big}</b>${e&&e.value!=null&&e.unit==='億美元'?'<small>億美元</small>':''}${lt?`<em style="--lt:${MAC_LT[lt]}">${lt}燈</em>`:''}</span><span class="mac-g">${chg||(e&&e.pending?`上次 ${macN(e,e.last_known)}%`:'—')}</span>
-    <span class="mac-sp">${macSpark(k,e)}</span><span class="mac-f"><span>${e&&e.period?per:''}${e&&e.stale?' · 沿用':''}</span>${nx?`<span>${nx}</span>`:''}</span></button>`;}
+    <span class="mac-sp">${macSpark(k,e)}</span>${macAxis(k,e)}<span class="mac-f"><span>${e&&e.period?per:''}${e&&e.stale?' · 沿用':''}</span>${nx?`<span>${nx}</span>`:''}</span></button>`;}
 function macCards(){const d=_mac.d,ld=d===void 0,bad=!ld&&(!d||!d.series),old=!ld&&!bad&&MAC_C.some(c=>(d.series[c[0]]||{}).stale);
   const src=((d||{}).attribution||[]).map(a=>`<p>${v5E(a.t)} <a href="${escH(safeU(a.u))}" target="_blank" rel="noopener noreferrer">${v5E(a.l)}</a></p>`).join('');
   /* 沒有取得的不排一整排「—」，合成一行講清楚 */

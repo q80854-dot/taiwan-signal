@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402
 from flask import jsonify, request
 
-__all__ = ['api_fundamentals', 'api_fundamentals_radar', 'api_news_watch', 'api_material_news', 'api_report', 'api_report_rebuild', 'api_stock_report', 'api_finmind_stock', 'api_finmind_market', 'api_finmind_status', 'api_instrument', 'api_timeline']
+__all__ = ['api_fundamentals', 'api_fundamentals_radar', 'api_news_watch', 'api_news_market', 'api_news_detail', 'api_material_news', 'api_report', 'api_report_rebuild', 'api_stock_report', 'api_finmind_stock', 'api_finmind_market', 'api_finmind_status', 'api_instrument', 'api_timeline']
 
 
 @_core.app.route("/api/fundamentals/<code>")
@@ -116,6 +116,35 @@ def api_news_watch():
         return jsonify({"codes": sorted(codes), "news": rows[:40], "source_ok": bool(source_ok)})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/news/market")
+def api_news_market():
+    """全市場公告（上市＋上櫃，本站每天存下的官方重大訊息）：日期範圍、分類、搜尋、一次一頁。只讀資料庫，不向外抓。"""
+    import material_news
+    a = request.args
+    try:
+        out = material_news.listing(a.get("days", 7, type=int) or 7, a.get("cat", ""), a.get("q", ""), a.get("cur", ""))
+        if not a.get("cur"):
+            st = material_news.status()
+            lp = st.get("last_poll") or {}
+            out.update(at=lp.get("at"), ok=lp.get("ok") or {}, since=st.get("archive_since"))
+        return jsonify(out)
+    except Exception as e:
+        _core.logger.warning(f"news-market: {type(e).__name__}: {str(e)[:120]}")
+        return jsonify({"error": "公告暫時讀不到", "load_failed": True}), 503
+
+
+@_core.app.route("/api/news/detail")
+def api_news_detail():
+    """一則公告的官方原文。"""
+    import material_news
+    try:
+        r = material_news.detail_of(request.args.get("id", ""))
+    except Exception as e:
+        _core.logger.warning(f"news-detail: {type(e).__name__}: {str(e)[:120]}")
+        return jsonify({"error": "公告內文暫時讀不到", "load_failed": True}), 503
+    return jsonify(r) if r else (jsonify({"error": "找不到這則公告"}), 404)
 
 
 @_core.app.route("/api/material_news")
@@ -1001,7 +1030,7 @@ def _instrument_build(ticker: str) -> dict:
                 "monthly_revenue_source": (out.get("monthly_revenue") or {}).get("source", "twse_openapi／tpex_openapi（月營收）"),
                 "note": "估值與營收資料可能落後（非即時），實際期間以回傳的 period 欄位為準",
             },
-            "material_news": {"source": "TWSE OpenAPI t187ap04_L（重大訊息公告，僅涵蓋上市、非全歷史；上櫃無對應公開資料源）"},
+            "material_news": {"source": "TWSE OpenAPI t187ap04_L、櫃買中心 mopsfin_t187ap04_O（重大訊息公告，本站逐日累積，非全歷史）"},
         }
     except Exception as e:
         out["data_sources_error"] = str(e)

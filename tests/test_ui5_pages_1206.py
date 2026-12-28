@@ -357,7 +357,7 @@ const { chromium } = require('playwright');
     _x6.k6.ir.source_kind = 'twse_t86'; k6Draw(); o.k6tw = document.getElementById('k6-src').textContent;
     _x6.k6.ir.source_kind = null; k6Draw(); o.k6unk = document.getElementById('k6-src').textContent;
     _x6.k6.ir.source_kind = 'db'; _x6.k6.ir.stale = true; k6Draw(); o.k6db = document.getElementById('k6-src').textContent; _x6.k6.ir.stale = false;
-    // UI5 第 3 輪：自營商空榜——缺明細的股票在篩選範圍內才說「缺漏」；選上櫃時先說「只有上市資料」
+    // UI5 第 3 輪：自營商空榜——缺明細的股票在篩選範圍內才說「缺漏」；選上櫃時先說上櫃那一份的狀況（12/29 起上櫃有自己的名單）
     const _ir0 = _x6.k6.ir;
     _x6.k6.ir = { date: '20261204', source_kind: 'twse_t86', dealer_buy: [], dealer_sell: [], dealer_missing: true, dealer_missing_codes: { '2454': '半導體業' } };
     _x6.k = 'ds'; _x6.kmk = 'ALL'; _x6.ksec = ''; _x6.kmine = false; k6Draw(); o.dmAll = document.getElementById('k6-body').textContent;
@@ -469,7 +469,7 @@ def test_pages_behaviour_in_browser(server):
     assert "自營商排行暫時沒有資料" not in o["dmMineOut"] and "自營商排行暫時沒有資料" in o["dmMineIn"]
     assert "台泥" in o["dmPartial"] and "名單可能不完整" in o["dmPartial"], o["dmPartial"][:300]
     assert "台泥" in o["dmPartialOut"] and "名單可能不完整" not in o["dmPartialOut"]               # 缺明細的股票不在篩選範圍內
-    assert "只有上市資料" in o["dmOtc"] and "自營商排行暫時沒有資料" not in o["dmOtc"]      # 上櫃說明優先
+    assert "上櫃法人排行暫時沒有名單" in o["dmOtc"] and "自營商排行暫時沒有資料" not in o["dmOtc"]      # 上櫃說明優先
     assert "基本面資料讀取失敗" in o["f7"] and "<b>沒有符合條件的股票</b>" not in o["f7"]
     assert "0 檔" not in o["f7pr"] and "— 檔" in o["f7pr"]                         # 讀取失敗不顯示「0 檔」
     assert "淨值比" in o["f7ok"] and "5.20" in o["f7ok"] and "上市 12/04・上櫃 —" in o["f7ok"]
@@ -479,7 +479,7 @@ def test_pages_behaviour_in_browser(server):
     assert "報告讀取失敗" in o["r7prot"]                                           # 正式環境經保護層改寫後只剩 code
     assert "報告讀取失敗" not in o["r7login"] and "本機" not in o["r7login"]        # 不對會員透露部署細節
     assert "其他日期的清單這次讀不到" in o["r7dfail"]
-    assert "只有上市資料" in o["k6failOtc"] and "排行資料讀取失敗" not in o["k6failOtc"] and "部分資料這次讀取失敗" in o["k6failOtc"], o["k6failOtc"]
+    assert "排行資料讀取失敗" in o["k6failOtc"] and "資料暫時讀不到" in o["k6failOtc"] and "部分資料這次讀取失敗" in o["k6failOtc"], o["k6failOtc"]
     assert o["f7stT"] == 0 and o["f7stS"] == "TSE"
     assert o["f7pbOnly"] == "yield:TSE|value:TSE|garp:TSE|growth:", o["f7pbOnly"]
     assert o["f7vmT"] == 0                                                         # 估值缺漏的結果不在瀏覽器快取
@@ -636,7 +636,7 @@ def test_radar_value_rows_all_blank_count_as_missing_and_empty_reason(monkeypatc
 
 def test_round2_frontend_wiring():
     js = open(os.path.join(ROOT, "templates", "dashboard", "34-radar-market.js"), encoding="utf-8").read()
-    i_otc = js.index("instOnly&&_x6.kmk==='OTC'?v5Empty(")
+    i_otc = js.index("?v5Empty('上櫃法人排行暫時沒有名單'")
     i_dm = js.index("kd.dealer_missing&&x6DealerGapInView(kd)?v5Empty(")
     assert i_otc < i_dm                                                        # 上櫃說明優先於自營商缺漏說明
     assert "部分或全部股票沒有自營商明細" in js and "_x7.fvmk=" in js
@@ -842,6 +842,7 @@ def test_inst_rank_meta_cases_recompute_or_hit(monkeypatch):
         return [{"code": "2330", "name": "台積電", "close": 1000, "change_pct": 1.0, "quote_date": "2026-12-04"}]
     data = {"2330": {"name": "台積電", "foreign_net": 1, "trust_net": 1, "total_net": 3, "dealer_net": 1}}
     monkeypatch.setattr(stock_universe, "build_live_universe", uni)
+    monkeypatch.setattr(A, "_inst_otc_rank", lambda n=1: {"date": None, "have": 0, "insufficient": True})   # 上櫃另外算；這裡只數上市重算幾次
     c = A.app.test_client()
     for meta, expect_hit in (({"date": None, "stale": False, "source": "twse_t86"}, False),
                              ({"date": "2026-12-04", "stale": False, "source": None}, False),

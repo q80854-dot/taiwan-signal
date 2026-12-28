@@ -44,7 +44,7 @@ def test_empty_days_not_zero(monkeypatch):
 def test_overview_amount_label_has_date():
     p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html")
     s = open(p, encoding="utf-8").read()
-    assert "外資今日金額" not in s and "inf.foreign_amount.date" in s
+    assert "外資今日金額" not in s and "外資${fa.date?' '+v5E(x6Md(fa.date)):''} 金額" in s
 
 
 def test_overview_climate_does_not_treat_missing_total_as_selling():

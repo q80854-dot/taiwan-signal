@@ -35,7 +35,7 @@ def _mocks():
     con = {"code": "9001", "name": "測試股A", "sector": "半導體業", "weight": 12.5, "pct": 1.2, "points": 40.1, "check": "ok", "rank": 1}
     item = lambda i: {**stk[i], "market": "OTC" if i == 8 else "TSE", "price": 100 + 7.5 * i, "change": 1.5, "change_pct": round(4.5 - i, 2), "volume_lots": 85000 - i, "quote_date": day, "live": False,
                       "flags": ["處置"] if i == 3 else [], "flag_details": [{"label": "處置", "level": "fail", "period": "12/22～01/08", "reason": "測試"}] if i == 3 else [],
-                      "pe": 20.1, "yield_pct": 3.2, "pb": 2.1, "ma20_gap": 1.2, "pos52": 60, "lo52": 80, "hi52": 200, "vol_ratio": 1.1, "rsi14": 55, "inst_foreign": 1200, "inst_trust": -30, "inst_total": 1170, "inst_date": day}
+                      "pe": 20.1, "yield_pct": 3.2, "pb": 2.1, "ma20_gap": 1.2, "pos52": 60, "lo52": 80, "hi52": 200, "vol_ratio": 1.1, "rsi14": 55, "inst_foreign": 1200, "inst_trust": -30, "inst_total": 1170, "f_streak": 4, "t_streak": -1, "mg_bal": 15230, "mg_chg": -320, "mg_date": "2026-12-24", "inst_date": day}
     D60 = days[-60:]
     tx = dy["index"]["closes"][-60:]
     ser = {"ok": True, "date": day, "dates": D60, "taiex": tx, "taiex_pct": .4, "taiex_turnover_x": .77, "inst_dates": D60[-20:], "limits": [], "limits_note": None,
@@ -101,6 +101,9 @@ const { chromium } = require('playwright');
     for (const id of P) { await p.evaluate(id => go(id), id); await p.waitForTimeout(650); const k = w + ' ' + id; out.scan[k] = await p.evaluate(scan);
       if (w === 820) out.say[id] = await p.evaluate(() => document.getElementById('phd-d').innerText);
       out.rows[k] = await p.evaluate(() => { const H = document.getElementById('page-' + _curPage), T = [...H.querySelectorAll('.m6-nav,.k6-rt,.mp-who,.f7-pr,#e6-tabs,.mw-tabs,.mw-segs')].filter(e => e.checkVisibility()); return new Set(T.flatMap(e => [...e.children].filter(c => c.checkVisibility()).map(c => Math.round(c.getBoundingClientRect().top / 12)))).size; }); }
+    await p.evaluate(() => { go('watchlist'); return mwView('chips'); }); await p.waitForTimeout(350);   /* 12/29 自選股「籌碼」 */
+    (out.chips = out.chips || {})[w] = [await p.evaluate(scan), await p.evaluate(() => ({ th: [...document.querySelectorAll('.wt-t thead th')].map(e => e.innerText.trim()).filter(Boolean), r: document.querySelector('.wt-t tbody tr:not(.ix)').innerText.replace(/\s+/g, ' '), t: document.getElementById('watchlist-container').innerText.replace(/\s+/g, ' ') }))];
+    if (process.env.CHIP_SHOT) await p.screenshot({ path: process.env.CHIP_SHOT + 'chip' + w + '.png' }); await p.evaluate(() => { mwSortSel('mg_chg'); }); out.chips[w].push(await p.evaluate(scan), await p.evaluate(() => document.querySelector('.wt-t tbody tr:not(.ix)').innerText.replace(/\s+/g, ' '))); await p.evaluate(() => mwView('quote')); await p.waitForTimeout(200);
     if (w === 390 || w === 820) { await p.evaluate(() => go('radar')); await p.waitForTimeout(500);
       (out.rad = out.rad || {})[w] = await p.evaluate(() => { const T = document.querySelector('.rd-t'), H = () => [...document.querySelectorAll('.rd-t thead button')].map(e => e.dataset.k), a = H(), tr = [...T.querySelectorAll('tbody tr')], s = T.querySelector('tr.sel');
         const r = { cols: a, h: Math.max(...tr.map(e => e.offsetHeight)), foot: document.getElementById('f7-foot').innerText, cells: s ? [...new Set([...s.children].map(e => getComputedStyle(e).backgroundColor))] : [], frame: s ? getComputedStyle(s).backgroundColor : '' };
@@ -183,6 +186,19 @@ def test_member_pages_never_ask_for_world_or_intraday_data(mp):
     assert bad == []
     wl = [c for c in mp["calls"] if c.split("?")[0] == "/api/my/watchlist"]
     assert wl and any("series=1" in c for c in wl) and not any(c.startswith("/api/instruments") for c in mp["calls"])     # 走勢序列跟著清單請求一起回來
+
+
+def test_watchlist_chips_columns(mp):
+    """12/29：自選股「籌碼」有連續天數與融資增減；資料日和法人不同天時寫在附註；手機第二行跟著排序欄；四種寬度都不重疊、不出界。"""
+    for w, (s1, t, s2, r2) in mp["chips"].items():
+        for x in (s1, s2):
+            assert not x["bad"] and x["sw"] <= 0 and x["dw"] <= 0, (w, x)
+        assert "連續天數從那一天往前數" in t["t"] and "融資是 12/24 餘額與較前一交易日的增減" in t["t"], w
+        assert "−320" in r2, (w, r2)
+        if int(w) < 768:
+            assert "張，連買 4 日" in t["r"], (w, t["r"])
+        if int(w) >= 768:
+            assert "融資增減（張）" in "".join(t["th"]) and "連買 4 日" in t["r"] and "餘額 15,230" in t["r"] and "連賣" not in t["r"], (w, t)   # 1 天不寫「連」
 
 
 def test_watchlist_on_ipad_keeps_columns_and_row_height(mp):

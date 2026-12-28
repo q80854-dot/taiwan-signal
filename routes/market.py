@@ -349,7 +349,7 @@ def api_market_breadth_trend():
 
 @_core.app.route("/api/market/inst-rank")
 def api_market_inst_rank():
-    """三大法人買賣超排行（T86，僅上市）。資料量大，與主排行分開載入。
+    """三大法人買賣超排行（上市：T86；上櫃：櫃買中心存檔，放在 otc）。資料量大，與主排行分開載入。
     12/06 UI5：①加自營商、三大法人合計榜；②買超榜只列淨買（>0）、賣超榜只列淨賣（<0）；③端點自己的 60 秒快取
     （鍵是「這一份法人資料」本身，不吃查詢參數；只存成功結果；同時進來只算一次）；④資料日與來源取自這一份法人資料，
     備援來源照實標示；⑤法人資料讀不到回 503＋load_failed，不回空榜；錯誤訊息不回傳內部例外內容。"""
@@ -372,6 +372,7 @@ def api_market_inst_rank():
                 resp = {"load_failed": True}
             if resp.get("load_failed"):
                 return jsonify({"error": "法人排行暫時無法取得", "load_failed": True}), 503
+            resp["otc"] = _core._inst_otc_rank(nd)
             _core._INST_CUM_CACHE[key] = (_t.time() + 60, resp)
             return jsonify(resp)
     try:
@@ -403,6 +404,7 @@ def api_market_inst_rank():
         except Exception as e:
             _core.logger.warning(f"api_market_inst_rank: {e}")
             return jsonify({"error": "法人排行暫時無法取得", "load_failed": True}), 503
+        resp["otc"] = _core._inst_otc_rank()                    # 12/29：上櫃另附一份（自己的資料日），前端日期相同才合併排名
         if resp.pop("_meta_ok", False):            # 這一份資料帶著日期與來源才快取；缺日期（不應發生）只回這一次
             c.update(v=resp, t=_t.time(), k=flow, m=mk)  # 留著這一份的參照（以物件本身比對，不用 id）與標示
         else:
@@ -450,6 +452,13 @@ def api_market_inst_flow():
             resp = {"days": days, "headline": headline, "latest_date": days[0]["date"] if days else None,
                     "n_days": len(days), "foreign_amount": foreign_amt,
                     "source": "證交所 T86 全市場（上市）三大法人買賣超，依交易日加總（單位：張）。自營商含外資自營商（＝合計−外資−投信）"}
+            try:                                             # 12/29：上櫃另列（櫃買中心存檔），不和上市相加；讀不到標 failed
+                import market_history
+                od = market_history.otc_inst_flow(20)
+                resp["otc"] = {"days": od, "headline": {k: {"sum5": _core._inst_window_sum(od, 5, k)} for k in ("foreign", "trust")}}
+            except Exception as e:
+                _core.logger.warning(f"inst-flow otc: {type(e).__name__}")
+                resp["otc"] = {"failed": True}
             # 外資金額還在背景抓：只快取 30 秒（不讓留空的對照欄位沿用 5 分鐘）
             _c["v"] = resp; _c["t"] = _t.time() - (270 if _ft_pending else 0)
             return jsonify(resp)
@@ -530,7 +539,7 @@ def api_market_inst_flow_sectors():
 
 @_core.app.route("/api/market/inst-streak")
 def api_market_inst_streak():
-    """外資／投信連續買超、賣超排行（依累積的多日資料計算；僅上市、不含 ETF）。"""
+    """外資／投信連續買超、賣超排行（依累積的多日資料計算，不含 ETF；上櫃放在 otc）。"""
     import time as _t
     _c = _core._INST_STREAK_CACHE
     if _c["v"] is not None and _t.time() - _c["t"] < 120:

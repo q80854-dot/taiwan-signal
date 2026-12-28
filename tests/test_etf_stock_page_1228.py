@@ -51,3 +51,20 @@ def test_missing_values_say_why_and_source_is_always_shown():
 def test_route_adds_trading_day_axis():
     src = (P.parent.parent / "routes/research.py").read_text(encoding="utf-8")
     assert 'eo["nav_days"] = ui_data.flow_days(' in src
+
+
+def test_same_index_table():
+    js = (P / "35p-etf-official.js").read_text(encoding="utf-8")
+    L = [{"code": "0092", "name": "測試<二>", "size": 5.123e10, "fee_12m_pct": .25, "premium_pct": -.12, "nav_date": "2026-12-28"},
+         {"code": "0091", "name": "測試一", "size": 2.5e9, "fee_12m_pct": .43, "premium_pct": None, "nav_date": "2026-12-25"},
+         {"code": "0096K", "name": "測試一美元", "size": None, "fee_12m_pct": None, "premium_pct": None, "nav_date": None}]
+    run = lambda rows: subprocess.run(["node", "-e", STUB + "const jsA=v5E,v5SP=(v,n)=>(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(n)+'%';" + js
+                                       + f"\n_v5.d={{code:'0091.TW'}};console.log(etSame({{index:'測試指數',info_date:'2026-12-24',same_index:{json.dumps(rows)}}}));"],
+                                      capture_output=True, text=True, timeout=30)
+    r = run(L)
+    assert r.returncode == 0, r.stderr
+    h = r.stdout
+    assert "這檔規模排第 2" in h and "費用率最低" not in h                        # 有一檔沒有費用率：不說誰最低
+    assert "512 億" in h and "25.0 億" in h and "−0.12%" in h and "測試<二>" not in h
+    assert "淨值日 2026/12/25、2026/12/28" in h and h.count("<td>—</td>") == 4 and h.count('class="me"') == 1
+    assert "費用率最低的是 測試&#60;二&#62;，0.25%" in run(L[:2]).stdout and run(L[:1]).stdout.strip() == ""

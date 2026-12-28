@@ -43,7 +43,7 @@ function rsFlowC(){const fm=_v5.fm,IV=v5Inst(),n=_v5.cfN===60?60:20,D=rsFlowDays
   const hold=`<div class="o-stat">外資持股${H.d?`（${H.d}）`:''}<b>${v5FP(H.r,2)}${H.c!=null?` <small class="${v5C(H.c)}" title="近 5 日變化（百分點）">${v5S(H.c,2)}</small>`:''}</b></div>`;
   if(!z)return v5Card('o-c12','三大法人買賣超','',v5Empty('沒有法人資料','目前沒有這檔的三大法人買賣超資料（部分上櫃股票不在來源內，或今日尚未公布）。')+(H.r!=null?`<div class="o-inset rs-g4">${hold}</div>`:''));
   const mt=rsFlowMt(IV);
-  if(D.length<2)return v5Card('o-c12','三大法人買賣超',mt,`<div class="rs-col"><div class="o-inset rs-g4">${RS_IN.map(([k,nm])=>`<div class="o-stat">${nm}<b class="${v5C(z[k])}">${v5S(z[k])}</b></div>`).join('')}${hold}</div><div class="o-lbl">${(_v5.d.ticker||'').includes('.TWO')&&fm&&fm.public_only?'櫃買中心的公開資料只提供最新一日，沒有歷史，所以不畫圖。':'目前只有一個交易日的資料，兩日以上才畫圖。'}</div></div>`);
+  if(D.length<2)return v5Card('o-c12','三大法人買賣超',mt,`<div class="rs-col"><div class="o-inset rs-g4">${RS_IN.map(([k,nm])=>`<div class="o-stat">${nm}<b class="${v5C(z[k])}">${v5S(z[k])}</b></div>`).join('')}${hold}</div><div class="o-lbl">${(_v5.d.ticker||'').includes('.TWO')&&fm&&fm.public_only?'櫃買中心每次只公布最新一日，本站逐日存下來，存滿兩日就會畫圖。':'目前只有一個交易日的資料，兩日以上才畫圖。'}</div></div>`);
   const miss=v=>`<b style="font-size:12px;font-weight:400;color:var(--t3)">${v}</b>`,why=IV.days.length<20?`只有 ${IV.days.length} 日資料`:'資料不連續';
   const row=x=>`<tr><td class="o-mono">${v5Md(x.date)}</td>${['foreign','trust','dealer','total'].map(k=>`<td class="${v5C(x[k])}">${v5S(x[k])}</td>`).join('')}</tr>`;
   return v5Card('o-c12','三大法人買賣超',mt,`<div class="rs-col"><p class="rs-say">${rsFlowSay(IV)}</p>
@@ -74,11 +74,11 @@ const rsFin=()=>!!((_v5.d||{}).fundamental_profile||{}).financial||['bd','fh','b
 function rsRevC(mini){const R=rsRev(),S=rsYoySeries(mini?12:24),has=S.filter(x=>v5Num(x.yoy_pct)!=null).length>1,lk=mini?`<span class="o-lk" onclick="v5Set('tab','fin')">財報 →</span>`:'';
   if(!R)return mini?v5Card('o-c6','月營收','',`<div class="o-lbl">沒有月營收資料</div>`,lk):'';
   const y=+R.ym.slice(0,4),mo=+R.ym.slice(5),st=(n,v,c)=>`<div class="o-stat">${n}<b class="${c||''}">${v}</b></div>`,mx=Math.max(R.rev||0,R.ly||0),row=(l,v,c)=>`<div class="rs-hb"><span>${l}</span><div><i style="width:${(v/mx*100).toFixed(1)}%;background:${c}"></i></div><b>${v5Yi(v)}</b></div>`;
-  const top=`<div class="o-inset rs-g4">${st(`${mo} 月營收`,R.rev==null?'—':v5Yi(R.rev))}${st('年增',v5Yp(R.yoy,1),v5C(R.yoy))}${st('月增',v5Yp(R.mom,1),v5C(R.mom))}${st(`${mo===1?'1 月':'1～'+mo+' 月'}累計年增`,v5Yp(R.cyoy,1),v5C(R.cyoy))}</div>${R.neg?`<div class="o-lbl">${R.neg}</div>`:''}`;
+  const top=`<div class="o-inset rs-g4">${st(`${mo} 月營收`,R.rev==null?'—':v5Yi(R.rev))}${st('單月年增',v5Yp(R.yoy,1),v5C(R.yoy))}${st('單月月增',v5Yp(R.mom,1),v5C(R.mom))}${st(`${mo===1?'1 月':'1～'+mo+' 月'}累計年增`,v5Yp(R.cyoy,1),v5C(R.cyoy))}</div>${R.neg?`<div class="o-lbl">${R.neg}</div>`:''}`;
   const pair=!mini&&R.rev>0&&R.ly>0?`<div><div class="o-lbl" style="margin-bottom:8px">和去年同月比</div>${row(rsYm(`${y-1}-${R.ym.slice(5)}`),R.ly,'var(--chart-muted)')}${row(rsYm(R.ym),R.rev,'var(--acc)')}${R.cum!=null?`<div class="o-lbl" style="margin-top:10px">${y} 年累計 ${v5Yi(R.cum)}${R.cyoy==null?'':`，年增 ${v5SP(R.cyoy,1)}`}</div>`:''}</div>`:'';
   const v=S.map(x=>[v5Num(x.yoy_pct),x.period]).filter(x=>x[0]!=null),hi=v.length&&v.reduce((a,x)=>x[0]>a[0]?x:a),lo=v.length&&v.reduce((a,x)=>x[0]<a[0]?x:a);
   const ch=has?`<div><div class="o-lbl" style="margin-bottom:6px">月營收年增率，近 ${S.length} 個月</div>${rsYoyChart(S,140)}${mini?'':`<div class="o-lbl" style="margin-top:6px">最高 ${v5SP(hi[0],1)}（${rsYm(hi[1])}） · 最低 ${v5SP(lo[0],1)}（${rsYm(lo[1])}）</div>`}</div>`:`<div class="o-lbl">年增率歷史從本站開始累積，目前只有 ${v.length} 個月，兩個月以上才畫圖。</div>`;
-  const full=mini?'':rfRevTable(),tb=!mini&&!full&&has?`<details class="r-more"><summary>看每月明細（${v.length} 個月）</summary><div class="x-sc"><table class="r-t"><thead><tr><th>月份</th><th>年增</th><th>月增</th></tr></thead><tbody>${S.slice().reverse().filter(x=>v5Num(x.yoy_pct)!=null).map(x=>`<tr><td class="o-mono">${rsYm(x.period)}</td><td class="${v5C(x.yoy_pct)}">${v5SP(x.yoy_pct,1)}</td><td class="${v5C(x.mom_pct)}">${v5SP(x.mom_pct,1)}</td></tr>`).join('')}</tbody></table></div></details>`:'';
+  const full=mini?'':rfRevTable(),tb=!mini&&!full&&has?`<details class="r-more"><summary>看每月明細（${v.length} 個月）</summary><div class="x-sc"><table class="r-t"><thead><tr><th>月份</th><th>單月年增</th><th>單月月增</th></tr></thead><tbody>${S.slice().reverse().filter(x=>v5Num(x.yoy_pct)!=null).map(x=>`<tr><td class="o-mono">${rsYm(x.period)}</td><td class="${v5C(x.yoy_pct)}">${v5SP(x.yoy_pct,1)}</td><td class="${v5C(x.mom_pct)}">${v5SP(x.mom_pct,1)}</td></tr>`).join('')}</tbody></table></div></details>`:'';
   const fm=_v5.fm||{},rv=fm.revenue||{},nt=!mini&&rv.fallback==='official'&&!fm.public_only?'<div class="o-lbl">每月營收金額的歷史這次取不到，先顯示官方最新一個月；重新整理會重新載入。</div>':'';
   return v5Card(mini?'o-c6':'o-c12','月營收',`${rsYm(R.ym)} · 官方每月公布`,`<div class="rs-col">${top}${pair&&has?`<div class="rs-2">${pair}${ch}</div>`:pair+ch}${rsFin()?'<div class="o-lbl">金融業的營收含投資損益，波動大，評分不採計。</div>':''}${nt}${full?`<div class="rf-2">${full}${rfYearTable()}</div>`:tb}</div>`,lk);}
 /* 單季毛利率與營業利益率（官方逐期累積） */
@@ -91,11 +91,11 @@ function rsMarC(cls){const pre=['fh','basi'].includes(((_v5.d||{}).profitability
   const ch=S.length>1&&S.length<4?tb:S.length>1?rmLine({n:S.length,xl:i=>nm(S[i]).slice(2),lines:[...(hg?[{v:S.map(x=>x.g),c:c[0]}]:[]),{v:S.map(x=>x.o),c:c[1],dash:hg?'5 4':''}],fy:v=>v+'%',
     rd:i=>`<b>${nm(S[i])}</b>${hg?rmKey(c[0],`毛利率 <b>${v5FP(S[i].g,1)}</b>`,1):''}${rmKey(c[1],`${om} <b>${v5FP(S[i].o,1)}</b>`,1)}`,aria:`近 ${S.length} 季${hg?'毛利率與':''}${om}，最新 ${nm(L)}`},130)+'<div class="o-lbl" style="margin-top:6px">依區間高低縮放，不是從 0 起算。</div>'
     :`<div class="o-inset rs-g4">${hg?`<div class="o-stat">毛利率<b>${v5FP(L.g,1)}</b></div>`:''}<div class="o-stat">${om}<b>${v5FP(L.o,1)}</b></div></div><div class="o-lbl">目前只累積 1 季，兩季以上才畫圖。</div>`;
-  return v5Card(cls||'o-c6','每季利潤率',`單季 · ${nm(L)} · 官方季報逐期累積`,`<div class="rs-col">${ch}${S.length>3?`<details class="r-more"><summary>看每季明細（${Q.length} 季）</summary>${tb}</details>`:''}</div>`);}
+  return v5Card(cls||'o-c6','單季獲利率',`單季 · ${nm(L)} · 官方季報逐期累積`,`<div class="rs-col">${ch}${S.length>3?`<details class="r-more"><summary>看每季明細（${Q.length} 季）</summary>${tb}</details>`:''}</div>`);}
 /* ── 獲利拆解 ── 營收一路扣到淨利；扣項＝相鄰兩個官方數字相減 */
 function rsFallRows(Y){const R=v5Num(Y.revenue),G=v5Num(Y.gross),O=v5Num(Y.op),N=v5Num(Y.net);if(!(R>0)||G==null||O==null||N==null)return null;
   const T=v=>v5Yv(v),p=v=>v5FP(v/R*100,1).replace('-','−'),cut=(n,a,b)=>({n,a,b,t:(b-a>0?'+':'')+T(b-a),p:p(b-a),k:b-a>0?'add':'cut'}),sum=(n,v)=>({n,a:0,b:v,t:T(v),p:p(v),k:'sum'});
-  return [sum('營收',R),cut('營業成本',R,G),sum('毛利',G),cut('營業費用等',G,O),sum('營業利益',O),cut('業外與稅',O,N),sum('淨利',N)];}
+  return [sum('營收',R),cut('營業成本',R,G),sum('毛利',G),cut('營業費用及其他',G,O),sum('營業利益',O),cut('業外損益與所得稅',O,N),sum('淨利',N)];}
 function rsFallC(mini){const fm=_v5.fm,inc=(fm&&fm.income)||{},lk=mini?`<span class="o-lk" onclick="v5Set('tab','fin')">財報 →</span>`:'';
   if(!fm)return v5Card('o-c6','獲利拆解','','<div class="o-lbl">財報載入中…</div>',lk);
   const off=inc.fallback==='official'&&inc.ytd,qs=(inc.quarters||[]).filter(x=>v5QEnd(x.date)).slice(-4),qi=Math.min(qs.length-1,Math.max(0,_v5.fq??qs.length-1)),Y=off?inc.ytd:qs[qi];

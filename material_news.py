@@ -308,6 +308,67 @@ def query(codes, days: int = 30, level: Optional[str] = None, limit: int = 300) 
         return [dict(r) for r in conn.execute(sql, tuple(args)).fetchall()]
 
 
+# ───────── 全市場公告清單（2026-12-29，公告頁）─────────
+CATEGORIES = [c[0] for c in _CATS] + ["其他"]
+LIST_DAYS = (1, 7, 30, 90)
+_CUR = re.compile(r"^\d{4}-\d{2}-\d{2}\|[\d:]{0,8}\|\d{1,12}$")
+
+
+def _where(days: int, q: str) -> Tuple[str, List]:
+    since = (datetime.now(_TPE) - timedelta(days=days - 1)).strftime("%Y-%m-%d")
+    sql, args = "date>=?", [since]
+    q = (q or "").strip()[:30]
+    if q:       # 使用者輸入的 % 與 _ 當一般字；代號只比對開頭
+        like = re.sub(r"([!%_])", r"!\1", q)
+        sql += " AND (code LIKE ? ESCAPE '!' OR name LIKE ? ESCAPE '!' OR subject LIKE ? ESCAPE '!')"
+        args += [like.upper() + "%", f"%{like}%", f"%{like}%"]
+    return sql, args
+
+
+def listing(days: int = 7, cat: str = "", q: str = "", cur: str = "", limit: int = 50) -> Dict:
+    """存檔裡的公告，由新到舊，一次一頁；內文另外用 detail_of() 取。
+    counts 是同一個日期範圍與搜尋條件下各分類的則數，只在第一頁計算。"""
+    ensure_table()
+    from state_store import store
+    days = days if days in LIST_DAYS else 7
+    where, args = _where(days, q)
+    out: Dict = {"days": days, "items": [], "next": None}
+    with store._conn() as conn:
+        if not cur:
+            n = {str(r["category"]): int(r["n"]) for r in (dict(x) for x in conn.execute(
+                f"SELECT category, COUNT(*) AS n FROM material_news WHERE {where} GROUP BY category", tuple(args)).fetchall())}
+            out["counts"], out["total"] = [[c, n[c]] for c in CATEGORIES if n.get(c)], sum(n.values())
+        if cat in CATEGORIES:
+            where, args = where + " AND category=?", args + [cat]
+        if cur and _CUR.match(cur):
+            d, t, i = cur.split("|")
+            where += " AND (date<? OR (date=? AND (time<? OR (time=? AND id<?))))"
+            args += [d, d, t, t, int(i)]
+        rows = [dict(r) for r in conn.execute(
+            f"SELECT id,uid,code,name,market,date,time,subject,category,level FROM material_news WHERE {where} "
+            "ORDER BY date DESC, time DESC, id DESC LIMIT ?", tuple(args + [limit + 1])).fetchall()]
+    if len(rows) > limit:
+        z = rows[limit - 1]
+        out["next"] = f"{z['date']}|{z['time'] or ''}|{z['id']}"
+    out["items"] = [{k: r[k] for k in ("uid", "code", "name", "market", "date", "time", "subject", "category", "level")} for r in rows[:limit]]
+    return out
+
+
+def detail_of(uid: str) -> Optional[Dict]:
+    """一則公告的官方原文。存檔時最長留 3,000 字，剛好到上限就標出可能被截斷。"""
+    if not re.fullmatch(r"[0-9a-f]{24}", str(uid or "")):
+        return None
+    ensure_table()
+    from state_store import store
+    with store._conn() as conn:
+        r = conn.execute("SELECT detail,clause,fact_date,market FROM material_news WHERE uid=?", (uid,)).fetchone()
+    if not r:
+        return None
+    r = dict(r)
+    r["cut"] = len(r.get("detail") or "") >= _DETAIL_MAX
+    return r
+
+
 # ───────── 法說會行事曆（2026-12-27）─────────
 # 日期只取自公告內文「召開法人說明會之日期：115/01/15」這一行；整行對不上格式就不猜，改列在 unparsed，由前端請使用者看公告。
 _ROC = r"(\d{2,3})/(\d{1,2})/(\d{1,2})"

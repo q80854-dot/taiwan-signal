@@ -398,6 +398,47 @@ def otc_inst_latest():
                            "total": x["total_net"]} for x in rows}
 
 
+def otc_inst_dates(limit: int) -> List[str]:
+    """上櫃法人有存檔的交易日（新到舊）。"""
+    ensure_tables()
+    from state_store import store
+    with store._conn() as conn:
+        return [str(r["d"])[:10] for r in conn.execute(
+            "SELECT DISTINCT trade_date AS d FROM inst_daily_otc ORDER BY trade_date DESC LIMIT ?", (int(limit),)).fetchall()]
+
+
+def otc_inst_sums(days: List[str]) -> List[Dict]:
+    """指定交易日的上櫃逐股法人累計（張）：f 外資、t 投信、a 合計、d 自營商（同 _otc_dealer 的口徑：合計−外資−投信）、n 有資料的天數。"""
+    if not days:
+        return []
+    from state_store import store
+    with store._conn() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT code, SUM(foreign_net) AS f, SUM(trust_net) AS t, SUM(total_net) AS a, "
+            "SUM(total_net-foreign_net-trust_net) AS d, COUNT(*) AS n "
+            f"FROM inst_daily_otc WHERE trade_date IN ({','.join('?' * len(days))}) GROUP BY code", tuple(days)).fetchall()]
+
+
+def otc_inst_rows(since: str) -> List[Dict]:
+    """since（含）之後的上櫃逐股法人每日買賣超（張），欄位與 store.get_inst_since 相同。"""
+    from state_store import store
+    with store._conn() as conn:
+        return [{**dict(r), "trade_date": str(r["trade_date"])[:10]} for r in conn.execute(
+            "SELECT trade_date, code, foreign_net, trust_net, total_net FROM inst_daily_otc WHERE trade_date >= ?", (since,)).fetchall()]
+
+
+def otc_inst_flow(limit: int = 20) -> List[Dict]:
+    """上櫃法人每日合計（張，全部有存檔的證券加總，新到舊），欄位與 store.get_market_inst_flow 相同。"""
+    ensure_tables()
+    from state_store import store
+    with store._conn() as conn:
+        rows = conn.execute(
+            "SELECT trade_date AS d, SUM(foreign_net) AS f, SUM(trust_net) AS t, SUM(total_net) AS a, COUNT(*) AS n "
+            "FROM inst_daily_otc GROUP BY trade_date ORDER BY trade_date DESC LIMIT ?", (int(limit),)).fetchall()
+    return [{"date": str(r["d"])[:10], "foreign": int(r["f"]), "trust": int(r["t"]), "dealer": int(r["a"]) - int(r["f"]) - int(r["t"]),
+             "total": int(r["a"]), "n": int(r["n"])} for r in rows if None not in (r["f"], r["t"], r["a"])]
+
+
 def prune() -> Dict[str, int]:
     """刪除超過保留期限的列（每週日的清理工作呼叫）。"""
     ensure_tables()
