@@ -13,6 +13,7 @@ import json
 import re
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -70,7 +71,11 @@ def _strip(h: str) -> str:
 # ───────────────────────── 1. 版面密度 ─────────────────────────
 def test_polish_layer_position_and_no_min_height():
     css = dashboard_part("16a-style-polish.html")
-    assert css.rstrip().endswith("</style>") and dashboard_part("16h-style-owner.html").rstrip().endswith("</head>")   # 12/28：後面多了外框、總覽、個股頁、市場各頁、其餘頁面、站主頁六段
+    assert css.rstrip().endswith("</style>")
+    # 12/28：後面還有外框、總覽、個股頁…各段；</head> 只能在最後一個樣式檔的檔尾，而且全頁只有一個
+    parts = sorted(p for p in (Path(__file__).resolve().parent.parent / "templates/dashboard").glob("16*.html"))
+    assert parts[-1].read_text(encoding="utf-8").rstrip().endswith("</head>")
+    assert sum(p.read_text(encoding="utf-8").count("</head>") for p in parts) == 1
     assert ".side .nav" not in css                             # 12/28：左側選單改成頂列，矮視窗的側欄縮排規則已移除
     assert "min-height" not in css                         # 既有規則：美編層不可設 min-height
 
