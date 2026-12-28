@@ -5,8 +5,8 @@
 const ST_R=[['1 日','d1'],['5 日','d5'],['1 月','m1'],['3 月','m3'],['半年','m6'],['今年','ytd'],['1 年','y1']];
 const ST_G={v:['成交量','張'],f:['外資','張'],t:['投信','張'],m:['融資餘額','張'],r:['月營收',''],q:['每股盈餘',''],e:['事件','']};
 const stF=v=>v.toFixed(1);
-/* 價格：千元以上整數不帶小數，其餘照檔位給 1～2 位 */
-const stP=v=>v==null?'—':v5F(v,v>=1000&&v%1===0?0:v>=100?1:2);
+/* 價格：千元以上整數不帶小數；百元以上剛好到角就給 1 位，其餘給 2 位（ETF 百元以上一檔是 0.05 元，不能進位成 1 位） */
+const stP=v=>{if(v==null)return '—';const t=Math.round(v*100);return v5F(v,v>=1000&&t%100===0?0:v>=100&&t%10===0&&!_v5IsFund()?1:2);};
 const stDt=(d,y)=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(d||'');return m?`${y?m[1]+'/':''}${+m[2]}/${+m[3]}`:'—';};
 const stWd=d=>'日一二三四五六'[new Date(d+'T00:00:00Z').getUTCDay()];
 /* 文字寬度估算（12px）：中文 12、數字與符號約 7 */
@@ -61,7 +61,7 @@ function stMount(){const T=_v5.tl,h=document.getElementById('st-tl');if(!T||!h)r
 function stRetry(){if(_v5.d)stStart(_v5.d.code);stMount();}
 
 function stDraw(T,W){
-  const x=T.d,M=W<680,k=stDef(x,M),off=stOff(x,k),n=x.n-off,own=x.adj!=='none',fund=!x.RV.length&&!x.EP.length&&!(x.partial||[]).length,nm=(((_v5.d||{}).info)||{}).name||x.name||'';
+  const x=T.d,M=W<680,k=stDef(x,M),off=stOff(x,k),n=x.n-off,own=x.adj!=='none',fund=_v5IsFund(),nm=(((_v5.d||{}).info)||{}).name||x.name||'';
   const GL=M?0:W<900?160:164,GR=M?50:70,PW=W-GL-GR,wide=n>200?5:n>100?4:n>40?2:1,step=PW/(n+(M?1:wide)),X=i=>GL+step*(i-off+.5),mx=i=>GL+step*(i-off);
   const bw=Math.max(M?1.2:1.5,Math.min(9,Math.round(step*.64*2)/2)),idx=Array.from({length:n},(_,j)=>off+j),hasP=idx.some(i=>x.c[i]!=null);
   /* 列：[代號, 高] */

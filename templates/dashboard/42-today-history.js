@@ -18,10 +18,10 @@ function v4oAttn(){
     :(op===undefined?'<div class="o-lbl" style="line-height:20px;padding:2px 0">載入中…</div>':'<div '+R2+'align-items:center"><span style="color:var(--c-ok,var(--ok))">✓</span><span style="font-size:13px;line-height:20px;color:var(--t2)">'+(document.documentElement.classList.contains('is-owner')?'你的持倉與通知':'你的通知')+'目前沒有需要處理的事</span></div>');
   let fr=null;try{fr=_frLast;}catch(e){}
   const it=(fr&&fr.items)||[],late=it.filter(i=>i.status==='late'),okN=it.filter(i=>i.status==='ok').length,unkN=it.filter(i=>i.status==='unknown').length,abN=it.filter(i=>i.status==='abnormal').length;
-  const scanT=window._v4oScanT;
+  const sF=toTaipeiStr((_state||{}).last_scan_time||'')||'',scanT=window._v4oScanT?(/^\d/.test(sF)?sF:window._v4oScanT):'';   /* 帶日期：隔幾天才開網頁也看得出是哪一天掃的 */
   const L0='<div class="o-lbl" style="line-height:20px;padding:2px 0">',iss=late.length||unkN||abN;
   /* 12/22 決策項 12：沒有延遲／異常／讀不到的項目時，資料狀態收成一行（最新筆數＋最後掃描＋檢查時間同一行）；有狀況照舊逐行列出 */
-  const tmB=fr&&!fr._err?`<span style="font-size:12px;line-height:20px;color:var(--t3)">${scanT?'最後掃描 '+v4oE(scanT)+' · ':''}檢查時間 ${fr.now?v4oE(String(fr.now).slice(5,16)):'—'}</span>`:'';
+  const tmB=fr&&!fr._err?`<span style="font-size:12px;line-height:20px;color:var(--t3)">${scanT?'最後掃描 '+v4oE(scanT)+' · ':''}檢查時間 ${fr.now?v4oE(String(fr.now).slice(5,16).replace('-','/')):'—'}</span>`:'';
   const frB=!fr?L0+'資料狀態載入中…</div>'
     :fr._err?L0+'資料狀態暫時讀不到，稍後會自動重試</div>'
     :(!it.length?L0+'資料狀態未取得</div>'
@@ -220,7 +220,7 @@ function updateStatusBar(){
   const holiday=/假日|休市/.test(side)||top.trim()==='休市';
   setEl('sb-mkt',holiday?'休市':open?'盤中交易':(wd>=1&&wd<=5&&h<540?'盤前':'已收盤'));
   const dot=document.getElementById('sb-dot');if(dot)dot.classList.toggle('open',open&&!holiday);
-  if(typeof _frLast!=='undefined'&&_frLast&&_frLast.items){const ok=_frLast.items.filter(i=>i.status==='ok').length;setEl('sb-fresh',`資料 ${_frLast.items.length} 項中 ${ok} 項已更新`);}   /* 12/21 E12：只代表資料日期，不代表來源健康 */
+  if(typeof _frLast!=='undefined'&&_frLast){const L=_frLast.items||[],ok=L.filter(i=>i.status==='ok').length;setEl('sb-fresh',L.length?`${L.length} 項中 ${ok} 項已更新`:'暫時讀不到');}   /* 12/21 E12：只代表資料日期，不代表來源健康 */
   if(_state&&_state.last_scan_time){setEl('sb-scan',toTaipeiStr(_state.last_scan_time)||'—');}
 }
 /* 2026-10-09 問題回報 */

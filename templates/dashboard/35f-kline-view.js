@@ -77,7 +77,8 @@ function klvMarks(all,bars,off,vo,q){const {cx,y,PX,YB,bw}=q,f=v=>v.toFixed(1),N
   if(vo.pa){if(N>160)leg+='<span>型態：拉近到 160 根以內才顯示</span>';else klvX('pat',()=>KLV.pat(all)).forEach(p=>{const i=p.i-off;if(i<0||i>=N)return;pm[i]=p.n;const x=cx(i),yy=p.s>0?Math.min(YB-8,y(bars[i].l)+14):Math.max(20,y(bars[i].h)-13);
       front+=`<g><circle cx="${f(x)}" cy="${f(yy)}" r="7.5" style="fill:${p.s>0?'var(--chart-up)':'var(--chart-down)'}"/><text x="${f(x)}" y="${f(yy+3.6)}" text-anchor="middle" class="kd" style="fill:#fff">${p.t}</text><title>${bars[i].d} ${p.n}</title></g>`;});}
   if(vo.hl){let a=0,z=0;bars.forEach((x,i)=>{if(x.h>bars[a].h)a=i;if(x.l<bars[z].l)z=i;});
-    [[a,bars[a].h,-6],[z,bars[z].l,13]].forEach(([i,v,dy])=>{const x=cx(i),e=x>PX/2,yy=y(v);if(yy<8||yy>YB+4)return;front+=`<text x="${f(x+(e?-4:4))}" y="${f(Math.max(10,Math.min(YB-3,yy+dy)))}" text-anchor="${e?'end':'start'}" class="kd kl-hl">${v5F(v)}</text>`;});}
+    [[a,bars[a].h,-6],[z,bars[z].l,13]].forEach(([i,v,dy])=>{const x=cx(i),e=x>PX/2,yy=y(v);   /* 左半邊上方是均線圖例，標籤不可以壓在它下面 */
+      if(yy<8||yy>YB+4)return;front+=`<text x="${f(x+(e?-4:4))}" y="${f(Math.max(e?10:92,Math.min(YB-3,yy+dy)))}" text-anchor="${e?'end':'start'}" class="kd kl-hl">${v5F(v)}</text>`;});}
   return {back,front,leg:i=>(pm[i]?`<span>型態 <b>${pm[i]}</b></span>`:'')+leg};}
 /* ── 顯示設定 ── */
 function klvSet(k,v){_v5.vo=Object.assign({},_v5.vo,{[k]:v});v5KlSave();v5Chart();if(document.getElementById('vo-b'))klvBody();}
