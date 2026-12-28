@@ -361,11 +361,11 @@ function wlxBadge(code){
   return `<span class="wlx-nb ${lv}" title="近 7 天 ${it.length} 則重大訊息" onclick="event.stopPropagation();wlxShowCode('${escA(code)}')">公告 ${it.length}</span>`;}
 function wlxShowCode(code){_wlx.code=code;_wlx.days=Math.max(_wlx.days,30);wlxFeedTab('news');wlxTab('feed');wlxNewsDraw();
   const s=document.querySelector('.wlx-side');if(s)s.scrollIntoView({block:'start'});}
-function wlxSpark(r){const sp=numGap(r.spark).filter(v=>v!=null);if(sp.length<2)return '—';
+function wlxSpark(r){const al=numGap(r.spark),sp=al.filter(v=>v!=null);if(sp.length<2)return '—';
   const lo=Math.min(...sp),hi=Math.max(...sp),w=96,h=26,pad=2,k=(h-2*pad)/((hi-lo)||1);
-  const pts=sp.map((v,i)=>`${(i/(sp.length-1)*w).toFixed(1)},${(h-pad-(v-lo)*k).toFixed(1)}`).join(' ');
+  const pts=gapPath(al,i=>i/(al.length-1)*w,v=>h-pad-(v-lo)*k);   /* 缺的那天斷開，不把後面往前擠 */
   const up=sp[sp.length-1]>=sp[0];
-  return `<svg class="wlx-spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="近 20 日收盤${up?'上漲':'下跌'}"><polyline points="${pts}" fill="none" stroke="${up?'var(--up)':'var(--down)'}" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`;}
+  return `<svg class="wlx-spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="近 20 日收盤${up?'上漲':'下跌'}"><path d="${pts}" fill="none" stroke="${up?'var(--up)':'var(--down)'}" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`;}
 /* 清單摘要：只列要留意的（交易警示、近 7 天公告、沒有報價、站主的訊號），點了到下面的動態；漲跌檔數在頁首那一句 */
 function wlxSummary(items){
   const na=items.filter(r=>r.change_pct==null).length,sig=document.documentElement.classList.contains('is-owner')?items.filter(r=>r.signal).length:0,fl=items.filter(r=>(r.flags||[]).length).length;

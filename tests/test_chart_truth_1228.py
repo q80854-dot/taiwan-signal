@@ -116,3 +116,53 @@ console.log(JSON.stringify(['2026-12-10','2026-12-11','2026-01-05','2026-01-31',
     s = ALL_JS["35g-kline-indicators2.js"]
     pane = s[s.index("if(sub==='rev')"):s.index("function klRevPer")]
     assert "k in m?m[k]:null" in pane and "Math.min(0," in pane and "Math.max(0," in pane      # 刻度含 0
+
+
+# ---------- 12/28 站主：「數字跟數據切勿美化，但是可以做美編」 ----------
+def test_no_chart_uses_curve_commands_or_smoothing():
+    """資料線只能是點對點的直線（M／L／H／V）。C／Q／S／T 是曲線，會畫出不存在的價位。圖示（固定路徑、沒有資料）不在此限。"""
+    curve = re.compile(r"[CQSTcqst]\$\{|['\"`][CQSTcqst]['\"`]\s*[:)+]")
+    drawn = 0
+    for name, s in ALL_JS.items():
+        for m in re.finditer(r'<path[^<>]*?\bd="([^"]*\$\{[^"]*)"', s):
+            assert not re.search(r"[CQSTcqst]\$\{", m[1]), (name, m[1][:80])
+        for ln in s.splitlines():
+            if re.search(r"L\$\{|\?'L':'M'|\?'M':'L'", ln):
+                drawn += 1
+                hit = curve.search(ln)
+                assert not hit, (name, ln[max(0, hit.start() - 40):hit.end() + 40])
+        for w in ("bezierCurveTo", "quadraticCurveTo", "catmull", "monotoneX", "lttb"):
+            assert w.lower() not in s.lower(), (name, w)
+    assert drawn > 12
+
+
+def _points(vals, h=150):
+    """用真的 rmPaint 畫一條線，回傳 SVG 路徑與縱軸範圍，讓測試從圖反推數字。"""
+    src = ALL_JS["35i-research-mini.js"]
+    r5 = ALL_JS["35-research-v5.js"]
+    v5 = "\n".join(x for x in r5.splitlines() if re.match(r"const v5(E|F|S|Num)=", x)) + "\n" + r5[r5.index("const v5Ticks="):r5.index("const v5YAx=")]
+    return _node(f"""const escH=String,window={{addEventListener(){{}}}},document={{addEventListener(){{}},querySelectorAll:()=>[]}};{v5}
+{src[:src.index("function rmPick(")]}
+let out='';const pl={{clientWidth:820,set innerHTML(x){{out=x;}}}},H={{clientWidth:820,querySelector:()=>pl,_i:null}},v={json.dumps(vals)};
+H._o={{n:v.length,xl:i=>String(i),P:[{{h:{h},lines:[{{v,c:'red'}}]}}]}};rmPaint(H);
+console.log(JSON.stringify([out.match(/<path d="([^"]*)" fill="none" stroke="red"/)[1],rmRange(H._o.P[0],v.length),{h}]));""")
+
+
+def test_line_can_be_read_back_to_the_exact_numbers():
+    """從畫出來的線反推每一點，要和原始數字一樣（誤差只來自 0.1 像素的取整）；點數不多不少，缺的那天斷開。"""
+    vals = [5.24, 5.3, 5.38, 5.37, None, 5.41, 5.41, 5.42, 5.43, 5.12, 5.55]
+    d, (lo, hi), h = _points(vals)
+    assert not re.search(r"[A-KN-Zabcdefghijkmnopqrstuvwxyz]", d), d
+    pts = [(m[0], float(m[1]), float(m[2])) for m in re.findall(r"([ML])(-?[\d.]+) (-?[\d.]+)", d)]
+    real = [v for v in vals if v is not None]
+    assert len(pts) == len(real) and [p[0] for p in pts].count("M") == 2 and pts[4][0] == "M"
+    for (_c, _x, y), v in zip(pts, real):
+        assert abs(hi - y / h * (hi - lo) - v) <= (hi - lo) / h * .051 + 1e-9, (v, y)
+    step = (pts[-1][1] - pts[0][1]) / (len(vals) - 1)
+    assert abs(pts[4][1] - pts[3][1] - 2 * step) < .2                              # 缺一天，橫軸就空一天
+
+
+def test_watchlist_line_keeps_missing_days_as_gaps():
+    r = _node(f"{CORE}\n{_fn('wlxSpark', '41-overview.js')}\nconsole.log(JSON.stringify(wlxSpark({{spark:[10,12,null,11,13]}})))")
+    d = re.search(r' d="([^"]*)"', r)[1]
+    assert d.count("M") == 2 and "96" in d and "72" in d, d
