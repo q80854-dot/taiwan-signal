@@ -12,14 +12,17 @@ const v5QCont=ds=>{const m=ds.map(d=>{const k=v5QEnd(d);return k?(+k.slice(0,4))
 /* 上一季的季末年月（YYYY-MM）：季增、ROE 變化一律用季別鍵找上一季，不拿相鄰資料列（中間缺季時會錯接） */
 const v5PrevQ=d=>{const x=/^(\d{4})-(\d{2})/.exec(String(d||''));if(!x)return null;let n=(+x[1])*12+(+x[2])-1-3;return `${Math.floor(n/12)}-${String(n%12+1).padStart(2,'0')}`;};
 const v5Qk=d=>String(d||'').slice(0,7);
+/* 期別中間有缺就補一格空的（不把前後兩期排在一起）。step：1＝月、3＝季；key 讀期別、mk 做出空的那一格；最多補 24 格 */
+function v5Gap(a,step,key,mk){const o=[],n=x=>{const m=/^(\d{4})-(\d{2})/.exec(String(key(x)||''));return m?m[1]*12+(+m[2])-1:null;};let p=null;
+  (a||[]).forEach(x=>{const c=n(x);if(p!=null&&c!=null)for(let k=p+step,g=0;k<c&&g<24;k+=step,g++)o.push(mk(`${Math.floor(k/12)}-${String(k%12+1).padStart(2,'0')}`));o.push(x);if(c!=null)p=c;});return o;}
 /* 近四季合計：從資料裡最新一季起，用季別鍵往回找連續四季；任一季不存在或該科目缺值就回傳 null（顯示「—」），不把缺值當 0 */
 /* 季末日期只收 03-31／06-30／09-30／12-31（不是季末的列不採用）；同一季有兩列且數值不同 → 無法判定，該季視為缺值（Codex 第 5 輪） */
 const v5QEnd=d=>{const m=/^(\d{4})-(03-31|06-30|09-30|12-31)(?:$|[T ])/.exec(String(d||'').trim());return m?m[1]+'-'+m[2].slice(0,2):null;};
 const v5T4=(qs,f)=>{const by={},bad={};(qs||[]).forEach(x=>{const k=x?v5QEnd(x.date):null;if(!k)return;const v=v5Num(f(x));
     if(k in by&&by[k]!==v)bad[k]=1;else by[k]=v;});const ks=Object.keys(by).sort();if(!ks.length)return null;
   let k=ks[ks.length-1],s=0;for(let j=0;j<4;j++){const v=bad[k]?null:by[k];if(v==null)return null;s+=v;k=v5PrevQ(k);}return s;};
-/* 自由現金流統一算法＝營業現金流 − |資本支出|（現金流量卡與財報體檢共用）；任一缺就 null */
-const v5Fcf=x=>{const o=v5Num((x||{}).ocf),c=v5Num((x||{}).capex);return o!=null&&c!=null?o-Math.abs(c):null;};
+/* 自由現金流統一算法＝營業現金流 − |資本支出|（現金流量卡與財報體檢共用）；任一缺就 null。後端已用累計相減算好單季的就直接用（累計資本支出往下修的季度，前端自己取絕對值會算錯） */
+const v5Fcf=x=>{const f=v5Num((x||{}).fcf);if(f!=null)return f;const o=v5Num((x||{}).ocf),c=v5Num((x||{}).capex);return o!=null&&c!=null?o-Math.abs(c):null;};
 const v5F=(v,dg=2)=>{let n=v5Num(v);if(n==null)return '—';if(Number(Math.abs(n).toFixed(dg))===0)n=0;return n.toLocaleString('en-US',{minimumFractionDigits:dg,maximumFractionDigits:dg});};   /* 四捨五入成 0 不顯示 -0 */
 const v5Pct=(a,b)=>{const x=v5Num(a),y=v5Num(b);return x==null||y==null||y===0?null:x/y*100;};   /* 缺值不當 0 算比例 */
 /* 2026-12-03 隱私：一般會員的資金曲線是以 100 起算的指數、沒有新台幣損益 → 改顯示累計報酬% */
@@ -43,10 +46,11 @@ const v5S=(v,dg=0)=>{const n=v5Num(v);if(n==null)return '—';const r=Number(Mat
 const v5U=(v,dg,u)=>{const t=v5F(v,dg);return t==='—'?t:t+' '+u;};
 const v5SP=(v,dg=0)=>{const t=v5S(v,dg);return t==='—'?t:t+'%';},v5FP=(v,dg=2)=>{const t=v5F(v,dg);return t==='—'?t:t+'%';};
 /* 2026-12-06（站主 12/04 同意）：殖利率 0＝官方值為 0（近一年未配息），顯示「0%（未配息）」；缺值（抓不到）才是「—」 */
-const v5Yld=(v,dg=2)=>{const n=v5Num(v);if(n==null)return '—';return n===0?'0%（未配息）':v5FP(n,dg);};
+const V5_YCAP=15;   /* 與後端 config.YIELD_ANOMALY_PCT 相同 */
+const v5Yld=(v,dg=2)=>{const n=v5Num(v);if(n==null)return '—';return n===0?'0%（未配息）':v5FP(n,dg)+(n>V5_YCAP?' <small class="o-tag warn" title="官方數字，但高得不尋常，多為股價或股利基準不一致；核對前不列入排名">待核對</small>':'');};
 const v5C=v=>{const n=v5Num(v);return n==null||n===0?'':(n>0?'up':'down');};
-/* 金額（元）→ 兆／億。10 億以上取整數；不到 10 億取 1 位、不到 1 億取 2 位小數（小型股不再全部顯示成「0 億」）；負號一律「−」 */
-const v5Yi=v=>{const n=v5Num(v);if(n==null)return '—';const a=Math.abs(n);return a>=1e12?v5S(n/1e12,2).replace('+','')+' 兆':v5S(n/1e8,a>=1e9?0:a>=1e8?1:2).replace('+','')+' 億';};
+/* 金額（元）→ 兆／億。10 億以上取整數；不到 10 億取 1 位、不到 1 億取 2 位小數、不到 1,000 萬改用萬元（小型股不再全部顯示成「0 億」）；負號一律「−」 */
+const v5Yi=v=>{const n=v5Num(v);if(n==null)return '—';const a=Math.abs(n);return a>=1e12?v5S(n/1e12,2).replace('+','')+' 兆':a>0&&a<1e7?v5F(n/1e4,0).replace('-','−')+' 萬':v5S(n/1e8,a>=1e9?0:a>=1e8?1:2).replace('+','')+' 億';};
 /* 億元數值（不加單位）：|值| < 10 億取 1 位小數，其餘取整數；負號「−」、正數不加「+」、缺值「—」 */
 const v5Yv=v=>{const n=v5Num(v);if(n==null)return '—';const y=n/1e8,a=Math.abs(y);if(a>0&&a<0.005)return (y<0?'>−':'<')+'0.01';return v5S(y,a>0&&a<0.1?2:a<10?1:0).replace('+','');};   /* 極小非零值不顯示成 0.0（Codex 第 7 輪 #9） */
 /* 2026-12-06 站主：圖表要看得出數值。Y 軸整齊刻度（1／2／2.5／5 × 10 的次方），只回傳 [lo,hi] 內的刻度；
@@ -60,7 +64,6 @@ const v5Empty=(t,m)=>`<div class="o-empty" style="min-height:120px"><b>${t}</b><
 /* 12/26 UX-12：讀取失敗一律給「重新讀取」按鈕，act 是固定的函式呼叫字串，不放外部資料 */
 const staleAt=t=>{const n=Number(t);return isFinite(n)&&n>1e9?new Date((n+8*3600)*1000).toISOString().slice(5,16).replace('-','/').replace('T',' '):String(t||'');};
 const failBox=(t,m,act)=>`<div class="o-empty fail-box" role="alert"><b>${t}</b><p>${m}</p><button type="button" class="btn" onclick="${act}">重新讀取</button></div>`;
-const v5NA=m=>v5Empty('資料尚未接上',m);
 /* 官方補位這次重抓失敗、沿用前次資料時的標示（含原本取得時間，台北時間；Codex 第 7 輪 #5） */
 const v5Stale=o=>{if(!o||!o.stale)return '';const t=v5Num(o.fetched_at);let w='';if(t!=null&&t>0){try{w=new Date(t*1000).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});}catch(e){w='';}}return ' · 沿用前次取得'+(w?'（'+v5E(w)+'）':'');};
 /* 走勢線（依區間高低點縮放）：缺值斷開不畫、不當 0；全部相同時畫在中線；前後都缺的單點畫成一個點。
@@ -71,6 +74,7 @@ function v5Spark(vals,W,t,b){const ok=vals.map(v5Num),f=ok.filter(v=>v!=null);if
   const line=segs.map(sg=>sg.map((p,j)=>(j?'L':'M')+P(p)).join(' ')+(sg.length===1?' l0.01,0':'')).join(' ');
   const area=segs.filter(sg=>sg.length>1).map(sg=>sg.map((p,j)=>(j?'L':'M')+P(p)).join(' ')+` L${sg[sg.length-1][0].toFixed(1)},${b} L${sg[0][0].toFixed(1)},${b} Z`).join(' ');
   return {line,area,lo,hi,n:f.length,flat:hi===lo};}
+const v5PxN=raw=>raw?'未還原價':'還原價';
 const v5Md=s=>v5E(String(s||'').slice(5,10).replace('-','/'));   /* 日期 → MM/DD（已跳脫） */
 function v5Card(cls,title,mt,body,right,extra){return `<section class="o-card ${cls}"${extra||''}><div class="o-ch"><div><h2>${title}</h2>${mt?`<span class="o-mt">${mt}</span>`:''}</div>${right||''}</div><div class="o-cb">${body}</div></section>`;}
 /* 2026-12-06 站主回報圖表數字看不清。兩個工具，都只作用在個股研究頁（v5-body）裡有標記的元素：
@@ -158,17 +162,17 @@ function v5Bars(per,dd){
   const src=per==='d'?(_nL>=_nS&&_nL?d.ohlcv_long:d.ohlcv):(_nL?d.ohlcv_long:d.ohlcv);
   if(!src||!src.closes)return [];
   /* 2026-12-06：開高低收任一缺值（或 ≤ 0）的 K 棒不畫（原本缺值變 0，影線拉到 0、整張圖比例壞掉）；缺量保留為 null（不當 0 進入量均線／OBV） */
-  const _toB=s=>s.closes.map((c,i)=>({d:String((s.dates||[])[i]||''),o:v5Num((s.opens||[])[i]),h:v5Num((s.highs||[])[i]),l:v5Num((s.lows||[])[i]),c:v5Num(c),v:v5Num((s.volumes||[])[i])})).filter(x=>/^\d{4}-\d{2}-\d{2}/.test(x.d)&&x.c>0&&x.o>0&&x.h>0&&x.l>0);
-  const b=_toB(src);
+  const _toB=s=>s.closes.map((c,i)=>({d:String((s.dates||[])[i]||''),o:v5Num((s.opens||[])[i]),h:v5Num((s.highs||[])[i]),l:v5Num((s.lows||[])[i]),c:v5Num(c),v:v5Num((s.volumes||[])[i])})).filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x.d)&&x.c>0&&x.o>0&&x.h>0&&x.l>0);
+  const b=_toB(src);b.raw=src.adjusted===false;   /* raw＝整串或其中一段不是還原價 */
   /* 長資料的最後幾天可能比 1 年那份舊（1 年那份會補當日定案 K 棒）：把較新的日期接在後面，不遺失最新一根 */
-  if(src!==d.ohlcv&&_nS&&b.length){const last=b[b.length-1].d;_toB(d.ohlcv).forEach(x=>{if(x.d>last)b.push(x);});}
+  if(src!==d.ohlcv&&_nS&&b.length){const last=b[b.length-1].d;_toB(d.ohlcv).forEach(x=>{if(x.d>last){b.push(x);if(d.ohlcv.adjusted===false)b.raw=true;}});}
   if(!dd&&_v5.rp){let n=b.length;while(n&&b[n-1].d>_v5.rp.d)n--;b.length=n;}   /* 回放：之後的日子先拿掉再合成週、月、季 */
   if(per==='d')return b;
   const key=x=>{if(per==='m')return x.d.slice(0,7);if(per==='q')return x.d.slice(0,5)+String(Math.floor((+x.d.slice(5,7)-1)/3)*3+1).padStart(2,'0');const t=new Date(x.d+'T00:00:00Z'),wd=(t.getUTCDay()+6)%7;return new Date(t.getTime()-wd*864e5).toISOString().slice(0,10);};
   const out=[];b.forEach(x=>{const k=key(x),p=out[out.length-1];if(p&&p.k===k){p.h=Math.max(p.h,x.h);p.l=Math.min(p.l,x.l);p.c=x.c;p.v=p.v==null||x.v==null?null:p.v+x.v;p.d=x.d;}else out.push({k,d:x.d,o:x.o,h:x.h,l:x.l,c:x.c,v:x.v});});
   /* 2026-12-03（獨立審查）：資料起點多半落在週／月中間，第一根只有部分天數、開盤價也不是當週／月的開盤，直接不畫 */
   if(out.length>1)out.shift();
-  return out;
+  out.raw=b.raw;return out;
 }
 const v5Sma=(a,n)=>a.map((_,i)=>{if(i<n-1)return null;let s=0;for(let j=i-n+1;j<=i;j++){if(a[j]==null)return null;s+=a[j];}return s/n;});   /* 視窗內有缺值（例如缺量）就不算，不當 0 */
 const v5Ema=(a,n)=>{const k=2/(n+1);let e=a[0];return a.map(v=>(e=v*k+e*(1-k)));};
@@ -204,7 +208,7 @@ function v5Calc(b){
 }
 /* 2026-12-03 K 線個人設定：均線週期、預設疊圖／副圖、對數座標；存在這台瀏覽器，登入後同步到帳號（一段短字串） */
 const KL_MA_ALL=[5,10,20,60,120,240],KL_MA_COL={5:'var(--acc)',10:'#3d8fd1',20:'var(--amber)',60:'var(--t3)',120:'#2f8f83',240:'#b5651d'};
-const KL_SUBS=[['macd','MACD'],['kd','KD'],['rsi','RSI'],['dmi','DMI'],['wr','威廉'],['bias','乖離'],['cci','CCI'],['psy','PSY'],['atr','ATR'],['obv','OBV'],['vol','成交量'],['srsi','StochRSI'],['mfi','MFI'],['roc','ROC'],['trix','TRIX'],['aroon','Aroon'],['pb','布林%B'],['bbw','布林帶寬'],['inst','三大法人'],['hv','波動率'],['cmf','CMF'],['vr','VR']];
+const KL_SUBS=[['macd','MACD'],['kd','KD'],['rsi','RSI'],['dmi','DMI'],['wr','威廉'],['bias','乖離'],['cci','CCI'],['psy','PSY'],['atr','ATR'],['obv','OBV'],['vol','成交量'],['srsi','StochRSI'],['mfi','MFI'],['roc','ROC'],['trix','TRIX'],['aroon','Aroon'],['pb','布林%B'],['bbw','布林帶寬'],['inst','三大法人'],['hv','波動率'],['cmf','CMF'],['vr','VR'],['rev','月營收年增']];
 /* 2026-12-03 使用者：「TradingView 一次可以套用 2 個以上…例如成交量加 MACD、布林通道搭配 MACD」
    → 主圖疊圖可複選（均線／EMA／布林／SAR），副圖最多 3 個、可新增／移除／上下移動（操作參考 TradingView 的 pane buttons，外觀自己的）。
    設定字串：均線|副圖(+分隔)|疊圖(+分隔)|對數；舊格式（單一副圖、單一疊圖、none）照樣讀得懂
@@ -226,8 +230,9 @@ const KlPrefs={
     catch(e){return {mas:D.mas.slice(),subs:D.subs.slice(),ovs:D.ovs.slice(),log:false,prm:{},sty:{},vo:KlPrefs.voParse('')};}},
   /* 第 8 段（12/27）：顯示設定，只存和預設不同的，例如 tha+vp+m420；不認得的丟掉 */
   voParse(s){const o=Object.assign({},KlPrefs.DEF.vo);String(s||'').split('+').forEach(t=>{let m;if(m=/^t(k|hk|ha|bar|line|area|base)$/.exec(t))o.t=m[1];else if(['vp','pa','gp','pc'].includes(t))o[t]=1;else if(t==='nohl')o.hl=0;
+    else if(m=/^x([a-z]+\d{0,3}(?:\.[23])?)$/.exec(t))(o.x=o.x||{})[m[1]]=1;
     else if((m=/^([ms])(\d{2,3})$/.exec(t))&&(m[1]==='m'?+m[2]>=160&&+m[2]<=900:+m[2]>=60&&+m[2]<=240))o[m[1]]=+m[2];});return o;},
-  voStr(o){if(!o)return '';return [o.t&&o.t!=='k'?'t'+o.t:'',o.hl?'':'nohl',...['vp','pa','gp','pc'].map(k=>o[k]?k:''),...['m','s'].map(k=>o[k]?k+o[k]:'')].filter(Boolean).join('+');},
+  voStr(o){if(!o)return '';return [o.t&&o.t!=='k'?'t'+o.t:'',o.hl?'':'nohl',...['vp','pa','gp','pc'].map(k=>o[k]?k:''),...['m','s'].map(k=>o[k]?k+o[k]:''),...Object.keys(o.x||{}).filter(k=>o.x[k]).sort().map(k=>'x'+k)].filter(Boolean).join('+');},
   /* 第 5 段：每一項「代號＋數值」，不認得的代號、數量不對、超出範圍的整項丟掉（用預設），不猜 */
   prmParse(s){const o={};String(s||'').split('+').forEach(t=>{const m=/^([a-z]+)([0-9.,]+)$/.exec(t);if(!m||!KL_PRM[m[1]]||o[m[1]])return;
     const v=m[2].split(',').map(x=>/^\d+(\.\d+)?$/.test(x)?Number(x):NaN);if(!KlPrefs.chk(m[1],v)&&!KlPrefs.isDef(m[1],v))o[m[1]]=v;});return o;},
@@ -285,7 +290,6 @@ const KL_PRM={
   vr:{d:[26],p:[['週期',2,200,1]]}
 };
 /* 同一指標多組：代號＝基本代號（第 1 組）或「基本代號.2／.3」；有可調參數、且不是一目（雲帶疊在一起看不清楚）的才能加組 */
-const KL_INST_MAX=3;
 function klB(id){return String(id).split('.')[0];}
 function klN(id){return +String(id).split('.')[1]||1;}
 function klMulti(b){return !!KL_PRM[b]&&b!=='ichi';}
@@ -296,8 +300,10 @@ const KL_LN={ma:['均線'],ema:['短週期','長週期'],boll:['上下緣','中�
   macd:['DIF','DEA'],kd:['K','D'],rsi:['短週期','長週期'],dmi:['+DI','−DI','ADX'],wr:['%R'],cci:['CCI'],psy:['PSY'],atr:['ATR'],obv:['OBV'],vol:['均量'],srsi:['K','D'],mfi:['MFI'],roc:['ROC'],trix:['TRIX','訊號'],aroon:['上','下'],pb:['%B'],bbw:['BBW'],
   st:['多方','空方'],inst:['外資','投信'],hv:['波動率'],cmf:['CMF'],vr:['VR']};
 const KL_PAL=[['','預設'],['var(--kl-c1)','藍'],['var(--kl-c2)','棕'],['var(--kl-c3)','紫'],['var(--kl-c4)','綠'],['var(--kl-c5)','灰'],['var(--kl-c6)','橄欖'],['var(--amber)','琥珀'],['var(--ink)','黑白']];
-function v5KlInit(){const p=KlPrefs.get();_v5.ovs=p.ovs;_v5.subs=p.subs;_v5.log=p.log;_v5.mas=p.mas;_v5.prm=Object.assign({},p.prm);_v5.sty=Object.assign({},p.sty);_v5.vo=p.vo;_v5.ys=null;klvRpStop();_v5.rp=null;_v5._calc=null;v5Keep();}
-function v5KlSave(){const p=KlPrefs.get();p.subs=(_v5.subs||[]).slice();p.ovs=(_v5.ovs||[]).slice();p.log=!!_v5.log;if(_v5.prm)p.prm=Object.assign({},_v5.prm);if(_v5.sty)p.sty=Object.assign({},_v5.sty);if(_v5.vo)p.vo=Object.assign({},_v5.vo);KlPrefs.set(p);}   /* 均線週期由選單另外寫入（v5KliMa），這裡保留設定頁改過的值 */
+function v5KlInit(){const p=KlPrefs.get();_v5.ovs=p.ovs;_v5.subs=p.subs;_v5.log=p.log;_v5.mas=p.mas;_v5.prm=Object.assign({},p.prm);_v5.sty=Object.assign({},p.sty);_v5.vo=p.vo;_v5.ys=null;_v5._calc=null;if(typeof v5Keep==='function'){klvRpStop();_v5.rp=null;v5Keep();}}
+/* 已經移除的線不留隱藏記號，不然之後加回來會看不到 */
+function v5VoFix(x,mas,ovs){if(x)Object.keys(x).forEach(k=>{const n=+(/^ma(\d+)$/.exec(k)||[])[1];if(n?!(ovs.includes('ma')&&mas.includes(n)):!ovs.includes(k))delete x[k];});return x;}
+function v5KlSave(){const p=KlPrefs.get();p.subs=(_v5.subs||[]).slice();p.ovs=(_v5.ovs||[]).slice();p.log=!!_v5.log;if(_v5.prm)p.prm=Object.assign({},_v5.prm);if(_v5.sty)p.sty=Object.assign({},_v5.sty);if(_v5.vo){v5VoFix(_v5.vo.x,p.mas,p.ovs);p.vo=Object.assign({},_v5.vo);}KlPrefs.set(p);}   /* 均線週期由選單另外寫入（v5KliMa），這裡保留設定頁改過的值 */
 /* 疊圖切換（可複選）；副圖新增／移除／上下移動 */
 function v5OvToggle(k){const a=(_v5.ovs||[]).slice(),i=a.indexOf(k);if(i>=0)a.splice(i,1);else a.push(k);_v5.ovs=klOvSort(a);v5KlSave();v5Chart();}
 /* 副圖上限依目前畫面：手機（K 線寬度 < 600）3 個、桌機 4 個（_v5._subMax 由 v5Chart 依實際寬度設定） */

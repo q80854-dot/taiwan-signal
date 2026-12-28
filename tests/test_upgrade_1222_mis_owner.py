@@ -139,5 +139,6 @@ def test_frontend_handles_restricted():
     from tests._appsrc import dashboard_part
     core = dashboard_part("30-core.js")
     assert "function iaRestricted" in core and "mis.twse.com.tw" in core
-    for part in ("34-radar-market.js", "36-market-overview.js", "41-overview.js", "44-intraday-kline.js"):
+    for part in ("34-radar-market.js", "41-overview.js", "44-intraday-kline.js"):
         assert ".restricted)" in dashboard_part(part), part   # 各段自己判斷（分段單獨執行的測試沒有 30-core 的小工具）
+    assert "/api/intraday/" not in dashboard_part("36-market-overview.js")   # 12/27：舊的盤中列移除，這一段不再讀盤中資料

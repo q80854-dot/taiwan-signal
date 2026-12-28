@@ -1,3 +1,4 @@
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
 // 2026-12-25 v2 資料抓取監控 40c：單一資料的細節抽屜（三面健康、公布時間軸、來源排名、耗時、校驗、抓取紀錄）與診斷包樣本。
 function _crwPubChart(i){
   const S=(i.learn_samples||[]).filter(x=>Array.isArray(x)&&x.length===2),L=i.learned||{};
@@ -12,13 +13,14 @@ function _crwPubChart(i){
   if(p10!=null&&p90!=null)s+=`<rect class="crw-band" x="${sx(p10).toFixed(1)}" y="18" width="${Math.max(2,sx(p90)-sx(p10)).toFixed(1)}" height="${H-18}" rx="3"/>`;
   if(p50!=null)s+=`<line class="crw-med" x1="${sx(p50).toFixed(1)}" x2="${sx(p50).toFixed(1)}" y1="16" y2="${H}"/><text class="crw-lbl" x="${sx(p50).toFixed(1)}" y="12" text-anchor="middle">中位數 ${escH(L.p50)}</text>`;
   if(pm!=null)s+=`<line class="crw-cfg" x1="${sx(pm).toFixed(1)}" x2="${sx(pm).toFixed(1)}" y1="16" y2="${H}"/><text class="crw-lblw" x="${sx(pm).toFixed(1)}" y="${H+20}" text-anchor="middle">程式設定 ${escH(i.publish)}</text>`;
-  S.forEach((x,k)=>{const y=26+k*14;s+=`<circle class="crw-pt" cx="${sx(Number(x[1])).toFixed(1)}" cy="${y}" r="3.5"><title>${escH(x[0])} ${_crwHM(x[1])}</title></circle>`;});
+  const MS=i.learn_miss||{};
+  S.forEach((x,k)=>{const y=26+k*14,ms=MS[x[0]];if(ms!=null)s+=`<line class="crw-gap" x1="${sx(Math.max(lo,Number(ms))).toFixed(1)}" x2="${sx(Number(x[1])).toFixed(1)}" y1="${y}" y2="${y}"/>`;s+=`<circle class="crw-pt" cx="${sx(Number(x[1])).toFixed(1)}" cy="${y}" r="3.5"><title>${escH(x[0])} ${_crwHM(x[1])}</title></circle>`;});
   s+=`<line class="crw-ax" x1="${X0}" x2="${X1}" y1="${H+4}" y2="${H+4}"/>`;
   for(let m=lo;m<=hi;m+=60)s+=`<text x="${sx(m).toFixed(1)}" y="${H+20}" text-anchor="middle">${_crwHM(m)}</text>`;
   s+='</svg>';
-  return s+`<p class="mut">每個點是一個交易日第一次拿到應有日期的時間；灰帶是 P10～P90（${escH(L.p10||'—')}～${escH(L.p90||'—')}），共 ${S.length} 天。</p>`
+  return s+`<p class="mut">每個點是一個交易日第一次拿到應有日期的時間；灰帶是 P10～P90（${escH(L.p10||'—')}～${escH(L.p90||'—')}），共 ${S.length} 天。橫線左端是前一次試了還沒有的時間；沒有橫線的那天，第一次試就拿到，可能更早就有。</p>`
     +(L.suggest?`<p><b>提議：</b>${escH(L.suggest)}</p>`:'')
-    +`<details><summary>看每天的時間</summary><table><tr><th>日期</th><th class="crw-r">到齊</th></tr>${S.slice().reverse().map(x=>`<tr><td>${escH(x[0])}</td><td class="crw-r">${_crwHM(x[1])}</td></tr>`).join('')}</table></details>`;}
+    +`<details><summary>看每天的時間</summary><table><tr><th>日期</th><th class="crw-r">前一次試還沒有</th><th class="crw-r">到齊</th></tr>${S.slice().reverse().map(x=>`<tr><td>${escH(x[0])}</td><td class="crw-r">${_crwHM(MS[x[0]])}</td><td class="crw-r">${_crwHM(x[1])}</td></tr>`).join('')}</table></details>`;}
 function _crwLine(series){if(!series||series.length<2)return '';const W=200,H=34,mx=Math.max(...series),mn=Math.min(...series),r=Math.max(1,mx-mn);
   const pts=series.map((v,k)=>`${(4+(W-8)*k/(series.length-1)).toFixed(1)},${(H-4-(H-8)*(v-mn)/r).toFixed(1)}`).join(' ');
   return `<svg class="crw-chart" viewBox="0 0 ${W} ${H}" style="max-width:220px" aria-hidden="true"><polyline class="crw-ln" points="${pts}"/></svg>`;}
@@ -77,3 +79,4 @@ document.addEventListener('keydown',e=>{const dr=document.getElementById('crw-dr
     if(!f.length)return;const a=f[0],z=f[f.length-1];
     if(e.shiftKey&&(document.activeElement===a||document.activeElement.id==='crw-d-title')){e.preventDefault();z.focus();}
     else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus();}}});
+/*owner-only:end*/

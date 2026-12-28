@@ -12,7 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 JS = ROOT / "templates/dashboard/37b-landing-chart.js"
 
 _RUN = r"""
-const fs=require('fs');eval(fs.readFileSync(process.argv[1],'utf8')+';globalThis.lpChart=lpChart');
+const fs=require('fs');const core=fs.readFileSync(process.argv[1].replace('37b-landing-chart','30-core'),'utf8').match(/function kUp\(.*\n/)[0];eval(core+fs.readFileSync(process.argv[1],'utf8')+';globalThis.lpChart=lpChart');
 global.window={addEventListener(){},removeEventListener(){}};
 const mk=()=>({innerHTML:'',textContent:'',clientWidth:700,ev:{},addEventListener(k,f){this.ev[k]=f;},querySelector(){return mk.g;},querySelectorAll(){return [];}});
 mk.g={innerHTML:''};
@@ -51,7 +51,7 @@ def test_landing_sections_wired():
     w = dashboard_part("37-members-watchlist.js")
     assert 'id="lp-see"' in w and "seeDraw(s)" in w and "seeDraw(null)" in w
     assert 'aria-controls="lp-chk"' in w
-    for t in ("ETF 專區", "事件提醒", "財經日曆", "當日正式訊號與持倉限站主查看"):
+    for t in ("ETF 與財經日曆", "前一個交易日先提醒你", "只有你自己看得到", "正式訊號、持倉與績效限站主查看"):   # 12/28：功能清單改成「資料、內容、更新時間」對照表
         assert t in w
     assert "勝率" not in w[w.index("function loginWall"):w.index("async function loadMembersPage")]
 

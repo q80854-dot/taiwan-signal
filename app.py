@@ -36,20 +36,21 @@ except Exception as _e:
 
 # ★ 2026-10-06：日誌一律遮蔽 Telegram Bot Token（原本 Webhook 網址會連 token 一起寫進日誌）
 import re as _re
+import redact
+import request_safety
 import intraday_access  # 2026-12-22 盤中即時資料只給站主
 import research_access  # 2026-12-26 研究級來源只給站主（OWNER-1226-DATA-SCOPE）
 class _RedactFilter(logging.Filter):
-    _pat = _re.compile(r"\d{8,}:[A-Za-z0-9_-]{30,}")
-    # 12/06 系統檢查：FRED／FMP 等以網址參數帶金鑰，requests 連線錯誤會把整段網址（含金鑰）寫進日誌
-    _qpat = _re.compile(r"((?:api_?key|access_?token|token|key)=)[^&\s'\"]+", _re.IGNORECASE)
+    """日誌遮蔽：規則在 redact.py（12/27 起與告警共用，另涵蓋環境變數裡的金鑰值與連線字串）。"""
     def _clean(self, s):
-        return self._qpat.sub(r"\1<redacted>", self._pat.sub("<bot-token>", s))
+        return redact.text(s, "<redacted>")
 
     def filter(self, record):
         try:
             msg = record.getMessage()
-            if self._pat.search(msg) or self._qpat.search(msg):
-                record.msg = self._clean(msg)
+            clean = self._clean(msg)
+            if clean != msg:
+                record.msg = clean
                 record.args = ()
             # 12/06 Codex 審查：logger.exception／exc_info=True 附上的 traceback 也會印出例外訊息裡的網址金鑰。
             # 先把例外格式化成文字並遮蔽，放進 exc_text（Formatter 看到已有 exc_text 就直接沿用、不再重新格式化）。
@@ -176,8 +177,18 @@ def _shared_cache(ttl: float):
                     ent = _RESP_LOCKS[key] = [threading.Lock(), 0]
                 ent[1] += 1
             try:
-                with ent[0]:
-                    return _compute(key, a, kw)
+                # ★ 2026-12-27：等別人算同一份資料有上限（規則與 protect 相同，見 protect.wait_fill）
+                old = _RESP_CACHE.get(key)
+                old = old if old and _t.time() - old[0] < ttl + protect.FILL_STALE_MAX else None
+                if protect.wait_fill(ent[0], old is not None):
+                    try:
+                        return _compute(key, a, kw)
+                    finally:
+                        ent[0].release()
+                if old is None:
+                    return protect.busy_pending()
+                _no_resp_cache()               # 上一份不再放進快取（不會越用越舊）
+                return protect.stale_headers(Response(old[1], status=200, mimetype=old[2], headers=old[3]), old[0])
             finally:
                 with _RESP_GUARD:
                     ent[1] -= 1
@@ -278,15 +289,15 @@ from scheduled_jobs import (  # noqa: F401
     job_weekly_review, job_fallback_recon, job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, job_premarket_scan,
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
     job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _autoretry_verify, _mem_hold, _reclaim_loaded, _mem_relief_failed, wire_memory_relief, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
-    job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _MIS_LOW, _mis_low_check, _snapshot_users_ok, _hot_alerts_kick,
+    job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _auction_keeps_old, _MIS_LOW, _mis_low_check, _snapshot_users_ok, _hot_alerts_kick,
     job_intraday_snapshot, job_hot_quotes, _hot_base_pairs, _hot_base_refresh, _hot_base_pairs_read, _hot_base_pairs_status, _hot_site_watchlist, _hot_holiday, _hot_seed_pool, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
     _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
-    _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, _job_failed_repeat, job_econ_warm, job_market_overview_warm,
-    job_llm_usage_flush, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
-    job_refresh_universe_if_stale, job_typhoon_watch, job_freshness_poll, _alert_overdue,
+    _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, _job_failed_repeat, job_econ_warm, job_macro_official, job_calendar, job_etf_official, job_market_overview_warm,
+    job_llm_usage_flush, job_op_confirm_sweep, job_security_check, job_security_learn, job_security_weekly, job_vuln_watch, job_security_boot, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
+    job_refresh_universe_if_stale, _keep_sector_index, job_official_bars_backfill, job_revenue_backfill, job_gap_repair, job_price_ranks, job_typhoon_watch, job_freshness_poll, job_freshness_quick, _alert_overdue,
     _other_jobs_running, _drain_jobs,
-    job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_member_events, job_collect_inst, _BRIEF_KEY, _brief_hold, _brief_take, job_inst_recheck, job_inst_fix_once, job_refresh_universe,
+    job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_member_events, job_member_close, job_member_notify, job_collect_inst, _BRIEF_KEY, _brief_hold, _brief_take, job_inst_recheck, job_inst_fix_once, job_refresh_universe,
     _last_scan_tpe_date, _close_scan_done, _SCAN_AUTORETRY_MAX, _try_autoretry_scan, job_unpushed_boot_check,
     job_scan_boot_catchup, job_shadow_resolve, job_scan_watchdog, job_pre_scan_restart, _HEALTH_WATCH_KEY,
     _HEALTH_ALERT_THROTTLE_SEC, _HEALTH_WARN_RENOTIFY_SEC, _notify_owner, _alert_once, _on_job_error, _MISSED_QUIET,
@@ -372,7 +383,7 @@ def setup_scheduler():
     # 每分鐘多 1 個 MIS 請求；分時線仍每分鐘一點（同分鐘以較新取點為準）。上一輪未完成（max_instances=1）或延遲超過 15 秒時該輪略過
     scheduler.add_job(job_index_tick, CronTrigger(hour="9-13", minute="*", second="7,37", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="index_tick", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=15)
     # 2026-12-08 站主「沒抓到的部分補齊」：收盤後用證交所官方每 5 秒指數把今日分時整條換掉（13:40～15:50，工作內判斷時間與是否已完成）
-    scheduler.add_job(job_index_backfill, CronTrigger(hour="13-15", minute="*/10", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="index_backfill", replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(job_index_backfill, CronTrigger(hour="13-15", minute="*/10", second=20, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="index_backfill", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_final_bars, CronTrigger(hour="13-16", minute="*/10", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="final_bars", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_market_extras, CronTrigger(hour="8,17,21", minute=45, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="market_extras", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_finmind_warm, CronTrigger(hour="8,14,15,16,17,18,20,22", minute=50, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="finmind_warm", replace_existing=True, max_instances=1, coalesce=True)
@@ -398,6 +409,15 @@ def setup_scheduler():
     scheduler.add_job(job_world_warm, "interval", minutes=10, id="world_warm", replace_existing=True, max_instances=1, coalesce=True)
     # ★ 12/05 稽核 F-06：AI 用量暫存（資料庫暫時讀寫失敗時留在記憶體）每 5 分鐘補寫；沒有暫存時不碰資料庫
     scheduler.add_job(job_llm_usage_flush, "interval", minutes=5, id="llm_usage_flush", replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(job_op_confirm_sweep, "interval", minutes=5, id="op_confirm_sweep", replace_existing=True, max_instances=1, coalesce=True)
+    # 12/27 資安自我檢查（站主）：每天清晨一次，上線後 10 分鐘再一次；只讀、不連外
+    scheduler.add_job(job_security_check, CronTrigger(hour=5, minute=26, timezone=TZ_TAIPEI), id="security_check", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
+    # 弱點比對：只送套件名稱與版本到 OSV.dev（免金鑰、有逾時），查不到就標「今天沒查到」
+    scheduler.add_job(job_vuln_watch, CronTrigger(hour=5, minute=29, timezone=TZ_TAIPEI), id="vuln_watch", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
+    # 資安觀察：計數寫入與平常值；週日 10:33 一頁週報（只給站主），之後 3 次只補送沒送成功的
+    scheduler.add_job(job_security_learn, "interval", minutes=10, id="security_learn", replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(job_security_weekly, CronTrigger(day_of_week="sun", hour="10,13,16,19", minute=33, timezone=TZ_TAIPEI), id="security_weekly", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
+    scheduler.add_job(job_security_boot, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=600), id="security_boot", replace_existing=True, misfire_grace_time=3600)
     # ★ 2026-11-06（載入加速）：大盤總覽每 4 分鐘背景預熱（快取 TTL 300s），避免 /api/state 冷抓卡頓。
     scheduler.add_job(job_market_overview_warm, "interval", minutes=4, id="market_overview_warm", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_market_overview_warm, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=50), id="market_overview_warm_boot", replace_existing=True)
@@ -429,6 +449,17 @@ def setup_scheduler():
     scheduler.add_job(job_boot_restart_notice, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=30), id="boot_restart_notice", replace_existing=True)
     scheduler.add_job(job_econ_warm, "interval", minutes=30, id="econ_warm", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_econ_warm, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=90), id="econ_warm_boot", replace_existing=True)
+    # 12/27 官方總經資料：07:36 美國（財政部、紐約聯準銀行、BLS 前一晚的數字）、17:41 台灣（央行匯率、主計總處、國發會）；避開掃描與整點、每 5 分鐘的工作
+    scheduler.add_job(job_macro_official, CronTrigger(hour=7, minute=36, second=20, timezone=TZ_TAIPEI), args=["us"], id="macro_us", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3 * 3600)
+    scheduler.add_job(job_macro_official, CronTrigger(hour=17, minute=41, second=20, timezone=TZ_TAIPEI), args=["tw"], id="macro_tw", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3 * 3600)
+    scheduler.add_job(job_macro_official, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=510), args=["", True], id="macro_boot", replace_existing=True)
+    # 12/27 ETF 官方淨值、費用、配息：20:14 三份都抓；07:14 再抓一次淨值（補前一晚才公布的淨值與官方收盤）；避開掃描、報告與每 5 分鐘的工作
+    scheduler.add_job(job_etf_official, CronTrigger(hour=20, minute=14, second=20, timezone=TZ_TAIPEI), id="etf_official", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
+    scheduler.add_job(job_etf_official, CronTrigger(hour=7, minute=14, second=20, timezone=TZ_TAIPEI), args=["nav"], id="etf_nav", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
+    scheduler.add_job(job_etf_official, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=555), args=["", True], id="etf_boot", replace_existing=True)
+    # 財經日曆：只跑「該抓而還沒抓」的來源；開機 105 秒後補一輪過期的
+    scheduler.add_job(job_calendar, CronTrigger(minute="2-59/5", second=50, timezone=TZ_TAIPEI), id="calendar_sources", replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(job_calendar, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=105), id="calendar_boot", replace_existing=True)
     scheduler.add_job(job_warm_instrument, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=20), id="warm_instrument_boot", replace_existing=True)
     scheduler.add_job(job_inst_fix_once, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=420), id="inst_fix_once", replace_existing=True)
     scheduler.add_job(job_inst_recheck, CronTrigger(hour="5,7", minute=44, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="inst_recheck", replace_existing=True, misfire_grace_time=600, coalesce=True, max_instances=1)
@@ -459,6 +490,9 @@ def setup_scheduler():
     scheduler.add_job(job_positions_warm, CronTrigger(hour="9-13", minute="*/4", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="positions_warm", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_watch_ohlcv_warm_offhours, CronTrigger(hour="7-21", minute="5,25,45", timezone=TZ_TAIPEI), id="watch_ohlcv_warm", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_refresh_universe_if_stale, CronTrigger(hour="15-21", minute=35, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="refresh_universe_stale", replace_existing=True, max_instances=1, coalesce=True)
+    # 12/28 官方日線回補：每晚 02、03 時，每分鐘最多一個請求、整晚最多 40 個（official_bars.py）。分鐘避開同時段的
+    # 健檢（17）、新聞（8,23,38,53）、資料引擎（11,41）、資料補抓（0,20,40）、個資清理（03:23）、週日 03:47；補完就不再連線
+    scheduler.add_job(job_official_bars_backfill, CronTrigger(hour="2,3", minute="1-6,13-15,25-35,43-46,48-51,55-58", second=50, timezone=TZ_TAIPEI), id="official_bars_backfill", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=30)
     # 2026-10-08：各資料是否已更新到應有日期，沒到就只重抓那一種（freshness.py）。
     # 原本只跑 14:00–22:00，過 22:00 就停到隔天早上——證交所 STOCK_DAY_ALL（上市日行情）與期交所三大法人
     # 這兩個官方端點常比別人晚公布（甚至拖到深夜／長假前後），落在這個空窗就要等隔天或靠有人開頁面才補。
@@ -469,11 +503,13 @@ def setup_scheduler():
     scheduler.add_job(job_typhoon_watch, CronTrigger(hour="5-21", minute="3,18,33,48", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="typhoon_watch", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_typhoon_watch, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=60), id="typhoon_watch_boot", replace_existing=True)
     scheduler.add_job(job_freshness_poll, CronTrigger(hour="14-23", minute="*/5", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="freshness_poll", replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(job_freshness_quick, CronTrigger(hour="14-21", minute="1-59/2", second=45, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="freshness_quick", replace_existing=True, max_instances=1, coalesce=True)
+    # 12/27：晚 30 秒，不和 :00 的到價檢查、快照擠在同一秒（同時啟動的數量由 tests/test_schedule_table_1227.py 限制）
     # 12/06 系統檢查：週五深夜才公布的資料（融資、外資持股、日行情常拖到 23:55 後）原本整個週末都不會再抓，改含週六上午
-    scheduler.add_job(job_freshness_poll, CronTrigger(hour="0-13", minute="*/20", day_of_week="mon-sat", timezone=TZ_TAIPEI), id="freshness_poll_offhours", replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(job_freshness_poll, CronTrigger(hour="0-13", minute="*/20", second=30, day_of_week="mon-sat", timezone=TZ_TAIPEI), id="freshness_poll_offhours", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(lambda: __import__("freshness").log_summary(force=True), "date",
                       run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=150), id="freshness_boot_log", replace_existing=True)
-    scheduler.add_job(job_revenue_watch, CronTrigger(day="1-15", hour="8-23", minute="*/10", timezone=TZ_TAIPEI), id="revenue_watch", replace_existing=True, misfire_grace_time=600, coalesce=True, max_instances=1)
+    scheduler.add_job(job_revenue_watch, CronTrigger(day="1-15", hour="8-23", minute="*/10", second=40, timezone=TZ_TAIPEI), id="revenue_watch", replace_existing=True, misfire_grace_time=600, coalesce=True, max_instances=1)
     # ★ 2026-11-30：公告全天、週末都會發（官方 API 只留最新一批），改為每天 24 小時每 15 分鐘巡一次並存檔
     scheduler.add_job(job_news_watch, CronTrigger(minute="8,23,38,53", timezone=TZ_TAIPEI), id="news_watch", replace_existing=True,
                       max_instances=1, coalesce=True, misfire_grace_time=600)
@@ -491,13 +527,25 @@ def setup_scheduler():
     scheduler.add_job(job_daily_scan,       CronTrigger(hour=16, minute=30, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="daily_scan",       replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     scheduler.add_job(job_scan_watchdog,    CronTrigger(hour=17, minute=0,  day_of_week="mon-fri", timezone=TZ_TAIPEI), id="scan_watchdog",   replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     scheduler.add_job(job_twse_alt_probe, CronTrigger(hour=8, minute=5, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="twse_alt_probe", replace_existing=True, misfire_grace_time=1800, coalesce=True, max_instances=1)
-    # 12/27：會員自選股的除權息、法說會提醒（站內通知，每人每天最多一則）；第二次是補第一次讀不到官方資料的情況
-    scheduler.add_job(job_member_events, CronTrigger(hour=7, minute=38, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="member_events", replace_existing=True, misfire_grace_time=1500, coalesce=True, max_instances=1)
-    scheduler.add_job(job_member_events, CronTrigger(hour=8, minute=12, day_of_week="mon-fri", timezone=TZ_TAIPEI), args=[True], id="member_events_retry", replace_existing=True, misfire_grace_time=2700, coalesce=True, max_instances=1)
+    # 12/28：會員早上彙整（每人每個交易日最多一則，沒有事不發）；第二次是補第一次讀不到官方資料的情況
+    scheduler.add_job(job_member_events, CronTrigger(hour=7, minute=43, second=20, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="member_events", replace_existing=True, misfire_grace_time=1500, coalesce=True, max_instances=1)
+    scheduler.add_job(job_member_events, CronTrigger(hour=8, minute=12, second=20, day_of_week="mon-fri", timezone=TZ_TAIPEI), args=[True], id="member_events_retry", replace_existing=True, misfire_grace_time=2700, coalesce=True, max_instances=1)
+    # 12/28：會員收盤後彙整：官方收盤與法人都公布後；前兩次沒齊就等，20:56 是最後一次
+    scheduler.add_job(job_member_close, CronTrigger(hour="18,19", minute=56, second=20, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="member_close", replace_existing=True, misfire_grace_time=1500, coalesce=True, max_instances=1)
+    scheduler.add_job(job_member_close, CronTrigger(hour=20, minute=56, second=20, day_of_week="mon-fri", timezone=TZ_TAIPEI), args=[True], id="member_close_last", replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
+    # 12/28：重要公告與安靜時段後的手機通知，每 10 分鐘看一次；15:45–16:15 不跑（記憶體最高的時段），所以 15 點、16 點另外排
+    for _id, _h, _m in (("member_notify", "0-14,17-23", "3-59/10"), ("member_notify_15", "15", "3-43/10"), ("member_notify_16", "16", "23-53/10")):
+        scheduler.add_job(job_member_notify, CronTrigger(hour=_h, minute=_m, second=35, timezone=TZ_TAIPEI), id=_id, replace_existing=True, misfire_grace_time=300, coalesce=True, max_instances=1)
     scheduler.add_job(job_collect_inst, CronTrigger(hour="17,19", minute=40, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="collect_inst", replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     # 2026-11-14 記憶體／磁碟稽核：每週清一次 FinMind 持久快取中 40 天以上沒更新的鍵（之後不可能再被讀到）
     scheduler.add_job(job_prune_ohlcv_hourly, CronTrigger(day_of_week="sun", hour=3, minute=47, timezone=TZ_TAIPEI),
                       id="prune_ohlcv_hourly", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
+    scheduler.add_job(job_gap_repair, CronTrigger(hour="4,23", minute="2-35/3", second=25, timezone=TZ_TAIPEI),
+                      id="gap_repair", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=120)
+    scheduler.add_job(job_price_ranks, CronTrigger(hour="5,14,17,20,23", minute=52, second=40, timezone=TZ_TAIPEI),
+                      id="price_ranks", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
+    scheduler.add_job(job_revenue_backfill, CronTrigger(hour=4, minute=37, second=15, timezone=TZ_TAIPEI),
+                      id="revenue_backfill", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
     # 12/27：每週學習摘要與提案卡（站主）；週六算，週日只補沒算完的
     # 12/27 備援事後對帳：官方晚上公布、資料引擎夜間存檔，早上再比（週六補週五）
     scheduler.add_job(job_fallback_recon, CronTrigger(day_of_week="mon-sat", hour=7, minute=27, timezone=TZ_TAIPEI),
@@ -522,7 +570,7 @@ def setup_scheduler():
         import scheduled_jobs as _sj
         _sj.wire_memory_relief()                      # 12/26 資料引擎階段 1：記憶體處置要驗證是否有效
         scheduler.add_listener(mem_watch.on_job_submitted, EVENT_JOB_SUBMITTED)
-        scheduler.add_listener(mem_watch.on_job_done, EVENT_JOB_EXECUTED | EVENT_JOB_ERROR)
+        scheduler.add_listener(mem_watch.on_job_done, EVENT_JOB_EXECUTED | EVENT_JOB_ERROR | EVENT_JOB_MISSED)
         scheduler.add_job(mem_watch.log_summary, "interval", minutes=30, id="mem_summary", replace_existing=True,
                           max_instances=1, coalesce=True)
         # 2026-12-24 第一批：首頁 API 延遲分布每 10 分鐘寫進 meta（服務水準目標跨部署累計）
@@ -539,6 +587,9 @@ def setup_scheduler():
     logger.info("✅ 排程器已啟動")
 
 # ── Routes ──
+LANDING_HERO_V = "1228a"      # 未登入頁首屏圖的版本，要和前端 37-members-watchlist.js 的 LP_IMG_V 相同（測試會比對）
+
+
 @app.route("/")
 def index():
     """★ 改用 send_from_directory，完全繞過 Jinja2 解析
@@ -551,10 +602,17 @@ def index():
     def _priv(r):
         r.headers["Cache-Control"] = "private, no-cache"
         r.headers["Vary"] = "Cookie"
+        try:   # 12/28：還沒登入的訪客先抓首屏主圖（只抓符合螢幕方向的那一張）；已登入的人看不到這張圖，不送
+            if members.enabled() and not request.cookies.get(members.COOKIE):
+                for n, m in (("d", "not all and (max-aspect-ratio: 1/1)"), ("m", "(max-aspect-ratio: 1/1)")):
+                    r.headers.add("Link", f'</hero/ridge-{n}.avif?v={LANDING_HERO_V}>; rel=preload; as=image; type="image/avif"; media="{m}"; fetchpriority=high')
+        except Exception as e:
+            logger.debug(f"index: 首屏圖預載標頭略過：{type(e).__name__}")
         return r
     try:
         import assets
         body, etag = assets.page(owner=owner)
+        _flask_g.csp_scripts = assets.inline_script_hashes(body, etag)
         if request.if_none_match and request.if_none_match.contains(etag):
             r = Response(status=304)
             r.set_etag(etag)
@@ -564,6 +622,7 @@ def index():
         return _priv(r)
     except Exception as e:
         logger.warning(f"index: 首頁讀取失敗，改直接讀檔：{e}")
+        _flask_g.csp_scripts = None
     try:
         if not owner:
             import assets
@@ -684,6 +743,11 @@ def _position_view(r):
                 last, _ld = _h["price"], _h.get("date")
                 out["last_time"] = _h.get("time")
                 out["last_source"] = "證交所 MIS" if _h.get("hot_src") == "mis" else "鉅亨網（備援）"
+        # 持有期間除權息或分割過：進場價是當時的價，損益沒有把股利算進去 → 畫面標「未計股利」（只標示，不換算、不動停損與結算）
+        _pc = next((closes[i] for i in range(min(len(closes), len(data.get("dates") or [])) - 1, -1, -1)
+                    if data["dates"][i] and data["dates"][i] <= gen and closes[i]), None)
+        _pr = r.get("current_price") or r.get("entry_price")
+        out["ex_rights"] = bool(_pc and _pr and 0.003 < abs(_pc / _pr - 1) and 0.1 < _pc / _pr < 10)
         out["last"] = last
         out["last_date"] = _ld
         out["price_unavailable"] = last is None
@@ -945,6 +1009,32 @@ def _bounded_payload(key: str, build, budget: float, fresh_ttl: float = 60.0, st
             _mark_stale()          # 12/22：回應加 X-Data-Stale: 1，且不進回應快取（呼叫端不必各自記得）
             return lg[1], {"stale": True, "fetched_at": lg[0]}
         raise
+
+
+def _owner_bounded(what: str, key: str, fn, budget: float = 20.0):
+    """站主的診斷／單檔回測（12/27）：要抓外部來源、可能跑好幾分鐘。改在背景跑、網頁最多等 budget 秒，
+    等不到回 503 load_pending，再按一次就拿得到背景跑完的結果（成功結果保留 2 分鐘；更久以前的不沿用）。"""
+    import req_budget as _rb
+    try:
+        v, _lg = _bounded_payload(key, fn, budget, fresh_ttl=120, stale_max=0,
+                                  ok=lambda x: isinstance(x, dict) and not x.get("error"))
+    except _rb.Pending:
+        return _pending_response(what)
+    return jsonify(v)
+
+
+def _single_backtest(what: str, key: str, fn):
+    """單檔回測（12/27）：同時最多 2 個（_SINGLE_BT_SEM）；名額由背景工作自己拿、跑完才還，網頁先回應後不會多開。"""
+    def _job():
+        if not _SINGLE_BT_SEM.acquire(blocking=False):
+            return {"error": _SINGLE_BT_BUSY["error"], "_busy": True}
+        try:
+            return fn()
+        finally:
+            _SINGLE_BT_SEM.release()
+    r = _owner_bounded(what, key, _job, budget=45.0)
+    j = r.get_json(silent=True) if isinstance(r, Response) else None
+    return (jsonify(_SINGLE_BT_BUSY), 503) if isinstance(j, dict) and j.get("_busy") else r
 
 
 def _pending_response(what: str):
@@ -1247,11 +1337,14 @@ _mem_watch.set_proc_start(_PROC_START)          # 12/21 F01：開機 10 分鐘�
 app.before_request(_mem_watch.before_request)
 # 12/21 F01：伺服器端延遲分布（依路由模板）。after_request 只記狀態類別；最先註冊＝最後執行，看到的是其他層改寫後的回應
 app.after_request(_mem_watch.note_response)
+import op_trace
+app.after_request(op_trace.note)   # 12/27 站主帳號的使用足跡（只記路由與次數；會員略過），被回報「不是我」時當證據
 # 12/22：沿用舊資料的回應加 X-Data-Stale: 1。註冊在 note_response 之後＝比它先執行，延遲統計看得到這個標頭
 app.after_request(_stale_header)
 app.teardown_request(lambda _exc: _mem_watch.after_request(request.path, _exc))
 app.before_request(admin_auth.guard)
 import members
+import op_confirm  # noqa: F401  12/27 重大操作本人確認、凍結與證據保全
 import stepup  # noqa: F401  12/27 重大操作兩步驟驗證（預設關閉）；路由用 _core.stepup.required
 app.register_blueprint(members.bp)
 # 2026-12-06（Codex 第 9 輪）：啟動時就建好會員表並補 gen 欄位，不留到第一個登入請求才跑 DDL。
@@ -1270,10 +1363,13 @@ except Exception as _e:
 import feedback
 app.register_blueprint(feedback.bp)   # 問題回報（會員送出、站主管理）
 app.before_request(members.gate)   # 登入牆：登入功能啟用後，/api/* 需登入（沒設 GOOGLE_CLIENT_ID／SECRET 時整個功能關閉）
+app.before_request(request_safety.require_object)   # 寫入端點的本體必須是 JSON 物件（12/27）
 
 
 def _intraday_bind():
     """★ 2026-12-22 OWNER-1222-MIS-OWNER-ONLY：記下這個請求看不看得到盤中即時資料（背景組裝工作沿用同一個值）。"""
+    if request.path == "/healthz":        # 12/27：健康檢查不看身分（帶登入 cookie 時原本會去讀資料庫）
+        return
     from flask import g as _g
     _g._ia_token = intraday_access.bind_request()
 
@@ -1318,6 +1414,7 @@ def _scrub_member_watch_stats(resp):
 
 
 app.after_request(_scrub_member_watch_stats)
+app.after_request(lambda resp: _db_down_503(resp))     # 函式定義在後面，呼叫當下才查
 
 
 # ★ 2026-11-04（第三方 brief §3 權限 / §4#4）：敏感「寫入」操作（掃描、回填、重跑回測、資料刷新、
@@ -1373,11 +1470,25 @@ import time as _time
 from collections import deque as _deque
 
 _CSP = ("default-src 'self'; "
-        "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js; "
+        "script-src 'self' 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src https://fonts.gstatic.com data:; "
-        "img-src 'self' data: blob:; connect-src 'self'; "
+        "img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; "
         "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'")
+
+
+def _page_csp() -> str:
+    """12/27：頁面端點有交代自己的內嵌腳本（flask.g.csp_scripts）時，<script> 只允許那幾段的雜湊與本站檔案（12/28：圖表套件已不再使用）；
+    沒有交代的頁面照舊。按鈕上的 onclick 屬性還沒改寫，先用 script-src-attr 維持原樣。
+    不認得 -elem／-attr 的舊瀏覽器會用 script-src，行為不變。回復方式：環境變數 CSP_SCRIPT_HASH=0。"""
+    hs = getattr(_flask_g, "csp_scripts", None)
+    if hs is None or os.environ.get("CSP_SCRIPT_HASH", "1").strip() == "0":
+        return _CSP
+    base = next(d for d in _CSP.split("; ") if d.startswith("script-src "))
+    elem = " ".join(["script-src-elem"] + [x for x in base.split()[1:] if x != "'unsafe-inline'"] + list(hs))
+    return _CSP.replace(base, f"{base}; {elem}; script-src-attr 'unsafe-inline'")
+
+
 _RATE = {}                    # ip -> 近 60 秒的請求時間
 _RATE_LIMIT = 300             # 每個 IP 每分鐘最多 300 次 /api 請求（網頁一次載入約 20 次）
 _ERR_ALERT = {}               # 「方法 路由樣板 例外類型」-> 上次告警時間（15 分鐘內同一鍵只通知一次）
@@ -1386,11 +1497,7 @@ _ERR_ALERT_HOURLY = 6         # 每小時最多送幾則未預期錯誤告警（
 
 
 def _client_ip():
-    # ★ 2026-10-15 資安稽核 M2：改用可信的最右段（非用戶端可偽造的最左段）當頻率限制鍵。
-    xff = request.headers.get("X-Forwarded-For", "")
-    return (request.headers.get("CF-Connecting-IP")
-            or (xff.split(",")[-1].strip() if xff else "")
-            or request.remote_addr or "?")
+    return request_safety.client_ip()
 
 
 # ★ 2026-11-29 機構級審查：移除舊版 _rate_guard（before_request）。它與 protect.first_guard
@@ -1420,7 +1527,7 @@ def _security_headers(resp):
     else:
         h.setdefault("X-Robots-Tag", "noai, noimageai")
     if "text/html" in (resp.content_type or ""):
-        h.setdefault("Content-Security-Policy", _CSP)
+        h.setdefault("Content-Security-Policy", _page_csp())
         # 應用殼（dashboard.html）每次都重新驗證，避免瀏覽器用 12 小時舊快取、部署後看不到新版
         # 12/20：首頁依身分不同（站主專屬段落只給站主），保留 index() 設的 private
         # 12/24 交易安全中心：本身設 no-store 的頁面（/trading）維持不快取
@@ -1534,41 +1641,53 @@ def _heartbeat_token_ok() -> bool:
 
 
 # 2026-12-06 系統檢查：iOS「加入主畫面」與 Safari 會固定要 /apple-touch-icon(-precomposed).png，原本 404。
-# 與 /favicon.ico 同一個圖案（深藍底、紅色走勢線），180×180 PNG，內嵌避免另外放靜態檔。
+# 與 /favicon.ico 同一個標誌（12/28 換新標誌，形狀見 brand.py），180×180 PNG，內嵌避免另外放靜態檔。
 _APPLE_ICON_B64 = (
-    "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")
-
-
-_SECRET_ENV_HINTS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASS", "DATABASE_URL", "DSN", "CREDENTIAL")
+    "iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAMAAAAKE/YAAAAAwFBMVEX0+Pn0zlrzzVnyzFnxzFnuylnsyVnsyFjqx1jpxljnxVjlxFjkwlfhwVfgwFfc"
+    "vVbWuVbMslTFrVPAqlO9p1K7p1K2o1KzoVGRoaeklk+Ui02PiEyMhUyJhEuFgUuAfUt7ekpyd1dedX1ddHxdc3ttcEhrb0dma0dfZkZeZkZdZkZdZUZK"
+    "YmxSXUVKWERKWENEVEM+UEI2TEkuSVUxRkApQkMnQD8kPT8iPD8fOj4dOD4cNz4ZNj4WND0TMj0SMT3LD6rxAAADK0lEQVR42u3ca0/iUBAGYI8sCoJy"
+    "W1GuNu6CFxaBUCiUyvz/f7XRD5rszimnxtK3yTvfCU8mcHrmAieSwzghmmiiiSaaaKKJJppoookmmmiiiSaaaKKJJppoookmmmiiiSaa6JTQqz/2WH7l"
+    "3aPAX8xnbxGkhr4/scdtMq4/ueu0yuYjJujo6fCmYv4JaPR+2qkaJZ5x0duhKkbO9M6zkXEzPakZkzP0qm1MztB7r2Tyht60jMkb2q+Z7NC/P433CR7j"
+    "07IxEJlOcNV4PDW5Qz+4mMHQbmYs9IubGQq9rpjcoV+bJn/orskf+slBW2tev8UMBR1cxHLb3tzfpl/YJkR37OCr7jQ6UjWeDL2wki+Gu+O1EJKhGxZy"
+    "sRuIgKLHFnN1cdxmTRJ0eKmb677goge6uREILjrQy6v2ToDRff2zEQowenOmnhsLQUbriR4JMlpPdEug0T3N/MOHRofnGror0GhPM1dCaPS+lua3MCW0"
+    "evev77HR6vXuQaDRczXRr1mh3UItWMYCjV4XtPL1FRvdT/noSAO903pK1QgbPdISPRBsdF0xF1bY6KmW6I5go9XB2wwb7avFrGCju6k/WL4fvdVq8EqE"
+    "jb7TEt0XaLT6YCmssdHeMc67b0ZH6lRobn/B8vOq+ysrtJropkCjI7VP+oSNVo+O2h4avVa7Sp5Ao9Uq6zyERqvlrOkJNFrtG5xtoNHqt/BQxZIxeq6V"
+    "4Ka0RUaH+mbVUIDRO31R8FCiM0VvLLPZQ4nOEu3XLUP7CBe9sIxmzaOgooPumcXsMBbKBr0dWJcbXcZCGaA345uYVd2eoKG3/tz7GbvrcxmioGfvO1LN"
+    "wzu6xkwFBe2y/ZWkTYqFbu3zh646tjqQ0Kcvkjv0qfPIEAjtPubEQScYZKGgi0l+hAWCvorbUrqN+cVJhuhG7FkHiS704q/9iOj6oQU2PHRxcHBmj4Yu"
+    "dhzu/FjoUs/psoGEbo4cN/uzQT//By5fD91XBAHQ9XZvnGzhNRt0MPuIr+znLmP+lWCVGholiCaaaKKJJppoookmmmiiiSaaaKKJJppoookmmmiiiSaa"
+    "aKKJJjpB/AU9kbnb76ZhZgAAAABJRU5ErkJggg==")
 
 
 def _redact(text: str) -> str:
-    """2026-12-24 資安 PR-B：送到 Telegram 的錯誤訊息先遮蔽金鑰。例外字串可能夾帶連線字串、權杖或密碼
-    （例如資料庫連線失敗時的 URL），Telegram 不是存放金鑰的地方。"""
-    import re as _re
-    s = str(text or "")
-    for k, v in os.environ.items():
-        if v and len(v) >= 8 and any(h in k.upper() for h in _SECRET_ENV_HINTS) and v in s:
-            s = s.replace(v, "***")
-    s = _re.sub(r"(://[^/\s:@]+):[^@\s/]+@", r"\1:***@", s)                       # 網址裡的帳號密碼
-    s = _re.sub(r"(?i)\b(token|key|secret|password|passwd|pwd|apikey|api_key)=([^&\s]+)", r"\1=***", s)
-    s = _re.sub(r"\b\d{6,}:[A-Za-z0-9_-]{30,}\b", "***", s)                          # Telegram Bot token 格式
-    return s
+    """送到 Telegram 的錯誤訊息先遮蔽金鑰（規則在 redact.py，日誌與所有告警共用）。"""
+    return redact.text(text)
 
 
 @app.errorhandler(Exception)
 def _unhandled(e):
     from werkzeug.exceptions import HTTPException
     if isinstance(e, HTTPException):
+        if e.code == 405 and request.path.startswith("/api/"):     # 12/27：更新前就開著的頁面會用舊的方式呼叫，要看得懂該怎麼做
+            resp = e.get_response()                                # 保留 Allow 標頭
+            resp.data, resp.mimetype = jsonify({"error": "頁面已更新，請重新整理後再試"}).data, "application/json"
+            return resp
         return e
-    logger.exception(f"未處理的錯誤 {request.method} {request.path}: {e}")
+    import req_budget as _rbx
+    if isinstance(e, _rbx.Pending):          # 12/27：外部來源還在讀（各端點沒有自己處理時）→ 503 可重試，不是程式錯誤
+        return _pending_response("資料")
+    import db_guard
+    db_down = db_guard.is_down_error(e)
+    if db_down:
+        logger.error(f"資料庫暫時不能用 {request.method} {request.url_rule.rule if request.url_rule else request.path}: {type(e).__name__}")
+    else:
+        logger.exception(f"未處理的錯誤 {request.method} {request.path}: {e}")
     try:
         # 12/16 系統審查：原本以實際路徑去重，帶參數的端點（/api/x/<code>）換一個代號就是新鍵，告警會洗版、字典只增不減，
         # 而且在請求執行緒內同步送出（Telegram 重試＋SMTP 可佔住執行緒數十秒）。
         # 改以路由樣板＋例外類型去重、加鎖、過期即清、每小時最多 _ERR_ALERT_HOURLY 則，送出改到背景執行緒。
         now = _time.time()
         rule = getattr(request.url_rule, "rule", None) or request.path
-        key = f"{request.method} {rule} {type(e).__name__}"
+        key = "資料庫暫時不能用" if db_down else f"{request.method} {rule} {type(e).__name__}"    # 資料庫斷線時每個端點都會出錯，只通知一次
         msg = f"網站發生未預期錯誤\n{request.method} {request.path}\n{type(e).__name__}: {_redact(str(e))[:160]}"
         send = False
         with _ERR_ALERT_LOCK:
@@ -1588,9 +1707,35 @@ def _unhandled(e):
             threading.Thread(target=_bg, daemon=True, name="err-alert").start()
     except Exception:
         pass
+    if db_down:
+        return _db_down_response()
     if request.path.startswith("/api/"):
         return jsonify({"error": "伺服器發生錯誤，已通知管理員"}), 500
     return "伺服器發生錯誤", 500
+
+
+def _db_down_response():
+    """★ 2026-12-27：資料庫暫時不能用 → 503＋Retry-After（可重試），不回 500，也不回看起來正常的空資料。"""
+    if request.path.startswith("/api/"):
+        r = jsonify({"error": "資料庫暫時讀不到，請稍後再試", "code": "db_unavailable"})
+    else:
+        r = Response("網站暫時忙碌，請稍後重新整理", mimetype="text/plain; charset=utf-8")
+    r.status_code = 503
+    r.headers["Retry-After"] = "5"
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+def _db_down_503(resp):
+    """after_request：端點自己接住例外、回了 500，但原因是資料庫用不了 → 同樣改成 503＋Retry-After。
+    註冊在 protect 之後＝比它先執行（protect 保留代碼 db_unavailable）。只改 500，不動其他狀態。"""
+    try:
+        from flask import g as _g
+        if resp.status_code == 500 and getattr(_g, "_db_down", False) and request.path.startswith("/api/"):
+            return _db_down_response()
+    except Exception:
+        pass
+    return resp
 
 
 # ★ 2026-12-02 挑戰者策略（新量化）影子並行：docs/design/CHALLENGER_INTERFACE_1202.md
@@ -1766,7 +1911,7 @@ def api_events():
         # （資料庫原文不改）。其餘類別與會員看到的內容維持原本的整段攔截（protect 回應淨化）。
         if owner and e.get("kind") == "system":
             e["title"], e["body"] = mask_internal(e.get("title")), mask_internal(e.get("body"))
-    return jsonify({"events": evs})
+    return jsonify({"events": evs, **({"watch_news_unread": True} if getattr(_flask_g, "watch_news_unread", False) else {})})
 
 
 # ── 2026-11-28 全站資安稽核：自選股寫入消毒（防儲存型 XSS；只清輸入、不改既有正常行為）──
@@ -1785,7 +1930,7 @@ def api_watchlist():
         return jsonify({"watchlist": store.watchlist_get()})
     if request.headers.get("X-TS") != "1":     # 2026-12-24 資安 PR-B：寫入也要求自訂標頭（擋跨站觸發），與其他寫入一致
         return jsonify({"error": "請求來源不正確"}), 403
-    j = request.get_json(silent=True) or {}
+    j = request_safety.json_body()
     t = (j.get("ticker") or request.args.get("ticker") or "").strip()
     if not t: return jsonify({"error": "ticker required"}), 400
     if not _WL_TICKER_RE.match(t):
@@ -2097,7 +2242,13 @@ def _radar_compute(kind, rev, val):
         # 不把只剩一個市場的名單當成完整結果（UI5 合併審查 12/06，Claude 複審）
         if kind == "value":    # 低估值榜要同一檔同時有本益比和殖利率才能判斷（UI5 第 3 輪審查）；殖利率超過異常上限的不算（第 4 輪）
             _resp["valuation_missing_markets"] = _valuation_missing_markets(val, need=("pe", "yield_pct"), yield_cap=YIELD_ANOMALY_PCT)
-        elif kind == "all":    # 新版雷達各條件要的欄位不同：逐欄位列出整批沒有有效值的市場，前端依條件判斷（UI5 第 4 輪審查）
+        elif kind == "all":    # 12/28：毛利率、營業利益率、累計每股盈餘、市值只供顯示與排序，不影響上面的分數與條件
+            import radar_extra
+            _ex = radar_extra.get()
+            for x in rows:
+                x.update(_ex["rows"].get(str(x["code"])) or {})
+            _resp["fin_period"], _resp["cap_dates"] = _ex["period"], _ex["cap_dates"]
+            # 新版雷達各條件要的欄位不同：逐欄位列出整批沒有有效值的市場，前端依條件判斷（UI5 第 4 輪審查）
             _resp["valuation_missing_fields"] = {f: _valuation_missing_markets(val, need=(f,), yield_cap=YIELD_ANOMALY_PCT)
                                                  for f in ("pe", "yield_pct", "pb")}
             _resp["valuation_missing_markets"] = sorted(set(_resp["valuation_missing_fields"]["pe"])
@@ -2157,7 +2308,14 @@ def _member_watch_news_events(limit: int = 20, codes=None) -> list:
         if not codes:
             return []
         from fundamentals import fetch_all_news_rows_with_status
-        rows, _ok = fetch_all_news_rows_with_status()
+        import req_budget as _rb
+        try:                       # 12/27：背景抓（與 /api/news/watch 同一份），最多等 3 秒；原本同步抓，來源逾時整個通知中心跟著等
+            rows, _ok = _rb.run("all_news_rows", fetch_all_news_rows_with_status, 3.0)
+        except _rb.Pending:
+            _no_resp_cache()
+            rows, _ok = [], False
+        if not _ok:                # 這次沒讀到公告：回應要說得出來，不可看起來像「自選股沒有公告」
+            _flask_g.watch_news_unread = True
         out = []
         for r in rows:
             if r.get("code") in codes:
@@ -2740,10 +2898,167 @@ def _rk_value(s):
 def _rk_row(s):
     c, v = s.get("close") or 0, s.get("volume_lots") or 0
     val, est = _rk_value(s)
+    na = bool(s.get("volume_unknown"))     # 12/27：備援列沒有成交量時留空，不顯示成 0 張、0 億
     return {"code": s.get("code"), "name": s.get("name"), "sector": s.get("sector") or "", "market": s.get("market"),
-            "close": c, "change_pct": s.get("change_pct"), "volume_lots": int(v),
-            "value_yi": round(val / 1e8, 2), "value_est": est, "is_etf": bool(s.get("is_etf")),
+            "close": c, "change_pct": s.get("change_pct"), "volume_lots": None if na else int(v),
+            "value_yi": None if na and not s.get("trade_value") else round(val / 1e8, 2), "value_est": est, "is_etf": bool(s.get("is_etf")),
             "backup": bool(s.get("live_source")), "backup_src": _BK_SRC.get(s.get("live_source"))}   # 價量來自備援（MIS 報價不足時），畫面標示來源
+
+
+def _turnover_cmp(st):
+    """上市成交統計最新一日，和前一交易日、前 20 個交易日平均比較要用的數字（元／股／筆）。缺任何一天就回 None，不推估。"""
+    if not st:
+        return None
+    import market_history
+    d = max(st)
+    return {"date": d, **market_history.compare(d, st, ("value", "shares", "trades"))}
+
+
+def _breadth_cmp(b):
+    """漲跌家數和前一交易日、前 20 個交易日平均比較要用的數字：{tse, otc, all}。
+    歷史取自每天收盤存的 breadth_daily；最新一筆不是收盤（盤中）、歷史不足或讀不到 → 對應欄位為 None。
+    all 只在上市、上櫃同一天同一階段時才有，歷史也只用兩邊都有的日子。"""
+    import market_history as mh
+    from datetime import datetime as _dt, timedelta as _td
+    F = mh.BREADTH_FIELDS
+    out = {"tse": None, "otc": None, "all": None}
+    try:
+        H = {}
+        for k, mk in (("tse", "TSE"), ("otc", "OTC")):
+            x = b.get(k) or {}
+            if x.get("phase") != "close" or not x.get("quote_date"):
+                continue
+            since = (_dt.strptime(x["quote_date"], "%Y-%m-%d") - _td(days=60)).strftime("%Y-%m-%d")
+            H[k] = mh.breadth_history(mk, since)
+            out[k] = {"date": x["quote_date"], **mh.compare(x["quote_date"], H[k], F)}
+        if len(H) == 2 and not b.get("dates_mismatch") and out["tse"]["date"] == out["otc"]["date"]:
+            both = {d: {f: H["tse"][d][f] + H["otc"][d][f] for f in F} for d in set(H["tse"]) & set(H["otc"])}
+            out["all"] = {"date": out["tse"]["date"], **mh.compare(out["tse"]["date"], both, F)}
+    except Exception as e:
+        logger.warning(f"_breadth_cmp: {type(e).__name__}")
+        return {"tse": None, "otc": None, "all": None}
+    return out
+
+
+# ───────── 排行榜第三欄與爆量榜（2026-12-27）─────────
+def _rank_extra():
+    """排行榜每列可選的第三欄：外資、投信、三大法人（張）與本益比。只讀資料庫與已在記憶體的快取，不連外。
+    上市法人＝inst_daily（證交所 T86）；上櫃法人＝櫃買中心最新一日的存檔。轉載來源（FinMind）寫入的那一天只給站主。
+    查不到的股票留 None：官方日報只列當天有法人進出的股票，沒列到不等於買賣超 0。各市場的資料日期另外回傳。"""
+    inst, d_inst = {"TSE": {}, "OTC": {}}, {"TSE": None, "OTC": None}
+    try:
+        from state_store import store
+        ds = store.get_inst_dates(limit=3)
+        st_, meta = store.read_metas(["inst_partial"] + [f"inst_source:{d}" for d in ds])
+        for d in ds if st_ == "ok" else []:        # 只抓到一部分的日子不用；往前找最近一個可用的日子，日期照實回傳
+            src = (meta.get(f"inst_source:{d}") or {}).get("source")
+            if d in (meta.get("inst_partial") or {}) or (src == "finmind" and not research_access.allowed()):
+                continue
+            inst["TSE"] = {c: (v["foreign_net"], v["trust_net"], v["total_net"])
+                           for c, v in (store.get_inst_day(d) or {}).items()}
+            d_inst["TSE"] = d if inst["TSE"] else None
+            break
+    except Exception as e:
+        logger.warning(f"_rank_extra 上市法人: {type(e).__name__}")
+    try:
+        import market_history
+        d, m = market_history.otc_inst_latest()
+        inst["OTC"], d_inst["OTC"] = {c: (v["foreign"], v["trust"], v["total"]) for c, v in m.items()}, d
+    except Exception as e:
+        logger.warning(f"_rank_extra 上櫃法人: {type(e).__name__}")
+    pe, d_pe = _pe_cached()
+    return {"inst": inst, "pe": pe, "dates": {"inst": d_inst, "pe": d_pe}}
+
+
+def _pe_cached():
+    """記憶體裡的官方估值表（不觸發抓取）：({代號: 本益比}, {市場: 資料日})。沒有本益比（虧損等）不收。"""
+    import fundamentals
+    pe, dates = {}, {"TSE": None, "OTC": None}
+    for c, v in ((fundamentals._cache.get("valuation_map") or {}).get("data") or {}).items():
+        mk = "OTC" if str(v.get("source") or "").startswith("tpex") else "TSE"
+        if fundamentals.valuation_value_ok("pe", v.get("pe")):
+            pe[c] = v["pe"]
+        dates[mk] = max(filter(None, (dates[mk], v.get("date"))), default=None)
+    return pe, dates
+
+
+def _rank_extra_of(extra, code, mk):
+    f, t, a = extra["inst"][mk].get(code) or (None, None, None)
+    return {"foreign": f, "trust": t, "inst_total": a, "pe": extra["pe"].get(code)}
+
+
+SURGE_RULE = {"min_volume_lots": 1000, "base_days": 5, "min_ratio": 2.0, "top": 20,
+              "scope": "上市、上櫃股票各自排名，不含 ETF",
+              "formula": "當日成交量 ÷ 前 5 個交易日平均成交量",
+              "note": "只用官方收盤成交量；當日成交量要達 1,000 張、且為 5 日均量的 2 倍以上才列入"}
+_SURGE_BASE = {}              # 基期日期 → (寫入版本, 讀取時間, {代號: {日期: 張數}})
+_SURGE_TTL = 600              # 同一組基期最久沿用幾秒
+_SURGE_LOCK = threading.Lock()
+
+
+def _surge_base(days):
+    """前幾個交易日的官方成交量。那幾天的成交量有補檔或更正（store.ov_rev 變了）就重讀，不沿用舊值。"""
+    from state_store import store
+    k = tuple(days)
+    with _SURGE_LOCK:
+        rev = tuple(store.ov_rev.get(d, 0) for d in k)      # 先記版本再讀：讀的同時有人寫入，下次會重讀
+        hit = _SURGE_BASE.get(k)
+        if hit and hit[0] == rev and _time.time() - hit[1] < _SURGE_TTL:
+            return hit[2]
+        by = {}
+        with store._conn() as conn:
+            for r in conn.execute(f"SELECT code,bar_date,lots FROM official_volume WHERE bar_date IN ({','.join('?' * len(k))})",
+                                  k).fetchall():
+                by.setdefault(r["code"], {})[r["bar_date"]] = int(r["lots"])
+        _SURGE_BASE.pop(k, None)
+        while len(_SURGE_BASE) > 2:
+            _SURGE_BASE.pop(next(iter(_SURGE_BASE)))
+        _SURGE_BASE[k] = (rev, _time.time(), by)
+        return by
+
+
+def _rank_surge(L, date, phase):
+    """爆量榜：(列, 說明)。基期五天缺任何一天的全市場成交量、或今天還沒收盤 → 列為 None 並說明原因，不拿較少天數湊。
+    個別股票五天裡有一天沒有成交量紀錄（新上市、停牌）就不列入。"""
+    if not date or phase != "close":
+        return None, {"date": date, "base": None, "reason": "收盤資料出來後才計算"}
+    try:
+        import market_history
+        n = SURGE_RULE["base_days"]
+        days = market_history.prev_days(date, n)
+        if len(days) < n:
+            return None, {"date": date, "base": None, "reason": "查不到前 5 個交易日"}
+        info = {"date": date, "base": [days[-1], days[0]], "reason": None}
+        base = _surge_base(days)
+        stocks = [s for s in L if not s.get("is_etf")]
+        miss = [d for d in days if sum(1 for s in stocks if d in base.get(s.get("code"), {})) < 300]
+        if miss:
+            return None, {**info, "reason": f"缺 {miss[-1]} 的全市場成交量"}
+        rows = []
+        for s in stocks:
+            v, b = s.get("volume_lots"), base.get(s.get("code"), {})
+            if s.get("volume_unknown") or (v or 0) < SURGE_RULE["min_volume_lots"] or len(b) < n:
+                continue
+            avg = sum(b.values()) / n
+            if avg > 0 and v / avg >= SURGE_RULE["min_ratio"]:
+                rows.append({**_rk_row(s), "vol_ratio": round(v / avg, 2), "avg_vol_5d": round(avg)})
+        rows.sort(key=lambda r: -r["vol_ratio"])
+        return rows[:SURGE_RULE["top"]], info
+    except Exception as e:
+        logger.warning(f"_rank_surge: {type(e).__name__}")
+        return None, {"date": date, "base": None, "reason": "成交量歷史暫時讀不到"}
+
+
+def _rank_val_yi(u):
+    """法人排行用的成交值（億）：成交量未知或沒有成交就留空，不寫成 0。"""
+    if u.get("volume_unknown") or (u.get("volume_lots") is None and not u.get("trade_value")) or not u.get("close"):
+        return None
+    return round(_rk_value(u)[0] / 1e8, 2)
+
+
+def _rank_vol(u):
+    """法人排行用的成交量（張）：未知就留空，不寫成 0。"""
+    return None if u.get("volume_unknown") else u.get("volume_lots")
 
 
 def _rk_sector_tables(uni):
@@ -2806,18 +3121,20 @@ def _inst_rank_compute(flow, info=None):
     # 缺日期時日期與來源都標「—」、結果不快取。不用 inst_status()：那是最近一次抓取的狀態，可能是另一份資料
     # （UI5 合併審查第 2 輪 12/06）。
     px = {s.get("code"): s for s in build_live_universe(include_backup=True)}
+    pe, pe_dates = _pe_cached()
     rows = []
     for code, v in flow.items():
         u = px.get(code) or {}
         if u.get("is_etf") or not u.get("close"):
             continue
         fo, tr, to = v.get("foreign_net", 0), v.get("trust_net", 0), v.get("total_net", 0)
-        de = v.get("dealer_net")    # 沒有自營商欄位（資料庫備援只存外資、投信、合計各自四捨五入的張數）：
+        de = v.get("dealer_net")    # 股數相減後換算（inst_dealer）。沒有這個值（12/27 加欄位以前存的日子只有各自進位的張數）：
         # 不用相減推算（可能差 1 張，淨額 0 會被排進買超或賣超），顯示「—」、不列入自營商排行（UI5 合併審查 12/06）
         rows.append({"code": code, "name": v.get("name") or u.get("name"), "sector": u.get("sector") or "",
                      "close": u.get("close"), "change_pct": u.get("change_pct"),
                      "backup": bool(u.get("live_source")), "backup_src": _BK_SRC.get(u.get("live_source")),
-                     "foreign": fo, "trust": tr, "dealer": de, "total": to})
+                     "foreign": fo, "trust": tr, "dealer": de, "total": to,
+                     "value_yi": _rank_val_yi(u), "value_est": _rk_value(u)[1], "volume_lots": _rank_vol(u), "pe": pe.get(code)})
 
     def top(k, buy):
         L = [r for r in rows if r.get(k) is not None and (r[k] > 0 if buy else r[k] < 0)]
@@ -2831,7 +3148,7 @@ def _inst_rank_compute(flow, info=None):
            else "證交所 T86 三大法人買賣超日報" if f_src == "twse_t86"
            else "資料庫已存的三大法人日報（證交所與 FinMind 暫時都取不到時沿用）" if f_src == "db"
            else "—")   # 來源不明時寫「—」，不預設成 T86（UI5 審查 12/06）
-    return {"date": f_date, "px_date": px_date, "n": len(rows),
+    return {"date": f_date, "px_date": px_date, "pe_date": pe_dates["TSE"], "n": len(rows),
             "foreign_buy": top("foreign", True), "foreign_sell": top("foreign", False),
             "trust_buy": top("trust", True), "trust_sell": top("trust", False),
             "dealer_buy": top("dealer", True), "dealer_sell": top("dealer", False),
@@ -2873,6 +3190,7 @@ def _inst_cum_compute(n: int):
     if not tot:
         return {"error": "法人資料暫時讀不到", "load_failed": True}
     px = {s.get("code"): s for s in build_live_universe(include_backup=True)}
+    pe, pe_dates = _pe_cached()
     rows = []
     for r in tot:
         u = px.get(r["code"]) or {}
@@ -2882,15 +3200,50 @@ def _inst_cum_compute(n: int):
         rows.append({"code": r["code"], "name": u.get("name"), "sector": u.get("sector") or "", "close": u.get("close"),
                      "change_pct": u.get("change_pct"), "backup": bool(u.get("live_source")),
                      "backup_src": _BK_SRC.get(u.get("live_source")),
-                     "foreign": f, "trust": t, "dealer": a - f - t, "total": a, "n_days": int(r["n"])})
+                     "foreign": f, "trust": t, "dealer": int(r["d"] or 0), "total": a, "n_days": int(r["n"]),
+                     "value_yi": _rank_val_yi(u), "value_est": _rk_value(u)[1], "volume_lots": _rank_vol(u), "pe": pe.get(r["code"])})
     from collections import Counter
     pd_ = Counter((px.get(r["code"]) or {}).get("quote_date") for r in rows if (px.get(r["code"]) or {}).get("quote_date"))
-    out = {"days": n, "date": chain[0], "from": chain[-1], "px_date": pd_.most_common(1)[0][0] if pd_ else None,
+    out = {"days": n, "date": chain[0], "from": chain[-1], "px_date": pd_.most_common(1)[0][0] if pd_ else None, "pe_date": pe_dates["TSE"],
            "n": len(rows), "source": "證交所三大法人買賣超日報，逐日累加（僅上市，單位：張）"}
     for k in ("foreign", "trust", "dealer", "total"):
         out[k + "_buy"] = sorted((r for r in rows if r[k] > 0), key=lambda r: -r[k])[:20]
         out[k + "_sell"] = sorted((r for r in rows if r[k] < 0), key=lambda r: r[k])[:20]
     return out
+
+
+def _inst_otc_rank(n: int = 1) -> dict:
+    """上櫃法人買賣超排行（12/29）：櫃買中心每天的存檔，最近 n 個連續交易日累計（1＝單日），股票不含 ETF。
+    與上市同規則：中間缺一天就不湊合計。只讀資料庫，讀不到回 failed，不影響上市那一半。"""
+    try:
+        import market_history as mh
+        from stock_universe import build_live_universe
+        dates = mh.otc_inst_dates(n + 1)
+        if not dates:
+            return {"date": None, "have": 0, "insufficient": True}
+        chain = [dates[0]] if n == 1 else _inst_trading_chain(dates)[0][:n]
+        if len(chain) < n:
+            return {"date": chain[0], "have": len(chain), "insufficient": True}
+        px = {s.get("code"): s for s in build_live_universe(include_backup=True)}
+        pe, _ = _pe_cached()
+        rows = []
+        for r in mh.otc_inst_sums(chain):
+            u = px.get(r["code"]) or {}
+            if u.get("is_etf") or not u.get("close") or None in (r["f"], r["t"], r["a"]):
+                continue
+            rows.append({"code": r["code"], "name": u.get("name"), "sector": u.get("sector") or "", "close": u.get("close"),
+                         "change_pct": u.get("change_pct"), "backup": bool(u.get("live_source")),
+                         "backup_src": _BK_SRC.get(u.get("live_source")), "foreign": int(r["f"]), "trust": int(r["t"]),
+                         "dealer": int(r["d"]), "total": int(r["a"]), "n_days": int(r["n"]), "value_yi": _rank_val_yi(u),
+                         "value_est": _rk_value(u)[1], "volume_lots": _rank_vol(u), "pe": pe.get(r["code"])})
+        out = {"date": chain[0], "from": chain[-1], "n": len(rows), "source": "櫃買中心三大法人買賣超日報（單位：張）"}
+        for k in ("foreign", "trust", "dealer", "total"):
+            out[k + "_buy"] = sorted((r for r in rows if r[k] > 0), key=lambda r: -r[k])[:20]
+            out[k + "_sell"] = sorted((r for r in rows if r[k] < 0), key=lambda r: r[k])[:20]
+        return out
+    except Exception as e:
+        logger.warning(f"_inst_otc_rank: {type(e).__name__}")
+        return {"failed": True}
 
 
 import threading as _th
@@ -2904,61 +3257,80 @@ import threading as _th
 _INST_STREAK_CACHE = {"t": 0, "v": None, "lock": _th.Lock()}
 
 
+def _inst_streak_lists(rows, chain, gap, px):
+    """連買／連賣名單：上市（inst_daily）與上櫃（inst_daily_otc）共用同一套規則。rows 為 chain 期間的逐日逐檔列。"""
+    by = {}
+    for r in rows:
+        by.setdefault(r["code"], {})[r["trade_date"]] = r
+    out = []
+    for code, dd in by.items():
+        u = px.get(code) or {}
+        if u.get("is_etf") or not u.get("close"):
+            continue
+        rec = {"code": code, "name": u.get("name") or next(iter(dd.values())).get("name"),
+               "sector": u.get("sector") or "", "close": u.get("close"), "change_pct": u.get("change_pct")}
+        for key, tag in (("foreign_net", "f"), ("trust_net", "t")):
+            # 新到舊。該檔當天沒有列（或欄位缺值）＝不知道，不當 0：連買遇到就停，標未確認（12/06 Codex 審查）
+            seq = [(dd.get(d) or {}).get(key) for d in chain]
+            v0 = seq[0]
+            sign = 1 if (v0 or 0) > 0 else -1 if (v0 or 0) < 0 else 0
+            n = 0; cum = 0; hit_unknown = False
+            if sign:
+                for v in seq:
+                    if v is None:
+                        hit_unknown = True
+                        break
+                    if (v > 0) == (sign > 0) and v != 0:
+                        n += 1; cum += v
+                    else:
+                        break
+            rec[tag + "_streak"] = n * sign
+            rec[tag + "_cum"] = cum
+            # 連買一路延續到缺口（資料庫缺的交易日、該檔缺列的那天，或可用資料的最舊一天）：實際天數可能更長，標未確認
+            rec[tag + "_unconfirmed"] = bool(sign and (hit_unknown or n == len(chain)))
+            _f5 = seq[:5]                                                   # 不足 5 個連續交易日或有缺值時不湊合計
+            rec[tag + "_5d"] = sum(_f5) if len(chain) >= 5 and all(v is not None for v in _f5) else None
+            rec[tag + "_today"] = v0
+        out.append(rec)
+    def top(tag, sign):
+        c = [r for r in out if r[tag + "_streak"] * sign >= 2]
+        c.sort(key=lambda r: (abs(r[tag + "_streak"]), abs(r[tag + "_cum"])), reverse=True)
+        return c[:30]
+    return {"days": len(chain), "dates": chain[:5], "latest": chain[0], "missing_day": gap,
+            "foreign_buy": top("f", 1), "foreign_sell": top("f", -1),
+            "trust_buy": top("t", 1), "trust_sell": top("t", -1)}
+
+
 def _inst_streak_compute():
     try:
         from state_store import store
         from stock_universe import build_full_universe
         dates = store.get_inst_dates(limit=30)            # 新到舊
+        px = {s.get("code"): s for s in build_full_universe()}
+        otc = _inst_streak_otc(px)
         if not dates:
-            return {"days": 0, "dates": [], "msg": "尚未累積資料"}
+            return {"days": 0, "dates": [], "msg": "尚未累積資料", "otc": otc}
         # 12/06（NEW-13）：依交易日曆逐日判定。資料庫缺某個交易日時，原本直接跳過那天、把前後兩天當成連續，
         # 連買天數會跨過不知道買賣的那一天。改成只用「從最新一天往前、逐日都有資料」的那一段；
         # 連買一路延續到缺口前就停，標「未確認」（缺的那天可能中斷，也可能延續）。只影響排行榜顯示，不影響選股。
         chain, gap = _inst_trading_chain(dates)
-        rows = store.get_inst_since(chain[-1])
-        by = {}
-        for r in rows:
-            by.setdefault(r["code"], {})[r["trade_date"]] = r
-        px = {s.get("code"): s for s in build_full_universe()}
-        out = []
-        for code, dd in by.items():
-            u = px.get(code) or {}
-            if u.get("is_etf") or not u.get("close"):
-                continue
-            rec = {"code": code, "name": u.get("name") or next(iter(dd.values())).get("name"),
-                   "sector": u.get("sector") or "", "close": u.get("close"), "change_pct": u.get("change_pct")}
-            for key, tag in (("foreign_net", "f"), ("trust_net", "t")):
-                # 新到舊。該檔當天沒有列（或欄位缺值）＝不知道，不當 0：連買遇到就停，標未確認（12/06 Codex 審查）
-                seq = [(dd.get(d) or {}).get(key) for d in chain]
-                v0 = seq[0]
-                sign = 1 if (v0 or 0) > 0 else -1 if (v0 or 0) < 0 else 0
-                n = 0; cum = 0; hit_unknown = False
-                if sign:
-                    for v in seq:
-                        if v is None:
-                            hit_unknown = True
-                            break
-                        if (v > 0) == (sign > 0) and v != 0:
-                            n += 1; cum += v
-                        else:
-                            break
-                rec[tag + "_streak"] = n * sign
-                rec[tag + "_cum"] = cum
-                # 連買一路延續到缺口（資料庫缺的交易日、該檔缺列的那天，或可用資料的最舊一天）：實際天數可能更長，標未確認
-                rec[tag + "_unconfirmed"] = bool(sign and (hit_unknown or n == len(chain)))
-                _f5 = seq[:5]                                                   # 不足 5 個連續交易日或有缺值時不湊合計
-                rec[tag + "_5d"] = sum(_f5) if len(chain) >= 5 and all(v is not None for v in _f5) else None
-                rec[tag + "_today"] = v0
-            out.append(rec)
-        def top(tag, sign):
-            c = [r for r in out if r[tag + "_streak"] * sign >= 2]
-            c.sort(key=lambda r: (abs(r[tag + "_streak"]), abs(r[tag + "_cum"])), reverse=True)
-            return c[:30]
-        return {"days": len(chain), "dates": chain[:5], "latest": dates[0], "missing_day": gap,
-                "foreign_buy": top("f", 1), "foreign_sell": top("f", -1),
-                "trust_buy": top("t", 1), "trust_sell": top("t", -1)}
+        return {**_inst_streak_lists(store.get_inst_since(chain[-1]), chain, gap, px), "otc": otc}
     except Exception as e:
         return {"error": str(e)}
+
+
+def _inst_streak_otc(px):
+    """上櫃法人連買（12/29）：櫃買中心每天的存檔。讀不到回 failed，不影響上市那一半。"""
+    try:
+        import market_history as mh
+        dates = mh.otc_inst_dates(30)
+        if not dates:
+            return {"days": 0, "latest": None}
+        chain, gap = _inst_trading_chain(dates)
+        return _inst_streak_lists(mh.otc_inst_rows(chain[-1]), chain, gap, px)
+    except Exception as e:
+        logger.warning(f"_inst_streak_otc: {type(e).__name__}")
+        return {"failed": True}
 
 
 def _inst_trading_chain(dates):
@@ -3294,7 +3666,7 @@ def _long_history(t):
         if h is None or h.empty:
             return None
         h = h.dropna(subset=["Open", "High", "Low", "Close"])
-        d = {"dates": [i.strftime("%Y-%m-%d") for i in h.index],
+        d = {"dates": [i.strftime("%Y-%m-%d") for i in h.index], "adjusted": True,
              "opens": [round(float(x), 2) for x in h["Open"]], "highs": [round(float(x), 2) for x in h["High"]],
              "lows": [round(float(x), 2) for x in h["Low"]], "closes": [round(float(x), 2) for x in h["Close"]],
              # 缺量保留為 None（前端顯示「—」、量價分布不計入），真正的 0 量仍為 0（Codex 第 8 輪 #3）
@@ -3330,8 +3702,8 @@ def _rsubmit(fn, *a):
 def _peers_block(code, sec):
     """同產業比較（研究頁）：同（日期, 行情階段）的同業依成交值排序，附估值排名。抽出成函式以便測試。"""
     from stock_universe import build_live_universe, dominant_quote_key, quote_phase
-    from fundamentals import fetch_valuation_map
-    vm = fetch_valuation_map()
+    import fundamentals as _fund
+    vm = _fund.fetch_valuation_map()
     same = [x for x in build_live_universe(include_backup=True) if x.get("sector") == sec and not x.get("is_etf") and x.get("close")]
     # 2026-12-03（Codex 排行榜審查）：成交值排序、平均漲跌與名次只用同一個（日期, 行情階段）的同業，
     # 不把昨日收盤與今日盤中混在一起；估值排名（官方估值表）仍用全產業
@@ -3355,12 +3727,58 @@ def _peers_block(code, sec):
     # 殖利率由高到低（第 1＝最高）。資料全來自官方估值表，不推估。
     import statistics as _stats
     _self = vm.get(code) or {}
-    self_pe, self_yield = _self.get("pe"), _self.get("yield_pct")
-    pes = sorted(v for v in ((vm.get(x.get("code")) or {}).get("pe") for x in same) if v and v > 0)
-    yds = sorted((v for v in ((vm.get(x.get("code")) or {}).get("yield_pct") for x in same) if v is not None), reverse=True)
+    self_pe, self_yield = _self.get("pe"), _fund.yield_shown(_self)
+    # 12/28：上市、上櫃的估值表各自更新，一邊沿用舊的時候不混著排名；以本檔的資料日為準，日期不同的留空
+    _vday = _self.get("date")
+    _vsame = lambda c: (vm.get(c) or {}).get("date") == _vday or not _vday
+    _pev = lambda c: (vm.get(c) or {}).get("pe") if _vsame(c) else None
+    pes = sorted(v for v in (_pev(x.get("code")) for x in same) if v and v > 0)
+    # 12/28：超過上限的殖利率是待核對值，不進排名與中位數；官方明寫 0.00（未配息）的上市股要算進去，和上櫃一致
+    _yd = lambda c: _fund.yield_shown(vm.get(c)) if _vsame(c) else None
+    yds = sorted((v for v in (_yd(x.get("code")) for x in same) if v is not None and v <= YIELD_ANOMALY_PCT), reverse=True)
+
+    import content_audit
+    _pbv = lambda c: None if not _vsame(c) or "pb" in content_audit.held_fields(c) else (vm.get(c) or {}).get("pb")
 
     def _rk(arr, val):
         return [arr.index(val) + 1, len(arr)] if (val is not None and val in arr) else None
+
+    # 12/28：同業一起看月營收年增率、累計每股盈餘與毛利率。只拿「同一個月、同一季」相比，期別不同的列留空並標明；讀不到就不給
+    rev_p, yoy, ytd, ytd_p = None, {}, {}, None
+    try:
+        rm = _fund.fetch_monthly_revenue_map() or {}
+        _rs = {x["code"]: rm[x["code"]] for x in same if x.get("code") in rm and rm[x["code"]].get("yoy_pct") is not None
+               and (rm[x["code"]].get("revenue_ly") is None or rm[x["code"]]["revenue_ly"] > 0)}        # 去年同月是 0 或負數：年增率沒有意義
+        if _rs:
+            rev_p = max(r.get("period") or "" for r in _rs.values())          # 最新一個月；還沒申報的公司不拿上個月來比
+            if sum(r.get("period") == rev_p for r in _rs.values()) < 0.5 * len(_rs):
+                rev_p = _stats.mode(r.get("period") or "" for r in _rs.values())
+            yoy = {c: r["yoy_pct"] for c, r in _rs.items() if r.get("period") == rev_p and "yoy" not in content_audit.held_fields(c)}
+    except Exception as e:
+        logger.warning(f"peers 月營收：{type(e).__name__}")
+    try:
+        import fin_history
+        _lc = fin_history.latest_cumulative([x.get("code") for x in top])
+        if _lc:
+            ytd_p = (_lc.get(str(code)) or {}).get("period") or _stats.mode(r["period"] for r in _lc.values())
+            ytd = {c: r for c, r in _lc.items() if r["period"] == ytd_p}
+    except Exception as e:
+        logger.warning(f"peers 財報：{type(e).__name__}")
+
+    def _fin(c):
+        r, h = ytd.get(str(c)) or {}, content_audit.held_fields(c) if c in ytd else set()
+        return {"rev_yoy": yoy.get(c), "eps_ytd": None if "eps" in h else r.get("eps"),
+                "gm_ytd": None if "gross" in h else fin_history.ratio(r.get("gross"), r.get("revenue"), 1) if r else None}
+
+    def _q(arr):                          # 12/27 位置圖：最低、25%、中位、75%、95%、最高（線性內插）；不到 5 檔不給
+        a = sorted(arr)
+        if len(a) < 5:
+            return None
+        def at(p):
+            i = p * (len(a) - 1)
+            k = int(i)
+            return round(a[k] + (a[min(k + 1, len(a) - 1)] - a[k]) * (i - k), 2)
+        return [at(p) for p in (0, .25, .5, .75, .95, 1)]
     return {"sector": sec, "n": len(same), "avg_change_pct": round(sum(chg) / len(chg), 2) if chg else None,
                     "rank_by_change": rank, "n_change": len(chg), "n_ranked": n_ranked,
                     "quote_date": _pk[0] if _pk else None, "phase": _pk[1] if _pk else None,
@@ -3369,15 +3787,19 @@ def _peers_block(code, sec):
                     "rank_by_pe": _rk(pes, self_pe), "rank_by_yield": _rk(yds, self_yield),
                     "median_pe": round(_stats.median(pes), 2) if pes else None,
                     "median_yield": round(_stats.median(yds), 2) if yds else None,
+                    "pe_q": _q(pes), "yield_q": _q(yds),
+                    "rev_period": f"{int(rev_p[:-2]) + 1911}-{rev_p[-2:]}" if rev_p and rev_p.isdigit() else None, "ytd_period": ytd_p,
+                    "rank_by_yoy": _rk(sorted(yoy.values(), reverse=True), yoy.get(str(code))),
+                    "median_yoy": round(_stats.median(yoy.values()), 1) if len(yoy) >= 3 else None,
                     "rows": [{"code": x.get("code"), "name": x.get("name"), "market": x.get("market"),
                               # 行情時間不同的列不顯示價格（避免把別的時點價格放進同一欄）
                               "close": x.get("close") if (_pk and (x.get("quote_date"), quote_phase(x)) == _pk and _trd(x)) else None,
                               "change_pct": x.get("change_pct") if (_pk and (x.get("quote_date"), quote_phase(x)) == _pk) else None,
                               "value_yi": (round(_rk_value(x)[0] / 1e8, 2)
                                            if x.get("volume_lots") is not None and not x.get("volume_unknown") and _trd(x) and (_pk and (x.get("quote_date"), quote_phase(x)) == _pk) else None),
-                              "pe": (vm.get(x.get("code")) or {}).get("pe"),
-                              "yield_pct": (vm.get(x.get("code")) or {}).get("yield_pct"),
-                              "pb": (vm.get(x.get("code")) or {}).get("pb"), "self": x.get("code") == code,
+                              "pe": _pev(x.get("code")),
+                              "yield_pct": _yd(x.get("code")), "yield_anomaly": (_yd(x.get("code")) or 0) > YIELD_ANOMALY_PCT,
+                              "pb": _pbv(x.get("code")), "self": x.get("code") == code, **_fin(x.get("code")),
                               "backup": bool(x.get("live_source")), "backup_src": _BK_SRC.get(x.get("live_source")),
                               "other_time": not _pk or (x.get("quote_date"), quote_phase(x)) != _pk}
                              for x in top]}
@@ -3775,6 +4197,18 @@ def _bt_outcome(result, cov, n_trades):
     return "ok", None
 
 
+def _bt_snapshot_diff(prev, res):
+    """和上一份成功報告比對輸入資料：股票池範圍相同才由呼叫端拿來比。回傳 None＝沒有可比的上一份。"""
+    a, b = (prev or {}).get("data_snapshot_items"), (res or {}).get("data_snapshot_items")
+    if not (isinstance(a, dict) and isinstance(b, dict) and a and b):
+        return None
+    ph, rh = prev.get("report_header") or {}, res.get("report_header") or {}
+    changed = sorted(k for k in a.keys() & b.keys() if a[k] != b[k])
+    return {"prev_run_id": prev.get("run_id"), "same_data": prev.get("data_snapshot_id") == res.get("data_snapshot_id"),
+            "same_code": ph.get("code_sha") == rh.get("code_sha"), "same_config": ph.get("config_hash") == rh.get("config_hash"),
+            "prev_cut_off": ph.get("cut_off"), "cut_off": rh.get("cut_off"), "n_changed": len(changed), "changed": changed[:10], "n_added": len(b.keys() - a.keys()), "n_removed": len(a.keys() - b.keys())}
+
+
 def _bt_finish(job, result, succeeded=None, n_trades=None):
     """寫入終態。成功類（ok／ok_no_trades／partial）結果與進度同一筆交易寫入；失敗類只寫進度、不覆蓋上一個成功報告。"""
     from state_store import store
@@ -3807,6 +4241,12 @@ def _bt_finish(job, result, succeeded=None, n_trades=None):
             res["universe_requested_mode"] = job.universe_mode
         if job.tickers is not None:
             res["universe_actual_count"] = len(job.tickers)
+        try:
+            _prev = store.get_meta(job.res_key, None)
+            if isinstance(_prev, dict) and _prev.get("universe_requested_mode") == res.get("universe_requested_mode"):
+                res["snapshot_diff"] = _bt_snapshot_diff(_prev, res)
+        except Exception as e:
+            logger.warning(f"_bt_finish 資料快照比對失敗（不影響結果）：{type(e).__name__}")
         if store.set_meta_many({job.res_key: res, job.prog_key: prog}):
             return outcome
         prog = dict(prog, status="error", outcome="failed", write_failed=True,
@@ -4241,11 +4681,10 @@ def _tg_webhook_secret() -> str:
 @app.route(_TG_WEBHOOK_PATH, methods=["POST"])
 def telegram_webhook():
     # 2026-10-08 攻擊模擬：沒設 TELEGRAM_BOT_TOKEN 時不能變成開放端點
-    import hmac as _hmac
     sec = _tg_webhook_secret()
     if not sec:
         return jsonify({"error": "not found"}), 404
-    if not _hmac.compare_digest(request.headers.get("X-Telegram-Bot-Api-Secret-Token", ""), sec):
+    if not request_safety.same_text(request.headers.get("X-Telegram-Bot-Api-Secret-Token"), sec):
         return jsonify({"error": "forbidden"}), 403
     try:
         from telegram_bot import handle_update, send_message
@@ -4294,10 +4733,9 @@ def set_webhook():
     # 改為固定訊息，不再回傳 str(e)（避免內部細節外洩）。
     # ★ F-03（2026-11-04 續）：改用「獨立管理密鑰」WEBHOOK_ADMIN_SECRET，不再把 Bot Token 本身
     # 當成管理憑證（降低 token 外洩面）；未設 WEBHOOK_ADMIN_SECRET 時回退為 Bot Token 以維持相容。
-    import hmac as _hmac
     _secret = (os.environ.get("WEBHOOK_ADMIN_SECRET") or "").strip() or (TELEGRAM_BOT_TOKEN or "")
     auth = request.headers.get("X-Admin-Token", "")
-    if not _secret or not _hmac.compare_digest(auth, _secret):
+    if not _secret or not request_safety.same_text(auth, _secret):
         return jsonify({"error": "unauthorized"}), 401
     data = request.get_json(silent=True)
     data = data if isinstance(data, dict) else {}
@@ -4489,6 +4927,9 @@ _WARM_STEPS = (
     ("radar_revenue", lambda: __import__("fundamentals").fetch_monthly_revenue_map()),
     ("radar_valuation", lambda: __import__("fundamentals").fetch_valuation_map_status()),
     ("official_pack", lambda: __import__("official_pack").warm()),       # 會員個股頁的官方資料包（12/27）
+    ("macro_official", lambda: __import__("macro_official")._load()),       # 官方總經資料：只從資料庫讀回，不連外
+    ("calendar_store", lambda: __import__("calendar_store").warm()),        # 財經日曆：從資料庫讀回並整理好，不連外
+    ("etf_official", lambda: __import__("etf_official")._load()),           # ETF 官方淨值、費用、配息：只從資料庫讀回，不連外
     ("tdcc_history", lambda: __import__("company_info").refresh_dispersion_history()),   # 大戶持股每週表：只讀資料庫留存的原始檔
 )
 

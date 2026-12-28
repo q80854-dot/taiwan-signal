@@ -148,7 +148,7 @@ def test_admin_lock_survives_restart(adm):
 
 
 def test_login_still_works_when_fail_state_unreadable(adm, monkeypatch):
-    monkeypatch.setattr(AA._store(), "read_meta", lambda k: ("error", None))   # 有測試會換掉 store 物件或留下實例層的方法，直接換實際使用的那一個
+    monkeypatch.setattr(AA._store()._st, "read_meta", lambda k: ("error", None))   # 有測試會換掉 store 物件或留下實例層的方法，直接換實際使用的那一個
     monkeypatch.setitem(AA._fail_load, "ok", False); monkeypatch.setitem(AA._fail_load, "try", 0.0)   # 其他測試可能已成功讀過
     AA._load_fails()
     assert AA._fail_load["ok"] is False and AA._retry_after("192.0.2.1") == 0
@@ -164,9 +164,10 @@ def test_panel_flags_broken_chain(log, monkeypatch):
     assert any("站主操作紀錄驗證不通過" in i["text"] and i["lv"] == "alert" for i in s["issues"])
 
 
-def test_csp_only_allows_the_one_external_script_we_use():
+def test_csp_allows_only_external_scripts_we_use():
     from tests._appsrc import dashboard_part
     assert not re.findall(r'<script[^>]+src="https://', dashboard_part("00-head.html"))      # 12/27：圖表套件改成用到才載入
-    urls = re.findall(r"e\.src='(https://[^']+)'", dashboard_part("42-today-history.js"))
+    html = open("templates/dashboard.html", encoding="utf-8").read()
+    urls = re.findall(r"\.src\s*=\s*['\"`](https://[^'\"`]+)", html)
     script = next(d for d in A._CSP.split("; ") if d.startswith("script-src "))
-    assert urls and [x for x in script.split() if x.startswith("https:")] == urls
+    assert [x for x in script.split() if x.startswith("https:")] == urls

@@ -1,3 +1,4 @@
+/*lazy:start stk*/
 /* 2026-12-26 K 線第 2 階段：自己畫線（趨勢線、射線、水平線、垂直線、平行通道、矩形、斐波那契、文字、量尺）。
    資料格式和繪圖方式無關：每個圖形只存「日期＋價格」的錨點，日／週／月切換、縮放、對數座標都由畫面當下的座標換算。
    登入後存在自己的帳號（其他人看不到，站主也看不到）；沒有登入功能時只存在這台瀏覽器。
@@ -141,17 +142,19 @@ function v5DrBar(){const box=document.getElementById('v5-chart'),st=drSt();if(!b
 function v5DrBind(sv){const g=sv.querySelector('#v5-dr');let dn=null;
   const at=(e,lift)=>{const R=_v5._r,r=sv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*R.W,y=Math.max(12,Math.min(R.YB,(e.clientY-r.top)/r.height*R.Ht-(lift||0))),w=R.PX/(R.NS||R.N),i=Math.max(0,Math.min(R.N-1,Math.floor(x/w))),b=R.bars[i];
     const s=_dr.mag?DR.snap(b,y,R.yd,e.pointerType==='touch'?20:12):null,v=s==null?DR.rp(R.yinv(y)):+s.toFixed(4);
-    return {a:[b.d,v],i:R.off+i,x,y,cx:r.left+R.cx(i)/R.W*r.width,cy:r.top+R.yd(v)/R.Ht*r.height};};
+    return {a:[b.d,v],i:R.off+i,bl:Math.floor(x/w)>=R.N,x,y,cx:r.left+R.cx(i)/R.W*r.width,cy:r.top+R.yd(v)/R.Ht*r.height};};
+  /* 最新一根右邊的空白沒有日期，不能放點：不偷偷貼到最後一根 */
+  const noBl=()=>{try{toast('這裡還沒有日期，請點在 K 棒的範圍內');}catch(e){}};
   const far=e=>Math.hypot(e.clientX-dn.x,e.clientY-dn.y)>8,lift=e=>e.pointerType==='touch'&&dn&&dn.mv?44:0;
   /* 觸控放開後瀏覽器會補送滑鼠點擊，這時畫面可能已經捲動，會誤觸到別的按鈕：一開始就擋掉 */
   g.addEventListener('touchstart',e=>{if(e.cancelable)e.preventDefault();},{passive:false});
   g.addEventListener('pointerdown',e=>{if(e.button>0)return;const el=e.target,d=el.dataset||{};if(d.new==null&&d.i==null)return;
     if(dn){dn=null;_dr.cur=null;_dr.drag=null;v5DrDraw();return;}   /* 第二根手指：取消這次操作 */
     e.preventDefault();_v5._lt=Date.now();dn={x:e.clientX,y:e.clientY,id:e.pointerId,mv:false,t:d.new!=null?'new':'ed'};try{g.setPointerCapture(e.pointerId);}catch(x){}
-    if(dn.t==='new'){dn.a=at(e);_dr.cur=dn.a.a;v5DrDraw(1);v5XAt(sv,dn.a.cx,dn.a.cy);return;}
+    if(dn.t==='new'){dn.a=at(e);if(dn.a.bl){dn=null;_dr.cur=null;v5DrDraw(1);noBl();return;}_dr.cur=dn.a.a;v5DrDraw(1);v5XAt(sv,dn.a.cx,dn.a.cy);return;}
     const st=drSt();dn.i=+d.i;dn.k=d.k==null?null:+d.k;dn.a=at(e);dn.o=st.items[dn.i];});
   g.addEventListener('pointermove',e=>{
-    if(!dn){if(_dr.tool&&e.pointerType!=='touch'){const p=at(e);_dr.cur=p.a;v5DrDraw(1);v5XAt(sv,p.cx,p.cy);}return;}
+    if(!dn){if(_dr.tool&&e.pointerType!=='touch'){const p=at(e);_dr.cur=p.bl?null:p.a;v5DrDraw(1);v5XAt(sv,p.bl?e.clientX:p.cx,p.cy);}return;}
     if(e.pointerId!==dn.id)return;e.preventDefault();if(!dn.mv&&!far(e))return;dn.mv=true;const p=at(e,lift(e)),R=_v5._r;
     if(dn.t==='new'){_dr.cur=p.a;v5DrDraw(1);v5XAt(sv,p.cx,p.cy);return;}
     const st=drSt();let q;
@@ -162,7 +165,7 @@ function v5DrBind(sv){const g=sv.querySelector('#v5-dr');let dn=null;
     const it=drBase(Object.assign({},dn.o,{p:q}));
     _dr.sel=dn.i;_dr.drag={items:st.items.map((o,i)=>i===dn.i?it:o)};v5DrDraw(1);});
   const up=e=>{if(!dn||e.pointerId!==dn.id)return;const o=dn,st=drSt();_v5._lt=Date.now();
-    if(o.t==='new'){const p=at(e,lift(e));dn=null;if(e.pointerType!=='touch'&&o.mv&&!_dr.tmp.length&&DR_N[_dr.tool]>1)drPut(o.a.a);   /* 滑鼠：按住拉到第二點再放開也可以 */
+    if(o.t==='new'){const p=at(e,lift(e));dn=null;if(p.bl){_dr.cur=null;v5DrDraw();v5XHide();noBl();return;}if(e.pointerType!=='touch'&&o.mv&&!_dr.tmp.length&&DR_N[_dr.tool]>1)drPut(o.a.a);   /* 滑鼠：按住拉到第二點再放開也可以 */
       if(_dr.tool)drPut(p.a);if(e.pointerType==='touch')v5XHide();return;}
     dn=null;const dr=_dr.drag;_dr.drag=null;if(dr){drChange(st,dr.items);v5XHide();}else{_dr.sel=o.i;v5DrDraw();}};
   g.addEventListener('pointerup',up);
@@ -176,3 +179,4 @@ document.addEventListener('keydown',e=>{if(!_dr.open||!document.getElementById('
   else if(inp)return;else if((k==='Delete'||k==='Backspace')&&_dr.sel>=0)v5DrDel();
   else if(mod&&(k==='z'||k==='Z'))v5DrUndo(e.shiftKey?1:0);else if(mod&&(k==='y'||k==='Y'))v5DrUndo(1);else return;
   e.preventDefault();e.stopImmediatePropagation();},true);
+/*lazy:end*/

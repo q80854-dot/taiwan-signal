@@ -25,6 +25,8 @@ _RULES = [(re.compile(h), re.compile(p), i, s) for h, p, i, s in (
     (_OA, r"/STOCK_DAY_ALL$", "tse_quote", "twse_openapi"),
     (_TW, r"/STOCK_DAY_ALL$", "tse_quote", "twse_report"),
     (_TP, r"/tpex_mainboard_quotes$", "otc_quote", "tpex_openapi"),
+    (_TW, r"/afterTrading/MI_INDEX\?(.*&)?type=ALLBUT0999(&|$)", "official_hist", "twse_mi_index"),
+    (_TP, r"/afterTrading/otc$", "official_hist", "tpex_otc_day"),
     (_TW, r"/fund/T86$", "inst", "twse_t86"),
     (_TW, r"/fund/BFI82U$", "foreign", "twse_bfi82u"),
     (_TW, r"/MI_MARGN$", "margin", "twse_margn"),
@@ -52,7 +54,35 @@ _RULES = [(re.compile(h), re.compile(p), i, s) for h, p, i, s in (
     (r"www\.dgpa\.gov\.tw", r"/typh/", "typhoon", "dgpa"),
     (_OA, r"/TWT48U_ALL$", "dividend", "official_div"),
     (_TP, r"/tpex_exright_prepost$", "dividend", "official_div"),
+    (r"opendata\.tdcc\.com\.tw", r"/getOD\.ashx\?id=5-4$", "etf_fnav", "tdcc_fnav"),
     (r"opendata\.tdcc\.com\.tw", r"/getOD\.ashx$", "tdcc", "tdcc"),
+    (_OA, r"/MI_INDEX$", "sector_index", "twse_openapi"),
+    (r"www\.sitca\.org\.tw", r"/nav\.csv$", "etf_nav", "sitca_nav"),
+    (r"www\.sitca\.org\.tw", r"/46443[^/]*\.csv$", "etf_fee", "sitca_fee"),
+    (r"www\.sitca\.org\.tw", r"/160547[^/]*\.csv$", "etf_div", "sitca_div"),
+    (r"home\.treasury\.gov", r"/interest-rates/pages/xml$", "macro_ust", "us_treasury"),
+    (r"markets\.newyorkfed\.org", r"/effr/", "macro_fed", "nyfed"),
+    (r"api\.bls\.gov", r"/timeseries/data", "macro_us_labor", "bls"),
+    (r"cpx\.cbc\.gov\.tw", r"/FTDOpenData_Day$", "macro_usdtwd", "cbc_fx"),
+    (r"www\.cbc\.gov\.tw", r"/webF1\.csv$", "macro_cbc_rate", "cbc_rate"),
+    (r"ws\.dgbas\.gov\.tw", r"/pr0101a1m\.xml$", "macro_tw_cpi", "dgbas_cpi"),
+    (r"ws\.dgbas\.gov\.tw", r"/mp0101a07\.xml$", "macro_tw_unemp", "dgbas_unemp"),
+    (r"ws\.ndc\.gov\.tw", r"/Download\.ashx$", "macro_tw_signal", "ndc"),      # 財經日曆的 PMI 也走這個網址，算在一起
+    (r"www\.stat\.gov\.tw", r"/News_NoticeCalendar\.aspx$", "cal_tw_sched", "stat_sched"),
+    (r"nstatdb\.dgbas\.gov\.tw", r"/webMain\.aspx$", "cal_tw_stat", "nstatdb"),
+    (r"www\.cbc\.gov\.tw", r"/WebF3\.csv$", "cal_tw_fxr", "cbc_fxr"),
+    (r"apps\.bea\.gov", r"/release_dates\.json$", "cal_us_sched", "us_sched"),
+    (r"www\.census\.gov", r"/calendar-listview\.html$", "cal_us_sched", "us_sched"),
+    (r"apps\.bea\.gov", r"/NipaData[MQ]\.txt$", "cal_us_bea", "bea"),
+    (r"www\.federalreserve\.gov", r"/json/calendar\.json$", "cal_fed", "fed_json"),
+    (r"data-api\.ecb\.europa\.eu", r"/service/data/FM/", "cal_ecb", "ecb"),
+    (r"www\.bankofengland\.co\.uk", r"/_iadb-fromshowcolumns\.asp$", "cal_boe", "boe"),
+    (r"www\.boj\.or\.jp", r"/en$", "cal_boj", "boj"),
+    (r"www\.pbc\.gov\.cn", r"/3876551/", "cal_lpr", "pboc"),
+    (_OA, r"/t187ap41_L$", "cal_agm", "agm_openapi"),
+    (_TP, r"/t187ap41_O$", "cal_agm", "agm_openapi"),
+    (_OA, r"/company/newlisting$", "cal_ipo", "ipo_openapi"),
+    (_TP, r"/tpex_esb_applicant_companies$", "cal_ipo", "ipo_openapi"),
 )]
 _FINMIND = {
     "TaiwanStockInstitutionalInvestorsBuySell": ("inst", "finmind_inst"),
@@ -76,6 +106,7 @@ def classify(url: str, hint: Optional[str] = None) -> Optional[tuple]:
     """網址（FinMind 用資料集名稱、Yahoo 用代號當 hint）→（資料, 來源）；不在對照表回 None。"""
     p = urlsplit(str(url))
     host, path = (p.hostname or "").lower(), p.path.rstrip("/")
+    full = f"{path}?{p.query}"                      # 同一路徑、用參數分辨內容的報表（MI_INDEX）
     if host == "api.finmindtrade.com":
         return _FINMIND.get(hint or "")
     if host.endswith("finance.yahoo.com"):
@@ -83,7 +114,7 @@ def classify(url: str, hint: Optional[str] = None) -> Optional[tuple]:
             return None
         return _YAHOO.get(hint) or (("ohlcv", "yahoo_ohlcv") if re.fullmatch(r"[0-9A-Z]{4,6}\.TWO?", hint) else None)
     for h, r, item, src in _RULES:
-        if h.fullmatch(host) and r.search(path):
+        if h.fullmatch(host) and (r.search(path) or r.search(full)):
             return item, src
     return None
 

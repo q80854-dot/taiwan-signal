@@ -296,6 +296,16 @@ def card_db(c: Dict, ctx: Dict) -> None:
 # ───────── 4. 資安中心 ─────────
 # 2026-12-24 第一批：拆成兩欄判斷——「近期異常」（登入失敗、鎖定）與「必要控制」（是否啟用／能否在站內驗證）。
 # 近期沒有異常不代表控制都啟用：必要控制有任何一項未啟用或無法驗證時，卡片不顯示「正常」。
+def _vuln_control() -> Dict:
+    """12/27：套件弱點改讀每日比對結果（vuln_watch），原本只能顯示「站內無法確認」。"""
+    try:
+        import vuln_watch
+        return vuln_watch.control()
+    except Exception as e:
+        logger.warning(f"ops_center vuln_watch: {type(e).__name__}")
+        return {"key": "ci_scan", "name": "套件弱點每日比對", "status": "unverified", "how": "讀不到比對結果"}
+
+
 def security_controls() -> List[Dict]:
     """必要控制清單：status＝on（已啟用且站內可確認）／off（站內可確認未啟用）／unverified（站內無法確認）。"""
     import admin_auth
@@ -306,8 +316,9 @@ def security_controls() -> List[Dict]:
          "how": "在 Render 環境變數把 ADMIN_AUTH_REQUIRED 設成 1，並設好管理密碼變數（至少 8 碼；變數名稱見 docs/ops/TRADING_SECURITY_SETUP.md）"},
         {"key": "google_2sv", "name": "站主 Google 帳號兩步驟驗證", "status": "unverified",
          "how": "站內讀不到 Google 帳號設定；請在 Google 帳戶「安全性」確認已開啟"},
-        {"key": "ci_scan", "name": "套件漏洞與機密掃描結果", "status": "unverified",
-         "how": "CI 每次 PR、每週一自動跑（pip-audit、bandit、gitleaks）；結果還沒接進站內，要看 GitHub 的檢查結果"},
+        _vuln_control(),
+        {"key": "secret_scan", "name": "機密外洩掃描", "status": "unverified",
+         "how": "CI 每次 PR 自動跑（gitleaks），結果看 GitHub 的檢查頁"},
     ]
 
 
@@ -340,7 +351,7 @@ def card_security(c: Dict, ctx: Dict) -> None:
     c["controls"] = ctrls
     st_zh = {"on": "已啟用", "off": "未啟用", "unverified": "站內無法確認"}
     for x in ctrls:
-        _fact(c, x["name"], st_zh.get(x["status"], "—"))
+        _fact(c, x["name"], x.get("zh") or st_zh.get(x["status"], "—"))
     off = [x for x in ctrls if x["status"] == "off"]
     unv = [x for x in ctrls if x["status"] == "unverified"]
     c["controls_ok"] = not off and not unv
@@ -352,7 +363,7 @@ def card_security(c: Dict, ctx: Dict) -> None:
     elif n_fail is None:
         notes.append("會員登入紀錄讀不到")
     if off:
-        notes.append("未啟用：" + "；".join(f"{x['name']}（{x['how']}）" for x in off))
+        notes.append("；".join(f"{x.get('zh') or '未啟用'}：{x['name']}（{x['how']}）" for x in off))
     if unv:
         notes.append("站內無法確認：" + "、".join(x["name"] for x in unv) + "，需要你自己確認")
     if anomaly or off:
@@ -440,6 +451,8 @@ def card_data(c: Dict, ctx: Dict) -> None:
         _fact(c, "中斷的來源", "、".join(str(x) for x in down[:4]))
     if minor:
         _fact(c, "中斷但不影響資料", "、".join(str(x) for x in minor[:4]))
+    import price_alerts
+    _fact(c, "到價檢查", price_alerts.status_text())
     gp = official_pack.stats(86400)
     # 2026-12-24 第二批：樣本太少時只列「x／n 次」，不顯示百分比、不參與燈號（單次成功不代表全市場完整）
     n_packs = int(gp.get("packs") or 0)

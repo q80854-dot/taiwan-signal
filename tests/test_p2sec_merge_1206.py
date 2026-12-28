@@ -96,7 +96,7 @@ def test_api_report_dates_partial_failure_flagged(monkeypatch):
 
 def test_report_history_label_partial(monkeypatch):
     src = _src("templates/dashboard/34-radar-market.js")
-    assert "（部分日期這次讀不到）" in src
+    assert "dates.length?'部分日期這次讀不到':'日期清單這次讀不到'" in src
 
 
 def test_radar_negative_pe_pb_shown_as_missing(monkeypatch):
@@ -128,15 +128,10 @@ def test_radar_not_in_shared_cache_table():
 
 def test_stale_note_skips_markets_already_missing():
     s34 = _src("templates/dashboard/34-radar-market.js")
-    s38 = _src("templates/dashboard/38-misc-fundamentals.js")
     html = _src("templates/dashboard.html")
     for frag in ("function f7StaleTxt(k){const ms=f7Miss(k);const m=(_x7.fvs||[]).filter(x=>!ms.includes(x));",
                  "${f7StaleTxt(_x7.fp)}"):
         assert frag in s34 and frag in html, frag
-    frag = "{const _ms=(kind==='value'&&d.valuation_missing)?(d.valuation_missing_markets||[]):[];"
-    assert frag in s38 and frag in html                                        # 空榜時也排除（Codex R1 LOW）
-    frag = "(d.valuation_stale_markets||[]).filter(m=>!_ms.includes(m))"
-    assert frag in s38 and frag in html
 
 
 def test_report_missing_but_partial_dates_note_shown():
@@ -177,20 +172,3 @@ def test_stale_note_behavior_new_radar():
     assert out[1] == ""
     assert out[2] == "（上市估值這次沒更新，沿用較早的資料）"
     assert out[3] == "（上市估值這次沒更新，沿用較早的資料）"     # 殖利率不需要本益比欄：上市沒缺漏，照說沿用
-
-
-@pytest.mark.skipif(not shutil.which("node"), reason="需要 node")
-def test_stale_note_behavior_old_radar_empty_list():
-    """舊版雷達空榜、上市估值讀不到又沿用：不同時說沿用（Claude 複審 LOW-1／LOW-2）。"""
-    line = next(l for l in _src("templates/dashboard/38-misc-fundamentals.js").splitlines()
-                if "{const _ms=(kind==='value'&&d.valuation_missing)" in l)
-    block = line.strip()
-    block = block[:block.index("   /* UI5 第 5 輪")]
-    js = ("const res=[];let desc='';const document={getElementById:()=>({textContent:desc})};"
-          "const setEl=(id,t)=>{desc=t;};"
-          "for(const [kind,d] of [['value',{rows:[],valuation_missing:true,valuation_missing_markets:['TSE'],valuation_stale_markets:['TSE']}],"
-          "['value',{rows:[],valuation_missing:true,valuation_missing_markets:['TSE'],valuation_stale_markets:['TSE','OTC']}],"
-          "['growth',{rows:[],valuation_missing:true,valuation_missing_markets:['TSE'],valuation_stale_markets:['TSE']}]]){desc='';"
-          + block + "res.push(desc);}console.log(JSON.stringify(res));")
-    out = _node_eval(js)
-    assert out == ["", "（上櫃估值這次沒更新，沿用較早的資料）", "（上市估值這次沒更新，沿用較早的資料）"]

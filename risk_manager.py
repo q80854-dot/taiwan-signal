@@ -110,7 +110,7 @@ def check_market_circuit_breaker(market_overview: Dict) -> Dict:
     # 缺 chg／price（或為 None、NaN、非數字）時代入 0%／20 照常判 normal。改為：關鍵欄位不是有效數值＝該項資料缺失，
     # 比照整份缺失標 data_available=False（signal_engine 依此擋新多單）；熔斷門檻只用真的取得的數值判斷。
     _chg = _finite(twii.get("chg")); _vix = _finite(vix_d.get("price"))
-    if twii.get("prev_known") is False:                  # 來源沒有昨收：chg=0 是佔位值，不是平盤
+    if twii.get("prev_known") is False or twii.get("stale"):   # 沒有昨收（chg=0 是佔位值），或只有前一天的大盤
         _chg = None
     if _vix is not None and _vix <= 0:
         _vix = None
@@ -644,7 +644,7 @@ def run_all_checks(ticker, stock_info, tf_data, market_overview, active_signals=
 
 def _twii_ok(market_overview: Dict) -> bool:
     t=(market_overview.get("index") or {}).get("twii") or {}
-    return bool(t) and t.get("source")!="error"
+    return bool(t) and t.get("source")!="error" and not t.get("stale")
 
 def get_system_status(market_overview: Dict) -> Dict:
     market_cb=check_market_circuit_breaker(market_overview)

@@ -91,14 +91,16 @@ def regime_snapshot() -> dict:
         logger.warning(f"regime trend: {e}")
         out["components"]["trend"] = {"state": "unknown", "label": "暫無"}
     # 波動
-    vol = None
+    vol = asof = None
     try:
-        from data_fetcher import _twse_index_daily_closes
-        vol = _realized_vol_annual(_twse_index_daily_closes(months=3))
+        from data_fetcher import _twse_index_daily_points
+        pts = _twse_index_daily_points(months=3)
+        vol = _realized_vol_annual([c for _, c in pts])
+        asof = pts[-1][0] if pts and vol is not None else None      # 資料日期（12/27 市場環境頁顯示用，不影響標籤）
     except Exception as e:
         logger.warning(f"regime vol: {e}")
     vstate, vzh = _vol_state(vol)
-    out["components"]["volatility"] = {"state": vstate, "label": vzh, "annualized_pct": vol,
+    out["components"]["volatility"] = {"state": vstate, "label": vzh, "annualized_pct": vol, "asof": asof,
                                        "source": "加權指數近 20 日報酬年化"}
     # 流動性
     lstate, lzh, lratio = "unknown", "暫無", None

@@ -1,3 +1,4 @@
+/*lazy:start stk*/
 /* ===== 2026-12-24 K1：K 線技術指標庫與「指標」選單（站主：「像 TradingView 一樣可以選擇很多技術分析」） =====
    · 全部用畫面上那一份 K 棒（v5Bars）在瀏覽器計算，不增加任何伺服器請求。
    · 資料不可造假：計算期不足、分母為 0、視窗內有缺值（例如缺量）的那一根一律 null，圖上不畫、圖例顯示「—」，不補中性值。
@@ -125,7 +126,7 @@ function klMaCols(mas){const pal=['var(--acc)','#3d8fd1','var(--amber)','var(--t
 /* 「指標」選單的清單：w＝ov（主圖疊加）／sub（副圖）；c＝分類；kw＝搜尋關鍵字（中英文名稱、縮寫）；d＝一句白話說明 */
 /* 12/27 站主：「有需要的話再去新增」→ 打開先看常用的和已加入的，其他依分類找 */
 const KL_FAV=['ma','boll','vol','kd','macd','rsi','inst'];
-const KL_CAT=[['fav','常用'],['on','已加入'],['trend','趨勢'],['mom','動能'],['vola','波動'],['vol','成交量'],['chip','籌碼'],['all','全部']];
+const KL_CAT=[['fav','常用'],['on','已加入'],['trend','趨勢'],['mom','動能'],['vola','波動'],['vol','成交量'],['chip','籌碼'],['fund','基本面'],['all','全部']];
 const KL_DEF=[
   {k:'ma',w:'ov',c:'trend',n:'移動平均線',ab:'MA',kw:'均線 移動平均 sma ma moving average 月線 季線 年線',d:'一段期間收盤價的平均，看趨勢方向與支撐壓力。'},
   {k:'ema',w:'ov',c:'trend',n:'指數移動平均',ab:'EMA',kw:'ema 指數平均 exponential moving average 均線',d:'越近的價格權重越大，比一般均線更快反應轉折。'},
@@ -244,7 +245,7 @@ function v5KliApply(k){const row=document.querySelector(`#kli-dlg [data-k="${k}"
 function v5KliReset(k){_kli.err={};_kli.msg='已恢復預設';if(k==='ma')v5KliMa(KlPrefs.DEF.mas.slice());else{const p=Object.assign({},_v5.prm||{});delete p[k];_v5.prm=p;v5KlSave();v5Chart();}
   v5KliList();v5KliRefocus(k,'.kli-ok');}
 /* 均線週期：寫進設定第 1 段（設定頁的均線按鈕讀同一份） */
-function v5KliMa(v){const m=[...new Set(v)].sort((a,b)=>a-b).slice(0,KL_MA_MAX);_v5.mas=m;const p=KlPrefs.get();p.mas=m.slice();KlPrefs.set(p);v5Chart();}
+function v5KliMa(v){const m=[...new Set(v)].sort((a,b)=>a-b).slice(0,KL_MA_MAX);_v5.mas=m;const p=KlPrefs.get();p.mas=m.slice();if(_v5.vo&&_v5.vo.x){v5VoFix(_v5.vo.x,m,_v5.ovs||[]);p.vo=Object.assign({},_v5.vo);}KlPrefs.set(p);v5Chart();}
 /* 通道底色：上下緣都有值的那幾根圍成一塊；X＝根序→座標、Y＝價格→座標 */
 function klBand(u,d,X,Y,col,op){const ix=u.map((v,i)=>KLI.ok(v)&&KLI.ok(d[i])?i:-1).filter(i=>i>=0);if(ix.length<2)return '';
   return `<path d="${ix.map((i,j)=>(j?'L':'M')+X(i).toFixed(1)+','+Y(u[i]).toFixed(1)).join(' ')} ${ix.slice().reverse().map(i=>'L'+X(i).toFixed(1)+','+Y(d[i]).toFixed(1)).join(' ')} Z" style="fill:${col};opacity:${op}"/>`;}
@@ -255,3 +256,4 @@ function klCloud(a,b,X,Y){let up='',dn='';const P=(xs,ys)=>'M'+xs.map((x,j)=>x.t
     if(d0*d1>=0){const q=P([x0,x1,x1,x0],[Y(a0),Y(a1),Y(b1),Y(b0)]);if(d0+d1>=0)up+=q;else dn+=q;}
     else{const t=d0/(d0-d1),xm=x0+(x1-x0)*t,ym=Y(a0+(a1-a0)*t),q1=P([x0,xm,x0],[Y(a0),ym,Y(b0)]),q2=P([xm,x1,x1],[ym,Y(a1),Y(b1)]);if(d0>0){up+=q1;dn+=q2;}else{dn+=q1;up+=q2;}}}
   return (up?`<path d="${up}" style="fill:var(--chart-up);opacity:.13"/>`:'')+(dn?`<path d="${dn}" style="fill:var(--chart-down);opacity:.13"/>`:'');}
+/*lazy:end*/

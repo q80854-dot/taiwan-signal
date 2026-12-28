@@ -42,8 +42,8 @@ def test_member_never_gets_yahoo_index():
 def test_guide_has_member_version_and_owner_terms_hidden():
     g = dashboard_part("20a-")
     assert "html.is-owner .mem-only{display:none!important}" in dashboard_part("13a-")
-    mem = g[g.index('<div class="panel mem-only">'):g.index('<div class="panel own-only">')]
-    assert mem.count("<p><b>") == 5 and "訊號" not in mem and "持倉" not in mem
+    mem = g[g.index('<ol class="b mem-only">'):g.index('<ol class="b own-only">')]
+    assert mem.count("<li><b>") == 5 and "訊號" not in mem and "持倉" not in mem
     for t in ("評級 甲", "進場區", "停損", "影子追蹤", "有效期"):
         assert re.search(r'<tr class="own-only"><td>' + t, g), t
     for t in ("還原價", "KD", "MACD", "乖離", "本益比", "股價淨值比", "殖利率", "券資比", "千張大戶", "未平倉",
@@ -56,26 +56,23 @@ def test_member_pages_have_no_empty_signal_slots():
     r = dashboard_part("35b-")
     assert "訊號紀錄不對會員公開" not in r
     w = dashboard_part("37-")
-    assert "sTh=_ow?'<th>訊號</th>':''" in w and "(_ow?1:0)" in w
+    assert "訊號</th>" not in w and "'訊號'" not in w and "${r.signal?`<span class=\"sig-badge" in w     # 12/28：不再有訊號欄；標籤只在後端有給（站主）時才出現
     s = dashboard_part("41-")
-    assert "classList.contains('is-owner')?`<span>有效訊號" in s
+    assert "sig=document.documentElement.classList.contains('is-owner')?items.filter(r=>r.signal).length:0" in s and "${sig?b('sig',`有效訊號" in s   # 會員一律 0，不出現這顆
 
 
 def test_calendar_opens_next_week_on_weekend():
-    src = dashboard_part("34-")
-    line = re.search(r"const all=c7Events\(\).*?sun=x7Add\(mon,6\);", src, re.S).group(0)
-    js = ("const c7Events=()=>[];const x7Add=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*864e5).toISOString().slice(0,10);"
-          "const out=[];for(const [d,cw] of [['2026-12-25',null],['2026-12-26',null],['2026-12-27',null],['2026-12-28',null],['2026-12-27',0]]){"
-          "const _x7={cw};const x7Today=()=>d;" + line + "out.push([mon,sun,wkL]);}console.log(JSON.stringify(out))")
-    assert _node(js) == [["2026-12-21", "2026-12-27", "本週"], ["2026-12-28", "2027-01-03", "下週"],
-                         ["2026-12-28", "2027-01-03", "下週"], ["2026-12-28", "2027-01-03", "本週"],
-                         ["2026-12-21", "2026-12-27", "本週"]]
+    src = dashboard_part("34e-")
+    fn = re.search(r"const cxMon=.*", src).group(0) + re.search(r"const cxFirst=.*", src).group(0) + re.search(r"const cxOvW=.*", src).group(0)
+    js = ("const x7Add=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*864e5).toISOString().slice(0,10);let D,_cx={v:'week'};const cxToday=()=>D;" + fn
+          + "console.log(JSON.stringify(['2026-12-25','2026-12-26','2026-12-27','2026-12-28'].map(d=>{D=d;return [cxFirst(),cxOvW()];})))")
+    assert _node(js) == [["2026-12-25", "2026-12-21"], ["2026-12-28", "2026-12-28"], ["2026-12-28", "2026-12-28"], ["2026-12-28", "2026-12-28"]]
 
 
 def test_misc_wording_and_keyboard():
     st = dashboard_part("38-")
     prev = st[st.index("const prev="):st.index("const prev=") + 900]
-    assert "範例股 A" in prev and "不是真實行情" in prev and "台積電" not in prev
+    assert "不是真實行情" in prev and "台積電" not in prev
     assert "function rowKey(e)" in st
     assert dashboard_part("34-").count('onkeydown="rowKey(event)"') >= 1 and 'onkeydown="rowKey(event)"' in dashboard_part("37-")
-    assert "if(!r.ok)throw new Error('HTTP '+r.status);const d=await r.json();" in dashboard_part("39-")
+    assert "if(!r.ok)throw 0;const d=await r.json();if(g!==_sessGen)return;" in dashboard_part("39-")

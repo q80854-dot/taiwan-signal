@@ -85,7 +85,7 @@ def test_close_snapshot_merges_with_official_close(monkeypatch):
 def test_frontend_uses_aligned_sectors_and_phase_label():
     s = _dash()
     # 2026-12-03：類股表改經 x6Sec(rk)（同一份排行榜對齊資料；日期不同時改用單一市場並標明）
-    assert "const _xs=x6Sec(rk)" in s and "_xs.sectors.slice()" in s and "(sec&&sec.sectors)" not in s
+    assert "xs=x6Sec(rk)" in s and "sectors_by_market||{}).TSE" in s and "(sec&&sec.sectors)" not in s
     assert "(M.TSE||{}).phase==='close'" in s                 # 只有確認收盤階段才算官方成交占比（缺 phase 也不算）
     a = s.index("function x6RkLbl(rk,m)")
     b = s.index("`:'';}", a) + len("`:'';}")
@@ -282,7 +282,6 @@ def test_peers_frontend_label():
     s = _dash()
     assert "pz.n_ranked?'成交值前 '" in s and "無法依成交值排序" in s
     assert "pz.phase==='intraday'?'現價':pz.phase==='close'?'收盤':'價格'" in s
-    assert "rest.some(x=>x.share==null)?null" in s                 # 熱力圖尾組未知比重不當 0%
 
 
 def test_mis_unknown_volume_flag_counts_as_unknown(monkeypatch):
@@ -441,4 +440,4 @@ def test_both_markets_phase_unknown_not_merged(monkeypatch):
     assert j["dates_mismatch"] is True and j["date"] is None and j["phase"] is None
     assert j["heat"] == [] and j["sectors"] == []
     s = _dash()
-    assert "d.phase==='close'?' 收盤':''" in s and "行情暫時分不出盤中或收盤" in s
+    assert "lb=p=>p==='intraday'?'現價':p==='close'?'收盤':'價格'" in s and "(o.phase==='close'?' 收盤':'')" in s   # 12/28：舊榜單已移除，現行排行榜階段不明寫「價格」

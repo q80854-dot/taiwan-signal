@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402
 from flask import jsonify, request
 
-__all__ = ['api_etf', 'api_world', 'api_econ_calendar', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener']
+__all__ = ['api_market_price_ranks', 'api_market_chip_ranks', 'api_market_trade_limits', 'api_market_breadth_trend', 'api_etf', 'api_macro', 'api_macro_history', 'api_world', 'api_econ_calendar', 'api_calendar_feed', 'api_calendar_history', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener', 'api_market_daily']
 
 
 @_core.app.route("/api/world")
@@ -36,10 +36,16 @@ def api_world():
 
 @_core.app.route("/api/econ-calendar")
 def api_econ_calendar():
-    """首頁美國財經日曆（FMP＋FRED，兩者結合）。讀快取，由排程預熱；未設金鑰回 status=no_source。"""
+    """首頁美國財經日曆（FMP＋FRED，兩者結合）。讀快取，由排程預熱；未設金鑰回 status=no_source。
+    12/27：最多等 4 秒（背景繼續抓）；等不到用上一次成功的內容並標 stale，沒有就回 503 load_pending。"""
+    import req_budget as _rb
     try:
         import econ_calendar
-        return jsonify(econ_calendar.fetch_economic_calendar())
+        d, lg = _core._bounded_payload("econ-calendar", econ_calendar.fetch_economic_calendar, 4.0, fresh_ttl=0,
+                                       ok=lambda v: v.get("status") == "ok")
+        return jsonify({**d, **lg} if lg else d)
+    except _rb.Pending:
+        return _core._pending_response("財經日曆")
     except Exception as e:
         _core.logger.warning(f"api_econ_calendar: {e}")
         return jsonify({"error": str(e)}), 500
@@ -99,6 +105,26 @@ def api_index_history():
         return jsonify({"ok": False, "error": str(e), "series": []}), 500
 
 
+@_core.app.route("/api/market/daily")
+@_core._shared_cache(60)
+def api_market_daily():
+    """2026-12-28 新版總覽：加權指數一年收盤、成交金額、漲跌家數、類股、三大法人、外資台指期一次給完（全部官方盤後，見 ui_data.py）。"""
+    import req_budget as _rb
+    try:
+        import ui_data
+        out, full = ui_data.market_daily(_core._inst_flow_mark_partial, _core._inst_streak)
+        if out.get("stale"):
+            _core._mark_stale()
+        elif not full:
+            _core._no_resp_cache()        # 有區塊這次沒讀到：下一個請求再試，不沿用缺一塊的結果
+        return jsonify(out)
+    except _rb.Pending:
+        return _core._pending_response("盤後資料")
+    except Exception as e:
+        _core.logger.warning(f"api_market_daily: {type(e).__name__}: {str(e)[:120]}")
+        return jsonify({"ok": False, "error": "盤後資料暫時讀不到"}), 500
+
+
 @_core.app.route("/api/market/turnover")
 @_core._shared_cache(120)     # 2026-12-04：每日成交統計；同時進來的請求只算一次
 def api_market_turnover():
@@ -115,7 +141,7 @@ def api_market_turnover():
                             "error": "成交統計向證交所讀取中，請稍後重試"})
         if lg:
             _core._mark_stale()            # 12/22：沿用上一份 → X-Data-Stale，不進回應快取
-        return jsonify({"ok": bool(st), "source": "臺灣證券交易所 FMTQIK（上市）",
+        return jsonify({"ok": bool(st), "source": "臺灣證券交易所 FMTQIK（上市）", "cmp": _core._turnover_cmp(st),
                         **({"stale": True, "fetched_at": lg.get("fetched_at")} if lg else {}),
                         "days": [{"d": k, **st[k]} for k in sorted(st)]})
     except Exception as e:
@@ -124,10 +150,13 @@ def api_market_turnover():
 
 @_core.app.route("/api/universe")
 def api_universe():
+    import req_budget
     try:
         from stock_universe import build_universe, get_sector_count
         universe = build_universe()
         return jsonify({"count": len(universe), "sectors": get_sector_count()})
+    except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
+        return _core._pending_response("股票名單")
     except Exception as e: return jsonify({"error": str(e)}), 500
 
 
@@ -139,15 +168,19 @@ def api_market_breadth():
     算，不額外打 API，涵蓋全部上市＋上櫃股票，不受掃描池200張門檻限制——見
     該函式 2026-09-29 修正說明）。附上 data_sources 讓使用者能核對資料來源
     與更新時間（使用者要求要能明確看到資料來源正確性）。"""
+    import req_budget
     try:
         from stock_universe import get_market_breadth, get_universe_data_meta
         result = get_market_breadth()
         result["data_sources"] = get_universe_data_meta()
+        result["cmp"] = _core._breadth_cmp(result)
         try:
             result["pool"] = _core._scan_pool_breadth()
         except Exception as e:
             _core.logger.warning(f"_scan_pool_breadth: {e}")
         return jsonify(result)
+    except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
+        return _core._pending_response("漲跌家數")
     except Exception as e: return jsonify({"error": str(e)}), 500
 
 
@@ -173,9 +206,12 @@ def api_market_index_contrib():
 def api_market_sectors():
     """產業當日漲跌排行，同樣用 build_full_universe() 既有快取算，見
     stock_universe.get_sector_performance()。"""
+    import req_budget
     try:
         from stock_universe import get_sector_performance, get_universe_data_meta
         return jsonify({"sectors": get_sector_performance(), "data_sources": get_universe_data_meta()})
+    except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
+        return _core._pending_response("類股表現")
     except Exception as e: return jsonify({"error": str(e)}), 500
 
 
@@ -184,6 +220,7 @@ def api_market_sectors():
 def api_market_rankings():
     """排行榜（漲幅／跌幅／成交金額／成交量，上市＋上櫃分開）＋產業熱度（每產業平均漲跌、領漲股、成交金額占比）。
     全部由 build_full_universe() 既有快取算出，不額外打外部 API。"""
+    import req_budget
     try:
         from stock_universe import build_live_universe, get_universe_data_meta, dominant_quote_key, quote_phase
         uni0 = [s for s in build_live_universe(include_backup=True) if s.get("close") and not s.get("no_trade_today") and not s.get("no_trade_date")
@@ -211,6 +248,13 @@ def api_market_rankings():
                 "excluded": sum(1 for s in uni0 if s.get("market") == mk) - len(L),   # 因日期或行情階段不同而未列入的檔數
                 "live_time": max((s.get("live_time") or "" for s in L), default="") or None if mk_phase.get(mk) == "intraday" else None,
             }
+        extra = _core._rank_extra()       # 12/27：第三欄可選的法人買賣超、本益比；以及爆量榜
+        for mk in ("TSE", "OTC"):
+            L = [s for s in uni if s.get("market") == mk]
+            out[mk]["surge"], out[mk]["surge_info"] = _core._rank_surge(L, mk_date.get(mk), mk_phase.get(mk))
+            for k in ("gain", "loss", "value", "volume", "surge"):
+                for r in out[mk][k] or []:
+                    r.update(_core._rank_extra_of(extra, r["code"], mk))
         heat, sectors, vol_unknown = _core._rk_sector_tables(uni)
         # 兩邊日期或階段不明、或不一致，都不算同一份資料
         # 行情階段不明（舊快取 13:33～14:00 寫入）時，即使兩邊同為「不明」也不算同一份（可能一邊盤中、一邊收盤；
@@ -228,21 +272,88 @@ def api_market_rankings():
                 h_m, s_m, vu_m = _core._rk_sector_tables(Lm)
                 by_mk[mk] = {"date": mk_date.get(mk), "phase": mk_phase.get(mk), "heat": h_m, "sectors": s_m,
                              "share_vol_unknown": vu_m}
-        return jsonify({"date": mk_date.get("TSE") if same else None, "phase": mk_phase.get("TSE") if same else None,
+        try:                                     # 12/27 上市官方類股指數：只讀已存的內容
+            import sector_index
+            official_index = sector_index.payload()
+        except Exception as e:
+            _core.logger.warning(f"sector_index: {type(e).__name__}")
+            official_index = None
+        return jsonify({"official_index": official_index,
+                        "date": mk_date.get("TSE") if same else None, "phase": mk_phase.get("TSE") if same else None,
                         "dates": mk_date, "phases": mk_phase, "dates_mismatch": not same,
                         "markets": out, "heat": heat, "sectors": sectors, "share_vol_unknown": vol_unknown if same else None,
-                        "sectors_by_market": by_mk,
+                        "sectors_by_market": by_mk, "extra_dates": extra["dates"], "surge_rule": _core.SURGE_RULE,
                         "data_sources": get_universe_data_meta()})
+    except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
+        return _core._pending_response("排行榜")
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
+@_core.app.route("/api/market/price-ranks")
+def api_market_price_ranks():
+    """多日漲跌幅、創 60 日新高新低、量比的前 20 名（官方收盤，排程算好存起來，這裡只讀）。"""
+    import price_ranks
+    kind, mk, sec = request.args.get("kind") or "", request.args.get("market") or "ALL", (request.args.get("sector") or "")[:20]
+    if kind not in price_ranks.KINDS or mk not in ("ALL", "TSE", "OTC"):
+        return jsonify({"error": "參數不對"}), 400
+    try:
+        return jsonify(price_ranks.ranking(kind, mk, sec))
+    except Exception as e:
+        _core.logger.warning(f"price-ranks: {type(e).__name__}")
+        return jsonify({"error": "排行暫時讀不到", "load_failed": True}), 503
+
+
+@_core.app.route("/api/market/trade-limits")
+def api_market_trade_limits():
+    """交易限制清單：處置、注意、變更交易、暫停交易、停資停券（證交所、櫃買中心官方名單；和自選股警示同一份）。"""
+    import market_extras
+    import trade_limits
+    from freshness import now_tpe
+    try:
+        f, st = market_extras.get_flags_web()
+        if st["state"] in ("pending", "unavailable"):
+            return _core._pending_response("交易限制名單")
+        if st["state"] == "stale":
+            _core._mark_stale()
+        return jsonify({"date": st["date"], "stale": st["state"] == "stale", "groups": trade_limits.view(f, now_tpe().strftime("%Y-%m-%d"))})
+    except Exception as e:
+        _core.logger.warning(f"trade-limits: {type(e).__name__}: {str(e)[:120]}")
+        return jsonify({"error": "交易限制名單暫時讀不到", "load_failed": True}), 503
+
+
+@_core.app.route("/api/market/chip-ranks")
+def api_market_chip_ranks():
+    """法人買賣超占成交量、融資增減、千張大戶每週增減的前 20 名（官方資料，排程算好存起來，這裡只讀）。"""
+    import chip_ranks
+    kind, mk, sec = request.args.get("kind") or "", request.args.get("market") or "ALL", (request.args.get("sector") or "")[:20]
+    if kind not in chip_ranks.KINDS or mk not in ("ALL", "TSE", "OTC"):
+        return jsonify({"error": "參數不對"}), 400
+    try:
+        return jsonify(chip_ranks.ranking(kind, mk, sec))
+    except Exception as e:
+        _core.logger.warning(f"chip-ranks: {type(e).__name__}")
+        return jsonify({"error": "排行暫時讀不到", "load_failed": True}), 503
+
+
+@_core.app.route("/api/market/breadth-trend")
+def api_market_breadth_trend():
+    """上市每天站上 20／60 日均線、創 60 日新高新低的家數（官方收盤，只讀存檔）。"""
+    import price_ranks
+    try:
+        return jsonify(price_ranks.trend("TSE"))
+    except Exception as e:
+        _core.logger.warning(f"breadth-trend: {type(e).__name__}")
+        return jsonify({"error": "市場廣度暫時讀不到", "load_failed": True}), 503
+
+
 @_core.app.route("/api/market/inst-rank")
 def api_market_inst_rank():
-    """三大法人買賣超排行（T86，僅上市）。資料量大，與主排行分開載入。
+    """三大法人買賣超排行（上市：T86；上櫃：櫃買中心存檔，放在 otc）。資料量大，與主排行分開載入。
     12/06 UI5：①加自營商、三大法人合計榜；②買超榜只列淨買（>0）、賣超榜只列淨賣（<0）；③端點自己的 60 秒快取
     （鍵是「這一份法人資料」本身，不吃查詢參數；只存成功結果；同時進來只算一次）；④資料日與來源取自這一份法人資料，
     備援來源照實標示；⑤法人資料讀不到回 503＋load_failed，不回空榜；錯誤訊息不回傳內部例外內容。"""
+    import req_budget
     import time as _t
     try:
         nd = int(request.args.get("days") or 1)
@@ -261,6 +372,7 @@ def api_market_inst_rank():
                 resp = {"load_failed": True}
             if resp.get("load_failed"):
                 return jsonify({"error": "法人排行暫時無法取得", "load_failed": True}), 503
+            resp["otc"] = _core._inst_otc_rank(nd)
             _core._INST_CUM_CACHE[key] = (_t.time() + 60, resp)
             return jsonify(resp)
     try:
@@ -287,9 +399,12 @@ def api_market_inst_rank():
             return jsonify(c["v"])
         try:
             resp = _core._inst_rank_compute(flow, info)
+        except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
+            return _core._pending_response("三大法人排行")
         except Exception as e:
             _core.logger.warning(f"api_market_inst_rank: {e}")
             return jsonify({"error": "法人排行暫時無法取得", "load_failed": True}), 503
+        resp["otc"] = _core._inst_otc_rank()                    # 12/29：上櫃另附一份（自己的資料日），前端日期相同才合併排名
         if resp.pop("_meta_ok", False):            # 這一份資料帶著日期與來源才快取；缺日期（不應發生）只回這一次
             c.update(v=resp, t=_t.time(), k=flow, m=mk)  # 留著這一份的參照（以物件本身比對，不用 id）與標示
         else:
@@ -337,6 +452,13 @@ def api_market_inst_flow():
             resp = {"days": days, "headline": headline, "latest_date": days[0]["date"] if days else None,
                     "n_days": len(days), "foreign_amount": foreign_amt,
                     "source": "證交所 T86 全市場（上市）三大法人買賣超，依交易日加總（單位：張）。自營商含外資自營商（＝合計−外資−投信）"}
+            try:                                             # 12/29：上櫃另列（櫃買中心存檔），不和上市相加；讀不到標 failed
+                import market_history
+                od = market_history.otc_inst_flow(20)
+                resp["otc"] = {"days": od, "headline": {k: {"sum5": _core._inst_window_sum(od, 5, k)} for k in ("foreign", "trust")}}
+            except Exception as e:
+                _core.logger.warning(f"inst-flow otc: {type(e).__name__}")
+                resp["otc"] = {"failed": True}
             # 外資金額還在背景抓：只快取 30 秒（不讓留空的對照欄位沿用 5 分鐘）
             _c["v"] = resp; _c["t"] = _t.time() - (270 if _ft_pending else 0)
             return jsonify(resp)
@@ -350,6 +472,7 @@ def api_market_inst_flow_sectors():
     依「產業板塊」加總，看三大法人的錢流進／流出哪些板塊（單位：張）。
     外資／投信直接加總；自營商＝三大法人合計 − 外資 − 投信（與 T86 定義一致，不臆測）。
     產業分類取自官方上市產業別（查無分類者歸「其他」，不納入板塊圖，避免雜訊）。"""
+    import req_budget
     import time as _t
     try:
         days = int(request.args.get("days", 5))
@@ -363,6 +486,7 @@ def api_market_inst_flow_sectors():
         if _c["v"] is not None and _c["key"] == days and _t.time() - _c["t"] < 300:
             return jsonify(_c["v"])
         try:
+            import inst_dealer
             from state_store import store
             from stock_universe import build_full_universe
             dates = store.get_inst_dates(limit=days)      # 新到舊
@@ -382,28 +506,32 @@ def api_market_inst_flow_sectors():
                     srcs[d] = (store.get_meta(f"inst_source:{d}", None) or {}).get("source")
                 except Exception:
                     srcs[d] = None
+            part = store.get_meta("inst_partial", None) or {}      # 官方當天只給到一部分股票的日子：照加，但要標出來
             sect = {s["code"]: (s.get("sector") or "其他") for s in build_full_universe()}
             agg = {}
             for r in rows:
                 sec = sect.get(r["code"], "其他")
-                a = agg.setdefault(sec, {"foreign": 0, "trust": 0, "total": 0, "codes": set()})
+                a = agg.setdefault(sec, {"foreign": 0, "trust": 0, "dealer": 0, "total": 0, "codes": set()})
                 a["foreign"] += int(r.get("foreign_net") or 0)
                 a["trust"] += int(r.get("trust_net") or 0)
                 a["total"] += int(r.get("total_net") or 0)
+                a["dealer"] += inst_dealer.of(r) or 0
                 a["codes"].add(r["code"])
             sectors = []
             for sec, v in agg.items():
                 if sec == "其他" or len(v["codes"]) < 3:      # 分類不明或樣本太少不畫，避免誤導
                     continue
                 sectors.append({"sector": sec, "foreign": v["foreign"], "trust": v["trust"],
-                                "dealer": v["total"] - v["foreign"] - v["trust"], "total": v["total"],
+                                "dealer": v["dealer"], "total": v["total"],
                                 "n": len(v["codes"])})
             sectors.sort(key=lambda x: x["foreign"], reverse=True)   # 以外資淨額排序（主力資金流向）
             resp = {"days": days, "dates": dates, "latest_date": dates[0], "unit": "張",
-                    "n_sectors": len(sectors), "sectors": sectors, "sources": srcs,
+                    "n_sectors": len(sectors), "sectors": sectors, "sources": srcs, "partial": [d for d in dates if d in part],
                     "source": "證交所 T86 全市場（上市）三大法人買賣超，依產業板塊加總（單位：張）。產業別取自官方上市分類。"}
             _c.update(t=_t.time(), v=resp, key=days)
             return jsonify(resp)
+        except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
+            return _core._pending_response("類股法人買賣超")
         except Exception as e:
             _core.logger.warning(f"api_market_inst_flow_sectors: {e}")
             return jsonify({"error": "法人板塊資料暫時無法取得", "load_failed": True}), 500
@@ -411,7 +539,7 @@ def api_market_inst_flow_sectors():
 
 @_core.app.route("/api/market/inst-streak")
 def api_market_inst_streak():
-    """外資／投信連續買超、賣超排行（依累積的多日資料計算；僅上市、不含 ETF）。"""
+    """外資／投信連續買超、賣超排行（依累積的多日資料計算，不含 ETF；上櫃放在 otc）。"""
     import time as _t
     _c = _core._INST_STREAK_CACHE
     if _c["v"] is not None and _t.time() - _c["t"] < 120:
@@ -461,6 +589,7 @@ def api_quotes_live():
 @_core.app.route("/api/quote/<code>")
 def api_quote(code):
     """單一檔盤中即時報價（官方：證交所 MIS；備援：富果）。抓不到就明講抓不到，不拿舊資料充數。"""
+    import req_budget
     try:
         import realtime
         from stock_universe import build_full_universe
@@ -508,6 +637,8 @@ def api_quote(code):
         q["ok"] = True
         q["market_open"] = realtime.market_open()
         return jsonify(q)
+    except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
+        return _core._pending_response("報價")
     except Exception as e:
         _core.logger.warning(f"api_quote: {type(e).__name__}")
         return jsonify({"ok": False, "error": "即時報價暫時抓不到"}), 500
@@ -564,7 +695,7 @@ def api_intraday_overview():
                         "n_yahoo_breadth": (snap.get("breadth") or {}).get("n_yahoo") or 0,
                         # 廣度自己的新鮮度（快照是今天、10 分鐘內，或今日收盤定案）；指數全缺時畫面用它判斷（Codex 第 3 輪）
                         # 還要有可判定漲跌的股票，才算「廣度是新的」（全部未知時不標盤中即時；Codex 第 4 輪）
-                        "breadth_fresh": bool(at and (final or (age is not None and age <= 600))
+                        "breadth_fresh": bool(at and (final or (age is not None and age <= realtime.snap_max_age()))
                                               and _core.datetime.fromtimestamp(at, realtime.TZ).date() == realtime.now_tpe().date()
                                               and sum((snap.get("breadth") or {}).get(k) or 0 for k in ("up", "down", "flat")) > 0),
                         # 取樣時間；快照不是今天的就連日期一起顯示（跨日沿用的舊快照不能看起來像今天）
@@ -690,12 +821,24 @@ def api_taifex():
     try:
         import taifex
         from state_store import store
-        out = taifex.summary(store)
+        # 12/27：FinMind 補的期貨數字只給站主；會員版連同五日變化、判讀文字都只用期交所的數字算
+        out = taifex.summary(store, official_only=not _core.research_access.allowed())
         # 2026-12-04 Codex 審查：原始抓取錯誤（含上游回應類型與開頭）只給站主；會員只知道「部分資料暫時抓不到」
         if isinstance(out, dict) and out.get("errors") and not _core._viewer_is_owner():
             out = dict(out)
             out["errors"] = []
             out["partial"] = True
+        import ui_data
+        try:                                    # 12/28 籌碼走勢：融資餘額和期貨同一條時間軸；讀不到是 None，不影響期貨
+            out = dict(out, margin_history=ui_data.margin_history())
+        except Exception as e:
+            _core.logger.warning(f"/api/taifex 融資走勢：{type(e).__name__}")
+            out = dict(out, margin_history=None)
+        try:                                    # 三份資料合併後的官方交易日：缺的日子前端才留得出空白
+            out["flow_days"] = ui_data.flow_days(out.get("history"), out.get("margin_history"))
+        except Exception as e:
+            _core.logger.warning(f"/api/taifex 日期軸：{type(e).__name__}")
+            out["flow_days"] = None
         return jsonify(out)
     except Exception as e:
         _core.logger.warning(f"/api/taifex 失敗：{e}")
@@ -759,6 +902,7 @@ def api_quote_status():
                         "backup_check": snap.get("backup_check"),
                         "cnyes": __import__("cnyes_quotes").status(),
                         "yahoo": __import__("yahoo_quotes").status(),
+                        "alerts": __import__("price_alerts").status(),     # 到價檢查落後幾秒（只有檔數與秒數）
                         "hot": realtime.hot_status()})          # 2026-12-09 重點清單 30 秒報價（只給站主）
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -842,29 +986,134 @@ def api_calendar():
         return jsonify({"error": str(e)}), 500
 
 
+def _cal_owner() -> bool:
+    """日曆上只給站主看的項目用；判斷不出身分就當成會員。"""
+    try:
+        import members
+        return bool(members.viewer_is_owner())
+    except Exception:
+        return False
+
+
+@_core.app.route("/api/calendar/feed")
+def api_calendar_feed():
+    """財經日曆（12/27）：排程已存好的事件，請求中不連外。mine 依目前登入者自己的自選股逐人計算，所以不進任何共用快取。"""
+    from datetime import timedelta
+    try:
+        import calendar_store as cs
+        import members
+        now = cs._now()
+        try:
+            a = _core.datetime.strptime(request.args["from"], "%Y-%m-%d") if request.args.get("from") else None
+            b = _core.datetime.strptime(request.args["to"], "%Y-%m-%d") if request.args.get("to") else None
+        except ValueError:
+            return jsonify({"error": "日期格式要是 YYYY-MM-DD"}), 400
+        a = a or (_core.datetime(now.year, now.month, now.day) if not b else b - timedelta(days=13))
+        b = b or a + timedelta(days=13)
+        if not 0 <= (b - a).days < cs.MAX_DAYS:
+            return jsonify({"error": f"一次最多查 {cs.MAX_DAYS} 天，而且結束日不能早於開始日"}), 400
+        codes = members.viewer_watch_codes()
+        d = cs.feed(a.strftime("%Y-%m-%d"), b.strftime("%Y-%m-%d"), codes or set(), now, owner=_cal_owner())
+        _core._no_resp_cache()
+        if d is None:
+            return jsonify({"error": "財經日曆暫時讀不到，請稍後再試", "load_failed": True}), 503
+        if codes is None:                       # 自選股讀不到：事件照給，但不可讓畫面以為「沒有相關」
+            d["mine_unavailable"] = True
+        r = jsonify(d)
+        r.headers["Cache-Control"] = "private, no-store"
+        return r
+    except Exception as e:
+        _core.logger.warning(f"api_calendar_feed: {type(e).__name__}: {str(e)[:150]}")
+        return jsonify({"error": "財經日曆暫時讀不到，請稍後再試", "load_failed": True}), 500
+
+
+@_core.app.route("/api/calendar/history")
+def api_calendar_history():
+    """財經日曆單一指標的最近幾期（12/27）；沒有這個鍵回 404。"""
+    try:
+        import calendar_store as cs
+        d = cs.history(str(request.args.get("key") or "")[:40], owner=_cal_owner())
+        if d is None or (d and not d["points"]):
+            return jsonify({"error": "歷史數值暫時讀不到，請稍後再試", "load_failed": True}), 503
+        if not d:
+            return jsonify({"error": "沒有這個指標"}), 404
+        return jsonify(d)
+    except Exception as e:
+        _core.logger.warning(f"api_calendar_history: {type(e).__name__}: {str(e)[:150]}")
+        return jsonify({"error": "歷史數值暫時讀不到，請稍後再試", "load_failed": True}), 500
+
+
+@_core.app.route("/api/macro")
+@_core._shared_cache(60)
+def api_macro():
+    """官方總經資料（12/27）：只讀已存的結果，不連外；抓取由排程負責。全部來自可公開使用的官方來源，會員可看。"""
+    try:
+        import macro_official
+        d = macro_official.payload()
+        if d is None:
+            _core._no_resp_cache()
+            return jsonify({"error": "總經資料暫時讀不到，請稍後再試", "load_failed": True}), 503
+        return jsonify(d)
+    except Exception as e:
+        _core.logger.warning(f"api_macro: {type(e).__name__}: {str(e)[:150]}")
+        return jsonify({"error": "總經資料暫時讀不到，請稍後再試", "load_failed": True}), 500
+
+
+@_core.app.route("/api/macro/<key>")
+def api_macro_history(key):
+    """單一總經指標的完整歷史（白名單鍵，其餘 404）。"""
+    try:
+        import macro_official
+        d = macro_official.history(key)
+        if d is None:
+            return jsonify({"error": "總經資料暫時讀不到，請稍後再試", "load_failed": True}), 503
+        if not d:
+            return jsonify({"error": "沒有這個指標"}), 404
+        return jsonify(d)
+    except Exception as e:
+        _core.logger.warning(f"api_macro_history: {type(e).__name__}: {str(e)[:150]}")
+        return jsonify({"error": "總經資料暫時讀不到，請稍後再試", "load_failed": True}), 500
+
+
 @_core.app.route("/api/etf")
 @_core._shared_cache(30)
 def api_etf():
     """ETF 專區（12/27）：價格與成交沿用全站同一份官方行情，基本資料取自證交所開放資料，近期除息取自財經日曆同一份名單。"""
+    import req_budget
     try:
         import calendar_events
         import etf_info
         import req_budget as _rb
         from stock_universe import build_live_universe
+        # 12/27：兩個外部來源先一起在背景開始，和行情同時進行（原本三段依序等，最壞 12 秒以上）
+        _rb.kick("etf_info", etf_info.get_info)
+        _rb.kick("calendar_ex", calendar_events.get_ex_dividend)
         uni = build_live_universe(include_backup=True)
         try:
-            info = _rb.run("etf_info", etf_info.get_info, 5.0)
+            info = _rb.run("etf_info", etf_info.get_info, 3.0)
         except _rb.Pending:                      # 等不到就先給行情，分類與規模下次補上；前端照實說明
             info = {"date": None, "funds": {}, "stale": True, "pending": True}
         try:
-            ex = _rb.run("calendar_ex", calendar_events.get_ex_dividend, 4.0)
+            ex = _rb.run("calendar_ex", calendar_events.get_ex_dividend, 1.5)
         except Exception:
             ex = None
         if ex is None or info.get("stale"):
             _core._no_resp_cache()
-        return jsonify({"items": etf_info.rows(uni, info, (ex or {}).get("items") or []), "cats": etf_info.CATS,
+        rows, official = etf_info.rows(uni, info, (ex or {}).get("items") or []), None
+        try:                                     # 12/27 淨值、費用、配息：只讀排程已存的內容；讀不到就不附，行情照常顯示
+            import etf_official
+            official = etf_official.info()
+            if official:
+                etf_official.attach(rows)
+        except Exception as e:
+            _core.logger.warning(f"api_etf official: {type(e).__name__}: {str(e)[:150]}")
+        if official is None:
+            _core._no_resp_cache()
+        return jsonify({"items": rows, "cats": etf_info.CATS, "official": official,
                         "info_date": info.get("date"), "info_stale": bool(info.get("stale")), "info_pending": bool(info.get("pending")),
                         "ex_missing": ["上市", "上櫃"] if ex is None else ex.get("unavailable_markets") or []})
+    except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
+        return _core._pending_response("ETF 資料")
     except Exception as e:
         _core.logger.warning(f"api_etf: {type(e).__name__}: {str(e)[:150]}")
         return jsonify({"error": "ETF 資料暫時讀不到，請稍後再試", "load_failed": True}), 500
@@ -882,8 +1131,9 @@ def api_screener():
     結果額外附上 in_scan_universe（是否會被每日訊號掃描納入候選）、
     is_disposal_or_attention（是否為目前列管的處置/注意股）兩個旗標，讓使用
     者篩到成交量很低或列管中的股票時，能清楚知道這點、不會誤以為是一般股票。"""
+    import req_budget as _rb
     try:
-        from stock_universe import screen_universe, get_universe_data_meta
+        from stock_universe import kick_listing, listing_ready, raw_known_failed, screen_universe, get_universe_data_meta
         from scanner import scanner
         filters = {
             "q": request.args.get("q"),
@@ -910,18 +1160,35 @@ def api_screener():
                 raise ValueError
         except ValueError:
             return jsonify({"error": "limit 需為正整數"}), 400
+        # 12/27 排行榜「條件篩選」：可指定排序，截前 limit 檔才是真正的前幾名；缺值排最後，不當 0
+        _sort = request.args.get("sort") or ""
+        _keys = {"chg_desc": (lambda s: s.get("change_pct"), -1), "chg_asc": (lambda s: s.get("change_pct"), 1),
+                 "vol_desc": (lambda s: s.get("volume_lots"), -1),
+                 "val_desc": (lambda s: _core._rk_value(s)[0] if s.get("close") is not None and s.get("volume_lots") is not None else None, -1)}
+        if _sort and _sort not in _keys:
+            return jsonify({"error": "不支援的排序方式"}), 400
+        if filters.get("q"):
+            kick_listing()
         results = screen_universe(filters)
+        if _sort:
+            _kf, _sg = _keys[_sort]
+            results = sorted(results, key=lambda s: (_kf(s) is None, (_kf(s) or 0) * _sg))
         # 標記目前有沒有對應的有效訊號，讓篩選結果可以直接跳去個股研究頁看訊號原因
         signal_tickers = {s.get("ticker") for s in scanner.get_status().get("signals", [])}
         for s in results:
             s["has_signal"] = s.get("ticker") in signal_tickers
         extra = {}
+        if filters.get("q") and not results and not raw_known_failed() and not listing_ready():          # 整份行情都沒抓到時照舊走下面的 no_universe_data
+            # 12/27：掛牌總表還沒讀到（今天沒成交的標的都在這張表）→ 不能說「查無此股」，回讀取中讓前端再試
+            return _core._pending_response("股票名單")
         if filters.get("q") and not results:
             try:   # 上市櫃／ETF 都找不到時，查是不是興櫃（只用來給明確提示，不提供分析）
                 import company_info
                 extra["emerging"] = company_info.find_emerging(filters["q"])
             except Exception as _e:
-                _core.logger.warning(f"find_emerging: {_e}")
+                extra["emerging_pending"] = True         # 興櫃名單這次沒讀到：不能確定不是興櫃股票
+                _core._no_resp_cache()
+                _core.logger.warning(f"find_emerging: {type(_e).__name__}")
         _meta = get_universe_data_meta()
         if not results:   # 12/06：空結果明確標示原因（產業分類資料暫缺時不說成「沒有這類股票」）
             extra["empty"] = True
@@ -929,6 +1196,15 @@ def api_screener():
                                                          (_meta.get("tse_quote_date") or _meta.get("otc_quote_date")))
                                      else "sector_data_unavailable" if (_sec and not _meta.get("sector_data_ok"))
                                      else "no_match")
-        return jsonify({"count": len(results), "total_matched": len(results), "items": results[:limit],
+        items = results[:limit]
+        if request.args.get("spark") == "1" and (filters.get("q") or "").strip():     # 12/28 搜尋：前幾檔附 60 日走勢、名稱相符的類股
+            import ui_data
+            items, extra["spark"] = ui_data.search_series(items)
+            extra["sectors"] = ui_data.sector_matches(filters["q"])
+            if not extra["spark"]["ok"]:
+                _core._no_resp_cache()
+        return jsonify({"count": len(results), "total_matched": len(results), "items": items,
                          "data_sources": _meta, **extra})
+    except _rb.Pending:                          # 12/28：完全沒有清單、來源又卡住 → 讀取中（前端會再試），不是程式錯誤
+        return _core._pending_response("股票名單")
     except Exception as e: return jsonify({"error": str(e)}), 500

@@ -1,10 +1,11 @@
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
 // 2026-12-26 資安風控面板（站主，系統工具頁）：/api/admin/security（讀）與 /api/admin/security/act（處置）。
 // 只顯示伺服器給的數字與狀態，缺的顯示「—」；文字一律 escH。處置按鈕兩段式確認（5 秒內再按一次才送出）。
 let _secLast=null,_secBusy=false,_secRetry=0;
 const _SEC_ST={on:'已啟用',off:'未啟用',unverified:'站內無法確認'};
 function _secT(t){if(!t)return '—';const d=new Date(Number(t)*1000);if(isNaN(d))return '—';
   return d.toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});}
-function _secClear(){_secLast=null;['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-opsv','sec-ops','sec-msg','sec-su'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});_suEnr=false;
+function _secClear(){_secLast=null;if(typeof dgTodo==='function')dgTodo('sec',0);['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-opsv','sec-ops','sec-msg','sec-su','sec-cf','sec-lr'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});_suEnr=false;
   const v=document.getElementById('sec-verdict');if(v){v.removeAttribute('data-lv');v.innerHTML='';}}
 async function fetchSecurity(manual){
   const v=document.getElementById('sec-verdict');if(!v||_secBusy)return;_secBusy=true;if(manual)_secRetry=0;
@@ -16,16 +17,16 @@ async function fetchSecurity(manual){
     const d=await r.json().catch(()=>({}));
     if(r.status===503&&(d.code==='load_pending'||d.pending)&&_secRetry<3){_secRetry++;
       v.innerHTML='<p class="sec-load">資料整理中，10 秒後自動再讀一次…</p>';setTimeout(()=>fetchSecurity(false),10000);return;}
-    if(!r.ok){v.innerHTML='<p class="sec-load">'+escH(d.error||'暫時讀不到')+'</p>';return;}
+    if(!r.ok){v.innerHTML='<p class="sec-load">'+escH(d.error||'暫時讀不到')+'</p>';if(typeof dgTodo==='function')dgTodo('sec',null);return;}
     _secRetry=0;_secLast=d;_secRender(d);
-  }catch(e){v.innerHTML='<p class="sec-load">暫時讀不到（網路或伺服器忙），稍後按「重新整理」。</p>';}
+  }catch(e){v.innerHTML='<p class="sec-load">暫時讀不到（網路或伺服器忙），稍後按「重新整理」。</p>';if(typeof dgTodo==='function')dgTodo('sec',null);}
   finally{_secBusy=false;}}
 function _secRender(d){
   const at=document.getElementById('sec-at');if(at)at.textContent='更新於 '+_secT(d.at)+(d.stale?'（沿用 '+_secT(d.fetched_at)+' 的資料）':'');
   const v=document.getElementById('sec-verdict'),is=d.issues||[];
   v.setAttribute('data-lv',d.level||'ok');
   v.innerHTML='<i class="sec-mark" aria-hidden="true"></i><strong>'
-    +(d.level==='alert'?'有緊急狀況，請先處理':d.level==='warn'?`有 ${is.length} 項要留意`:'目前沒有異常，必要控制都已啟用')+'</strong>'
+    +(d.level==='alert'?'有緊急狀況，請先處理':d.level==='warn'?`有 ${is.length} 項要處理`:'今天防護正常')+'</strong>'
     +(is.length?'<ul>'+is.map(x=>`<li>${x.lv==='alert'?'【緊急】':''}${escH(x.text)}</li>`).join('')+'</ul>':'');
   const a=d.admin||{},g=d.guard||{},lim=g.limits||{};
   const tile=(lab,val,sub,lv)=>`<div class="sec-tile"${lv?` data-lv="${lv}"`:''}><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`;
@@ -39,6 +40,8 @@ function _secRender(d){
   document.getElementById('sec-lw').innerHTML=_secLw(d.logins);
   {const pr=document.getElementById('sec-pr');if(pr)pr.innerHTML=_secPr(d);}
   if(typeof dgBadge==='function')dgBadge('sec',d.level==='alert'||d.level==='warn'?is.length:0,d.level==='alert'?'alert':'warn');
+  if(typeof dgTodo==='function')dgTodo('sec',is.map(x=>({lv:x.lv==='alert'?'alert':'warn',b:x.text,go:'#sec-verdict'})));
+  if(typeof slRender==='function')slRender(d.learn);
   suPanel();
   if(typeof dgFoldInit==='function'){dgFoldInit();if((d.logins||{}).pending_trust&&typeof dgOpen==='function')dgOpen(document.querySelector('#sec-panel .sec-lw'));}   // 有待確認的可疑登入：手機上直接攤開
   const st=lim.strict,sn=(g.strict||{}),nm=(g.normal||{});
@@ -53,12 +56,22 @@ function _secRender(d){
     +`<div class="sec-act"><b>登出所有後台登入</b><p>懷疑後台登入外洩、換裝置或遺失手機時用。包含這個瀏覽器，之後要重新輸入後台密碼。</p><div class="sec-ctl"><button type="button" class="sec-btn" data-sec="revoke_admin" data-danger="1">全部登出</button></div></div>`;
   const C=d.controls||[];
   document.getElementById('sec-ctl').innerHTML=C.length?'<table><thead><tr><th>項目</th><th>狀態</th></tr></thead><tbody>'
-    +C.map(c=>`<tr><td>${escH(c.name)}${c.status!=='on'&&c.how?'<small>'+escH(c.how)+'</small>':''}</td><td><span class="sec-st" data-s="${escH(c.status)}">${escH(_SEC_ST[c.status]||'—')}</span></td></tr>`).join('')
+    +C.map(c=>`<tr><td>${escH(c.name)}${c.status!=='on'&&c.how?'<small>'+escH(c.how)+'</small>':''}</td><td><span class="sec-st" data-s="${escH(c.status)}">${escH(c.zh||_SEC_ST[c.status]||'—')}</span></td></tr>`).join('')
     +'</tbody></table>':'<p class="sec-none">—</p>';
   const L=d.log||[];
   document.getElementById('sec-log').innerHTML=L.length?L.map(x=>`<li><time>${escH(_secT(x.at))}</time><span><b>${escH(x.name||x.action||'')}</b>：${escH(x.note||'')}${x.ok===false?'（沒有完成）':''}</span></li>`).join('')
     :'<li class="sec-none">還沒有處置紀錄。</li>';
-  _secOps(d.ops);}
+  _secOps(d.ops);_secCf(d.confirm);}
+// 12/27 重大操作本人確認（op_confirm.panel）：最近通知過的操作與你的回覆
+const _SEC_CF={open:'notice',mine:'normal',notmine:'suspicious'};
+function _secCf(c){const u=document.getElementById('sec-cf');if(!u)return;
+  if(!c){u.innerHTML='<p class="sec-none">確認紀錄暫時讀不到。</p>';return;}
+  const R=c.rows||[];
+  u.innerHTML=(c.mail_ready?'':'<p class="sec-none">還沒設定寄件信箱（Render 的 BACKUP_SMTP_USER／BACKUP_SMTP_PASS），目前只會送 Telegram。</p>')
+    +'<div class="sec-ctl"><button type="button" class="sec-btn" data-sec="confirm_test">寄一封測試確認信</button></div>'
+    +(R.length?'<ul class="sec-llog">'+R.map(x=>`<li><time>${escH(_secT(x.at))}</time><span class="sec-lchip" data-lv="${_SEC_CF[x.state]||'notice'}">${escH(x.state_name||'—')}</span>`
+      +`<span>${escH(x.label||'—')}・${escH(x.dev_kind||'—')}</span><span class="sec-lsub">信：${escH(x.mail)}・Telegram：${x.tg?'已送出':'沒有送出'}</span></li>`).join('')+'</ul>'
+      :'<p class="sec-none">還沒有重大操作。</p>');}
 // 12/27 站主操作紀錄（owner_audit）：每一筆都簽章串接，改動或刪除都驗得出來
 function _secOps(o){
   const v=document.getElementById('sec-opsv'),u=document.getElementById('sec-ops');if(!v||!u)return;
@@ -145,3 +158,4 @@ async function _secDo(btn){const act=btn.dataset.sec,ak=act+(btn.dataset.who||''
   }catch(e){if(msg){msg.setAttribute('data-k','err');msg.textContent='連線不穩，處置可能沒有送出；請重新整理確認。';}}
   _secBusy=false;fetchSecurity(true);}
 document.addEventListener('click',e=>{const b=e.target.closest('#sec-panel [data-sec]');if(b&&!b.disabled)_secDo(b);});
+/*owner-only:end*/

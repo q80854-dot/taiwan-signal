@@ -50,6 +50,12 @@ def _ddl() -> str:
         fields TEXT NOT NULL, from_hash TEXT NOT NULL, to_hash TEXT NOT NULL, seen_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_engine_change_day ON engine_change(dataset, data_date);
+    CREATE TABLE IF NOT EXISTS engine_bar_diff (
+        data_date TEXT NOT NULL, ticker TEXT NOT NULL, source TEXT NOT NULL, kind TEXT NOT NULL,
+        official_close DOUBLE PRECISION, stored_close DOUBLE PRECISION, official_volume BIGINT, stored_volume BIGINT,
+        source_time TEXT, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
+        PRIMARY KEY (data_date, ticker, source)
+    );
     """
 
 

@@ -46,7 +46,7 @@ def test_colors_follow_preference_and_tags_stay_in_chart():
     assert ".r-lv b.u{color:var(--up)}.r-lv b.d{color:var(--down)}" in SRC
     assert "rgba(200,16,46" not in SRC and "rgba(14,159,110" not in SRC
     # 12/26：主圖高度可變（全螢幕），上限改成圖底 YB＋4；12/27 桌機預設高度改 340（手機最多 360），YB 一律跟著高度算
-    assert "for(let i=tg.length-1,mx=YB+4;i>=0;i--)" in SRC and "vo.m||340,YB=12+MH" in SRC
+    assert "for(let i=tg.length-1,mx=YB+4;i>=0;i--)" in SRC and ",YB=12+MH;" in SRC
 
 
 def test_no_trade_clears_change():
@@ -59,7 +59,7 @@ def test_missing_ratio_operands_and_split_periods():
     out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
     assert out == [None, None, None, 25]
     assert "v5FP(B.cash/assets" not in SRC and "v5FP(li/assets" not in SRC
-    assert "借券近 ${ld.length} 個交易日" in SRC and "Math.max(ld.length,dt.length)" not in SRC
+    assert "借券：最近 ${ld.length} 個有成交的日子" in SRC and "Math.max(ld.length,dt.length)" not in SRC
     assert "info.from_master&&!info.traded_on_quote_date&&info.quote_date?'當日無成交':'行情暫缺'" in SRC and '缺現金資料，無法畫出組成' in SRC
 
 
@@ -336,36 +336,13 @@ def test_instrument_ref_price_row_not_shown_as_close(monkeypatch):
     assert inf["close"] is None
 
 
-def test_overview_margins_use_single_quarter_and_financial_template():
-    """第三方 H1／M3：總覽毛利率優先用單季並寫明口徑；金融業不顯示毛利、金控銀行改稱稅前淨利率。"""
-    assert "pq.gross_margin_pct_single_q" in SRC and "'單季':'年初累計'" in SRC
-    assert "不適用（金融業無毛利）" in SRC and "pre?'稅前淨利率':'營業利益率'" in SRC
-    assert "_finNoGm=['bd','fh','basi','ins'].includes(" in SRC and "今年累計營收年增" not in SRC and "'1～'+(+m[2])" in SRC
+def test_overview_margins_say_period_and_financial_template():
+    """第三方 H1／M3：總覽的獲利數字要寫明是單季或累計；金融業不拆毛利（12/27 改由獲利拆解卡呈現，執行測試在 test_stock_ui_1227）。"""
+    assert "季累計`" in SRC and "金融保險業沒有毛利與營業利益，不拆解" in SRC and "今年累計營收年增" not in SRC
 
 
 def test_index_1m_axis_uses_dates():
     assert "if(_ms.length<3&&pts.length>2){" in SRC
-
-
-def test_overview_margin_labels_behaviour():
-    """實際執行總覽毛利率片段：單季、累計、Q1、金控、空資料（獨立審查 #292）。"""
-    a = SRC.index("${(()=>{/* 第三方 H1")
-    b = SRC.index("})()}", a) + len("})()}")
-    body = SRC[a + 2:b - 1]                      # 去掉外層 ${ }
-    helpers = "\n".join([_fn("v5F"), re.search(r"function rocP\(v\)\{[\s\S]*?return s;\}", SRC).group(0), re.search(r"const v5S=[^\n]*", SRC).group(0),
-                         re.search(r"const v5SP=.*?;\n", SRC).group(0)])
-    js = helpers + "\nconst v5E=x=>String(x);\nconst run=pq=>" + body + ";\nconsole.log(JSON.stringify([" + ",".join([
-        "run({period:'2026Q3',gross_margin_pct:40,gross_margin_pct_single_q:45,operating_margin_pct:20,operating_margin_pct_single_q:22})",
-        "run({period:'2026Q3',gross_margin_pct:40,operating_margin_pct:20})",
-        "run({period:'2026Q1',gross_margin_pct:40,operating_margin_pct:20})",
-        "run({period:'2026Q3',industry_type:'fh',operating_margin_pct:30})",
-        "run({})"]) + "]));"
-    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
-    assert "2026Q3 單季" in out[0] and "45.0%" in out[0] and "22.0%" in out[0]
-    assert "2026Q3 年初累計" in out[1] and "40.0%" in out[1]
-    assert "2026Q1 單季" in out[2]
-    assert "不適用（金融業無毛利）" in out[3] and "稅前淨利率" in out[3]
-    assert "年初累計" not in out[4] and "單季" not in out[4]
 
 
 def test_minguo_ym_handles_western_six_digits():
@@ -724,14 +701,14 @@ def test_finmind_inst_falls_back_to_v1_cache_without_dealer(monkeypatch):
 
 
 def test_dealer_derived_like_t86(monkeypatch):
-    """自營商＝合計張數−外資張數−投信張數（與 T86 同算法；Codex #295 第 25 輪）。"""
+    """自營商與 T86 同算法（inst_dealer）：股數相減後才換張，不用已進位的張數相減（12/27）。"""
     import finmind_data as fd
     rows = [{"date": "2026-11-27", "name": n, "buy": b, "sell": s} for n, b, s in
             (("Foreign_Investor", 400, 0), ("Investment_Trust", 0, 0), ("Dealer_self", 600, 0), ("Dealer_Hedging", 0, 200),
              ("Foreign_Dealer_Self", 0, 0))]
     monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})
     d = fd.sec_chips("2330")["days"][0]
-    assert d["total"] == 1 and d["foreign"] == 0 and d["dealer"] == 1     # 800 股合計＝1 張；1−0−0＝1
+    assert d["total"] == 1 and d["foreign"] == 0 and d["dealer"] == 0     # 自營 400 股＝0 張（張數相減 1−0−0 會多出 1 張）
 
 
 def test_inst_window_sum_requires_consecutive_trading_days(monkeypatch):
@@ -747,7 +724,7 @@ def test_inst_window_sum_requires_consecutive_trading_days(monkeypatch):
 def test_profit_chart_zero_axis_and_pref_sync_notice():
     """季度獲利負值以零軸往下畫；個人設定寫回帳號失敗時提示（Codex #285 第 2 輪）。"""
     assert "hNeg=pNeg>0?hNegIn+1:0" in SRC                              # 有虧損就保留負值區（含零軸）
-    assert "Math.max(2,Math.abs(v)*pk)" in SRC                          # 同一比例尺、非零值至少 2px
+    assert "Math.max(2,Math.abs(v)*pk)" not in SRC and "Math.abs(v)*pk" in SRC      # 同一比例尺；12/28 站主：不加最小長度
     assert "設定沒能同步到帳號，已先存在這台瀏覽器" in SRC and "MyPrefs.syncErr?" in SRC
 
 

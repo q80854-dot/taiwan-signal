@@ -40,8 +40,8 @@ CREATE TRIGGER owner_audit_no_truncate BEFORE TRUNCATE ON owner_audit
 
 
 def _store():
-    from state_store import store
-    return store
+    from state_store import SecureStore, store
+    return SecureStore(store)      # 12/27：安全寫入一定真的試一次（state_store.must_try）
 
 
 def _key() -> bytes:
@@ -89,8 +89,9 @@ def write(action: str, route: str = "", result: str = "ok") -> bool:
                         conn.execute("INSERT INTO owner_audit (n, at, action, route, result, kid, prev, h) "
                                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (*row, h))
                     break
-                except Exception:
-                    if i == 4:
+                except Exception as e:
+                    import db_guard
+                    if i == 4 or db_guard.is_down_error(e):     # 連不上資料庫：試過一次就好，不占著鎖重試
                         raise
                     time.sleep(0.03)
             st, cur = _store().read_meta(_HEAD)   # 最後一列的錨點：刪掉尾巴時剩下的列仍連得起來，要靠它才看得出來
@@ -165,8 +166,8 @@ def verify() -> Dict:
 
 
 NAMES = {"admin_login": "登入後台", "admin_login_fail": "後台密碼輸錯", "admin_logout": "登出後台", "force_scan": "手動掃描",
-         "backfill_run": "回填歷史資料", "test_telegram": "測試通知", "revenue_refresh": "更新月營收", "report_rebuild": "重建報告",
-         "delivery_resend": "補發通知", "manual_import": "匯入官方檔案", "manual_import_preview": "檢查官方檔案（未寫入）", "crawler_feedback": "抓取事件回饋", "crawler_decide": "抓取學習提議決定", "weekly_decide": "策略提案決定",
+         "backfill_run": "回填歷史資料", "learning_train": "訓練勝率模型", "learning_backup": "備份學習資料", "learning_compete": "模型競賽", "health_watch_run": "立即健檢", "test_telegram": "測試通知", "revenue_refresh": "更新月營收", "report_rebuild": "重建報告",
+         "delivery_resend": "補發通知", "manual_import": "匯入官方檔案", "manual_import_preview": "檢查官方檔案（未寫入）", "crawler_feedback": "抓取事件回饋", "content_audit_release": "數字核對放行", "crawler_decide": "抓取學習提議決定", "weekly_decide": "策略提案決定",
          "notify_prefs_update": "變更通知設定", "revoke_admin_sessions": "登出所有後台登入", "backfill_champion_r": "回填 R 值",
          "tools": "維運動作（未知）", "tools_clear_cache": "清除快取", "tools_refresh_universe": "更新股票清單",
          "tools_warm_finmind": "預熱 FinMind 資料", "tools_recheck_holiday": "重新判斷休市", "tools_resolve_shadow": "結算影子訊號",
@@ -178,7 +179,9 @@ NAMES = {"admin_login": "登入後台", "admin_login_fail": "後台密碼輸錯"
          "member_disable": "停用會員", "member_enable": "恢復會員", "member_suspend": "暫停會員", "member_logout": "強制會員登出",
          "member_delete": "永久刪除會員", "feedback_status": "更新問題回報狀態", "webhook_set": "變更通知接收網址",
          "stepup_verify": "兩步驟驗證通過", "stepup_verify_fail": "兩步驟驗證輸錯", "stepup_lock": "兩步驟驗證鎖定",
-         "stepup_recovery": "使用備援碼", "stepup_enroll": "綁定驗證器", "stepup_reset": "重設驗證器"}
+         "stepup_recovery": "使用備援碼", "stepup_enroll": "綁定驗證器", "stepup_reset": "重設驗證器", "op_mine": "回覆「是我」", "op_not_mine": "回報「不是我」",
+         "account_freeze": "凍結站主帳號", "account_unfreeze": "解除凍結", "security_confirm_test": "寄測試確認信",
+         "security_learn": "資安學習動作（未知）", "security_learn_fp": "標記誤報", "security_learn_check": "手動資安自我檢查"}
 _vc = {"at": 0.0, "r": None}
 
 

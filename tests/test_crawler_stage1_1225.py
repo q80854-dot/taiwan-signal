@@ -134,13 +134,17 @@ def test_score_ignores_empty():
     assert sc["success"] == 1.0 and sc["fresh"] == 0.5
 
 
-def test_learn_publish_time(mem):
+def test_learn_publish_time(mem, monkeypatch):
+    import freshness
+    monkeypatch.setattr(freshness, "_holiday_strict", lambda d: False)
     from datetime import datetime, timedelta, timezone
     tz = timezone(timedelta(hours=8))
     for i, hm in enumerate(["16:10", "16:20", "16:30", "16:40", "16:50"]):
-        day = f"2026-12-{10 + i:02d}"
+        day = f"2026-12-{14 + i:02d}"
         now = datetime.fromisoformat(f"{day}T{hm}:00").replace(tzinfo=tz)
         st = {"items": [{"key": "taifex", "status": "ok", "date": day, "expected": day}]}
+        old = {"items": [{"key": "taifex", "status": "ok", "date": "2026-12-11", "expected": "2026-12-11"}]}
+        planner.learn_from_freshness(old, now - timedelta(minutes=5), tried={"taifex"})
         assert planner.learn_from_freshness(st, now) == ["taifex_futures"]
         assert planner.learn_from_freshness(st, now) == []           # 同一天只記一次
     w = planner.window("taifex_futures")
@@ -458,7 +462,7 @@ def test_crawler_panel_owner_only_stripped():
     assert 'id="crw-panel"' not in pub and "crw-kpi" not in pub and 'id="crw-drawer"' not in pub
     css = dashboard_part("15d-style-crawler.html")
     assert "#crw-panel" in css and "#crw-panel" not in assets.strip_owner_only(css)
-    assert 'id="ops-grid"' in pub                                       # 只拿掉這一塊
+    assert 'id="ops-grid"' not in pub and 'id="statusbar"' in pub       # 12/28 起整個站主頁都不送；頁尾照送
 
 
 # ── 12/25 v2：每日紀錄、事件、學門檻、健康分數、提議、Codex 審查修正 ──
@@ -550,7 +554,7 @@ def test_false_alarm_loosens_learned_band(vmem):
 
 
 def test_proposals_from_learned_window_and_decide(mem):
-    data = {"inst": [[f"2026-12-{d:02d}", 15 * 60 + 50] for d in range(10, 20)]}
+    data = {"inst": [[f"2026-12-{d:02d}", 15 * 60 + 50, 15 * 60 + 45, 15 * 60 + 45, 1] for d in range(10, 20)]}
     planner._learn_mem.update({"loaded": True, "v": data})
     items = [{"key": "inst", "name": "三大法人個股買賣超", "publish": "16:30", "learned": planner.window("inst"), "ranking": {}}]
     b = proposals.build(items, [])

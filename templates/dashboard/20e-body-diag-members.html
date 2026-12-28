@@ -1,13 +1,15 @@
     </div>
   </div>
 
-  <div class="page" id="page-diag">
+<!--owner-only:start（站主頁：伺服器只送給站主）-->
+  <div class="page rs ow" id="page-diag">
     <div class="pad">
+    <section id="dg-todo" aria-live="polite"></section>
     <nav class="dg-nav" id="dg-nav" aria-label="系統工具分區"></nav>
     <div class="panel card" data-dg="ops" data-dgn="總覽"><div class="panel-head"><div class="bar"></div><span class="panel-title">維運中心</span>
       <button class="btn" style="margin-left:auto" onclick="fetchOps()">重新整理</button></div>
       <div class="panel-body"><div id="ops-sum" class="ops-sum" aria-live="polite">載入中…</div><div id="ops-grid" class="ops-grid"></div></div></div>
-    <!--owner-only:start（資安風控面板：伺服器只送給站主；資料由 /api/admin/security 提供，也只給站主）-->
+    <!--（資安風控面板：伺服器只送給站主；資料由 /api/admin/security 提供，也只給站主）-->
     <section class="panel card" id="sec-panel" data-dg="sec" data-dgn="資安" aria-labelledby="sec-title">
       <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="sec-title">資安風控</h2>
         <span class="sec-own">站主專用</span><span class="sec-at" id="sec-at"></span>
@@ -17,6 +19,13 @@
           每一個處置都會記下來，並用 Telegram 通知你；收到通知但不是你按的，代表後台登入可能外洩，請立刻「登出所有後台登入」並到 Render 更換後台密碼。</p>
         <div class="sec-verdict" id="sec-verdict" aria-live="polite"><p class="sec-load">載入中…</p></div>
         <div class="sec-tiles" id="sec-tiles"></div>
+        <section class="sec-box sec-lr" data-fold0 aria-labelledby="sec-lr-h">
+          <h3 id="sec-lr-h">自我檢查與學習</h3>
+          <p class="sec-help">系統每天清晨與每次上線後自己檢查防護有沒有少掉，每天拿套件版本比對公開的弱點資料，並學習每個時段平常的請求量。
+            目前只觀察、記錄與提醒，不會自動封鎖，也不會自己改規則或改版本。只記沒登入的請求，來源換成代號（每月更換，30 天後清掉）。</p>
+          <div id="sec-lr"></div>
+          <p class="sec-msg" id="sec-lr-msg" role="status" aria-live="polite"></p>
+        </section>
         <section class="sec-box sec-lw" data-fold0 aria-labelledby="sec-lw-h">
           <h3 id="sec-lw-h">登入偵測與分析</h3>
           <p class="sec-help">每次登入都比對：常用裝置、網段（只存雜湊，不存 IP）、瀏覽器與作業系統、平常登入的時段、登入前的失敗次數。
@@ -47,6 +56,11 @@
           <h3 id="sec-su-h">兩步驟驗證</h3>
           <div id="sec-su"></div>
         </section>
+        <section class="sec-box" data-fold0 aria-labelledby="sec-cf-h">
+          <h3 id="sec-cf-h">重大操作本人確認</h3>
+          <p class="sec-help">每次做完重大操作，系統會馬上寄信並用 Telegram 問你是不是本人。按「不是我」會立刻凍結站主帳號、登出所有裝置、保存證據並寄給你。</p>
+          <div id="sec-cf"></div>
+        </section>
         <section class="sec-box" data-fold0 aria-labelledby="sec-log-h">
           <h3 id="sec-log-h">處置紀錄</h3>
           <ul class="sec-log" id="sec-log"></ul>
@@ -56,15 +70,14 @@
         </section>
       </div>
     </section>
-<!--owner-only:end-->
-    <!--owner-only:start（資料抓取監控：伺服器只送給站主；資料由 /api/admin/crawler 提供，也只給站主）-->
+    <!--（資料抓取監控：伺服器只送給站主；資料由 /api/admin/crawler 提供，也只給站主）-->
     <section class="panel card" id="crw-panel" data-dg="crw" data-dgn="抓取" aria-labelledby="crw-title">
       <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="crw-title">資料抓取監控</h2>
         <span class="crw-own">站主專用</span>
         <span class="crw-at" id="crw-at"></span>
         <button class="btn" type="button" style="margin-left:auto" onclick="fetchCrawler(true);fetchEngine()">重新整理</button></div>
       <div class="panel-body">
-        <details class="crw-introd" id="crw-introd" open><summary>這一頁在看什麼、誰看得到</summary>
+        <details class="crw-introd" id="crw-introd"><summary>這一頁在看什麼、誰看得到</summary>
         <p class="crw-intro">網站用的 22 份外部資料全部在這裡：每天有沒有準時拿到、從哪個來源拿、數字有沒有通過校驗、壞掉時系統學到什麼、提議怎麼改。
           數字都是實際紀錄；沒有紀錄的地方顯示「—」，不補值。正式資料一律以官方為準，這裡只監控與提議，不會自己改資料或改程式。</p>
         <p class="crw-own-note" id="crw-own-note"><b>這一頁誰看得到：</b><span>只有站主帳號、而且通過後台第二層驗證才看得到。伺服器送給會員與訪客的網頁裡沒有這一段，資料端點也只回應站主；會員、訪客直接呼叫會被拒絕。</span></p>
@@ -82,11 +95,25 @@
           </section>
           <section class="crw-box" aria-labelledby="crw-prop-h">
             <header><h3 id="crw-prop-h">學習與升級</h3><span class="crw-sub" id="crw-prop-n"></span></header>
-            <p class="crw-help">系統從每天的紀錄學公布時間、來源快慢、正常範圍，再提出具體提議。按「同意」只是記下你的決定；
+            <p class="crw-help">系統從每天的紀錄學，並和固定做法同時算給你比。學習只做紀錄，不會自己改抓取方式。按「同意」只是記下你的決定；
               真正修改要開 PR、跑完測試、在部署時段合併後才會生效，效果不好可以整個退回。</p>
             <div id="crw-prop"></div>
           </section>
         </div>
+
+        <section class="crw-box" aria-labelledby="ds-h">
+          <header><h3 id="ds-h">資料作業流程</h3><span class="crw-sub" id="ds-n"></span><button class="btn" type="button" style="margin-left:auto" onclick="dsLoad()">重新整理</button></header>
+          <p class="crw-help">每份資料依序走：官方公布、抓取、檢查日期與數字、存檔、和別的官方數字比對、上站。
+            「上站」是系統第一次看到當天資料的時間；「表列」是官方大約的公布時間，不是實際公布的那一刻。</p>
+          <div id="ds-out"></div>
+        </section>
+
+        <section class="crw-box" aria-labelledby="ca-h">
+          <header><h3 id="ca-h">數字核對</h3><span class="crw-sub" id="ca-n"></span><button class="btn" type="button" style="margin-left:auto" onclick="caLoad()">重新核對</button></header>
+          <p class="crw-help">官方資料抓回來後，用官方自己的其他數字重算一次。對不上的欄位，會員看到的是「核對中」，不會看到那個數字。
+            確認官方原文就是這樣時可以放行；放行只對這一個數字有效，官方改數字或換一期就重新核對。</p>
+          <div id="ca-out"></div>
+        </section>
 
         <section class="crw-box crw-grid-box" aria-labelledby="crw-grid-h">
           <header><h3 id="crw-grid-h">每份資料・近 14 天</h3>
@@ -197,7 +224,6 @@
         <div class="crw-d-body" id="crw-d-body"></div>
       </div>
     </div>
-    <!--owner-only:end-->
     <div class="panel card" data-dg="tools" data-dgn="工具"><div class="panel-head"><div class="bar"></div><span class="panel-title">系統工具（站主維運）</span></div>
       <div class="panel-body">
         <div id="tools-status" class="mut" style="font-size:13px;line-height:1.9">載入中…</div>
@@ -227,7 +253,7 @@
             <select id="np-dir" style="margin-left:6px;padding:6px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--s1)">
               <option value="all">多空皆推</option><option value="buy">只做多</option><option value="sell">只做空</option>
             </select></label>
-          <label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="np-wl"> 只推自選股</label>
+          <label style="display:inline-flex;align-items:center;gap:8px;min-height:40px"><input type="checkbox" id="np-wl" style="width:20px;height:20px"> 只推自選股</label>
           <button class="btn" onclick="saveNotifyPrefs(this)">儲存偏好</button>
           <span id="np-msg" class="mut" style="font-size:12px"></span>
         </div>
@@ -237,21 +263,28 @@
     </div>
   </div>
 
-  <div class="page" id="page-members">
+  <div class="page rs ow" id="page-members">
     <div class="pad">
     <div id="mem-kpi" class="mem-kpi"></div>
-    <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">近 60 天登入次數與新增會員</span></div><div class="panel-body" id="mem-chart"></div></div>
-    <div class="panel card" style="margin-top:14px"><div class="panel-head"><div class="bar"></div><span class="panel-title">登入時段分佈（台北）</span></div><div class="panel-body" id="mem-hours"></div></div>
-    <div class="mem-2col" style="margin-top:14px">
-      <div class="panel card"><div class="panel-head"><div class="bar" style="background:var(--alert)"></div><span class="panel-title">登入失敗原因（近 60 天）</span></div><div class="panel-body" id="mem-fails"></div></div>
-      <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">登入裝置分佈</span></div><div class="panel-body" id="mem-usage"></div></div>
-    </div>
-    <div class="panel card" style="margin-top:14px"><div class="panel-head"><div class="bar"></div><span class="panel-title">會員名單</span></div><div style="overflow-x:auto" id="mem-table"></div></div>
-    <div class="panel card" style="margin-top:14px"><div class="panel-head"><div class="bar" style="background:var(--alert)"></div><span class="panel-title">最近登入紀錄（含失敗）</span></div><div style="overflow-x:auto" id="mem-events"></div></div>
-    <div class="mut" style="margin-top:8px">登入紀錄只保留 90 天；IP 只存單向雜湊的前 8 碼，不保存原始 IP。停權的會員無法再登入，現有登入也會立刻失效。</div>
+    <h2 class="rs-h">會員名單</h2><div class="x-sc" id="mem-table"></div>
+    <details class="ow-d"><summary><h2>最近登入紀錄</h2><span id="mem-ev-n"></span></summary><div class="x-sc" id="mem-events"></div>
+      <p class="rs-no">登入紀錄只保留 90 天；IP 只存單向雜湊的前 8 碼，不保存原始 IP。</p></details>
+    <details class="ow-d"><summary><h2>登入失敗原因</h2><span id="mem-fail-n"></span></summary><div id="mem-fails"></div></details>
+    <details class="ow-d"><summary><h2>登入次數、時段與裝置</h2><span>近 60 天</span></summary>
+      <h3>每天登入次數與新增會員</h3><div id="mem-chart"></div><h3>登入時段（台北）</h3><div id="mem-hours"></div><h3>登入裝置</h3><div id="mem-usage"></div></details>
+    <p class="rs-no">停權的會員無法再登入，現有登入也會立刻失效。</p>
     </div>
   </div>
+<!--owner-only:end-->
 
+<footer class="nvf" id="statusbar" aria-label="系統狀態列">
+  <span><i class="sb-dot" id="sb-dot"></i><b id="sb-mkt">—</b></span>
+  <span id="sb-time">—</span>
+  <button type="button" class="sb-link" data-go="freshness">資料：<b id="sb-fresh">—</b></button>
+  <span>最後掃描：<b id="sb-scan">—</b></span>
+  <span class="sb-r own-only" title="台股資料來源：證交所・櫃買中心・期交所（部分經 FinMind）；國際行情、匯率、VIX 為 Yahoo Finance 延遲報價。僅供研究參考，不構成投資建議">台股資料來源：證交所・櫃買中心・期交所（部分經 FinMind）；國際行情、匯率、VIX 為 Yahoo Finance 延遲報價　僅供研究參考，不構成投資建議</span>
+  <span class="sb-r mem-only" title="資料來源：證交所・櫃買中心・期交所・公開資訊觀測站；個股 K 線歷史為 Yahoo Finance 還原價。僅供研究參考，不構成投資建議">資料來源：證交所・櫃買中心・期交所・公開資訊觀測站；個股 K 線歷史為 Yahoo Finance 還原價　僅供研究參考，不構成投資建議</span>
+</footer>
   </div><!-- content -->
 </div><!-- body -->
 </div><!-- shell -->

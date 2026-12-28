@@ -77,7 +77,7 @@ def test_chips_tpex_latest_day_in_lots(monkeypatch):
     v = op.chips("5536", "OTC")
     d = v["days"][-1]
     # 外資口徑與上市 T86 一致（不含外資自營商），外資自營商另列
-    assert d == {"date": "2026-12-02", "foreign": -57, "trust": 66, "dealer": -5, "total": 3, "foreign_dealer": 0}
+    assert d == {"date": "2026-12-02", "foreign": -57, "trust": 66, "dealer": -5, "total": 3, "foreign_dealer": 0, "gap": 0}   # gap＝官方合計減各項，0 代表對得起來
     assert "櫃買中心" in v["source"]
 
 
@@ -152,7 +152,7 @@ def test_frontend_auto_retry_and_labels():
     p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html")
     s = open(p, encoding="utf-8").read()
     assert "fm.retry_after&&n<3" in s and "'?r='+n" in s                    # 自動重試最多 3 次、避開快取
-    assert "inc.fallback==='official'&&inc.ytd" in s and "年前 ${nq||'?'} 季累計" in s
+    assert "inc.fallback==='official'&&inc.ytd" in s and "前 ${nq} 季累計" in s
     assert "rv.fallback==='official'" in s
 
 

@@ -38,6 +38,8 @@ def _fresh(sub):
 
 
 def _wipe_all_alerts():
+    import price_alerts
+    price_alerts._roll("reset")                      # 其他測試留下的「已看過的成交時間」不可帶過來
     # check_member_alerts() 掃「全體」會員的提醒，測試前先清掉本機 DB 其他會員殘留的提醒，
     # 否則別的測試留下的提醒也會觸發、讓計數不準。
     members.ensure_tables()
@@ -174,12 +176,12 @@ def test_watchlist_mis_overlay_owner_only_1224(monkeypatch):
 
 def _no_mis(monkeypatch, calls=None):
     import realtime
-    monkeypatch.setattr(realtime, "hot_get", lambda codes=None, **k: {})
+    monkeypatch.setattr(realtime, "alert_get", lambda codes=None, **k: {})
     monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: (calls.append(pairs) if calls is not None else None) or {})
 
 
 def test_alert_uses_snapshot_backup_when_mis_blocked_1224(monkeypatch):
-    """2026-12-24 站主指示：到價提醒用盤中價，MIS（新加坡）抓不到時改用快照裡已核對的備援價（富果／鉅亨／Yahoo）。"""
+    """2026-12-24 站主指示：到價提醒用盤中價，MIS（新加坡）抓不到時改用快照裡已核對的備援價（鉅亨／Yahoo）。"""
     sub = "g-al-bk"
     _wipe_all_alerts()
     _fresh(sub)
@@ -189,7 +191,7 @@ def test_alert_uses_snapshot_backup_when_mis_blocked_1224(monkeypatch):
     snap = {"quotes": {}, "quotes_cnyes": {"2330": [1080.0, 1000.0, 5, "10:31:00", _today()]}}
     assert members.check_member_alerts(snap=snap) == 1
     note = members.notes_of(sub)[0]
-    assert "目標價 1050" in note["body"] and "10:31:00" in note["body"]
+    assert "目標價 1,050 元" in note["body"] and "10:31:00" in note["body"]
     assert "1080" not in note["body"] and "鉅亨" not in note["body"]      # 12/27 B3：不寫現價、不寫來源
     assert calls == []                      # 快照已有價：不再多打 MIS
 
@@ -217,10 +219,10 @@ def test_alert_hot_check_does_not_fetch_1224(monkeypatch):
     calls = []
     _no_mis(monkeypatch, calls)
     assert members.check_member_alerts(network=False) == 0 and calls == []
-    monkeypatch.setattr(realtime, "hot_get", lambda codes=None, **k: {"2330": {"price": 950.0, "date": _today(), "hot_src": "fugle"}})
+    monkeypatch.setattr(realtime, "alert_get", lambda codes=None, **k: {"2330": [{"price": 950.0, "date": _today(), "hot_src": "cnyes"}]})
     assert members.check_member_alerts(network=False) == 1 and calls == []
     body = members.notes_of(sub)[0]["body"]
-    assert "停損價 960" in body and "950" not in body and "富果" not in body
+    assert "停損價 960" in body and "950" not in body and "鉅亨" not in body
 
 
 def test_snapshot_job_passes_snapshot_to_alerts_1224(monkeypatch):
@@ -240,10 +242,57 @@ def test_hot_alert_kick_single_flight_1224(monkeypatch):
     monkeypatch.setattr(M, "check_member_alerts", lambda snap=None, network=True: ran.append(network) or gate.wait(2) and 0)
     monkeypatch.setitem(scheduled_jobs._HOT_ALERT, "busy", False)
     assert scheduled_jobs._hot_alerts_kick() is True
-    assert scheduled_jobs._hot_alerts_kick() is False        # 上一個還在跑：略過
+    assert scheduled_jobs._hot_alerts_kick() is False        # 上一個還在跑：不另開，記下來等它結束再補一次
     gate.set()
     for _ in range(100):
         if not scheduled_jobs._HOT_ALERT["busy"]:
             break
         time.sleep(0.01)
-    assert ran == [False] and scheduled_jobs._HOT_ALERT["busy"] is False
+    assert ran == [False, False] and scheduled_jobs._HOT_ALERT["busy"] is False
+
+
+def test_fugle_price_never_judges_member_alerts_1228(monkeypatch):
+    """OWNER-1228-OK 第 8 項：富果的價格不用來判斷會員提醒（熱報價、快照兩條路徑都不用）。"""
+    import realtime
+    sub = "g-al-fg"
+    _wipe_all_alerts()
+    _fresh(sub)
+    members.set_alert(sub, "2330", "台積電", "TSE", "1050", None)
+    _no_mis(monkeypatch)
+    row = [1080.0, 1000.0, 5, "10:31:00", _today()]
+    assert members.check_member_alerts(snap={"quotes": {}, "quotes_fugle": {"2330": row}}) == 0
+    monkeypatch.setattr(realtime, "alert_get", lambda codes=None, **k: {"2330": [{"price": 1080.0, "date": _today(), "hot_src": "fugle"}]})
+    assert members.check_member_alerts(network=False) == 0
+
+
+def test_alert_only_on_the_day_it_crosses_1228(monkeypatch):
+    """引擎決定 5：穿越那天通知一次；一直待在門檻外不再每天通知，回到門檻內之後再穿越才通知。"""
+    import json as _j
+    import realtime
+    sub = "g-al-cross"
+    _wipe_all_alerts()
+    _fresh(sub)
+    members.set_alert(sub, "2330", "台積電", "TSE", "1050", None)
+    _no_mis(monkeypatch)
+    px = {"v": 1080.0}
+    monkeypatch.setattr(realtime, "alert_get", lambda codes=None, **k: {"2330": [{"price": px["v"], "date": _today(), "hot_src": "cnyes"}]})
+    go = lambda: members.check_member_alerts(network=False)
+
+    def yesterday():
+        with members._store()._conn() as c:
+            f = _j.loads(c.execute("SELECT fired FROM member_alerts WHERE sub=?", (sub,)).fetchone()["fired"])
+            f["target"] = "2026-12-01"
+            c.execute("UPDATE member_alerts SET fired=? WHERE sub=?", (_j.dumps(f), sub))
+    assert go() == 1 and go() == 0
+    yesterday()
+    assert go() == 0                                   # 隔天還在目標價以上：不再通知
+    px["v"] = 1040.0
+    assert go() == 0                                   # 回到目標價以下：重新等待
+    assert set(members.alerts_of(sub)[0]["fired"]) == {"target"}      # 判斷用的欄位不給畫面
+    members.set_alert(sub, "2330", "台積電", "TSE", "1050", None)      # 同一個價位再存一次，不影響
+    px["v"] = 1060.0
+    assert go() == 1 and go() == 0                     # 再次穿越：通知
+    px["v"] = 1040.0
+    assert go() == 0
+    px["v"] = 1060.0
+    assert go() == 0                                   # 同一天最多一次

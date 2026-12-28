@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 URL = "https://openapi.twse.com.tw/v1/opendata/t187ap47_L"
 META = "etf_info_last"
 TTL, RETRY = 12 * 3600, 600
-CATS = {"tw": "國內股票", "foreign": "國外股票", "bond": "債券", "active": "主動式", "lev": "槓桿／反向", "fut": "期貨", "other": "其他"}
+CATS = {"tw": "國內股票", "foreign": "國外股票", "bond": "債券", "active": "主動式", "lev": "槓桿／反向", "fut": "商品／期貨", "other": "其他"}
 _SUFFIX = {"B": "bond", "D": "bond", "L": "lev", "R": "lev", "U": "fut", "A": "active"}
 _lock = threading.Lock()
 _mem: Dict = {}
@@ -72,6 +72,15 @@ def get_info() -> Dict:
             data, ttl = {"date": last.get("date"), "funds": last.get("funds") or {}, "stale": True}, RETRY
         _mem.update(data=data, until=now + ttl)
         return data
+
+
+def peek() -> Dict:
+    """已經有的那一份（記憶體→資料庫），不連外、不等待。"""
+    data = _mem.get("data")             # 不拿鎖：get_info 抓檔時會握著鎖等外部回應
+    if data and data.get("funds"):
+        return data
+    from state_store import store
+    return store.get_meta(META) or {}
 
 
 def rows(universe: List[dict], info: Dict, ex_items: List[dict]) -> List[dict]:

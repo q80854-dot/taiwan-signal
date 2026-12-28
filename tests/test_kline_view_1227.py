@@ -7,7 +7,7 @@ from tests.test_kline_indicators_1224 import LIB, PREFS, S, _between, _fn, _line
 
 F = dashboard_part("35f-kline-view.js")
 CHART = dashboard_part("35a-research-v5-chart.js")
-V = (LIB + _line(S, "const v5Num=") + _between(S, "const v5Ticks=", "const v5TkF=")
+V = (LIB + _line(dashboard_part("30-core.js"), "function kUp(") + "\n" + _line(S, "const v5Num=") + _between(S, "const v5Ticks=", "const v5TkF=")
      + _between(F, "const KLV={", "/* 和指標一樣依同一份"))
 
 

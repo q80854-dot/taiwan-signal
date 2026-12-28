@@ -1,3 +1,4 @@
+/*lazy:start stk*/
 /* 2026-12-27 K 線第 4 階段：圖形種類、價格軸與時間軸、成交量分布、K 線型態、跳空缺口、回放、窗格高度。
    只改顯示：全部用同一份還原日 K 在瀏覽器計算，不影響訊號與評分。 */
 const KL_TYPES=[['k','K 棒'],['hk','空心 K'],['ha','平均 K'],['bar','美國線'],['line','收盤線'],['area','面積'],['base','基準線']];
@@ -9,7 +10,7 @@ const KLV={
      poc＝量最多的一格；va＝從 poc 往量較大的一側擴，直到涵蓋七成的量 */
   vp(b,n){let lo=Infinity,hi=-Infinity,t=0;b.forEach(x=>{lo=Math.min(lo,x.l);hi=Math.max(hi,x.h);});if(!(hi>lo))return null;
     const st=(hi-lo)/n,u=new Array(n).fill(0),d=new Array(n).fill(0),at=v=>Math.max(0,Math.min(n-1,Math.floor((v-lo)/st)));
-    b.forEach(x=>{if(!(x.v>0))return;t+=x.v;const a=x.c>=x.o?u:d,i0=at(x.l),i1=at(x.h);if(i0===i1){a[i0]+=x.v;return;}
+    b.forEach((x,i)=>{if(!(x.v>0))return;t+=x.v;const a=kUp(x.o,x.c,i?b[i-1].c:null)?u:d,i0=at(x.l),i1=at(x.h);if(i0===i1){a[i0]+=x.v;return;}
       for(let i=i0;i<=i1;i++){const w=Math.min(x.h,lo+(i+1)*st)-Math.max(x.l,lo+i*st);if(w>0)a[i]+=x.v*w/(x.h-x.l);}});
     if(!t)return null;const s=u.map((v,i)=>v+d[i]);let poc=0;s.forEach((v,i)=>{if(v>s[poc])poc=i;});
     let a=poc,z=poc,sum=s[poc];while(sum<t*.7&&(a>0||z<n-1)){const l=a>0?s[a-1]:-1,r=z<n-1?s[z+1]:-1;if(r>=l)sum+=s[++z];else sum+=s[--a];}
@@ -56,9 +57,9 @@ function klvPrice(t,b,pc,q){const {cx,bw,y,YB}=q,f=v=>v.toFixed(1),U='var(--char
     return g('v5-bu',U,y0-12,12)+g('v5-bd',D,YB-y0,y0)+`<path d="M0 ${f(y0)}H${q.PX}" class="gd"/>`;}
   const w={u:'',d:''},r={u:'',d:'',hu:'',hd:''};
   b.forEach((x,i)=>{const X=cx(i),L=f(X-bw/2),B=f(bw),tp=y(Math.max(x.o,x.c)),bt=Math.max(tp+1,y(Math.min(x.o,x.c)));
-    if(t==='bar'){w[x.c>=x.o?'u':'d']+=`M${f(X)} ${f(y(x.h))}V${f(y(x.l))}M${L} ${f(y(x.o))}H${f(X)}M${f(X)} ${f(y(x.c))}H${f(X+bw/2)}`;return;}
+    if(t==='bar'){w[kUp(x.o,x.c,i?b[i-1].c:pc)?'u':'d']+=`M${f(X)} ${f(y(x.h))}V${f(y(x.l))}M${L} ${f(y(x.o))}H${f(X)}M${f(X)} ${f(y(x.c))}H${f(X+bw/2)}`;return;}
     /* 空心 K：顏色比前一根收盤，空心＝收高於開 */
-    const p=i?b[i-1].c:pc,k=t==='hk'&&p!=null?(x.c>=p?'u':'d'):x.c>=x.o?'u':'d';w[k]+=`M${f(X)} ${f(y(x.h))}V${f(tp)}M${f(X)} ${f(bt)}V${f(y(x.l))}`;
+    const p=i?b[i-1].c:pc,k=t==='hk'&&p!=null?(x.c>=p?'u':'d'):kUp(x.o,x.c,p)?'u':'d';w[k]+=`M${f(X)} ${f(y(x.h))}V${f(tp)}M${f(X)} ${f(bt)}V${f(y(x.l))}`;
     r[(t==='hk'&&x.c>x.o?'h':'')+k]+=`M${L} ${f(tp)}h${B}v${f(bt-tp)}h-${B}Z`;});
   const wd=t==='bar'?Math.max(1,Math.min(2,bw/4)):1;
   return ln(w.u,U,wd)+ln(w.d,D,wd)+(r.u?`<path d="${r.u}" style="fill:${U}"/>`:'')+(r.d?`<path d="${r.d}" style="fill:${D}"/>`:'')+ln(r.hu,U,1.2)+ln(r.hd,D,1.2);}
@@ -77,7 +78,8 @@ function klvMarks(all,bars,off,vo,q){const {cx,y,PX,YB,bw}=q,f=v=>v.toFixed(1),N
   if(vo.pa){if(N>160)leg+='<span>型態：拉近到 160 根以內才顯示</span>';else klvX('pat',()=>KLV.pat(all)).forEach(p=>{const i=p.i-off;if(i<0||i>=N)return;pm[i]=p.n;const x=cx(i),yy=p.s>0?Math.min(YB-8,y(bars[i].l)+14):Math.max(20,y(bars[i].h)-13);
       front+=`<g><circle cx="${f(x)}" cy="${f(yy)}" r="7.5" style="fill:${p.s>0?'var(--chart-up)':'var(--chart-down)'}"/><text x="${f(x)}" y="${f(yy+3.6)}" text-anchor="middle" class="kd" style="fill:#fff">${p.t}</text><title>${bars[i].d} ${p.n}</title></g>`;});}
   if(vo.hl){let a=0,z=0;bars.forEach((x,i)=>{if(x.h>bars[a].h)a=i;if(x.l<bars[z].l)z=i;});
-    [[a,bars[a].h,-6],[z,bars[z].l,13]].forEach(([i,v,dy])=>{const x=cx(i),e=x>PX/2,yy=y(v);if(yy<8||yy>YB+4)return;front+=`<text x="${f(x+(e?-4:4))}" y="${f(Math.max(10,Math.min(YB-3,yy+dy)))}" text-anchor="${e?'end':'start'}" class="kd kl-hl">${v5F(v)}</text>`;});}
+    [[a,bars[a].h,-6],[z,bars[z].l,13]].forEach(([i,v,dy])=>{const x=cx(i),e=x>PX/2,yy=y(v);   /* 左半邊上方是均線圖例，標籤不可以壓在它下面 */
+      if(yy<8||yy>YB+4)return;front+=`<text x="${f(x+(e?-4:4))}" y="${f(Math.max(e?10:92,Math.min(YB-3,yy+dy)))}" text-anchor="${e?'end':'start'}" class="kd kl-hl">${v5F(v)}</text>`;});}
   return {back,front,leg:i=>(pm[i]?`<span>型態 <b>${pm[i]}</b></span>`:'')+leg};}
 /* ── 顯示設定 ── */
 function klvSet(k,v){_v5.vo=Object.assign({},_v5.vo,{[k]:v});v5KlSave();v5Chart();if(document.getElementById('vo-b'))klvBody();}
@@ -102,12 +104,12 @@ function klvOpen(){_kli.ret=document.activeElement;let dlg=document.getElementBy
 /* ── 跳到日期：把那一天放在畫面中間 ── */
 function klvGoto(d){if(!/^\d{4}-\d{2}-\d{2}$/.test(d||''))return;const all=v5Bars(_v5.per),L=all.length-1;if(L<9)return;let i=DR.idx(all,d);
   if(i<0){const old=d<all[0].d;i=old?0:L;toast(old?`資料從 ${all[0].d.replace(/-/g,'/')} 開始`:`最新一根是 ${all[L].d.replace(/-/g,'/')}`);}
-  const n=_v5._N||60;_v5.zn=_v5.zn==null?n:_v5.zn;_v5.zend=Math.max(0,Math.min(L+1-n,L-Math.min(L,i+Math.floor(n/2))));v5Chart();}
+  const n=_v5._N||60;_v5.zn=_v5.zn==null?n:_v5.zn;_v5.zend=Math.max(0,v5ZAt(n,i+.5,.5,L+1));v5Chart();}
 /* ── 回放：只用到某一天為止的日 K 重算整張圖（週、月、季也由那天以前的日 K 合成，不會看到之後的資料） ── */
 function klvFull(per){const r=_v5.rp;_v5.rp=null;try{return v5Bars(per);}finally{_v5.rp=r;}}
 function klvRpStop(){if(_v5.rp)clearInterval(_v5.rp.tm);}
 function klvRpOn(){if(_v5.rp){klvRpOff();return;}const a=v5Bars(_v5.per),n=_v5._N||60;if(a.length<60){toast('資料不夠長，沒辦法回放');return;}
-  const i=Math.max(30,a.length-1-(_v5.zend||0)-Math.floor(n/2));_v5.rp={d:a[i].d,sp:900};_v5.zend=0;v5Chart();}
+  const i=Math.max(30,_v5._r?Math.min(a.length-1,_v5._r.off+Math.floor(_v5._r.NS/2)):a.length-1-Math.floor(n/2));_v5.rp={d:a[i].d,sp:900};_v5.zend=0;v5Chart();}
 function klvRpOff(){klvRpStop();_v5.rp=null;_v5.zend=0;v5Chart();}
 function klvRpStep(k){const r=_v5.rp;if(!r)return false;const a=klvFull(_v5.per);let i=a.findIndex(x=>x.d>=r.d);if(i<0)i=a.length-1;i=Math.max(20,Math.min(a.length-1,i+k));const end=i>=a.length-1;r.d=a[i].d;if(end&&r.tm){klvRpStop();r.tm=0;}_v5.zend=0;v5Chart();return !end;}
 function klvRpPlay(){const r=_v5.rp;if(!r)return;if(r.tm){klvRpStop();r.tm=0;v5Chart();return;}if(!klvRpStep(1))return;
@@ -130,3 +132,26 @@ function klvBind(sv){const ax=sv.querySelector('#v5-axh'),hd=sv.querySelector('#
   hd.addEventListener('pointermove',e=>{if(!g)return;const R=_v5._r;let d=e.clientY-g.y;d=g.j?Math.max(g.j*(60-R.PH),Math.min(g.j*(240-R.PH),d)):Math.max(160-R.MH,Math.min(900-R.MH,d));g.dy=d;ln().setAttribute('d',`M0 ${g.y0+d}H${R.W}`);});
   ['pointerup','pointercancel'].forEach(t=>hd.addEventListener(t,()=>{if(!g)return;const R=_v5._r,q=g;g=null;ln().setAttribute('d','');if(t==='pointercancel'||Math.abs(q.dy)<2)return;
     klvSet(q.j?'s':'m',Math.round(q.j?R.PH+q.dy/q.j:R.MH+q.dy));}));}
+/* ── 12/27 就地小選單：點圖例＝隱藏、調整、移除；點副圖名稱＝換成別的指標 ── */
+function klMenuX(back){const m=document.getElementById('kl-menu');if(!m)return;const r=m._ret;document.removeEventListener('pointerdown',m._out,true);m.remove();
+  if(back&&r){const f=document.querySelector(r);if(f)f.focus({preventScroll:true});}}
+/* 選完會重畫，按鈕是新的：重新找到它，沒了（移除）就交給「＋」；開了設定視窗就不搶焦點 */
+function klBack(ret){if(document.getElementById('kli-dlg'))return;const f=document.querySelector(ret)||document.querySelector('#v5-ovl .kl-lga')||document.querySelector('svg.r-kx');if(f)f.focus({preventScroll:true});}
+function klMenu(an,lab,items,ret){klMenuX();const m=document.createElement('div');m.id='kl-menu';m.className='kl-menu';m.setAttribute('role','menu');m.setAttribute('aria-label',lab);m._ret=ret;
+  m.innerHTML=items.map(([t,on],i)=>`<button type="button" role="menuitem${on==null?'':'radio'}" data-i="${i}"${on==null?'':` aria-checked="${on}"`} class="${on?'on':''}">${v5E(t)}</button>`).join('');
+  /* 放在全螢幕卡片裡才不會被蓋住；位置跟著被點的東西，超出畫面就往回收 */
+  (an.closest('.o-card')||document.body).appendChild(m);const r=an.getBoundingClientRect(),h=m.offsetHeight,w=m.offsetWidth;
+  m.style.left=Math.max(8,Math.min(window.innerWidth-w-8,r.left))+'px';m.style.top=(r.bottom+4+h<=window.innerHeight-8?r.bottom+4:Math.max(8,r.top-4-h))+'px';
+  const bs=[...m.querySelectorAll('button')];bs.forEach((b,i)=>b.onclick=()=>{klMenuX();items[i][2]();klBack(ret);});
+  m.addEventListener('keydown',e=>{const i=bs.indexOf(document.activeElement),go=j=>{e.preventDefault();e.stopPropagation();bs[(j+bs.length)%bs.length].focus();};
+    if(e.key==='ArrowDown')go(i+1);else if(e.key==='ArrowUp')go(i-1);else if(e.key==='Home')go(0);else if(e.key==='End')go(-1);else if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();e.stopPropagation();klMenuX(true);}});
+  m._out=e=>{if(!m.contains(e.target))klMenuX();};document.addEventListener('pointerdown',m._out,true);
+  (bs.find(b=>b.classList.contains('on'))||bs[0]).focus({preventScroll:true});}
+/* 隱藏＝指標留著、線先不畫；存進會員自己的圖表設定 */
+function klVis(id){const x=Object.assign({},(_v5.vo||{}).x);if(x[id])delete x[id];else x[id]=1;_v5.vo=Object.assign({},_v5.vo,{x});v5KlSave();v5Chart();}
+function klLgMenu(b){const id=b.dataset.l,ma=+(/^ma(\d+)$/.exec(id)||[])[1]||0,k=ma?'ma':id,cur=_v5.mas&&_v5.mas.length?_v5.mas:KlPrefs.DEF.mas,off=!!((_v5.vo||{}).x||{})[id];
+  klMenu(b,b.textContent,[[off?'顯示':'隱藏',null,()=>klVis(id)],['調整參數與顏色',null,()=>v5KliOpen(k)],
+    ['移除',null,()=>{if(ma&&cur.length>1)v5KliMa(cur.filter(n=>n!==ma));else v5OvToggle(k);v5KlSave();}]],`#v5-ovl [data-l="${id}"]`);}
+function klSubMenu(g,j){const s=_v5.subs||[],now=klB(s[j]||'');
+  klMenu(g,'換成別的副圖',KL_SUBS.filter(([k])=>k===now||!s.some(x=>klB(x)===k)).map(([k,n])=>[n,k===now,()=>{if(k===now)return;const a=(_v5.subs||[]).slice();a[j]=k;_v5.subs=a;v5KlSave();v5Chart();}]),`#v5-hds .kl-pt[data-j="${j}"]`);}
+/*lazy:end*/

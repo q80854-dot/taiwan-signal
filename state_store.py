@@ -15,11 +15,14 @@ state_store.py — 資料庫管理 v2.0（SQLite / Postgres 雙後端）
 兩種模式下對外的方法簽章、回傳格式完全一致，app.py/scanner.py 等呼叫端
 不需要跟著修改。
 """
-import sqlite3, json, logging, os, re
+import sqlite3, json, logging, os, re, time
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Optional, Any
+
+import inst_dealer
 from config import SYSTEM
+import db_guard
 
 logger = logging.getLogger(__name__)
 
@@ -191,10 +194,11 @@ if USE_PG:
 class _CursorShim:
     """讓呼叫端可以繼續用 conn.execute(...)（沿用 SQLite 的寫法），
     內部依後端轉成 psycopg2 的 cursor.execute(...)，並把 '?' 佔位符轉成 '%s'。"""
-    def __init__(self, raw, is_pg: bool):
+    def __init__(self, raw, is_pg: bool, tx: "Optional[_PgTx]" = None):
         self._raw = raw          # sqlite3.Connection 或 psycopg2 cursor
         self._pg = is_pg
         self._pid = os.getpid()
+        self._tx = tx            # 12/27：網頁查詢上限與「連線剛斷」的處理（只有 Postgres）
 
     def _same_process(self):
         # 12/06 F-02（Codex）：fork 前借出的連線不在子程序送 SQL（會和父程序搶同一條連線）
@@ -222,24 +226,59 @@ class _CursorShim:
                 except Exception:
                     pass        # DDL 失敗後交易已中止，這句也會失敗；交易會整筆 rollback，不影響下一筆
 
+    def _guard(self, send, sql: str, ddl: bool = False):
+        """送出一句 SQL（12/27）。
+        ① 這條連線剛用過、取出時沒有問資料庫還在不在（見 _checkout），而這是交易的第一句：
+           - 讀取（SELECT）：直接送；若連線其實已斷，換一條新的重送一次（前面什麼都沒做過，重讀不會改變任何資料）。
+           - 其他（寫入、建表）：先確認連線還活著才送，斷了就先換連線。寫入一旦送出就不會再送第二次。
+        ② 網頁請求另有時間上限（db_guard）：資料庫端取消；完全沒有回應時由看門狗切斷。"""
+        tx = self._tx
+        if tx is None:
+            return send("")
+        first, tx.started = not tx.started, True
+        read = sql.lstrip()[:7].upper().startswith("SELECT")
+        if first and tx.unchecked and not read:
+            tx.unchecked = False
+            if not _conn_alive_in(tx.conn, tx.web):
+                self._raw = tx.renew()
+        try:
+            tx.send(send, ddl)
+        except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
+            if isinstance(e, psycopg2.extensions.QueryCanceledError) or tx.fired or not (first and read and tx.unchecked) \
+                    or self._pid != os.getpid():
+                raise
+            self._raw = tx.renew()
+            tx.send(send, ddl)
+
     def execute(self, sql: str, params: tuple = ()):
         if self._pg:
             self._same_process()
             if self._is_ddl(sql):
-                self._run_ddl(sql.replace("?", "%s"), params)
+                self._guard(lambda pre: self._run_ddl(sql.replace("?", "%s"), params), sql, ddl=True)
             else:
-                self._raw.execute(sql.replace("?", "%s"), params)
+                self._guard(lambda pre: self._raw.execute(pre + sql.replace("?", "%s"), params), sql)
             return self._raw
         return self._raw.execute(sql, params)
+
+    def executemany(self, sql: str, rows):
+        """同一句寫入很多列：Postgres 把多句併成一次來回（逐句執行、順序與結果和一句一句送相同），SQLite 用內建的。"""
+        rows = list(rows)
+        if not rows:
+            return
+        if self._pg:
+            self._same_process()
+            psycopg2.extras.execute_batch(self._raw, sql.replace("?", "%s"), rows, page_size=200)
+        else:
+            self._raw.executemany(sql, rows)
 
     def executescript(self, sql: str):
         # psycopg2 cursor.execute 可以一次送出多個以 ; 分隔的 DDL 陳述句，不需要 executescript
         if self._pg:
             self._same_process()
             if self._is_ddl(sql, force=True):              # executescript 只用於建表／建索引
-                self._run_ddl(sql)
+                self._guard(lambda pre: self._run_ddl(sql), sql, ddl=True)
             else:
-                self._raw.execute(sql)
+                self._guard(lambda pre: self._raw.execute(pre + sql), sql)
         else:
             self._raw.executescript(sql)
 
@@ -304,6 +343,16 @@ if hasattr(os, "register_at_fork"):
     os.register_at_fork(after_in_child=_after_fork_in_child)
 
 
+# 開機時資料庫連不上，最多重試多久（秒）。gunicorn 啟動逾時是 120 秒，要留時間給後面的匯入。
+DB_BOOT_RETRY_S = _env_int("DB_BOOT_RETRY_S", 70, 0, 90)
+
+
+def _db_not_ready(e) -> bool:
+    """開機時值得再試的錯誤：連不上、連線中斷、正在啟動或切換（唯讀）。"""
+    return (isinstance(e, (psycopg2.OperationalError, psycopg2.InterfaceError))
+            or str(getattr(e, "pgcode", "") or "") in ("25006", "57P01", "57P02", "57P03"))
+
+
 def _session_options(base: str = "") -> str:
     """F-02：本服務連線的 Postgres 參數（libpq options）。保留連線字串裡原有的 options。"""
     opts = [base.strip()] if (base or "").strip() else []
@@ -323,6 +372,8 @@ def _new_pg_conn():
     opts = _session_options(base)
     if opts:
         kw["options"] = opts
+    if getattr(_STMT_TLS, "connect_s", None):       # 12/27：網頁請求與開機重試用較短的連線逾時（見 _checkout、_init_db）
+        kw["connect_timeout"] = int(_STMT_TLS.connect_s)
     return psycopg2.connect(DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor, **kw)
 
 
@@ -337,7 +388,7 @@ def _open_new(deadline: float):
                 left = deadline - _t.monotonic()
                 if left <= 0:
                     raise psycopg2.OperationalError(
-                        f"資料庫連線數已達上限 {PG_MAX_OPEN}，等候 {PG_OPEN_WAIT_S} 秒仍無空位")
+                        f"資料庫連線數已達上限 {PG_MAX_OPEN}，等候期限內仍無空位")
                 _pool_cv.wait(left)
             if _idle:
                 return None                         # 等待期間有人放回閒置連線：回頭去拿那一條
@@ -397,6 +448,18 @@ def _conn_alive(c) -> bool:
         return False
 
 
+def _conn_alive_in(c, web) -> bool:
+    """網頁請求（web 有值）的存活檢查另有短上限：對方完全不回應時不陪等，並讓接下來幾秒的網頁請求直接失敗。"""
+    if web is None:
+        return _conn_alive(c)
+    with db_guard.watch(c, db_guard.WEB_PING_S) as w:
+        alive = _conn_alive(c)
+    if w.fired:
+        db_guard.failed("存活檢查逾時")
+        raise psycopg2.OperationalError("資料庫沒有回應")
+    return alive
+
+
 def _close_quiet(c):
     try:
         c.close()
@@ -419,11 +482,48 @@ def statement_timeout(ms: int):
         _STMT_TLS.ms = prev
 
 
-def _checkout():
-    """從閒置池拿一條可用連線；沒有就新開（受 PG_MAX_OPEN 總數上限）。連不上資料庫時照舊拋出 OperationalError。"""
+@contextmanager
+def must_try():
+    """安全寫入（登入、登出、同意、停權、凍結、稽核、本人確認…）：一定真的試一次資料庫，不因為「這個請求前面已經慢過」
+    或網頁斷路就直接拒絕。單次上限照舊（開連線、等空位、單一查詢）。可以當裝飾器，函式裡呼叫到的寫入都算。"""
+    prev = getattr(_STMT_TLS, "must", False)
+    _STMT_TLS.must = True
+    try:
+        yield
+    finally:
+        _STMT_TLS.must = prev
+
+
+class SecureStore:
+    """安全相關模組用的資料庫入口：直接連線與 meta 寫入都套 must_try；其餘（讀取 meta 等）原樣轉給 store。
+    這些模組的 _store() 都回傳它，之後在裡面新增寫入會自動套用。"""
+    _WRITES = ("set_meta", "set_meta_many", "set_meta_if_absent", "delete_meta")
+
+    def __init__(self, st):
+        self._st = st
+
+    @contextmanager
+    def _conn(self):
+        with must_try(), self._st._conn() as c:
+            yield c
+
+    def __getattr__(self, k):
+        v = getattr(self._st, k)
+        return must_try()(v) if k in self._WRITES else v
+
+
+# 12/27 穩定度：放回不到這麼久的連線，取出時不再問一次資料庫還在不在（每次讀寫因此少一次往返；資料庫離得遠或變慢時差很多）。
+# 改看本機網路端：對方已關閉就看得出來；看不出來的（剛好在這一刻斷）由 _CursorShim._guard 處理。
+PG_SKIP_CHECK_S = 5.0
+
+
+def _checkout(web=None):
+    """從閒置池拿一條可用連線；沒有就新開（受 PG_MAX_OPEN 總數上限）。連不上資料庫時照舊拋出 OperationalError。
+    回傳 (連線, 是否略過了存活檢查)。web：網頁請求的查詢上限秒數（None＝排程、掃描，照原本的等待時間）。"""
     global _pool_pid, _open_n
     import time as _t
-    deadline = _t.monotonic() + PG_OPEN_WAIT_S             # 整次取用共用一個截止時間（被喚醒後沒搶到也不重算）
+    deadline = _t.monotonic() + (PG_OPEN_WAIT_S if web is None else min(PG_OPEN_WAIT_S, db_guard.WEB_OPEN_WAIT_S))
+    # 整次取用共用一個截止時間（被喚醒後沒搶到也不重算）
     while True:
         with _pool_lock:
             if _pool_pid != os.getpid():            # 保險：沒經過 register_at_fork 的 fork
@@ -431,19 +531,157 @@ def _checkout():
                 _idle.clear()
                 _open_n = 0
                 _pool_pid = os.getpid()
-            c = _idle.pop()[0] if _idle else None
+            c, put_at = _idle.pop() if _idle else (None, 0.0)
         if c is None:
-            c = _open_new(deadline)
+            c = _open_web(deadline) if web is not None else _open_new(deadline)
             if c is None:
                 continue                            # 等待期間有閒置連線被放回，回頭取用
-            return c
+            return c, False
         if c.closed:
             _discard(c)
             continue
-        if not _conn_alive(c):
+        if 0 <= _t.time() - put_at < PG_SKIP_CHECK_S and db_guard.quiet(c):
+            return c, True
+        try:
+            alive = _conn_alive_in(c, web)
+        except psycopg2.OperationalError:
+            _discard(c)
+            raise
+        if not alive:
             _discard(c)
             continue
-        return c
+        return c, False
+
+
+def _open_web(deadline: float):
+    """網頁請求開新連線：逾時較短；連不上就讓接下來幾秒的網頁請求直接失敗（見 db_guard）。"""
+    _STMT_TLS.connect_s = db_guard.WEB_CONNECT_S
+    try:
+        return _open_new(deadline)
+    except psycopg2.OperationalError as e:
+        if "已達上限" not in str(e):                       # 連線數滿了不算資料庫故障
+            db_guard.failed("開不了連線")
+        raise
+    finally:
+        _STMT_TLS.connect_s = None
+
+
+class _PgTx:
+    """一次 _conn() 區塊用到的連線與狀態（12/27）。"""
+
+    def __init__(self, web):
+        self.web = web                  # 網頁請求的單一查詢上限（秒）；None＝不設限
+        self.started = False            # 這筆交易送過 SQL 沒有
+        self.limited = False            # 資料庫端的查詢上限設了沒有
+        self.prepared = False           # 這筆交易的 SET LOCAL 送過沒有（和第一句一起送，見 send）
+        self.fired = False              # 看門狗切斷過
+        self.conn, self.unchecked = _checkout(web)
+        self.cur = None
+
+    def open_cursor(self):
+        self.cur = self.conn.cursor()
+        return self.cur
+
+    def _prepare(self):
+        """這筆交易的 SET LOCAL。一定在存活檢查之後（檢查完會 rollback，先設的會被撤銷）、而且在看門狗之內送。"""
+        if getattr(_STMT_TLS, "ms", None):
+            self.cur.execute(f"SET LOCAL statement_timeout = {int(_STMT_TLS.ms)}")
+        if PG_LOCK_TIMEOUT_MS and (getattr(_STMT_TLS, "no_lock_timeout", False)
+                                   or getattr(_STMT_TLS, "critical", False)):
+            self.cur.execute("SET LOCAL lock_timeout = 0")       # F-02：啟動建表、租約與推播去重維持原本的等鎖行為
+        self.prepared = True
+
+    def renew(self):
+        """這條連線其實已經斷了、而交易還沒做過任何事：丟掉，換一條確認過的。"""
+        old, self.conn = self.conn, None
+        _close_cursor(self.cur)
+        self.cur = None
+        _discard(old)
+        while True:
+            c, unchecked = _checkout(self.web)
+            if unchecked:                           # 同一批剛放回的連線多半一起斷了：這次一定要確認
+                try:
+                    alive = _conn_alive_in(c, self.web)
+                except psycopg2.OperationalError:
+                    _discard(c)
+                    raise
+                if not alive:
+                    _discard(c)
+                    continue
+            break
+        self.conn, self.unchecked, self.limited, self.prepared = c, False, False, False
+        return self.open_cursor()
+
+    def send(self, fn, ddl: bool):
+        """fn(前綴)：送出一句 SQL。上限和這筆交易的第一句一起送（同一次往返），建表不設（可能要等別的實例的鎖）。"""
+        ms = getattr(_STMT_TLS, "ms", None)
+        if self.web is None and not ms:
+            if not self.prepared:
+                self._prepare()
+            return fn("")
+        secs = min(x for x in (self.web, ms and ms / 1000) if x)      # 維運中心在背景計算時也有自己的查詢上限
+        pre = "" if (ddl or self.limited or ms) else \
+            f"SET LOCAL statement_timeout = {int(self.web * 1000)}; "
+        with db_guard.watch(self.conn, (max(secs, 20.0) if ddl else secs) + db_guard.WEB_GRACE_S) as w:
+            try:
+                if not self.prepared:
+                    self._prepare()
+                fn(pre)
+                self.limited = self.limited or bool(pre)
+            except psycopg2.extensions.QueryCanceledError:
+                if not ms:
+                    db_guard.mark_slow()
+                raise
+            except psycopg2.Error:
+                if w.fired:
+                    self.fired = True
+                    if self.web is not None:
+                        db_guard.failed("查詢沒有回應")
+                raise
+        if self.web is not None:
+            db_guard.ok()
+
+    def commit(self):
+        if self.web is None or not self.started:
+            return self.conn.commit()
+        with db_guard.watch(self.conn, self.web + db_guard.WEB_GRACE_S) as w:
+            try:
+                self.conn.commit()
+            except psycopg2.Error:
+                if w.fired:
+                    self.fired = True
+                    db_guard.failed("寫入確認沒有回應")
+                raise
+
+    def rollback(self):
+        if self.web is None:
+            return self.conn.rollback()
+        with db_guard.watch(self.conn, db_guard.WEB_PING_S):
+            self.conn.rollback()
+
+
+def _close_cursor(cur):
+    try:
+        cur.close()
+    except Exception:
+        pass
+
+
+def _web_gate():
+    """網頁請求要用資料庫時的查詢上限（秒）；不是網頁請求、或租約／推播去重等關鍵路徑回 None（不設限）。
+    剛確認資料庫沒有回應、或同一個請求前面已經有查詢逾時／連不上：直接拋 OperationalError，不再陪等。"""
+    web = db_guard.web_limits()
+    must = getattr(_STMT_TLS, "must", False)         # 安全寫入：一定試一次，只套單次上限（見 must_try）
+    if getattr(_STMT_TLS, "critical", False):
+        # 關鍵路徑不設限；唯一例外：網頁請求裡、而且這個請求剛確認過資料庫用不了 → 立刻走原本的「資料庫出錯」分支
+        # （租約＝error、推播去重＝放行），結果和再等 10 秒開連線一樣，只是不占著網頁執行緒。排程不會走到這裡。
+        if web is not None and not must and db_guard.request_gave_up():
+            raise psycopg2.OperationalError("資料庫暫時沒有回應，稍後再試")
+        return None
+    if web is not None and not must and (db_guard.request_gave_up() or db_guard.refuse_now()):
+        db_guard.mark_down()
+        raise psycopg2.OperationalError("資料庫暫時沒有回應，稍後再試")
+    return web
 
 
 def _checkin(c, broken: bool):
@@ -484,39 +722,42 @@ class StateStore:
             # connect() 會無限等待，卡到 gunicorn 120s 逾時把唯一 worker 殺掉（全站中斷）。
             # 10 秒遠大於 Render 內網正常連線時間（<1 秒）；不設 statement_timeout，避免砍掉合法的批次寫入。
             # ★ 2026-12-03：改從連線池取用（見 _checkout），用完 commit/rollback 後放回；連線壞了就丟掉不放回。
-            raw_conn = _checkout()
+            # ★ 2026-12-27 穩定度：網頁請求另有連線與查詢上限（db_guard），剛用過的連線不重複做存活檢查（_checkout）。
+            web = _web_gate()
+            try:
+                tx = _PgTx(web)
+            except Exception as e:
+                if db_guard.is_down_error(e):
+                    db_guard.mark_down()
+                raise
             _pid0 = os.getpid()
             broken = False
-            cur = None
             try:
-                cur = raw_conn.cursor()         # F-02：建立 cursor 失敗也要經過下面的清理，連線額度才不會漏掉
-                if getattr(_STMT_TLS, "ms", None):
-                    cur.execute(f"SET LOCAL statement_timeout = {int(_STMT_TLS.ms)}")
-                if PG_LOCK_TIMEOUT_MS and (getattr(_STMT_TLS, "no_lock_timeout", False)
-                                           or getattr(_STMT_TLS, "critical", False)):
-                    cur.execute("SET LOCAL lock_timeout = 0")       # F-02：啟動建表、租約與推播去重維持原本的等鎖行為
-                yield _CursorShim(cur, True)
+                yield _CursorShim(tx.open_cursor(), True, tx)    # F-02：建立 cursor 失敗也要經過下面的清理，連線額度才不會漏掉
                 if os.getpid() == _pid0:            # fork 後的子程序不對父程序的連線送 commit／rollback
-                    raw_conn.commit()
+                    tx.commit()
             except BaseException as e:
                 if isinstance(e, (psycopg2.OperationalError, psycopg2.InterfaceError)) and \
                         not isinstance(e, psycopg2.extensions.QueryCanceledError):
                     broken = True       # 查詢逾時被取消：下面 rollback 成功就能放回池，失敗才丟
-                try:
-                    if os.getpid() == _pid0:
-                        raw_conn.rollback()
-                except Exception:
-                    broken = True
+                    db_guard.mark_down()
+                if tx.conn is not None:             # None：換連線時就連不上，已經沒有連線要收
+                    try:
+                        if os.getpid() == _pid0:
+                            tx.rollback()
+                    except Exception:
+                        broken = True
                 raise
             finally:
-                if cur is None:
+                if tx.cur is None:
                     broken = True
                 else:
                     try:
-                        cur.close()
+                        tx.cur.close()
                     except Exception:
                         broken = True
-                _checkin(raw_conn, broken)
+                if tx.conn is not None:
+                    _checkin(tx.conn, broken or tx.fired)
         else:
             raw_conn = sqlite3.connect(DB_PATH, check_same_thread=False)
             raw_conn.row_factory = sqlite3.Row
@@ -527,6 +768,37 @@ class StateStore:
                 raw_conn.close()
 
     def _init_db(self):
+        """開機建表。★ 2026-12-27：資料庫剛好在重啟或維護時，原本第一次連不上就讓整個程序結束，平台再重開、再失敗，
+        站台要多等好幾輪。改成有限次數重試（間隔 1、2、4、8 秒…，總共約 DB_BOOT_RETRY_S 秒）；期限內仍不通才照舊拋出、結束程序。
+        重試期間本程序還沒開始服務，不會有「沒有資料庫卻回應正常」的情況。建表語法全部是 IF NOT EXISTS，重跑不影響資料。"""
+        if not USE_PG:
+            return self._init_db_once()
+        import time as _t
+        t0, n = db_guard.boot_started(), 0          # 整個程序只有一份期限：重新匯入本模組不會再等一輪
+        while True:
+            n += 1
+            _STMT_TLS.connect_s = 5                 # 重試期間單次連線別等太久
+            try:
+                self._init_db_once()
+                if n > 1:
+                    logger.warning(f"開機：資料庫已連上（第 {n} 次，等了 {_t.monotonic() - t0:.0f} 秒）")
+                return
+            except psycopg2.Error as e:
+                spent = _t.monotonic() - t0
+                wait = min(8.0, 2.0 ** (n - 1))
+                if not _db_not_ready(e):
+                    raise                           # 語法、權限等錯誤：重試沒有用，照舊立刻失敗
+                if spent + wait > DB_BOOT_RETRY_S:
+                    logger.critical(f"開機失敗：資料庫連不上（試了 {n} 次、共 {spent:.0f} 秒，{type(e).__name__}）。"
+                                    "本程序結束，由平台重新啟動；請確認資料庫服務是否正常")
+                    raise
+                logger.error(f"開機：資料庫還連不上（第 {n} 次，{type(e).__name__}），{wait:.0f} 秒後再試，"
+                             f"最多共 {DB_BOOT_RETRY_S} 秒")
+            finally:
+                _STMT_TLS.connect_s = None
+            _t.sleep(wait)
+
+    def _init_db_once(self):
         with _no_lock_timeout():                    # F-02：啟動建表／加欄位維持原本的等鎖行為
             self._init_db_inner()
 
@@ -742,6 +1014,7 @@ class StateStore:
         self._migrate_add_column("quarterly_margin_snapshot", "cum_gross_profit", "REAL")
         self._migrate_add_column("quarterly_margin_snapshot", "cum_operating_income", "REAL")
         self._migrate_add_column("quarterly_margin_snapshot", "cum_net_income", "REAL")   # STRAT-1203-FINGROWTH
+        self._migrate_add_column("inst_daily", "dealer_net", "INTEGER")                   # 12/27：股數相減後換算的張數（inst_dealer）
         self._ensure_signal_session_key()          # 2026-12-06 F-05：失敗只記錄，不影響啟動
         logger.info(f"資料庫初始化：{'Postgres（持久化）' if USE_PG else DB_PATH}")
 
@@ -1709,23 +1982,30 @@ class StateStore:
         except Exception as e:
             logger.warning(f"_ensure_ov: {e}")
 
-    def upsert_official_volumes(self, rows):
-        """rows: [(code, 'YYYY-MM-DD', lots)]"""
+    ov_rev: Dict[str, int] = {}           # 日期 → 官方成交量寫入次數（12/27）：讀的人用它判斷自己的快取是不是舊的
+
+    def upsert_official_volumes(self, rows) -> bool:
+        """rows: [(code, 'YYYY-MM-DD', lots)]。寫入成功回 True，失敗回 False（只記 log）。"""
         if not rows:
-            return
+            return True
         self._ensure_ov()
         try:
+            # 12/28：正式環境逐列寫 1,300 多列時碰過資料庫逾時。改成一次寫一批，且固定照（日期、代號）排序：
+            # 收盤定案與補檔同時寫同一天時，兩邊鎖列的順序一致，不會互相卡住。同一批裡重複的列以最後一筆為準
             now = datetime.now(timezone.utc).isoformat()
-            if USE_PG:
-                sql = ("INSERT INTO official_volume(code,bar_date,lots,updated_at) VALUES(?,?,?,?) "
-                       "ON CONFLICT (code,bar_date) DO UPDATE SET lots=EXCLUDED.lots,updated_at=EXCLUDED.updated_at")
-            else:
-                sql = "INSERT OR REPLACE INTO official_volume(code,bar_date,lots,updated_at) VALUES(?,?,?,?)"
+            vals = [(c, d, l, now) for (d, c), l in sorted({(d, c): int(l) for c, d, l in rows}.items())]
             with self._conn() as conn:
-                for c, d, l in rows:
-                    conn.execute(sql, (c, d, int(l), now))
+                for i in range(0, len(vals), 200):
+                    part = vals[i:i + 200]
+                    conn.execute(f"INSERT INTO official_volume(code,bar_date,lots,updated_at) VALUES {','.join(['(?,?,?,?)'] * len(part))} "
+                                 "ON CONFLICT (code,bar_date) DO UPDATE SET lots=EXCLUDED.lots,updated_at=EXCLUDED.updated_at",
+                                 tuple(x for r in part for x in r))
+            for d in {r[1] for r in rows}:
+                self.ov_rev[d] = self.ov_rev.get(d, 0) + 1
+            return True
         except Exception as e:
             logger.warning(f"upsert_official_volumes: {e}")
+            return False
 
     _notice_ready = False
 
@@ -2176,11 +2456,10 @@ class StateStore:
                    "session=EXCLUDED.session,source=EXCLUDED.source,source_time=EXCLUDED.source_time "
                    "WHERE NOT (COALESCE(ohlcv_bars.is_final,-1)=1 AND COALESCE(EXCLUDED.is_final,-1)=0)")
             with self._conn() as conn:
-                for b in bars:
-                    conn.execute(sql, (ticker, tf_key, b["date"], b["open"], b["high"],
+                conn.executemany(sql, [(ticker, tf_key, b["date"], b["open"], b["high"],
                                         b["low"], b["close"], b["volume"], now,
                                         b.get("is_final"), b.get("session"),
-                                        b.get("source"), b.get("source_time")))
+                                        b.get("source"), b.get("source_time")) for b in bars])
         except Exception as e:
             logger.warning(f"upsert_ohlcv_bars {ticker}/{tf_key}: {e}")
 
@@ -2317,23 +2596,50 @@ class StateStore:
             return {}
 
     # ── 三大法人每日買賣超（多日累積，用來算連續買超／賣超）──
+    def _inst_dealer_col(self) -> bool:
+        """inst_daily 有沒有 dealer_net 欄（12/28）。加欄位若失敗（鎖住、連線中斷），讀寫照舊用原本的欄位，
+        不讓法人資料整批讀寫失敗；沒有時每 10 分鐘最多重試加一次。確認有之後不再查。"""
+        if self.__dict__.get("_inst_dealer_ok"):
+            return True
+        if time.monotonic() - self.__dict__.get("_inst_dealer_at", -1e9) < 600:
+            return False
+        self._inst_dealer_at = time.monotonic()
+        for again in (False, True):
+            if again:
+                self._migrate_add_column("inst_daily", "dealer_net", "INTEGER")
+            try:
+                with self._conn() as conn:
+                    conn.execute("SELECT dealer_net FROM inst_daily WHERE 1=0").fetchall()
+                self._inst_dealer_ok = True
+                return True
+            except Exception as e:
+                logger.warning(f"inst_daily.dealer_net 欄位還不能用，自營商改用張數相減：{type(e).__name__}")
+        return False
+
+    def _inst_dealer_sql(self) -> str:
+        return inst_dealer.SQL if self._inst_dealer_col() else inst_dealer.SQL_NO_COL
+
     # ★ 新增：2026-10-06——T86 一次只給單日，連買天數、累計買超都需要歷史，
     # 所以每天收盤後把全市場（上市）外資／投信／三大法人淨買賣超（單位：張）存起來。
     def upsert_inst_daily(self, trade_date: str, rows: Dict) -> int:
         n = 0
         try:
+            has = self._inst_dealer_col()
+            cols = "trade_date,code,name,foreign_net,trust_net,total_net" + (",dealer_net" if has else "")
+            ph = ",".join("?" * (7 if has else 6))
             if USE_PG:
-                sql = ("INSERT INTO inst_daily(trade_date,code,name,foreign_net,trust_net,total_net) "
-                       "VALUES(?,?,?,?,?,?) ON CONFLICT (trade_date,code) DO UPDATE SET "
+                sql = (f"INSERT INTO inst_daily({cols}) VALUES({ph}) ON CONFLICT (trade_date,code) DO UPDATE SET "
                        "name=EXCLUDED.name,foreign_net=EXCLUDED.foreign_net,"
-                       "trust_net=EXCLUDED.trust_net,total_net=EXCLUDED.total_net")
+                       "trust_net=EXCLUDED.trust_net,total_net=EXCLUDED.total_net"
+                       + (",dealer_net=EXCLUDED.dealer_net" if has else ""))
             else:
-                sql = ("INSERT OR REPLACE INTO inst_daily"
-                       "(trade_date,code,name,foreign_net,trust_net,total_net) VALUES(?,?,?,?,?,?)")
+                sql = f"INSERT OR REPLACE INTO inst_daily({cols}) VALUES({ph})"
             with self._conn() as conn:
                 for code, v in rows.items():
+                    dn = v.get("dealer_net")           # 沒給就寫 NULL，不留更正前的舊值（算法見 inst_dealer）
                     conn.execute(sql, (trade_date, code, v.get("name"), int(v.get("foreign_net", 0)),
-                                       int(v.get("trust_net", 0)), int(v.get("total_net", 0))))
+                                       int(v.get("trust_net", 0)), int(v.get("total_net", 0)))
+                                 + ((int(dn) if dn is not None else None,) if has else ()))
                     n += 1
         except Exception as e:
             # 12/26 階段 1：同一筆交易，中途失敗會整批回復，實際寫入 0 列；原本回傳「失敗前跑到第幾列」，呼叫端會當成成功
@@ -2356,25 +2662,28 @@ class StateStore:
     def get_inst_day(self, trade_date: str) -> Optional[Dict[str, Dict]]:
         """某一交易日（YYYY-MM-DD）已存的全市場三大法人（張）。讀取失敗回 None（與「該日沒有資料」回 {} 分開）。"""
         try:
+            dc = "dealer_net" if self._inst_dealer_col() else "NULL AS dealer_net"
             with self._conn() as conn:
                 rows = conn.execute(
-                    "SELECT code,name,foreign_net,trust_net,total_net FROM inst_daily WHERE trade_date=?",
+                    f"SELECT code,name,foreign_net,trust_net,total_net,{dc} FROM inst_daily WHERE trade_date=?",
                     (trade_date,)
                 ).fetchall()
             return {r["code"]: {"name": r["name"], "foreign_net": r["foreign_net"], "trust_net": r["trust_net"],
-                                "total_net": r["total_net"]} for r in rows}
+                                "total_net": r["total_net"], "dealer_net": r["dealer_net"]} for r in rows}
         except Exception as e:
             logger.warning(f"get_inst_day {trade_date}: {e}")
             return None
 
     def get_inst_sums(self, days: List[str]) -> List[Dict]:
-        """指定交易日的逐股三大法人累計（張）：f 外資、t 投信、a 合計、n 有資料的天數。在資料庫加總，不把明細讀進記憶體。"""
+        """指定交易日的逐股三大法人累計（張）：f 外資、t 投信、a 合計、d 自營商、n 有資料的天數。在資料庫加總，不把明細讀進記憶體。"""
         if not days:
             return []
         try:
+            dsql = self._inst_dealer_sql()
             with self._conn() as conn:
                 rows = conn.execute(
-                    "SELECT code, SUM(foreign_net) AS f, SUM(trust_net) AS t, SUM(total_net) AS a, COUNT(*) AS n "
+                    "SELECT code, SUM(foreign_net) AS f, SUM(trust_net) AS t, SUM(total_net) AS a, "
+                    f"SUM({dsql}) AS d, COUNT(*) AS n "
                     f"FROM inst_daily WHERE trade_date IN ({','.join('?' * len(days))}) GROUP BY code", tuple(days)).fetchall()
             return [dict(r) for r in rows]
         except Exception as e:
@@ -2384,15 +2693,16 @@ class StateStore:
     def get_inst_since(self, min_date: str, code: Optional[str] = None) -> List[Dict]:
         """code 有給時只讀那一檔（2026-11-14 記憶體稽核：個股頁原本每次讀全市場 20 天約 2.6 萬列、約 13MB 再於 Python 篩選）。"""
         try:
+            dc = "dealer_net" if self._inst_dealer_col() else "NULL AS dealer_net"
             with self._conn() as conn:
                 if code:
                     rows = conn.execute(
-                        "SELECT trade_date,code,name,foreign_net,trust_net,total_net FROM inst_daily "
+                        f"SELECT trade_date,code,name,foreign_net,trust_net,total_net,{dc} FROM inst_daily "
                         "WHERE trade_date>=? AND code=? ORDER BY trade_date", (min_date, str(code))
                     ).fetchall()
                 else:
                     rows = conn.execute(
-                        "SELECT trade_date,code,name,foreign_net,trust_net,total_net FROM inst_daily "
+                        f"SELECT trade_date,code,name,foreign_net,trust_net,total_net,{dc} FROM inst_daily "
                         "WHERE trade_date>=? ORDER BY trade_date", (min_date,)
                     ).fetchall()
             return [dict(r) for r in rows]
@@ -2403,21 +2713,21 @@ class StateStore:
     def get_market_inst_flow(self, limit: int = 60) -> List[Dict]:
         """全體法人資金流向（像股市同學會）：把已累積的全市場（上市）T86 逐股
         三大法人買賣超，依交易日加總成「整體市場」每日淨買賣超（單位：張）。
-        外資／投信直接加總；自營商＝三大法人合計 − 外資 − 投信（T86 的 total_net
-        本就是三大法人合計，所以這個減法與官方定義一致，不會產生臆測數字）。
+        外資／投信直接加總；自營商逐股算法見 inst_dealer（合計 − 外資 − 投信，股數相減後換張）。
         回傳新到舊。n 為當日納入加總的個股數（資料完整度參考）。"""
         try:
+            dsql = self._inst_dealer_sql()
             with self._conn() as conn:
                 rows = conn.execute(
                     "SELECT trade_date, SUM(foreign_net) AS f, SUM(trust_net) AS tr, "
-                    "SUM(total_net) AS t, COUNT(*) AS n FROM inst_daily "
+                    f"SUM(total_net) AS t, SUM({dsql}) AS d, COUNT(*) AS n FROM inst_daily "
                     "GROUP BY trade_date ORDER BY trade_date DESC LIMIT ?", (limit,)
                 ).fetchall()
             out = []
             for r in rows:
                 f = int(r["f"] or 0); tr = int(r["tr"] or 0); t = int(r["t"] or 0)
                 out.append({"date": r["trade_date"], "foreign": f, "trust": tr,
-                            "dealer": t - f - tr, "total": t, "n": int(r["n"] or 0)})
+                            "dealer": int(r["d"] or 0), "total": t, "n": int(r["n"] or 0)})
             return out
         except Exception as e:
             logger.warning(f"get_market_inst_flow: {e}")
@@ -2430,6 +2740,7 @@ class StateStore:
         以及依 |外資買賣超| 排序的前 N 檔原始列（code/name/foreign/trust/total）。
         單位沿用資料庫既有欄位（upsert_inst_daily 寫入時已換算為張），不做任何加工或臆測。"""
         try:
+            dsql = self._inst_dealer_sql()
             with self._conn() as conn:
                 row = conn.execute(
                     "SELECT trade_date FROM inst_daily ORDER BY trade_date DESC LIMIT 1"
@@ -2439,7 +2750,7 @@ class StateStore:
                 d = row["trade_date"]
                 agg = conn.execute(
                     "SELECT SUM(foreign_net) AS f, SUM(trust_net) AS tr, "
-                    "SUM(total_net) AS t, COUNT(*) AS n FROM inst_daily WHERE trade_date=?", (d,)
+                    f"SUM(total_net) AS t, SUM({dsql}) AS d, COUNT(*) AS n FROM inst_daily WHERE trade_date=?", (d,)
                 ).fetchone()
                 tops = conn.execute(
                     "SELECT code,name,foreign_net,trust_net,total_net FROM inst_daily "
@@ -2450,7 +2761,7 @@ class StateStore:
                 "date": d,
                 "rows": int(agg["n"] or 0),
                 "unit": "張（upsert 時 T86 股數已÷1000）",
-                "agg": {"foreign": f, "trust": tr, "dealer": t - f - tr, "total": t},
+                "agg": {"foreign": f, "trust": tr, "dealer": int(agg["d"] or 0), "total": t},
                 "top": [{"code": r["code"], "name": r["name"],
                          "foreign": int(r["foreign_net"] or 0),
                          "trust": int(r["trust_net"] or 0),

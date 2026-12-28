@@ -21,7 +21,7 @@ def test_groups_and_nav():
         assert f'data-g="{g}"' in seg, g
     for label in ["全部", "健康摘要", "三組比較", "因子", "模型與實驗", "原始資料"]:
         assert label in seg, label
-    assert "lrnNav('all',this)" in seg                    # 預設全部、零驚訝
+    assert "lrnNav('all',this)" in seg and 'class="tab on" onclick="lrnNav(\'health\',this)"' in seg   # 12/28：先看健康摘要，全部仍可切換
 
 
 def test_all_data_ids_preserved():

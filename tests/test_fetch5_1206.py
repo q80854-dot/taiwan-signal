@@ -784,6 +784,7 @@ def test_screener_empty_result_marked(monkeypatch):
     j = c.get("/api/screener?sector=" + "水泥工業").get_json()
     assert j["empty_reason"] == "sector_data_unavailable"
     monkeypatch.setattr(su, "get_universe_data_meta", lambda: {"fetch_ok": False, "tse_quote_date": None, "otc_quote_date": None})
+    monkeypatch.setattr(su, "raw_known_failed", lambda: True)          # 12/28：是否整份抓不到改看手上的結果，不另外下載
     j = c.get("/api/screener?q=2330").get_json()
     assert j["empty_reason"] == "no_universe_data"
 
@@ -945,10 +946,8 @@ def _seg(name):
 def test_zero_yield_labelled_not_dash():
     v5 = _seg("35-research-v5.js")
     assert "const v5Yld=" in v5 and "0%（未配息）" in v5
-    assert "v5Yld(fvo.yield)" in v5
-    assert "v5Yld(" in _seg("34-radar-market.js")
-    assert "0%（未配息）" in _seg("38-misc-fundamentals.js")
-    assert "0%（未配息）" in _seg("32-research.js")
+    assert "yl:v5Num(v.yield_pct)" in v5 and "v5Num(val.yield_pct)??" not in v5      # 12/27：不逐欄拿備援的舊殖利率湊
+    assert "v5Yld(" in _seg("34-radar-market.js")      # 12/28：38 的舊雷達名單已移除，名單只剩 34 這一份
     built = open(os.path.join(_ROOT, "templates", "dashboard.html"), encoding="utf-8").read()
     assert "const v5Yld=" in built and "v5ErrNote()" in built
 

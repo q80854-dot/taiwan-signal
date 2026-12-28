@@ -55,7 +55,7 @@ def gates():
     yield make
     for g in made:
         g.ev.set()
-    for _ in range(100):                 # 等背景工作收尾，避免影響下一個測試
+    for _ in range(400):                 # 等背景工作收尾（最多 20 秒），避免影響下一個測試；逾時也連不出去（conftest 全程擋外網）
         if req_budget is None or not req_budget.status()["inflight"]:
             break
         time.sleep(0.05)
@@ -84,6 +84,7 @@ def _clean_state():
         A._INST_RANK_CACHE.update(t=0.0, v=None, k=None)
         A._INST_FLOW_CACHE.update(t=0, v=None)
         A._RESP_CACHE.clear()
+        A._RESP_LOCKS.clear()       # 前面瀏覽器測試留下、用放大倍數在等的請求還占著同一把鎖；它自己收尾時只清自己那把
         try:
             import calendar_events as ce
             ce._cache.clear()
@@ -324,6 +325,7 @@ def test_universe_download_hang_serves_previous_list(cl, gates, monkeypatch, tmp
     monkeypatch.setattr(su, "RAW_CACHE_PATH", str(tmp_path / "raw.json"))
     monkeypatch.setattr(su, "_raw_mem_cache", None)
     monkeypatch.setattr(su, "_load_raw_from_db", lambda: prev)          # 資料庫有前幾天存的清單，日期已落後
+    monkeypatch.setattr(su, "_RAW_LAST_TRY", {})                        # 不受前面測試剛失敗的下載影響
     g = gates()
     monkeypatch.setattr(su, "_download_raw_universe", g.fn)
     monkeypatch.setattr(su, "BLACKLIST_CODES", {"9999"})

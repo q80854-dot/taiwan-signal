@@ -1,3 +1,4 @@
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
 // 2026-12-25 v2 資料抓取監控（站主，系統工具頁）：/api/admin/crawler。只顯示伺服器給的事實，缺的顯示「—」，不補值；文字一律 escH。
 // 40a：共用小工具、讀取、總評、服務指標、需要你處理、學習與升級。40b：每份資料表格與 14 天格子、對帳、主機、即時動態。40c：細節抽屜與圖。
 const _CRW_ST={ok:'正常',late:'晚到',stale:'只拿到舊日期',empty:'尚未公布',blocked:'被站方驗證擋下',bad:'內容不對',error:'連線失敗',
@@ -27,7 +28,7 @@ async function _crwPost(path,body){
   let j={};try{j=await r.json();}catch(e){}
   if(!r.ok)throw new Error(j.error||(r.status===401||r.status===403?'沒有權限（請用站主帳號登入）':'沒有存成功'));return j;}
 
-function _crwClear(){_crwLast=null;try{_crwDrawerClose();}catch(e){}
+function _crwClear(){_crwLast=null;if(typeof dgTodo==='function')dgTodo('crw',0);try{_crwDrawerClose();}catch(e){}
   ['crw-slo','crw-inc','crw-prop','crw-cross','crw-hosts','crw-p-infl','crw-p-ev','crw-p-diag','crw-body','crw-lic-other','mi-out','eng-body','eng-n'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
   const v=document.getElementById('crw-verdict');if(v)v.innerHTML='';}
 async function fetchCrawler(manual){
@@ -41,9 +42,9 @@ async function fetchCrawler(manual){
     const d=await r.json().catch(()=>({}));
     if(r.status===503&&(d.code==='load_pending'||d.pending)&&_crwRetry<3){_crwRetry++;
       v.innerHTML='<p class="crw-load">監控資料整理中，10 秒後自動再讀一次…</p>';setTimeout(()=>fetchCrawler(false),10000);return;}
-    if(!r.ok||d.error){v.innerHTML=`<p class="crw-load">${escH(d.error||'監控資料暫時讀不到')}，請稍後按「重新整理」。${_crwLast?'下方是 '+escH(_crwTime(_crwLast.at))+' 的舊資料。':''}</p>`;return;}
+    if(!r.ok||d.error){v.innerHTML=`<p class="crw-load">${escH(d.error||'監控資料暫時讀不到')}，請稍後按「重新整理」。${_crwLast?'下方是 '+escH(_crwTime(_crwLast.at))+' 的舊資料。':''}</p>`;if(typeof dgTodo==='function')dgTodo('crw',null);return;}
     _crwRetry=0;_crwLast=d;_crwRenderAll();
-  }catch(e){v.innerHTML='<p class="crw-load">監控資料暫時讀不到（網路或伺服器忙），請稍後按「重新整理」。</p>';}
+  }catch(e){v.innerHTML='<p class="crw-load">監控資料暫時讀不到（網路或伺服器忙），請稍後按「重新整理」。</p>';if(typeof dgTodo==='function')dgTodo('crw',null);}
   finally{_crwBusy=false;v.removeAttribute('aria-busy');}
 }
 function _crwRenderAll(){const d=_crwLast;if(!d)return;
@@ -54,6 +55,8 @@ function _crwRenderAll(){const d=_crwLast;if(!d)return;
   if(typeof dgBadge==='function'){const op=(d.incidents||[]).filter(x=>x.state==='open').length,pr=((d.proposals||{}).open||[]).length;
     dgBadge('crw',op+pr,(d.incidents||[]).some(x=>x.state==='open'&&x.level==='high')?'alert':'warn');}
   if(typeof dgFoldInit==='function')dgFoldInit();
+  if(typeof dgTodo==='function')dgTodo('crw',(d.incidents||[]).filter(x=>!x.hidden&&x.state==='open').map(x=>({lv:x.level==='high'?'fail':'warn',b:x.item_name,t:`${x.source_name}・${_CRW_KIND[x.kind]||x.kind}，累計 ${x.count} 次${x.advice?'。下一步：'+x.advice:''}`,go:'#crw-inc'}))
+    .concat(((d.proposals||{}).open||[]).length?[{lv:'info',b:`系統提了 ${d.proposals.open.length} 項改善`,t:'按「同意」只是記下決定，不會自己改程式。',go:'#crw-prop'}]:[]));
   if(_crwDrawerKey)_crwDrawerFill(_crwDrawerKey);}
 
 function _crwRing(score,verdict){
@@ -111,6 +114,15 @@ function _crwIncidents(d){const el=document.getElementById('crw-inc');if(!el)ret
   if(rest.length)h+=`<details class="crw-more"><summary>已恢復、其他來源已供應或已確認的（${rest.length}）</summary><ul class="crw-cards">${rest.map(_crwIncCard).join('')}</ul></details>`;
   el.innerHTML=h;}
 
+// 12/28 學習成績：一種學習一列。比什麼、累積到哪、目前誰贏；樣本不夠就寫還在累積，不先下結論
+function _crwLearn(cs){if(!(cs||[]).length)return '';
+  return '<ul class="crw-lc" aria-label="學習成績">'+cs.map(c=>{const pc=c.have==null?null:Math.min(100,c.have/c.need*100);
+    return `<li data-s="${escH(c.state)}"><div class="crw-lh"><b>${escH(c.name)}</b><span class="crw-ls">${escH(c.state_zh)}</span></div>`
+      +`<p>${escH(c.learns)}</p>`
+      +`<div class="crw-lp"><i aria-hidden="true"><i style="width:${pc==null?0:pc.toFixed(1)}%"></i></i><span>${c.have==null?'—':escH(String(c.have))}／${escH(String(c.need))} ${escH(c.unit)}</span></div>`
+      +(c.lines||[]).map(x=>`<p class="crw-ln2">${escH(x)}</p>`).join('')
+      +`<details class="crw-more"><summary>怎麼比</summary><dl><dt>對照的固定做法</dt><dd>${escH(c.fixed)}</dd><dt>比什麼</dt><dd>${escH(c.metric)}</dd><dt>怎樣才算贏</dt><dd>${escH(c.win)}</dd></dl>`
+      +((c.more||[]).length?`<ul>${c.more.map(x=>`<li>${escH(x)}</li>`).join('')}</ul>`:'')+`</details></li>`;}).join('')+'</ul>';}
 function _crwPropCard(p,done){
   return `<li class="crw-card" data-lv="${done?'done':'mid'}"><div class="crw-ct"><span class="crw-badge">${escH(p.type_zh||'提議')}</span><b>${escH(p.item_name||'—')}</b>`
     +(done?`<span class="crw-lvl">${escH(p.status_zh||'')}</span>`:'')+`</div>`
@@ -118,14 +130,15 @@ function _crwPropCard(p,done){
     +(p.evidence?`<div class="crw-err">依據：${escH(p.evidence)}</div>`:'')
     +(p.effect?`<div class="crw-im">預期效果：${escH(p.effect)}</div>`:'')
     +(done?`<div class="crw-im">${escH(_crwTime(p.decided_at))} 決定${p.note?'：'+escH(p.note):''}${p.pr?'・PR #'+escH(String(p.pr)):''}${p.gone?'（目前條件已消失）':''}</div>`
+      +(p.after?`<div class="crw-af" data-s="${escH(p.after.state)}">${escH(p.after.text)}</div>`:'')
       +(p.gone?'':`<div class="crw-acts" data-prop="${escH(p.id)}"><button type="button" data-dec="pending">改回待決定</button></div>`)
     :`<div class="crw-acts" data-prop="${escH(p.id)}"><input type="text" maxlength="200" placeholder="備註（選填）" aria-label="備註"><button type="button" class="crw-pri" data-dec="approved">同意，開 PR</button><button type="button" data-dec="rejected">不採用</button></div>`)
     +`</li>`;}
 function _crwProposals(d){const el=document.getElementById('crw-prop');if(!el)return;const P=d.proposals||{},o=P.open||[],dn=P.decided||[];
   document.getElementById('crw-prop-n').textContent=o.length?`${o.length} 則待決定`:'';
   const learnt=(d.items||[]).filter(i=>(i.learned||{}).days).map(i=>`${i.name} ${i.learned.days} 天（中位數 ${i.learned.p50}）`);
-  let h=o.length?'<ul class="crw-cards">'+o.map(p=>_crwPropCard(p,false)).join('')+'</ul>'
-    :'<p class="crw-none">目前沒有提議。來源排名要每個來源各有 5 次以上紀錄、公布時間要累積 5 個交易日，才會提出。</p>';
+  let h=_crwLearn(d.cards)+'<h4 class="crw-h4">提議</h4>'+(o.length?'<ul class="crw-cards">'+o.map(p=>_crwPropCard(p,false)).join('')+'</ul>'
+    :'<p class="crw-none">目前沒有提議。來源排名要每個來源各有 5 次以上紀錄、公布時間要累積 5 個交易日，才會提出。</p>');
   h+=`<p class="crw-help" style="margin-top:10px">已經學到的公布時間：${learnt.length?escH(learnt.join('；')):'還沒有（每天官方到齊時記一次）'}</p>`;
   if(dn.length)h+=`<details class="crw-more"><summary>已決定的提議（${dn.length}）</summary><ul class="crw-cards">${dn.map(p=>_crwPropCard(p,true)).join('')}</ul></details>`;
   el.innerHTML=h;}
@@ -140,3 +153,4 @@ document.addEventListener('click',async e=>{
     fetchCrawler(true);
   }catch(err){toast(String(err.message||'沒有存成功'));b.disabled=false;}
 });
+/*owner-only:end*/

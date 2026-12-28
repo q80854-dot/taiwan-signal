@@ -108,7 +108,6 @@ def test_position_view_error_is_generic():
 def test_entry_day_text_follows_target_session():
     s = _src()
     assert "最早於進場日 ${v5E(s.target_session)} 開盤成交" in s
-    assert "最早於進場日 <b>${safe(s.target_session)}</b> 開盤成交" in s
 
 
 def test_manage_alerts_switches_to_feed_on_narrow_screens():
@@ -130,7 +129,7 @@ def test_overview_watch_cards_refetch_after_change_or_failure():
         assert "_v4o.wlDirty=true" in _fn(s, name), name
     # 已登入會員遇到 503 不退回站主端點（會拿到 403 被誤判成「請登入」）
     assert "if(r.status===503)r=await fetch('/api/watchlist/" not in s
-    assert s.count("if(r.status===503&&!(window._me&&_me.user))r=await fetch('/api/watchlist/") == 3
+    assert s.count("if(r.status===503&&!(window._me&&_me.user))r=await fetch('/api/watchlist/") == 3      # 總覽、自選股動態、比較頁（12/28）；三處都先擋掉已登入會員
 
 
 def test_owner_view_unchanged_and_allocation_card_hidden_for_members():

@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional
 
 import requests
+from engine import client as source_client
 import twse_http
 
 logger = logging.getLogger(__name__)
@@ -61,7 +62,7 @@ def _get_json(url: str, timeout=30, tries: int = 3):
     last = None
     for i in range(tries):
         try:
-            r = requests.get(url, headers=HEADERS, timeout=timeout)
+            r = source_client.get(url, headers=HEADERS, timeout=timeout, share=60)
             if r.ok:
                 j = r.json()
                 if isinstance(j, list):
@@ -108,7 +109,31 @@ def _fresh(name, ent) -> bool:
     return time.time() - ent["at"] < _ttl_of(name, ent)
 
 
+_WEB_WAIT = 3.0             # 網頁請求最多等幾秒（手上完全沒有資料時）
+
+
 def _cached(name, builder):
+    """★ 2026-12-27：網頁請求不陪等官方端點（單一端點逾時 30 秒×重試 3 次）：背景抓（同一份同時只抓一次），
+    手上有上一份就先用（每筆標 stale），沒有就最多等 _WEB_WAIT 秒，仍等不到丟 req_budget.Pending——
+    呼叫端要說「讀取中」，不可當成查無資料。排程與背景工作照舊同步。"""
+    ent = _cache.get(name)
+    if _fresh(name, ent):
+        return ent["data"]
+    import req_budget as _rb
+    if _rb.in_request():
+        old = (ent or {}).get("data")
+        try:
+            return _rb.run(f"company_info:{name}", lambda: _cached_sync(name, builder), 0.5 if old else _WEB_WAIT,
+                           join_budget=0.0 if old else None)
+        except _rb.Pending:
+            if not old:
+                raise
+            return {k: (dict(v, stale=True) if isinstance(v, dict) else v) for k, v in old.items()} \
+                if isinstance(old, dict) else old
+    return _cached_sync(name, builder)
+
+
+def _cached_sync(name, builder):
     ent = _cache.get(name)
     if _fresh(name, ent):
         return ent["data"]
@@ -302,8 +327,8 @@ def _build_twse_foreign_map() -> dict:
     _dt = __import__("datetime")
     now = _dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(hours=8)
     broken, fails = set(), []
-    for back in range(0, 8):                       # 今天往前試幾個交易日（假日／尚未公布時往回找）
-        ds = (now - _dt.timedelta(days=back)).strftime("%Y%m%d")
+    # 12/27：只問最近 6 個交易日（尚未公布時往回找）；原本連週末、國定假日也逐日去問，白打證交所
+    for ds in _open_days(now, 6):
         ok_empty = False                           # 本日端點回 stat=OK 但每種分類皆無資料列
         for tmpl in _QFIIS_URLS:
             if tmpl in broken:
@@ -360,6 +385,12 @@ def _build_twse_foreign_map() -> dict:
     return {}
 
 
+def _open_days(now, n: int) -> list:
+    """now（台北）起往前最近 n 個交易日（YYYYMMDD，新到舊），依官方休市表。"""
+    import data_fetcher
+    return data_fetcher.recent_open_days(n, now)
+
+
 def _foreign_holding_from_finmind(now) -> dict:
     """MI_QFIIS 的備援：FinMind TaiwanStockShareholding（資料源同為證交所／櫃買外資持股統計）。
     由今天往前找最近一個有資料的平日（日期必須相符），欄位對應：
@@ -368,11 +399,8 @@ def _foreign_holding_from_finmind(now) -> dict:
     _dt = __import__("datetime")
     try:
         import finmind_data as fd
-        for back in range(0, 8):
-            d = now - _dt.timedelta(days=back)
-            if d.weekday() >= 5:
-                continue
-            iso = d.strftime("%Y-%m-%d")
+        for ds in _open_days(now, 6):
+            iso = f"{ds[:4]}-{ds[4:6]}-{ds[6:]}"
             res = fd.fm_get("TaiwanStockShareholding", None, iso, iso)
             if not res.get("ok"):
                 logger.warning(f"外資持股比率 FinMind 備援 {iso} 失敗：{str(res.get('error'))[:120]}；"
@@ -386,7 +414,7 @@ def _foreign_holding_from_finmind(now) -> dict:
                 m[code] = {"ratio": _num(r.get("ForeignInvestmentSharesRatio")),
                            "ceiling": _num(r.get("ForeignInvestmentUpperLimitRatio")),
                            "held_shares": _num(r.get("ForeignInvestmentShares")),
-                           "date": d.strftime("%Y%m%d"), "source": "finmind"}
+                           "date": ds, "source": "finmind"}
             if m:
                 return m
     except Exception as e:
@@ -458,7 +486,7 @@ _SMALL_LEVELS = {"1", "2", "3"}
 
 
 def _build_dispersion_map() -> dict:
-    r = requests.get(TDCC_DISPERSION_URL, headers=HEADERS, timeout=30)
+    r = source_client.get(TDCC_DISPERSION_URL, headers=HEADERS, timeout=30)
     if not r.ok:          # 2026-12-03：回 {}（空）才會被 _cached 當成失敗、沿用舊資料；原本回非空 dict 會把好資料洗掉 12 小時
         raise RuntimeError(f"TDCC HTTP {r.status_code}")
     return _parse_dispersion(r.content.decode("utf-8-sig", errors="replace"))
@@ -634,7 +662,7 @@ def get_dispersion(code: str) -> Optional[dict]:
             "small_pct": row.get("small"), "holders": row.get("holders"),
             "levels": "大戶＝400 張以上（集保分級 12–15）；千張大戶＝1,000 張以上（分級 15）；散戶＝10 張以下（分級 1–3）"}
     try:
-        res["weeks"] = dispersion_weeks(code, res)
+        res["weeks"] = dispersion_weeks(code, res, n=_HIST_WEEKS)
     except Exception as e:               # 每週變化是附加資訊：算不出來就不列，不影響最新一週
         logger.warning(f"dispersion_weeks {code}: {type(e).__name__}")
         res["weeks"] = []

@@ -61,6 +61,49 @@ def _yf_health(ok, t0, err=None, sym=None):
         pass
 
 
+class _YfWatch:
+    """包住單一 Ticker 的連線物件，記下最後一次連線類失敗後原樣交還（12/27）。
+    yfinance 1.8 預設把逾時、斷線、401 吞掉只回空表，外面看起來像「這檔沒有資料」，健康紀錄因此記成連得上。
+    只包這一個 Ticker，不改 yfinance 全域設定；回傳值與例外都不變。404（查無代號）視為連得上。"""
+
+    def __init__(self, inner):
+        self._inner, self.err = inner, None
+
+    def _call(self, name, a, k):
+        try:
+            r = getattr(self._inner, name)(*a, **k)
+        except Exception as e:
+            self.err = e
+            raise
+        code = getattr(r, "status_code", None)
+        self.err = f"HTTP {code}" if isinstance(code, int) and (code in (401, 403, 429) or code >= 500) else None
+        return r
+
+    def get(self, *a, **k):
+        return self._call("get", a, k)
+
+    def cache_get(self, *a, **k):
+        return self._call("cache_get", a, k)
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+def _yf_trip_on_empty() -> bool:
+    """「空表其實是連線失敗」要不要也計入熔斷。預設關：跳閘後 3 分鐘內其餘股票會改用快取，會改變掃描讀到的 K 線，
+    要站主核准才打開（環境變數 YF_TRIP_ON_EMPTY=1）。"""
+    return os.environ.get("YF_TRIP_ON_EMPTY", "0") == "1"
+
+
+def _yf_count_fail(e) -> None:
+    with _YF_CB["lock"]:
+        _YF_CB["fails"] += 1
+        if _YF_CB["fails"] >= _YF_FAIL_THRESHOLD:
+            _YF_CB["until"] = _time_mod.time() + _YF_COOLDOWN
+            _YF_CB["fails"] = 0
+            logger.warning(f"Yahoo 連續失敗，熔斷 {_YF_COOLDOWN}s（改用資料庫日K快取）：{str(e)[:120]}")
+
+
 def _yf_history(sym, **kwargs):
     """包一層 yfinance history：熔斷開啟時直接回 None（呼叫端退回快取），
     失敗達門檻即跳閘冷卻；成功則清零。回傳 DataFrame 或 None。"""
@@ -70,22 +113,29 @@ def _yf_history(sym, **kwargs):
         return None
     _t0 = _time_mod.time()
     try:
-        h = yf.Ticker(sym).history(**kwargs)
+        t = yf.Ticker(sym)
+        watch = None
+        try:
+            if getattr(t, "_data", None) is not None:
+                watch = t._data = _YfWatch(t._data)
+        except Exception:
+            watch = None                 # 觀察用的包裝裝不上去就照原樣抓，不影響資料
+        h = t.history(**kwargs)
         if h is not None and not h.empty:
             with _YF_CB["lock"]:
                 _YF_CB["fails"] = 0
-        _yf_health(True, _t0, None, sym)
+            _yf_health(True, _t0, None, sym)
+            return h
+        err = watch.err if watch is not None else None     # 空表：看最後一次連線是不是失敗
+        _yf_health(err is None, _t0, err, sym)
+        if err is not None and _yf_trip_on_empty():
+            _yf_count_fail(err)
         return h
     except Exception as e:
         # 只把「連線類」錯誤記為連不上；個股無資料等不代表 Yahoo 掛掉，記為可達，避免誤報
         _yf_health(not _yf_is_down_err(e), _t0, e, sym)
         if _yf_is_down_err(e):
-            with _YF_CB["lock"]:
-                _YF_CB["fails"] += 1
-                if _YF_CB["fails"] >= _YF_FAIL_THRESHOLD:
-                    _YF_CB["until"] = _time_mod.time() + _YF_COOLDOWN
-                    _YF_CB["fails"] = 0
-                    logger.warning(f"Yahoo 連續失敗，熔斷 {_YF_COOLDOWN}s（改用資料庫日K快取）：{str(e)[:120]}")
+            _yf_count_fail(e)
         raise
 
 import os
@@ -252,8 +302,23 @@ def _cache_clear_all():
 # ════════════════════════════════════════════════
 # 台股加權指數（TWSE 官方 API 為主）
 # ════════════════════════════════════════════════
+def _twii_date_ok(d: Optional[str]) -> bool:
+    """備用來源的加權指數是不是「現在應該有」的那個交易日（09:05 起要今天，之前是前一交易日）。
+    沒帶日期＝無法核對，不算；休市表無法確定時不判斷（照原本採用）。"""
+    try:
+        import freshness
+        want = freshness.expected_date("09:05", holiday=freshness._holiday_strict)
+    except Exception as e:
+        logger.warning(f"TWII 備用來源日期無法核對（休市表：{type(e).__name__}）")
+        return True
+    return bool(d) and str(d) >= want
+
+
 def _fetch_twii() -> Optional[Dict]:
-    """TWSE 官方 API 抓加權指數（不依賴 yfinance）"""
+    """TWSE 官方 API 抓加權指數（不依賴 yfinance）。
+    ★ 2026-12-28（站主核准，第 10 項）：備用來源要核對日期。不是最新交易日就試下一個來源；都不是時回最近的一筆並標
+    stale=True（點位與日期照實保留給畫面標示），大盤狀態、情緒分數與熔斷一律當成資料缺失，不拿前一天的漲跌當今天。"""
+    old = None                                # 日期落後的備用結果（取日期最新的一筆）
 
     # ★ 修正：2026-08-31——加權指數合理值域原本寫死 5000~30000，
     # 但台股大盤已漲破 45000 點，導致三個來源全部被這道檢查擋掉，
@@ -299,9 +364,12 @@ def _fetch_twii() -> Optional[Dict]:
                     logger.info(f"TWII TWSE: {p:.0f}（{(p-pv)/pv*100:+.2f}%）")
                     _rd = str(last[0]).strip().split("/")
                     _dt = (f"{int(_rd[0]) + 1911}-{int(_rd[1]):02d}-{int(_rd[2]):02d}" if len(_rd) == 3 and all(x.isdigit() for x in _rd) else None)
-                    return {"price": round(p,2), "prev": round(pv,2),
-                            "chg": round((p-pv)/pv*100,2), "chg_pt": round(p-pv,2),
-                            "source": "twse_official", "date": _dt}
+                    res = {"price": round(p,2), "prev": round(pv,2),
+                           "chg": round((p-pv)/pv*100,2), "chg_pt": round(p-pv,2),
+                           "source": "twse_official", "date": _dt}
+                    if _twii_date_ok(_dt):
+                        return res
+                    old = res
     except Exception as e:
         logger.warning(f"TWII TWSE method1: {e}")
 
@@ -326,13 +394,21 @@ def _fetch_twii() -> Optional[Dict]:
                             _dt = h.index[-1].strftime("%Y-%m-%d")
                         except Exception:
                             _dt = None
-                        return {"price": round(p,2), "prev": round(pv,2),
-                                "chg": round((p-pv)/pv*100,2), "chg_pt": round(p-pv,2),
-                                "source": f"yfinance_{period}", "date": _dt}
+                        res = {"price": round(p,2), "prev": round(pv,2),
+                               "chg": round((p-pv)/pv*100,2), "chg_pt": round(p-pv,2),
+                               "source": f"yfinance_{period}", "date": _dt}
+                        if _twii_date_ok(_dt):
+                            return res
+                        if old is None or (_dt or "") > (old.get("date") or ""):
+                            old = res
+                        break                 # 同一個來源換期間，最後一天還是同一天
                 time.sleep(0.3)
             except Exception as e:
                 logger.warning(f"TWII yfinance {period}: {e}")
 
+    if old:
+        logger.warning(f"TWII 備用來源只有 {old.get('date') or '日期不明'} 的資料，不當成今天的大盤")
+        return {**old, "stale": True}
     logger.error("TWII 所有來源均失敗，使用預設值")
     return {"price": 0, "prev": 0, "chg": 0, "chg_pt": 0, "source": "error"}
 
@@ -688,6 +764,9 @@ def _regime_from_closes(closes: list, source: str) -> Optional[Dict]:
             "bearish_regime": bearish_regime, "source": source}
 
 
+_REGIME_FAIL_TTL = 300        # 大盤中期趨勢抓不到時，隔多久再試（原本和成功一樣記 1 小時）
+
+
 def fetch_market_regime() -> Dict:
     """回傳大盤中期趨勢 regime，只依賴多日價格資料，不受單日漲跌影響：
     {"available": bool, "trend": "bullish"|"bearish"|"neutral"|"unknown",
@@ -698,7 +777,7 @@ def fetch_market_regime() -> Dict:
     ★ 2026-10-15：優先用 TWSE 官方加權指數日收盤計算（不依賴 yfinance），
     Yahoo ^TWII 近期常回 401，原本一失效 regime 就一直 unknown、放空閘門等於永遠關閉。
     官方拿不到才退回 yfinance；兩者都失敗才 available=False（保守：不確定就不放行放空）。"""
-    if c := _cache_get("market_regime", 3600):
+    if c := _cache_get("market_regime", 3600) or _cache_get("market_regime_fail", _REGIME_FAIL_TTL):
         return c
     unavailable = {"available": False, "trend": "unknown", "ma20": None, "ma60": None,
                    "ma60_slope_pct": None, "price": None, "bearish_regime": False,
@@ -724,7 +803,7 @@ def fetch_market_regime() -> Dict:
     except Exception as e:
         logger.warning(f"fetch_market_regime yfinance: {e}")
     logger.warning("fetch_market_regime: 官方與 Yahoo 皆取不到足夠指數歷史，regime=unknown")
-    return _cache_set("market_regime", unavailable)
+    return _cache_set("market_regime_fail", unavailable)      # 失敗只記幾分鐘就再試，不佔用成功結果的 1 小時
 
 
 _TPEX_TTL_TODAY = 3 * 3600    # 已拿到今天（台北）的官方收盤列：一天只變一次
@@ -1210,6 +1289,10 @@ def fetch_market_index() -> Dict:
     if twii_source == "error":
         result["market_status"]    = "data_error"
         result["market_status_zh"] = "⚠️ 大盤指數資料異常，暫停新倉"
+    elif result["twii"].get("stale"):          # 只拿到前一天（或日期不明）的大盤：和抓不到一樣，不知道今天的狀況
+        result["market_status"]    = "data_error"
+        result["market_status_zh"] = f"⚠️ 大盤指數只有 {result['twii'].get('date') or '日期不明'} 的資料，暫停新倉"
+        result["data_error_reason"] = "twii_stale"
     elif twii_chg <= CB["twii_drop_stop"]:
         result["market_status"]    = "stop"
         result["market_status_zh"] = f"大盤重挫 {twii_chg:.1f}%，暫停多單"
@@ -1577,8 +1660,8 @@ def _apply_official_bar(ticker: str):
                     st["samples"].append([ticker, ob["date"], last["close"], new["close"], ob["source"]])
             same = all(abs(float(last[k]) - new[k]) < 0.006 for k in ("open", "high", "low", "close")) \
                 and int(last.get("volume") or 0) == new["volume"]
-            if same:
-                return
+            if same and last.get("is_final") == 1:
+                return                                  # 數字相同但還標暫定的要改成定案（12/28 找錯，日 K 審查 6）
             st["replaced"] += 1
         else:
             st["appended"] += 1
@@ -1603,6 +1686,7 @@ def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
     last_date_only = (last_date.split(" ")[0] if last_date else None)
 
     need_full = last_date is None
+    _hold_tail = False
     if not need_full:
         try:
             # ★ 2026-12-04（Codex 抓資料審查 #3）：原本「帶時區 − 不帶時區」相減必丟 TypeError，被 except 接住後
@@ -1639,7 +1723,7 @@ def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
                 #   ① 重疊那根對不上（還原價漂移）→ 整段重抓；整段重抓失敗就「這次不寫」，不把新還原基準的尾段
                 #     接在舊基準的歷史後面（混合序列會造成假跳空、ATR／停損偏差）。快取維持一致的舊序列。
                 #   ② 新資料裡找不到重疊那根（無法驗證）或檢查本身出錯 → 照舊整段重抓（等同修正前的行為）。
-                _need_redo = False
+                _need_redo = _drift = False
                 try:
                     if h is not None and not h.empty:
                         ov = store.get_cached_ohlcv_bars(ticker, tf_key, limit=2)
@@ -1651,7 +1735,7 @@ def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
                                 _need_redo = True
                             elif cb["close"] > 0 and abs(nb[k]["close"] / cb["close"] - 1) > 0.003:
                                 logger.warning(f"{ticker}/{tf_key} 還原價漂移 {cb['close']}→{nb[k]['close']}，整段重抓")
-                                _need_redo = True
+                                _need_redo = _drift = True
                 except Exception as _e:
                     logger.warning(f"{ticker} 漂移檢查失敗，改整段重抓: {_e}")
                     _need_redo = True
@@ -1664,6 +1748,9 @@ def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
                         logger.warning(f"{ticker}/{tf_key} 需整段重抓但沒拿到資料：本次不寫入，沿用快取")
                         _OHLCV_MODE["skip"] += 1
                         h = None
+                        # 12/28（找錯，日 K 審查 2）：確定還原價變了才不接官方末棒（新基準接在舊基準後面＝假跳空）；
+                        # 只是 Yahoo 缺一天、無從核對時照舊接，否則這檔整天沒有今天的 K 棒（獨立複查 9）
+                        _hold_tail = _drift
             if h is not None and not h.empty:
                 new_bars = _yf_rows_to_bars(h, tf_key)
                 if new_bars:
@@ -1675,7 +1762,7 @@ def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
             if last_date is None:
                 return None
 
-    if tf_key == "daily":
+    if tf_key == "daily" and not _hold_tail:
         _apply_official_bar(ticker)
     cached = store.get_cached_ohlcv_bars(ticker, tf_key, limit=tf["bars"] + 20)
     cached = [b for b in cached if (b.get("volume") or 0) > 0][-tf["bars"]:]
@@ -1762,6 +1849,7 @@ def display_ohlcv_from_finmind(ticker: str, days: int = 400) -> Optional[Dict]:
                     "current_price": closes[-1], "prev_close": closes[-2],
                     "change_pct": round((closes[-1] - closes[-2]) / closes[-2] * 100, 2),
                     "bar_count": len(bars), "source": "finmind_display", "display_only": True,
+                    "adjusted": False,         # 交易所原始成交價，沒有還原除權息與分割；畫面據此標示、不算報酬（12/27）
                     "stale": bool(res.get("stale")), "last_bar_final": 1, "last_bar_source": "finmind",
                     "last_bar_session": "regular"}
     except Exception as e:
@@ -1901,6 +1989,7 @@ def _lots(shares: int) -> int:
 # 主機失敗時改用證交所另一台主機 wwwc.twse.com.tw 取同一份報表（twse_http.get，兩台逐檔查證相同），
 # 主機失敗後 20 分鐘內直接走 wwwc；兩台都失敗才走 FinMind 等其他備援。
 import twse_http
+import inst_dealer
 
 
 def _twse_www_down() -> bool:
@@ -1967,7 +2056,7 @@ def _t86_parse(rows) -> Dict[str, Dict]:
             tn = _lots(pi(row[10])) if len(row) > 10 else 0
             tt = _lots(pi(row[18])) if len(row) > 18 else 0
             # 12/06 UI5：自營商（含外資自營商）＝合計−外資−投信，用原始股數相減後才換算張（不用各自取整後的張數相減）
-            dn = _lots(pi(row[18]) - pi(row[4]) - pi(row[10])) if len(row) > 18 else None
+            dn = inst_dealer.from_shares(pi(row[18]), pi(row[4]), pi(row[10])) if len(row) > 18 else None
             result[code] = {"name": name, "foreign_net": fn, "trust_net": tn, "total_net": tt, "dealer_net": dn,
                             "signal": "strong_buy" if fn > 500 and tn > 0 else "buy" if fn > 100 else "strong_sell" if fn < -500 else "sell" if fn < -100 else "neutral"}
         except Exception:
@@ -1993,7 +2082,7 @@ def _inst_try(date_str: str):
         try:
             # 12/08：兩台主機都試（www 冷卻中也會在 wwwc 失敗後再試 www），見 twse_http.get_both
             r = twse_http.get_both(url, headers=HEADERS, timeout=(5, 40), deadline=deadline,
-                                  usable=_t86_usable_for(date_str))
+                                  usable=_t86_usable_for(date_str), first_read=None if attempt else 20)      # 第 2 輪恢復原本的 40 秒：真的慢就等它，不多打一次
             if r.status_code != 200:
                 last_err = f"HTTP {r.status_code}"; continue
             data = r.json()
@@ -2081,7 +2170,7 @@ def _inst_fm(date_str: str):
             fn, tn, tt = _lots(v["Foreign_Investor"]), _lots(v["Investment_Trust"]), _lots(sum(v.values()))
             # 12/06 UI5：同上，股數相減後換算（與 T86 同口徑：自營商含外資自營商）；這一檔完全沒有自營商類別
             # （Dealer_self、Dealer_Hedging、Foreign_Dealer_Self）時是 None（不是 0），畫面顯示「—」（UI5 第 2、3 輪審查）
-            dn = (_lots(sum(v.values()) - v["Foreign_Investor"] - v["Investment_Trust"])
+            dn = (inst_dealer.from_shares(sum(v.values()), v["Foreign_Investor"], v["Investment_Trust"])
                   if any(k in _FM_DEALER_KINDS for k in v) else None)
             result[c] = {"name": tse[c], "foreign_net": fn, "trust_net": tn, "total_net": tt, "dealer_net": dn,
                          "signal": "strong_buy" if fn > 500 and tn > 0 else "buy" if fn > 100 else "strong_sell" if fn < -500 else "sell" if fn < -100 else "neutral"}
@@ -2173,6 +2262,8 @@ def _inst_ttl(cache_k: str) -> int:
     下午 3 點抓到昨天的資料會一直用到晚上 9 點，排行與個股頁都停在前一天）。"""
     if _inst_src.get(cache_k) == "db":
         return 180
+    if _inst_few.get(cache_k):
+        return 180                  # 12/28（找錯，審查 5）：筆數明顯偏少的只用 3 分鐘就重抓，不拿殘缺的用 6 小時
     if cache_k != "inst_today":
         return 6 * 3600
     today = (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y%m%d")
@@ -2180,6 +2271,7 @@ def _inst_ttl(cache_k: str) -> int:
 
 
 _inst_used: Dict[str, str] = {}
+_inst_few: Dict[str, bool] = {}         # cache_k -> 這份的筆數明顯少於平常（_INST_MEMO_MIN）
 _inst_src: Dict[str, str] = {}          # cache_k -> 這份快取的來源（twse_t86／finmind／db）
 
 
@@ -2224,13 +2316,49 @@ _INST_NONE = {"date": None, "stale": False, "source": None}
 _inst_stale_miss: Dict[str, float] = {}      # cache_k -> 這個時間前不再查資料庫找較早一天（剛查過沒有）
 
 
-def _inst_today_days() -> List[str]:
-    """date_str=None 時要找的日子：台北今天起往前最近 4 個平日（YYYYMMDD，新到舊）。"""
-    days = []; d = datetime.now(timezone.utc) + timedelta(hours=8)
-    while len(days) < 4:
-        if d.weekday() < 5: days.append(d.strftime("%Y%m%d"))
+def _weekdays_back(n: int, now=None) -> List[str]:
+    """台北今天起往前 n 個平日（YYYYMMDD，新到舊；不看國定假日）。"""
+    out, d = [], (now or datetime.now(timezone.utc) + timedelta(hours=8))
+    while len(out) < n:
+        if d.weekday() < 5:
+            out.append(d.strftime("%Y%m%d"))
         d -= timedelta(days=1)
-    return days
+    return out
+
+
+def recent_open_days(n: int, now=None) -> List[str]:
+    """台北今天起往前最近 n 個交易日（YYYYMMDD，新到舊）：跳過週末、官方休市日與已判定的颱風休市日。
+    ★ 2026-12-27（站主截圖）：12/25 行憲紀念日休市，三大法人仍一直向證交所要 12/25 的報表，被當成短時間請求過多
+    而擋下，還發出「三大法人取得失敗」通知；資料庫其實已有最新交易日 12/24。最多往回看 40 個日曆日。"""
+    out = []
+    for ds in _weekdays_back(40, now):
+        if not _inst_is_holiday(ds):
+            out.append(ds)
+            if len(out) >= n:
+                break
+    return out or _weekdays_back(n, now)      # 不會發生（除非休市表壞掉整份都是休市）；退回平日，不回空清單
+
+
+def _open_in_last_weekdays(n: int = 4, now=None) -> List[str]:
+    """最近 n 個平日裡有開市的日子；整段都休市（長假中）時只給最近一個交易日。
+    掃描會用到的查詢走這個：只是不再問休市日，不會比原本找到更早的日子（長假後第一天的選股輸入不因此改變）。"""
+    return [ds for ds in _weekdays_back(n, now) if not _inst_is_holiday(ds)] or recent_open_days(1, now)
+
+
+def _inst_scan_ok(info: Dict, date_str=None) -> bool:
+    """快取裡這份法人資料，掃描與指定日期查詢能不能用：資料庫備援不用；沒指定日期時，資料日要在掃描自己會問的
+    範圍內（12/27 Codex 複查：長假後第一天網頁先查到封關日的資料放進共用快取，掃描會直接拿去加減分）。"""
+    if info.get("source") == "db":
+        return False
+    if date_str:
+        return True
+    d = str(info.get("date") or "")
+    return d >= _weekdays_back(4)[-1] or d == _open_in_last_weekdays(4)[0]
+
+
+def _inst_today_days() -> List[str]:
+    """date_str=None 時要找的日子（網頁）：最近 4 個交易日。"""
+    return recent_open_days(4)
 
 
 def _inst_web_stale(cache_k: str, ref_day: str):
@@ -2259,7 +2387,7 @@ def fetch_institutional_flow_info(date_str=None, wait: Optional[float] = None):
     # 12/06（Codex 抓資料稽核 #8）：兩個來源都失敗時，網頁可暫用資料庫較早一天的資料（標原資料日期與 stale）；
     # 掃描（wait=-1）與指定日期查詢不退回較早的日子，也不用資料庫同日資料，維持原本的日期與資料品質條件（獨立複審 12/06 M1）
     allow_stale = not date_str and wait != -1            # 與 cache_k 同一個判斷（"" 也是 inst_today；Codex 第 4 輪 #3）
-    if (hit := _inst_cache_pair(cache_k)) and hit[0] and (allow_stale or hit[1].get("source") != "db"):
+    if (hit := _inst_cache_pair(cache_k)) and hit[0] and (allow_stale or _inst_scan_ok(hit[1], date_str)):
         return hit                                                     # 掃描與指定日期不用網頁的資料庫同日備援（見 _inst_fetch_locked）
     if time.time() < _inst_fail_until.get(cache_k, 0):                 # 剛失敗過，短時間內不再重打（避免每檔股票各等一次逾時）
         if not allow_stale:
@@ -2376,7 +2504,8 @@ def _inst_from_db(date_str: str) -> Dict:
             fn, tn, tt = int(v.get("foreign_net")), int(v.get("trust_net")), int(v.get("total_net"))
         except (TypeError, ValueError):
             continue                                  # 缺值的列不放（不補 0）
-        out[c] = {"name": v.get("name") or "", "foreign_net": fn, "trust_net": tn, "total_net": tt, "signal": _inst_sig(fn, tn)}
+        out[c] = {"name": v.get("name") or "", "foreign_net": fn, "trust_net": tn, "total_net": tt, "dealer_net": v.get("dealer_net"),
+                  "signal": _inst_sig(fn, tn)}
     return out
 
 
@@ -2422,7 +2551,7 @@ def _inst_web_same_day(cache_k: str):
 
 def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
     """回傳 (資料, {date, stale, source})。"""
-    if (hit := _inst_cache_pair(cache_k)) and hit[0] and (allow_stale or hit[1].get("source") != "db"):
+    if (hit := _inst_cache_pair(cache_k)) and hit[0] and (allow_stale or _inst_scan_ok(hit[1], date_str)):
         return hit
     if time.time() < _inst_fail_until.get(cache_k, 0):
         if allow_stale:
@@ -2431,7 +2560,7 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
         return {}, dict(_INST_NONE)
     t0 = time.time()
     # 今天還沒公布就往前找最近 4 個平日（回測指定日期時不回退）
-    days = _inst_today_days() if not date_str else [date_str]
+    days = [date_str] if date_str else (_inst_today_days() if allow_stale else _open_in_last_weekdays(4))
     result, used, st, src = {}, None, "empty", None
     err_day = None
     for ds in days:
@@ -2471,6 +2600,9 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
         _inst_used[cache_k] = used
         _inst_stale.pop(cache_k, None); _inst_stale_miss.pop(cache_k, None)
         logger.info(f"三大法人：{len(result)} 檔（{used}，{_inst_meta['secs']}s）")
+        _inst_few[cache_k] = src == "twse_t86" and len(result) < _INST_MEMO_MIN
+        if _inst_few[cache_k]:
+            logger.warning(f"三大法人 {used}：只有 {len(result)} 檔（平常 {_INST_MEMO_MIN} 檔以上），可能不完整，3 分鐘後重抓")
         _inst_src[cache_k] = src                               # 資料庫來的只快取 3 分鐘，之後再試來源（見 _inst_ttl）
         info = {"date": used, "stale": False, "source": src}
         return _cache_set(cache_k, result, {"info": info}), dict(info)
@@ -2711,6 +2843,31 @@ def fetch_foreign_total_flow_web(budget: Optional[float] = None) -> Dict:
         return {"_pending": True}
 
 
+def parse_bfi82u_amounts(rows: List[list]) -> Dict:
+    """BFI82U 的資料列 → 三大法人買賣差額（元）。每日抓取與缺漏補抓（gap_repair）共用。"""
+    def _amt(row):
+        try:
+            return int(str(row[3]).replace(",", "").replace("+", ""))
+        except Exception:
+            return None
+    by = {r[0].strip(): _amt(r) for r in rows if len(r) >= 4}
+    def _pick(*names):
+        vals = [by.get(n) for n in names]          # 少一項就是未知，不把剩下的當成合計（12/28 找錯，審查 11）
+        return None if None in vals else sum(vals)
+    # ★ 2026-10-21 口徑修正：外資＝外資及陸資(不含外資自營商)，與媒體／玩股網及 T86 張數的
+    # 「外陸資」口徑一致（先前誤把外資自營商也加進來，使金額比玩股網多了一截，造成對不起來）。
+    amt_foreign = by.get("外資及陸資(不含外資自營商)")
+    if amt_foreign is None:                       # 名稱若略有差異，退回以 startswith 比對（外資自營商不會 startswith 外資及陸資）
+        amt_foreign = next((v for n, v in by.items() if n.startswith("外資及陸資") and v is not None), None)
+    amt_trust = by.get("投信")
+    amt_dealer = _pick("自營商(自行買賣)", "自營商(避險)")
+    if amt_dealer is None:
+        amt_dealer = by.get("自營商")
+    # 合計＝外資(不含外資自營商)＋投信＋自營（與玩股網/媒體呈現一致；不另加外資自營商這一小類）
+    amt_total = (amt_foreign + amt_trust + amt_dealer) if None not in (amt_foreign, amt_trust, amt_dealer) else None
+    return {"foreign": amt_foreign, "trust": amt_trust, "dealer": amt_dealer, "total": amt_total}
+
+
 def _fetch_foreign_bfi82u(exp: str) -> Optional[Dict]:
     # ★ 修正：2026-08-31——原本呼叫的 MI_QFIIS?selectType=Daily 其實是
     # 「外資及陸資持股比率統計」（欄位是發行股數、持股比率等，完全沒有
@@ -2740,27 +2897,7 @@ def _fetch_foreign_bfi82u(exp: str) -> Optional[Dict]:
         # 列出買賣差額金額（元），這裡把三大法人各自的官方金額一併解析出來（精確、非估算）：
         #   外資 ＝ 外資及陸資(不含外資自營商) ＋ 外資自營商（與 T86 張數「外陸資」口徑一致）
         #   投信 ＝ 投信；自營 ＝ 自營商(自行買賣) ＋ 自營商(避險)；合計 ＝ 官方「合計」列（或三者相加）
-        def _amt(row):
-            try:
-                return int(str(row[3]).replace(",", "").replace("+", ""))
-            except Exception:
-                return None
-        by = {r[0].strip(): _amt(r) for r in rows if len(r) >= 4}
-        def _pick(*names):
-            vals = [by[n] for n in names if by.get(n) is not None]
-            return sum(vals) if vals else None
-        # ★ 2026-10-21 口徑修正：外資＝外資及陸資(不含外資自營商)，與媒體／玩股網及 T86 張數的
-        # 「外陸資」口徑一致（先前誤把外資自營商也加進來，使金額比玩股網多了一截，造成對不起來）。
-        amt_foreign = by.get("外資及陸資(不含外資自營商)")
-        if amt_foreign is None:                       # 名稱若略有差異，退回以 startswith 比對（外資自營商不會 startswith 外資及陸資）
-            amt_foreign = next((v for n, v in by.items() if n.startswith("外資及陸資") and v is not None), None)
-        amt_trust = by.get("投信")
-        amt_dealer = _pick("自營商(自行買賣)", "自營商(避險)")
-        if amt_dealer is None:
-            amt_dealer = by.get("自營商")
-        # 合計＝外資(不含外資自營商)＋投信＋自營（與玩股網/媒體呈現一致；不另加外資自營商這一小類）
-        amt_total = (amt_foreign + amt_trust + amt_dealer) if None not in (amt_foreign, amt_trust, amt_dealer) else None
-        amounts = {"foreign": amt_foreign, "trust": amt_trust, "dealer": amt_dealer, "total": amt_total}
+        amounts = parse_bfi82u_amounts(rows)
         return {"date": exp, "net_buy_twd": net_buy,
                 "amounts": amounts,          # 三大法人官方買賣差額金額（元），供大盤「張數＋金額並列」顯示
                 "source": "twse_bfi82u"}
@@ -2881,10 +3018,8 @@ def fetch_margin_change() -> Dict:
         # ★ 2026-10-06：原本用伺服器（UTC）當天日期、且只試一天——融資融券統計通常收盤後才公布，
         # 掃描時（16:30）或白天查詢一律「沒有符合條件的資料」，每 5 分鐘一筆警告，融資急縮扣分等於從未生效。
         # 改成台北日期，從今天起往前找最近 4 個平日，取第一個有資料的日子。
-        days = []; d = datetime.now(timezone.utc) + timedelta(hours=8)
-        while len(days) < 4:
-            if d.weekday() < 5: days.append(d.strftime("%Y%m%d"))
-            d -= timedelta(days=1)
+        # ★ 2026-12-27：這 4 個平日裡的官方休市日不問（問了也沒有資料，只會多打證交所）。
+        days = _open_in_last_weekdays(4)
         data = None; parsed = None; last_reason = "no_trading_day_or_not_published"
         src = "twse_official"
         www_err = None
@@ -2901,6 +3036,8 @@ def fetch_margin_change() -> Dict:
                     continue
                 parsed = _parse_margin_balance_response(data)
                 if parsed:
+                    import chip_ranks
+                    chip_ranks.record_margin_report(data)      # 12/28 同一份報表裡的個股融資順手存（只供排行顯示，失敗不影響這裡）
                     break
                 _tables = data.get("tables") or []
                 logger.warning(f"margin_change: {ds} 解析不到資料，tables數={len(_tables)}，"
@@ -2933,10 +3070,11 @@ def fetch_margin_change() -> Dict:
         try:
             from state_store import store
             hist = store.get_meta("margin_balance_history", [])
-            hist = [h for h in hist if h.get("date") != date_str] + [{"date": date_str, "balance": today_bal}]
-            # 12/16 系統審查：備援回傳較舊交易日時原本直接接在尾端，hist[-1] 日期倒退。改為依日期排序後保留最近 10 筆
+            if src == "twse_official" or not any(h.get("date") == date_str and h.get("src") == "twse_official" for h in hist):
+                hist = [h for h in hist if h.get("date") != date_str] + [{"date": date_str, "balance": today_bal, "src": src}]   # 備援值不蓋掉同一天的官方值
+            # 12/16 系統審查：備援回傳較舊交易日時原本直接接在尾端，hist[-1] 日期倒退。改為依日期排序；12/28 起保留最近 60 筆並記來源（市場總覽的走勢用）
             hist.sort(key=lambda h: str(h.get("date") or ""))
-            store.set_meta("margin_balance_history", hist[-10:])
+            store.set_meta("margin_balance_history", hist[-60:])
         except Exception:
             pass
         _cache_clear("margin_change_fail")
@@ -2967,7 +3105,7 @@ def backfill_margin_history(days_back: int = 400, progress_cb=None) -> Dict:
     dates = []
     d = today - timedelta(days=1)  # 從昨天開始往回抓，今天盤中的餘額可能還沒定案
     while len(dates) < days_back:
-        if d.weekday() < 5:
+        if d.weekday() < 5 and not _is_tw_market_holiday(d):     # 12/27：休市日沒有資料，不必每次重問
             dates.append(d)
         d -= timedelta(days=1)
     total = len(dates); done = 0; fetched = 0; skipped = 0; failed = 0; diag_logged = 0
@@ -3032,9 +3170,15 @@ def _overview_ttl() -> int:
 def fetch_market_overview(max_age: Optional[float] = None) -> Dict:
     """max_age：呼叫端可要求更新鮮的快取（背景預熱用；None＝依 _overview_ttl）。"""
     ttl = _overview_ttl() if max_age is None else min(_overview_ttl(), max_age)
-    if c := _cache_get("market_overview", ttl): return c
+
+    def cached():
+        c = _cache_get("market_overview", ttl)
+        if c and not (c.get("regime") or {}).get("available"):      # 中期趨勢沒抓到的結果不放到 30 分鐘
+            c = _cache_get("market_overview", min(ttl, _REGIME_FAIL_TTL))
+        return c
+    if c := cached(): return c
     with _sf_hold("market_overview"):
-        if c := _cache_get("market_overview", ttl): return c
+        if c := cached(): return c
         return _fetch_market_overview_uncached()
 
 
@@ -3053,7 +3197,7 @@ def sentiment_from_inputs(twii: Dict, vix: Dict, foreign: Dict, margin: Dict) ->
       sentiment_missing 缺了哪幾項
       sentiment_floor   缺的那幾項一律以「最不利」的分數計（加權 −15、VIX −15、外資 −15、融資 −12）的保守下限，
                         只給掃描的「弱勢市場降載」使用（資料不全時寧可少發），不對外顯示成情緒分數。"""
-    tchg = None if (twii or {}).get("source") == "error" else _num_or_none((twii or {}).get("chg"))
+    tchg = None if (twii or {}).get("source") == "error" or (twii or {}).get("stale") else _num_or_none((twii or {}).get("chg"))
     vixp = _num_or_none((vix or {}).get("price"))
     if vixp is not None and vixp <= 0:
         vixp = None
@@ -3678,6 +3822,29 @@ def market_closed_strict(now) -> bool:
         if not _typhoon_past.get("loaded"):
             raise RuntimeError("颱風休市歷史讀取失敗")
     return bool(_is_tw_market_holiday(now))
+
+
+def market_closed_cached(d) -> Optional[bool]:
+    """★ 2026-12-27：只讀快取的休市判斷（畫面上的比較值、歷史缺日用）。絕不對外連線，也不等休市表。
+    True＝休市（週末、國定假日、已記錄的臨時休市）；False＝交易日；None＝無法確認
+    （記憶體裡的官方休市表與 config 靜態清單都沒有那一年、或臨時休市紀錄讀不到），呼叫端不可當成交易日。
+    休市表超過更新間隔仍可用：國定假日一年公布一次，更新由背景與排程負責。"""
+    if d.weekday() >= 5:
+        return True
+    ds, yr = d.strftime("%Y-%m-%d"), f"{d.year}-"
+    official = (_cache.get("official_holidays") or {}).get("data") or ()
+    static = TW_MARKET_HOLIDAYS.get(d.year)
+    if ds in official or ds in (static or ()):
+        return True
+    if static is None and not any(str(x).startswith(yr) for x in official):
+        return None
+    if _typhoon_state.get("date") == ds and _typhoon_state.get("reason") == "typhoon":
+        return True
+    _load_typhoon_past()                              # 只讀資料庫；讀不到時 60 秒內不重試
+    if ds in _typhoon_past["dates"]:
+        return True
+    return False if _typhoon_past.get("loaded") else None
+
 
 def _is_trading_session() -> bool:
     now = datetime.now(timezone(timedelta(hours=8)))

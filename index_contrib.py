@@ -38,6 +38,7 @@ from datetime import date as _date
 from typing import Dict, List, Optional, Tuple
 
 import requests
+from engine import client as source_client
 
 logger = logging.getLogger(__name__)
 
@@ -399,7 +400,7 @@ def _get_quiet(url, timeout=TIMEOUT):
 
 def _fetch_day(kind: str) -> List[Dict]:
     try:
-        r = requests.get(DAY_ALL_OPENAPI, headers=HEADERS, timeout=TIMEOUT) if kind == "openapi" else _get_quiet(DAY_ALL_REPORT)
+        r = source_client.get(DAY_ALL_OPENAPI, headers=HEADERS, timeout=TIMEOUT, share=60) if kind == "openapi" else _get_quiet(DAY_ALL_REPORT)
         if r is None or r.status_code != 200:
             return []
         if kind == "openapi":
@@ -418,7 +419,17 @@ def _fetch_index(kind: str) -> Optional[Dict]:
         r = _get(INDEX_OPENAPI if kind == "openapi" else INDEX_REPORT)
         if r.status_code != 200:
             return None
-        return _index_openapi(r.json()) if kind == "openapi" else _index_report(r.json())
+        if kind != "openapi":
+            return _index_report(r.json())
+        rows = r.json()
+        try:
+            from engine import checks
+            checks.note_index(rows)                     # 順手檢查類股指數齊不齊（只記錄；檢查失敗不可影響指數）
+        except Exception as ex:
+            logger.warning(f"index_contrib: 類股指數檢查失敗：{type(ex).__name__}")
+        import sector_index
+        sector_index.record(rows)                       # 同一份回應裡的類股指數順手存下（不另外連線；失敗不影響這裡）
+        return _index_openapi(rows)
     except Exception as ex:
         logger.warning(f"index_contrib: 加權指數（{kind}）取不到：{type(ex).__name__}")
         return None

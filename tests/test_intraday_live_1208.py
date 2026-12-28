@@ -762,10 +762,11 @@ def test_round5_empty_200_breaks_index_failure_streak(monkeypatch):
 
 
 def test_index_30s_frontend_polls_and_overview_cache():
-    """2026-12-16 站主核准指數每 30 秒取點：行情列盤中每 15 秒讀、/api/intraday/overview 共用快取 10 秒（只讀 DB，不打 MIS）。"""
+    """2026-12-16 站主核准指數每 30 秒取點：市場總覽盤中每 15 秒讀（12/27 舊的隱藏行情列已移除）、/api/intraday/overview 共用快取 10 秒（只讀 DB，不打 MIS）。"""
     import protect
-    with open(os.path.join(ROOT, "templates", "dashboard", "36-market-overview.js"), encoding="utf-8") as f:
+    with open(os.path.join(ROOT, "templates", "dashboard", "34-radar-market.js"), encoding="utf-8") as f:
         s = f.read()
-    assert "(d.ok&&d.market_open)?15000:300000" in s
+    tick = s[s.index("function m6IntraTick(){"):s.index("function m6Draw(){")]
+    assert "x6Get('/api/intraday/series?symbol=TAIEX',15e3)" in tick and "},15e3);}" in tick
     assert protect._ttl("/api/intraday/overview") == 10
     assert protect._ttl("/api/intraday/series") == 10

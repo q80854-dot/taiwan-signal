@@ -344,6 +344,7 @@ const { chromium } = require('playwright');
     await p.addInitScript(() => { try { localStorage.removeItem('dashKline'); } catch (e) {} });
     await p.route('**/api/me', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ login_enabled: false, user: null }) }));
     await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
+    await p.waitForFunction(() => typeof lzLoad === 'function'); await p.evaluate(() => lzLoad('stk'));   // 12/28 分頁程式第一次用到才載入
     await p.waitForFunction(() => typeof v5Render === 'function');
     await p.evaluate(() => {
       const dates = [], c = [], o = [], h = [], l = [], v = []; let px = 100; const t = new Date('2026-01-05T00:00:00Z');
@@ -354,7 +355,7 @@ const { chromium } = require('playwright');
       document.querySelectorAll('.page').forEach(x => x.classList.remove('active'));
       v5Render(el, { code: '2330', ticker: '2330.TW', info: { code: '2330', name: '台積電', close: c[219], quote_date: dates[219] },
         ohlcv: { dates, closes: c, opens: o, highs: h, lows: l, volumes: v }, trading_days: dates.slice(-20), inst: { days: [] } });
-      v5Chart();
+      v5Set('tab', 'tech');   // 12/28：K 線圖移到「K 線」分頁
     });
     await p.click('.v5-ctl .kli-open');
     const r = {};
@@ -379,7 +380,7 @@ const { chromium } = require('playwright');
     r.good = await p.evaluate(() => localStorage.getItem('dashKline'));
     await p.keyboard.press('Escape');
     r.closed = await p.evaluate(() => !document.getElementById('kli-dlg') && !document.body.classList.contains('kli-on'));
-    r.legend = await p.evaluate(() => (document.getElementById('v5-ovl') || {}).textContent || '');
+    r.legend = await p.evaluate(() => { _v5._lgAll = 1; v5Chart(); return (document.getElementById('v5-ovl') || {}).textContent || ''; });   // 手機先收合，展開再看
     r.errs = errs; out[tag] = r; await p.close();
   }
   console.log(JSON.stringify(out));
@@ -407,7 +408,7 @@ def test_indicator_menu_in_browser(server):
     out = json.loads(r.stdout.strip().splitlines()[-1])
     for tag, x in out.items():
         assert x["errs"] == [], (tag, x["errs"])
-        assert x["open"]["rows"] == 7 and x["all"] == 32 and x["open"]["focus"] == "kli-q", tag
+        assert x["open"]["rows"] == 7 and x["all"] == 33 and x["open"]["focus"] == "kli-q", tag
         assert set(x["bb"]) == {"boll", "pb", "bbw"}, tag
         assert "ichi" in x["added"]["ovs"] and x["added"]["ns"] == 26, tag          # 雲帶往未來推 26 根
         assert "倍數" in x["bad"][0] and x["bad"][1] == "{}", tag                    # 不合法不套用

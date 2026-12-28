@@ -1,10 +1,13 @@
+/*lazy:start stk*/
 /* 2026-12-27 同畫面多圖（比較頁）：每檔一張小 K 線，共用週期與十字線日期；只選一檔時，同一檔的日、週、月一起看。
    資料就是比較頁已經讀到的那一份，不另外發請求；沒有的期間留空，不補值。 */
 const MC_PER={d:['日 K',80],w:['週 K',60],m:['月 K',48]};
 const _mc={per:'d',d:null};
 function mcCells(C){return C.length===1?['d','w','m'].map(p=>({c:C[0],p})):C.map(c=>({c,p:_mc.per}));}
+/* 價格口徑照實際拿到的資料寫；還沒讀到就不寫 */
+function mcAdj(C){const a=[...new Set(C.map(c=>_cp.s[c]).filter(s=>s&&s.st==='ok').map(s=>s.raw?'未還原價':'還原價'))];return a.length>1?'部分為未還原價':a[0]||'日 K 資料';}
 function mcHtml(C){const one=C.length===1;
-  return `<section class="o-card" id="mc"><div class="o-ch"><div><h2>${one?'日、週、月一起看':'K 線並排'}</h2><span class="o-mt">還原價；移到任一張圖，其他圖會標出同一天</span></div>${one?'':`<div class="o-tabs" role="group" aria-label="K 線週期">${Object.entries(MC_PER).map(([k,v])=>`<button type="button" class="tab${k===_mc.per?' on':''}" aria-pressed="${k===_mc.per}" onclick="mcPer('${k}')">${v[0]}</button>`).join('')}</div>`}</div>
+  return `<section class="o-card" id="mc"><div class="o-ch"><div><h2>${one?'日、週、月一起看':'K 線並排'}</h2><span class="o-mt">${mcAdj(C)}；移到任一張圖，其他圖會標出同一天</span></div>${one?'':`<div class="o-tabs" role="group" aria-label="K 線週期">${Object.entries(MC_PER).map(([k,v])=>`<button type="button" class="tab${k===_mc.per?' on':''}" aria-pressed="${k===_mc.per}" onclick="mcPer('${k}')">${v[0]}</button>`).join('')}</div>`}</div>
     <div class="o-cb"><div class="mc-g${one?' mc-3':''}">${mcCells(C).map((x,i)=>`<div class="mc-c"><div class="mc-h"><b>${one?MC_PER[x.p][0]:v5E(cpNm(x.c)||x.c)}</b>${one?'':` <small>${v5E(x.c)}</small>`}<span id="mc-r${i}"></span></div><div id="mc-s${i}"></div></div>`).join('')}</div></div></section>`;}
 function mcPer(p){_mc.per=p;_mc.d=null;cpBody();const b=document.querySelector('#mc .tab.on');if(b)b.focus();}
 /* 十字線日期 → 同一天（日 K）或同一週、同一月的那一根；那段期間沒有交易（停牌、還沒上市）就是沒有，不套用下一根 */
@@ -16,7 +19,7 @@ function mcDraw(C){const L=mcCells(C).map((x,i)=>({x,i,el:document.getElementByI
     const ma=v5Sma(all.map(x=>x.c),20),k0=all.length-n,b=all.slice(k0).map((x,i)=>({...x,m:ma[k0+i],pc:k0+i?all[k0+i-1].c:null}));
     const H=220,T=8,VH=34,B=20,R=50,hi=Math.max(...b.map(x=>Math.max(x.h,x.m||0))),lo=Math.min(...b.map(x=>Math.min(x.l,x.m||Infinity))),pd=(hi-lo||hi*.02)*.05,h1=hi+pd,l1=lo-pd,PB=H-B-VH-6;
     const st=(W-R)/n,X=i=>st*(i+.5),Y=v=>T+(h1-v)/(h1-l1)*(PB-T),mv=Math.max(1,...b.map(x=>x.v||0)),w=Math.max(1,Math.min(9,st*.66)),dg=hi<100?1:0,tk=v5Ticks(l1,h1,4).filter(v=>v>l1&&v<h1);
-    const col=x=>x.c>x.o||x.c===x.o&&(x.pc==null||x.c>=x.pc)?'var(--up)':'var(--down)',fd=d=>o.x.p==='d'?d.slice(5).replace('-','/'):d.slice(0,7).replace('-','/');
+    const col=x=>kUp(x.o,x.c,x.pc)?'var(--up)':'var(--down)',fd=d=>o.x.p==='d'?d.slice(5).replace('-','/'):d.slice(0,7).replace('-','/');
     const q=b[n-1],aria=`${cpNm(o.x.c)||o.x.c} ${MC_PER[o.x.p][0]}，${b[0].d} 到 ${q.d}，最新收盤 ${v5F(q.c)}`;
     o.el.innerHTML=`<svg class="mc-v" viewBox="0 0 ${W} ${H}" width="100%" height="${H}" tabindex="0" role="img" aria-label="${v5E(aria)}。可用左右鍵逐根查看" style="touch-action:pan-y">
       ${tk.map(v=>`<line x1="0" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${W-R+5}" y="${Y(v)+4}" class="cp-ax">${v5F(v,dg)}</text>`).join('')}
@@ -34,3 +37,4 @@ function mcDraw(C){const L=mcCells(C).map((x,i)=>({x,i,el:document.getElementByI
     o.sv.onkeydown=e=>{const k={ArrowLeft:-1,ArrowRight:1}[e.key];if(!k){if(e.key==='Escape'&&_mc.d!=null){_mc.d=null;show();}return;}e.preventDefault();const j=_mc.d==null?o.n-1:mcAt(o.b,_mc.d,o.x.p);_mc.d=o.b[Math.max(0,Math.min(o.n-1,(j<0?o.n-1:j)+k))].d;show();};
     o.sv.onblur=()=>{if(_mc.d!=null){_mc.d=null;show();}};});
   show();}
+/*lazy:end*/

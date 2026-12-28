@@ -14,6 +14,7 @@ _fetch_tpex() 的詳細除錯記錄）；12/26 起一律用一般 requests、誠
 TODO 說明，避免以後有人以為這塊已經做了。
 """
 import time, re, logging, requests, math
+from engine import client as source_client
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from typing import Dict, List, Optional
@@ -63,6 +64,15 @@ def _num(v):
         return None
 
 
+def _history_save(fn: str, *a) -> None:
+    """2026-12-27：把這次抓到的官方資料另存一份歷史給畫面用（market_history）。任何失敗都不影響抓取結果。"""
+    try:
+        import market_history
+        getattr(market_history, fn)(*a)
+    except Exception as e:
+        logger.warning(f"_history_save {fn}: {type(e).__name__}")
+
+
 def _rev_row(row: Dict, source: str) -> Dict:
     """月營收單列：除了單月年增／月增，另外保留當月營收金額（千元）與累計年增，
     供基本面評分判斷「這個月只是一次性衝高，還是整年都在成長」。"""
@@ -73,6 +83,9 @@ def _rev_row(row: Dict, source: str) -> Dict:
         "revenue": _num(row.get("營業收入-當月營收")),
         "revenue_ly": _num(row.get("營業收入-去年當月營收")),
         "cum_revenue": _num(row.get("累計營業收入-當月累計營收")),
+        # 12/27：只供存檔與顯示（market_history.revenue_monthly），評分不讀
+        "revenue_pm": _num(row.get("營業收入-上月營收")),
+        "cum_revenue_ly": _num(row.get("累計營業收入-去年累計營收")),
         "name": (row.get("公司名稱") or "").strip(),
         "sector_name": (row.get("產業別") or "").strip(),
         "period": row.get("資料年月", ""), "source": source,
@@ -83,7 +96,7 @@ def _fetch_twse_monthly_revenue() -> Dict[str, Dict]:
     """上市公司月營收，TWSE OpenAPI（已實際查證欄位名稱）。"""
     url = "https://openapi.twse.com.tw/v1/opendata/t187ap05_L"
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
+        r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
         if r.status_code != 200:
             logger.warning(f"_fetch_twse_monthly_revenue: HTTP {r.status_code}")
             return {}
@@ -121,7 +134,7 @@ def _fetch_tpex_monthly_revenue() -> Dict[str, Dict]:
         return result
 
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
+        r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
         if r.status_code == 200:
             result = _parse(r.json())
             logger.info(f"月營收（上櫃）：{len(result)} 檔")
@@ -136,7 +149,7 @@ def _fetch_tpex_monthly_revenue() -> Dict[str, Dict]:
     # （檔案約 500 KB、櫃買偶發很慢），不是偽裝；改為同樣誠實的請求、等久一點再試一次。
     time.sleep(5)
     try:
-        r = requests.get(url, headers=HEADERS, timeout=(10, 40))
+        r = source_client.get(url, headers=HEADERS, timeout=(10, 40), share=60)
         if r.status_code != 200:
             logger.warning(f"_fetch_tpex_monthly_revenue: 重試也失敗 HTTP {r.status_code}（上櫃個股本次不套用基本面過濾）")
             return {}
@@ -253,6 +266,7 @@ def _parse_mops_full(html_text: str) -> List[Dict]:
         i_cur = find("當月營收", excl=("去年", "累計")); i_ly = find("去年當月營收")
         i_mom = find("上月比較"); i_yoy = find("去年同月")
         i_cum = find("當月累計營收"); i_cumyoy = find("前期比較")
+        i_pm = find("上月營收"); i_cumly = find("去年累計營收")
         if ic is None or i_yoy is None or i_cur is None:
             continue
         need = max(x for x in (ic, i_yoy, i_cur, i_ly or 0, i_mom or 0, i_cum or 0, i_cumyoy or 0))
@@ -265,7 +279,8 @@ def _parse_mops_full(html_text: str) -> List[Dict]:
             g = lambda k: _num_or_none(row[k]) if k is not None and k < len(row) else None
             out.append({"code": code, "name": row[iname].strip() if iname is not None else "",
                         "yoy_pct": g(i_yoy), "mom_pct": g(i_mom), "cum_yoy_pct": g(i_cumyoy),
-                        "revenue": g(i_cur), "revenue_ly": g(i_ly), "cum_revenue": g(i_cum)})
+                        "revenue": g(i_cur), "revenue_ly": g(i_ly), "cum_revenue": g(i_cum),
+                        "revenue_pm": g(i_pm), "cum_revenue_ly": g(i_cumly)})
     return out
 
 
@@ -421,6 +436,7 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
         logger.error("月營收：所有來源皆失敗且無舊資料，本次基本面硬過濾無資料可用（2 分鐘後重試，不快取空結果）")
         return {}
     out = _cache_set("monthly_revenue", merged)
+    _history_save("save_revenue", merged)
     if failed_sides:
         _cache["monthly_revenue"]["ts"] = time.time() - _rev_ttl() + 120     # 部分失敗：2 分鐘後就重試
         logger.warning(f"月營收：{'、'.join(failed_sides)} 來源本次失敗，沿用舊資料（2 分鐘後重試）")
@@ -810,6 +826,13 @@ def _fz(v) -> Optional[float]:
     return None if x == 0 else x
 
 
+def yield_shown(v: Optional[Dict]) -> Optional[float]:
+    """畫面用的殖利率：官方明寫 0.00（未配息）回 0；官方留空才是 None。評分、掃描照舊讀 yield_pct，不受影響。"""
+    v = v or {}
+    y = v.get("yield_pct")
+    return 0.0 if y is None and v.get("no_dividend") else y
+
+
 def _val_date(v) -> Optional[str]:
     """官方 OpenAPI 的資料日（民國 1151204 或西元 20261204）→ 2026-12-04；欄位沒有或格式不對回 None（不猜）。
     12/06 UI5：只給畫面標示估值資料日用，不參與任何計算。"""
@@ -828,7 +851,13 @@ def _val_date(v) -> Optional[str]:
 
 
 def _twse_web_days(n: int = 2) -> List[str]:
-    """要向證交所網站查的日期：今天，再往前 n-1 個平日（YYYYMMDD，台北時間）。"""
+    """要向證交所網站查的日期：最近 n 個交易日（YYYYMMDD，台北時間，新到舊）。
+    ★ 2026-12-27：原本只跳週末，12/25 休市後會去問 12/25 的報表；改用同一份官方休市判斷。"""
+    try:
+        import data_fetcher
+        return data_fetcher.recent_open_days(n, _taipei_now())
+    except Exception as e:
+        logger.warning(f"_twse_web_days: {type(e).__name__}，改用平日")
     d = _taipei_now()
     out = []
     while len(out) < n:
@@ -867,11 +896,14 @@ _TWSE_WEB_VAL_URL = "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d?date={
 _TWSE_WEB_VAL_FIELDS = ["證券代號", "證券名稱", "收盤價", "殖利率(%)", "股利年度", "本益比", "股價淨值比", "財報年/季"]
 
 
-def _fetch_twse_valuation_web() -> Dict[str, Dict]:
-    """上市本益比／殖利率／股價淨值比（證交所網站 BWIBBU_d，當天收盤後即公布；OpenAPI 要到隔天清晨約 05:20 才更新）。"""
-    ymd, rows = _twse_web_table(_TWSE_WEB_VAL_URL, _TWSE_WEB_VAL_FIELDS, "估值（上市）")
-    if not rows:
-        return {}
+def _val_quarter(v) -> Optional[str]:
+    """估值表的「財報年/季」（115/3）→ 2026Q3；看不懂回 None。"""
+    m = re.fullmatch(r"\s*(\d{2,3})\s*/\s*([1-4])\s*", str(v or ""))
+    return f"{int(m[1]) + 1911}Q{m[2]}" if m else None
+
+
+def valuation_rows(ymd: str, rows: List[list]) -> Dict[str, Dict]:
+    """BWIBBU_d 的資料列 → {代號: 估值}。每日抓取與缺漏補抓（gap_repair）共用。"""
     result = {}
     for row in rows:
         if len(row) < 7:
@@ -879,7 +911,18 @@ def _fetch_twse_valuation_web() -> Dict[str, Dict]:
         code = str(row[0]).strip()
         if code:
             result[code] = {"pe": _fz(row[5]), "yield_pct": _fz(row[3]), "pb": _fz(row[6]), "source": "twse_web",
+                            "no_dividend": _f(row[3]) == 0,        # 官方明寫 0.00＝未配息；只給畫面用，評分照舊讀 yield_pct
+                            "close": _fz(row[2]), "fin_q": _val_quarter(row[7]) if len(row) > 7 else None,   # 12/28：核對淨值比用（畫面、評分都不讀）
                             "date": f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}"}   # 12/06 UI5：資料日（畫面標示用，不影響評分）
+    return result
+
+
+def _fetch_twse_valuation_web() -> Dict[str, Dict]:
+    """上市本益比／殖利率／股價淨值比（證交所網站 BWIBBU_d，當天收盤後即公布；OpenAPI 要到隔天清晨約 05:20 才更新）。"""
+    ymd, rows = _twse_web_table(_TWSE_WEB_VAL_URL, _TWSE_WEB_VAL_FIELDS, "估值（上市）")
+    if not rows:
+        return {}
+    result = valuation_rows(ymd, rows)
     logger.info(f"估值面（上市，網站版 {ymd}）：{len(result)} 檔")
     return result
 
@@ -888,7 +931,7 @@ def _fetch_twse_valuation() -> Dict[str, Dict]:
     """上市個股本益比/殖利率/股價淨值比，TWSE OpenAPI（依代碼查詢，全市場一次回傳）。"""
     url = "https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL"
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
+        r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
         if r.status_code != 200:
             logger.warning(f"_fetch_twse_valuation: HTTP {r.status_code}")
             return {}
@@ -915,7 +958,7 @@ def _fetch_tpex_valuation() -> Dict[str, Dict]:
     """上櫃個股本益比/殖利率/股價淨值比，TPEx OpenAPI。"""
     url = "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_peratio_analysis"
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
+        r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
         if r.status_code != 200:
             logger.warning(f"_fetch_tpex_valuation: HTTP {r.status_code}")
             return {}
@@ -989,6 +1032,8 @@ def _valuation_entry() -> Dict:
     if not _valuation_has_values(tw):      # 網站版本益比整欄沒有有效值（例如只有代號與日期）也改用 OpenAPI（UI5 第 3、4 輪審查）
         tw = _fetch_twse_valuation()
     tp = _fetch_tpex_valuation()
+    _history_save("save_valuation", "TSE", tw)
+    _history_save("save_valuation", "OTC", tp)
     merged, failed = {}, []
     for rows, srcs, name in ((tw, ("twse_web", "twse_openapi"), "上市"), (tp, ("tpex_openapi",), "上櫃")):
         if _valuation_has_values(rows):     # 本益比整欄空＝這個市場失敗：沿用上次的值、2 分鐘後重試，不快取 1 小時
@@ -1030,7 +1075,7 @@ def _fetch_twse_margin_short() -> Dict[str, Dict]:
     """上市個股融資融券餘額，TWSE OpenAPI。"""
     url = "https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN"
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
+        r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
         if r.status_code != 200:
             logger.warning(f"_fetch_twse_margin_short: HTTP {r.status_code}")
             return {}
@@ -1101,7 +1146,7 @@ def _fetch_tpex_margin_short(tries: int = 1) -> Dict[str, Dict]:
         rows = None
         for i in range(max(1, tries)):     # ★ 2026-12-02：顯示用時 TPEx 偶爾回非 JSON（防爬蟲頁）／中斷 → 重試
             try:
-                r = requests.get(url, headers=HEADERS, timeout=15)
+                r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
                 if r.status_code == 200:
                     j = r.json()
                     if isinstance(j, list) and j and isinstance(j[0], dict):
@@ -1200,7 +1245,7 @@ def fetch_market_daytrading_overlay() -> Dict:
         return c
     url = "https://www.tpex.org.tw/openapi/v1/tpex_intraday_trading_statistics"
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
+        r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
         if r.status_code == 200:
             rows = r.json()
             if rows:
@@ -1267,7 +1312,7 @@ def _income_rows(url: str, tries: int = 1):
     其餘科目欄位兩邊同名（2026-12-02 實測 mopsfin_t187ap06_O_ci 與 t187ap06_L_ci 對照）。"""
     for i in range(max(1, tries)):
         try:
-            r = requests.get(url, headers=HEADERS, timeout=15)
+            r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
             if r.status_code == 200:
                 rows = r.json()
                 if isinstance(rows, list) and rows and isinstance(rows[0], dict):
@@ -1899,7 +1944,7 @@ def _fetch_material_news_map() -> tuple:
     不能讓兩者在下游看起來一樣（都是「這檔不在 result 裡」）。"""
     url = "https://openapi.twse.com.tw/v1/opendata/t187ap04_L"
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
+        r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
         if r.status_code != 200:
             logger.warning(f"_fetch_material_news_map: HTTP {r.status_code}")
             return {}, False
@@ -1937,7 +1982,7 @@ def fetch_all_news_rows_with_status() -> tuple:
         return cached, bool(_cache_get("all_news_rows_ok"))
     rows = []; ok = False
     try:
-        r = requests.get("https://openapi.twse.com.tw/v1/opendata/t187ap04_L", headers=HEADERS, timeout=15)
+        r = source_client.get("https://openapi.twse.com.tw/v1/opendata/t187ap04_L", headers=HEADERS, timeout=15, share=60)
         if r.status_code == 200:
             ok = True
             for row in r.json():

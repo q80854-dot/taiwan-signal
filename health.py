@@ -350,6 +350,29 @@ def check_strategy():
     return out
 
 
+def _inst_fail_text(i: dict) -> str:
+    """三大法人取得失敗的說明（12/27 站主截圖：原本把程式例外原文直接貼進通知，看不懂要不要處理）。
+    例外原文仍在主機紀錄；這裡只講發生什麼事、影響什麼、要不要處理。"""
+    err = str(i.get("err") or "")
+    if "安全阻擋" in err or "307" in err:
+        why = "證交所暫時不回應（短時間請求太多）"
+    elif "兩台主機都取不到" in err:
+        why = "證交所主站和備用主機都連不上"
+    elif "查無資料" in err:
+        why = "證交所還沒有這幾天的資料"
+    else:
+        why = "資料來源暫時取不到"
+    kept = ""
+    try:
+        from state_store import store
+        d = (store.get_inst_dates(limit=1) or [None])[0]
+        kept = f"網頁先顯示已存的 {d} 資料；" if d else "目前沒有已存的資料可用；"
+    except Exception:
+        pass
+    return (f"最近一次取得失敗：{why}。{kept}系統會自動重試，不用處理。"
+            "若掃描時仍取不到，當次訊號沒有法人籌碼加減分（檢查無法完成，非系統異常）。")
+
+
 def check_freshness():
     out = []
     try:
@@ -362,9 +385,7 @@ def check_freshness():
         else:
             # ★ 2026-11-12 使用者核准降級（LIVE14 口徑）：來源取得失敗＝檢查無法完成→unknown
             # （整體升 warn、不觸發 fail Telegram 告警），不是系統異常 fail。功能性後果仍誠實標明。
-            out.append(_c("三大法人資料", "unknown",
-                          f"最近一次取得失敗：{i.get('err')}。這段期間的訊號沒有法人籌碼加減分"
-                          "（來源取得失敗＝檢查無法完成，非系統異常；將於下次掃描重試）"))
+            out.append(_c("三大法人資料", "unknown", _inst_fail_text(i)))
     except Exception as e:
         out.append(_c("三大法人資料", "unknown", str(e)))
     try:
@@ -678,6 +699,8 @@ def check_signal(key, owner: bool = True):
         from state_store import store as _store
         _sf = market_extras.stock_flags(code, info.get("volume_lots"), _store)
         for _f in _sf["flags"]:
+            if _f["key"] == "flags_pending":
+                out.append(_c("交易限制", "unknown", _f["text"]))
             if _f["key"] in ("halt", "altered", "margin_stop", "no_limit"):
                 out.append(_c({"halt": "暫停交易", "altered": "變更交易", "margin_stop": "停資停券", "no_limit": "無漲跌幅"}[_f["key"]], _f["level"], _f["text"]))
         _sh = _sf.get("short")

@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402
 from flask import jsonify, request
 
-__all__ = ['api_fundamentals', 'api_fundamentals_radar', 'api_news_watch', 'api_material_news', 'api_report', 'api_report_rebuild', 'api_stock_report', 'api_finmind_stock', 'api_finmind_market', 'api_finmind_status', 'api_instrument']
+__all__ = ['api_fundamentals', 'api_fundamentals_radar', 'api_news_watch', 'api_news_market', 'api_news_detail', 'api_material_news', 'api_report', 'api_report_rebuild', 'api_stock_report', 'api_finmind_stock', 'api_finmind_market', 'api_finmind_status', 'api_instrument', 'api_timeline']
 
 
 @_core.app.route("/api/fundamentals/<code>")
@@ -118,6 +118,35 @@ def api_news_watch():
         return jsonify({"error": str(e)}), 500
 
 
+@_core.app.route("/api/news/market")
+def api_news_market():
+    """全市場公告（上市＋上櫃，本站每天存下的官方重大訊息）：日期範圍、分類、搜尋、一次一頁。只讀資料庫，不向外抓。"""
+    import material_news
+    a = request.args
+    try:
+        out = material_news.listing(a.get("days", 7, type=int) or 7, a.get("cat", ""), a.get("q", ""), a.get("cur", ""))
+        if not a.get("cur"):
+            st = material_news.status()
+            lp = st.get("last_poll") or {}
+            out.update(at=lp.get("at"), ok=lp.get("ok") or {}, since=st.get("archive_since"))
+        return jsonify(out)
+    except Exception as e:
+        _core.logger.warning(f"news-market: {type(e).__name__}: {str(e)[:120]}")
+        return jsonify({"error": "公告暫時讀不到", "load_failed": True}), 503
+
+
+@_core.app.route("/api/news/detail")
+def api_news_detail():
+    """一則公告的官方原文。"""
+    import material_news
+    try:
+        r = material_news.detail_of(request.args.get("id", ""))
+    except Exception as e:
+        _core.logger.warning(f"news-detail: {type(e).__name__}: {str(e)[:120]}")
+        return jsonify({"error": "公告內文暫時讀不到", "load_failed": True}), 503
+    return jsonify(r) if r else (jsonify({"error": "找不到這則公告"}), 404)
+
+
 @_core.app.route("/api/material_news")
 @_core._shared_cache(60)
 def api_material_news():
@@ -127,8 +156,9 @@ def api_material_news():
     資料源見 fundamentals.py：TWSE OpenAPI t187ap04_L（上市公司重大訊息），
     只保留主旨命中負面關鍵字的筆數（見 MATERIAL_NEWS_NEGATIVE_KEYWORDS），
     僅涵蓋上市（無對應的上櫃公開資料源）。"""
+    import req_budget
     try:
-        from fundamentals import fetch_material_news_risk_map, material_news_fetch_ok
+        from fundamentals import fetch_material_news_risk_map, material_news_fetch_ok, MATERIAL_NEWS_NEGATIVE_KEYWORDS
         from stock_universe import build_universe
         import req_budget as _rb
         # 12/20 載入效能：背景抓（與 /api/state 徽章同一份、同一時間只抓一次），最多等 5 秒；
@@ -160,6 +190,8 @@ def api_material_news():
                     "ticker": f"{code}.TW",
                     "date": e.get("date", ""),
                     "subject": e.get("subject", ""),
+                    # 12/27：主旨命中的關鍵字（命中不等於有問題，只是提醒去看內容）
+                    "hits": [k for k in MATERIAL_NEWS_NEGATIVE_KEYWORDS if k in (e.get("subject") or "")],
                 })
         items.sort(key=lambda x: x.get("date", ""), reverse=True)
         return jsonify({
@@ -168,7 +200,13 @@ def api_material_news():
             "count": len(items),
             "items": items[:80],
             "source": "TWSE OpenAPI t187ap04_L · 僅上市公司，近期揭露（非全歷史）",
+            # 12/27：這份清單的範圍。上櫃公告本站另有逐日存檔（個股頁、自選股公告看得到），但不在這份清單裡
+            "scope": {"markets": ["上市"], "otc_in_list": False, "otc_archived": True,
+                      "text": "只含上市公司最近一批重大訊息；上櫃公司的公告請看個股頁或自選股公告"},
+            "keywords": list(MATERIAL_NEWS_NEGATIVE_KEYWORDS),
         })
+    except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
+        return _core._pending_response("重大訊息")
     except Exception as e:
         _core.logger.error(f"api_material_news: {e}")
         return jsonify({"error": str(e), "ok": False, "count": 0, "items": []}), 500
@@ -294,14 +332,22 @@ def api_finmind_stock(code: str):
         _own = _core.research_access.allowed()
         key = (f"fmstock:{str(code).upper()}:{'co' if finmind._CACHE_ONLY.get() else 'full'}" if _own
                else f"fmstock-public:{str(code).upper()}")
+
+        def _public():                 # 12/28：附上站內存好的官方營收、逐季財報、估值歷史，雷達側欄用
+            import fin_history
+            p = finmind.public_pack(code)
+            return p if p.get("error") or p.get("is_fund") else dict(p, official=fin_history.brief(p["code"]))
         try:
-            out, lg = _core._bounded_payload(key, lambda: (finmind.stock_pack if _own else finmind.public_pack)(code), _core._FMSTOCK_WAIT,
+            out, lg = _core._bounded_payload(key, lambda: finmind.stock_pack(code) if _own else _public(), _core._FMSTOCK_WAIT,
                                              ok=lambda v: isinstance(v, dict) and not v.get("error"))
         except _rb.Pending:
             return _core._pending_response("個股補充資料")
         if lg:
             out = dict(out, stale=True, stale_fetched_at=lg.get("fetched_at"))
             _core._no_resp_cache()
+        if not out.get("error"):
+            import content_audit
+            out = content_audit.apply_pack(str(code).strip().upper(), out)
         return jsonify(out), (400 if out.get("error") else 200)
     except Exception as e:
         _core.logger.warning(f"api_finmind_stock {code}: {e}")
@@ -359,8 +405,27 @@ def api_instrument(ticker: str):
         out.update(stale=True, stale_fetched_at=lg.get("fetched_at"))
         _core._no_resp_cache()
     _core._instrument_errors(out, _core._viewer_is_owner())
+    import content_audit                  # 12/28 顯示前核對：官方數字彼此對不上的欄位先不顯示（只改這次回應的複本）
+    out = content_audit.apply_instrument(str(ticker).upper().split(".")[0], out)
     _core.logger.info(f"instrument timing {out.get('ticker')}: {out.get('timing')}")
     return jsonify(out)
+
+
+def _margin_series(store, code: str, ticker: str) -> list:
+    """每季利潤率：上市快照（代號）與上櫃快照（代號@OTC）選一份，不混用。
+    比「最新一個有數字的季度」，較新的那份優先；一樣新就用現在所屬市場的。整份都沒有數字就回空（Codex 複查 6）。"""
+    otc = str(ticker).upper().endswith(".TWO")
+    best, best_q = [], None
+    for key in ([f"{code}@OTC", code] if otc else [code, f"{code}@OTC"]):
+        rows = store.get_quarterly_margin_series(key, 12) or []
+        qs = []
+        for r in rows:
+            y, _, q = str(r.get("period") or "").partition("Q")
+            if y.isdigit() and q.isdigit() and (r.get("gross_margin_pct") is not None or r.get("operating_margin_pct") is not None):
+                qs.append((int(y), int(q)))
+        if qs and (best_q is None or max(qs) > best_q):
+            best, best_q = rows, max(qs)
+    return best
 
 
 def _instrument_build(ticker: str) -> dict:
@@ -416,7 +481,7 @@ def _instrument_build(ticker: str) -> dict:
             except Exception:
                 pass
     except Exception as e:
-        out["info"] = None; out["info_error"] = str(e)
+        out["info"] = None; out["info_error"] = str(e); out["info_failed"] = True       # 前端只看旗標，不讀錯誤原文
     try:
         import market_extras
         from state_store import store as _st2
@@ -424,12 +489,12 @@ def _instrument_build(ticker: str) -> dict:
     except Exception as e:
         out["flags"] = {"flags": [], "error": str(e)}
     try:
-        # Codex #285 第 3 輪：法人「近 5／20 日合計」要確認交易日連續——給前端近 60 天的交易日曆（只讀本機假日表）
+        # Codex #285 第 3 輪：法人「近 5／20 日合計」要確認交易日連續——給前端近 100 天的交易日曆（只讀本機假日表；12/27 起法人明細有 60 個交易日）
         import freshness as _fr
         from datetime import timedelta as _td
         _t0 = _fr.now_tpe().replace(hour=0, minute=0, second=0, microsecond=0)
         from finmind_data import _tday as _tdy
-        out["trading_days"] = [(_t0 - _td(days=k)).strftime("%Y-%m-%d") for k in range(60, -1, -1)
+        out["trading_days"] = [(_t0 - _td(days=k)).strftime("%Y-%m-%d") for k in range(100, -1, -1)
                                if _tdy(_t0 - _td(days=k))]
     except Exception as e:
         out["trading_days"] = None      # 查不到日曆：前端退回原本的日曆天近似
@@ -521,7 +586,8 @@ def _instrument_build(ticker: str) -> dict:
         except Exception as _e:
             _core.logger.warning(f"fill_from_finmind {t}: {_e}")
         ohlcv = fetch_ohlcv(t, "daily")
-        if not ohlcv and out.get("info"):
+        if not ohlcv and out.get("info") and _core.research_access.allowed():
+            # 12/27（Codex 複查 1）：這份備援取自研究級來源，只給站主；會員沒有可用的日線就照實沒有
             try:   # Yahoo 沒有這檔（ETN、冷門新掛牌）→ FinMind 官方日行情，「只給畫面用」，不寫進掃描共用的行情表
                 from data_fetcher import display_ohlcv_from_finmind
                 ohlcv = display_ohlcv_from_finmind(t)
@@ -544,7 +610,8 @@ def _instrument_build(ticker: str) -> dict:
                               "last_bar_source_time": None})
         except Exception as _e:
             _core.logger.warning(f"append MIS bar {t}: {_e}")
-        out["ohlcv"] = ohlcv
+        # adjusted：是否為還原價（Yahoo 還原日線 True；交易所原始日行情 False）。複製一份再加，不動掃描共用的快取
+        out["ohlcv"] = dict(ohlcv, adjusted=ohlcv.get("adjusted") is not False) if ohlcv else ohlcv
         if ohlcv:
             from indicators import calc_all_indicators
             out["indicators"] = calc_all_indicators(ohlcv)
@@ -613,6 +680,10 @@ def _instrument_build(ticker: str) -> dict:
             from fundamentals import fetch_valuation_map_status
             _vm, _vfail = fetch_valuation_map_status()
             out["valuation"] = _vm.get(code)
+            if out["valuation"]:                    # 複本上加畫面用欄位，不動共用快取（評分讀的是原欄位）
+                from fundamentals import yield_shown
+                _y = yield_shown(out["valuation"])
+                out["valuation"] = {**out["valuation"], "yield_pct": _y, "yield_anomaly": (_y or 0) > _core.YIELD_ANOMALY_PCT}
             if out["valuation"] is None:
                 _mk = "上櫃" if str(t).upper().endswith(".TWO") else "上市"
                 if _mk in _vfail:
@@ -641,25 +712,42 @@ def _instrument_build(ticker: str) -> dict:
     except Exception as e:
         out["fundamentals_error"] = str(e)
     _tk("fundamentals_done")
-    try:   # 三大法人近 20 個交易日（T86，僅上市；張）
+    try:   # 三大法人近 60 個交易日（T86，僅上市；張）。合計與連買只看最前面幾筆，不受長度影響
+        import inst_dealer
         from state_store import store as _st3
         from finmind_data import _valid_raw_date as _vrd
-        dates = [x for x in (_st3.get_inst_dates(limit=25) or []) if _vrd(x)][:20]   # 先驗證日期再決定視窗與最新市場日
+        dates = [x for x in (_st3.get_inst_dates(limit=65) or []) if _vrd(x)][:60]   # 先驗證日期再決定視窗與最新市場日
         if dates:
             rows = [r for r in _st3.get_inst_since(dates[-1], code=code)
                     if r.get("code") == code and _vrd(r.get("trade_date"))]   # 日期不合法的列不採用（明細、合計、連買同一批）
             seq = [{"date": r["trade_date"], "foreign": r["foreign_net"], "trust": r["trust_net"],
-                    # 自營商＝合計−外資−投信；任一缺值就留空，不把缺值當 0
-                    "dealer": (None if None in (r["total_net"], r["foreign_net"], r["trust_net"])
-                               else r["total_net"] - r["foreign_net"] - r["trust_net"]),
+                    "dealer": inst_dealer.of(r),       # 和買賣超排行同一個算法；缺值就留空，不當 0
                     "total": r["total_net"]} for r in sorted(rows, key=lambda r: r["trade_date"], reverse=True)]
+            if seq and seq[0]["date"] < dates[:20][-1]:
+                seq = []                 # 最近 20 個交易日都沒有這一檔（例如已轉上櫃）：照舊視為沒有資料，由下方補位
             out["inst"] = {"days": seq, "latest_market_date": dates[0],
+                           # 這幾天的自營商由已進位的張數推算，最多差 1 張（加欄位以前存的日子）
+                           "dealer_derived": sorted(r["trade_date"] for r in rows if inst_dealer.derived(r)) if seq else [],
                            "sum5": {k: _core._inst_window_sum(seq, 5, k) for k in ("foreign", "trust", "dealer", "total")},
                            "sum20": {k: _core._inst_window_sum(seq, 20, k) for k in ("foreign", "trust", "dealer", "total")},
                            "streak": {k: _core._inst_streak(seq, k) for k in ("foreign", "trust")},
                            "source": "證交所 T86 三大法人買賣超日報（僅上市；單位：張）。自營商欄含外資自營商（＝合計−外資−投信）"}
     except Exception as e:
         out["inst_error"] = str(e)
+    # 12/28：上櫃三大法人每天存一份官方檔（12/27 起）。會員版直接用；站主版累積滿 20 天後也改用官方，之前沿用下面的研究級來源
+    try:
+        if not (out.get("inst") or {}).get("days") and str(t).upper().endswith(".TWO"):
+            import market_history as _mh
+            _ot = [{"date": r["d"], "foreign": r["foreign_net"], "trust": r["trust_net"], "dealer": r["dealer_net"], "total": r["total_net"]}
+                   for r in reversed(_mh.otc_inst_series(code, 95))]
+            if _ot and (len(_ot) >= 20 or not _core.research_access.allowed()):
+                out["inst"] = {"days": _ot[:60], "latest_market_date": _ot[0]["date"], "archive_from": _ot[-1]["date"],
+                               "sum5": {k: _core._inst_window_sum(_ot, 5, k) for k in ("foreign", "trust", "dealer", "total")},
+                               "sum20": {k: _core._inst_window_sum(_ot, 20, k) for k in ("foreign", "trust", "dealer", "total")},
+                               "streak": {k: _core._inst_streak(_ot, k) for k in ("foreign", "trust")},
+                               "source": "櫃買中心三大法人買賣超（本站每日存檔；單位：張）。自營商欄含外資自營商（＝合計−外資−投信）"}
+    except Exception as e:
+        _core.logger.warning(f"otc_inst_series {code}: {type(e).__name__}")
     # ★ 2026-10-15：上櫃(.TWO)個股或上市但 DB 尚無該檔 T86 時，改用 FinMind 個股法人補上（需 FINMIND_TOKEN）。
     # FinMind 同時涵蓋上市與上櫃；嚴格對應機構名稱，認不出就不輸出，確保不顯示錯誤數字。市場級「全體法人資金流向」
     # 仍只用證交所 T86 加總（口徑單一），這裡只補「個股」研究頁的逐日買賣超。
@@ -669,7 +757,9 @@ def _instrument_build(ticker: str) -> dict:
             from finmind_data import _valid_raw_date as _vrd2
             fdays = [x for x in (finmind.institutional(code, days=20) or []) if _vrd2(x.get("date"))]
             if fdays:
-                out["inst"] = {"days": fdays, "latest_market_date": fdays[0]["date"],
+                # 市場最新日取「全市場 T86」與這檔兩者較新的，畫面才看得出這檔落後
+                _lmd = max(str((out.get("inst") or {}).get("latest_market_date") or ""), str(fdays[0]["date"])[:10])
+                out["inst"] = {"days": fdays, "latest_market_date": _lmd,
                                # 天數不足、任一日缺值或交易日不連續：該欄合計留空，不把缺值當 0
                                "sum5": {k: _core._inst_window_sum(fdays, 5, k) for k in ("foreign", "trust", "dealer", "total")},
                                "sum20": {k: _core._inst_window_sum(fdays, 20, k) for k in ("foreign", "trust", "dealer", "total")},
@@ -761,16 +851,55 @@ def _instrument_build(ticker: str) -> dict:
         _mk = "上櫃" if t.upper().endswith(".TWO") else "上市"
         out["announcements"] = {
             "items": [{"date": r.get("date"), "time": r.get("time"), "subject": r.get("subject"),
-                       "category": r.get("category"), "level": r.get("level")}
+                       "category": r.get("category"), "level": r.get("level"),
+                       "detail": str(r.get("detail") or "").strip()[:2500] or None, "cut": len(str(r.get("detail") or "").strip()) > 2500}
                       for r in _mn.query([code], days=30, limit=30)],
             "ok": bool(_poll.get(_mk)), "market": _mk, "since": _st.get("archive_since"), "days": _core._ann_days(_st.get("archive_since"))}
     except Exception as e:
         out["announcements"] = {"items": [], "ok": False, "error": type(e).__name__}
+    try:   # 12/28：這一檔的法說會（從公告內文整理出來的日期、時間）與下一次月營收法定期限（遇休市順延）
+        import material_news as _mn2
+        out["conferences"] = [{k: x.get(k) for k in ("date", "end", "time", "announced", "changed")}
+                              for x in _mn2.conferences_cached()["items"] if x["code"] == code][-6:]
+    except Exception as e:
+        _core.logger.warning(f"conferences {code}: {type(e).__name__}")
+        out["conferences"] = None
+    try:
+        import ui_data as _ud
+        out["revenue_next"] = _ud.next_revenue_deadline()
+    except Exception as e:
+        _core.logger.warning(f"revenue_next: {type(e).__name__}")
+        out["revenue_next"] = None
+    try:   # 2026-12-27：最近事件一行（除權息、處置／注意、重大訊息、月營收期限）；只讀快取與資料庫，不連外
+        import stock_events
+        _ev = stock_events.nearest({code: "OTC" if t.upper().endswith(".TWO") else "TSE"}).get(code) or {}
+        out["events"], out["event"], out["events_unavailable"] = _ev.get("events"), _ev.get("event"), _ev.get("unavailable")
+    except Exception as e:
+        _core.logger.warning(f"stock_events {code}: {type(e).__name__}")
+        out["events"], out["event"], out["events_unavailable"] = None, None, ["全部"]
+    if code.startswith("00"):   # 12/27 ETF：官方淨值、折溢價、費用、配息（只讀排程已存的內容，不連外）
+        try:
+            import etf_official
+            eo = out["etf_official"] = etf_official.detail(code)
+            if eo:                      # 淨值走勢的日期軸用官方交易日，缺的日子前端才留得出空白；日曆確認不到回 None
+                import ui_data
+                eo["nav_days"] = ui_data.flow_days([{"d": r[0]} for r in eo["nav_history"]], n=120)
+        except Exception as e:
+            _core.logger.warning(f"etf_official {code}: {type(e).__name__}: {str(e)[:150]}")
+            out["etf_official"] = None
+        try:                            # 12/28 這檔 ETF 怎麼運作（類型、倍數、和指數的差距）；只讀已存的內容
+            import etf_profile
+            out["etf_profile"] = etf_profile.profile(code, (out.get("info") or {}).get("name") or "", "OTC" if t.upper().endswith(".TWO") else "TSE")
+        except Exception as e:
+            _core.logger.warning(f"etf_profile {code}: {type(e).__name__}: {str(e)[:150]}")
+            out["etf_profile"] = None
     # ★ 2026-10-11：個股研究延伸資料（使用者要求）——公司概況、外資（機構）持股比率、
     # 集保股權分散（大戶／散戶）、技術指標白話解讀。逐項優雅降級，缺就不顯示。
     # （2026-10-15：以上四項與個股新聞已於前面並行送出，這裡只取回結果。）
     _resolve("company_profile")
     _resolve("foreign_holding")
+    if _ro and (out.get("foreign_holding") or {}).get("source") == "finmind":
+        out["foreign_holding"] = None    # 證交所端點連不上時的備援值取自研究級來源：會員版留空
     _resolve("dispersion")
     _resolve("board_holding")
     _resolve("efficiency_days")
@@ -792,10 +921,40 @@ def _instrument_build(ticker: str) -> dict:
                     rev = rev + [{"period": iso, "yoy_pct": cy, "mom_pct": cur.get("mom_pct")}]
         except Exception:
             pass
-        out["fin_series"] = {"revenue": rev,
+        try:                          # 12/27：月營收金額（千元），每月從官方彙總存一份；讀不到留 None
+            import market_history
+            rev_amt = market_history.revenue_series(code, 24)
+        except Exception as _e:
+            _core.logger.warning(f"revenue_series {code}: {type(_e).__name__}")
+            rev_amt = None
+        import fin_history
+        try:                          # 12/28：近 36 個月營收表、年營收、近 12 月合計（金額來自官方，百分比由金額重算）
+            _amt = market_history.revenue_series(code, 96) if rev_amt is not None else []
+            rev_tab = fin_history.revenue_view(_amt, _stfs.get_monthly_revenue_series(code, 36))
+        except Exception as _e:
+            _core.logger.warning(f"revenue_view {code}: {type(_e).__name__}: {str(_e)[:120]}")
+            rev_tab = None
+        try:                          # 12/28：逐季財報（每季存一份官方累計，相鄰兩季相減得單季）
+            quarters = fin_history.quarters(code)
+        except Exception as _e:
+            _core.logger.warning(f"fin_history {code}: {type(_e).__name__}: {str(_e)[:120]}")
+            quarters = None
+        try:                          # 12/28：估值歷史（官方每日，12/27 起累積）
+            from config import YIELD_ANOMALY_PCT as _ycap
+            val_hist = fin_history.valuation_view(market_history.valuation_series(code), _ycap)
+        except Exception as _e:
+            _core.logger.warning(f"valuation_view {code}: {type(_e).__name__}")
+            val_hist = None
+        try:                          # 12/28：不同產業看不同的數字；金融業的損益結構（只供顯示，不進評分）
+            import industry_view
+            out["industry_view"] = industry_view.current(code, (out.get("info") or {}).get("sector"))
+        except Exception as _e:
+            _core.logger.warning(f"industry_view {code}: {type(_e).__name__}: {str(_e)[:120]}")
+            out["industry_view"] = None
+        out["fin_series"] = {"revenue": rev, "revenue_amount": rev_amt, "revenue_table": rev_tab, "quarters": quarters, "valuation": val_hist,
                              # 保險業比率不適用；上櫃的季度快照另存在「代號@OTC」（12/27）
                              "margin": [] if (out.get("profitability_quality") or {}).get("industry_type") == "ins"
-                             else _stfs.get_quarterly_margin_series(code, 12) or _stfs.get_quarterly_margin_series(f"{code}@OTC", 12)}
+                             else _margin_series(_stfs, code, t)}
     except Exception as e:
         out["fin_series"] = None; out["fin_series_error"] = str(e)
     _resolve("news_items")   # 個股新聞（FinMind，選用）；已於前面並行送出
@@ -871,9 +1030,34 @@ def _instrument_build(ticker: str) -> dict:
                 "monthly_revenue_source": (out.get("monthly_revenue") or {}).get("source", "twse_openapi／tpex_openapi（月營收）"),
                 "note": "估值與營收資料可能落後（非即時），實際期間以回傳的 period 欄位為準",
             },
-            "material_news": {"source": "TWSE OpenAPI t187ap04_L（重大訊息公告，僅涵蓋上市、非全歷史；上櫃無對應公開資料源）"},
+            "material_news": {"source": "TWSE OpenAPI t187ap04_L、櫃買中心 mopsfin_t187ap04_O（重大訊息公告，本站逐日累積，非全歷史）"},
         }
     except Exception as e:
         out["data_sources_error"] = str(e)
     _tk("total")
     return out
+
+
+@_core.app.route("/api/timeline/<code>")
+@_core._shared_cache(120)         # 鍵含身分（intraday_access.role_tag），站主與會員分開存
+def api_timeline(code: str):
+    """2026-12-28 個股時間軸：同一組交易日對齊的價、量、法人、融資，加上月營收、每股盈餘、股利與各期間漲跌幅（見 ui_data.py）。"""
+    import req_budget as _rb
+    try:
+        import ui_data
+        from stock_universe import get_stock_info_any
+        t = code.upper()
+        info = next((x for x in (get_stock_info_any(k, include_inactive=True) for k in ([t] if "." in t else [t + ".TW", t + ".TWO"])) if x), None)
+        if not info:
+            return jsonify({"ok": False, "error": "查無此代號"}), 404
+        out, full = ui_data.timeline(info)
+        if out.get("stale"):
+            _core._mark_stale()
+        elif not full:
+            _core._no_resp_cache()
+        return jsonify(out)
+    except _rb.Pending:
+        return _core._pending_response("個股時間軸")
+    except Exception as e:
+        _core.logger.warning(f"api_timeline: {type(e).__name__}: {str(e)[:120]}")
+        return jsonify({"ok": False, "error": "個股時間軸暫時讀不到"}), 500

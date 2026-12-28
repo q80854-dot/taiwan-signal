@@ -18,6 +18,8 @@ import time as _time
 from typing import Optional
 from datetime import datetime, timezone, timedelta
 
+import redact
+
 
 logger = logging.getLogger("app")
 
@@ -1061,6 +1063,63 @@ def job_fallback_recon():
     except Exception as e:
         logger.error(f"job_fallback_recon: {e}", exc_info=True)
         _job_failed("job_fallback_recon", e)
+    try:                                                      # 官方末棒與後來覆蓋它的來源差多少：只記錄
+        from engine import bardiff
+        for x in bardiff.run():
+            logger.info(f"日 K 覆蓋差異 {x['date']}：" + "、".join(
+                f"{s} {v['n']} 根（價差 {v['price']}、量差 {v['volume']}、疑似還原 {v['scaled']}）" for s, v in x["by_source"].items()))
+    except Exception as e:
+        logger.error(f"job_fallback_recon bardiff: {e}", exc_info=True)
+        _job_failed("job_bar_diff", e)
+    try:                                                      # 12/28 顯示前核對：每天早上核一次全市場，有新的不符才通知站主
+        import content_audit
+        t = content_audit.daily()
+        if t:
+            _notify_owner(t, "warning", private=True)
+    except Exception as e:
+        logger.error(f"job_fallback_recon content_audit: {e}", exc_info=True)
+        _job_failed("job_content_audit", e)
+
+
+def job_revenue_backfill():
+    """12/28：月營收歷史往前補（每晚最多 2 個月份，補滿 24 期就停）。只寫顯示用的 revenue_monthly；被站方擋下就停，不換身分重試。"""
+    try:
+        import fin_history
+        r = fin_history.revenue_backfill()
+        if r.get("done"):
+            logger.info(f"job_revenue_backfill: {r}")
+    except Exception as e:
+        logger.warning(f"job_revenue_backfill: {e}")
+        _job_failed("job_revenue_backfill", e)
+
+
+def job_price_ranks():
+    """多日漲跌、新高新低、均線上方家數與籌碼排行：官方存檔有變動才重算（price_ranks.py、chip_ranks.py）；個股融資還缺最新一天時補抓一次。"""
+    try:
+        from scanner import scanner
+        if _mem_hold("多日排行") or scanner.is_scanning:
+            return
+        import chip_ranks
+        import price_ranks
+        price_ranks.refresh()
+        chip_ranks.collect()
+        chip_ranks.refresh()                       # 12/28 籌碼排行：法人占成交量、融資增減、大戶每週增減
+    except Exception as e:
+        logger.warning(f"job_price_ranks: {type(e).__name__}: {e}")
+        _job_failed("job_price_ranks", e)
+
+
+def job_gap_repair():
+    """畫面歷史缺漏自動補抓：回頭補漏掉的交易日，每次最多一個請求（gap_repair.py）。"""
+    try:
+        from scanner import scanner
+        if _mem_hold("缺漏補抓") or scanner.is_scanning:
+            return
+        import gap_repair
+        gap_repair.step()
+    except Exception as e:
+        logger.warning(f"job_gap_repair: {type(e).__name__}: {e}")
+        _job_failed_repeat("job_gap_repair", e, within=3600)
 
 
 def job_prune_finmind_persist():
@@ -1075,6 +1134,10 @@ def job_prune_finmind_persist():
         logger.info(f"job_prune_finmind_persist: 清除 {n3} 筆 40 天以前的掃描候選暫存")
         n2 = store.prune_notice_log(40)
         logger.info(f"job_prune_finmind_persist: 清除 {n2} 筆 40 天以前的通知去重紀錄（notice_log）")
+        import market_history
+        logger.info(f"job_prune_finmind_persist: 市場歷史存檔清除 {market_history.prune()}")
+        import gap_repair
+        logger.info(f"job_prune_finmind_persist: 補抓紀錄清除 {gap_repair.prune()} 列")
     except Exception as e:
         logger.warning(f"job_prune_finmind_persist: {e}")
         _job_failed("job_prune_finmind_persist", e)
@@ -1873,11 +1936,18 @@ def _take_snapshot(save_live=True, save_bars=False):
             # 卻每 30 分鐘發一次「MIS 不足」。MIS 單獨不足只記日誌、維運中心照實顯示，不發 Telegram。
             _ok_users, _detail = _snapshot_users_ok(snap)
             source_watch.outcome("mis_snapshot", _ok_users, _detail)
+            from engine import checks as _ck
+            _ck.note_round({s["code"] for s in _uni if s.get("code") and not s.get("is_etf")}, snap, _nw)      # 每輪涵蓋（只記錄）
     except Exception as _e:
         logger.warning(f"source_watch(mis): {type(_e).__name__}")
     if save_live and snap["n_ok"] > 0:
         # 2026-12-03（MIS 限流事件）：照實存最新一輪（不沿用舊報價、不保留舊快照），涵蓋率不足由畫面標示「部分資料」
-        store.set_meta("intraday_snapshot", snap)
+        # 2026-12-28 例外（站主核准，引擎決定 4）：收盤集合競價那兩輪沒有連續成交、備援也不採用，幾乎是空的，
+        # 原本會蓋掉 13:20 完整的那一輪；改為保留舊的那一輪，它帶自己的取樣時間，畫面照實顯示 13:20
+        if _auction_keeps_old(store, snap):
+            logger.info(f"盤中快照：收盤集合競價這一輪只有 {snap.get('coverage')} 涵蓋率，保留前一輪完整的快照（畫面標它自己的時間）")
+        else:
+            store.set_meta("intraday_snapshot", snap)
     # 個股一檔都沒拿到時不覆蓋上一份快照（畫面依快照時間標示，超過 10 分鐘標過期），
     # 但這一輪抓到的指數照存（Codex 12/08 第 5 輪：不可因個股全失敗連指數都丟掉）
     if save_live:
@@ -1954,7 +2024,12 @@ def _take_snapshot(save_live=True, save_bars=False):
             # 收盤後每 5 分鐘一輪：後一輪若被限流只拿到少數幾檔，不可把前一輪完整的定案資料整份蓋掉——
             # 同一天的舊資料先保留，再用這一輪有拿到的覆蓋（收盤後的價量是定案值，兩輪相同）
             try:
-                _old = store.get_meta("day_bars_mis", None) or {}
+                # 12/28（找錯，審查 5）：讀不到和「還沒有」要分開；讀取失敗時不寫，免得用這一輪的少數幾檔蓋掉較完整的一份
+                _stt, _old = store.read_meta("day_bars_mis")
+                if _stt == "error":
+                    logger.warning("day_bars_mis 讀取失敗，這一輪不存（下一輪再試）")
+                    return snap
+                _old = _old or {}
                 if _old.get("date") == today and isinstance(_old.get("bars"), dict):
                     # 已存的定案值只讓成交時間 13:30:00 以後（已反映收盤撮合）的列覆蓋；早於 13:30 的列只補缺的代號，
                     # 不可用收盤前快取蓋掉已存的收盤值（Codex 12/08 第 13 輪）
@@ -1972,6 +2047,22 @@ def _take_snapshot(save_live=True, save_bars=False):
 
 _MIS_LOW = {"streak": 0}
 SNAP_USER_MIN_COVERAGE = 0.5      # 股票今日涵蓋率（含已核對的備援）低於五成才算使用者真的缺資料
+
+
+def _auction_keeps_old(store, snap) -> bool:
+    """收盤集合競價（13:25～13:33 之間開始的輪次）拿到的比前一輪少一半以上時，要不要保留前一輪。
+    只保留今天、20 分鐘內、自己涵蓋率夠（SNAP_USER_MIN_COVERAGE 以上）的那一輪；其他時段照舊存最新一輪。"""
+    import realtime
+    if not realtime.in_auction_rounds():
+        return False
+    try:
+        old = store.get_meta("intraday_snapshot", None) or {}
+        at, a, b = float(old.get("at") or 0), old.get("coverage"), snap.get("coverage") or 0
+        return bool(a and a >= SNAP_USER_MIN_COVERAGE and b < a / 2 and 0 <= float(snap.get("at") or 0) - at <= 1200
+                    and datetime.fromtimestamp(at, realtime.TZ).date() == realtime.now_tpe().date())
+    except Exception as e:
+        logger.warning(f"_auction_keeps_old: {type(e).__name__}")
+        return False
 
 
 def _snapshot_users_ok(snap):
@@ -2147,24 +2238,31 @@ def _hot_holiday() -> bool:
     return _HOT_HOL["hol"]
 
 
-_HOT_ALERT = {"busy": False}
+_HOT_ALERT = {"busy": False, "again": False}
+_HOT_ALERT_LOCK = threading.Lock()
 
 
 def _hot_alerts_kick() -> bool:
     """背景檢查到價提醒（只用熱報價，不對外抓）。熱報價排程本身不同步讀資料庫（讀取卡住會錯過下一輪），
-    所以放背景執行緒，同時只跑一個；上一個還沒結束就略過這一輪。"""
-    if _HOT_ALERT["busy"]:
-        return False
-    _HOT_ALERT["busy"] = True
+    所以放背景執行緒，同時只跑一個；上一個還沒結束就記下來，結束後立刻再檢查一次（2026-12-27：原本直接略過這一輪）。"""
+    with _HOT_ALERT_LOCK:
+        if _HOT_ALERT["busy"]:
+            _HOT_ALERT["again"] = True
+            return False
+        _HOT_ALERT.update(busy=True, again=False)
 
     def _run():
-        try:
-            import members
-            members.check_member_alerts(network=False)
-        except Exception as e:
-            logger.warning(f"熱報價：到價提醒檢查失敗 {type(e).__name__}")
-        finally:
-            _HOT_ALERT["busy"] = False
+        while True:
+            try:
+                import members
+                members.check_member_alerts(network=False)
+            except Exception as e:
+                logger.warning(f"熱報價：到價提醒檢查失敗 {type(e).__name__}")
+            with _HOT_ALERT_LOCK:
+                if not _HOT_ALERT["again"]:
+                    _HOT_ALERT["busy"] = False
+                    return
+                _HOT_ALERT["again"] = False
     try:
         threading.Thread(target=_run, daemon=True, name="hot-alerts").start()
         return True
@@ -2176,13 +2274,15 @@ def _hot_alerts_kick() -> bool:
 
 def job_hot_quotes():
     """2026-12-09 站主核准：重點清單每 30 秒更新盤中即時報價（只供畫面顯示；見 realtime.hot_refresh）。
-    公開清單（今日成交值前 100 檔）與基本清單（進行中訊號、站主自選股）分開抓；會員的要求不影響抓什麼。"""
+    公開清單（今日成交值前 100 檔）、提醒清單（只供到價判斷）與基本清單（進行中訊號、站主自選股）分開抓；
+    會員在畫面上的要求不影響抓什麼。提醒清單每一輪抓完就檢查到價；13:30:40～13:36 只抓提醒清單，讓收盤價也能很快判斷。"""
+    import price_alerts
     import realtime
-    if not realtime.hot_window() or _hot_holiday():
+    if not (realtime.hot_window() or realtime.alert_close_window()) or _hot_holiday():
         return
     _hot_seed_pool()
     try:
-        r = realtime.hot_refresh(_hot_base_pairs)          # 傳函式：公開清單發布之後才讀基本清單
+        r = realtime.hot_refresh(_hot_base_pairs, price_alerts.choose, _hot_alerts_kick)   # 傳函式：公開清單發布之後才讀其他清單
     except Exception as e:
         logger.warning(f"熱報價更新失敗：{type(e).__name__}")
         _job_failed_repeat("job_hot_quotes", e, within=600)
@@ -2190,11 +2290,11 @@ def job_hot_quotes():
     if r.get("skipped"):
         return
     _HOT_LOG["n"] += 1
-    if _HOT_LOG["n"] % 2 == 0:              # 2026-12-24：約每分鐘用熱報價檢查一次到價提醒（不多打外部來源），降低延遲
-        _hot_alerts_kick()
     _HOT_LOG["zero"] = _HOT_LOG["zero"] + 1 if not ((r.get("pub_ok") or 0) + (r.get("base_ok") or 0)) else 0
     _msg = (f"公開清單 {r.get('pub_ok')}/{r.get('pool')} 檔、基本清單 {r.get('base_ok')}/{r.get('base')} 檔、"
-            f"鉅亨補 {r.get('cnyes')} 檔、耗時 {r.get('secs')}s"
+            f"提醒清單 {r.get('alert_ok', 0)}/{r.get('alert', 0)} 檔、鉅亨補 {r.get('cnyes')} 檔、耗時 {r.get('secs')}s"
+            + (f"、MIS 成交時間偏舊改用鉅亨 {r['newer']} 檔" if r.get("newer") else "")
+            + (f"、公開清單成交時間落後中位數 {r['lag50']}s／九成 {r['lag90']}s" if r.get("lag50") is not None else "")
             + ("、MIS 暫停中" if r.get("mis_paused") else "") + ("、基本清單這一輪時間不夠未抓" if r.get("base_skipped") else "") + (f"、鉅亨未用：{r.get('cnyes_skip')}" if r.get("cnyes_skip") else ""))
     if _HOT_LOG["zero"] == 2 or (_HOT_LOG["zero"] > 2 and _HOT_LOG["zero"] % 10 == 0):   # 連續 2 輪（約 1 分鐘）一檔都沒取到；之後每 10 輪再提一次
         logger.warning(f"熱報價：連續 {_HOT_LOG['zero']} 輪一檔都沒取到（{_msg}）")
@@ -2762,7 +2862,7 @@ def job_learning_backup_boot():
 
 
 # 處理站主私人自選股的排程：失敗通知只寫錯誤型別，不帶例外內容（可能夾帶股票代號或公告主旨；2026-12-03 自選股隱私）
-_PRIVATE_JOBS = {"job_news_watch", "job_revenue_watch", "job_member_events",
+_PRIVATE_JOBS = {"job_news_watch", "job_revenue_watch", "job_member_events", "job_member_close", "job_member_notify",
                  "member_price_alerts", "job_watch_ohlcv_warm_offhours"}      # 12/26：碰會員自選股的工作也不列例外內容
 
 
@@ -2770,7 +2870,7 @@ def _job_failed(name: str, e: Exception, ttl_sec: int = 1800, note: str = ""):
     """★ 2026-11-29 資料源備援總檢查 A5：各排程自己 try/except 吞掉例外時，全域監聽器 _on_job_error 收不到，
     站主就不會知道。這裡統一補告警（同工作＋同錯誤型別 30 分鐘一則）。"""
     try:
-        _detail = "（處理自選股的工作，不列例外內容）" if name in _PRIVATE_JOBS else str(e)[:200]
+        _detail = "（處理自選股的工作，不列例外內容）" if name in _PRIVATE_JOBS else redact.text(e)[:200]
         _alert_once(f"joberr:{name}:{type(e).__name__}",
                     f"排程工作「{name}」{note or '執行失敗'}\n{type(e).__name__}：{_detail}\n"
                     f"（{ttl_sec // 60} 分鐘內同類錯誤只通知一次；完整堆疊見 Render log）",
@@ -2812,6 +2912,63 @@ def job_econ_warm():
         _job_failed_repeat("job_econ_warm", e, within=7200)
 
 
+def job_macro_official(region: str = "", boot: bool = False):
+    """12/27 官方總經資料（利率、殖利率、通膨、失業率、匯率、景氣燈號）。每天早上抓美國、傍晚抓台灣；
+    開機後只補「從沒抓過或超過 26 小時」的來源。不碰 MIS、不用金鑰。單一來源失敗沿用上次的值，連續拿不到才通知站主。"""
+    if _mem_hold("官方總經資料"):
+        return
+    try:
+        import macro_official
+        r = macro_official.refresh(region or None, max_age_h=26 if boot else 0)
+        if r:
+            logger.info(f"官方總經資料：{r}")
+        p = macro_official.problems()
+        if p:
+            _alert_once("macro_official:" + "|".join(x.split("（")[0][:40] for x in p)[:150],
+                        "總經資料需要處理：\n" + "\n".join("・" + x for x in p), "warning", ttl_sec=3 * 86400)
+    except Exception as e:
+        logger.warning(f"job_macro_official: {type(e).__name__}: {e}")
+        _job_failed_repeat("job_macro_official", e, within=3 * 86400)
+
+
+def job_calendar():
+    """12/27 財經日曆：每 5 分鐘看一次哪個來源該抓（各來源自己的時刻表在 calendar_sources.py），一次最多抓 4 個，沒有該抓的就不連外。
+    重啟後自動補抓過期的；失敗沿用上一批並逐次拉長重試間隔。不碰 MIS。連續拿不到或筆數異常才通知站主。"""
+    if _mem_hold("財經日曆"):
+        return
+    try:
+        import calendar_store
+        r = calendar_store.tick()
+        if r:
+            logger.info(f"財經日曆：{r}")
+            p = calendar_store.problems()
+            if p:
+                _alert_once("calendar_store:" + "|".join(x.split("（")[0][:40] for x in p)[:150],
+                            "財經日曆的資料需要處理：\n" + "\n".join("・" + x for x in p), "warning", ttl_sec=3 * 86400)
+    except Exception as e:
+        logger.warning(f"job_calendar: {type(e).__name__}: {e}")
+        _job_failed_repeat("job_calendar", e, within=7200)
+
+
+def job_etf_official(only: str = "", boot: bool = False):
+    """12/27 ETF 官方淨值、費用、配息（投信投顧公會與集保結算所開放資料）。早上只抓淨值，晚上全部都抓；開機後只補超過 26 小時的。
+    每天都跑（公會週末也會更新檔案），休市日內容沒變就只是核對一次。不碰 MIS、不用金鑰；失敗沿用上次的值，連續拿不到才通知站主。"""
+    if _mem_hold("ETF 官方資料"):
+        return
+    try:
+        import etf_official
+        r = etf_official.refresh(["nav", "fnav"] if only == "nav" else [only] if only else None, max_age_h=26 if boot else 0)
+        if r:
+            logger.info(f"ETF 官方資料：{r}")
+        p = etf_official.problems()
+        if p:
+            _alert_once("etf_official:" + "|".join(x.split("（")[0][:40] for x in p)[:150],
+                        "ETF 官方資料需要處理：\n" + "\n".join("・" + x for x in p), "warning", ttl_sec=3 * 86400)
+    except Exception as e:
+        logger.warning(f"job_etf_official: {type(e).__name__}: {e}")
+        _job_failed_repeat("job_etf_official", e, within=3 * 86400)
+
+
 def job_market_overview_warm():
     """★ 2026-11-06（載入加速）：背景預熱大盤總覽快取。
     fetch_market_overview() 快取僅 300 秒，冷掉時 /api/state（每頁每 30 秒輪詢）會同步打 4 個外部
@@ -2837,6 +2994,95 @@ def job_llm_usage_flush():
     except Exception as e:
         logger.warning(f"AI 用量補寫失敗（下次再試）：{e}")
         _job_failed_repeat("job_llm_usage_flush", e, within=1800)
+
+
+def job_op_confirm_sweep():
+    """重大操作本人確認：補寄失敗的信、接著做沒做完的證據包、清掉到期的來源資料。"""
+    try:
+        import op_confirm
+        op_confirm.sweep()
+    except Exception as e:
+        logger.warning(f"重大操作確認補寄失敗（下次再試）：{type(e).__name__}")
+        _job_failed_repeat("job_op_confirm_sweep", e, within=1800)
+
+
+def job_security_check(why: str = "daily"):
+    """12/27：每日資安自我檢查（只讀）。有項目不通過才通知站主本人；同一項目一天最多一次。"""
+    try:
+        import security_selftest as st
+        from state_store import store
+        res = st.run(why)
+        day = datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d")
+        new = [i for i in res["items"] if i["s"] == "fail" and store.claim_notice(f"alert:sec_check:{i['k']}:{day}", 86400)]
+        if new and not _notify_owner(st.message(new, res["fresh"]), "error", private=True):
+            for i in new:                       # 沒有任何管道收下：放掉登記，下次檢查再通知
+                store.release_notice(f"alert:sec_check:{i['k']}:{day}")
+        logger.info(f"資安自我檢查（{why}）：{sum(i['s'] == 'ok' for i in res['items'])}／{len(res['items'])} 項通過")
+        return res
+    except Exception as e:
+        logger.warning(f"job_security_check: {type(e).__name__}")
+        _job_failed("job_security_check", e, ttl_sec=86400)
+
+
+def job_security_learn():
+    """12/27：每 10 分鐘把資安觀察的計數寫進資料庫；一天重算一次每個時段的平常值。只統計，不擋任何人。"""
+    try:
+        import security_events as ev
+        if not ev.enabled():
+            return
+        ev.flush()
+        from state_store import store
+        if store.claim_notice(f"sec_learn:{datetime.now(TZ_TAIPEI):%Y-%m-%d}", 86400):
+            ev.learn()
+    except Exception as e:
+        logger.warning(f"job_security_learn: {type(e).__name__}")
+        _job_failed_repeat("job_security_learn", e, within=3600)
+
+
+def job_security_weekly():
+    """12/27：週日整理一頁資安週報，存進面板並用 Telegram 給站主本人。"""
+    try:
+        import security_weekly as wk
+        from state_store import store
+        w = wk.run()
+        key = f"alert:sec_weekly:{w['week']}"
+        if store.claim_notice(key, 90 * 86400) and not _notify_owner(wk.message(w), "warning" if w["todo"] else "info", private=True):
+            store.release_notice(key)            # 沒送成功：當天稍後的排程會補送同一份
+    except Exception as e:
+        logger.warning(f"job_security_weekly: {type(e).__name__}")
+        _job_failed("job_security_weekly", e, ttl_sec=86400)
+
+
+def job_vuln_watch():
+    """12/27：每天把正式環境裝的套件拿去比對公開弱點資料。急件、逾期、連續 3 天查不到才通知站主，其餘放週報。"""
+    try:
+        import vuln_watch as vw
+        res = vw.run()
+        logger.info(f"弱點比對：{'完成，' + str(res['n']) + ' 個項目' if res['ok'] else '今天沒查到'}")
+        from state_store import store
+        # 急件與查不到：同一件只通知一次；逾期：每 7 天再提醒一次
+        new = [(k, t) for k, t in vw.alerts() if store.claim_notice("alert:" + k, 7 * 86400 if k.startswith("vuln_late:") else 90 * 86400)]
+        if new:
+            more = f"\n• 另外還有 {len(new) - 8} 個，見面板" if len(new) > 8 else ""
+            if not _notify_owner("🧩 套件弱點\n" + "\n".join("• " + t for _, t in new[:8]) + more
+                                 + "\n更新要開 PR、測試全過、你同意才上線；系統不會自己改版本。明細在「系統工具 → 資安」。", "warning", private=True):
+                for k, _ in new:
+                    store.release_notice("alert:" + k)
+    except Exception as e:
+        logger.warning(f"job_vuln_watch: {type(e).__name__}")
+        _job_failed("job_vuln_watch", e, ttl_sec=86400)
+
+
+def job_security_boot():
+    """上線後 10 分鐘檢查一次：這一版有沒有把防護弄壞；裝的套件和上次不同就重新比對弱點。"""
+    job_security_check("boot")
+    try:
+        import vuln_watch
+        if vuln_watch.changed():
+            job_vuln_watch()
+    except Exception as e:
+        logger.warning(f"job_security_boot: {type(e).__name__}")
+        _job_failed("job_security_boot", e, ttl_sec=86400)
 
 
 def job_world_warm():
@@ -2952,6 +3198,30 @@ def job_refresh_universe_if_stale():
     except Exception as e:
         logger.error(f"job_refresh_universe_if_stale: {e}")
         _job_failed("job_refresh_universe_if_stale", e)
+    _keep_sector_index()
+
+
+def _keep_sector_index():
+    """12/28：類股指數跟著收盤後的清單更新一起存，不依賴有人打開頁面；當天已存就不連線。"""
+    try:
+        import sector_index
+        from stock_universe import _expected_latest_date
+        sector_index.ensure(_expected_latest_date())
+    except Exception as e:
+        logger.warning(f"類股指數存檔：{type(e).__name__}")
+
+
+def job_official_bars_backfill():
+    """會員看的官方日線：每晚小量補過去的交易日，每次最多一個請求（official_bars.py）。"""
+    try:
+        from scanner import scanner
+        if _mem_hold("官方日線回補") or scanner.is_scanning:
+            return
+        import official_bars
+        official_bars.backfill_step()
+    except Exception as e:
+        logger.warning(f"job_official_bars_backfill: {type(e).__name__}: {e}")
+        _job_failed_repeat("job_official_bars_backfill", e, within=3600)
 
 
 def job_typhoon_watch():
@@ -2979,6 +3249,16 @@ def job_freshness_poll():
     except Exception as e:
         logger.warning(f"job_freshness_poll: {e}")
         _job_failed_repeat("job_freshness_poll", e, within=4800)
+
+
+def job_freshness_quick():
+    """公布時間附近每 2 分鐘試抓一次（法人、外資金額、期交所）；平常什麼都不做，見 freshness.job_quick。"""
+    try:
+        import freshness
+        freshness.job_quick()
+    except Exception as e:
+        logger.warning(f"job_freshness_quick: {e}")
+        _job_failed_repeat("job_freshness_quick", e, within=4800)
 
 
 _overdue_prev = set()
@@ -3012,6 +3292,18 @@ def job_privacy_purge():
         members.purge_expired(force=True)
     except Exception as e:
         logger.warning(f"privacy purge: {type(e).__name__}")
+        _job_failed("job_privacy_purge", e)
+    try:                                         # 12/27：資安觀察紀錄（來源代號 30 天、事件 180 天、每小時統計 90 天）
+        import security_events
+        security_events.purge()
+    except Exception as e:
+        logger.warning(f"privacy purge security_events: {type(e).__name__}")
+        _job_failed("job_privacy_purge", e)
+    try:                                         # 12/28：通知去重紀錄 120 天、營收與財報取得日 420 天
+        import my_notify
+        my_notify.prune()
+    except Exception as e:
+        logger.warning(f"privacy purge my_notify: {type(e).__name__}")
         _job_failed("job_privacy_purge", e)
 
 
@@ -3135,34 +3427,44 @@ def job_twse_alt_probe():
 
 
 def job_member_events(last: bool = False):
-    """交易日開盤前：把會員自選股「下一個交易日除權息、今天起的法說會」彙整成一則站內通知。
-    第一次讀不到官方預告表就先不發，等第二次（last）再試；到時仍讀不到的市場不列，並通知站主。"""
+    """交易日開盤前：每位會員最多一則「早上彙整」，只列自己的自選股、持股與提醒；沒有事就不發。只讀已存的官方資料。
+    除權息或法說會讀不到就先不發，等第二次（last）再試；到時仍讀不到的會寫明沒有列入（來源本身的告警由財經日曆負責）。"""
     if _tw_market_closed_today():
         return
     try:
-        import calendar_events
-        import material_news
-        import members
-        from freshness import is_trading_day
-        now = datetime.now(TZ_TAIPEI)
-        nxt = now + timedelta(days=1)
-        while not is_trading_day(nxt):
-            nxt += timedelta(days=1)
-            if (nxt - now).days > 20:
-                raise RuntimeError("找不到下一個交易日")
-        ex = calendar_events.get_ex_dividend(days=60)
-        miss = ex.get("unavailable_markets") or []
-        if miss and not last:
-            logger.info("job_member_events: 除權息預告表暫時讀不到，稍後再試")
-            return
-        n = members.send_event_notes(now.strftime("%Y-%m-%d"), nxt.strftime("%Y-%m-%d"),
-                                     ex.get("items") or [], material_news.conferences_cached().get("items") or [])
-        logger.info(f"job_member_events: 發出 {n} 則自選股事件通知")
-        if miss:
-            raise RuntimeError(f"{'、'.join(miss)}除權息預告表讀不到")
+        import my_notify
+        n = my_notify.send_morning(last)
+        logger.info("job_member_events: 官方資料暫時讀不到，稍後再試" if n is None else f"job_member_events: {n} 位會員有早上彙整")
     except Exception as e:
         logger.warning(f"job_member_events: {type(e).__name__}")
         _job_failed("job_member_events", e)
+
+
+def job_member_close(last: bool = False):
+    """交易日傍晚：每位會員最多一則「收盤後彙整」（達到自己開啟的條件的股票，加上今天還沒通知過的公告）；沒有事就不發。
+    官方收盤還沒齊就等下一次；最後一次仍沒有時只列公告，並通知站主。"""
+    if _tw_market_closed_today():
+        return
+    try:
+        import my_notify
+        n = my_notify.send_close(last)
+        logger.info("job_member_close: 今天的官方收盤還沒齊，稍後再試" if n is None else f"job_member_close: {n} 位會員有收盤後彙整")
+    except Exception as e:
+        logger.warning(f"job_member_close: {type(e).__name__}")
+        _job_failed("job_member_close", e)
+
+
+def job_member_notify():
+    """約每 10 分鐘：重要公告發給有這檔的會員，並送出安靜時段累積的手機通知。
+    只讀已存的資料，不碰 MIS。偶爾失敗下一輪會補，連續失敗才通知站主。"""
+    try:
+        import my_notify
+        r = my_notify.tick()
+        if r["members"] or any(r["new"].values()):
+            logger.info(f"job_member_notify: 新公布 {r['new']}，{r['members']} 位會員有新通知")
+    except Exception as e:
+        logger.warning(f"job_member_notify: {type(e).__name__}")
+        _job_failed_repeat("job_member_notify", e, within=3600)
 
 
 def job_collect_inst():
@@ -3211,6 +3513,8 @@ def job_refresh_universe():
     except Exception as e:
         logger.error(f"job_refresh_universe: {e}")
         _job_failed("job_refresh_universe", e)
+    _keep_sector_index()
+
 
 def _last_scan_tpe_date() -> str:
     """最近一次「完成」的盤後掃描日（台北時間 YYYY-MM-DD）。last_scan_at 存 UTC ISO，
@@ -3721,6 +4025,7 @@ def _alert_owner_bounded(key: str, message: str, level: str = "warning", ttl_sec
     import html as _h
     import telegram_bot
     from state_store import store
+    message = redact.text(message)
     if _bounded(lambda: store.claim_notice("alert:" + key, ttl_sec), None, what="告警去重") is False:
         logger.info(f"_alert_owner_bounded: {key} 於 {ttl_sec}s 內已通知過，略過重複")
         return False
@@ -3770,7 +4075,7 @@ def _on_job_error(event):
             return
         etype = type(exc).__name__
         msg = (f"排程工作「{jid}」執行失敗\n"
-               f"{etype}：{str(exc)[:200]}\n"
+               f"{etype}：{redact.text(exc)[:200]}\n"
                f"（30 分鐘內同類錯誤只通知一次；完整堆疊見 Render log）")
         _alert_once(f"joberr:{jid}:{etype}", msg, "error", ttl_sec=1800)
     except Exception as e:
@@ -3781,7 +4086,7 @@ def _on_job_error(event):
 _MISSED_QUIET = {"hot_quotes", "intraday_check", "market_overview_warm", "world_warm", "warm_instrument", "econ_warm", "positions_warm", "watch_ohlcv_warm",
                  # 高頻、下一輪就會再跑，且另有資料落後／MIS 不足告警把關的工作：漏一輪不通知（避免主機忙時洗版）
                  "scheduler_tick", "intraday_snapshot", "final_bars", "freshness_poll", "freshness_poll_offhours",
-                 "typhoon_watch", "news_watch", "revenue_watch",
+                 "typhoon_watch", "news_watch", "revenue_watch", "official_bars_backfill",
                  "report_delivery_retry"}       # 每 10 分鐘，漏一輪下一輪就補；過期另有站主事件
 
 
@@ -3944,3 +4249,5 @@ def _scheduler_tick():
     except Exception as e:
         logger.warning(f"_scheduler_tick: {e}")
         _job_failed_repeat("scheduler_tick", e, within=600)
+    import mem_watch
+    mem_watch.tick()          # 12/27：每分鐘看一次記憶體占比（80% 以上才處置，自己不丟例外）

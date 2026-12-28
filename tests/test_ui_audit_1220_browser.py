@@ -101,18 +101,19 @@ const { chromium } = require('playwright');
       return { sw: w.scrollWidth, cw: w.clientWidth, right: c.right, vw: innerWidth }; });
     out['calc' + vw] = res; await ctx.close();
   }
-  // ---------- 12/26 S15：市場脈動五個來源各自顯示，期交所不回應時其他卡片照常出現 ----------
+  // ---------- 12/26 S15：市場脈動各來源各自顯示，一個來源不回應時其他格照常出現（12/27：改成三格，慢的來源換成三大法人歷史；12/28：後端沒有 /api/market/daily 時退回原本幾支，各區塊仍各自先出現） ----------
   {
     const ctx3 = await b.newContext({ viewport: { width: 1280, height: 900 } }); const q = await ctx3.newPage(); let free;
     const hold = new Promise(r => { free = r; });
     const J = { '/api/me': { login_enabled: false, user: null }, '/api/market/breadth': { tse: { covered: 1000, advancers: 600, decliners: 300, unchanged: 100, quote_date: '2026-12-18' }, otc: {} },
       '/api/market': { index: {}, foreign: { date: '20261218', amounts: { foreign: 1e10, trust: 1e9, dealer: -1e9, total: 1e10 } }, margin: {}, regime: {}, sentiment_score: 55, sentiment_zh: '中性' } };
     await q.route('**/api/**', async r => { const u = new URL(r.request().url()).pathname;
-      if (u === '/api/taifex') { await hold; return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ date: '2026-12-18', foreign_equiv_net_oi: -12345, items: {}, pcr: {} }) }).catch(() => {}); }
+      if (u === '/api/market/daily') return r.fulfill({ status: 404, contentType: 'application/json', body: '{"ok":false}' });
+      if (u === '/api/market/inst-flow') { await hold; return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ days: [{ date: '2026-12-18', foreign: 5 }, { date: '2026-12-17', foreign: -3 }] }) }).catch(() => {}); }
       return r.fulfill({ contentType: 'application/json', body: JSON.stringify(J[u] || {}) }).catch(() => {}); });
-    await q.goto(base + '/', { waitUntil: 'domcontentloaded' }); await q.waitForFunction(() => typeof v9Pulse === 'function' && document.getElementById('v9p-b'));
-    const txt = () => q.evaluate(() => document.getElementById('v9p-b').textContent);
-    await q.evaluate(() => { _x6.c = {}; _x6.t = {}; document.getElementById('v9p-b').innerHTML = ''; v9Pulse(); }); await q.waitForTimeout(1200);
+    await q.goto(base + '/', { waitUntil: 'domcontentloaded' }); await q.waitForFunction(() => typeof ovdLoad === 'function' && document.getElementById('v9p-b'));
+    const txt = () => q.evaluate(() => document.getElementById('ovk-day').textContent + '｜' + document.getElementById('v9p-b').textContent);
+    await q.waitForTimeout(1500);
     out.pulse = { early: await txt() }; free(); await q.waitForTimeout(800); out.pulse.done = await txt(); await ctx3.close();
   }
   // ---------- U03：回測頁（站主工具；測試直接打開頁面，API 全部攔截） ----------
@@ -229,8 +230,8 @@ def test_u02_scan_card_states(ui):
 
 def test_s15_pulse_cards_do_not_wait_for_slow_source(ui):
     e, d = ui["pulse"]["early"], ui["pulse"]["done"]
-    assert "漲 600" in e and "100.0" in e and "55" in e and "外資台指淨未平倉…" in e, e      # 期交所還沒回應，其他已顯示
-    assert "12,345 口" in d and "…" not in d, d
+    assert "600 漲" in e and "300 跌" in e and "三大法人買賣超讀取中" in e, e      # 三大法人歷史還沒回應，漲跌家數已顯示
+    assert "近 2 日買賣超（張）" in d and "+5張" in d and "三大法人買賣超讀取中" not in d, d
 
 
 def test_s19_hidden_counts_are_not_called_unavailable(ui):
@@ -251,3 +252,8 @@ def test_u03_backtest_keyboard_and_single_job(ui):
     assert o["enter"] == {"n": 1, "codes": ["2317"]}
     assert o["multi"]["n"] == 1 and o["multi"]["maxActive"] == 1, o["multi"]          # 連點只發一個工作
     assert all(r <= 390 for r in o["fit"]["390"]) and all(r <= 640 for r in o["fit"]["640"]), o["fit"]
+
+
+# 2026-12-28 財經日曆的瀏覽器測試寫在 calendar_timeline_1228.py；從這裡帶進來跑，CI 的瀏覽器工作清單不用改
+pytest.register_assert_rewrite("tests.calendar_timeline_1228")
+from tests.calendar_timeline_1228 import *  # noqa: E402,F401,F403

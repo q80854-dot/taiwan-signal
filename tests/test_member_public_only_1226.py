@@ -58,7 +58,9 @@ def test_strip_market_removes_only_research_quotes_and_keeps_official():
     assert set(out["index"]) == {"twii", "tpex", "market_status"}
     assert out["index"]["twii"]["price"] == 21000.5 and out["index"]["tpex"]["price"] == 250.1
     assert out["research_only"] == list(research_access.INDEX_KEYS) and out["research_only_note"] == research_access.NOTE
-    assert out["foreign"] == MARKET["foreign"] and out["sentiment_score"] == 61
+    assert out["foreign"] == MARKET["foreign"]
+    # 12/28：單日情緒分數的組成含美國 VIX，分數、文字與缺項清單都不給會員，只留「不顯示」的註記
+    assert not {"sentiment_score", "sentiment_zh", "sentiment_missing"} & set(out) and out["sentiment_hidden"] is True
     assert src == MARKET                              # 內部物件不動（掃描與風控共用同一份）
 
 
@@ -71,7 +73,7 @@ def test_member_market_has_no_research_quotes(mk_client, monkeypatch):
     assert "vix_unavailable" not in j["index"]
     assert j["index"]["twii"]["price"] == 21000.5
     assert j["research_only"] == list(research_access.INDEX_KEYS)
-    assert "VIX" not in j["sentiment_missing"]        # 有值只是不給會員看 → 不能寫成「缺 VIX」
+    assert not {"sentiment_score", "sentiment_zh", "sentiment_missing"} & set(j) and j["sentiment_hidden"] is True   # 12/28：分數含 VIX，整組不給會員
     body = mk_client(False).get("/api/market").get_data(as_text=True)
     for raw in ("18.4", "6100", "20100", "2900", "91000", "103.2"):
         assert raw not in body, raw
@@ -85,8 +87,8 @@ def test_owner_market_keeps_research_quotes(mk_client, monkeypatch):
     assert "research_only" not in j
 
 
-def test_member_missing_list_still_reports_a_real_gap(monkeypatch):
-    """VIX 真的抓不到時，缺值清單照實列（不透露數值）；有抓到只是不給看時不列。"""
+def test_real_gap_is_reported_to_owner_only(monkeypatch):
+    """12/28 起單日分數整組不給會員：VIX 真的抓不到時也一樣，不透露數值也不列缺項；站主仍看得到缺了哪一項。"""
     import app as app_module
     monkeypatch.setattr(members, "viewer_is_owner", lambda: False)
     monkeypatch.setattr(app_module, "_viewer_is_owner", lambda: False, raising=False)
@@ -98,7 +100,11 @@ def test_member_missing_list_still_reports_a_real_gap(monkeypatch):
             out = app_module._market_for_display(m)
         finally:
             intraday_access._LIVE.reset(tok)
-    assert "VIX" in out["sentiment_missing"] and "vix" not in out["index"]
+    assert "sentiment_missing" not in out and out["sentiment_hidden"] is True and "vix" not in out["index"]
+    monkeypatch.setattr(members, "viewer_is_owner", lambda: True)
+    monkeypatch.setattr(app_module, "_viewer_is_owner", lambda: True, raising=False)
+    with app_module.app.test_request_context("/api/market"):
+        assert "VIX" in app_module._market_for_display(copy.deepcopy(m))["sentiment_missing"]
 
 
 def test_member_never_gets_raw_object_when_display_cleanup_fails(monkeypatch):
@@ -158,15 +164,16 @@ def test_cache_keys_are_split_by_role():
 
 def test_frontend_shows_note_instead_of_gaps():
     core = dashboard_part("30-core.js")
-    assert "function roOnly(j)" in core and "function roHas(mo,k)" in core and "function roNoteHTML(" in core
+    assert "function roOnly(j)" in core and "function roHas(mo,k)" in core
     ov = dashboard_part("41-overview.js")
-    assert "const _ro=roOnly(W)" in ov and "sets=_ro?{all:[tw,tp,fo]}" in ov and "_tabs.hidden=_ro" in ov
+    assert "/api/world" not in ov and "_worldD" not in ov       # 12/27：總覽不再放國際行情，只在市場總覽（下面檢查）
     mk = dashboard_part("34-radar-market.js")
+    assert "if(ro||!live(k))return x6Mini(" in mk and "x=m&&!roOnly(w)?m6IxRow(w,k):null" in mk   # 指數小卡、主圖：會員不出現國際指數
     assert "j.restricted||j.research_only===true" in mk          # 「僅供站主」不算讀取失敗，不進失敗提示
-    assert "roOnly(W)?[]:[['費城半導體'" in mk and "roOnly(W)?v5Card('o-c12','國際市場','',roNoteHTML(" in mk
-    assert "roHas(mo,'vix')?[]:[[" in mk and "波動一項的資料僅供站主研究，不計入" in mk
+    assert "roOnly(W)?[]:[['費城半導體'" in mk and "own=!roOnly(w)" in mk and "!own?''" in mk and "mem?no:x6Get('/api/world'" in mk   # 12/28：會員這一頁沒有國際段落，也不發那個請求
+    assert "roHas(mo,'vix')?[]:[[" in mk and "波動一項沒有可公開的官方資料，不計入" in mk
     th = dashboard_part("42-today-history.js")
-    assert "if(roOnly(d)){el.innerHTML=roNoteHTML('國際行情');return;}" in th and "roHas(mo,'vix')?''" in th
+    assert "/api/world" not in th and "vix" not in th.lower()             # 12/28：總覽隱藏區塊已移除，不再抓也不再寫國際行情
 
 
 def test_registry_reflects_first_batch():

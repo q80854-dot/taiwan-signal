@@ -13,6 +13,7 @@
 - revoke_admin：登出所有後台登入（含自己）
 - trust_login：最近一次站主「可疑」登入是自己 → 加入常用裝置（login_watch）
 - forget_devices：清除站主常用裝置紀錄，重新建立基準
+- confirm_test：寄一封測試確認信（op_confirm），按「不是我」只走演練、不凍結
 - mail_mode：登入通知寄信時機（站主／會員各自：新環境與可疑才寄、每次登入都寄、不寄）
 
 這裡只顯示數字與狀態，不列出弱點、攻擊路徑或任何 IP。
@@ -37,15 +38,16 @@ ACTIONS = {
     "forget_devices": "重設站主常用裝置",
     "mail_mode": "變更登入通知寄信時機",
     "usage_release": "解除帳號的當日查詢上限",
+    "confirm_test": "寄測試確認信",
 }
 # 放寬防護或改掉警示的處置要兩步驟驗證；收緊防護（strict_on、revoke_admin）只要後台密碼（12/27 站主決定 C1）
-TWO_STEP = frozenset(ACTIONS) - {"strict_on", "revoke_admin"}
+TWO_STEP = frozenset(ACTIONS) - {"strict_on", "revoke_admin", "confirm_test"}
 _restored = {"done": False}
 
 
 def _store():
     import state_store
-    return state_store.store
+    return state_store.SecureStore(state_store.store)      # 12/27：安全寫入一定真的試一次（must_try）
 
 
 def restore() -> None:
@@ -135,7 +137,13 @@ def act(action: str, hours: Optional[float] = None, who: Optional[str] = None, m
             raise ValueError("沒有指定帳號")
         ok = usage_watch.release(target)
         msg = "已解除這個帳號今天的查詢上限（今天不再自動限制，明天重新計算）" if ok else "找不到這個帳號今天的用量紀錄（可能已換日或重新部署）"
+    elif action == "confirm_test":
+        import op_confirm
+        ok = bool(op_confirm.confirmed_test())
+        msg = "測試確認信寄送中，1 分鐘內看信箱與 Telegram" if ok else "測試信沒有寄出（紀錄寫不進去），請稍後再試"
     _log(action, ok, msg)
+    if action in TWO_STEP or action == "confirm_test":      # 這幾個由 op_confirm 通知（附「不是我」連結），不重複發
+        return {"ok": ok, "msg": msg}
     _notify(f"🛡 資安風控：{ACTIONS[action]}（{msg}）。不是你本人操作的話，請立刻登出所有後台登入並更換後台密碼。")
     return {"ok": ok, "msg": msg}
 
@@ -168,6 +176,52 @@ def _controls() -> List[Dict]:
     except Exception as e:
         logger.warning(f"security_center stepup: {type(e).__name__}")
         out.append({"key": "stepup", "name": "重大操作兩步驟驗證", "status": "unverified", "how": "讀不到設定"})
+    return out
+
+
+def _learn(now: float, issues: List[Dict]) -> Dict:
+    """12/27 自我檢查與學習：檢查結果、套件弱點、可疑來源、平常值、週報。任一塊讀不到就是 None，面板顯示「讀不到」。"""
+    out: Dict = {"check": None, "vuln": None, "watch": None, "weekly": None}
+    try:
+        import security_selftest
+        r = security_selftest.last(now)
+        out["check"] = {"at": None, "items": [], "stale": False} if r is None else \
+            {"at": r["at"], "items": r["items"], "stale": now - float(r["at"]) > 2 * 86400}
+        for i in out["check"]["items"]:
+            if i["s"] == "fail":
+                issues.append({"lv": "alert", "text": f"自我檢查沒通過：{i['name']}（{i['d']}）"})
+        if out["check"]["stale"]:
+            issues.append({"lv": "warn", "text": "自我檢查超過 2 天沒有跑"})
+    except Exception as e:
+        logger.warning(f"security_center selftest: {type(e).__name__}")
+    try:
+        import vuln_watch
+        v = vuln_watch.summary(now)
+        keep = ("id", "pkg", "ver", "sev_zh", "scope_zh", "kev", "imported", "fixed_in", "due", "late")
+        out["vuln"] = {k: v[k] for k in ("ok", "ok_at", "n", "skip", "part")}
+        out["vuln"].update(total=len(v["items"]), items=[{k: x[k] for k in keep} for x in v["items"][:40]])
+        urgent = [x for x in v["items"] if not x["late"] and vuln_watch.due_days(x) <= 7]       # 逾期的由「必要控制」那一列提醒
+        if urgent:
+            issues.append({"lv": "warn", "text": f"{len(urgent)} 個套件弱點要在期限內更新"})
+        if v["miss"] >= 3:
+            issues.append({"lv": "warn", "text": f"套件弱點比對連續 {v['miss']} 次沒查到"})
+        elif v["ok"] and v["part"]:
+            issues.append({"lv": "warn", "text": "套件弱點只比對了一部分，這些讀不到：" + "、".join(v["part"])})
+    except Exception as e:
+        logger.warning(f"security_center vuln: {type(e).__name__}")
+    try:
+        import security_events
+        w = out["watch"] = security_events.panel(now)
+        for r in (w.get("usual") or {}).get("rows", []):
+            if r["over"]:
+                issues.append({"lv": "warn", "text": f"上一個小時{r['name']}有 {r['now']} 次，比平常多很多（平常約 {round(r['usual'])} 次）"})
+    except Exception as e:
+        logger.warning(f"security_center watch: {type(e).__name__}")
+    try:
+        import security_weekly
+        out["weekly"] = security_weekly.recent()
+    except Exception as e:
+        logger.warning(f"security_center weekly: {type(e).__name__}")
     return out
 
 
@@ -219,7 +273,7 @@ def snapshot() -> Dict:
         issues.append({"lv": "warn", "text": f"{gs['banned_now']} 個來源因大量被拒（疑似掃描）暫時封鎖中"})
     for c in ctrls:
         if c["status"] == "off" and c["key"] not in ("trading",):
-            issues.append({"lv": "warn", "text": f"未啟用：{c['name']}"})
+            issues.append({"lv": "warn", "text": f"{c.get('zh') or '未啟用'}：{c['name']}"})
     logins = None
     try:
         import login_watch
@@ -262,9 +316,16 @@ def snapshot() -> Dict:
             issues.append({"lv": "alert", "text": "OWNER_SUBS 格式不正確：目前沒有任何帳號會被認成站主（要填純數字的 Google 帳號編號）"})
     except Exception as e:
         logger.warning(f"security_center owner_bind: {e}")
+    learn = _learn(now, issues)
     lv = "alert" if any(i["lv"] == "alert" for i in issues) else "warn" if issues else "ok"
+    confirm = None
+    try:
+        import op_confirm
+        confirm = op_confirm.panel()
+    except Exception as e:
+        logger.warning(f"security_center op_confirm: {type(e).__name__}")
     return {
-        "at": now, "level": lv, "issues": issues,
+        "at": now, "level": lv, "issues": issues, "confirm": confirm, "learn": learn,
         "controls": ctrls,
         "admin": fs, "member_fail_24h": mfail, "member_fail_warn": warn_n,
         "guard": {"limits": lim, "strict_until": protect.STRICT.get("until") if lim["strict"] else None,

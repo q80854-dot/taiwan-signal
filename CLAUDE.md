@@ -52,8 +52,18 @@ python scripts/build_dashboard.py           # --check 只檢查是否一致
 （例如 `35a-`、`35b-`，排在同號原檔之後）；測試要讀某段時用 `tests/_appsrc.py` 的 `dashboard_part()`（連同字母段一起讀）。分段檔一律 UTF-8（不帶 BOM）、LF 換行。
 `.html` 分段也照這個規則切（12/20：`11a`～`11c`、`13a`、`15a`～`15b`、`17a`、`20a`～`20e`），切點落在樣式規則之間或頁面區塊之間；
 樣式段可能接續上一段的 `<style>`。12/20 另新增：`15c`（基本面雷達專屬樣式，選擇器一律 `#page-radar` 開頭）、
-`16a`（全站質感層，只覆蓋不改舊層；`</head>` 在 16a 結尾）、`34a-radar.js`（雷達名單、摘要面板）。站主更新紀錄在 `20b`～`20d`（新的一條寫在 `20b` 最上面），
+`16a`（全站質感層，只覆蓋不改舊層）、`34a-radar.js`（雷達名單、摘要面板）。站主更新紀錄在 `20b`～`20d`（新的一條寫在 `20b` 最上面），
 `<!--owner-only:start` 在 `20b`、`end` 在 `20d`，中間這幾段整段都只送給站主。
+- 12/28 新介面新增的分段（站主同意補進這裡）：`16b-style-frame`（全站變數、頂列、手機底部列、「更多」面板、搜尋視窗，class 用 `nv-`）、
+  `16c-style-overview`（總覽，`ovk-`）、`16d-style-stock`（個股頁）、`16e-style-market`（市場各頁與自選股，`mp-`、`wt-`）、`16f-style-feed`（與我相關，`mf-`）、
+  `16g-style-rest`（其餘會員頁，頁面 div 加 `rs`，文字頁再加 `rs-tx`）、`16h-style-owner`（站主頁，頁面 div 加 `rs ow`，整段只送給站主）、
+  `16i-style-stage`（滿版黑段：每頁一張主圖，區塊加 `sg`；色彩變數在這段內換成深色值，圖表一律讀變數）。
+  `</head>` 全站只能有一個，放在最後一個樣式段（目前 16i）的最後一行、站主標記之外；之後再加樣式段要把它移到新的最後一段。
+- `38a-frame.js`：導覽對應、面板、快捷鍵。新增頁面要登記 `NV_GRP`／`NV_MAIN`，並在 `17-body-pages.html` 的「更多」面板放入口；站主頁加 `own-only`、登記 `_OWN_PAGES`（31），並用站主標記包住。
+- `41b-overview-daily.js` 讀 `/api/market/daily`，舊版後端退回原本幾支。選取狀態：主選單用底線，分頁用淡色底（`--pill`），金色只給「目前位置」；中文字型用裝置內建，不下載。
+- 頁面標題旁的一句話用 `pgSay(id, html)`（外部文字先過 `v5E`）；站主頁共用 `dgTodo()`（需要處理的事）、`owT()`（手機表格一筆一塊）、`.ow-d`（收合）。最上層的函式與常數不可重名。
+- 會員版不含站主標記內的內容：兩種身分都會用到的函式要放在標記外面，否則會員頁會缺函式。
+- 新的瀏覽器測試檔名不以 `test_` 開頭，由 `tests/test_ux_devices_1220_browser.py` 匯入；`__all__` 放在檔尾。
 - 合併衝突：只解分段檔的衝突，`dashboard.html` 不要手動解，解完分段後重新產生。
 - 拆檔前開的分支（只改了 `dashboard.html`）：把它的 diff 移植到對應的分段檔再重新產生，不可直接覆蓋產物。
 - 審查意見或舊紀錄寫的 `dashboard.html:行號`，要先對應到分段檔再改；測試失敗時要改的是分段檔。
@@ -73,6 +83,9 @@ python scripts/build_dashboard.py           # --check 只檢查是否一致
 | `engine/*.py` | 資料引擎（12/26，階段 2，只記錄、預設關閉）：官方原始檔、版本差異、資料日帳本、應有清單、唯讀盤點、掃描取樣。不寫正式資料表；掃描、訊號、會員頁不可讀它。新增資料集只在 `engine/catalog.py` 加一筆。開關：`DATA_ENGINE_OBSERVE`、`DATA_ENGINE_PROFILE` |
 | `freshness.py`、`health.py`、`data_quality.py` | 資料新鮮度、健檢、品質檢查 |
 | `members.py`、`admin_auth.py`、`protect.py` | 會員、站主登入（失敗鎖定）、存取保護 |
+| `security_rules.py`、`security_selftest.py`、`security_events.py`、`security_weekly.py`、`vuln_watch.py` | 資安自我檢查與學習（12/27，站主）：固定規則與上限（改了要換 `EXPECTED_HASH`、附站主核准）、每日防護檢查、沒登入請求的觀察與平常值（**只觀察，不封鎖**，`SEC_AUTO=off` 可關）、週報、套件弱點比對（OSV.dev，只送套件名與版本）。新的不用登入的端點要同步 `security_rules.PUBLIC_GET` |
+| `op_confirm.py` | 重大操作本人確認（12/27）：`stepup.required` 做完就通知站主，回「不是我」凍結站主帳號、存證據（`op_evidence` 只能新增）、寄證據包。新的重大操作掛 `stepup.required` 就會一起通知；連結只能放在信與站主 Telegram，不可寫進網頁通知。說明見 `docs/ops/OWNER_CONFIRM.md` |
+| `op_trace.py`、`op_report.py` | 本人確認的來源線索、站主使用足跡（`op_trail`，只記路由與次數）、公開登記資料查詢（官方登記機構、RIPE NCC、Tor 出口名單）；證據包排版 |
 | `state_store.py` | Postgres 存取（meta、訊號、快照） |
 | `llm.py` | LLM 呼叫，Gemini 失敗依序換下一家（Groq、Anthropic，需金鑰） |
 | `shadow.py`、`challenger.py`、`learning_model.py` | 影子／挑戰者策略，只記錄、不影響正式訊號 |

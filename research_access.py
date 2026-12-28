@@ -62,6 +62,11 @@ def strip_market(market):
             m[k] = _blank(m[k])
             back.append(k)
     m["index"] = ix
+    # 12/28 找錯 B3：單日情緒分數的組成含美國 VIX（研究級，會員看不到），分數本身也不給會員
+    if "sentiment_score" in m or "sentiment_zh" in m:
+        for k in ("sentiment_score", "sentiment_zh", "sentiment_missing"):
+            m.pop(k, None)
+        m["sentiment_hidden"] = True
     m["research_only"] = list(INDEX_KEYS) + back
     m["research_only_note"] = NOTE
     return m

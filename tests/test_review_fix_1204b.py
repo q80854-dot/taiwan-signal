@@ -41,21 +41,16 @@ def test_check_signal_has_no_raw_exception_detail():
     assert '"unknown", str(e))' not in body
 
 
-def test_member_pages_use_chinese_only_error_helper():
-    assert "function _uMsg(e)" in HTML
-    for marker in ("document.getElementById('rk-heat').innerHTML='<div class=\"empty\">載入失敗：'",
-                   "_rk.inst=d;}catch(e){el.innerHTML='<div class=\"empty\">載入失敗：'",
-                   "質檢失敗：'"):
-        i = HTML.index(marker)
-        seg = HTML[i:i + 160]
-        assert "_uMsg(e)" in seg and "e.message" not in seg, marker
-    i = HTML.index('<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">載入失敗：')
-    assert "_uMsg(e)" in HTML[i:i + 160]
-
-
-def test_umsg_keeps_chinese_and_replaces_english():
-    m = re.search(r"function _uMsg\(e\)\{.*?\}", HTML)
-    assert m and "\\u4e00-\\u9fff" in m.group(0) and "連線不穩" in m.group(0)
+def test_member_pages_never_show_raw_exception_text():
+    """會員畫面不顯示瀏覽器的英文例外原文。12/28 舊的 _uMsg 沒有地方在用已移除，改成直接守住：非站主段落裡用到
+    e.message 的只有下列幾處（站主頁的載入失敗、站主登入、只判斷 401、本站自己丟的中文訊息），多出來就要檢查。"""
+    pub = re.sub(r"/\*owner-only:start.*?owner-only:end\*/|<!--owner-only:start.*?owner-only:end-->", "", HTML, flags=re.S)
+    known = ["e.name==='Error'&&e.message)||'資料暫時讀不到'", "載入失敗：'+esc2(e.message)+'</td></tr>'", "if(e.message==='401'){adLock(", "健檢失敗：'+esc2(e.message)",
+             "er.textContent='連線失敗：'+e.message", "/401/.test(String(e.message))", "error:'連線失敗：'+((e&&e.message)||'網路錯誤')"]
+    for t in known:
+        pub = pub.replace(t, "")
+    left = [pub[max(0, m.start() - 80):m.end() + 40] for m in re.finditer(r"\b(?:e|err|error)\.message\b", pub)]
+    assert left == []
 
 
 def test_live_quote_message_has_no_internal_source():
@@ -95,8 +90,9 @@ def test_summary_exposes_options_date(monkeypatch):
 def test_option_cards_show_date_and_dash_for_missing():
     assert "外資臺指選擇權淨未平倉（口）${x6OtherDay(tx.options_date,tx.date)}" in HTML
     assert "o.put_net_oi||0" not in HTML
-    assert "o.put_net_oi!=null?_sg(o.put_net_oi):'—'" in HTML
-    assert "d.options_date&&d.options_date!==d.date" in HTML
+    # 12/27：隱藏的舊期權卡已移除，同樣的保護改看現在這張卡：缺值由 v5S 顯示「—」、選擇權日期不同時另標
+    assert "賣權 ${v5S((O['外資及陸資']||{}).put_net_oi)}" in HTML and "const v5S=(v,dg=0)=>{const n=v5Num(v);if(n==null)return '—'" in HTML
+    assert "const x6OtherDay=(d,ref)=>d&&ref&&d!==ref?" in HTML
 
 
 # ── 會員視角審查：個股頁 xxx_error 欄位不給會員例外原文 ──
@@ -238,12 +234,11 @@ def test_positions_frontend_treats_non_ok_as_failure():
     import os
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html"),
                encoding="utf-8").read()
-    fp = src[src.index("async function fetchPositions"):src.index("async function renderPortfolioRisk")]
-    assert "if(!r.ok)throw" in fp
     v4 = src[src.index("async function v4oPositions"):]
     assert "if(!r.ok)throw" in v4[:700]   # 12/07 方案 B 加了身分晚到重試的註解，視窗放寬
-    fr = src[src.index("async function fetchRisk"):]
-    assert "if(!r.ok)throw" in fr[:500]
+    for fn in ("rk9Load", "h8Draw"):                       # 12/28：舊表格移除後，持倉與風險頁各只剩一份畫面
+        body = src[src.index("function " + fn + "("):][:1400]
+        assert "持倉資料暫時讀不到" in body, fn
     assert "L.pos?'目前沒有追蹤中的部位':'持倉資料暫時讀不到'" in src
     assert ("fetch('/api/positions').then(r=>{if(!r.ok)throw new Error(r.status);return r.json();})"
             ".then(d=>setEl('pos-count-badge'") in src
@@ -334,38 +329,3 @@ def test_worst_case_all_unknown_shows_unknown_not_zero():
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html"),
                encoding="utf-8").read()
     assert "(d.worst_case_incomplete&&!d.worst_case_loss)?'未知'" in src
-
-
-def test_risk_page_503_after_success_clears_old_tables():
-    """Codex 12/05 第 3 輪：先成功載入（有持倉或零持倉），再遇 503 時，兩張表不可留著上次的內容。
-    實際用 Node 執行 fetchRisk（不是只比對字串）。"""
-    import json
-    import os
-    import re
-    import shutil
-    import subprocess
-    if not shutil.which("node"):
-        if os.environ.get("CI"):
-            raise AssertionError("CI 需要 node")
-        import pytest
-        pytest.skip("沒有 node")
-    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html"),
-               encoding="utf-8").read()
-    esc = re.search(r"const escH=.*?;\n", src).group(0)
-    fr = src[src.index("async function fetchRisk"):src.index("// ★ 2026-10-16：每日詳細市場報告")]
-    js = esc + fr + """
-    const els={};const document={getElementById:id=>(els[id]=els[id]||{innerHTML:''})};
-    let resp;globalThis.fetch=async()=>resp;
-    (async()=>{const out=[];
-      for(const open of [[{code:'2330',name:'台積電',sector:'半導體',risk_twd:1000,r_now:0.5,last:1,stop:0.9}],[]]){
-        resp={ok:true,json:async()=>({open})};await fetchRisk();
-        const before=[els['risk-sec'].innerHTML,els['risk-pos'].innerHTML];
-        resp={ok:false,status:503,json:async()=>({error:'x'})};await fetchRisk();
-        out.push({before,kpi:els['risk-kpi'].innerHTML,sec:els['risk-sec'].innerHTML,pos:els['risk-pos'].innerHTML});}
-      console.log(JSON.stringify(out));})();"""
-    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
-    assert "台積電" in out[0]["before"][1] and "目前沒有持倉" in out[1]["before"][1]
-    for o in out:
-        assert "載入失敗" in o["kpi"]
-        assert "持倉資料暫時讀不到" in o["sec"] and "持倉資料暫時讀不到" in o["pos"]
-        assert "台積電" not in o["pos"] and "目前沒有持倉" not in o["sec"] + o["pos"]

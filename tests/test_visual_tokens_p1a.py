@@ -48,4 +48,4 @@ def test_five_state_components():
         assert cls in blk, cls
     assert "prefers-reduced-motion" in blk                     # loading 動態尊重 reduce-motion
     # 既有元件未被刪除
-    assert ".empty{" in s and ".skel" in s
+    assert ".o-empty,.empty)" in s and ".skel" in s

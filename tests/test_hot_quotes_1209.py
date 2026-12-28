@@ -337,7 +337,7 @@ def test_job_hot_quotes_log_cadence_and_quiet_missed(monkeypatch, caplog):
     monkeypatch.setattr(sj, "_hot_base_pairs", lambda: [])
     monkeypatch.setattr(sj, "_hot_holiday", lambda: False)
     monkeypatch.setattr(sj, "_hot_seed_pool", lambda: None)
-    monkeypatch.setattr(realtime, "hot_refresh", lambda base: {"pool": 100, "pub_ok": 0, "base": 3, "base_ok": 0, "cnyes": 0})
+    monkeypatch.setattr(realtime, "hot_refresh", lambda *a: {"pool": 100, "pub_ok": 0, "base": 3, "base_ok": 0, "cnyes": 0})
     monkeypatch.setitem(sj._HOT_LOG, "zero", 0)
     warned = []
     with caplog.at_level(logging.WARNING):
@@ -347,7 +347,7 @@ def test_job_hot_quotes_log_cadence_and_quiet_missed(monkeypatch, caplog):
                 warned.append(sj._HOT_LOG["zero"])
                 caplog.clear()
     assert warned == [2, 10, 20]
-    monkeypatch.setattr(realtime, "hot_refresh", lambda base: {"pool": 100, "pub_ok": 0, "base": 3, "base_ok": 1, "cnyes": 0})
+    monkeypatch.setattr(realtime, "hot_refresh", lambda *a: {"pool": 100, "pub_ok": 0, "base": 3, "base_ok": 1, "cnyes": 0})
     sj.job_hot_quotes()
     assert sj._HOT_LOG["zero"] == 0
 
@@ -404,26 +404,28 @@ def test_code_leaving_pool_disappears_for_members_regardless_of_base(clock, monk
     assert realtime.hot_request(["2317"], owner=True) == {}                  # 離開基本清單也不再回
 
 
-def test_base_list_read_after_pool_mis_only_and_time_boxed(clock, monkeypatch):
-    """Codex 第 4 輪：基本清單在公開清單發布後才讀；只用 MIS（不碰共用的鉅亨冷卻）；整輪時間不夠就不抓。"""
+def test_base_list_read_after_pool_backup_and_time_boxed(clock, monkeypatch):
+    """Codex 第 4 輪：基本清單在公開清單發布後才讀；整輪時間不夠就不抓。
+    12/27：公開清單這一輪 MIS 沒回時，基本清單直接問鉅亨（同一套核對），不再等一次 MIS 逾時。"""
     import cnyes_quotes
     _pool("2330")
     monkeypatch.setitem(realtime._stats, "mis_breaker_until", None)
     monkeypatch.setattr(realtime, "_off_cache", {"day": TODAY, "map": {"2330": 99.0, "6488": 99.0}, "at": time.time()})
     monkeypatch.setattr(cnyes_quotes, "enabled", lambda: True)
     asked = []
-    monkeypatch.setattr(cnyes_quotes, "fetch", lambda want, *a, **k: asked.append(sorted(want)) or {})
+    monkeypatch.setattr(cnyes_quotes, "fetch", lambda want, *a, **k: asked.append(sorted(want)) or {
+        c: _q(c, market="OTC" if c == "6488" else "TSE", prev_raw=99.0 if c == "6488" else 95.0) for c in want})
     calls = []
-    monkeypatch.setattr(realtime, "fetch_mis", _mis({}, calls))              # MIS 兩份都沒回
+    monkeypatch.setattr(realtime, "fetch_mis", _mis({}, calls))              # MIS 沒回
     seen = {}
 
     def base():
         seen["pool_calls_before_base"] = list(calls)
         return [("6488", "OTC")]
     r = realtime.hot_refresh(base)
-    assert seen["pool_calls_before_base"] == [["2330"]] and calls == [["2330"], ["6488"]]
-    assert asked == [["2330"]] and "只用 MIS" in (realtime._hot_part([("6488", "OTC")], realtime.now_tpe(), time.time(), TODAY,
-                                                                        time.time() + 5, use_cnyes=False)[1]["cnyes_skip"])
+    assert seen["pool_calls_before_base"] == [["2330"]] and calls == [["2330"]]
+    assert asked == [["2330"], ["6488"]] and r["pub_ok"] == 0 and r["base_ok"] == 1      # 2330 昨收對不上官方：照樣不收
+    assert realtime.hot_request(["6488"], owner=True)["6488"]["hot_src"] == "cnyes" and realtime.hot_request(["6488"]) == {}
     calls.clear()
     t_real = time.time
     monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, **k: calls.append(sorted(c for c, _ in pairs)) or
@@ -483,11 +485,11 @@ def test_scheduler_wiring_and_frontend():
     assert "s.lq_date=h.date" in html and "lqToday()" in html                 # 報價日期不是今天時標日期
     assert "c.m>=540&&c.m<810" in html and "lqDrop(_v4o.wl,q)" in html        # 13:30 換回收盤資料；不再回的代號逐檔換回
     assert "Date.now()-_lq.rl<60000" in html and "[822,816].find(" in html   # 重讀卡片每分鐘最多一次；13:36、13:42 收盤快照後各再讀
-    assert "_lq.pc[pg+td+due]" in html                                          # 每頁各自記；晚到只補最新一次（Codex 第 5 輪）
+    assert "_lq.pc[td+due]" in html                                             # 晚到只補最新一次（Codex 第 5 輪）
     assert "if(!open||!lqOpen(lqClock()))return;" in html                     # 13:30 前送出、之後才回來的回應不套用
     i = html.index("const due=ck.wd&&_lq.used===td")
-    assert i < html.index("else if((pg==='overview'&&_lq.mv)||(pg==='watchlist'&&_lq.mx))lqReload(pg);")   # 先判斷補讀，再一般重讀
-    assert "lqDrop(_v4o.wl,{},1)+lqDrop(x9w,{},1)" in html                    # 收盤先逐檔換回原本卡片資料
+    assert i < html.index("else if(_lq.mv)lqReload();")   # 先判斷補讀，再一般重讀
+    assert "if(lqDrop(_v4o.wl,{},1))v4oWlDraw();" in html                    # 收盤先逐檔換回原本卡片資料
     assert "setInterval(()=>lqTick(false),15000)" in html
     import protect
     assert "/api/quotes/live" in protect.MEMBER_GET_RULES

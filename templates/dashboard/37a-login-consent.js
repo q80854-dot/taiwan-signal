@@ -10,29 +10,29 @@ function loginConsent(onOk){
   if(!d){
     d=document.createElement('dialog');d.id='lg-consent';d.setAttribute('aria-labelledby','lgc-h');d.setAttribute('aria-describedby','lgc-sub');
     d.innerHTML=`<style>
-  #lg-consent{position:fixed;inset:0;margin:auto;height:fit-content;border:0;padding:0;border-radius:14px;width:100%;max-width:min(580px,calc(100vw - 24px));max-height:calc(100dvh - 24px);background:#fff;color:#0d1f33;
-    box-shadow:0 24px 64px rgba(9,25,45,.35);font:400 15px/1.7 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;overflow:hidden}
+  #lg-consent{position:fixed;inset:0;margin:auto;height:fit-content;border:0;padding:0;border-radius:4px;width:100%;max-width:min(580px,calc(100vw - 24px));max-height:calc(100dvh - 24px);background:#fff;color:#0e1214;
+    box-shadow:0 24px 64px rgba(0,0,0,.4);font:400 15px/1.7 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;overflow:hidden}
   #lg-consent[open]{display:flex;flex-direction:column}
-  #lg-consent::backdrop{background:rgba(9,25,45,.58)}
+  #lg-consent::backdrop{background:rgba(0,0,0,.66)}
   #lg-consent .lgc-body{padding:26px 28px 6px;overflow-y:auto;overscroll-behavior:contain}
-  #lg-consent h2{font:700 22px/1.35 "Noto Serif TC","Songti TC",serif;margin:0 0 6px;color:#0b2b4d;letter-spacing:.01em;text-wrap:balance}
+  #lg-consent h2{font:700 22px/1.35 "Noto Sans TC","PingFang TC",system-ui,sans-serif;margin:0 0 6px;color:#0e1214;letter-spacing:.01em;text-wrap:balance}
   #lg-consent .lgc-sub{margin:0 0 16px;color:#45576a;font-size:14px;line-height:1.65}
-  #lg-consent dl{margin:0;border-top:2px solid #0b2b4d}
+  #lg-consent dl{margin:0;border-top:1px solid #0e1214}
   #lg-consent dl>div{display:grid;grid-template-columns:7.2em minmax(0,1fr);gap:2px 16px;padding:11px 0;border-bottom:1px solid #e1e7ee}
-  #lg-consent dt{font-weight:600;color:#0b2b4d;font-size:14px;line-height:1.65}
+  #lg-consent dt{font-weight:600;color:#0e1214;font-size:14px;line-height:1.65}
   #lg-consent dd{margin:0;font-size:14px;color:#2b3d51;line-height:1.7}
-  #lg-consent a{color:#123b66;text-underline-offset:3px;white-space:nowrap}
+  #lg-consent a{color:#0e1214;text-underline-offset:3px;white-space:nowrap}
   #lg-consent .lgc-foot{padding:14px 28px 22px;border-top:1px solid #e1e7ee;background:#fff}
-  #lg-consent .lgc-agree{display:flex;gap:11px;align-items:flex-start;margin:0;padding:12px 14px;background:#f4f6f9;border:1px solid #c9d4e0;border-radius:10px;cursor:pointer;font-size:14.5px;line-height:1.6;color:#0d1f33}
-  #lg-consent .lgc-agree:has(input:checked){border-color:#123b66;background:#e8eef5}
-  #lg-consent .lgc-agree input{width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:#123b66;cursor:pointer}
+  #lg-consent .lgc-agree{display:flex;gap:11px;align-items:flex-start;margin:0;padding:12px 14px;background:#f4f6f9;border:1px solid #c9d4e0;border-radius:4px;cursor:pointer;font-size:14.5px;line-height:1.6;color:#0e1214}
+  #lg-consent .lgc-agree:has(input:checked){border-color:#0e1214;background:#f1f3f4}
+  #lg-consent .lgc-agree input{width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:#0e1214;color-scheme:light;cursor:pointer}
   #lg-consent .lgc-act{display:flex;gap:10px;justify-content:flex-end;align-items:center;flex-wrap:wrap;margin-top:14px}
   #lg-consent .lgc-ver{margin:0 auto 0 0;font-size:12.5px;color:#53667c;font-variant-numeric:tabular-nums}
-  #lg-consent button{font:600 15px/1 "Noto Sans TC",system-ui,sans-serif;min-height:46px;padding:0 20px;border-radius:8px;cursor:pointer;margin:0;box-shadow:none;text-transform:none;letter-spacing:0;width:auto}
+  #lg-consent button{font:600 15px/1 "Noto Sans TC",system-ui,sans-serif;min-height:46px;padding:0 20px;border-radius:4px;cursor:pointer;margin:0;box-shadow:none;text-transform:none;letter-spacing:0;width:auto}
   #lg-consent .lgc-x{background:transparent;border:1px solid transparent;color:#45576a}
   #lg-consent .lgc-x:hover{background:#f4f6f9}
-  #lg-consent .lgc-go{background:#123b66;border:1px solid #123b66;color:#fff}
-  #lg-consent .lgc-go:hover:not(:disabled){background:#0b2b4d}
+  #lg-consent .lgc-go{background:#0e1214;border:1px solid #0e1214;color:#fff}
+  #lg-consent .lgc-go:hover:not(:disabled){background:#2a3237}
   #lg-consent .lgc-go:disabled{background:#c5cfdb;border-color:#c5cfdb;color:#fff;cursor:not-allowed}
   #lg-consent :is(button,a,input):focus-visible{outline:3px solid #1762b0;outline-offset:2px}
   @media(max-width:520px){

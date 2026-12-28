@@ -22,33 +22,25 @@ def _busy(run_id):
 @_core.app.route("/api/backtest/<ticker>")
 @_core.members.owner_required     # 12/24 站主決定：會員不可使用回測（路徑前綴已擋，這裡再擋一層）
 def api_backtest(ticker: str):
-    if not _core._SINGLE_BT_SEM.acquire(blocking=False):
-        return jsonify(_core._SINGLE_BT_BUSY), 503
     try:
-        from backtester import backtest_symbol_tw
-        t = _core._bt_ticker(ticker)
-        return jsonify(backtest_symbol_tw(t))
+        import backtester
+        return _core._single_backtest("單檔回測", f"bt:one:{ticker[:16].upper()}",
+                                      lambda: backtester.backtest_symbol_tw(_core._bt_ticker(ticker)))
     except Exception:
         _core.logger.exception(f"api_backtest {ticker}")
         return jsonify({"error": "回測失敗，請稍後再試"}), 500
-    finally:
-        _core._SINGLE_BT_SEM.release()
 
 
 @_core.app.route("/api/backtest/<ticker>/walkforward")
 @_core.members.owner_required     # 12/24 站主決定：會員不可使用回測（路徑前綴已擋，這裡再擋一層）
 def api_walkforward(ticker: str):
-    if not _core._SINGLE_BT_SEM.acquire(blocking=False):
-        return jsonify(_core._SINGLE_BT_BUSY), 503
     try:
-        from backtester import walk_forward_backtest_tw
-        t = _core._bt_ticker(ticker)
-        return jsonify(walk_forward_backtest_tw(t))
+        import backtester
+        return _core._single_backtest("樣本外測試", f"bt:wf:{ticker[:16].upper()}",
+                                      lambda: backtester.walk_forward_backtest_tw(_core._bt_ticker(ticker)))
     except Exception:
         _core.logger.exception(f"api_walkforward {ticker}")
         return jsonify({"error": "樣本外測試失敗，請稍後再試"}), 500
-    finally:
-        _core._SINGLE_BT_SEM.release()
 
 
 @_core.app.route("/api/backtest/full/run", methods=["POST"])

@@ -48,10 +48,11 @@ def test_max_drawdown():
 
 
 def test_inst_sum_needs_five_complete_days():
-    full = "Array.from({length:6},(_,i)=>({date:'2026-12-0'+(i+1),foreign:i+1}))"
-    assert _node(f"cpInst({{inst:{{days:{full}}}}},'foreign')") == 2 + 3 + 4 + 5 + 6
-    assert _node("cpInst({inst:{days:[{date:'2026-12-01',foreign:5}]}},'foreign')") is None
-    assert _node(f"cpInst({{inst:{{days:{full}.map((x,i)=>i===5?{{date:x.date,foreign:null}}:x)}}}},'foreign')") is None
+    # 12/28：改用後端的近 5 日合計（交易日曆必須連續、每天都有數字才給），前端不再自己把 5 列相加
+    days = "[{date:'2026-12-01',foreign:1},{date:'2026-12-02',foreign:2},{date:'2026-12-03',foreign:3},{date:'2026-12-04',foreign:4},{date:'2026-12-08',foreign:5}]"
+    assert _node(f"cpInst({{inst:{{days:{days},sum5:{{foreign:20}}}}}},'foreign')") == 20
+    assert _node(f"cpInst({{inst:{{days:{days},sum5:null}}}},'foreign')") is None
+    assert _node(f"cpInst({{inst:{{days:{days},sum5:{{foreign:null}}}}}},'foreign')") is None
     assert _node("cpInst({},'foreign')") is None
 
 
@@ -62,7 +63,7 @@ def test_codes_are_validated_deduped_and_capped():
 
 def test_page_is_registered_and_data_dropped_on_identity_change():
     assert 'id="page-compare"' in dashboard_part("20-body.html")
-    assert "go('compare')" in dashboard_part("17-body-pages.html")
+    assert 'data-go="compare"' in dashboard_part("17-body-pages.html")
     search = dashboard_part("31-search.js")
     assert "['compare','個股比較'" in search and "if(id==='compare')" in search
     assert "'compare'" not in search.split("const _OWN_PAGES=")[1].split("];")[0]

@@ -40,6 +40,7 @@ def test_job_poll_only_refetches_late(monkeypatch):
     monkeypatch.setattr(data_fetcher, "collect_inst_daily", lambda d, s: calls.append("inst") or 0)
     # 2026-12-04：交易日 15:00 後跑這個測試時，「提早試抓」會讓狀態 ok 的法人也被抓；這裡只測「落後才重抓」
     monkeypatch.setattr(fr, "early_due", lambda *a, **k: False)
+    monkeypatch.setattr(fr, "now_tpe", lambda: fr.datetime(2026, 10, 8, 20, 0, tzinfo=fr.TZ_TPE))    # 12/28：固定在收盤行情提早更新的時段之外
     assert fr.job_poll()["did"] == ["taifex"] and calls == ["taifex"]
 
 

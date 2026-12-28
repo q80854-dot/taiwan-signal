@@ -25,6 +25,7 @@ from config import (
     TELEGRAM_CONFIG, DISCLAIMER, DISCLAIMER_PUBLIC, SYSTEM, is_earnings_season,
 )
 import config as _config
+import redact
 
 
 def owner_only() -> bool:
@@ -610,6 +611,8 @@ def send_daily_report(signals: List[Dict], market_overview: Dict, scan_stats: Di
     now_tw  = datetime.now(timezone(timedelta(hours=8)))
     idx     = market_overview.get("index", {})
     twii    = idx.get("twii", {});  vix = idx.get("vix", {})
+    if (twii or {}).get("stale"):              # 只拿到前一天的大盤：不寫成今天的漲跌
+        twii = {}
     foreign = market_overview.get("foreign", {})
     emoji_s, mood, score_str = _mood(market_overview.get("sentiment_score"))
 
@@ -1053,6 +1056,7 @@ def send_alert(message: str, level: str = "info", web_event: bool = True, privat
     _gkw = {"guard": guard} if guard is not None else {}     # 沒有執行權檢查時照舊呼叫（與舊版 send_message 呼叫方式相容）
     if not _guard_ok(guard):
         return False
+    message = redact.text(message)       # 12/27：所有系統告警在入口統一遮蔽，Telegram、備援信、通知中心都用遮蔽後的內容
     emoji = {"info": "ℹ️", "warning": "⚠️", "error": "🚨"}.get(level, "📢")
     # 1) 優先：Telegram（站主）
     # ★ 2026-11-14（稽核 BUG-3，使用者同意修正）：訊息常含例外字串（如 "'<' not supported"、

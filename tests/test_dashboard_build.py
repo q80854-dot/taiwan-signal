@@ -1,5 +1,6 @@
 """2026-12-05 首頁拆檔：templates/dashboard.html 必須等於 templates/dashboard/ 分段檔依序串接的結果。"""
 import os
+import re
 import shutil
 import importlib.util
 import subprocess
@@ -198,3 +199,33 @@ def test_write_uses_unique_temp_and_cleans_up(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         bd.main([])
     assert [p.name for p in tmp_path.iterdir()] == ["dashboard.html"]
+
+
+def test_top_level_names_are_unique():
+    """同一個最上層名稱寫兩次，後面的會悄悄蓋掉前面的（12/28：設定頁的 stDraw 蓋掉個股走勢圖）。"""
+    seen, dup = {}, []
+    d = os.path.join(ROOT, "templates", "dashboard")
+    for f in sorted(x for x in os.listdir(d) if x.endswith(".js")):
+        with open(os.path.join(d, f), encoding="utf-8") as fh:
+            s = fh.read()
+        for m in re.finditer(r"^(?:async )?function (\w+)|^(?:const|let|var) (\w+)\s*=", s, re.M):
+            n = m[1] or m[2]
+            if n in seen:
+                dup.append(f"{n}：{seen[n]}、{f}")
+            seen[n] = f
+    assert not dup, dup
+
+
+def test_owner_pages_show_taipei_time_not_utc():
+    """站主頁的時間一律台北時間（投遞帳本與登入紀錄在資料庫存的是 UTC）。"""
+    from tests._appsrc import dashboard_part
+    misc, mem = dashboard_part("38-misc-fundamentals.js"), dashboard_part("37-members-watchlist.js")
+    assert misc.count("toTaipeiStr(r.updated_at)") == 2 and "（UTC）" not in misc
+    assert "toTaipeiStr(e.at)" in mem and "new Date(e.at).toLocaleString" not in mem
+
+
+def test_owner_member_numbers_have_their_style():
+    """會員數字與說明分兩行；這組樣式曾被清理工具誤刪。"""
+    from tests._appsrc import dashboard_part
+    css = dashboard_part("16h-style-owner.html")
+    assert ".mem-k b{display:block" in css and ".mem-k.warn b" in css and 'class="mem-k' in dashboard_part("37-members-watchlist.js")

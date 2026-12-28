@@ -205,7 +205,7 @@ def test_s13_note_says_which_moment_the_price_is_from(monkeypatch):
     sub = "g-s13"
     _wipe(sub)
     members.set_alert(sub, "2330", "台積電", "TSE", "1050", None)
-    monkeypatch.setattr(realtime, "hot_get", lambda codes=None, **k: {})
+    monkeypatch.setattr(realtime, "alert_get", lambda codes=None, **k: {})
     snap = {"quotes_cnyes": {"2330": [1080.0, 1000.0, 5, "09:01:07", _today()]}}
     assert members.check_member_alerts(snap=snap, network=False) == 1
     body = members.notes_of(sub)[0]["body"]

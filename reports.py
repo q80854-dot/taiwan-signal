@@ -760,10 +760,17 @@ def _collect_stock_facts(code: str) -> dict:
                                  if info.get(k) is not None}
 
     import fundamentals as fd
-    val = g(lambda: fd.fetch_valuation_map().get(code)) or {}
+    import content_audit                     # 12/28：核對不過的欄位不交給模型寫
+    _held = content_audit.held_fields(code)
+    val = dict(g(lambda: fd.fetch_valuation_map().get(code)) or {})
+    if "pb" in _held:
+        val["pb"] = None
     if val:
         f["fields"]["估值面"] = {k: val.get(k) for k in ("pe", "pb", "yield_pct") if val.get(k) is not None}
-    rev = g(lambda: fd.fetch_monthly_revenue_map().get(code)) or {}
+    rev = dict(g(lambda: fd.fetch_monthly_revenue_map().get(code)) or {})
+    for _f, _k in (("yoy", "yoy_pct"), ("mom", "mom_pct"), ("cum_yoy", "cum_yoy_pct")):
+        if _f in _held:
+            rev[_k] = None
     if rev:
         f["fields"]["月營收"] = {k: rev.get(k) for k in ("period", "yoy_pct", "mom_pct", "cum_yoy_pct") if rev.get(k) is not None}
     pq = g(lambda: fd.get_profitability_quality(code, include_otc=True)) or {}

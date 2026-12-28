@@ -15,9 +15,21 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics", "market", "research", "public", "trading", "stepup")
 # 拆分之後才新增的路由（明確列出，其餘必須與拆分前快照完全相同）
 ADDED_AFTER_SPLIT = [
+    ["/api/news/market", ["GET", "HEAD", "OPTIONS"], "api_news_market"], ["/api/news/detail", ["GET", "HEAD", "OPTIONS"], "api_news_detail"],   # 12/29 全市場公告清單
+    ["/api/market/trade-limits", ["GET", "HEAD", "OPTIONS"], "api_market_trade_limits"],   # 12/28 交易限制清單
+    ["/api/market/chip-ranks", ["GET", "HEAD", "OPTIONS"], "api_market_chip_ranks"],   # 12/28 籌碼排行
+    ["/api/market/price-ranks", ["GET", "HEAD", "OPTIONS"], "api_market_price_ranks"], ["/api/market/breadth-trend", ["GET", "HEAD", "OPTIONS"], "api_market_breadth_trend"],   # 12/28 多日排行、市場廣度
+    ["/api/my/feed", ["GET", "HEAD", "OPTIONS"], "members.my_feed_get"], ["/api/my/feed/read", ["OPTIONS", "POST"], "members.my_feed_read"],   # 12/28 與我相關（本人）
+    ["/api/my/notify", ["GET", "HEAD", "OPTIONS"], "members.my_notify_get"], ["/api/my/notify", ["OPTIONS", "PUT"], "members.my_notify_put"],
+    ["/api/my/push", ["GET", "HEAD", "OPTIONS"], "members.my_push_get"], ["/api/my/push", ["OPTIONS", "POST"], "members.my_push_post"],
+    ["/api/my/push", ["DELETE", "OPTIONS"], "members.my_push_delete"], ["/api/my/push/test", ["OPTIONS", "POST"], "members.my_push_test"],
+    ["/sw.js", ["GET", "HEAD", "OPTIONS"], "members.service_worker"],
     ["/.well-known/tdmrep.json", ["GET", "HEAD", "OPTIONS"], "tdmrep_json"],   # 12/26 文字與資料探勘權利保留宣告
     ["/apple-touch-icon-precomposed.png", ["GET", "HEAD", "OPTIONS"], "apple_touch_icon"],   # 12/06 iOS 主畫面圖示
     ["/apple-touch-icon.png", ["GET", "HEAD", "OPTIONS"], "apple_touch_icon"],
+    ["/hero/<name>", ["GET", "HEAD", "OPTIONS"], "hero_image"],   # 12/28 未登入頁首屏圖
+    ["/api/admin/security/headers", ["GET", "HEAD", "OPTIONS"], "api_admin_security_headers"],   # 12/27 連線診斷（站主）
+    ["/api/admin/security/learn", ["OPTIONS", "POST"], "api_admin_security_learn"],   # 12/27 自我檢查與學習（站主）
     ["/api/diagnostics/proxy_headers", ["GET", "HEAD", "OPTIONS"], "diagnostics_proxy_headers"],   # 12/06 SEC-02 站主唯讀診斷
     ["/api/market/index-contrib", ["GET", "HEAD", "OPTIONS"], "api_market_index_contrib"],   # 12/06 權值股貢獻點數
     ["/api/admin/engine/bars", ["GET", "HEAD", "OPTIONS"], "api_admin_engine_bars"],   # 12/27 異常日 K 明細（站主唯讀）
@@ -27,11 +39,18 @@ ADDED_AFTER_SPLIT = [
     ["/api/admin/recon", ["GET", "HEAD", "OPTIONS"], "api_admin_recon"],   # 12/26 數字對照（站主唯讀）
     ["/api/admin/scan_funnel/stocks", ["GET", "HEAD", "OPTIONS"], "api_admin_scan_funnel_stocks"],   # 12/26 漏斗逐檔（站主唯讀）
     ["/api/admin/scan_funnel", ["GET", "HEAD", "OPTIONS"], "api_admin_scan_funnel"],   # 12/08 篩選漏斗站主檢查
+    ["/api/my/export", ["GET", "HEAD", "OPTIONS"], "members.my_export"],   # 12/28 下載自己輸入的資料
     ["/api/my/drawings", ["GET", "HEAD", "OPTIONS"], "members.my_drawings_get"],   # 12/26 K 線畫線（本人）
     ["/api/my/drawings", ["OPTIONS", "PUT"], "members.my_drawings_put"],
     ["/api/my/layouts", ["GET", "HEAD", "OPTIONS"], "members.my_layouts_get"],   # 12/26 圖表範本（本人）
     ["/api/my/layouts", ["OPTIONS", "PUT"], "members.my_layouts_put"],
+    ["/api/market/daily", ["GET", "HEAD", "OPTIONS"], "api_market_daily"],   # 12/28 新版總覽盤後資料
+    ["/api/timeline/<code>", ["GET", "HEAD", "OPTIONS"], "api_timeline"],   # 12/28 個股時間軸
     ["/api/etf", ["GET", "HEAD", "OPTIONS"], "api_etf"],   # 12/27 ETF 專區
+    ["/api/calendar/feed", ["GET", "HEAD", "OPTIONS"], "api_calendar_feed"],      # 12/27 財經日曆
+    ["/api/calendar/history", ["GET", "HEAD", "OPTIONS"], "api_calendar_history"],
+    ["/api/macro", ["GET", "HEAD", "OPTIONS"], "api_macro"],   # 12/27 官方總經資料
+    ["/api/macro/<key>", ["GET", "HEAD", "OPTIONS"], "api_macro_history"],
     ["/api/my/records", ["GET", "HEAD", "OPTIONS"], "members.my_records_get"],   # 12/27 個股筆記與持股成本（本人）
     ["/api/my/records", ["OPTIONS", "PUT"], "members.my_records_put"],
     ["/api/intraday/kline", ["GET", "HEAD", "OPTIONS"], "api_intraday_kline"],   # 12/08 加權指數當日 K 線
@@ -45,6 +64,7 @@ ADDED_AFTER_SPLIT = [
     ["/api/trading/lock", ["OPTIONS", "POST"], "api_trading_lock"],
     ["/api/trading/recover", ["OPTIONS", "POST"], "api_trading_recover"],
     # 12/27 重大操作兩步驟驗證
+    ["/op/<tok>", ["GET", "HEAD", "OPTIONS", "POST"], "op_confirm_page"],   # 12/27 重大操作本人確認（信裡的專用連結）
     ["/api/admin/stepup/status", ["GET", "HEAD", "OPTIONS"], "api_admin_stepup_status"],
     ["/api/admin/stepup/verify", ["OPTIONS", "POST"], "api_admin_stepup_verify"],
     ["/api/admin/stepup/enroll/start", ["OPTIONS", "POST"], "api_admin_stepup_enroll_start"],
@@ -54,15 +74,24 @@ ADDED_AFTER_SPLIT = [
     ["/api/admin/manual_import", ["OPTIONS", "POST"], "api_admin_manual_import"],        # 12/27 站主手動匯入官方檔案
     ["/api/admin/crawler/decide", ["OPTIONS", "POST"], "api_admin_crawler_decide"],        # 12/25 v2 學習提議決定
     ["/api/admin/crawler/diag/<int:at_ms>", ["GET", "HEAD", "OPTIONS"], "api_admin_crawler_diag"],  # 12/25 v2 診斷包樣本
+    ["/api/admin/data-sop", ["GET", "HEAD", "OPTIONS"], "api_admin_data_sop"],    # 12/28 資料作業流程
+    ["/api/admin/content-audit", ["GET", "HEAD", "OPTIONS"], "api_admin_content_audit"],    # 12/28 數字核對
+    ["/api/admin/content-audit/release", ["OPTIONS", "POST"], "api_admin_content_audit_release"],
     ["/api/admin/crawler/feedback", ["OPTIONS", "POST"], "api_admin_crawler_feedback"],    # 12/25 v2 事件回饋
+    ["/api/admin/health_watch", ["OPTIONS", "POST"], "api_admin_health_watch_run"],         # 12/27 立即健檢（原為 GET ?run=1）
     ["/api/admin/security", ["GET", "HEAD", "OPTIONS"], "api_admin_security"],                # 12/26 資安風控面板
     ["/api/admin/security/act", ["OPTIONS", "POST"], "api_admin_security_act"],             # 12/26 資安處置
 ]
 
 
+# 12/27：會寫入資料的三個站主端點由 GET 改成 POST（拆分前的快照檔保持原樣，在這裡記錄差異）
+NOW_POST = {"/api/learning/train", "/api/learning/backup", "/api/learning/compete"}
+
+
 def _want_routes():
     with open(os.path.join(ROOT, "tests", "fixtures", "route_table_pre_split3.json"), encoding="utf-8") as f:
-        return sorted(json.load(f) + ADDED_AFTER_SPLIT)
+        old = [[r, ["OPTIONS", "POST"], e] if r in NOW_POST else [r, m, e] for r, m, e in json.load(f)]
+        return sorted(old + ADDED_AFTER_SPLIT)
 
 
 def test_route_table_identical_to_pre_split_snapshot(tmp_path):

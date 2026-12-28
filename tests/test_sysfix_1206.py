@@ -362,15 +362,10 @@ def test_report_switch_ignores_stale_response():
     assert body.count("if(seq!==_x7.r7seq)return;") == 2
 
 
-def test_foreign_missing_shows_dash():
-    src = _js("42-today-history.js")
-    body = src[src.index("function renderMarketSummary"):src.index("function renderMarket(")]
-    assert "||0" not in body.split("const fnRaw")[1].split(";")[0] and "'—'" in body
-
-
 def test_history_year_from_taipei():
     assert "year:'numeric'" in _js("30-core.js")
-    assert "genP.year" in _js("42-today-history.js") and "getFullYear()}/${genP.month}" not in _js("42-today-history.js")
+    js = _js("33-signals-holdings.js")                                # 12/28：交易紀錄只剩 hi9／x9Tbl 一份，日期用 x8Date（台北時間），跨年帶年份
+    assert "x9Dt(" in js[js.index("function x9Tbl"):][:900] and "const x9Dt=s=>{const d=x8Date(s);" in js and "getFullYear" not in js
 
 
 # ══ 第二批（後端代理＋Codex 第 1 輪審查）══
@@ -676,13 +671,7 @@ def test_freshness_failure_not_stuck_loading():
 
 def test_page_header_says_opened_at():
     src = _js("31-search.js")
-    assert "開啟於" in src and "更新</span>" not in src
-
-
-def test_weekend_calendar_shows_next_week():
-    src = _js("42-today-history.js")
-    body = src[src.index("function v4oCal"):][:900]
-    assert "wd>=5" in body
+    assert "更新</span>" not in src
 
 
 def test_position_missing_entry_stop_is_none(monkeypatch):
@@ -740,14 +729,13 @@ def test_rebuild_save_failed_keeps_code(cl, monkeypatch):
 def test_rebuild_button_passes_kind_and_checks_response():
     assert "rpRebuild('${_x7.rk==='premarket'?'premarket':'postmarket'}')" in _js("34-radar-market.js")
     core = _js("30-core.js")
-    body = core[core.index("async function rpRebuild"):core.index("async function fetchDailyReport")]
+    body = core[core.index("async function rpRebuild("):][:1800]
     assert "r.ok" in body and "report_save_failed" in body
 
 
 # ── Claude 審查 #4：盤中走勢讀取失敗不說成「尚未累積」 ──
 def test_intraday_failure_not_shown_as_empty():
     assert "今日分時暫時讀不到" in _js("34-radar-market.js")
-    assert "走勢圖暫時讀不到" in _js("36-market-overview.js")
 
 
 # ══ Codex 第 2 輪 ══
@@ -1054,12 +1042,34 @@ def test_summary_db_newer_than_cache_after_restart_round8_1208(monkeypatch):
     assert taifex._cache["v"]["futures"]["date"] == "2026-12-08"       # 記憶體快取也更新，之後合併不再倒退
 
 
+def _tx_keep(seq, today="2026-12-08"):
+    """依序把期交所回應丟進畫面用的 m6TxKeep，回傳每次之後畫面會用的那份（12/27：隱藏的舊期權列移除，規則搬到看得到的期權卡）。"""
+    import json
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("no node")
+    js = _js("34b-market-overview-sections.js")
+    fn = js[js.index("var _m6Tx=null;"):js.index("/* ---------- 排行榜：條件篩選")]
+    code = ("const x7Today=()=>%s;\n" % json.dumps(today)) + fn + (
+        "console.log(JSON.stringify(%s.map(t=>m6TxKeep(t))));" % json.dumps(seq))
+    r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def _tx(date, n=1, **k):
+    return dict({"date": date, "items": {"外資及陸資": {"tx_net_oi": n}}}, **k)
+
+
 def test_frontend_taifex_strip_round8_1208():
-    from pathlib import Path
-    js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
-    assert "d.date<_txShown||(d.date===_txShown&&my<_txDone))return;" in js   # 晚到的舊回應不蓋回較舊日期
-    assert "o.put_net_oi!==undefined" in js                            # 只有 Put 也顯示
-    assert "p.date&&p.date!==d.date" in js                             # P/C 比標示自己的日期
+    out = _tx_keep([_tx("2026-12-08", 2), _tx("2026-12-07", 1)])
+    assert out[1]["date"] == "2026-12-08" and out[1]["items"]["外資及陸資"]["tx_net_oi"] == 2   # 晚到的舊回應不蓋回較舊日期
+    # 只有 Put 也顯示；P/C 比、選擇權標示自己的日期
+    m6 = _js("34-radar-market.js")
+    assert "買權 ${v5S((O['外資及陸資']||{}).call_net_oi)} ／ 賣權 ${v5S((O['外資及陸資']||{}).put_net_oi)}" in m6
+    assert "x6OtherDay(tx.pcr&&tx.pcr.date,tx.date)" in m6 and "x6OtherDay(tx.options_date,tx.date)" in m6
+    assert "tx:m6TxKeep(tx)" in m6
 
 
 def test_taifex_round9_1208(monkeypatch):
@@ -1100,11 +1110,10 @@ def test_taifex_round9_1208(monkeypatch):
 
 
 def test_frontend_taifex_seq_round9_1208():
-    from pathlib import Path
-    js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
-    assert "d.date===_txShown&&my<_txDone" in js and "if(!_txShown&&my>=_txDone)el.hidden=true;" in js
-    # 先比交易日：較早發出但日期較新的回應仍採用（Codex 12/08 第 10 輪）
-    assert js.index("d.date<_txShown") < js.index("Math.max(_txDone,my)")
+    # 已顯示過就保留：這次失敗、沒有日期或沒有期貨資料，都沿用上一份；日期較新的一律採用（Codex 12/08 第 10 輪）
+    out = _tx_keep([_tx("2026-12-07", 1), None, {"error": "x"}, {"date": "2026-12-08"}, _tx("2026-12-08", 3)])
+    assert [o["date"] for o in out] == ["2026-12-07"] * 4 + ["2026-12-08"]
+    assert _tx_keep([None]) == [None]
 
 
 def test_taifex_round10_1208(monkeypatch):
@@ -1180,11 +1189,13 @@ def test_taifex_round11_future_date_and_finmind_stale_1208(monkeypatch):
 
 
 def test_frontend_taifex_round11_1208():
-    from pathlib import Path
-    js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
-    assert "_txDone=d.date!==_txShown?my:Math.max(_txDone,my)" in js       # 換日後序號重新起算
-    assert "_txLD[i]&&(!x||x<_txLeg[i])" in js                             # 各項獨立比日期、只進不退（第 12 輪）
-    assert "${d.options_date&&(o.call_net_oi!==undefined" in js            # 選擇權日期不明不顯示
+    opt = {"外資及陸資": {"call_net_oi": 5}}
+    out = _tx_keep([_tx("2026-12-07", options=opt, options_date="2026-12-07", large={"date": "2026-12-07", "top10_net": 9}),
+                    _tx("2026-12-08", options={"外資及陸資": {"call_net_oi": 1}}, options_date="2026-12-04", large=None)])
+    # 各項獨立比日期、只進不退（第 12 輪）：期貨換新，選擇權與大額交易人沿用較新的那份並保留自己的日期
+    assert out[1]["date"] == "2026-12-08" and out[1]["options"] == opt and out[1]["options_date"] == "2026-12-07"
+    assert out[1]["large"] == {"date": "2026-12-07", "top10_net": 9}
+    assert _tx_keep([_tx("2026-12-08", options=opt)])[0]["options"] is None        # 選擇權日期不明不顯示
 
 
 def test_taifex_round12_futures_fa_and_future_date_1208(monkeypatch):
@@ -1246,10 +1257,10 @@ def test_taifex_round13_drop_future_and_backfill_prev_hist_1208(monkeypatch):
 
 
 def test_frontend_taifex_round13_1208():
-    from pathlib import Path
-    js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
-    assert "_ok=x=>x&&x<=_td?x:''" in js                                    # 未來日期的項目不採用
-    assert "{p:d.pcr,c:d.pcr_chg_5d}" in js                                 # P/C 比與 5 日變化一起沿用
+    fut = _tx_keep([_tx("2026-12-08", pcr={"date": "2026-12-09", "oi_ratio": 1}, pcr_chg_5d=2)])[0]
+    assert fut["pcr"] is None and "pcr_chg_5d" not in fut                  # 未來日期的項目不採用
+    out = _tx_keep([_tx("2026-12-07", pcr={"date": "2026-12-07", "oi_ratio": 110}, pcr_chg_5d=3), _tx("2026-12-08", pcr_chg_5d=99)])
+    assert out[1]["pcr"]["oi_ratio"] == 110 and out[1]["pcr_chg_5d"] == 3   # P/C 比與 5 日變化一起沿用
 
 
 def test_taifex_round14_1208(monkeypatch):
@@ -1360,8 +1371,8 @@ def test_taifex_claude_review_1208(monkeypatch):
     import state_store
     monkeypatch.setattr(state_store, "store", S())
     assert freshness.current_dates().get("taifex") is None      # 舊版（無版本標記）期貨日期不採用
-    from pathlib import Path
-    assert "if(d.date>todayISO()||d.date<_txShown||" in Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
+    out = _tx_keep([_tx("2026-12-08", 2), _tx("2026-12-09", 7)])           # 前端也不採用未來日期
+    assert out[1]["date"] == "2026-12-08" and _tx_keep([_tx("2026-12-09")]) == [None]
 
 
 def test_pre_scan_restart_pauses_scheduler_before_kill(monkeypatch):

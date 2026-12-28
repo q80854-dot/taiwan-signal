@@ -205,7 +205,7 @@ def test_snapshot_fills_missing_from_yahoo_and_marks_source(monkeypatch):
     assert called["want"] == ["1101", "1102", "2317"]            # 只補 MIS 沒回的
     assert snap["n_yahoo"] == 1 and snap["n_mis"] == 1 and snap["n_mis_today"] == 1
     # quotes 只放 MIS；Yahoo 補的另放 quotes_yahoo（其他讀快照的程式預設看不到 Yahoo）
-    assert "1101" not in snap["quotes"] and snap["quotes_yahoo"]["1101"][0] == 24.35 and len(snap["quotes"]["2330"]) == 10
+    assert "1101" not in snap["quotes"] and snap["quotes_yahoo"]["1101"][0] == 24.35 and len(snap["quotes"]["2330"]) == 11
     assert "1102" not in snap["quotes_yahoo"]                      # 不是今天的不收
     assert called["deadline"] is not None and called["deadline"] - called["t_start"] <= 231
 
@@ -399,10 +399,11 @@ def test_frontend_and_overview_label_yahoo_source():
     src = app_source()
     assert '"n_yahoo": len(yahoo_codes(snap))' in src
     js = open("templates/dashboard/36-market-overview.js", encoding="utf-8").read()
-    assert "檔由 Yahoo 股市" in js and "檔由富果" in js and "備援補上" in js
-    assert "漲跌家數含其中 ${_bkBr(d)} 檔股票" in js and "檔由鉅亨網" in js
+    assert "檔由 Yahoo 股市" in js and "檔由富果" in js and "檔由鉅亨網" in js
+    k8 = open("templates/dashboard/44-intraday-kline.js", encoding="utf-8").read()     # 12/27：說明從隱藏區塊移到看得到的盤中看盤欄
+    assert "${_bkList(ov)}備援補" in k8 and "漲跌家數含其中 ${_bkBr(ov)} 檔股票" in k8
     assert "(+d.n_cnyes_breadth||0)+(+d.n_yahoo_breadth||0)+(+d.n_fugle_breadth||0)" in js
-    assert "MIS 限流，其中" not in js                              # 只知道 MIS 報價不足，不一定是限流
+    assert "MIS 限流，其中" not in js + k8                              # 只知道 MIS 報價不足，不一定是限流
 
 
 # ---- Codex 審查 12/08 第 2 輪 ----

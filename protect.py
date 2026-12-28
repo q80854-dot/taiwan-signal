@@ -16,10 +16,12 @@ from collections import OrderedDict, deque
 
 from flask import g, jsonify, request, Response
 
+import request_safety
+
 logger = logging.getLogger(__name__)
 
 _TICKER_RE = re.compile(r"^[0-9A-Za-z]{1,8}(\.(TW|TWO))?$", re.IGNORECASE)
-_TICKER_PATHS = ("/api/instruments/", "/api/quote/", "/api/fundamentals/")
+_TICKER_PATHS = ("/api/instruments/", "/api/quote/", "/api/fundamentals/", "/api/timeline/")
 
 # 全站共通資料（不隨使用者而異）才能快取；/api/my、/api/me、/api/admin 等絕不在此列
 # ★ 12/05 稽核 SEC-04（2026-12-06）：改成「明確標記才快取」——鍵是 Flask 路由規則字串，必須完全相同才快取。
@@ -42,6 +44,7 @@ _CACHE_TTL = {
     "/api/market/sectors": 20, "/api/market/turnover": 20,
     # 2026-12-03 自選股隱私：依登入者個人清單產生的端點一律不快取（快取鍵只分站主／會員兩種身分，會串給別的會員）
     "/api/news/watch": None,
+    "/api/calendar/feed": None,       # 12/27：回應帶目前登入者自己的 mine
     "/api/events": None,       # 站主與會員的通知不共用快取空間（站主回應大小不影響會員的快取命中；2026-12-03）
 }
 
@@ -78,7 +81,49 @@ _cache_lock = threading.Lock()
 # 依快取鍵加一把「重算鎖」：第一個請求重算，其他人最多等 FILL_WAIT 秒、算完直接拿快取；等太久就照舊自己算。
 # 每個鍵記 [鎖, 使用中人數]（含等待者），人數歸零才移除，不會出現同一個鍵兩把鎖（12/20 Codex 審查）。
 _fill_locks: "dict[tuple, list]" = {}
-FILL_WAIT = 8.0
+# ★ 2026-12-27：原本一律等 8 秒。資料來源變慢時，同一份資料的等待者會把 12 條執行緒占掉大半。改成：
+#   有剛過期的上一份 → 只等 FILL_WAIT_STALE 秒就先回上一份（標 X-Data-Stale 與取得時間，資料日期照原樣）；
+#   沒有上一份 → 全站最多 FILL_LONG_SLOTS 個請求可以等到 FILL_WAIT_LONG 秒（平常人少時照舊等得到結果），
+#   其餘等 FILL_WAIT 秒就回 503 load_pending（前端自動再試）。
+FILL_WAIT = 1.0
+FILL_WAIT_STALE = 0.3
+FILL_WAIT_LONG = 6.0
+FILL_LONG_SLOTS = 3
+FILL_STALE_MAX = 120.0          # 上一份過期不超過這麼久才先拿出來用
+_long_waiters = threading.BoundedSemaphore(FILL_LONG_SLOTS)
+
+
+def wait_fill(lock, has_old: bool) -> bool:
+    """等別人把同一份資料算好（規則見上）。拿到鎖回 True；等不到回 False。app._shared_cache 共用這一套。"""
+    if lock.acquire(blocking=False):
+        return True
+    if has_old:
+        return lock.acquire(timeout=FILL_WAIT_STALE)
+    if _long_waiters.acquire(blocking=False):
+        try:
+            return lock.acquire(timeout=FILL_WAIT_LONG)
+        finally:
+            _long_waiters.release()
+    return lock.acquire(timeout=FILL_WAIT)
+
+
+def stale_headers(resp, made_at: float):
+    """沿用上一份回應時的標記：X-Data-Stale 與取得時間（台北時間）。"""
+    resp.headers["X-Data-Stale"] = "1"
+    resp.headers["X-Data-Time"] = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(made_at + 8 * 3600))
+    return resp
+
+
+def busy_pending():
+    """同一份資料正在重算、手上也沒有上一份：503＋load_pending，2 秒後再試。"""
+    STATS["busy"] += 1
+    skip_shared_cache()
+    r = jsonify({"error": "資料更新中，請稍後重試", "load_failed": True, "pending": True, "code": "load_pending"})
+    r.status_code = 503
+    r.headers["Retry-After"] = "2"
+    return r
+
+
 _sem = threading.BoundedSemaphore(HEAVY_CONCURRENCY)
 STATS = {"cache_hit": 0, "cache_miss": 0, "limited": 0, "busy": 0, "bad_param": 0, "banned": 0, "ai_bot": 0}
 # ★ 2026-12-26 站主要求「防止資料被抓去做 AI 訓練，或被其他 AI／資訊平台當成資料來源轉載」。
@@ -131,12 +176,8 @@ def clear_bans() -> int:
 
 
 def _ip() -> str:
-    # ★ 2026-10-15 資安稽核 M2：X-Forwarded-For 的「最左段」是用戶端可偽造的值，拿它當頻率
-    # 限制／封鎖的鍵會被輪換假 IP 繞過。改取「最右段」＝最接近應用的可信跳點（Render/代理
-    # 附加的真實來源）；有 Cloudflare 時仍以 CF-Connecting-IP 優先。與 admin_auth._ip() 一致。
-    xff = request.headers.get("X-Forwarded-For", "")
-    return (request.headers.get("CF-Connecting-IP") or (xff.split(",")[-1].strip() if xff else "")
-            or request.remote_addr or "?")
+    """次數限制與封鎖用的來源鍵（12/27 起和後台登入、會員登入共用 request_safety 的判斷）。"""
+    return request_safety.rate_key()
 
 
 def _hit(bucket: dict, key: str, limit: int, window: int = 60) -> bool:
@@ -185,18 +226,19 @@ def _ttl(p: str, rule: str = None):
 #   tests/test_p2sec_1206.py 逐條比對兩者，新增路由沒分類、或分類與本表不一致，測試會失敗。
 #   這一層排在登入牆（members.gate）之後：未登入的人照舊先拿到 401。
 # ★ 2026-12-06 隱私方案 B（站主核准）：今日訊號、持倉、進出場價、訊號解說／檢討只給站主；會員只看已結案績效彙總。
+# ★ 2026-12-28（站主核准，OWNER-1228-OK 第 16 項）：已結案績效彙總也改為只給站主，等律師看過再決定要不要開放。
 MEMBER_GET_RULES = frozenset({
-    "/api/calendar", "/api/econ-calendar", "/api/etf", "/api/events", "/api/finmind/market", "/api/finmind/stock/<code>",
+    "/api/calendar", "/api/calendar/feed", "/api/calendar/history", "/api/econ-calendar", "/api/etf", "/api/events", "/api/finmind/market", "/api/finmind/stock/<code>",
     "/api/freshness", "/api/fundamentals/<code>", "/api/fundamentals_radar", "/api/index/history",
-    "/api/instruments/<ticker>", "/api/intraday/kline", "/api/intraday/overview", "/api/intraday/series", "/api/market",
-    "/api/market/breadth", "/api/market/index-contrib", "/api/market/inst-flow", "/api/market/inst-flow-sectors",
-    "/api/market/inst-rank", "/api/market/inst-streak", "/api/market/rankings", "/api/market/sectors",
+    "/api/instruments/<ticker>", "/api/intraday/kline", "/api/intraday/overview", "/api/intraday/series", "/api/macro", "/api/macro/<key>", "/api/market",
+    "/api/market/breadth", "/api/market/daily", "/api/market/index-contrib", "/api/market/inst-flow", "/api/market/inst-flow-sectors",
+    "/api/market/breadth-trend", "/api/market/chip-ranks", "/api/market/inst-rank", "/api/market/inst-streak", "/api/market/price-ranks", "/api/market/rankings", "/api/market/sectors", "/api/market/trade-limits",
     "/api/market/turnover", "/api/market_extras", "/api/material_news", "/api/me", "/api/my/alerts",
-    "/api/my/drawings", "/api/my/feedback", "/api/my/layouts", "/api/my/notifications", "/api/my/prefs", "/api/my/records", "/api/my/watchlist", "/api/my/watchlist/news",
-    "/api/news/watch", "/api/performance", "/api/public/heartbeat", "/api/public/pulse",
+    "/api/my/drawings", "/api/my/export", "/api/my/feed", "/api/my/feedback", "/api/my/layouts", "/api/my/notifications", "/api/my/notify", "/api/my/prefs", "/api/my/push", "/api/my/records", "/api/my/watchlist", "/api/my/watchlist/news",
+    "/api/news/detail", "/api/news/market", "/api/news/watch", "/api/public/heartbeat", "/api/public/pulse",
     "/api/public/summary",
     "/api/quote/<code>", "/api/quote_status", "/api/quotes/live", "/api/regime", "/api/report/<kind>", "/api/screener", "/api/state",
-    "/api/stock_report/<code>", "/api/taifex", "/api/universe", "/api/world",
+    "/api/stock_report/<code>", "/api/taifex", "/api/timeline/<code>", "/api/universe", "/api/world",
 })
 
 
@@ -300,7 +342,9 @@ def after_auth_guard():
         with _cache_lock:
             ent = _fill_locks.setdefault(key, [threading.Lock(), 0])
             ent[1] += 1
-        if ent[0].acquire(timeout=FILL_WAIT):
+            old = _cache.get(key)
+        old = old if old and time.time() - old[0] < FILL_STALE_MAX else None
+        if wait_fill(ent[0], old is not None):
             g._pc_fill = (key, ent)
             with _cache_lock:
                 hit = _cache.get(key)
@@ -317,6 +361,11 @@ def after_auth_guard():
                 return r
         else:
             _fill_done(key, ent, False)
+            if old is None:
+                return busy_pending()
+            r = Response(old[2], status=200, content_type=old[1])
+            r.headers["X-Cache"] = "STALE"
+            return stale_headers(r, old[0] - ttl)
         STATS["cache_miss"] += 1
         g._pc_key, g._pc_ttl = key, ttl
     if _is_heavy(p):
@@ -432,11 +481,13 @@ _KEEP_5XX_BODY = ("/api/public/heartbeat",)
 _SAFE_5XX_CODES = frozenset({"revoke_failed", "positions_unreadable", "report_save_failed", "admin_logout_failed",
                               "report_unreadable",    # report_unreadable：UI5 審查 12/06，前端據此顯示「報告讀取失敗」
                               "load_pending",         # load_pending：12/20 外部來源慢、背景仍在讀，前端顯示可重試狀態
+                              "auth_unavailable", "db_unavailable", "logout_incomplete", "logout_all_failed",   # 12/27 資料庫暫時讀不到：前端保留登入畫面、自動再試
                               "seed_unreadable", "audit_failed",   # 12/24 交易安全中心：固定代碼，前端顯示對應處理方式
                               "stepup_unavailable"})  # 12/27 兩步驟驗證：關卡讀不到狀態，操作沒有執行
 # 個人資料端點（自選股、本人公告、通知中心）：日誌只記路徑與狀態碼，不記回應內容（2026-12-03 自選股隱私）
 _PRIVATE_PREFIXES = ("/api/my/", "/api/news/watch", "/api/watchlist", "/api/events", "/api/admin/members",
                      "/api/diagnostics/proxy_headers",   # 12/06 SEC-02：代理標頭診斷含來源 IP，日誌不記內容
+                     "/api/admin/security/headers",   # 12/27：同上（位址已遮掉後半段）
                      "/api/admin/stepup",   # 12/27 兩步驟驗證：同上，含設定金鑰與備援碼
                      "/api/trading/")   # 12/24 交易安全中心：綁定回應含設定金鑰與備援碼，日誌一律不記內容
 
@@ -445,10 +496,20 @@ def _private_path(p: str) -> bool:
     return any(p.startswith(x) for x in _PRIVATE_PREFIXES)
 
 
+def _observe(status: int):
+    """12/27 資安觀察（security_events）：只記數，不影響這次回應，也不影響上面的封鎖計數。"""
+    try:
+        import security_events
+        security_events.note(status)
+    except Exception as e:
+        logger.debug(f"security_events: {type(e).__name__}")
+
+
 def after(resp):
     try:
         if not getattr(g, "stepup_denied", False):      # 已通過站主身分、只差兩步驟驗證：不是掃描，不累計封鎖
             _note_denied(resp.status_code)
+            _observe(resp.status_code)
         # 5xx 的 JSON 不外洩例外內容
         # ★ 2026-12-02：站外心跳端點刻意用 503 表示「需要處理」，內容只有狀態代碼、不含例外細節，保留原文
         if (resp.status_code >= 500 and request.path.startswith("/api/") and request.path not in _KEEP_5XX_BODY
@@ -477,7 +538,7 @@ def after(resp):
                 _now = time.time()
                 _cache[key] = (_now + g._pc_ttl, resp.content_type, resp.get_data())
                 _cache.move_to_end(key)
-                for _k in [k for k, v in _cache.items() if v[0] <= _now]:   # 過期的順手清掉（原本只靠 LRU 擠出）
+                for _k in [k for k, v in _cache.items() if v[0] <= _now - FILL_STALE_MAX]:   # 過期太久的順手清掉（剛過期的留著，見 wait_fill）
                     _cache.pop(_k, None)
                 _bytes = sum(len(v[2]) for v in _cache.values())
                 while _cache and (len(_cache) > CACHE_MAX or _bytes > CACHE_MAX_BYTES):

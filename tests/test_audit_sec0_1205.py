@@ -68,19 +68,15 @@ def test_member_check_signal_has_no_position_based_liquidity(monkeypatch):
 
 
 def test_scrub_private_fails_closed_for_members(cl, monkeypatch):
-    from state_store import store
-    perf = {"total": 1, "total_pnl": 36000, "equity_curve": [{"date": "起始", "balance": 500000}],
-            "recent_trades": [{"code": "2330", "suggested_shares": 200, "pnl_twd": 12000}]}
-    monkeypatch.setattr(store, "get_performance_summary", lambda *a, **k: json.loads(json.dumps(perf)))
     _member(cl)
     monkeypatch.setattr(members, "_strip", lambda d: (_ for _ in ()).throw(RuntimeError("boom")))
-    r = cl.get("/api/performance")                         # 私有、且在回應快取清單內的路徑
+    r = cl.get("/api/state")                         # 私有、且在回應快取清單內的路徑
     body = r.get_data(as_text=True)
-    assert r.status_code == 500 and "500000" not in body and "36000" not in body
+    assert r.status_code == 500 and "active_signals" not in body
     assert r.headers.get("Cache-Control") == "no-store"
     assert r.headers.get("X-Content-Type-Options") == "nosniff"   # 原地改寫，保留全站安全標頭
     import protect
-    assert not any(k[1] == "/api/performance" for k in protect._cache)
+    assert not any(k[1] == "/api/state" for k in protect._cache)
 
 
 def test_member_state_has_no_breakeven_pct():

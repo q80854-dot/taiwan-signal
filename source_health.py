@@ -40,6 +40,13 @@ _FRIENDLY = {
     "api.fugle.tw": "富果 Fugle",
     "api.finmindtrade.com": "FinMind 財報",
     "www.fubon.com": "富邦 公開報價",
+    "home.treasury.gov": "美國財政部（殖利率）",
+    "markets.newyorkfed.org": "紐約聯邦準備銀行",
+    "api.bls.gov": "美國勞工統計局 BLS",
+    "cpx.cbc.gov.tw": "中央銀行 開放資料",
+    "www.cbc.gov.tw": "中央銀行",
+    "ws.dgbas.gov.tw": "行政院主計總處",
+    "ws.ndc.gov.tw": "國家發展委員會",
     "generativelanguage.googleapis.com": "Google Gemini（AI 報告，可選）",
     "api.groq.com": "Groq（AI 報告，可選）",
     "api.anthropic.com": "Anthropic（AI 報告，可選）",
@@ -61,6 +68,15 @@ _OPTIONAL_HOSTS = {
 # 但收盤後的訊號、風控、掃描都不依賴它（當日定案日 K 於 13:40／14:10 另存），因此非交易時段連不上
 # 只標「留意」，不發紅色「異常」；交易時段（週一至週五 08:45～14:15）連不上照舊標 fail。
 _SESSION_ONLY_HOSTS = {"mis.twse.com.tw"}
+
+
+def _closed_day(now=None) -> bool:
+    """今天是不是休市日（週末、官方休市日、已判定的颱風休市）。判斷不了時當成開市（照舊提醒）。"""
+    try:
+        import freshness
+        return not freshness.is_trading_day(now or freshness.now_tpe())
+    except Exception:
+        return False
 
 
 def _in_trading_window(now=None) -> bool:
@@ -215,6 +231,18 @@ def _speed(fn, *a, **k):
         pass
 
 
+_tls = threading.local()          # install() 的包裝把（回應, 是不是逐檔查詢）交給 record；直接呼叫 record 的來源沒有
+
+
+def _tally(fn, *a, **k):
+    """沒有自己寫抓取紀錄的來源在這裡補一筆（crawler.tally）；任何錯誤都不影響抓取。"""
+    try:
+        from crawler import tally
+        getattr(tally, fn)(*a, **k)
+    except Exception:
+        pass
+
+
 def record(url, ok, ms, code=None, err=None, hint=None):
     """記一次請求結果。ms 為毫秒。ok=True 代表連得上且 HTTP < 400。
 
@@ -226,6 +254,7 @@ def record(url, ok, ms, code=None, err=None, hint=None):
     if host in ("?", "127.0.0.1", "localhost"):
         return
     _speed("note", url, ok, ms, err, hint)            # hint：FinMind 資料集名稱、Yahoo 代號
+    _tally("seen", url, ok, ms, code, err, hint, *getattr(_tls, "extra", (None, False)))
     limited = code in (402, 429)
     now = time.time()
     with _LOCK:
@@ -278,6 +307,7 @@ def mark_bad_content(url, err):
     讓健檢能如實轉黃／轉紅，而不是一直顯示正常。"""
     host = _host_of(url)
     _speed("mark_bad", url)
+    _tally("mark_bad", url, err)
     with _LOCK:
         h = _hosts.get(host)
         if not h or not h["ring"]:
@@ -411,7 +441,8 @@ def summary():
             return "warn", (f"{off_note.lstrip('；')}（共監測 {total} 個來源）")
         if bak and not crit:
             # 只有備用主機連不上：主站正常時不影響資料，標留意（不發紅燈），提醒「主站故障時將沒有這層備援」
-            return "warn", (f"證交所備用主機連線異常（主站正常，目前資料不受影響；主站故障時將少一層備援）"
+            # 12/27：休市日不需要抓新資料，這種情況只在畫面照實寫，不推播（站主收到也沒有事情要做）；交易日照舊標留意
+            return ("info" if _closed_day() else "warn"), (f"證交所備用主機連線異常（主站正常，目前資料不受影響；主站故障時將少一層備援）"
                             f"（共監測 {total} 個來源）{off_note}")
         if crit:
             names = [r["name"] for r in crit][:4]
@@ -464,15 +495,16 @@ def install():
     if getattr(requests, "_sh_installed", False):
         _installed = True
         return
+    from engine.client import bounded as _bounded
     orig_get, orig_post = requests.get, requests.post
 
     def _wrap(orig):
         def inner(url, *a, **k):
             t0 = time.time()
-            code = err = None
+            code = err = resp = None
             ok = False
             try:
-                r = orig(url, *a, **k)
+                r = _bounded(orig, url, a, k)       # 12/27：共用抓取入口設了上限時邊收邊檢查，沒設就是原本的呼叫
                 code = getattr(r, "status_code", None)
                 ok = bool(getattr(r, "ok", code and code < 400))
                 if code and 300 <= code < 400:
@@ -483,6 +515,8 @@ def install():
                     blk = block_page(r)
                     if blk:
                         ok, err = False, blk
+                    else:
+                        resp = r
                 return r
             except Exception as e:
                 err = e
@@ -490,10 +524,13 @@ def install():
             finally:
                 try:
                     prm = k.get("params")
+                    _tls.extra = (resp, bool(isinstance(prm, dict) and prm.get("data_id")))
                     record(url, ok, (time.time() - t0) * 1000.0, code, err,
                            prm.get("dataset") if isinstance(prm, dict) else None)
                 except Exception:
                     pass
+                finally:
+                    _tls.extra = (None, False)
         return inner
 
     requests.get = _wrap(orig_get)

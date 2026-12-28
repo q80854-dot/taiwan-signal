@@ -26,6 +26,7 @@ import urllib.parse
 from functools import wraps
 from typing import Dict, List, Optional, Tuple
 
+from request_safety import same_text
 from trading_auth import (HARD_LOCK_AFTER, LOCK_AFTER, LOCK_BASE, LOCK_MAX, RECOVERY_CODES, Denied, _aesgcm, _mins,
                           _new_recovery, lock_state, match_step, new_seed)
 
@@ -111,7 +112,8 @@ _DDL = """
 
 
 def _conn():
-    from state_store import store
+    from state_store import SecureStore, store as _raw
+    store = SecureStore(_raw)      # 12/27：安全寫入一定真的試一次（state_store.must_try）
     if not _ready["ok"]:
         with store._conn() as c:
             c.executescript(_DDL)
@@ -348,7 +350,7 @@ def enroll_confirm(sub: str, code: str, eid: str = "", now=None) -> List[str]:
             raise Denied("no_pending", "沒有進行中的綁定，請重新開始。", 409)
         if now - int(row.get("created_at") or 0) >= ENROLL_TTL:
             raise Denied("enroll_expired", "超過 10 分鐘了，請重新開始綁定。", 409)
-        if not hmac.compare_digest(str(eid), _mac("enroll", row["seed_enc"])[:24]):
+        if not same_text(eid, _mac("enroll", row["seed_enc"])[:24]):
             raise Denied("enroll_replaced", "這次綁定已被另一個分頁重新開始取代，請用最新的 QR 碼，或重新開始。", 409)
         _check_lock(row, now)
         step = match_step(_dec(row["seed_enc"], sub), code, now)
@@ -462,14 +464,27 @@ def _deny(code: str, msg: str, status_code: int = 403, **extra):
     return r, status_code
 
 
+def _then_confirm(f, label, a, k):
+    import op_confirm
+    resp = None
+    try:
+        resp = f(*a, **k)
+        return resp
+    finally:                            # 中途丟例外也通知：可能已經做了一半
+        op_confirm.after(label, resp if resp is not None else (None, 500))
+
+
 def required(label, when=None):
     """重大操作的關卡。放在站主身分檢查之後、真正執行之前。label＝顯示給站主看的操作名稱（字串或函式）；
-    when＝這次請求要不要驗證（同一個端點有些動作不用）。任何一步查不出來都擋下，不放行。"""
+    when＝這次請求要不要驗證（同一個端點有些動作不用）。任何一步查不出來都擋下，不放行。
+    做完後一律通知站主確認是不是本人（op_confirm，兩步驟驗證沒開也一樣）。"""
     def deco(f):
         @wraps(f)
         def inner(*a, **k):
-            if not on() or (when is not None and not when()):
+            if when is not None and not when():
                 return f(*a, **k)
+            if not on():
+                return _then_confirm(f, label, a, k)
             try:
                 p = problems()
                 if p:
@@ -486,7 +501,7 @@ def required(label, when=None):
             except Exception as e:
                 logger.error(f"stepup gate: {type(e).__name__}")
                 return _deny("stepup_unavailable", "兩步驟驗證暫時無法確認，操作沒有執行，請稍後再試。", 503)
-            return f(*a, **k)
+            return _then_confirm(f, label, a, k)
         inner.stepup = True
         return inner
     return deco

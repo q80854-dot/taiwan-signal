@@ -1,91 +1,43 @@
 <body>
 <div class="shell">
-<div class="side-backdrop" id="side-backdrop" onclick="closeSide()"></div>
-<nav class="tabbar" id="tabbar" aria-label="主要分頁"><button class="tab" data-p="overview" onclick="go('overview')" aria-label="總覽"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>總覽</button><button class="tab own-only" data-p="signals" onclick="go('signals')" aria-label="訊號"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16"/><path d="M8 15l4-5 3 3 5-6"/></svg>訊號</button><button class="tab" data-p="marketoverview" onclick="go('marketoverview')" aria-label="市場"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>市場</button><button class="tab" data-p="instrument" onclick="go('instrument')" aria-label="個股"><svg viewBox="0 0 24 24"><path d="M7 4v3M7 14v4M5 7h4v7H5zM17 6v3M17 16v3M15 9h4v7h-4z"/></svg>個股</button><button class="tab" data-p="watchlist" onclick="go('watchlist')" aria-label="自選股"><svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.5 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>自選股</button><button class="tab" data-p="more" onclick="toggleSide()" aria-label="更多" aria-expanded="false" aria-controls="side"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>更多</button></nav>
-<!-- Sidebar -->
+<!-- 12/28 新外框：頂部一列導覽、「更多」面板、手機底部列。選到的東西用標誌的金色角框框住。樣式在 16b，行為在 38a -->
 <a class="skip-link" href="#content">跳到主要內容</a>
-<div class="side" id="side" role="navigation" aria-label="主選單">
-  <!-- 2026-10-28 v9：側欄依 Design 定稿（Sidebar.dc.html）：浮動白卡、印章品牌、搜尋鈕、分組選單、資料狀態卡、使用者列 -->
-  <div class="logo sb9-brand">
-    <div class="logo-mark sb9-seal" aria-hidden="true">台</div>
-    <div class="sb9-nm"><div class="logo-nm">台股波段<span>智慧交易系統</span></div><div class="logo-vr" id="version" hidden>v1.0.0</div></div>
-    <button class="sb9-ic" type="button" onclick="sb9Collapse()" aria-label="收合選單"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
-  </div>
-  <button class="sb9-search" type="button" onclick="sb9Search()" aria-label="搜尋股票或功能，快捷鍵 Ctrl+K"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>搜尋股票或功能</span><kbd>Ctrl K</kbd></button>
-  <div class="side-scroll">
-  <div class="nav-g">交易</div>
-  <div class="nav on" onclick="go('overview')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg><span class="nl">總覽</span></div>
-  <div class="nav own-only" onclick="go('signals')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg><span class="nl">今日訊號</span> <span class="nbadge" id="sig-count-badge">0</span></div>
-  <div class="nav own-only" onclick="go('positions')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 12h18"/></svg><span class="nl">持倉追蹤</span> <span class="nbadge" id="pos-count-badge">—</span></div>
-  <div class="nav" onclick="go('watchlist')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.5 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg><span class="nl">自選股</span> <span class="nbadge" id="wl-count-badge">0</span></div>
-  <!-- 2026-10-28 v4：系統通知改由頁首鈴鐺進入、資料更新狀態改由側欄底部狀態卡進入；兩個項目保留在 DOM（徽章 ID 仍由 JS 更新）但不顯示 -->
-  <div class="nav v4-hide" onclick="go('events')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span class="nl">系統通知</span> <span class="nbadge" id="ev-count-badge"></span></div>
-  <div class="nav-g">市場</div>
-  <div class="nav" onclick="go('marketoverview')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span class="nl">市場總覽</span></div>
-  <div class="nav" onclick="go('market')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-6"/></svg><span class="nl">市場環境</span></div>
-  <div class="nav" onclick="go('rank')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span class="nl">排行榜</span></div>
-  <div class="nav" onclick="go('instrument')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v4M7 17v4M17 6v3M17 15v4"/><rect x="5" y="7" width="4" height="10" rx="1"/><rect x="15" y="9" width="4" height="6" rx="1"/></svg><span class="nl">個股研究</span></div>
-  <div class="nav" onclick="go('compare')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 3 8-9"/><path d="M3 20l6-3 5 1 7-5"/></svg><span class="nl">個股比較</span></div>
-  <div class="nav" onclick="go('etf')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4M4 17l8 4 8-4"/></svg><span class="nl">ETF 專區</span></div>
-  <div class="nav" onclick="go('radar')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8.5 6.2-3.2 10H6.7L3.5 9.2z"/><path d="M12 8l4 3-1.5 4.5h-5L8 11z"/></svg><span class="nl">基本面雷達</span></div>
-  <div class="nav" onclick="go('calendar')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span class="nl">財經日曆</span></div>
-  <div class="nav-g">報告</div>
-  <div class="nav" onclick="go('report')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg><span class="nl">每日報告</span></div>
-  <div class="nav" onclick="go('news')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4h4l6 4V6L7 10z"/><path d="M17 9a4 4 0 0 1 0 6"/></svg><span class="nl">重大訊息公告</span> <span class="nbadge" id="news-count-badge">0</span></div>
-  <div class="nav v4-hide" onclick="go('freshness')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/><path d="M12 8v4l3 2"/></svg><span class="nl">資料更新狀態</span> <span class="nbadge" id="fr-late-badge"></span></div>
-  <div class="nav-g">風控與績效</div>
-  <div class="nav own-only" onclick="go('risk')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg><span class="nl">風險管理</span></div>
-  <div class="nav" onclick="go('perf')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18"/><path d="M5 16l4-5 4 3 6-8"/></svg><span class="nl">績效分析</span></div>
-  <div class="nav own-only" onclick="go('history')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="nl">交易歷史</span></div>
-  <div class="nav own-only" onclick="go('autopsy')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M8.5 7.5L20 18M8.5 16.5L20 6"/></svg><span class="nl">停損解剖</span></div>
-  <div class="nav-g own-only">站主工具</div>
-  <div class="nav own-only" onclick="go('learning')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10l8-5 8 5-8 5z"/><path d="M8 12.5V17c2.5 2 5.5 2 8 0v-4.5"/></svg><span class="nl">策略學習</span></div>
-  <div class="nav own-only" onclick="go('audit')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"/></svg><span class="nl">資料稽核</span></div>
-  <div class="nav own-only" onclick="go('backtest')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6L4 19a1 1 0 0 0 1 2h14a1 1 0 0 0 1-2l-6-10V3"/></svg><span class="nl">回測</span></div>
-  <div class="nav own-only" onclick="go('health')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span class="nl">系統檢查</span></div>
-  <div class="nav own-only" onclick="go('diag')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0 5 5L21 13l-8 8-3-3 8-8-1.3-1.3a4 4 0 0 0-5-5l3 3-2 2z"/></svg><span class="nl">系統診斷</span></div>
-  <div class="nav own-only" onclick="go('fbadmin')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/><path d="M8.5 10.5l2 2 4-4"/></svg><span class="nl">回報管理</span> <span class="nbadge" id="fb-open-badge"></span></div>
-  <div class="nav own-only" onclick="go('members')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></svg><span class="nl">會員統計</span></div>
-  <div class="nav-g">關於</div>
-  <div class="nav" onclick="go('settings')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="nl">個人設定</span></div>
-  <div class="nav" onclick="go('guide')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6a3 3 0 0 1 3 3v13a2.5 2.5 0 0 0-2.5-2.5H4zM20 4h-6a3 3 0 0 0-3 3"/><path d="M20 4v13.5h-6.5A2.5 2.5 0 0 0 11 20"/></svg><span class="nl">使用說明</span></div>
-  <div class="nav" onclick="go('feedback')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/><path d="M12 8v3M12 13.5v.01"/></svg><span class="nl">問題回報</span></div>
-  <div class="nav" onclick="go('method')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M6 21h12M5 7h14"/><path d="M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/></svg><span class="nl">方法論與風險聲明</span></div>
-  </div>
-  <div class="sfoot sb9-foot" onclick="go('freshness')" role="button" tabindex="0" title="查看各項資料更新狀態">
-    <div class="sb9-fr"><span><i class="sb9-dot" id="sb9-dot"></i><span id="sb9-fresh">資料狀態</span> · <span id="market-session-side">載入中...</span></span><span class="sb9-ago" id="sb9-ago"></span></div>
-    <div class="sb9-fl"><span id="last-scan-side">—</span> <span id="scan-dur-side"></span></div>
-  </div>
-  <div class="sb9-user" id="sb9-user"><span class="sb9-me" id="sb9-me">訪</span><span class="sb9-un"><b id="sb9-name">訪客</b><small id="sb9-plan">未登入</small></span><button class="sb9-ic" type="button" id="sb9-set" onclick="sb9Settings(event)" aria-label="帳號與設定"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg></button></div>
-</div>
-<!-- Main -->
 <div class="body">
-  <div class="top">
-    <div class="top-l">
-      <button type="button" class="hamburger" id="hamburger" onclick="toggleSide()" aria-label="開關選單" aria-expanded="false" aria-controls="side" style="padding:0;font-family:inherit">☰</button>
-      <span id="page-title">總覽</span>
-    </div>
-    <div class="gs"><input id="gs-in" placeholder="搜尋代號或名稱　Ctrl+K" autocomplete="off" spellcheck="false" oninput="gsQuery()" onkeydown="gsKey(event)" onfocus="gsQuery()"><div id="gs-dd" class="gs-dd"></div></div>
-    <div class="top-r">
-      <span class="fresh-badge" id="fresh-badge" title="資料來源最後成功更新的時間（點擊查看各項資料更新狀態）" style="cursor:pointer" onclick="go('freshness')"><span class="fresh-dot" id="fresh-dot"></span><span id="fresh-text">資料載入中…</span></span>
-      <span class="mkt-pill" id="mkt-pill"><i></i><span id="mkt-txt">—</span></span>
-      <span id="tw-time" style="font-size:11.5px;color:var(--t3);font-variant-numeric:tabular-nums"></span>
-      <button class="srch-btn" onclick="mSearch()" aria-label="搜尋股票"><svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/></svg></button>
-      <div class="acct" id="mnotif" hidden style="position:relative"><button class="bell" onclick="MyNotif.toggle(event)" title="到價提醒" aria-label="到價提醒" style="background:none;border:none;padding:0"><svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="M12 10v3l2 2"/><path d="M5 4 3 6"/><path d="m19 4 2 2"/></svg><span class="cnt" id="mnotif-cnt" hidden>0</span></button><div class="acct-menu" id="mnotif-menu" role="menu"></div></div>
-      <button type="button" class="bell" onclick="go('events')" title="系統／訊號通知" aria-label="系統／訊號通知"><svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span class="cnt" id="bell-cnt">0</span></button>
-      <div class="acct" id="acct" hidden><button class="acct-btn" id="acct-btn" onclick="acctToggle(event)" aria-haspopup="menu" aria-expanded="false" aria-label="帳號選單">我</button><div class="acct-menu" id="acct-menu" role="menu"></div></div>
-      <button class="btn" id="login-btn" onclick="memberBtn()" hidden>Google 登入</button>
-      <button class="btn btn-ic" id="settings-btn" onclick="go('settings')" aria-label="個人設定（主題、漲跌配色、版型、密度）" title="個人設定"><svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
-      <button class="btn btn-ic" onclick="fetchState()" aria-label="重新整理" title="重新整理"><svg viewBox="0 0 24 24" class="ic"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
-      <button class="btn primary arrow own-only" onclick="forceScan()">立即掃描</button>
-    </div>
+<header class="nvt" id="nvt"><div class="nvt-in">
+  <a class="nv-lo" href="#overview" data-go="overview" aria-label="台股波段，回到總覽"><span class="ts-mark" aria-hidden="true"><svg viewBox="6 6 52 52"><path class="q" d="M9 28V9H22M55 36V55H42" stroke-width="6"/><path class="w" d="M6 52.5H9C38.12 52.5 25.88 11.5 55 11.5H58" stroke-width="11"/></svg></span><b>台股波段</b></a>
+  <nav class="nv-m" aria-label="主選單"><a href="#overview" data-go="overview" data-p="overview">總覽</a><a href="#watchlist" data-go="watchlist" data-p="watchlist">自選股</a><a href="#instrument" data-go="instrument" data-p="instrument">個股</a><a href="#marketoverview" data-go="marketoverview" data-p="marketoverview">市場</a><a href="#calendar" data-go="calendar" data-p="calendar">日曆</a><button type="button" id="nv-more" data-p="more" onclick="toggleSide()" aria-expanded="false" aria-controls="side">更多</button></nav>
+  <button type="button" class="nv-find" onclick="nvFind()" aria-haspopup="dialog" aria-label="搜尋代號、名稱或功能，快捷鍵 /"><svg viewBox="0 0 24 24" width="18" height="18" class="nv-ic" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5l5 5"/></svg><span>代號、名稱</span><kbd>/</kbd></button>
+  <div class="nv-pop" id="mnotif"><button type="button" class="nv-ib" id="nv-bell" onclick="MyNotif.toggle(event)" aria-haspopup="true" aria-expanded="false" aria-label="通知"><svg viewBox="0 0 24 24" width="20" height="20" class="nv-ic" aria-hidden="true"><path d="M6 17v-6a6 6 0 0 1 12 0v6M4 17h16M10.5 20.5h3"/></svg><i class="nv-dot" id="nv-dot" hidden></i></button>
+    <div class="acct-menu" id="mnotif-menu"><div class="mf-mh" id="mnotif-h" hidden><b>與我相關</b><span id="mnotif-cnt" hidden>0</span><small id="mnotif-who"></small></div><div id="mnotif-list"></div><button type="button" class="acct-i" onclick="mfPage('mkt')"><span id="mnotif-mk">系統與市場通知</span><span class="nv-n" id="bell-cnt">0</span></button><div class="mf-mf" id="mnotif-ft"></div></div></div>
+  <div class="nv-pop" id="acct" hidden><button type="button" class="nv-ib" id="acct-btn" onclick="acctToggle(event)" aria-haspopup="menu" aria-expanded="false" aria-label="帳號選單"><svg viewBox="0 0 24 24" width="20" height="20" class="nv-ic" aria-hidden="true"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20.5c.6-4 3.7-6 7.5-6s6.9 2 7.5 6"/></svg></button><div class="acct-menu" id="acct-menu" role="menu"></div></div>
+  <button type="button" class="nv-in" id="login-btn" onclick="memberBtn()" hidden>登入</button>
+</div></header>
+<span id="page-title" class="nv-sr">總覽</span>
+<div class="side-backdrop" id="side-backdrop" onclick="closeSide()"></div>
+<div class="nvs" id="side" role="navigation" aria-label="全部頁面" aria-hidden="true"><div class="nvs-in">
+  <div class="nvs-g">
+    <section class="own-only"><h2>交易</h2><button type="button" class="nv-i own-only" data-go="signals"><span>今日訊號</span><span class="nbadge" id="sig-count-badge"></span></button><button type="button" class="nv-i own-only" data-go="positions"><span>持倉追蹤</span><span class="nbadge" id="pos-count-badge"></span></button><button type="button" class="nv-i own-only" data-go="risk"><span>風險管理</span></button><button type="button" class="nv-i own-only" data-go="history"><span>交易歷史</span></button><button type="button" class="nv-i own-only" data-go="autopsy"><span>停損解剖</span></button></section>
+    <section><h2>市場</h2><button type="button" class="nv-i nv-pri" data-go="overview"><span>總覽</span></button><button type="button" class="nv-i" data-go="marketoverview"><span>市場總覽</span></button><button type="button" class="nv-i" data-go="market"><span>市場環境</span></button><button type="button" class="nv-i" data-go="rank"><span>排行榜</span></button><button type="button" class="nv-i" data-go="etf"><span>ETF 專區</span></button><button type="button" class="nv-i" data-go="radar"><span>基本面雷達</span></button><button type="button" class="nv-i" data-go="calendar"><span>財經日曆</span></button></section>
+    <section><h2>個股</h2><button type="button" class="nv-i" data-go="instrument"><span>個股研究</span></button><button type="button" class="nv-i" data-go="compare"><span>個股比較</span></button><button type="button" class="nv-i" data-go="watchlist"><span>自選股</span><span class="nbadge" id="wl-count-badge"></span></button></section>
+    <section><h2>報告</h2><button type="button" class="nv-i" data-go="report"><span>每日報告</span></button><button type="button" class="nv-i" data-go="news"><span>公告與交易限制</span><span class="nbadge" id="news-count-badge"></span></button><button type="button" class="nv-i own-only" data-go="perf"><span>績效分析</span></button><button type="button" class="nv-i" data-go="freshness"><span>資料更新狀態</span><span class="nbadge" id="fr-late-badge"></span></button></section>
+    <section><h2>帳號與說明</h2><button type="button" class="nv-i" data-go="events"><span>通知</span><span class="nbadge" id="ev-count-badge"></span></button><button type="button" class="nv-i" data-go="settings"><span>個人設定</span></button><button type="button" class="nv-i" data-go="guide"><span>使用說明</span></button><button type="button" class="nv-i" data-go="feedback"><span>問題回報</span></button><button type="button" class="nv-i" data-go="method"><span>方法論與風險聲明</span></button></section>
+    <section class="own-only"><h2>站主工具</h2><button type="button" class="nv-i own-only" data-go="learning"><span>策略學習</span></button><button type="button" class="nv-i own-only" data-go="audit"><span>資料稽核</span></button><button type="button" class="nv-i own-only" data-go="backtest"><span>回測</span></button><button type="button" class="nv-i own-only" data-go="health"><span>系統檢查</span></button><button type="button" class="nv-i own-only" data-go="diag"><span>系統診斷</span></button><button type="button" class="nv-i own-only" data-go="fbadmin"><span>回報管理</span><span class="nbadge" id="fb-open-badge"></span></button><button type="button" class="nv-i own-only" data-go="members"><span>會員統計</span></button></section>
   </div>
+  <div class="nvs-f">
+    <button type="button" class="nvs-st" data-go="freshness"><span class="fresh-badge" id="fresh-badge"><span class="fresh-dot" id="fresh-dot"></span><span id="fresh-text">資料載入中…</span></span></button>
+    <span><span class="mkt-pill" id="mkt-pill"><span id="mkt-txt">—</span></span>　<span id="tw-time"></span></span>
+    <span id="last-scan-side">—</span><span id="sb9-ago"></span><span id="scan-dur-side"></span><span id="market-session-side" hidden></span><span id="version" hidden>v1.0.0</span>
+    <span class="nvs-b"><button type="button" class="btn" onclick="fetchState()">重新整理</button><button type="button" class="btn primary own-only" onclick="forceScan()">立即掃描</button></span>
+  </div>
+</div></div>
+<nav class="nvb" id="tabbar" aria-label="主要分頁"><button type="button" class="tab" data-p="overview" data-go="overview" aria-label="總覽"><svg viewBox="0 0 24 24" width="24" height="24" class="nv-ic" aria-hidden="true"><rect x="3.5" y="4" width="10" height="16" rx="1.5"/><rect x="15.5" y="4" width="5" height="7.5" rx="1.5"/><rect x="15.5" y="13.5" width="5" height="6.5" rx="1.5"/></svg><span>總覽</span></button><button type="button" class="tab" data-p="watchlist" data-go="watchlist" aria-label="自選股"><svg viewBox="0 0 24 24" width="24" height="24" class="nv-ic" aria-hidden="true"><path d="M12 4l2.4 5.1 5.6.7-4.1 3.8 1.1 5.5L12 16.4l-5 2.7 1.1-5.5L4 9.8l5.6-.7z"/></svg><span>自選股</span></button><button type="button" class="tab" data-p="instrument" data-go="instrument" aria-label="個股"><svg viewBox="0 0 24 24" width="24" height="24" class="nv-ic" aria-hidden="true"><path d="M7 4v3M7 15v4M17 5v4M17 16v3"/><rect x="4.5" y="7" width="5" height="8" rx="1"/><rect x="14.5" y="9" width="5" height="7" rx="1"/></svg><span>個股</span></button><button type="button" class="tab" data-p="marketoverview" data-go="marketoverview" aria-label="市場"><svg viewBox="0 0 24 24" width="24" height="24" class="nv-ic" aria-hidden="true"><path d="M4 19h16M6.5 19v-6M11 19V6M15.5 19v-9M20 19"/></svg><span>市場</span></button><button type="button" class="tab" data-p="more" onclick="toggleSide()" aria-label="更多" aria-expanded="false" aria-controls="side"><svg viewBox="0 0 24 24" width="24" height="24" class="nv-ic" aria-hidden="true"><circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/></svg><span>更多</span></button></nav>
+<dialog class="nvq" id="nvq" aria-label="搜尋"><div class="nvq-h"><div class="nvq-b"><input id="gs-in" type="search" enterkeyhint="search" placeholder="代號、名稱、功能" aria-label="搜尋股票或功能" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="gsQuery()" onkeydown="gsKey(event)"></div><button type="button" onclick="nvFindClose()">取消</button></div><div id="gs-dd" class="nvq-l"></div></dialog>
   <div class="amodal" id="alert-modal" hidden onclick="if(event.target===this)mwAlertClose()">
     <div class="box" role="dialog" aria-modal="true" aria-labelledby="am-title">
       <button class="amx" onclick="mwAlertClose()" aria-label="關閉">×</button>
       <h3 id="am-title">到價提醒</h3>
       <p class="am-cur" id="am-cur"></p>
-      <p class="hint">設定後，盤中股價漲到或跌到你設的價位，右上角鬧鐘圖示「到價提醒」會通知你（同方向每天最多一次）。可以只填其中一個。</p>
+      <p class="hint">設定後，盤中股價漲到或跌到你設的價位，右上角的通知會提醒你（同方向每天最多一次）。盤中約每 30 秒檢查一次；設定後曾經碰到又回來也會通知。可以只填其中一個。</p>
       <div class="fld"><label for="am-target">上漲提醒價（漲到此價提醒）</label><input id="am-target" type="number" inputmode="decimal" step="any" min="0" placeholder=""><div class="am-q" id="am-qt"></div></div>
       <div class="fld"><label for="am-stop">下跌提醒價（跌到此價提醒）</label><input id="am-stop" type="number" inputmode="decimal" step="any" min="0" placeholder=""><div class="am-q" id="am-qs"></div></div>
       <div class="act">
@@ -107,81 +59,46 @@
       <div class="act"><button class="btn" onclick="recSave(true)">清除</button><button class="btn" onclick="recClose()">取消</button><button class="btn primary" id="rec-ok" onclick="recSave()">儲存</button></div>
     </div>
   </div>
-  <div class="mkb" id="mkb" role="navigation" aria-label="市場行情" hidden></div>
   <div class="content" id="content" role="main" tabindex="-1">
-  <div class="phd" id="phd" hidden><div class="phd-l"><div class="phd-crumb" id="phd-crumb"></div><h1 id="phd-t"></h1><p id="phd-d"></p></div><div class="phd-r" id="phd-r"></div></div>
+  <div class="mkb" id="mkb" role="navigation" aria-label="市場行情" hidden></div>
+  <nav class="nv-sub" id="nv-sub" aria-label="同一類的頁面" hidden></nav>
+  <div class="phd" id="phd" hidden><div class="phd-l"><div class="phd-crumb" id="phd-crumb"></div><h1 id="phd-t"></h1><p id="phd-d"></p></div></div>
 
   <!-- Overview -->
   <div class="page on" id="page-overview">
     <div class="pad">
-    <!-- 2026-10-28 v4：總覽依 Design 定稿（Overview.dc.html）重排：12 欄格線、白卡＋一張深色全球市場卡。舊區塊移到 #v4o-legacy（隱藏，保留給既有 JS 寫入與載入資料）。 -->
+    <!-- 2026-10-28 v4：總覽依 Design 定稿（Overview.dc.html）重排：12 欄格線、白卡＋一張深色全球市場卡。 -->
     <div class="v4o" id="v4o">
-      <!-- 2026-11-11 P1-C：總覽重排（brief §4 總覽／142）——上＝需處理風險＋資料可信狀態＋今日訊號
-           與追蹤結果；中＝圖與機會；下＝市場背景。只動卡片順序與新增 #v4o-attn，各卡 id 與 JS 寫入點不變。 -->
+      <!-- 12/28 新版：指數 → 類股熱力圖 → 法人 → 與你有關 → 自選股 → 誰在帶盤 → 日曆；盤後資料由 41b 的 /api/market/daily 一次拿 -->
+      <section class="ovk" id="v4o-tr-card" aria-label="加權指數">
+        <div class="ovk-l"><div id="v4o-ix"><h1 class="ovk-h">加權指數</h1><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div><div id="ovk-day"></div></div>
+        <div class="ovk-r">
+          <div class="ov-bar"><div class="ov-rd"><span id="v3c-range-chg"></span><span id="v3c-rd" aria-live="polite"></span></div>
+            <div class="ov-seg" id="v3-rng" role="group" aria-label="期間"><button type="button" data-m="1" aria-pressed="false" onclick="v3SetRange(1)">1 月</button><button type="button" data-m="3" aria-pressed="false" onclick="v3SetRange(3)">3 月</button><button type="button" data-m="6" aria-pressed="false" onclick="v3SetRange(6)">半年</button><button type="button" data-m="12" aria-pressed="true" onclick="v3SetRange(12)">1 年</button></div>
+            <div class="ov-seg" id="v3-md" role="group" aria-label="圖的種類"><button type="button" data-k="line" aria-pressed="true" onclick="v3SetMode('line')">走勢</button><button type="button" data-k="k" aria-pressed="false" onclick="v3SetMode('k')">K 線</button></div></div>
+          <div class="v3-area" id="v3-area"><div class="skel-wrap"><i class="skel"></i></div></div><div class="v3-src" id="v3c-src"></div></div>
+      </section>
+      <section class="ovk-s" aria-label="類股"><div class="ovk-sh"><h2>類股</h2><span id="ovk-hm-mt"></span><div class="ovk-lg" aria-hidden="true"><i class="d3"></i><i class="d2"></i><i class="d1"></i><i class="f"></i><i class="u1"></i><i class="u2"></i><i class="u3"></i><small>−3%</small><small>0</small><small>+3%</small></div></div><div class="ovk-hm" id="ovk-hm"></div></section>
+      <section class="ovk-s v9p" id="v9p" aria-label="三大法人與外資期貨"><div id="v9p-b"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section>
+      <section id="v4o-top" aria-label="與你有關"><h2 class="ovk-yh">與你有關</h2><div id="v4o-sum"></div></section>
+      <section class="o-card o-c12" id="v4o-nt-card" hidden aria-label="通知"><div class="o-ch"><div><h2>通知</h2><span class="o-mt" id="v4o-nt-mt"></span></div><button type="button" class="ov-lk" onclick="go('events')">全部</button></div><div class="o-cb" id="v4o-nt" style="padding-top:6px"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section>
       <section class="o-card o-c12" id="v4o-attn-card" aria-label="今日狀態">
-        <div class="o-ch"><div><h2>今日狀態</h2><span class="o-mt" id="v4o-attn-mt">需處理項目與資料可信狀態</span></div><span class="o-lk" onclick="go('freshness')">資料狀態 →</span></div>
+        <div class="o-ch"><div><h2>今日狀態</h2><span class="o-mt" id="v4o-attn-mt">需處理項目與資料可信狀態</span></div><button type="button" class="ov-lk" onclick="go('freshness')">資料狀態</button></div>
         <div class="o-cb" id="v4o-attn"><div class="skel-wrap"><i class="skel"></i></div></div>
       </section>
-      <section class="o-card o-c4 own-only" aria-label="今日訊號"><div class="o-ch"><div><h2>今日訊號</h2><span class="o-mt" id="v4o-sig-mt"></span></div><span class="o-lk" onclick="go('signals')">訊號頁 →</span></div><div class="o-cb" id="v4o-sig"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section>
-      <section class="o-card o-c4 own-only" aria-label="持倉追蹤"><div class="o-ch"><div><h2>持倉追蹤</h2><span class="o-mt" id="v4o-pos-mt"></span></div><span class="o-lk" onclick="go('positions')">管理 →</span></div><div class="o-cb" id="v4o-pos" style="display:flex;flex-direction:column"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section>
-      <section class="o-card o-c4" id="v4o-nt-card" aria-label="通知"><div class="o-ch"><div><h2>通知</h2><span class="o-mt" id="v4o-nt-mt"></span></div><span class="o-lk" onclick="go('watchlist')">全部 →</span></div><div class="o-cb" id="v4o-nt" style="padding-top:6px"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section>
-      <section class="o-card o-c8" id="v4o-tr-card" aria-label="加權指數走勢">
-        <div class="o-ch"><div><h2>加權指數走勢</h2><span class="o-mt" id="v3c-range-chg"></span></div>
-          <div class="o-tabs" id="v3-rng" role="tablist" aria-label="期間"><button class="tab" data-m="1" onclick="v3SetRange(1)">1M</button><button class="tab" data-m="3" onclick="v3SetRange(3)">3M</button><button class="tab" data-m="6" onclick="v3SetRange(6)">6M</button><button class="tab on" data-m="12" onclick="v3SetRange(12)">1Y</button></div></div>
-        <div class="o-cb"><div class="v3-area" id="v3-area"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div><div class="v3-src mut" id="v3c-src"></div></div>
-      </section>
-      <section class="o-card o-c4" id="v4o-ix" aria-label="加權指數"><div class="o-ch"><div><h2>加權指數</h2><span class="o-mt">TAIEX</span></div></div><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></section>
-      <!-- 2026-12-06 站主：權值股監控（個股對加權指數的貢獻點數；證交所官方資料計算、逐筆檢核並與官方指數漲跌點數對帳） -->
-      <section class="o-card o-c12" id="ic-card" aria-label="權值股貢獻點數"><div class="o-ch"><div><h2>權值股貢獻點數</h2><span class="o-mt" id="ic-mt">每檔上市股票讓加權指數漲跌了幾點</span></div><span class="o-lk" onclick="icLoad(true)" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();icLoad(true);}">重新整理</span></div><div class="o-cb ic-wrap" id="ic-b"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></section>
+      <section class="o-card o-c6 own-only" aria-label="今日訊號"><div class="o-ch"><div><h2>今日訊號</h2><span class="o-mt" id="v4o-sig-mt"></span></div><button type="button" class="ov-lk" onclick="go('signals')">訊號頁</button></div><div class="o-cb" id="v4o-sig"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section>
+      <section class="o-card o-c6 own-only" aria-label="持倉追蹤"><div class="o-ch"><div><h2>持倉追蹤</h2><span class="o-mt" id="v4o-pos-mt"></span></div><button type="button" class="ov-lk" onclick="go('positions')">管理</button></div><div class="o-cb" id="v4o-pos" style="display:flex;flex-direction:column"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section>
       <section class="o-card o-c12" id="v4o-wl-card" aria-label="自選股">
         <div class="o-ch"><div><h2>自選股</h2><span class="o-mt" id="v4o-wl-mt"></span></div>
-          <div class="o-row"><div class="o-tabs on-card" id="v4o-wlv"><button class="tab on" data-v="card" onclick="v4oWlView('card')">卡片</button><button class="tab" data-v="list" onclick="v4oWlView('list')">列表</button></div><span class="o-lk" onclick="go('watchlist')">管理 →</span></div></div>
+          <div class="o-row"><div class="o-tabs on-card" id="v4o-wlv"><button type="button" class="tab on" data-v="card" onclick="v4oWlView('card')">卡片</button><button type="button" class="tab" data-v="list" onclick="v4oWlView('list')">列表</button></div><button type="button" class="ov-lk" onclick="go('watchlist')">管理</button></div></div>
         <div class="o-cb" id="v4o-wl"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div>
       </section>
-
-      <!-- 2026-10-28 v9：市場脈動（全部為免費官方資料：證交所 BFI82U／MI_MARGN／FMTQIK、櫃買、期交所；每格標註資料日期） -->
-      <section class="o-card o-c12 v9p" id="v9p" aria-label="市場脈動"><div class="o-ch"><div><h2>市場脈動</h2><span class="o-mt" id="v9p-mt">情緒、漲跌家數、法人與期貨，一眼看完今天的盤</span></div><span class="o-lk" onclick="go('market')">市場環境 →</span></div><div class="o-cb" id="v9p-b"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></section>
-
-      <section class="o-card o-dark o-c12" aria-label="全球市場">
-        <div class="o-ch"><div><h2>全球市場</h2><span class="o-mt o-mono" id="v4o-wat"></span></div>
-          <div class="o-tabs" id="v4o-wtabs"><button class="tab on" data-t="all" onclick="v4oWTab('all')">全部</button><button class="tab" data-t="idx" onclick="v4oWTab('idx')">股指</button><button class="tab" data-t="fx" onclick="v4oWTab('fx')">匯率與商品</button><button class="tab" data-t="crypto" onclick="v4oWTab('crypto')">加密</button></div></div>
-        <div class="o-cb" style="display:flex;flex-direction:column;gap:18px">
-          <div class="o-sess" id="v4o-sess"></div>
-          <div class="o-mks" id="v4o-mk"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div>
-        </div>
-      </section>
-
-      <section class="o-card o-c8" aria-label="本週財經日曆"><div class="o-ch"><div><h2>本週財經日曆</h2><span class="o-mt" id="v4o-cal-mt"></span></div><span class="o-lk" onclick="go('calendar')">完整日曆 →</span></div><div class="o-cb" style="overflow-x:auto" id="v4o-cal"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section>
-      <section class="o-card o-c4" aria-label="類股漲跌"><div class="o-ch"><div><h2>類股漲跌（等權平均）</h2><span class="o-mt" id="v4o-sec-mt">今日漲跌幅</span></div><span class="o-lk" onclick="go('rank')">排行 →</span></div><div class="o-cb" id="v4o-sec"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section>
+      <section class="o-card o-c12" id="v4o-mv-card" aria-label="誰在帶盤"><div class="o-ch"><div><h2 id="v4o-ic-h">誰在帶盤</h2><span class="o-mt" id="v4o-ic-mt">對加權指數的貢獻點數</span></div><button type="button" class="ov-lk" onclick="moGo('ic-card')">全部</button></div><div class="o-cb ov-rows" id="v4o-ic"><div class="o-lbl">載入中…</div></div></section>
+      <section class="o-card o-c12" id="v4o-cal-card" aria-label="本週財經日曆"><div class="o-ch"><div><h2>本週財經日曆</h2><span class="o-mt" id="v4o-cal-mt"></span></div><button type="button" class="ov-lk" onclick="go('calendar')">完整日曆</button></div><div class="o-cb" style="overflow-x:auto" id="v4o-cal"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section>
     </div>
-    <div class="o-foot"><b>i</b><span id="positioning-note">訊號為技術面統計結果，僅供研究參考，不構成投資建議、不保證獲利。<a href="#" onclick="go('guide');return false">新手？看使用說明</a></span></div>
+    <p class="ovk-src" id="v9p-mt"></p>
+    <div class="o-foot"><b>i</b><span id="positioning-note"><span class="own-only">訊號為技術面統計結果，</span>資料來自證交所、櫃買中心與期交所，僅供研究參考，不構成投資建議。<a href="#" onclick="go('guide');return false">新手？看使用說明</a></span></div>
 
-    <div id="v4o-legacy" hidden>
-    <span id="v3c-px"></span><span id="v3c-chg"></span>
-    <section class="v3-hero" id="v3-hero"></section>
-    <div id="v3-wl"></div>
-    <div id="world-tabs"></div><span id="world-at"></span>
-    <div class="ticker" id="idx-row">
-      <div id="twii-val"></div><div id="twii-chg"></div><div id="tpex-val"></div><div id="tpex-chg"></div><div id="vix-val"></div><div id="vix-chg"></div>
-      <div id="sp500-val"></div><div id="sp500-chg"></div><div id="foreign-val"></div><div id="foreign-date"></div><div id="dxy-val"></div><div id="dxy-chg"></div>
-      <div id="gold-val"></div><div id="gold-chg"></div><div id="btc-val"></div><div id="btc-chg"></div>
-    </div>
-    <div id="world-body"></div>
-    <div class="kpis">
-      <div id="env-score"></div><div id="env-status"></div><div class="meter"><i id="env-bar"></i></div>
-      <div id="sentiment-score"></div><div id="sentiment-zh"></div><div id="signal-count">0</div><div id="win-rate"></div><div id="wr-sub"></div><div id="scan-count">0</div><div id="last-scan-top"></div>
-    </div>
-    <div id="v3-chips"></div>
-    <div id="latest-signals"></div>
-    <div id="econ-tabs"></div><div id="econ-body"></div>
-    <div class="mast" id="mast"></div>
-    <div id="ov-live-wrap" hidden><section id="ov-live" class="mbar"></section></div>
-    <span id="ovd-date"></span><div id="ovd-gain"></div><div id="ovd-loss"></div><div id="ovd-value"></div>
-    <span id="ovd-chip-date"></span><div id="ovd-chip"></div><div id="ovd-heat"></div>
-    <div id="ovd-inst-flow"></div>
-    <div id="market-summary"></div>
-    <div id="news-preview"></div>
-    </div>
     </div>
   </div>
 

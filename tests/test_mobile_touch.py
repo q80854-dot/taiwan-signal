@@ -16,14 +16,11 @@ def _dash():
 
 def test_touch_target_fixes_present():
     s = _dash()
-    # 圓鈕手機 40px（覆蓋原 34px）
-    assert "html:not(.force-desktop) .srch-btn,html:not(.force-desktop) .bell,html:not(.force-desktop) .acct-btn{width:40px!important;height:40px!important}" in s
     # 小型按鈕手機 ≥38px（覆蓋原 30px）
-    assert "html:not(.force-desktop) .btn.sm,html:not(.force-desktop) .btn.btn-sm{height:auto!important;min-height:38px!important" in s
+    assert "html:not(.force-desktop) .btn.sm{height:auto!important;min-height:38px!important" in s
     # 次要連結命中區 ≥32px
     assert "html:not(.force-desktop) .o-lk{display:inline-flex;align-items:center;min-height:32px" in s
-    # 強制手機預覽同步
-    assert "html.force-mobile .srch-btn,html.force-mobile .bell,html.force-mobile .acct-btn{width:40px!important;height:40px!important}" in s
+    # 頂列圓鈕（搜尋、通知、帳號）12/28 換成新外框，觸控尺寸由瀏覽器測試量
 
 
 def test_hidden_acct_not_forced_visible_on_mobile():

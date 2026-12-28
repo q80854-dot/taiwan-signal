@@ -22,6 +22,38 @@ os.environ["no_proxy"] = os.environ["NO_PROXY"] = "127.0.0.1,localhost,::1"
 import pytest
 
 
+def _block_outbound_for_good():
+    """2026-12-27：擋外網改成「整個測試程序期間都有效」。原本只在每個測試期間用 monkeypatch 擋，測試一結束就還原；
+    測試留下的背景執行緒（例如 test_perf_load_1220 觸發的月營收備援）之後才連線，會真的打到 mopsov.twse.com.tw。
+    匯入 conftest 時就換掉底層的送出函式、不還原；各測試的 monkeypatch 還原後，回到的是這個擋住的版本。
+    只放行本機迴路（測試自己開的伺服器）。"""
+    from urllib.parse import urlsplit
+    local = lambda url: (urlsplit(str(url)).hostname or "") in ("127.0.0.1", "localhost", "::1")
+    import requests
+    import requests.adapters as ra
+    real = ra.HTTPAdapter.send
+
+    def send(self, request, *a, **k):
+        if local(request.url):
+            return real(self, request, *a, **k)
+        raise requests.exceptions.ConnectionError("outbound network disabled in tests")
+    ra.HTTPAdapter.send = send
+    try:                                    # yfinance 走 curl_cffi，不經過 requests
+        import curl_cffi.requests as cr
+        real_c = cr.Session.request
+
+        def request(self, method, url, *a, **k):
+            if local(url):
+                return real_c(self, method, url, *a, **k)
+            raise cr.exceptions.ConnectionError("outbound network disabled in tests")
+        cr.Session.request = request
+    except Exception:
+        pass
+
+
+_block_outbound_for_good()
+
+
 @pytest.fixture(autouse=True)
 def _reset_protect():
     """每個測試前清掉防護層的快取與限流計數，避免互相污染。"""
