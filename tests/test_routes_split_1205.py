@@ -15,6 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics", "market", "research", "public", "trading", "stepup")
 # 拆分之後才新增的路由（明確列出，其餘必須與拆分前快照完全相同）
 ADDED_AFTER_SPLIT = [
+    ["/api/market/price-ranks", ["GET", "HEAD", "OPTIONS"], "api_market_price_ranks"], ["/api/market/breadth-trend", ["GET", "HEAD", "OPTIONS"], "api_market_breadth_trend"],   # 12/28 多日排行、市場廣度
     ["/api/my/feed", ["GET", "HEAD", "OPTIONS"], "members.my_feed_get"], ["/api/my/feed/read", ["OPTIONS", "POST"], "members.my_feed_read"],   # 12/28 與我相關（本人）
     ["/api/my/notify", ["GET", "HEAD", "OPTIONS"], "members.my_notify_get"], ["/api/my/notify", ["OPTIONS", "PUT"], "members.my_notify_put"],
     ["/api/my/push", ["GET", "HEAD", "OPTIONS"], "members.my_push_get"], ["/api/my/push", ["OPTIONS", "POST"], "members.my_push_post"],

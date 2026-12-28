@@ -126,7 +126,7 @@ function v5Checks(fmIn,finIn){
       '自由現金流（近四季）':_cfq.length?(_cfL?'至 '+_cfL.slice(0,4)+'Q'+Math.ceil(+_cfL.slice(5)/3):''):pr('fcf'),'營業現金流／淨利':pr('ocf_ni')},
     tagP=G=>G.forEach(g=>g[1].forEach(c=>{if(!c.na&&PER[c.n])c.per=PER[c.n];}));
   const na=(n,why)=>({ok:null,na:true,n,rule:why,val:'不適用'});
-  if(fin){   /* 金融保險業：毛利、營益率、負債／流動／權益比率、現金流、營收年增不適用（財報結構不同、營收含投資損益） */
+  if(fin){   /* 金融保險業：毛利、營業利益率、負債／流動／權益比率、現金流、營收年增不適用（財報結構不同、營收含投資損益） */
     const G=[
       ['獲利能力',[na('毛利率','金融業無毛利'),na('營業利益率','金融業無營業利益'),ck(v('roe')!=null?v('roe')>=2.5:null,'單季 ROE','≥ 2.5%（年化約 10%）',v5FP(v('roe'),2))]],
       ['成長動能',[na('季營收年增','營收含投資損益'),ck(yo('eps')!=null?yo('eps')>0:null,'EPS 年增','> 0',v5SP(yo('eps'),1)),na('近 3 月營收年增率平均','營收含投資損益')]],

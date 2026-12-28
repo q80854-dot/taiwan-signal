@@ -295,7 +295,7 @@ from scheduled_jobs import (  # noqa: F401
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, _job_failed_repeat, job_econ_warm, job_macro_official, job_calendar, job_etf_official, job_market_overview_warm,
     job_llm_usage_flush, job_op_confirm_sweep, job_security_check, job_security_learn, job_security_weekly, job_vuln_watch, job_security_boot, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
-    job_refresh_universe_if_stale, _keep_sector_index, job_official_bars_backfill, job_revenue_backfill, job_gap_repair, job_typhoon_watch, job_freshness_poll, job_freshness_quick, _alert_overdue,
+    job_refresh_universe_if_stale, _keep_sector_index, job_official_bars_backfill, job_revenue_backfill, job_gap_repair, job_price_ranks, job_typhoon_watch, job_freshness_poll, job_freshness_quick, _alert_overdue,
     _other_jobs_running, _drain_jobs,
     job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_member_events, job_member_close, job_member_notify, job_collect_inst, _BRIEF_KEY, _brief_hold, _brief_take, job_inst_recheck, job_inst_fix_once, job_refresh_universe,
     _last_scan_tpe_date, _close_scan_done, _SCAN_AUTORETRY_MAX, _try_autoretry_scan, job_unpushed_boot_check,
@@ -542,6 +542,8 @@ def setup_scheduler():
                       id="prune_ohlcv_hourly", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
     scheduler.add_job(job_gap_repair, CronTrigger(hour="4,23", minute="2-35/3", second=25, timezone=TZ_TAIPEI),
                       id="gap_repair", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=120)
+    scheduler.add_job(job_price_ranks, CronTrigger(hour="5,14,17,20", minute=52, second=40, timezone=TZ_TAIPEI),
+                      id="price_ranks", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
     scheduler.add_job(job_revenue_backfill, CronTrigger(hour=4, minute=37, second=15, timezone=TZ_TAIPEI),
                       id="revenue_backfill", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
     # 12/27：每週學習摘要與提案卡（站主）；週六算，週日只補沒算完的
