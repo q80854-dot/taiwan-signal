@@ -343,6 +343,20 @@ def margin_history(days: int = DAYS) -> List[Dict]:
     return [{"d": d, **by[d]} for d in sorted(by)][-days:]
 
 
+def flow_days(*series, n: int = 40) -> Optional[List[str]]:
+    """幾份逐日序列（[{d}]）共用的日期軸：最近 n 個官方交易日，從最早有資料那天起，舊到新。
+    交易日曆確認不到整段時回 None：呼叫端只能列出有資料的日子，並說明可能有缺。"""
+    import market_history as mh
+    have = sorted({str(x["d"]) for s in series for x in s or [] if (x or {}).get("d")})
+    if not have:
+        return []
+    pv = mh.prev_days(have[-1], n - 1)
+    if len(pv) < n - 1 and not (pv and pv[-1] <= have[0]) and len(have) > 1:
+        return None
+    lo = max(have[0], pv[-1]) if len(pv) == n - 1 else have[0]
+    return sorted({d for d in (*pv, *have) if d >= lo})[-n:]
+
+
 def _turnover_block(val: Dict[str, float]) -> Optional[Dict]:
     ds = sorted(val)
     if not ds:
@@ -665,6 +679,23 @@ def quarter_deadline(period: str, sector: Optional[str]) -> Optional[str]:
         return None
     y, q = int(period[:4]), int(period[-1])
     return _next_open({1: f"{y}-05-15", 2: f"{y}-08-14", 3: f"{y}-11-14", 4: f"{y + 1}-03-31"}[q])
+
+
+def due_month(today: Optional[str] = None) -> str:
+    """法定期限已過、應該看得到的最新一個月營收（YYYY-MM）。比這更早的不能當成最新一期。"""
+    today = today or _now().strftime("%Y-%m-%d")
+    p = _months_ago(today[:7] + "-01", 1)[:7]
+    return p if today > revenue_deadline(p) else _months_ago(today[:7] + "-01", 2)[:7]
+
+
+def due_quarter(today: Optional[str] = None, grace: int = 20) -> str:
+    """應該看得到的最新一季（YYYYQn）：一般業法定期限再加 grace 天（金融保險業較晚，站內存檔也要時間）。"""
+    from datetime import date, timedelta
+    day = (date.fromisoformat(today) if today else _now().date()) - timedelta(days=grace)
+    y, q = day.year, 4
+    while quarter_deadline(f"{y}Q{q}", None) >= day.isoformat():
+        y, q = (y, q - 1) if q > 1 else (y - 1, 4)
+    return f"{y}Q{q}"
 
 
 def _q_range(p: str) -> Tuple[str, str]:

@@ -10,6 +10,10 @@ def _setup(monkeypatch, rev, stmt, held=None):
     monkeypatch.setitem(fundamentals._cache, "monthly_revenue", {"data": rev, "ts": 0})
     monkeypatch.setattr(fin_history, "latest_cumulative", lambda codes, limit=60: stmt)
     monkeypatch.setattr(content_audit, "held_fields", lambda c: (held or {}).get(c, set()))
+    import ui_data                                   # 期別門檻固定，不跟著執行日期變
+    monkeypatch.setattr(ui_data, "due_month", lambda *a: "2026-11")
+    monkeypatch.setattr(ui_data, "due_quarter", lambda *a: "2026Q3")
+    monkeypatch.setattr(members, "_web_kick", lambda k, fn: None)
 
 
 def test_values_carry_their_period(monkeypatch):
@@ -46,3 +50,20 @@ def test_next_event_is_never_in_the_past(monkeypatch):
     members._attach_events(rows)
     assert rows[0]["next_event"]["kind"] == "disposal" and rows[0]["event"]["kind"] == "news"
     assert rows[1]["next_event"] is None and rows[1]["event_unavailable"] == ["除權息"] and rows[2]["next_event"] is None
+
+
+def test_older_periods_are_not_shown_as_latest(monkeypatch):
+    """來源失敗留下的舊月份、還沒回填的去年季報：留空，不和別檔的最新一期排在一起。快取過期要排背景更新。"""
+    kicked = []
+    _setup(monkeypatch, {"9001": {"yoy_pct": 12.3, "period": "11510", "revenue_ly": 100}, "9002": {"yoy_pct": 1.0, "period": "11512", "revenue_ly": 9}},
+           {"9001": {"period": "2025Q3", "eps": 4.85}, "9002": {"period": "2026Q4", "eps": 2.0}})
+    monkeypatch.setattr(members, "_web_kick", lambda k, fn: kicked.append(k))
+    r = members._watch_fund(["9001", "9002"])
+    assert set(r["9001"].values()) == {None} and kicked == ["wl_revenue"]
+    assert (r["9002"]["rev_period"], r["9002"]["eps_period"]) == ("2026-12", "2026Q4")
+
+
+def test_due_periods_follow_the_legal_deadlines():
+    import ui_data as u
+    assert [u.due_month(d) for d in ("2026-12-10", "2026-12-14", "2027-01-05")] == ["2026-10", "2026-11", "2026-11"]
+    assert [u.due_quarter(d) for d in ("2026-06-10", "2026-12-28", "2027-04-10", "2027-05-01")] == ["2026Q1", "2026Q3", "2026Q3", "2026Q4"]

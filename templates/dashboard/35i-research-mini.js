@@ -1,6 +1,6 @@
 /* 2026-12-27 個股研究共用小圖：柱、正負堆疊、折線、位置條、拆解圖。自己畫 SVG，寬度取容器實際寬度（文字不拉伸）。
    缺值留空、不連線、不當 0；上方一行直接寫最新一期的數字與日期，點／滑／左右鍵可以看其他期。 */
-let _rmQ=[],_rmRO=null;
+let _rmQ=[],_rmRO=null,_rmEl=new Set();
 const rmReset=()=>{_rmQ=[];};
 /* o={n 期數, xl:i=>橫軸短標籤, rd:i=>讀值列內容, aria 說明, P:[{h 高, bars:[{v:[],c}], stack, lines:[{v:[],c,area,dash}], fy 刻度文字, zero 是否含 0}]} */
 function rmSlot(o){const h=o.P.reduce((a,p)=>a+p.h,0)+(o.P.length-1)*RM_GAP+RM_X;
@@ -12,11 +12,13 @@ const rmLine=(o,h,sub)=>rmSlot(Object.assign({P:[{h:h||120,lines:o.lines,fy:o.fy
 function rmMount(root,keep){   /* keep：別頁的圖還掛著，不中斷它們的尺寸監看 */
   if(_rmRO){if(!keep)_rmRO.disconnect();}
   else if(window.ResizeObserver)_rmRO=new ResizeObserver(es=>es.forEach(e=>{const h=e.target,w=h.clientWidth;if(w&&h._w!==w)rmPaint(h);}));
-  root.querySelectorAll('.rm').forEach(h=>{const o=_rmQ[+h.dataset.rm],pl=h.querySelector('.rm-pl');if(!o)return;h._o=o;h._i=null;rmPaint(h);if(_rmRO)_rmRO.observe(h);
+  _rmEl.forEach(h=>{if(!h.isConnected){if(_rmRO)_rmRO.unobserve(h);_rmEl.delete(h);}});   /* 重繪後換掉的舊圖不再監看 */
+  root.querySelectorAll('.rm').forEach(h=>{const q=+h.dataset.rm,o=h._o||_rmQ[q],pl=h.querySelector('.rm-pl');if(!o)return;if(!h._o)_rmQ[q]=null;h._o=o;h._i=null;rmPaint(h);_rmEl.add(h);if(_rmRO)_rmRO.observe(h);
     const at=e=>{const r=pl.getBoundingClientRect();rmPick(h,Math.floor((e.clientX-r.left-h._g)/((r.width-h._g)/o.n)));};
     pl.onpointerdown=at;pl.onpointermove=e=>{if(e.pointerType==='mouse')at(e);};
     pl.onpointerleave=e=>{if(e.pointerType==='mouse')rmPick(h,null);};pl.onblur=()=>rmPick(h,null);
     pl.onkeydown=e=>{const c=h._i==null?o.n-1:h._i,k={ArrowLeft:c-1,ArrowRight:c+1,Home:0,End:o.n-1}[e.key];if(k==null)return;e.preventDefault();e.stopPropagation();rmPick(h,k);};});
+  while(_rmQ.length&&!_rmQ[_rmQ.length-1])_rmQ.pop();   /* 設定已交給各張圖，不留在共用清單 */
 }
 /* 跨零軸時上下至少各要有一個刻度，不然讀不出大小 */
 function rmTicks(r,n){let t=v5Ticks(r[0],r[1],n);for(let k=n+1;k<9&&(t.length<2||r[0]<0&&r[1]>0&&t.length<3);k++)t=v5Ticks(r[0],r[1],k);return t;}
