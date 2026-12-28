@@ -35,7 +35,7 @@ const ctx={console,Math,JSON,Date,Number,String,Array,Object,isFinite,Promise,In
   setTimeout:()=>0,setInterval:()=>0,clearTimeout:()=>{},fetch:()=>new Promise(()=>{}),
   setHtml:(id,h)=>{ctx.document.getElementById(id).innerHTML=h;},setEl:(id,t)=>{ctx.document.getElementById(id).textContent=t;},
   esc2:s=>String(s==null?'':s),escH:s=>String(s==null?'':s),safe:s=>String(s==null?'':s),
-  toTaipeiHM:()=>'08:21',go(){}};
+  toTaipeiHM:()=>'08:21',toTaipeiStr:()=>'',go(){}};
 vm.createContext(ctx);
 vm.runInContext(%PRE%,ctx);
 vm.runInContext(SRC,ctx);
@@ -104,7 +104,7 @@ def test_attention_card_data_status_collapses_to_one_line_when_nothing_late():
     t = _strip(h)
     # 內容與文字意義都在：未定案／定案狀態、待辦、資料狀態
     for w in ("今日正式訊號已定案：2 檔", "查看訊號", "你的待辦", "目前沒有需要處理的事", "資料可信狀態",
-              "14/14 項資料已是最新", "最後掃描 08:20", "檢查時間 12-22 14:30"):
+              "14/14 項資料已是最新", "最後掃描 08:20", "檢查時間 12/22 14:30"):
         assert w in t, (w, t)
     # 沒有延遲項：最新筆數與最後掃描、檢查時間在同一行（同一個 flex 列）
     line = re.search(r'<div style="display:flex;align-items:center;flex-wrap:wrap;gap:0 8px">(.*?)</div>', h, re.S)
