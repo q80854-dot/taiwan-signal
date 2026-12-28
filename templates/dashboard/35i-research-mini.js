@@ -32,7 +32,7 @@ function rmPaint(h){
   const g=h._g=Math.ceil(Math.max(24,...Q.flatMap(q=>q.L).map(s=>[...s].reduce((a,c)=>a+(c.charCodeAt(0)>255?11.5:6.8),0)))+8),sw=(W-g)/n,X=i=>g+(i+.5)*sw;
   let y0=0,s='';h._dot=[];
   Q.forEach(({p,r,t,L})=>{const hd=p.cap?20:0,T=y0+hd,ph=p.h-hd,Y=v=>T+(r[1]-v)/(r[1]-r[0])*ph;   /* 有小標的圖留 20px 給小標，不壓到柱子 */
-    t.forEach((v,k)=>{const y=Y(v);if(y<T+5||y>T+ph+1)return;s+=`<line x1="${g}" x2="${W}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="${v===0?'rm-z':'rm-g'}"/><text x="${g-6}" y="${(y+4).toFixed(1)}" text-anchor="end" class="rm-ax">${v5E(L[k])}</text>`;});
+    t.forEach((v,k)=>{const y=Y(v);if(v!==0&&y<T+5||y>T+ph+1)return;s+=`<line x1="${g}" x2="${W}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="${v===0?'rm-z':'rm-g'}"/><text x="${g-6}" y="${(y+4).toFixed(1)}" text-anchor="end" class="rm-ax">${v5E(L[k])}</text>`;});
     if(p.cap)s+=`<text x="${g}" y="${y0+11}" class="rm-ax rm-cp">${v5E(p.cap)}</text>`;
     const B=p.bars||[],m=p.stack?1:Math.max(1,B.length),bw=Math.max(1.5,Math.min(p.stack?22:26,(sw*.74-(m-1)*2)/m)),gp=sw>8?1:0;
     for(let i=0;i<n;i++){let up=0,dn=0;B.forEach((b,k)=>{const v=v5Num(b.v[i]);if(v==null||v===0)return;
@@ -47,7 +47,9 @@ function rmPaint(h){
       h._dot.push(i=>vs[i]==null?'':`<circle cx="${X(i).toFixed(1)}" cy="${Y(vs[i]).toFixed(1)}" r="4" fill="${l.c}" stroke="var(--s1)" stroke-width="2"/>`);});
     y0+=p.h+RM_GAP;});
   /* 橫軸標籤由最新一期往回等距取，頭尾貼齊圖框不被切掉 */
-  const H=y0-RM_GAP;if(o.yr){for(let i=0;i<n;i++)if(o.yr(i)||i===n-1||i===0&&!o.yr(Math.min(n-1,1))&&!o.yr(Math.min(n-1,2)))s+=`<text x="${(i===n-1?W:X(i)-sw/2).toFixed(1)}" y="${H+15}" text-anchor="${i===n-1?'end':'start'}" class="rm-ax">${v5E(o.xl(i))}</text>`;}
+  const H=y0-RM_GAP;if(o.yr){let ml='';   /* 最新一期和年份太近會疊字：年份併進最後一格 */
+    for(let i=0;i<n-1;i++)if(o.yr(i)&&W-(X(i)-sw/2)<72)ml=o.xl(i)+'/';
+    for(let i=0;i<n;i++)if(i<n-1&&o.yr(i)&&W-(X(i)-sw/2)<72)continue;else if(o.yr(i)||i===n-1||i===0&&!o.yr(Math.min(n-1,1))&&!o.yr(Math.min(n-1,2)))s+=`<text x="${(i===n-1?W:X(i)-sw/2).toFixed(1)}" y="${H+15}" text-anchor="${i===n-1?'end':'start'}" class="rm-ax">${v5E(i===n-1&&ml?ml+o.xl(i).replace(' 月',''):o.xl(i))}</text>`;}
   const step=Math.max(1,Math.ceil(n/Math.max(2,Math.floor((W-g)/58))));
   if(!o.yr)for(let i=n-1;i>=0;i-=step){const e=sw<44;s+=`<text x="${(e&&i===0?g:e&&i===n-1?W:X(i)).toFixed(1)}" y="${H+15}" text-anchor="${e&&i===0?'start':e&&i===n-1?'end':'middle'}" class="rm-ax">${v5E(o.xl(i))}</text>`;}
   pl.innerHTML=`<svg width="${W}" height="${H+RM_X}" viewBox="0 0 ${W} ${H+RM_X}" aria-hidden="true"><g class="rm-x"></g>${s}<g class="rm-d"></g></svg>`;

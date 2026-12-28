@@ -5090,7 +5090,7 @@ html[data-theme] body #content #statusbar:not(#_):not(#_){border-image-outset:0 
 html[data-theme] body #content .s8-sg:not(#_){display:flex;flex-direction:column;gap:12px;margin:24px 0!important;padding:28px 0 24px!important}
 html[data-layout=mobile] .body::after{display:none}   /* 頁尾是黑的，底部不再疊白色漸層；浮動分頁列自己有底 */
 /* 市場體質 */
-html[data-theme] body #content .sg:not(#_){padding:36px 0 44px!important;border:0!important}
+html[data-theme] body #content .sg:not(.kl-fs):not(#_){padding:36px 0 44px!important;border:0!important}
 html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);color:var(--ink)}
 .hs-top{position:relative;height:112px;margin-top:20px}.hs-no{position:absolute;bottom:0;display:flex;align-items:baseline;gap:14px;white-space:nowrap}
 .hs-no b{font:500 112px/96px var(--sans);letter-spacing:-.045em;font-variant-numeric:tabular-nums;color:var(--ink)}.hs-no span{font:600 24px/32px var(--sans);color:var(--gold)}.hs-top.nil{height:56px}.hs-top.nil b{font-size:48px;line-height:48px}
@@ -5113,7 +5113,7 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
 .rv-s .rm-rd{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2fr);gap:20px 32px;align-items:end;margin:20px 0 28px;font:inherit;min-height:0}
 .rv-s :is(.rv-m,.rv-k) span{display:block;font:400 13px/20px var(--sans);color:var(--t2)}.rv-m>div{white-space:nowrap}.rv-m b{font:500 64px/64px var(--sans);letter-spacing:-.04em;color:var(--ink);font-variant-numeric:tabular-nums}.rv-m small{margin-left:8px;font:400 15px/20px var(--sans);color:var(--t2)}
 .rv-k{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 20px}.rv-k b{display:block;font:500 24px/32px var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums}.rv-k em{display:block;font:400 12px/18px var(--sans);color:var(--t3);min-height:18px;font-variant-numeric:tabular-nums}
-.rv svg rect[data-i]{transition:opacity 120ms ease-out}.rv svg.pk rect[data-i]:not(.on){opacity:.32}.rv .rm-hi{fill:rgb(255 255 255/.07)}.rv .rm-cp{fill:var(--t2)}
+:is(.rv,.rq) svg rect[data-i]{transition:opacity 120ms ease-out}:is(.rv,.rq) svg.pk rect[data-i]:not(.on){opacity:.32}.rv .rm-hi{fill:rgb(255 255 255/.07)}.rv .rm-cp{fill:var(--t2)}
 .rv-ft{display:flex;flex-wrap:wrap;gap:4px 32px;margin-top:18px;font:400 13px/20px var(--sans);color:var(--t2)}.rv-ft b{color:var(--ink);font-weight:600}
 .rv-tb{margin-top:20px}.rv-tb>summary{display:inline-flex;align-items:center;min-height:44px;font:600 15px/24px var(--sans);color:var(--ink);cursor:pointer}
 .rv-tb>summary{list-style:none}.rv-tb>summary::-webkit-details-marker{display:none}.rv-tb>summary::before{content:"+";width:20px;font-weight:400}.rv-tb[open]>summary::before{content:"−"}.rv-tb>summary~*{margin-top:12px}
@@ -10210,11 +10210,11 @@ function hsLine(L,z){const A=L.flatMap(x=>x[0]).filter(v=>v!=null&&isFinite(v)).
 function hsBars(v){const m=Math.max(...v.map(x=>Math.abs(x||0)));if(!m)return '';const up=v.some(x=>x>0),dn=v.some(x=>x<0),z=up&&dn?28:dn?1:55,h=up&&dn?27:54,w=100/v.length;
   return `<svg class="hs-c" viewBox="0 0 100 56" preserveAspectRatio="none" aria-hidden="true">${v.map((x,i)=>x?`<rect class="${x>0?'u':'n'}" x="${(i*w+w*.14).toFixed(2)}" width="${(w*.72).toFixed(2)}" y="${(x>0?z-x/m*h:z).toFixed(2)}" height="${Math.max(.6,Math.abs(x)/m*h).toFixed(2)}"/>`:'').join('')}<path class="z" d="M0 ${z}H100"/></svg>`;}
 /* 每一項的依據圖與圖說 */
-function hsWhy(n,e){const H=((e.hist||{}).series||[]),c=H.map(p=>p.c),L=c.length,ma=k=>c.map((_,i)=>i+1>=k?c.slice(i-k+1,i+1).reduce((a,b)=>a+b,0)/k:null),md=i=>x6Md((H[i]||{}).d);
+function hsWhy(n,e){const H=((e.hist||{}).series||[]),c=H.map(p=>v5Num(p.c)),L=c.length,ma=k=>c.map((_,i)=>{const w=i+1>=k?c.slice(i-k+1,i+1):[null];return w.some(v=>v==null)?null:w.reduce((a,b)=>a+b,0)/k;}),md=i=>x6Md((H[i]||{}).d);
   if(n==='趨勢'&&L>=61){const a=c.slice(-60);return [hsLine([[ma(60).slice(-60),'m2'],[ma(20).slice(-60),'m1'],[a,'p']]),`<i class="k p"></i>加權指數<i class="k m1"></i>20 日線<i class="k m2"></i>60 日線`,`${v5E(md(L-60))} 起 60 個交易日`];}
-  if(n==='動能'&&L>=21){const b=c[L-21],a=c.slice(-21).map(x=>(x/b-1)*100);return [hsLine([[a,'p']],0),'<i class="k z"></i>20 個交易日前的收盤',`${v5E(md(L-21))} 起`];}
-  if(n==='廣度'){const b=e.brd||{},u=+b.advancers||0,d=+b.decliners||0,f=+b.unchanged||0,t=u+d+f;if(!t)return null;
-    return [`<div class="hs-br" aria-hidden="true"><i class="u" style="flex:${u}"></i><i class="f" style="flex:${f}"></i><i class="n" style="flex:${d}"></i></div>`,`<i class="k u"></i>漲 ${v5F(u,0)}<i class="k n"></i>跌 ${v5F(d,0)}`,`平盤 ${v5F(f,0)}`];}
+  if(n==='動能'&&L>=21&&c[L-21]){const b=c[L-21],a=c.slice(-21).map(x=>x==null?null:(x/b-1)*100);return [hsLine([[a,'p']],0),'<i class="k z"></i>20 個交易日前的收盤',`${v5E(md(L-21))} 起`];}
+  if(n==='廣度'){const b=e.brd||{},u=v5Num(b.advancers),d=v5Num(b.decliners),f=v5Num(b.unchanged);if(u==null||d==null||!(u+d+(f||0)))return null;
+    return [`<div class="hs-br" aria-hidden="true"><i class="u" style="flex:${u}"></i><i class="f" style="flex:${f||0}"></i><i class="n" style="flex:${d}"></i></div>`,`<i class="k u"></i>漲 ${v5F(u,0)}<i class="k n"></i>跌 ${v5F(d,0)}`,`平盤 ${v5F(f,0)}`];}
   if(n==='資金'){const D=((e.inf||{}).days||[]).filter(x=>x&&x.foreign!=null).slice(0,5).reverse();if(D.length<2)return null;return [hsBars(D.map(x=>+x.foreign)),'外資每日買賣超',`${v5E(x6Md(D[0].date))}～${v5E(x6Md(D[D.length-1].date))}`];}
   return null;}
 /* o={score,lab,say,fac,miss,ro,tone,reg,col,foot} */
@@ -12335,7 +12335,7 @@ function rmPaint(h){
   const g=h._g=Math.ceil(Math.max(24,...Q.flatMap(q=>q.L).map(s=>[...s].reduce((a,c)=>a+(c.charCodeAt(0)>255?11.5:6.8),0)))+8),sw=(W-g)/n,X=i=>g+(i+.5)*sw;
   let y0=0,s='';h._dot=[];
   Q.forEach(({p,r,t,L})=>{const hd=p.cap?20:0,T=y0+hd,ph=p.h-hd,Y=v=>T+(r[1]-v)/(r[1]-r[0])*ph;   /* 有小標的圖留 20px 給小標，不壓到柱子 */
-    t.forEach((v,k)=>{const y=Y(v);if(y<T+5||y>T+ph+1)return;s+=`<line x1="${g}" x2="${W}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="${v===0?'rm-z':'rm-g'}"/><text x="${g-6}" y="${(y+4).toFixed(1)}" text-anchor="end" class="rm-ax">${v5E(L[k])}</text>`;});
+    t.forEach((v,k)=>{const y=Y(v);if(v!==0&&y<T+5||y>T+ph+1)return;s+=`<line x1="${g}" x2="${W}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="${v===0?'rm-z':'rm-g'}"/><text x="${g-6}" y="${(y+4).toFixed(1)}" text-anchor="end" class="rm-ax">${v5E(L[k])}</text>`;});
     if(p.cap)s+=`<text x="${g}" y="${y0+11}" class="rm-ax rm-cp">${v5E(p.cap)}</text>`;
     const B=p.bars||[],m=p.stack?1:Math.max(1,B.length),bw=Math.max(1.5,Math.min(p.stack?22:26,(sw*.74-(m-1)*2)/m)),gp=sw>8?1:0;
     for(let i=0;i<n;i++){let up=0,dn=0;B.forEach((b,k)=>{const v=v5Num(b.v[i]);if(v==null||v===0)return;
@@ -12350,7 +12350,9 @@ function rmPaint(h){
       h._dot.push(i=>vs[i]==null?'':`<circle cx="${X(i).toFixed(1)}" cy="${Y(vs[i]).toFixed(1)}" r="4" fill="${l.c}" stroke="var(--s1)" stroke-width="2"/>`);});
     y0+=p.h+RM_GAP;});
   /* 橫軸標籤由最新一期往回等距取，頭尾貼齊圖框不被切掉 */
-  const H=y0-RM_GAP;if(o.yr){for(let i=0;i<n;i++)if(o.yr(i)||i===n-1||i===0&&!o.yr(Math.min(n-1,1))&&!o.yr(Math.min(n-1,2)))s+=`<text x="${(i===n-1?W:X(i)-sw/2).toFixed(1)}" y="${H+15}" text-anchor="${i===n-1?'end':'start'}" class="rm-ax">${v5E(o.xl(i))}</text>`;}
+  const H=y0-RM_GAP;if(o.yr){let ml='';   /* 最新一期和年份太近會疊字：年份併進最後一格 */
+    for(let i=0;i<n-1;i++)if(o.yr(i)&&W-(X(i)-sw/2)<72)ml=o.xl(i)+'/';
+    for(let i=0;i<n;i++)if(i<n-1&&o.yr(i)&&W-(X(i)-sw/2)<72)continue;else if(o.yr(i)||i===n-1||i===0&&!o.yr(Math.min(n-1,1))&&!o.yr(Math.min(n-1,2)))s+=`<text x="${(i===n-1?W:X(i)-sw/2).toFixed(1)}" y="${H+15}" text-anchor="${i===n-1?'end':'start'}" class="rm-ax">${v5E(i===n-1&&ml?ml+o.xl(i).replace(' 月',''):o.xl(i))}</text>`;}
   const step=Math.max(1,Math.ceil(n/Math.max(2,Math.floor((W-g)/58))));
   if(!o.yr)for(let i=n-1;i>=0;i-=step){const e=sw<44;s+=`<text x="${(e&&i===0?g:e&&i===n-1?W:X(i)).toFixed(1)}" y="${H+15}" text-anchor="${e&&i===0?'start':e&&i===n-1?'end':'middle'}" class="rm-ax">${v5E(o.xl(i))}</text>`;}
   pl.innerHTML=`<svg width="${W}" height="${H+RM_X}" viewBox="0 0 ${W} ${H+RM_X}" aria-hidden="true"><g class="rm-x"></g>${s}<g class="rm-d"></g></svg>`;
@@ -12867,10 +12869,10 @@ function rvStage(){const T=rfT();if(!T||T.months.length<6||rsFin())return '';
   const by=new Map(M.map((x,i)=>[x.period,i])),pr=(i,k)=>by.get(`${+M[i].period.slice(0,4)-k}${M[i].period.slice(4)}`);
   const big=(v,u,c)=>`<b class="${c||''}">${v}</b>${u?`<small>${u}</small>`:''}`,pc=(v,nt)=>v==null&&nt?'<b title="'+RF_NOTE[nt]+'">不計</b>':big(v5Yp(v,1),'',v5C(v));
   const rd=i=>{const x=M[i],a=pr(i,1);return `<div class="rv-m"><span>${+x.period.slice(0,4)} 年 ${+x.period.slice(5)} 月營收</span><div>${big(U.f(R0[i]),U.n)}</div></div>
-    <div class="rv-k"><div><span>和去年同月比</span>${pc(x.yoy,x.note==='ly_neg'&&x.note)}<em>${a==null?'':`去年 ${U.f(R0[a])}`}</em></div><div><span>和上個月比</span>${pc(x.mom,x.note==='pm_neg'&&x.note)}<em>${i&&R0[i-1]!=null?`上月 ${U.f(R0[i-1])}`:''}</em></div><div><span>${+x.period.slice(5)===1?'1 月':'1～'+ +x.period.slice(5)+' 月'}累計</span>${big(U.f(rfK(x.cum)),'')}<em>${x.cum_yoy==null?'':`年增 ${v5SP(x.cum_yoy,1)}`}</em></div></div>`;};
+    <div class="rv-k"><div><span>和去年同月比</span>${pc(x.yoy,x.note==='ly_neg'&&x.note)}<em>${(x.ly??(a==null?null:R0[a]))==null?'':`去年 ${U.f(x.ly!=null?rfK(x.ly):R0[a])}`}</em></div><div><span>和上個月比</span>${pc(x.mom,x.note==='pm_neg'&&x.note)}<em>${i&&R0[i-1]!=null?`上月 ${U.f(R0[i-1])}`:''}</em></div><div><span>${+x.period.slice(5)===1?'1 月':'1～'+ +x.period.slice(5)+' 月'}累計</span>${big(U.f(rfK(x.cum)),'')}<em>${x.cum_yoy==null?'':`年增 ${v5SP(x.cum_yoy,1)}`}</em></div></div>`;};
   const ch=rmSlot({n,cls:'rv',peer:i=>[pr(i,1),pr(i,2)].filter(j=>j!=null),xl:i=>+M[i].period.slice(5)===1?M[i].period.slice(0,4):+M[i].period.slice(5)+' 月',yr:i=>+M[i].period.slice(5)===1,rd,
     aria:`近 ${n} 個月營收，最新 ${rsYm(M[n-1].period)} ${U.f(R0[n-1])} ${U.n}`,
-    P:[{h:226,zero:true,cap:`營收（${U.n}）`,bars:[{v:R0,c:(v,i)=>`var(--rv${Math.min(2,yl-+M[i].period.slice(0,4))})`}],fy:v=>U.f(v).replace(/\.\d+$/,'')},...(hasY?[{h:92,zero:true,cap:'年增率',bars:[{v:Yy,c:rsPm}],fy:v=>v5F(v,0).replace('-','−')+'%'}]:[])]});
+    P:[{h:226,zero:true,cap:`營收（${U.n}）`,bars:[{v:R0,c:(v,i)=>`var(--rv${Math.min(2,yl-+M[i].period.slice(0,4))})`}],fy:v=>U.f(v).replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'')},...(hasY?[{h:92,zero:true,cap:'年增率',bars:[{v:Yy,c:rsPm}],fy:v=>v5F(v,0).replace('-','−')+'%'}]:[])]});
   const v=M.map(x=>[v5Num(x.yoy),x.period]).filter(x=>x[0]!=null),hi=v.length&&v.reduce((a,x)=>x[0]>a[0]?x:a),lo=v.length&&v.reduce((a,x)=>x[0]<a[0]?x:a),t=T.ttm,Uy=t&&rfUnit([rfK(t.revenue)]);
   const ft=[t?`近 12 個月合計 <b>${Uy.f(rfK(t.revenue))}</b> ${Uy.n}${t.yoy==null?'':`，年增 <b>${v5SP(t.yoy,1)}</b>`}`:'',v.length>5?`年增率最高 <b>${v5SP(hi[0],1)}</b>（${rsYm(hi[1])}），最低 <b>${v5SP(lo[0],1)}</b>（${rsYm(lo[1])}）`:''].filter(Boolean);
   return `<section class="o-c12 rv-s sg"><h2>月營收</h2>${ch}<div class="rv-ft">${ft.map(x=>`<span>${x}</span>`).join('')}</div>${R&&R.neg?`<p class="hs-ms">${R.neg}</p>`:''}

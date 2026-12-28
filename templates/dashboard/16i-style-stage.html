@@ -55,7 +55,7 @@ html[data-theme] body #content #statusbar:not(#_):not(#_){border-image-outset:0 
 html[data-theme] body #content .s8-sg:not(#_){display:flex;flex-direction:column;gap:12px;margin:24px 0!important;padding:28px 0 24px!important}
 html[data-layout=mobile] .body::after{display:none}   /* 頁尾是黑的，底部不再疊白色漸層；浮動分頁列自己有底 */
 /* 市場體質 */
-html[data-theme] body #content .sg:not(#_){padding:36px 0 44px!important;border:0!important}
+html[data-theme] body #content .sg:not(.kl-fs):not(#_){padding:36px 0 44px!important;border:0!important}
 html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);color:var(--ink)}
 .hs-top{position:relative;height:112px;margin-top:20px}.hs-no{position:absolute;bottom:0;display:flex;align-items:baseline;gap:14px;white-space:nowrap}
 .hs-no b{font:500 112px/96px var(--sans);letter-spacing:-.045em;font-variant-numeric:tabular-nums;color:var(--ink)}.hs-no span{font:600 24px/32px var(--sans);color:var(--gold)}.hs-top.nil{height:56px}.hs-top.nil b{font-size:48px;line-height:48px}
@@ -78,7 +78,7 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
 .rv-s .rm-rd{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2fr);gap:20px 32px;align-items:end;margin:20px 0 28px;font:inherit;min-height:0}
 .rv-s :is(.rv-m,.rv-k) span{display:block;font:400 13px/20px var(--sans);color:var(--t2)}.rv-m>div{white-space:nowrap}.rv-m b{font:500 64px/64px var(--sans);letter-spacing:-.04em;color:var(--ink);font-variant-numeric:tabular-nums}.rv-m small{margin-left:8px;font:400 15px/20px var(--sans);color:var(--t2)}
 .rv-k{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 20px}.rv-k b{display:block;font:500 24px/32px var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums}.rv-k em{display:block;font:400 12px/18px var(--sans);color:var(--t3);min-height:18px;font-variant-numeric:tabular-nums}
-.rv svg rect[data-i]{transition:opacity 120ms ease-out}.rv svg.pk rect[data-i]:not(.on){opacity:.32}.rv .rm-hi{fill:rgb(255 255 255/.07)}.rv .rm-cp{fill:var(--t2)}
+:is(.rv,.rq) svg rect[data-i]{transition:opacity 120ms ease-out}:is(.rv,.rq) svg.pk rect[data-i]:not(.on){opacity:.32}.rv .rm-hi{fill:rgb(255 255 255/.07)}.rv .rm-cp{fill:var(--t2)}
 .rv-ft{display:flex;flex-wrap:wrap;gap:4px 32px;margin-top:18px;font:400 13px/20px var(--sans);color:var(--t2)}.rv-ft b{color:var(--ink);font-weight:600}
 .rv-tb{margin-top:20px}.rv-tb>summary{display:inline-flex;align-items:center;min-height:44px;font:600 15px/24px var(--sans);color:var(--ink);cursor:pointer}
 .rv-tb>summary{list-style:none}.rv-tb>summary::-webkit-details-marker{display:none}.rv-tb>summary::before{content:"+";width:20px;font-weight:400}.rv-tb[open]>summary::before{content:"−"}.rv-tb>summary~*{margin-top:12px}
