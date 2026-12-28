@@ -846,7 +846,10 @@ def _instrument_build(ticker: str) -> dict:
     if code.startswith("00"):   # 12/27 ETF：官方淨值、折溢價、費用、配息（只讀排程已存的內容，不連外）
         try:
             import etf_official
-            out["etf_official"] = etf_official.detail(code)
+            eo = out["etf_official"] = etf_official.detail(code)
+            if eo:                      # 淨值走勢的日期軸用官方交易日，缺的日子前端才留得出空白；日曆確認不到回 None
+                import ui_data
+                eo["nav_days"] = ui_data.flow_days([{"d": r[0]} for r in eo["nav_history"]], n=120)
         except Exception as e:
             _core.logger.warning(f"etf_official {code}: {type(e).__name__}: {str(e)[:150]}")
             out["etf_official"] = None
