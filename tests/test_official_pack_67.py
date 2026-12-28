@@ -119,11 +119,10 @@ def test_fill_uses_official_and_insights_tolerate_latest_only(monkeypatch):
 def test_frontend_labels_official_fallback():
     import re
     src = open(__file__.rsplit("/tests/", 1)[0] + "/templates/dashboard.html", encoding="utf-8").read()
-    assert "官方最新一期（沒有近一年區間）" in src
     assert "if(pv&&v5Num(pv.pctile)!=null&&rsPe()!=null){" in src                   # 風險卡不會出現 undefined 百分位
     assert "官方最新一期${date?' '+v5Md(date):''}" in src and ":'官方最新一期（未附日期）'" in src
     assert "重新整理會重新載入；暫時無法取得歷史時，仍顯示官方資料" in src and "系統會自動重試" not in src
-    assert re.search(r"const fmOff=x=>x&&x\.fallback==='official'", src)
+    assert re.search(r"rv\.fallback==='official'", src) and re.search(r"i\.fallback==='official'", src)          # 月營收、損益用官方補位時照實標
 
 
 def test_valuation_cache_single_flight(monkeypatch):

@@ -344,6 +344,7 @@ const { chromium } = require('playwright');
     await p.addInitScript(() => { try { localStorage.removeItem('dashKline'); } catch (e) {} });
     await p.route('**/api/me', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ login_enabled: false, user: null }) }));
     await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
+    await p.waitForFunction(() => typeof lzLoad === 'function'); await p.evaluate(() => lzLoad('stk'));   // 12/28 分頁程式第一次用到才載入
     await p.waitForFunction(() => typeof v5Render === 'function');
     await p.evaluate(() => {
       const dates = [], c = [], o = [], h = [], l = [], v = []; let px = 100; const t = new Date('2026-01-05T00:00:00Z');
