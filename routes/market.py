@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402
 from flask import jsonify, request
 
-__all__ = ['api_market_price_ranks', 'api_market_chip_ranks', 'api_market_breadth_trend', 'api_etf', 'api_macro', 'api_macro_history', 'api_world', 'api_econ_calendar', 'api_calendar_feed', 'api_calendar_history', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener', 'api_market_daily']
+__all__ = ['api_market_price_ranks', 'api_market_chip_ranks', 'api_market_trade_limits', 'api_market_breadth_trend', 'api_etf', 'api_macro', 'api_macro_history', 'api_world', 'api_econ_calendar', 'api_calendar_feed', 'api_calendar_history', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener', 'api_market_daily']
 
 
 @_core.app.route("/api/world")
@@ -302,6 +302,24 @@ def api_market_price_ranks():
     except Exception as e:
         _core.logger.warning(f"price-ranks: {type(e).__name__}")
         return jsonify({"error": "排行暫時讀不到", "load_failed": True}), 503
+
+
+@_core.app.route("/api/market/trade-limits")
+def api_market_trade_limits():
+    """交易限制清單：處置、注意、變更交易、暫停交易、停資停券（證交所、櫃買中心官方名單；和自選股警示同一份）。"""
+    import market_extras
+    import trade_limits
+    from freshness import now_tpe
+    try:
+        f, st = market_extras.get_flags_web()
+        if st["state"] in ("pending", "unavailable"):
+            return _core._pending_response("交易限制名單")
+        if st["state"] == "stale":
+            _core._mark_stale()
+        return jsonify({"date": st["date"], "stale": st["state"] == "stale", "groups": trade_limits.view(f, now_tpe().strftime("%Y-%m-%d"))})
+    except Exception as e:
+        _core.logger.warning(f"trade-limits: {type(e).__name__}: {str(e)[:120]}")
+        return jsonify({"error": "交易限制名單暫時讀不到", "load_failed": True}), 503
 
 
 @_core.app.route("/api/market/chip-ranks")

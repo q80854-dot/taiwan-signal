@@ -4938,6 +4938,22 @@ html[data-theme] body #content :is(.rec-l,.rec-c) .up,.rec-l .rec-pl.up small{co
 /* 最窄的手機（320～374）：數字字型較寬時也不超出畫面 */
 @media(max-width:374px){html[data-theme] body #content .rec-l :is(th,td){padding-left:0;padding-right:6px;font-size:13px}html[data-theme] body #content .rec-l :is(th,td):last-child{padding-right:0}.r-lv{grid-template-columns:auto minmax(0,1fr) auto;gap:8px}
   html[data-theme] body #content #page-radar .rd-t td[data-l="殖利率"]:not(.rd-tsc){grid-column:1/-1}}
+/* 公告頁：交易限制清單 */
+.tl-k{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:4px 0 20px;border-block:1px solid var(--line)}
+html[data-theme] body #content .rs:not(#_) .tl-k button{display:grid;gap:2px;min-height:44px;padding:14px 0 12px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--t2);font:400 13px/20px var(--sans);text-align:left;cursor:pointer}
+html[data-theme] body #content .rs:not(#_) .tl-k button b{font:600 28px/32px var(--sans);font-variant-numeric:tabular-nums;color:var(--ink)}
+html[data-theme] body #content .rs:not(#_) .tl-k button[aria-pressed=true]{border-bottom-color:var(--ink);color:var(--ink)}
+.tl-h{display:flex;gap:24px;align-items:center;justify-content:space-between;margin-bottom:12px}.tl-h p{margin:0;max-width:62ch;font:400 14px/22px var(--sans);color:var(--t2)}.tl-o{flex:none;display:flex;gap:8px;align-items:center;min-height:44px;font:400 14px/20px var(--sans);cursor:pointer}
+.tl-l{margin:0;padding:0;list-style:none}.tl-r{display:grid;grid-template-columns:150px minmax(0,1fr) 116px;gap:0 24px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line)}.tl-r.ax{grid-template-columns:150px minmax(0,1fr) minmax(180px,30%) 116px}
+html[data-theme] body #content .rs:not(#_) .tl-n{display:block;min-height:0;padding:0;border:0;background:none;color:var(--ink);font:600 15px/22px var(--sans);text-align:left;cursor:pointer}.tl-n small{display:block;font:400 13px/20px var(--sans);color:var(--t2)}
+.tl-w p{margin:0;font:400 14px/22px var(--sans);overflow-wrap:anywhere}.tl-w p b{font-weight:600}.tl-w summary{min-height:28px;font:400 13px/28px var(--sans);color:var(--t2);cursor:pointer}.tl-w details p{padding:4px 0 8px;white-space:pre-line;color:var(--t2)}
+.tl-d{font:400 14px/22px var(--sans);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}.tl-d small{display:block;font:400 13px/20px var(--sans);color:var(--t2)}
+.tl-x{position:relative;height:22px}.tl-x::before{content:"";position:absolute;inset:50% 0 auto;border-top:1px solid var(--line)}.tl-x .b{position:absolute;top:7px;height:8px;border-radius:2px;background:var(--ink)}.tl-x .b.nx{background:none;box-shadow:inset 0 0 0 1px var(--ink)}.tl-x .t{position:absolute;inset-block:-12px;width:1px;background:var(--acc)}
+.tl-r.hd{padding:0 0 4px}.tl-r.hd .tl-x::before{content:none}.tl-r.hd u{position:absolute;left:0;font:400 13px/22px var(--sans);color:var(--t2);text-decoration:none}.tl-r.hd u:last-child{left:auto;right:0}.tl-r.hd u.n{transform:translateX(-50%);padding:0 4px;background:var(--bg);color:var(--acc);z-index:1}
+@media(hover:hover){html[data-theme] body #content .rs:not(#_) .tl-n:hover b{text-decoration:underline;text-underline-offset:4px}}
+html[data-theme] body #content .rs:not(#_) :is(.tl-n,.tl-k button):focus-visible,.tl-w summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+@media(max-width:699px){.tl-k{grid-template-columns:repeat(3,minmax(0,1fr));gap:0 12px}html[data-theme] body #content .rs:not(#_) .tl-k button b{font-size:24px}.tl-h{gap:12px;align-items:flex-start}
+  .tl-r,.tl-r.ax{grid-template-columns:minmax(0,1fr) auto;gap:4px 16px}.tl-w,.tl-x{grid-column:1/-1}.tl-w{grid-row:2}.tl-r.ax>.tl-x{grid-row:3}.tl-d{grid-row:1;grid-column:2}.tl-r.hd>span{display:none}.tl-r.hd>.tl-x{grid-row:1}.tl-x .t{inset-block:0}}
 </style>
 <!--owner-only:start（站主頁樣式：系統工具、會員管理、系統檢查、資料稽核、策略學習、回測、回報管理；只送給站主）-->
 <style id="owner-pages">
@@ -5167,7 +5183,7 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
     <section class="own-only"><h2>交易</h2><button type="button" class="nv-i own-only" data-go="signals"><span>今日訊號</span><span class="nbadge" id="sig-count-badge"></span></button><button type="button" class="nv-i own-only" data-go="positions"><span>持倉追蹤</span><span class="nbadge" id="pos-count-badge"></span></button><button type="button" class="nv-i own-only" data-go="risk"><span>風險管理</span></button><button type="button" class="nv-i own-only" data-go="history"><span>交易歷史</span></button><button type="button" class="nv-i own-only" data-go="autopsy"><span>停損解剖</span></button></section>
     <section><h2>市場</h2><button type="button" class="nv-i nv-pri" data-go="overview"><span>總覽</span></button><button type="button" class="nv-i" data-go="marketoverview"><span>市場總覽</span></button><button type="button" class="nv-i" data-go="market"><span>市場環境</span></button><button type="button" class="nv-i" data-go="rank"><span>排行榜</span></button><button type="button" class="nv-i" data-go="etf"><span>ETF 專區</span></button><button type="button" class="nv-i" data-go="radar"><span>基本面雷達</span></button><button type="button" class="nv-i" data-go="calendar"><span>財經日曆</span></button></section>
     <section><h2>個股</h2><button type="button" class="nv-i" data-go="instrument"><span>個股研究</span></button><button type="button" class="nv-i" data-go="compare"><span>個股比較</span></button><button type="button" class="nv-i" data-go="watchlist"><span>自選股</span><span class="nbadge" id="wl-count-badge"></span></button></section>
-    <section><h2>報告</h2><button type="button" class="nv-i" data-go="report"><span>每日報告</span></button><button type="button" class="nv-i" data-go="news"><span>重大訊息公告</span><span class="nbadge" id="news-count-badge"></span></button><button type="button" class="nv-i own-only" data-go="perf"><span>績效分析</span></button><button type="button" class="nv-i" data-go="freshness"><span>資料更新狀態</span><span class="nbadge" id="fr-late-badge"></span></button></section>
+    <section><h2>報告</h2><button type="button" class="nv-i" data-go="report"><span>每日報告</span></button><button type="button" class="nv-i" data-go="news"><span>公告與交易限制</span><span class="nbadge" id="news-count-badge"></span></button><button type="button" class="nv-i own-only" data-go="perf"><span>績效分析</span></button><button type="button" class="nv-i" data-go="freshness"><span>資料更新狀態</span><span class="nbadge" id="fr-late-badge"></span></button></section>
     <section><h2>帳號與說明</h2><button type="button" class="nv-i" data-go="events"><span>通知</span><span class="nbadge" id="ev-count-badge"></span></button><button type="button" class="nv-i" data-go="settings"><span>個人設定</span></button><button type="button" class="nv-i" data-go="guide"><span>使用說明</span></button><button type="button" class="nv-i" data-go="feedback"><span>問題回報</span></button><button type="button" class="nv-i" data-go="method"><span>方法論與風險聲明</span></button></section>
     <section class="own-only"><h2>站主工具</h2><button type="button" class="nv-i own-only" data-go="learning"><span>策略學習</span></button><button type="button" class="nv-i own-only" data-go="audit"><span>資料稽核</span></button><button type="button" class="nv-i own-only" data-go="backtest"><span>回測</span></button><button type="button" class="nv-i own-only" data-go="health"><span>系統檢查</span></button><button type="button" class="nv-i own-only" data-go="diag"><span>系統診斷</span></button><button type="button" class="nv-i own-only" data-go="fbadmin"><span>回報管理</span><span class="nbadge" id="fb-open-badge"></span></button><button type="button" class="nv-i own-only" data-go="members"><span>會員統計</span></button></section>
   </div>
@@ -5355,6 +5371,7 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
     <div class="rs-bar"><div class="o-tabs" id="news-filter" role="group" aria-label="公告範圍"></div></div>
     <div id="news-watch" aria-live="polite"><div class="empty">載入中…</div></div>
     <div id="news-list" hidden></div>
+    <div id="news-limit" aria-live="polite" hidden></div>
     <p class="rs-no" id="news-source-note"></p>
   </div></div>
 
@@ -5721,6 +5738,12 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-28（公告頁：交易限制清單）</b></p>
+          <p>・公告頁多一個「交易限制」分頁：處置、注意、變更交易、暫停交易、停資停券各有幾檔、原因、起訖日與撮合間隔，可以只看自選。</p>
+          <p>・起訖日畫在同一條日期軸上，看得出今天在哪裡、還有多久；已公告但還沒開始的另外標示。</p>
+          <p>・哪個市場的名單沒讀到會直接寫出來，不會顯示成 0 檔。</p>
+          <p>・修正：上櫃同一檔有兩段處置期間時，畫面原本可能顯示較早結束的那一段；掃描排除的名單沒有受影響。</p>
+          <p>・修正：深色模式下「連線不穩」的提示看不清楚。</p>
           <p><b>2026-12-28（雷達與比較頁：補上官方財報）</b></p>
           <p>・基本面雷達名單可以看、也可以排序：毛利率、營業利益率、累計 EPS、市值。整份名單用同一季，還沒公布的公司顯示「—」。</p>
           <p>・會員點開公司，原本一半是空的；現在顯示官方財報重點、近 24 個月營收、單季獲利與估值區間。</p>
@@ -6558,7 +6581,7 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
 /* 12/28 載入速度：個股、市場、日曆的程式到第一次用到時才載入（assets.py 依 lazy 標記拆成獨立檔）。
    entry 列的是會從別頁直接呼叫的函式：還沒載入時先由同名的接頭等檔案到齊再執行。沒有拆檔時 LZ_SRC 是空的，照原本直接執行。 */
 /*lazy:entry stk fetchInstrument stkList cpLoadPage*/
-/*lazy:entry mkt r7Load k6Load m6Load e6Load f7Load b7Load etfLoad moSec moGo e6Tab m6Nav*/
+/*lazy:entry mkt tlLoad r7Load k6Load m6Load e6Load f7Load b7Load etfLoad moSec moGo e6Tab m6Nav*/
 /*lazy:entry cal c7Load cxOv*/
 const LZ_SRC={};
 const _lz={};
@@ -6729,8 +6752,8 @@ refreshMktStatus();setInterval(()=>{if(!document.hidden&&!document.getElementByI
 
 // Nav
 /* 2026-12-04 設計觀察員 #30：麵包屑分組與左側選單一致（報告、市場、站主工具） */
-const PAGE_META={"etf":["市場","依類型、成交金額、規模找 ETF，附追蹤指數與近期除息"],"compare":["市場","2 到 4 檔股票並排，看同期漲跌、估值、營收與法人買賣"],"settings": ["關於", "調整畫面顯示方式與通知；只影響你自己的畫面與通知，不影響訊號"],"feedback":["關於","回報錯誤、資料問題或功能建議，處理進度會顯示在這裡"],"fbadmin":["站主工具","會員回報的問題與處理狀態（站主）"],"signals": ["交易", "每日盤後掃描產生的多空訊號，附進場、停損、停利與追高風險"], "positions": ["交易", "追蹤中的訊號部位：R 倍數、離停損距離、持有天數與移動停損建議"], "watchlist": ["交易", "你的自選股清單、報價、交易警示與到價提醒"], "events": ["關於", "和你的股票有關的重大訊息、處置、除權息、法說會、月營收與到價結果"], "marketoverview": ["市場", "大盤走勢、類股強弱、成交排行、法人與期權，都是官方盤後資料"], "rank": ["市場", "漲跌幅、成交金額、三大法人買賣超排行，也能自己設條件篩選"], "market": ["市場", "利率、通膨、匯率與台股現況，一頁看完"], "instrument": ["市場", "個股 K 線、技術指標、籌碼、基本面與同產業比較"], "report": ["報告", "每日盤後重點整理"], "news": ["報告", "上市公司重大訊息公告，命中風險關鍵字者特別標示"], "freshness": ["報告", "每一項資料目前的日期、應有日期與來源"], "risk": ["風控與績效", "持倉風險、產業集中度與總風險金額"], "autopsy": ["風控與績效", "逐筆檢討停損出場的原因，找出可改善的條件"], "history": ["風控與績效", "所有已發出訊號的完整紀錄與結果"], "perf": ["風控與績效", "勝率、損益、最大回撤與資金曲線"], "radar": ["市場", "用月營收與估值找出基本面轉強的公司"], "calendar": ["市場", "總經數據、除權息、法說會、月營收與處置注意股，台北時間"], "learning": ["站主工具", "策略參數學習與影子追蹤（站主）"], "audit": ["站主工具", "資料來源稽核與品質檢查（站主）"], "backtest": ["站主工具", "單檔與全市場歷史回測（站主）"], "health": ["站主工具", "系統健康狀態與設定（站主）"], "diag": ["站主工具", "系統診斷資訊（站主）"], "members": ["站主工具", "會員數、登入紀錄與帳號管理（站主）"], "guide": ["關於", ""], "method": ["關於", ""]};
-const TITLES={settings:'個人設定',feedback:'問題回報',fbadmin:'回報管理',freshness:'資料更新狀態',learning:'策略學習',health:'系統檢查與設定',audit:'資料稽核',radar:'基本面雷達',compare:'個股比較',etf:'ETF 專區',calendar:'財經日曆',positions:'持倉追蹤',autopsy:'停損解剖',events:'通知',overview:'總覽',signals:'今日訊號',watchlist:'自選股',history:'交易歷史',perf:'績效分析',market:'市場環境',news:'重大訊息公告',instrument:'個股研究',marketoverview:'市場總覽',rank:'排行榜',method:'方法論與風險聲明',guide:'使用說明',risk:'風險管理',report:'每日報告',backtest:'績效回測',diag:'系統診斷',members:'會員統計'};
+const PAGE_META={"etf":["市場","依類型、成交金額、規模找 ETF，附追蹤指數與近期除息"],"compare":["市場","2 到 4 檔股票並排，看同期漲跌、估值、營收與法人買賣"],"settings": ["關於", "調整畫面顯示方式與通知；只影響你自己的畫面與通知，不影響訊號"],"feedback":["關於","回報錯誤、資料問題或功能建議，處理進度會顯示在這裡"],"fbadmin":["站主工具","會員回報的問題與處理狀態（站主）"],"signals": ["交易", "每日盤後掃描產生的多空訊號，附進場、停損、停利與追高風險"], "positions": ["交易", "追蹤中的訊號部位：R 倍數、離停損距離、持有天數與移動停損建議"], "watchlist": ["交易", "你的自選股清單、報價、交易警示與到價提醒"], "events": ["關於", "和你的股票有關的重大訊息、處置、除權息、法說會、月營收與到價結果"], "marketoverview": ["市場", "大盤走勢、類股強弱、成交排行、法人與期權，都是官方盤後資料"], "rank": ["市場", "漲跌幅、成交金額、三大法人買賣超排行，也能自己設條件篩選"], "market": ["市場", "利率、通膨、匯率與台股現況，一頁看完"], "instrument": ["市場", "個股 K 線、技術指標、籌碼、基本面與同產業比較"], "report": ["報告", "每日盤後重點整理"], "news": ["報告", "重大訊息公告，以及處置、注意、變更交易、暫停交易與停資停券名單"], "freshness": ["報告", "每一項資料目前的日期、應有日期與來源"], "risk": ["風控與績效", "持倉風險、產業集中度與總風險金額"], "autopsy": ["風控與績效", "逐筆檢討停損出場的原因，找出可改善的條件"], "history": ["風控與績效", "所有已發出訊號的完整紀錄與結果"], "perf": ["風控與績效", "勝率、損益、最大回撤與資金曲線"], "radar": ["市場", "用月營收與估值找出基本面轉強的公司"], "calendar": ["市場", "總經數據、除權息、法說會、月營收與處置注意股，台北時間"], "learning": ["站主工具", "策略參數學習與影子追蹤（站主）"], "audit": ["站主工具", "資料來源稽核與品質檢查（站主）"], "backtest": ["站主工具", "單檔與全市場歷史回測（站主）"], "health": ["站主工具", "系統健康狀態與設定（站主）"], "diag": ["站主工具", "系統診斷資訊（站主）"], "members": ["站主工具", "會員數、登入紀錄與帳號管理（站主）"], "guide": ["關於", ""], "method": ["關於", ""]};
+const TITLES={settings:'個人設定',feedback:'問題回報',fbadmin:'回報管理',freshness:'資料更新狀態',learning:'策略學習',health:'系統檢查與設定',audit:'資料稽核',radar:'基本面雷達',compare:'個股比較',etf:'ETF 專區',calendar:'財經日曆',positions:'持倉追蹤',autopsy:'停損解剖',events:'通知',overview:'總覽',signals:'今日訊號',watchlist:'自選股',history:'交易歷史',perf:'績效分析',market:'市場環境',news:'公告與交易限制',instrument:'個股研究',marketoverview:'市場總覽',rank:'排行榜',method:'方法論與風險聲明',guide:'使用說明',risk:'風險管理',report:'每日報告',backtest:'績效回測',diag:'系統診斷',members:'會員統計'};
 /* 12/06 Codex 審查：新版報告頁的按鈕要重建「目前這一區」的場次（傳入 kind），並依回應告知成功或失敗 */
 /* 12/20 UI 稽核：重建會呼叫 AI，連點會送出多個重建請求 → 產生中再按只提示 */
 async function rpRebuild(kind){
@@ -6837,7 +6860,7 @@ const GS_PAGES=[
   ['watchlist','自選股','觀察 watchlist'],['events','通知','與我相關 系統通知 市場公告 鈴鐺'],['marketoverview','市場總覽','大盤'],
   ['market','市場環境','regime'],['rank','排行榜','熱度 ranking'],['instrument','個股研究','個股'],
   ['compare','個股比較','並排 對照 同業'],['etf','ETF 專區','基金 高股息 債券 槓桿 主動式 0050'],['radar','基本面雷達','營收 財報'],['settings','個人設定','設定 配色 紅漲綠跌 深色 版型 偏好'],['calendar','財經日曆','行事曆'],['report','每日報告','盤前 盤後'],
-  ['news','重大訊息公告','公告'],['freshness','資料更新狀態','新鮮度 資料'],['risk','風險管理','風控',1],
+  ['news','公告與交易限制','重大訊息公告 處置 注意 變更交易 暫停交易 停資停券'],['freshness','資料更新狀態','新鮮度 資料'],['risk','風險管理','風控',1],
   ['perf','績效分析','績效 performance'],['history','交易歷史','歷史',1],['autopsy','停損解剖','停損',1],
   ['method','方法論與風險聲明','方法 聲明'],['guide','使用說明','新手 help'],['feedback','問題回報','回報 bug'],
   // 站主專屬（is-owner 才顯示）
@@ -9478,6 +9501,42 @@ function m6BrdHtml(d){const R=((d||{}).series||[]),L=R[R.length-1],pc=(a,n)=>a==
   if(gap)nt.push(`其中 ${gap} 個交易日沒有官方收盤存檔，圖上留空。`);
   return v5Card('o-c12','市場廣度',`${v5E(x6Md(R[0].d))} 至 ${v5E(x6Md(L.d))}，${R.length} 個交易日。證交所每日收盤`,
     rmSlot({cls:'m6-fl',n:R.length,xl:i=>x6Md(R[i].d),rd,aria:'均線上方比例與創新高新低家數走勢',P})+nt.map(x=>`<div class="o-lbl">${x}</div>`).join(''));}
+/*lazy:end*/
+/*lazy:start mkt*/
+/* 2026-12-28 公告頁「交易限制」：處置、注意、變更交易、暫停交易、停資停券（/api/market/trade-limits，官方名單）。
+   起訖日畫在同一條日期軸上；哪個市場的名單這次沒讀到就寫出來，不把讀不到當成沒有。 */
+var _tl={d:null,t:0,k:'disposal',own:false,err:false,run:false};
+const TL_NO={disposal:'處置：交易所認定交易異常，拉長撮合間隔，並要求先收足款券。',attention:'注意：達到交易所公布的注意標準，只是提醒，交易方式不變。',halt:'暫停交易：目前不能買賣。',altered:'變更交易：買賣前要先收足款券，部分股票改為每隔一段時間才撮合一次。',margin_stop:'停資停券：這段期間不能新增融資買進或融券賣出，多半是除權息或股東會前的例行作業。'};
+function tlLoad(force){
+  if(_tl.run)return;if(!force&&_tl.d&&Date.now()-_tl.t<12e4){tlDraw();return;}
+  const g=_sessGen;_tl.run=true;_tl.err=false;tlDraw();
+  rsJson('/api/market/trade-limits').then(d=>{if(g===_sessGen&&d&&Array.isArray(d.groups)){_tl.d=d;_tl.t=Date.now();}else _tl.err=true;}).catch(()=>{_tl.err=true;}).then(()=>{_tl.run=false;if(g===_sessGen)tlDraw();});}
+function tlSet(k,v){_tl[k]=v;tlDraw();}
+const tlN=s=>Date.parse(s.slice(0,10)+'T00:00:00Z')/864e5,tlMd=s=>s?+s.slice(5,7)+'/'+ +s.slice(8,10):'';
+/* 日期軸：頭尾就是這一類裡最早的起日與最晚的迄日（含當天） */
+function tlAxis(L,today){const D=L.filter(r=>r.from&&r.to);if(!D.length)return null;
+  const a=Math.min(...D.map(r=>tlN(r.from)),tlN(today)),b=Math.max(...D.map(r=>tlN(r.to)),tlN(today))+1,n=b-a,x=v=>(v-a)/n*100;
+  return {t:x(tlN(today)+.5),bar:r=>r.from&&r.to?[x(tlN(r.from)),x(tlN(r.to)+1)]:null,lo:new Date(a*864e5).toISOString().slice(0,10),hi:new Date((b-1)*864e5).toISOString().slice(0,10)};}
+function tlRow(r,k,A,own){
+  const b=A&&A.bar(r),nt=[r.measures,r.every?`約每 ${r.every} 分鐘撮合一次`:'',r.managed?'管理股票':''].filter(Boolean),
+    dt=r.from&&r.to?`${tlMd(r.from)}～${tlMd(r.to)}`:r.from?`${tlMd(r.from)} 起`:r.date?`${tlMd(r.date)} 公布`:r.to?`到 ${tlMd(r.to)}`:r.period||'';
+  return `<li class="tl-r${b?' ax':''}"><button type="button" class="tl-n" onclick="goToInstrument('${jsA(r.code)}')"><b>${v5E(r.name||r.code)}</b><small>${r.name?v5E(r.code)+' ':''}${r.market==='OTC'?'上櫃':'上市'}${own?'，自選':''}</small></button>
+    <div class="tl-w"><p>${v5E(r.reason||(k==='halt'?r.to?'':'官方沒有寫恢復日':k==='altered'?r.every?'':'買賣前先收足款券':'官方名單沒有寫原因'))}${nt.length?`${r.reason?'，':''}<b>${v5E(nt.join('，'))}</b>`:''}</p>${r.detail?`<details><summary>官方公告全文</summary><p>${v5E(String(r.detail).replace(/\s*\* ?/g,'\n').trim())}</p></details>`:''}</div>
+    ${b?`<div class="tl-x" aria-hidden="true"><i class="t" style="left:${A.t.toFixed(2)}%"></i><i class="b${r.next?' nx':''}" style="left:${b[0].toFixed(2)}%;width:${(b[1]-b[0]).toFixed(2)}%"></i></div>`:''}<span class="tl-d">${v5E(dt)}${r.next?'<small>還沒開始</small>':''}</span></li>`;}
+function tlDraw(){
+  const el=document.getElementById('news-limit');if(!el||el.hidden)return;const d=_tl.d;
+  if(!d){el.innerHTML=_tl.err?failBox('交易限制名單暫時讀不到','來源這次沒有回應，不代表沒有股票被限制。','tlLoad(1)'):'<div class="empty">載入中…</div>';return;}
+  const G=d.groups,g=G.find(x=>x.key===_tl.k)||G[0],W=new Set((getWatchlist()||[]).map(w=>String(w.code||w.ticker||'').split('.')[0])),L=g.items.filter(r=>!_tl.own||W.has(r.code)),A=tlAxis(L,d.date),nx=g.items.filter(r=>r.next).length;
+  const op=new Set([...el.querySelectorAll('details[open]')].map(x=>x.closest('li').querySelector('.tl-n small').textContent));
+  el.innerHTML=`<div class="tl-k" role="group" aria-label="限制類型">${G.map(x=>`<button type="button" aria-pressed="${x===g}" onclick="tlSet('k','${x.key}')"><b>${x.fail.length&&!x.items.length?'—':x.items.length}</b><span>${v5E(x.label)}</span></button>`).join('')}</div>
+    <div class="tl-h"><p>${v5E(TL_NO[g.key]||'')}</p><label class="tl-o"><input type="checkbox"${_tl.own?' checked':''} onchange="tlSet('own',this.checked)"> 只看自選</label></div>
+    ${g.fail.length?`<div class="x6-fail" role="status"><b>${v5E(g.fail.join('、'))}名單這次沒有讀到</b><span>${g.items.length?`下面沿用${g.as_of?` ${v5E(tlMd(g.as_of))} 的`:'上一份'}內容，可能不是最新。`:'不代表沒有。'}</span><button type="button" class="btn sm" onclick="tlLoad(1)">重新讀取</button></div>`:''}
+    ${L.length?`${A?`<div class="tl-r ax hd" aria-hidden="true"><span></span><span></span><div class="tl-x"><u>${tlMd(A.lo)}</u><u class="n" style="left:${A.t.toFixed(2)}%">今天</u><u>${tlMd(A.hi)}</u></div><span></span></div>`:''}<ul class="tl-l">${L.map(r=>tlRow(r,g.key,A,W.has(r.code))).join('')}</ul>`:g.fail.length?'':_tl.own?v5Empty('自選股都不在這份名單裡',`這一類目前有 ${g.items.length} 檔。`):v5Empty(`目前沒有${v5E(g.label)}的股票`,`${v5E(ovWd(d.date))}的官方名單是空的。`)}
+    <p class="rs-no">名單日期 ${v5E(ovWd(d.date))}${d.stale?'，這次讀不到新的，沿用這一份':''}。${g.others?`另有 ${g.others} 檔權證或可轉債，沒有列出。`:''}${g.key==='margin_stop'?`只有上市股票：證交所公布預告表，上櫃沒有對應的公開資料。${nx?`其中 ${nx} 檔還沒開始。`:''}`:''}來源：證交所${g.key==='margin_stop'?'':'、櫃買中心'}公開資料。</p>`;
+  el.querySelectorAll('li').forEach(li=>{const x=li.querySelector('details');if(x&&op.has(li.querySelector('.tl-n small').textContent))x.open=true;});
+  const n=k=>{const x=G.find(y=>y.key===k);return x&&!(x.fail.length&&!x.items.length)?x.items.filter(r=>!r.next).length:null;},P=[['disposal','處置'],['altered','變更交易'],['halt','暫停交易'],['margin_stop','停資停券']].map(([k,l])=>n(k)==null?'':`${l} <b>${n(k)}</b> 檔`).filter(Boolean);
+  pgSay('news',P.length?`${ovWd(d.date)}的名單：${P.join('、')}。`:'');
+}
 /*lazy:end*/
 // ===== 2026-10-28 v5：個股研究依 Design 定稿（Research.dc.html／MResearch.dc.html）重做 =====
 // 資料：/api/instruments/<code>（行情、日線、技術指標、法人、融資券、同業、公司資料）＋ /api/finmind/stock/<code>（財報、現金流、資產負債、股利、借券、當沖、外資持股、新聞）。
@@ -12522,8 +12581,8 @@ function meRetryUI(err){
   let b=document.getElementById('me-retry');
   if(!err){_meRetry.n=0;clearTimeout(_meRetry.t);_meRetry.t=null;if(b)b.remove();return;}
   if(!b){b=document.createElement('div');b.id='me-retry';b.setAttribute('role','status');
-    b.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:10050;max-width:calc(100vw - 24px);padding:8px 14px;border-radius:10px;background:var(--ink,#1f2937);color:#fff;font:500 13px/18px var(--sans,system-ui);box-shadow:0 4px 16px rgba(0,0,0,.18);display:flex;gap:10px;align-items:center';
-    b.innerHTML='<span>連線不穩，正在重新確認登入狀態，恢復後會自動更新…</span><button type="button" style="all:unset;cursor:pointer;text-decoration:underline;padding:4px 2px">立即重試</button>';
+    b.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:10050;max-width:calc(100vw - 24px);padding:8px 14px;border-radius:10px;background:var(--ink,#1f2937);color:var(--bg,#fff);font:500 13px/18px var(--sans,system-ui);box-shadow:0 4px 16px rgba(0,0,0,.18);display:flex;gap:10px;align-items:center';
+    b.innerHTML='<span>連線不穩，正在重新確認登入狀態，恢復後會自動更新…</span><button type="button" style="all:unset;cursor:pointer;flex:none;text-decoration:underline;padding:4px 2px">立即重試</button>';
     b.querySelector('button').onclick=()=>{clearTimeout(_meRetry.t);_meRetry.t=null;loadMe(true);};
     document.body.appendChild(b);}
   clearTimeout(_meRetry.t);const d=Math.min(30000,3000*Math.pow(2,_meRetry.n++));
@@ -15866,8 +15925,9 @@ function renderMaterialNewsPage(){
   const box=document.getElementById('news-list'),wb=document.getElementById('news-watch');if(!box||!wb)return;
   const W=_newsW,codes=new Set([...(getWatchlist()||[]).map(w=>String(w.code||w.ticker||'').split('.')[0]),...((W&&W.codes)||[])]),k=n=>n.code+'|'+newsIso(n.date)+'|'+n.subject,hit=_materialNews.filter(n=>codes.has(String(n.code))),hk=new Set(hit.map(k)),
     seen=new Set(),mine=[...((W&&W.news)||[]).map(n=>hk.has(k(n))?{...n,negative:true}:n),...hit.map(n=>({...n,negative:true}))].filter(n=>!seen.has(k(n))&&seen.add(k(n))),f=window._newsF||(mine.length?'mine':'all');
-  setHtml('news-filter',[['mine','我的自選',W&&!W.err?mine.length:hit.length||(W?'—':'')],['all','全市場風險公告',_materialNewsOk==null?'':_materialNewsOk===false&&!_materialNews.length?'—':_materialNews.length]].map(([x,l,c])=>`<button type="button" class="tab${f===x?' on':''}" aria-pressed="${f===x}" onclick="_newsF='${x}';renderMaterialNewsPage()">${l} ${c}</button>`).join(''));
-  wb.hidden=f!=='mine';box.hidden=f==='mine';
+  setHtml('news-filter',[['mine','我的自選',W&&!W.err?mine.length:hit.length||(W?'—':'')],['all','全市場風險公告',_materialNewsOk==null?'':_materialNewsOk===false&&!_materialNews.length?'—':_materialNews.length],['limit','交易限制','']].map(([x,l,c])=>`<button type="button" class="tab${f===x?' on':''}" aria-pressed="${f===x}" onclick="_newsF='${x}';renderMaterialNewsPage()">${l} ${c}</button>`).join(''));
+  const lb=document.getElementById('news-limit');wb.hidden=f!=='mine';box.hidden=f!=='all';if(lb)lb.hidden=f!=='limit';document.getElementById('news-source-note').hidden=f==='limit';
+  if(f==='limit'){lzDo('mkt',()=>tlLoad());return;}
   wb.innerHTML=mine.length?(W&&W.err?'<div class="x6-fail" role="status"><b>自選股公告這次沒有讀到</b><span>下面只有帶風險用語的公告，可能不完整。</span><button type="button" class="btn sm" onclick="fetchNewsWatch()">重新讀取</button></div>':'')+newsRows(mine):!W?'<div class="empty">載入中…</div>':W.err?failBox('自選股公告暫時讀不到','連線或伺服器這次沒有回應。','fetchNewsWatch()'):!codes.size?v5Empty('還沒有自選股','加入自選股後，這裡會列出它們的最新公告。'):W.source_ok===false?failBox('公告來源暫時讀不到',`無法確認追蹤的 ${codes.size} 檔今天有沒有新公告，恢復後會自動更新。`,'fetchNewsWatch()'):v5Empty('目前沒有新公告',`追蹤的 ${codes.size} 檔都沒有新公告。`);
   box.innerHTML=_materialNews.length?newsRows(_materialNews):_materialNewsOk===false?failBox('重大訊息暫時讀不到','來源這次沒有回應，不代表沒有公告。','fetchMaterialNews()'):_materialNewsOk===true?v5Empty('目前沒有風險公告','近期的上市公司重大訊息都沒有出現列管的風險用語。'):'<div class="empty">載入中…</div>';
   const ds=[...mine,..._materialNews].map(n=>newsIso(n.date)).filter(Boolean).sort(),d=ds[ds.length-1];

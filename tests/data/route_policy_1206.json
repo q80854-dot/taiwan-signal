@@ -100,6 +100,7 @@
  "GET /api/market/inst-streak": "member",
  "GET /api/market/rankings": "member",
  "GET /api/market/sectors": "member",
+ "GET /api/market/trade-limits": "member",
  "GET /api/market/turnover": "member",
  "GET /api/market_extras": "member",
  "GET /api/material_news": "member",
