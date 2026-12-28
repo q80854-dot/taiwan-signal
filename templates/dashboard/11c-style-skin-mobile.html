@@ -6,7 +6,7 @@
 @media(min-width:641px) and (max-width:900px){html:not(.force-mobile) .top .mkt-pill{display:none!important}html:not(.force-mobile) #login-btn{max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}html:not(.force-mobile) #login-btn .lb-nm{display:none}}   /* 寬螢幕已有搜尋框，放大鏡按鈕重複（把位子讓給搜尋框） */   /* 2026-12-03 互動觀察員 #8：到價提醒鈴在平板／桌機也要看得到（原本跟著 .acct 一起被藏） */
 .acct{position:relative}
 .acct-btn{width:36px;height:36px;border-radius:50%;border:1px solid var(--line2);background:var(--s1);color:var(--ink);font:inherit;font-weight:700;font-size:14px;cursor:pointer;align-items:center;justify-content:center;padding:0}
-.acct-btn{background:var(--navy);color:#fff;border-color:var(--navy)}
+.acct-btn{background:var(--navy);color:var(--s1);border-color:var(--navy)}
 .acct-menu{display:none;position:absolute;right:0;top:44px;min-width:230px;background:var(--s1);border:1px solid var(--line2);border-radius:14px;box-shadow:0 18px 44px rgba(11,31,58,.22);z-index:600;overflow:hidden}
 .acct-menu.on{display:block}
 /* 會員到價提醒 ＋ 站內通知 */
@@ -21,7 +21,7 @@
 .c11-src a{color:inherit;text-decoration:underline}
 .acct-h{padding:14px 16px 12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
 .acct-h b{color:var(--ink);font-size:15px}.acct-h span{color:var(--t3);font-size:12px;word-break:break-all}
-.acct-h em{align-self:flex-start;margin-top:6px;font-style:normal;font-size:11px;font-weight:700;background:var(--navy);color:#fff;border-radius:999px;padding:2px 9px}
+.acct-h em{align-self:flex-start;margin-top:6px;font-style:normal;font-size:11px;font-weight:700;background:var(--navy);color:var(--s1);border-radius:999px;padding:2px 9px}
 .acct-i{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:13px 16px;font:inherit;font-size:14.5px;color:var(--t1);cursor:pointer;min-height:46px}
 .acct-i:last-child{border-bottom:0}.acct-i:active{background:var(--wash)}
 .acct-i.danger{color:var(--up);font-weight:700}
@@ -31,7 +31,7 @@
 .tab svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .tab.on{color:var(--ink);font-weight:700}
 .tab.on::before{content:"";position:absolute;top:-7px;width:26px;height:3px;border-radius:0 0 3px 3px;background:var(--navy)}
-.tab .tb{position:absolute;top:2px;left:calc(50% + 6px);background:var(--up);color:#fff;border-radius:9px;font-size:10px;min-width:16px;height:16px;line-height:16px;padding:0 4px;text-align:center;font-weight:700}
+.tab .tb{position:absolute;top:2px;left:calc(50% + 6px);background:var(--up);color:var(--s1);border-radius:9px;font-size:10px;min-width:16px;height:16px;line-height:16px;padding:0 4px;text-align:center;font-weight:700}
 html[data-theme=dark] .tab.on::before,html[data-theme=dark] .acct-btn{background:var(--navy2);border-color:var(--navy2)}html[data-theme=dark] .acct-btn{color:var(--bg)}
 html,body{height:100%}.shell{height:100vh;height:100dvh}
 @media(max-width:640px){html:not(.force-desktop) .top{height:52px!important;padding:0 10px!important;gap:6px!important}html:not(.force-desktop) .acct:not([hidden]){display:block!important}html:not(.force-desktop) .acct-btn{display:inline-flex!important}html:not(.force-desktop) .tabbar{display:flex!important}html:not(.force-desktop) .mkt-pill{padding:3px 9px!important;font-size:12px!important}html:not(.force-desktop) .gs{display:none!important}html:not(.force-desktop) .content{padding-bottom:calc(84px + env(safe-area-inset-bottom))!important;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain}html:not(.force-desktop) .pad{padding:14px 14px 0!important}html:not(.force-desktop) .ticker{scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch}html:not(.force-desktop) .ticker::-webkit-scrollbar{display:none}html:not(.force-desktop) .note-box{padding:12px 14px!important;font-size:13px!important}html:not(.force-desktop) input,html:not(.force-desktop) select,html:not(.force-desktop) textarea{font-size:16px!important}html:not(.force-desktop) .btn{min-height:40px}html:not(.force-desktop) .panel-body,html:not(.force-desktop) .panel-head{padding-left:14px!important;padding-right:14px!important}html:not(.force-desktop) .tbl th,html:not(.force-desktop) .tbl td{padding-left:8px!important;padding-right:8px!important}html:not(.force-desktop) #toast,html:not(.force-desktop) .toast{bottom:calc(88px + env(safe-area-inset-bottom))!important}}
