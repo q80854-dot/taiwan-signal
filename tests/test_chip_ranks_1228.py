@@ -34,7 +34,7 @@ def w(env, monkeypatch):  # noqa: F811
     monkeypatch.setattr(mh, "prev_days", lambda day, n: [d for d in reversed(DS) if d < day][:n])
     monkeypatch.setattr(cr, "MARGIN_MIN", {"TSE": 1, "OTC": 1})
     monkeypatch.setattr(ci, "_dispersion_history", lambda: {})
-    monkeypatch.setattr(su, "build_full_universe", lambda **k: [{"code": c, "name": f"測試{c}", "sector": "甲" if c < "1103" else "乙"} for c in ("1101", "1102", "1103", "1104", "6101")])
+    monkeypatch.setattr(su, "build_full_universe", lambda force_refresh=False: [{"code": c, "name": f"測試{c}", "sector": "甲" if c < "1103" else "乙"} for c in ("1101", "1102", "1103", "1104", "6101")])
     #                      收盤（分）、開、高、低、參考價、股數
     _put("TSE", DAY, {"1101": (5000, 5000, 5000, 5000, 4900, 2_000_000), "1102": (3000, 3000, 3000, 3000, 3000, 10_000_000),
                       "1103": (2000, 2000, 2000, 2000, 2100, 499_000), "1104": (1000, 1000, 1000, 1000, 1000, 800_000), "0050": (9000, 9000, 9000, 9000, 9000, 50_000_000)})
