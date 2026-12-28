@@ -354,6 +354,20 @@
 - `display_fill` 種類 `margin_stk_tse`、`margin_stk_otc`：一天一列 `{代號: [今日餘額, 前日餘額]}`，單位張，來自證交所 MI_MARGN、櫃買中心 OpenAPI；留 90 天。
 - meta `chip_ranks_v1`：`iv` 買賣超占成交量（%＝張數÷同一天官方成交張數）、`mg` 融資增減（張、%，今日餘額−前日餘額）、`bg` 千張大戶每週增減（百分點，本週−上一週）。資料日各市場分開記。
 
+### 上櫃法人與自選股籌碼（12/29，只讀既有存檔、不新增資料表；掃描、評分都不讀）
+
+- `/api/market/inst-rank`、`/api/market/inst-flow`、`/api/market/inst-streak` 各多一個 `otc`：來源 `inst_daily_otc`（櫃買中心），單位張。`date`／`latest`＝資料日，`from`＝累計起日，`have`＝存檔連續天數，`insufficient`＝天數不夠、沒有合計，`failed`＝這次讀不到。自營商＝合計−外資−投信。
+- 連續天數：從最新一天往前，遇到缺一個交易日或該檔當天沒有列就停，`f_unconfirmed`／`t_unconfirmed` 表示實際可能更長。
+- `/api/my/watchlist?view=chips`：`f_streak`、`t_streak`（正＝連買、負＝連賣，只在該列法人日等於最新存檔日時給），`mg_bal`、`mg_chg`、`mg_date`（融資餘額、較前一交易日增減、資料日；張）。
+
+### 全市場公告（12/29，`/api/news/market`、`/api/news/detail`）
+
+只讀 `material_news`（上市、上櫃官方重大訊息，保留 400 天）。清單依發言日分頁，可用日期、分類、代號或名稱篩選；內文是官方原文，未改寫。
+
+### ETF 同指數比較 `etf_profile.same_index`（12/29，不存檔）
+
+官方指數名稱（去空白、統一「台／臺」與括號）、類型、倍數都相同才列。`size`＝官方發行單位數×官方淨值（元），淨值不是新臺幣時是 `null`；`fee_12m_pct`、`premium_pct`、`nav_date` 與「ETF 官方淨值、費用、配息」同一口徑。
+
 ### 雷達補充欄位（`radar_extra.py`，不存檔）
 
 `/api/fundamentals_radar?kind=all` 每列多 `gm`、`om`（%）、`eps`（元）、`cap`（億元），另給 `fin_period`（季別，今年累計）、`cap_dates`（各市場收盤日）。十分鐘算一次，沒有的欄位不列。只給雷達頁用。
