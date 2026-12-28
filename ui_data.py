@@ -343,6 +343,20 @@ def margin_history(days: int = DAYS) -> List[Dict]:
     return [{"d": d, **by[d]} for d in sorted(by)][-days:]
 
 
+def flow_days(*series, n: int = 40) -> Optional[List[str]]:
+    """幾份逐日序列（[{d}]）共用的日期軸：最近 n 個官方交易日，從最早有資料那天起，舊到新。
+    交易日曆確認不到整段時回 None：呼叫端只能列出有資料的日子，並說明可能有缺。"""
+    import market_history as mh
+    have = sorted({str(x["d"]) for s in series for x in s or [] if (x or {}).get("d")})
+    if not have:
+        return []
+    pv = mh.prev_days(have[-1], n - 1)
+    if len(pv) < n - 1 and not (pv and pv[-1] <= have[0]) and len(have) > 1:
+        return None
+    lo = max(have[0], pv[-1]) if len(pv) == n - 1 else have[0]
+    return sorted({d for d in (*pv, *have) if d >= lo})[-n:]
+
+
 def _turnover_block(val: Dict[str, float]) -> Optional[Dict]:
     ds = sorted(val)
     if not ds:

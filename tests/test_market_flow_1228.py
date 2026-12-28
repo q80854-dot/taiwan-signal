@@ -57,6 +57,39 @@ def _rows(tx):
 
 def test_missing_days_stay_empty_on_the_shared_axis():
     R = _rows({"history": [{"d": "2026-12-22", "foreign": -5, "pcr": 101.5}, {"d": "2026-12-24", "foreign": 0, "pcr": None}],
-               "history_missing": ["2026-12-23"], "margin_history": [{"d": "2026-12-24", "v": 3500.0}]})
+               "flow_days": ["2026-12-22", "2026-12-23", "2026-12-24"], "margin_history": [{"d": "2026-12-24", "v": 3500.0}]})
     assert [x["d"][-2:] for x in R] == ["22", "23", "24"]
     assert (R[1]["f"], R[1]["p"], R[1]["m"]) == (None, None, None) and R[2]["f"] == 0 and R[2]["p"] is None and R[0]["m"] is None
+
+
+def test_axis_covers_days_missing_from_every_series(monkeypatch):
+    """融資比期貨早開始：兩邊都缺的交易日也要在軸上，折線才會斷開。日曆確認不到整段就回 None。"""
+    import market_history as mh
+    import ui_data
+    cal = ["2026-12-10", "2026-12-09", "2026-12-04", "2026-12-03", "2026-12-02", "2026-12-01", "2026-11-30"]
+    monkeypatch.setattr(mh, "prev_days", lambda d, n: [x for x in cal if x < d][:n])
+    fut, mar = [{"d": "2026-12-10"}], [{"d": "2026-12-01"}, {"d": "2026-12-03"}]
+    assert ui_data.flow_days(fut, mar) == ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-09", "2026-12-10"]
+    assert ui_data.flow_days(fut, mar, n=3) == ["2026-12-04", "2026-12-09", "2026-12-10"]
+    assert ui_data.flow_days([], None) == []
+    monkeypatch.setattr(mh, "prev_days", lambda d, n: ["2026-12-09"])
+    assert ui_data.flow_days(fut, mar) is None
+
+
+def test_backup_source_never_replaces_the_official_value(monkeypatch):
+    import data_fetcher as df
+    import state_store
+    store = state_store.store
+    store.set_meta("margin_balance_history", [{"date": "20261224", "balance": 100, "src": "twse_official"}])
+    monkeypatch.setattr(df, "_cache_get", lambda *a, **k: None)
+    monkeypatch.setattr(df, "_margin_from_finmind", lambda days: (90, 111, "20261224"))
+    monkeypatch.setattr(df, "_cache_set", lambda k, v: v)
+    for name in ("_twse_get", "_get_json", "_http_get"):
+        if hasattr(df, name):
+            monkeypatch.setattr(df, name, lambda *a, **k: (_ for _ in ()).throw(TimeoutError("x")))
+    monkeypatch.setattr(df.requests, "get", lambda *a, **k: (_ for _ in ()).throw(TimeoutError("x")))
+    try:
+        assert df.fetch_margin_change()["source"] == "finmind"
+        assert store.get_meta("margin_balance_history", []) == [{"date": "20261224", "balance": 100, "src": "twse_official"}]
+    finally:
+        store.set_meta("margin_balance_history", [])
