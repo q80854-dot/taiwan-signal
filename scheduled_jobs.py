@@ -2920,13 +2920,13 @@ def job_calendar():
 
 
 def job_etf_official(only: str = "", boot: bool = False):
-    """12/27 ETF 官方淨值、費用、配息（投信投顧公會開放資料）。早上只抓淨值，晚上三份都抓；開機後只補超過 26 小時的。
+    """12/27 ETF 官方淨值、費用、配息（投信投顧公會與集保結算所開放資料）。早上只抓淨值，晚上全部都抓；開機後只補超過 26 小時的。
     每天都跑（公會週末也會更新檔案），休市日內容沒變就只是核對一次。不碰 MIS、不用金鑰；失敗沿用上次的值，連續拿不到才通知站主。"""
     if _mem_hold("ETF 官方資料"):
         return
     try:
         import etf_official
-        r = etf_official.refresh([only] if only else None, max_age_h=26 if boot else 0)
+        r = etf_official.refresh(["nav", "fnav"] if only == "nav" else [only] if only else None, max_age_h=26 if boot else 0)
         if r:
             logger.info(f"ETF 官方資料：{r}")
         p = etf_official.problems()

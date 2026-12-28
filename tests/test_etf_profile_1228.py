@@ -62,3 +62,40 @@ def test_profile_reads_stored_data_only(monkeypatch):
 def test_links_only_for_known_pages():
     assert [x["u"] for x in ep.links("00631L", "元大台灣50正2", "TSE")][0] == "https://www.yuantaetfs.com/product/detail/00631L/ratio"
     assert ep.links("00679B", "元大美債20年", "OTC")[0]["l"].startswith("元大") and ep.links("00999B", "測試", "OTC") == []
+
+
+def test_commodity_and_currency_assets():
+    k = "指數股票型期貨信託基金"
+    a = lambda c, n, i: (lambda r: (r["asset"], r["base"]))(ep.classify(c, n, _f(k, i)))
+    assert a("00635U", "期元大S&P黃金", "標普高盛黃金ER指數") == ("gold", None)
+    assert a("00674R", "期元大S&P黃金反1", "標普高盛黃金ER單日反向1倍指數") == ("gold", "00635U")
+    assert a("00642U", "期元大S&P石油", "標普高盛原油ER指數") == ("oil", None)
+    assert a("00715L", "期街口布蘭特正2", "標普高盛布蘭特原油ER單日正向2倍指數") == ("oil", None)
+    assert a("00683L", "期元大美元指正2", "標普美元ER單日正向2倍指數") == ("usd", "00682U")
+    assert a("00706L", "期元大S&P日圓正2", "標普日圓ER單日正向2倍指數") == ("jpy", None)
+    assert ep.classify("0050", "元大台灣50", _f("國內成分證券指數股票型基金", "臺灣50指數"))["asset"] is None
+
+
+def test_bond_type_and_reference_tenor_come_from_the_official_short_name():
+    t = lambda n: tuple(ep.bond_type(n).values())
+    assert t("元大美債20年") == t("群益25年美債") == t("大華優利美公債20") == ("ust", "ust_30y")
+    assert t("元大美債7-10") == ("ust", "ust_10y") and t("富邦美債1-3") == ("ust", "ust_2y") and t("中信美國公債0-1") == ("ust", "ust_3m")
+    assert t("元大優息美債") == ("ust", None)                              # 簡稱沒有年期：不猜
+    assert t("統一美債10年Aa-A")[0] == t("大華投等美債15Y+")[0] == t("元大投資級公司債")[0] == "corp"
+    assert t("凱基美國非投等債") == ("junk", None) and t("群益投等新興公債") == ("em", None) and t("野村10+澳洲公債") == ("other", None)
+    assert ep.classify("00679B", "元大美債20年", None)["bond"]["tenor"] == "ust_30y"
+
+
+def test_drivers_use_the_previous_us_day_and_leave_gaps():
+    ax = [f"2026-03-{d:02d}" for d in range(2, 12)]
+    etf = [None, 1.0, 1.0, None, 1.0, -1.0, 1.0, -1.0, 1.0, 1.0]
+    rate = [[d, 4 + i / 10] for i, d in enumerate(ax)]
+    d = ep.drivers(ax, etf, rate, [[ax[0], 32.0], [ax[-6], 32.0], [ax[-1], 31.68]])
+    r = d["rows"][0]
+    assert r["days"] == 5 and r["from"] == ax[-6] and abs(r["etf"] - ((.99 * 1.01) ** 2 * 1.01 - 1) * 100) < .02
+    assert r["rate"] == .5 and d["rate"] == [ax[-2], 4.8] and r["fx"] == -1.0      # 最新殖利率取前一個美國交易日，不取同一天
+    s = {x[0]: x[1:] for x in d["series"]}
+    assert s[ax[2]][0] is None and s[ax[3]][0] == 0.0 and s[ax[4]][0] == 1.0 and s[ax[0]][1] is None
+    old = ep.drivers(ax, etf, [["2026-01-05", 4.0]], [])
+    assert old["rate"] is None and old["rows"][0]["rate"] is None                  # 太舊的不拿來當最新
+    assert ep.drivers(ax, [None] * 10, [], []) is None

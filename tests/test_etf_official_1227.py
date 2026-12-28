@@ -45,7 +45,7 @@ def _etf(code, close, d, **kw):
 def env(monkeypatch):
     import state_store
     st = _Store()
-    st.files = {"nav": _raw("nav"), "fee": _raw("fee"), "div": _raw("div")}
+    st.files = {"nav": _raw("nav"), "fee": _raw("fee"), "div": _raw("div"), "fnav": _raw("fnav")}
     st.uni = [_etf("0050", 89.5, "2026-12-24"), _etf("0056", 44.8, "2026-12-24"), _etf("00679B", 26.4, "2026-12-24")]
     st.urls = []
 
@@ -129,8 +129,8 @@ def test_truncated_file_does_not_replace_last_good(env, monkeypatch):
 # ── 折溢價：只用同一天、新臺幣計價 ──
 def test_premium_only_same_day_and_twd(env):
     env.uni.append(_etf("00687C", 9.0, "2026-12-23"))
-    assert E.refresh() == {"nav": "ok", "fee": "ok", "div": "ok"}
-    a, b, c, z = _one("0050"), _one("00679B"), _one("00687C"), _one("00635U")
+    assert E.refresh() == {"nav": "ok", "fee": "ok", "div": "ok", "fnav": "ok"}
+    a, b, c, z = _one("0050"), _one("00679B"), _one("00687C"), _one("00636K")
     assert (a["premium_pct"], a["premium_close"], a["premium_why"]) == (0.47, 89.5, None)          # (89.5-89.08)/89.08
     assert b["nav_date"] == "2026-12-23" and (b["premium_pct"], b["premium_why"]) == (None, "no_close")   # 收盤是 12/24
     assert (c["premium_pct"], c["premium_why"]) == (None, "fx")
@@ -235,7 +235,7 @@ def test_sources_fail_independently_and_keep_old_values(env):
 
 def test_stops_when_refused(env):
     env.files["nav"] = E.SourceError("HTTP 403")
-    assert list(E.refresh()) == ["nav"] and env.urls == ["nav"]
+    assert list(E.refresh()) == ["nav", "fnav"] and env.urls == ["nav", "fnav"]      # 公會那台停手；集保是另一台主機，照抓
 
 
 def test_fee_needs_nav_mapping_first(env):
@@ -361,7 +361,7 @@ def test_job_passes_source_and_swallows_errors(monkeypatch):
     J.job_etf_official()
     J.job_etf_official("nav")
     J.job_etf_official("", True)
-    assert calls == [(None, 0), (["nav"], 0), (None, 26)] and "HTTP" not in sent[0]
+    assert calls == [(None, 0), (["nav", "fnav"], 0), (None, 26)] and "HTTP" not in sent[0]
     monkeypatch.setattr(E, "refresh", lambda *a, **k: 1 / 0)
     J.job_etf_official()                                       # 失敗不往外丟
 
@@ -428,3 +428,36 @@ def test_sector_record_never_breaks_caller(env, monkeypatch):
     monkeypatch.setattr(ic, "_get", lambda u, **k: urls.append(u) or R())
     monkeypatch.setattr(X, "parse", lambda r: 1 / 0)
     assert ic._fetch_index("openapi")["close"] == 40000.0 and len(urls) == 1  # 類股指數出錯不影響加權指數，也沒有多連線
+
+
+# ── 12/28 期貨信託 ETF（集保結算所）─────────────────────────────────
+def test_futures_nav_file_keeps_only_listed_etfs():
+    d = E.parse_fnav(_raw("fnav"))
+    assert set(d) == {"00635U", "00642U", "00674R", "00682U", "00683L", "00693U", "00738U", "00763U"}      # 沒有上市的黃金基金不收
+    r = d["00635U"]["rows"]
+    assert len(r) == 19 and r[0] == ["2026-11-30", 37.26] and r[-1] == ["2026-12-24", 37.07] and d["00635U"]["ccy"] == "TWD"
+    few = b"\n".join(x for x in _raw("fnav").splitlines() if not x.split(b",")[1:2] or x.split(b",")[1][:5] in ("基金代碼".encode()[:5], b"00635"))
+    with pytest.raises(E.SourceError):
+        E.parse_fnav(few)
+
+
+def test_futures_etf_nav_premium_and_reasons(env):
+    env.uni = [_etf("00635U", 37.2, "2026-12-24"), _etf("0050", 89.5, "2026-12-24")]
+    E.refresh()
+    o = E.detail("00635U")
+    assert (o["nav"], o["nav_date"], o["premium_pct"]) == (37.07, "2026-12-24", round((37.2 - 37.07) / 37.07 * 100, 2))
+    assert len(o["nav_history"]) == 19 and o["fee_pct"] is None and o["fee_why"] == o["div_why"] == "fut" and o["div_n"] is None
+    assert o["status"]["nav"]["period"] == "2026-12-24" and "集保結算所" in o["attribution"][0]["t"]
+    assert E.detail("0050")["fee_why"] is None
+    env.files["fnav"] = E.SourceError("HTTP 500")                       # 集保失敗：公會的照常，期貨 ETF 沿用並標示
+    out = E.refresh()
+    assert out["nav"] == "ok" and "HTTP 500" in out["fnav"]
+    o = E.detail("00635U")
+    assert o["nav"] == 37.07 and o["status"]["nav"]["stale"] and not E.detail("0050")["status"]["nav"]["stale"]
+
+
+def test_futures_nav_survives_when_the_other_source_never_worked(env):
+    env.files["nav"] = E.SourceError("HTTP 500")
+    env.uni = [_etf("00635U", 37.2, "2026-12-24")]
+    E.refresh()
+    assert E.detail("00635U")["premium_pct"] is not None and E.detail("0050")["premium_why"] == "no_data"

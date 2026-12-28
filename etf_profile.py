@@ -2,11 +2,17 @@
 
 類型與追蹤指數來自證交所基金基本資料彙總表（etf_info 已存的那份，不連外）；倍數只從官方簡稱的「正2」「反1」判讀，讀不出來就留空。
 各基金現貨、期貨、現金各占多少每天會變，沒有開放資料可用：這裡不寫數字，改附公布頁的連結。
-對照的指數只有兩種站內有官方收盤：加權指數；臺灣50 用追蹤同一指數的 0050。其他指數沒有資料，就不做倍數比較。"""
+倍數對照只用站內有官方收盤的：加權指數，或追蹤同一個指數的 1 倍 ETF（臺灣50、標普高盛黃金、標普美元）。其他沒有資料，不做比較。
+美國公債 ETF 另外列出同一段期間的美債殖利率（美國財政部）與美元匯率（中央銀行）變化，都是官方公布值。"""
 import re
+from datetime import datetime
 from typing import Dict, List, Optional
 
-BASE = {"taiex": "加權指數", "0050": "0050（追蹤同一個指數）"}
+BASE = {"taiex": "加權指數", "0050": "0050（追蹤同一個指數）", "00635U": "00635U（同指數 1 倍）", "00682U": "00682U（同指數 1 倍）"}
+# 期貨標的：看官方指數名稱與簡稱。順序有意義：先比商品，再比貨幣
+_ASSETS = (("gold", r"黃金"), ("silver", r"白銀"), ("copper", r"銅"), ("oil", r"原油|石油|布蘭特"), ("soy", r"黃豆"), ("vix", r"VIX|波動率"),
+           ("jpy", r"日圓"), ("usd", r"美元(指|ER|日報酬)"))
+_TENOR = (("ust_3m", "3 個月"), ("ust_2y", "2 年"), ("ust_10y", "10 年"), ("ust_30y", "30 年"))
 SPANS = (5, 20, 60, 120)
 _CN = {"一": 1, "二": 2, "兩": 2}
 
@@ -26,8 +32,80 @@ def classify(code: str, name: str, fund: Optional[Dict] = None) -> Dict:
         base = "taiex"
     elif mult and re.search(r"[臺台]灣\s*50\s*指數", idx):
         base = "0050"
-    return {"cat": cat, "mult": mult, "index": idx or None, "kind": f.get("kind") or None, "listed": f.get("listed"),
+    elif mult and re.search(r"標普高盛黃金", idx):
+        base = "00635U"
+    elif mult and re.search(r"標普美元", idx):
+        base = "00682U"
+    text = f"{idx} {name or ''}"
+    asset = next((k for k, p in _ASSETS if re.search(p, text)), None) if cat in ("lev", "fut") else None
+    return {"asset": asset, "bond": bond_type(name) if cat == "bond" else None, "cat": cat, "mult": mult, "index": idx or None, "kind": f.get("kind") or None, "listed": f.get("listed"),
             "units": f.get("units"), "base": base}
+
+
+def bond_type(name: str) -> Dict:
+    """{type, tenor}。只從官方簡稱判讀：type＝ust 美國公債／junk 非投資等級／em 新興市場／corp 公司債與金融債／other；
+    tenor＝拿哪一個天期的美債殖利率對照（只有美國公債、而且簡稱寫了年期才有）。"""
+    n = name or ""
+    if "非投" in n:
+        return {"type": "junk", "tenor": None}
+    if "新興" in n or "EM" in n:
+        return {"type": "em", "tenor": None}
+    if re.search(r"美債|美國?公債|US短期公債", n) and not re.search(r"投等|投資級|公司|Aa|A債", n):
+        t = None
+        if re.search(r"短期|0-1", n):
+            t = "ust_3m"
+        elif re.search(r"1-3", n):
+            t = "ust_2y"
+        elif re.search(r"7-10", n):
+            t = "ust_10y"
+        elif re.search(r"2[05]|超長", n):
+            t = "ust_30y"
+        return {"type": "ust", "tenor": t}
+    if re.search(r"投等|投資級|公司|金融|銀行|電信|科技|公用|能源|醫療|製藥|電能|信用|IG|BBB|A級|A債|AA|Aa", n):
+        return {"type": "corp", "tenor": None}
+    return {"type": "other", "tenor": None}
+
+
+def _before(pts: List[list], d: str, strict: bool) -> Optional[list]:
+    """d 當天（strict 時不含當天）以前最近的一筆；差超過 7 天當成沒有。"""
+    got = [p for p in pts if p[0] < d or (p[0] == d and not strict)]
+    return got[-1] if got and (_date(d) - _date(got[-1][0])).days <= 7 else None
+
+
+def _date(d: str):
+    return datetime.strptime(d, "%Y-%m-%d")
+
+
+def drivers(axis: List[str], etf: List[Optional[float]], rate: List[list], fx: List[list]) -> Optional[Dict]:
+    """美國公債 ETF：各期間 ETF 漲跌（逐日連乘，缺一天就留空）、殖利率變化（百分點）、美元兌新臺幣變化（%）。
+    台股收盤時美國當天還沒開盤，所以殖利率用前一個美國交易日以前的值。"""
+    rows = []
+    for j in SPANS:
+        if len(axis) <= j:
+            break
+        a, b, seg = axis[-j - 1], axis[-1], etf[-j:]
+        e = 1.0
+        for v in seg:
+            e = None if e is None or v is None else e * (1 + v / 100)
+        r0, r1, f0, f1 = _before(rate, a, True), _before(rate, b, True), _before(fx, a, False), _before(fx, b, False)
+        rows.append({"days": j, "from": a, "etf": None if e is None else round((e - 1) * 100, 2),
+                     "rate": round(r1[1] - r0[1], 2) if r0 and r1 else None, "fx": round((f1[1] / f0[1] - 1) * 100, 2) if f0 and f1 else None})
+    rows = [r for r in rows if any(r[k] is not None for k in ("etf", "rate", "fx"))]
+    if not rows:
+        return None
+    r1, f1 = _before(rate, axis[-1], True), _before(fx, axis[-1], False)
+    # 圖：近 60 個交易日。ETF 從最近一段連續有收盤的起點算累積漲跌，更早的留空
+    n, s = len(axis), max(0, len(axis) - 61)
+    k = n
+    while k > s + 1 and etf[k - 1] is not None:
+        k -= 1
+    e, series = 1.0, []
+    for i in range(s, n):
+        if i >= k:
+            e *= 1 + etf[i] / 100
+        r = _before(rate, axis[i], True)
+        series.append([axis[i], round((e - 1) * 100, 2) if i >= k - 1 and k < n else None, r[1] if r else None])
+    return {"date": axis[-1], "rows": rows, "rate": r1[:2] if r1 else None, "fx": f1[:2] if f1 else None, "series": series}
 
 
 def compare(axis: List[str], etf: List[Optional[float]], base: List[Optional[float]], mult: float) -> Optional[Dict]:
@@ -79,6 +157,25 @@ def _daily(tk: str, axis: List[str], own: bool) -> List[Optional[float]]:
             for d in axis]
 
 
+def _drivers(code: str, market: Optional[str], tenor: str) -> Optional[Dict]:
+    import macro_official as mo
+    import ui_data as ud
+    pts, _ = ud._taiex(1.0)
+    axis = ud._axis(pts)[-(SPANS[-1] + 2):]
+    if len(axis) < 2:
+        return None
+    r, f = ((mo.history(k) or {}).get("points") or [] for k in (tenor, "usdtwd"))
+    e = _daily(ud._ticker(code, market), axis, ud._owner())
+    n = len(axis)
+    while n > 1 and e[n - 1] is None and any(v is not None for v in e):       # 今天的收盤還沒存到：整張表都算到前一天
+        n -= 1
+    d = drivers(axis[:n], e[:n], r, f)
+    cb = mo.SOURCES["cbc_fx"]
+    return d and {**d, "tenor": dict(_TENOR)[tenor], "attribution": [
+        {"t": "殖利率：U.S. Department of the Treasury, Daily Treasury Par Yield Curve Rates。", "u": mo.SOURCES["ust"]["url"], "l": "美國財政部"},
+        {"t": f"匯率：{cb['name']} {axis[-1][:4]} 年「{cb['title']}」，依政府資料開放授權條款第 1 版利用。", "u": "https://data.gov.tw/license", "l": "授權條款"}]}
+
+
 def profile(code: str, name: str, market: Optional[str]) -> Dict:
     """只讀記憶體與資料庫。比較算不出來時 compare 是 None，why 說明原因。"""
     import etf_info
@@ -86,6 +183,7 @@ def profile(code: str, name: str, market: Optional[str]) -> Dict:
     info = etf_info.peek()
     out = classify(code, name, (info.get("funds") or {}).get(code))
     out.update(info_date=info.get("date"), compare=None, why=None, links=links(code, name, market), base_name=BASE.get(out["base"]))
+    out["drivers"] = _drivers(code, market, out["bond"]["tenor"]) if (out["bond"] or {}).get("tenor") else None
     if out["cat"] != "lev" or not out["mult"]:
         return out
     if not out["base"]:
@@ -95,7 +193,7 @@ def profile(code: str, name: str, market: Optional[str]) -> Dict:
     axis, cls = ud._axis(pts)[-(SPANS[-1] + 2):], dict(pts)
     own = ud._owner()
     e = _daily(ud._ticker(code, market), axis, own)
-    b = [None] + [(cls[d] / cls[p] - 1) * 100 for p, d in zip(axis, axis[1:])] if out["base"] == "taiex" else _daily("0050.TW", axis, own)
+    b = [None] + [(cls[d] / cls[p] - 1) * 100 for p, d in zip(axis, axis[1:])] if out["base"] == "taiex" else _daily(out["base"] + ".TW", axis, own)
     out["compare"] = compare(axis, e, b, out["mult"])
     if not out["compare"]:
         out["why"] = "short"
