@@ -145,6 +145,20 @@ def _margin() -> Dict[str, Tuple[str, Dict]]:
     return out
 
 
+_MD: Dict = {"t": 0.0, "v": None}          # 自選股用的個股融資（最近一天），5 分鐘重讀一次
+
+
+def margin_latest(code: str) -> Optional[Dict]:
+    """單檔最近一天的融資餘額與較前一日增減（張，官方個股融資融券存檔）；沒有回 None。資料庫讀不到往上拋。"""
+    if _MD["v"] is None or time.time() - _MD["t"] > 300:
+        _MD.update(v=_margin(), t=time.time())
+    for d, m in _MD["v"].values():
+        x = m.get(code)
+        if x and x[0] is not None:
+            return {"date": d, "bal": x[0], "chg": x[0] - x[1] if x[1] is not None else None}
+    return None
+
+
 def _weeks() -> Tuple[Optional[str], Optional[str], Dict[str, Tuple[float, float]]]:
     """(最新一週, 上一週, {代號: (本週千張比率, 上週)})；缺上一週時第二個是 None、名單是空的。"""
     import company_info as ci
@@ -341,4 +355,5 @@ def ranking(kind: str, market: str = "ALL", sector: str = "") -> Dict:
 
 
 def _reset_for_test() -> None:
+    _MD.update(t=0.0, v=None)
     _mem.update(t=0.0, v=None)

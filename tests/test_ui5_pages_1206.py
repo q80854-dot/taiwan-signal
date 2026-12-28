@@ -842,6 +842,7 @@ def test_inst_rank_meta_cases_recompute_or_hit(monkeypatch):
         return [{"code": "2330", "name": "台積電", "close": 1000, "change_pct": 1.0, "quote_date": "2026-12-04"}]
     data = {"2330": {"name": "台積電", "foreign_net": 1, "trust_net": 1, "total_net": 3, "dealer_net": 1}}
     monkeypatch.setattr(stock_universe, "build_live_universe", uni)
+    monkeypatch.setattr(A, "_inst_otc_rank", lambda n=1: {"date": None, "have": 0, "insufficient": True})   # 上櫃另外算；這裡只數上市重算幾次
     c = A.app.test_client()
     for meta, expect_hit in (({"date": None, "stale": False, "source": "twse_t86"}, False),
                              ({"date": "2026-12-04", "stale": False, "source": None}, False),

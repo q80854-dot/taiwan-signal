@@ -2478,6 +2478,35 @@ def build_rows(items, view="quote", info=None):
     return rows
 
 
+def _attach_chips(rows, streak):
+    """自選股「籌碼」加：上櫃的三大法人（櫃買中心存檔）、外資與投信連續買賣天數（正買負賣）、融資餘額與較前一日增減。
+    只讀資料庫；連續天數的最近一天要和畫面上那天的買賣超同一天才給，否則留空，不把舊的天數配新的日期。"""
+    import ui_data
+    codes = [r["code"] for r in rows]
+    try:
+        since = (datetime.now(timezone.utc) + timedelta(hours=8) - timedelta(days=60)).strftime("%Y-%m-%d")
+        days = ui_data._inst_codes(codes, since)
+    except Exception as e:
+        logger.warning(f"_attach_chips inst: {type(e).__name__}")
+        days = {}
+    for r in rows:
+        r.update(f_streak=None, t_streak=None, mg_bal=None, mg_chg=None, mg_date=None)
+        seq = [{"date": d, **v} for d, v in sorted((days.get(r["code"]) or {}).items(), reverse=True)]
+        if seq and r.get("market") == "OTC" and r.get("inst_foreign") is None:
+            x = seq[0]
+            r.update(inst_foreign=x["foreign"], inst_trust=x["trust"], inst_total=x["total"], inst_date=x["date"])
+        if seq and r.get("inst_date") == seq[0]["date"]:
+            r.update(f_streak=streak(seq, "foreign"), t_streak=streak(seq, "trust"))
+    try:
+        import chip_ranks
+        for r in rows:
+            m = chip_ranks.margin_latest(r["code"])
+            if m:
+                r.update(mg_bal=m["bal"], mg_chg=m["chg"], mg_date=m["date"])
+    except Exception as e:
+        logger.warning(f"_attach_chips margin: {type(e).__name__}")
+
+
 def _watch_fund(codes):
     """自選股「基本」：{代號: {rev_yoy, rev_period, eps_ytd, eps_period}}。全市場月營收用記憶體裡現成的那份，季報一次查完。
     核對中的數字不給；去年同月營收是 0 或負數時年增率沒有意義，留空。
@@ -2749,6 +2778,9 @@ def my_watch_get():
     mine = items_of(sub, grp)
     rows = build_rows(mine, view, info)
     extra = {}
+    if view == "chips" and rows:
+        import sys
+        _attach_chips(rows, (sys.modules.get("app") or sys.modules["__main__"])._inst_streak)
     if request.args.get("series") == "1":          # 12/28 新版自選股：近 60 個交易日的盤後序列（只算本人這份清單，不進共用快取）
         import sys
         import ui_data
