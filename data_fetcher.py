@@ -302,8 +302,23 @@ def _cache_clear_all():
 # ════════════════════════════════════════════════
 # 台股加權指數（TWSE 官方 API 為主）
 # ════════════════════════════════════════════════
+def _twii_date_ok(d: Optional[str]) -> bool:
+    """備用來源的加權指數是不是「現在應該有」的那個交易日（09:05 起要今天，之前是前一交易日）。
+    沒帶日期＝無法核對，不算；休市表無法確定時不判斷（照原本採用）。"""
+    try:
+        import freshness
+        want = freshness.expected_date("09:05", holiday=freshness._holiday_strict)
+    except Exception as e:
+        logger.warning(f"TWII 備用來源日期無法核對（休市表：{type(e).__name__}）")
+        return True
+    return bool(d) and str(d) >= want
+
+
 def _fetch_twii() -> Optional[Dict]:
-    """TWSE 官方 API 抓加權指數（不依賴 yfinance）"""
+    """TWSE 官方 API 抓加權指數（不依賴 yfinance）。
+    ★ 2026-12-28（站主核准，第 10 項）：備用來源要核對日期。不是最新交易日就試下一個來源；都不是時回最近的一筆並標
+    stale=True（點位與日期照實保留給畫面標示），大盤狀態、情緒分數與熔斷一律當成資料缺失，不拿前一天的漲跌當今天。"""
+    old = None                                # 日期落後的備用結果（取日期最新的一筆）
 
     # ★ 修正：2026-08-31——加權指數合理值域原本寫死 5000~30000，
     # 但台股大盤已漲破 45000 點，導致三個來源全部被這道檢查擋掉，
@@ -349,9 +364,12 @@ def _fetch_twii() -> Optional[Dict]:
                     logger.info(f"TWII TWSE: {p:.0f}（{(p-pv)/pv*100:+.2f}%）")
                     _rd = str(last[0]).strip().split("/")
                     _dt = (f"{int(_rd[0]) + 1911}-{int(_rd[1]):02d}-{int(_rd[2]):02d}" if len(_rd) == 3 and all(x.isdigit() for x in _rd) else None)
-                    return {"price": round(p,2), "prev": round(pv,2),
-                            "chg": round((p-pv)/pv*100,2), "chg_pt": round(p-pv,2),
-                            "source": "twse_official", "date": _dt}
+                    res = {"price": round(p,2), "prev": round(pv,2),
+                           "chg": round((p-pv)/pv*100,2), "chg_pt": round(p-pv,2),
+                           "source": "twse_official", "date": _dt}
+                    if _twii_date_ok(_dt):
+                        return res
+                    old = res
     except Exception as e:
         logger.warning(f"TWII TWSE method1: {e}")
 
@@ -376,13 +394,21 @@ def _fetch_twii() -> Optional[Dict]:
                             _dt = h.index[-1].strftime("%Y-%m-%d")
                         except Exception:
                             _dt = None
-                        return {"price": round(p,2), "prev": round(pv,2),
-                                "chg": round((p-pv)/pv*100,2), "chg_pt": round(p-pv,2),
-                                "source": f"yfinance_{period}", "date": _dt}
+                        res = {"price": round(p,2), "prev": round(pv,2),
+                               "chg": round((p-pv)/pv*100,2), "chg_pt": round(p-pv,2),
+                               "source": f"yfinance_{period}", "date": _dt}
+                        if _twii_date_ok(_dt):
+                            return res
+                        if old is None or (_dt or "") > (old.get("date") or ""):
+                            old = res
+                        break                 # 同一個來源換期間，最後一天還是同一天
                 time.sleep(0.3)
             except Exception as e:
                 logger.warning(f"TWII yfinance {period}: {e}")
 
+    if old:
+        logger.warning(f"TWII 備用來源只有 {old.get('date') or '日期不明'} 的資料，不當成今天的大盤")
+        return {**old, "stale": True}
     logger.error("TWII 所有來源均失敗，使用預設值")
     return {"price": 0, "prev": 0, "chg": 0, "chg_pt": 0, "source": "error"}
 
@@ -738,6 +764,9 @@ def _regime_from_closes(closes: list, source: str) -> Optional[Dict]:
             "bearish_regime": bearish_regime, "source": source}
 
 
+_REGIME_FAIL_TTL = 300        # 大盤中期趨勢抓不到時，隔多久再試（原本和成功一樣記 1 小時）
+
+
 def fetch_market_regime() -> Dict:
     """回傳大盤中期趨勢 regime，只依賴多日價格資料，不受單日漲跌影響：
     {"available": bool, "trend": "bullish"|"bearish"|"neutral"|"unknown",
@@ -748,7 +777,7 @@ def fetch_market_regime() -> Dict:
     ★ 2026-10-15：優先用 TWSE 官方加權指數日收盤計算（不依賴 yfinance），
     Yahoo ^TWII 近期常回 401，原本一失效 regime 就一直 unknown、放空閘門等於永遠關閉。
     官方拿不到才退回 yfinance；兩者都失敗才 available=False（保守：不確定就不放行放空）。"""
-    if c := _cache_get("market_regime", 3600):
+    if c := _cache_get("market_regime", 3600) or _cache_get("market_regime_fail", _REGIME_FAIL_TTL):
         return c
     unavailable = {"available": False, "trend": "unknown", "ma20": None, "ma60": None,
                    "ma60_slope_pct": None, "price": None, "bearish_regime": False,
@@ -774,7 +803,7 @@ def fetch_market_regime() -> Dict:
     except Exception as e:
         logger.warning(f"fetch_market_regime yfinance: {e}")
     logger.warning("fetch_market_regime: 官方與 Yahoo 皆取不到足夠指數歷史，regime=unknown")
-    return _cache_set("market_regime", unavailable)
+    return _cache_set("market_regime_fail", unavailable)      # 失敗只記幾分鐘就再試，不佔用成功結果的 1 小時
 
 
 _TPEX_TTL_TODAY = 3 * 3600    # 已拿到今天（台北）的官方收盤列：一天只變一次
@@ -1260,6 +1289,10 @@ def fetch_market_index() -> Dict:
     if twii_source == "error":
         result["market_status"]    = "data_error"
         result["market_status_zh"] = "⚠️ 大盤指數資料異常，暫停新倉"
+    elif result["twii"].get("stale"):          # 只拿到前一天（或日期不明）的大盤：和抓不到一樣，不知道今天的狀況
+        result["market_status"]    = "data_error"
+        result["market_status_zh"] = f"⚠️ 大盤指數只有 {result['twii'].get('date') or '日期不明'} 的資料，暫停新倉"
+        result["data_error_reason"] = "twii_stale"
     elif twii_chg <= CB["twii_drop_stop"]:
         result["market_status"]    = "stop"
         result["market_status_zh"] = f"大盤重挫 {twii_chg:.1f}%，暫停多單"
@@ -3137,9 +3170,15 @@ def _overview_ttl() -> int:
 def fetch_market_overview(max_age: Optional[float] = None) -> Dict:
     """max_age：呼叫端可要求更新鮮的快取（背景預熱用；None＝依 _overview_ttl）。"""
     ttl = _overview_ttl() if max_age is None else min(_overview_ttl(), max_age)
-    if c := _cache_get("market_overview", ttl): return c
+
+    def cached():
+        c = _cache_get("market_overview", ttl)
+        if c and not (c.get("regime") or {}).get("available"):      # 中期趨勢沒抓到的結果不放到 30 分鐘
+            c = _cache_get("market_overview", min(ttl, _REGIME_FAIL_TTL))
+        return c
+    if c := cached(): return c
     with _sf_hold("market_overview"):
-        if c := _cache_get("market_overview", ttl): return c
+        if c := cached(): return c
         return _fetch_market_overview_uncached()
 
 
@@ -3158,7 +3197,7 @@ def sentiment_from_inputs(twii: Dict, vix: Dict, foreign: Dict, margin: Dict) ->
       sentiment_missing 缺了哪幾項
       sentiment_floor   缺的那幾項一律以「最不利」的分數計（加權 −15、VIX −15、外資 −15、融資 −12）的保守下限，
                         只給掃描的「弱勢市場降載」使用（資料不全時寧可少發），不對外顯示成情緒分數。"""
-    tchg = None if (twii or {}).get("source") == "error" else _num_or_none((twii or {}).get("chg"))
+    tchg = None if (twii or {}).get("source") == "error" or (twii or {}).get("stale") else _num_or_none((twii or {}).get("chg"))
     vixp = _num_or_none((vix or {}).get("price"))
     if vixp is not None and vixp <= 0:
         vixp = None

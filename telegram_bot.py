@@ -611,6 +611,8 @@ def send_daily_report(signals: List[Dict], market_overview: Dict, scan_stats: Di
     now_tw  = datetime.now(timezone(timedelta(hours=8)))
     idx     = market_overview.get("index", {})
     twii    = idx.get("twii", {});  vix = idx.get("vix", {})
+    if (twii or {}).get("stale"):              # 只拿到前一天的大盤：不寫成今天的漲跌
+        twii = {}
     foreign = market_overview.get("foreign", {})
     emoji_s, mood, score_str = _mood(market_overview.get("sentiment_score"))
 

@@ -77,6 +77,7 @@
 
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
+| 2026-12-28 | DATA-1228-MARKET-DATE | 大盤中期趨勢抓取失敗只記 5 分鐘；加權指數備用來源核對日期，日期落後視同資料缺失（不發新訊號）。不改門檻、權重、選股公式，config_hash `f233cd85a876` 不變。 | 站主 12/28（DECISION_LOG） | revert 該 PR（無資料表變更） |
 | 2026-12-27 | STRAT-1227-INSMARGIN | 凍結檔變更：`scanner._filter_and_rank` 保險業 `quality_check` 記 `not_applicable`；`fundamentals.get_profitability_quality(strategy=True)` 對保險業不回單季毛利率、營益率與季變化，評分與掃描不再使用。其他產業、門檻、權重、config_hash 不變 | 使用者 12/27「好保險股的部分不計分」 | revert 該 commit |
 | 2026-12-27 | OWNER-1227-INST-FIX | 正式資料更正：`inst_daily` 兩批舊列改成官方值（差超過 1 張 936 筆、2026-11-11 缺 1,088 筆），並新增隔日核對排程。掃描在 06:00 起用的是核對後的官方數字 | 使用者 12/27「你把兩批都通通補正」 | 停用：revert 該 commit；還原資料：meta `inst_fix_1227`／`inst_recheck` 的 `rows` 逐筆存有原值（`null`＝原本沒有這一列） |
 | 2026-12-27 | OWNER-1227-STEPUP | 站主重大操作新增第二道驗證（預設關閉）；新增資料表 `stepup_mfa`、`stepup_recovery`、`stepup_pass`，不動既有表 | 使用者 12/27「全部你詢問的東西同意」（改進清單 C1） | Render 把 `STEPUP_ENABLED` 改成 0 立即回到只要後台密碼；或 revert 該 commit（三張新表可留著） |

@@ -224,7 +224,7 @@ def daily_summary_text(signals: List[Dict], market_overview: Dict, scan_stats: D
 
     mkt_bits = []
     tchg = _num(twii.get("chg"))
-    if twii.get("source") == "error" or not twii:
+    if twii.get("source") == "error" or twii.get("stale") or not twii:
         mkt_bits.append("加權指數：暫無")
     elif tchg is not None:
         mkt_bits.append(f"加權指數 {'▲' if tchg >= 0 else '▼'}{abs(tchg):.2f}%")
