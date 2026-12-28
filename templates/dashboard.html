@@ -5090,6 +5090,7 @@ html[data-theme] body #content #statusbar:not(#_):not(#_){border-image-outset:0 
 html[data-theme] body #content .s8-sg:not(#_){display:flex;flex-direction:column;gap:12px;margin:24px 0!important;padding:28px 0 24px!important}
 html[data-layout=mobile] .body::after{display:none}   /* 頁尾是黑的，底部不再疊白色漸層；浮動分頁列自己有底 */
 /* 市場體質 */
+.hs-lg s{text-decoration:none;white-space:nowrap;margin-right:6px}
 html[data-theme] body #content .sg:not(.kl-fs):not(#_){padding:36px 0 44px!important;border:0!important}
 html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);color:var(--ink)}
 .hs-top{position:relative;height:112px;margin-top:20px}.hs-no{position:absolute;bottom:0;display:flex;align-items:baseline;gap:14px;white-space:nowrap}
@@ -10211,10 +10212,10 @@ function hsBars(v){const m=Math.max(...v.map(x=>Math.abs(x||0)));if(!m)return ''
   return `<svg class="hs-c" viewBox="0 0 100 56" preserveAspectRatio="none" aria-hidden="true">${v.map((x,i)=>x?`<rect class="${x>0?'u':'n'}" x="${(i*w+w*.14).toFixed(2)}" width="${(w*.72).toFixed(2)}" y="${(x>0?z-x/m*h:z).toFixed(2)}" height="${Math.max(.6,Math.abs(x)/m*h).toFixed(2)}"/>`:'').join('')}<path class="z" d="M0 ${z}H100"/></svg>`;}
 /* 每一項的依據圖與圖說 */
 function hsWhy(n,e){const H=((e.hist||{}).series||[]),c=H.map(p=>v5Num(p.c)),L=c.length,ma=k=>c.map((_,i)=>{const w=i+1>=k?c.slice(i-k+1,i+1):[null];return w.some(v=>v==null)?null:w.reduce((a,b)=>a+b,0)/k;}),md=i=>x6Md((H[i]||{}).d);
-  if(n==='趨勢'&&L>=61){const a=c.slice(-60);return [hsLine([[ma(60).slice(-60),'m2'],[ma(20).slice(-60),'m1'],[a,'p']]),`<i class="k p"></i>加權指數<i class="k m1"></i>20 日線<i class="k m2"></i>60 日線`,`${v5E(md(L-60))} 起 60 個交易日`];}
+  if(n==='趨勢'&&L>=61){const a=c.slice(-60);return [hsLine([[ma(60).slice(-60),'m2'],[ma(20).slice(-60),'m1'],[a,'p']]),`<s><i class="k p"></i>加權指數</s> <s><i class="k m1"></i>20 日線</s> <s><i class="k m2"></i>60 日線</s>`,`${v5E(md(L-60))} 起 60 個交易日`];}
   if(n==='動能'&&L>=21&&c[L-21]){const b=c[L-21],a=c.slice(-21).map(x=>x==null?null:(x/b-1)*100);return [hsLine([[a,'p']],0),'<i class="k z"></i>20 個交易日前的收盤',`${v5E(md(L-21))} 起`];}
   if(n==='廣度'){const b=e.brd||{},u=v5Num(b.advancers),d=v5Num(b.decliners),f=v5Num(b.unchanged);if(u==null||d==null||!(u+d+(f||0)))return null;
-    return [`<div class="hs-br" aria-hidden="true"><i class="u" style="flex:${u}"></i><i class="f" style="flex:${f||0}"></i><i class="n" style="flex:${d}"></i></div>`,`<i class="k u"></i>漲 ${v5F(u,0)}<i class="k n"></i>跌 ${v5F(d,0)}`,`平盤 ${v5F(f,0)}`];}
+    return [`<div class="hs-br" aria-hidden="true"><i class="u" style="flex:${u}"></i><i class="f" style="flex:${f||0}"></i><i class="n" style="flex:${d}"></i></div>`,`<s><i class="k u"></i>漲 ${v5F(u,0)}</s> <s><i class="k n"></i>跌 ${v5F(d,0)}</s>`,`平盤 ${v5F(f,0)}`];}
   if(n==='資金'){const D=((e.inf||{}).days||[]).filter(x=>x&&x.foreign!=null).slice(0,5).reverse();if(D.length<2)return null;return [hsBars(D.map(x=>+x.foreign)),'外資每日買賣超',`${v5E(x6Md(D[0].date))}～${v5E(x6Md(D[D.length-1].date))}`];}
   return null;}
 /* o={score,lab,say,fac,miss,ro,tone,reg,col,foot} */
@@ -12331,7 +12332,7 @@ function rmRange(p,n){let lo=p.zero?0:Infinity,hi=p.zero?0:-Infinity;const add=v
   return p.zero?[lo<0?lo-pad:0,hi>0?hi+pad:lo<0?0:1]:[lo-pad,hi+pad];}
 function rmPaint(h){
   const o=h._o,pl=h.querySelector('.rm-pl'),W=pl.clientWidth,n=o.n;if(!W)return;h._w=h.clientWidth;
-  const Q=o.P.map(p=>{const r=rmRange(p,n)||[0,1],t=rmTicks(r,p.h<90?2:3),f=p.fy||v5TkF(t);return {p,r,t,L:t.map(f)};});
+  const Q=o.P.map(p=>{const r=rmRange(p,n)||[0,1],t=rmTicks(r,p.h<90?2:p.h<140?3:4),f=p.fy||v5TkF(t);return {p,r,t,L:t.map(f)};});
   const g=h._g=Math.ceil(Math.max(24,...Q.flatMap(q=>q.L).map(s=>[...s].reduce((a,c)=>a+(c.charCodeAt(0)>255?11.5:6.8),0)))+8),sw=(W-g)/n,X=i=>g+(i+.5)*sw;
   let y0=0,s='';h._dot=[];
   Q.forEach(({p,r,t,L})=>{const hd=p.cap?20:0,T=y0+hd,ph=p.h-hd,Y=v=>T+(r[1]-v)/(r[1]-r[0])*ph;   /* 有小標的圖留 20px 給小標，不壓到柱子 */
@@ -12810,7 +12811,7 @@ function rfQChart(one,fin){const N=p=>+p.slice(0,4)*4+ +p.slice(5)-1,A=one.slice
   const col=k=>S.map(x=>v5Num(x[k])),has=k=>col(k).filter(v=>v!=null).length>1,L=[...(fin?[]:[['gm','毛利率','var(--acc)',''],['om','營業利益率','var(--kl-c5)','5 4']]),['nm','淨利率','var(--ink)','']].filter(x=>has(x[0])),E=has('eps');if(!E&&!L.length)return '';
   return rmSlot({n:S.length,cls:'rq',peer:i=>[i-4,i-8].filter(j=>j>=0),xl:i=>+S[i].period.slice(5)===1?S[i].period.slice(0,4):'Q'+S[i].period.slice(5),yr:i=>+S[i].period.slice(5)===1,
     rd:i=>`<b>${rfQn(S[i].period)}</b>${E?`<span>每股盈餘 <b>${v5U(S[i].eps,2,'元')}</b></span>`:''}${L.map(([k,n,c])=>rmKey(c,`${n} <b>${v5FP(S[i][k],1)}</b>`,1)).join('')}`,aria:`近 ${S.length} 季每股盈餘${L.length?'與利潤率':''}`,
-    P:[...(E?[{h:150,zero:true,cap:'單季每股盈餘（元）',bars:[{v:col('eps'),c:v=>v<0?'var(--chart-down)':'var(--acc)'}],fy:v=>v5F(v,Math.abs(v)<10&&v%1?1:0).replace('-','−')}]:[]),...(L.length?[{h:110,cap:'利潤率',lines:L.map(([k,,c,d])=>({v:col(k),c,dash:d})),fy:v=>v+'%'}]:[])]});}
+    P:[...(E?[{h:150,zero:true,cap:'單季每股盈餘（元）',bars:[{v:col('eps'),c:v=>v<0?'var(--chart-down)':'var(--acc)'}],fy:v=>v5F(v,2).replace(/\.?0+$/,'').replace('-','−')}]:[]),...(L.length?[{h:110,cap:'利潤率',lines:L.map(([k,,c,d])=>({v:col(k),c,dash:d})),fy:v=>v+'%'}]:[])]});}
 function rfQuarterC(){const Q=((_v5.d||{}).fin_series||{}).quarters;if(!Q||!(Q.quarters||[]).length||_v5IsFund())return '';
   const A=Q.quarters.slice().reverse(),one=A.filter(x=>['revenue','net','net_parent','eps'].some(k=>v5Num(x[k])!=null)),L=rfPick(A,x=>(x.cum||{}).net??(x.cum||{}).eps),fin=rsFin();
   const st=(n,v)=>`<div class="o-stat">${n}<b>${v}</b></div>`,c=L.cum||{},U=rfUnit([...one.flatMap(x=>[rfK(x.revenue),rfK(x.net_parent)]),...(one.length?[]:[rfK(c.revenue)])]);

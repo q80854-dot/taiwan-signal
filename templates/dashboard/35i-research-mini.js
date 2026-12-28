@@ -28,7 +28,7 @@ function rmRange(p,n){let lo=p.zero?0:Infinity,hi=p.zero?0:-Infinity;const add=v
   return p.zero?[lo<0?lo-pad:0,hi>0?hi+pad:lo<0?0:1]:[lo-pad,hi+pad];}
 function rmPaint(h){
   const o=h._o,pl=h.querySelector('.rm-pl'),W=pl.clientWidth,n=o.n;if(!W)return;h._w=h.clientWidth;
-  const Q=o.P.map(p=>{const r=rmRange(p,n)||[0,1],t=rmTicks(r,p.h<90?2:3),f=p.fy||v5TkF(t);return {p,r,t,L:t.map(f)};});
+  const Q=o.P.map(p=>{const r=rmRange(p,n)||[0,1],t=rmTicks(r,p.h<90?2:p.h<140?3:4),f=p.fy||v5TkF(t);return {p,r,t,L:t.map(f)};});
   const g=h._g=Math.ceil(Math.max(24,...Q.flatMap(q=>q.L).map(s=>[...s].reduce((a,c)=>a+(c.charCodeAt(0)>255?11.5:6.8),0)))+8),sw=(W-g)/n,X=i=>g+(i+.5)*sw;
   let y0=0,s='';h._dot=[];
   Q.forEach(({p,r,t,L})=>{const hd=p.cap?20:0,T=y0+hd,ph=p.h-hd,Y=v=>T+(r[1]-v)/(r[1]-r[0])*ph;   /* 有小標的圖留 20px 給小標，不壓到柱子 */

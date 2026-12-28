@@ -29,7 +29,7 @@ function rfQChart(one,fin){const N=p=>+p.slice(0,4)*4+ +p.slice(5)-1,A=one.slice
   const col=k=>S.map(x=>v5Num(x[k])),has=k=>col(k).filter(v=>v!=null).length>1,L=[...(fin?[]:[['gm','毛利率','var(--acc)',''],['om','營業利益率','var(--kl-c5)','5 4']]),['nm','淨利率','var(--ink)','']].filter(x=>has(x[0])),E=has('eps');if(!E&&!L.length)return '';
   return rmSlot({n:S.length,cls:'rq',peer:i=>[i-4,i-8].filter(j=>j>=0),xl:i=>+S[i].period.slice(5)===1?S[i].period.slice(0,4):'Q'+S[i].period.slice(5),yr:i=>+S[i].period.slice(5)===1,
     rd:i=>`<b>${rfQn(S[i].period)}</b>${E?`<span>每股盈餘 <b>${v5U(S[i].eps,2,'元')}</b></span>`:''}${L.map(([k,n,c])=>rmKey(c,`${n} <b>${v5FP(S[i][k],1)}</b>`,1)).join('')}`,aria:`近 ${S.length} 季每股盈餘${L.length?'與利潤率':''}`,
-    P:[...(E?[{h:150,zero:true,cap:'單季每股盈餘（元）',bars:[{v:col('eps'),c:v=>v<0?'var(--chart-down)':'var(--acc)'}],fy:v=>v5F(v,Math.abs(v)<10&&v%1?1:0).replace('-','−')}]:[]),...(L.length?[{h:110,cap:'利潤率',lines:L.map(([k,,c,d])=>({v:col(k),c,dash:d})),fy:v=>v+'%'}]:[])]});}
+    P:[...(E?[{h:150,zero:true,cap:'單季每股盈餘（元）',bars:[{v:col('eps'),c:v=>v<0?'var(--chart-down)':'var(--acc)'}],fy:v=>v5F(v,2).replace(/\.?0+$/,'').replace('-','−')}]:[]),...(L.length?[{h:110,cap:'利潤率',lines:L.map(([k,,c,d])=>({v:col(k),c,dash:d})),fy:v=>v+'%'}]:[])]});}
 function rfQuarterC(){const Q=((_v5.d||{}).fin_series||{}).quarters;if(!Q||!(Q.quarters||[]).length||_v5IsFund())return '';
   const A=Q.quarters.slice().reverse(),one=A.filter(x=>['revenue','net','net_parent','eps'].some(k=>v5Num(x[k])!=null)),L=rfPick(A,x=>(x.cum||{}).net??(x.cum||{}).eps),fin=rsFin();
   const st=(n,v)=>`<div class="o-stat">${n}<b>${v}</b></div>`,c=L.cum||{},U=rfUnit([...one.flatMap(x=>[rfK(x.revenue),rfK(x.net_parent)]),...(one.length?[]:[rfK(c.revenue)])]);

@@ -12,10 +12,10 @@ function hsBars(v){const m=Math.max(...v.map(x=>Math.abs(x||0)));if(!m)return ''
   return `<svg class="hs-c" viewBox="0 0 100 56" preserveAspectRatio="none" aria-hidden="true">${v.map((x,i)=>x?`<rect class="${x>0?'u':'n'}" x="${(i*w+w*.14).toFixed(2)}" width="${(w*.72).toFixed(2)}" y="${(x>0?z-x/m*h:z).toFixed(2)}" height="${Math.max(.6,Math.abs(x)/m*h).toFixed(2)}"/>`:'').join('')}<path class="z" d="M0 ${z}H100"/></svg>`;}
 /* 每一項的依據圖與圖說 */
 function hsWhy(n,e){const H=((e.hist||{}).series||[]),c=H.map(p=>v5Num(p.c)),L=c.length,ma=k=>c.map((_,i)=>{const w=i+1>=k?c.slice(i-k+1,i+1):[null];return w.some(v=>v==null)?null:w.reduce((a,b)=>a+b,0)/k;}),md=i=>x6Md((H[i]||{}).d);
-  if(n==='趨勢'&&L>=61){const a=c.slice(-60);return [hsLine([[ma(60).slice(-60),'m2'],[ma(20).slice(-60),'m1'],[a,'p']]),`<i class="k p"></i>加權指數<i class="k m1"></i>20 日線<i class="k m2"></i>60 日線`,`${v5E(md(L-60))} 起 60 個交易日`];}
+  if(n==='趨勢'&&L>=61){const a=c.slice(-60);return [hsLine([[ma(60).slice(-60),'m2'],[ma(20).slice(-60),'m1'],[a,'p']]),`<s><i class="k p"></i>加權指數</s> <s><i class="k m1"></i>20 日線</s> <s><i class="k m2"></i>60 日線</s>`,`${v5E(md(L-60))} 起 60 個交易日`];}
   if(n==='動能'&&L>=21&&c[L-21]){const b=c[L-21],a=c.slice(-21).map(x=>x==null?null:(x/b-1)*100);return [hsLine([[a,'p']],0),'<i class="k z"></i>20 個交易日前的收盤',`${v5E(md(L-21))} 起`];}
   if(n==='廣度'){const b=e.brd||{},u=v5Num(b.advancers),d=v5Num(b.decliners),f=v5Num(b.unchanged);if(u==null||d==null||!(u+d+(f||0)))return null;
-    return [`<div class="hs-br" aria-hidden="true"><i class="u" style="flex:${u}"></i><i class="f" style="flex:${f||0}"></i><i class="n" style="flex:${d}"></i></div>`,`<i class="k u"></i>漲 ${v5F(u,0)}<i class="k n"></i>跌 ${v5F(d,0)}`,`平盤 ${v5F(f,0)}`];}
+    return [`<div class="hs-br" aria-hidden="true"><i class="u" style="flex:${u}"></i><i class="f" style="flex:${f||0}"></i><i class="n" style="flex:${d}"></i></div>`,`<s><i class="k u"></i>漲 ${v5F(u,0)}</s> <s><i class="k n"></i>跌 ${v5F(d,0)}</s>`,`平盤 ${v5F(f,0)}`];}
   if(n==='資金'){const D=((e.inf||{}).days||[]).filter(x=>x&&x.foreign!=null).slice(0,5).reverse();if(D.length<2)return null;return [hsBars(D.map(x=>+x.foreign)),'外資每日買賣超',`${v5E(x6Md(D[0].date))}～${v5E(x6Md(D[D.length-1].date))}`];}
   return null;}
 /* o={score,lab,say,fac,miss,ro,tone,reg,col,foot} */
