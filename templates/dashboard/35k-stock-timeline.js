@@ -106,7 +106,7 @@ function stDraw(T,W){
     const s0=idx.find(i=>v[i]!=null),t=K.length===1?why(a):`${stDt(x.dates[s0])} 起有資料`,wd=X(s0)-GL-8;if(s0>off&&stTw(t)<wd)S.push(txt(GL+(M?0:4),y+(M?h-10:h/2+4),t,'st-no'));};
   bar('v',x.v,1);bar('f',x.f);bar('t',x.t);
   {const [y,h]=Y.m,K=idx.filter(i=>x.m[i]!=null),V=K.map(i=>x.m[i]);
-    if(K.length>1){const a=Math.min(...V),b=Math.max(...V),t=M?24:9,fy=v=>y+t+(b===a?.5:(b-v)/(b-a))*(h-t-9);S.push(`<path class="st-li" d="${ln(x.m,fy)}"/>`);if(b>a)S.push(txt(ax,y+t+4,cm(b)),txt(ax,y+h-5,cm(a)));if(K[0]>off&&X(K[0])-GL>90)S.push(txt(GL+(M?0:4),y+(M?h-8:h/2+4),`${stDt(x.dates[K[0]])} 起有資料`,'st-no'));}
+    if(K.length>1){const a=Math.min(...V),b=Math.max(...V),t=M?24:9,fy=v=>y+t+(b===a?.5:(b-v)/(b-a))*(h-t-9);S.push(`<path class="st-li" d="${ln(x.m,fy)}"/>`);if(b>a)S.push(txt(ax,y+t+(M?-1:4),cm(b)),txt(ax,y+h-5,cm(a)));if(K[0]>off&&X(K[0])-GL>90)S.push(txt(GL+(M?0:4),y+(M?h-8:h/2+4),`${stDt(x.dates[K[0]])} 起有資料`,'st-no'));}
     else{if(K.length)S.push(`<circle class="st-pt1" cx="${stF(X(K[0]))}" cy="${y+h/2+(M?8:0)}" r="3"/>`);S.push(txt(GL+(M?0:4),y+(M?h-8:h/2+4),K.length&&!x.margin_last?`只有 ${stDt(x.dates[K[0]])} 一天的官方資料`:why('m'),'st-no'));}}
   /* ── 月營收、每股盈餘 ── 畫在所屬的月份與季度；讀到還沒公布的日子就換成虛線框，不露數字 */
   const PQ=[],seg=(a,P,val,hv)=>{const [y,h]=Y[a],V=P.map(hv).filter(v=>v!=null),mxv=Math.max(0,...V),mnv=Math.min(0,...V),bt=y+h-6,tp=y+(M?TP+5:6)+13,sc=(bt-tp)/((mxv-mnv)||1),fz=bt+mnv*sc;   /* 柱長和數字成正比、從 0 起算，虧損往下畫；沒有數字就不畫柱 */
