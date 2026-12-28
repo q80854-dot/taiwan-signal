@@ -279,14 +279,11 @@ def test_carried_exdividend_rows_keep_their_own_date(monkeypatch):
 
 
 def test_market_total_is_unknown_when_a_dealer_part_is_missing():
-    import inspect
-    s = inspect.getsource(df)
-    i = s.index("def _pick(*names):")
-    ns = {}
-    body = s[i:s.index("# ★ 2026-10-21 口徑修正", i)]
-    import textwrap
-    exec(textwrap.dedent("        " + body), {"by": {"甲": 5, "乙": None}}, ns)
-    assert ns["_pick"]("甲", "乙") is None and ns["_pick"]("甲") == 5
+    rows = [["外資及陸資(不含外資自營商)", "0", "0", "300"], ["投信", "0", "0", "20"], ["自營商(自行買賣)", "0", "0", "5"], ["自營商(避險)", "0", "0", "7"]]
+    assert df.parse_bfi82u_amounts(rows) == {"foreign": 300, "trust": 20, "dealer": 12, "total": 332}
+    rows[3][3] = "--"
+    got = df.parse_bfi82u_amounts(rows)
+    assert got["dealer"] is None and got["total"] is None and got["foreign"] == 300      # 少一項就是未知，不把剩下的當成合計
 
 
 # ───── 獨立複查（12/28 下午）找到的，前面修正造成或沒修完的 ─────
