@@ -9,4 +9,7 @@ regexTarget = "secret"
 regexes = [
   '''^sk-test-0123456789abcdef$''',
   '''^w01-synthetic-secret$''',
+  # 下面兩個是瀏覽器推播加密標準 RFC 8291 文件裡的公開範例值（tests/test_webpush_1228.py 用它核對加密結果）
+  '''^BTBZMqHH6r4Tts7J_aSIgg$''',
+  '''^yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw$''',
 ]
