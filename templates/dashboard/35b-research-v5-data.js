@@ -148,7 +148,7 @@ function v5Draw(){
   const el=document.getElementById('v5-body');if(!el)return;
   const t=_v5.tab;rmReset();
   document.querySelectorAll('#v5-tabs button').forEach(b=>{const on=b.dataset.t===t;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
-  const chart=`<section class="o-card o-c12"><div class="o-ch kl-ch" style="align-items:flex-start"><div><h2>技術線圖</h2><span class="o-mt" id="v5-chart-mt"></span></div><div class="v5-ctl r-ctl"></div></div><div class="o-cb" id="v5-chart"></div><div class="r-ctl kl-ft" id="v5-foot"></div></section>`;
+  const chart=`<section class="o-card o-c12 sg kl-sg"><div class="o-ch kl-ch" style="align-items:flex-start"><div><h2>技術線圖</h2><span class="o-mt" id="v5-chart-mt"></span></div><div class="v5-ctl r-ctl"></div></div><div class="o-cb" id="v5-chart"></div><div class="r-ctl kl-ft" id="v5-foot"></div></section>`;
   const html={ov:v5TabOv,tech:v5TabTech,chip:v5TabChip,fin:v5TabFin,news:v5TabNews,co:v5TabCo}[t]();
   /* 2026-12-02（第三方審查／Codex 根因 7）：FinMind 資料晚到會改變評分；頁首與評分卡用同一次計算，避免 36 vs 53 */
   try{const hs=document.getElementById('v5-hd-score'),sc2=v5Score();if(hs){const ok=!!(sc2&&sc2.tot!=null);hs.hidden=!ok;hs.innerHTML=ok?v5HdScore(sc2):'';}}catch(e){}
@@ -253,7 +253,7 @@ function v5TabTech(){
 }
 function v5TabChip(){
   const asc=a=>(a||[]).slice().sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:0);   // 來源有的新到舊，統一舊到新
-  const d=_v5.d,fm=_v5.fm,flowC=rsFlowC();
+  const d=_v5.d,fm=_v5.fm,flowC=rsFlowC().replace('o-card o-c12','o-card o-c12 sg kl-sg');   /* 本頁主圖：放進滿版黑段 */
   // 2026-10-28：主力分點沒有免費來源，改用外資持股比率近 20 日（FinMind TaiwanStockShareholding）
   const fhd=asc(fm&&fm.foreign_hold&&fm.foreign_hold.days),fhl=(fm&&fm.foreign_hold)||{};
   /* 缺值（null／''）不當 0、不畫點：線在缺的那天斷開；全部相同時畫在中線 */
@@ -503,7 +503,7 @@ function v5TabFin(){
   const divC=v5Card('o-c4','股利政策',`近 ${dr.length} 次 · 元${v5Stale(fm.dividend)}`,dr.length?`<table class="r-t"><thead><tr><th>期別</th><th>現金</th><th>股票</th><th>除權息日</th></tr></thead><tbody>${dr.map(r=>`<tr><td>${v5E(rocP(r.period))}</td><td>${v5F(r.cash,2)}</td><td>${v5F(r.stock,2)}</td><td class="o-mono">${v5E(((+r.cash>0?r.ex_cash:r.ex_stock)||r.ex_cash||r.ex_stock||'—').replace(/-/g,'/'))}</td></tr>`).join('')}</tbody></table>`:v5Empty('沒有股利紀錄',''));
   if(fm.public_only){const F=rsFallC(),Q=rsMarC();   /* 會員版：只列官方有的，沒有的整塊不放，不擺一排空卡 */
     const nf=rsFin(),wd=x=>x.replace('o-card o-c6','o-card o-c12');   /* 金融業：先看獲利與淨值，月營收收在最後 */
-    return ivFocusC()+(nf?(ivF()&&!ivFallRows(((fm.income||{}).ytd)||{})?'':wd(F)):rvStage()||rsRevC())+rfQuarterC()+stEpsC()+(nf?Q&&wd(Q):Q?F+Q:wd(F))+(B.assets&&!nf?debtC.replace('o-card o-c6','o-card o-c12'):'')+(dr.length?divC.replace('o-card o-c4','o-card o-c12'):(fm.dividend||{}).none?`<div class="o-c12 o-lbl">股利：${v5E(fm.dividend.none)}，所以不顯示。</div>`:'')
+    return ivFocusC()+(nf?(ivF()&&!ivFallRows(((fm.income||{}).ytd)||{})?'':wd(F).replace('o-card o-c12','o-card o-c12 sg iv-sg')):rvStage()||rsRevC())+rfQuarterC()+stEpsC()+(nf?Q&&wd(Q):Q?F+Q:wd(F))+(B.assets&&!nf?debtC.replace('o-card o-c6','o-card o-c12'):'')+(dr.length?divC.replace('o-card o-c4','o-card o-c12'):(fm.dividend||{}).none?`<div class="o-c12 o-lbl">股利：${v5E(fm.dividend.none)}，所以不顯示。</div>`:'')
       +`<div class="o-c12 o-lbl">${V5_PUB}現金流量與財務體質分數需要的科目，官方開放資料沒有提供，所以不顯示。</div>${nf?ivRevFold():''}<div class="o-c12" id="v5-ai-host"></div>`;}
   /* 季報、資產負債、現金流量都沒有：收成一行，不排一整頁空白卡 */
   if(!q.length&&!_OY&&v5Num(B.debt_ratio)==null&&v5Num(B.assets)==null)return ivFocusC()+(rsFin()?'':rvStage()||rsRevC())+rfQuarterC()+stEpsC()+stNil('季報、資產負債與現金流量','目前沒有取得這檔的資料，所以財務指標、獲利與評分先不列。')+(dr.length?divC.replace('o-card o-c4','o-card o-c12'):'')+(rsFin()?ivRevFold():'')+`<div class="o-c12" id="v5-ai-host"></div>`;
