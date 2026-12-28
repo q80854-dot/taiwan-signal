@@ -17,13 +17,13 @@ const wlPct=(a,i)=>{const n=a?a.length:0,x=n?v5Num(a[i]):null,y=n?v5Num(a[n-1]):
 function wlRel(cl,ix){
   const n=ix.length,P=[];for(let i=0;i<n;i++){const a=cl?v5Num(cl[i]):v5Num(ix[i]),b=v5Num(ix[i]);if(a&&b)P.push([i,a,b]);}
   if(P.length<2)return '';const a0=P[0][1],b0=P[0][2],Q=P.map(([i,a,b])=>[i*2,a/a0-1,b/b0-1]),al=Q.flatMap(q=>[q[1],q[2]]),hi=Math.max(...al),lo=Math.min(...al),rg=(hi-lo)||1,Y=v=>+(3+(hi-v)/rg*28).toFixed(1),W=(n-1)*2;
-  let up='',dn='';if(cl)for(let i=1;i<Q.length;i++){const [x0,a,b]=Q[i-1],[x1,c,d]=Q[i],p=a-b,q=c-d;
+  let up='',dn='';if(cl)for(let i=1;i<Q.length;i++){const [x0,a,b]=Q[i-1],[x1,c,d]=Q[i],p=a-b,q=c-d;if(x1-x0>2)continue;   /* 中間有缺的日子：不連過去 */
     const quad=(X0,A,B,X1,C,D,s)=>{const t=`M${X0} ${Y(A)}L${X1} ${Y(C)}L${X1} ${Y(D)}L${X0} ${Y(B)}z`;if(s>0)up+=t;else dn+=t;};
     if(p*q<0){const r=p/(p-q),xm=+(x0+(x1-x0)*r).toFixed(1),m=a+(c-a)*r;quad(x0,a,b,xm,m,m,p);quad(xm,m,m,x1,c,d,q);}else if(p||q)quad(x0,a,b,x1,c,d,p||q);}
-  const ln=k=>Q.map((q,i)=>(i?'L':'M')+q[0]+' '+Y(q[k])).join(''),e=Q[Q.length-1];
+  const ln=k=>Q.map((q,i)=>(i&&q[0]-Q[i-1][0]<=2?'L':'M')+q[0]+' '+Y(q[k])).join(''),e=Q[Q.length-1];
   return `<svg class="wt-l${cl?'':' tx'}" viewBox="0 0 ${W} 34" preserveAspectRatio="none" aria-hidden="true">${cl?`<path class="u" d="${up}"/><path class="d" d="${dn}"/>`:''}<path class="b" d="${ln(2)}"/>${cl?`<path class="a" d="${ln(1)}"/>`:''}</svg><i class="wt-e" style="left:${(e[0]/W*100).toFixed(1)}%;top:${(Y(e[1])/34*100).toFixed(1)}%"></i>`;}
 function wlInst(a){const V=(a||[]).map(v5Num),mx=Math.max(0,...V.filter(v=>v!=null).map(Math.abs));if(!mx)return '';let u='',d='';
-  V.forEach((v,j)=>{if(!v)return;const h=Math.max(.7,Math.abs(v)/mx*11).toFixed(1),p=`M${j*4} 13h3v${v>0?'-':''}${h}h-3z`;v>0?u+=p:d+=p;});
+  V.forEach((v,j)=>{if(!v)return;const h=(Math.abs(v)/mx*11).toFixed(2),p=`M${j*4} 13h3v${v>0?'-':''}${h}h-3z`;v>0?u+=p:d+=p;});
   return `<svg class="wt-in" width="80" height="26" aria-hidden="true"><path class="u" d="${u}"/><path class="d" d="${d}"/></svg>`;}
 const wlVol=x=>x==null?'':`<i class="wt-v${x>2?' ov':''}"${x>2?' title="超過 2 倍，長度到頂"':''}><u style="width:${Math.min(100,x*50).toFixed(0)}%"></u></i>`;
 const MW_BELL='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="M12 10v3l2 2"/><path d="M5 4 3 6"/><path d="m19 4 2 2"/></svg>';
@@ -51,8 +51,8 @@ function mwDraw(keep){
   const big=(v,cls,sm)=>`<b class="${cls||''}">${v}</b>${sm?`<small>${sm}</small>`:''}`,sg=(v,n)=>v==null?'—':v5S(v,n);
   const COLS={
     trend:[['spark','近 20 日',r=>wlxSpark(r),'sp'],['ma20_gap','距 20 日線',r=>big(v5SP(r.ma20_gap,1),v5C(r.ma20_gap))],
-           ['pos52','52 週位置',r=>r.pos52!=null?`<span class="wlx-pos" title="52 週 ${_fmtN(r.lo52,2)}～${_fmtN(r.hi52,2)}"><i style="left:${Math.max(0,Math.min(100,r.pos52))}%"></i></span> ${_fmtN(r.pos52,0)}%`:'—'],
-           ['vol_ratio','量比',r=>r.vol_ratio!=null?_fmtN(r.vol_ratio,1)+' 倍':'—'],['rsi14','RSI',r=>r.rsi14!=null?_fmtN(r.rsi14,1):'—']],
+           ['pos52','52 週位置',r=>r.pos52!=null?`<span class="wlx-pos" title="${wl52Lb(r)}（還原價）${_fmtN(r.lo52,2)}～${_fmtN(r.hi52,2)}"><i style="left:${Math.max(0,Math.min(100,r.pos52))}%"></i></span> ${_fmtN(r.pos52,0)}%${wl52(r)?'':`<small>${wl52Lb(r)}</small>`}`:'—'],
+           ['vol_ratio','量比',r=>r.vol_ratio!=null?_fmtN(r.vol_ratio,1)+' 倍'+(r.vol_prev?'<small>前一日</small>':''):'—'],['rsi14','RSI',r=>r.rsi14!=null?_fmtN(r.rsi14,1):'—']],
     basic:[['rev_yoy','營收年增',r=>big(v5SP(r.rev_yoy,1),v5C(r.rev_yoy),r.rev_period?+r.rev_period.slice(5)+' 月':'')],['eps_ytd','每股盈餘',r=>big(v5F(r.eps_ytd,2).replace('-','−'),r.eps_ytd<0?'down':'',r.eps_period?wlQ(r.eps_period):'')],['pe','本益比',r=>big(r.pe!=null?_fmtN(r.pe,2):'—')],['yield_pct','殖利率',r=>big(v5FP(r.yield_pct,2),'',r.yield_pct===0?'未配息':r.yield_pct>V5_YCAP?'<span title="官方數字，但高得不尋常，核對前不列入排名">待核對</span>':'')],['pb','淨值比',r=>big(r.pb!=null?_fmtN(r.pb,2):'—')],['nx_d','下一件事',r=>wlNext(r),'nx']],
     chips:[['inst_foreign','外資（張）',r=>big(sg(r.inst_foreign),v5C(r.inst_foreign))],['inst_trust','投信（張）',r=>big(sg(r.inst_trust),v5C(r.inst_trust))],['inst_total','合計（張）',r=>big(sg(r.inst_total),v5C(r.inst_total))]]};
   // ★ 2026-11-11 P3-B 行情更新底色提示（§4）：僅當報價「確有新值」才 flash；reduce-motion 時 keyframes 被全域關閉開關停用。
@@ -61,7 +61,7 @@ function mwDraw(keep){
   /* 手機列的次要資訊，依樣式變動 */
   const cardSub=r=>V==='basic'?k==='eps_ytd'&&r.eps_period?`每股盈餘，${wlQ(r.eps_period)}累計`:`${k==='rev_yoy'&&r.rev_period?+r.rev_period.slice(5)+' 月營收年增':'營收年增 '+v5SP(r.rev_yoy,1)}　${r.next_event?wlNext(r).replace(/<[^>]+>/g,' ').replace(/ +/g,' ').replace(/公布 最晚 (\S+)/,' $1 前').trim():'本益比 '+(r.pe!=null?_fmtN(r.pe,2):'—')}`
       :V==='chips'?`${!r.inst_date?'外資':r.inst_date===x7Today()?'外資今日':'外資 '+x6Md(r.inst_date)} ${r.inst_foreign!=null?_sg(r.inst_foreign)+' 張':'—'}`   /* 稽核 B3：當天 T86 未公布時是前一交易日，不可標今日 */
-      :V==='trend'?`距 20 日線 ${r.ma20_gap!=null?_sg(r.ma20_gap,1)+'%':'—'}　量比 ${r.vol_ratio!=null?_fmtN(r.vol_ratio,1)+' 倍':'—'}`:'';
+      :V==='trend'?`距 20 日線 ${r.ma20_gap!=null?_sg(r.ma20_gap,1)+'%':'—'}　${r.vol_prev?'前一日量比':'量比'} ${r.vol_ratio!=null?_fmtN(r.vol_ratio,1)+' 倍':'—'}`:'';
   const AL={rev_yoy:r=>[v5SP(r.rev_yoy,1),v5C(r.rev_yoy)],eps_ytd:r=>[r.eps_ytd==null?'—':v5F(r.eps_ytd,2).replace('-','−')+' 元',r.eps_ytd<0?'down':''],pe:r=>[r.pe==null?'—':_fmtN(r.pe,2)+' 倍',''],pb:r=>[r.pb==null?'—':_fmtN(r.pb,2)+' 倍',''],yield_pct:r=>[v5FP(r.yield_pct,2),''],nx_d:r=>{const e=r.next_event;return [!e?'—':e.end&&(e.kind==='disposal'||e.kind==='margin_stop'&&e.days===0)?'到 '+x6Md(e.end):e.kind==='disposal'?'進行中':x6Md(e.date)||'—',''];},
     ma20_gap:r=>[v5SP(r.ma20_gap,1),v5C(r.ma20_gap)],pos52:r=>[v5FP(r.pos52,0),''],vol_ratio:r=>[r.vol_ratio==null?'—':_fmtN(r.vol_ratio,1)+' 倍',''],rsi14:r=>[r.rsi14==null?'—':_fmtN(r.rsi14,1),''],inst_foreign:r=>[sg(r.inst_foreign),v5C(r.inst_foreign)],inst_trust:r=>[sg(r.inst_trust),v5C(r.inst_trust)],inst_total:r=>[sg(r.inst_total),v5C(r.inst_total)]};
   const alt=r=>V!=='quote'&&AL[k]?AL[k](r):k==='pct60'?[v5SP(r.pct60,2),v5C(r.pct60)]:k==='vol_x'?[r.vol_x!=null?v5F(r.vol_x,2)+' 倍':'—','']:k==='inst3'?[r.ix?sg(r.inst3,1)+' 億':sg(r.inst3,0)+' 張',v5C(r.inst3)]:[v5SP(r.change_pct,2),v5C(r.change_pct)];   /* 手機第二行：跟著排序欄 */

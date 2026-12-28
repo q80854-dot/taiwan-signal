@@ -447,7 +447,7 @@ def _instrument_build(ticker: str) -> dict:
             except Exception:
                 pass
     except Exception as e:
-        out["info"] = None; out["info_error"] = str(e)
+        out["info"] = None; out["info_error"] = str(e); out["info_failed"] = True       # 前端只看旗標，不讀錯誤原文
     try:
         import market_extras
         from state_store import store as _st2
@@ -853,6 +853,12 @@ def _instrument_build(ticker: str) -> dict:
         except Exception as e:
             _core.logger.warning(f"etf_official {code}: {type(e).__name__}: {str(e)[:150]}")
             out["etf_official"] = None
+        try:                            # 12/28 這檔 ETF 怎麼運作（類型、倍數、和指數的差距）；只讀已存的內容
+            import etf_profile
+            out["etf_profile"] = etf_profile.profile(code, (out.get("info") or {}).get("name") or "", "OTC" if t.upper().endswith(".TWO") else "TSE")
+        except Exception as e:
+            _core.logger.warning(f"etf_profile {code}: {type(e).__name__}: {str(e)[:150]}")
+            out["etf_profile"] = None
     # ★ 2026-10-11：個股研究延伸資料（使用者要求）——公司概況、外資（機構）持股比率、
     # 集保股權分散（大戶／散戶）、技術指標白話解讀。逐項優雅降級，缺就不顯示。
     # （2026-10-15：以上四項與個股新聞已於前面並行送出，這裡只取回結果。）

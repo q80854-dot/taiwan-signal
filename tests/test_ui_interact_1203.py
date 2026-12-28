@@ -23,8 +23,7 @@ def test_sector_heat_has_real_laggard():
 
 
 def test_frontend_leader_label_guards():
-    assert "const x6Lead=(h,d)=>" in HTML
-    assert "量大股${d==='up'?'無上漲':'無下跌'}" in HTML
+    # 12/28：市場環境頁的強弱勢類股併回市場總覽，這裡只擋舊寫法回來
     # 舊寫法：弱勢排行把 leader（最大漲幅）標成「領跌」
     assert "領${dir==='up'?'漲':'跌'} ${v5E(h.leader.name)}" not in HTML
 

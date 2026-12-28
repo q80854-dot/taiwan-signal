@@ -244,13 +244,14 @@ TOOLS = (DASH / "17a-body-pages-tools.html").read_text(encoding="utf-8")
 
 def test_tabs_and_sections():
     tabs = re.search(r'id="e6-tabs">(.*?)</div>', TOOLS, re.S).group(1)
-    assert re.findall(r'data-t="(\w+)"', tabs) == ["all", "mac", "flow", "sec"]
+    assert re.findall(r'data-t="(\w+)"', tabs) == ["all", "mac", "flow"]                    # 12/28：類股併回市場總覽
     draw = MKT[MKT.index("function e6Draw(){"):]
     for gone in ("成交值前 10", "類股熱力圖", "加權指數均線'", "三大法人大台淨部位"):
         assert gone not in draw, gone
     out = draw[draw.index("el.innerHTML=x6FailNote(E6_SRC)"):draw.index("macDraw();")]
-    assert "flow:()=>flC+brC+seC+ifC+txC" in out and "sec:()=>rkC" in out
-    assert "ifC" not in out.split("||(()=>")[1] and "rkC" not in out.split("||(()=>")[1]      # 預設頁不顯示板塊與類股
+    assert "flow:()=>seC+ifC" in out and "macSec()" in out                              # 成交、漲跌家數、類股只留在市場總覽
+    assert "/api/market/rankings" not in MKT[MKT.index("async function e6Load"):MKT.index("function e6Factors")]
+    assert "ifC" not in out.split("||(()=>")[1]      # 預設頁不顯示板塊與類股
 
 
 def test_ma_sentence():

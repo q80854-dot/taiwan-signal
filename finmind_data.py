@@ -1136,6 +1136,8 @@ def _dividend_summary(rows: List[Dict]) -> Dict:
         "latest_cash": round(by_year[latest]["cash"], 2) if by_year[latest]["cash"] is not None else None,
         "latest_stock": round(by_year[latest]["stock"], 2) if by_year[latest]["stock"] is not None else None,
         "consecutive_cash": consec,
+        "consecutive_floor": bool(consec) and consec >= len(years),      # 從頭到尾每年都有配：更早的沒查，只能說「至少」
+        "latest_open": (int(latest) + 1, 9) > (now_tpe().year, now_tpe().month),   # 隔年 9 月前，那一年可能還沒配完
         "avg_cash_recent": avg_cash,
         "avg_years": len(recent),
         "years_window": len(years),
@@ -1491,7 +1493,7 @@ def insights(p: Dict) -> List[Dict]:
         pe = v["per"]
         pos = "偏高" if pe["pctile"] >= 80 else "偏低" if pe["pctile"] <= 20 else "中間區間"
         add("warn" if pe["pctile"] >= 80 else "good" if pe["pctile"] <= 20 else "info",
-            f"本益比 {pe['cur']} 倍，落在近一年 {pe['pctile']}% 位置（{pos}；近一年 {pe['min']}～{pe['max']}）。")
+            f"本益比 {pe['cur']} 倍，落在近一年 {pe['pctile']}% 位置（{pos}；{pe['n']} 天有本益比，{pe['min']}～{pe['max']}）。")
     r = p.get("revenue") or {}
     if r.get("ok") and r.get("latest"):
         lt = r["latest"]
@@ -1539,14 +1541,18 @@ def insights(p: Dict) -> List[Dict]:
         lc, ls = s.get("latest_cash"), s.get("latest_stock")
         if (lc or 0) > 0 or (ls or 0) > 0:
             parts = ([f"現金股利 {lc} 元"] if lc is not None else ["現金股利 —"]) + ([f"股票股利 {ls} 元"] if (ls or 0) > 0 else [])
-            add("info", f"最近配發年度 {s.get('latest_year')}：" + "、".join(parts) + "。")
+            add("info", f"最近配發年度 {s.get('latest_year')}：" + ("目前已公布" if s.get("latest_open") else "") + "、".join(parts) + "。")
         cc = s.get("consecutive_cash") or 0
         avg_txt = (f"，近 {s.get('avg_years')} 年平均每年約 {s.get('avg_cash_recent')} 元"
                    if s.get("avg_cash_recent") is not None else "")
+        if s.get("consecutive_floor"):
+            cc_txt = f"至少連續 {cc} 年配發現金股利（只查近 8 年）"
+        else:
+            cc_txt = f"連續 {cc} 年配發現金股利"
         if cc >= 5:
-            add("good", f"連續 {cc} 年配發現金股利，{avg_txt.lstrip("，")}。")
+            add("good", f"{cc_txt}，{avg_txt.lstrip("，")}。")
         elif cc >= 1:
-            add("info", f"連續 {cc} 年配發現金股利{avg_txt}。")
+            add("info", f"{cc_txt}{avg_txt}。")
         elif (ls or 0) > 0:
             add("info", "最近配發年度以股票股利為主、未配現金股利。")
         else:

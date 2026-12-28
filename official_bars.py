@@ -389,6 +389,15 @@ def load(codes_by_market: Dict[str, List[str]], since: str) -> Tuple[Dict[str, D
     return out, days
 
 
+def day_rows(market: str, day: str) -> Dict[str, Bar]:
+    """某市場某一天存下來的全部個股；沒有存檔回空。"""
+    _ensure()
+    from state_store import store
+    with store._conn() as c:
+        r = c.execute(f"SELECT {', '.join(_COLS)} FROM official_daily_bars WHERE market=? AND bar_date=?", (market, day)).fetchone()
+    return {ln.split(" ", 1)[0]: _unpack(ln) for b in _COLS for ln in zlib.decompress(bytes(r[b])).decode().split("\n") if ln} if r else {}
+
+
 def breaks(axis: List[str], bars: Dict[str, Bar], days: Set[str]) -> Dict[str, Optional[bool]]:
     """{日期: 這一天的官方參考價是否和前一天收盤不同}。True＝價格在這天不能直接和前一天比（除權息、減資、分割等）；
     None＝無法判斷（前一天沒有存檔、沒有成交，或來源沒給漲跌）。"""

@@ -2810,6 +2810,31 @@ def fetch_foreign_total_flow_web(budget: Optional[float] = None) -> Dict:
         return {"_pending": True}
 
 
+def parse_bfi82u_amounts(rows: List[list]) -> Dict:
+    """BFI82U 的資料列 → 三大法人買賣差額（元）。每日抓取與缺漏補抓（gap_repair）共用。"""
+    def _amt(row):
+        try:
+            return int(str(row[3]).replace(",", "").replace("+", ""))
+        except Exception:
+            return None
+    by = {r[0].strip(): _amt(r) for r in rows if len(r) >= 4}
+    def _pick(*names):
+        vals = [by.get(n) for n in names]          # 少一項就是未知，不把剩下的當成合計（12/28 找錯，審查 11）
+        return None if None in vals else sum(vals)
+    # ★ 2026-10-21 口徑修正：外資＝外資及陸資(不含外資自營商)，與媒體／玩股網及 T86 張數的
+    # 「外陸資」口徑一致（先前誤把外資自營商也加進來，使金額比玩股網多了一截，造成對不起來）。
+    amt_foreign = by.get("外資及陸資(不含外資自營商)")
+    if amt_foreign is None:                       # 名稱若略有差異，退回以 startswith 比對（外資自營商不會 startswith 外資及陸資）
+        amt_foreign = next((v for n, v in by.items() if n.startswith("外資及陸資") and v is not None), None)
+    amt_trust = by.get("投信")
+    amt_dealer = _pick("自營商(自行買賣)", "自營商(避險)")
+    if amt_dealer is None:
+        amt_dealer = by.get("自營商")
+    # 合計＝外資(不含外資自營商)＋投信＋自營（與玩股網/媒體呈現一致；不另加外資自營商這一小類）
+    amt_total = (amt_foreign + amt_trust + amt_dealer) if None not in (amt_foreign, amt_trust, amt_dealer) else None
+    return {"foreign": amt_foreign, "trust": amt_trust, "dealer": amt_dealer, "total": amt_total}
+
+
 def _fetch_foreign_bfi82u(exp: str) -> Optional[Dict]:
     # ★ 修正：2026-08-31——原本呼叫的 MI_QFIIS?selectType=Daily 其實是
     # 「外資及陸資持股比率統計」（欄位是發行股數、持股比率等，完全沒有
@@ -2839,27 +2864,7 @@ def _fetch_foreign_bfi82u(exp: str) -> Optional[Dict]:
         # 列出買賣差額金額（元），這裡把三大法人各自的官方金額一併解析出來（精確、非估算）：
         #   外資 ＝ 外資及陸資(不含外資自營商) ＋ 外資自營商（與 T86 張數「外陸資」口徑一致）
         #   投信 ＝ 投信；自營 ＝ 自營商(自行買賣) ＋ 自營商(避險)；合計 ＝ 官方「合計」列（或三者相加）
-        def _amt(row):
-            try:
-                return int(str(row[3]).replace(",", "").replace("+", ""))
-            except Exception:
-                return None
-        by = {r[0].strip(): _amt(r) for r in rows if len(r) >= 4}
-        def _pick(*names):
-            vals = [by.get(n) for n in names]          # 少一項就是未知，不把剩下的當成合計（12/28 找錯，審查 11）
-            return None if None in vals else sum(vals)
-        # ★ 2026-10-21 口徑修正：外資＝外資及陸資(不含外資自營商)，與媒體／玩股網及 T86 張數的
-        # 「外陸資」口徑一致（先前誤把外資自營商也加進來，使金額比玩股網多了一截，造成對不起來）。
-        amt_foreign = by.get("外資及陸資(不含外資自營商)")
-        if amt_foreign is None:                       # 名稱若略有差異，退回以 startswith 比對（外資自營商不會 startswith 外資及陸資）
-            amt_foreign = next((v for n, v in by.items() if n.startswith("外資及陸資") and v is not None), None)
-        amt_trust = by.get("投信")
-        amt_dealer = _pick("自營商(自行買賣)", "自營商(避險)")
-        if amt_dealer is None:
-            amt_dealer = by.get("自營商")
-        # 合計＝外資(不含外資自營商)＋投信＋自營（與玩股網/媒體呈現一致；不另加外資自營商這一小類）
-        amt_total = (amt_foreign + amt_trust + amt_dealer) if None not in (amt_foreign, amt_trust, amt_dealer) else None
-        amounts = {"foreign": amt_foreign, "trust": amt_trust, "dealer": amt_dealer, "total": amt_total}
+        amounts = parse_bfi82u_amounts(rows)
         return {"date": exp, "net_buy_twd": net_buy,
                 "amounts": amounts,          # 三大法人官方買賣差額金額（元），供大盤「張數＋金額並列」顯示
                 "source": "twse_bfi82u"}

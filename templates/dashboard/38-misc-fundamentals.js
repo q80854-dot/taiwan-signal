@@ -327,7 +327,7 @@ function fundBlock(f){
   const tipsHtml=tips.length?`<div class="fund-tips">${tips.map(t=>`<div class="ft"><b>${t[0]}</b><span>${t[1]}</span></div>`).join('')}</div>`:'';
   const hist=(f.history||[]).filter(h=>h.yoy_pct!==null&&h.yoy_pct!==undefined);
   const mx=Math.max(10,...hist.map(h=>Math.abs(h.yoy_pct)));
-  const spark=hist.length>=2?`<div style="font-size:11px;color:var(--t3);margin-top:12px">近 ${hist.length} 期月營收年增率（長條越高＝成長越多，往下＝衰退）</div><div class="spark">${hist.map(h=>`<i class="${h.yoy_pct<0?'n':''}" style="height:${Math.max(4,Math.abs(h.yoy_pct)/mx*100)}%"><b>${h.yoy_pct>0?'+':''}${Math.round(h.yoy_pct)}</b></i>`).join('')}</div>`:'<div style="font-size:11px;color:var(--t3);margin-top:12px">歷史月營收尚在累積（每月公告後自動存檔），之後這裡會出現趨勢圖。</div>';
+  const spark=hist.length>=2?`<div style="font-size:11px;color:var(--t3);margin-top:12px">近 ${hist.length} 期月營收年增率（長條越高＝成長越多，往下＝衰退）</div><div class="spark">${hist.map(h=>`<i class="${h.yoy_pct<0?'n':''}" style="height:${(Math.abs(h.yoy_pct)/mx*100).toFixed(1)}%"><b>${h.yoy_pct>0?'+':''}${Math.round(h.yoy_pct)}</b></i>`).join('')}</div>`:'<div style="font-size:11px;color:var(--t3);margin-top:12px">歷史月營收尚在累積（每月公告後自動存檔），之後這裡會出現趨勢圖。</div>';
   const r=f.revenue||{};
   return `<div class="sec-label" style="margin-top:0"><div class="bar"></div><div class="tx">基本面體檢</div></div><div class="fund"><div class="fund-top">
     <div class="fund-big" style="color:${f.score>=70?'var(--up)':f.score>=50?'var(--warn)':'var(--t3)'}">${f.score}<small>基本面${f.grade}　涵蓋 ${f.coverage}%</small></div>

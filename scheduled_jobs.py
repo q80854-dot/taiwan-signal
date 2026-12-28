@@ -1093,6 +1093,19 @@ def job_revenue_backfill():
         _job_failed("job_revenue_backfill", e)
 
 
+def job_gap_repair():
+    """畫面歷史缺漏自動補抓：回頭補漏掉的交易日，每次最多一個請求（gap_repair.py）。"""
+    try:
+        from scanner import scanner
+        if _mem_hold("缺漏補抓") or scanner.is_scanning:
+            return
+        import gap_repair
+        gap_repair.step()
+    except Exception as e:
+        logger.warning(f"job_gap_repair: {type(e).__name__}: {e}")
+        _job_failed_repeat("job_gap_repair", e, within=3600)
+
+
 def job_prune_finmind_persist():
     """每週清理 meta 表裡 finmind_data 持久快取（fm:<雜湊>）中 40 天以上沒更新的鍵。
     鍵含查詢起日：短 TTL 每天換新鍵、長 TTL 每月換新鍵，舊鍵只佔資料庫空間、永遠不會再被讀。"""
@@ -1107,6 +1120,8 @@ def job_prune_finmind_persist():
         logger.info(f"job_prune_finmind_persist: 清除 {n2} 筆 40 天以前的通知去重紀錄（notice_log）")
         import market_history
         logger.info(f"job_prune_finmind_persist: 市場歷史存檔清除 {market_history.prune()}")
+        import gap_repair
+        logger.info(f"job_prune_finmind_persist: 補抓紀錄清除 {gap_repair.prune()} 列")
     except Exception as e:
         logger.warning(f"job_prune_finmind_persist: {e}")
         _job_failed("job_prune_finmind_persist", e)
@@ -2920,13 +2935,13 @@ def job_calendar():
 
 
 def job_etf_official(only: str = "", boot: bool = False):
-    """12/27 ETF 官方淨值、費用、配息（投信投顧公會開放資料）。早上只抓淨值，晚上三份都抓；開機後只補超過 26 小時的。
+    """12/27 ETF 官方淨值、費用、配息（投信投顧公會與集保結算所開放資料）。早上只抓淨值，晚上全部都抓；開機後只補超過 26 小時的。
     每天都跑（公會週末也會更新檔案），休市日內容沒變就只是核對一次。不碰 MIS、不用金鑰；失敗沿用上次的值，連續拿不到才通知站主。"""
     if _mem_hold("ETF 官方資料"):
         return
     try:
         import etf_official
-        r = etf_official.refresh([only] if only else None, max_age_h=26 if boot else 0)
+        r = etf_official.refresh(["nav", "fnav"] if only == "nav" else [only] if only else None, max_age_h=26 if boot else 0)
         if r:
             logger.info(f"ETF 官方資料：{r}")
         p = etf_official.problems()

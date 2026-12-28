@@ -54,6 +54,7 @@ _RULES = [(re.compile(h), re.compile(p), i, s) for h, p, i, s in (
     (r"www\.dgpa\.gov\.tw", r"/typh/", "typhoon", "dgpa"),
     (_OA, r"/TWT48U_ALL$", "dividend", "official_div"),
     (_TP, r"/tpex_exright_prepost$", "dividend", "official_div"),
+    (r"opendata\.tdcc\.com\.tw", r"/getOD\.ashx\?id=5-4$", "etf_fnav", "tdcc_fnav"),
     (r"opendata\.tdcc\.com\.tw", r"/getOD\.ashx$", "tdcc", "tdcc"),
     (_OA, r"/MI_INDEX$", "sector_index", "twse_openapi"),
     (r"www\.sitca\.org\.tw", r"/nav\.csv$", "etf_nav", "sitca_nav"),

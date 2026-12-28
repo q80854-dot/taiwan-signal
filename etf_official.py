@@ -4,6 +4,8 @@
   nav  證券投資信託基金每日淨值   https://data.gov.tw/dataset/11109   每日；一個檔案裡每檔的淨值日期不同
   fee  境內基金各項費用資料       https://data.gov.tw/dataset/46443   每月一份，只給最新一個月
   div  境內基金配息資料           https://data.gov.tw/dataset/160547  每月一份，只給最新一個月，約落後一個月
+另一個來源是集保結算所（同一份授權條款）：
+  fnav 期貨信託基金淨值           https://data.gov.tw/dataset/11652   每日；黃金、原油、美元等期貨 ETF，一次給近一個月。公會的檔案沒有這些基金，費用與配息也沒有
 
 原則：
 - 官方只給最新一份，歷史靠每天自己存；沒存到的不補。
@@ -13,7 +15,7 @@
 - 費用率是「當月實際費用率（含交易成本）」：不乘 12，也不是年度的內扣費用率；連續滿 12 個月才加總。
 
 儲存（都在 meta）：
-  etf_official:nav｜fee｜div    各來源的狀態與每檔最近值（網頁只讀這三個鍵）
+  etf_official:nav｜fee｜div｜fnav  各來源的狀態與每檔最近值（網頁只讀這四個鍵）
   etf_official:closes           最近 15 個交易日的 ETF 官方收盤，約 90 KB（海外成分的淨值晚 1 天以上才公布，要等它來配對）
   etf_official_h:<代號>         單檔歷史：nav 最多 400 筆、fee 與 div 最多 36 個月
 容量：每檔上限 400×36＋36×58＋36×44 ≒ 18 KB，360 檔 ≒ 6.5 MB（JSON 原文，資料庫壓縮前）；每檔有新淨值時才改寫一次。
@@ -42,17 +44,20 @@ SOURCES: Dict[str, Dict] = {
             "page": "https://data.gov.tw/dataset/46443", "item": "etf_fee", "sid": "sitca_fee", "lag": 80},
     "div": {"title": "境內基金配息資料", "url": _BASE + "160547投信投顧公會境內基金配息資料.csv",
             "page": "https://data.gov.tw/dataset/160547", "item": "etf_div", "sid": "sitca_div", "lag": 80},
+    "fnav": {"title": "期貨信託基金淨值", "url": "https://opendata.tdcc.com.tw/getOD.ashx?id=5-4", "org": "集保結算所",
+             "page": "https://data.gov.tw/dataset/11652", "item": "etf_fnav", "sid": "tdcc_fnav", "lag": 16},
 }
 SOURCE = "投信投顧公會（政府資料開放授權條款第 1 版）"
 WHY = {
-    "no_nav": "投信投顧公會的檔案沒有這一檔的淨值（例如期貨信託 ETF、代號字尾 K 的外幣受益憑證）",
+    "no_nav": "官方開放資料沒有這一檔的淨值（例如代號字尾 K 的外幣受益憑證）",
     "fx": "不是新臺幣計價，不計算",
     "no_close": "還沒有和淨值同一天的官方收盤價",
     "split": "這段期間淨值有大幅跳動，可能是分割或合併，配息金額不能直接相加",
     "no_data": "還沒有取得這項資料",
+    "fut": "公會的費用與配息檔不含期貨信託基金",
 }
 NAV_KEEP, MONTH_KEEP, CLOSE_KEEP = 400, 36, 15
-MIN_NAV, MIN_ROWS = 200, 100             # 正常約 360 檔 ETF、1,100～1,600 筆基金；太少就當成檔案不完整，不採用
+MIN_NAV, MIN_FNAV, MIN_ROWS = 200, 8, 100             # 正常約 360 檔 ETF、1,100～1,600 筆基金；太少就當成檔案不完整，不採用
 _RELOAD = 300                            # 秒；另一個程序寫入的資料最慢這麼久後讀到
 
 _lock = threading.Lock()
@@ -115,6 +120,18 @@ def parse_nav(raw: bytes) -> Dict[str, Dict]:
     if n < MIN_NAV:
         raise SourceError(f"只解析出 {n} 檔 ETF 的淨值")
     return out
+
+
+def parse_fnav(raw: bytes) -> Dict[str, Dict]:
+    """{代號: {"ccy", "rows": [[日期, 淨值], …舊到新]}}；只取 ETF（基金代碼 00 開頭）。未來日期、非正數不採用。"""
+    out, today = {}, _today().isoformat()
+    for r in _rows(raw, ("基金代碼", "計價幣別", "淨值", "淨值日")):
+        code, d, v = r["基金代碼"], _d8(r["淨值日"]), _num(r["淨值"])
+        if re.fullmatch(r"00[0-9A-Z]{2,5}", code) and d and d <= today and v and v > 0:
+            out.setdefault(code, {"ccy": r["計價幣別"], "by": {}})["by"][d] = v
+    if len(out) < MIN_FNAV:
+        raise SourceError(f"只解析出 {len(out)} 檔期貨 ETF 的淨值")
+    return {c: {"ccy": x["ccy"], "rows": [[d, x["by"][d]] for d in sorted(x["by"])]} for c, x in out.items()}
 
 
 def parse_fee(raw: bytes, ids: Dict[str, str]) -> Dict[str, List[list]]:
@@ -258,14 +275,27 @@ def _merge(kind: str, new: Dict[str, List[list]], keep, each=None) -> None:
             raise SourceError("歷史寫入資料庫失敗")
 
 
-def _refresh_nav(old: Dict) -> Dict:
-    got, closes = parse_nav(_get(SOURCES["nav"]["url"])), _closes()
-    items = dict(old.get("items") or {})
-    cut = (_today() - timedelta(days=400)).isoformat()
-
+def _nav_keep(closes: Dict):
     def keep(c, rows):
         rows = rows[-NAV_KEEP:]
         return rows[:-CLOSE_KEEP] + [[r[0], r[1], (closes.get(r[0]) or {}).get(c, r[2])] for r in rows[-CLOSE_KEEP:]]
+    return keep
+
+
+def _refresh_fnav(old: Dict) -> Dict:
+    got, closes = parse_fnav(_get(SOURCES["fnav"]["url"])), _closes()
+    cut, items = (_today() - timedelta(days=400)).isoformat(), dict(old.get("items") or {})
+
+    def each(c, rows, _rec):
+        items[c] = {"ccy": got[c]["ccy"], "d": rows[-1][0], "nav": rows[-1][1], "close": rows[-1][2], "split": _split_day(rows)}
+    _merge("nav", {c: [[d, v, None] for d, v in x["rows"]] for c, x in got.items()}, _nav_keep(closes), each)
+    return {"items": {c: v for c, v in items.items() if v["d"] >= cut}, "period": max(x["rows"][-1][0] for x in got.values())}
+
+
+def _refresh_nav(old: Dict) -> Dict:
+    got, closes = parse_nav(_get(SOURCES["nav"]["url"])), _closes()
+    items = dict(old.get("items") or {})
+    cut, keep = (_today() - timedelta(days=400)).isoformat(), _nav_keep(closes)
 
     def each(c, rows, _rec):
         items[c] = {"id": got[c]["id"], "ccy": got[c]["ccy"], "d": rows[-1][0], "nav": rows[-1][1], "close": rows[-1][2], "split": _split_day(rows)}
@@ -323,7 +353,7 @@ def _refresh_div(old: Dict) -> Dict:
     return {"items": items, "months": months, "from": a, "to": b, "unmapped": got["unmapped"], "period": b}
 
 
-_REFRESH = {"nav": _refresh_nav, "fee": _refresh_fee, "div": _refresh_div}
+_REFRESH = {"nav": _refresh_nav, "fee": _refresh_fee, "div": _refresh_div, "fnav": _refresh_fnav}
 
 
 def _load(force: bool = False) -> bool:
@@ -354,7 +384,7 @@ def _crawl(src: str, status: str, as_of=None, ms=None, err=None) -> None:
 
 def refresh(only=None, max_age_h: float = 0) -> Dict[str, str]:
     """抓一輪（only：來源清單，None 為全部；淨值一定最先，費用與配息要靠它對代號）。max_age_h>0 時，上次成功未滿這個
-    時數的略過（開機補抓用）。被拒絕（403／429）就停，同一台主機的其他檔案這一輪也不抓。回 {來源: ok／skip／失敗原因}。"""
+    時數的略過（開機補抓用）。被拒絕（403／429）就停，同一台主機的其他檔案這一輪也不抓（其他主機照抓）。回 {來源: ok／skip／失敗原因}。"""
     if not _run_lock.acquire(blocking=False):
         return {}
     try:
@@ -362,9 +392,9 @@ def refresh(only=None, max_age_h: float = 0) -> Dict[str, str]:
             raise SourceError("資料庫讀不到上次的資料，這一輪先不抓（避免用部分資料蓋掉歷史）")
         from state_store import store
         out: Dict[str, str] = {}
-        n = 0
+        n, blocked = 0, set()
         for s in SOURCES:
-            if only and s not in only:
+            if only and s not in only or SOURCES[s].get("org") in blocked:
                 continue
             old = _mem.get(s) or {}
             if max_age_h and time.time() - (old.get("at") or 0) < max_age_h * 3600:
@@ -393,7 +423,7 @@ def refresh(only=None, max_age_h: float = 0) -> Dict[str, str]:
                 stop = "HTTP 403" in msg or "HTTP 429" in msg
                 _crawl(s, "blocked" if stop else "error", err=msg)
                 if stop:
-                    break
+                    blocked.add(SOURCES[s].get("org"))
         return out
     finally:
         _run_lock.release()
@@ -425,18 +455,21 @@ def _premium(nav, close, ccy) -> tuple:
 
 
 def _fields(code: str) -> Dict:
-    nav, fee, div = (((_mem.get(s) or {}).get("items") or {}).get(code) for s in SOURCES)
-    nav, fee, cov = nav or {}, fee or {}, _mem.get("div") or {}
+    nav, fee, div, fnav = (((_mem.get(s) or {}).get("items") or {}).get(code) for s in ("nav", "fee", "div", "fnav"))
+    fut = not nav and bool(fnav)
+    nav, fee, cov = nav or fnav or {}, fee or {}, _mem.get("div") or {}
     prem, why = _premium(nav.get("nav"), nav.get("close"), nav.get("ccy"))
-    if not (_mem.get("nav") or {}).get("items"):
+    if not nav and not (_mem.get("nav") or {}).get("items"):
         why = "no_data"
     row = fee.get("row") or [None] * 6
     o = {"nav": nav.get("nav"), "nav_date": nav.get("d"), "nav_ccy": nav.get("ccy"),
          "premium_pct": prem, "premium_close": nav.get("close") if prem is not None else None, "premium_why": why,
-         "fee_pct": row[1], "fee_month": row[0], "fee_12m_pct": fee.get("y"),
+         "fee_pct": row[1], "fee_month": row[0], "fee_12m_pct": fee.get("y"), "fee_why": None,
          "div_sum": None, "div_n": None, "div_from": None, "div_to": None, "div_why": None,
          "last_ex_date": None, "last_ex_cash": None, "last_ex_ccy": None}
-    if not cov.get("to") or why == "no_data":
+    if fut:                                                           # 公會的檔案本來就沒有期貨信託：不是還沒取得，也不是沒有配息
+        o["div_why"] = o["fee_why"] = "fut"
+    elif not cov.get("to") or why == "no_data":
         o["div_why"] = "no_data"
     elif code not in ((_mem.get("nav") or {}).get("ids") or {}):      # 不在公會的檔案裡：沒有紀錄不等於沒有配息
         o["div_why"] = "no_nav"
@@ -495,6 +528,8 @@ def detail(code: str) -> Optional[Dict]:
         o = _fields(code)
     st, h = store.read_meta(_HIST + code)
     h = h or {}
+    if o["fee_why"] == "fut":
+        i["status"]["nav"] = i["status"]["fnav"]
     fees = [{"month": r[0], "total": r[1], "trade": r[2], "manage": r[3], "custody": r[4], "other": r[5],
              "parts_match": abs(sum(r[2:6]) - r[1]) <= 0.0002} for r in h.get("fee") or []]
     return {**o, **i, "history_failed": st == "error", "fee_detail": fees[-1] if fees else None, "fee_history": fees,
@@ -505,8 +540,8 @@ def detail(code: str) -> Optional[Dict]:
 def attribution() -> List[Dict]:
     """授權條款要求的出處；沒有標示視為沒有取得授權，畫面一定要顯示。"""
     y = _today().year
-    t = "、".join(f"「{m['title']}」" for m in SOURCES.values())
-    return [{"t": f"金融監督管理委員會證券期貨局 {y} 年 {t}（投信投顧公會）。此開放資料依政府資料開放授權條款第 1 版進行公眾釋出，"
+    t = "、".join(f"「{m['title']}」" for m in SOURCES.values() if not m.get("org"))
+    return [{"t": f"金融監督管理委員會證券期貨局 {y} 年 {t}（投信投顧公會）、「{SOURCES['fnav']['title']}」（集保結算所）。此開放資料依政府資料開放授權條款第 1 版進行公眾釋出，"
                   "使用者於遵守本條款各項規定之前提下，得利用之。折溢價與累計由本站計算。",
              "u": "https://data.gov.tw/license", "l": "政府資料開放授權條款第 1 版"}]
 
@@ -516,14 +551,14 @@ def problems() -> List[str]:
     out = []
     for s, m in SOURCES.items():
         r = _mem.get(s) or {}
-        why = f"（{r['err']}）" if r.get("err") else ""
+        why, org = f"（{r['err']}）" if r.get("err") else "", m.get("org") or "投信投顧公會"
         if not r.get("at"):
             if why:
-                out.append(f"投信投顧公會「{m['title']}」還沒有成功抓過{why}")
+                out.append(f"{org}「{m['title']}」還沒有成功抓過{why}")
         elif time.time() - r["at"] > 36 * 3600:
-            out.append(f"投信投顧公會「{m['title']}」超過 36 小時沒有抓成功{why}")
+            out.append(f"{org}「{m['title']}」超過 36 小時沒有抓成功{why}")
         elif _overdue(s):
-            out.append(f"投信投顧公會「{m['title']}」最新一期停在 {r['period']}，檔案網址可能換了")
+            out.append(f"{org}「{m['title']}」最新一期停在 {r['period']}，檔案網址可能換了")
     lost = (_mem.get("div") or {}).get("unmapped")
     if lost:
         out.append("配息檔有對不到代號的 ETF：" + "、".join(lost[:5]))

@@ -20,7 +20,8 @@ function cpLoad(c,force){const o=_cp.s[c];if(o&&!force&&(o.st==='load'||(o.st===
 function cpSeries(L,mon){const M=L.map(s=>new Map(s.bars.map(x=>[x.d,x.c]))),all=L[0].bars.map(x=>x.d).filter(d=>M.every(m=>m.has(d)));if(all.length<2)return null;
   const e=new Date(all[all.length-1]+'T00:00:00Z'),y=e.getUTCFullYear(),m=e.getUTCMonth()-mon,ld=new Date(Date.UTC(y,m+1,0)).getUTCDate(),from=new Date(Date.UTC(y,m,Math.min(e.getUTCDate(),ld))).toISOString().slice(0,10);
   const ds=all.filter(d=>d>=from);if(ds.length<2)return null;
-  return {ds,from,short:all[0]>from,p:M.map(q=>{const a=q.get(ds[0]);return ds.map(d=>(q.get(d)/a-1)*100);})};}
+  const skip=new Set(L.flatMap(s=>s.bars.map(x=>x.d)).filter(d=>d>=ds[0]&&d<=ds[ds.length-1])).size-ds.length;   /* 有的股票有、有的沒有收盤的日子 */
+  return {ds,skip,from,short:all[0]>from,p:M.map(q=>{const a=q.get(ds[0]);return ds.map(d=>(q.get(d)/a-1)*100);})};}
 /* 期間最大跌幅：從期間內的高點到之後低點，最深的一次 */
 const cpDd=p=>{let h=-Infinity,m=0;p.forEach(v=>{const x=1+v/100;h=Math.max(h,x);m=Math.min(m,x/h-1);});return m*100;};
 /* 近 5 日合計用後端算好的（中間缺一個交易日就不給），不在這裡自己加 */
@@ -64,7 +65,7 @@ function cpChart(C,st){const el=document.getElementById('cp-ch'),mt=document.get
   const {ds,p}=q.r,W=Math.max(300,el.clientWidth||600),H=W<520?240:320,T=10,B=24,R=52,fl=p.flat();let lo=Math.min(0,...fl),hi=Math.max(0,...fl);const pad=(hi-lo||2)*.06;lo-=pad;hi+=pad;
   const X=i=>4+i/(ds.length-1)*(W-R-8),Y=v=>T+(hi-v)/(hi-lo)*(H-T-B),tk=v5Ticks(lo,hi,5).filter(v=>v>lo&&v<hi),dg=tk.every(Number.isInteger)?0:1;
   const n=W<520?3:5,xt=[...new Set(Array.from({length:n},(_,k)=>Math.round(k*(ds.length-1)/(n-1))))],fd=d=>_cp.rng>6?d.slice(0,7).replace('-','/'):d.slice(5).replace('-','/');
-  mt.textContent=`${ds[0].replace(/-/g,'/')} 為 0%，到 ${ds[ds.length-1].replace(/-/g,'/')}，${q.ix.some(i=>st[i].raw)?`${q.ix.filter(i=>st[i].raw).map(i=>cpNm(C[i])||C[i]).join('、')} 只有未還原股價，跨過除權息或分割時漲跌會失真`:'還原價'}${q.r.short?'。其中有股票的資料較短，從共同的第一天算起':''}`;
+  mt.textContent=`${ds[0].replace(/-/g,'/')} 為 0%，到 ${ds[ds.length-1].replace(/-/g,'/')}，${q.r.skip?`只畫每一檔都有收盤的日子（略過 ${q.r.skip} 天），`:''}${q.ix.some(i=>st[i].raw)?`${q.ix.filter(i=>st[i].raw).map(i=>cpNm(C[i])||C[i]).join('、')} 只有未還原股價，跨過除權息或分割時漲跌會失真`:'還原價'}${q.r.short?'。其中有股票的資料較短，從共同的第一天算起':''}`;
   el.innerHTML=`<svg id="cp-svg" viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="${v5E(q.ix.map((i,k)=>`${cpNm(C[i])} ${v5SP(p[k][ds.length-1],1)}`).join('，'))}" style="touch-action:pan-y">
     ${tk.map(v=>`<line x1="4" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${W-R+6}" y="${Y(v)+4}" class="cp-ax">${v>0?'+':''}${v.toFixed(dg)}%</text>`).join('')}
     <line x1="4" x2="${W-R}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--t3)" stroke-width="1"/>

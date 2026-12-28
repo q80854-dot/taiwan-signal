@@ -901,11 +901,8 @@ def _val_quarter(v) -> Optional[str]:
     return f"{int(m[1]) + 1911}Q{m[2]}" if m else None
 
 
-def _fetch_twse_valuation_web() -> Dict[str, Dict]:
-    """上市本益比／殖利率／股價淨值比（證交所網站 BWIBBU_d，當天收盤後即公布；OpenAPI 要到隔天清晨約 05:20 才更新）。"""
-    ymd, rows = _twse_web_table(_TWSE_WEB_VAL_URL, _TWSE_WEB_VAL_FIELDS, "估值（上市）")
-    if not rows:
-        return {}
+def valuation_rows(ymd: str, rows: List[list]) -> Dict[str, Dict]:
+    """BWIBBU_d 的資料列 → {代號: 估值}。每日抓取與缺漏補抓（gap_repair）共用。"""
     result = {}
     for row in rows:
         if len(row) < 7:
@@ -916,6 +913,15 @@ def _fetch_twse_valuation_web() -> Dict[str, Dict]:
                             "no_dividend": _f(row[3]) == 0,        # 官方明寫 0.00＝未配息；只給畫面用，評分照舊讀 yield_pct
                             "close": _fz(row[2]), "fin_q": _val_quarter(row[7]) if len(row) > 7 else None,   # 12/28：核對淨值比用（畫面、評分都不讀）
                             "date": f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}"}   # 12/06 UI5：資料日（畫面標示用，不影響評分）
+    return result
+
+
+def _fetch_twse_valuation_web() -> Dict[str, Dict]:
+    """上市本益比／殖利率／股價淨值比（證交所網站 BWIBBU_d，當天收盤後即公布；OpenAPI 要到隔天清晨約 05:20 才更新）。"""
+    ymd, rows = _twse_web_table(_TWSE_WEB_VAL_URL, _TWSE_WEB_VAL_FIELDS, "估值（上市）")
+    if not rows:
+        return {}
+    result = valuation_rows(ymd, rows)
     logger.info(f"估值面（上市，網站版 {ymd}）：{len(result)} 檔")
     return result
 

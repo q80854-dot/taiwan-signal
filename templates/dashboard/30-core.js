@@ -239,4 +239,6 @@ try{document.addEventListener('scroll',e=>{const t=e.target;if(t&&t.classList&&(
 function kUp(o,c,pc){return c>o||(c===o&&(pc==null||c>=pc));}
 /* 走勢小圖共用：缺的那一格斷開，不當 0、不直接連過去；回傳 path。X、Y 由呼叫的地方給 */
 function gapPath(a,X,Y){let d='',on=false;a.forEach((v,i)=>{if(v==null||!isFinite(v)){on=false;return;}d+=(d?' ':'')+(on?'L':'M')+X(i)+','+Y(v);on=true;});return d;}
+/* 日 K 不滿一年（約 240 個交易日）就照實寫近幾日，不標 52 週 */
+const wl52=s=>s.n52==null||s.n52>=240,wl52Lb=s=>wl52(s)?'52 週':`近 ${s.n52} 日`;
 const numGap=a=>(a||[]).map(v=>v==null||v===''||!isFinite(+v)?null:+v);

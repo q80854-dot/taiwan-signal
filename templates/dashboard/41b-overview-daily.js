@@ -122,7 +122,7 @@ function ovdFlow(){
   const inst=[['外資','foreign'],['投信','trust'],['自營商','dealer']].map(([n,k])=>{const o=I&&I[k],l=o&&o.last;if(!l||v5Num(l.lots)==null&&v5Num(l.amt)==null)return card(n,'','—','','',_ovd.st==='load'||_ovd.st==='pending'?'讀取中':'未取得','','','mo-inst');
     const yi=v5Num(l.amt)!=null,v=yi?v5Num(l.amt):v5Num(l.lots),V=(o.lots||[]).slice(-20).map(v5Num),nv=V.filter(q=>q!=null),st=v5Num(o.streak)||0,pv=V.length>1?V[V.length-2]:null;
     const sub=Math.abs(st)>1?`連 ${Math.abs(st)} 天${st>0?'買超':'賣超'}`:pv!=null&&st?`前一天${pv>0?'買超':pv<0?'賣超':'持平'}${pv?` ${v5F(Math.abs(pv),0)} 張`:''}`:'';
-    let sv='';if(nv.length>1){const p1=Math.max(0,...nv),p0=Math.min(0,...nv),q=62/((p1-p0)||1),z=p1*q+1;let U='',E='';V.forEach((w,i)=>{if(w==null)return;const h=hmF(Math.max(1,Math.abs(w)*q)),X=hmF(i*306/V.length);if(w>=0)U+=`M${X} ${hmF(z)}h11v-${h}h-11z`;else E+=`M${X} ${hmF(z)}h11v${h}h-11z`;});
+    let sv='';if(nv.length>1){const p1=Math.max(0,...nv),p0=Math.min(0,...nv),q=62/((p1-p0)||1),z=p1*q+1;let U='',E='';V.forEach((w,i)=>{if(w==null)return;const h=(Math.abs(w)*q).toFixed(2),X=hmF(i*306/V.length);if(w>=0)U+=`M${X} ${hmF(z)}h11v-${h}h-11z`;else E+=`M${X} ${hmF(z)}h11v${h}h-11z`;});
       sv=`<svg viewBox="0 0 306 66" aria-hidden="true"><path class="u" d="${U}"/><path class="d" d="${E}"/></svg>`;}
     return card(n,ovIso(l.date),v5S(v,yi?1:0),yi?'億':'張',v5C(v),sub,sv,sv?`近 ${V.length} 日買賣超（張）${nv.length<V.length?`，缺 ${V.length-nv.length} 日`:''}`:'','mo-inst');});
   const t=d.tx,tv=t?v5Num(t.last):null;let fx;

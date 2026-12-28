@@ -36,15 +36,16 @@ function rmPaint(h){
   Q.forEach(({p,r,t,L})=>{const hd=p.cap?20:0,T=y0+hd,ph=p.h-hd,Y=v=>T+(r[1]-v)/(r[1]-r[0])*ph;   /* 有小標的圖留 20px 給小標，不壓到柱子 */
     t.forEach((v,k)=>{const y=Y(v);if(v!==0&&y<T+5||y>T+ph+1)return;s+=`<line x1="${g}" x2="${W}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="${v===0?'rm-z':'rm-g'}"/><text x="${g-6}" y="${(y+4).toFixed(1)}" text-anchor="end" class="rm-ax">${v5E(L[k])}</text>`;});
     if(p.cap)s+=`<text x="${g}" y="${y0+11}" class="rm-ax rm-cp">${v5E(p.cap)}</text>`;
-    const B=p.bars||[],m=p.stack?1:Math.max(1,B.length),bw=Math.max(1.5,Math.min(p.stack?22:26,(sw*.74-(m-1)*2)/m)),gp=sw>8?1:0;
+    const B=p.bars||[],m=p.stack?1:Math.max(1,B.length),bw=Math.max(1.5,Math.min(p.stack?22:26,(sw*.74-(m-1)*2)/m));
     for(let i=0;i<n;i++){let up=0,dn=0;B.forEach((b,k)=>{const v=v5Num(b.v[i]);if(v==null||v===0)return;
       const a=p.stack?(v>0?up:dn):0,z=a+v,x=p.stack?X(i)-bw/2:X(i)-(m*bw+(m-1)*2)/2+k*(bw+2);if(p.stack){if(v>0)up=z;else dn=z;}
-      const ya=Y(Math.max(a,z)),yb=Y(Math.min(a,z)),cut=p.stack&&a!==0?gp:0,hh=Math.max(1,yb-ya-cut);
-      s+=`<rect x="${x.toFixed(1)}" y="${(v>0?ya:ya+cut).toFixed(1)}" width="${bw.toFixed(1)}" height="${hh.toFixed(1)}" rx="${bw>6?1.5:0}" fill="${typeof b.c==='function'?b.c(v,i):b.c}"${o.peer?` data-i="${i}"`:''}/>`;});}
+      const ya=Y(Math.max(a,z)),yb=Y(Math.min(a,z)),hh=yb-ya;   /* 柱長＝數值，不加最小高度、不為了留縫減掉 1px */
+      s+=`<rect x="${x.toFixed(1)}" y="${ya.toFixed(1)}" width="${bw.toFixed(1)}" height="${hh.toFixed(2)}" rx="${bw>6?1.5:0}" fill="${typeof b.c==='function'?b.c(v,i):b.c}"${o.peer?` data-i="${i}"`:''}/>`;});}
     (p.lines||[]).forEach(l=>{const vs=l.v.map(v5Num);let d='',seg=[];const flush=()=>{if(!seg.length)return;
         d+=seg.map((q,j)=>(j?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)).join('');if(seg.length===1)d+='l.01 0';
         if(l.area&&seg.length>1)s+=`<path d="${seg.map((q,j)=>(j?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)).join('')}L${seg[seg.length-1][0].toFixed(1)} ${T+ph}L${seg[0][0].toFixed(1)} ${T+ph}Z" fill="${l.area}"/>`;seg=[];};
-      vs.forEach((v,i)=>{if(v==null)flush();else seg.push([X(i),Y(v)]);});flush();
+      /* join：來源休市、本來就沒有數字的日子（最多連續 l.join 天）直接連到下一個真實的點；其他缺的斷開，等補抓 */
+      let nul=0;vs.forEach((v,i)=>{if(v==null){nul++;return;}if(nul>(l.join||0))flush();nul=0;seg.push([X(i),Y(v)]);});flush();
       s+=`<path d="${d}" fill="none" stroke="${l.c}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${l.dash?` stroke-dasharray="${l.dash}"`:''}/>`;
       h._dot.push(i=>vs[i]==null?'':`<circle cx="${X(i).toFixed(1)}" cy="${Y(vs[i]).toFixed(1)}" r="4" fill="${l.c}" stroke="var(--s1)" stroke-width="2"/>`);});
     y0+=p.h+RM_GAP;});
@@ -70,4 +71,4 @@ function rmStrip(q,cur,f){if(!Array.isArray(q)||q.length<6||[0,2,4,5].some(k=>v5
     <div class="rm-sl${P(q[2])<28||P(q[2])>48?' two':''}"><span style="left:${P(q[2]).toFixed(1)}%;transform:translateX(${P(q[2])<12?0:P(q[2])>88?-100:-50}%)">中位 ${f(q[2])}</span><span>低 ${f(q[0])}</span><span>${ov||q[5]>q[4]?'第 95 百分位':'高'} ${f(q[4])}</span></div></div>`;}
 /* 拆解圖（橫向）：rows=[{n 名稱, a 起點, b 終點, t 顯示金額, p 占比文字, k:'sum'|'cut'|'add'}] */
 function rmFall(rows){const vs=rows.flatMap(r=>[r.a,r.b]),lo=Math.min(0,...vs),hi=Math.max(0,...vs),W=hi-lo||1,P=v=>(v-lo)/W*100;
-  return `<div class="rm-f">${rows.map(r=>{const l=P(Math.min(r.a,r.b)),w=P(Math.max(r.a,r.b))-l;return `<div class="rm-fr ${r.k}"><span>${r.n}</span><div><u style="left:${P(0).toFixed(1)}%"></u><i style="left:${Math.min(l,99.4).toFixed(2)}%;width:${Math.max(.6,w).toFixed(2)}%"></i></div><b>${r.t}</b><small>${r.p}</small></div>`;}).join('')}</div>`;}
+  return `<div class="rm-f">${rows.map(r=>{const l=P(Math.min(r.a,r.b)),w=P(Math.max(r.a,r.b))-l;return `<div class="rm-fr ${r.k}"><span>${r.n}</span><div><u style="left:${P(0).toFixed(1)}%"></u><i style="left:${l.toFixed(2)}%;width:${w.toFixed(2)}%"></i></div><b>${r.t}</b><small>${r.p}</small></div>`;}).join('')}</div>`;}

@@ -151,6 +151,9 @@ def _inst_amounts() -> Dict[str, Dict]:
     for d, v in (h or {}).items():
         if _ymd(d) and _numv(v) is not None:
             by[_ymd(d)] = {"foreign": round(v / 1e8, 1), "trust": None, "dealer": None, "total": None}
+    import gap_repair
+    for d, x in gap_repair.filled("inst_amt", _back(_now().strftime("%Y-%m-%d"), 90)).items():      # 指定日期補回的同一張官方表，三大法人都有
+        by[d] = {k: round(x[k] / 1e8, 1) if _numv(x.get(k)) is not None else None for k in WHO}
     import data_fetcher as df
     ent = df._cache.get("foreign_total")
     c = ((ent or {}).get("data") or {}) if isinstance(ent, dict) else {}
@@ -265,7 +268,7 @@ def _sectors(rows: List[Dict], axis: List[str]) -> Optional[Dict]:
             cl = None
         items.append({"name": sec, "label": k, "n": a["n"],
                       "pct": off.get(k) if off else (round(a["wp"] / a["w"], 2) if a["w"] else None),
-                      "amt": round(a["v"] / 1e8, 1) if a["miss"] < a["n"] else None,
+                      "amt": round(a["v"] / 1e8, 1) if a["miss"] < a["n"] else None, "amt_miss": a["miss"],
                       "closes": cl, "pct60": _pct(cl[-1], cl[0]) if cl and len(cl) == DAYS else None})
     items.sort(key=lambda x: (x["amt"] is None, -(x["amt"] or 0)))
     return {"date": day, "scope": "上市", "pct_basis": basis, "dates": ds60, "items": items,
@@ -285,13 +288,13 @@ def sector_matches(q: str) -> List[Dict]:
         if time.time() - _sec_mem["at"] > 60:
             try:
                 b = _sectors(_closed_rows(), []) or {}
-                _sec_mem["v"] = (b.get("date"), {i["name"]: i["pct"] for i in b.get("items") or []})
+                _sec_mem["v"] = (b.get("date"), {i["name"]: i["pct"] for i in b.get("items") or []}, b.get("pct_basis"))
             except Exception as e:
                 logger.warning(f"ui_data 類股比對: {type(e).__name__}")
-                _sec_mem["v"] = (None, {})
+                _sec_mem["v"] = (None, {}, None)
             _sec_mem["at"] = time.time()
-        day, pct = _sec_mem["v"]
-    out = [{"name": n, "label": _norm(n), "pct": pct.get(n), "date": day if n in pct else None, "scope": "上市"} for n in hit]
+        day, pct, basis = _sec_mem["v"]
+    out = [{"name": n, "label": _norm(n), "pct": pct.get(n), "date": day if n in pct else None, "scope": "上市", "est": basis == "cap_weighted"} for n in hit]
     return sorted(out, key=lambda r: (_norm_q(r["label"]) != k, not _norm_q(r["label"]).startswith(k)))[:12]
 
 
@@ -309,6 +312,10 @@ def _tx_block(axis: List[str]) -> Dict:
             v = _numv((h.get("equiv") or {}).get("外資及陸資"))
             if v is not None:
                 by[d] = v
+    import gap_repair
+    for d, x in gap_repair.filled("tx", axis[-DAYS:][0]).items():     # 漏抓後從期交所網站補回的日子；已有的不動
+        if d <= today and _numv(x.get("外資及陸資")) is not None:
+            by.setdefault(d, x["外資及陸資"])
     f = (m.get("taifex_last") or {}).get("futures") or {}
     if f.get("date") and f["date"] <= today and (m["taifex_last"].get("rv") or 0) >= taifex.FUT_V and (own or taifex._fut_src(f) == "taifex"):
         v = _numv(((f.get("items") or {}).get("外資及陸資") or {}).get("equiv_net_oi"))
@@ -340,6 +347,10 @@ def margin_history(days: int = DAYS) -> List[Dict]:
         ok = (x or {}).get("src") == "twse_official"
         if d and v and v > 0 and since <= d <= t and (ok or (own and d not in by)):
             by[d] = {"v": round(v / 1e5, 1), **({} if ok else {"src": x.get("src") or "unknown"})}
+    import gap_repair
+    for d, x in gap_repair.filled("margin", since).items():          # 漏抓後補回的官方值；已有的不動
+        if d <= t and (d not in by or by[d].get("src")):
+            by[d] = {"v": round(x["balance"] / 1e5, 1)}
     return [{"d": d, **by[d]} for d in sorted(by)][-days:]
 
 

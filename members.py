@@ -2549,9 +2549,13 @@ def _card_metrics(code, market):
         out["ma20_gap"] = round((cl[-1] - ma[-1]) / ma[-1] * 100, 2)
     lo52, hi52 = min(lo_s), max(hi_s)
     out.update({"lo52": round(lo52, 2), "hi52": round(hi52, 2),
-                "pos52": round((cl[-1] - lo52) / (hi52 - lo52) * 100, 1) if hi52 > lo52 else None})
+                "pos52": round((cl[-1] - lo52) / (hi52 - lo52) * 100, 1) if hi52 > lo52 else None,
+                "n52": len(hi_s)})                          # 實際用了幾根日 K：不滿一年不可標成 52 週
+    if d.get("last_bar_final") == 0:                        # 盤中還沒收完的量不和整天的均量比，改用前一個完整交易日
+        vol = vol[:-1]
     if len(vol) >= 6 and sum(vol[-6:-1]) > 0:
         out["vol_ratio"] = round(vol[-1] / (sum(vol[-6:-1]) / 5), 2)
+        out["vol_prev"] = d.get("last_bar_final") == 0
     if len(cl) >= 15:
         g = [max(cl[i] - cl[i - 1], 0) for i in range(1, len(cl))]
         l = [max(cl[i - 1] - cl[i], 0) for i in range(1, len(cl))]
