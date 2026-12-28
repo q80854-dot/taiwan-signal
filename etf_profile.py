@@ -175,6 +175,43 @@ def _drivers(code: str, market: Optional[str], tenor: str) -> Optional[Dict]:
         {"t": f"匯率：{cb['name']} {axis[-1][:4]} 年「{cb['title']}」，依政府資料開放授權條款第 1 版利用。", "u": "https://data.gov.tw/license", "l": "授權條款"}]}
 
 
+def _key(idx: Optional[str]) -> str:
+    """官方指數名稱去空白、統一「台／臺」與全形括號後比對；其餘一字不改，寧可漏列也不把不同指數湊在一起。"""
+    k = re.sub(r"\s+", "", idx or "").replace("台", "臺").replace("（", "(").replace("）", ")").upper()
+    return k if len(k) >= 4 else ""
+
+
+def _names() -> Dict[str, str]:
+    """掛牌總表已在記憶體的名稱；還沒有就回空的，不等下載。"""
+    import stock_universe
+    return {str(t).split(".")[0]: (v or {}).get("name") or "" for t, v in (stock_universe._master.get("map") or {}).items()}
+
+
+def same_index(code: str, me: Dict, funds: Dict[str, Dict]) -> List[Dict]:
+    """12/29：追蹤同一個官方指數、類型與倍數也相同的 ETF（含自己），依規模大到小。
+    規模＝官方發行單位數×官方淨值，只在淨值是新臺幣時算；費用率、折溢價、配息沿用 etf_official 的同一組欄位。"""
+    import etf_official
+    key = _key(me.get("index"))
+    if not key or me.get("cat") == "active":
+        return []
+    nm, out = _names(), []
+    for c, f in funds.items():
+        if _key((f or {}).get("index")) != key:
+            continue
+        k = classify(c, nm.get(c, ""), f)
+        if c != code and (k["cat"] != me["cat"] or k["mult"] != me["mult"] or not nm.get(c)):
+            continue                                    # 沒有名稱＝已不在掛牌總表，或這次還沒讀到：不列
+        out.append({"code": c, "name": nm.get(c) or None, "units": f.get("units")})
+    if len(out) < 2:
+        return []
+    etf_official.attach(out)
+    keep = ("code", "name", "nav_date", "fee_12m_pct", "fee_pct", "fee_month", "premium_pct", "div_sum", "div_n")
+    for r in out:
+        r["size"] = round(r["units"] * r["nav"]) if r.get("units") and r.get("nav") and r.get("nav_ccy") == "TWD" else None
+    out.sort(key=lambda r: (-(r["size"] or 0), r["code"]))
+    return [{**{k: r.get(k) for k in keep}, "size": r["size"]} for r in out]
+
+
 def profile(code: str, name: str, market: Optional[str]) -> Dict:
     """只讀記憶體與資料庫。比較算不出來時 compare 是 None，why 說明原因。"""
     import etf_info
@@ -183,6 +220,7 @@ def profile(code: str, name: str, market: Optional[str]) -> Dict:
     out = classify(code, name, (info.get("funds") or {}).get(code))
     out.update(info_date=info.get("date"), compare=None, why=None, links=links(code, name, market), base_name=BASE.get(out["base"]))
     out["drivers"] = _drivers(code, market, out["bond"]["tenor"]) if (out["bond"] or {}).get("tenor") else None
+    out["same_index"] = same_index(code, out, info.get("funds") or {})
     if out["cat"] != "lev" or not out["mult"]:
         return out
     if not out["base"]:
