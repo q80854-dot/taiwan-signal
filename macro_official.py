@@ -594,21 +594,94 @@ def attribution() -> List[Dict]:
     ]
 
 
+def _more_attribution(more: Dict) -> List[Dict]:
+    y, seen = _today().year, []
+    for k, e in more.items():
+        if e["value"] is not None and k != "us_pce" and e["source"] not in seen:
+            seen.append(e["source"])
+    out = [{"t": f"台灣進出口、外銷訂單、工業生產、經濟成長率、M1B、外匯存底：{'、'.join(seen)}（{y} 年取得）。進出口、外銷訂單、工業生產與 M1B 的年增率由本站依官方數值計算。",
+            "u": "https://data.gov.tw/license", "l": _OGDL}] if seen else []
+    if (more.get("us_pce") or {}).get("value") is not None:
+        out.append({"t": "美國 PCE：U.S. Bureau of Economic Analysis。年增率由本站依官方指數計算。", "u": more["us_pce"]["source_url"], "l": "BEA"})
+    return out
+
+
 CARD_KEYS = ("fed_target", "ust_10y", "us_cpi_yoy", "us_unemp", "cbc_rate", "tw_cpi_yoy", "tw_unemp", "tw_signal", "usdtwd")
+
+
+# 12/28 財經日曆已經在存的官方統計（calendar_macro），總經頁直接拿來用，不另外抓。鍵 → 小卡名稱
+MORE = {"us_pce": "美國 PCE 年增", "tw_gdp": "台灣經濟成長率", "tw_export": "出口年增", "tw_import": "進口年增", "tw_orders": "外銷訂單年增",
+        "tw_ip": "工業生產年增", "tw_m1b": "M1B 年增", "tw_fxr": "外匯存底"}
+_PREV_P = {"M": lambda p: _prev_m(p), "Q": lambda p: f"{int(p[:4]) - 1}Q4" if p[5] == "1" else f"{p[:5]}{int(p[5]) - 1}"}
+
+
+def _prev_m(p: str) -> str:
+    k = int(p[:4]) * 12 + int(p[5:7]) - 2
+    return f"{k // 12}-{k % 12 + 1:02d}"
+
+
+def _more_entry(key: str, full: bool = False) -> Dict:
+    """和 _entry 同樣的欄位。官方缺了前一期就不寫前期；不補值。"""
+    import calendar_macro as cm
+    import calendar_store as cs
+    from calendar_sources import IND
+    _t, unit, dg, freq = IND[key][:4]
+    src, pts = cm._FROM[key], cm.points(key)
+    m, r = cs._source_of(src), cs.rec(src)
+    e = {"name": MORE[key], "unit": unit, "freq": freq, "digits": dg, "period": None, "value": None, "prev": None, "prev_period": None, "spark": [],
+         "source": m.get("name"), "source_title": m.get("name"), "source_url": m.get("url"), "fetched_at": r.get("at"), "stale": cs.stale(src)}
+    if pts:
+        pv = pts[-2] if len(pts) > 1 and pts[-2][0] == _PREV_P[freq](pts[-1][0]) else None
+        e.update(period=pts[-1][0], value=pts[-1][1], prev=pv[1] if pv else None, prev_period=pv[0] if pv else None, spark=[p[:2] for p in pts[-36:]])
+    if full:
+        e.pop("spark")
+        e.update(points=[p[:2] for p in pts], key=key)
+    return e
+
+
+def _next() -> Dict[str, Dict]:
+    """官方公布時間表上的下一次：{鍵: {"d", "t", "by"}}；by＝官方只寫「某日以前」。沒有列在表上的不推算。"""
+    import calendar_macro as cm
+    now, out = datetime.now(_TPE).strftime("%Y-%m-%dT%H:%M"), {}
+    names = {**{k: k for k in MORE}, "tw_cpi": "tw_cpi_yoy", "tw_unemp": "tw_unemp", "tw_signal": "tw_signal"}
+    for r in sorted(cm._sched(set(names)), key=lambda r: (r["d"], r.get("t") or "23:59")):
+        if f"{r['d']}T{r.get('t') or '23:59'}" > now:
+            out.setdefault(names[r["k"]], {"d": r["d"], "t": r.get("t"), "by": bool(r.get("by"))})
+    return out
+
+
+def _more() -> tuple:
+    """(序列, 下次公布)。財經日曆的資料讀不到時只少這一段，不影響原本的八項。"""
+    try:
+        import calendar_store as cs
+        if not cs.load() and not cs._mem:
+            return {}, {}
+        return {k: e for k in MORE for e in [_more_entry(k)] if e["value"] is not None}, _next()          # 還沒抓到的不放，前端會寫「尚未取得」
+    except Exception as e:
+        logger.warning(f"macro_official 財經日曆的統計讀不到：{type(e).__name__}")
+        return {}, {}
 
 
 def payload() -> Optional[Dict]:
     """總覽：只讀記憶體（重啟後第一次由資料庫讀回），不連外。資料庫讀不到、記憶體也沒有時回 None。"""
     if not _load() and not _mem:
         return None
+    more, nxt = _more()
     with _lock:
         ats = [v.get("at") or 0 for v in _mem.values()]
-        return {"at": max(ats) if ats else None, "series": {k: _entry(k) for k in CARD_KEYS}, "curve": _curve(),
-                "attribution": attribution()}
+        o = {"at": max(ats) if ats else None, "series": {**{k: _entry(k) for k in CARD_KEYS}, **more}, "curve": _curve(),
+             "attribution": attribution() + (_more_attribution(more) if more else [])}
+    for k, n in nxt.items():
+        if k in o["series"]:
+            o["series"][k]["next"] = n
+    return o
 
 
 def history(key: str) -> Optional[Dict]:
     """單一指標的完整歷史。不定期調整的利率只回調整點與最新一天。未知的鍵回 {}；資料庫讀不到回 None。"""
+    if key in MORE:
+        import calendar_store as cs
+        return _more_entry(key, True) if cs.load() or cs._mem else None
     if key not in SERIES:
         return {}
     if not _load() and not _mem:
