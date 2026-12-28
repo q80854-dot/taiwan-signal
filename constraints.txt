@@ -20,14 +20,14 @@ gunicorn==27.0.1
 h11==0.16.0
 httpcore2==2.18.1
 httpx2==2.18.1
-idna==3.21
+idna==3.22
 itsdangerous==2.2.0
 jinja2==3.1.6
 jiter==0.21.0
 lxml==6.2.1
 markupsafe==3.0.4
 numpy==2.5.5
-opentelemetry-api==1.46.1
+opentelemetry-api==1.46.2
 pandas==3.1.2
 peewee==4.5.3
 platformdirs==4.14.9
