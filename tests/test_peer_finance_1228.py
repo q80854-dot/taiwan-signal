@@ -61,3 +61,12 @@ def test_latest_cumulative_takes_newest_quarter():
     r = fh.latest_cumulative(["9801", "9802"])
     assert set(r) == {"9801"} and r["9801"]["period"] == "2026Q3" and r["9801"]["eps"] == pytest.approx(2.0)
     assert fh.latest_cumulative([]) == {}
+
+
+def test_official_volume_written_in_batches():
+    """一次一批寫入：超過一批的筆數都要寫到、重複的以最後一筆為準、再寫一次會更新。"""
+    from state_store import store
+    rows = [(f"V{i:04d}", "2026-12-24", i) for i in range(450)] + [("V0003", "2026-12-24", 777)]
+    assert store.upsert_official_volumes(rows) is True
+    assert store.get_official_volumes("V0003") == {"2026-12-24": 777} and store.get_official_volumes("V0449") == {"2026-12-24": 449}
+    assert store.upsert_official_volumes([("V0449", "2026-12-24", 5)]) and store.get_official_volumes("V0449") == {"2026-12-24": 5}
