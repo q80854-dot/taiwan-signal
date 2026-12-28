@@ -52,7 +52,9 @@ const { chromium, devices } = require('playwright');
         const cv = document.createElement('canvas'); cv.width = cv.height = 1; const cx = cv.getContext('2d', { willReadFrequently: true });
         const rgba = c => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = '#000'; cx.fillStyle = c; cx.fillRect(0, 0, 1, 1); return [...cx.getImageData(0, 0, 1, 1).data]; };
         const lum = ([r, g, b]) => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); };
-        const bgOf = e => { const st = []; for (let n = e; n; n = n.parentElement) { const c = rgba(getComputedStyle(n).backgroundColor); if (c[3] > 0) { st.push(c); if (c[3] === 255) break; } }
+        // 12/28：頁首到 480px 是 #content 用背景圖畫的黑段（帶一點光），computed backgroundColor 讀不到；確認背景圖真的有這個黑，再當成底色
+        const ct = document.getElementById('content'), dark = getComputedStyle(ct).backgroundImage.includes('rgb(5, 8, 11)'), band = dark ? ct.getBoundingClientRect().top - ct.scrollTop + 480 : -1e9;
+        const bgOf = e => { const st = []; for (let n = e; n; n = n.parentElement) { if (n.contains(ct) && e.getBoundingClientRect().bottom <= band) { st.push([5, 8, 11, 255]); break; } const c = rgba(getComputedStyle(n).backgroundColor); if (c[3] > 0) { st.push(c); if (c[3] === 255) break; } }
           let acc = rgba(getComputedStyle(document.body).backgroundColor); if (acc[3] < 255) acc = [255, 255, 255, 255];
           for (const c of st.reverse()) { const a = c[3] / 255; acc = [0, 1, 2].map(i => c[i] * a + acc[i] * (1 - a)); } return acc; };
         const vis = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && +s.opacity > 0.5; };
@@ -75,10 +77,12 @@ const { chromium, devices } = require('playwright');
         document.querySelectorAll('.nvt a, .nvt button, .nvb .tab, .nv-sub a, .nvf span, .nvf b').forEach(chk);
         // 主要卡片：圓角、標題列左右內距一致
         // 手機總覽的「市場」區塊刻意做成無底色的橫滑區（不是卡片），只量有底色的卡片
+        // 12/28：滿版黑段（往左右鋪滿、直角）不是卡片，不量圓角與髮絲線
+        const flat = e => getComputedStyle(e).borderImageSource !== 'none';
         const solid = e => rgba(getComputedStyle(e).backgroundColor)[3] > 0;
-        const cards = [...pg.querySelectorAll('.o-card,.panel,.st-card')].filter(vis).filter(solid);
+        const cards = [...pg.querySelectorAll('.o-card,.panel,.st-card')].filter(vis).filter(solid).filter(e => !flat(e));
         const rad = [...new Set(cards.map(e => getComputedStyle(e).borderTopLeftRadius))];
-        const pads = [...new Set([...pg.querySelectorAll('.o-card>.o-ch')].filter(vis).filter(e => solid(e.parentElement)).map(e => getComputedStyle(e).paddingLeft))];
+        const pads = [...new Set([...pg.querySelectorAll('.o-card>.o-ch')].filter(vis).filter(e => solid(e.parentElement) && !flat(e.parentElement)).map(e => getComputedStyle(e).paddingLeft))];
         return { vw: de.clientWidth, sw: de.scrollWidth, offScale: offScale.slice(0, 12), low: low.slice(0, 12), rad, pads, ncards: cards.length,
                  cardSh: getComputedStyle(cards[0] || pg).boxShadow };
       }, [id, SCALE]);

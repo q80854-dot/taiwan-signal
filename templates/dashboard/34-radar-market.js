@@ -708,7 +708,7 @@ function e6Draw(){
   el.innerHTML=x6FailNote(E6_SRC)+({mac:()=>mac+macFx(),flow:()=>flC+brC+seC+ifC+txC,sec:()=>rkC}[t]||(()=>bodyC+macEnvCard()))();
   macDraw();
   setEl('e6-at','');
-  const _ld=(H[H.length-1]||{}).d;pgSay('market',score==null||!_ld||!['mac','flow','sec'].includes(t)?'':`${ovWd(_ld)}收盤，市場體質 <b style="color:${E9t(score)}">${score} 分，${lab}</b>；${v5E(e6MaSay(hist)).replace(/([\d,]+)，/,'<b>$1</b>，')}。${_risk==='偏高'||_risk==='略高'?`市場風險${_risk}。`:''}`);
+  const _ld=(H[H.length-1]||{}).d;pgSay('market',score==null||!_ld?'':`${ovWd(_ld)}收盤，${['mac','flow','sec'].includes(t)?`市場體質 <b style="color:${E9t(score)}">${score} 分，${lab}</b>；`:'' /* 環境分頁下面就是體質的大數字，這裡不重複 */}${v5E(e6MaSay(hist)).replace(/([\d,]+)，/,'<b>$1</b>，')}。${_risk==='偏高'||_risk==='略高'?`市場風險${_risk}。`:''}`);
 }
 
 // ---------- 排行榜 ----------

@@ -56,8 +56,9 @@ python scripts/build_dashboard.py           # --check 只檢查是否一致
 `<!--owner-only:start` 在 `20b`、`end` 在 `20d`，中間這幾段整段都只送給站主。
 - 12/28 新介面新增的分段（站主同意補進這裡）：`16b-style-frame`（全站變數、頂列、手機底部列、「更多」面板、搜尋視窗，class 用 `nv-`）、
   `16c-style-overview`（總覽，`ovk-`）、`16d-style-stock`（個股頁）、`16e-style-market`（市場各頁與自選股，`mp-`、`wt-`）、`16f-style-feed`（與我相關，`mf-`）、
-  `16g-style-rest`（其餘會員頁，頁面 div 加 `rs`，文字頁再加 `rs-tx`）、`16h-style-owner`（站主頁，頁面 div 加 `rs ow`，整段只送給站主）。
-  `</head>` 全站只能有一個，放在最後一個樣式段（目前 16h）的最後一行、站主標記之外；之後再加樣式段要把它移到新的最後一段。
+  `16g-style-rest`（其餘會員頁，頁面 div 加 `rs`，文字頁再加 `rs-tx`）、`16h-style-owner`（站主頁，頁面 div 加 `rs ow`，整段只送給站主）、
+  `16i-style-stage`（滿版黑段：每頁一張主圖，區塊加 `sg`；色彩變數在這段內換成深色值，圖表一律讀變數）。
+  `</head>` 全站只能有一個，放在最後一個樣式段（目前 16i）的最後一行、站主標記之外；之後再加樣式段要把它移到新的最後一段。
 - `38a-frame.js`：導覽對應、面板、快捷鍵。新增頁面要登記 `NV_GRP`／`NV_MAIN`，並在 `17-body-pages.html` 的「更多」面板放入口；站主頁加 `own-only`、登記 `_OWN_PAGES`（31），並用站主標記包住。
 - `41b-overview-daily.js` 讀 `/api/market/daily`，舊版後端退回原本幾支。選取狀態一律用金色角框，不用色塊；中文字型用裝置內建，不下載。
 - 頁面標題旁的一句話用 `pgSay(id, html)`（外部文字先過 `v5E`）；站主頁共用 `dgTodo()`（需要處理的事）、`owT()`（手機表格一筆一塊）、`.ow-d`（收合）。最上層的函式與常數不可重名。
