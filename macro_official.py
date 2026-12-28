@@ -568,7 +568,8 @@ def _curve() -> Optional[Dict]:
     sp = [[p[0], round(p[1] - maps["ust_3m"][p[0]], 2)] for p in ten if p[0] in maps["ust_3m"]]
     return {"stale": any(stale("ust", k) for k, _n in CURVE), "tenors": [n for _k, n in CURVE], "now": line(ten[-1]), "m1": line(m1), "y1": line(_at(ten, y1)),
             "spread": sp[-1] if sp and sp[-1][0] == ten[-1][0] else None,
-            "spread_y1": _weekly(sp, y1.isoformat())}
+            # 圖用每週一點；最低值從每日資料挑，不從每週那一點挑（12/28）
+            "spread_y1": _weekly(sp, y1.isoformat()), "spread_min": min((p for p in sp if p[0] >= y1.isoformat()), key=lambda p: p[1], default=None)}
 
 
 def attribution() -> List[Dict]:

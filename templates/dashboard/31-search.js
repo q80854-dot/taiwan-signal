@@ -106,14 +106,12 @@ function irPxNote(d){const a=String((d&&d.date)||'').replace(/\D/g,''),b=String(
   return a&&b&&a!==b?` · 成交價與漲跌幅為 ${b.slice(4,6)}/${b.slice(6,8)} 行情`:'';}
 async function instQuick(){
   if(window._noQuick){window._noQuick=false;return;}
-  const el=document.getElementById('inst-result');if(!el||!el.querySelector('.empty'))return;
-  const chip=(c,n)=>`<a class="bt-chip" onclick="goToInstrument('${jsA(esc2(c))}')">${esc2(c)} ${esc2(n)}</a>`;
-  const g=(t,arr)=>arr.length?`<div class="iq-g"><div class="iq-t">${t}</div><div class="bt-chips" style="margin:0">${arr.join('')}</div></div>`:'';
-  const sig=(_signals||[]).map(x=>chip(x.code||String(x.ticker).split('.')[0],x.name||''));
-  let pos=[];try{if(!document.documentElement.classList.contains('is-owner'))throw 0;const d=await (await fetch('/api/positions')).json();pos=(d.open||[]).map(x=>chip(x.code,x.name||''));}catch(e){}
-  const pop=[['2330','台積電'],['2317','鴻海'],['2454','聯發科'],['2881','富邦金']].map(x=>chip(x[0],x[1]));
-  if(!el.querySelector('.empty'))return;
-  el.innerHTML='<div class="empty" style="padding:28px 0 18px;text-align:left">輸入股票代號，或從下方快速選擇</div>'+g('今日訊號',sig)+g('持倉中',pos)+g('常用',pop);
+  const el=document.getElementById('inst-result');if(!el||!el.querySelector('.empty,.sq')||instShown())return;
+  const ln=(t,L)=>L.length?`<p class="sq-l"><span>${t}</span>${L.map(x=>`<button type="button" onclick="goToInstrument('${jsA(esc2(x[0]))}')">${esc2(x[1]||x[0])} <small>${esc2(x[0])}</small></button>`).join('')}</p>`:'';
+  const own=document.documentElement.classList.contains('is-owner'),sig=own?(_signals||[]).map(x=>[x.code||String(x.ticker).split('.')[0],x.name||'']):[];
+  let pos=[];if(own)try{const d=await (await fetch('/api/positions')).json();pos=(d.open||[]).map(x=>[x.code,x.name||'']);}catch(e){}
+  if(!el.querySelector('.empty,.sq'))return;
+  el.innerHTML=`<div class="sq-h">${ln('今日訊號',sig)+ln('持倉中',pos)}</div><div class="sq" id="sq-i"></div>`;stkList('sq-i','goToInstrument');
 }
 /* 2026-12-06 隱私方案 B（站主核准）：今日訊號、持倉、風險管理（持倉風險）、交易歷史（逐筆）、停損解剖只給站主；2026-12-28（OWNER-1228-OK 第 16 項）績效分析也先只給站主 */
 const _OWN_PAGES=['learning','health','audit','diag','backtest','members','fbadmin','signals','positions','risk','history','autopsy','perf'];

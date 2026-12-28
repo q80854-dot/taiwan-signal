@@ -79,17 +79,17 @@ html[data-theme] body #page-overview #v4o .o-card>.o-ch h2{font-size:20px!import
 /* iPad 直式與窄視窗：仍是左右兩欄，讀值列移到按鈕下面；法人兩欄 */
 @media(max-width:1100px){#ovk-day{min-height:140px}.ovk-l{align-self:start}.ovk{grid-template-columns:272px minmax(0,1fr);gap:32px}.ovk-n{font-size:48px}.ovk-b .r{margin-left:0;flex-basis:100%;order:2}.ovk-b .bar{order:1}
   html[data-theme] .ovk .ov-bar{flex-wrap:wrap;justify-content:space-between;padding-right:0;gap:0}html[data-theme] .ovk .ov-rd{flex-basis:100%;order:3;min-height:20px}
-  html[data-theme] .ovk .ov-seg:first-of-type{margin-left:-10px}.ovk-sh{flex-wrap:wrap;gap:2px 14px}.ovk-sh>span{order:3;flex-basis:100%}}
+  .ovk-sh{flex-wrap:wrap;gap:2px 14px}.ovk-sh>span{order:3;flex-basis:100%}}
 @media(max-width:960px){#v9p-b:not(:has(.ovk-no)){min-height:446px}#v9p-b{grid-template-columns:1fr 1fr;gap:32px 40px}.ovk-f svg{max-width:none}}
 @media(max-width:720px){html:not([data-layout=mobile]) .ovk{grid-template-columns:minmax(0,1fr);gap:16px}}
-html.touch-ui:not([data-layout=mobile]) .ovk .ov-seg button[aria-pressed=true]::before{top:8px}html.touch-ui[data-theme]:not([data-layout=mobile]) .ovk .ov-seg button[aria-pressed=true]::after{bottom:8px}html.touch-ui[data-theme] body #content .page .ovk .ov-seg button{height:44px;line-height:44px}
+html.touch-ui[data-theme] body #content .page .ovk .ov-seg button{height:44px;line-height:44px}
 /* 手機 */
 html[data-layout=mobile] #v4o-ix{min-height:100px}html[data-layout=mobile] #ovk-day{min-height:96px}html[data-layout=mobile] #v9p-b:not(:has(.ovk-no)){min-height:314px}html[data-layout=mobile] #ovk-hm-mt{min-height:18px}
 html[data-layout=mobile] .ovk{display:block;padding-top:0}
 html[data-layout=mobile] .ovk-h{font-size:15px;line-height:24px}html[data-layout=mobile] .ovk-n{line-height:52px}html[data-layout=mobile] .ovk-c{font-size:15px;line-height:24px}html[data-layout=mobile] .ovk-tx{margin-top:2px;font-size:13px;line-height:22px}html[data-layout=mobile] .ovk-b{margin-top:8px}html[data-layout=mobile] .ovk-b .r{margin-left:auto;flex-basis:auto;order:0}
 html[data-layout=mobile][data-theme] .ovk .ov-bar{flex-wrap:wrap;margin-top:8px;padding:0;gap:0;justify-content:space-between}html[data-layout=mobile][data-theme] .ovk .ov-rd{flex-basis:100%;order:3;min-height:20px}
-html[data-layout=mobile][data-theme] .ovk .ov-seg{margin:0 -10px;gap:2px}html[data-layout=mobile][data-theme] body #content .page .ovk .ov-seg button{height:44px;min-height:44px!important;line-height:44px}
-html[data-layout=mobile] .ovk .ov-seg button[aria-pressed=true]::before{top:8px}html[data-layout=mobile][data-theme] .ovk .ov-seg button[aria-pressed=true]::after{bottom:8px}
+html[data-layout=mobile][data-theme] .ovk .ov-seg{margin:0;gap:2px}html[data-layout=mobile][data-theme] body #content .page .ovk .ov-seg button{height:44px;min-height:44px!important;line-height:44px}
+
 html[data-layout=mobile][data-theme] body #v4o-tr-card .v3-area{height:172px;min-height:0;flex:none;margin-bottom:28px}html[data-layout=mobile] .ovk .v3-plot{right:54px}html[data-layout=mobile] .ovk .v3-yax{width:52px}html[data-layout=mobile] .ovk .v3-yax .v3-lp{padding:0 4px}
 html[data-layout=mobile] .ov-rd #v3c-rd span{margin-left:6px}
 html[data-layout=mobile] .ovk-sh{margin:20px 0 10px;flex-wrap:wrap;gap:2px 12px}html[data-layout=mobile] .ovk-sh>span{order:3;flex-basis:100%;font-size:12px;line-height:18px}html[data-layout=mobile] .ovk-lg{grid-template-columns:repeat(7,20px)}

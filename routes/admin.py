@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402  由 app.py 後段匯入；app 已在 sys.modules（見 app.py 的 setdefault）
 from flask import g, jsonify, request
 
-__all__ = ['api_admin_manual_import', 'api_admin_deliveries', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_health_watch_run', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_diag', 'api_admin_security', 'api_admin_security_act', 'api_admin_security_headers', 'api_admin_security_learn']
+__all__ = ['api_admin_manual_import', 'api_admin_deliveries', 'api_admin_data_sop', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_health_watch_run', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_diag', 'api_admin_security', 'api_admin_security_act', 'api_admin_security_headers', 'api_admin_security_learn', 'api_admin_content_audit', 'api_admin_content_audit_release']
 
 
 def _body():
@@ -591,6 +591,47 @@ def api_admin_crawler_decide():
     except Exception as e:
         _core.logger.warning(f"api_admin_crawler_decide: {e}")
         return jsonify({"error": "決定沒有存成功"}), 503
+
+
+@_core.app.route("/api/admin/data-sop", methods=["GET"])
+@_core.members.owner_required
+def api_admin_data_sop():
+    """資料作業流程的目前狀態：每種資料到了沒、核對結果、下一步。只讀記憶體與已存紀錄。"""
+    import data_sop
+    try:
+        return jsonify(data_sop.board())
+    except Exception as e:
+        _core.logger.warning(f"api_admin_data_sop: {e}")
+        return jsonify({"error": "狀態暫時讀不到"}), 503
+
+
+@_core.app.route("/api/admin/content-audit", methods=["GET"])
+@_core.members.owner_required
+def api_admin_content_audit():
+    """數字核對：哪些官方數字彼此對不上、會員端先不顯示哪些。只讀記憶體。"""
+    import content_audit
+    try:
+        return jsonify(content_audit.owner_view())
+    except Exception as e:
+        _core.logger.warning(f"api_admin_content_audit: {e}")
+        return jsonify({"error": "核對結果暫時讀不到"}), 503
+
+
+@_core.app.route("/api/admin/content-audit/release", methods=["POST"])
+@_core.owner_action("content_audit_release")
+def api_admin_content_audit_release():
+    """站主放行（或收回）某一檔某一欄目前這個值。官方改數字或換一期就自動失效。不改任何資料。"""
+    import content_audit
+    b = _core.request_safety.json_body()
+    code, field, vid = str(b.get("code") or ""), str(b.get("field") or ""), str(b.get("id") or "")
+    if not (code.isalnum() and len(code) <= 6 and field in content_audit.FIELDS and vid.isalnum() and len(vid) == 12):
+        return jsonify({"error": "參數不正確"}), 400
+    try:
+        ok = content_audit.release(code, field, vid, b.get("on") is not False)
+    except Exception as e:
+        _core.logger.warning(f"api_admin_content_audit_release: {e}")
+        return jsonify({"error": "沒有存成功，請再試一次"}), 503
+    return jsonify({"ok": True}) if ok else (jsonify({"error": "這個數字剛才已經變了，請重新整理再看"}), 409)
 
 
 @_core.app.route("/api/admin/manual_import", methods=["POST"])

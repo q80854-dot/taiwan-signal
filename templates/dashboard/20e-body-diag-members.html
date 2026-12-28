@@ -101,6 +101,20 @@
           </section>
         </div>
 
+        <section class="crw-box" aria-labelledby="ds-h">
+          <header><h3 id="ds-h">資料作業流程</h3><span class="crw-sub" id="ds-n"></span><button class="btn" type="button" style="margin-left:auto" onclick="dsLoad()">重新整理</button></header>
+          <p class="crw-help">每份資料依序走：官方公布、抓取、檢查日期與數字、存檔、和別的官方數字比對、上站。
+            「上站」是系統第一次看到當天資料的時間；「表列」是官方大約的公布時間，不是實際公布的那一刻。</p>
+          <div id="ds-out"></div>
+        </section>
+
+        <section class="crw-box" aria-labelledby="ca-h">
+          <header><h3 id="ca-h">數字核對</h3><span class="crw-sub" id="ca-n"></span><button class="btn" type="button" style="margin-left:auto" onclick="caLoad()">重新核對</button></header>
+          <p class="crw-help">官方資料抓回來後，用官方自己的其他數字重算一次。對不上的欄位，會員看到的是「核對中」，不會看到那個數字。
+            確認官方原文就是這樣時可以放行；放行只對這一個數字有效，官方改數字或換一期就重新核對。</p>
+          <div id="ca-out"></div>
+        </section>
+
         <section class="crw-box crw-grid-box" aria-labelledby="crw-grid-h">
           <header><h3 id="crw-grid-h">每份資料・近 14 天</h3>
             <div class="crw-filter" role="group" aria-label="篩選資料">

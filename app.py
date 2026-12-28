@@ -295,7 +295,7 @@ from scheduled_jobs import (  # noqa: F401
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, _job_failed_repeat, job_econ_warm, job_macro_official, job_calendar, job_etf_official, job_market_overview_warm,
     job_llm_usage_flush, job_op_confirm_sweep, job_security_check, job_security_learn, job_security_weekly, job_vuln_watch, job_security_boot, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
-    job_refresh_universe_if_stale, _keep_sector_index, job_official_bars_backfill, job_typhoon_watch, job_freshness_poll, _alert_overdue,
+    job_refresh_universe_if_stale, _keep_sector_index, job_official_bars_backfill, job_revenue_backfill, job_typhoon_watch, job_freshness_poll, job_freshness_quick, _alert_overdue,
     _other_jobs_running, _drain_jobs,
     job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_member_events, job_member_close, job_member_notify, job_collect_inst, _BRIEF_KEY, _brief_hold, _brief_take, job_inst_recheck, job_inst_fix_once, job_refresh_universe,
     _last_scan_tpe_date, _close_scan_done, _SCAN_AUTORETRY_MAX, _try_autoretry_scan, job_unpushed_boot_check,
@@ -503,6 +503,7 @@ def setup_scheduler():
     scheduler.add_job(job_typhoon_watch, CronTrigger(hour="5-21", minute="3,18,33,48", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="typhoon_watch", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_typhoon_watch, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=60), id="typhoon_watch_boot", replace_existing=True)
     scheduler.add_job(job_freshness_poll, CronTrigger(hour="14-23", minute="*/5", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="freshness_poll", replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(job_freshness_quick, CronTrigger(hour="14-21", minute="1-59/2", second=45, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="freshness_quick", replace_existing=True, max_instances=1, coalesce=True)
     # 12/27：晚 30 秒，不和 :00 的到價檢查、快照擠在同一秒（同時啟動的數量由 tests/test_schedule_table_1227.py 限制）
     # 12/06 系統檢查：週五深夜才公布的資料（融資、外資持股、日行情常拖到 23:55 後）原本整個週末都不會再抓，改含週六上午
     scheduler.add_job(job_freshness_poll, CronTrigger(hour="0-13", minute="*/20", second=30, day_of_week="mon-sat", timezone=TZ_TAIPEI), id="freshness_poll_offhours", replace_existing=True, max_instances=1, coalesce=True)
@@ -539,6 +540,8 @@ def setup_scheduler():
     # 2026-11-14 記憶體／磁碟稽核：每週清一次 FinMind 持久快取中 40 天以上沒更新的鍵（之後不可能再被讀到）
     scheduler.add_job(job_prune_ohlcv_hourly, CronTrigger(day_of_week="sun", hour=3, minute=47, timezone=TZ_TAIPEI),
                       id="prune_ohlcv_hourly", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
+    scheduler.add_job(job_revenue_backfill, CronTrigger(hour=4, minute=37, second=15, timezone=TZ_TAIPEI),
+                      id="revenue_backfill", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
     # 12/27：每週學習摘要與提案卡（站主）；週六算，週日只補沒算完的
     # 12/27 備援事後對帳：官方晚上公布、資料引擎夜間存檔，早上再比（週六補週五）
     scheduler.add_job(job_fallback_recon, CronTrigger(day_of_week="mon-sat", hour=7, minute=27, timezone=TZ_TAIPEI),
@@ -3631,8 +3634,8 @@ def _rsubmit(fn, *a):
 def _peers_block(code, sec):
     """同產業比較（研究頁）：同（日期, 行情階段）的同業依成交值排序，附估值排名。抽出成函式以便測試。"""
     from stock_universe import build_live_universe, dominant_quote_key, quote_phase
-    from fundamentals import fetch_valuation_map
-    vm = fetch_valuation_map()
+    import fundamentals as _fund
+    vm = _fund.fetch_valuation_map()
     same = [x for x in build_live_universe(include_backup=True) if x.get("sector") == sec and not x.get("is_etf") and x.get("close")]
     # 2026-12-03（Codex 排行榜審查）：成交值排序、平均漲跌與名次只用同一個（日期, 行情階段）的同業，
     # 不把昨日收盤與今日盤中混在一起；估值排名（官方估值表）仍用全產業
@@ -3656,9 +3659,14 @@ def _peers_block(code, sec):
     # 殖利率由高到低（第 1＝最高）。資料全來自官方估值表，不推估。
     import statistics as _stats
     _self = vm.get(code) or {}
-    self_pe, self_yield = _self.get("pe"), _self.get("yield_pct")
+    self_pe, self_yield = _self.get("pe"), _fund.yield_shown(_self)
     pes = sorted(v for v in ((vm.get(x.get("code")) or {}).get("pe") for x in same) if v and v > 0)
-    yds = sorted((v for v in ((vm.get(x.get("code")) or {}).get("yield_pct") for x in same) if v is not None), reverse=True)
+    # 12/28：超過上限的殖利率是待核對值，不進排名與中位數；官方明寫 0.00（未配息）的上市股要算進去，和上櫃一致
+    _yd = lambda c: _fund.yield_shown(vm.get(c))
+    yds = sorted((v for v in (_yd(x.get("code")) for x in same) if v is not None and v <= YIELD_ANOMALY_PCT), reverse=True)
+
+    import content_audit
+    _pbv = lambda c: None if "pb" in content_audit.held_fields(c) else (vm.get(c) or {}).get("pb")
 
     def _rk(arr, val):
         return [arr.index(val) + 1, len(arr)] if (val is not None and val in arr) else None
@@ -3688,8 +3696,8 @@ def _peers_block(code, sec):
                               "value_yi": (round(_rk_value(x)[0] / 1e8, 2)
                                            if x.get("volume_lots") is not None and not x.get("volume_unknown") and _trd(x) and (_pk and (x.get("quote_date"), quote_phase(x)) == _pk) else None),
                               "pe": (vm.get(x.get("code")) or {}).get("pe"),
-                              "yield_pct": (vm.get(x.get("code")) or {}).get("yield_pct"),
-                              "pb": (vm.get(x.get("code")) or {}).get("pb"), "self": x.get("code") == code,
+                              "yield_pct": _yd(x.get("code")), "yield_anomaly": (_yd(x.get("code")) or 0) > YIELD_ANOMALY_PCT,
+                              "pb": _pbv(x.get("code")), "self": x.get("code") == code,
                               "backup": bool(x.get("live_source")), "backup_src": _BK_SRC.get(x.get("live_source")),
                               "other_time": not _pk or (x.get("quote_date"), quote_phase(x)) != _pk}
                              for x in top]}

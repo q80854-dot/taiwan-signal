@@ -381,6 +381,8 @@ def _fetch_twse_list() -> List[Dict]:
     """上市全市場日行情：openapi STOCK_DAY_ALL → www 報表 → 『估值代號＋MIS 官方報價』三段備援。
     （2026-10-16：線上實測 STOCK_DAY_ALL 從 Render 常逾時，但同端點的 BWIBBU_ALL 與證交所 MIS
     都可達，所以最後一段用 BWIBBU_ALL 取上市代號、MIS 補價，確保上市市場不會整個消失。）"""
+    if _early_tse["rows"] and _early_tse["day"] == _today_tpe():
+        return [dict(x) for x in _early_tse["rows"]]            # 12/28 提早更新：剛確認過日期是今天的證交所報表
     stocks = _twse_list_openapi()
     if stocks:
         # ★ 2026-12-01：OpenAPI 常比證交所報表晚好幾個小時更新（12/01 18:47 OpenAPI 仍是 11/30，
@@ -993,6 +995,35 @@ def _expected_latest_date(now=None) -> str:
     return d.isoformat()
 
 
+# ★ 12/28 站主「更新速度要跟上」：12/28 實測 15:30 時 OpenAPI 還停在前一個交易日，證交所自己的收盤報表已經有今天。
+# 原本 15:30 才第一次去看，會員在那之前看到的都是前一天收盤。14:40 起（盤後定價交易 14:30 結束）每 5 分鐘先看報表，
+# 日期是今天才更新。這份標 early，15:30 後照原本的流程再抓一次定案，16:30 掃描讀到的內容和以前一樣。
+EARLY_QUOTE_FROM, _FINAL_FROM = (14, 40), (15, 30)
+_early_tse: Dict = {"day": None, "rows": None, "tried": 0.0}
+
+
+def early_refresh(now) -> bool:
+    """收盤後提早更新上市日行情。now：台北時間。回傳是否有更新。只由 freshness.job_poll 呼叫。"""
+    if not EARLY_QUOTE_FROM <= (now.hour, now.minute) < _FINAL_FROM:
+        return False
+    import freshness
+    day = now.strftime("%Y-%m-%d")
+    raw = _raw_mem_cache or _load_raw_from_db() or {}
+    if not freshness.is_trading_day(now) or (raw.get("tse_quote_date") or "") >= day or time.time() - _early_tse["tried"] < 270:
+        return False
+    _early_tse["tried"] = time.time()
+    rows = _twse_list_from_report()
+    if not rows or dominant_quote_date(rows) != day:
+        return False
+    try:
+        _early_tse.update(day=day, rows=rows)
+        build_universe(force_refresh=True)
+    finally:
+        _early_tse.update(day=None, rows=None)
+    logger.info(f"上市收盤行情提早更新：{day}，{len(rows)} 檔（{now:%H:%M}）")
+    return True
+
+
 def _date_stale(raw, now=None) -> bool:
     """快取裡的官方行情日期比「應有的最新交易日」舊，且距上次抓取超過 30 分鐘 → 視為過期，要重抓。
     （2026-10-07：原本只看抓取時間 24 小時，16:00 抓到證交所還沒更新的前一天資料後，會一路沿用到隔天。）"""
@@ -1000,7 +1031,10 @@ def _date_stale(raw, now=None) -> bool:
         ds = [x for x in (raw.get("tse_quote_date"), raw.get("otc_quote_date")) if x]
         if not ds:
             return False
-        if min(ds) >= _expected_latest_date(now):
+        exp = _expected_latest_date(now)
+        if raw.get("early") and exp == raw["early"]:
+            return time.time() - raw.get("fetched_at", 0) > 300          # 提早更新的那份，15:30 後一定再抓一次定案
+        if min(ds) >= exp:
             return False
         return time.time() - raw.get("fetched_at", 0) > 600   # 落後時每 10 分鐘追一次（原為 30 分鐘），上游一補上就立刻拿到
     except Exception:
@@ -1386,6 +1420,7 @@ def _download_raw_universe() -> Dict:
                "tse_quote_date": tse_quote_date,
                "otc_quote_date": otc_quote_date,
                "tse_stale": tse_stale, "otc_stale": otc_stale,
+               "early": _early_tse["day"] if _early_tse["rows"] else None,      # 15:30 前提早更新的日期；定案後是 None
                # 沿用已存官方行情的原因（newer_date＝已存代表日較新／newer_rows＝個別代號已存較新／filled_same_day＝同日補缺）；None＝用本次抓到的
                "tse_kept_prior": tse_kept, "otc_kept_prior": otc_kept,
                "dates_mismatch": bool(tse_quote_date and otc_quote_date and tse_quote_date != otc_quote_date)}

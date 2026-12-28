@@ -2457,8 +2457,11 @@ def build_rows(items, view="quote", info=None):
         if _unknown:
             row["flags_pending"] = True       # 名單還沒拿到：flags 空的是「不知道」，不是沒有限制
         if view == "basic":
+            import content_audit
+            from fundamentals import yield_shown
             v = vm.get(c) or {}
-            row.update({"pe": v.get("pe"), "yield_pct": v.get("yield_pct"), "pb": v.get("pb")})
+            row.update({"pe": v.get("pe"), "yield_pct": yield_shown(v),
+                        "pb": None if "pb" in content_audit.held_fields(c) else v.get("pb")})
         elif view in ("chips", "cards"):
             q = inst.get(c) or {}
             row.update({"inst_foreign": q.get("foreign_net"), "inst_trust": q.get("trust_net"),

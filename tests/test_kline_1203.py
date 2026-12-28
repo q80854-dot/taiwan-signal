@@ -46,7 +46,8 @@ def test_every_sub_indicator_has_a_drawing_branch():
     subs = re.findall(r"\['(\w+)','[^']+'\]", s[s.index("const KL_SUBS="):s.index("\n", s.index("const KL_SUBS="))])
     assert set(subs) == {"macd", "kd", "rsi", "dmi", "wr", "bias", "cci", "psy", "atr", "obv", "vol",
                          "srsi", "mfi", "roc", "trix", "aroon", "pb", "bbw",          # 2026-12-24 K1 新增 7 個
-                         "inst", "hv", "cmf", "vr"}                                  # 12/27 新增 4 個（畫法在 35g）
+                         "inst", "hv", "cmf", "vr",                                   # 12/27 新增 4 個（畫法在 35g）
+                         "rev"}                                                      # 12/28 月營收年增率
     chart = _fn(s, "function v5Chart(){")
     for k in subs:
         if k != "vol":                                      # 成交量是最後的 else

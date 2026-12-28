@@ -137,7 +137,8 @@ def test_landing_v5_showcase_sections():
     w = _lw()
     for sec in ('id="lp-checks"', 'id="lp-rspec"', 'id="lp-cal"', 'id="lp-faq"', "我們不做的事"):
         assert sec in w, sec
-    assert w.count('<li><span class="k num">') == 8                            # 8 道關卡
+    chk = w[w.index('id="lp-chk"'):w.index('id="lp-chk-b"')]
+    assert chk.count("<li><b>") == 8                                           # 8 道關卡（12/28 起不編號：不是先後順序）
     assert "rs.per_trade_pct" in w and "rs.exdiv_block_days" in w              # 規格表讀系統實際設定
     assert "capC*bp/1000000n" in w and "停損價需低於進場價" in w and "不是交易建議" in w                    # 試算器公式與標示
     assert "s.next_scan" in w and "clearInterval(_tk)" in w                    # 倒數用後端排程、頁面移除即停止

@@ -33,7 +33,7 @@ function mpSecHtml(X,mode){
   const two=innerWidth>1100&&!sb9Mobile(),all=two||_x6.secAll||P.length<=MP_SN*2,mxA=Math.max(...P.map(x=>x.amt??x.sh??0)),b=v5Num((_x6.twB||{}).v);
   const M=Math.max(5,...P.flatMap(x=>[x.p,x.up&&x.up.chg,x.dn&&x.dn.chg]).filter(v=>v!=null).map(Math.abs)),R=M>5?10:5,at=v=>(50+Math.max(-R,Math.min(R,v))/R*50).toFixed(2)+'%';
   const row=x=>{const lo=Math.min(x.p??0,x.dn?+x.dn.chg:x.p??0),hi=Math.max(x.p??0,x.up?+x.up.chg:x.p??0),s=x.s,q=(s.up||0)+(s.down||0),on=_x6.secSel===x.k,am=x.amt!=null?v5F(x.amt,x.amt<10?1:0)+' 億':v5FP(x.sh,1);
-    const pic=mode==='amt'?`<span class="mp-p a"><i style="width:${((x.amt??x.sh)/(mxA||1)*100).toFixed(1)}%"></i></span>`:`<span class="mp-p">${b!=null?`<i class="w" style="left:${at(b)}"></i>`:''}<i class="r" style="left:${at(lo)};right:calc(100% - ${at(hi)})"></i><i class="d ${v5C(x.p)}" style="left:${at(x.p)}"></i></span>`;
+    const pic=mode==='amt'?`<span class="mp-p a"><i style="width:${((x.amt??x.sh)/(mxA||1)*100).toFixed(1)}%"></i></span>`:`<span class="mp-p">${b!=null?`<i class="w" style="left:${at(b)}"></i>`:''}<i class="r" style="left:${at(lo)};right:calc(100% - ${at(hi)})"></i><i class="d ${v5C(x.p)}" style="left:${at(x.p)}"></i>${Math.abs(x.p)>R||hi>R||lo<-R?`<em class="ov${Math.max(hi,x.p)>R?'':' l'}" title="超過圖的範圍 ${R}%">${Math.max(hi,x.p)>R?'›':'‹'}</em>`:''}</span>`;
     return `<button type="button" class="mp-r" data-s="${v5E(x.k)}" aria-pressed="${on}" onclick="m6SecPick(this.dataset.s)" aria-label="${v5E(x.n)}，漲跌 ${v5SP(x.p,2)}，成交 ${am}${q?`，漲 ${s.up} 檔、跌 ${s.down} 檔`:''}"><span class="n">${v5E(x.n)}</span>${pic}<b class="${v5C(x.p)}">${v5SP(x.p,2)}</b><span class="m">${am}</span><span class="h">${q?`<i class="up">${s.up}</i><i class="down">${s.down}</i>`:'—'}</span></button>${on?mpSecOpen(X,x):''}`;};
   const hd=`<div class="mp-r hd" aria-hidden="true"><span class="n">類股</span>${mode==='amt'?'<span class="mp-p a">成交金額</span>':`<span class="mp-p"><u>−${R}%</u><u>0</u><u>+${R}%</u></span>`}<span>漲跌</span><span class="m">${P[0].amt!=null?'成交':'成交占比'}</span><span class="h">漲跌家數</span></div>`;
   const col=(L,h)=>`<div>${h?`<p class="mp-cl">${h}</p>`:''}${hd}${L.map(row).join('')}</div>`,h2=Math.ceil(P.length/2);
@@ -61,10 +61,5 @@ function mpTnAt(e){
 }
 const mpTnTx=x=>`${ovWd(x[0])}<b>${x[1]==null?'—':v5F(x[1]/1e8,0)+' 億'}</b>${x[2]==null?'':`加權 <b class="${v5C(x[2])}">${v5S(x[2],2)}</b> 點`}${_x6.tnA?`<span class="av">20 日均 ${v5F(_x6.tnA/1e8,0)} 億</span>`:''}`;
 
-/* ---------- 排行榜：前幾名的柱狀圖；畫面放得下幾檔就畫幾檔 ---------- */
-function mpCols(top,val,fmt,cls,mine){
-  const w=document.getElementById('k6-body'),n=Math.min(20,top.length,Math.max(4,Math.floor(((w&&w.clientWidth)||350)/70))),L=top.slice(0,n),V=L.map(r=>Math.abs(v5Num(val(r))||0)),mx=Math.max(...V)||1;if(n<2)return '';
-  return `<div class="mp-top" style="--n:${n}">${L.map((r,i)=>`<button type="button" onclick="goToInstrument('${jsA(v5E(r.code))}')" aria-label="第 ${r._rk} 名 ${v5E(r.name)} ${v5E(fmt(r))}${mine.has(String(r.code).toUpperCase())?'，你的自選股':''}"><b class="${cls(r)}">${fmt(r)}</b><i class="${cls(r)}" style="height:${Math.max(2,V[i]/mx*112).toFixed(0)}px"></i><span${mine.has(String(r.code).toUpperCase())?' class="me"':''}>${v5E(r.name)}</span></button>`).join('')}</div>`;
-}
 /* 換寬度時重畫會依寬度排版的圖 */
-{let t=0,w=window.innerWidth;if(window.addEventListener)window.addEventListener('resize',()=>{if(window.innerWidth===w)return;w=window.innerWidth;clearTimeout(t);t=setTimeout(()=>{const p=window._curPage;if(p==='marketoverview')m6SecPaint();else if(p==='rank'&&_x6.k!=='scr')k6Draw();},140);});}
+{let t=0,w=window.innerWidth;if(window.addEventListener)window.addEventListener('resize',()=>{if(window.innerWidth===w)return;w=window.innerWidth;clearTimeout(t);t=setTimeout(()=>{const p=window._curPage;if(p==='marketoverview')m6SecPaint();},140);});}

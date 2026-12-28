@@ -379,7 +379,7 @@ def test_query_count_does_not_grow_with_list_and_is_fast(member, monkeypatch):
     with app_module.app.test_request_context():
         monkeypatch.setattr(type(store), "_conn", spy)
         cnt = []
-        for k in (1, 100):
+        for k in (10, 100):                       # 上櫃法人另外查一次，所以從同時有上市與上櫃的 10 檔比起
             n["q"] = 0
             assert ui_data.watch_series(rows[:k])["ok"]
             cnt.append(n["q"])

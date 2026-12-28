@@ -1071,6 +1071,26 @@ def job_fallback_recon():
     except Exception as e:
         logger.error(f"job_fallback_recon bardiff: {e}", exc_info=True)
         _job_failed("job_bar_diff", e)
+    try:                                                      # 12/28 顯示前核對：每天早上核一次全市場，有新的不符才通知站主
+        import content_audit
+        t = content_audit.daily()
+        if t:
+            _notify_owner(t, "warning", private=True)
+    except Exception as e:
+        logger.error(f"job_fallback_recon content_audit: {e}", exc_info=True)
+        _job_failed("job_content_audit", e)
+
+
+def job_revenue_backfill():
+    """12/28：月營收歷史往前補（每晚最多 2 個月份，補滿 24 期就停）。只寫顯示用的 revenue_monthly；被站方擋下就停，不換身分重試。"""
+    try:
+        import fin_history
+        r = fin_history.revenue_backfill()
+        if r.get("done"):
+            logger.info(f"job_revenue_backfill: {r}")
+    except Exception as e:
+        logger.warning(f"job_revenue_backfill: {e}")
+        _job_failed("job_revenue_backfill", e)
 
 
 def job_prune_finmind_persist():
@@ -3198,6 +3218,16 @@ def job_freshness_poll():
     except Exception as e:
         logger.warning(f"job_freshness_poll: {e}")
         _job_failed_repeat("job_freshness_poll", e, within=4800)
+
+
+def job_freshness_quick():
+    """公布時間附近每 2 分鐘試抓一次（法人、外資金額、期交所）；平常什麼都不做，見 freshness.job_quick。"""
+    try:
+        import freshness
+        freshness.job_quick()
+    except Exception as e:
+        logger.warning(f"job_freshness_quick: {e}")
+        _job_failed_repeat("job_freshness_quick", e, within=4800)
 
 
 _overdue_prev = set()

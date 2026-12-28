@@ -825,6 +825,13 @@ def _fz(v) -> Optional[float]:
     return None if x == 0 else x
 
 
+def yield_shown(v: Optional[Dict]) -> Optional[float]:
+    """畫面用的殖利率：官方明寫 0.00（未配息）回 0；官方留空才是 None。評分、掃描照舊讀 yield_pct，不受影響。"""
+    v = v or {}
+    y = v.get("yield_pct")
+    return 0.0 if y is None and v.get("no_dividend") else y
+
+
 def _val_date(v) -> Optional[str]:
     """官方 OpenAPI 的資料日（民國 1151204 或西元 20261204）→ 2026-12-04；欄位沒有或格式不對回 None（不猜）。
     12/06 UI5：只給畫面標示估值資料日用，不參與任何計算。"""
@@ -888,6 +895,12 @@ _TWSE_WEB_VAL_URL = "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d?date={
 _TWSE_WEB_VAL_FIELDS = ["證券代號", "證券名稱", "收盤價", "殖利率(%)", "股利年度", "本益比", "股價淨值比", "財報年/季"]
 
 
+def _val_quarter(v) -> Optional[str]:
+    """估值表的「財報年/季」（115/3）→ 2026Q3；看不懂回 None。"""
+    m = re.fullmatch(r"\s*(\d{2,3})\s*/\s*([1-4])\s*", str(v or ""))
+    return f"{int(m[1]) + 1911}Q{m[2]}" if m else None
+
+
 def _fetch_twse_valuation_web() -> Dict[str, Dict]:
     """上市本益比／殖利率／股價淨值比（證交所網站 BWIBBU_d，當天收盤後即公布；OpenAPI 要到隔天清晨約 05:20 才更新）。"""
     ymd, rows = _twse_web_table(_TWSE_WEB_VAL_URL, _TWSE_WEB_VAL_FIELDS, "估值（上市）")
@@ -900,6 +913,8 @@ def _fetch_twse_valuation_web() -> Dict[str, Dict]:
         code = str(row[0]).strip()
         if code:
             result[code] = {"pe": _fz(row[5]), "yield_pct": _fz(row[3]), "pb": _fz(row[6]), "source": "twse_web",
+                            "no_dividend": _f(row[3]) == 0,        # 官方明寫 0.00＝未配息；只給畫面用，評分照舊讀 yield_pct
+                            "close": _fz(row[2]), "fin_q": _val_quarter(row[7]) if len(row) > 7 else None,   # 12/28：核對淨值比用（畫面、評分都不讀）
                             "date": f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}"}   # 12/06 UI5：資料日（畫面標示用，不影響評分）
     logger.info(f"估值面（上市，網站版 {ymd}）：{len(result)} 檔")
     return result

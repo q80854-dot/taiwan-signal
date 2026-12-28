@@ -448,7 +448,7 @@ def _volumes(codes: List[str], since: str) -> Dict[str, Dict[str, float]]:
 
 
 def _inst_codes(codes: List[str], since: str) -> Dict[str, Dict[str, Dict]]:
-    """個股三大法人買賣超（張）{代號: {日期: {foreign, trust, dealer, total}}}。上市逐日存檔；上櫃只有記憶體裡官方最新一天。"""
+    """個股三大法人買賣超（張）{代號: {日期: {foreign, trust, dealer, total}}}。上市、上櫃都是逐日存檔（上櫃自 12/27 起），再補記憶體裡官方最新一天。"""
     if not codes:
         return {}
     from state_store import store
@@ -462,12 +462,17 @@ def _inst_codes(codes: List[str], since: str) -> Dict[str, Dict[str, Dict]]:
             f, tr, t = r["f"], r["tr"], r["t"]
             out.setdefault(r["code"], {})[r["trade_date"]] = {
                 "foreign": f, "trust": tr, "total": t, "dealer": t - f - tr if None not in (f, tr, t) else None}
+    miss = [c for c in codes if c not in out]
+    if miss:                                       # 上櫃：12/27 起每天存一份官方檔
+        import market_history
+        for c, days in market_history.otc_inst_since(miss, since).items():
+            out[c] = {d: v for d, v in days.items() if _open_day(d)}
     import official_pack
     otc = (official_pack._cache.get("tpex_inst") or {}).get("data") or {}
     for c in codes:
         x = otc.get(c)
-        if x and c not in out and x.get("date"):
-            out[c] = {x["date"]: {k: x.get(k) for k in WHO}}
+        if x and x.get("date") and (c in miss):
+            out.setdefault(c, {}).setdefault(x["date"], {k: x.get(k) for k in WHO})
     return out
 
 
@@ -612,11 +617,25 @@ def _next_open(d: str) -> str:
 
 
 def revenue_deadline(period: str) -> str:
-    """月營收法定公布期限：次月 10 日，遇休市日順延。"""
+    """月營收法定公布期限：次月 10 日，遇休市日順延；金管會公告延長的月份照公告（和財經日曆同一份）。"""
+    from calendar_rules import REV_EXT
     y, m = int(period[:4]), int(period[5:7]) + 1
     if m > 12:
         y, m = y + 1, 1
+    if f"{y}-{m:02d}" in REV_EXT:
+        return REV_EXT[f"{y}-{m:02d}"][0]
     return _next_open(f"{y}-{m:02d}-10")
+
+
+def next_revenue_deadline(today: Optional[str] = None) -> Dict:
+    """今天起下一次月營收法定期限：{period, date}。"""
+    today = today or _now().strftime("%Y-%m-%d")
+    p = _months_ago(today[:7] + "-01", 1)[:7]              # 這個月要公布的是上個月
+    d = revenue_deadline(p)
+    if today > d:
+        p = today[:7]
+        d = revenue_deadline(p)
+    return {"period": p, "date": d}
 
 
 def quarter_deadline(period: str, sector: Optional[str]) -> Optional[str]:
@@ -682,6 +701,11 @@ def _fm(dataset: str, code: str, fn) -> Dict:
     return fm.research_call(fn, code, cache_only=True) or {} if _fm_has(dataset, code) else {}
 
 
+def _yi(k: Optional[float]) -> Optional[float]:
+    """千元 → 億元；不到 1 億的小公司多留幾位，不會變成 0.0。"""
+    return None if k is None else round(k / 1e5, 1 if abs(k) >= 1e5 else 5)
+
+
 def _revenue(code: str, ann: Dict[str, str], own: bool) -> Tuple[List[Dict], bool]:
     """(月營收 舊到新, 官方最新一期這次有沒有讀到)。金額只有官方最新一期與它附的去年同月；其餘月份站內只存年增、月增。"""
     from state_store import store
@@ -698,18 +722,30 @@ def _revenue(code: str, ann: Dict[str, str], own: bool) -> Tuple[List[Dict], boo
         k = f"{int(p[:3]) + 1911}-{p[3:]}"
         rev, ly = _numv(cur.get("revenue")), _numv(cur.get("revenue_ly"))
         old = by.get(k) or {}
-        by[k] = {"value": round(rev / 1e5, 1) if rev is not None else None,
+        by[k] = {"value": _yi(rev),
                  "yoy": _numv(cur.get("yoy_pct")) if _numv(cur.get("yoy_pct")) is not None else old.get("yoy"),
                  "mom": _numv(cur.get("mom_pct")) if _numv(cur.get("mom_pct")) is not None else old.get("mom")}
+        import content_audit
+        for f, n in (("yoy", "yoy"), ("mom", "mom")):
+            if f in content_audit.held_fields(code):
+                by[k][n] = None
         lk = f"{int(k[:4]) - 1}{k[4:]}"
         if ly is not None and lk in by:
-            by[lk]["value"] = round(ly / 1e5, 1)
+            by[lk]["value"] = _yi(ly)
+    import market_history                            # 12/28：站內逐月存的官方金額（含回補），補上只有百分比的月份
+    try:
+        for r in market_history.revenue_series(code, 15):
+            x = by.get(r["period"])
+            if x is not None and x["value"] is None:
+                x["value"] = _yi(r.get("revenue"))
+    except Exception as e:
+        logger.warning(f"時間軸 {code} 月營收金額：{type(e).__name__}")
     if own:
         import finmind_data as fm
         for m in _fm("TaiwanStockMonthRevenue", code, fm.sec_revenue).get("months") or []:
             x = by.setdefault(m["ym"], {"value": None, "yoy": m.get("yoy"), "mom": m.get("mom")})
             if x["value"] is None and _numv(m.get("revenue")) is not None:
-                x["value"] = round(m["revenue"] / 1e8, 1)
+                x["value"] = _yi(m["revenue"] / 1e3)
     if not by:
         return [], bool(ent.get("data"))
     today, exp = _now().strftime("%Y-%m-%d"), fu.expected_revenue_period(_now())
@@ -776,7 +812,7 @@ def _events(code: str, market: Optional[str], div: List[Dict], own: bool) -> Lis
                 cash = float(str(i.get("cash")).replace(",", ""))
             except ValueError:
                 cash = None                            # 待公告
-            ex(_ymd(i["date"]), "除權息" if ("權" in t and "息" in t) else "除權" if "權" in t else "除息", cash, None)
+            ex(_ymd(i["date"]), "除權息" if ("權" in t and "息" in t) else "除權" if "權" in t else "除息" if "息" in t else "除權息", cash if cash else None, None)   # 類別不明不猜
     if own:
         import finmind_data as fm
         for r in _fm("TaiwanStockDividend", code, fm.sec_dividend).get("records") or []:

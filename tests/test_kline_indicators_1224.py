@@ -407,7 +407,7 @@ def test_indicator_menu_in_browser(server):
     out = json.loads(r.stdout.strip().splitlines()[-1])
     for tag, x in out.items():
         assert x["errs"] == [], (tag, x["errs"])
-        assert x["open"]["rows"] == 7 and x["all"] == 32 and x["open"]["focus"] == "kli-q", tag
+        assert x["open"]["rows"] == 7 and x["all"] == 33 and x["open"]["focus"] == "kli-q", tag
         assert set(x["bb"]) == {"boll", "pb", "bbw"}, tag
         assert "ichi" in x["added"]["ovs"] and x["added"]["ns"] == 26, tag          # 雲帶往未來推 26 根
         assert "倍數" in x["bad"][0] and x["bad"][1] == "{}", tag                    # 不合法不套用

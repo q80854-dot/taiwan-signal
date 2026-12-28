@@ -355,6 +355,24 @@ def revenue_series(code: str, months: int = 24) -> List[Dict]:
     return [{"period": r["period"], **{k: r[k] for k in REV_FIELDS}, "own": bool(r["own"])} for r in rows][::-1]
 
 
+def otc_inst_since(codes, since: str) -> Dict[str, Dict[str, Dict]]:
+    """多檔上櫃三大法人（張）：{代號: {日期: {foreign, trust, dealer, total}}}。"""
+    codes = [str(c) for c in codes]
+    if not codes:
+        return {}
+    ensure_tables()
+    from state_store import store
+    out: Dict[str, Dict[str, Dict]] = {}
+    with store._conn() as conn:
+        for i in range(0, len(codes), 400):
+            part = codes[i:i + 400]
+            for x in conn.execute("SELECT code,trade_date,foreign_net,trust_net,dealer_net,total_net FROM inst_daily_otc "
+                                  f"WHERE code IN ({','.join('?' * len(part))}) AND trade_date>=?", (*part, since)).fetchall():
+                out.setdefault(x["code"], {})[x["trade_date"]] = {"foreign": x["foreign_net"], "trust": x["trust_net"],
+                                                                  "dealer": _otc_dealer(x), "total": x["total_net"]}
+    return out
+
+
 def otc_inst_latest():
     """最近一個有存檔的交易日：(日期, {代號: {foreign, trust, dealer, total}})；沒有回 (None, {})。"""
     ensure_tables()

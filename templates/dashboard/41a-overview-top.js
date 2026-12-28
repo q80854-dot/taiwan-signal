@@ -86,12 +86,12 @@ function v3DrawK(box,pts,miss,src){
   const GW=6,B=S.filter(s=>s.p&&s.p.o!=null&&s.p.h!=null&&s.p.l!=null);if(B.length<2)return false;
   const W=1000,H=300,P=12,U=S.reduce((a,s)=>a+(s.g?GW:1),0),st=W/U,vol=_v3Rng===1&&S.some(s=>s.p&&s.p.v),PH=vol?212:H-2*P;
   const lo=Math.min(...B.map(s=>s.p.l)),hi=Math.max(...B.map(s=>s.p.h)),rg=(hi-lo)||1,y=v=>P+PH*(1-(v-lo)/rg),vm=Math.max(1,...S.map(s=>(s.p&&s.p.v)||0));
-  let u=0,g='',gl='';const X=[];
+  let u=0,g='',gl='',pc=null;const X=[];
   S.forEach(s=>{if(s.g){g+=`<rect x="${(u*st).toFixed(1)}" y="0" width="${(GW*st).toFixed(1)}" height="${H}" fill="var(--grid-line)" opacity=".35"/>`;gl+=`<span style="left:${((u+GW/2)/U*100).toFixed(2)}%;top:6px;bottom:auto">${+s.g.slice(5,7)}月缺資料</span>`;u+=GW;return;}
     const p=s.p,cx=(u+.5)*st;X.push([cx/W,p]);u++;if(p.o==null||p.h==null||p.l==null)return;
-    const c=p.c>=p.o?'u':'d',t=y(Math.max(p.o,p.c)),b=y(Math.min(p.o,p.c)),bw=st*.64;
+    const c=kUp(p.o,p.c,pc)?'u':'d',t=y(Math.max(p.o,p.c)),b=y(Math.min(p.o,p.c)),bw=st*.64;
     g+=`<path class="${c}" d="M${cx.toFixed(1)} ${y(p.h).toFixed(1)}V${y(p.l).toFixed(1)}"/><rect class="${c}" x="${(cx-bw/2).toFixed(1)}" y="${t.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1.5,b-t).toFixed(1)}"/>`;
-    if(vol&&p.v)g+=`<rect class="${c}" opacity=".35" x="${(cx-bw/2).toFixed(1)}" y="${(H-p.v/vm*56).toFixed(1)}" width="${bw.toFixed(1)}" height="${(p.v/vm*56).toFixed(1)}"/>`;});
+    if(vol&&p.v)g+=`<rect class="${c}" opacity=".35" x="${(cx-bw/2).toFixed(1)}" y="${(H-p.v/vm*56).toFixed(1)}" width="${bw.toFixed(1)}" height="${(p.v/vm*56).toFixed(1)}"/>`;pc=p.c;});
   const n=box.clientWidth<520?4:7,ax=[];for(let k=0;k<n;k++){const i=Math.round((k+.5)*X.length/n);const q=X[Math.min(X.length-1,i)];if(q&&q[0]>.03&&q[0]<.97)ax.push(`<span style="left:${(q[0]*100).toFixed(2)}%">${+q[1].d.slice(5,7)}/${+q[1].d.slice(8,10)}</span>`);}
   const L=X[X.length-1][1],tk=[0,1,2,3].map(k=>[P+PH*k/3,hi-rg*k/3]),ly=y(L.c)/H*100;
   box.innerHTML=`<div class="v3-plot v3-k" tabindex="0" role="img" aria-label="加權指數日 K 線，${v5E(pts[0].d)} 到 ${v5E(L.d)}，最後收盤 ${v3Fmt(L.c)}。按左右鍵逐日看"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${tk.map(t=>`<path class="gl" d="M0 ${t[0].toFixed(1)}H${W}"/>`).join('')}${g}<path class="last" d="M0 ${y(L.c).toFixed(1)}H${W}"/></svg><div class="v3-cross"><i></i><i></i></div><div class="v3-axis">${ax.join('')}</div>${gl?`<div class="v3-axis" style="top:0;bottom:auto">${gl}</div>`:''}</div>

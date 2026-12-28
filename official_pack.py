@@ -203,6 +203,11 @@ def _fin_map(key: str, table: str) -> Dict[str, Dict]:
         checks.note_statement(out, failed)
     if len(failed) == 2 * len(_KINDS):
         raise _Failed("全部分區失敗")        # 快取層沿用整份舊資料並標過期（不刷新取得時間）
+    try:                                      # 12/28：每季存一份（官方只給最新一季），只供畫面顯示；存檔失敗不影響這次的結果
+        import fin_history
+        fin_history.save(key, {c: _statement(key, r) for c, r in out.items()})
+    except Exception as e:
+        logger.warning(f"official_pack 財報存檔 {key}: {type(e).__name__}: {str(e)[:120]}")
     if failed:
         out.partial = True
         old = _cache.get(key)
@@ -211,6 +216,63 @@ def _fin_map(key: str, table: str) -> Dict[str, Dict]:
                 if c not in out and (r.get("_market"), r.get("_kind")) in failed:
                     out[c] = dict(r, _stale_at=r.get("_stale_at") or old["at"])
     return out
+
+
+def _income_top(r: Dict):
+    """(收入, 收入的名稱, 毛利, 營業利益)，千元；依業別取對應科目。"""
+    k = lambda *names: next((_num(r.get(n)) for n in names if _num(r.get(n)) is not None), None)
+    kind = r.get("_kind")
+    label = None
+    # 依業別取「總收益」欄位（Codex 2026-12-02 最終審查：金控若照銀行公式相加會重複計入）：
+    # - 銀行 basi：利息淨收益＋利息以外淨損益（fundamentals 已用彰銀 2801 驗證）
+    # - 金控 fh：「利息以外淨收益」本身就是總收益（欄位名稱易誤導，fundamentals 已實測說明）
+    # - 一般 ci／保險 ins／異業 mim：營業收入；證券 bd：收益
+    if kind == "basi":
+        a, b = k("利息淨收益"), k("利息以外淨損益")
+        rev, label = ((a + b), "淨收益") if a is not None and b is not None else (None, None)
+    elif kind == "fh":
+        # ★ 2026-12-03：官方金控表欄名錯位一格，用 fundamentals.fh_income_fields 以帳務恆等式校正
+        from fundamentals import fh_income_fields
+        _fh = fh_income_fields(r)
+        rev, label = (_fh["revenue"], "淨收益") if _fh else (None, None)
+    elif kind == "bd":
+        rev, label = k("收益"), "收益"
+    elif kind == "mim":
+        rev, label = k("收入", "營業收入"), "收入"
+    else:
+        rev = k("營業收入")
+    gross = k("營業毛利（毛損）淨額", "營業毛利（毛損）")
+    op = k("營業利益（損失）", "營業利益")
+    if kind == "ins":                 # ★ 2026-12-03：IFRS 17 後保險業營收／營業利益欄位不具傳統意義，比率不算
+        rev, gross, op = None, None, None
+    return rev, label, gross, op
+
+
+def _statement(key: str, r: Dict) -> Dict:
+    """官方一列 → 逐季存檔用的欄位（千元；每股盈餘、每股淨值為元）。取不到的科目為 None。"""
+    k = lambda *names: next((_num(r.get(n)) for n in names if _num(r.get(n)) is not None), None)
+    q = str(r.get("季別") or r.get("Season") or "").strip()
+    end = _qend(r.get("年度") or r.get("Year"), q)
+    out = {"period": f"{end[:4]}Q{q}" if end else None, "kind": r.get("_kind")}
+    if key == "balance":
+        return {**out, "assets": k("資產總計", "資產總額"), "liabilities": k("負債總計", "負債總額"), "equity": k("權益總計", "權益總額"),
+                "equity_parent": k("歸屬於母公司業主之權益合計", "歸屬於母公司業主之權益"), "current_assets": k("流動資產"),
+                "current_liabilities": k("流動負債"), "bvps": k("每股參考淨值")}
+    rev, _label, gross, op = _income_top(r)
+    pretax = k("稅前淨利（淨損）", "繼續營業單位稅前淨利（淨損）", "繼續營業單位稅前純益（純損）")
+    if r.get("_kind") == "fh":                # 官方金控表欄名錯位一格，稅前以帳務恆等式校正過的為準
+        from fundamentals import fh_income_fields
+        pretax = (fh_income_fields(r) or {}).get("pretax")
+    import industry_view
+    fin = industry_view.parts(r.get("_kind"), r) or {}
+    net, parent = k("本期淨利（淨損）", "本期稅後淨利（淨損）"), k("淨利（淨損）歸屬於母公司業主", "淨利（損）歸屬於母公司業主")
+    if parent is None and k("淨利（淨損）歸屬於非控制權益", "淨利（損）歸屬於非控制權益") is None:
+        parent = net                          # 沒有非控制權益的公司（多數保險公司），官方兩欄都留空：淨利全部屬於母公司
+    return {**out, "interest": fin.get("interest"), "other_income": fin.get("other"), "provision": fin.get("provision"),
+            "ins_reserve": fin.get("ins_reserve"), "oci": industry_view.oci(r), "revenue": rev, "gross": gross, "op": op, "cost": k("營業成本") if r.get("_kind") == "ci" else None,
+            "opex": k("營業費用") if r.get("_kind") == "ci" else fin.get("opex"), "nonop": k("營業外收入及支出"),
+            "pretax": pretax, "tax": k("所得稅費用（利益）"), "net": net,
+            "net_parent": parent, "eps": k("基本每股盈餘（元）")}
 
 
 def _income_map() -> Dict[str, Dict]:
@@ -237,30 +299,10 @@ def income(code: str) -> Optional[Dict]:
         return None
     k = lambda *names: next((_num(r.get(n)) for n in names if _num(r.get(n)) is not None), None)
     kind = r.get("_kind")
-    label = None
-    # 依業別取「總收益」欄位（Codex 2026-12-02 最終審查：金控若照銀行公式相加會重複計入）：
-    # - 銀行 basi：利息淨收益＋利息以外淨損益（fundamentals 已用彰銀 2801 驗證）
-    # - 金控 fh：「利息以外淨收益」本身就是總收益（欄位名稱易誤導，fundamentals 已實測說明）
-    # - 一般 ci／保險 ins／異業 mim：營業收入；證券 bd：收益
-    if kind == "basi":
-        a, b = k("利息淨收益"), k("利息以外淨損益")
-        rev, label = ((a + b), "淨收益") if a is not None and b is not None else (None, None)
-    elif kind == "fh":
-        # ★ 2026-12-03：官方金控表欄名錯位一格，用 fundamentals.fh_income_fields 以帳務恆等式校正
-        from fundamentals import fh_income_fields
-        _fh = fh_income_fields(r)
-        rev, label = (_fh["revenue"], "淨收益") if _fh else (None, None)
-    elif kind == "bd":
-        rev, label = k("收益"), "收益"
-    elif kind == "mim":
-        rev, label = k("收入", "營業收入"), "收入"
-    else:
-        rev = k("營業收入")
-    gross = k("營業毛利（毛損）淨額", "營業毛利（毛損）")
-    op = k("營業利益（損失）", "營業利益")
-    if kind == "ins":                 # ★ 2026-12-03：IFRS 17 後保險業營收／營業利益欄位不具傳統意義，比率不算
-        rev, gross, op = None, None, None
+    rev, label, gross, op = _income_top(r)
     net = k("本期淨利（淨損）", "本期稅後淨利（淨損）")
+    # 12/28：每股盈餘只屬於母公司業主，和「本期淨利」（含非控制權益）不是同一個口徑；兩個都帶出去，畫面分開寫
+    parent = k("淨利（淨損）歸屬於母公司業主", "淨利（損）歸屬於母公司業主")
     eps = k("基本每股盈餘（元）")
     q = str(r.get("季別") or r.get("Season") or "").strip()
     y = str(r.get("年度") or r.get("Year") or "").strip()
@@ -269,7 +311,7 @@ def income(code: str) -> Optional[Dict]:
         return None
     to_yuan = lambda v: v * 1000 if v is not None else None
     pos = rev is not None and rev > 0
-    ytd = {"date": end, "revenue": to_yuan(rev), "gross": to_yuan(gross), "op": to_yuan(op), "net": to_yuan(net), "eps": eps,
+    ytd = {"date": end, "revenue": to_yuan(rev), "gross": to_yuan(gross), "op": to_yuan(op), "net": to_yuan(net), "net_parent": to_yuan(parent), "eps": eps,
            "gm": round(gross / rev * 100, 1) if pos and gross is not None else None,
            "om": round(op / rev * 100, 1) if pos and op is not None else None,
            "nm": round(net / rev * 100, 1) if pos and net is not None else None}
@@ -455,7 +497,7 @@ def _dividend_map() -> Dict[str, List[Dict]]:
                 continue
             yr = str(r.get("股利年度") or "").strip()
             per = str(r.get("股利所屬年(季)度") or "").strip()
-            out.setdefault(c, []).append({"period": (f"{yr}年{per}" if per else f"{yr}年") if yr else "", "date": None,
+            out.setdefault(c, []).append({"period": (f"{yr}年" if per in ("", "年度") else f"{yr}年{per}") if yr else "", "date": None,
                                           "cash": round(cash, 4) if cash is not None else None,
                                           "stock": round(stock, 4) if stock is not None else None,
                                           "ex_cash": None, "ex_stock": None, "pay": None})

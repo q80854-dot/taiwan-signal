@@ -96,7 +96,7 @@ function k8Html(pv){
   if(bo)bo.forEach(x=>{if(x){lo=Math.min(lo,x[2]);hi=Math.max(hi,x[0]);}});
   const pvn=today&&_k8.pvD===d.date?k8Num(pv):null;if(pvn&&Math.abs(pvn/C[C.length-1]-1)<0.11){lo=Math.min(lo,pvn);hi=Math.max(hi,pvn);}
   const pad=(hi-lo)*0.06||hi*0.001,y0=lo-pad,y1=hi+pad,MH=230,y=v=>(6+(1-(v-y0)/(y1-y0))*(MH-12)).toFixed(1);
-  const up=b=>b.c>=b.o,col=b=>up(b)?'var(--o-cu)':'var(--o-cd)';
+  const pvC=new Map(B.map((b,i)=>[b,i?B[i-1].c:pvn])),up=b=>kUp(b.o,b.c,pvC.get(b)),col=b=>up(b)?'var(--o-cu)':'var(--o-cd)';
   const cand=B.map(b=>{const x=xc(b.s),yo=+y(b.o),yc=+y(b.c),top=Math.min(yo,yc),h=Math.max(1,Math.abs(yo-yc));
     return `<path d="M${x.toFixed(1)} ${y(b.h)}V${y(b.l)}" stroke="${col(b)}" vector-effect="non-scaling-stroke"/><rect x="${(x-cw/2).toFixed(1)}" y="${top.toFixed(1)}" width="${cw.toFixed(1)}" height="${h.toFixed(1)}" fill="${col(b)}"/>`;}).join('');
   const line=(vals,stroke,dash)=>{let p='',pen=false;vals.forEach((v,i)=>{if(v==null){pen=false;return;}p+=(pen?'L':'M')+xc(B[i].s).toFixed(1)+' '+y(v)+' ';pen=true;});return p?`<path d="${p}" fill="none" stroke="${stroke}" stroke-width="1.3"${dash?' stroke-dasharray="4 3"':''} vector-effect="non-scaling-stroke"/>`:'';};

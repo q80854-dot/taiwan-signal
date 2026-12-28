@@ -113,18 +113,20 @@ def _news(codes, today, m, miss):
 
 
 def _revenue(codes, today, m, miss):
-    if int(today[8:]) > 10:
-        return
     import fundamentals as fu
+    import ui_data
+    exp = fu.expected_revenue_period(datetime.strptime(today, "%Y-%m-%d"))
+    due = ui_data.revenue_deadline(f"{int(exp[:-2]) + 1911}-{exp[-2:]}")       # 法定期限遇休市順延，和時間軸同一個算法
+    if today > due:
+        return
     data = (fu._cache.get("monthly_revenue") or {}).get("data")
     if not data:
         miss.append("月營收期限")
         return
-    exp = fu.expected_revenue_period(datetime.strptime(today, "%Y-%m-%d"))
     for c in codes & set(data):
         p = str((data[c] or {}).get("period") or "")
         if p.isdigit() and int(p) < int(exp):
-            _add(m, c, "revenue_due", today[:8] + "10", f"{int(exp[-2:])} 月營收最晚 {int(today[5:7])}/10 前公布", is_deadline=True)
+            _add(m, c, "revenue_due", due, f"{int(exp[-2:])} 月營收最晚 {int(due[5:7])}/{int(due[8:])} 前公布", is_deadline=True)
 
 
 def _gap(e, today: str) -> int:

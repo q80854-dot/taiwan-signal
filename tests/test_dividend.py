@@ -39,7 +39,7 @@ def test_insights_dividend_stable_and_latest():
         "consecutive_cash": 7, "avg_cash_recent": 13.5, "avg_years": 5, "years_window": 8}}}
     texts = [i["text"] for i in fm.insights(pack)]
     assert any("最近配發年度 2025" in t and "16.0 元" in t for t in texts)
-    assert any("連續 7 年配發現金股利" in t and "存股" in t for t in texts)
+    assert any("連續 7 年配發現金股利" in t and "存股" not in t for t in texts)
 
 
 def test_insights_dividend_none_when_no_cash():

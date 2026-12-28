@@ -25,7 +25,7 @@ function wlRel(cl,ix){
 function wlInst(a){const V=(a||[]).map(v5Num),mx=Math.max(0,...V.filter(v=>v!=null).map(Math.abs));if(!mx)return '';let u='',d='';
   V.forEach((v,j)=>{if(!v)return;const h=Math.max(.7,Math.abs(v)/mx*11).toFixed(1),p=`M${j*4} 13h3v${v>0?'-':''}${h}h-3z`;v>0?u+=p:d+=p;});
   return `<svg class="wt-in" width="80" height="26" aria-hidden="true"><path class="u" d="${u}"/><path class="d" d="${d}"/></svg>`;}
-const wlVol=x=>x==null?'':`<i class="wt-v"><u style="width:${Math.min(100,x*50).toFixed(0)}%"></u></i>`;
+const wlVol=x=>x==null?'':`<i class="wt-v${x>2?' ov':''}"${x>2?' title="超過 2 倍，長度到頂"':''}><u style="width:${Math.min(100,x*50).toFixed(0)}%"></u></i>`;
 const MW_BELL='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="M12 10v3l2 2"/><path d="M5 4 3 6"/><path d="m19 4 2 2"/></svg>';
 /* 表頭那條日期軸；指到走勢的哪一天，「至今」那一欄就改從那天起算（滑鼠） */
 function wlAt(e){const S=wlSer(),t=document.querySelector('.wt-t');if(!S||!t)return;const n=S.taiex.length;let i=0;
@@ -53,13 +53,13 @@ function mwDraw(keep){
     trend:[['spark','近 20 日',r=>wlxSpark(r),'sp'],['ma20_gap','距 20 日線',r=>big(v5SP(r.ma20_gap,1),v5C(r.ma20_gap))],
            ['pos52','52 週位置',r=>r.pos52!=null?`<span class="wlx-pos" title="52 週 ${_fmtN(r.lo52,2)}～${_fmtN(r.hi52,2)}"><i style="left:${Math.max(0,Math.min(100,r.pos52))}%"></i></span> ${_fmtN(r.pos52,0)}%`:'—'],
            ['vol_ratio','量比',r=>r.vol_ratio!=null?_fmtN(r.vol_ratio,1)+' 倍':'—'],['rsi14','RSI',r=>r.rsi14!=null?_fmtN(r.rsi14,1):'—']],
-    basic:[['pe','本益比',r=>r.pe!=null?_fmtN(r.pe,2):'—'],['yield_pct','殖利率',r=>r.yield_pct!=null?_fmtN(r.yield_pct,2)+'%':'—'],['pb','淨值比',r=>r.pb!=null?_fmtN(r.pb,2):'—']],
+    basic:[['pe','本益比',r=>r.pe!=null?_fmtN(r.pe,2):'—'],['yield_pct','殖利率',r=>v5Yld(r.yield_pct)],['pb','淨值比',r=>r.pb!=null?_fmtN(r.pb,2):'—']],
     chips:[['inst_foreign','外資（張）',r=>big(sg(r.inst_foreign),v5C(r.inst_foreign))],['inst_trust','投信（張）',r=>big(sg(r.inst_trust),v5C(r.inst_trust))],['inst_total','合計（張）',r=>big(sg(r.inst_total),v5C(r.inst_total))]]};
   // ★ 2026-11-11 P3-B 行情更新底色提示（§4）：僅當報價「確有新值」才 flash；reduce-motion 時 keyframes 被全域關閉開關停用。
   const _pp=window._mwPrevPx||{},fl=r=>{const p=_pp[r.code];return (p!=null&&r.price!=null&&r.price!==p)?(r.price>p?' ts-flash-up':' ts-flash-down'):'';};
   const live=d.items.some(r=>r.live),day=rows.reduce((a,r)=>ovIso(r.quote_date)>a?ovIso(r.quote_date):a,''),same=!!(S0&&!live&&v5Num(S0.taiex_pct)!=null&&ovIso(S0.date)===day);
   /* 手機列的次要資訊，依樣式變動 */
-  const cardSub=r=>V==='basic'?`本益比 ${r.pe!=null?_fmtN(r.pe,2):'—'}　殖利率 ${r.yield_pct!=null?_fmtN(r.yield_pct,2)+'%':'—'}`
+  const cardSub=r=>V==='basic'?`本益比 ${r.pe!=null?_fmtN(r.pe,2):'—'}　殖利率 ${v5Yld(r.yield_pct)}`
       :V==='chips'?`${!r.inst_date?'外資':r.inst_date===x7Today()?'外資今日':'外資 '+x6Md(r.inst_date)} ${r.inst_foreign!=null?_sg(r.inst_foreign)+' 張':'—'}`   /* 稽核 B3：當天 T86 未公布時是前一交易日，不可標今日 */
       :V==='trend'?`距 20 日線 ${r.ma20_gap!=null?_sg(r.ma20_gap,1)+'%':'—'}　量比 ${r.vol_ratio!=null?_fmtN(r.vol_ratio,1)+' 倍':'—'}`:'';
   const alt=r=>k==='pct60'?[v5SP(r.pct60,2),v5C(r.pct60)]:k==='vol_x'?[r.vol_x!=null?v5F(r.vol_x,2)+' 倍':'—','']:k==='inst3'?[r.ix?sg(r.inst3,1)+' 億':sg(r.inst3,0)+' 張',v5C(r.inst3)]:[v5SP(r.change_pct,2),v5C(r.change_pct)];   /* 手機第二行：跟著排序欄 */

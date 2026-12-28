@@ -65,7 +65,7 @@ function stDraw(T,W){
   const GL=M?0:W<900?160:164,GR=M?50:70,PW=W-GL-GR,wide=n>200?5:n>100?4:n>40?2:1,step=PW/(n+(M?1:wide)),X=i=>GL+step*(i-off+.5),mx=i=>GL+step*(i-off);
   const bw=Math.max(M?1.2:1.5,Math.min(9,Math.round(step*.64*2)/2)),idx=Array.from({length:n},(_,j)=>off+j),hasP=idx.some(i=>x.c[i]!=null);
   /* 列：[代號, 高] */
-  const L=(M?[['o',W<330?72:50],['p',hasP?184:72],['x',24],['e',46],['v',48],['f',52],['t',50],['m',44],['r',58],['q',54]]:[['p',hasP?Math.round(Math.max(216,Math.min(300,innerHeight-690))):96],['e',34],['v',46],['f',50],['t',46],['m',38],['r',48],['q',46]]).filter(a=>!(fund&&a[0]==='q')&&(hasP||a[0]!=='o'));   /* 沒有價格就不列開高低收 */
+  const L=(M?[['o',W<330?72:50],['p',hasP?184:72],['x',24],['e',46],['v',48],['f',52],['t',50],['m',44],['r',68],['q',66]]:[['p',hasP?Math.round(Math.max(216,Math.min(300,innerHeight-690))):96],['e',34],['v',46],['f',50],['t',46],['m',38],['r',58],['q',58]]).filter(a=>!(fund&&a[0]==='q')&&(hasP||a[0]!=='o'));   /* 沒有價格就不列開高低收 */
   const Y={};let H=0;L.forEach(([a,h])=>{Y[a]=[H,h];H+=h;});
   const XY=M?Y.x[0]:H,P0=Y.p[0],PH=Y.p[1],RE=Y.r[0],TP=M?23:7,ax=GL+PW+(M?6:10);
   const S=[],txt=(px,py,s,c='',a='')=>`<text x="${stF(px)}" y="${stF(py)}"${c?` class="${c}"`:''}${a}>${s}</text>`;
@@ -83,7 +83,7 @@ function stDraw(T,W){
     S.push(`<path class="st-ar" d="${ar}"/><path class="st-m60" d="${ln(x.m60,PY)}"/><path class="st-m20" d="${ln(x.m20,PY)}"/>`);
     let u='',d='',z='';idx.forEach(i=>{const c=x.c[i],o=x.o[i],h=x.h[i],l=x.l[i];if(c==null)return;const px=X(i);
       if(o==null||h==null||l==null){z+=`M${stF(px-bw/2)} ${stF(PY(c)-.5)}h${bw}v1h-${bw}z`;return;}
-      const q=`M${stF(px-.4)} ${stF(PY(h))}h.8V${stF(PY(l))}h-.8zM${stF(px-bw/2)} ${stF(PY(Math.max(o,c)))}h${bw}v${stF(Math.max(1,Math.abs(PY(o)-PY(c))))}h-${bw}z`;if(c>=o)u+=q;else d+=q;});
+      const q=`M${stF(px-.4)} ${stF(PY(h))}h.8V${stF(PY(l))}h-.8zM${stF(px-bw/2)} ${stF(PY(Math.max(o,c)))}h${bw}v${stF(Math.max(1,Math.abs(PY(o)-PY(c))))}h-${bw}z`;let j=i-1;while(j>=0&&x.c[j]==null)j--;if(kUp(o,c,j<0?null:x.c[j]))u+=q;else d+=q;});
     S.push(`<path class="st-up" d="${u}"/><path class="st-dn" d="${d}"/>${z?`<path class="st-nt" d="${z}"/>`:''}`);
     S.push(tk.map(t=>txt(ax,PY(t)+4,tkf(t),'',` data-t="${stF(PY(t))}"`)).join(''));
     const ih=idx.find(i=>(x.h[i]??x.c[i])===hi0),il=idx.find(i=>(x.l[i]??x.c[i])===lo0),an=i=>(i-off)<n*.1?'start':(x.T-i)<n*.1?'end':'middle';
@@ -109,12 +109,13 @@ function stDraw(T,W){
     if(K.length>1){const a=Math.min(...V),b=Math.max(...V),t=M?24:9,fy=v=>y+t+(b===a?.5:(b-v)/(b-a))*(h-t-9);S.push(`<path class="st-li" d="${ln(x.m,fy)}"/>`);if(K[0]>off&&X(K[0])-GL>90)S.push(txt(GL+(M?0:4),y+(M?h-8:h/2+4),`${stDt(x.dates[K[0]])} 起有資料`,'st-no'));}
     else{if(K.length)S.push(`<circle class="st-pt1" cx="${stF(X(K[0]))}" cy="${y+h/2+(M?8:0)}" r="3"/>`);S.push(txt(GL+(M?0:4),y+(M?h-8:h/2+4),K.length&&!x.margin_last?`只有 ${stDt(x.dates[K[0]])} 一天的官方資料`:why('m'),'st-no'));}}
   /* ── 月營收、每股盈餘 ── 畫在所屬的月份與季度；讀到還沒公布的日子就換成虛線框，不露數字 */
-  const PQ=[],seg=(a,P,val,hv)=>{const [y,h]=Y[a],mxv=Math.max(0,...P.map(p=>hv(p)??0)),bt=y+h-6;P.forEach(p=>{let i0=idx.find(i=>x.dates[i]>=p.s),i1=-1;if(i0==null||x.dates[i0].slice(0,10)>p.e)return;for(let i=x.T;i>=i0;i--)if(x.dates[i]<=p.e){i1=i;break;}if(i1<0)return;
-      const x0=mx(i0)+1,w=mx(i1+1)-mx(i0)-2;if(w<4)return;const v=hv(p),bh=v>0&&mxv?Math.max(18,v/mxv*(h-(M?TP+7:12))):18,ls=val(p),lab=ls.find(s=>stTw(s)+6<=w)||'',tip=`${p.lab}${a==='r'?'營收':''}：${p.pub?(p.pk==='announced'?'公布日 ':'法定公布期限 ')+stDt(p.pub,1)+(p.pk==='announced'?'':'，公司可能提早公布'):'公布日期不確定'}`;
-      PQ.push(p);S.push(`<g class="st-pq" data-q="${PQ.length-1}"><title>${v5E(tip)}</title><rect class="un no" x="${stF(x0+.5)}" y="${bt-18.5}" width="${stF(w-1)}" height="18" rx="2"/>${w>42?txt(x0+w/2,bt-5,'未公布','no',' text-anchor="middle"'):''}<rect class="bk" x="${stF(x0)}" y="${stF(bt-bh)}" width="${stF(w)}" height="${stF(bh)}" rx="2"/>${lab?txt(x0+w/2,bt-5,lab,'bt',' text-anchor="middle"'):''}</g>`);});};
+  const PQ=[],seg=(a,P,val,hv)=>{const [y,h]=Y[a],V=P.map(hv).filter(v=>v!=null),mxv=Math.max(0,...V),mnv=Math.min(0,...V),bt=y+h-6,tp=y+(M?TP+5:6)+13,sc=(bt-tp)/((mxv-mnv)||1),fz=bt+mnv*sc;   /* 柱長和數字成正比、從 0 起算，虧損往下畫；沒有數字就不畫柱 */
+      if(mnv<0)S.push(`<path class="gr" d="M${GL} ${stF(fz)}h${stF(PW)}"/>`);P.forEach(p=>{let i0=idx.find(i=>x.dates[i]>=p.s),i1=-1;if(i0==null||x.dates[i0].slice(0,10)>p.e)return;for(let i=x.T;i>=i0;i--)if(x.dates[i]<=p.e){i1=i;break;}if(i1<0)return;
+      const x0=mx(i0)+1,w=mx(i1+1)-mx(i0)-2;if(w<4)return;const v=hv(p),bh=Math.abs(v||0)*sc,by=v<0?fz:fz-bh,ls=val(p),lab=ls.find(s=>stTw(s)+6<=w)||'',tip=`${p.lab}${a==='r'?'營收':''}：${p.pub?(p.pk==='announced'?'公布日 ':'法定公布期限 ')+stDt(p.pub,1)+(p.pk==='announced'?'':'，公司可能提早公布'):'公布日期不確定'}`;
+      PQ.push(p);S.push(`<g class="st-pq" data-q="${PQ.length-1}"><title>${v5E(tip)}</title><rect class="un no" x="${stF(x0+.5)}" y="${bt-18.5}" width="${stF(w-1)}" height="18" rx="2"/>${w>42?txt(x0+w/2,bt-5,'未公布','no',' text-anchor="middle"'):''}${v==null?'':`<rect class="bk" x="${stF(x0)}" y="${stF(by)}" width="${stF(w)}" height="${stF(bh)}"/>`}${lab?txt(x0+w/2,(v==null?bt:Math.min(by,fz))-4,lab,'bt',' text-anchor="middle"'):''}</g>`);});};
   if(fund)S.push(txt(GL+(M?0:4),Y.r[0]+(M?40:Y.r[1]/2+4),'ETF、ETN 沒有月營收與每股盈餘','st-no'));
   else{const none=(a,s)=>S.push(txt(GL+(M?0:4),Y[a][0]+(M?40:Y[a][1]/2+4),s,'st-no')),wt=q=>(x.partial||[]).includes(q)?'官方資料讀取中，稍後會自動補上':'目前沒有官方資料';
-    x.RV.length?seg('r',x.RV,p=>p.v!=null?[v5F(p.v,p.v>=100?0:1)+' 億',v5F(p.v,p.v>=100?0:1)]:p.y!=null?['年增 '+v5SP(p.y,1),v5SP(p.y,1),v5SP(p.y,0)]:['—'],p=>p.v):none('r',wt('revenue'));
+    x.RV.length?seg('r',x.RV,p=>p.v!=null?[v5Yi(p.v*1e8),v5F(p.v,p.v>=100?0:p.v>=1?1:2)]:p.y!=null?['年增 '+v5SP(p.y,1),v5SP(p.y,1),v5SP(p.y,0)]:['—'],p=>p.v):none('r',wt('revenue'));
     x.EP.length?seg('q',x.EP,p=>p.v!=null?[`${p.lab}　${v5F(p.v)} 元`,v5F(p.v)+' 元',v5F(p.v)]:p.y!=null?[`${stYtd(p)} ${v5F(p.y)} 元`,`累計 ${v5F(p.y)}`]:['—'],p=>p.v):none('q',wt('eps'));}
   /* 日期刻度 */
   {const ly=XY+(M?16:20),C=ms.length>1?ms.map(i=>[mx(i)+4,+x.dates[i].slice(5,7)===1?x.dates[i].slice(0,4):`${+x.dates[i].slice(5,7)} 月`,+x.dates[i].slice(5,7)===1]):Array.from({length:4},(_,j)=>{const i=off+Math.round((j+.3)*n/4.2);return [X(Math.min(i,x.T))-12,stDt(x.dates[Math.min(i,x.T)])];});let e=-99;
@@ -138,7 +139,7 @@ function stDraw(T,W){
     see(HX,a=>i<x.T&&Math.abs(a-px)<52);dt.textContent=R.day;const hw=(stTw(R.day)+22)/2,dx=Math.min(GL+PW+(M?GR:10)-hw,Math.max(hw,px));dt.style.transform=`translateX(${stF(dx)}px) translateX(-50%)`;see(MT,a=>Math.abs(a-dx)<hw+22);
     if(K.o){['o','h','l','c','m20','m60'].forEach(a=>K[a].textContent=a[0]==='m'?stP(x[a][i]==null?null:+x[a][i].toFixed(x[a][i]>=1000?0:2)):stP(x[a][i]));K.rs.innerHTML=R.rs==null?'—':`<span class="${v5C(R.rs)}">${v5S(R.rs,2)}</span>`;}
     K.e.textContent=R.ev||'—';K.v.textContent=v5F(x.v[i],0);K.f.innerHTML=sg(x.f[i]);K.t.innerHTML=sg(x.t[i]);K.m.textContent=v5F(x.m[i],0);
-    if(K.r){const r=R.r;K.r.innerHTML=!r?'—':(r.v!=null?`${v5F(r.v,r.v>=100?0:1)} 億`:'')+(r.y!=null?`<small>年增 ${v5SP(r.y,1)}</small>`:'')||'—';ur.textContent=r?r.lab:'';}
+    if(K.r){const r=R.r;K.r.innerHTML=!r?'—':(r.v!=null?v5Yi(r.v*1e8):'')+(r.y!=null?`<small>年增 ${v5SP(r.y,1)}</small>`:'')||'—';ur.textContent=r?r.lab:'';}
     if(K.q){const e=R.q;K.q.textContent=!e?'—':e.v!=null?v5F(e.v)+' 元':e.y!=null?v5F(e.y)+' 元':'—';uq.textContent=e?(e.v!=null?e.lab:stYtd(e)):'';}
     GQ.forEach(g=>{const p=PQ[+g.dataset.q],s=stPub(p,i,x),on=p===R.r||p===R.q;g.classList.toggle('nv',s===0);g.classList.toggle('on',on);});
     say.innerHTML=R.say;ch.setAttribute('aria-valuenow',i-off);ch.setAttribute('aria-valuetext',say.textContent);};

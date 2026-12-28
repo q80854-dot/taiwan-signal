@@ -892,8 +892,8 @@ def sec_revenue(code: str) -> Dict:
         ly = by.get((y - 1, m))
         pm = by.get((y, m - 1) if m > 1 else (y - 1, 12))
         months.append({"ym": f"{y}-{m:02d}", "revenue": cur,
-                       "yoy": round((cur / ly - 1) * 100, 1) if ly else None,
-                       "mom": round((cur / pm - 1) * 100, 1) if pm else None})
+                       "yoy": round((cur / ly - 1) * 100, 1) if ly and ly > 0 else None,      # 12/28：基期零或負數時百分比沒有意義（正負號還會相反）
+                       "mom": round((cur / pm - 1) * 100, 1) if pm and pm > 0 else None})
     out = _sec(res, months)
     if months:
         ly_, lm = months[-1]["ym"].split("-")
@@ -1078,12 +1078,17 @@ def sec_cashflow(code: str) -> Dict:
             return c[k] - prev[k]
         ocf, capex = one("ocf"), one("capex")
         rows.append({"date": c["date"], "ocf": ocf, "icf": one("icf"), "fin": one("fin"), "capex": capex,
-                     "fcf": (ocf - abs(capex)) if capex is not None and ocf is not None else None,
+                     "fcf": (ocf - _capex_q(c, prev)) if capex is not None and ocf is not None else None,
                      "ocf_ytd": c["ocf"]})
     out = _sec(res, rows)
     if rows:
         out.update({"date": rows[-1]["date"], "latest": rows[-1], "quarters": rows[-5:]})
     return out
+
+
+def _capex_q(c: Dict, prev: Optional[Dict]) -> float:
+    """單季資本支出（流出為正）＝累計流出相減。累計數往下修時單季可以是負的（等於收回），不可取絕對值變成又花一次。"""
+    return abs(c["capex"]) - (abs(prev["capex"]) if prev else 0.0)
 
 
 def _dividend_summary(rows: List[Dict]) -> Dict:
@@ -1122,7 +1127,9 @@ def _dividend_summary(rows: List[Dict]) -> Dict:
         else:
             break
     paid = [y for y in years if (by_year[y]["cash"] or 0) > 0]
-    recent = paid[-5:]
+    # 12/28：今年還沒配完（季配只公布了一兩季）不放進平均，不然會把平均拉低
+    from freshness import now_tpe
+    recent = [y for y in paid if int(y) < now_tpe().year][-5:] or paid[-1:]
     avg_cash = round(sum(by_year[y]["cash"] for y in recent) / len(recent), 2) if recent else None
     return {
         "latest_year": latest,
@@ -1340,6 +1347,8 @@ def sec_indicators(code: str) -> Dict:
         if peq is None and eq is not None and b_.get("NoncontrollingInterests") is not None:
             peq = eq - b_["NoncontrollingInterests"]       # 母公司權益＝權益總額 − 非控制權益
         pni = i_.get("EquityAttributableToOwnersOfParent")
+        if (peq if pni is not None and peq else eq) is not None and (peq if pni is not None and peq else eq) <= 0:
+            v["_neg_eq"] = 1
         if pni is not None and peq:
             v["roe"] = pni / peq * 100
         elif net is not None and eq:
@@ -1401,6 +1410,8 @@ def sec_indicators(code: str) -> Dict:
             rows.append({"period": _qlabel(d), "date": d, "value": round(val, 4 if unit in ("次", "倍") else 2),
                          "yoy": _yoy_pct(cur, prev),
                          "yoy_pp": round(cur - prev, 2) if prev is not None and unit == "%" else None})
+            if key == "roe" and vals[d].get("_neg_eq"):      # 12/28：淨值為負時虧損會算出正的報酬率。數值保留（評分讀它，改了要核准），畫面不顯示
+                rows[-1]["neg_equity"] = True
         if rows:
             metrics.append({"key": key, "label": label, "unit": unit, "rows": rows[-12:]})
     ok = bool(metrics)
@@ -1476,7 +1487,8 @@ def insights(p: Dict) -> List[Dict]:
         bits = [f"{lt['date'][:7]} 季毛利率 {lt['gm']}%" if lt.get("gm") is not None else "",
                 f"營益率 {lt['om']}%" if lt.get("om") is not None else "",
                 f"EPS {lt['eps']}" if lt.get("eps") is not None else ""]
-        add("info", "、".join(b for b in bits if b) + (f"；近四季 EPS 合計 {i['eps_ttm']}" if i.get("eps_ttm") is not None else "") + "。")
+        if any(bits) or i.get("eps_ttm") is not None:
+            add("info", "、".join(b for b in bits if b) + (f"；近四季 EPS 合計 {i['eps_ttm']}" if i.get("eps_ttm") is not None else "") + "。")
         qs = i.get("quarters") or []
         if len(qs) >= 2 and qs[-1].get("gm") is not None and qs[-2].get("gm") is not None:
             d = qs[-1]["gm"] - qs[-2]["gm"]
@@ -1513,7 +1525,7 @@ def insights(p: Dict) -> List[Dict]:
         avg_txt = (f"，近 {s.get('avg_years')} 年平均每年約 {s.get('avg_cash_recent')} 元"
                    if s.get("avg_cash_recent") is not None else "")
         if cc >= 5:
-            add("good", f"連續 {cc} 年配發現金股利，股利政策穩定{avg_txt}，適合存股／長線參考。")
+            add("good", f"連續 {cc} 年配發現金股利，{avg_txt.lstrip("，")}。")
         elif cc >= 1:
             add("info", f"連續 {cc} 年配發現金股利{avg_txt}。")
         elif (ls or 0) > 0:
@@ -1546,10 +1558,11 @@ def _official_revenue_overlay(code: str, out: Dict) -> None:
     if not (p.isdigit() and len(p) in (4, 5)) or f"{int(p[:-2]) + 1911}-{int(p[-2:]):02d}" != lt.get("ym"):
         return
     rd = lambda v: round(v, 1) if v is not None else None
+    bad = lambda k: r.get(k) is not None and r[k] <= 0          # 12/28：去年同期是零或負數，百分比沒有意義
     if r.get("yoy_pct") is not None:
-        lt["yoy"] = rd(r["yoy_pct"])
+        lt["yoy"] = None if bad("revenue_ly") else rd(r["yoy_pct"])
     if r.get("cum_yoy_pct") is not None:
-        sec["ytd_yoy"] = rd(r["cum_yoy_pct"])
+        sec["ytd_yoy"] = None if bad("cum_revenue_ly") else rd(r["cum_yoy_pct"])
     sec["latest_official"] = True
 
 

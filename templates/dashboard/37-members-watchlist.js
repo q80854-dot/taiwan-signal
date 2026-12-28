@@ -180,10 +180,7 @@ function loginWall(){
   #login-wall .lp-dark :is(.lp-sub,.ld){color:var(--dm)}
   #login-wall .lp-soft{background:var(--paper)}
   /* 標誌的「」角框：全頁唯一的外框語言，只框住最重要的東西 */
-  #login-wall .lp-q{position:relative;padding:26px 28px}
-  #login-wall .lp-q::before,#login-wall .lp-q::after{content:"";position:absolute;width:34px;height:42px;border:0 solid currentColor;pointer-events:none}
-  #login-wall .lp-q::before{left:0;top:0;border-width:3px 0 0 3px}
-  #login-wall .lp-q::after{right:0;bottom:0;border-width:0 3px 3px 0}
+  #login-wall .lp-q{position:relative;padding:20px 0 0}
   /* 頁首 */
   #login-wall .lp-top{position:sticky;top:0;z-index:3;height:calc(64px + env(safe-area-inset-top,0px));margin-bottom:calc(-64px - env(safe-area-inset-top,0px));padding-top:env(safe-area-inset-top,0px);color:var(--dt);background:rgba(2,5,7,.86);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
   #login-wall .lp-top-in{height:64px;display:flex;align-items:center;gap:32px}
@@ -253,7 +250,7 @@ function loginWall(){
   /* 圖表 */
   #login-wall .lp-see-g{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:0 36px;margin-top:44px}
   #login-wall .lp-see-hd{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin-bottom:16px}
-  #login-wall .lp-see-hd b{font:600 18px/1.4 var(--sans);margin-right:auto}
+  #login-wall .lp-see-hd b{font:600 18px/1.4 var(--sans)}#login-wall .lp-see-hd small{margin-right:auto;font:400 14px/1.6 var(--sans);color:var(--faint)}
   #login-wall .lp-see-t{display:inline-flex;gap:20px}
   #login-wall .lp-see-t button,#login-wall .lp-ud button{min-height:36px;padding:0;border:0;background:none;font:400 14px/1 var(--sans);color:var(--faint);cursor:pointer;display:inline-flex;align-items:center;gap:8px}
   #login-wall .lp-see-t button::before{content:"";width:16px;height:2px;background:var(--line)}
@@ -280,14 +277,16 @@ function loginWall(){
   #login-wall[data-ud=intl]{--up:#0b7a4b;--down:#c8261c}
   #login-wall[data-ud=acc]{--up:#b45309;--down:#1d4ed8}
   /* 登入後可用：一列一組，左邊是問題、右邊是答案 */
-  #login-wall .lp-feat{margin:48px 0 0;border-top:1px solid var(--ink)}
-  #login-wall .lp-feat>div{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:12px 48px;padding:34px 0;border-bottom:1px solid var(--line)}
-  #login-wall .lp-feat h3{font:600 26px/1.4 var(--sans)}
-  #login-wall .lp-feat ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 40px}
-  @media (min-width:768px){#login-wall .lp-feat ul:has(>li:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}}
-  #login-wall .lp-feat li{font:400 15px/1.7 var(--sans);color:var(--muted)}
-  #login-wall .lp-feat li b{display:block;font-weight:600;font-size:16px;color:var(--ink)}
-  /* 掃描：時間軸＋最近一批的實際檔數 */
+  #login-wall .lp-s0{padding-top:0}
+  #login-wall .lp-tb{width:100%;border-collapse:collapse;margin:40px 0 0}
+  #login-wall .lp-tb :is(th,td){padding:15px 24px 15px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:baseline;font:400 16px/1.6 var(--sans);color:var(--muted)}
+  #login-wall .lp-tb thead th{padding-block:0 10px;border-bottom:1px solid var(--ink);font-size:14px;color:var(--faint)}
+  #login-wall .lp-tb tbody th{width:24%;font-weight:600;font-size:18px;color:var(--ink)}
+  #login-wall .lp-tb :is(th,td):last-child{width:27%;padding-right:0;color:var(--ink)}
+  #login-wall .lp-tb thead th:last-child{color:var(--faint)}
+  #login-wall .lp-run{margin:28px 0 0;max-width:46em;font:400 16px/1.8 var(--sans);color:var(--muted)}
+  #login-wall .lp-two{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:24px 48px;align-items:start}
+  #login-wall .lp-two+.lp-two{margin-top:88px}
   #login-wall .lp-tl5{list-style:none;margin:64px 0 0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid rgba(255,255,255,.34)}
   #login-wall .lp-tl5 li{position:relative;padding:26px 24px 0 0}
   #login-wall .lp-tl5 li::before{content:"";position:absolute;left:0;top:-1px;width:1px;height:12px;background:#fff}
@@ -297,7 +296,7 @@ function loginWall(){
   #login-wall .lp-tl5 h3{margin-top:12px;font-size:16px}
   #login-wall .lp-tl5 p{margin:6px 0 0;font:400 14px/1.75 var(--sans);color:var(--dm)}
   #login-wall .lp-kick{margin:34px 0 0;font:400 14px/1.8 var(--sans);color:var(--dm);max-width:60em}
-  #login-wall .lp-brief{margin-top:84px;padding:36px 40px}
+  #login-wall .lp-brief{margin-top:84px}
   #login-wall .lp-bar{display:flex;justify-content:space-between;gap:8px 24px;flex-wrap:wrap;font:400 14px/1.6 var(--sans);color:var(--dm)}
   #login-wall .lp-bar b{font-weight:500;color:var(--gold)}
   #login-wall .lp-brief-hd{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:14px 32px;margin:14px 0 26px}
@@ -325,13 +324,11 @@ function loginWall(){
   #login-wall .lp-fn-n.txt{font:500 14px/1.3 var(--sans);color:var(--dm)}
   #login-wall .lp-fn-note{margin:20px 0 0;font:400 14px/1.75 var(--sans);color:#cfd6da;max-width:62em}
   /* 8 項檢查 */
-  #login-wall .lp-chk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:56px;margin:48px 0 0;padding:0;list-style:none}
-  #login-wall .lp-chk li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:4px 0;align-content:start;padding:22px 0;border-top:1px solid var(--line)}
-  #login-wall .lp-chk li:nth-child(-n+2){border-top-color:var(--ink)}
-  #login-wall .lp-chk .k{font:500 15px/1.8 var(--num);color:var(--gold-ink)}
-  #login-wall .lp-chk b{font:600 18px/1.5 var(--sans)}
-  #login-wall .lp-chk span:not(.k){grid-column:2;font:400 15px/1.75 var(--sans);color:var(--muted)}
-  #login-wall .lp-chk em{grid-column:2;font:400 13px/1.6 var(--sans);font-style:normal;color:var(--faint)}
+  #login-wall .lp-chk{margin:0;padding:0;list-style:none}
+  #login-wall .lp-chk li{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,5fr);gap:4px 24px;padding:14px 0;border-bottom:1px solid var(--line)}
+  #login-wall .lp-chk li:first-child{padding-top:6px}
+  #login-wall .lp-chk b{font:600 17px/1.6 var(--sans)}
+  #login-wall .lp-chk span{font:400 15px/1.75 var(--sans);color:var(--muted)}
   #login-wall .lp-chk-b{display:none;width:100%;min-height:44px;margin-top:16px;border:1px solid var(--ink);border-radius:4px;background:none;color:var(--ink);font:500 15px/1 var(--sans);cursor:pointer}
   /* 風控規格＋試算器 */
   #login-wall .lp-rk{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,6fr);gap:64px;align-items:start;margin-top:48px}
@@ -366,15 +363,13 @@ function loginWall(){
     #login-wall .lp-cal-out small{grid-column:1/-1}
   }
   /* 資料、帳號、常見問題 */
-  #login-wall .lp-trust,#login-wall .lp-no,#login-wall .lp-risk{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 36px;margin:44px 0 0;padding:0;list-style:none}
-  #login-wall .lp-risk{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 56px}
-  #login-wall :is(.lp-trust>div,.lp-no li,.lp-risk>div){border-top:1px solid var(--ink);padding-top:18px}
-  #login-wall :is(.lp-trust dt,.lp-no b,.lp-risk h3){display:block;font:600 17px/1.5 var(--sans);margin:0 0 8px}
-  #login-wall :is(.lp-trust dd,.lp-no span,.lp-risk p){display:block;font:400 15px/1.8 var(--sans);color:var(--muted);margin:0}
-  #login-wall .lp-trust-more{margin:32px 0 0;font:400 15px/1.7 var(--sans);color:var(--muted)}
+  #login-wall :is(.lp-trust,.lp-no,.lp-risk){margin:0;padding:0;list-style:none}
+  #login-wall :is(.lp-trust>div,.lp-no li,.lp-risk>div){display:grid;grid-template-columns:minmax(0,3fr) minmax(0,5fr);gap:4px 24px;padding:14px 0;border-bottom:1px solid var(--line)}
+  #login-wall :is(.lp-trust>div,.lp-no li,.lp-risk>div):first-child{padding-top:6px}
+  #login-wall :is(.lp-trust dt,.lp-no b,.lp-risk h3){font:600 17px/1.6 var(--sans);margin:0}
+  #login-wall :is(.lp-trust dd,.lp-no span,.lp-risk p){font:400 15px/1.8 var(--sans);color:var(--muted);margin:0}
+  #login-wall .lp-trust-more{margin:18px 0 0;font:400 15px/1.7 var(--sans);color:var(--muted)}
   #login-wall .lp-trust-more a{text-underline-offset:4px}
-  #login-wall .lp-h2.lp-2nd{margin-top:96px;font-size:32px}
-  #login-wall .lp-faq{margin-top:32px;border-top:1px solid var(--ink)}
   #login-wall .lp-faq details{border-bottom:1px solid var(--line)}
   #login-wall .lp-faq summary{cursor:pointer;list-style:none;padding:20px 40px 20px 0;font:500 18px/1.5 var(--sans);position:relative;min-height:44px}
   #login-wall .lp-faq summary::-webkit-details-marker{display:none}
@@ -384,7 +379,6 @@ function loginWall(){
   #login-wall .lp-faq p{margin:0 0 22px;font:400 16px/1.8 var(--sans);color:var(--muted);max-width:46em}
   #login-wall .lp-mail{text-underline-offset:3px;word-break:break-all;user-select:all}
   /* 結尾 */
-  #login-wall .lp-edge.up2{background:var(--surface)}
   #login-wall .lp-end{background:#000;color:var(--dt);padding-block:110px 120px}
   #login-wall .lp-end h2{font:500 56px/1.25 var(--sans);letter-spacing:-.005em;margin:0;text-wrap:balance}
   #login-wall .lp-end .lp-sub{color:#cfd6da}
@@ -404,9 +398,8 @@ function loginWall(){
   @media (max-width:1100px){
     #login-wall .lp-mk.k1{display:none}
     #login-wall h1{font-size:64px}
-    #login-wall .lp-feat>div{grid-template-columns:minmax(0,1fr);gap:16px}
+    #login-wall .lp-two{grid-template-columns:minmax(0,1fr);gap:20px}#login-wall .lp-two+.lp-two{margin-top:64px}
     #login-wall .lp-rk{grid-template-columns:minmax(0,1fr);gap:48px}
-    #login-wall :is(.lp-trust,.lp-no){grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 40px}
     #login-wall .lp-see-g{grid-template-columns:minmax(0,1fr)}
     #login-wall .lp-see-s{border-left:0;padding:16px 0 0}
     #login-wall #lp-see-r{min-height:0}
@@ -415,13 +408,7 @@ function loginWall(){
   }
   @media (max-width:900px){
     #login-wall .lp-nav{display:none}
-    #login-wall .lp-tl5{grid-template-columns:minmax(0,1fr);border-top:0;border-left:1px solid rgba(255,255,255,.34);margin-top:44px}
-    #login-wall .lp-tl5 li{padding:0 0 30px 26px}
-    #login-wall .lp-tl5 li:last-child{padding-bottom:0}
-    #login-wall .lp-tl5 li::before{left:-1px;top:14px;width:14px;height:1px}
-    #login-wall .lp-tl5 li.key::before{width:20px;height:3px}
-    #login-wall .lp-chk{grid-template-columns:minmax(0,1fr)}
-    #login-wall .lp-chk li:nth-child(2){border-top-color:var(--line)}
+    #login-wall .lp-tl5 li{padding-right:14px}#login-wall .lp-tl5 time{font-size:28px}#login-wall .lp-tl5 p{font-size:13px}
   }
   /* 直式畫面（手機、平板直拿）換一張近看的山 */
   @media (max-aspect-ratio:1/1){
@@ -445,16 +432,24 @@ function loginWall(){
     #login-wall .lp-note{margin-top:12px;font-size:12px}
     #login-wall .lp-hb{bottom:16px;font-size:11px}
     #login-wall .lp-sec{padding-block:64px}
-    #login-wall h2.lp-h2{font-size:28px}#login-wall .lp-h2.lp-2nd{font-size:24px;margin-top:64px}
+    #login-wall h2.lp-h2{font-size:28px}
     #login-wall .lp-sub{font-size:16px}
     #login-wall .lp-edge{height:110px}
-    #login-wall .lp-q{padding:18px 16px}
+    #login-wall .lp-q{padding:12px 0 0}
     #login-wall .lp-see-g{margin-top:28px}#login-wall .lp-see-hd b{width:100%}
     #login-wall #lp-see-c{min-height:260px}#login-wall .lp-see-e{padding-top:100px}
-    #login-wall .lp-feat{margin-top:32px}#login-wall .lp-feat>div{padding:26px 0}#login-wall .lp-feat h3{font-size:22px}
-    #login-wall .lp-feat ul:nth-child(n){grid-template-columns:minmax(0,1fr);gap:12px}
-    #login-wall .lp-feat li{display:grid;grid-template-columns:7em minmax(0,1fr);gap:12px}#login-wall .lp-feat li b{font-size:15px}
-    #login-wall .lp-brief{margin-top:48px;padding:26px 20px}
+    #login-wall .lp-tl5{grid-template-columns:minmax(0,1fr);border-top:0;border-left:1px solid rgba(255,255,255,.34);margin-top:44px}
+    #login-wall .lp-tl5 li{padding:0 0 30px 26px}
+    #login-wall .lp-tl5 li:last-child{padding-bottom:0}
+    #login-wall .lp-tl5 li::before{left:-1px;top:14px;width:14px;height:1px}
+    #login-wall .lp-tl5 li.key::before{width:20px;height:3px}
+    #login-wall .lp-s0{padding-top:0}
+    #login-wall .lp-tb{margin-top:24px}#login-wall .lp-tb thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+    #login-wall .lp-tb tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 16px;padding:13px 0;border-bottom:1px solid var(--line)}
+    #login-wall .lp-tb tbody :is(th,td){display:block;width:auto;padding:0;border:0;font-size:15px}#login-wall .lp-tb tbody th{font-size:17px}
+    #login-wall .lp-tb tbody td:last-child{grid-area:1/2;width:auto;white-space:nowrap;text-align:right;font-size:14px;line-height:27px}#login-wall .lp-tb tbody td:nth-child(2){grid-column:1/-1}
+    #login-wall .lp-run{font-size:15px}
+    #login-wall .lp-brief{margin-top:48px}
     #login-wall .lp-brief-hd h2{font-size:22px}#login-wall .lp-batch{display:block;margin:4px 0 0}
     #login-wall .lp-brief-sig{text-align:left}#login-wall .lp-brief-sig b{margin-left:0;font-size:24px}
     #login-wall .lp-brief-sig #lp-sig-k{display:block;margin-bottom:6px}
@@ -462,14 +457,13 @@ function loginWall(){
     #login-wall .lp-fn-row{grid-template-columns:minmax(0,1fr) auto;gap:8px 14px}
     #login-wall .lp-fn-bar{grid-column:1/-1;grid-row:2}
     #login-wall .lp-fn-n{font-size:20px}
-    #login-wall .lp-chk{margin-top:28px}#login-wall .lp-chk li{padding:14px 0;grid-template-columns:36px minmax(0,1fr)}
+    #login-wall .lp-chk li,#login-wall :is(.lp-trust>div,.lp-no li,.lp-risk>div){grid-template-columns:minmax(0,1fr);gap:2px;padding:12px 0}
     #login-wall .lp-chk b{font-size:16px}
-    #login-wall .lp-chk:not(.open) li>:is(span:not(.k),em){display:none}#login-wall .lp-chk-b{display:block}
+    #login-wall .lp-chk:not(.open) span{display:none}#login-wall .lp-chk-b{display:block}
     #login-wall .lp-rk{margin-top:28px;gap:36px}
     #login-wall .lp-spec th{width:38%;font-size:15px}
     #login-wall .lp-cal{margin-inline:-20px;padding:28px 20px}
     #login-wall .lp-cal label{grid-template-columns:minmax(0,1fr) 136px}
-    #login-wall :is(.lp-trust,.lp-no,.lp-risk){grid-template-columns:minmax(0,1fr);gap:24px;margin-top:28px}
     #login-wall .lp-faq summary{font-size:16px}#login-wall .lp-faq summary::before,#login-wall .lp-faq summary::after{top:31px}
     #login-wall .lp-end{padding-block:72px 76px}#login-wall .lp-end h2{font-size:36px}
     #login-wall .lp-end .lp-gbtn{width:100%}
@@ -490,7 +484,7 @@ function loginWall(){
   <a class="lp-skip" href="#lp-main">跳到主要內容</a>
   <header class="lp-top"><div class="lp-wrap lp-top-in">
     <a class="lp-brand" href="#lp-main"><i class="ts-mark" aria-hidden="true"><svg viewBox="6 6 52 52"><path class="q" d="M9 28V9H22M55 36V55H42" stroke-width="6"/><path class="w" d="M6 52.5H9C38.12 52.5 25.88 11.5 55 11.5H58" stroke-width="11"/></svg></i><b>台股波段</b></a>
-    <nav class="lp-nav" aria-label="頁內導覽"><a href="#lp-see">大盤走勢</a><a href="#lp-feat">功能</a><a href="#lp-method">研究流程</a><a href="#lp-rspec">風控規格</a><a href="#lp-faq">常見問題</a></nav>
+    <nav class="lp-nav" aria-label="頁內導覽"><a href="#lp-see">大盤走勢</a><a href="#lp-feat">個股資料</a><a href="#lp-method">研究流程</a><a href="#lp-rspec">風控規格</a><a href="#lp-faq">常見問題</a></nav>
     <a class="lp-in lw-lk" href="/auth/google" onclick="return lwGo(this,event)">Google 登入</a>
   </div></header>
   <main id="lp-main" tabindex="-1">
@@ -520,52 +514,40 @@ function loginWall(){
     <section class="lp-sec" style="padding-top:0" id="lp-see" tabindex="-1" aria-labelledby="lp-h-see"><div class="lp-wrap">
       <div class="lp-ax" id="lp-ix-ax"></div>
       <h2 class="lp-h2" id="lp-h-see" style="margin-top:72px">先從大盤看起</h2>
-      <p class="lp-sub">不用登入。滑過或點一下 K 棒，看當天的價格；登入後每一檔個股都能這樣看。</p>
       <div class="lp-see-g">
-        <div class="lp-see-hd"><b>加權指數日 K</b><span class="lp-see-t" role="group" aria-label="均線"><button type="button" data-ma="5" aria-pressed="true">5 日均線</button><button type="button" data-ma="20" aria-pressed="true">20 日均線</button></span></div>
+        <div class="lp-see-hd"><b>加權指數日 K</b><small>點一根 K 棒看當天價格</small><span class="lp-see-t" role="group" aria-label="均線"><button type="button" data-ma="5" aria-pressed="true">5 日均線</button><button type="button" data-ma="20" aria-pressed="true">20 日均線</button></span></div>
         <div class="lp-q"><div id="lp-see-c" tabindex="0" role="group" aria-label="加權指數日 K 圖，可用左右方向鍵逐日查看"><p class="lp-see-e">${LD}</p></div></div>
         <div class="lp-see-s"><div id="lp-see-r" aria-live="polite"></div></div>
         <div class="lp-see-f"><span id="lp-see-d"></span><span class="lp-ud"><span role="radiogroup" aria-label="漲跌配色"><button type="button" role="radio" aria-checked="true" data-ud="tw">紅漲綠跌</button><button type="button" role="radio" aria-checked="false" data-ud="intl">綠漲紅跌</button><button type="button" role="radio" aria-checked="false" data-ud="acc">橘漲藍跌</button></span></span></div>
       </div>
     </div></section>
 
-    <section class="lp-sec lp-soft" id="lp-feat" tabindex="-1" aria-labelledby="lp-h-feat"><div class="lp-wrap">
-      <h2 class="lp-h2" id="lp-h-feat">登入後，你可以這樣用</h2>
-      <p class="lp-sub">不需另外註冊。欄位依官方來源的公布狀況而定。</p>
-      <div class="lp-feat">
-        <div><h3>看懂一檔股票</h3><ul>
-          <li><b>K 線</b>日、週、月、季切換，技術指標自己加，可畫線並存成圖表範本</li>
-          <li><b>籌碼</b>三大法人買賣超、融資融券增減</li>
-          <li><b>財務</b>月營收、財報與基本面雷達</li>
-          <li><b>比較</b>最多 4 檔放在一起看</li></ul></div>
-        <div><h3>掌握整個市場</h3><ul>
-          <li><b>市場總覽</b>大盤、類股漲跌與資金流向</li>
-          <li><b>排行榜</b>上市、上櫃分開看</li>
-          <li><b>ETF 專區</b>依類別整理與篩選</li>
-          <li><b>財經日曆</b>重要經濟數據、法說會與除權息</li></ul></div>
-        <div><h3>顧好自己的名單</h3><ul>
-          <li><b>自選股</b>跨裝置同步，只有你自己看得到</li>
-          <li><b>到價提醒</b>價位到了在站內通知</li>
-          <li><b>事件提醒</b>自選股有法說會或除權息，前一個交易日先告訴你</li></ul></div>
-        <div><h3>回頭檢查</h3><ul>
-          <li><b>盤前與盤後報告</b>大盤、資金與類股整理，各一份</li>
-          <li><b>重大訊息</b>上市櫃公司公告</li>
-          <li><b>資料更新狀態</b>每一項資料是哪一天的、從哪裡來</li></ul></div>
-      </div>
+    <section class="lp-sec lp-s0" id="lp-feat" tabindex="-1" aria-labelledby="lp-h-feat"><div class="lp-wrap">
+      <h2 class="lp-h2" id="lp-h-feat">一檔股票看得到什麼，<br>什麼時候更新</h2>
+      <table class="lp-tb"><thead><tr><th scope="col">資料</th><th scope="col">內容</th><th scope="col">更新</th></tr></thead><tbody>
+        <tr><th scope="row">K 線與成交量</th><td>日、週、月、季線；指標自己加，畫的線會留著</td><td>交易日收盤後</td></tr>
+        <tr><th scope="row">三大法人</th><td>外資、投信、自營商每天買賣超，也看多日累計</td><td>交易日傍晚</td></tr>
+        <tr><th scope="row">融資融券</th><td>餘額與每天增減</td><td>交易日晚上</td></tr>
+        <tr><th scope="row">大戶持股</th><td>集保公布的持股分級，每週變化</td><td>每週一次</td></tr>
+        <tr><th scope="row">月營收</th><td>單月、累計與年增率</td><td>次月 10 日前</td></tr>
+        <tr><th scope="row">財報</th><td>每月營收、逐季毛利率、營業利益率與每股盈餘</td><td>季後 45 天內</td></tr>
+        <tr><th scope="row">除權息與法說會</th><td>自選股有事，前一個交易日先提醒你</td><td>公司公告後</td></tr>
+        <tr><th scope="row">重大訊息</th><td>公司自己發的公告</td><td>公告當天</td></tr>
+      </tbody></table>
+      <p class="lp-run">市場總覽、排行榜、ETF 與財經日曆也在裡面。自選股在手機和電腦之間同步，只有你自己看得到；到了你設的價位，站內會通知你。</p>
     </div></section>
 
     <section class="lp-sec lp-dark" id="lp-method" tabindex="-1" aria-labelledby="lp-h-method"><div class="lp-wrap">
       <h2 class="lp-h2" id="lp-h-method">每個交易日，掃描五次</h2>
-      <p class="lp-sub">收盤資料更新後開始篩選，晚間與清晨再確認，下一個交易日開盤前定案；盤中不臨時追加。</p>
       <ol class="lp-tl5">
-        <li><time datetime="16:30">16:30</time><h3>盤後初掃</h3><p>收盤資料更新後第一次掃描，每一檔套用相同的波段規則。</p></li>
-        <li><time datetime="18:30">18:30</time><h3>晚間複掃</h3><p>納入晚間公布的三大法人等資料。</p></li>
-        <li><time datetime="22:00">22:00</time><h3>夜間複掃</h3><p>補上融資融券，結果先列為觀察名單。</p></li>
-        <li><time datetime="06:00">06:00</time><h3>清晨複掃</h3><p>開盤前再確認一次資料與候選名單。</p></li>
-        <li class="key"><time datetime="08:20">08:20</time><h3>開盤前定案</h3><p>排除處置股與暫停交易標的、檢查風險上限後定案。</p></li>
+        <li><time datetime="16:30">16:30</time><h3>盤後初掃</h3><p>收盤資料到齊就掃，每一檔用同一套規則。</p></li>
+        <li><time datetime="18:30">18:30</time><h3>晚間複掃</h3><p>加進三大法人。</p></li>
+        <li><time datetime="22:00">22:00</time><h3>夜間複掃</h3><p>加進融資融券，先列觀察名單。</p></li>
+        <li><time datetime="06:00">06:00</time><h3>清晨複掃</h3><p>再核對一次資料與候選。</p></li>
+        <li class="key"><time datetime="08:20">08:20</time><h3>開盤前定案</h3><p>排除處置股與暫停交易，檢查風險上限後定案。</p></li>
       </ol>
-      <p class="lp-kick">例行定案時間：每個交易日 08:20（台北時間）。18:30、22:00、06:00 的複掃不提前發出正式訊號；08:20 未完成時，08:55 會依已存的候選資料嘗試備援定案。正式訊號、持倉與逐筆紀錄限站主查看，會員可瀏覽已結案的績效彙總。</p>
-      <div class="lp-brief lp-q" id="lp-brief" tabindex="-1" role="region" aria-labelledby="lp-brief-h">
+      <p class="lp-kick">例行定案時間：每個交易日 08:20（台北時間）。18:30、22:00、06:00 的複掃不提前發出正式訊號；08:20 未完成時，08:55 會依已存的候選資料嘗試備援定案。盤中不臨時追加。正式訊號、持倉與績效限站主查看。</p>
+      <div class="lp-brief" id="lp-brief" tabindex="-1" role="region" aria-labelledby="lp-brief-h">
         <div class="lp-bar"><b id="lp-next">下一次掃描：載入中…</b><span>每批掃描完成後更新</span></div>
         <div class="lp-brief-hd"><div><h2 id="lp-brief-h"><span id="lp-brief-t">最近一次掃描</span><span class="lp-batch" id="lp-batch" hidden></span></h2><p id="lp-scan-date">${LD}</p></div><div class="lp-brief-sig"><span id="lp-sig-k">正式訊號</span><b class="num" id="lp-sig-n">—</b><span id="lp-sig-u">檔</span><small id="lp-sig-st"></small></div></div>
         <p class="lp-dq num" id="lp-dq" hidden></p>
@@ -581,26 +563,25 @@ function loginWall(){
       </div>
     </div></section>
 
-    <section class="lp-sec" id="lp-checks" tabindex="-1" aria-labelledby="lp-h-checks"><div class="lp-wrap">
-      <h2 class="lp-h2" id="lp-h-checks">盤前定案的 8 項檢查</h2>
-      <p class="lp-sub">先檢查日線是否為最新交易日與交易資格，再綜合技術、籌碼、基本面與多場次結果評估，發訊前另外檢查風險上限。</p>
-      <ol class="lp-chk" id="lp-chk">
-        <li><span class="k num">1</span><b>流動性門檻</b><span>成交量太小、容易被少數人影響價格的股票，不進入掃描池。</span><em>資料：證交所、櫃買中心日成交</em></li>
-        <li><span class="k num">2</span><b>最新日線</b><span>最後一根日 K 必須是應有的最新交易日；資料過期或盤中未收盤，一律略過。</span><em>資料：官方日行情</em></li>
-        <li><span class="k num">3</span><b>多週期技術面</b><span>日線與週線的趨勢、均線排列與動能一起確認，不只看單一指標。</span><em>資料：日 K、週 K</em></li>
-        <li><span class="k num">4</span><b>三大法人與融資融券</b><span>外資、投信、自營商買賣超，以及融資融券增減，確認籌碼方向。</span><em>資料：證交所 T86、櫃買中心</em></li>
-        <li><span class="k num">5</span><b>月營收與財報</b><span>營收年增、獲利品質與營益率趨勢列入評分；部分基本面條件不符時直接排除，資料缺漏時該項不計分並標示。上市與上櫃都涵蓋。</span><em>資料：公開資訊、官方 OpenAPI</em></li>
-        <li><span class="k num">6</span><b>重大訊息與除權息</b><span>重大訊息命中風險關鍵字會扣分；臨近除權息日的股票不發新單。</span><em>資料：證交所、櫃買中心公告</em></li>
-        <li><span class="k num">7</span><b>多場次一致性</b><span>綜合前一晚到清晨的多場掃描，依一致性規則篩選，降低一次性的雜訊。</span><em>16:30、18:30、22:00、06:00、08:20</em></li>
-        <li><span class="k num">8</span><b>風險上限</b><span>單筆與整體的停損風險都在上限內，才依停損距離算出股數並發出。</span><em>規格見下方</em></li>
-      </ol>
-      <button type="button" class="lp-chk-b" id="lp-chk-b" aria-expanded="false" aria-controls="lp-chk">看每一項怎麼檢查</button>
-      <p class="lp-more"><a class="lp-tl" href="#lp-brief" id="lp-mini">查看掃描摘要</a></p>
+    <section class="lp-sec" id="lp-checks" tabindex="-1" aria-labelledby="lp-h-checks"><div class="lp-wrap lp-two">
+      <div><h2 class="lp-h2" id="lp-h-checks">盤前定案的 8 項檢查</h2>
+      <p class="lp-more"><a class="lp-tl" href="#lp-brief" id="lp-mini">查看掃描摘要</a></p></div>
+      <div><ul class="lp-chk" id="lp-chk">
+        <li><b>流動性門檻</b><span>成交量太小、容易被少數人影響價格的股票，不進掃描。</span></li>
+        <li><b>最新日線</b><span>最後一根日 K 要是最新交易日，過期或還沒收盤就略過。</span></li>
+        <li><b>多週期技術面</b><span>日線與週線的趨勢、均線排列、動能一起看。</span></li>
+        <li><b>三大法人與融資融券</b><span>外資、投信、自營商買賣超，加上融資融券增減。</span></li>
+        <li><b>月營收與財報</b><span>營收年增、獲利品質與營益率趨勢列入評分；部分基本面條件不符時直接排除，缺資料的項目不計分並標示。</span></li>
+        <li><b>重大訊息與除權息</b><span>命中風險關鍵字會扣分；快除權息的股票不發新單。</span></li>
+        <li><b>多場次一致性</b><span>前一晚到清晨的幾場結果要說得通，不靠單一場。</span></li>
+        <li><b>風險上限</b><span>單筆與整體的停損風險都在上限內，才算出股數發出。</span></li>
+      </ul>
+      <button type="button" class="lp-chk-b" id="lp-chk-b" aria-expanded="false" aria-controls="lp-chk">看每一項怎麼檢查</button></div>
     </div></section>
 
-    <section class="lp-sec lp-soft" id="lp-rspec" tabindex="-1" aria-labelledby="lp-h-rspec"><div class="lp-wrap">
+    <section class="lp-sec lp-s0" id="lp-rspec" tabindex="-1" aria-labelledby="lp-h-rspec"><div class="lp-wrap">
       <h2 class="lp-h2" id="lp-h-rspec">風控寫在規則裡，不靠感覺</h2>
-      <p class="lp-sub">下表數字直接讀取系統目前的設定。試算器用同一套公式，你可以自己輸入看看股數怎麼算。</p>
+      <p class="lp-sub">表上的數字直接讀系統目前的設定，試算器用同一套公式。</p>
       <div class="lp-rk">
         <table class="lp-spec" aria-label="風控規格"><tbody id="lp-spec">
           <tr><th scope="row">單筆風險預算</th><td><span class="v num" id="lp-sp-pt">—</span>每一筆訊號以帳戶資金的這個比例作為估算停損風險，股數由停損距離回推；跳空或滑價時實際虧損可能較大。</td></tr>
@@ -633,41 +614,39 @@ function loginWall(){
     </div></section>
 
     <section class="lp-sec" id="lp-trust" tabindex="-1" aria-labelledby="lp-h-trust"><div class="lp-wrap">
-      <h2 class="lp-h2" id="lp-h-trust">帳號、隱私與 cookie</h2>
-      <p class="lp-sub">本站拿什麼資料、放哪些 cookie、誰看得到，登入前先講清楚。按下登入時會再請你確認一次，勾選同意才會前往 Google。</p>
-      <dl class="lp-trust">
+      <div class="lp-two"><h2 class="lp-h2" id="lp-h-trust">帳號、隱私與 cookie</h2>
+      <div><dl class="lp-trust">
         <div><dt>只用 Google 登入</dt><dd>沒有另外的帳號密碼，也沒有其他登入方式。本站只取得 Google 提供的帳號識別碼、名稱與電子郵件，拿不到、也不保存你的 Google 密碼。</dd></div>
         <div><dt>cookie 只有三種</dt><dd>登入用（30 天，登出即刪除）、裝置代號（約 13 個月，用來發現有人冒用你的帳號）、登入過程的暫時 cookie。沒有廣告或追蹤用的 cookie。</dd></div>
         <div><dt>自選股只有你看得到</dt><dd>每個人的自選股彼此不可見，站主在管理頁面也看不到你加了哪些股票。本站不出售個人資料，也不提供給廣告業者。</dd></div>
         <div><dt>內容不提供 AI 訓練</dt><dd>本站內容不得用於訓練 AI 模型，也不得轉載或轉售；自己報上名字的 AI 爬蟲在伺服器端直接擋下。登入後可在「設定」頁自行刪除帳號與站內資料。</dd></div>
       </dl>
-      <p class="lp-trust-more">完整內容：<a href="/privacy">隱私說明</a>　<a href="/terms">服務條款</a></p>
+      <p class="lp-trust-more">按下登入會再請你確認一次，勾選同意才會前往 Google。完整內容看<a href="/privacy">隱私說明</a>與<a href="/terms">服務條款</a>。</p></div></div>
 
-      <h2 class="lp-h2 lp-2nd" id="lp-risk" tabindex="-1">資料與風險</h2>
+      <div class="lp-two"><h2 class="lp-h2" id="lp-risk" tabindex="-1">資料與風險</h2>
       <div class="lp-risk">
         <div><h3>資料來源</h3><p>價量、三大法人與融資融券取自臺灣證券交易所、證券櫃檯買賣中心的公開資料；財報與營收以公開資訊為主，缺漏時以官方資料補上並標示來源。查不到的欄位留空，不估算。</p></div>
         <div><h3>投資風險</h3><p>本站提供台股研究資訊與規則篩選結果，僅供研究參考，不構成個人化投資建議或買賣指示，也不代客操作。證券投資可能損失本金，請依自身財務狀況獨立判斷。</p></div>
-      </div>
-      <h2 class="lp-h2 lp-2nd">我們不做的事</h2>
+      </div></div>
+      <div class="lp-two"><h2 class="lp-h2">我們不做的事</h2>
       <ul class="lp-no" aria-label="我們不做的事">
         <li><b>不代客操作</b><span>不經手你的資金或帳戶，所有交易由你自己決定、自己下單。</span></li>
         <li><b>不保證獲利</b><span>研究與規則篩選都可能出錯，任何訊號都可能虧損。</span></li>
         <li><b>不報明牌</b><span>不經營私訊群組，不推銷付費「飆股」，也不收取個股推薦費。</span></li>
         <li><b>缺資料就留空</b><span>資料缺漏不估算、不補假數字；查不到會照實寫查不到。</span></li>
-      </ul>
-      <h2 class="lp-h2 lp-2nd" id="lp-h-faq">常見問題</h2>
+      </ul></div>
+      <div class="lp-two"><h2 class="lp-h2" id="lp-h-faq">常見問題</h2>
       <div class="lp-faq" id="lp-faq" tabindex="-1">
         <details><summary>需要付費嗎？</summary><p>目前免費使用，只要用 Google 帳號登入。</p></details>
           <details><summary>正式訊號是怎麼產生的？</summary><p>16:30、18:30、22:00、06:00 四場預覽掃描產生候選；08:20 定案掃描綜合多場結果，發訊前再檢查風險上限並算出股數（未完成時 08:55 嘗試備援定案）。沒有符合條件的股票，當天就沒有訊號。正式訊號目前只供站主查看。</p></details>
           <details><summary>資料從哪裡來？多久更新？</summary><p>以臺灣證券交易所、證券櫃檯買賣中心的公開資料為主，收盤資料於當天更新，三大法人與融資融券依官方公布時間更新。每個數字旁都標示資料日期。</p></details>
           <details><summary>沒有登入可以看到什麼？</summary><p>可以看最近一次掃描前三關剩幾檔、大盤走勢、研究流程與風控規格。個股研究、自選股與到價提醒需要登入；初步候選與正式訊號的檔數不公開。本頁的試算器只示範公式。</p></details>
           <details><summary>我的帳號資料怎麼處理？</summary><p>只用 Google 驗證身分，本站不保存你的密碼；登入前會先請你確認隱私說明與 cookie 的使用。重點整理在上面的<a href="#lp-trust">帳號、隱私與 cookie</a>，完整內容請看<a href="/privacy">隱私說明</a>。</p></details>
-      </div>
+      </div></div>
     </div></section>
 
-    <div class="lp-edge up2" id="lp-edge2" aria-hidden="true"></div>
     <section class="lp-end" aria-labelledby="lp-h-end"><div class="lp-wrap">
-      <h2 id="lp-h-end">下一段波段，<br>從收盤後開始看。</h2><p class="lp-sub">登入後可以看上市櫃個股研究、財經日曆，以及你的自選股與到價提醒。</p>
+      <h2 id="lp-h-end">下一段波段，<br>從收盤後開始看。</h2>
       ${gBtn('')}<p class="lp-note">登入前會先請你確認<a href="/terms">服務條款</a>與<a href="/privacy">隱私說明</a>，勾選同意才會前往 Google。</p>
     </div></section>
   </main>
@@ -729,7 +708,7 @@ function loginWall(){
       const ln=k.map((x,i)=>(i?'L':'M')+X(i)+','+Y(x.c)).join(' ');
       // 首屏與白色內容的分界線，就是這段收盤走勢；結尾再用同一條線切回黑底
       const cut=(el,fill,c)=>{if(el)el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path d="${ln} L${W},${H} L0,${H} Z" fill="${fill}"/><path d="${ln}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;};
-      cut($('lp-ix-svg'),'#fff','#f4ce5a');cut($('lp-edge2'),'#000','#0e1214');
+      cut($('lp-ix-svg'),'#fff','#f4ce5a');
       const ax=$('lp-ix-ax');if(ax)ax.innerHTML=`<span>${md(k[0].d)}</span><span>上面這條線是加權指數近 ${k.length} 個交易日的收盤，最高 ${fmt(hi)}，最低 ${fmt(lo)}</span><span>${md(k[k.length-1].d)}</span>`;
       const l=k[k.length-1],p=k[k.length-2];ixShow(l.c,p?l.c-p.c:null,p?(l.c/p.c-1)*100:null,l.d,'收盤',true);   // 證交所官方日線收盤
     }

@@ -125,7 +125,7 @@ function klMaCols(mas){const pal=['var(--acc)','#3d8fd1','var(--amber)','var(--t
 /* 「指標」選單的清單：w＝ov（主圖疊加）／sub（副圖）；c＝分類；kw＝搜尋關鍵字（中英文名稱、縮寫）；d＝一句白話說明 */
 /* 12/27 站主：「有需要的話再去新增」→ 打開先看常用的和已加入的，其他依分類找 */
 const KL_FAV=['ma','boll','vol','kd','macd','rsi','inst'];
-const KL_CAT=[['fav','常用'],['on','已加入'],['trend','趨勢'],['mom','動能'],['vola','波動'],['vol','成交量'],['chip','籌碼'],['all','全部']];
+const KL_CAT=[['fav','常用'],['on','已加入'],['trend','趨勢'],['mom','動能'],['vola','波動'],['vol','成交量'],['chip','籌碼'],['fund','基本面'],['all','全部']];
 const KL_DEF=[
   {k:'ma',w:'ov',c:'trend',n:'移動平均線',ab:'MA',kw:'均線 移動平均 sma ma moving average 月線 季線 年線',d:'一段期間收盤價的平均，看趨勢方向與支撐壓力。'},
   {k:'ema',w:'ov',c:'trend',n:'指數移動平均',ab:'EMA',kw:'ema 指數平均 exponential moving average 均線',d:'越近的價格權重越大，比一般均線更快反應轉折。'},

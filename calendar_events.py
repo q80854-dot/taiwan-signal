@@ -91,7 +91,7 @@ def _fetch_ex(url, market, meta=None):
           or _pick(keys, "Date", "日期", avoid=("Announce", "公告", "Data", "資料")))
     kc = _pick(keys, "Code", "代號", "代碼")
     kn = _pick(keys, "Name", "名稱")
-    kt = _pick(keys, "Exdividend", "權息", "Type", "除權息")
+    kt = _pick(keys, "Exdividend", "ExRrightsExDividend", "ExRightsExDividend", "權息", "Type", "除權息", avoid=("Date", "日"))   # 櫃買欄名原文就多一個 r
     kcash = _pick(keys, "CashDividend", "現金", "Cash")
     if not (kd and kc):
         return [], f"{market} 欄位無法辨識：{keys}"
