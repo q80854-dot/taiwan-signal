@@ -78,3 +78,21 @@ def test_route_attaches_otc(otc, monkeypatch):
     with A.app.test_request_context("/api/market/inst-rank?days=3"):
         j = A.app.make_response(A.api_market_inst_rank()).get_json()
     assert j["otc"]["foreign_buy"][0]["code"] == "9911" and j["days"] == 3
+
+
+def test_streak_otc_same_rules(otc, monkeypatch):
+    """上櫃連買：缺列就停並標未確認、不含 ETF；資料庫缺一天就只算到那天；讀不到不影響上市。"""
+    import stock_universe
+    px = {s["code"]: s for s in stock_universe.build_live_universe()}
+    r = A._inst_streak_otc(px)
+    assert (r["days"], r["latest"]) == (4, "2026-12-24")
+    assert [(x["code"], x["f_streak"], x["f_cum"], x["f_unconfirmed"]) for x in r["foreign_buy"]] == [("9911", 4, 406, True)]
+    assert r["foreign_sell"] == [] and [x["code"] for x in r["trust_sell"]] == ["9911"]        # 9912 最新一天沒有列：不知道，不列入
+    with otc._conn() as c:
+        c.execute("DELETE FROM inst_daily_otc WHERE trade_date='2026-12-22'")
+    r = A._inst_streak_otc(px)
+    assert r["days"] == 2 and r["missing_day"] == "2026-12-22" and r["foreign_buy"][0]["f_streak"] == 2 and r["foreign_buy"][0]["f_unconfirmed"]
+    monkeypatch.setattr(mh, "otc_inst_dates", lambda n: (_ for _ in ()).throw(RuntimeError("host=db")))
+    monkeypatch.setattr(stock_universe, "build_full_universe", lambda *a, **k: list(px.values()))
+    j = A._inst_streak_compute()
+    assert j["otc"] == {"failed": True} and "error" not in j

@@ -5,6 +5,7 @@
 
 | 日期 | 任務 ID | 風險 | 決定 | 理由 | 核准人 | Commit/PR |
 |---|---|---|---|---|---|---|
+| 2026-12-29 | UI-1229-STREAK-OTC | risk:low | **法人連買排行加入上櫃（與上市共用同一套計算；只讀 inst_daily_otc 存檔，不影響選股與評分）** | 測試 tests/test_inst_otc_rank_1229.py、tests/inst_otc_page_1229.py；上市結果沿用原測試不變 | 站主 12/28「繼續做還沒完成的部分」 | 本 PR |
 | 2026-12-29 | UI-1229-WATCH-CHIPS | risk:low | **自選股「籌碼」加連續買賣天數、融資增減與上櫃法人（只讀既有存檔、只回本人清單、不影響選股與評分）** | 盤點：上櫃股票在這一欄原本全是「—」；測試 tests/test_watch_chips_1229.py、tests/market_pages_1228.py | 站主 12/28「內容的專業度要有夠要有豐富」「繼續做還沒完成的部分」 | 本 PR |
 | 2026-12-29 | UI-1229-INST-OTC | risk:low | **法人買賣超排行加入上櫃（只讀 `inst_daily_otc` 存檔、不向外抓、不影響選股與評分）**：`/api/market/inst-rank` 多回 `otc`；同一資料日才合併排名，缺一天不湊合計 | 跨頁內容清單第 5 項；測試 tests/test_inst_otc_rank_1229.py、tests/inst_otc_page_1229.py | 站主 12/28「內容的專業度要有夠要有豐富」「繼續做還沒完成的部分」 | 本 PR |
 | 2026-12-29 | UI-1229-NEWS-MARKET | risk:low | **公告頁新增全市場公告清單（只讀既有存檔、不向外抓、不影響選股與評分）**：`/api/news/market`、`/api/news/detail`，會員可看（官方公開資料） | 跨頁內容清單第 8 項；測試 tests/test_news_market_1229.py、tests/news_market_page_1229.py | 站主 12/28「內容的專業度要有夠要有豐富」「繼續做還沒完成的部分」 | 本 PR |

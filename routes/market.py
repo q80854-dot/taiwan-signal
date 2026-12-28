@@ -539,7 +539,7 @@ def api_market_inst_flow_sectors():
 
 @_core.app.route("/api/market/inst-streak")
 def api_market_inst_streak():
-    """外資／投信連續買超、賣超排行（依累積的多日資料計算；僅上市、不含 ETF）。"""
+    """外資／投信連續買超、賣超排行（依累積的多日資料計算，不含 ETF；上櫃放在 otc）。"""
     import time as _t
     _c = _core._INST_STREAK_CACHE
     if _c["v"] is not None and _t.time() - _c["t"] < 120:

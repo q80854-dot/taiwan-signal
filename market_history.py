@@ -419,6 +419,14 @@ def otc_inst_sums(days: List[str]) -> List[Dict]:
             f"FROM inst_daily_otc WHERE trade_date IN ({','.join('?' * len(days))}) GROUP BY code", tuple(days)).fetchall()]
 
 
+def otc_inst_rows(since: str) -> List[Dict]:
+    """since（含）之後的上櫃逐股法人每日買賣超（張），欄位與 store.get_inst_since 相同。"""
+    from state_store import store
+    with store._conn() as conn:
+        return [{**dict(r), "trade_date": str(r["trade_date"])[:10]} for r in conn.execute(
+            "SELECT trade_date, code, foreign_net, trust_net, total_net FROM inst_daily_otc WHERE trade_date >= ?", (since,)).fetchall()]
+
+
 def otc_inst_flow(limit: int = 20) -> List[Dict]:
     """上櫃法人每日合計（張，全部有存檔的證券加總，新到舊），欄位與 store.get_market_inst_flow 相同。"""
     ensure_tables()

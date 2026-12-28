@@ -3257,61 +3257,80 @@ import threading as _th
 _INST_STREAK_CACHE = {"t": 0, "v": None, "lock": _th.Lock()}
 
 
+def _inst_streak_lists(rows, chain, gap, px):
+    """連買／連賣名單：上市（inst_daily）與上櫃（inst_daily_otc）共用同一套規則。rows 為 chain 期間的逐日逐檔列。"""
+    by = {}
+    for r in rows:
+        by.setdefault(r["code"], {})[r["trade_date"]] = r
+    out = []
+    for code, dd in by.items():
+        u = px.get(code) or {}
+        if u.get("is_etf") or not u.get("close"):
+            continue
+        rec = {"code": code, "name": u.get("name") or next(iter(dd.values())).get("name"),
+               "sector": u.get("sector") or "", "close": u.get("close"), "change_pct": u.get("change_pct")}
+        for key, tag in (("foreign_net", "f"), ("trust_net", "t")):
+            # 新到舊。該檔當天沒有列（或欄位缺值）＝不知道，不當 0：連買遇到就停，標未確認（12/06 Codex 審查）
+            seq = [(dd.get(d) or {}).get(key) for d in chain]
+            v0 = seq[0]
+            sign = 1 if (v0 or 0) > 0 else -1 if (v0 or 0) < 0 else 0
+            n = 0; cum = 0; hit_unknown = False
+            if sign:
+                for v in seq:
+                    if v is None:
+                        hit_unknown = True
+                        break
+                    if (v > 0) == (sign > 0) and v != 0:
+                        n += 1; cum += v
+                    else:
+                        break
+            rec[tag + "_streak"] = n * sign
+            rec[tag + "_cum"] = cum
+            # 連買一路延續到缺口（資料庫缺的交易日、該檔缺列的那天，或可用資料的最舊一天）：實際天數可能更長，標未確認
+            rec[tag + "_unconfirmed"] = bool(sign and (hit_unknown or n == len(chain)))
+            _f5 = seq[:5]                                                   # 不足 5 個連續交易日或有缺值時不湊合計
+            rec[tag + "_5d"] = sum(_f5) if len(chain) >= 5 and all(v is not None for v in _f5) else None
+            rec[tag + "_today"] = v0
+        out.append(rec)
+    def top(tag, sign):
+        c = [r for r in out if r[tag + "_streak"] * sign >= 2]
+        c.sort(key=lambda r: (abs(r[tag + "_streak"]), abs(r[tag + "_cum"])), reverse=True)
+        return c[:30]
+    return {"days": len(chain), "dates": chain[:5], "latest": chain[0], "missing_day": gap,
+            "foreign_buy": top("f", 1), "foreign_sell": top("f", -1),
+            "trust_buy": top("t", 1), "trust_sell": top("t", -1)}
+
+
 def _inst_streak_compute():
     try:
         from state_store import store
         from stock_universe import build_full_universe
         dates = store.get_inst_dates(limit=30)            # 新到舊
+        px = {s.get("code"): s for s in build_full_universe()}
+        otc = _inst_streak_otc(px)
         if not dates:
-            return {"days": 0, "dates": [], "msg": "尚未累積資料"}
+            return {"days": 0, "dates": [], "msg": "尚未累積資料", "otc": otc}
         # 12/06（NEW-13）：依交易日曆逐日判定。資料庫缺某個交易日時，原本直接跳過那天、把前後兩天當成連續，
         # 連買天數會跨過不知道買賣的那一天。改成只用「從最新一天往前、逐日都有資料」的那一段；
         # 連買一路延續到缺口前就停，標「未確認」（缺的那天可能中斷，也可能延續）。只影響排行榜顯示，不影響選股。
         chain, gap = _inst_trading_chain(dates)
-        rows = store.get_inst_since(chain[-1])
-        by = {}
-        for r in rows:
-            by.setdefault(r["code"], {})[r["trade_date"]] = r
-        px = {s.get("code"): s for s in build_full_universe()}
-        out = []
-        for code, dd in by.items():
-            u = px.get(code) or {}
-            if u.get("is_etf") or not u.get("close"):
-                continue
-            rec = {"code": code, "name": u.get("name") or next(iter(dd.values())).get("name"),
-                   "sector": u.get("sector") or "", "close": u.get("close"), "change_pct": u.get("change_pct")}
-            for key, tag in (("foreign_net", "f"), ("trust_net", "t")):
-                # 新到舊。該檔當天沒有列（或欄位缺值）＝不知道，不當 0：連買遇到就停，標未確認（12/06 Codex 審查）
-                seq = [(dd.get(d) or {}).get(key) for d in chain]
-                v0 = seq[0]
-                sign = 1 if (v0 or 0) > 0 else -1 if (v0 or 0) < 0 else 0
-                n = 0; cum = 0; hit_unknown = False
-                if sign:
-                    for v in seq:
-                        if v is None:
-                            hit_unknown = True
-                            break
-                        if (v > 0) == (sign > 0) and v != 0:
-                            n += 1; cum += v
-                        else:
-                            break
-                rec[tag + "_streak"] = n * sign
-                rec[tag + "_cum"] = cum
-                # 連買一路延續到缺口（資料庫缺的交易日、該檔缺列的那天，或可用資料的最舊一天）：實際天數可能更長，標未確認
-                rec[tag + "_unconfirmed"] = bool(sign and (hit_unknown or n == len(chain)))
-                _f5 = seq[:5]                                                   # 不足 5 個連續交易日或有缺值時不湊合計
-                rec[tag + "_5d"] = sum(_f5) if len(chain) >= 5 and all(v is not None for v in _f5) else None
-                rec[tag + "_today"] = v0
-            out.append(rec)
-        def top(tag, sign):
-            c = [r for r in out if r[tag + "_streak"] * sign >= 2]
-            c.sort(key=lambda r: (abs(r[tag + "_streak"]), abs(r[tag + "_cum"])), reverse=True)
-            return c[:30]
-        return {"days": len(chain), "dates": chain[:5], "latest": dates[0], "missing_day": gap,
-                "foreign_buy": top("f", 1), "foreign_sell": top("f", -1),
-                "trust_buy": top("t", 1), "trust_sell": top("t", -1)}
+        return {**_inst_streak_lists(store.get_inst_since(chain[-1]), chain, gap, px), "otc": otc}
     except Exception as e:
         return {"error": str(e)}
+
+
+def _inst_streak_otc(px):
+    """上櫃法人連買（12/29）：櫃買中心每天的存檔。讀不到回 failed，不影響上市那一半。"""
+    try:
+        import market_history as mh
+        dates = mh.otc_inst_dates(30)
+        if not dates:
+            return {"days": 0, "latest": None}
+        chain, gap = _inst_trading_chain(dates)
+        return _inst_streak_lists(mh.otc_inst_rows(chain[-1]), chain, gap, px)
+    except Exception as e:
+        logger.warning(f"_inst_streak_otc: {type(e).__name__}")
+        return {"failed": True}
 
 
 def _inst_trading_chain(dates):
