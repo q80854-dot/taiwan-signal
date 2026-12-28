@@ -3156,6 +3156,7 @@ html:not(.is-owner) #v4o-attn-card>.o-ch{display:none}html:not(.is-owner) body #
 /* 2026-12-27 個股研究小圖與卡片（35i、35j 專用） */
 .rm{min-width:0}
 /* ETF 費用細項：名稱、比例條、數字一列一項 */
+.et-g{margin:0 0 16px;font:600 20px/28px var(--sans);color:var(--ink);text-wrap:balance}.et-h{margin:-8px 0 16px;font:400 14px/22px var(--sans);color:var(--t2)}.et-k{display:flex;flex-wrap:wrap;gap:12px 40px;margin:0 0 20px}.et-k dt,.et-w dt{font:400 13px/18px var(--sans);color:var(--t3)}.et-k dd{margin:2px 0 0;font:500 15px/22px var(--sans);color:var(--ink)}.et-w{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 40px;margin:0 0 16px;padding-top:20px;border-top:1px solid var(--line)}.et-w dt{font-weight:600;font-size:15px;line-height:22px;color:var(--ink)}.et-w dd{margin:2px 0 0;font:400 14px/22px var(--sans);color:var(--t2)}.et-src a+a{margin-left:16px}.et-lg{display:flex;gap:20px;font:400 13px/18px var(--sans);color:var(--t2)}.et-lg i{display:inline-block;width:18px;height:2px;margin-right:6px;vertical-align:middle}.et-lg i.d{background:repeating-linear-gradient(90deg,var(--t3) 0 5px,transparent 5px 9px)}@media (max-width:767px){.et-w{grid-template-columns:minmax(0,1fr)}}
 .dv-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px}.dv-2 h3{margin:0 0 4px;font:600 14px/20px var(--sans);color:var(--ink)}.dv-2 td small{display:block;font:400 12px/16px var(--sans);color:var(--t3)}@media (max-width:767px){.dv-2{grid-template-columns:minmax(0,1fr)}}
 .et-src a{display:inline-block;padding:6px 0;color:var(--acc);text-decoration:underline;text-underline-offset:3px}.o-cb>.r-8+.rm{margin-top:16px}
 .et-f{display:grid;gap:10px;margin:16px 0 20px}.et-f>div{display:grid;grid-template-columns:72px minmax(0,1fr) 72px;align-items:center;gap:12px;font:400 14px/20px var(--sans);color:var(--t2)}.et-f i{height:6px;border-radius:2px;background:var(--s2)}.et-f u{display:block;height:100%;border-radius:2px;background:var(--acc)}.et-f b{text-align:right;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
@@ -5701,6 +5702,7 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+<p><b>2026-12-28（槓桿、反向、期貨型 ETF 分開說明）</b></p><p>查 00631L 這類 ETF 時，走勢頁最上面先說明它主要持有期貨；「淨值與費用」新增「這檔 ETF 怎麼運作」與「和指數倍數的差距」，用官方收盤算出近 5、20、60、120 日實際漲跌和指數倍數差多少。只有追蹤加權指數與臺灣50的有對照，其他指數沒有開放資料，不做比較。股票、期貨、現金各占多少沒有開放資料，先附投信與證交所的公布頁。</p>
 <p><b>2026-12-28（股利年度表與停資停券預告）</b></p><p>個股「財報」的股利改成兩張表：每個盈餘年度的現金股利合計、每股盈餘與配發率，以及逐次紀錄（除權息日、發放日）。還沒配完的年度標明，不計算配發率；虧損年度不適用。證交所預告但還沒開始的停資停券，現在會出現在個股的「接下來」與自選股的「下一件事」。</p>
 <p><b>2026-12-28（個股頁的 ETF 補上淨值、費用與配息）</b></p><p>查 ETF 時，原本的「財報」分頁改成「淨值與費用」：官方淨值與折溢價走勢、當月實際費用率與細項、逐次配息。數字來自投信投顧公會的開放資料，折溢價由本站用同一天的收盤計算；缺的日子留空，單月費用不換算成年費。官方檔案沒有收錄的 ETF 會寫出原因。</p>
 <p><b>2026-12-28（市場總覽加上「籌碼走勢」）</b></p><p>外資期貨淨部位、P/C 未平倉比、上市融資餘額畫成三張圖，共用同一條日期軸，最多 40 個交易日。沒有存到資料的日子圖上留空，不連線也不補。融資餘額的逐日紀錄從這版開始記來源並保留 60 天，滿 5 天才畫；你在系統工具回填過的證交所歷史會直接用上。會員只看得到期交所、證交所的數字。</p>
@@ -11105,7 +11107,7 @@ function v5TabOv(){
   /* 2026-12-07 隱私方案 B（Claude 審查 M3）：會員拿不到訊號紀錄，不能說成「0 筆、未觸發」 */
   const hC=!own?'':!hist.length?stNil('本檔歷史訊號','近 180 天沒有訊號。'):v5Card('o-c12','本檔歷史訊號',`近 180 天 ${hist.length} 筆`,`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>訊號日</th><th>方向</th><th>評分</th><th>當時價格</th><th>結果</th></tr></thead><tbody>${hist.map(h=>`<tr><td class="o-mono">${v5E(x8Date(h.generated_at))}</td><td><span class="o-tag solid-${h.direction==='buy'?'up':'dn'}">${h.direction==='buy'?'多':'空'}</span></td><td>${v5E(h.score)}</td><td>${v5F(h.current_price)}</td><td style="color:var(--t3)">${v5E(h.result==='pending'?'追蹤中':x8ResL(h.result,h.pnl_pct))}</td></tr>`).join('')}</tbody></table></div>`,`<span class="o-lk own-only" onclick="go('backtest')">回測細節 →</span>`);
   /* 12/28：走勢圖看得到的不再重複；兩兩配對、高度相近，手機每段先給一行重點、點開看內容 */
-  if(_v5IsFund())return _v5.stat()+keyC+stRetOld()+stFlowL()+stNil('基金類商品','ETF、ETN 沒有營收、獲利、本益比，這些項目不適用。配息紀錄在「財報」分頁。')+stEvtC()+hC;
+  if(_v5IsFund()){const sp=etSp(etP());return (sp?etHint():'')+_v5.stat()+keyC+stRetOld()+stFlowL()+(sp?'':etHint())+stEvtC()+hC;}
   const mr=stMgC(),rv=stRevC();
   return _v5.stat()+keyC+stRetOld()+(rsFin()&&ivFocusC()||(mr?rv+mr:rv.replace('o-card o-c6','o-card o-c12')))+stFlowL()+stFold(rsFallC(1),stFallL(),'fall')+stFold(rsValC('o-c6',1),stValL(),'val')+stEvtC()+hC;
 }
@@ -11235,7 +11237,7 @@ function v5TabFin(){
     const dr=[...((fm.dividend||{}).records||[])].sort((a,b)=>dvK(b).localeCompare(dvK(a))).slice(0,12);
     const eo=(_v5.d||{}).etf_official,dv=v5Card('o-c12','配息紀錄',dr.length?`近 ${dr.length} 次 · 元${v5Stale(fm.dividend)}`:'',dr.length?`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>期別</th><th>現金</th><th>股票</th><th>除權息日</th></tr></thead><tbody>${dr.map(r=>`<tr><td>${v5E(rocP(r.period))}</td><td>${v5F(r.cash,2)}</td><td>${v5F(r.stock,2)}</td><td class="o-mono">${v5E(((+r.cash>0?r.ex_cash:r.ex_stock)||r.ex_cash||r.ex_stock||'—').replace(/-/g,'/'))}</td></tr>`).join('')}</tbody></table></div>`:(fm.dividend&&fm.dividend.none)?v5Empty('這裡沒有配息紀錄',v5E(fm.dividend.none)+'。近期除息日可以看「ETF」頁或財經日曆。'):v5Empty((fm.dividend&&fm.dividend.ok)?'這檔目前沒有配息紀錄':'配息資料暫時查不到',(fm.dividend&&fm.dividend.ok)?'部分 ETF（例如槓桿、反向、債券累積型）本來就不配息。':'稍後重新整理會再試。'));
     if(eo)return etTab(eo,dv);
-    return v5Card('o-c12','基金類商品的財務資訊','ETF／ETN',`<div class="o-lbl" style="line-height:1.7">ETF、ETN 不是一般公司，沒有月營收、季報、EPS、本益比與資產負債表，這些項目不適用，所以不顯示。了解這檔商品，可以看下方的配息紀錄，以及發行機構公開說明書裡的追蹤指數、成分股與管理費。</div>`)+dv;
+    return etHow()+v5Card('o-c12','基金類商品的財務資訊','ETF／ETN',`<div class="o-lbl" style="line-height:1.7">ETF、ETN 不是一般公司，沒有月營收、季報、EPS、本益比與資產負債表，這些項目不適用，所以不顯示。了解這檔商品，可以看下方的配息紀錄，以及發行機構公開說明書裡的追蹤指數、成分股與管理費。</div>`)+dv;
   }
   const C=v5Checks(),inc=fm.income||{},bal=fm.balance||{},cf=fm.cashflow||{},rv=fm.revenue||{},q=v5Gap(inc.quarters,3,x=>x.date,d=>({date:d,gap:1})).slice(-8),L=inc.latest||{},B=bal.latest||(bal.quarters||[]).slice(-1)[0]||{};
   const M=C?C.M:{},lv=k=>{const r=M[k]||[];return r.length?r[r.length-1]:{};};
@@ -12927,6 +12929,26 @@ function etFee(o){const F=(o.fee_history||[]).filter(r=>r&&v5Num(r.total)!=null)
     ${K.length?`<div class="et-f">${K.map(([k,n])=>`<div><span>${n}</span><i><u style="width:${(Math.max(0,D[k])/mx*100).toFixed(1)}%"></u></i><b>${f(D[k])}</b></div>`).join('')}</div>`:''}
     ${F.length>=3?rmBars({n:L.length,xl:i=>etfMon(L[i].month),rd:i=>`<b>${v5E(etfMon(L[i].month))}</b><span>實際費用率 <b>${f(L[i].total)}</b></span>`,aria:'逐月實際費用率',bars:[{v:L.map(r=>r.total),c:'var(--acc)'}]},120):''}
     <div class="o-lbl">${v5E((o.notes||{}).fee||'')}</div>`);}
+/* 這檔怎麼運作：類型、倍數、靠什麼做到、和指數倍數的實際差距。現貨與期貨的比例沒有開放資料，只附公布頁，不寫數字 */
+const etP=()=>(_v5.d||{}).etf_profile||null,etSp=p=>!!p&&(p.cat==='lev'||p.cat==='fut');
+const etGoal=p=>p.cat==='fut'?'持有期貨，追蹤期貨指數':p.mult?`目標是${p.index&&p.base?v5E(p.base==='taiex'?'加權指數':p.index):'追蹤指數'}單日漲跌的${p.mult<0?'反向':''} ${Math.abs(p.mult)} 倍`:'目標是追蹤指數單日漲跌的倍數';
+function etHow(){const p=etP();if(!p)return '';const L=(p.links||[]).map(a=>`<a href="${escH(safeU(a.u))}" target="_blank" rel="noopener">${v5E(a.l)}</a>`).join('');
+  const F=[['官方類型',p.kind],['追蹤指數',p.index],['上市日期',p.listed?p.listed.replace(/-/g,'/'):null],['發行單位',p.units?`${v5F(p.units/1e8,p.units<1e9?2:1)} 億`:null]].filter(x=>x[1]);
+  if(!F.length&&!etSp(p))return '';
+  const lev=p.cat==='lev',N=lev?Math.abs(p.mult||0):0,tw=!!p.base,W=lev?[['主要持有期貨',`多半用期貨做到${N>1?`約 ${N} 倍的曝險`:'反向的曝險'}，有的也會搭配股票現貨。比例每天調整，請看投信公布的當日成分。`],['成分股權重不能照搬','指數成分股的權重不等於這檔的持股。期貨以契約金額計算，和現貨相加才是總曝險，所以合計會超過 100%。'].map((t,i)=>i&&N<2?'指數成分股的權重不等於這檔的持股。反向部位主要是賣出期貨，不是持有那些股票。':t),['只對「一天」負責','倍數每天重新計算。持有越久、來回震盪越多，和指數累積漲跌的倍數差得越多。'],['期貨要換月','合約到期前要換到下一期，兩期的價差會影響報酬。'],...(tw?[['收盤時間不同','臺股期貨日盤 13:45 收盤，ETF 是 13:30，當天折溢價可能含有這 15 分鐘的差異。']]:[])]
+    :p.cat==='fut'?[['持有的是期貨','不是持有實物、外幣或股票，價格走勢可能和現貨報價不同。'],['期貨要換月','合約到期前要換到下一期；下一期比較貴時，長期持有會持續吃掉報酬。'],['沒有成分股','權重看的是期貨合約與保證金，不是股票持股。']]:[];
+  return v5Card('o-c12',etSp(p)?'這檔 ETF 怎麼運作':'基本資料',p.info_date&&(p.kind||p.index)?`證交所資料 ${v5E(p.info_date.replace(/-/g,'/'))}`:'',
+    `${etSp(p)?`<p class="et-g">${etGoal(p)}</p>`:''}${F.length?`<dl class="et-k">${F.map(([k,v])=>`<div><dt>${k}</dt><dd>${v5E(v)}</dd></div>`).join('')}</dl>`:''}${W.length?`<dl class="et-w">${W.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`:''}${L?`<div class="et-src">${etSp(p)?'當日股票、期貨與現金的比例：':'每日成分：'}${L}</div>`:''}`)+etCmp(p);}
+function etCmp(p){if(p.cat!=='lev'||!p.mult)return '';const C=p.compare,m=p.mult,T=`指數 × ${m<0?'−':''}${Math.abs(m)}`;
+  if(!C)return p.why==='no_index'?'':v5Card('o-c12','和指數倍數的差距','',v5Empty('目前算不出來','連續的官方收盤還不到 5 天。資料每天累積，足夠後自動顯示。'));
+  const S=C.series||[],g=C.rows[C.rows.length-1],pc=v=>v5SP(v,2);
+  return v5Card('o-c12','和指數倍數的差距',`收盤價，至 ${v5E(C.date.replace(/-/g,'/'))}`,`<p class="et-g">近 ${g.days} 個交易日，${v5E(p.base_name)} ${pc(g.base)}，這檔 ${pc(g.etf)}</p>
+    ${S.length>5?`<div class="et-lg"><span><i style="background:var(--acc)"></i>這檔 ETF</span><span><i class="d"></i>${T}</span></div>`+rmLine({n:S.length,xl:i=>x6Md(S[i][0]),aria:'這檔 ETF 與指數倍數的累積漲跌',rd:i=>`<b>${v5E(S[i][0].replace(/-/g,'/'))}</b><span>這檔 <b>${pc(S[i][1])}</b></span><span>${T} <b>${pc(S[i][2])}</b></span>`,lines:[{v:S.map(r=>r[2]),c:'var(--t3)',dash:'5 4'},{v:S.map(r=>r[1]),c:'var(--acc)'}]},210):''}
+    <table class="r-t mp-t"><thead><tr><th>交易日</th><th>這檔 ETF</th><th>指數</th><th>${T}</th><th>差距</th></tr></thead><tbody>${C.rows.map(r=>`<tr><td>近 ${r.days} 日</td><td class="${v5C(r.etf)}">${pc(r.etf)}</td><td class="${v5C(r.base)}">${pc(r.base)}</td><td>${pc(r.times)}</td><td>${v5S(r.gap,2)} 點</td></tr>`).join('')}</tbody></table>
+    <div class="o-lbl">「差距」是這檔的累積漲跌減去指數累積漲跌的 ${m<0?'−':''}${Math.abs(m)} 倍，單位是百分點。來源包括每天重新調整、期貨價差、費用與折溢價。${p.base==='0050'?'臺灣50指數沒有每日開放資料，這裡用追蹤同一指數的 0050 對照（除息已還原），含 0050 自己的費用與折溢價，只能當近似值。':'加權指數不含股利，除息旺季時和期貨的走勢會有落差。'}</div>`);}
+/* 總覽分頁的一行提醒 */
+function etHint(){const p=etP();if(!etSp(p))return stNil('基金類商品','ETF、ETN 沒有營收、獲利、本益比，這些項目不適用。淨值、費用與配息在「淨值與費用」分頁。');
+  return v5Card('o-c12',p.cat==='fut'?'期貨型 ETF':p.mult<0?'反向型 ETF':'槓桿型 ETF','',`<p class="et-g">${etGoal(p)}</p><p class="et-h">主要持有期貨，不能用一般 ETF 的成分股權重來看。${p.cat==='lev'?'持有超過一天，結果會和指數累積漲跌的倍數不同。':''}</p><button type="button" class="btn" onclick="v5Set('tab','fin')">看怎麼運作</button>`);}
 /* 官方配息紀錄；站內還沒有存到時回空字串，由呼叫端用原本那一份 */
 function etDiv(o){const L=(o.div_history||[]).filter(r=>r&&r.ex_date&&v5Num(r.cash)!=null).slice().sort((a,b)=>a.ex_date<b.ex_date?1:-1);const S=(o.status||{}).div||{};if(!L.length)return o.div_n===0&&S.from?v5Card('o-c12','配息','',v5Empty('這段期間沒有配息',`公會每月公布一次，${v5E(etfMon(S.from))} 至 ${v5E(etfMon(S.to))} 沒有這一檔的配息紀錄。`)):'';
   const cy=r=>r.ccy&&r.ccy!=='TWD'?v5E(r.ccy):'元',dt=s=>s?v5E(String(s).replace(/-/g,'/')):'—';
@@ -12934,7 +12956,7 @@ function etDiv(o){const L=(o.div_history||[]).filter(r=>r&&r.ex_date&&v5Num(r.ca
     `<table class="r-t mp-t"><thead><tr><th>除息日</th><th>每單位配息</th><th>發放日</th></tr></thead><tbody>${L.slice(0,24).map(r=>`<tr><td>${dt(r.ex_date)}</td><td>${v3Fmt(r.cash)} ${cy(r)}</td><td>${dt(r.pay_date)}</td></tr>`).join('')}</tbody></table>
     <div class="o-lbl">${S.from?`公會每月公布一次，這裡收錄 ${v5E(etfMon(S.from))} 至 ${v5E(etfMon(S.to))}。`:''}${o.div_why?v5E((o.why||{})[o.div_why]||'')+'。':''}</div>`);}
 function etTab(o,old){const d=etDiv(o);
-  return etNav(o)+etFee(o)+(d||old)+`<div class="o-lbl o-c12">ETF、ETN 不是一般公司，沒有月營收、季報、EPS 與資產負債表，所以這裡不列。${o.history_failed?'逐日與逐月紀錄這次讀不到，先顯示最新一期。':''}</div><div class="o-lbl o-c12 et-src">${(o.attribution||[]).map(a=>`${v5E(a.t)} <a href="${escH(safeU(a.u))}" target="_blank" rel="noopener">${v5E(a.l)}</a>`).join('')}</div>`;}
+  return etHow()+etNav(o)+etFee(o)+(d||old)+`<div class="o-lbl o-c12">ETF、ETN 不是一般公司，沒有月營收、季報、EPS 與資產負債表，所以這裡不列。${o.history_failed?'逐日與逐月紀錄這次讀不到，先顯示最新一期。':''}</div><div class="o-lbl o-c12 et-src">${(o.attribution||[]).map(a=>`${v5E(a.t)} <a href="${escH(safeU(a.u))}" target="_blank" rel="noopener">${v5E(a.l)}</a>`).join('')}</div>`;}
 /* 2026-12-28 個股頁股利：年度合計（現金、股票、配發率）＋逐次紀錄（除息、除權、發放日）。
    配發率＝那一年度現金股利 ÷ 同年度每股盈餘；還沒配完的年度、虧損或缺每股盈餘的年度不算。 */
 function dvYears(fm){const D=(fm||{}).dividend||{},E={};((((((_v5.d||{}).fin_series||{}).quarters)||{}).years)||[]).forEach(y=>{E[y.year]=v5Num(y.eps);});

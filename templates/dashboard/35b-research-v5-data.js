@@ -199,7 +199,7 @@ function v5TabOv(){
   /* 2026-12-07 隱私方案 B（Claude 審查 M3）：會員拿不到訊號紀錄，不能說成「0 筆、未觸發」 */
   const hC=!own?'':!hist.length?stNil('本檔歷史訊號','近 180 天沒有訊號。'):v5Card('o-c12','本檔歷史訊號',`近 180 天 ${hist.length} 筆`,`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>訊號日</th><th>方向</th><th>評分</th><th>當時價格</th><th>結果</th></tr></thead><tbody>${hist.map(h=>`<tr><td class="o-mono">${v5E(x8Date(h.generated_at))}</td><td><span class="o-tag solid-${h.direction==='buy'?'up':'dn'}">${h.direction==='buy'?'多':'空'}</span></td><td>${v5E(h.score)}</td><td>${v5F(h.current_price)}</td><td style="color:var(--t3)">${v5E(h.result==='pending'?'追蹤中':x8ResL(h.result,h.pnl_pct))}</td></tr>`).join('')}</tbody></table></div>`,`<span class="o-lk own-only" onclick="go('backtest')">回測細節 →</span>`);
   /* 12/28：走勢圖看得到的不再重複；兩兩配對、高度相近，手機每段先給一行重點、點開看內容 */
-  if(_v5IsFund())return _v5.stat()+keyC+stRetOld()+stFlowL()+stNil('基金類商品','ETF、ETN 沒有營收、獲利、本益比，這些項目不適用。配息紀錄在「財報」分頁。')+stEvtC()+hC;
+  if(_v5IsFund()){const sp=etSp(etP());return (sp?etHint():'')+_v5.stat()+keyC+stRetOld()+stFlowL()+(sp?'':etHint())+stEvtC()+hC;}
   const mr=stMgC(),rv=stRevC();
   return _v5.stat()+keyC+stRetOld()+(rsFin()&&ivFocusC()||(mr?rv+mr:rv.replace('o-card o-c6','o-card o-c12')))+stFlowL()+stFold(rsFallC(1),stFallL(),'fall')+stFold(rsValC('o-c6',1),stValL(),'val')+stEvtC()+hC;
 }
@@ -329,7 +329,7 @@ function v5TabFin(){
     const dr=[...((fm.dividend||{}).records||[])].sort((a,b)=>dvK(b).localeCompare(dvK(a))).slice(0,12);
     const eo=(_v5.d||{}).etf_official,dv=v5Card('o-c12','配息紀錄',dr.length?`近 ${dr.length} 次 · 元${v5Stale(fm.dividend)}`:'',dr.length?`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>期別</th><th>現金</th><th>股票</th><th>除權息日</th></tr></thead><tbody>${dr.map(r=>`<tr><td>${v5E(rocP(r.period))}</td><td>${v5F(r.cash,2)}</td><td>${v5F(r.stock,2)}</td><td class="o-mono">${v5E(((+r.cash>0?r.ex_cash:r.ex_stock)||r.ex_cash||r.ex_stock||'—').replace(/-/g,'/'))}</td></tr>`).join('')}</tbody></table></div>`:(fm.dividend&&fm.dividend.none)?v5Empty('這裡沒有配息紀錄',v5E(fm.dividend.none)+'。近期除息日可以看「ETF」頁或財經日曆。'):v5Empty((fm.dividend&&fm.dividend.ok)?'這檔目前沒有配息紀錄':'配息資料暫時查不到',(fm.dividend&&fm.dividend.ok)?'部分 ETF（例如槓桿、反向、債券累積型）本來就不配息。':'稍後重新整理會再試。'));
     if(eo)return etTab(eo,dv);
-    return v5Card('o-c12','基金類商品的財務資訊','ETF／ETN',`<div class="o-lbl" style="line-height:1.7">ETF、ETN 不是一般公司，沒有月營收、季報、EPS、本益比與資產負債表，這些項目不適用，所以不顯示。了解這檔商品，可以看下方的配息紀錄，以及發行機構公開說明書裡的追蹤指數、成分股與管理費。</div>`)+dv;
+    return etHow()+v5Card('o-c12','基金類商品的財務資訊','ETF／ETN',`<div class="o-lbl" style="line-height:1.7">ETF、ETN 不是一般公司，沒有月營收、季報、EPS、本益比與資產負債表，這些項目不適用，所以不顯示。了解這檔商品，可以看下方的配息紀錄，以及發行機構公開說明書裡的追蹤指數、成分股與管理費。</div>`)+dv;
   }
   const C=v5Checks(),inc=fm.income||{},bal=fm.balance||{},cf=fm.cashflow||{},rv=fm.revenue||{},q=v5Gap(inc.quarters,3,x=>x.date,d=>({date:d,gap:1})).slice(-8),L=inc.latest||{},B=bal.latest||(bal.quarters||[]).slice(-1)[0]||{};
   const M=C?C.M:{},lv=k=>{const r=M[k]||[];return r.length?r[r.length-1]:{};};

@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 P = Path(__file__).resolve().parent.parent / "templates/dashboard"
-STUB = """const v5Num=v=>v==null||v===''||!isFinite(+v)?null:+v,v5E=s=>String(s??'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'),escH=v5E,safeU=u=>/^https:/.test(u)?u:'#',
+STUB = """let _v5={};const v5Num=v=>v==null||v===''||!isFinite(+v)?null:+v,v5E=s=>String(s??'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'),escH=v5E,safeU=u=>/^https:/.test(u)?u:'#',
 v5F=(v,n)=>v==null?'—':(+v).toFixed(n??0),v5FP=(v,n)=>v==null?'—':(+v).toFixed(n??0)+'%',v3Fmt=v=>String(v),x6Md=d=>d.slice(5),etfMon=m=>m?m.slice(0,4)+'/'+(+m.slice(5,7)):'',
 v5Card=(c,t,s,b)=>`[${t}|${s}]${b}`,v5Empty=(a,b)=>`<${a}>${b}`;let Q=[];const rmSlot=o=>{Q.push(o);return '#chart'},rmBars=(o,h)=>rmSlot(Object.assign({P:[{bars:o.bars}]},o));
 """

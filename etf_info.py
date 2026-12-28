@@ -74,6 +74,15 @@ def get_info() -> Dict:
         return data
 
 
+def peek() -> Dict:
+    """已經有的那一份（記憶體→資料庫），不連外、不等待。"""
+    data = _mem.get("data")             # 不拿鎖：get_info 抓檔時會握著鎖等外部回應
+    if data and data.get("funds"):
+        return data
+    from state_store import store
+    return store.get_meta(META) or {}
+
+
 def rows(universe: List[dict], info: Dict, ex_items: List[dict]) -> List[dict]:
     """規模估算＝發行單位數 × 市價，只在兩者都有、且不是外幣計價（字尾 K、C）時才算。"""
     funds, ex = info.get("funds") or {}, {}
