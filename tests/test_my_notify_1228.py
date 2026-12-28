@@ -190,6 +190,7 @@ def test_price_alert_uses_the_hooks(w):
     for s in (a, b):
         members.set_alert(s, A1, NAMES[A1], "TSE", 1000, None)
     w.setattr(members, "_alert_prices", lambda pairs, **k: {A1: (1001.0, "mis", "10:05:00")})
+    w.setattr(members, "_set_sec", lambda *a: None)          # 當成開盤前就設好的：不讓結果跟著跑測試的時間變
     pushed = []
     w.setitem(price_alerts.HOOKS, "after", lambda subs: pushed.append(list(subs)))
     my_feed.save_prefs(b, {"on": {"price": False}})

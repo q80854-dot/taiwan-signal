@@ -86,7 +86,7 @@ function cxFact(e){const D=e.detail||{},n=v=>{const x=v5Num(v);return x==null?nu
   else if(e.cat==='fut')a.push(D.product||'');else if(e.cat==='index')a.push(D.index_name||'');else if(e.cat==='report')a.push(D.who||'');
   else if(D.no_value)a.push(D.no_value);else if(e.cat==='hol'&&D.kind==='closed')a.push(e.country==='TW'?'不交易，也不交割':'');
   return a.filter(Boolean).join(' · ');}
-const cxTm=e=>e.time||(/後公布|收盤後/.test(e.tz_note||'')?'收盤後':(e.detail||{}).date_note?'未定':'全天');
+const cxTm=e=>e.time||(/後公布|收盤後/.test(e.tz_note||'')?'收盤後':(e.detail||{}).date_note||e.cat==='conf'?'時間未定':'全天');
 const cxFull=e=>(['macro','cb'].includes(e.cat)&&!/^(聯準會|台灣|歐洲|日本|英國)/.test(e.title)?(CX_CTY[e.country]||'')+' ':'')+e.title;
 
 // ---------- 一句話重點 ----------
@@ -111,6 +111,7 @@ function cxRule(ev,d){const T={};ev.forEach(e=>{if(e.time&&(e.cat==='macro'||e.c
   return `<span class="cx-ru${al?' al':''}" aria-hidden="true">${Object.entries(T).map(([h,p])=>`<i class="i${p[0]}${p[1]?' me':''}" style="left:${x(h)}%"></i>`).join('')}${d===cxToday()?`<u style="left:${x(cxHm())}%"></u>`:''}</span>`;}
 function cxTop(ev,n){const seen=new Set(),o=[];
   [...ev].sort((a,b)=>(b.mine?4:b.cat==='hol'?3.5:b.imp)-(a.mine?4:a.cat==='hol'?3.5:a.imp)).forEach(e=>{const k=(e.time||e.id)+e.country+(e.time&&!e.code?'':e.id);if(o.length<n&&!seen.has(k)&&(e.mine||e.imp>1||e.cat==='hol')){seen.add(k);o.push([e,e.time&&!e.code?ev.filter(x=>x.time===e.time&&x.country===e.country&&!x.code).length:1]);}});
+  if(!o.length&&ev.length)o.push([ev[0],1]);   /* 只有一般事件的日子也列出第一件，不留一個光禿禿的「1 件」 */
   return o.sort((a,b)=>(a[0].time||'99').localeCompare(b[0].time||'99'));}
 const cxTops=(ev,n)=>cxTop(ev,n).map(([e,k])=>`<span class="cx-tp">${e.time?`<small>${e.time}</small>`:''}${e.mine?'<i class="cx-me"></i>':''}${v5E(e.cat==='hol'?e.title.replace(/（.*/,''):cxFull(e))}${k>1?` 等 ${k} 項`:''}</span>`).join('');
 function cxCell(d,big,out,ov){const ev=ov?((_cx.D[d]||{}).ev||[]):cxEv(d),t=cxToday(),n=ev.length,hol=((_cx.D[d]||{}).ev||[]).some(e=>e.cat==='hol'&&e.country==='TW'&&(e.detail||{}).kind==='closed'),has=!!_cx.D[d],hi=ev.filter(e=>e.imp===3).length,me=ev.filter(e=>e.mine).length,m=stM();

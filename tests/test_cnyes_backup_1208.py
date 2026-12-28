@@ -303,7 +303,7 @@ def test_consensus_with_yahoo_when_mis_down(monkeypatch):
     called = _env(monkeypatch, 11 * 60, {}, cn, ok)
     snap = realtime.snapshot(uni)
     assert len(called["yahoo"]) == 20 and len(snap["quotes_cnyes"]) == 20     # MIS 沒回：抽 Yahoo 核對鉅亨
-    assert snap["backup_check"]["consensus"] == {"n": 20, "bad": 0, "eg": [], "conf": []}
+    assert snap["backup_check"]["consensus"] == {"n": 20, "bad": 0, "eg": [], "conf": [], "soft": 0}
     assert snap["backup_check"]["cnyes"]["verified"] is True
     bad = {c: dict(ok[c], price=24.4 if i < 2 else 24.35) for i, c in enumerate(codes)}
     _env(monkeypatch, 11 * 60, {}, cn, bad)

@@ -3,8 +3,10 @@
 const MC_PER={d:['日 K',80],w:['週 K',60],m:['月 K',48]};
 const _mc={per:'d',d:null};
 function mcCells(C){return C.length===1?['d','w','m'].map(p=>({c:C[0],p})):C.map(c=>({c,p:_mc.per}));}
+/* 價格口徑照實際拿到的資料寫；還沒讀到就不寫 */
+function mcAdj(C){const a=[...new Set(C.map(c=>_cp.s[c]).filter(s=>s&&s.st==='ok').map(s=>s.raw?'未還原價':'還原價'))];return a.length>1?'部分為未還原價':a[0]||'日 K 資料';}
 function mcHtml(C){const one=C.length===1;
-  return `<section class="o-card" id="mc"><div class="o-ch"><div><h2>${one?'日、週、月一起看':'K 線並排'}</h2><span class="o-mt">還原價；移到任一張圖，其他圖會標出同一天</span></div>${one?'':`<div class="o-tabs" role="group" aria-label="K 線週期">${Object.entries(MC_PER).map(([k,v])=>`<button type="button" class="tab${k===_mc.per?' on':''}" aria-pressed="${k===_mc.per}" onclick="mcPer('${k}')">${v[0]}</button>`).join('')}</div>`}</div>
+  return `<section class="o-card" id="mc"><div class="o-ch"><div><h2>${one?'日、週、月一起看':'K 線並排'}</h2><span class="o-mt">${mcAdj(C)}；移到任一張圖，其他圖會標出同一天</span></div>${one?'':`<div class="o-tabs" role="group" aria-label="K 線週期">${Object.entries(MC_PER).map(([k,v])=>`<button type="button" class="tab${k===_mc.per?' on':''}" aria-pressed="${k===_mc.per}" onclick="mcPer('${k}')">${v[0]}</button>`).join('')}</div>`}</div>
     <div class="o-cb"><div class="mc-g${one?' mc-3':''}">${mcCells(C).map((x,i)=>`<div class="mc-c"><div class="mc-h"><b>${one?MC_PER[x.p][0]:v5E(cpNm(x.c)||x.c)}</b>${one?'':` <small>${v5E(x.c)}</small>`}<span id="mc-r${i}"></span></div><div id="mc-s${i}"></div></div>`).join('')}</div></div></section>`;}
 function mcPer(p){_mc.per=p;_mc.d=null;cpBody();const b=document.querySelector('#mc .tab.on');if(b)b.focus();}
 /* 十字線日期 → 同一天（日 K）或同一週、同一月的那一根；那段期間沒有交易（停牌、還沒上市）就是沒有，不套用下一根 */

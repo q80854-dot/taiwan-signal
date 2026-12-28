@@ -128,8 +128,8 @@ function ageMinutes(iso){
 function ageLabel(mins){
   if(mins===null||mins===undefined)return '—';
   if(mins<1)return '剛剛';
-  if(mins<60)return mins+'分鐘前';
-  return Math.floor(mins/60)+'小時前';
+  if(mins<60)return mins+' 分鐘前';
+  return (mins<2880?Math.floor(mins/60)+' 小時前':Math.floor(mins/1440)+' 天前');
 }
 // 全站資料新鮮度徽章：綠(<=6分鐘，對齊後端 market_overview 5分鐘快取)／
 // 黃(<=20分鐘，可能是盤後或快取延遲)／紅(更久，或完全沒抓到資料，提醒使用者
@@ -145,7 +145,7 @@ function updateFreshBadge(iso,st){
   const open=!!(st&&(st.market_session||{}).is_open),tw=((((st||{}).market_overview||{}).index||{}).twii)||{};
   const qd=tw.date&&tw.price!=null?String(tw.date).slice(5,10).replace('-','/'):'';
   const hm=(toTaipeiStr(iso)||'—').replace(/^\d{1,2}\/\d{1,2}\s*/,'');
-  txt.textContent=(!open&&qd)?('行情 '+qd+' 收盤（'+hm+' 已確認）'):('資料 '+(toTaipeiStr(iso)||'—')+'（'+ageLabel(mins)+'）');
+  txt.textContent=(!open&&qd)?('行情 '+qd+' 收盤'):('資料 '+(toTaipeiStr(iso)||'—')+'（'+ageLabel(mins)+'）');
 }
 
 // Clock

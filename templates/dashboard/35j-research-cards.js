@@ -179,6 +179,7 @@ function rsPs(k){const o=_v5.ps;rsSet('ps',o&&o.k===k?{k,d:-o.d}:{k,d:-1});}
 function rsCmp(c){cpRead();const n=_cp.codes.length;cpAdd(c);if(_cp.codes.length>n){toast(`已加入比較（${_cp.codes.length}／${CP_MAX} 檔）`);v5Draw();}}
 function rsPeerC(){const pz=(_v5.d||{}).peers||{},pr=rsPeerSort(pz.rows||[],_v5.ps),o=_v5.ps||{},live=pz.phase==='intraday';cpRead();
   const sub=`台股${v5E(pz.sector||'')} · ${pz.n_ranked?'成交值前 '+v5E(pz.n_ranked)+' 檔':'同業 '+pr.length+' 檔（成交量未知，無法依成交值排序）'}${pz.quote_date?' · '+v5E(x6Md(pz.quote_date))+(live?' 盤中':''):''}${pz.excluded?` · ${v5E(pz.excluded)} 檔行情時間不同、未列入排序與平均`:''}`;
+  if(!pr.length&&_v5IsFund())return '';
   if(!pr.length)return v5Card('o-c12','同業比較',pz.sector?sub:'',v5Empty('沒有同業資料',''));
   const say=[pz.rank_by_change!=null&&pz.n_change?`${live?'盤中':v5Md(pz.quote_date)+' '}漲跌第 <b>${v5E(pz.rank_by_change)}</b>／${v5E(pz.n_change)} 名`:'',pz.avg_change_pct!=null?`同業平均 <b class="${v5C(pz.avg_change_pct)}">${v5SP(pz.avg_change_pct,2)}</b>`:'',pz.median_pe!=null?`本益比中位 <b>${v5F(pz.median_pe,1)}</b>`:''].filter(Boolean).join(' · ');
   const nm=k=>k==='close'?(pz.phase==='intraday'?'現價':pz.phase==='close'?'收盤':'價格'):RS_PC.find(x=>x[0]===k)[1];

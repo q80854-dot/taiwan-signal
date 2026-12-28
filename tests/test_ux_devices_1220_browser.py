@@ -24,6 +24,8 @@ pytest.register_assert_rewrite("tests.owner_pages_1228")   # 站主頁，同樣�
 from tests.owner_pages_1228 import *  # noqa: E402,F401,F403
 pytest.register_assert_rewrite("tests.member_slim_page_1228")   # 會員版網頁，同樣做法
 from tests.member_slim_page_1228 import *  # noqa: E402,F401,F403
+pytest.register_assert_rewrite("tests.ui_qa_page_1228")   # 上線前逐頁找錯，同樣做法
+from tests.ui_qa_page_1228 import *  # noqa: E402,F401,F403
 
 pytestmark = pytest.mark.skipif(not _have_playwright(), reason="需要 node＋playwright")
 
