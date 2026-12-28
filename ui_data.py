@@ -646,6 +646,23 @@ def quarter_deadline(period: str, sector: Optional[str]) -> Optional[str]:
     return _next_open({1: f"{y}-05-15", 2: f"{y}-08-14", 3: f"{y}-11-14", 4: f"{y + 1}-03-31"}[q])
 
 
+def due_month(today: Optional[str] = None) -> str:
+    """法定期限已過、應該看得到的最新一個月營收（YYYY-MM）。比這更早的不能當成最新一期。"""
+    today = today or _now().strftime("%Y-%m-%d")
+    p = _months_ago(today[:7] + "-01", 1)[:7]
+    return p if today > revenue_deadline(p) else _months_ago(today[:7] + "-01", 2)[:7]
+
+
+def due_quarter(today: Optional[str] = None, grace: int = 20) -> str:
+    """應該看得到的最新一季（YYYYQn）：一般業法定期限再加 grace 天（金融保險業較晚，站內存檔也要時間）。"""
+    from datetime import date, timedelta
+    day = (date.fromisoformat(today) if today else _now().date()) - timedelta(days=grace)
+    y, q = day.year, 4
+    while quarter_deadline(f"{y}Q{q}", None) >= day.isoformat():
+        y, q = (y, q - 1) if q > 1 else (y - 1, 4)
+    return f"{y}Q{q}"
+
+
 def _q_range(p: str) -> Tuple[str, str]:
     y, q = int(p[:4]), int(p[-1])
     return f"{y}-{q * 3 - 2:02d}-01", f"{y}-{q * 3:02d}-{(31, 30, 30, 31)[q - 1]}"

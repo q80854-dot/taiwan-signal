@@ -2480,18 +2480,21 @@ def build_rows(items, view="quote", info=None):
 
 def _watch_fund(codes):
     """自選股「基本」：{代號: {rev_yoy, rev_period, eps_ytd, eps_period}}。全市場月營收用記憶體裡現成的那份，季報一次查完。
-    核對中的數字不給；去年同月營收是 0 或負數時年增率沒有意義，留空。"""
+    核對中的數字不給；去年同月營收是 0 或負數時年增率沒有意義，留空。
+    已過公布期限卻還停在更早一期的（來源失敗留下的舊值、還沒回填的季報）也留空，不當成最新一期。"""
     import content_audit
+    import ui_data
     out = {c: {"rev_yoy": None, "rev_period": None, "eps_ytd": None, "eps_period": None} for c in codes}
     try:
         import fundamentals as _fu
         rm = (_fu._cache.get("monthly_revenue") or {}).get("data")
-        if rm is None:
-            _web_kick("wl_revenue", _fu.fetch_monthly_revenue_map)          # 還沒有就背景先抓，這次留空
+        if rm is None or not _fu._rev_cache_fresh():
+            _web_kick("wl_revenue", _fu.fetch_monthly_revenue_map)          # 沒有或過期就背景先抓，不等它
+        due = ui_data.due_month()
         for c in codes:
             r = (rm or {}).get(c) or {}
             p = str(r.get("period") or "")
-            if len(p) == 5 and p.isdigit() and r.get("yoy_pct") is not None:
+            if len(p) == 5 and p.isdigit() and r.get("yoy_pct") is not None and f"{int(p[:3]) + 1911}-{p[3:]}" >= due:
                 ly = r.get("revenue_ly")
                 bad = "yoy" in content_audit.held_fields(c) or (ly is not None and ly <= 0)
                 out[c].update(rev_period=f"{int(p[:3]) + 1911}-{p[3:]}", rev_yoy=None if bad else r["yoy_pct"])
@@ -2499,8 +2502,9 @@ def _watch_fund(codes):
         logger.warning(f"watch 月營收：{type(e).__name__}")
     try:
         import fin_history
+        due = ui_data.due_quarter()
         for c, r in fin_history.latest_cumulative(codes, limit=120).items():
-            if c in out and r.get("eps") is not None:
+            if c in out and r.get("eps") is not None and r["period"] >= due:
                 out[c].update(eps_period=r["period"], eps_ytd=None if "eps" in content_audit.held_fields(c) else r["eps"])
     except Exception as e:
         logger.warning(f"watch 每股盈餘：{type(e).__name__}")
