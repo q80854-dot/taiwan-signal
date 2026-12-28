@@ -235,7 +235,7 @@ function v5TabTech(){
   const perf=_pr.map(x=>`<tr><td>${x.n}</td><td class="${v5C(x.a)}" style="font-weight:500">${x.a==null?'—':v5SP(x.a,1)}</td><td class="${v5C(x.b)}">${x.b==null?'—':v5SP(x.b,1)}</td><td class="${v5C(x.ok?x.a-x.b:null)}">${x.ok?v5S(x.a-x.b,1)+' pt':'—'}</td></tr>`).join('');
   if(!hasIx)v3LoadHist().then(()=>{if(_v5.tab==='tech')v5Draw();});
   /* 2026-12-06 規格 TECH-04：兩邊報酬口徑不同要講清楚（本檔還原價含除權息、加權為價格指數不含息），並標出終點日 */
-  const noPf=b.raw&&!_pr.some(x=>x.a!=null||x.b!=null),perfC=noPf?stNil('報酬表現','本檔目前只有未還原股價，跨過除權息或分割會失真，所以不計算報酬。各期間漲跌看頁面上方。'):v5Card('o-c6','報酬表現',`與加權指數比較${_sameEnd?' · 截至 '+v5Md(_pEnd):''}`,`<table class="r-t"><thead><tr><th>期間</th><th>${v5E((d.info||{}).name||'本檔')}</th><th>加權</th><th>超額</th></tr></thead><tbody>${perf}</tbody></table><div class="o-lbl" style="margin-top:8px">${b.raw?'本檔目前只有未還原股價，跨過除權息或分割會失真，所以不計算報酬。':'本檔用還原價（含除權息），加權為價格指數（不含息），超額報酬會因股息而偏高，僅供參考；'}兩邊的起點與最後一個交易日都相同才計算超額，起點取各區間起日當天或之前最近的交易日。${_sameEnd?'':'目前兩邊資料的最後交易日不同，超額暫不計算。'}${_nStart?`有 ${_nStart} 個期間兩邊起點日不同（停牌或資料缺漏），超額顯示「—」。`:''}</div>`);
+  const noPf=b.raw&&!_pr.some(x=>x.a!=null||x.b!=null),perfC=noPf?stNil('報酬表現','本檔目前只有未還原股價，和加權指數比較報酬需要還原股價，所以這裡不列。未還原的各期間漲跌在頁面最上方。'):v5Card('o-c6','報酬表現',`與加權指數比較${_sameEnd?' · 截至 '+v5Md(_pEnd):''}`,`<table class="r-t"><thead><tr><th>期間</th><th>${v5E((d.info||{}).name||'本檔')}</th><th>加權</th><th>超額</th></tr></thead><tbody>${perf}</tbody></table><div class="o-lbl" style="margin-top:8px">${b.raw?'本檔目前只有未還原股價，跨過除權息或分割會失真，所以不計算報酬。':'本檔用還原價（含除權息），加權為價格指數（不含息），超額報酬會因股息而偏高，僅供參考；'}兩邊的起點與最後一個交易日都相同才計算超額，起點取各區間起日當天或之前最近的交易日。${_sameEnd?'':'目前兩邊資料的最後交易日不同，超額暫不計算。'}${_nStart?`有 ${_nStart} 個期間兩邊起點日不同（停牌或資料缺漏），超額顯示「—」。`:''}</div>`);
   // 量價分布：近 60 日依收盤價分 10 個區間累計成交量
   let vpB='<div class="o-lbl">資料不足</div>';
   /* Codex 第 7 輪 #10：缺量與真零分開——全部缺量不畫、總量為 0 時占比「—」且不標最大量區、部分缺量寫出納入天數；所有價格相同時只列一個價位 */
@@ -324,7 +324,7 @@ function _v5IsFund(){const c=String(((_v5.d||{}).info||{}).code||'');return c.st
 function v5TabFin(){
   const fm=_v5.fm;
   if(!fm)return `<section class="o-card o-c12"><div class="o-cb">${v5Empty('財報資料載入中…','正在取得財報、資產負債與股利資料。')}</div></section>`;
-  if(fm.is_fund){   /* 2026-12-02（第三方審查）：ETF／ETN 不套一般公司財報模板（原本整頁「沒有季報資料」「EPS 資料不足」） */
+  if(fm.is_fund||_v5IsFund()){   /* 2026-12-02（第三方審查）：ETF／ETN 不套一般公司財報模板（原本整頁「沒有季報資料」「EPS 資料不足」） */
     const dvK=r=>(r.ex_cash||r.ex_stock||'')||String((parseInt(r.period)||0)+1911);
     const dr=[...((fm.dividend||{}).records||[])].sort((a,b)=>dvK(b).localeCompare(dvK(a))).slice(0,12);
     return v5Card('o-c12','基金類商品的財務資訊','ETF／ETN',`<div class="o-lbl" style="line-height:1.7">ETF、ETN 不是一般公司，沒有月營收、季報、EPS、本益比與資產負債表，這些項目不適用，所以不顯示。了解這檔商品，可以看下方的配息紀錄，以及發行機構公開說明書裡的追蹤指數、成分股與管理費。</div>`)
@@ -504,6 +504,8 @@ function v5TabFin(){
   if(fm.public_only){const F=rsFallC(),Q=rsMarC();   /* 會員版：只列官方有的，沒有的整塊不放，不擺一排空卡 */
     return rsRevC()+stEpsC()+(Q?F+Q:F.replace('o-card o-c6','o-card o-c12'))+(B.assets?debtC.replace('o-card o-c6','o-card o-c12'):'')+(dr.length?divC.replace('o-card o-c4','o-card o-c12'):(fm.dividend||{}).none?`<div class="o-c12 o-lbl">股利：${v5E(fm.dividend.none)}，所以不顯示。</div>`:'')
       +`<div class="o-c12 o-lbl">${V5_PUB}現金流量、逐季財報與財務體質分數需要逐季歷史，官方開放資料沒有提供，所以不顯示。</div><div class="o-c12" id="v5-ai-host"></div>`;}
+  /* 季報、資產負債、現金流量都沒有：收成一行，不排一整頁空白卡 */
+  if(!q.length&&!_OY&&v5Num(B.debt_ratio)==null&&v5Num(B.assets)==null)return rsRevC()+stEpsC()+stNil('季報、資產負債與現金流量','目前沒有取得這檔的資料，所以財務指標、獲利與評分先不列。')+(dr.length?divC.replace('o-card o-c4','o-card o-c12'):'')+`<div class="o-c12" id="v5-ai-host"></div>`;
   const fc=rsFallC(),mg2=_off?rsMarC():profC,pr2=mg2?fc+mg2:fc.replace('o-card o-c6','o-card o-c12');
   return (_off?'':kpiC)+(ms.length>1?revC2.replace('o-card o-c6','o-card o-c12'):revC2)+stEpsC()+pr2+tblC2+radC+cfC+dupC+(effC?debtC:debtC.replace('o-card o-c6','o-card o-c12'))+effC+ckC+rivC+divC+`<div class="o-c12" id="v5-ai-host"></div>`;
 }
@@ -512,8 +514,8 @@ function v5TabCo(){
   const dt=s=>s&&/^\d{8}$/.test(String(s))?`${String(s).slice(0,4)}/${String(s).slice(4,6)}/${String(s).slice(6)}`:v5E(s||'—');
   const tags=[info.sector,info.size_cat,(d.ticker||'').includes('.TWO')?'上櫃':'上市',...(fp.tags||[])].filter(Boolean);
   const bh=d.board_holding||{},mcap=(bh.issued>0&&info.close>0)?bh.issued*info.close:null;   /* 2026-12-03 市值＝已發行普通股數（公司基本資料）× 頁首股價 */
-  const coC=v5Card('o-c12','公司概況',v5E(cp.name||info.name||''),`<div class="r-co"><div style="display:flex;flex-direction:column;gap:12px">${cp.business?`<p style="margin:0;font:400 14px/24px var(--sans);color:var(--t2)">${v5E(typeof cp.business==='string'?cp.business:'')}</p>`:''}<div style="display:flex;flex-wrap:wrap;gap:6px">${tags.map(t=>`<span class="o-tag">${v5E(t)}</span>`).join('')}</div></div>
-    <div><div class="r-kv"><span>董事長</span><b>${v5E(cp.chairman||'—')}</b></div><div class="r-kv"><span>${/^總裁\s*[:：]/.test(String(cp.ceo||''))?'總裁':'總經理'}</span><b>${v5E(String(cp.ceo||'—').replace(/^(總裁|總經理)\s*[:：]\s*/,''))}</b></div><div class="r-kv"><span>發言人</span><b>${v5E(cp.spokesman||'—')}</b></div><div class="r-kv"><span>成立日期</span><b>${dt(cp.established)}</b></div><div class="r-kv"><span>上市櫃日期</span><b>${dt(cp.listed)}</b></div><div class="r-kv"><span>實收資本額</span><b>${v5Yi(cp.capital)}</b></div><div class="r-kv"><span>市值（估算）</span><b title="已發行普通股數 × 目前股價">${mcap!=null?v5Yi(mcap):'—'}</b></div></div></div>`,cp.website?`<a class="o-lk" href="${v5E(safeU(cp.website))}" target="_blank" rel="noopener noreferrer">公司官網 →</a>`:'');
+  const fund=_v5IsFund(),coC=v5Card('o-c12',fund?'基金概況':'公司概況',v5E(cp.name||info.name||''),`<div class="r-co"><div style="display:flex;flex-direction:column;gap:12px">${cp.business?`<p style="margin:0;font:400 14px/24px var(--sans);color:var(--t2)">${v5E(typeof cp.business==='string'?cp.business:'')}</p>`:''}<div style="display:flex;flex-wrap:wrap;gap:6px">${tags.map(t=>`<span class="o-tag">${v5E(t)}</span>`).join('')}</div></div>
+    <div>${fund?'<p class="o-lbl" style="font-size:13px;line-height:20px">這是基金，不是公司，沒有董事長、資本額這些資料。追蹤指數、規模與配息可以看 ETF 專區與「財報」分頁。</p>':`<div class="r-kv"><span>董事長</span><b>${v5E(cp.chairman||'—')}</b></div><div class="r-kv"><span>${/^總裁\s*[:：]/.test(String(cp.ceo||''))?'總裁':'總經理'}</span><b>${v5E(String(cp.ceo||'—').replace(/^(總裁|總經理)\s*[:：]\s*/,''))}</b></div><div class="r-kv"><span>發言人</span><b>${v5E(cp.spokesman||'—')}</b></div><div class="r-kv"><span>成立日期</span><b>${dt(cp.established)}</b></div><div class="r-kv"><span>上市櫃日期</span><b>${dt(cp.listed)}</b></div><div class="r-kv"><span>實收資本額</span><b>${v5Yi(cp.capital)}</b></div><div class="r-kv"><span>市值（估算）</span><b title="已發行普通股數 × 目前股價">${mcap!=null?v5Yi(mcap):'—'}</b></div>`}</div></div>`,cp.website?`<a class="o-lk" href="${v5E(safeU(cp.website))}" target="_blank" rel="noopener noreferrer">公司官網 →</a>`:'');
   const pz=d.peers||{};   /* 12/27：同業定位改成總覽的「估值在同業的位置」，這裡不重複 */
   const pr=(d.peers||{}).rows||[];
   /* 2026-12-03 董監事與經理人名單：證交所／櫃買中心內部人持股申報（每月），依持股多到少；兼任多職合併成一列 */
@@ -583,7 +585,7 @@ function v5Render(el,d){
     <div id="rec-box"></div><div id="v5-stk0"></div><div class="r-stick"><div class="r-mini" aria-hidden="true"><b>${v5E(info.name)}</b><span class="o-mono">${v5E(info.code)}</span><i></i><b class="o-mono">${v5F(info.close)}</b><span class="o-mono ${v5C(info.change_pct)}">${info.close==null||info.no_trade_today||info.no_trade_date?'—':x6Pct(info.change_pct)}</span></div>
     <nav class="r-tabs" id="v5-tabs" aria-label="個股研究分頁">${[['ov','走勢'],['tech','K 線'],['chip','籌碼'],['fin','財報'],['news','公告'],['co','公司']].map(([k,n2])=>`<button data-t="${k}" onclick="v5Set('tab','${k}')">${n2}</button>`).join('')}</nav></div>
     <div id="v5-body"></div>
-    <div class="o-foot"><b>i</b><span>評分與重點整理為本頁依技術、籌碼、財報規則計算，不構成投資建議。資料來源：證交所、櫃買中心<span class="own-only">、FinMind</span>；財報為最新公告季度。</span></div>
+    <div class="o-foot"><span>評分與重點整理為本頁依技術、籌碼、財報規則計算，不構成投資建議。資料來源：證交所、櫃買中心<span class="own-only">、FinMind</span>；財報為最新公告季度。</span></div>
     <div id="v5-ai" hidden></div></div>`;
   try{recMount(info);}catch(e){}
   v5Stick();v5Draw();

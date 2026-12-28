@@ -87,7 +87,7 @@ def test_u05_missing_browser_is_skip_by_default_but_fail_when_required():
 
 def _bt_block():
     s = dashboard_part("20-body.html")
-    return s[s.index('<div class="page" id="page-backtest">'):s.index("<!-- Diag -->")]
+    return s[s.index('id="page-backtest">'):s.index("<!-- Diag -->")]
 
 
 def test_u03_backtest_chips_are_buttons_with_label_and_live_region():

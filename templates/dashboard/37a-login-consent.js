@@ -25,7 +25,7 @@ function loginConsent(onOk){
   #lg-consent .lgc-foot{padding:14px 28px 22px;border-top:1px solid #e1e7ee;background:#fff}
   #lg-consent .lgc-agree{display:flex;gap:11px;align-items:flex-start;margin:0;padding:12px 14px;background:#f4f6f9;border:1px solid #c9d4e0;border-radius:4px;cursor:pointer;font-size:14.5px;line-height:1.6;color:#0e1214}
   #lg-consent .lgc-agree:has(input:checked){border-color:#0e1214;background:#f1f3f4}
-  #lg-consent .lgc-agree input{width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:#0e1214;cursor:pointer}
+  #lg-consent .lgc-agree input{width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:#0e1214;color-scheme:light;cursor:pointer}
   #lg-consent .lgc-act{display:flex;gap:10px;justify-content:flex-end;align-items:center;flex-wrap:wrap;margin-top:14px}
   #lg-consent .lgc-ver{margin:0 auto 0 0;font-size:12.5px;color:#53667c;font-variant-numeric:tabular-nums}
   #lg-consent button{font:600 15px/1 "Noto Sans TC",system-ui,sans-serif;min-height:46px;padding:0 20px;border-radius:4px;cursor:pointer;margin:0;box-shadow:none;text-transform:none;letter-spacing:0;width:auto}

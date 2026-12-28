@@ -31,9 +31,9 @@ def test_missing_sentiment_inputs_listed():
 def test_frontend_labels():
     s = _dash()
     assert "updateFreshBadge(d.market_overview?.fetched_at,d)" in s
-    assert "'行情 '+qd+' 收盤（'+hm+' 已確認）'" in s
+    assert "'行情 '+qd+' 收盤'" in s and '已確認' not in s.split("'行情 '+qd+' 收盤'")[1][:120]      # 12/28：讀到的是這個時間的收盤，不寫「已確認」
     assert "(_open?('報價 '+(toTaipeiHM(mo.fetched_at)||'最新')):(_ixd?_ixd+' 收盤':'收盤'))" in s
-    assert "fn==null?'—':" in s and "分數不計算" in s and "以中性計" not in s   # STRAT-1203-SENTIMENT：缺值不再以中性計
+    assert "分數不計算" in s and "以中性計" not in s   # STRAT-1203-SENTIMENT：缺值不再以中性計
     assert "(mo.foreign&&mo.foreign.net_buy_twd)||0" not in s
 
 

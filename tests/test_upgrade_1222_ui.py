@@ -35,7 +35,7 @@ const ctx={console,Math,JSON,Date,Number,String,Array,Object,isFinite,Promise,In
   setTimeout:()=>0,setInterval:()=>0,clearTimeout:()=>{},fetch:()=>new Promise(()=>{}),
   setHtml:(id,h)=>{ctx.document.getElementById(id).innerHTML=h;},setEl:(id,t)=>{ctx.document.getElementById(id).textContent=t;},
   esc2:s=>String(s==null?'':s),escH:s=>String(s==null?'':s),safe:s=>String(s==null?'':s),
-  toTaipeiHM:()=>'08:21',go(){}};
+  toTaipeiHM:()=>'08:21',toTaipeiStr:()=>'',go(){}};
 vm.createContext(ctx);
 vm.runInContext(%PRE%,ctx);
 vm.runInContext(SRC,ctx);
@@ -68,32 +68,10 @@ def _strip(h: str) -> str:
 
 
 # ───────────────────────── 1. 版面密度 ─────────────────────────
-def _media_block(css: str, head: str) -> str:
-    i = css.index(head)
-    j = css.index("{", i)
-    depth, k = 0, j
-    while True:
-        if css[k] == "{":
-            depth += 1
-        elif css[k] == "}":
-            depth -= 1
-            if depth == 0:
-                return css[j:k + 1]
-        k += 1
-
-
-def test_polish_layer_has_short_desktop_sidebar_media_query():
+def test_polish_layer_position_and_no_min_height():
     css = dashboard_part("16a-style-polish.html")
-    assert css.rstrip().endswith("</style>") and dashboard_part("16e-style-market.html").rstrip().endswith("</head>")   # 12/28：後面多了外框、總覽、個股頁、市場各頁四段
-    head = "@media (min-width:1025px) and (max-height:820px) and (pointer:fine)"
-    assert head in css                                     # 只在桌機寬度、滑鼠操作、矮視窗時生效（觸控 44px 規則不受影響）
-    blk = _media_block(css, head)
-    assert re.search(r"\.side \.nav\{height:32px!important", blk)          # 可點區域 32px（不低於 32）
-    for m in re.finditer(r"\.nav\{height:(\d+)px", blk):
-        assert int(m.group(1)) >= 32
-    assert ".side .nav-g{" in blk and ".side .side-scroll{" in blk          # 分組標題、捲動區留白
-    # 字級不縮：這段不設任何 font-size（選單 14px、分組標題 11px 沿用全站階梯）
-    assert "font-size" not in blk and "font:" not in blk
+    assert css.rstrip().endswith("</style>") and dashboard_part("16h-style-owner.html").rstrip().endswith("</head>")   # 12/28：後面多了外框、總覽、個股頁、市場各頁、其餘頁面、站主頁六段
+    assert ".side .nav" not in css                             # 12/28：左側選單改成頂列，矮視窗的側欄縮排規則已移除
     assert "min-height" not in css                         # 既有規則：美編層不可設 min-height
 
 
@@ -126,7 +104,7 @@ def test_attention_card_data_status_collapses_to_one_line_when_nothing_late():
     t = _strip(h)
     # 內容與文字意義都在：未定案／定案狀態、待辦、資料狀態
     for w in ("今日正式訊號已定案：2 檔", "查看訊號", "你的待辦", "目前沒有需要處理的事", "資料可信狀態",
-              "14/14 項資料已是最新", "最後掃描 08:20", "檢查時間 12-22 14:30"):
+              "14/14 項資料已是最新", "最後掃描 08:20", "檢查時間 12/22 14:30"):
         assert w in t, (w, t)
     # 沒有延遲項：最新筆數與最後掃描、檢查時間在同一行（同一個 flex 列）
     line = re.search(r'<div style="display:flex;align-items:center;flex-wrap:wrap;gap:0 8px">(.*?)</div>', h, re.S)
@@ -175,6 +153,7 @@ def test_learning_kpi_grid_4_cols_desktop_2_cols_narrow_and_note():
 
 
 _KPI_BODY = r"""
+ctx.pgSay=(id,h)=>{out.say=h};
 const cards=()=>{const h=H('lr-progress');return [...h.matchAll(/<div class="kpi-label">(.*?)<\/div><div class="kpi-val">(.*?)<\/div><div class="kpi-sub">([\s\S]*?)<\/div><\/div>/g)].map(m=>[m[1],m[2],m[3]]);};
 const p={days:42,first:'2026-11-01',candidates:12345,closed_candidates:9876,rejected:1234567,closed_rejected:12000,
   controls:5432,closed_controls:5000,pending:321,unresolved:12,unresolved_breakdown:{nodata:12}};
@@ -193,6 +172,7 @@ def test_learning_kpi_thousands_separator_and_missing_is_dash_not_zero():
     out = _run("39-learning-positions.js", _KPI_BODY)
     full = {a: (b, c) for a, b, c in out["full"]}
     assert len(out["full"]) == 8
+    assert out["say"] == "已累積 <b>1 個資料日</b>，候選 1 筆裡已結算 0 筆，0 筆還在追蹤。"
     assert full["候選"] == ("12,345", "已結算 9,876")
     assert full["被擋下"][0] == "1,234,567" and full["被擋下"][1].startswith("已結算 12,000")
     assert full["對照組"] == ("5,432", "已結算 5,000")

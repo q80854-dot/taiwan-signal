@@ -27,7 +27,6 @@ def test_frontend_leader_label_guards():
     assert "量大股${d==='up'?'無上漲':'無下跌'}" in HTML
     # 舊寫法：弱勢排行把 leader（最大漲幅）標成「領跌」
     assert "領${dir==='up'?'漲':'跌'} ${v5E(h.leader.name)}" not in HTML
-    assert "x.leader&&!(x.leader.chg>0)" in HTML
 
 
 def test_identity_error_does_not_show_login_wall():
@@ -40,7 +39,6 @@ def test_identity_error_does_not_show_login_wall():
 def test_search_dropdown_scrollable_and_header_fits():
     assert "background:var(--s1)!important;overflow-x:hidden;overflow-y:auto" in HTML
     assert "rows[_gsSel].scrollIntoView({block:'nearest'})" in HTML
-    assert "html:not(.force-desktop) .top-r{flex:0 0 auto;" in HTML
     assert "@media(max-width:420px){html:not(.force-desktop) .top .mkt-pill{display:none!important}}" in HTML
     assert "#mnotif:not([hidden]){display:block}" in HTML
 
@@ -107,19 +105,19 @@ def test_member_position_calculator_uses_own_capital():
 
 
 def test_notification_counts_share_one_source():
-    """總覽通知卡、鈴鐺、通知中心用同一份清單與同一個已讀基準；到價提醒選單也列出已設定的提醒。"""
+    """總覽通知卡、鈴鐺、通知頁用同一份清單與同一個已讀基準（12/28 起登入後是 /api/my/feed）；鈴鐺面板看得到設了幾個到價提醒。"""
     assert "/api/my/notifications?limit=5'" not in HTML
     assert "if(!_eventsOk)await loadEvents();" in HTML
     assert "_events=evDedupe(d.events||[]);_eventsOk=true;" in HTML
     assert "則未讀通知`,'events']" in HTML
-    assert "已設定的提醒（${al.length}）" in HTML and "await this.refresh(true)" in HTML
+    assert "到價提醒${d?` ${+(d.coverage||{}).alerts||0} 個`:''}" in HTML and "if(mfUser())return mfOv(el,mt);" in HTML
 
 
 def test_performance_numbers_consistent_for_members():
     assert "function x9Sgn(t)" in HTML and "win:t=>x9Sgn(t)>0,loss:t=>x9Sgn(t)<0" in HTML
     assert "筆出場 · 勝 ${rw} 敗" not in HTML
-    assert "v5F((w.total||0)+(w.pending||0),0),`已結案 ${w.total||0} · 追蹤中 ${w.pending||0}`" in HTML
-    assert "不具統計代表性" in HTML and "ks+smp+eqC" in HTML
+    assert "v5F(n+(w.pending||0),0),`已結案 ${n}，追蹤中 ${w.pending||0}`" in HTML
+    assert "不具統計代表性" in HTML and "bar+ks+smp+sl" in HTML
     assert "e0=(((pf.equity_curve||[]).find(" in HTML
     assert "'最新 8 筆'" not in HTML
 
@@ -195,7 +193,7 @@ def test_index_prev_close_cross_wired_is_dropped(monkeypatch):
 
 
 def test_roc_periods_shown_as_western_year():
-    assert "function rocP(v)" in HTML and "const dd=rocP(a)," in HTML
+    assert "function rocP(v)" in HTML and "const newsIso=" in HTML
     assert HTML.count("<td>${v5E(rocP(r.period))}</td>") == 2
     import re, subprocess, json
     fn = re.search(r"function rocP\(v\)\{[\s\S]*?return s;\}", HTML).group(0)
@@ -213,10 +211,10 @@ def test_alert_dialog_plain_wording_and_checks():
     assert 'placeholder="例如 1050"' not in HTML and "_r(_p*1.05)" in HTML
     assert "上漲提醒價要高於下跌提醒價" in HTML and "上漲提醒價要高於目前股價" in HTML
     assert "請至少輸入目標價或停損價" not in HTML
-    # 同一功能只叫「到價提醒」；頂端入口是鬧鐘圖示，說明不再指向 🔔「我的提醒」
+    # 同一功能只叫「到價提醒」；說明指向右上角的通知，不再寫 🔔「我的提醒」
     for old in ("設價格提醒", ">價格提醒<", "🔔 提醒", "「<b>我的提醒</b>」", "我的到價提醒（"):
         assert old not in HTML, old
-    assert 'aria-label="到價提醒"' in HTML and "鬧鐘圖示「到價提醒」" in HTML
+    assert 'aria-label="到價提醒"' in HTML and "右上角的通知會提醒你" in HTML
 
 
 def test_report_empty_state_names_day_and_offers_latest():

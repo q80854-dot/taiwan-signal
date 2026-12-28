@@ -157,7 +157,7 @@ def test_security_routes_member_403_anon_401(monkeypatch):
 def test_dashboard_panel_owner_only_and_safe():
     from tests._appsrc import dashboard_part
     html = dashboard_part("20e-body-diag-members.html")
-    s = html.index("<!--owner-only:start（資安風控面板")
+    s = html.index("<!--owner-only:start（站主頁")
     e = html.index("<!--owner-only:end-->", s)
     blk = html[s:e]
     for needle in ('id="sec-panel"', 'id="sec-acts"', 'id="sec-ctl"', 'id="sec-log"', 'id="sec-verdict"'):

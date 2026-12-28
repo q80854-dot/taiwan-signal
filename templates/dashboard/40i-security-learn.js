@@ -1,3 +1,4 @@
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
 // 2026-12-27 資安風控「自我檢查與學習」（站主）：資料在 /api/admin/security 的 learn。只觀察與提醒，不會自動封鎖。
 // 缺的一律「—」；查不到與沒有問題分開寫，不可把查不到顯示成 0。
 const _SL_ST={ok:['on','正常'],fail:['off','沒通過'],warn:['off','要留意'],unk:['unverified','無法確認']};
@@ -67,3 +68,4 @@ async function _slDo(b){
   }catch(e){say('連線不穩，請稍後再試。',true);}
   finally{b.disabled=false;b.textContent=lab;}}
 document.addEventListener('click',e=>{const b=e.target.closest('#sec-lr [data-sl]');if(b&&!b.disabled)_slDo(b);});
+/*owner-only:end*/

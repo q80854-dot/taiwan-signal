@@ -102,10 +102,12 @@ def inventory() -> Tuple[List[Dict], List[str], List[str]]:
                 out.append({"eco": "npm", "pkg": path.split("node_modules/")[-1], "ver": v["version"], "scope": "ci", "imported": 0})
     except (ValueError, AttributeError):
         part.add("ci")
-    m = re.search(r"cdnjs\.cloudflare\.com/ajax/libs/Chart\.js/([\d.]+)/", _read("app.py"))
+    # 網頁程式庫：看安全標頭允許哪個外部套件。12/28 起網頁不再載入外部套件，標頭裡沒有就是沒有在用
+    csp = _read("app.py")
+    m = re.search(r"cdnjs\.cloudflare\.com/ajax/libs/Chart\.js/([\d.]+)/", csp)
     if m:
         out.append({"eco": "npm", "pkg": "chart.js", "ver": m.group(1), "scope": "web", "imported": 1})
-    else:
+    elif "script-src" not in csp:
         part.add("web")
     seen, uniq = set(), []
     for x in out:

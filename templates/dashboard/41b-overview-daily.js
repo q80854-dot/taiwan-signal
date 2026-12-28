@@ -148,7 +148,7 @@ function ovStart(){
 }
 /* 捲到附近才載入：誰在帶盤、財經日曆 */
 function ovLazy(){   /* 由 ovStart 呼叫一次 */
-  const L=[['v4o-mv-card',()=>{v4oMovers();icLoad();if(!_v4o.icT)_v4o.icT=setInterval(()=>{if(['overview','marketoverview'].includes(window._curPage)&&!document.hidden)icLoad();},300e3);}],['v4o-cal-card',()=>loadEcon()]];
+  const L=[['v4o-mv-card',()=>{v4oMovers();icLoad();if(!_v4o.icT)_v4o.icT=setInterval(()=>{if(['overview','marketoverview'].includes(window._curPage)&&!document.hidden)icLoad();},300e3);}],['v4o-cal-card',()=>cxOv()]];
   if(!('IntersectionObserver' in window)){L.forEach(x=>x[1]());return;}
   const o=new IntersectionObserver(E=>E.forEach(e=>{if(!e.isIntersecting)return;o.unobserve(e.target);const x=L.find(q=>q[0]===e.target.id);try{x[1]();}catch(z){console.error(z);}}),{root:document.getElementById('content'),rootMargin:'300px'});
   L.forEach(x=>{const e=document.getElementById(x[0]);if(e)o.observe(e);});

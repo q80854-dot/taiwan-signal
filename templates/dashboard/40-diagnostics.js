@@ -1,3 +1,4 @@
+/*owner-only:start*/
 // ★ 新增：2026-09-29——使用者回報系統診斷頁「好幾個欄位顯示成[object Object]」。
 // 根因：/api/diagnostics 有幾個欄位本身就是巢狀物件（例如 ohlcv_cache、
 // macro_backfill、telegram subscribers 統計），前端原本直接把值塞進樣板字串
@@ -56,8 +57,8 @@ function _opsAgeText(){
   sum.textContent=(_opsStale?_opsStale+'　':'')+sum.dataset.age+'　'+(sum.dataset.counts||'');
 }
 const _opsFoldUser={};
-document.addEventListener('click',e=>{const h=e.target.closest('#ops-grid .ops-card h4');if(!h||!window.matchMedia('(max-width:640px)').matches)return;
-  const c=h.parentElement,f=c.dataset.fold!=='1';c.dataset.fold=f?'1':'0';_opsFoldUser[c.dataset.t||'']=f;});
+document.addEventListener('click',e=>{const h=e.target.closest('#ops-grid .ops-card h4');if(!h)return;
+  const c=h.parentElement,f=c.dataset.fold!=='1';c.dataset.fold=f?'1':'0';h.setAttribute('aria-expanded',String(!f));_opsFoldUser[c.dataset.t||'']=f;});
 /* 12/26：維運中心一組「標題：數值」。原本整張卡共用一個兩欄格線，一個長標題就把所有數值擠成一個字一行。
    改成一列一組：數值用「｜」分成 3 段以上（服務水準目標：狀態｜目前｜期間｜樣本）、標題與數值都長、或數值是一整段話時，
    數值換到標題下方、靠左、一段一行；其餘左右並排。 */
@@ -73,7 +74,7 @@ async function fetchOps(){
   _opsBusy=true;
   try{
     const r=await fetch('/api/admin/ops',{cache:'no-store'});
-    if(r.status===401||r.status===403){sum.textContent='登入已逾時，請重新登入。';grid.innerHTML='';_opsAt=null;return;}
+    if(r.status===401||r.status===403){sum.textContent='登入已逾時，請重新登入。';grid.innerHTML='';_opsAt=null;dgTodo('ops',0);return;}
     if(!r.ok)throw new Error('http '+r.status);
     const d=await r.json(),c=d.counts||{};
     _opsAt={age:Number(d.age_s)||0,recv:performance.now(),at:String(d.at||'').slice(11)||'—'};
@@ -85,16 +86,18 @@ async function fetchOps(){
     grid.innerHTML=(d.cards||[]).map(k=>{
       const st=String(k.state||'unk').replace(/[^a-z]/g,'');
       const facts=(k.facts||[]).map(_opsFact).join('');
-      const fold=(k.title in _opsFoldUser)?_opsFoldUser[k.title]:!(st==='warn'||st==='fail');   // 手機：有事的攤開，其餘只留標題與狀態
-      return `<section class="ops-card" data-st="${st}" data-fold="${fold?1:0}" data-t="${escH(k.title||'')}"><h4><span>${escH(k.title||'')}</span><span class="ops-st" data-st="${st}">${_OPS_ST[st]||'讀不到'}</span></h4>`
+      const fold=(k.title in _opsFoldUser)?_opsFoldUser[k.title]:!(st==='warn'||st==='fail');   // 有事的攤開，其餘只留標題與狀態
+      return `<section class="ops-card" data-st="${st}" data-fold="${fold?1:0}" data-t="${escH(k.title||'')}"><h4 role="button" tabindex="0" aria-expanded="${!fold}"><span>${escH(k.title||'')}</span><span class="ops-st" data-st="${st}">${_OPS_ST[st]||'讀不到'}</span></h4>`
         +`<div class="ops-scope">${escH(k.scope||'')}</div><dl>${facts}</dl>`
         +(k.note?`<div class="ops-note">${escH(k.note)}</div>`:'')+`</section>`;
     }).join('')+c16OpsCard();
     _opsAgeText();
+    dgTodo('ops',(d.cards||[]).filter(k=>/^(fail|warn)$/.test(k.state)&&k.title!=='資安中心').map(k=>({lv:k.state,b:k.title,t:k.note||_opsWhy(k),go:`#ops-grid .ops-card[data-t="${CSS.escape(k.title||'')}"]`})));
     if(!_opsTick)_opsTick=setInterval(()=>{if(!document.getElementById('ops-sum')){clearInterval(_opsTick);_opsTick=null;return;}_opsAgeText();},15000);
   }catch(e){
     if(grid.children.length&&_opsAt){_opsFailed=true;_opsStale='重新整理失敗，下方是舊資料：';_opsAgeText();}
     else sum.textContent='維運中心暫時讀不到，稍後再試。';
+    dgTodo('ops',null);
   }
   finally{_opsBusy=false;if(_opsAgain){_opsAgain=false;fetchOps();}}
 }
@@ -106,7 +109,7 @@ async function fetchAdminTools(){
     const d=await r.json();
     const m=d.market||{},jobs=(d.jobs||[]).slice().sort((a,b)=>String(a.next||'').localeCompare(String(b.next||''))).slice(0,6);
     el.innerHTML=
-      `市場狀態：<b>${escH(m.session_zh||'—')}</b>　｜　記憶體：<b>${d.memory_mb!=null?d.memory_mb+' MB':'—'}</b>　｜　記憶體快取：<b>${d.cache_entries!=null?d.cache_entries+' 筆':'—'}</b><br>`
+      `市場狀態：<b>${escH(m.session_zh||'—')}</b> · 記憶體：<b>${d.memory_mb!=null?d.memory_mb+' MB':'—'}</b> · 記憶體快取：<b>${d.cache_entries!=null?d.cache_entries+' 筆':'—'}</b><br>`
       +`最後掃描：<b>${d.last_scan?escH(toTaipeiStr(d.last_scan)||d.last_scan):'尚無'}</b>${d.scanning?'　<span style="color:var(--warn)">（掃描進行中）</span>':''}<br>`
       +`接下來的排程：${jobs.length?jobs.map(j=>`${escH(j.id)}＠${escH(j.next||'—')}`).join('、'):'—'}`
       +_memDetail(d);
@@ -183,6 +186,7 @@ async function opsHealthWatch(btn){
   }catch(e){if(el)el.textContent='健檢執行失敗，請稍後再試。';}
   finally{if(btn){btn.disabled=false;btn.textContent=_t;}}
 }
+/*owner-only:end*/
 // ★ 新增：2026-09-29——重大訊息公告（真實 TWSE OpenAPI 資料，見 fundamentals.py
 // fetch_material_news_risk_map()）。後端有 6 小時記憶體快取，前端不需要跟
 // fetchState() 一樣每 30 秒重抓，改成頁面載入時抓一次＋每 10 分鐘刷新一次即可。
@@ -193,42 +197,37 @@ async function fetchMaterialNews(){
     if(d.error)throw new Error(d.error);
     _materialNews=d.items||[];_materialNewsOk=d.ok;
     setEl('news-count-badge',_materialNews.length);
-    renderMaterialNewsPreview();
     if(document.getElementById('page-news').classList.contains('on'))renderMaterialNewsPage();
   }catch(e){
     setEl('news-count-badge','—');if(!_materialNews.length)_materialNewsOk=false;
     if(document.getElementById('page-news').classList.contains('on'))renderMaterialNewsPage();
-    const el=document.getElementById('news-preview');
-    if(el)el.innerHTML='<div class="empty">重大訊息公告載入失敗</div>';
   }
-}
-function renderMaterialNewsPreview(){
-  const el=document.getElementById('news-preview');if(!el)return;
-  if(!_materialNews.length){
-    el.innerHTML=`<div class="empty"><div class="empty-label">重大訊息</div>${_materialNewsOk===false?'資料源本次抓取失敗（非「已確認無異常」）':'目前無命中風險關鍵字的公告'}</div>`;return;
-  }
-  el.innerHTML=_materialNews.slice(0,5).map(n=>`
-    <div style="padding:13px 20px;border-bottom:1px solid var(--line);display:flex;gap:14px;align-items:flex-start">
-      <span style="font-size:10px;color:var(--t3);white-space:nowrap;padding-top:2px">${safe(n.date)}</span>
-      <div style="min-width:0"><span style="font-weight:800;color:var(--t1);font-size:12px">${safe(n.name)}${n.code?'（'+safe(n.code)+'）':''}</span>
-        <div style="font-size:11.5px;color:var(--t2);margin-top:2px">${safe(n.subject)}</div></div>
-    </div>`).join('');
 }
 /* 官方日期是民國格式（1151224 或 115/12/24）→ 12/24；認不得就照原文 */
 const newsMd=d=>{const m=String(d||'').match(/^(?:\d{3,4})[\/-]?(\d{2})[\/-]?(\d{2})$/);return m?m[1]+'/'+m[2]:String(d||'—');};
+/* 公告清單：依日期分組（日期在左欄），每則一列。兩份來源的日期格式不同（民國 1151224、西元 2026-12-24），先轉成同一種 */
+const newsIso=d=>{const s=String(d||''),m=s.match(/^(1\d{2})[\/-]?(\d{2})[\/-]?(\d{2})$/);return m?`${+m[1]+1911}-${m[2]}-${m[3]}`:ovIso(s);};
+const newsHm=t=>{const m=String(t||'').match(/^(\d{1,2}):?(\d{2})(?::?\d{2})?$/);return m?m[1].padStart(2,'0')+':'+m[2]:'';};
+function newsRows(L){
+  const G=[],by={};L.forEach(n=>{const d=newsIso(n.date)||'';if(!by[d])G.push(by[d]={d,a:[]});by[d].a.push(n);});
+  G.sort((a,b)=>a.d<b.d?1:-1);G.forEach(g=>g.a=g.a.map((n,i)=>[n,i]).sort((x,y)=>newsHm(y[0].time).localeCompare(newsHm(x[0].time))||x[1]-y[1]).map(x=>x[0]));   /* 同一天由新到舊；沒有時間的排最後 */
+  return G.map(g=>`<section class="rs-day"><h2>${g.d?`${+g.d.slice(5,7)}/${+g.d.slice(8)}<small>週${x7Wk(g.d)}</small>`:'—'}</h2><div>${g.a.map(n=>`<button type="button" class="nw-it" onclick="goToInstrument('${jsA(escH(n.code||''))}')"><b>${escH(n.name||'')} <small>${escH(n.code||'')}</small></b><em>${n.negative?'<i>留意</i>':''}${escH(n.subject||'')}</em><time>${escH(newsHm(n.time))}</time></button>`).join('')}</div></section>`).join('');
+}
+var _newsW=null;   /* 自選股公告（/api/news/watch）：null＝還沒讀到 */
 function renderMaterialNewsPage(){
-  const note=document.getElementById('news-source-note');
-  if(note)note.textContent='資料來源：證交所公開資料（上市公司重大訊息，只列近期公告）。上櫃公司的公告（櫃買中心）會出現在自選股頁，只列你清單裡的股票。'+
-    (_materialNewsOk===false?'　本次抓取失敗，以下可能非最新':_materialNewsOk===true?'　✓ 本次抓取正常':'');
-  const box=document.getElementById('news-list');if(!box)return;
-  const mine=new Set((getWatchlist()||[]).map(w=>String(w.code||w.ticker||'').split('.')[0])),f=window._newsF==='mine'?'mine':'all';
-  const rows=f==='mine'?_materialNews.filter(n=>mine.has(String(n.code))):_materialNews;
-  setHtml('news-filter',[['all','全部',_materialNews.length],['mine','我的自選',_materialNews.filter(n=>mine.has(String(n.code))).length]].map(([k,l,c])=>`<button type="button" class="tab${f===k?' on':''}" aria-pressed="${f===k}" onclick="_newsF='${k}';renderMaterialNewsPage()">${l} ${c}</button>`).join(''));
-  if(!_materialNews.length&&_materialNewsOk!==true){box.innerHTML=_materialNewsOk===false?failBox('重大訊息暫時讀不到','來源這次沒有回應，不代表沒有公告。','fetchMaterialNews()'):'<div class="empty">載入中…</div>';return;}
-  if(!rows.length){box.innerHTML=`<div class="empty">${f==='mine'?'自選股近期沒有命中風險關鍵字的公告':'目前沒有命中風險關鍵字的公告'}</div>`;return;}
-  box.innerHTML=rows.map(n=>`<button type="button" class="nw-it" onclick="goToInstrument('${jsA(escH(n.code||''))}')"><time>${escH(newsMd(n.date))}</time><span><b>${escH(n.name||'')} <small>${escH(n.code||'')}</small></b><em>${escH(n.subject||'')}</em></span></button>`).join('');
+  const box=document.getElementById('news-list'),wb=document.getElementById('news-watch');if(!box||!wb)return;
+  const W=_newsW,codes=new Set([...(getWatchlist()||[]).map(w=>String(w.code||w.ticker||'').split('.')[0]),...((W&&W.codes)||[])]),k=n=>n.code+'|'+newsIso(n.date)+'|'+n.subject,hit=_materialNews.filter(n=>codes.has(String(n.code))),hk=new Set(hit.map(k)),
+    seen=new Set(),mine=[...((W&&W.news)||[]).map(n=>hk.has(k(n))?{...n,negative:true}:n),...hit.map(n=>({...n,negative:true}))].filter(n=>!seen.has(k(n))&&seen.add(k(n))),f=window._newsF||(mine.length?'mine':'all');
+  setHtml('news-filter',[['mine','我的自選',W&&!W.err?mine.length:hit.length||(W?'—':'')],['all','全市場風險公告',_materialNewsOk==null?'':_materialNewsOk===false&&!_materialNews.length?'—':_materialNews.length]].map(([x,l,c])=>`<button type="button" class="tab${f===x?' on':''}" aria-pressed="${f===x}" onclick="_newsF='${x}';renderMaterialNewsPage()">${l} ${c}</button>`).join(''));
+  wb.hidden=f!=='mine';box.hidden=f==='mine';
+  wb.innerHTML=mine.length?(W&&W.err?'<div class="x6-fail" role="status"><b>自選股公告這次沒有讀到</b><span>下面只有帶風險用語的公告，可能不完整。</span><button type="button" class="btn sm" onclick="fetchNewsWatch()">重新讀取</button></div>':'')+newsRows(mine):!W?'<div class="empty">載入中…</div>':W.err?failBox('自選股公告暫時讀不到','連線或伺服器這次沒有回應。','fetchNewsWatch()'):!codes.size?v5Empty('還沒有自選股','加入自選股後，這裡會列出它們的最新公告。'):W.source_ok===false?failBox('公告來源暫時讀不到',`無法確認追蹤的 ${codes.size} 檔今天有沒有新公告，恢復後會自動更新。`,'fetchNewsWatch()'):v5Empty('目前沒有新公告',`追蹤的 ${codes.size} 檔都沒有新公告。`);
+  box.innerHTML=_materialNews.length?newsRows(_materialNews):_materialNewsOk===false?failBox('重大訊息暫時讀不到','來源這次沒有回應，不代表沒有公告。','fetchMaterialNews()'):_materialNewsOk===true?v5Empty('目前沒有風險公告','近期的上市公司重大訊息都沒有出現列管的風險用語。'):'<div class="empty">載入中…</div>';
+  const ds=[...mine,..._materialNews].map(n=>newsIso(n.date)).filter(Boolean).sort(),d=ds[ds.length-1];
+  pgSay('news',d?`最新公告 ${ovWd(d)}${[W&&!W.err?`你的自選股 <b>${mine.length}</b> 則`:'',_materialNewsOk==null?'':`全市場帶風險用語的 <b>${_materialNews.length}</b> 則`].filter(Boolean).map((x,i)=>(i?'，':'：')+x).join('')}。`:'');
+  setEl('news-source-note','「留意」是標題出現風險用語的公告，例如下市、重大虧損、起訴。全市場風險公告只涵蓋上市公司（證交所公開資料）；自選股另含上櫃公司（櫃買中心）。每 10 到 15 分鐘更新。'+(_materialNewsOk===false?'本次抓取失敗，以下可能不是最新。':''));
 }
 
+/*owner-only:start*/
 let _btTicker=null;
 async function runBacktest(){
   const raw=document.getElementById('bt-ticker').value.trim();
@@ -310,87 +309,16 @@ async function runWalkForward(){
       <div style="font-size:10.5px;color:var(--t3);margin-top:8px">訓練期 ${d.train_bars} 根K棒、測試期 ${d.test_bars} 根K棒，逐期往前滾動。舊版結果：勝率含期末估值。</div>`;
   }catch(e){el.innerHTML=`<div class="empty">${esc2(e.message)}</div>`;}
 }
+/*owner-only:end*/
 
 // Render
 function renderAll(d){
-  renderIndex(d.market_overview?.index||{});renderKPIs(d);
-  renderMast(d);try{renderV3Overview(d);}catch(e){console.warn(e)}renderLatestSignals(d.active_signals||[]);renderSignals();renderMarketSummary(d.market_overview||{});
+  setEl('sig-count-badge',safe(d.signal_count,0));
+  try{renderV3Overview(d);}catch(e){console.warn(e)}
   renderSidebar(d);document.getElementById('version').textContent='v'+(d.version||'1.0.0');
   updateFreshBadge(d.market_overview?.fetched_at,d);
   try{mkbDraw(d);}catch(e){console.warn(e)}
   const sh=(d.scan_history||[])[0];if(sh)setEl('scan-dur-side','上次掃描 '+(sh.scan_date||'')+'　耗時 '+(sh.duration_min!=null?Number(sh.duration_min).toFixed(1)+' 分':'—'));
-}
-
-// ★ 修正：2026-09-26（稽核發現）——原本這裡用同一個「是不是 fugle 或
-// twse_official」的條件套用在全部 7 個指標上，判斷是否顯示「備援來源」。
-// 但 VIX/DXY/S&P500/黃金/比特幣本來就只可能來自國際資料源（yfinance/
-// coingecko），從來沒有機會、也不應該去用 fugle/twse_official，結果這幾個
-// 指標無論抓取正常與否都被永久標成「備援來源」，等於這個警示標籤對這 5 個
-// 指標完全沒有鑑別度、只會誤導使用者以為它們一直在用降級來源。改成每個
-// 指標各自定義「正常（非備援）來源」清單，只有真的落到清單以外的來源
-// （例如 twii 從 fugle/twse_official 降到 yfinance_*，或 tpex 從
-// tpex_official_cffi 降到 yfinance_^TWOII_approx）才標「備援來源」。
-const IDX_PRIMARY_SOURCES={
-  twii:['fugle','twse_official'],
-  tpex:['tpex_official_cffi','tpex_openapi'],
-  vix:['yfinance'],
-  sp500:['yfinance'],
-  dxy:['yfinance'],
-  gold:['yfinance_GC=F'],
-  btc:['coingecko','yfinance'],
-};
-function renderIndex(idx){
-  [['twii','twii-val','twii-chg'],['tpex','tpex-val','tpex-chg'],['vix','vix-val','vix-chg'],['sp500','sp500-val','sp500-chg'],['dxy','dxy-val','dxy-chg'],['gold','gold-val','gold-chg'],['btc','btc-val','btc-chg']].forEach(([key,valId,chgId])=>{
-    const d=idx[key]||{};const p=d.price;
-    setEl(valId,p?parseFloat(p).toLocaleString('zh-TW',{maximumFractionDigits:2}):'—');
-    if(chgId){const el=document.getElementById(chgId);if(el&&!p){el.textContent='—';el.style.color='var(--t3)';}else if(el&&d.chg!==undefined&&d.chg!==null){el.textContent=chgStr(d.chg);el.style.color=clr(d.chg);}else if(el){el.textContent='—';el.style.color='var(--t3)';}}
-    // ★ 新增：2026-09-19——每個指數實際上有多個資料來源（富果/TWSE官方/yfinance
-    // 各期間 fallback，見 data_fetcher.py），來源字串本身早就存在後端回傳的
-    // json裡（d.source），但前端從來沒有顯示過，使用者完全看不出眼前這個數字
-    // 是主要來源正常抓到、還是已經 fallback 到備援來源、甚至是抓取失敗的預設值
-    // （source==="error"）。這裡在數值下方補一行小字標示，抓取失敗時額外標紅。
-    const chipEl=document.getElementById(valId)?.closest('.ticker-item');
-    if(chipEl){
-      let srcEl=chipEl.querySelector('.idx-src');
-      const isErr=d.source==='error'||!p;
-      const primaries=IDX_PRIMARY_SOURCES[key]||[];
-      if(isErr||( d.source && !primaries.includes(d.source))){
-        if(!srcEl){srcEl=document.createElement('div');srcEl.className='idx-src';chipEl.appendChild(srcEl);}
-        srcEl.className='idx-src'+(isErr?' err':'');
-        srcEl.textContent=isErr?'來源異常':'備援來源';
-      }else if(srcEl){srcEl.remove();}
-    }
-  });
-  // 外資資料抓不到時不再顯示「買超0億」（看起來像真的是 0）
-  const fnRaw=_state?.market_overview?.foreign?.net_buy_twd;const fnOk=typeof fnRaw==='number'&&isFinite(fnRaw);const fn=fnOk?fnRaw:0;
-  setEl('foreign-val',fnOk?(fn>=0?'買超':'賣超')+Math.abs(fn/1e8).toFixed(fn!==0&&Math.abs(fn)<1e9?1:0)+'億':'—');
-  setColor('foreign-val',!fnOk?'var(--t3)':fn>=0?'var(--up)':'var(--down)');
-  const fd=String(_state?.market_overview?.foreign?.date||'');
-  setEl('foreign-date',fd.length===8?fd.slice(4,6)+'/'+fd.slice(6)+' 外資及陸資':'資料日期未知');
-}
-
-function renderKPIs(d){
-  const sys=d.system_status||{};const wr=d.win_rate||{};
-  // 大盤資料異常時後端回 env_score=null：顯示「—」，不再拿情緒分數或 50 頂替
-  const envNA0=('env_score' in sys)&&sys.env_score==null;const env=envNA0?null:(sys.env_score??d.sentiment_score??null);const envNA=envNA0||env==null;
-  setEl('env-score',envNA?'—':safeN(env,0));setEl('env-status',safe(sys.env_status||'—'));
-  setColor('env-score',envNA?'var(--t3)':env>=70?'var(--up)':env>=40?'var(--warn)':'var(--alert)');
-  {const eb=document.getElementById('env-bar');if(eb){eb.style.width=envNA?'0%':Math.max(0,Math.min(100,Number(env)||0))+'%';eb.style.background=envNA?'var(--t3)':env>=70?'var(--up)':env>=40?'var(--warn)':'var(--alert)';}}
-  setEl('sentiment-score',safeN(d.sentiment_score,0));setEl('sentiment-zh',safe(d.sentiment_zh));
-  setEl('signal-count',safe(d.signal_count,0));setEl('sig-count-badge',safe(d.signal_count,0));
-  // ★ 修正：2026-09-29——使用者回報「已經0勝4負，勝率卻顯示—%」。根因：
-  // `wrPct?...: '—%'` 用真假值判斷要不要顯示百分比，但 JS 裡 0 是 falsy，
-  // 0.0% 的合法勝率（真的有已平倉交易、只是全輸）跟「根本還沒有任何已平倉
-  // 交易、算不出勝率」这兩種情況被這個判斷式混為一談，全部顯示「—%」。
-  // 改成看 wr.closed（已平倉筆數）有沒有資料來決定，不是看勝率數值本身
-  // 是不是 0。
-  const wrPct=v5Num(wr.win_rate); const hasClosedTrades=(wr.closed||0)>0&&wrPct!=null;   /* 2026-12-06：有結案但勝率缺值時顯示「—」，不當 0% */
-  setEl('win-rate',hasClosedTrades?safeN(wrPct,1)+'%':'—');
-  setColor('win-rate',hasClosedTrades?clr(wrPct-50):'var(--t1)');
-  setEl('wr-sub',wr.wins!==undefined?`${wr.wins}勝/${wr.losses}負`:'尚無記錄');
-  setEl('scan-count',safe(d.scan_count,0));
-  const scanHM=toTaipeiHM(d.last_scan_time);
-  setEl('last-scan-top',scanHM?'最後：'+scanHM+'（'+ageLabel(ageMinutes(d.last_scan_time))+'）':'尚未掃描');
 }
 
 // ★ 新增：2026-09-29——scanner.py 早就有幫每筆訊號標「獲利品質(quality_check)」
@@ -404,20 +332,19 @@ function qnBadge(v,label){
   return `<span style="color:${c}">${label} ${tx}</span>`;
 }
 
-const GRADE_ZH={A:'甲',B:'乙',C:'丙'};
-function sealHtml(s){const g=s.grade||'C';return `<div class="seal ${s.direction==='buy'?'':'sell'} g${g}" title="評分 ${s.score||0}"><b>${s.score||0}</b><i>${GRADE_ZH[g]||g}</i></div>`;}
-function chaseHtml(s){
-  if(!s.chase_level)return '';
-  const lv=s.chase_level,zh={low:'低',mid:'中',high:'高'}[lv];
-  const bits=[];
-  if(s.ext_atr!==undefined&&s.ext_atr!==null)bits.push('離20日線 '+safeN(s.ext_atr,1)+' ATR');
-  if(s.sl_atr!==undefined&&s.sl_atr!==null)bits.push('停損 '+safeN(s.sl_atr,1)+' ATR');
-  return `<div class="chase ${lv}"><span class="k">追高風險</span><span class="m"><u></u><u></u><u></u></span><span class="tx ${lv}">${zh}</span><span style="color:var(--t3)">${bits.join('　')}</span></div>`;
-}
 
-// 2026-12-26 手機版：系統工具頁原本六大塊直排，手機上約 40 個畫面長。改成「分區切換」（一次只看一區）、
-// 區塊可收合（先看結論與要處理的事，其餘點開再看）、長說明收到「說明」按鈕裡。桌機版面不變。
-const _DG_MQ=window.matchMedia('(max-width:760px)');
+/*owner-only:start*/
+// 系統工具頁：最上面先列「需要處理的事」（維運、資安、抓取三處合併），下面分區切換（一次只看一區）、
+// 區塊可收合、長說明收到「說明」按鈕裡。2026-12-26 先做手機版，12/28 起各種寬度都一樣。
+const _dgT={ops:0,sec:0,crw:0},_DG_N={ops:'維運',sec:'資安',crw:'抓取'};   // 0＝讀取中，null＝讀不到，陣列＝要處理的事
+const _opsWhy=k=>{const f=(k.facts||[]).find(x=>/異常|需要處理|落後|中斷|未啟用|停了|失敗/.test(String(x[1])));return f?`${f[0]}：${String(f[1]).split('｜')[0]}`:'';};
+function dgTodo(k,L){_dgT[k]=L;const el=document.getElementById('dg-todo');if(!el)return;
+  const K=Object.keys(_dgT),O={alert:0,fail:1,warn:2,info:3},A=K.flatMap(x=>(_dgT[x]||[]).map(i=>({...i,k:x}))).sort((a,b)=>O[a.lv]-O[b.lv]);
+  const wait=K.filter(x=>_dgT[x]===0).map(x=>_DG_N[x]),bad=K.filter(x=>_dgT[x]===null).map(x=>_DG_N[x]),n=l=>A.filter(i=>l.includes(i.lv)).length,hot=n(['alert','fail']);
+  const row=i=>`<li data-lv="${i.lv}"><b>${{alert:'緊急',fail:'異常',warn:'注意',info:'待決定'}[i.lv]}</b><div><strong>${escH(i.b||_DG_N[i.k])}</strong>${i.t?`<p>${escH(i.t)}</p>`:''}</div><button type="button" class="rs-lk" data-dgo="${escH(i.k)}" data-to="${escH(i.go||'')}">查看</button></li>`;
+  el.innerHTML='<h2 class="rs-h">需要處理的事</h2>'+(A.length?`<ul class="ow-td">${A.slice(0,6).map(row).join('')}</ul>${A.length>6?`<details class="ow-more"><summary>其餘 ${A.length-6} 項</summary><ul class="ow-td">${A.slice(6).map(row).join('')}</ul></details>`:''}`:wait.length?'':bad.length===K.length?'':'<p class="ow-ok">目前沒有。</p>')
+    +(wait.length||bad.length?`<p class="rs-no" role="status">${wait.length?wait.join('、')+'讀取中。':''}${bad.length?bad.join('、')+'這次讀不到，不代表沒有事，請到該分區按「重新整理」。':''}</p>`:'');
+  pgSay('diag',wait.length===K.length?'':A.length?`${A.length} 件要看：<b>${hot} 件異常</b>、${n(['warn'])} 件注意${n(['info'])?`、${n(['info'])} 件待決定`:''}`:wait.length||bad.length?'':'維運、資安、抓取都沒有要處理的事');}
 const _DG_KEY='ts_dg_view';
 function dgNavInit(){const nav=document.getElementById('dg-nav'),pg=document.getElementById('page-diag');if(!nav||!pg||nav.dataset.ready)return;
   const secs=[];pg.querySelectorAll('[data-dg]').forEach(e=>{if(!secs.some(x=>x.k===e.dataset.dg))secs.push({k:e.dataset.dg,n:e.dataset.dgn||e.dataset.dg});});
@@ -430,30 +357,31 @@ function dgView(k,quiet){const pg=document.getElementById('page-diag');if(!pg)re
   document.querySelectorAll('#dg-nav button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.dgv===k)));
   if(quiet)return;
   try{localStorage.setItem(_DG_KEY,k);}catch(e){}
-  if(_DG_MQ.matches){const sc=pg.closest('.content');if(sc)sc.scrollTop=0;}}
+  const sc=pg.closest('.content'),n=document.getElementById('dg-nav');if(sc&&n){const y=n.offsetTop-pg.offsetTop;if(sc.scrollTop>y)sc.scrollTop=Math.max(0,sc.scrollTop+n.getBoundingClientRect().top-sc.getBoundingClientRect().top);}}
 // 分區按鈕上的小標記：n＝件數（0 或空＝不顯示），lv＝alert／warn
 function dgBadge(k,n,lv){const b=document.querySelector(`#dg-nav .dg-badge[data-for="${k}"]`);if(!b)return;
   if(!n){b.hidden=true;b.textContent='';return;}b.hidden=false;b.textContent=String(n);b.dataset.lv=lv||'warn';}
 function _dgFoldSet(box,fold){box.dataset.fold=fold?'1':'0';const h=box.querySelector(':scope>header h3,:scope>h3');if(h)h.setAttribute('aria-expanded',String(!fold));}
 function dgFoldInit(){document.querySelectorAll('#page-diag .crw-box,#page-diag .sec-box').forEach(box=>{
     const h=box.querySelector(':scope>header h3,:scope>h3');if(!h)return;
-    if(!_DG_MQ.matches){delete box.dataset.fold;h.removeAttribute('role');h.removeAttribute('tabindex');h.removeAttribute('aria-expanded');return;}
     if(box.dataset.fold==null){h.setAttribute('role','button');h.tabIndex=0;_dgFoldSet(box,box.hasAttribute('data-fold0'));}
     if(!box.querySelector(':scope .dg-hbtn')&&box.querySelector(':scope>.crw-help,:scope>.sec-help,:scope>.crw-key')){
       const b=document.createElement('button');b.type='button';b.className='dg-hbtn';b.textContent='說明';b.setAttribute('aria-expanded','false');
       (box.querySelector(':scope>header')||h).appendChild(b);}});
-  const d=document.getElementById('crw-introd');if(d&&d.dataset.mq!==String(_DG_MQ.matches)){d.dataset.mq=String(_DG_MQ.matches);d.open=!_DG_MQ.matches;}}
+}
 function dgOpen(box){if(box&&box.dataset.fold==='1')_dgFoldSet(box,false);}
 document.addEventListener('click',e=>{
+  const go1=e.target.closest('#dg-todo [data-dgo]');if(go1){dgView(go1.dataset.dgo);const t=go1.dataset.to&&document.querySelector(go1.dataset.to);
+    if(t){if(t.classList.contains('ops-card')){t.dataset.fold='0';}else dgOpen(t.closest('.crw-box,.sec-box'));t.scrollIntoView({block:'start'});const f=t.querySelector('h3,h4,button')||t;if(f.focus)f.focus({preventScroll:true});}return;}
   const nb=e.target.closest('#dg-nav button[data-dgv]');if(nb){dgView(nb.dataset.dgv);return;}
   const hb=e.target.closest('#page-diag .dg-hbtn');
   if(hb){const box=hb.closest('.crw-box,.sec-box');const on=box.dataset.help!=='1';box.dataset.help=on?'1':'0';hb.setAttribute('aria-expanded',String(on));if(on)dgOpen(box);e.stopPropagation();return;}
   const h=e.target.closest('#page-diag .crw-box>header h3,#page-diag .sec-box>h3');
-  if(h&&_DG_MQ.matches&&h.getAttribute('role')==='button'){const box=h.closest('.crw-box,.sec-box');_dgFoldSet(box,box.dataset.fold!=='1');}
+  if(h&&h.getAttribute('role')==='button'){const box=h.closest('.crw-box,.sec-box');_dgFoldSet(box,box.dataset.fold!=='1');}
 });
 document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;
+  const o=e.target.closest&&e.target.closest('#ops-grid h4[role="button"]');if(o){e.preventDefault();o.click();return;}
   const h=e.target.closest&&e.target.closest('#page-diag h3[role="button"]');
-  if(h&&_DG_MQ.matches){e.preventDefault();const box=h.closest('.crw-box,.sec-box');_dgFoldSet(box,box.dataset.fold!=='1');}});
-try{_DG_MQ.addEventListener('change',dgFoldInit);}catch(e){}
+  if(h){e.preventDefault();const box=h.closest('.crw-box,.sec-box');_dgFoldSet(box,box.dataset.fold!=='1');}});
 dgNavInit();dgFoldInit();
-
+/*owner-only:end*/

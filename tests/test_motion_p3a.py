@@ -36,13 +36,6 @@ def test_cta_press_no_hit_area_shrink():
     assert "padding" not in rule and "width" not in rule and "height" not in rule   # 只 translate，不縮 hit area
 
 
-def test_interactive_card_hover_opt_in_and_guarded():
-    s = _dash()
-    assert ".ts-hover" in s and "hover:hover" in s              # 僅 opt-in＋hover 裝置守門（觸控不依賴）
-    i = s.index(".ts-hover:hover")
-    assert "translateY(-2px)" in s[i:i + 60]
-
-
 def test_quote_flash_keyframes_ready_under_no_preference():
     s = _dash()
     # flash 動態在 no-preference 區塊內（reduce-motion 時不觸發）

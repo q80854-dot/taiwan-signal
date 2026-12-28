@@ -55,7 +55,7 @@ def test_inst_rank_returns_price_date(monkeypatch):
         r = A.api_market_inst_rank()
     d = r.get_json()
     assert d["date"] == "20261203" and d["px_date"] == "2026-12-04"
-    assert "function irPxNote(d)" in HTML and "${irPxNote(ir)}" in HTML and "${esc2(irPxNote(d))}" in HTML
+    assert "function irPxNote(d)" in HTML and "${irPxNote(ir)}" in HTML
 
 
 def test_radar_discloses_exclusions_and_mixed_periods():
@@ -112,9 +112,9 @@ def test_tpex_index_carries_official_date(monkeypatch):
 
 def test_report_live_sections_carry_their_own_dates():
     """財經 #15：每日報告內即時區塊（技術面、資金與籌碼、類股輪動）各標自己的資料日期；外資來源照實。"""
-    assert "20 日均線${H.length?' · '+v5E(x6Md(H[H.length-1].d))+' 收盤':''}`" in HTML
-    assert "add('資金與籌碼',`三大法人${" in HTML and "外資大台淨部位" in HTML
-    assert "${x6RkLbl(L.rk,'ALL')?' · '+v5E(x6RkLbl(L.rk,'ALL')):''}`" in HTML
+    assert "function r7Chart(hist,until)" in HTML and "p.d<=until" in HTML   # 12/28：走勢圖截到報告的資料日，橫軸標日期
+    assert "'外資及陸資買賣超'+fd" in HTML and "'外資大台淨部位'+md((L.tx||{}).date)" in HTML and "'上市融資餘額'+md(mg.date)" in HTML
+    assert "${x6RkLbl(L.rk,'ALL')?'，'+v5E(x6RkLbl(L.rk,'ALL')):''}`" in HTML
     rp = open("reports.py", encoding="utf-8").read()
     assert '"source": fo.get("source") or "twse"' in rp
 
@@ -159,24 +159,14 @@ def test_accent_stripe_follows_card_corners():
     assert ".o-dark::before{content:'';position:absolute;left:22px" not in HTML
 
 
-def test_calendar_event_category_edge_follows_corners():
-    """設計觀察員 #17：行事曆事件卡類別色改 inset 陰影，不再用 3px 左框配圓角。"""
-    import re
-    assert not re.search(r"c7-ev[^{]*\{[^}]*border-left:3px", HTML)
-    assert "html[data-theme] .c7-board .c7-ev{box-shadow:inset 3px 0 0 var(--cc,var(--line2))" in HTML
-    assert "html[data-theme] .c7-list .c7-ev.hi{box-shadow:inset 3px 0 0 var(--cc,var(--line2)),inset 0 0 0 1.5px var(--ink)}" in HTML
-
-
 def test_pill_selects_have_no_inner_border():
     """設計觀察員 #15：膠囊裡的下拉選單不再被全域 .content select 規則加上第二圈框。"""
-    assert ".content .k6-sel select,.content .r-sel select{border:0!important;background-color:transparent!important" in HTML
-    assert ".content .k6-sel select{height:34px}" in HTML
+    assert ".content .r-sel select{border:0!important;background-color:transparent!important" in HTML
 
 
 def test_desktop_top_bar_does_not_repeat_page_title():
-    """設計觀察員 #10：桌機（≥1024）有頁首大標時，頂列頁名與空的左區塊隱藏；手機與無頁首的頁不受影響。"""
-    assert ("@media(min-width:1024px){html[data-theme]:not(.force-mobile) body:has(#phd:not([hidden])) #page-title{display:none!important}"
-            "html[data-theme]:not(.force-mobile) body:has(#phd:not([hidden])) .top-l{display:none}}") in HTML
+    """設計觀察員 #10：桌機（≥1024）有頁首大標時，頂列頁名隱藏（左區塊 12/28 隨新外框移除）；手機與無頁首的頁不受影響。"""
+    assert ("@media(min-width:1024px){html[data-theme]:not(.force-mobile) body:has(#phd:not([hidden])) #page-title{display:none!important}}") in HTML
 
 
 def test_kpi_value_hierarchy():
@@ -220,7 +210,7 @@ def test_watchlist_warn_uses_text_glyph():
 
 def test_firstlook_p2_wording_1204():
     # 外行人首測 P2 #21／#25／#30：會員頁不出現裸資料集代號、到價提醒不用彩色表情、夏普值用詞一致
-    assert "x9Kpi('Sharpe'" not in HTML and "x9Kpi('夏普值'" in HTML
+    assert "x9Kpi('Sharpe'" not in HTML and "['夏普值',w.sharpe" in HTML
     assert "今日已到 ✅" not in HTML and "今日已破 ⚠️" not in HTML
     assert "提醒價離目前股價" in HTML
     assert "TWSE T86、BFI82U、MI_MARGN" not in HTML

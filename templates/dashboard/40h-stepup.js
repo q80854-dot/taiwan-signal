@@ -1,3 +1,4 @@
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
 // 2026-12-27 重大操作兩步驟驗證 40h（站主決定 C1）：伺服器回「需要驗證」時跳出視窗，通過後自動把原本的操作做完。只有站主會遇到。
 let _suP=null,_suAct='',_suEnr=false,_suSt=null;
 async function _suPost(path,body){const r=await fetch('/api/admin/stepup/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-TS':'1'},body:JSON.stringify(body)});
@@ -120,4 +121,4 @@ function suQrMatrix(text){const D=new TextEncoder().encode(text),N=41;if(D.lengt
   return M;}
 function suQr(text){const M=suQrMatrix(text);if(!M)return '';let d='';M.forEach((r,y)=>r.forEach((v,x)=>{if(v)d+=`M${x+4} ${y+4}h1v1h-1z`;}));
   return `<svg viewBox="0 0 49 49" role="img" aria-label="驗證器設定用的 QR 碼" shape-rendering="crispEdges"><rect width="49" height="49" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;}
-
+/*owner-only:end*/

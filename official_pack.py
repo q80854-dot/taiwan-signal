@@ -351,6 +351,11 @@ def _tpex_inst_map() -> Dict[str, Dict]:
                   "foreign": _lots_half_up(f1), "trust": _lots_half_up(tr),
                   "dealer": _lots_half_up(dl), "total": _lots_half_up(tot),
                   "foreign_dealer": _lots_half_up(f2) if f2 is not None else None}
+    try:                                             # 12/27：另存逐日歷史（官方只給最新一日），失敗不影響這次結果
+        import market_history
+        market_history.save_otc_inst(out)
+    except Exception as e:
+        logger.warning(f"official_pack 上櫃法人存檔: {type(e).__name__}")
     return out
 
 

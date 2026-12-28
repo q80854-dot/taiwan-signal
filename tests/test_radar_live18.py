@@ -17,6 +17,6 @@ def test_garp_filter_renamed_and_disclosed():
     assert "'garp'" in s
     assert "合理價成長" not in s
     # 明確公式命名＋限制揭露
-    assert "PE低於營收年增" in s
-    assert "非合理價或推薦標籤" in s
+    assert "本益比低於營收年增" in s and "PE低於營收年增" not in s
+    assert "非合理價判斷" in s
     assert "一次性營收" in s

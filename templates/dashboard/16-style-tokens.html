@@ -44,14 +44,11 @@ html[data-theme]{
   @keyframes ts-pulse{0%,100%{opacity:.7}50%{opacity:1}}
 }
 /* 觸控目標輔助（驗收目標 44px）：只給新頁引用，不改既有元件 */
-.ts-tap{min-height:44px;min-width:44px}
 /* ── P3-A 動態精修（§4）：全部包在 no-preference，reduce-motion 一律無動作 ── */
 @media(prefers-reduced-motion:no-preference){
   /* CTA 按壓回饋：位移 1px＋微降透明，hit area 不縮小（只 translate、不改 padding/size）；鍵盤 :active 同觸發 */
   html[data-theme] .btn:active,html[data-theme] .lw-btn:active,html[data-theme] .o-tag[onclick]:active{transform:translateY(1px);transition:transform var(--mo-press) var(--mo-ease)}
   /* 互動卡 hover（僅標 .ts-hover 的可點卡；純指標卡不浮動、觸控不依賴 hover） */
-  @media(hover:hover){html[data-theme] .ts-hover{transition:transform var(--mo-hover) var(--mo-ease),box-shadow var(--mo-hover) var(--mo-ease)}
-    html[data-theme] .ts-hover:hover{transform:translateY(-2px)}}
   /* 行情更新底色提示（P3-B 以 .ts-flash 類觸發；僅確有新值時加類，約 500ms 後移除） */
   @keyframes ts-flash-up{0%{background:var(--c-up-soft)}100%{background:transparent}}
   @keyframes ts-flash-down{0%{background:var(--c-down-soft)}100%{background:transparent}}
@@ -63,20 +60,12 @@ html[data-theme] .gs-dd .gs-grp{padding:8px 14px 4px;font:600 11px/1 var(--sans)
 html[data-theme] .gs-dd .gs-pg{cursor:pointer}
 html[data-theme] .gs-dd .gs-pg .n{font-weight:500;color:var(--ink)}
 /* ── P2-E B07：熱圖圖例與缺值樣式 ── */
-html[data-theme] .rk-legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:11px;color:var(--t3)}
-html[data-theme] .rk-legend .rk-lg{display:inline-block;width:18px;height:10px;border-radius:2px;vertical-align:middle}
-html[data-theme] .rk-legend .rk-lg.up{background:var(--chart-up);opacity:.55}
-html[data-theme] .rk-legend .rk-lg.down{background:var(--chart-down);opacity:.55}
-html[data-theme] .rk-legend .rk-lg.na{background:var(--s3);border:1px dashed var(--line2)}
-html[data-theme] .hx.hx-na{background:var(--s2)!important;border:1px dashed var(--line2)!important;opacity:.85}
 /* ── P2-A B01：兩種資訊密度（compact 只縮間距，主要閱讀文字維持 14px 下限；偏好存本機） ── */
 html[data-theme].density-compact .tbl td,html[data-theme].density-compact .panel table td{padding:7px 10px!important}
 html[data-theme].density-compact .tbl th,html[data-theme].density-compact .panel table th{padding:7px 10px!important}
 html[data-theme].density-compact .r-t td,html[data-theme].density-compact .r-t th{padding-top:5px;padding-bottom:5px}
 html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
-#density-btn .ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
 /* ── P2-A B02：水平捲動交界固定識別欄；捲動容器內固定欄頭 ── */
-.mw-tbl th:first-child,.mw-tbl td:first-child{position:sticky;left:0;background:var(--s1);z-index:1}
 .lrn-clamp thead th{position:sticky;top:0;background:var(--s1);z-index:2}
 /* ── P1-D 策略學習：分組導覽與長表精簡（版面層，資料 id 不動） ── */
 .lrn-g.lrn-hide{display:none!important}
@@ -88,21 +77,18 @@ html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
 /* ★ 2026-12-02 外行人第一眼檢查（9 種裝置 × 21 頁自動量測後修正）：
    ① 說明文字下限 11px（圖表軸文字除外）② 觸控裝置的可點列與按鈕至少約 44px 高
    ③ 財經日曆長名稱可換行，不截斷 */
-.x6 .o-cc,.c10-et .o-cc,.c10-cdh .o-cc{font-size:11px;height:auto;min-height:16px;padding:1px 5px}
-.o-lbl small,.v9p-kv small,.c9-exl b{font-size:11px}
-.c7-ev .o-cc,#c7 .o-dark .o-cc{font-size:11px;height:auto;min-height:18px}
+.x6 .o-cc{font-size:11px;height:auto;min-height:16px;padding:1px 5px}
+.o-lbl small{font-size:11px}
+
 .o-mk .ft{font-size:11px;line-height:14px}
-.c9-exl>span>*{white-space:normal;overflow-wrap:anywhere;min-width:0}
+
 /* 安全區：只在 viewport-fit=cover 的手機上生效（html.vp-cover），其他裝置 env() 為 0、不影響 */
-html.vp-cover.force-mobile .gs.m-open,html.vp-cover:not(.force-desktop) .gs.m-open{top:calc(52px + env(safe-area-inset-top,0px))}
 html.vp-cover .top{padding-left:max(10px,env(safe-area-inset-left,0px))!important;padding-right:max(10px,env(safe-area-inset-right,0px))!important}
 html.vp-cover .tabbar{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
-html.vp-cover .content{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
-html.vp-cover .side{padding-left:env(safe-area-inset-left,0px)}
-html.vp-cover.force-mobile .side{padding-bottom:20px!important}   /* 底部安全區只由 .sfoot 負責一次（原本兩處各加一次） */
+html.vp-cover .content{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}   /* 底部安全區只由 .sfoot 負責一次（原本兩處各加一次） */
 @media (pointer:coarse){
   .x6-ctb{height:auto;min-height:44px}
-  .c9-exl>span{min-height:44px;align-items:center;padding:8px 0}
+  
   .r-tl button{height:38px;min-width:44px}
   .r-sel select{height:38px}
   .wl-star{min-width:44px;min-height:44px}
@@ -115,7 +101,6 @@ html.vp-cover.force-mobile .side{padding-bottom:20px!important}   /* 底部安�
    tw＝紅漲綠跌（台股慣例，預設）／intl＝綠漲紅跌（海外慣例）／acc＝橘漲藍跌（色弱友善；仍保留 +／− 與文字）。
    放在 head 最後，覆蓋前面各層主題 token；局部區塊（跑馬燈、首頁深色卡、熱力圖）一併處理。 */
 html{--chart-up-mid:#f08b8e;--chart-down-mid:#5fbf86;--hm-u3:#c8231a;--hm-u1b:#fdecea;--hm-u1f:#c8231a;--hm-d1b:#e6f4ec;--hm-d1f:#0b7a40;--hm-d3:#0b7a40}
-.x6-t.u3{background:var(--hm-u3)}.x6-t.u1{background:var(--hm-u1b);color:var(--hm-u1f)}.x6-t.d1{background:var(--hm-d1b);color:var(--hm-d1f)}.x6-t.d3{background:var(--hm-d3)}
 html[data-mp=intl][data-theme=light],html[data-mp=intl]:not([data-theme=dark]){
   --up:#0b7a40;--up-soft:#e6f4ec;--up-line:#b5dcc4;--down:#c8231a;--down-soft:#fdecea;--down-line:#f2c4bf;
   --hero-up:#4ee08a;--hero-down:#ff7a74;--chart-up:#18a957;--chart-down:#e5484d;--chart-up-mid:#5fbf86;--chart-down-mid:#f08b8e;
@@ -136,40 +121,13 @@ html[data-mp=intl][data-theme=light] .ticker,html[data-mp=intl]:not([data-theme=
 html[data-mp=intl][data-theme=dark] .ticker{--up-c:#3ecf7a;--down-c:#ff5c5c}
 html[data-mp=acc][data-theme=light] .ticker,html[data-mp=acc]:not([data-theme=dark]) .ticker{--up-c:#b45309;--down-c:#1d4ed8}
 html[data-mp=acc][data-theme=dark] .ticker{--up-c:#ffa94d;--down-c:#7aa7ff}
-html[data-mp=intl] .v4-dark{--up:#4ee08a;--down:#ff7a74}
-html[data-mp=acc] .v4-dark{--up:#ffb454;--down:#8ab4ff}
-html[data-mp=intl][data-theme] .v4-dark .ticker{--up-c:#4ee08a;--down-c:#ff7a74}
-html[data-mp=acc][data-theme] .v4-dark .ticker{--up-c:#ffb454;--down-c:#8ab4ff}
 /* 2026-12-02 圖表深色模式（第三方審查）：本益比河流圖色帶、熱力圖淺色格、杜邦標籤 */
 html{--rv1:#e6f4ec;--rv2:#f1f1ef;--rv3:#fdf3e6;--rv4:#fdecea}
 html[data-theme=dark]{--rv1:#12301f;--rv2:#26262a;--rv3:#3a2c14;--rv4:#3a1a1a;--hm-u1b:#3a1a1a;--hm-u1f:#ff9a9a;--hm-d1b:#12301f;--hm-d1f:#6be3a0}
 html[data-mp=intl][data-theme=dark]{--hm-u1b:#12301f;--hm-u1f:#6be3a0;--hm-d1b:#3a1a1a;--hm-d1f:#ff9a9a}
 html[data-mp=acc][data-theme=dark]{--hm-u1b:#3a2c14;--hm-u1f:#ffc078;--hm-d1b:#16244a;--hm-d1f:#9dbcff}
-/* 個人設定頁 */
-.st-wrap{display:flex;flex-direction:column;gap:16px;max-width:880px}
-.st-card{background:var(--s1);border:1px solid var(--line);border-radius:var(--rad-card);padding:18px 20px}
-.st-card h3{margin:0 0 6px;font-size:16px}
-.st-row{display:flex;gap:16px;align-items:flex-start;justify-content:space-between;padding:14px 0;border-top:1px solid var(--line)}
-.st-card h3+.st-row{border-top:0}
-.st-l{flex:1;min-width:0}.st-t{font-weight:600;font-size:14px}.st-d{font-size:13px;color:var(--t2);margin-top:3px;line-height:1.55}.st-sc{font-size:12px;color:var(--t3);margin-top:4px}
-.st-c{flex:none;max-width:60%}
-.st-opts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
-.st-opt{min-height:44px;min-width:72px;padding:8px 14px;border:1px solid var(--line2);border-radius:var(--rad-inset);background:var(--s1);color:var(--t1);font:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
-.st-opt b{font-size:14px;font-weight:600}.st-opt small{font-size:11px;color:var(--t3)}
-.st-opt.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink);background:var(--s2)}
-.st-opt:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.st-sort{display:flex;flex-direction:column;gap:8px;align-items:flex-end}
-.st-sort select{min-height:44px;border:1px solid var(--line2);border-radius:var(--rad-inset);background:var(--s1);color:var(--t1);font:inherit;padding:0 10px}
-.st-prev{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;align-items:center;background:var(--s2);border-radius:var(--rad-inset);padding:14px;margin:4px 0 8px}
-.st-pn{grid-column:1/-1;font:400 12px/18px var(--sans);color:var(--t3)}.st-pq{display:flex;justify-content:space-between;gap:8px;font-size:13px}.st-pq b.up,.st-pl .up{color:var(--up)}.st-pq b.down,.st-pl .down{color:var(--down)}
-.st-k{grid-row:span 3;width:100%;max-width:160px;height:auto;justify-self:end}
-.st-br{display:flex;height:8px;border-radius:6px;overflow:hidden;grid-column:1/-1}.st-br i{display:block}
-.st-pl{display:flex;justify-content:space-between;font-size:12px;grid-column:1/-1}
-.st-foot{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.st-del{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.st-del input{flex:1 1 200px;min-width:0;height:40px;padding:0 12px;border:1px solid var(--line2);border-radius:6px;background:var(--s1);color:var(--t1);font-size:16px}
-.st-note{font-size:13px;color:var(--t3)}
-@media(max-width:640px){.st-row{flex-direction:column}.st-c{max-width:none;width:100%}.st-opts{justify-content:flex-start}.st-sort{align-items:flex-start}.st-k{grid-row:auto;justify-self:start}.st-prev{grid-template-columns:1fr}}
 /* 2026-12-02（第三方審查）：iPhone 點進字級小於 16px 的輸入框會自動放大整頁 → 觸控裝置上搜尋框用 16px */
-@media(pointer:coarse){#gs-in,#mw-in,#inst-input,.gs input,.wl-search input{font-size:16px!important}}
+@media(pointer:coarse){#gs-in,#mw-in,.gs input,.wl-search input{font-size:16px!important}}
 /* 行情閃動關閉（Codex #6）：只關掉價格更新時的底色閃一下，不影響數字 */
 html[data-qflash=off] .ts-flash-up,html[data-qflash=off] .ts-flash-down{animation:none!important}
 /* ═══ 2026-12-03 五大面向稽核（介面／美編）：逐頁×四種裝置×深淺色截圖查到的問題 ═══ */
@@ -188,15 +146,14 @@ html[data-theme].force-mobile .content{padding-bottom:calc(84px + env(safe-area-
 /* 5. 淺色底上寫死的淺灰字（對比 1.7～2.6:1）改用次要文字色 */
 html[data-theme] .r-sc>span:first-child,html[data-theme] .r-lv span,html[data-theme] .b7-fld span,html[data-theme] .b7-fld label,
 html[data-theme] .s8-out span,html[data-theme] .h8-rk span:first-child{color:var(--t3)}
-html[data-theme] .c7-cl button.on b{color:inherit;opacity:.72}
+
 /* 6. 白字配彩色底對比不足：實心漲跌標籤用正式漲跌色；深色模式淺紫底改深色字 */
 html[data-theme] .o-tag.solid-up{background:var(--up)}
 html[data-theme] .o-tag.solid-dn{background:var(--down)}
 html[data-theme=dark] .o-tag.solid-up,html[data-theme=dark] .o-tag.solid-dn{color:#0b0b0c}
-html[data-theme=dark] .r7-dt.on,html[data-theme=dark] .c7-h.today .c11-n{color:#14102b}
+html[data-theme=dark] .r7-dt.on{color:#14102b}
 html[data-theme=dark] .r7-dt.on small{color:rgba(20,16,43,.75)}
 /* 7. 平板頂欄的圓形按鈕被擠扁 */
-html[data-theme] .top-r>*{flex-shrink:0}
 /* 16. 觸控裝置：小連結與小按鈕至少 44px 高，比較好點 */
 @media(pointer:coarse){html[data-theme] .o-lk{min-height:44px;display:inline-flex;align-items:center}}
 /* ===== 2026-12-08 加權指數當日 K 線（44-intraday-kline.js） ===== */
@@ -243,10 +200,6 @@ html[data-theme] .top-r>*{flex-shrink:0}
 /* 2026-12-20 UI 稽核：①跳到主要內容在深色主題是淺底白字（對比 1.17）→ 固定深底白字；②熱圖淺色格在深色主題是刺眼粉彩、
    中間色格白字對比不足 → 深色主題改半透明底與深字；③手機觸控目標補到 44px */
 .skip-link{background:#1b2333!important;color:#fff!important}
-[data-theme=dark] .x6-t.u2,[data-theme=dark] .x6-t.d2{color:#101318}
-[data-theme=dark] .x6-t.u1{background:rgba(200,35,26,.2);color:#ff9a90}
-[data-theme=dark] .x6-t.d1{background:rgba(11,122,64,.24);color:#7fd9a6}
-@media(pointer:coarse){.hamburger,.bell,.top-r .btn{min-width:44px!important;min-height:44px!important}}
 /* 2026-12-20 多裝置檢查（iPhone／Android 手機、iPad）：登入後 29 頁逐頁量測——
    ①個股研究、歷史紀錄等搜尋框字級 14px，iPhone 點進去會自動放大整頁 → 觸控裝置上輸入框一律 16px；
    ②按鈕 38px、分頁籤 30～36px、代號晶片 30px、「重新整理」文字連結 17px、平板側欄 38px，低於觸控建議 44px → 補到 44px。
@@ -261,6 +214,5 @@ html[data-theme] .top-r>*{flex-shrink:0}
   html[data-theme] body #content .page input:not([type=checkbox]):not([type=radio]):not([type=hidden]){min-height:44px!important}
   html[data-theme] body #content .page .is9-chip{height:auto!important;line-height:1.2!important;display:inline-flex;align-items:center}
   html[data-theme] body #content .page .lnk{display:inline-flex;align-items:center;min-height:44px}
-  html[data-theme] body .side .nav{min-height:44px!important}
 }
 </style>

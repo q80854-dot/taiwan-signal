@@ -1,13 +1,15 @@
     </div>
   </div>
 
-  <div class="page" id="page-diag">
+<!--owner-only:start（站主頁：伺服器只送給站主）-->
+  <div class="page rs ow" id="page-diag">
     <div class="pad">
+    <section id="dg-todo" aria-live="polite"></section>
     <nav class="dg-nav" id="dg-nav" aria-label="系統工具分區"></nav>
     <div class="panel card" data-dg="ops" data-dgn="總覽"><div class="panel-head"><div class="bar"></div><span class="panel-title">維運中心</span>
       <button class="btn" style="margin-left:auto" onclick="fetchOps()">重新整理</button></div>
       <div class="panel-body"><div id="ops-sum" class="ops-sum" aria-live="polite">載入中…</div><div id="ops-grid" class="ops-grid"></div></div></div>
-    <!--owner-only:start（資安風控面板：伺服器只送給站主；資料由 /api/admin/security 提供，也只給站主）-->
+    <!--（資安風控面板：伺服器只送給站主；資料由 /api/admin/security 提供，也只給站主）-->
     <section class="panel card" id="sec-panel" data-dg="sec" data-dgn="資安" aria-labelledby="sec-title">
       <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="sec-title">資安風控</h2>
         <span class="sec-own">站主專用</span><span class="sec-at" id="sec-at"></span>
@@ -68,15 +70,14 @@
         </section>
       </div>
     </section>
-<!--owner-only:end-->
-    <!--owner-only:start（資料抓取監控：伺服器只送給站主；資料由 /api/admin/crawler 提供，也只給站主）-->
+    <!--（資料抓取監控：伺服器只送給站主；資料由 /api/admin/crawler 提供，也只給站主）-->
     <section class="panel card" id="crw-panel" data-dg="crw" data-dgn="抓取" aria-labelledby="crw-title">
       <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="crw-title">資料抓取監控</h2>
         <span class="crw-own">站主專用</span>
         <span class="crw-at" id="crw-at"></span>
         <button class="btn" type="button" style="margin-left:auto" onclick="fetchCrawler(true);fetchEngine()">重新整理</button></div>
       <div class="panel-body">
-        <details class="crw-introd" id="crw-introd" open><summary>這一頁在看什麼、誰看得到</summary>
+        <details class="crw-introd" id="crw-introd"><summary>這一頁在看什麼、誰看得到</summary>
         <p class="crw-intro">網站用的 22 份外部資料全部在這裡：每天有沒有準時拿到、從哪個來源拿、數字有沒有通過校驗、壞掉時系統學到什麼、提議怎麼改。
           數字都是實際紀錄；沒有紀錄的地方顯示「—」，不補值。正式資料一律以官方為準，這裡只監控與提議，不會自己改資料或改程式。</p>
         <p class="crw-own-note" id="crw-own-note"><b>這一頁誰看得到：</b><span>只有站主帳號、而且通過後台第二層驗證才看得到。伺服器送給會員與訪客的網頁裡沒有這一段，資料端點也只回應站主；會員、訪客直接呼叫會被拒絕。</span></p>
@@ -209,7 +210,6 @@
         <div class="crw-d-body" id="crw-d-body"></div>
       </div>
     </div>
-    <!--owner-only:end-->
     <div class="panel card" data-dg="tools" data-dgn="工具"><div class="panel-head"><div class="bar"></div><span class="panel-title">系統工具（站主維運）</span></div>
       <div class="panel-body">
         <div id="tools-status" class="mut" style="font-size:13px;line-height:1.9">載入中…</div>
@@ -249,20 +249,19 @@
     </div>
   </div>
 
-  <div class="page" id="page-members">
+  <div class="page rs ow" id="page-members">
     <div class="pad">
     <div id="mem-kpi" class="mem-kpi"></div>
-    <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">近 60 天登入次數與新增會員</span></div><div class="panel-body" id="mem-chart"></div></div>
-    <div class="panel card" style="margin-top:14px"><div class="panel-head"><div class="bar"></div><span class="panel-title">登入時段分佈（台北）</span></div><div class="panel-body" id="mem-hours"></div></div>
-    <div class="mem-2col" style="margin-top:14px">
-      <div class="panel card"><div class="panel-head"><div class="bar" style="background:var(--alert)"></div><span class="panel-title">登入失敗原因（近 60 天）</span></div><div class="panel-body" id="mem-fails"></div></div>
-      <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">登入裝置分佈</span></div><div class="panel-body" id="mem-usage"></div></div>
-    </div>
-    <div class="panel card" style="margin-top:14px"><div class="panel-head"><div class="bar"></div><span class="panel-title">會員名單</span></div><div style="overflow-x:auto" id="mem-table"></div></div>
-    <div class="panel card" style="margin-top:14px"><div class="panel-head"><div class="bar" style="background:var(--alert)"></div><span class="panel-title">最近登入紀錄（含失敗）</span></div><div style="overflow-x:auto" id="mem-events"></div></div>
-    <div class="mut" style="margin-top:8px">登入紀錄只保留 90 天；IP 只存單向雜湊的前 8 碼，不保存原始 IP。停權的會員無法再登入，現有登入也會立刻失效。</div>
+    <h2 class="rs-h">會員名單</h2><div class="x-sc" id="mem-table"></div>
+    <details class="ow-d"><summary><h2>最近登入紀錄</h2><span id="mem-ev-n"></span></summary><div class="x-sc" id="mem-events"></div>
+      <p class="rs-no">登入紀錄只保留 90 天；IP 只存單向雜湊的前 8 碼，不保存原始 IP。</p></details>
+    <details class="ow-d"><summary><h2>登入失敗原因</h2><span id="mem-fail-n"></span></summary><div id="mem-fails"></div></details>
+    <details class="ow-d"><summary><h2>登入次數、時段與裝置</h2><span>近 60 天</span></summary>
+      <h3>每天登入次數與新增會員</h3><div id="mem-chart"></div><h3>登入時段（台北）</h3><div id="mem-hours"></div><h3>登入裝置</h3><div id="mem-usage"></div></details>
+    <p class="rs-no">停權的會員無法再登入，現有登入也會立刻失效。</p>
     </div>
   </div>
+<!--owner-only:end-->
 
 <footer class="nvf" id="statusbar" aria-label="系統狀態列">
   <span><i class="sb-dot" id="sb-dot"></i><b id="sb-mkt">—</b></span>

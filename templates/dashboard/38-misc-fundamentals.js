@@ -147,14 +147,6 @@ function guideTab(k){
 function _cv(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
 /* 2026-12-02 個人設定：目前漲跌配色（圖表用）。紅漲綠跌／綠漲紅跌／色弱友善由 html[data-mp] 決定，見 #ux-palette */
 function _pal(){return {u:_cv('--chart-up')||'#e5484d',d:_cv('--chart-down')||'#18a957',um:_cv('--chart-up-mid')||'#f08b8e',dm:_cv('--chart-down-mid')||'#5fbf86'};}
-// ★ 2026-11-11 P2-A B01：資訊密度切換——compact 只縮表格/列間距（主要閱讀文字維持 14px 下限），
-//   偏好存本機 localStorage（try/catch，私密模式失敗也能用），不影響任何模型參數或會員資料。
-function toggleDensity(){
-  const on=document.documentElement.classList.toggle('density-compact');
-  try{localStorage.setItem('dashDensity',on?'compact':'comfort');}catch(e){}
-  const b=document.getElementById('density-btn');if(b)b.setAttribute('aria-pressed',String(on));
-  try{toast(on?'已切換為緊湊密度（只縮間距，偏好存於本機）':'已切換為舒適密度');}catch(e){}
-}
 /* 2026-12-02（使用者：可調整的東西集中到設定頁）：主題三選一——淺色／深色／跟隨系統（裝置切換深淺色時自動跟著換） */
 function themeMode(){try{const t=localStorage.getItem('dashTheme');if(t==='system'||t==='dark'||t==='light')return t;}catch(e){}return document.documentElement.getAttribute('data-theme')==='dark'?'dark':'light';}
 function applyThemeMode(mode,fromServer){
@@ -165,23 +157,16 @@ function applyThemeMode(mode,fromServer){
   if(!fromServer){try{MyPrefs.set({theme:mode});}catch(e){}}
 }
 try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(themeMode()==='system'){applyThemeMode('system',true);try{uiRepaint();}catch(e){}}});}catch(e){}
-function toggleTheme(){
-  const next=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark';
-  try{localStorage.setItem('dashTheme',next);}catch(e){}
-  try{MyPrefs.set({theme:next});}catch(e){}   // 主題偏好同步到帳號（登入時）
-  _themeApply(next);
-}
 function _themeApply(next){
   const html=document.documentElement;
   html.setAttribute('data-theme',next);
   const m=document.querySelector('meta[name=theme-color]');if(m)m.content=next==='dark'?'#15181c':'#ffffff';
-  try{if(_eqChart){const d=_eqChart.data.datasets[0],sc=_eqChart.options.scales;d.borderColor=_cv('--ink');d.backgroundColor=_cv('--ink')+'12';sc.x.ticks.color=_cv('--t3');sc.y.ticks.color=_cv('--t3');sc.y.grid.color=_cv('--line');_eqChart.update();}}catch(e){}
 }
 /* ★ 2026-12-02 個人設定（使用者：「參考大型金融網站，讓大家自行調整，先從簡單的做」；Codex 建議第一批 8 項，
    docs/research/codex/codex_20261202_personalization_answer.md）。全部只改「畫面怎麼顯示」，
    不會影響任何訊號、評分、風控、推播或掃描結果。未登入存在這台瀏覽器；登入後主題、漲跌配色、自選股樣式／排序同步到帳號。 */
 const UiPrefs={
-  DEF:{theme:'light',view:'auto',density:'comfort',mp:'tw',qflash:'on',wlView:'quote',wlSort:'code',wlDir:1},
+  DEF:{theme:'light',view:'auto',density:'comfort',mp:'tw',qflash:'on',wlView:'quote',wlSort:'change_pct',wlDir:-1},
   get(){const h=document.documentElement;let qf='on';try{qf=localStorage.getItem('dashQuoteFlash')==='off'?'off':'on';}catch(e){}
     let vm='auto';try{const v=localStorage.getItem('dashViewMode');if(v==='mobile'||v==='desktop')vm=v;}catch(e){}
     return {theme:themeMode(),view:vm,density:h.classList.contains('density-compact')?'compact':'comfort',
@@ -191,7 +176,7 @@ const UiPrefs={
   setView(v){applyForcedMode(v==='mobile'||v==='desktop'?v:null);},
   setDensity(v){const on=v==='compact';document.documentElement.classList.toggle('density-compact',on);
     try{localStorage.setItem('dashDensity',on?'compact':'comfort');}catch(e){}
-    const b=document.getElementById('density-btn');if(b)b.setAttribute('aria-pressed',String(on));},
+  },   /* 只縮表格與列間距，字級不變；存在這台裝置 */
   setMp(v,fromServer){v=['tw','intl','acc'].includes(v)?v:'tw';document.documentElement.setAttribute('data-mp',v);
     try{localStorage.setItem('dashMarketPalette',v);}catch(e){}
     if(!fromServer){try{MyPrefs.set({marketPalette:v});}catch(e){}}
@@ -209,48 +194,42 @@ function uiRepaint(){
   try{if(window._curPage==='instrument'&&typeof v5Draw==='function')v5Draw();}catch(e){}
   try{if(window._curPage==='settings')stRender();}catch(e){}
 }
+var _stOpen={};
 function stRender(){
-  const el=document.getElementById('st-root');if(!el)return;const P=UiPrefs.get(),login=!!(typeof _me!=='undefined'&&_me&&_me.user);
-  const opt=(name,cur,items,fn)=>`<div class="st-opts" role="radiogroup" aria-label="${escA(name)}">${items.map(([v,l,sub])=>`<button type="button" class="st-opt${cur===v?' on':''}" role="radio" aria-checked="${cur===v}" onclick="${fn}('${v}');stRender()"><b>${escH(l)}</b>${sub?`<small>${escH(sub)}</small>`:''}</button>`).join('')}</div>`;
-  const row=(t,d,ctl,scope)=>`<div class="st-row"><div class="st-l"><div class="st-t">${escH(t)}</div><div class="st-d">${escH(d)}</div><div class="st-sc">${escH(scope)}</div></div><div class="st-c">${ctl}</div></div>`;
-  const sync=login?(MyPrefs.syncErr?'上次同步到帳號失敗，目前只存在這台瀏覽器':MyPrefs.loadErr?'帳號設定暫時讀不到，目前使用這台瀏覽器的設定':'已同步到你的帳號'):'存在這台瀏覽器（登入後可同步到帳號）',local='只存在這台裝置';
-  const prev=`<div class="st-prev" aria-label="配色預覽"><div class="st-pn">配色範例，不是真實行情</div>
-    <div class="st-pq"><span>範例股 A</span><b class="up">▲ +12.50（+1.15%）</b></div>
-    <div class="st-pq"><span>範例股 B</span><b class="down">▼ −2.00（−0.95%）</b></div>
-    <div class="st-pq"><span>範例股 C</span><b style="color:var(--t3)">— 0.00（0.00%）</b></div>
-    <svg viewBox="0 0 120 64" class="st-k" role="img" aria-label="K 線與成交量預覽"><line x1="22" y1="6" x2="22" y2="40" style="stroke:var(--chart-up)"/><rect x="15" y="12" width="14" height="20" style="fill:var(--chart-up)"/>
-      <line x1="52" y1="10" x2="52" y2="44" style="stroke:var(--chart-down)"/><rect x="45" y="18" width="14" height="20" style="fill:var(--chart-down)"/>
-      <line x1="82" y1="4" x2="82" y2="34" style="stroke:var(--chart-up)"/><rect x="75" y="8" width="14" height="16" style="fill:var(--chart-up)"/>
-      <rect x="15" y="50" width="14" height="12" style="fill:var(--chart-up);opacity:.6"/><rect x="45" y="54" width="14" height="8" style="fill:var(--chart-down);opacity:.6"/><rect x="75" y="46" width="14" height="16" style="fill:var(--chart-up);opacity:.6"/></svg>
-    <div class="st-br" aria-label="漲跌家數預覽"><i style="flex:5;background:var(--chart-up)"></i><i style="flex:2;background:var(--s3)"></i><i style="flex:3;background:var(--chart-down)"></i></div>
-    <div class="st-pl"><span class="up">上漲 512 家</span><span style="color:var(--t3)">平盤 198 家</span><span class="down">下跌 301 家</span></div></div>`;
-  el.innerHTML=`<div class="st-wrap">
-  <section class="st-card"><h3>行情與圖表</h3>
-    ${row('漲跌配色','K 線、報價、漲跌家數、熱力圖、成交量柱一起換色。台股慣例是紅漲綠跌。',opt('漲跌配色',P.mp,[['tw','紅漲綠跌','台股慣例'],['intl','綠漲紅跌','海外慣例'],['acc','橘漲藍跌','色弱友善']],'UiPrefs.setMp'),sync)}
-    ${prev}
-    ${(()=>{const K=KlPrefs.get();return row('K 線均線',`個股 K 線要畫哪幾條均線（可複選，至少一條、最多 ${KL_MA_MAX} 條）。120／240 日約等於半年線、年線。其他週期（2～400）可在 K 線的「指標」選單裡設定。`,`<div class="st-opts" role="group" aria-label="K 線均線">${[...new Set([...KL_MA_ALL,...K.mas])].sort((a,b)=>a-b).map(n=>`<button type="button" class="st-opt${K.mas.includes(n)?' on':''}" aria-pressed="${K.mas.includes(n)}" onclick="stKlMa(${n})"><b>MA${n}</b></button>`).join('')}</div>`,sync)
-      +row('K 線預設副圖',`打開個股時，K 線下方要顯示哪些指標（可複選，最多 ${KL_SUB_MAX_D} 個、手機只顯示前 ${KL_SUB_MAX} 個，依點選順序由上往下排）。看圖時也可以隨時新增、移除、上下移動，會記住。`,`<div class="st-opts" role="group" aria-label="K 線預設副圖">${KL_SUBS.map(([v,l])=>`<button type="button" class="st-opt${K.subs.includes(v)?' on':''}" aria-pressed="${K.subs.includes(v)}" onclick="stKlSub('${v}')"><b>${escH(l)}</b></button>`).join('')}</div>`,sync)
-      +row('K 線預設疊圖','主圖上預設疊加哪些指標（可複選，也可以都不選）：均線、EMA、布林通道、SAR、一目均衡表、唐奇安、肯特納、包絡線、超級趨勢等。參數在 K 線的「指標」選單裡調整。',`<div class="st-opts" role="group" aria-label="K 線預設疊圖">${KL_OVS.map(([v,l])=>`<button type="button" class="st-opt${K.ovs.includes(v)?' on':''}" aria-pressed="${K.ovs.includes(v)}" onclick="stKlOv('${v}')"><b>${escH(l)}</b></button>`).join('')}</div>`,sync)
-      +row('K 線價格座標','一般座標看價差；對數座標看漲跌比例，拉長到 3 年、5 年時比較不失真。',opt('K 線價格座標',K.log?'log':'lin',[['lin','一般'],['log','對數']],'stKlLog'),sync);})()}
-    ${row('行情更新閃動','報價更新時，該格底色短暫閃一下。覺得干擾可以關掉（系統設定「減少動態效果」時本來就不會閃）。',opt('行情更新閃動',P.qflash,[['on','開啟'],['off','關閉']],'UiPrefs.setQflash'),local)}
-  </section>
-  <section class="st-card"><h3>外觀與版面</h3>
-    ${row('主題','淺色、深色，或跟隨這台裝置的系統設定（手機、電腦切換深淺色時自動跟著換）。',opt('主題',P.theme,[['light','淺色'],['dark','深色'],['system','跟隨系統']],'UiPrefs.setTheme'),sync)}
-    ${row('版型','自動會依螢幕大小、直放或橫放判斷；也可以固定成手機版或電腦版。',opt('版型',P.view,[['auto','自動','建議'],['mobile','手機版'],['desktop','電腦版']],'UiPrefs.setView'),local)}
-    ${row('資訊密度','緊湊會縮小表格列距，一個畫面看到更多股票；字級不變。',opt('資訊密度',P.density,[['comfort','舒適'],['compact','緊湊']],'UiPrefs.setDensity'),local)}
-  </section>
-  <section class="st-card"><h3>自選股</h3>
-    ${row('預設樣式','打開自選股時先顯示哪一種欄位組合。',opt('自選股預設樣式',P.wlView,[['quote','報價'],['basic','基本面'],['chips','籌碼']],'UiPrefs.setWlView'),sync)}
-    ${row('預設排序','自選清單預設的排列方式。',`<div class="st-sort"><select aria-label="自選股排序欄位" onchange="UiPrefs.setWlSort(this.value,UiPrefs.get().wlDir);stRender()">${[['code','代號'],['name','名稱'],['price','成交價'],['change_pct','漲跌幅'],['volume_lots','成交量']].map(([v,l])=>`<option value="${v}"${P.wlSort===v?' selected':''}>${l}</option>`).join('')}</select>${opt('排序方向',String(P.wlDir),[['1','由小到大'],['-1','由大到小']],'stDir')}</div>`,sync)}
-    ${login?row('事件提醒','交易日開盤前，自選股隔天要除權息、或這幾天有法說會時，在右上角鈴鐺放一則通知；每天最多一則，沒有事件就不通知。',opt('事件提醒',(MyPrefs._server||{}).events===false?'off':'on',[['on','開啟'],['off','關閉']],'stEvents'),sync):''}
-  </section>
-  ${(typeof _me!=='undefined'&&_me&&_me.login_enabled&&_me.user&&!_me.user.owner)?`<section class="st-card"><h3>刪除我的帳號</h3>
-    <p class="st-note">永久刪除帳號，以及自選股、分組、到價提醒、個人設定、K 線畫線、圖表範本、個股筆記與持股成本、站內通知、問題回報、登入與同意紀錄，刪除後無法復原。詳見<a href="/privacy" target="_blank" rel="noopener">隱私說明</a>。</p>
-    <div class="st-del"><input id="st-del-in" aria-label="輸入「刪除」兩個字確認" placeholder="輸入「刪除」兩個字確認" autocomplete="off"><button type="button" class="btn" onclick="stDelAcct()">永久刪除帳號</button></div>
-    <p id="st-del-msg" class="st-note" role="status" aria-live="polite"></p></section>`:''}
-  <div class="st-foot"><button type="button" class="btn" onclick="UiPrefs.reset();KlPrefs.set(Object.assign({},KlPrefs.DEF,{mas:KlPrefs.DEF.mas.slice(),vo:Object.assign({},KlPrefs.DEF.vo)}));stRender();try{toast('已恢復預設：紅漲綠跌、淺色、自動版型、舒適密度、行情閃動開啟、自選股報價／代號排序、K 線 MA5／20／60＋成交量')}catch(e){}">恢復全部預設</button>
-    <span class="st-note">這些設定只改變你自己的畫面，不會影響任何訊號、評分、風控、推播或掃描結果。</span></div>
-  </div>`;
+  const el=document.getElementById('st-root');if(!el)return;const B=()=>[...el.querySelectorAll('.st-opt')],fi=B().indexOf(document.activeElement);
+  setPgDraw(el);if(fi>=0&&B()[fi])B()[fi].focus({preventScroll:true});   /* 重畫後焦點留在原來的選項，鍵盤可以接著按 */
+}
+function setPgDraw(el){
+  const P=UiPrefs.get(),login=!!(typeof _me!=='undefined'&&_me&&_me.user);
+  const local={};
+  /* 選項是一排文字，選到的用角框；可複選的長清單收在「選擇」裡，外面只寫目前選了什麼 */
+  const btn=(on,v,l,sub,act,role)=>`<button type="button" class="st-opt${on?' on':''}" ${role?`role="radio" aria-checked="${on}"`:`aria-pressed="${on}"`} onclick="${act}">${escH(l)}${sub?`<small>${escH(sub)}</small>`:''}</button>`;
+  const opt=(name,cur,items,fn)=>`<div class="st-opts" role="radiogroup" aria-label="${escA(name)}">${items.map(([v,l,sub])=>btn(cur===v,v,l,sub,`${fn}('${v}');stRender()`,1)).join('')}</div>`;
+  const multi=(name,has,items,fn)=>{const o=_stOpen[name];return `<details class="st-mu"${o?' open':''} ontoggle="_stOpen['${name}']=this.open"><summary><b>${items.filter(x=>has.includes(x[0])).map(x=>escH(x[1])).join('、')||'都不選'}</b><span>選擇</span></summary><div class="st-opts" role="group" aria-label="${escA(name)}">${items.map(([v,l])=>btn(has.includes(v),v,l,'',`${fn}('${v}')`)).join('')}</div></details>`;};
+  const row=(t,d,ctl,scope)=>`<div class="st-row"><div class="st-l"><h3 class="st-t">${escH(t)}</h3><p class="st-d">${escH(d)}${scope===local?'只存在這台裝置。':''}</p></div><div class="st-c">${ctl}</div></div>`;
+  const sec=(t,h)=>`<section class="st-sec"><h2>${t}</h2><div>${h}</div></section>`;
+  const sync=login?(MyPrefs.syncErr?'上次同步到帳號失敗，目前只存在這台瀏覽器':MyPrefs.loadErr?'帳號設定暫時讀不到，目前使用這台瀏覽器的設定':'已同步到你的帳號'):'存在這台瀏覽器（登入後可同步到帳號）';
+  /* 預覽圖：固定的示意形狀（收盤相對位置），不是行情；漲跌色跟著設定走 */
+  const pvC=[62,70,66,78,90,84,98,110,102,94,104,118,112,126,138,130,144,156],pvK=pvC.map((c,i)=>{const o=i?pvC[i-1]:54,up=c>=o,k=`var(--chart-${up?'up':'down'})`,x=16+i*26,y=v=>172-v,t=Math.max(o,c),b=Math.min(o,c),v=12+(i*7)%5*5+(up?4:0);return `<path d="M${x} ${y(t+7)}V${y(b-7)}" stroke="${k}" stroke-width="1.5"/><rect x="${x-8}" y="${y(t)}" width="16" height="${t-b}" fill="${k}"/><rect x="${x-8}" y="${216-v}" width="16" height="${v}" fill="${k}" opacity=".4"/>`;}).join('');
+  const prev=`<figure class="st-prev" aria-label="配色預覽，不是真實行情"><svg viewBox="0 0 474 218" aria-hidden="true"><path d="M0 217.5H474" stroke="var(--line)"/>${pvK}</svg><figcaption><b class="up">+12.50（+1.15%）</b><b class="down">−2.00（−0.95%）</b><span>配色預覽，不是真實行情</span></figcaption></figure>`;
+  const K=KlPrefs.get(),mas=[...new Set([...KL_MA_ALL,...K.mas])].sort((a,b)=>a-b);
+  pgSay('settings',`${escH(sync)}。只改變你自己的畫面與通知，不影響任何訊號、評分、風控或掃描結果。`);
+  el.innerHTML=sec('外觀',row('主題','淺色、深色，或跟著這台裝置的系統設定自動切換。',opt('主題',P.theme,[['light','淺色'],['dark','深色'],['system','跟隨系統']],'UiPrefs.setTheme'),sync)
+    +row('漲跌配色','K 線、報價、漲跌家數、熱力圖、成交量一起換色。',opt('漲跌配色',P.mp,[['tw','紅漲綠跌','台股慣例'],['intl','綠漲紅跌','海外慣例'],['acc','橘漲藍跌','色弱友善']],'UiPrefs.setMp')+prev,sync)
+    +row('資訊密度','緊湊會縮小表格列距，一個畫面看到更多股票；字級不變。',opt('資訊密度',P.density,[['comfort','舒適'],['compact','緊湊']],'UiPrefs.setDensity'),local)
+    +row('版型','自動會依螢幕大小、直放或橫放判斷；也可以固定成一種。',opt('版型',P.view,[['auto','自動'],['mobile','手機版'],['desktop','電腦版']],'UiPrefs.setView'),local)
+    +row('行情更新閃動','報價更新時，那一格的底色短暫閃一下。系統開了「減少動態效果」時本來就不會閃。',opt('行情更新閃動',P.qflash,[['on','開啟'],['off','關閉']],'UiPrefs.setQflash'),local))
+  +sec('K 線',row('均線',`可複選，至少一條、最多 ${KL_MA_MAX} 條。120、240 日約等於半年線、年線；其他週期（2～400）在 K 線的「指標」選單裡設定。`,`<div class="st-opts" role="group" aria-label="K 線均線">${mas.map(n=>btn(K.mas.includes(n),n,n+' 日','',`stKlMa(${n})`)).join('')}</div>`,sync)
+    +row('預設副圖',`打開個股時，K 線下方要顯示哪些指標。最多 ${KL_SUB_MAX_D} 個、手機只顯示前 ${KL_SUB_MAX} 個，依點選順序由上往下排。`,multi('K 線預設副圖',K.subs,KL_SUBS,'stKlSub'),sync)
+    +row('預設疊圖','主圖上預設疊加哪些指標，也可以都不選。參數在 K 線的「指標」選單裡調整。',multi('K 線預設疊圖',K.ovs,KL_OVS,'stKlOv'),sync)
+    +row('價格座標','一般座標看價差；對數座標看漲跌比例，拉長到 3 年、5 年時比較不失真。',opt('K 線價格座標',K.log?'log':'lin',[['lin','一般'],['log','對數']],'stKlLog'),sync))
+  +sec('自選股',row('預設樣式','打開自選股時先顯示哪一種欄位。',opt('自選股預設樣式',P.wlView,[['quote','報價'],['basic','基本面'],['chips','籌碼']],'UiPrefs.setWlView'),sync)
+    +row('預設排序','自選清單預設的排列方式。',`<div class="st-sort"><select aria-label="自選股排序欄位" onchange="UiPrefs.setWlSort(this.value,UiPrefs.get().wlDir);stRender()">${[['code','代號'],['name','名稱'],['price','成交價'],['change_pct','漲跌幅'],['volume_lots','成交量']].map(([v,l])=>`<option value="${v}"${P.wlSort===v?' selected':''}>${l}</option>`).join('')}</select>${opt('排序方向',String(P.wlDir),[['1','由小到大'],['-1','由大到小']],'stDir')}</div>`,sync))
+  +(login?`<section class="st-sec" aria-label="通知"><h2>通知</h2><div class="mf" id="mf-set"></div></section>`:'')
+  +sec('重設與帳號',`<div class="st-row"><div class="st-l"><h3 class="st-t">恢復全部預設</h3><p class="st-d">紅漲綠跌、淺色、自動版型、舒適密度、報價樣式、漲跌幅由大到小、均線 5／20／60 日加成交量。</p></div><div class="st-c"><button type="button" class="btn" onclick="UiPrefs.reset();KlPrefs.set(Object.assign({},KlPrefs.DEF,{mas:KlPrefs.DEF.mas.slice(),vo:Object.assign({},KlPrefs.DEF.vo)}));stRender();try{toast('已恢復預設')}catch(e){}">恢復預設</button></div></div>`
+    +((typeof _me!=='undefined'&&_me&&_me.login_enabled&&_me.user&&!_me.user.owner)?`<div class="st-row"><div class="st-l"><h3 class="st-t">刪除我的帳號</h3><p class="st-d">永久刪除帳號，以及自選股、分組、到價提醒、個人設定、K 線畫線、圖表範本、個股筆記與持股成本、站內通知、通知設定與已讀紀錄、問題回報、登入與同意紀錄，刪除後無法復原。詳見<a href="/privacy" target="_blank" rel="noopener">隱私說明</a>。</p></div>
+      <div class="st-c"><div class="st-del"><input id="st-del-in" aria-label="輸入「刪除」兩個字確認" placeholder="輸入「刪除」兩個字確認" autocomplete="off"><button type="button" class="btn" onclick="stDelAcct()">永久刪除帳號</button></div><p id="st-del-msg" class="rs-no" role="status" aria-live="polite"></p></div></div>`:''));
+  if(login)try{mfSetDraw();}catch(e){}
 }
 /* 2026-12-03 全站檢視：本人可自行永久刪除帳號（後端同時刪掉所有個人資料表與問題回報）。確認在頁面上完成，不用瀏覽器對話框 */
 async function stDelAcct(){const i=document.getElementById('st-del-in'),m=document.getElementById('st-del-msg');if(!i||!m)return;
@@ -265,7 +244,6 @@ function stKlOv(v){const p=KlPrefs.get(),i=p.ovs.indexOf(v);if(i>=0)p.ovs.splice
 function stKlSub(v){const p=KlPrefs.get(),i=p.subs.indexOf(v);if(i>=0)p.subs.splice(i,1);else{if(p.subs.length>=KL_SUB_MAX_D){try{toast(`副圖最多 ${KL_SUB_MAX_D} 個，請先取消一個`)}catch(e){}return;}p.subs.push(v);}KlPrefs.set(p);stRender();}
 function stKlLog(v){stKl('log',v==='log');}
 function stKlMa(n){const p=KlPrefs.get(),i=p.mas.indexOf(n);if(i>=0){if(p.mas.length<=1){try{toast('至少保留一條均線')}catch(e){}return;}p.mas.splice(i,1);}else{if(p.mas.length>=KL_MA_MAX){try{toast(`均線最多 ${KL_MA_MAX} 條，請先取消一條`)}catch(e){}return;}p.mas.push(n);}p.mas.sort((a,b)=>a-b);KlPrefs.set(p);stRender();}
-function stEvents(v){MyPrefs.set({events:v==='on'});}
 function stDir(v){UiPrefs.setWlSort(UiPrefs.get().wlSort,+v===-1?-1:1);}
 // ── 無障礙：所有只有 onclick 的 div／span 補上按鈕角色與鍵盤操作（Enter／空白鍵）──
 function rowKey(e){if(e.target===e.currentTarget&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.currentTarget.click();}}   /* 可點的表格列：Enter／空白鍵等同點擊 */
@@ -284,9 +262,6 @@ function rowKey(e){if(e.target===e.currentTarget&&(e.key==='Enter'||e.key===' ')
   fix(document);
   new MutationObserver(sched).observe(document.body,{childList:true,subtree:true});
 })();
-function toggleViewMode(){
-  applyForcedMode(effectiveViewMode()==='mobile'?'desktop':'mobile');
-}
 // 「回到自動版型」浮動鈕：只在強制套用版型時出現（CSS 控制），一鍵清除強制、恢復照螢幕自動判斷。
 function resetViewMode(){applyForcedMode(null);}
 (function mountAutoBtn(){
@@ -315,12 +290,6 @@ window.addEventListener('resize',()=>{
 
 
 // ===== 基本面 =====
-const FG_CLS={強:'s',中:'m',弱:'w',差:'x'};
-function fundChip(s){
-  if(s.fund_grade===undefined&&s.fund_score===undefined)return '';
-  if(s.fund_score===null||s.fund_score===undefined)return `<div class="fchip"><span class="k">基本面</span><span class="t" style="color:var(--t3)">資料不足，未納入評分</span></div>`;
-  return `<div class="fchip"><span class="k">基本面</span><span class="g ${FG_CLS[s.fund_grade]||'w'}">${s.fund_grade}</span><b>${s.fund_score}</b><span class="t">${(s.fund_tags||[]).slice(0,3).join('　')}</span></div>`;
-}
 function fundBlock(f){
   if(!f||f.error)return '';
   if(f.score===null||f.score===undefined)return `<div class="sec-label" style="margin-top:0"><div class="bar"></div><div class="tx">基本面體檢</div></div><div class="fund"><div class="empty" style="padding:20px">這檔的基本面資料涵蓋不足（${f.coverage}%），不評分。缺：${(f.missing||[]).join('、')||'—'}。</div></div>`;
@@ -363,24 +332,6 @@ function fundBlock(f){
     ${spark}
     <div style="font-size:10.5px;color:var(--t3);margin-top:10px">「涵蓋 ${f.coverage}%」＝這次有多少比例的基本面資料抓得到；越高越完整。本區只客觀說明數字，僅供研究參考，不構成投資建議。</div></div>`;
 }
-let _radarLoaded=false;
-const RADAR_DESC={growth:'單月年增 ≥ 20%，且累計年增 ≥ 10%：營收不是只有這個月好看。',accel:'單月年增 ≥ 15%，且比累計年增高 8 個百分點以上、月增為正：成長正在加速。',value:'營收年增為正、本益比 15 倍以下、殖利率 4% 以上：便宜又還在成長。'};
-let _radarSeq=0;   /* UI5 第 3 輪：快速切換頁籤時只讓最新一次請求更新說明與表格 */
-async function fetchRadar(kind,btn){
-  _radarLoaded=true;const seq=++_radarSeq;
-  if(btn){document.querySelectorAll('#radar-tabs button').forEach(b=>b.classList.remove('on'));btn.classList.add('on');}
-  setEl('radar-desc',RADAR_DESC[kind]||'');
-  const tb=document.getElementById('radar-tbody');tb.innerHTML='<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">載入中…</td></tr>';
-  try{
-    const d=await(await fetch('/api/fundamentals_radar?kind='+kind,{cache:'no-store'})).json();
-    if(seq!==_radarSeq)return;
-    if(d.error)throw new Error(d.error);
-    if(kind==='value'&&d.valuation_missing&&d.rows.length){const m=d.valuation_missing_markets||[];setEl('radar-desc',(RADAR_DESC[kind]||'')+(m.length===1?`（${m[0]==='TSE'?'上市':'上櫃'}估值暫時讀不到，名單只含${m[0]==='TSE'?'上櫃':'上市'}公司）`:''));}
-    {const _ms=(kind==='value'&&d.valuation_missing)?(d.valuation_missing_markets||[]):[];   /* 空榜時也排除（p2sec Codex R1 LOW） */const st=(d.valuation_stale_markets||[]).filter(m=>!_ms.includes(m));if(st.length)setEl('radar-desc',((document.getElementById('radar-desc')||{}).textContent||'')+'（'+st.map(m=>m==='TSE'?'上市':'上櫃').join('、')+'估值這次沒更新，沿用較早的資料）');}   /* UI5 第 5 輪：舊版雷達也標出沿用舊值 */
-    const pc=v=>v===null||v===undefined?'—':`<span style="color:${clr(v)}">${v>0?'+':''}${Number(v).toFixed(1)}%</span>`;
-    tb.innerHTML=d.rows.length?d.rows.map(r=>`<tr style="cursor:pointer" onclick="goToInstrument('${jsA(r.code)}')"><td>${r.code}${r.has_signal?'<i class="dot-sig" title="近 7 天也有技術訊號"></i>':''}</td><td><b style="color:var(--t1)">${safe(r.name)}</b></td><td>${safe(r.sector)}</td><td>${r.revenue_yi}</td><td>${pc(r.yoy)}</td><td>${pc(r.mom)}</td><td>${pc(r.cum_yoy)}</td><td>${safe(r.pe)}</td><td>${r.yield===null||r.yield===undefined?'—':r.yield_anomaly?`<span style="color:var(--warn)" title="殖利率 >15%，多為資料問題，待核對；不列為高殖利率">${r.yield}% 待核對`:(+r.yield===0?'0%（未配息）':r.yield+'%')}</td><td>${r.score!==null?`<b>${r.score}</b>`:'—'}</td></tr>`).join(''):`<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">${d.empty_reason==='no_valuation_data'?'估值資料（本益比、殖利率）暫時讀不到，稍後重新整理再試；這不代表沒有符合條件的公司。':'目前沒有符合條件的公司'}</td></tr>`;
-  }catch(e){if(seq!==_radarSeq)return;tb.innerHTML='<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">載入失敗：'+esc2(_uMsg(e))+'</td></tr>';}
-}
 let _auditTimer=null;
 async function fetchAudit(refresh){
   clearTimeout(_auditTimer);
@@ -398,15 +349,22 @@ async function fetchAudit(refresh){
       <div class="kv"><span>官方末棒校正</span><span>檢查 ${a.recon_checked} 檔，修正 ${a.recon_fixed} 檔</span></div>`:'<div class="empty">尚未有掃描稽核紀錄（下一次盤後掃描完成後出現）。</div>');
     const L={match:['完全吻合','var(--t1)'],adjusted:['還原價（形狀一致）','var(--t2)'],mismatch:['不符','var(--alert)'],nodata:['無資料','var(--t3)'],error:['取得失敗','var(--alert)']};
     const sm=d.summary||{};
-    setHtml('audit-sum',d.items&&d.items.length?`已稽核 ${d.items.length} 檔：吻合 ${sm.match||0}、還原價 ${sm.adjusted||0}、不符 ${sm.mismatch||0}、無資料／失敗 ${(sm.nodata||0)+(sm.error||0)}　<span style="color:var(--t3)">${d.generated_at||''}</span>`:'');
+    const nN=(d.items||[]).length,nB=(sm.nodata||0)+(sm.error||0);
+    pgSay('audit',nN?nB===nN?`這次 ${nN} 檔都沒有資料可比，還不能判斷對不對得上`:`${nN-nB} 檔和官方價格比對過，${sm.mismatch?`<b style="color:var(--alert)">${sm.mismatch} 檔不符</b>`:'沒有不符'}${nB?`；另 ${nB} 檔這次沒有資料可比`:''}`:'');
+    setHtml('audit-sum',nN?`<p class="rs-no">吻合 ${sm.match||0} 檔、還原價 ${sm.adjusted||0} 檔、不符 ${sm.mismatch||0} 檔、無資料或取得失敗 ${nB} 檔。稽核時間 ${escH(d.generated_at||'—')}</p>`:'');
+    const aO={mismatch:0,error:1,nodata:2,adjusted:3,match:4};(d.items||[]).sort((a,b)=>(aO[a.status]??9)-(aO[b.status]??9));
     if(d.running&&!d.items.length)tb.innerHTML='<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--t3)">正在向證交所／櫃買逐檔取得官方資料（約 30 秒）…</td></tr>';
     else tb.innerHTML=d.items.map(i=>{const l=L[i.status]||[i.status,''];
       return `<tr style="cursor:pointer" onclick="goToInstrument('${jsA(i.code||'')}')"><td><b style="color:var(--t1)">${safe(i.ticker)}</b></td><td>${safe(i.market||'')}</td><td>${i.compared??'—'}</td><td>${i.exact??'—'}</td><td style="color:${l[1]}"><b>${l[0]}</b></td><td>${i.vol_ratio_avg??'—'}</td><td style="white-space:normal;min-width:180px">${safe(i.note||'逐日開高低收皆與官方一致')}</td></tr>`}).join('');
     setHtml('audit-src',(d.sources||[]).map(x=>`<tr><td><b style="color:var(--t1)">${safe(x.name)}</b></td><td style="white-space:normal;min-width:120px">${safe(x.source)}</td><td style="white-space:normal;min-width:100px">${safe(x.update)}</td><td>${safe(x.coverage)}</td><td style="white-space:normal;min-width:160px">${safe(x.limits)}</td></tr>`).join(''));
+    owT('audit-t','audit-st');
     if(d.running)_auditTimer=setTimeout(()=>{if(document.getElementById('page-audit').classList.contains('on'))fetchAudit();},6000);
   }catch(e){tb.innerHTML='<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--t3)">載入失敗：'+esc2(e.message)+'</td></tr>';}
 }
 
+/* 站主頁的表格：手機上每一列改成一塊，欄名寫在值旁邊（欄名取自表頭） */
+function owT(...ids){ids.forEach(id=>{const e=document.getElementById(id);if(!e)return;(e.tagName==='TABLE'?[e]:[...e.querySelectorAll('table')]).forEach(t=>{const H=[...t.querySelectorAll('thead th')].map(x=>x.textContent.trim());t.classList.add('ow-t');
+  t.querySelectorAll('tbody tr').forEach(r=>[...r.children].forEach((c,i)=>{if(!c.hasAttribute('colspan'))c.dataset.l=H[i]||'';}));});});}
 /* ★ LIVE14：unknown＝檢查無法完成（灰「?」，非綠勾、非異常）；na＝不適用（灰「—」）。 */
 const STI={ok:['✓','var(--t1)'],warn:['!','var(--warn)'],fail:['✕','var(--alert)'],info:['i','var(--t3)'],unknown:['?','var(--t3)'],na:['—','var(--t3)']};
 function chkRow(i){const m=STI[i.status]||STI.info;return `<div class="chk"><span class="chk-i" style="color:${m[1]};border-color:${m[1]}">${m[0]}</span><div class="chk-b"><b>${escH(i.name||'')}</b><span>${escH(i.detail||'')}</span></div></div>`;}
@@ -417,9 +375,11 @@ async function loadJobs(){
   const el=document.getElementById('jobs-panel');if(!el)return;
   let d;try{const r=await fetch('/api/admin/jobs',{cache:'no-store'});if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){el.innerHTML='<div class="empty">'+(r.status===403?'僅站主可查看':'暫時讀不到排程紀錄')+'</div>';return;}d=await r.json();}catch(e){el.innerHTML='<div class="empty">暫時讀不到排程紀錄</div>';return;}
   const tk=d.scheduler_tick_min_ago;
-  const head='<div class="note-box" style="margin-bottom:8px">'+escH(d.date||'')+(d.trading_day===false?'（休市）':'')+'・排程器心跳：'+(tk==null?'尚無紀錄':(tk>5?''+escH(tk)+' 分鐘前（排程器可能停了）':escH(tk)+' 分鐘前'))+'</div>';
-  const tr=(d.jobs||[]).map(j=>'<tr><td>'+escH(j.label)+'</td><td>'+escH(j.start)+'～'+escH(j.due)+'</td><td>'+escH(JOB_ZH[j.state]||j.state)+(j.reason?'<br><span style="color:var(--t3);font-size:11px">'+escH(j.reason)+'</span>':'')+'</td><td>'+escH(j.attempts==null?'—':j.attempts)+'</td></tr>').join('');
+  const jb=(d.jobs||[]).filter(j=>/^(late|missing|failed|blocked)$/.test(j.state));
+  const head=(jb.length?'<p class="ow-hot">'+jb.length+' 個排程沒有照時間完成：'+jb.map(j=>escH(j.label)).join('、')+'</p>':'')+'<p class="rs-no">'+escH(d.date||'')+(d.trading_day===false?'（休市）':'')+'・排程器心跳：'+(tk==null?'尚無紀錄':(tk>5?''+'<b>'+escH(tk)+' 分鐘前（排程器可能停了）</b>':escH(tk)+' 分鐘前'))+'</p>';
+  const tr=(d.jobs||[]).map(j=>'<tr'+(jb.includes(j)?' class="hot"':'')+'><td>'+escH(j.label)+'</td><td>'+escH(j.start)+'～'+escH(j.due)+'</td><td>'+escH(JOB_ZH[j.state]||j.state)+(j.reason?'<br><span style="color:var(--t3);font-size:11px">'+escH(j.reason)+'</span>':'')+'</td><td>'+escH(j.attempts==null?'—':j.attempts)+'</td></tr>').join('');
   el.innerHTML=head+'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th scope="col">排程</th><th scope="col">應完成時段</th><th scope="col">狀態</th><th scope="col">嘗試次數</th></tr></thead><tbody>'+tr+'</tbody></table></div>';
+  owT('jobs-panel');
 }
 async function loadDeliveries(){
   const el=document.getElementById('dl-panel');if(!el)return;
@@ -427,10 +387,11 @@ async function loadDeliveries(){
   const c=d.counts||{},rows=d.rows||[];
   const sum=Object.keys(DL_ZH).filter(k=>c[k]).map(k=>escH(DL_ZH[k])+' '+c[k]).join('・')||'尚無紀錄';
   const warn=(c.unknown||0)+(c.rejected||0);
-  const head='<div class="note-box" style="margin-bottom:8px">'+(warn?'有 '+warn+' 筆需要你確認（結果不確定或被拒收）。確定對方沒收到再按「補發」；系統不會自動重送，避免重複推播。<br>':'')+'統計：'+sum+'</div>';
+  const head=(warn?'<p class="ow-hot">有 '+warn+' 筆需要你確認（結果不確定或被拒收）。確定對方沒收到再按「補發」；系統不會自動重送，避免重複推播。</p>':'')+'<p class="rs-no">統計：'+sum+'</p>';
   const tr=rows.map(r=>{const bad=r.status==='unknown'||r.status==='rejected'||r.status==='retryable';
-    return '<tr><td>'+escH(r.occurrence_key||'')+'</td><td>'+escH(r.subject_key||'')+'</td><td>'+escH(r.recipient_key||'')+'<br><span style="color:var(--t3);font-size:11px">'+escH(r.roles||'')+'</span></td><td>'+escH(DL_ZH[r.status]||r.status)+(r.error?'<br><span style="color:var(--t3);font-size:11px">'+escH(r.error)+'</span>':'')+'</td><td>'+escH(String(r.updated_at||'').replace('T',' ').slice(0,16))+'</td><td>'+(bad?'<button type="button" class="btn" onclick="resendDelivery('+Number(r.id)+',this)">補發</button>':'')+'</td></tr>';}).join('');
-  el.innerHTML=head+(rows.length?'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th scope="col">場次</th><th scope="col">訊號</th><th scope="col">收件人</th><th scope="col">結果</th><th scope="col">時間（UTC）</th><th scope="col">操作</th></tr></thead><tbody>'+tr+'</tbody></table></div>':'')+dlReportIncomplete(d.report_incomplete||[],(d.reports||{}).counts||{},d);
+    return '<tr><td>'+escH(r.occurrence_key||'')+'</td><td>'+escH(r.subject_key||'')+'</td><td>'+escH(r.recipient_key||'')+'<br><span style="color:var(--t3);font-size:11px">'+escH(r.roles||'')+'</span></td><td>'+escH(DL_ZH[r.status]||r.status)+(r.error?'<br><span style="color:var(--t3);font-size:11px">'+escH(r.error)+'</span>':'')+'</td><td>'+escH(toTaipeiStr(r.updated_at)||'—')+'</td><td>'+(bad?'<button type="button" class="btn" onclick="resendDelivery('+Number(r.id)+',this)">補發</button>':'')+'</td></tr>';}).join('');
+  el.innerHTML=head+(rows.length?'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th scope="col">場次</th><th scope="col">訊號</th><th scope="col">收件人</th><th scope="col">結果</th><th scope="col">時間</th><th scope="col">操作</th></tr></thead><tbody>'+tr+'</tbody></table></div>':'')+dlReportIncomplete(d.report_incomplete||[],(d.reports||{}).counts||{},d);
+  owT('dl-panel');
 }
 function dlReportIncomplete(inc,rc,d){
   // W10b：盤前／盤後報告尚未送達的段落。確定沒收到再按「補送」；補送與自動重試共用同一段的發送權，不會重複送出
@@ -441,8 +402,8 @@ function dlReportIncomplete(inc,rc,d){
   const eb=er.length?'<div class="note-box" role="alert" style="margin:12px 0 8px;color:var(--alert)">'+er.join('<br>')+'（這不代表沒有未完成的段落，請稍後重新整理）</div>':'';
   const rs=Object.keys(DL_ZH).filter(k=>rc&&rc[k]).map(k=>escH(DL_ZH[k])+' '+rc[k]).join('・');
   if(!inc.length)return eb+(rs?'<div class="note-box" style="margin:12px 0 8px">站主報告投遞統計：'+rs+'</div>':'');
-  const tr=inc.map(r=>'<tr><td>'+escH(r.occurrence_key||'')+'</td><td>'+escH(r.subject_key||'')+'</td><td>'+escH(DL_ZH[r.status]||r.status)+(r.error?'<br><span style="color:var(--t3);font-size:11px">'+escH(r.error)+'</span>':'')+(r.resend_status?'<br><span style="color:var(--t3);font-size:11px">補送：'+escH(DL_ZH[r.resend_status]||r.resend_status)+'</span>':'')+'</td><td>'+escH(String(r.updated_at||'').replace('T',' ').slice(0,16))+'</td><td>'+(r.status==='sending'?'':'<button type="button" class="btn" onclick="resendDelivery('+Number(r.id)+',this)">補送</button>')+'</td></tr>').join('');
-  return eb+'<div class="note-box" style="margin:12px 0 8px">站主報告未完成段落 '+inc.length+' 段'+(rs?'・統計：'+rs:'')+'（啟用投遞帳本時，待送、待重試的段落由排程每 10 分鐘自動補送；結果不確定或被拒收的不會自動重送；確定沒收到再按「補送」）</div><div style="overflow-x:auto"><table class="tbl"><thead><tr><th scope="col">場次</th><th scope="col">段落</th><th scope="col">結果</th><th scope="col">時間（UTC）</th><th scope="col">操作</th></tr></thead><tbody>'+tr+'</tbody></table></div>';
+  const tr=inc.map(r=>'<tr><td>'+escH(r.occurrence_key||'')+'</td><td>'+escH(r.subject_key||'')+'</td><td>'+escH(DL_ZH[r.status]||r.status)+(r.error?'<br><span style="color:var(--t3);font-size:11px">'+escH(r.error)+'</span>':'')+(r.resend_status?'<br><span style="color:var(--t3);font-size:11px">補送：'+escH(DL_ZH[r.resend_status]||r.resend_status)+'</span>':'')+'</td><td>'+escH(toTaipeiStr(r.updated_at)||'—')+'</td><td>'+(r.status==='sending'?'':'<button type="button" class="btn" onclick="resendDelivery('+Number(r.id)+',this)">補送</button>')+'</td></tr>').join('');
+  return eb+'<div class="note-box" style="margin:12px 0 8px">站主報告未完成段落 '+inc.length+' 段'+(rs?'・統計：'+rs:'')+'（啟用投遞帳本時，待送、待重試的段落由排程每 10 分鐘自動補送；結果不確定或被拒收的不會自動重送；確定沒收到再按「補送」）</div><div style="overflow-x:auto"><table class="tbl"><thead><tr><th scope="col">場次</th><th scope="col">段落</th><th scope="col">結果</th><th scope="col">時間</th><th scope="col">操作</th></tr></thead><tbody>'+tr+'</tbody></table></div>';
 }
 async function resendDelivery(id,btn){
   if(btn){btn.disabled=true;btn.textContent='補發中…';}
@@ -465,10 +426,13 @@ async function fetchHealth(manual,rt){
       return;
     }
     if(h.error)throw new Error(h.error);
-    const V={ok:['全部正常','var(--t1)'],warn:['有需要留意的項目','var(--warn)'],fail:['有項目異常','var(--alert)']}[h.verdict];
-    setHtml('hl-sum',`<div style="font-family:var(--serif,'Noto Serif TC',serif);font-size:20px;font-weight:700;color:${V[1]}">${V[0]}</div><div style="font-size:12px;color:var(--t3);margin-top:4px">正常 ${h.counts.ok}　留意 ${h.counts.warn}　異常 ${h.counts.fail}${h.counts.unknown?`　未知 ${h.counts.unknown}`:''}${h.counts.na?`　不適用 ${h.counts.na}`:''}　參考 ${h.counts.info}　・　${h.generated_at}（台北）</div>${h.counts.unknown?`<div style="font-size:11px;color:var(--t3);margin-top:4px">「未知」＝該項檢查無法完成或取不到資料，不計入正常也不算異常；請以各項明細為準。</div>`:''}`);
-    setHtml('hl-body',h.sections.map(sec=>`<div class="sec-label"><div class="bar"></div><div class="tx">${escH(sec.title||'')}</div></div><div class="panel card"><div class="panel-body" style="padding:6px 14px">${sec.items.map(chkRow).join('')}</div></div>`).join(''));
-    setHtml('st-body',st.groups.map(g=>`<div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>${g.title}</span></div><div class="panel-body" style="padding:4px 14px">${g.items.map(x=>`<div class="kv" style="align-items:flex-start;gap:10px"><span style="flex:none;max-width:48%">${x.key}</span><span style="text-align:right;white-space:normal"><b>${x.value}</b>${x.note?`<br><small style="color:var(--t3);font-weight:400">${escH(x.note)}</small>`:''}</span></div>`).join('')}</div></div>`).join('')+`<div class="note-box">${escH(st.note)}</div>`);
+    const C=h.counts||{},all=(h.sections||[]).flatMap(x=>(x.items||[]).map(i=>({...i,s:x.title}))),hot=['fail','warn','unknown'].flatMap(k=>all.filter(i=>i.status===k));
+    pgSay('health',C.fail||C.warn?`${C.fail?`<b style="color:var(--alert)">${C.fail} 項異常</b>`:''}${C.fail&&C.warn?'、':''}${C.warn?`${C.warn} 項要留意`:''}，其餘 ${C.ok||0} 項正常`:C.unknown?`沒有異常，${C.unknown} 項這次查不到`:'全部正常');
+    setHtml('hl-sum',(hot.length?'':'<p class="ow-ok">目前沒有。</p>')+`<p class="rs-no">健檢時間 ${escH(h.generated_at||'—')}（台北）${C.unknown?'。「未知」是這次無法完成檢查，不算正常也不算異常':''}</p>`);
+    setHtml('hl-hot',hot.length?`<ul class="ow-td">${hot.map(i=>`<li data-lv="${i.status==='unknown'?'info':i.status}"><b>${{fail:'異常',warn:'注意',unknown:'未知'}[i.status]}</b><div><strong>${escH(i.name||'')}</strong><p>${escH(i.detail||'')}</p></div></li>`).join('')}</ul>`:'');
+    setEl('hl-n',`${all.length} 項：正常 ${C.ok||0}、留意 ${C.warn||0}、異常 ${C.fail||0}${C.unknown?`、未知 ${C.unknown}`:''}${C.na?`、不適用 ${C.na}`:''}、參考 ${C.info||0}`);
+    setHtml('hl-body',(h.sections||[]).map(sec=>`<h3>${escH(sec.title||'')}</h3>${sec.items.map(chkRow).join('')}`).join(''));
+    setHtml('st-body',(st.groups||[]).map(g=>`<h3>${escH(g.title||'')}</h3>${g.items.map(x=>`<div class="kv"><span>${escH(x.key||'')}</span><span><b>${escH(x.value==null?'—':String(x.value))}</b>${x.note?`<small>${escH(x.note)}</small>`:''}</span></div>`).join('')}`).join('')+(st.note?`<p class="rs-no">${escH(st.note)}</p>`:''));
   }catch(e){if(e.message==='401'){adLock('登入已逾時，請重新登入。');}else setHtml('hl-sum','<div class="empty">健檢失敗：'+esc2(e.message)+'</div>');}
   if(b){b.disabled=false;b.textContent='立即健檢';}
   loadUsagePanel();

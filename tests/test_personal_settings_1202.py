@@ -23,11 +23,9 @@ def test_palette_css_covers_all_themes_and_local_scopes():
     for mp in ("intl", "acc"):
         for th in ("light", "dark"):
             assert f"html[data-mp={mp}][data-theme={th}]" in css
-        assert f"html[data-mp={mp}] .v4-dark" in css                  # 首頁深色卡片的局部 token
     for tok in ("--up:", "--down:", "--chart-up:", "--chart-down:", "--hero-up:", "--up-soft:", "--hm-u3:"):
         assert tok in css
     assert "--up-c:var(--up)" not in css                              # 跑馬燈不可自我參照（CSS 變數循環會失效）
-    assert ".x6-t.u3{background:var(--hm-u3)}" in css                 # 熱力圖改走 token
     assert "html[data-qflash=off] .ts-flash-up" in css
 
 

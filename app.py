@@ -293,11 +293,11 @@ from scheduled_jobs import (  # noqa: F401
     job_intraday_snapshot, job_hot_quotes, _hot_base_pairs, _hot_base_refresh, _hot_base_pairs_read, _hot_base_pairs_status, _hot_site_watchlist, _hot_holiday, _hot_seed_pool, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
     _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
-    _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, _job_failed_repeat, job_econ_warm, job_macro_official, job_market_overview_warm,
+    _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, _job_failed_repeat, job_econ_warm, job_macro_official, job_calendar, job_etf_official, job_market_overview_warm,
     job_llm_usage_flush, job_op_confirm_sweep, job_security_check, job_security_learn, job_security_weekly, job_vuln_watch, job_security_boot, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
     job_refresh_universe_if_stale, _keep_sector_index, job_official_bars_backfill, job_typhoon_watch, job_freshness_poll, _alert_overdue,
     _other_jobs_running, _drain_jobs,
-    job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_member_events, job_collect_inst, _BRIEF_KEY, _brief_hold, _brief_take, job_inst_recheck, job_inst_fix_once, job_refresh_universe,
+    job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_member_events, job_member_close, job_member_notify, job_collect_inst, _BRIEF_KEY, _brief_hold, _brief_take, job_inst_recheck, job_inst_fix_once, job_refresh_universe,
     _last_scan_tpe_date, _close_scan_done, _SCAN_AUTORETRY_MAX, _try_autoretry_scan, job_unpushed_boot_check,
     job_scan_boot_catchup, job_shadow_resolve, job_scan_watchdog, job_pre_scan_restart, _HEALTH_WATCH_KEY,
     _HEALTH_ALERT_THROTTLE_SEC, _HEALTH_WARN_RENOTIFY_SEC, _notify_owner, _alert_once, _on_job_error, _MISSED_QUIET,
@@ -453,6 +453,13 @@ def setup_scheduler():
     scheduler.add_job(job_macro_official, CronTrigger(hour=7, minute=36, second=20, timezone=TZ_TAIPEI), args=["us"], id="macro_us", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3 * 3600)
     scheduler.add_job(job_macro_official, CronTrigger(hour=17, minute=41, second=20, timezone=TZ_TAIPEI), args=["tw"], id="macro_tw", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3 * 3600)
     scheduler.add_job(job_macro_official, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=510), args=["", True], id="macro_boot", replace_existing=True)
+    # 12/27 ETF 官方淨值、費用、配息：20:14 三份都抓；07:14 再抓一次淨值（補前一晚才公布的淨值與官方收盤）；避開掃描、報告與每 5 分鐘的工作
+    scheduler.add_job(job_etf_official, CronTrigger(hour=20, minute=14, second=20, timezone=TZ_TAIPEI), id="etf_official", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
+    scheduler.add_job(job_etf_official, CronTrigger(hour=7, minute=14, second=20, timezone=TZ_TAIPEI), args=["nav"], id="etf_nav", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
+    scheduler.add_job(job_etf_official, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=555), args=["", True], id="etf_boot", replace_existing=True)
+    # 財經日曆：只跑「該抓而還沒抓」的來源；開機 105 秒後補一輪過期的
+    scheduler.add_job(job_calendar, CronTrigger(minute="2-59/5", second=50, timezone=TZ_TAIPEI), id="calendar_sources", replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(job_calendar, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=105), id="calendar_boot", replace_existing=True)
     scheduler.add_job(job_warm_instrument, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=20), id="warm_instrument_boot", replace_existing=True)
     scheduler.add_job(job_inst_fix_once, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=420), id="inst_fix_once", replace_existing=True)
     scheduler.add_job(job_inst_recheck, CronTrigger(hour="5,7", minute=44, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="inst_recheck", replace_existing=True, misfire_grace_time=600, coalesce=True, max_instances=1)
@@ -519,9 +526,15 @@ def setup_scheduler():
     scheduler.add_job(job_daily_scan,       CronTrigger(hour=16, minute=30, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="daily_scan",       replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     scheduler.add_job(job_scan_watchdog,    CronTrigger(hour=17, minute=0,  day_of_week="mon-fri", timezone=TZ_TAIPEI), id="scan_watchdog",   replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     scheduler.add_job(job_twse_alt_probe, CronTrigger(hour=8, minute=5, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="twse_alt_probe", replace_existing=True, misfire_grace_time=1800, coalesce=True, max_instances=1)
-    # 12/27：會員自選股的除權息、法說會提醒（站內通知，每人每天最多一則）；第二次是補第一次讀不到官方資料的情況
-    scheduler.add_job(job_member_events, CronTrigger(hour=7, minute=38, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="member_events", replace_existing=True, misfire_grace_time=1500, coalesce=True, max_instances=1)
-    scheduler.add_job(job_member_events, CronTrigger(hour=8, minute=12, day_of_week="mon-fri", timezone=TZ_TAIPEI), args=[True], id="member_events_retry", replace_existing=True, misfire_grace_time=2700, coalesce=True, max_instances=1)
+    # 12/28：會員早上彙整（每人每個交易日最多一則，沒有事不發）；第二次是補第一次讀不到官方資料的情況
+    scheduler.add_job(job_member_events, CronTrigger(hour=7, minute=43, second=20, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="member_events", replace_existing=True, misfire_grace_time=1500, coalesce=True, max_instances=1)
+    scheduler.add_job(job_member_events, CronTrigger(hour=8, minute=12, second=20, day_of_week="mon-fri", timezone=TZ_TAIPEI), args=[True], id="member_events_retry", replace_existing=True, misfire_grace_time=2700, coalesce=True, max_instances=1)
+    # 12/28：會員收盤後彙整：官方收盤與法人都公布後；前兩次沒齊就等，20:56 是最後一次
+    scheduler.add_job(job_member_close, CronTrigger(hour="18,19", minute=56, second=20, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="member_close", replace_existing=True, misfire_grace_time=1500, coalesce=True, max_instances=1)
+    scheduler.add_job(job_member_close, CronTrigger(hour=20, minute=56, second=20, day_of_week="mon-fri", timezone=TZ_TAIPEI), args=[True], id="member_close_last", replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
+    # 12/28：重要公告與安靜時段後的手機通知，每 10 分鐘看一次；15:45–16:15 不跑（記憶體最高的時段），所以 15 點、16 點另外排
+    for _id, _h, _m in (("member_notify", "0-14,17-23", "3-59/10"), ("member_notify_15", "15", "3-43/10"), ("member_notify_16", "16", "23-53/10")):
+        scheduler.add_job(job_member_notify, CronTrigger(hour=_h, minute=_m, second=35, timezone=TZ_TAIPEI), id=_id, replace_existing=True, misfire_grace_time=300, coalesce=True, max_instances=1)
     scheduler.add_job(job_collect_inst, CronTrigger(hour="17,19", minute=40, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="collect_inst", replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     # 2026-11-14 記憶體／磁碟稽核：每週清一次 FinMind 持久快取中 40 天以上沒更新的鍵（之後不可能再被讀到）
     scheduler.add_job(job_prune_ohlcv_hourly, CronTrigger(day_of_week="sun", hour=3, minute=47, timezone=TZ_TAIPEI),
@@ -1445,15 +1458,15 @@ import time as _time
 from collections import deque as _deque
 
 _CSP = ("default-src 'self'; "
-        "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js; "
+        "script-src 'self' 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src https://fonts.gstatic.com data:; "
-        "img-src 'self' data: blob:; connect-src 'self'; "
+        "img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; "
         "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'")
 
 
 def _page_csp() -> str:
-    """12/27：頁面端點有交代自己的內嵌腳本（flask.g.csp_scripts）時，<script> 只允許那幾段的雜湊、本站檔案與圖表套件；
+    """12/27：頁面端點有交代自己的內嵌腳本（flask.g.csp_scripts）時，<script> 只允許那幾段的雜湊與本站檔案（12/28：圖表套件已不再使用）；
     沒有交代的頁面照舊。按鈕上的 onclick 屬性還沒改寫，先用 script-src-attr 維持原樣。
     不認得 -elem／-attr 的舊瀏覽器會用 script-src，行為不變。回復方式：環境變數 CSP_SCRIPT_HASH=0。"""
     hs = getattr(_flask_g, "csp_scripts", None)
@@ -2867,10 +2880,167 @@ def _rk_value(s):
 def _rk_row(s):
     c, v = s.get("close") or 0, s.get("volume_lots") or 0
     val, est = _rk_value(s)
+    na = bool(s.get("volume_unknown"))     # 12/27：備援列沒有成交量時留空，不顯示成 0 張、0 億
     return {"code": s.get("code"), "name": s.get("name"), "sector": s.get("sector") or "", "market": s.get("market"),
-            "close": c, "change_pct": s.get("change_pct"), "volume_lots": int(v),
-            "value_yi": round(val / 1e8, 2), "value_est": est, "is_etf": bool(s.get("is_etf")),
+            "close": c, "change_pct": s.get("change_pct"), "volume_lots": None if na else int(v),
+            "value_yi": None if na and not s.get("trade_value") else round(val / 1e8, 2), "value_est": est, "is_etf": bool(s.get("is_etf")),
             "backup": bool(s.get("live_source")), "backup_src": _BK_SRC.get(s.get("live_source"))}   # 價量來自備援（MIS 報價不足時），畫面標示來源
+
+
+def _turnover_cmp(st):
+    """上市成交統計最新一日，和前一交易日、前 20 個交易日平均比較要用的數字（元／股／筆）。缺任何一天就回 None，不推估。"""
+    if not st:
+        return None
+    import market_history
+    d = max(st)
+    return {"date": d, **market_history.compare(d, st, ("value", "shares", "trades"))}
+
+
+def _breadth_cmp(b):
+    """漲跌家數和前一交易日、前 20 個交易日平均比較要用的數字：{tse, otc, all}。
+    歷史取自每天收盤存的 breadth_daily；最新一筆不是收盤（盤中）、歷史不足或讀不到 → 對應欄位為 None。
+    all 只在上市、上櫃同一天同一階段時才有，歷史也只用兩邊都有的日子。"""
+    import market_history as mh
+    from datetime import datetime as _dt, timedelta as _td
+    F = mh.BREADTH_FIELDS
+    out = {"tse": None, "otc": None, "all": None}
+    try:
+        H = {}
+        for k, mk in (("tse", "TSE"), ("otc", "OTC")):
+            x = b.get(k) or {}
+            if x.get("phase") != "close" or not x.get("quote_date"):
+                continue
+            since = (_dt.strptime(x["quote_date"], "%Y-%m-%d") - _td(days=60)).strftime("%Y-%m-%d")
+            H[k] = mh.breadth_history(mk, since)
+            out[k] = {"date": x["quote_date"], **mh.compare(x["quote_date"], H[k], F)}
+        if len(H) == 2 and not b.get("dates_mismatch") and out["tse"]["date"] == out["otc"]["date"]:
+            both = {d: {f: H["tse"][d][f] + H["otc"][d][f] for f in F} for d in set(H["tse"]) & set(H["otc"])}
+            out["all"] = {"date": out["tse"]["date"], **mh.compare(out["tse"]["date"], both, F)}
+    except Exception as e:
+        logger.warning(f"_breadth_cmp: {type(e).__name__}")
+        return {"tse": None, "otc": None, "all": None}
+    return out
+
+
+# ───────── 排行榜第三欄與爆量榜（2026-12-27）─────────
+def _rank_extra():
+    """排行榜每列可選的第三欄：外資、投信、三大法人（張）與本益比。只讀資料庫與已在記憶體的快取，不連外。
+    上市法人＝inst_daily（證交所 T86）；上櫃法人＝櫃買中心最新一日的存檔。轉載來源（FinMind）寫入的那一天只給站主。
+    查不到的股票留 None：官方日報只列當天有法人進出的股票，沒列到不等於買賣超 0。各市場的資料日期另外回傳。"""
+    inst, d_inst = {"TSE": {}, "OTC": {}}, {"TSE": None, "OTC": None}
+    try:
+        from state_store import store
+        ds = store.get_inst_dates(limit=3)
+        st_, meta = store.read_metas(["inst_partial"] + [f"inst_source:{d}" for d in ds])
+        for d in ds if st_ == "ok" else []:        # 只抓到一部分的日子不用；往前找最近一個可用的日子，日期照實回傳
+            src = (meta.get(f"inst_source:{d}") or {}).get("source")
+            if d in (meta.get("inst_partial") or {}) or (src == "finmind" and not research_access.allowed()):
+                continue
+            inst["TSE"] = {c: (v["foreign_net"], v["trust_net"], v["total_net"])
+                           for c, v in (store.get_inst_day(d) or {}).items()}
+            d_inst["TSE"] = d if inst["TSE"] else None
+            break
+    except Exception as e:
+        logger.warning(f"_rank_extra 上市法人: {type(e).__name__}")
+    try:
+        import market_history
+        d, m = market_history.otc_inst_latest()
+        inst["OTC"], d_inst["OTC"] = {c: (v["foreign"], v["trust"], v["total"]) for c, v in m.items()}, d
+    except Exception as e:
+        logger.warning(f"_rank_extra 上櫃法人: {type(e).__name__}")
+    pe, d_pe = _pe_cached()
+    return {"inst": inst, "pe": pe, "dates": {"inst": d_inst, "pe": d_pe}}
+
+
+def _pe_cached():
+    """記憶體裡的官方估值表（不觸發抓取）：({代號: 本益比}, {市場: 資料日})。沒有本益比（虧損等）不收。"""
+    import fundamentals
+    pe, dates = {}, {"TSE": None, "OTC": None}
+    for c, v in ((fundamentals._cache.get("valuation_map") or {}).get("data") or {}).items():
+        mk = "OTC" if str(v.get("source") or "").startswith("tpex") else "TSE"
+        if fundamentals.valuation_value_ok("pe", v.get("pe")):
+            pe[c] = v["pe"]
+        dates[mk] = max(filter(None, (dates[mk], v.get("date"))), default=None)
+    return pe, dates
+
+
+def _rank_extra_of(extra, code, mk):
+    f, t, a = extra["inst"][mk].get(code) or (None, None, None)
+    return {"foreign": f, "trust": t, "inst_total": a, "pe": extra["pe"].get(code)}
+
+
+SURGE_RULE = {"min_volume_lots": 1000, "base_days": 5, "min_ratio": 2.0, "top": 20,
+              "scope": "上市、上櫃股票各自排名，不含 ETF",
+              "formula": "當日成交量 ÷ 前 5 個交易日平均成交量",
+              "note": "只用官方收盤成交量；當日成交量要達 1,000 張、且為 5 日均量的 2 倍以上才列入"}
+_SURGE_BASE = {}              # 基期日期 → (寫入版本, 讀取時間, {代號: {日期: 張數}})
+_SURGE_TTL = 600              # 同一組基期最久沿用幾秒
+_SURGE_LOCK = threading.Lock()
+
+
+def _surge_base(days):
+    """前幾個交易日的官方成交量。那幾天的成交量有補檔或更正（store.ov_rev 變了）就重讀，不沿用舊值。"""
+    from state_store import store
+    k = tuple(days)
+    with _SURGE_LOCK:
+        rev = tuple(store.ov_rev.get(d, 0) for d in k)      # 先記版本再讀：讀的同時有人寫入，下次會重讀
+        hit = _SURGE_BASE.get(k)
+        if hit and hit[0] == rev and _time.time() - hit[1] < _SURGE_TTL:
+            return hit[2]
+        by = {}
+        with store._conn() as conn:
+            for r in conn.execute(f"SELECT code,bar_date,lots FROM official_volume WHERE bar_date IN ({','.join('?' * len(k))})",
+                                  k).fetchall():
+                by.setdefault(r["code"], {})[r["bar_date"]] = int(r["lots"])
+        _SURGE_BASE.pop(k, None)
+        while len(_SURGE_BASE) > 2:
+            _SURGE_BASE.pop(next(iter(_SURGE_BASE)))
+        _SURGE_BASE[k] = (rev, _time.time(), by)
+        return by
+
+
+def _rank_surge(L, date, phase):
+    """爆量榜：(列, 說明)。基期五天缺任何一天的全市場成交量、或今天還沒收盤 → 列為 None 並說明原因，不拿較少天數湊。
+    個別股票五天裡有一天沒有成交量紀錄（新上市、停牌）就不列入。"""
+    if not date or phase != "close":
+        return None, {"date": date, "base": None, "reason": "收盤資料出來後才計算"}
+    try:
+        import market_history
+        n = SURGE_RULE["base_days"]
+        days = market_history.prev_days(date, n)
+        if len(days) < n:
+            return None, {"date": date, "base": None, "reason": "查不到前 5 個交易日"}
+        info = {"date": date, "base": [days[-1], days[0]], "reason": None}
+        base = _surge_base(days)
+        stocks = [s for s in L if not s.get("is_etf")]
+        miss = [d for d in days if sum(1 for s in stocks if d in base.get(s.get("code"), {})) < 300]
+        if miss:
+            return None, {**info, "reason": f"缺 {miss[-1]} 的全市場成交量"}
+        rows = []
+        for s in stocks:
+            v, b = s.get("volume_lots"), base.get(s.get("code"), {})
+            if s.get("volume_unknown") or (v or 0) < SURGE_RULE["min_volume_lots"] or len(b) < n:
+                continue
+            avg = sum(b.values()) / n
+            if avg > 0 and v / avg >= SURGE_RULE["min_ratio"]:
+                rows.append({**_rk_row(s), "vol_ratio": round(v / avg, 2), "avg_vol_5d": round(avg)})
+        rows.sort(key=lambda r: -r["vol_ratio"])
+        return rows[:SURGE_RULE["top"]], info
+    except Exception as e:
+        logger.warning(f"_rank_surge: {type(e).__name__}")
+        return None, {"date": date, "base": None, "reason": "成交量歷史暫時讀不到"}
+
+
+def _rank_val_yi(u):
+    """法人排行用的成交值（億）：成交量未知或沒有成交就留空，不寫成 0。"""
+    if u.get("volume_unknown") or (u.get("volume_lots") is None and not u.get("trade_value")) or not u.get("close"):
+        return None
+    return round(_rk_value(u)[0] / 1e8, 2)
+
+
+def _rank_vol(u):
+    """法人排行用的成交量（張）：未知就留空，不寫成 0。"""
+    return None if u.get("volume_unknown") else u.get("volume_lots")
 
 
 def _rk_sector_tables(uni):
@@ -2933,6 +3103,7 @@ def _inst_rank_compute(flow, info=None):
     # 缺日期時日期與來源都標「—」、結果不快取。不用 inst_status()：那是最近一次抓取的狀態，可能是另一份資料
     # （UI5 合併審查第 2 輪 12/06）。
     px = {s.get("code"): s for s in build_live_universe(include_backup=True)}
+    pe, pe_dates = _pe_cached()
     rows = []
     for code, v in flow.items():
         u = px.get(code) or {}
@@ -2944,7 +3115,8 @@ def _inst_rank_compute(flow, info=None):
         rows.append({"code": code, "name": v.get("name") or u.get("name"), "sector": u.get("sector") or "",
                      "close": u.get("close"), "change_pct": u.get("change_pct"),
                      "backup": bool(u.get("live_source")), "backup_src": _BK_SRC.get(u.get("live_source")),
-                     "foreign": fo, "trust": tr, "dealer": de, "total": to})
+                     "foreign": fo, "trust": tr, "dealer": de, "total": to,
+                     "value_yi": _rank_val_yi(u), "volume_lots": _rank_vol(u), "pe": pe.get(code)})
 
     def top(k, buy):
         L = [r for r in rows if r.get(k) is not None and (r[k] > 0 if buy else r[k] < 0)]
@@ -2958,7 +3130,7 @@ def _inst_rank_compute(flow, info=None):
            else "證交所 T86 三大法人買賣超日報" if f_src == "twse_t86"
            else "資料庫已存的三大法人日報（證交所與 FinMind 暫時都取不到時沿用）" if f_src == "db"
            else "—")   # 來源不明時寫「—」，不預設成 T86（UI5 審查 12/06）
-    return {"date": f_date, "px_date": px_date, "n": len(rows),
+    return {"date": f_date, "px_date": px_date, "pe_date": pe_dates["TSE"], "n": len(rows),
             "foreign_buy": top("foreign", True), "foreign_sell": top("foreign", False),
             "trust_buy": top("trust", True), "trust_sell": top("trust", False),
             "dealer_buy": top("dealer", True), "dealer_sell": top("dealer", False),
@@ -3000,6 +3172,7 @@ def _inst_cum_compute(n: int):
     if not tot:
         return {"error": "法人資料暫時讀不到", "load_failed": True}
     px = {s.get("code"): s for s in build_live_universe(include_backup=True)}
+    pe, pe_dates = _pe_cached()
     rows = []
     for r in tot:
         u = px.get(r["code"]) or {}
@@ -3009,10 +3182,11 @@ def _inst_cum_compute(n: int):
         rows.append({"code": r["code"], "name": u.get("name"), "sector": u.get("sector") or "", "close": u.get("close"),
                      "change_pct": u.get("change_pct"), "backup": bool(u.get("live_source")),
                      "backup_src": _BK_SRC.get(u.get("live_source")),
-                     "foreign": f, "trust": t, "dealer": a - f - t, "total": a, "n_days": int(r["n"])})
+                     "foreign": f, "trust": t, "dealer": a - f - t, "total": a, "n_days": int(r["n"]),
+                     "value_yi": _rank_val_yi(u), "volume_lots": _rank_vol(u), "pe": pe.get(r["code"])})
     from collections import Counter
     pd_ = Counter((px.get(r["code"]) or {}).get("quote_date") for r in rows if (px.get(r["code"]) or {}).get("quote_date"))
-    out = {"days": n, "date": chain[0], "from": chain[-1], "px_date": pd_.most_common(1)[0][0] if pd_ else None,
+    out = {"days": n, "date": chain[0], "from": chain[-1], "px_date": pd_.most_common(1)[0][0] if pd_ else None, "pe_date": pe_dates["TSE"],
            "n": len(rows), "source": "證交所三大法人買賣超日報，逐日累加（僅上市，單位：張）"}
     for k in ("foreign", "trust", "dealer", "total"):
         out[k + "_buy"] = sorted((r for r in rows if r[k] > 0), key=lambda r: -r[k])[:20]
@@ -4644,6 +4818,8 @@ _WARM_STEPS = (
     ("radar_valuation", lambda: __import__("fundamentals").fetch_valuation_map_status()),
     ("official_pack", lambda: __import__("official_pack").warm()),       # 會員個股頁的官方資料包（12/27）
     ("macro_official", lambda: __import__("macro_official")._load()),       # 官方總經資料：只從資料庫讀回，不連外
+    ("calendar_store", lambda: __import__("calendar_store").warm()),        # 財經日曆：從資料庫讀回並整理好，不連外
+    ("etf_official", lambda: __import__("etf_official")._load()),           # ETF 官方淨值、費用、配息：只從資料庫讀回，不連外
     ("tdcc_history", lambda: __import__("company_info").refresh_dispersion_history()),   # 大戶持股每週表：只讀資料庫留存的原始檔
 )
 

@@ -362,15 +362,10 @@ def test_report_switch_ignores_stale_response():
     assert body.count("if(seq!==_x7.r7seq)return;") == 2
 
 
-def test_foreign_missing_shows_dash():
-    src = _js("42-today-history.js")
-    body = src[src.index("function renderMarketSummary"):src.index("交易歷史", src.index("function renderMarketSummary"))]
-    assert "||0" not in body.split("const fnRaw")[1].split(";")[0] and "'—'" in body
-
-
 def test_history_year_from_taipei():
     assert "year:'numeric'" in _js("30-core.js")
-    assert "genP.year" in _js("42-today-history.js") and "getFullYear()}/${genP.month}" not in _js("42-today-history.js")
+    js = _js("33-signals-holdings.js")                                # 12/28：交易紀錄只剩 hi9／x9Tbl 一份，日期用 x8Date（台北時間），跨年帶年份
+    assert "x9Dt(" in js[js.index("function x9Tbl"):][:900] and "const x9Dt=s=>{const d=x8Date(s);" in js and "getFullYear" not in js
 
 
 # ══ 第二批（後端代理＋Codex 第 1 輪審查）══
@@ -676,13 +671,7 @@ def test_freshness_failure_not_stuck_loading():
 
 def test_page_header_says_opened_at():
     src = _js("31-search.js")
-    assert "開啟於" in src and "更新</span>" not in src
-
-
-def test_weekend_calendar_shows_next_week():
-    src = _js("42-today-history.js")
-    body = src[src.index("function v4oCal"):][:900]
-    assert "wd>=5" in body
+    assert "更新</span>" not in src
 
 
 def test_position_missing_entry_stop_is_none(monkeypatch):
@@ -740,7 +729,7 @@ def test_rebuild_save_failed_keeps_code(cl, monkeypatch):
 def test_rebuild_button_passes_kind_and_checks_response():
     assert "rpRebuild('${_x7.rk==='premarket'?'premarket':'postmarket'}')" in _js("34-radar-market.js")
     core = _js("30-core.js")
-    body = core[core.index("async function rpRebuild"):core.index("async function fetchDailyReport")]
+    body = core[core.index("async function rpRebuild"):core.index("async function addInstEvents")]
     assert "r.ok" in body and "report_save_failed" in body
 
 

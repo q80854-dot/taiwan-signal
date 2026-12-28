@@ -458,7 +458,7 @@ def test_crawler_panel_owner_only_stripped():
     assert 'id="crw-panel"' not in pub and "crw-kpi" not in pub and 'id="crw-drawer"' not in pub
     css = dashboard_part("15d-style-crawler.html")
     assert "#crw-panel" in css and "#crw-panel" not in assets.strip_owner_only(css)
-    assert 'id="ops-grid"' in pub                                       # 只拿掉這一塊
+    assert 'id="ops-grid"' not in pub and 'id="statusbar"' in pub       # 12/28 起整個站主頁都不送；頁尾照送
 
 
 # ── 12/25 v2：每日紀錄、事件、學門檻、健康分數、提議、Codex 審查修正 ──

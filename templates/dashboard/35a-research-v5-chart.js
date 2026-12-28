@@ -320,10 +320,13 @@ function v5FsH(box,ex,mn){const c=box.closest('.o-card'),cs=c?getComputedStyle(c
   /* 卡片裡圖以外的高度＝標題、工具列等區塊的高度＋圖的內距（圖的區塊會被撐滿，不能量它現在的高度）；手機的工具列固定在底部，已算在卡片的下內距 */
   const bs=getComputedStyle(box),used=c?[...c.children].reduce((a,x)=>a+(x===box?(parseFloat(bs.paddingTop)||0)+(parseFloat(bs.paddingBottom)||0)+16:x.id==='kl-menu'?0:x.offsetHeight),0)+(parseFloat(cs.paddingTop)||0)+(parseFloat(cs.paddingBottom)||0):160;
   return Math.max(mn,Math.round(window.innerHeight-used-ex));}
-function v5Fs(on){const v=on==null?!_v5._fs:!!on;if(v===!!_v5._fs)return;_v5._fs=v;document.body.classList.toggle('kl-fson',v);v5Chart();v5Chart();
+/* 進全螢幕多記一格瀏覽紀錄：按上一頁只關掉全螢幕，不會離開個股；用按鈕或 Esc 關掉時把那一格退掉 */
+function v5Fs(on,byPop){const v=on==null?!_v5._fs:!!on;if(v===!!_v5._fs)return;_v5._fs=v;
+  try{if(v)history.pushState({p:'instrument',fs:1},'',location.href);else if(!byPop&&history.state&&history.state.fs)history.back();}catch(e){}
+  document.body.classList.toggle('kl-fson',v);v5Chart();v5Chart();
   const b=document.querySelector('.v5-ctl .kl-fsb');if(b)b.focus({preventScroll:true});if(!v){const c=document.getElementById('v5-chart');if(c)c.closest('.o-card').scrollIntoView({block:'start'});}}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&_v5._fs&&!document.getElementById('kli-dlg'))v5Fs(false);});
-window.addEventListener('popstate',()=>{if(_v5._fs)v5Fs(false);});
+window.addEventListener('popstate',()=>{if(_v5._fs)v5Fs(false,1);});
 window.addEventListener('resize',()=>{clearTimeout(_v5._fst);if(_v5._fs)_v5._fst=setTimeout(()=>{if(_v5._fs)v5Chart();},120);});
 function v5Latest(){if(!_v5.zend)return;_v5.zend=0;v5Chart();}
 function v5Rng(n){_v5.zn=n||1e9;_v5.zend=0;v5Chart();}
@@ -333,5 +336,4 @@ function v5Fr(sv,cx){const r=sv.getBoundingClientRect(),R=_v5._r;return Math.max
 function v5Zoom(f,fr,A){const tot=_v5._tot||0,cur=_v5._N||60,z=_v5.zend||0;if(!tot)return;const n=Math.max(10,Math.min(tot,Math.round(cur*f)));if(n===cur)return;
   const R=_v5._r,at=fr==null?.5:fr;
   _v5.zend=fr==null&&z<=R.mg?v5ZCl(n,Math.round(z*n/cur),tot):v5ZAt(n,A==null?R.off+at*R.NS:A,at,tot);_v5.zn=n;v5Chart();}
-function v5Pan(dir){const tot=_v5._tot||0,n=_v5._N||60,step=Math.max(1,Math.round(n/3));_v5.zend=v5ZCl(n,(_v5.zend||0)+dir*step,tot);v5Chart();}
 function v5Log(){_v5.log=!_v5.log;v5KlSave();v5Chart();}

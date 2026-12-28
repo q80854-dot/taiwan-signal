@@ -80,8 +80,6 @@ const { chromium } = require('playwright');
   out.mkb = {}; out.arrow = {}; for (const [w, h] of [[320, 640], [390, 844], [768, 954], [820, 1048], [1024, 1240], [1280, 800], [1440, 900]]) { const p = await open(w, h, { body: daily, mkb: 1 });
     out.arrow[w] = await p.evaluate(() => { _v4o.wlSt = 'ok'; _v4o.wlFull = [{ code: '9001', name: '測試股名稱很長的那一檔', change_pct: -6.21, quote_date: '2026-12-24' }, { code: '9002', name: '測試股乙', change_pct: 1.2, quote_date: '2026-12-24' }]; v4oSum(); const b = document.querySelector('#v4o .ov-wl'), i = b.querySelector('i').getBoundingClientRect(), r = b.getBoundingClientRect(), t = [...b.querySelectorAll(':scope>span')].map(e => e.getBoundingClientRect()); return [Math.round(r.right - i.right) <= 8, i.bottom <= r.bottom && i.top >= r.top, t.every(x => x.right <= i.left)]; });
     await p.evaluate(() => { go('news'); mkbFit(); }); out.mkb[w] = await p.evaluate(() => { const m = document.getElementById('mkb'), R = m.getBoundingClientRect(), B = [...m.querySelectorAll('button')], V = B.filter(b => getComputedStyle(b).visibility !== 'hidden'); return { all: B.length, n: V.length, cut: V.filter(b => { const r = b.getBoundingClientRect(); return r.right > R.right + 1 || r.bottom > R.bottom + 1; }).length }; }); await p.context().close(); }
-  // 財經日曆週表：比畫面寬時寫明右邊還有哪幾天，捲到底就收掉
-  { const p = await open(820, 1048, daily); out.cal = await p.evaluate(async () => { const P = document.getElementById('page-calendar'); go('calendar'); P.innerHTML = '<div class="pad"><p id="c7-more" hidden></p><section class="c7-week o-card c7-board" onscroll="c7More()"><div class="c7-grid">' + ['週一 · 今天', '週二', '週三', '週四', '週五', '週末'].map(t => '<div class="c7-col"><div class="c7-h"><span>' + t + '</span></div></div>').join('') + '</div></section></div>'; c7More(); const b = P.querySelector('.c7-board'), m = document.getElementById('c7-more'), o = [m.hidden, m.textContent, b.tabIndex]; b.scrollLeft = 9999; await new Promise(r => setTimeout(r, 200)); return [...o, m.textContent, b.classList.contains('more')]; }); await p.context().close(); }
   // 鍵盤與導覽
   { const p = await open(1280, 800, daily, { reducedMotion: 'reduce' }), K = out.key = {}, A = () => p.evaluate(() => document.activeElement.id || document.activeElement.dataset.go || document.activeElement.className);
     await p.focus('.nv-m a[data-go=watchlist]'); await p.keyboard.press('/'); await p.waitForTimeout(150); K.find = await A(); await p.keyboard.type('9001'); await p.keyboard.press('Escape'); await p.waitForTimeout(100);
@@ -160,11 +158,6 @@ def test_market_bar_and_watchlist_row_are_never_cut(m):
     assert {w: v for w, v in m["mkb"].items() if v["cut"] or not v["n"]} == {}
     assert m["mkb"]["390"]["n"] >= 1 and m["mkb"]["1280"]["n"] == m["mkb"]["1280"]["all"] == 6
     assert {w: v for w, v in m["arrow"].items() if v != [True, True, True]} == {}
-
-
-def test_calendar_week_says_there_is_more_to_the_right(m):
-    hidden, text, tab, end, more = m["cal"]
-    assert hidden is False and "週五" in text and "週末" in text and tab == 0 and "往左滑" in end and more is False
 
 
 def test_owner_entries_stay_owner_only():

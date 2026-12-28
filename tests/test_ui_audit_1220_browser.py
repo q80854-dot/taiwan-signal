@@ -252,3 +252,8 @@ def test_u03_backtest_keyboard_and_single_job(ui):
     assert o["enter"] == {"n": 1, "codes": ["2317"]}
     assert o["multi"]["n"] == 1 and o["multi"]["maxActive"] == 1, o["multi"]          # 連點只發一個工作
     assert all(r <= 390 for r in o["fit"]["390"]) and all(r <= 640 for r in o["fit"]["640"]), o["fit"]
+
+
+# 2026-12-28 財經日曆的瀏覽器測試寫在 calendar_timeline_1228.py；從這裡帶進來跑，CI 的瀏覽器工作清單不用改
+pytest.register_assert_rewrite("tests.calendar_timeline_1228")
+from tests.calendar_timeline_1228 import *  # noqa: E402,F401,F403
