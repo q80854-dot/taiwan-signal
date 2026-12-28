@@ -3,7 +3,7 @@
 function _crwP(v){return v==null?'—':escH(String(v))+'%';}
 function _crwQReasons(rs,total){if(!(rs||[]).length)return '<p class="crw-none">這段期間沒有失敗或白抓。</p>';
   return '<div class="crw-mini-wrap"><table class="crw-mini crw-qr"><thead><tr><th>原因</th><th class="crw-r">次數</th><th class="crw-r">占沒拿到的</th><th>可能原因</th><th>系統怎麼處理</th></tr></thead><tbody>'
-    +rs.map(r=>`<tr><td><b>${escH(r.name)}</b></td><td class="crw-r">${escH(String(r.n))}</td><td class="crw-r">${_crwP(r.pct)}<span class="crw-qbar" aria-hidden="true"><i style="width:${Math.max(2,Math.min(100,Number(r.pct)||0))}%"></i></span></td><td>${escH(r.why)}</td><td>${escH(r.action)}</td></tr>`).join('')
+    +rs.map(r=>`<tr><td><b>${escH(r.name)}</b></td><td class="crw-r">${escH(String(r.n))}</td><td class="crw-r">${_crwP(r.pct)}<span class="crw-qbar" aria-hidden="true"><i style="width:${Math.min(100,Number(r.pct)||0)}%"></i></span></td><td>${escH(r.why)}</td><td>${escH(r.action)}</td></tr>`).join('')
     +'</tbody></table></div>'+(total?`<p class="crw-help">沒拿到新資料的請求共 ${escH(String(total))} 次，依原因分開算。</p>`:'');}
 // 12/26 抓取速度：每份資料×來源最近一天的耗時、和平常比、逾時次數；沒有紀錄顯示「—」
 function _crwSpeedRow(name,r){const st=!r.n?_crwSt('none','還沒有紀錄'):r.slow?_crwSt('warn','變慢'):r.ok?_crwSt('ok','正常'):_crwSt('fail','沒有成功');

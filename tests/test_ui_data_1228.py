@@ -383,7 +383,7 @@ def test_query_count_does_not_grow_with_list_and_is_fast(member, monkeypatch):
             n["q"] = 0
             assert ui_data.watch_series(rows[:k])["ok"]
             cnt.append(n["q"])
-        assert cnt[0] == cnt[1] <= 8, cnt
+        assert cnt[0] == cnt[1] <= 9, cnt      # 12/28 +1：補抓回來的三大法人金額（固定一次，不隨檔數增加）
 
         def p95(fn, times=20):
             ts = []

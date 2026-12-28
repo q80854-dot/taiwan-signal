@@ -1093,6 +1093,19 @@ def job_revenue_backfill():
         _job_failed("job_revenue_backfill", e)
 
 
+def job_gap_repair():
+    """畫面歷史缺漏自動補抓：回頭補漏掉的交易日，每次最多一個請求（gap_repair.py）。"""
+    try:
+        from scanner import scanner
+        if _mem_hold("缺漏補抓") or scanner.is_scanning:
+            return
+        import gap_repair
+        gap_repair.step()
+    except Exception as e:
+        logger.warning(f"job_gap_repair: {type(e).__name__}: {e}")
+        _job_failed_repeat("job_gap_repair", e, within=3600)
+
+
 def job_prune_finmind_persist():
     """每週清理 meta 表裡 finmind_data 持久快取（fm:<雜湊>）中 40 天以上沒更新的鍵。
     鍵含查詢起日：短 TTL 每天換新鍵、長 TTL 每月換新鍵，舊鍵只佔資料庫空間、永遠不會再被讀。"""
@@ -1107,6 +1120,8 @@ def job_prune_finmind_persist():
         logger.info(f"job_prune_finmind_persist: 清除 {n2} 筆 40 天以前的通知去重紀錄（notice_log）")
         import market_history
         logger.info(f"job_prune_finmind_persist: 市場歷史存檔清除 {market_history.prune()}")
+        import gap_repair
+        logger.info(f"job_prune_finmind_persist: 補抓紀錄清除 {gap_repair.prune()} 列")
     except Exception as e:
         logger.warning(f"job_prune_finmind_persist: {e}")
         _job_failed("job_prune_finmind_persist", e)

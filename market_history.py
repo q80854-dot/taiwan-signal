@@ -331,6 +331,14 @@ def valuation_series(code: str, days: int = KEEP_CODE_DAYS) -> List[Dict]:
     return _series("valuation_daily", ("pe", "yield_pct", "pb"), code, days)
 
 
+def valuation_on(codes, day: str) -> bool:
+    ensure_tables()
+    from state_store import store
+    with store._conn() as conn:
+        return conn.execute(f"SELECT 1 AS x FROM valuation_daily WHERE trade_date=? AND code IN ({','.join('?' * len(codes))}) LIMIT 1",
+                            (day, *codes)).fetchone() is not None
+
+
 def otc_inst_series(code: str, days: int = 90) -> List[Dict]:
     """單檔上櫃三大法人歷史（張，舊到新）：[{d, foreign_net, trust_net, dealer_net, total_net}]。"""
     rows = _series("inst_daily_otc", ("foreign_net", "trust_net", "dealer_net", "total_net"), code, days)

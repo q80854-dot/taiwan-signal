@@ -100,13 +100,13 @@ function stDraw(T,W){
   const cm=v=>{const a=Math.abs(v);return M&&a>=1e5?v5F(a/1e4,a>=1e6?0:1)+' 萬':v5F(a,0);};
   const why=a=>{const otc=x.market==='OTC';if(a==='v')return '這段期間沒有官方成交量';if(a==='m'){const z=x.margin_last;return z&&v5Num(z.value)!=null?`只有最新一期 ${v5F(z.value,0)} 張（${z.date?stDt(z.date):'官方沒有附日期'}）`:'目前沒有官方融資資料';}return otc?'上櫃股目前只有最新一日的官方資料':'目前沒有官方逐日資料';};
   const bar=(a,v,vol)=>{const [y,h]=Y[a],V=idx.map(i=>v[i]),K=V.filter(q=>q!=null);if(!K.length){S.push(txt(GL+(M?0:4),y+(M?38:h/2+4),why(a),'st-no'));return;}
-    const p1=Math.max(0,...K),p0=Math.min(0,...K),g=(h-TP-7)/((p1-p0)||1),z=y+TP+p1*g;let U='',E='';V.forEach((w,j)=>{if(!w)return;const r=`M${stF(X(off+j)-bw/2)} ${stF(z)}h${bw}v${stF(-(w>0?1:-1)*Math.max(.7,Math.abs(w)*g))}h-${bw}z`;w>0?U+=r:E+=r;});
+    const p1=Math.max(0,...K),p0=Math.min(0,...K),g=(h-TP-7)/((p1-p0)||1),z=y+TP+p1*g;let U='',E='';V.forEach((w,j)=>{if(!w)return;const r=`M${stF(X(off+j)-bw/2)} ${stF(z)}h${bw}v${stF(-(w>0?1:-1)*Math.abs(w)*g)}h-${bw}z`;w>0?U+=r:E+=r;});
     S.push(vol?`<path class="st-vo" d="${U}"/>`:`<path class="st-ld" d="M${GL} ${stF(z)}H${stF(GL+PW)}"/><path class="st-up" d="${U}"/><path class="st-dn" d="${E}"/>`);
     if(vol)S.push(txt(ax,y+(M?30:17),cm(p1)));else{if(p1)S.push(txt(ax,y+(M?26:16),'+'+cm(p1)));if(p0)S.push(txt(ax,y+h-6,'−'+cm(p0)));}
     const s0=idx.find(i=>v[i]!=null),t=K.length===1?why(a):`${stDt(x.dates[s0])} 起有資料`,wd=X(s0)-GL-8;if(s0>off&&stTw(t)<wd)S.push(txt(GL+(M?0:4),y+(M?h-10:h/2+4),t,'st-no'));};
   bar('v',x.v,1);bar('f',x.f);bar('t',x.t);
   {const [y,h]=Y.m,K=idx.filter(i=>x.m[i]!=null),V=K.map(i=>x.m[i]);
-    if(K.length>1){const a=Math.min(...V),b=Math.max(...V),t=M?24:9,fy=v=>y+t+(b===a?.5:(b-v)/(b-a))*(h-t-9);S.push(`<path class="st-li" d="${ln(x.m,fy)}"/>`);if(K[0]>off&&X(K[0])-GL>90)S.push(txt(GL+(M?0:4),y+(M?h-8:h/2+4),`${stDt(x.dates[K[0]])} 起有資料`,'st-no'));}
+    if(K.length>1){const a=Math.min(...V),b=Math.max(...V),t=M?24:9,fy=v=>y+t+(b===a?.5:(b-v)/(b-a))*(h-t-9);S.push(`<path class="st-li" d="${ln(x.m,fy)}"/>`);if(b>a)S.push(txt(ax,y+t+4,cm(b)),txt(ax,y+h-5,cm(a)));if(K[0]>off&&X(K[0])-GL>90)S.push(txt(GL+(M?0:4),y+(M?h-8:h/2+4),`${stDt(x.dates[K[0]])} 起有資料`,'st-no'));}
     else{if(K.length)S.push(`<circle class="st-pt1" cx="${stF(X(K[0]))}" cy="${y+h/2+(M?8:0)}" r="3"/>`);S.push(txt(GL+(M?0:4),y+(M?h-8:h/2+4),K.length&&!x.margin_last?`只有 ${stDt(x.dates[K[0]])} 一天的官方資料`:why('m'),'st-no'));}}
   /* ── 月營收、每股盈餘 ── 畫在所屬的月份與季度；讀到還沒公布的日子就換成虛線框，不露數字 */
   const PQ=[],seg=(a,P,val,hv)=>{const [y,h]=Y[a],V=P.map(hv).filter(v=>v!=null),mxv=Math.max(0,...V),mnv=Math.min(0,...V),bt=y+h-6,tp=y+(M?TP+5:6)+13,sc=(bt-tp)/((mxv-mnv)||1),fz=bt+mnv*sc;   /* 柱長和數字成正比、從 0 起算，虧損往下畫；沒有數字就不畫柱 */

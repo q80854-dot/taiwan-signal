@@ -166,3 +166,33 @@ def test_watchlist_line_keeps_missing_days_as_gaps():
     r = _node(f"{CORE}\n{_fn('wlxSpark', '41-overview.js')}\nconsole.log(JSON.stringify(wlxSpark({{spark:[10,12,null,11,13]}})))")
     d = re.search(r' d="([^"]*)"', r)[1]
     assert d.count("M") == 2 and "96" in d and "72" in d, d
+
+
+def test_no_bar_has_a_made_up_minimum_length():
+    """柱長、條長只能是「數值÷最大值」。不加最小長度（小的看起來會比實際大）、不為了留縫減 1px。"""
+    pat = re.compile(r"Math\.max\((?:\.[3-9]\d*|[1-9](?:\.\d+)?),(?:Math\.min\(\d+,)?(?:Math\.abs\((?!(?:PY|yo|y)\b|PY\()[a-z.]+\)|v|nv|w|Number\(r\.pct\)\|\|0)(?:\)|\*|/|,)")
+    hits = [(n, m[0]) for n, s in ALL_JS.items() if n[:2] not in ("32",) for m in pat.finditer(s)]
+    assert not hits, hits
+    src = ALL_JS["35i-research-mini.js"]
+    assert "hh=yb-ya;" in src and "99.4" not in src
+
+
+def test_missing_trading_day_is_an_empty_slot_not_squeezed():
+    fn = _fn("v5DayGap", "35b-research-v5-data.js")
+    js = "const _v5={d:{trading_days:['2026-12-21','2026-12-22','2026-12-23','2026-12-24']}};%s;" % fn
+    rows = [{"date": "2026-12-21", "r": 5}, {"date": "2026-12-22", "r": 6}, {"date": "2026-12-24", "r": 7}]
+    assert _node(js + "console.log(JSON.stringify([v5DayGap(%s,'r'),v5DayGap(%s,'r')]))" % (
+        json.dumps(rows), json.dumps(rows + [{"date": "2026-12-26", "r": 8}]))) == [[5, 6, None, 7], [5, 6, 7, 8]]
+
+
+def test_compare_against_index_does_not_bridge_missing_days():
+    d = _node(f"{_line('const v5Num=', '35-research-v5.js')}\n{_fn('wlRel', '37d-watchlist-table.js')}\n"
+              "console.log(JSON.stringify(wlRel([10,11,null,12,13],[100,101,102,103,104])))")
+    a = re.search(r'class="a" d="([^"]*)"', d)[1]
+    assert a.count("M") == 2 and a.count("L") == 2, a
+
+
+def test_layout_error_does_not_fall_back_to_the_old_charts():
+    s = ALL_JS["32a-research-kline-fin.js"]
+    body = s[s.index("function renderInstrument(d){"):]
+    assert "klInit(" not in body and "finChartInit(" not in body and "x6-fail" in body

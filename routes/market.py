@@ -440,6 +440,7 @@ def api_market_inst_flow_sectors():
                     srcs[d] = (store.get_meta(f"inst_source:{d}", None) or {}).get("source")
                 except Exception:
                     srcs[d] = None
+            part = store.get_meta("inst_partial", None) or {}      # 官方當天只給到一部分股票的日子：照加，但要標出來
             sect = {s["code"]: (s.get("sector") or "其他") for s in build_full_universe()}
             agg = {}
             for r in rows:
@@ -459,7 +460,7 @@ def api_market_inst_flow_sectors():
                                 "n": len(v["codes"])})
             sectors.sort(key=lambda x: x["foreign"], reverse=True)   # 以外資淨額排序（主力資金流向）
             resp = {"days": days, "dates": dates, "latest_date": dates[0], "unit": "張",
-                    "n_sectors": len(sectors), "sectors": sectors, "sources": srcs,
+                    "n_sectors": len(sectors), "sectors": sectors, "sources": srcs, "partial": [d for d in dates if d in part],
                     "source": "證交所 T86 全市場（上市）三大法人買賣超，依產業板塊加總（單位：張）。產業別取自官方上市分類。"}
             _c.update(t=_t.time(), v=resp, key=days)
             return jsonify(resp)
