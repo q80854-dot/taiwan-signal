@@ -419,6 +419,18 @@ def otc_inst_sums(days: List[str]) -> List[Dict]:
             f"FROM inst_daily_otc WHERE trade_date IN ({','.join('?' * len(days))}) GROUP BY code", tuple(days)).fetchall()]
 
 
+def otc_inst_flow(limit: int = 20) -> List[Dict]:
+    """上櫃法人每日合計（張，全部有存檔的證券加總，新到舊），欄位與 store.get_market_inst_flow 相同。"""
+    ensure_tables()
+    from state_store import store
+    with store._conn() as conn:
+        rows = conn.execute(
+            "SELECT trade_date AS d, SUM(foreign_net) AS f, SUM(trust_net) AS t, SUM(total_net) AS a, COUNT(*) AS n "
+            "FROM inst_daily_otc GROUP BY trade_date ORDER BY trade_date DESC LIMIT ?", (int(limit),)).fetchall()
+    return [{"date": str(r["d"])[:10], "foreign": int(r["f"]), "trust": int(r["t"]), "dealer": int(r["a"]) - int(r["f"]) - int(r["t"]),
+             "total": int(r["a"]), "n": int(r["n"])} for r in rows if None not in (r["f"], r["t"], r["a"])]
+
+
 def prune() -> Dict[str, int]:
     """刪除超過保留期限的列（每週日的清理工作呼叫）。"""
     ensure_tables()

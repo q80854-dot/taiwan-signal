@@ -452,6 +452,13 @@ def api_market_inst_flow():
             resp = {"days": days, "headline": headline, "latest_date": days[0]["date"] if days else None,
                     "n_days": len(days), "foreign_amount": foreign_amt,
                     "source": "證交所 T86 全市場（上市）三大法人買賣超，依交易日加總（單位：張）。自營商含外資自營商（＝合計−外資−投信）"}
+            try:                                             # 12/29：上櫃另列（櫃買中心存檔），不和上市相加；讀不到標 failed
+                import market_history
+                od = market_history.otc_inst_flow(20)
+                resp["otc"] = {"days": od, "headline": {k: {"sum5": _core._inst_window_sum(od, 5, k)} for k in ("foreign", "trust")}}
+            except Exception as e:
+                _core.logger.warning(f"inst-flow otc: {type(e).__name__}")
+                resp["otc"] = {"failed": True}
             # 外資金額還在背景抓：只快取 30 秒（不讓留空的對照欄位沿用 5 分鐘）
             _c["v"] = resp; _c["t"] = _t.time() - (270 if _ft_pending else 0)
             return jsonify(resp)

@@ -54,6 +54,25 @@ def test_gap_missing_and_failure(otc, monkeypatch):
     assert A._inst_otc_rank() == {"failed": True}
 
 
+def test_market_flow_lists_otc_separately(otc, monkeypatch):
+    import data_fetcher
+    monkeypatch.setattr(data_fetcher, "fetch_foreign_total_flow_web", lambda: {})
+
+    def get():                                                                  # 直接呼叫路由：不經保護層 60 秒共用快取
+        A._INST_FLOW_CACHE.update(v=None, t=0)
+        with A.app.test_request_context("/api/market/inst-flow"):
+            return A.app.make_response(A.api_market_inst_flow()).get_json()
+
+    d = get()["otc"]["days"]
+    assert [(x["date"], x["foreign"], x["trust"], x["dealer"], x["total"], x["n"]) for x in d[:2]] == [
+        ("2026-12-24", 10099, -10, 5, 10094, 2), ("2026-12-23", 10050, -5, 9, 10054, 3)]
+    assert get()["otc"]["headline"]["foreign"]["sum5"] is None                                # 只有 4 天不湊成 5 日
+    monkeypatch.setattr(mh, "otc_inst_flow", lambda n: (_ for _ in ()).throw(RuntimeError("host=db")))
+    j = get()
+    assert j["otc"] == {"failed": True} and "days" in j
+    A._INST_FLOW_CACHE.update(v=None, t=0)
+
+
 def test_route_attaches_otc(otc, monkeypatch):
     monkeypatch.setattr(A, "_inst_cum_compute", lambda n: {"days": n, "date": DAYS[0], "from": DAYS[2], "foreign_buy": []})
     with A.app.test_request_context("/api/market/inst-rank?days=3"):
