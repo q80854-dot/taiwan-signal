@@ -29,6 +29,11 @@ function cpSeries(L,mon){const M=L.map(s=>new Map(s.bars.map(x=>[x.d,x.c]))),all
   return {ds,skip,from,short:all[0]>from,p:M.map(q=>{const a=q.get(ds[0]);return ds.map(d=>(q.get(d)/a-1)*100);})};}
 /* 期間最大跌幅：從期間內的高點到之後低點，最深的一次 */
 const cpDd=p=>{let h=-Infinity,m=0;p.forEach(v=>{const x=1+v/100;h=Math.max(h,x);m=Math.min(m,x/h-1);});return m*100;};
+/* 財報：最新一季的今年累計與季末數字；月營收金額（千元）取表上最新一個月 */
+function cpFin(d){const Q=(((d.fin_series||{}).quarters)||{}).quarters||[],R=[...Q].reverse();return {i:R.find(q=>(q.cum||{}).eps!=null||q.gm_ytd!=null||q.om_ytd!=null)||{},b:R.find(q=>q.debt!=null||q.bvps!=null)||{},t:((d.fin_series||{}).quarters||{}).eps_ttm||null};}
+const cpPd=p=>p?p.slice(0,4)+' '+p.slice(4):'';
+function cpRev(d){const m=((((d.fin_series||{}).revenue_table)||{}).months||[]).filter(x=>x.revenue!=null).at(-1);return m||null;}
+const cpCap=d=>{const n=v5Num((d.board_holding||{}).issued),c=v5Num((d.info||{}).close);return n>0&&c>0?n*c:null;};
 /* 近 5 日合計用後端算好的（中間缺一個交易日就不給），不在這裡自己加 */
 function cpInst(d,k){return v5Num(((d.inst||{}).sum5||{})[k]);}
 const cpNm=c=>{const s=_cp.s[c],i=((s||{}).d||{}).info||{};return i.name||((_wl||[]).find(x=>x.code===c)||{}).name||'';};
@@ -81,9 +86,10 @@ function cpChart(C,st){const el=document.getElementById('cp-ch'),mt=document.get
   const mv=e=>{const r=sv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W;_cp.ix=Math.max(0,Math.min(ds.length-1,Math.round((x-4)/(W-R-8)*(ds.length-1))));leg();};
   sv.onpointermove=mv;sv.onpointerdown=mv;sv.onpointerleave=e=>{if(e.pointerType==='mouse'){_cp.ix=null;leg();}};if(_cp.ix!=null&&_cp.ix>=ds.length)_cp.ix=null;leg();}
 function cpTable(C,st){const q=cpNow(C,st),pos=i=>q&&q.r?q.ix.indexOf(i):-1,md=d=>d?(String(d).slice(0,4)===String(new Date().getFullYear())?String(d).slice(5,10):String(d).slice(2,10)).replace(/-/g,'/'):'',lot=v=>v==null?'—':`<span class="${v5C(v)}">${v5S(v)}</span>`,pc=(v,dg)=>`<span class="${v5C(v)}">${v5SP(v,dg)}</span>`,sm=t=>t?`<small>${v5E(t)}</small>`:'';
-  const G=[['股價',[['股價',d=>v5F((d.info||{}).close)+((d.info||{}).price_is_ref?sm('參考價'):'')+sm(md((d.info||{}).quote_date))],['當日漲跌',d=>pc((d.info||{}).change_pct,2)],['同期漲跌',(d,i)=>pos(i)<0?'—':pc(q.r.p[pos(i)].at(-1),1)+sm(md(q.r.ds[0])+' 起')],['同期最大跌幅',(d,i)=>pos(i)<0?'—':v5SP(cpDd(q.r.p[pos(i)]),1)]]],
-    ['估值',[['本益比',d=>v5F((d.valuation||{}).pe,1)+sm(md((d.valuation||{}).date))],['股價淨值比',d=>v5F((d.valuation||{}).pb,2)],['殖利率',d=>v5FP((d.valuation||{}).yield_pct,2)]]],
-    ['月營收',[['當月營收年增',d=>pc((d.monthly_revenue||{}).yoy_pct,1)+sm((d.monthly_revenue||{}).period?fmtMinguoYM(d.monthly_revenue.period):'')],['比上月',d=>pc((d.monthly_revenue||{}).mom_pct,1)],['今年累計年增',d=>pc((d.monthly_revenue||{}).cum_yoy_pct,1)]]],
+  const G=[['股價',[['股價',d=>v5F((d.info||{}).close)+((d.info||{}).price_is_ref?sm('參考價'):'')+sm(md((d.info||{}).quote_date))],['當日漲跌',d=>pc((d.info||{}).change_pct,2)],['同期漲跌',(d,i)=>pos(i)<0?'—':pc(q.r.p[pos(i)].at(-1),1)+sm(md(q.r.ds[0])+' 起')],['同期最大跌幅',(d,i)=>pos(i)<0?'—':v5SP(cpDd(q.r.p[pos(i)]),1)+sm(st[i].raw?'未還原除權息':'')]]],
+    ['估值',[['本益比',d=>v5F((d.valuation||{}).pe,1)+sm(md((d.valuation||{}).date))],['股價淨值比',d=>v5F((d.valuation||{}).pb,2)],['殖利率',d=>v5Yld((d.valuation||{}).yield_pct)],['市值',d=>v5Yi(cpCap(d))]]],
+    ['月營收',[['單月營收',d=>{const m=cpRev(d);return m?v5Yi(m.revenue*1e3)+sm(m.period):'—';}],['單月年增',d=>pc((d.monthly_revenue||{}).yoy_pct,1)+sm((d.monthly_revenue||{}).period?fmtMinguoYM(d.monthly_revenue.period):'')],['單月月增',d=>pc((d.monthly_revenue||{}).mom_pct,1)],['今年累計年增',d=>pc((d.monthly_revenue||{}).cum_yoy_pct,1)]]],
+    ['財報',[['每股盈餘（累計）',d=>{const f=cpFin(d).i,e=(f.cum||{}).eps;return e==null?'—':`<span class="${e<0?'down':''}">${v5F(e,2)}</span>`+sm(cpPd(f.period)+' 累計');}],['近四季每股盈餘',d=>{const t=cpFin(d).t;return t?v5F(t.value,2)+sm('到 '+cpPd(t.to)):'—';}],['毛利率（累計）',d=>v5FP(cpFin(d).i.gm_ytd,1)],['營業利益率（累計）',d=>v5FP(cpFin(d).i.om_ytd,1)],['負債比率',d=>{const b=cpFin(d).b;return v5FP(b.debt,1)+(b.debt==null?'':sm(cpPd(b.period)+' 季末'));}],['每股淨值',d=>v5F(cpFin(d).b.bvps,2)]]],
     ['法人近 5 日（張）',[['外資',d=>lot(cpInst(d,'foreign'))+sm(cpInst(d,'foreign')==null?'':'到 '+md(d.inst.days.map(x=>x.date).sort().at(-1)))],['投信',d=>lot(cpInst(d,'trust'))]]],
     ['基本資料',[['產業',d=>v5E((d.info||{}).sector||'—')],['列管狀態',d=>{const f=(d.info||{}).is_disposal_or_attention;return f==null?'—':f?'<span class="warn">處置或注意股</span>':'無';}]]]];
   return `<table class="cp-t"><thead><tr><th scope="col">項目</th>${C.map((c,i)=>`<th scope="col">${cpKey(i)}<b>${v5E(cpNm(c)||c)}</b><small>${c}</small></th>`).join('')}</tr></thead>${G.map(([g,R])=>`<tbody><tr class="cp-g"><th colspan="${C.length+1}" scope="colgroup"><span>${g}</span></th></tr>${R.map(([n,f])=>`<tr><th scope="row">${n}</th>${C.map((c,i)=>`<td>${st[i].st==='ok'?f(st[i].d,i):st[i].st==='load'?'…':'—'}</td>`).join('')}</tr>`).join('')}</tbody>`).join('')}</table>`;}

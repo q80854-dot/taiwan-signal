@@ -354,6 +354,11 @@
 - `display_fill` 種類 `margin_stk_tse`、`margin_stk_otc`：一天一列 `{代號: [今日餘額, 前日餘額]}`，單位張，來自證交所 MI_MARGN、櫃買中心 OpenAPI；留 90 天。
 - meta `chip_ranks_v1`：`iv` 買賣超占成交量（%＝張數÷同一天官方成交張數）、`mg` 融資增減（張、%，今日餘額−前日餘額）、`bg` 千張大戶每週增減（百分點，本週−上一週）。資料日各市場分開記。
 
+### 雷達補充欄位（`radar_extra.py`，不存檔）
+
+`/api/fundamentals_radar?kind=all` 每列多 `gm`、`om`（%）、`eps`（元）、`cap`（億元），另給 `fin_period`（季別，今年累計）、`cap_dates`（各市場收盤日）。十分鐘算一次，沒有的欄位不列。只給雷達頁用。
+`/api/finmind/stock/<code>` 的會員版多 `official`：`revenue`、`quarters`、`valuation`，格式同個股頁的 `fin_series`。
+
 ### 官方日線 `official_daily_bars`（`official_bars.py`）
 
 交易所公布的原始成交價，**未還原**，只給會員畫面用。掃描、選股、評分、風控、回測、結算都不讀（`tests/test_official_bars_1228.py` 會擋）。

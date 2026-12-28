@@ -303,8 +303,13 @@ def api_finmind_stock(code: str):
         _own = _core.research_access.allowed()
         key = (f"fmstock:{str(code).upper()}:{'co' if finmind._CACHE_ONLY.get() else 'full'}" if _own
                else f"fmstock-public:{str(code).upper()}")
+
+        def _public():                 # 12/28：附上站內存好的官方營收、逐季財報、估值歷史，雷達側欄用
+            import fin_history
+            p = finmind.public_pack(code)
+            return p if p.get("error") or p.get("is_fund") else dict(p, official=fin_history.brief(p["code"]))
         try:
-            out, lg = _core._bounded_payload(key, lambda: (finmind.stock_pack if _own else finmind.public_pack)(code), _core._FMSTOCK_WAIT,
+            out, lg = _core._bounded_payload(key, lambda: finmind.stock_pack(code) if _own else _public(), _core._FMSTOCK_WAIT,
                                              ok=lambda v: isinstance(v, dict) and not v.get("error"))
         except _rb.Pending:
             return _core._pending_response("個股補充資料")

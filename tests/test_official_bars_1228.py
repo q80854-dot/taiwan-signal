@@ -436,7 +436,7 @@ def test_sector_index_saved_by_post_close_jobs(clean, monkeypatch):
 
 
 # ───────── 不被策略讀取 ─────────
-READERS = {"official_bars.py", "gap_repair.py", "price_ranks.py", "chip_ranks.py", "ui_data.py", "stock_universe.py", "scheduled_jobs.py"}
+READERS = {"official_bars.py", "radar_extra.py", "gap_repair.py", "price_ranks.py", "chip_ranks.py", "ui_data.py", "stock_universe.py", "scheduled_jobs.py"}
 
 
 def _py_files():

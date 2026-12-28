@@ -2242,7 +2242,13 @@ def _radar_compute(kind, rev, val):
         # 不把只剩一個市場的名單當成完整結果（UI5 合併審查 12/06，Claude 複審）
         if kind == "value":    # 低估值榜要同一檔同時有本益比和殖利率才能判斷（UI5 第 3 輪審查）；殖利率超過異常上限的不算（第 4 輪）
             _resp["valuation_missing_markets"] = _valuation_missing_markets(val, need=("pe", "yield_pct"), yield_cap=YIELD_ANOMALY_PCT)
-        elif kind == "all":    # 新版雷達各條件要的欄位不同：逐欄位列出整批沒有有效值的市場，前端依條件判斷（UI5 第 4 輪審查）
+        elif kind == "all":    # 12/28：毛利率、營業利益率、累計每股盈餘、市值只供顯示與排序，不影響上面的分數與條件
+            import radar_extra
+            _ex = radar_extra.get()
+            for x in rows:
+                x.update(_ex["rows"].get(str(x["code"])) or {})
+            _resp["fin_period"], _resp["cap_dates"] = _ex["period"], _ex["cap_dates"]
+            # 新版雷達各條件要的欄位不同：逐欄位列出整批沒有有效值的市場，前端依條件判斷（UI5 第 4 輪審查）
             _resp["valuation_missing_fields"] = {f: _valuation_missing_markets(val, need=(f,), yield_cap=YIELD_ANOMALY_PCT)
                                                  for f in ("pe", "yield_pct", "pb")}
             _resp["valuation_missing_markets"] = sorted(set(_resp["valuation_missing_fields"]["pe"])

@@ -389,6 +389,14 @@ def load(codes_by_market: Dict[str, List[str]], since: str) -> Tuple[Dict[str, D
     return out, days
 
 
+def latest_days() -> Dict[str, str]:
+    """各市場存檔裡最新的一天。"""
+    _ensure()
+    from state_store import store
+    with store._conn() as c:
+        return {r["market"]: str(r["d"])[:10] for r in c.execute("SELECT market, MAX(bar_date) AS d FROM official_daily_bars GROUP BY market").fetchall()}
+
+
 def day_rows(market: str, day: str) -> Dict[str, Bar]:
     """某市場某一天存下來的全部個股；沒有存檔回空。"""
     _ensure()
