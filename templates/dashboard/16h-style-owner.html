@@ -37,9 +37,7 @@ html[data-theme] body #content .ow:not(#_) .chk{display:grid;grid-template-colum
 /* 分區 */
 html[data-theme] body #content .ow:not(#_) .dg-nav{display:flex;gap:4px;overflow-x:auto;position:sticky;top:0;z-index:6;margin:0 0 32px;padding:4px 0;background:var(--desk,var(--bg));scrollbar-width:none}html[data-theme] body #content .ow:not(#_) .dg-nav::-webkit-scrollbar{display:none}
 html[data-theme] body #content .ow:not(#_) .dg-nav button{position:relative;flex:none;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border:0;border-radius:0!important;background:none;color:var(--t2);font:400 15px/24px var(--sans);cursor:pointer}
-html[data-theme] body #content .ow:not(#_) .dg-nav button[aria-pressed=true]{color:var(--ink);font-weight:600}
-html[data-theme] body #content .ow:not(#_) .dg-nav button[aria-pressed=true]:is(*)::before,html[data-theme] body #content .ow:not(#_) .dg-nav button[aria-pressed=true]:is(*)::after{content:"";position:absolute;width:10px;height:10px;border:0 solid var(--gold,#b98a2c)}
-html[data-theme] body #content .ow:not(#_) .dg-nav button[aria-pressed=true]::before{left:0;top:4px;border-width:2px 0 0 2px}html[data-theme] body #content .ow:not(#_) .dg-nav button[aria-pressed=true]::after{right:0;bottom:4px;border-width:0 2px 2px 0}
+html[data-theme] body #content .ow:not(#_) .dg-nav button[aria-pressed=true]{color:var(--ink);font-weight:600;background:var(--pill)!important;clip-path:inset(6px 0 round 4px)}
 html[data-theme] body #content .ow:not(#_) .dg-nav .dg-badge{font:600 12px/18px var(--sans);color:var(--warn);background:none;font-variant-numeric:tabular-nums}html[data-theme] body #content .ow:not(#_) .dg-nav .dg-badge[data-lv=alert]{color:var(--alert)}
 #page-diag[data-dgv] [data-dg]{display:none}#page-diag[data-dgv=ops] [data-dg=ops],#page-diag[data-dgv=sec] [data-dg=sec],#page-diag[data-dgv=crw] [data-dg=crw],#page-diag[data-dgv=tools] [data-dg=tools],#page-diag[data-dgv=diag] [data-dg=diag]{display:block}
 /* 區塊收合：點標題開合；長說明收進「說明」 */
