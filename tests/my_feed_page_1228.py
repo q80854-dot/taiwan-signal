@@ -89,7 +89,7 @@ const { chromium } = require('playwright');
     await p.evaluate(() => go('settings')); await setReady(p); out.text.set = await T(p, 'mf-set'); await p.click('#mf-set .mf-sw'); await p.waitForFunction(() => (document.getElementById('mf-sm') || {}).innerText?.startsWith('已儲存')); out.saved = [p.S.posts.at(-1), await T(p, 'mf-sm')];
     out.nopush = await p.evaluate(() => /mfPush(On|Off|Test)/.test(document.body.innerHTML)) || p.S.calls.some(c => /POST \/api\/my\/push/.test(c));
     await p.context().close(); }
-  { const p = await open(1440, 900, { push: 1 }); await p.evaluate(() => go('settings')); await setReady(p); out.text.push = await T(p, 'mf-set'); await p.context().close(); }
+  { const p = await open(1440, 900, { push: 1 }); await p.evaluate(() => go('settings')); await setReady(p); await p.waitForFunction(() => document.getElementById('mf-set').innerText.includes('手機與瀏覽器通知')); out.text.push = await T(p, 'mf-set'); await p.context().close(); }
   for (const f of ['empty', 'gap', 'none', 'fail']) { const p = await open(1440, 900, { feed: f }); out.text[f] = await T(p, 'phd-d') + '｜' + await T(p, 'mf-root'); await p.context().close(); }
   { const p = await open(1440, 900, { solo: 1 }); out.solo = [await p.evaluate(() => [document.getElementById('mf-root').hidden, document.getElementById('ev9').hidden, document.getElementById('mnotif-h').hidden]), p.S.calls.filter(c => c.includes('/api/my/feed'))]; await p.context().close(); }
   /* 換帳號：甲的畫面與還在路上的請求，都不能留給乙 */
