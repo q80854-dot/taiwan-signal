@@ -77,7 +77,7 @@ def test_chips_tpex_latest_day_in_lots(monkeypatch):
     v = op.chips("5536", "OTC")
     d = v["days"][-1]
     # 外資口徑與上市 T86 一致（不含外資自營商），外資自營商另列
-    assert d == {"date": "2026-12-02", "foreign": -57, "trust": 66, "dealer": -5, "total": 3, "foreign_dealer": 0}
+    assert d == {"date": "2026-12-02", "foreign": -57, "trust": 66, "dealer": -5, "total": 3, "foreign_dealer": 0, "gap": 0}   # gap＝官方合計減各項，0 代表對得起來
     assert "櫃買中心" in v["source"]
 
 

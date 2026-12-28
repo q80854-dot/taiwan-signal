@@ -59,7 +59,7 @@ def test_missing_ratio_operands_and_split_periods():
     out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
     assert out == [None, None, None, 25]
     assert "v5FP(B.cash/assets" not in SRC and "v5FP(li/assets" not in SRC
-    assert "借券近 ${ld.length} 個交易日" in SRC and "Math.max(ld.length,dt.length)" not in SRC
+    assert "借券：最近 ${ld.length} 個有成交的日子" in SRC and "Math.max(ld.length,dt.length)" not in SRC
     assert "info.from_master&&!info.traded_on_quote_date&&info.quote_date?'當日無成交':'行情暫缺'" in SRC and '缺現金資料，無法畫出組成' in SRC
 
 
