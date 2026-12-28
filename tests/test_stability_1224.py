@@ -143,7 +143,7 @@ def test_material_news_http_error_not_retried(monkeypatch):
 
 def test_market_extras_retries_tpex_only(monkeypatch):
     import market_extras as me
-    import twse_http
+    from engine import client          # 12/27：OpenAPI 改走共用抓取入口
     calls = []
 
     def fake_get(url, headers=None, timeout=None):
@@ -152,7 +152,7 @@ def test_market_extras_retries_tpex_only(monkeypatch):
             raise requests.ReadTimeout("Read timed out")
         return _Resp()
 
-    monkeypatch.setattr(twse_http, "get", fake_get)
+    monkeypatch.setattr(client, "get", fake_get)
     monkeypatch.setattr(me, "TPEX_RETRY_WAIT", 0.0)
     assert me._get(me.TPEX + "tpex_disposal_information") == []
     assert len(calls) == 2
@@ -162,7 +162,7 @@ def test_market_extras_retries_tpex_only(monkeypatch):
         calls.append(url)
         raise requests.ReadTimeout("x")
 
-    monkeypatch.setattr(twse_http, "get", always_fail)
+    monkeypatch.setattr(client, "get", always_fail)
     with pytest.raises(requests.Timeout):
         me._get("https://openapi.twse.com.tw/v1/SBL/TWT96U")
     assert len(calls) == 1, "非櫃買網址照舊（證交所有自己的備用主機機制）"

@@ -61,16 +61,18 @@ TPEX_RETRY_WAIT = 5.0
 
 
 def _get(url: str, timeout: int = 20):
-    import twse_http      # 證交所主站網址：主機失敗改用備用主機 wwwc.twse.com.tw；其他網址照常
+    import twse_http      # 證交所主站網址：主機失敗改用備用主機 wwwc.twse.com.tw
+    from engine import client      # 12/27：OpenAPI 走共用抓取入口（總時間、大小上限，被拒絕就停手）
+    _g = twse_http.get if twse_http.alt_url(url) else client.get
     try:
-        r = twse_http.get(url, headers=HEADERS, timeout=timeout)
+        r = _g(url, headers=HEADERS, timeout=timeout)
     except (requests.ConnectionError, requests.Timeout):
         # ★ 2026-12-24 穩定度：櫃買中心主機晚間常讀取逾時（Render 日誌 21:37、21:45「上櫃處置注意 Read timed out」）。
         # 櫃買沒有備用主機，同一個官方網址等幾秒再試一次；再失敗照舊記為這一項失敗（不補資料）。
         if not url.startswith(TPEX):
             raise
         time.sleep(TPEX_RETRY_WAIT)
-        r = twse_http.get(url, headers=HEADERS, timeout=timeout)
+        r = _g(url, headers=HEADERS, timeout=timeout)
     if r.status_code != 200:
         raise RuntimeError(f"HTTP {r.status_code}")
     return r.json()

@@ -16,6 +16,7 @@ import time
 from typing import Dict, List, Optional, Tuple
 
 import requests
+from engine import client as source_client
 
 import inst_dealer
 
@@ -43,7 +44,7 @@ def _get_list(url: str, tries: int = 2, timeout=(5, 25), allow_empty: bool = Fal
     last = None
     for i in range(tries):
         try:
-            r = requests.get(url, headers=HEADERS, timeout=timeout)
+            r = source_client.get(url, headers=HEADERS, timeout=timeout, share=60)
             if r.status_code == 200:
                 j = r.json()
                 if isinstance(j, list) and j and isinstance(j[0], dict):
