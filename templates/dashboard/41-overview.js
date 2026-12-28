@@ -210,8 +210,8 @@ function v4oSessions(){
     const twOff=n==='台股'&&window._mktClosed===true;
     const open=!twOff&&segs.some(([a,b])=>{if(h>=a&&h<b&&days.includes(wd))return true;const h2=h+24,wd2=(wd+6)%7;return h2>=a&&h2<b&&days.includes(wd2);});
     let st='已收盤',sc='var(--t2)';
-    if(open){st='● 交易中';sc='#4ee08a';}
-    else{const nx=segs.map(([a])=>a%24).map(a=>((a-h+24)%24)*60).filter(m=>m>0);const m=Math.min(...nx);if(!twOff&&m<=180&&days.includes(segs[0][0]>=24?(wd+6)%7:wd)){st=fmtM(m)+'後開盤';sc='#fff';}}
+    if(open){st='● 交易中';sc='var(--acc)';}
+    else{const nx=segs.map(([a])=>a%24).map(a=>((a-h+24)%24)*60).filter(m=>m>0);const m=Math.min(...nx);if(!twOff&&m<=180&&days.includes(segs[0][0]>=24?(wd+6)%7:wd)){st=fmtM(m)+'後開盤';sc='var(--ink)';}}
     const bars=segs.flatMap(([a,b])=>b<=24?[[a,b]]:[[a,24],[0,b-24]]).map(([a,b])=>`<b class="${open?'live':''}" style="left:${(a/24*100).toFixed(2)}%;width:${((b-a)/24*100).toFixed(2)}%"></b>`).join('');
     return `<span class="nm"><span>${n}</span><span style="color:${sc}">${st}</span></span><div class="tr">${bars}<i class="now" style="left:${(h/24*100).toFixed(2)}%"></i></div>`;
   }).join('');
