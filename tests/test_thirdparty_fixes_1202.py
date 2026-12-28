@@ -157,7 +157,7 @@ def test_news_time_converted_to_taipei():
 def test_etf_tabs_not_company_template():
     s = _dash()
     assert "function _v5IsFund()" in s and "if(fm.is_fund||_v5IsFund()){" in s and "基金類商品的財務資訊" in s
-    assert "if(_v5IsFund())return _v5.stat()+keyC+stRetOld()+stFlowL()+stNil('基金類商品'" in s and "if(nr&&!_v5IsFund()&&nr.date>=today)fut.push([nr.date" in s
+    assert "+_v5.stat()+keyC+stRetOld()+stFlowL()+(sp?'':etHint())" in s and "return stNil('基金類商品'" in s and "if(nr&&!_v5IsFund()&&nr.date>=today)fut.push([nr.date" in s
 
 
 def test_ios_no_zoom_on_search_input():
