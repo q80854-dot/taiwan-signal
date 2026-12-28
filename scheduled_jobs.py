@@ -2206,6 +2206,7 @@ def job_hot_quotes():
     _HOT_LOG["zero"] = _HOT_LOG["zero"] + 1 if not ((r.get("pub_ok") or 0) + (r.get("base_ok") or 0)) else 0
     _msg = (f"公開清單 {r.get('pub_ok')}/{r.get('pool')} 檔、基本清單 {r.get('base_ok')}/{r.get('base')} 檔、"
             f"提醒清單 {r.get('alert_ok', 0)}/{r.get('alert', 0)} 檔、鉅亨補 {r.get('cnyes')} 檔、耗時 {r.get('secs')}s"
+            + (f"、MIS 成交時間偏舊改用鉅亨 {r['newer']} 檔" if r.get("newer") else "")
             + (f"、公開清單成交時間落後中位數 {r['lag50']}s／九成 {r['lag90']}s" if r.get("lag50") is not None else "")
             + ("、MIS 暫停中" if r.get("mis_paused") else "") + ("、基本清單這一輪時間不夠未抓" if r.get("base_skipped") else "") + (f"、鉅亨未用：{r.get('cnyes_skip')}" if r.get("cnyes_skip") else ""))
     if _HOT_LOG["zero"] == 2 or (_HOT_LOG["zero"] > 2 and _HOT_LOG["zero"] % 10 == 0):   # 連續 2 輪（約 1 分鐘）一檔都沒取到；之後每 10 輪再提一次
