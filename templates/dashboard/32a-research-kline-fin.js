@@ -535,7 +535,7 @@ async function loadFmStock(code){
 }
 function renderInstrument(d){
   const el=document.getElementById('inst-result');if(!el)return;
-  if(!d.info&&d.info_error){el.innerHTML='<div class="x6-fail" role="status"><b>這一檔的資料這次沒有讀到</b><span>請稍後再試一次。</span></div>';return;}
+  if(!d.info&&d.info_failed){el.innerHTML='<div class="x6-fail" role="status"><b>這一檔的資料這次沒有讀到</b><span>請稍後再試一次。</span></div>';return;}
   if(!d.info){   /* 查無這個代號或興櫃：直接說明，也不留在「最近查詢」 */
     try{is9Forget(String(d.code||'').toUpperCase());}catch(e){}
     const em=(d.emerging||[])[0];
