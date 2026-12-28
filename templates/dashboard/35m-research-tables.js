@@ -23,6 +23,13 @@ function rfYearTable(){const T=rfT();if(!T||!T.ttm&&!(T.years||[]).length)return
 const rfQn=p=>`${p.slice(0,4)} Q${p.slice(5)}`;
 /* 損益表和資產負債表不一定同一天公布：每個數字各找「最新一個有值的季度」，並寫明是哪一季 */
 const rfPick=(A,g)=>A.find(x=>v5Num(g(x))!=null)||A[0]||{},rfSpan=x=>{const q=+String(x.period||'').slice(5);return q===1?'第 1 季':q===4?'全年':`前 ${q} 季累計`;};
+/* 單季每股盈餘（從 0 起算）與利潤率；缺的季度留空，不連線 */
+function rfQChart(one,fin){const N=p=>+p.slice(0,4)*4+ +p.slice(5)-1,A=one.slice().sort((a,b)=>N(a.period)-N(b.period)),by=new Map(A.map(x=>[N(x.period),x]));if(A.length<4)return '';
+  const S=[];for(let k=N(A[0].period);k<=N(A[A.length-1].period);k++)S.push(by.get(k)||{period:`${Math.floor(k/4)}Q${k%4+1}`});
+  const col=k=>S.map(x=>v5Num(x[k])),has=k=>col(k).filter(v=>v!=null).length>1,L=[...(fin?[]:[['gm','毛利率','var(--acc)',''],['om','營業利益率','var(--kl-c5)','5 4']]),['nm','淨利率','var(--ink)','']].filter(x=>has(x[0])),E=has('eps');if(!E&&!L.length)return '';
+  return rmSlot({n:S.length,cls:'rq',peer:i=>[i-4,i-8].filter(j=>j>=0),xl:i=>+S[i].period.slice(5)===1?S[i].period.slice(0,4):'Q'+S[i].period.slice(5),yr:i=>+S[i].period.slice(5)===1,
+    rd:i=>`<b>${rfQn(S[i].period)}</b>${E?`<span>每股盈餘 <b>${v5U(S[i].eps,2,'元')}</b></span>`:''}${L.map(([k,n,c])=>rmKey(c,`${n} <b>${v5FP(S[i][k],1)}</b>`,1)).join('')}`,aria:`近 ${S.length} 季每股盈餘${L.length?'與利潤率':''}`,
+    P:[...(E?[{h:150,zero:true,cap:'單季每股盈餘（元）',bars:[{v:col('eps'),c:v=>v<0?'var(--chart-down)':'var(--acc)'}],fy:v=>v5F(v,Math.abs(v)<10&&v%1?1:0).replace('-','−')}]:[]),...(L.length?[{h:110,cap:'利潤率',lines:L.map(([k,,c,d])=>({v:col(k),c,dash:d})),fy:v=>v+'%'}]:[])]});}
 function rfQuarterC(){const Q=((_v5.d||{}).fin_series||{}).quarters;if(!Q||!(Q.quarters||[]).length||_v5IsFund())return '';
   const A=Q.quarters.slice().reverse(),one=A.filter(x=>['revenue','net','net_parent','eps'].some(k=>v5Num(x[k])!=null)),L=rfPick(A,x=>(x.cum||{}).net??(x.cum||{}).eps),fin=rsFin();
   const st=(n,v)=>`<div class="o-stat">${n}<b>${v}</b></div>`,c=L.cum||{},U=rfUnit([...one.flatMap(x=>[rfK(x.revenue),rfK(x.net_parent)]),...(one.length?[]:[rfK(c.revenue)])]);
@@ -37,7 +44,7 @@ function rfQuarterC(){const Q=((_v5.d||{}).fin_series||{}).quarters;if(!Q||!(Q.q
     ${fin||!one.some(x=>v5Num(x.pretax)!=null)?'':`<details class="r-more" data-k="rf-q"><summary>損益科目金額</summary>${tb(['成本','毛利','營業費用','營業利益','業外','稅前淨利','所得稅','淨利'],x=>['cost','gross','opex','op','nonop','pretax','tax','net'].map(k=>a(x,k)))}</details>`}`
     :`<div class="o-lbl">官方每季只公布今年累計，要有上一季才能算單季。本站從 ${rfQn(Q.since||L.period)} 開始每季保存，下一季公布後就會出現。</div>`;
   const Y=Q.years||[],V=rfUnit(Y.flatMap(x=>[rfK(x.revenue),rfK(x.net_parent)])),yr=Y.length?`<div><h3 class="rf-h">年度<small>${V.n}</small></h3><div class="x-sc"><table class="r-t rf-t"><thead><tr><th>年度</th>${fc?fh.map(h=>`<th>${h}</th>`).join(''):`<th>營收</th><th>年增</th>${fin?'':'<th>毛利率</th><th>營業利益率</th>'}<th>淨利率</th><th>母公司淨利</th><th>EPS</th>`}<th>股東權益報酬率</th></tr></thead><tbody>${Y.map(x=>fc?`<tr><td>${x.year}</td>${fr(x,V).join('')}${td(v5FP(x.roe,1))}</tr>`:`<tr><td>${x.year}</td>${td(V.f(rfK(x.revenue)))}${up(x.rev_yoy)}${fin?'':td(v5FP(x.gm,1))+td(v5FP(x.om,1))}${td(v5FP(x.nm,1))}${td(V.f(rfK(x.net_parent)))}${td(v5F(x.eps,2).replace('-','−'))}${td(v5FP(x.roe,1))}</tr>`).join('')}</tbody></table></div></div>`:'';
-  return v5Card('o-c12','逐季獲利',`${rfQn(L.period)} · 官方財報`,`<div class="rs-col">${top}${main}${yr}<div class="o-lbl">股東權益報酬率＝屬於母公司的淨利 ÷ 期末母公司權益；資產報酬率＝合併淨利 ÷ 期末總資產。兩者都是該期間的數字，沒有換算成一年。${one.some(x=>x.eps_note)?'單季 EPS 留空的季度，是增資或減資讓股數變動太大，不能用兩季累計相減。':''}</div></div>`);}
+  return v5Card('o-c12','逐季獲利',`${rfQn(L.period)} · 官方財報`,`<div class="rs-col">${top}${rfQChart(one,fin)}${one.length>3?`<details class="rv-tb" data-k="rf-qa"><summary>每季與年度的完整數字</summary><div class="rs-col">${main}${yr}</div></details>`:main+yr}<div class="o-lbl">股東權益報酬率＝屬於母公司的淨利 ÷ 期末母公司權益；資產報酬率＝合併淨利 ÷ 期末總資產。兩者都是該期間的數字，沒有換算成一年。${one.some(x=>x.eps_note)?'單季 EPS 留空的季度，是增資或減資讓股數變動太大，不能用兩季累計相減。':''}</div></div>`);}
 /* 自己的估值歷史：滿 20 個交易日才畫，滿 120 天才寫百分位 */
 function rfValHist(skipPe){const V=((_v5.d||{}).fin_series||{}).valuation;if(!V)return '';
   const it=[['pe','本益比',v=>v5F(v,1)],['pb','股價淨值比',v=>v5F(v,2)],['yield_pct','殖利率',v=>v5FP(v,2)]].filter(([k])=>!(k==='pe'&&skipPe)&&V[k]&&V[k].n>=20&&V[k].cur!=null);
