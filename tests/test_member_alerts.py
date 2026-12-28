@@ -38,6 +38,8 @@ def _fresh(sub):
 
 
 def _wipe_all_alerts():
+    import price_alerts
+    price_alerts._roll("reset")                      # 其他測試留下的「已看過的成交時間」不可帶過來
     # check_member_alerts() 掃「全體」會員的提醒，測試前先清掉本機 DB 其他會員殘留的提醒，
     # 否則別的測試留下的提醒也會觸發、讓計數不準。
     members.ensure_tables()

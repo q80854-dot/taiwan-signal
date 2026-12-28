@@ -543,7 +543,7 @@ def set_alert(sub: str, code: str, name: str, market: str, target, stop) -> str:
         return "need_price"
     import price_alerts
     import realtime
-    now = realtime.now_tpe().isoformat(timespec="seconds")
+    now = realtime.now_tpe().isoformat(timespec="microseconds")     # 到微秒：同一秒內改兩次價位，背景檢查才分得出新舊（12/28 審查 13）
     for _ in range(5):
         with _store()._conn() as conn:
             old = conn.execute("SELECT target, stop, fired, created_at FROM member_alerts WHERE sub=? AND code=?",
@@ -666,7 +666,7 @@ def _alert_prices(pairs, snap=None, network=True, today=None):
     import price_alerts
     import realtime
     codes = {c for c, _ in pairs}
-    out = {}
+    out, vols, n0 = {}, {}, realtime.now_tpe()
 
     def take(c, src, q, at, got):
         t = q.get("time")
@@ -674,14 +674,21 @@ def _alert_prices(pairs, snap=None, network=True, today=None):
             return
         if not q.get("price") or q.get("date") != today or (t and not realtime._trade_time_ok(t)):
             return
+        # 12/28（找錯，審查 3、4、7）：活躍股停在舊成交時間的不收（與熱報價同一條，鎖漲跌停除外）；比已採用過的成交舊的不再拿來判斷；
+        # 好幾份都有時取成交時間最新的，同一秒取累計張數較多的
+        if not (realtime._row_fresh_live(dict(q, code=c), n0) or realtime.at_limit(q)):
+            return
         price_alerts.observe(c, src, q, at, today)
-        # 好幾份都有時取成交時間最新的（熱報價可能比這一輪快照舊）；時間相同或沒給時間的不取代已有的
-        if c not in out or (realtime.hms_sec(t) or -1) > (realtime.hms_sec(out[c][2]) or -1):
-            out[c] = (float(q["price"]), src, t, got)
+        s, v = realtime.hms_sec(t), q.get("volume_lots") or 0
+        if price_alerts.behind(c, s, v, today, src):
+            return
+        k = (-1 if s is None else s, v)
+        if c not in out or k > vols[c]:
+            out[c], vols[c] = (float(q["price"]), src, t, got), k
     try:
         for c, rows in (realtime.alert_get(codes) or {}).items():
             for q in sorted(rows, key=lambda x: realtime.hms_sec(x.get("time")) or 0, reverse=True):   # 好幾份時取成交時間最新的
-                at = q.get("hot_at") or realtime.time.time()
+                at = q.get("seen_at") or q.get("hot_at") or realtime.time.time()      # 留用的舊列以原本抓到的時間為準
                 take(c, q.get("hot_src") or "mis", q, price_alerts.day_sec(at), price_alerts.day_sec(q.get("hot_got") or at))
     except Exception as e:
         logger.warning(f"check_member_alerts: 熱報價讀取失敗 {type(e).__name__}")
@@ -691,9 +698,9 @@ def _alert_prices(pairs, snap=None, network=True, today=None):
         for key, src in (("quotes", "mis"), ("quotes_cnyes", "cnyes"), ("quotes_yahoo", "yahoo")):
             for c, row in (snap.get(key) or {}).items():
                 if c in codes and row and row[0] and len(row) > 4:
-                    x = list(row) + [None] * 10
+                    x = list(row) + [None] * 11
                     take(c, src, {"price": x[0], "volume_lots": x[2], "time": x[3], "date": x[4],
-                                  "open": x[7], "high": x[8], "low": x[9]}, at, got)
+                                  "open": x[7], "high": x[8], "low": x[9], "limit_up": x[5], "limit_down": x[6], "trades": x[10]}, at, got)
     # 只補今天還沒通知的，而且和熱報價同一個上限（每輪最多 50 檔、離門檻近的優先）
     need = [x for x in price_alerts.choose(out) if x[0] in codes] if network else []
     if need and network:

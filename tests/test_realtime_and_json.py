@@ -93,11 +93,12 @@ def test_breadth_and_fresh_prices(monkeypatch):
     today = realtime.now_tpe().strftime("%Y-%m-%d")
     monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {
         "1101": {"price": 50.0, "date": today}, "1102": {"price": 40.0, "date": "2000-01-01"},
-        "1103": {"price": None, "date": today}})
+        "1103": {"price": None, "date": today, "vol_zero": True}, "1105": {"price": None, "date": today, "volume_lots": 56}})
     monkeypatch.setattr(realtime, "fetch_fugle", lambda c: None)
-    r = realtime.fresh_prices([("1101.TW", None), ("1102.TW", None), ("1103.TW", None), ("1104.TW", None)])
+    r = realtime.fresh_prices([("1101.TW", None), ("1102.TW", None), ("1103.TW", None), ("1104.TW", None), ("1105.TW", None)])
     assert r["prices"] == {"1101": 50.0}
-    assert r["reasons"] == {"1102": "stale", "1103": "no_trade", "1104": "source_missing"}
+    # 12/28：有量缺價是來源缺值，不是「尚無成交」
+    assert r["reasons"] == {"1102": "stale", "1103": "no_trade", "1104": "source_missing", "1105": "source_missing"}
 
 
 def test_live_universe_overlay(monkeypatch):
@@ -106,18 +107,21 @@ def test_live_universe_overlay(monkeypatch):
     base = [{"code": "1101", "close": 40.0, "change_pct": 1.0, "volume_lots": 5000, "quote_date": "2000-01-01"},
             {"code": "1102", "close": 30.0, "change_pct": 2.0, "volume_lots": 100, "quote_date": "2000-01-01"},
             {"code": "1103", "close": 20.0, "change_pct": 3.0, "volume_lots": 100, "quote_date": today},
+            {"code": "1105", "close": 30.0, "change_pct": 2.0, "volume_lots": 100, "quote_date": "2000-01-01"},
             {"code": "1104", "close": 10.0, "change_pct": 4.0, "volume_lots": 100, "quote_date": "2000-01-01"}]
     monkeypatch.setattr(su, "build_full_universe", lambda force_refresh=False: base)
     # 「官方日期已是今天」只可能出現在收盤後：固定為 13:33 之後（13:33 前標今天日期的非快照列一律視為盤中，
     # 會被較新的快照覆蓋，見 quote_phase；不固定時這個測試在台北時間 13:33 前執行會失敗）
     monkeypatch.setattr(su, "_today_if_pre_close", lambda: None)
     snap = {"at": time.time(), "quotes": {"1101": [44.0, 40.0, 9000, "10:00:00", today, None, None],
-                                          "1102": [None, 30.0, None, None, today, None, None],
+                                          "1102": [None, 30.0, 0, None, today, None, None],
+                                          "1105": [None, 30.0, None, None, today, None, None],
                                           "1103": [99.0, 20.0, 1, "10:00:00", today, None, None]}}
     monkeypatch.setattr(su, "_get_live_snapshot", lambda: snap)
     out = {s["code"]: s for s in su.build_live_universe()}
     assert out["1101"]["close"] == 44.0 and out["1101"]["change_pct"] == 10.0 and out["1101"]["volume_lots"] == 9000 and out["1101"]["live"]
     assert out["1102"]["change_pct"] is None and out["1102"]["volume_lots"] == 0       # 今日無成交，不沿用昨日漲跌幅
+    assert out["1105"]["quote_date"] == "2000-01-01" and out["1105"]["volume_lots"] == 100 and "live" not in out["1105"]   # 缺價又缺量＝沒拿到：保留官方那一列
     assert out["1103"]["close"] == 20.0 and "live" not in out["1103"]                    # 官方日期已是今天，不覆蓋
     assert out["1104"]["close"] == 10.0                                                  # 不在快照內，維持官方資料
     monkeypatch.setattr(su, "_get_live_snapshot", lambda: None)
@@ -167,7 +171,7 @@ def test_apply_official_bar_appends_and_replaces(monkeypatch):
     assert saved and saved[0][0]["close"] == 10.5 and df._obar_stats["mismatch"] >= 1
     # 完全相同 → 不重複寫入
     saved.clear()
-    monkeypatch.setattr(store, "get_cached_ohlcv_bars", lambda t, tf, limit=300: [{"bar_date": "2026-10-07", "open": 10.0, "high": 11.0, "low": 9.5, "close": 10.5, "volume": 100}])
+    monkeypatch.setattr(store, "get_cached_ohlcv_bars", lambda t, tf, limit=300: [{"bar_date": "2026-10-07", "open": 10.0, "high": 11.0, "low": 9.5, "close": 10.5, "volume": 100, "is_final": 1}])
     df._apply_official_bar("1234.TW")
     assert not saved
 

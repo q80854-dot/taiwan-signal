@@ -194,6 +194,7 @@ def test_day_bars_merge_keeps_earlier_complete_round(monkeypatch):
 
     class _S:
         def get_meta(self, k, d=None): return saved.get(k, d)
+        def read_meta(self, k): return ("ok", saved[k]) if k in saved else ("missing", None)
         def set_meta(self, k, v): saved[k] = v
     import state_store
     monkeypatch.setattr(state_store, "store", _S())

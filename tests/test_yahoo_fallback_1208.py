@@ -205,7 +205,7 @@ def test_snapshot_fills_missing_from_yahoo_and_marks_source(monkeypatch):
     assert called["want"] == ["1101", "1102", "2317"]            # 只補 MIS 沒回的
     assert snap["n_yahoo"] == 1 and snap["n_mis"] == 1 and snap["n_mis_today"] == 1
     # quotes 只放 MIS；Yahoo 補的另放 quotes_yahoo（其他讀快照的程式預設看不到 Yahoo）
-    assert "1101" not in snap["quotes"] and snap["quotes_yahoo"]["1101"][0] == 24.35 and len(snap["quotes"]["2330"]) == 10
+    assert "1101" not in snap["quotes"] and snap["quotes_yahoo"]["1101"][0] == 24.35 and len(snap["quotes"]["2330"]) == 11
     assert "1102" not in snap["quotes_yahoo"]                      # 不是今天的不收
     assert called["deadline"] is not None and called["deadline"] - called["t_start"] <= 231
 

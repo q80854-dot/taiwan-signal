@@ -1973,7 +1973,12 @@ def _take_snapshot(save_live=True, save_bars=False):
             # 收盤後每 5 分鐘一輪：後一輪若被限流只拿到少數幾檔，不可把前一輪完整的定案資料整份蓋掉——
             # 同一天的舊資料先保留，再用這一輪有拿到的覆蓋（收盤後的價量是定案值，兩輪相同）
             try:
-                _old = store.get_meta("day_bars_mis", None) or {}
+                # 12/28（找錯，審查 5）：讀不到和「還沒有」要分開；讀取失敗時不寫，免得用這一輪的少數幾檔蓋掉較完整的一份
+                _stt, _old = store.read_meta("day_bars_mis")
+                if _stt == "error":
+                    logger.warning("day_bars_mis 讀取失敗，這一輪不存（下一輪再試）")
+                    return snap
+                _old = _old or {}
                 if _old.get("date") == today and isinstance(_old.get("bars"), dict):
                     # 已存的定案值只讓成交時間 13:30:00 以後（已反映收盤撮合）的列覆蓋；早於 13:30 的列只補缺的代號，
                     # 不可用收盤前快取蓋掉已存的收盤值（Codex 12/08 第 13 輪）
