@@ -4954,6 +4954,10 @@ html[data-theme] body #content .rs:not(#_) .tl-n{display:block;min-height:0;padd
 html[data-theme] body #content .rs:not(#_) :is(.tl-n,.tl-k button):focus-visible,.tl-w summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 @media(max-width:699px){.tl-k{grid-template-columns:repeat(3,minmax(0,1fr));gap:0 12px}html[data-theme] body #content .rs:not(#_) .tl-k button b{font-size:24px}.tl-h{gap:12px;align-items:flex-start}
   .tl-r,.tl-r.ax{grid-template-columns:minmax(0,1fr) auto;gap:4px 16px}.tl-w,.tl-x{grid-column:1/-1}.tl-w{grid-row:2}.tl-r.ax>.tl-x{grid-row:3}.tl-d{grid-row:1;grid-column:2}.tl-r.hd>span{display:none}.tl-r.hd>.tl-x{grid-row:1}.tl-x .t{inset-block:0}}
+/* 使用說明：數字怎麼算 */
+#guide-calc .gc-p{margin:0 0 8px;color:var(--t2)}html[data-theme] body #content #guide-calc h3{margin:0;padding:0 0 10px;font-size:var(--ty-18);border-bottom:1px solid var(--t1)}#guide-calc .gc{margin:0 0 40px}#guide-calc .gc-p{margin-bottom:28px}
+#guide-calc .gc>div{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:4px 32px;padding:14px 0;border-bottom:1px solid var(--line)}#guide-calc dt{font-weight:600}#guide-calc dd{margin:0}#guide-calc dd b{font-weight:500}#guide-calc dd span{display:block;margin-top:3px;color:var(--t2);font-size:var(--ty-13)}
+@media(max-width:700px){#guide-calc .gc>div{grid-template-columns:minmax(0,1fr)}}
 </style>
 <!--owner-only:start（站主頁樣式：系統工具、會員管理、系統檢查、資料稽核、策略學習、回測、回報管理；只送給站主）-->
 <style id="owner-pages">
@@ -5651,6 +5655,7 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
       <div class="o-tabs rs-bar" id="guide-tabs">
         <button class="on" onclick="guideTab('start')">快速上手</button>
         <button onclick="guideTab('terms')">名詞說明</button>
+        <button onclick="guideTab('calc')">數字怎麼算</button>
         <button onclick="guideTab('faq')">常見問題</button>
         <button class="own-only" onclick="guideTab('log')">更新紀錄</button><!-- ★ 2026-12-03（第一眼觀察員）：內部開發紀錄只給站主看 -->
         <button onclick="guideTab('device');devInfoRender()">裝置資訊</button>
@@ -5688,7 +5693,7 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
           <tr><td>ATR</td><td>平均真實波幅，衡量這檔股票一天通常波動多少，用來設定停損與判斷是否追高。</td></tr>
           <tr><td>ADX</td><td>趨勢強度（不分漲跌）。數字越高代表趨勢越明確；偏低代表盤整。</td></tr>
           <tr><td>RSI</td><td>相對強弱指標，範圍 0–100。過高可能短線過熱，過低可能超賣。</td></tr>
-          <tr><td>量比</td><td>今日成交量與近期平均量的比值。1.5 代表今天量是平常的 1.5 倍。</td></tr>
+          <tr><td>量比</td><td>今天成交量和前幾天平均量的比值。1.5 代表今天量是平常的 1.5 倍。用幾天平均，各處不同，見「數字怎麼算」。</td></tr>
           <tr class="own-only"><td>追高風險（低／中／高）</td><td>股價離 20 日均線越遠、越接近漲停，風險越高。系統會擋掉明顯追高的標的，並對仍通過者標示風險程度。</td></tr>
           <tr><td>基本面（強／中…）</td><td>依月營收年增、累計營收、營業利益率、本益比等綜合給的提示，只作為加減分與提醒。</td></tr>
           <tr><td>三大法人</td><td>外資、投信、自營商。買賣超單位為「張」（1 張＝1,000 股）。外資與投信連續買超，常被視為籌碼偏多的參考。</td></tr>
@@ -5700,7 +5705,7 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
           <tr><td>還原價</td><td>把除權息造成的價格落差調整回去的歷史股價，適合看長期走勢與算報酬；和當時實際成交價不同。</td></tr>
           <tr><td>KD</td><td>隨機指標，範圍 0–100，看收盤價落在近期高低區間的位置。K 往上穿過 D 稱黃金交叉，往下稱死亡交叉。</td></tr>
           <tr><td>MACD</td><td>兩條不同長度均線的差距，用來看趨勢的方向與轉折；柱狀圖由負轉正代表短期動能轉強。</td></tr>
-          <tr><td>乖離</td><td>股價和某條均線的距離百分比。正數代表在均線之上，離得越遠越容易拉回整理。</td></tr>
+          <tr><td>乖離</td><td>股價和某條均線的距離百分比。正數代表在均線之上。只表示離均線多遠，不表示之後會不會拉回。</td></tr>
           <tr><td>本益比（PE）</td><td>股價 ÷ 每股盈餘。虧損的公司沒有本益比，顯示「—」。</td></tr>
           <tr><td>股價淨值比（PB）</td><td>股價 ÷ 每股淨值，常用在金融、景氣循環股。</td></tr>
           <tr><td>殖利率</td><td>每股股利 ÷ 股價。用的是已公布的股利，不代表未來一定配得出來。</td></tr>
@@ -5714,6 +5719,56 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
           <tr><td>最大回撤</td><td>從最高點跌到最低點的最大跌幅，用來衡量最壞情況要承受多少。</td></tr>
           <tr><td>紅漲綠跌</td><td>本站配色：紅色代表上漲，綠色代表下跌（台股慣例，與歐美相反）。</td></tr>
         </tbody></table></div>
+      </div>
+
+      <!-- 2026-12-28 數字怎麼算：只寫程式實際的算法；改算法時這裡要一起改（tests/test_guide_calc_1228.py 核對） -->
+      <div class="guide-sec" id="guide-calc">
+        <p class="gc-p">本站自己算的，照下面的算法；標明官方公布的，直接採用官方數字。算不出來就顯示「—」，不補估計值。</p>
+        <h3>價格與成交量</h3>
+        <dl class="gc">
+          <div><dt>漲跌幅</dt><dd><b>（今天收盤 − 參考價）÷ 參考價</b><span>參考價平常是前一天收盤；除權息當天是交易所公布的除權息參考價。</span></dd></div>
+          <div><dt>5／20／60 日漲跌（排行榜）</dt><dd><b>今天收盤 ÷ 往前第 N 個交易日的收盤 − 1</b><span>用當時的成交價。期間內有除權息或減資的股票不能直接比，不列入。</span></dd></div>
+          <div><dt>創 60 日新高、新低</dt><dd><b>收盤高於（低於）前 60 個交易日的每一個收盤</b><span>只看收盤價，不看盤中；平手不算。</span></dd></div>
+          <div><dt>量比（排行榜）、成交量比平常</dt><dd><b>今天成交量 ÷ 前 20 個交易日的平均</b><span>平均不含今天。</span></dd></div>
+          <div><dt>量比 5 日（自選股、加權指數）</dt><dd><b>最近一天成交量 ÷ 再往前 5 個交易日的平均</b><span>和上面的 20 日算法不同，兩個數字不能互相比。</span></dd></div>
+          <div><dt>乖離</dt><dd><b>（收盤價 − 均線）÷ 均線</b><span>只表示離均線多遠，不表示之後會不會拉回。</span></dd></div>
+        </dl>
+        <h3>估值與股利</h3>
+        <dl class="gc">
+          <div><dt>本益比</dt><dd><b>股價 ÷ 近四季每股盈餘</b><span>採用證交所、櫃買中心每天公布的數字。虧損的公司沒有本益比。</span></dd></div>
+          <div><dt>股價淨值比</dt><dd><b>股價 ÷ 每股淨值</b><span>採用證交所、櫃買中心每天公布的數字。</span></dd></div>
+          <div><dt>殖利率</dt><dd><b>最近公告的股利 ÷ 收盤價</b><span>採用證交所、櫃買中心每天公布的數字。超過 15% 會標「待核對」，不列入排名與中位數。</span></dd></div>
+          <div><dt>配發率</dt><dd><b>現金股利 ÷ 同一盈餘年度的每股盈餘</b><span>還沒配完的年度、虧損的年度不算。</span></dd></div>
+          <div><dt>同業中位數</dt><dd><b>同產業由小到大排，正中間那一檔的數字</b><span>本益比與淨值比只算正值；有資料的不到 5 檔就不算。</span></dd></div>
+          <div><dt>市值</dt><dd><b>收盤價 × 已發行普通股數</b><span>臺灣存託憑證的股數是原股，不能直接相乘，所以不算。</span></dd></div>
+        </dl>
+        <h3>月營收與財報</h3>
+        <dl class="gc">
+          <div><dt>月營收年增、月增</dt><dd><b>年增和去年同一個月比，月增和上個月比</b><span>單月會受出貨時間與工作天數影響，可以搭配累計年增一起看。</span></dd></div>
+          <div><dt>累計年增</dt><dd><b>今年 1 月到這個月的合計，和去年同期間的合計比</b></dd></div>
+          <div><dt>毛利率（單季）</dt><dd><b>單季營業毛利 ÷ 單季營業收入</b><span>單季＝今年累計減掉上一季的累計。缺上一季就留空。</span></dd></div>
+          <div><dt>毛利率（今年累計）</dt><dd><b>年初到這一季的營業毛利 ÷ 同期間營業收入</b><span>雷達名單、比較頁用這個。它會把前幾季平均進來，變化比單季慢。</span></dd></div>
+          <div><dt>毛利率（全年）</dt><dd><b>全年營業毛利 ÷ 全年營業收入</b><span>第 4 季的累計就是全年。營業利益率也分這三種。</span></dd></div>
+          <div><dt>每股盈餘（累計、單季）</dt><dd><b>公司公布的是年初到這一季的累計；單季是兩季累計相減</b><span>期間內股本變動較大時，相減會失真，單季就留空。</span></dd></div>
+          <div><dt>每股盈餘（近四季）</dt><dd><b>今年累計 ＋ 去年全年 − 去年同期累計</b><span>三個數字缺一個，或股本變動較大，就不算。</span></dd></div>
+          <div><dt>股東權益報酬率</dt><dd><b>歸屬母公司淨利 ÷ 歸屬母公司權益（期末）</b><span>畫面會寫是單季、今年累計或全年。單季與累計都沒有換算成一年。</span></dd></div>
+          <div><dt>負債比</dt><dd><b>負債總額 ÷ 資產總額</b><span>金融業的負債包含客戶存款或保單準備，不能和一般公司比。</span></dd></div>
+        </dl>
+        <h3>籌碼</h3>
+        <dl class="gc">
+          <div><dt>買賣超</dt><dd><b>買進張數 − 賣出張數</b><span>正數是買得比賣得多。</span></dd></div>
+          <div><dt>買賣超占成交量</dt><dd><b>買賣超張數 ÷ 同一天的成交張數</b><span>兩份資料不是同一天就不算。</span></dd></div>
+          <div><dt>連買、連賣</dt><dd><b>從最近一天往前數，方向相同的連續交易日</b><span>中間有一天沒有資料就停在那裡；排行榜會標「未確認」。</span></dd></div>
+          <div><dt>融資增減</dt><dd><b>今天餘額 − 前一個交易日餘額</b><span>增減幅用前一天的餘額當分母。</span></dd></div>
+          <div><dt>千張大戶每週增減</dt><dd><b>最新一週比率 − 上一週比率</b><span>單位是百分點。少了一週就不算，不拿更早的一週代替。</span></dd></div>
+          <div><dt>券資比</dt><dd><b>融券餘額 ÷ 融資餘額</b></dd></div>
+        </dl>
+        <h3>ETF</h3>
+        <dl class="gc">
+          <div><dt>折溢價</dt><dd><b>（收盤價 − 淨值）÷ 淨值</b><span>收盤與淨值是同一天、而且淨值以新臺幣計價才算。</span></dd></div>
+          <div><dt>當月實際費用率</dt><dd><b>投信投顧公會公布的當月數字，含交易成本</b><span>不是年費率，本站不乘 12；連續滿 12 個月才加總。</span></dd></div>
+          <div><dt>槓桿、反向的倍數</dt><dd><b>標的指數「單日」報酬的倍數</b><span>持有超過一天，結果會和指數累積報酬的倍數不同。</span></dd></div>
+        </dl>
       </div>
 
       <div class="guide-sec" id="guide-faq">
@@ -5738,6 +5793,10 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-28（使用說明：數字怎麼算）</b></p>
+          <p>・使用說明多一個「數字怎麼算」分頁，列出漲跌、量比、估值、財報、籌碼、ETF 各項的算法，以及什麼情況會留空。</p>
+          <p>・自選股與加權指數的「量比」改標「量比 5 日」：它和前 5 天平均比，排行榜的量比是和前 20 天平均比，兩個數字不能互相比。</p>
+          <p>・名詞說明的「乖離」拿掉「離得越遠越容易拉回」這種帶預測的說法。</p>
           <p><b>2026-12-28（公告頁：交易限制清單）</b></p>
           <p>・公告頁多一個「交易限制」分頁：處置、注意、變更交易、暫停交易、停資停券各有幾檔、原因、起訖日與撮合間隔，可以只看自選。</p>
           <p>・起訖日畫在同一條日期軸上，看得出今天在哪裡、還有多久；已公告但還沒開始的另外標示。</p>
@@ -6831,7 +6890,7 @@ const TS_TERMS={
   contrib:['帶盤的權值股','每檔個股讓加權指數漲或跌了幾點。市值越大的股票影響越大。',[['怎麼算','用市值占比和漲跌幅推算，和指數實際漲跌核對過才顯示']]],
   ma20:['20 日均線（月線）','近 20 個交易日收盤價的平均。',[['怎麼算','用還原權息後的收盤價']]],
   bias:['乖離','股價離均線多遠。數字越大，代表短期漲跌越多，不代表一定會拉回。',[['怎麼算','（收盤價 − 均線）÷ 均線']]],
-  volr:['量比','今天的成交量是近 20 日平均的幾倍。1 倍代表和平常一樣。',[]],
+  volr:['量比','今天的成交量是前幾天平均的幾倍。1 倍代表和平常一樣。',[['排行榜','和前 20 個交易日平均比'],['自選股、加權指數','標「5 日」，和前 5 個交易日平均比']]],
   pe:['本益比','股價是每股一年獲利的幾倍。虧損的公司沒有本益比。',[['資料','證交所、櫃買中心每日公布'],['注意','不同產業的水準差很多，適合和同業比']]],
   pb:['股價淨值比','股價是每股淨值的幾倍。',[['資料','證交所、櫃買中心每日公布']]],
   yield:['殖利率','最近一次公告的現金股利除以股價。股利每年會變，不代表明年也有這麼多。',[['資料','證交所、櫃買中心每日公布']]],
@@ -14015,7 +14074,7 @@ function mwDraw(keep){
   const COLS={
     trend:[['spark','近 20 日',r=>wlxSpark(r),'sp'],['ma20_gap','距 20 日線',r=>big(v5SP(r.ma20_gap,1),v5C(r.ma20_gap))],
            ['pos52','52 週位置',r=>r.pos52!=null?`<span class="wlx-pos" title="${wl52Lb(r)}（還原價）${_fmtN(r.lo52,2)}～${_fmtN(r.hi52,2)}"><i style="left:${Math.max(0,Math.min(100,r.pos52))}%"></i></span> ${_fmtN(r.pos52,0)}%${wl52(r)?'':`<small>${wl52Lb(r)}</small>`}`:'—'],
-           ['vol_ratio','量比',r=>r.vol_ratio!=null?_fmtN(r.vol_ratio,1)+' 倍'+(r.vol_prev?'<small>前一日</small>':''):'—'],['rsi14','RSI',r=>r.rsi14!=null?_fmtN(r.rsi14,1):'—']],
+           ['vol_ratio','量比 5 日',r=>r.vol_ratio!=null?_fmtN(r.vol_ratio,1)+' 倍'+(r.vol_prev?'<small>前一日</small>':''):'—'],['rsi14','RSI',r=>r.rsi14!=null?_fmtN(r.rsi14,1):'—']],
     basic:[['rev_yoy','營收年增',r=>big(v5SP(r.rev_yoy,1),v5C(r.rev_yoy),r.rev_period?+r.rev_period.slice(5)+' 月':'')],['eps_ytd','每股盈餘',r=>big(v5F(r.eps_ytd,2).replace('-','−'),r.eps_ytd<0?'down':'',r.eps_period?wlQ(r.eps_period):'')],['pe','本益比',r=>big(r.pe!=null?_fmtN(r.pe,2):'—')],['yield_pct','殖利率',r=>big(v5FP(r.yield_pct,2),'',r.yield_pct===0?'未配息':r.yield_pct>V5_YCAP?'<span title="官方數字，但高得不尋常，核對前不列入排名">待核對</span>':'')],['pb','淨值比',r=>big(r.pb!=null?_fmtN(r.pb,2):'—')],['nx_d','下一件事',r=>wlNext(r),'nx']],
     chips:[['inst_foreign','外資（張）',r=>big(sg(r.inst_foreign),v5C(r.inst_foreign))],['inst_trust','投信（張）',r=>big(sg(r.inst_trust),v5C(r.inst_trust))],['inst_total','合計（張）',r=>big(sg(r.inst_total),v5C(r.inst_total))]]};
   // ★ 2026-11-11 P3-B 行情更新底色提示（§4）：僅當報價「確有新值」才 flash；reduce-motion 時 keyframes 被全域關閉開關停用。
@@ -17277,7 +17336,7 @@ function v4oWlDraw(){
       ${line?`<svg viewBox="0 0 240 60" preserveAspectRatio="none" style="display:block;width:100%;height:60px" aria-hidden="true">${mal?`<path d="${mal}" fill="none" stroke="var(--t3)" stroke-width="1.4" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>`:''}<path d="${line}" fill="none" stroke="var(--o-${up?'cu':'cd'})" stroke-width="1.8" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>
       <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--t3);margin-top:-6px"><span>近 20 日</span><span>距 20 日線 ${s.ma20_gap!=null?(s.ma20_gap>0?'+':'')+s.ma20_gap.toFixed(1)+'%':'—'}</span></div>`:'<div class="o-lbl">日線資料暫缺</div>'}
       ${s.pos52!=null?`<div><div style="display:flex;justify-content:space-between;font-size:11px;color:var(--t3);margin-bottom:7px"><span>${wl52Lb(s)} ${v3Fmt(s.lo52)}</span><span>${v3Fmt(s.hi52)}</span></div><div class="o-pos"><i style="${oDot(s.pos52)}"></i></div></div>`:''}
-      <div class="o-wm"><div>${s.vol_prev?'前一日量比':'量比'}<b>${s.vol_ratio!=null?s.vol_ratio.toFixed(1)+' 倍':'—'}</b></div><div>外資<b class="${v3Cls(s.inst_foreign)}">${fi(s.inst_foreign)}</b></div><div>RSI<b>${s.rsi14??'—'}</b></div></div>
+      <div class="o-wm"><div>${s.vol_prev?'前一日量比 5 日':'量比 5 日'}<b>${s.vol_ratio!=null?s.vol_ratio.toFixed(1)+' 倍':'—'}</b></div><div>外資<b class="${v3Cls(s.inst_foreign)}">${fi(s.inst_foreign)}</b></div><div>RSI<b>${s.rsi14??'—'}</b></div></div>
     </article>`;}).join('')}</div>`;
 }
 window.addEventListener('resize',()=>{if(_v4o.wl){if(_v4o.wlFull&&_v4o.wlN!==v4oWlN())v4oWlPick();v4oWlDraw();}});

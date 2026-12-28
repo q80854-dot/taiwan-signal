@@ -52,7 +52,7 @@ function mwDraw(keep){
   const COLS={
     trend:[['spark','近 20 日',r=>wlxSpark(r),'sp'],['ma20_gap','距 20 日線',r=>big(v5SP(r.ma20_gap,1),v5C(r.ma20_gap))],
            ['pos52','52 週位置',r=>r.pos52!=null?`<span class="wlx-pos" title="${wl52Lb(r)}（還原價）${_fmtN(r.lo52,2)}～${_fmtN(r.hi52,2)}"><i style="left:${Math.max(0,Math.min(100,r.pos52))}%"></i></span> ${_fmtN(r.pos52,0)}%${wl52(r)?'':`<small>${wl52Lb(r)}</small>`}`:'—'],
-           ['vol_ratio','量比',r=>r.vol_ratio!=null?_fmtN(r.vol_ratio,1)+' 倍'+(r.vol_prev?'<small>前一日</small>':''):'—'],['rsi14','RSI',r=>r.rsi14!=null?_fmtN(r.rsi14,1):'—']],
+           ['vol_ratio','量比 5 日',r=>r.vol_ratio!=null?_fmtN(r.vol_ratio,1)+' 倍'+(r.vol_prev?'<small>前一日</small>':''):'—'],['rsi14','RSI',r=>r.rsi14!=null?_fmtN(r.rsi14,1):'—']],
     basic:[['rev_yoy','營收年增',r=>big(v5SP(r.rev_yoy,1),v5C(r.rev_yoy),r.rev_period?+r.rev_period.slice(5)+' 月':'')],['eps_ytd','每股盈餘',r=>big(v5F(r.eps_ytd,2).replace('-','−'),r.eps_ytd<0?'down':'',r.eps_period?wlQ(r.eps_period):'')],['pe','本益比',r=>big(r.pe!=null?_fmtN(r.pe,2):'—')],['yield_pct','殖利率',r=>big(v5FP(r.yield_pct,2),'',r.yield_pct===0?'未配息':r.yield_pct>V5_YCAP?'<span title="官方數字，但高得不尋常，核對前不列入排名">待核對</span>':'')],['pb','淨值比',r=>big(r.pb!=null?_fmtN(r.pb,2):'—')],['nx_d','下一件事',r=>wlNext(r),'nx']],
     chips:[['inst_foreign','外資（張）',r=>big(sg(r.inst_foreign),v5C(r.inst_foreign))],['inst_trust','投信（張）',r=>big(sg(r.inst_trust),v5C(r.inst_trust))],['inst_total','合計（張）',r=>big(sg(r.inst_total),v5C(r.inst_total))]]};
   // ★ 2026-11-11 P3-B 行情更新底色提示（§4）：僅當報價「確有新值」才 flash；reduce-motion 時 keyframes 被全域關閉開關停用。
