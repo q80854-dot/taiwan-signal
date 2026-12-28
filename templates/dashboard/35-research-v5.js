@@ -300,7 +300,7 @@ const KL_LN={ma:['均線'],ema:['短週期','長週期'],boll:['上下緣','中�
   macd:['DIF','DEA'],kd:['K','D'],rsi:['短週期','長週期'],dmi:['+DI','−DI','ADX'],wr:['%R'],cci:['CCI'],psy:['PSY'],atr:['ATR'],obv:['OBV'],vol:['均量'],srsi:['K','D'],mfi:['MFI'],roc:['ROC'],trix:['TRIX','訊號'],aroon:['上','下'],pb:['%B'],bbw:['BBW'],
   st:['多方','空方'],inst:['外資','投信'],hv:['波動率'],cmf:['CMF'],vr:['VR']};
 const KL_PAL=[['','預設'],['var(--kl-c1)','藍'],['var(--kl-c2)','棕'],['var(--kl-c3)','紫'],['var(--kl-c4)','綠'],['var(--kl-c5)','灰'],['var(--kl-c6)','橄欖'],['var(--amber)','琥珀'],['var(--ink)','黑白']];
-function v5KlInit(){const p=KlPrefs.get();_v5.ovs=p.ovs;_v5.subs=p.subs;_v5.log=p.log;_v5.mas=p.mas;_v5.prm=Object.assign({},p.prm);_v5.sty=Object.assign({},p.sty);_v5.vo=p.vo;_v5.ys=null;klvRpStop();_v5.rp=null;_v5._calc=null;v5Keep();}
+function v5KlInit(){const p=KlPrefs.get();_v5.ovs=p.ovs;_v5.subs=p.subs;_v5.log=p.log;_v5.mas=p.mas;_v5.prm=Object.assign({},p.prm);_v5.sty=Object.assign({},p.sty);_v5.vo=p.vo;_v5.ys=null;_v5._calc=null;if(typeof v5Keep==='function'){klvRpStop();_v5.rp=null;v5Keep();}}
 /* 已經移除的線不留隱藏記號，不然之後加回來會看不到 */
 function v5VoFix(x,mas,ovs){if(x)Object.keys(x).forEach(k=>{const n=+(/^ma(\d+)$/.exec(k)||[])[1];if(n?!(ovs.includes('ma')&&mas.includes(n)):!ovs.includes(k))delete x[k];});return x;}
 function v5KlSave(){const p=KlPrefs.get();p.subs=(_v5.subs||[]).slice();p.ovs=(_v5.ovs||[]).slice();p.log=!!_v5.log;if(_v5.prm)p.prm=Object.assign({},_v5.prm);if(_v5.sty)p.sty=Object.assign({},_v5.sty);if(_v5.vo){v5VoFix(_v5.vo.x,p.mas,p.ovs);p.vo=Object.assign({},_v5.vo);}KlPrefs.set(p);}   /* 均線週期由選單另外寫入（v5KliMa），這裡保留設定頁改過的值 */

@@ -1,3 +1,4 @@
+/*lazy:start mkt*/
 /* 2026-12-28 市場總覽「籌碼走勢」：外資期貨淨部位、P/C 未平倉比、上市融資餘額，三張圖共用同一條日期軸。
    只畫站內真的有的日子；中間缺的交易日留空，不連線也不補值。 */
 function m6FlowRows(tx){const H=((tx||{}).history||[]).filter(x=>x&&x.d),M=((tx||{}).margin_history||[]).filter(x=>x&&x.d&&v5Num(x.v)!=null),by={};
@@ -18,3 +19,4 @@ function m6Flow(tx){const R=m6FlowRows(tx),n=k=>R.filter(r=>r[k]!=null).length,G
   if(n('m')<5)nt.push((tx||{}).margin_history==null?'融資餘額走勢暫時讀不到。':`融資餘額的逐日紀錄累積中（目前 ${n('m')} 天），滿 5 天後畫出來。`);
   return v5Card('o-c12','籌碼走勢',`${v5E(x6Md(R[0].d))} 至 ${v5E(x6Md(R[R.length-1].d))}，${R.length} 個交易日。期交所${n('m')>=5?'、證交所':''}`,
     rmSlot({cls:'m6-fl',n:R.length,xl:i=>x6Md(R[i].d),rd,aria:'外資期貨淨部位、P/C 未平倉比與融資餘額走勢',P:G})+nt.map(x=>`<div class="o-lbl">${x}</div>`).join(''),'',' id="mo-flow"');}
+/*lazy:end*/

@@ -1,3 +1,4 @@
+/*lazy:start stk*/
 /* ===== 2026-12-24 K1：K 線技術指標庫與「指標」選單（站主：「像 TradingView 一樣可以選擇很多技術分析」） =====
    · 全部用畫面上那一份 K 棒（v5Bars）在瀏覽器計算，不增加任何伺服器請求。
    · 資料不可造假：計算期不足、分母為 0、視窗內有缺值（例如缺量）的那一根一律 null，圖上不畫、圖例顯示「—」，不補中性值。
@@ -255,3 +256,4 @@ function klCloud(a,b,X,Y){let up='',dn='';const P=(xs,ys)=>'M'+xs.map((x,j)=>x.t
     if(d0*d1>=0){const q=P([x0,x1,x1,x0],[Y(a0),Y(a1),Y(b1),Y(b0)]);if(d0+d1>=0)up+=q;else dn+=q;}
     else{const t=d0/(d0-d1),xm=x0+(x1-x0)*t,ym=Y(a0+(a1-a0)*t),q1=P([x0,xm,x0],[Y(a0),ym,Y(b0)]),q2=P([xm,x1,x1],[ym,Y(a1),Y(b1)]);if(d0>0){up+=q1;dn+=q2;}else{dn+=q1;up+=q2;}}}
   return (up?`<path d="${up}" style="fill:var(--chart-up);opacity:.13"/>`:'')+(dn?`<path d="${dn}" style="fill:var(--chart-down);opacity:.13"/>`:'');}
+/*lazy:end*/

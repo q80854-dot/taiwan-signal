@@ -140,7 +140,7 @@ def _run_setup(monkeypatch, running):
 
 
 # 拆分前（adf8e67 的父提交）實際註冊的 64 個排程 id；新增或移除排程時要同步更新這份清單
-_BASELINE_JOB_IDS = set("""member_close member_close_last member_notify member_notify_15 member_notify_16 official_bars_backfill revenue_backfill gap_repair calendar_sources calendar_boot etf_official etf_nav etf_boot macro_us macro_tw macro_boot security_learn security_weekly vuln_watch security_check security_boot op_confirm_sweep inst_fix_once inst_recheck qty_audit_boot fallback_recon weekly_review member_events member_events_retry mem_summary perf_daily_flush regime_research warm_research_maps hot_quotes 
+_BASELINE_JOB_IDS = set("""member_close member_close_last member_notify member_notify_15 member_notify_16 official_bars_backfill revenue_backfill gap_repair price_ranks calendar_sources calendar_boot etf_official etf_nav etf_boot macro_us macro_tw macro_boot security_learn security_weekly vuln_watch security_check security_boot op_confirm_sweep inst_fix_once inst_recheck qty_audit_boot fallback_recon weekly_review member_events member_events_retry mem_summary perf_daily_flush regime_research warm_research_maps hot_quotes 
     addon_boot_catchup addon_scan_0600 addon_scan_1830 addon_scan_2200 addon_watchdog_0600
     addon_watchdog_1830 addon_watchdog_2200 boot_restart_notice collect_inst consensus_fallback
     daily_health_report daily_scan econ_warm econ_warm_boot final_bars finmind_warm
@@ -165,7 +165,7 @@ def test_setup_scheduler_first_load_registers_all_jobs(monkeypatch):
     calls = _run_setup(monkeypatch, running=False)
     ids = sorted(c for c in calls if c not in ("start", "add_listener") and c)
     assert "start" in calls
-    assert len(_BASELINE_JOB_IDS) == 102   # 12/28 +gap_repair（畫面歷史缺漏補抓）、+revenue_backfill（月營收歷史往前補）、+member_close×2、+member_notify×3（會員收盤後彙整與重要公告）、+official_bars_backfill；12/27 +calendar_sources、+calendar_boot（財經日曆）、+etf_official、+etf_nav、+etf_boot（ETF 官方淨值、費用、配息）、+macro_us、+macro_tw、+macro_boot（官方總經資料）、+security_learn（資安觀察寫入與平常值）、+security_weekly（資安週報）、+vuln_watch（套件弱點比對）、+security_check、+security_boot（資安自我檢查）、+op_confirm_sweep（重大操作確認補寄）、+inst_fix_once、+inst_recheck（法人舊資料補正與隔日核對）、+fallback_recon（備援事後對帳）、+weekly_review（每週學習摘要）、+member_events×2（自選股事件提醒）；12/26 −heartbeat（只寫除錯日誌，清掉）；12/08 +qty_audit_boot（股數契約唯讀對帳）；12/09 +mem_summary（記憶體概況）、+warm_research_maps（個股頁全市場表預熱）、+hot_quotes（重點清單 30 秒報價）；12/24 +perf_daily_flush（首頁 API 延遲跨部署累計）、+regime_research（市場狀態研究分類）
+    assert len(_BASELINE_JOB_IDS) == 103   # 12/28 +price_ranks（多日排行）、+gap_repair（畫面歷史缺漏補抓）、+revenue_backfill（月營收歷史往前補）、+member_close×2、+member_notify×3（會員收盤後彙整與重要公告）、+official_bars_backfill；12/27 +calendar_sources、+calendar_boot（財經日曆）、+etf_official、+etf_nav、+etf_boot（ETF 官方淨值、費用、配息）、+macro_us、+macro_tw、+macro_boot（官方總經資料）、+security_learn（資安觀察寫入與平常值）、+security_weekly（資安週報）、+vuln_watch（套件弱點比對）、+security_check、+security_boot（資安自我檢查）、+op_confirm_sweep（重大操作確認補寄）、+inst_fix_once、+inst_recheck（法人舊資料補正與隔日核對）、+fallback_recon（備援事後對帳）、+weekly_review（每週學習摘要）、+member_events×2（自選股事件提醒）；12/26 −heartbeat（只寫除錯日誌，清掉）；12/08 +qty_audit_boot（股數契約唯讀對帳）；12/09 +mem_summary（記憶體概況）、+warm_research_maps（個股頁全市場表預熱）、+hot_quotes（重點清單 30 秒報價）；12/24 +perf_daily_flush（首頁 API 延遲跨部署累計）、+regime_research（市場狀態研究分類）
     assert len(ids) == len(set(ids)), "排程 id 重複"
     assert set(ids) == _BASELINE_JOB_IDS, (sorted(set(ids) - _BASELINE_JOB_IDS), sorted(_BASELINE_JOB_IDS - set(ids)))
 
@@ -175,7 +175,7 @@ def test_setup_scheduler_registers_report_retry_only_when_ledger_on(monkeypatch)
     monkeypatch.setenv("REPORT_DELIVERY_LEDGER", "1")
     calls = _run_setup(monkeypatch, running=False)
     ids = sorted(c for c in calls if c not in ("start", "add_listener") and c)
-    assert len(ids) == len(set(ids)) == len(_BASELINE_JOB_IDS) + 1 == 103
+    assert len(ids) == len(set(ids)) == len(_BASELINE_JOB_IDS) + 1 == 104
     assert set(ids) == _BASELINE_JOB_IDS | {"report_delivery_retry"}
 
 

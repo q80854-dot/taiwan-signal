@@ -1,3 +1,4 @@
+/*lazy:start stk*/
 function v5Chart(){
   const box=document.getElementById('v5-chart');if(!box)return;
   const per=_v5.per,ovs=_v5.ovs||[],all=v5Bars(per);
@@ -340,3 +341,4 @@ function v5Zoom(f,fr,A){const tot=_v5._tot||0,cur=_v5._N||60,z=_v5.zend||0;if(!t
   const R=_v5._r,at=fr==null?.5:fr;
   _v5.zend=fr==null&&z<=R.mg?v5ZCl(n,Math.round(z*n/cur),tot):v5ZAt(n,A==null?R.off+at*R.NS:A,at,tot);_v5.zn=n;v5Chart();}
 function v5Log(){_v5.log=!_v5.log;v5KlSave();v5Chart();}
+/*lazy:end*/

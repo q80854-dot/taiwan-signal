@@ -57,7 +57,7 @@ const { chromium } = require('playwright');
     await p.clock.setFixedTime(new Date(now)); await p.addInitScript(t => { try { localStorage.setItem('dashTheme', t); localStorage.setItem('dashThemeV3', '1'); } catch (e) {} }, theme);
     await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
     await p.route('**/api/**', r => { const u = new URL(r.request().url()); p.calls.push(u.pathname); const x = p.down && p.down.test(u.pathname) ? null : M[u.pathname]; return r.fulfill({ status: x ? 200 : 503, contentType: 'application/json', body: JSON.stringify(x || { ok: false, error: 'load_pending' }) }); });
-    await p.goto(base + '/', { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => typeof r7Draw === 'function' && typeof frDraw === 'function'); await p.waitForTimeout(500); return p; };
+    await p.goto(base + '/', { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => typeof frDraw === 'function'); await p.evaluate(() => lzLoad('mkt')); await p.waitForTimeout(500); return p; };
   for (const [w, h] of JSON.parse(sizes)) { const p = await open(w, h, w === 390 || w === 1440 ? 'dark' : 'light');
     for (const id of P) { p.calls.length = 0; await p.evaluate(id => go(id), id); await p.waitForTimeout(650); out.scan[w + ' ' + id] = await p.evaluate(scan);
       if (w === 1440) { out.say[id] = await p.evaluate(() => document.getElementById('phd-d').innerText); out.calls[id] = [...p.calls]; } }

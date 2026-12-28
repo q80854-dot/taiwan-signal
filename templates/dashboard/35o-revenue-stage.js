@@ -1,3 +1,4 @@
+/*lazy:start stk*/
 /* 2026-12-28 月營收主圖：近 36 個月的實際金額（從 0 起算），下面對齊每個月的年增率。
    點一個月，去年、前年同月會一起亮，上方數字跟著換；完整數字表收在圖下面。資料與 35m 的表同一份（fin_series.revenue_table）。 */
 function rvStage(){const T=rfT();if(!T||T.months.length<6||rsFin())return '';
@@ -14,3 +15,4 @@ function rvStage(){const T=rfT();if(!T||T.months.length<6||rsFin())return '';
   const ft=[t?`近 12 個月合計 <b>${Uy.f(rfK(t.revenue))}</b> ${Uy.n}${t.yoy==null?'':`，年增 <b>${v5SP(t.yoy,1)}</b>`}`:'',v.length>5?`年增率最高 <b>${v5SP(hi[0],1)}</b>（${rsYm(hi[1])}），最低 <b>${v5SP(lo[0],1)}</b>（${rsYm(lo[1])}）`:''].filter(Boolean);
   return `<section class="o-c12 rv-s sg"><h2>月營收</h2>${ch}<div class="rv-ft">${ft.map(x=>`<span>${x}</span>`).join('')}</div>${R&&R.neg?`<p class="hs-ms">${R.neg}</p>`:''}
     <details class="rv-tb" data-k="rf-all"><summary>每月與年度的完整數字</summary><div class="rf-2">${rfRevTable()}${rfYearTable()}</div></details></section>`;}
+/*lazy:end*/

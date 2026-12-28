@@ -1,3 +1,4 @@
+/*lazy:start cal*/
 // ===== 2026-12-28 財經日曆（重做）：只讀 /api/calendar/feed、/api/calendar/history；樣式在 15m，class 用 cx- =====
 /* 版面：一句話重點 → 控制列 → 七天日期列（每格一條 0–24 時刻度）或月曆 → 選到那天的時間線；桌機右側「與你有關」。
    「現在」用伺服器時間推算，不看裝置時鐘。沒有值就寫「—」或「尚未公布」，沒有市場預估來源所以不列預估。 */
@@ -251,3 +252,4 @@ function v4oCal(){const el=document.getElementById('v4o-cal'),mt=document.getEle
   if(mt)mt.textContent=`${a>t?'下週 ':''}${cxMd(a)} – ${cxMd(b)}，台北時間${hi?`，重要 ${hi} 件`:''}${me?`，你的自選股 ${me} 件`:''}${_cx.oe?`，沿用 ${new Date(_cx.M.t0).toISOString().slice(11,16)} 取得的內容`:''}`;
   el.innerHTML=stM()?cxRows(ds.filter(d=>d>=t),d=>_cx.D[d].ev,1)||`<p class="cx-0">${cxMiss()?'還有名單沒取得，目前沒有找到這週重要的事件。':'這週沒有重要的事件。'}</p>`:`<div class="cx-g" role="group" aria-label="這一週，選一天到財經日曆看細節">${ds.map(d=>cxCell(d,1,0,1)).join('')}</div>`;}
 function cxOpen(d,id,many){_cx.v='week';_cx.sel=d;_cx.o=null;go('calendar');if(id)cxGo(d,id,many);}
+/*lazy:end*/

@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402
 from flask import jsonify, request
 
-__all__ = ['api_etf', 'api_macro', 'api_macro_history', 'api_world', 'api_econ_calendar', 'api_calendar_feed', 'api_calendar_history', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener', 'api_market_daily']
+__all__ = ['api_market_price_ranks', 'api_market_breadth_trend', 'api_etf', 'api_macro', 'api_macro_history', 'api_world', 'api_econ_calendar', 'api_calendar_feed', 'api_calendar_history', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener', 'api_market_daily']
 
 
 @_core.app.route("/api/world")
@@ -288,6 +288,31 @@ def api_market_rankings():
         return _core._pending_response("排行榜")
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/market/price-ranks")
+def api_market_price_ranks():
+    """多日漲跌幅、創 60 日新高新低、量比的前 20 名（官方收盤，排程算好存起來，這裡只讀）。"""
+    import price_ranks
+    kind, mk, sec = request.args.get("kind") or "", request.args.get("market") or "ALL", (request.args.get("sector") or "")[:20]
+    if kind not in price_ranks.KINDS or mk not in ("ALL", "TSE", "OTC"):
+        return jsonify({"error": "參數不對"}), 400
+    try:
+        return jsonify(price_ranks.ranking(kind, mk, sec))
+    except Exception as e:
+        _core.logger.warning(f"price-ranks: {type(e).__name__}")
+        return jsonify({"error": "排行暫時讀不到", "load_failed": True}), 503
+
+
+@_core.app.route("/api/market/breadth-trend")
+def api_market_breadth_trend():
+    """上市每天站上 20／60 日均線、創 60 日新高新低的家數（官方收盤，只讀存檔）。"""
+    import price_ranks
+    try:
+        return jsonify(price_ranks.trend("TSE"))
+    except Exception as e:
+        _core.logger.warning(f"breadth-trend: {type(e).__name__}")
+        return jsonify({"error": "市場廣度暫時讀不到", "load_failed": True}), 503
 
 
 @_core.app.route("/api/market/inst-rank")

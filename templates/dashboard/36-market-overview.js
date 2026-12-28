@@ -29,7 +29,6 @@ function renderMoSourceNote(ds){
 // 12/06 系統檢查：缺值（null／undefined／非數字）顯示「—」，不再被 Number(null) 變成 0
 const _fmtN=(n,d=0)=>(n==null||n===''||!isFinite(Number(n)))?'—':Number(n).toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d});
 const _sg=(n,d=0)=>(n==null||n===''||!isFinite(Number(n)))?'—':(n>0?'+':'')+_fmtN(n,d);
-const _col=n=>n>0?'var(--up)':n<0?'var(--down)':'var(--t3)';
 // ★ 新增：2026-09-29——觀察清單（使用者要求，參考 Perplexity 規劃書「觀察清單」
 // 章節，但先用 localStorage 做，不做真的會員/資料庫——見使用者本人指示：會員
 // 系統留到最後。清單只存在使用者這台瀏覽器，不同步、不送後端。

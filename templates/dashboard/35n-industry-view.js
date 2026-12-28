@@ -1,3 +1,4 @@
+/*lazy:start stk*/
 /* 2026-12-28 不同產業看不同的數字（站主：金融股不適合用一般的營收、現金流來看）。要看哪些由後端 industry_view.py 依官方報表種類決定；
    這裡只負責對到畫面上的數字與期間。缺的寫「—」；不適用的列出名稱，不放一格空的。 */
 const ivF=()=>((_v5.d||{}).industry_view||{}).focus||null,ivS=()=>((_v5.d||{}).industry_view||{}).structure||null;
@@ -26,3 +27,4 @@ function ivFallRows(Y){const s=ivS(),P=(s||{}).parts,N=v5Num((Y||{}).net);if(!P|
   mv('利息淨收益',K(P.interest));mv('非利息收益',K(P.other));sum('收益合計',R);mv('呆帳提存',-K(P.provision));mv('保險準備',-K(P.ins_reserve));mv('營業費用',-K(P.opex));sum('稅前淨利',K(P.pretax));mv('所得稅',N-K(P.pretax));sum('淨利',N);return out;}
 /* 金融業的月營收：放在最後、收起來，說明為什麼不拿來判斷 */
 const ivRevFold=()=>{const c=rsRevC();return c?`<details class="o-card o-c12 iv-rv" data-k="iv-rv"><summary><h2>月營收</h2><span>金融業的月營收含投資損益，起伏大，只供參考</span></summary>${c.replace(/<h2>[\s\S]*?<\/h2>/,'').replace('class="o-card','class="o-card st-fi')}</details>`:'';};
+/*lazy:end*/

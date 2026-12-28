@@ -1,3 +1,4 @@
+/*lazy:start mkt*/
 // ===== 2026-12-20 基本面雷達改版（續）：名單欄位與排序、自訂條件、成長×估值地圖（canvas）、個股摘要各區塊 =====
 /* 介面狀態另放 _f7（_x7 已有月曆、回測等其他頁面的欄位，避免撞名）。lim＝名單目前顯示幾檔；sk／sd＝排序欄與方向（-1 高到低）；
    q／sec／mk／c＝搜尋、產業、市場、自訂數值條件；map＝地圖展開；sheet＝手機／平板底部摘要是否開著 */
@@ -29,7 +30,7 @@ const F7_COLS=[
   ['mom','月增',r=>r.mom,r=>f7P1(r.mom),-1,'與上個月相比'],
   ['cum','累計年增',r=>r.cum_yoy,r=>f7P1(r.cum_yoy),-1,'今年 1 月累計到當月，與去年同期相比'],
   ['pe','本益比',r=>r.pe>0?r.pe:null,r=>r.pe>0?f7F(r.pe,1):'—',1,'證交所／櫃買中心每日公布；虧損或未公布顯示「—」'],
-  ['per','本益比 / 產業',r=>f7Rel(r),r=>f7RelTxt(r),1,'本檔本益比 ÷ 同產業中位數；低於 1 表示比同業便宜'],
+  ['per','本益比 / 產業',r=>f7Rel(r),r=>f7RelTxt(r),1,'本檔本益比 ÷ 同產業中位數；低於 1 表示低於同業中位數'],
   ['pb','淨值比',r=>r.pb,r=>r.pb?f7F(r.pb,2):'—',1,'股價淨值比'],
   ['yld','殖利率',r=>r.yield==null||r.yield_anomaly?null:r.yield,r=>f7YldTxt(r),-1,'現金殖利率；超過 15% 標待核對、不參與排序'],
   ['score','分數',r=>r.score,r=>r.score==null?'—':`<span class="rd-sc"><span class="rd-scb"><i style="width:${Math.max(0,Math.min(100,r.score))}%"></i></span><b>${r.score}</b></span>`,-1,'營收成長＋估值綜合分（0–100），只是排序參考']];
@@ -194,7 +195,7 @@ function f7Axes(C,dims,roa,pp,r,_na){const ck=c=>`<li class="${c.ok===true?'ok':
   const inf=(n,val,rule,per)=>`<li class="na"><i aria-hidden="true">·</i><span>${v5E(n)}${per?`<small>${v5E(per)}</small>`:''}</span><b>${val}</b><em>${v5E(rule)}</em></li>`;
   const rl=(C.M.roa||[]).slice(-1)[0]||{},roaS=roa==null?'—':v5FP(roa,2);
   const body=[grp(C.G[0][1]),grp(C.G[1][1]),grp(C.G[2][1]),{li:inf('ROA（季）',roaS,`${C.fin?'0.3%':'4%'} 換算為 100 分，按比例計（上限 100）`,rl.period||''),f:roa==null?'沒有 ROA 資料，不給分':`${roaS} ÷ ${C.fin?'0.3%':'4%'} × 100 = ${dims[3][1]}`},grp(C.G[3][1]),
-    {li:pp.pctile!=null?inf('本益比近一年百分位',String(pp.pctile),'越低＝比自己過去一年便宜',(pp.n||'—')+' 個交易日'):inf('本益比',r.pe>0?v5F(r.pe,1)+' 倍':'—','≤ 15 倍 80 分、其餘 40 分',''),f:pp.pctile!=null?`100 − ${pp.pctile} = ${100-pp.pctile}`:dims[5][1]==null?'沒有本益比，不給分':'沒有近一年百分位，改用門檻分'}];
+    {li:pp.pctile!=null?inf('本益比近一年百分位',String(pp.pctile),'越低＝目前倍數在自己過去一年的低檔',(pp.n||'—')+' 個交易日'):inf('本益比',r.pe>0?v5F(r.pe,1)+' 倍':'—','≤ 15 倍 80 分、其餘 40 分',''),f:pp.pctile!=null?`100 − ${pp.pctile} = ${100-pp.pctile}`:dims[5][1]==null?'沒有本益比，不給分':'沒有近一年百分位，改用門檻分'}];
   return `<div class="rd-axes">${dims.map((d,i)=>`<details class="rd-ax"><summary><span class="rd-axn">${d[0]}</span><span class="rd-axb" aria-hidden="true"><i style="width:${d[1]==null?0:d[1]}%"></i></span><b>${d[1]==null?(_na(i)?'不適用':'—'):d[1]}</b></summary><ul>${body[i].li}</ul><p class="rd-axf">${body[i].f}</p></details>`).join('')}</div>`;}
 /* 小型折線（季資料）：缺值斷線、不補；最後一點加圓點 */
 function f7Spark(vals,w,h){w=w||104;h=h||30;const v=vals.map(x=>x==null||!isFinite(x)?null:+x),ok=v.filter(x=>x!=null);if(ok.length<2)return `<svg class="rd-sp" viewBox="0 0 ${w} ${h}" aria-hidden="true"></svg>`;
@@ -219,7 +220,7 @@ function f7QTrend(fm,C){const h3='<h3 class="rd-h3">近 8 季獲利</h3>';if(!fm
   const pp=k=>last[k]!=null&&ly&&ly[k]!=null?last[k]-ly[k]:null,row=(lb,k,na,val,chg)=>`<tr><th scope="row">${lb}</th><td>${na?'':f7Spark(Q.map(q=>q[k]))}</td><td><b>${na?'不適用':val}</b><small>${na?'金融業財報結構不同':chg}</small></td></tr>`;
   const ppT=k=>{const d=pp(k);return d==null?'去年同季 —':`較去年同季 ${d>0?'+':d<0?'−':''}${Math.abs(d).toFixed(1)} 個百分點`;};
   return h3+`<div class="rd-tw"><table class="rd-qt"><caption class="sr">近 8 季獲利趨勢</caption><thead><tr><th scope="col">指標</th><th scope="col">${ql(Q[0].date)}–${ql(last.date)}</th><th scope="col">${ql(last.date)}</th></tr></thead><tbody>
-    ${row('毛利率','gm',fin,v5FP(last.gm,1),ppT('gm'))}${row('營益率','om',fin,v5FP(last.om,1),ppT('om'))}${row('淨利率','nm',false,v5FP(last.nm,1),ppT('nm'))}
+    ${row('毛利率','gm',fin,v5FP(last.gm,1),ppT('gm'))}${row('營業利益率','om',fin,v5FP(last.om,1),ppT('om'))}${row('淨利率','nm',false,v5FP(last.nm,1),ppT('nm'))}
     ${row('EPS（元）','eps',false,v5F(last.eps,2),`年增 ${last.eps_yoy==null?'—':v5SP(last.eps_yoy,1)}・近四季 ${inc.eps_ttm==null?'—':v5F(inc.eps_ttm,2)+' 元'}`)}</tbody></table></div>
     <p class="rd-src">FinMind 綜合損益表（彙整公開資訊觀測站），單季，至 ${ql(last.date)}${inc.stale?'；這次沒更新，沿用較早的資料':''}。比率只在營收為正時計算；缺季不補。</p>`;}
 function f7ValRange(fm,r){const h3='<h3 class="rd-h3">估值在近一年的位置</h3>';if(!fm)return h3+f7Skel();const v=fm.valuation||{};
@@ -227,4 +228,5 @@ function f7ValRange(fm,r){const h3='<h3 class="rd-h3">估值在近一年的位�
     const sp=(o.max-o.min)||1,pos=x=>Math.max(0,Math.min(100,(x-o.min)/sp*100)).toFixed(1);
     return `<div class="rd-vr"><div class="rd-vrh"><span>${lb}</span><b>${v5F(o.cur,2)} 倍</b><small>第 ${o.pctile} 百分位${o.n?`，${o.n} 天`:''}</small></div><div class="rd-rng" role="img" aria-label="${lb}近一年 ${o.min} 到 ${o.max} 倍、中位數 ${o.median} 倍，目前 ${o.cur} 倍，位於第 ${o.pctile} 百分位"><i class="rd-rngm" style="left:${pos(o.median)}%"></i><i class="rd-rngc" style="left:${pos(o.cur)}%"></i></div><div class="rd-rngl"><span>低 ${v5F(o.min,1)}</span><span>中位 ${v5F(o.median,1)}</span><span>高 ${v5F(o.max,1)}</span></div></div>`;};
   if(!v.ok&&!v.per&&!v.pbr)return h3+'<p class="rd-na">估值歷史暫時讀不到（顯示「—」）。</p>';
-  return h3+`<p class="rd-sub">百分位越低＝比自己過去一年便宜。FinMind 每日估值（彙整證交所），百分位只用有數字的天數，至 ${v.date?x6Md(v.date):'—'}${v.stale?'；這次沒更新，沿用較早的資料':''}。</p>${one('本益比',v.per)}${one('股價淨值比',v.pbr)}`;}
+  return h3+`<p class="rd-sub">百分位越低＝目前倍數在自己過去一年的低檔。FinMind 每日估值（彙整證交所），百分位只用有數字的天數，至 ${v.date?x6Md(v.date):'—'}${v.stale?'；這次沒更新，沿用較早的資料':''}。</p>${one('本益比',v.per)}${one('股價淨值比',v.pbr)}`;}
+/*lazy:end*/

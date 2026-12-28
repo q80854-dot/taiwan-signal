@@ -1093,6 +1093,19 @@ def job_revenue_backfill():
         _job_failed("job_revenue_backfill", e)
 
 
+def job_price_ranks():
+    """多日漲跌、創新高新低、均線上方家數：官方日線存檔有變動才重算（price_ranks.py，只讀站內存檔、不連外）。"""
+    try:
+        from scanner import scanner
+        if _mem_hold("多日排行") or scanner.is_scanning:
+            return
+        import price_ranks
+        price_ranks.refresh()
+    except Exception as e:
+        logger.warning(f"job_price_ranks: {type(e).__name__}: {e}")
+        _job_failed("job_price_ranks", e)
+
+
 def job_gap_repair():
     """畫面歷史缺漏自動補抓：回頭補漏掉的交易日，每次最多一個請求（gap_repair.py）。"""
     try:

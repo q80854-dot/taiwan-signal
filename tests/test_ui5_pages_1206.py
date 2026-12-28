@@ -330,6 +330,7 @@ const { chromium } = require('playwright');
   const errs = []; p.on('pageerror', e => errs.push(String(e)));
   await p.route('**/api/**', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ login_enabled: false, user: null }) }));
   await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => typeof lzLoad === 'function'); await p.evaluate(() => lzLoad('mkt'));   // 12/28 分頁程式第一次用到才載入
   await p.waitForFunction(() => typeof x6Get === 'function' && typeof k6Draw === 'function');
   const out = await p.evaluate(async () => {
     const o = {}, of = window.fetch; let mode = 'ok';

@@ -29,8 +29,8 @@ addEventListener('storage',e=>{if(e.key==='tsIdent'&&_meKey!==null&&e.newValue&&
 addEventListener('pageshow',e=>{if(e.persisted&&_meKey!==null){clearPrivateState();location.reload();}});
 function clearPrivateState(){
   _sessGen++;try{mfClear();}catch(e){}
-  try{_mw.data=null;_mw.ser=null;_mw.serG=null;_mw.serAt=0;}catch(e){}try{_cp.s={};_cp.hit=[];_insNav=null;setHtml('gs-dd','');document.getElementById('gs-dd').classList.remove('on');}catch(e){}try{v5DrClear();_lay={st:'',items:[],rev:0,local:false,msg:'',busy:false};}catch(e){}
-  try{clearTimeout(MyPrefs._t);MyPrefs._ok=false;MyPrefs._server=null;MyPrefs._dirty=null;f7SvDraw();}catch(e){}
+  try{_mw.data=null;_mw.ser=null;_mw.serG=null;_mw.serAt=0;}catch(e){}try{_cp.s={};_cp.hit=[];_insNav=null;setHtml('gs-dd','');document.getElementById('gs-dd').classList.remove('on');}catch(e){}try{if(typeof v5DrClear==='function')v5DrClear();if(typeof _lay!=='undefined')_lay={st:'',items:[],rev:0,local:false,msg:'',busy:false};}catch(e){}
+  try{clearTimeout(MyPrefs._t);MyPrefs._ok=false;MyPrefs._server=null;MyPrefs._dirty=null;if(typeof f7SvDraw==='function')f7SvDraw();}catch(e){}
   try{recClear();}catch(e){}
   try{nvFindClose();closeSide();nvMenusOff();['mnotif-cnt','bell-cnt'].forEach(i=>setEl(i,'0'));nvBell();}catch(e){}
   try{ovdHeat();}catch(e){}   /* 類股格裡的自選股 */
@@ -571,7 +571,7 @@ function loginWall(){
         <li><b>最新日線</b><span>最後一根日 K 要是最新交易日，過期或還沒收盤就略過。</span></li>
         <li><b>多週期技術面</b><span>日線與週線的趨勢、均線排列、動能一起看。</span></li>
         <li><b>三大法人與融資融券</b><span>外資、投信、自營商買賣超，加上融資融券增減。</span></li>
-        <li><b>月營收與財報</b><span>營收年增、獲利品質與營益率趨勢列入評分；部分基本面條件不符時直接排除，缺資料的項目不計分並標示。</span></li>
+        <li><b>月營收與財報</b><span>營收年增、獲利品質與營業利益率趨勢列入評分；部分基本面條件不符時直接排除，缺資料的項目不計分並標示。</span></li>
         <li><b>重大訊息與除權息</b><span>命中風險關鍵字會扣分；快除權息的股票不發新單。</span></li>
         <li><b>多場次一致性</b><span>前一晚到清晨的幾場結果要說得通，不靠單一場。</span></li>
         <li><b>風險上限</b><span>單筆與整體的停損風險都在上限內，才算出股數發出。</span></li>
@@ -1053,7 +1053,7 @@ function mwSavePref(){try{localStorage.setItem('mwPref',JSON.stringify({view:_mw
 const MyPrefs={_ok:false,_server:null,_loaded:false,_t:null,
   async load(){try{const r=await fetch('/api/my/prefs',{cache:'no-store'});
     if(r.status===401){this._server=null;this._loaded=true;return;}            // 未登入：維持 localStorage
-    if(r.ok){this._server=(await r.json()).prefs||{};this._loaded=true;this._ok=true;this.loadErr=false;this.apply();try{f7SvDraw();}catch(e){}}
+    if(r.ok){this._server=(await r.json()).prefs||{};this._loaded=true;this._ok=true;this.loadErr=false;this.apply();try{if(typeof f7SvDraw==='function')f7SvDraw();}catch(e){}}
     else{this._loaded=true;this.loadErr=true;try{if(window._curPage==='settings')stRender();}catch(e){}}   /* 12/05 會員審查：讀取失敗不能在設定頁顯示「已同步」 */
   }catch(e){this._loaded=true;this.loadErr=true;try{if(window._curPage==='settings')stRender();}catch(e2){}}},
   apply(){const p=this._server||{};

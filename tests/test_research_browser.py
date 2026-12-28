@@ -38,7 +38,7 @@ const { chromium } = require('playwright');
   const errs = []; p.on('pageerror', e => errs.push(String(e)));
   await p.route('**/api/me', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ login_enabled: false, user: null }) }));
   await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
-  await p.waitForFunction(() => typeof v5Render === 'function');
+  await p.waitForFunction(() => typeof lzLoad === 'function'); await p.evaluate(() => lzLoad('stk'));
   const out = await p.evaluate(async () => {
     const td = ['2026-11-24','2026-11-25','2026-11-26','2026-11-27','2026-11-30','2026-12-01','2026-12-02'];
     const inst = td.slice(-4).map(d => ({ date: d, foreign: 5, trust: 3, dealer: 1, total: 9 }));   // 只有 4 筆也要顯示連買
@@ -115,7 +115,7 @@ const { chromium } = require('playwright');
   const errs = []; p.on('pageerror', e => errs.push(String(e)));
   await p.route('**/api/me', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ login_enabled: false, user: null }) }));
   await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
-  await p.waitForFunction(() => typeof v5Render === 'function');
+  await p.waitForFunction(() => typeof lzLoad === 'function'); await p.evaluate(() => lzLoad('stk'));
   const out = await p.evaluate(async () => {
     const of = window.fetch;
     const quarters = [{ date: '2026-03-31', gross: 500e8, op: 490e8, net: -1e8, eps: 0.5 }, { date: '2026-06-30', gross: 4e8, op: -3e8, net: -2e8, eps: -0.8 }];
@@ -167,7 +167,7 @@ const { chromium } = require('playwright');
   const errs = []; p.on('pageerror', e => errs.push(String(e)));
   await p.route('**/api/me', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ login_enabled: false, user: null }) }));
   await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
-  await p.waitForFunction(() => typeof v3DrawChart === 'function');
+  await p.waitForFunction(() => typeof lzLoad === 'function'); await p.evaluate(() => lzLoad('stk'));
   const out = await p.evaluate(() => {
     ['v3-area', 'v3c-src', 'v3c-range-chg'].forEach(id => { const e = document.getElementById(id); if (e) e.removeAttribute('id'); });
     const w = document.createElement('div'); w.style.cssText = 'position:fixed;left:0;top:0;width:800px;z-index:99999;background:#fff';
@@ -251,7 +251,7 @@ const { chromium } = require('playwright');
   const errs = []; p.on('pageerror', e => errs.push(String(e)));
   await p.route('**/api/me', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ login_enabled: false, user: null }) }));
   await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
-  await p.waitForFunction(() => typeof v5Render === 'function');
+  await p.waitForFunction(() => typeof lzLoad === 'function'); await p.evaluate(() => lzLoad('stk'));
   const out = await p.evaluate(async () => {
     const td = ['2026-11-26','2026-11-27','2026-11-30','2026-12-01','2026-12-02'], o = {}, of = window.fetch, tick = () => new Promise(r => setTimeout(r, 60));
     let release; const gate = new Promise(r => release = r);

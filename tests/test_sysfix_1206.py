@@ -729,7 +729,7 @@ def test_rebuild_save_failed_keeps_code(cl, monkeypatch):
 def test_rebuild_button_passes_kind_and_checks_response():
     assert "rpRebuild('${_x7.rk==='premarket'?'premarket':'postmarket'}')" in _js("34-radar-market.js")
     core = _js("30-core.js")
-    body = core[core.index("async function rpRebuild"):core.index("async function addInstEvents")]
+    body = core[core.index("async function rpRebuild("):][:1800]
     assert "r.ok" in body and "report_save_failed" in body
 
 

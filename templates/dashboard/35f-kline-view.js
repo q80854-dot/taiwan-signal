@@ -1,3 +1,4 @@
+/*lazy:start stk*/
 /* 2026-12-27 K 線第 4 階段：圖形種類、價格軸與時間軸、成交量分布、K 線型態、跳空缺口、回放、窗格高度。
    只改顯示：全部用同一份還原日 K 在瀏覽器計算，不影響訊號與評分。 */
 const KL_TYPES=[['k','K 棒'],['hk','空心 K'],['ha','平均 K'],['bar','美國線'],['line','收盤線'],['area','面積'],['base','基準線']];
@@ -153,3 +154,4 @@ function klLgMenu(b){const id=b.dataset.l,ma=+(/^ma(\d+)$/.exec(id)||[])[1]||0,k
     ['移除',null,()=>{if(ma&&cur.length>1)v5KliMa(cur.filter(n=>n!==ma));else v5OvToggle(k);v5KlSave();}]],`#v5-ovl [data-l="${id}"]`);}
 function klSubMenu(g,j){const s=_v5.subs||[],now=klB(s[j]||'');
   klMenu(g,'換成別的副圖',KL_SUBS.filter(([k])=>k===now||!s.some(x=>klB(x)===k)).map(([k,n])=>[n,k===now,()=>{if(k===now)return;const a=(_v5.subs||[]).slice();a[j]=k;_v5.subs=a;v5KlSave();v5Chart();}]),`#v5-hds .kl-pt[data-j="${j}"]`);}
+/*lazy:end*/

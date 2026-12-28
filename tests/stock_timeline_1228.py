@@ -98,7 +98,7 @@ const { chromium } = require('playwright'), fs = require('fs');
       if (u.startsWith('/api/instruments/')) return J(F.inst);
       if (u.startsWith('/api/finmind/stock/')) return J({ public_only: true, failed: [] });
       return J({ ok: false, error: 'test' }, 503); });
-    await p.goto(base + '/', { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => typeof stMount === 'function'); await p.evaluate(() => goToInstrument('9001'));
+    await p.goto(base + '/', { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => typeof goToInstrument === 'function' && typeof lzStub === 'function'); await p.evaluate(() => goToInstrument('9001'));
     await p.waitForFunction(() => _v5.tl && (_v5.tl.st !== 'load'), null, { timeout: 15000 }); await p.waitForTimeout(350); return p; };
   /* 文字框兩兩不重疊、不出界；霧面底下與讀取線的黑底標籤除外（它們本來就蓋在上面，被蓋的刻度由程式收掉） */
   const scan = () => {

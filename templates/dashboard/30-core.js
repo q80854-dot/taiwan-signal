@@ -28,6 +28,26 @@
     }catch(e){return _f(input,init);}
   };
 })();
+/* 12/28 載入速度：個股、市場、日曆的程式到第一次用到時才載入（assets.py 依 lazy 標記拆成獨立檔）。
+   entry 列的是會從別頁直接呼叫的函式：還沒載入時先由同名的接頭等檔案到齊再執行。沒有拆檔時 LZ_SRC 是空的，照原本直接執行。 */
+/*lazy:entry stk fetchInstrument stkList cpLoadPage*/
+/*lazy:entry mkt r7Load k6Load m6Load e6Load f7Load b7Load etfLoad moSec moGo e6Tab m6Nav*/
+/*lazy:entry cal c7Load cxOv*/
+const LZ_SRC={};
+const _lz={};
+function lzLoad(k){const u=LZ_SRC[k],o=_lz[k]||(_lz[k]={});if(!u||o.ok)return null;
+  return o.p||(o.p=new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=()=>{o.ok=1;res();};
+    s.onerror=()=>{s.remove();if(o.n){o.p=null;o.n=0;rej(new Error('lazy '+k));}else{o.n=1;setTimeout(()=>{o.p=null;lzLoad(k).then(res,rej);},1200);}};   /* 斷線先自動再試一次 */
+    document.head.appendChild(s);}));}
+function lzDo(k,fn){const p=lzLoad(k);if(!p)return fn();const pg=window._curPage;
+  return p.then(fn,()=>{lzFail(pg);});}
+function lzStub(k,n,a){if(n==='fetchInstrument')setHtml('inst-result','<div class="empty ld" role="status"><i class="spin"></i>查詢中…</div>');return lzDo(k,()=>{const f=window[n];if(/lzStub\(/.test(f)){lzFail(window._curPage);return;}return f.apply(window,a);});}
+/* 載入失敗：在那一頁最上面說明，給重新載入的按鈕，不讓畫面一直停在讀取中 */
+function lzFail(id){const g=document.getElementById('page-'+(id||'overview'));if(!g||g.querySelector('.lz-fail'))return;if(id==='instrument')setHtml('inst-result','');
+  g.insertAdjacentHTML('afterbegin','<div class="x6-fail lz-fail" role="alert"><b>這一頁沒有載入完成</b><span>請確認網路連線後再試一次。</span><button type="button" class="btn" onclick="location.reload()">重新載入</button></div>');}
+/* 登入後閒下來時先把檔案抓進瀏覽器快取（不執行），之後點個股就不用等。省流量模式不抓 */
+function lzWarm(){const c=navigator.connection||{},m=typeof _me!=='undefined'&&_me;if(!m||m.login_enabled&&!m.user||c.saveData||/2g/.test(c.effectiveType||''))return;
+  const L=['stk','mkt','cal'].map(k=>_lz[k]&&_lz[k].ok?'':LZ_SRC[k]).filter(Boolean),nx=()=>{const u=L.shift();if(u&&!document.hidden)fetch(u,{priority:'low'}).then(r=>r.blob()).then(nx).catch(()=>{});};nx();}
 /* 2026-12-03 資安稽核：行內 onclick 只放代號字元（防字串跳脫）；外部連結只接受 http/https */
 const jsA=v=>String(v==null?'':v).replace(/[^0-9A-Za-z._\-]/g,'');
 const safeU=u=>/^https?:\/\//i.test(String(u||'').trim())?String(u).trim():'#';
@@ -199,25 +219,11 @@ async function rpRebuild0(kind){
   if(_x7.rk===kind){   /* 等待期間已切到另一場次就不覆蓋 */
     if(ok)_x7.rd=null;try{r7Load();}catch(e){}}   /* 重建產生的是今天的報告：回到最新一份 */
 }
-async function addInstEvents(code){
-  try{
-    const c=String(code||'').split('.')[0];if(!c)return;
-    const d=await (await fetch('/api/calendar')).json(),ev=[];
-    (d.ex&&d.ex.items||[]).filter(x=>x.code===c).forEach(x=>ev.push(`除${esc2(x.type)||'權息'}日 ${x.date}${x.cash&&x.cash!=='0'?'（現金股利 '+esc2(x.cash)+'）':''}`));
-    ['disposal','attention'].forEach(k=>(d.watch&&d.watch[k]||[]).filter(x=>x.code===c).forEach(x=>ev.push((k==='disposal'?'處置股：':'注意股：')+esc2(x.period)+' '+esc2(x.reason)+(x.stale_as_of?'（沿用 '+esc2(String(x.stale_as_of).slice(5).replace('-','/'))+' 名單）':''))));
-    if(!ev.length)return;
-    const el=document.getElementById('inst-result');if(!el)return;
-    const b=document.createElement('div');b.className='note-box';b.style.cssText='margin-bottom:12px;border-left-color:var(--warn)';
-    b.innerHTML='<b>近期事件</b>　'+ev.join('；');el.insertBefore(b,el.firstChild);
-  }catch(e){}
-}
 function esc2(x){return escH(x==null?'':x);}
 /* 12/27 名稱最多兩行（完整名稱在 title 與個股頁）；代號另放一行、不截斷 */
 const nm2=n=>`<b class="nm2" title="${escH(n==null?'':n)}">${escH(n==null||n===''?'—':n)}</b>`;
 /* 12/27 位置圓點：0% 貼左緣、100% 貼右緣，不凸出軌道（位移量＝自己寬度的同一個百分比） */
 const oDot=p=>{const x=Math.max(0,Math.min(100,+p)).toFixed(0);return `left:${x}%;margin-left:0;transform:translateX(-${x}%)`;};
-/* 2026-12-04 審查：會員頁的載入錯誤只顯示中文訊息；瀏覽器自己丟的英文錯誤（Failed to fetch、Unexpected token…）改固定中文 */
-function _uMsg(e){const m=String((e&&e.message)||'');return /[\u4e00-\u9fff]/.test(m)?m:'連線不穩，稍後會自動重試';}  /* 2026-11-28 資安稽核：由剝除 <>& 改為完整 HTML 實體轉義（含引號），文字情境視覺不變、屬性情境防引號跳脫 */
 var _gsT=null,_gsSel=-1,_gsItems=[],_gsState='';   /* _gsState：''查詢中／ok／none 找不到／emerging 興櫃／err 搜尋失敗 */
 /* 2026-12-06 版面檢查：.x-sc 表格容器依實際剩餘捲動距離加 xl／xr，CSS 在還能捲的那一側淡出內容。
    捲動、視窗大小、內容重繪、頁面切換、展開收合都會重算；同一畫格只算一次。 */

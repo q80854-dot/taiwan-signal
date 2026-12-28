@@ -65,7 +65,7 @@ function mfBy(v){_mf.by=v;mfDraw();}
 function mfMore(){_mf.more=true;mfDraw();}
 function mfLines(id){_mf.open[id]=!_mf.open[id];mfDraw();}
 function mfOpen(id){const x=mfFind(id);if(!x)return;if(x.unread)mfRead([id]);mfGo(x);}
-function mfGo(x){if(!x.code)return;goToInstrument(x.code);if(/^(ov|tech|chip|fin|co)$/.test(x.tab||''))try{v5Set('tab',x.tab);}catch(e){}}
+function mfGo(x){if(!x.code)return;goToInstrument(x.code);if(/^(ov|tech|chip|fin|co)$/.test(x.tab||''))lzDo('stk',()=>{try{v5Set('tab',x.tab);}catch(e){}});}
 function mfPage(tab){nvMenusOff();if(tab)_mf.tab=tab;go('events');}
 function mfToSet(){nvMenusOff();go('settings');const e=document.getElementById('mf-set');if(e)e.scrollIntoView({block:'start'});}
 function mfWhen(x,today){

@@ -1,3 +1,4 @@
+/*lazy:start stk*/
 /* 2026-12-27 個股研究：重做的卡片（法人堆疊、營收、獲利拆解、估值位置、重點整理、事件與公告、期間報酬、同業比較）。只改呈現，評分與檢查規則仍在 35b。 */
 const RS_IN=[['foreign','外資','var(--acc)'],['trust','投信','var(--amber)'],['dealer','自營','var(--kl-c5)']];
 /* 法人買賣超：最近 n 個交易日。交易日曆上有、卻沒有資料的日子留空，不補 0 */
@@ -194,3 +195,4 @@ function rsPeerC(){const pz=(_v5.d||{}).peers||{},hasF=(pz.rows||[]).some(p=>v5N
   const row=p=>{const c=jsA(v5E(p.code)),nt=[p.other_time?'行情時間不同':'',p.backup?v5E(p.backup_src||'Yahoo')+' 備援價':''].filter(Boolean).join(' · '),inn=_cp.codes.includes(String(p.code));
     return `<tr${p.self?' class="me"':''}><td class="n"><button type="button" onclick="goToInstrument('${jsA(v5E(p.code))}')">${v5E(p.name)}<small>${v5E(p.code)}${p.self?' · 本檔':''}${nt?' · '+nt:''}</small></button></td>${PC.map(([k,,f])=>`<td class="${k}" data-l="${nm(k)}">${k==='change_pct'||k==='rev_yoy'?`<span class="${v5C(p[k])}">${f(p)}</span>`:f(p)}</td>`).join('')}<td class="a"><button type="button" class="btn sm" aria-label="${inn?'已在比較清單':'加入比較'}：${v5E(p.name)}" onclick="rsCmp('${c}')">${inn?'已加入':'＋比較'}</button></td></tr>`;};
   return v5Card('o-c12','同業比較',sub,`<div class="rs-col">${hasF?`<div class="r-tl rs-pv" role="group" aria-label="欄位">${[['v','行情與估值'],['f','營收與獲利']].map(([k,n])=>`<button type="button" class="${(fv?'f':'v')===k?'on':''}" aria-pressed="${(fv?'f':'v')===k}" onclick="rsSet('pv','${k}')">${n}</button>`).join('')}</div>`:''}${say?`<p class="rs-say">${say}</p>`:''}<table class="r-t rs-pe${fv?' f':''}"><thead><tr><th scope="col">股票</th>${PC.map(([k])=>`<th scope="col" aria-sort="${o.k===k?(o.d>0?'ascending':'descending'):'none'}"><button type="button" onclick="rsPs('${k}')">${nm(k)}<i aria-hidden="true">${o.k===k?(o.d>0?'↑':'↓'):''}</i></button></th>`).join('')}<th scope="col"><span class="rs-vis">比較</span></th></tr></thead><tbody>${pr.map(row).join('')}</tbody></table></div>`,`<span class="o-lk" onclick="go('compare')">看比較 →</span>`);}
+/*lazy:end*/

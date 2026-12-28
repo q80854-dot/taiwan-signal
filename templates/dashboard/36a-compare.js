@@ -1,12 +1,17 @@
+/*lazy:start stk*/
 /* 2026-12-27 個股比較：2～4 檔並排看走勢與數字。資料來自個股研究同一支 API，只在瀏覽器換算，不補值。 */
+/*lazy:end*/
 const CP_MAX=4,CP_CODE=/^[0-9][0-9A-Z]{3,6}$/,CP_COL=['var(--ink)','var(--kl-c1)','var(--amber)','var(--kl-c3)'],CP_DASH=['','7 4','2 4','10 3 2 3'];
+/*lazy:start stk*/
 const CP_RNG=[[1,'1 個月'],[3,'3 個月'],[6,'半年'],[12,'1 年'],[36,'3 年']];
+/*lazy:end*/
 var _cp={codes:null,rng:6,s:{},ix:null,hit:[],q:''};
 function cpRead(){if(_cp.codes)return;let a=[];try{a=JSON.parse(localStorage.getItem('tsCompare')||'[]');}catch(e){}_cp.codes=cpClean(a);}
 const cpClean=a=>[...new Set((Array.isArray(a)?a:[]).map(x=>String(x).toUpperCase()).filter(x=>CP_CODE.test(x)))].slice(0,CP_MAX);
 const cpHash=()=>{cpRead();return '#compare'+(_cp.codes.length?'/'+_cp.codes.join(','):'');};
 function cpSet(a){_cp.codes=cpClean(a);_cp.ix=null;try{localStorage.setItem('tsCompare',JSON.stringify(_cp.codes));}catch(e){}
-  if(window._curPage==='compare'){try{history.replaceState({p:'compare'},'',cpHash());}catch(e){}cpDraw();}}
+  if(window._curPage==='compare'){try{history.replaceState({p:'compare'},'',cpHash());}catch(e){}if(typeof cpDraw==='function')cpDraw();}}
+/*lazy:start stk*/
 function cpAdd(c){cpRead();if(_cp.codes.includes(c)){toast('已經在比較清單裡');return;}if(_cp.codes.length>=CP_MAX){toast(`最多比較 ${CP_MAX} 檔，請先移除一檔`);return;}
   _cp.hit=[];_cp.q='';const i=document.getElementById('cp-in');if(i)i.value='';cpSet([..._cp.codes,c]);}
 function cpDel(c){cpSet(_cp.codes.filter(x=>x!==c));}
@@ -83,3 +88,4 @@ function cpTable(C,st){const q=cpNow(C,st),pos=i=>q&&q.r?q.ix.indexOf(i):-1,md=d
     ['基本資料',[['產業',d=>v5E((d.info||{}).sector||'—')],['列管狀態',d=>{const f=(d.info||{}).is_disposal_or_attention;return f==null?'—':f?'<span class="warn">處置或注意股</span>':'無';}]]]];
   return `<table class="cp-t"><thead><tr><th scope="col">項目</th>${C.map((c,i)=>`<th scope="col">${cpKey(i)}<b>${v5E(cpNm(c)||c)}</b><small>${c}</small></th>`).join('')}</tr></thead>${G.map(([g,R])=>`<tbody><tr class="cp-g"><th colspan="${C.length+1}" scope="colgroup"><span>${g}</span></th></tr>${R.map(([n,f])=>`<tr><th scope="row">${n}</th>${C.map((c,i)=>`<td>${st[i].st==='ok'?f(st[i].d,i):st[i].st==='load'?'…':'—'}</td>`).join('')}</tr>`).join('')}</tbody>`).join('')}</table>`;}
 window.addEventListener('resize',()=>{clearTimeout(_cp.rt);_cp.rt=setTimeout(()=>{if(window._curPage==='compare'&&_cp.codes&&_cp.codes.length>1)cpChart(_cp.codes,_cp.codes.map(c=>_cp.s[c]||{st:'load'}));},200);});
+/*lazy:end*/

@@ -56,6 +56,13 @@ def _mocks():
         "/api/market/rankings": {"date": day, "dates": {"TSE": day, "OTC": day}, "dates_mismatch": False, "phase": "close", "phases": {"TSE": "close", "OTC": "close"}, "markets": {"TSE": mk, "OTC": mk}, "sectors": sec, "heat": heat, "sectors_by_market": {"TSE": st, "OTC": st}},
         "/api/market/inst-flow": {"days": [{"date": d, "foreign": 101200, "trust": -19960, "dealer": 8280, "total": 89520} for d in reversed(days[-20:])], "headline": {"foreign": {"sum5": 365040}, "trust": {"sum5": -53840}, "total": {"sum5": 342280}},
                                   "foreign_amount": {"date": day, "amounts": {"foreign": 25.3e9}}, "latest_date": day},
+        "/api/market/breadth-trend": {"market": "TSE", "date": day, "run": 121, "series": [
+            {"d": d, "above20": None, "n20": None, "above60": None, "n60": None, "high60": None, "low60": None, "nhl": None} if i == 20 else
+            {"d": d, "above20": 500 + 9 * (i % 17), "n20": 1003, "above60": 460 + 7 * (i % 13), "n60": 961, "high60": 11 + i % 9, "low60": 7 + i % 5, "nhl": 955} for i, d in enumerate(D60)]},
+        "/api/market/price-ranks": {"kind": "r20_up", "days": 20, "min_lots": 500, "adjusted": 31, "total": 640, "date": day, "dates_mismatch": False, "source": "official",
+                                    "markets": {"TSE": {"date": day, "have": 21, "need": 21}, "OTC": {"date": day, "have": 3, "need": 21}},
+                                    "items": [{**stk[i], "market": "TSE", "close": 100 + 7.5 * i, "change_pct": 1.2, "volume_lots": 9000, "v": round(48.31 - 2 * i, 2), "over": round(6.13 - i * .2, 2),
+                                               "prev": 94.2 + i, "prev_date": days[-9]} for i in range(20)]},
         "/api/taifex": {"date": day, "foreign_equiv_net_oi": -99484, "items": who, "large": {"date": day, "top10_net": -12480, "market_oi": 128640}, "options": {}, "options_date": day, "pcr": {"date": day, "oi_ratio": 118.4}, "stale": []},
         "/api/market/turnover": {"ok": True, "days": [{"d": d, "value": 5.8e11 + i * 1e9, "shares": 9.4e9, "trades": 2.2e6} for i, d in enumerate(days[-40:])]},
         "/api/market/breadth": {**br, "date": day, "dates_mismatch": False, "tse": br, "otc": br},
@@ -82,7 +89,7 @@ const { chromium } = require('playwright');
     await p.clock.setFixedTime(new Date(now)); await p.addInitScript(t => { try { localStorage.setItem('dashTheme', t); localStorage.setItem('dashThemeV3', '1'); } catch (e) {} }, theme);
     await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
     await p.route('**/api/**', r => { const u = new URL(r.request().url()); p.calls.push(u.pathname + u.search); const x = M[u.pathname]; return r.fulfill({ status: x ? 200 : 503, contentType: 'application/json', body: JSON.stringify(x || { ok: false, error: 'test' }) }); });
-    await p.goto(base + '/', { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => typeof mpSecs === 'function' && typeof mwDraw === 'function'); await p.waitForTimeout(500); return p; };
+    await p.goto(base + '/', { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => typeof mwDraw === 'function'); await p.evaluate(() => lzLoad('mkt')); await p.waitForTimeout(500); return p; };
   for (const [w, h] of JSON.parse(sizes)) { const p = await open(w, h, w === 390 || w === 1440 ? 'dark' : 'light');
     for (const id of P) { await p.evaluate(id => go(id), id); await p.waitForTimeout(650); const k = w + ' ' + id; out.scan[k] = await p.evaluate(scan);
       if (w === 820) out.say[id] = await p.evaluate(() => document.getElementById('phd-d').innerText);
@@ -91,6 +98,12 @@ const { chromium } = require('playwright');
       (out.rad = out.rad || {})[w] = await p.evaluate(() => { const T = document.querySelector('.rd-t'), H = () => [...document.querySelectorAll('.rd-t thead button')].map(e => e.dataset.k), a = H(), tr = [...T.querySelectorAll('tbody tr')], s = T.querySelector('tr.sel');
         const r = { cols: a, h: Math.max(...tr.map(e => e.offsetHeight)), foot: document.getElementById('f7-foot').innerText, cells: s ? [...new Set([...s.children].map(e => getComputedStyle(e).backgroundColor))] : [], frame: s ? getComputedStyle(s).backgroundColor : '' };
         r.when = [f7When('2026-12-24T10:40:00Z'), f7When('2026-12-24 18:40'), f7When('2026-12-24')]; return r; }); }
+    if (w === 390 || w === 820) { const q = (out.pr = out.pr || {})[w] = {}; await p.evaluate(() => { go('rank'); k6Set('k', 'gain'); }); await p.waitForTimeout(300);
+      for (const [k, t] of [['g20', '20 日'], ['hi', '新高新低'], ['vr', '量比']]) { await p.locator('#page-rank :is(.k6-rt,.mp-who) button', { hasText: new RegExp('^' + t + '$') }).click(); await p.waitForTimeout(350);
+        q[k] = { scan: await p.evaluate(scan), ...await p.evaluate(() => ({ on: [...document.querySelectorAll('#page-rank :is(.k6-rt,.mp-who) button.on')].map(e => e.innerText.trim()), say: document.getElementById('phd-d').innerText, src: document.getElementById('k6-src').innerText,
+          th: [...document.querySelectorAll('.k6-t thead th')].map(e => e.innerText.trim()).filter(Boolean), r1: document.querySelector('.k6-t tbody tr').innerText.replace(/\s+/g, ' ') })) }; }
+      q.wait = await p.evaluate(() => { _x6.k6.pr = { kind: 'vr', days: 20, items: [], markets: { TSE: { date: '2026-12-28', have: 9, need: 21 } } }; k6Draw(); return document.getElementById('k6-body').innerText; });
+      await p.evaluate(() => go('marketoverview')); await p.waitForTimeout(500); q.brd = await p.evaluate(() => document.getElementById('m6-brd').innerText); }
     out.calls.push(...p.calls); if (w === 820) {
       await p.evaluate(() => go('watchlist')); await p.waitForTimeout(300);
       out.wl = await p.evaluate(() => { const t = document.querySelector('.wt-t'), W = innerWidth, q = s => [...t.querySelectorAll(s)].map(e => e.getBoundingClientRect()), tg = [...t.querySelectorAll('.tg')].find(e => e.children.length > 2), R = [...tg.children].map(e => e.getBoundingClientRect());
@@ -129,6 +142,18 @@ def test_market_pages_text_never_overlaps_or_leaves_the_screen(mp):
 def test_market_pages_start_with_one_dated_sentence_and_at_most_two_tab_rows(mp):
     assert {k for k, v in mp["say"].items() if not re.search(r"\d+/\d+|\d{4} 年 \d+ 月", v)} == set(), mp["say"]
     assert {k: v for k, v in mp["rows"].items() if v > 2} == {}
+
+
+def test_multi_day_rankings_and_breadth(mp):
+    """12/28：漲跌幅可看 5／20／60 日，另有創 60 日新高新低、量比；天數不夠要寫出來，不給較短期間的數字。"""
+    for w, q in mp["pr"].items():
+        for k in ("g20", "hi", "vr"):
+            assert not q[k]["scan"]["bad"] and q[k]["scan"]["sw"] <= 0 and q[k]["scan"]["dw"] <= 0, (w, k, q[k]["scan"])
+            assert re.search(r"\d+/\d+.*收盤", q[k]["say"]) and "上櫃連續的官方收盤只有 3 天" in q[k]["src"] and "31 檔" in q[k]["src"]
+        assert q["g20"]["on"] == ["漲幅", "20 日"] and "20 日漲跌幅" in " ".join(q["g20"]["th"]) and "48.31" in q["g20"]["r1"]
+        assert q["hi"]["on"] == ["新高新低", "創 60 日新高"] and "6.13" in q["hi"]["r1"] and (w == "390" or "94.2" in q["hi"]["r1"])
+        assert "量比" in " ".join(q["vr"]["th"]) and "目前上市有 9 天" in q["wait"] and "21 個交易日" in q["wait"]
+        assert "市場廣度" in q["brd"] and "1 個交易日沒有官方收盤存檔" in q["brd"] and "分母不同" in q["brd"]
 
 
 def test_member_pages_never_ask_for_world_or_intraday_data(mp):

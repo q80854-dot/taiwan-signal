@@ -1,3 +1,4 @@
+/*lazy:start stk*/
 /* 2026-12-27 同畫面多圖（比較頁）：每檔一張小 K 線，共用週期與十字線日期；只選一檔時，同一檔的日、週、月一起看。
    資料就是比較頁已經讀到的那一份，不另外發請求；沒有的期間留空，不補值。 */
 const MC_PER={d:['日 K',80],w:['週 K',60],m:['月 K',48]};
@@ -36,3 +37,4 @@ function mcDraw(C){const L=mcCells(C).map((x,i)=>({x,i,el:document.getElementByI
     o.sv.onkeydown=e=>{const k={ArrowLeft:-1,ArrowRight:1}[e.key];if(!k){if(e.key==='Escape'&&_mc.d!=null){_mc.d=null;show();}return;}e.preventDefault();const j=_mc.d==null?o.n-1:mcAt(o.b,_mc.d,o.x.p);_mc.d=o.b[Math.max(0,Math.min(o.n-1,(j<0?o.n-1:j)+k))].d;show();};
     o.sv.onblur=()=>{if(_mc.d!=null){_mc.d=null;show();}};});
   show();}
+/*lazy:end*/

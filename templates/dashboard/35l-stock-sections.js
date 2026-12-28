@@ -1,5 +1,8 @@
+/*lazy:start stk*/
 /* 2026-12-28 個股頁走勢圖下面的各段：只放圖上看不到的。桌機兩兩配對；手機每段先給一行重點，點開才看內容（<details>，開合狀態由 rsUiKeep 保留）。 */
+/*lazy:end*/
 const stM=()=>{const h=document.documentElement;return !!window.matchMedia&&!(h.classList&&h.classList.contains('force-desktop'))&&window.matchMedia('(max-width:640px)').matches;};
+/*lazy:start stk*/
 function stFold(card,line,k){_v5.stm=stM();if(!card||!_v5.stm)return card;const m=/<h2>([\s\S]*?)<\/h2>/.exec(card);
   return `<details class="o-card o-c12 st-fold" data-k="st-${k}"><summary><h2>${m?m[1]:''}</h2><span>${line||''}</span></summary>${card.replace(/<h2>[\s\S]*?<\/h2>/,'').replace('class="o-card','class="o-card st-fi')}</details>`;}
 /* 沒有內容的段落只留一行 */
@@ -21,3 +24,4 @@ function stFallL(){const i=((_v5.fm||{}).income)||{},Y=i.fallback==='official'&&
   return !_v5.fm?'載入中…':r>0&&n!=null?`每 100 元${v5E(i.revenue_label||'營收')}${n<0?'虧損':'留下'} <b>${v5F(Math.abs(n/r*100),1)} 元</b>`:'沒有可拆解的數字';}
 function stValL(){const p=(_v5.d||{}).peers||{},r=p.rank_by_pe,v=rsVal();return Array.isArray(r)&&v5Num(r[0])!=null?`本益比由低到高第 <b>${r[0]}</b>／${r[1]}`:v.pe!=null&&rsPmed()!=null?`本益比 <b>${v5F(v.pe,1)}</b>，同業中位 ${v5F(rsPmed(),1)}`:'沒有可比較的同業';}
 function stEvtC(){const n=(((_v5.d||{}).announcements||{}).items||[])[0];return stFold(rsEventC(),n?`${v5Md(String(n.date||'').replace(/\//g,'-'))} ${v5E(n.subject)}`:'近期沒有查到重大訊息','evt');}
+/*lazy:end*/
