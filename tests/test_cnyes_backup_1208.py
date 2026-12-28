@@ -419,7 +419,8 @@ def test_backup_labels_present_in_frontend_and_api():
     src = app_source()
     assert '"cnyes": "鉅亨網"' in src and '"src": _BK_SRC.get(lead.get("live_source"))' in src
     js34 = open("templates/dashboard/34-radar-market.js", encoding="utf-8").read()
-    assert "${L.src?`（${v5E(L.src)} 備援價）`:''}" in js34
+    # 12/28：市場環境的類股排行（領漲／領跌）移除，與市場總覽重複；排行頁每列照樣標出備援來源
+    assert "r.backup?'，'+v5E(r.backup_src||'Yahoo')+' 備援價':''" in js34
     js31 = open("templates/dashboard/31-search.js", encoding="utf-8").read()
     assert "cnyes:'鉅亨網'" in js31 and "備援價" in js31
     # 12/27：看不到的舊篩選結果移除；新的「條件篩選」逐檔標出價格來自哪個備援來源

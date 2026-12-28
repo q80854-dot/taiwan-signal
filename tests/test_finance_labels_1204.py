@@ -74,7 +74,9 @@ def test_overview_index_tiles_label_close_after_hours_and_prefer_newer_official(
 
 def test_sector_average_and_inst_scope_labelled():
     """財經 #19 類股漲跌為等權平均；#7 法人張數為全部上市證券加總（含 ETF）。"""
-    assert "成分股等權平均漲跌幅" in HTML and "nm,`成分股等權平均漲跌幅 · ${" in HTML      # 12/27：強勢／弱勢類股卡
+    # 12/28：類股只在市場總覽顯示，漲跌的算法依當次來源照實寫
+    for w in ("official_index:'漲跌是證交所類股指數'", "cap_weighted:'漲跌以官方收盤、市值加權估算'", "avg:'漲跌是成分股平均'"):
+        assert w in HTML, w
     assert "上市 · 近 ${dd.length||0} 個交易日 · 張（全部證券加總，含 ETF）" in HTML
     # 個股研究的法人卡是本檔 T86 逐檔資料（不是全市場加總），2026-12-06 改正標示
     assert "單位：張 · 資料到 ${v5Md(IV.latest)}" in HTML
@@ -120,8 +122,9 @@ def test_report_live_sections_carry_their_own_dates():
 
 
 def test_margin_change_shows_its_date():
-    """財經 #17：上市融資金額日增減標出資料日期（兩處）。"""
-    assert HTML.count("上市融資金額日增減${(mo.margin||{}).date?'（'+v5E(x6Md(mo.margin.date))+'）':''}") == 2
+    """財經 #17：上市融資金額日增減標出資料日期；證交所連不上、改用轉載時照實寫（12/28 起只在情緒指標顯示一處）。"""
+    assert HTML.count("上市融資金額日增減") == 1
+    assert "上市融資金額日增減${(mo.margin||{}).date?'（'+v5E(x6Md(mo.margin.date))+((mo.margin||{}).source==='finmind'?'，證交所數字經 FinMind 轉載':'')+'）':''}" in HTML
 
 
 def test_tablet_overview_no_orphan_cards_and_logout_label_not_cut():
@@ -139,7 +142,7 @@ def test_source_notes_truthful_about_finmind_and_yahoo():
     assert "三大法人這次經 FinMind 轉載官方數字" in HTML[i:i + 900] and "/finmind/i.test(" in HTML[i:i + 900]
     ov = dashboard_part("41b-overview-daily.js")
     assert "sentiment" not in ov and "}上市成交 <b>" in ov          # 成交金額寫明只含上市
-    assert "經 FinMind 轉載）':''}`" in HTML
+    assert "source==='finmind'?'，證交所數字經 FinMind 轉載':''" in HTML          # 市場環境的融資一格
 
 
 def test_breadcrumbs_match_sidebar_groups_and_rail_fade():

@@ -619,9 +619,6 @@ function e6Factors(){
   return out;
 }
 const E6_SRC=[['市場資料','/api/state'],['加權指數日線','/api/index/history?months=14'],['漲跌家數','/api/market/breadth'],['三大法人','/api/market/inst-flow'],['期貨籌碼','/api/taifex'],['國際行情','/api/world'],['法人板塊','/api/market/inst-flow-sectors?days=5']];
-/* 上市融資餘額（證交所 MI_MARGN 信用交易統計「融資金額」，單位仟元 → 億元）；沒有資料就不顯示這列 */
-function x6MarginRow(m){m=m||{};const b=Number(m.balance);if(m.balance==null||!isFinite(b)||b<=0)return '';
-  return `<div class="o-row2" style="padding:9px 0;align-items:center"><span style="flex:1;color:var(--t2);font-size:13px">上市融資餘額${m.date?'（'+v5E(x6Md(m.date))+'）':''}</span><b style="font-weight:500;font-variant-numeric:tabular-nums">${v5F(b/1e5,1)} 億</b></div>`;}
 /* 均線：近 k 個交易日收盤平均；序列不足或區間內有官方查不到的月份 → 「—」 */
 function e6Ma(hist,k){const H=((hist||{}).series||[]).slice().sort((a,b)=>a.d<b.d?-1:1),n=H.length;if(n<k)return null;
   const st=H[n-k].d.slice(0,7),en=H[n-1].d.slice(0,7);if(((hist||{}).missing_months||[]).some(m=>m>=st&&m<=en))return null;
@@ -678,7 +675,7 @@ function e6Draw(){
   const pos=(v,a,z)=>v==null?null:Math.max(0,Math.min(100,(v-a)/(z-a)*100));
   const sent=[...(roHas(mo,'vix')?[]:[[((mo.index||{}).vix||{}).asof?`VIX 波動率（美股 ${v5E(String(mo.index.vix.asof).slice(5).replace('-','/'))} 收盤）`:'美國 VIX 波動率',vix!=null?v5F(vix,1):'—',vix==null?['—','']:vix<20?['平穩','']:vix<30?['偏高','warn']:['恐慌','alert'],pos(vix,10,40),'10–40']]),
     ['P/C 未平倉比',pcr!=null?v5FP(pcr,1):'—',pcr==null?['—','']:pcr>=120?['賣權較多','']:pcr<=70?['買權較多','']:['相近',''],pos(pcr,40,160),'40–160%'],
-    [`上市融資金額日增減${(mo.margin||{}).date?'（'+v5E(x6Md(mo.margin.date))+'）':''}`,mg!=null?v5SP(mg,2):'—',mg==null?['—','']:mg>1?['擴張','warn']:mg<-1?['去槓桿','']:['持平',''],pos(mg,-3,3),'−3%–+3%'],
+    [`上市融資金額日增減${(mo.margin||{}).date?'（'+v5E(x6Md(mo.margin.date))+((mo.margin||{}).source==='finmind'?'，證交所數字經 FinMind 轉載':'')+'）':''}`,mg!=null?v5SP(mg,2):'—',mg==null?['—','']:mg>1?['擴張','warn']:mg<-1?['去槓桿','']:['持平',''],pos(mg,-3,3),'−3%–+3%'],
     ['外資期貨等效部位',fe!=null?v5S(fe):'—',fe==null?['—','']:fe<-30000?['淨空單較多','']:fe>30000?['淨多單較多','']:['接近平衡',''],pos(fe,-120000,120000),'±12 萬口'],
     ...(mo.sentiment_hidden?[]:[['單日情緒分數',ss!=null?String(ss):'—',[v5E(mo.sentiment_zh||'—'),''],pos(ss,0,100),'組成：加權漲跌・美國 VIX・外資金額・融資增減 · 0–100'+((mo.sentiment_missing||[]).length?' · 缺 '+v5E(mo.sentiment_missing.join('、'))+'，分數不計算（資料不全）':'')]])];
   const seC=v5Card('o-c12','情緒指標','標記位置為各指標常見區間；P/C 是賣權未平倉除以買權未平倉，≥120% 標賣權較多、≤70% 標買權較多；外資期貨 ±3 萬口內標接近平衡。外資期貨是等效大台：大台＋小台÷4＋微台÷20',sent.map(([n,v,[st2,tc],p,rng])=>`<div class="x6-sent"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span style="font:500 13px/18px var(--sans)">${n}</span><span><b style="font-weight:500;font-variant-numeric:tabular-nums">${v}</b> <span class="o-tag ${tc}" style="margin-left:6px">${st2}</span></span></div>${p!=null?`<div class="o-pos" style="height:4px"><i style="${oDot(p)};width:10px;height:10px;top:-3px"></i></div><div class="o-lbl" style="text-align:right">${p===0||p===100?'已到或超出這個範圍，畫在邊緣：':''}${rng}</div>`:''}</div>`).join(''));
