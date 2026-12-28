@@ -501,13 +501,13 @@ function v5TabFin(){
   // 由近到遠：依除息／除權日（沒有日期時依期別民國年）排序後取最近 8 次
   const dvK=r=>(r.ex_cash||r.ex_stock||'')||String((parseInt(r.period)||0)+1911);
   const dr=[...((fm.dividend||{}).records||[])].sort((a,b)=>dvK(b).localeCompare(dvK(a))||((parseInt(b.period)||0)-(parseInt(a.period)||0))).slice(0,8);
-  const divC=v5Card('o-c4','股利政策',`近 ${dr.length} 次 · 元${v5Stale(fm.dividend)}`,dr.length?`<table class="r-t"><thead><tr><th>期別</th><th>現金</th><th>股票</th><th>除權息日</th></tr></thead><tbody>${dr.map(r=>`<tr><td>${v5E(rocP(r.period))}</td><td>${v5F(r.cash,2)}</td><td>${v5F(r.stock,2)}</td><td class="o-mono">${v5E(((+r.cash>0?r.ex_cash:r.ex_stock)||r.ex_cash||r.ex_stock||'—').replace(/-/g,'/'))}</td></tr>`).join('')}</tbody></table>`:v5Empty('沒有股利紀錄',''));
+  const divC=dvCard(fm,dr);
   if(fm.public_only){const F=rsFallC(),Q=rsMarC();   /* 會員版：只列官方有的，沒有的整塊不放，不擺一排空卡 */
     const nf=rsFin(),wd=x=>x.replace('o-card o-c6','o-card o-c12');   /* 金融業：先看獲利與淨值，月營收收在最後 */
-    return ivFocusC()+(nf?(ivF()&&!ivFallRows(((fm.income||{}).ytd)||{})?'':wd(F).replace('o-card o-c12','o-card o-c12 sg iv-sg')):rvStage()||rsRevC())+rfQuarterC()+stEpsC()+(nf?Q&&wd(Q):Q?F+Q:wd(F))+(B.assets&&!nf?debtC.replace('o-card o-c6','o-card o-c12'):'')+(dr.length?divC.replace('o-card o-c4','o-card o-c12'):(fm.dividend||{}).none?`<div class="o-c12 o-lbl">股利：${v5E(fm.dividend.none)}，所以不顯示。</div>`:'')
+    return ivFocusC()+(nf?(ivF()&&!ivFallRows(((fm.income||{}).ytd)||{})?'':wd(F).replace('o-card o-c12','o-card o-c12 sg iv-sg')):rvStage()||rsRevC())+rfQuarterC()+stEpsC()+(nf?Q&&wd(Q):Q?F+Q:wd(F))+(B.assets&&!nf?debtC.replace('o-card o-c6','o-card o-c12'):'')+(dr.length?divC:(fm.dividend||{}).none?`<div class="o-c12 o-lbl">股利：${v5E(fm.dividend.none)}，所以不顯示。</div>`:'')
       +`<div class="o-c12 o-lbl">${V5_PUB}現金流量與財務體質分數需要的科目，官方開放資料沒有提供，所以不顯示。</div>${nf?ivRevFold():''}<div class="o-c12" id="v5-ai-host"></div>`;}
   /* 季報、資產負債、現金流量都沒有：收成一行，不排一整頁空白卡 */
-  if(!q.length&&!_OY&&v5Num(B.debt_ratio)==null&&v5Num(B.assets)==null)return ivFocusC()+(rsFin()?'':rvStage()||rsRevC())+rfQuarterC()+stEpsC()+stNil('季報、資產負債與現金流量','目前沒有取得這檔的資料，所以財務指標、獲利與評分先不列。')+(dr.length?divC.replace('o-card o-c4','o-card o-c12'):'')+(rsFin()?ivRevFold():'')+`<div class="o-c12" id="v5-ai-host"></div>`;
+  if(!q.length&&!_OY&&v5Num(B.debt_ratio)==null&&v5Num(B.assets)==null)return ivFocusC()+(rsFin()?'':rvStage()||rsRevC())+rfQuarterC()+stEpsC()+stNil('季報、資產負債與現金流量','目前沒有取得這檔的資料，所以財務指標、獲利與評分先不列。')+(dr.length?divC:'')+(rsFin()?ivRevFold():'')+`<div class="o-c12" id="v5-ai-host"></div>`;
   const fc=rsFallC(),mg2=_off?rsMarC():profC,pr2=mg2?fc+mg2:fc.replace('o-card o-c6','o-card o-c12');
   return ivFocusC()+(_off?'':kpiC)+(rvStage()||(ms.length>1?revC2.replace('o-card o-c6','o-card o-c12'):revC2))+(_off?rfQuarterC():'')+stEpsC()+pr2+tblC2+radC+cfC+dupC+(effC?debtC:debtC.replace('o-card o-c6','o-card o-c12'))+effC+ckC+rivC+divC+`<div class="o-c12" id="v5-ai-host"></div>`;
 }
@@ -623,7 +623,7 @@ const V4_TAB_RULES=[
   ['kl',/^K 線圖/],
   ['tech',/^(技術指標|區間績效)/],
   ['chip',/^(籌碼結構|三大法人|融資融券|賣空數據)/],
-  ['fin',/^(基本面|財報體質|財務指標|估值位置|月營收|每季獲利|財務體質|股利政策|近期除權息|深度分析|AI 財報)/],
+  ['fin',/^(基本面|財報體質|財務指標|估值位置|月營收|每季獲利|財務體質|股利(?!公告)|近期除權息|深度分析|AI 財報)/],
   ['co',/^(公司概況|同產業比較|相關新聞|近期新聞|重大訊息公告|FinMind)/],
   ['ov',/^(目前有效訊號|近期歷史訊號)/]];
 function v4TabOf(t){t=(t||'').trim();for(const [k,re] of V4_TAB_RULES)if(re.test(t))return k;return 'ov';}

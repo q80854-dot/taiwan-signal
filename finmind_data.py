@@ -1142,6 +1142,25 @@ def _dividend_summary(rows: List[Dict]) -> Dict:
     }
 
 
+def _dividend_years(rows: List[Dict], today: Optional[str] = None) -> List[Dict]:
+    """依盈餘所屬年度加總（新到舊）：[{year, cash, stock, n, done}]。最舊那年可能只抓到一部分，不列；
+    done＝那一年應該已經配完（隔年 9 月起；季配、半年配的最後一次多在隔年 8 月前公告），沒配完的不能拿來算配發率。"""
+    from freshness import now_tpe
+    today = today or now_tpe().strftime("%Y-%m-%d")
+    by: Dict[int, Dict] = {}
+    for r in rows:
+        m = re.match(r"\s*(\d{3,4})", str(r.get("period", "")))
+        if not m:
+            continue
+        y = int(m.group(1))
+        g = by.setdefault(y + 1911 if y < 1000 else y, {"cash": None, "stock": None, "n": 0})
+        g["n"] += 1
+        for k in ("cash", "stock"):
+            if _f(r.get(k)) is not None:
+                g[k] = round((g[k] or 0.0) + _f(r[k]), 4)
+    return [{"year": y, **by[y], "done": today >= f"{y + 1}-09-01"} for y in sorted(by, reverse=True)][:-1]
+
+
 def sec_dividend(code: str) -> Dict:
     res = fm_get("TaiwanStockDividend", code, _day(-365 * 8))
     rows = []
@@ -1158,7 +1177,7 @@ def sec_dividend(code: str) -> Dict:
                      "pay": str(r.get("CashDividendPaymentDate") or "")[:10] or None})
     out = _sec(res, rows)
     if rows:
-        out.update({"records": rows[-8:], "summary": _dividend_summary(rows)})
+        out.update({"records": rows[-8:], "summary": _dividend_summary(rows), "years": _dividend_years(rows)})
     return out
 
 

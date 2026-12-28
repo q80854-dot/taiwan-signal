@@ -85,7 +85,7 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
     now = now or _now_tpe()
     today = now.strftime("%Y-%m-%d")
     now_s = now.strftime("%Y-%m-%d %H:%M:%S")
-    out = {"date": today, "at": time.time(), "halt": {}, "altered": [], "margin_stop": {},
+    out = {"date": today, "at": time.time(), "halt": {}, "altered": [], "margin_stop": {}, "margin_stop_next": {},
            "no_limit": [], "daytrade_ok": [], "daytrade_suspended": [], "sbl_avail": {},
            "otc_disposal": {}, "otc_attention": {}, "twse_disposal": {}, "twse_attention": {}, "errors": []}
 
@@ -117,8 +117,8 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
     def mstop():
         for r in _get(OPENAPI + "exchangeReport/BFI84U"):
             code, s, e = str(r.get("Code", "")).strip(), _roc(r.get("StartDate")), _roc(r.get("EndDate"))
-            if code and s and e and s <= today <= e:
-                out["margin_stop"][code] = {"from": s, "to": e, "reason": r.get("Reason", "")}
+            if code and s and e and today <= e:            # 官方是預告表：還沒開始的另外放，不算目前的限制
+                out["margin_stop" if s <= today else "margin_stop_next"].setdefault(code, {"from": s, "to": e, "reason": r.get("Reason", "")})
 
     def nolimit():
         out["no_limit"] = sorted({str(r.get("SecurCode", "")).strip() for r in _get(OPENAPI + "exchangeReport/TWT88U")
@@ -328,7 +328,7 @@ def _get_flags_build() -> Dict:
 
 _EXCLUDE_DICT_KEYS = ("halt", "otc_disposal", "otc_attention", "twse_disposal", "twse_attention")
 _EXCLUDE_LIST_KEYS = ("altered",)
-_INFO_KEYS = {"停資停券": ("margin_stop",), "首五日無漲跌幅": ("no_limit",), "當沖標的": ("daytrade_ok", "daytrade_suspended"),
+_INFO_KEYS = {"停資停券": ("margin_stop", "margin_stop_next"), "首五日無漲跌幅": ("no_limit",), "當沖標的": ("daytrade_ok", "daytrade_suspended"),
               "可借券": ("sbl_avail",)}
 
 
@@ -496,6 +496,7 @@ def stock_flags(code: str, volume_lots: Optional[float] = None, store=None) -> D
     if code in f.get("margin_stop", {}):
         m = f["margin_stop"][code]
         out["flags"].append({"key": "margin_stop", "level": "warn", "text": f"停資停券 {m['from']}～{m['to']}（{m['reason']}）"})
+    out["margin_stop_next"] = (f.get("margin_stop_next") or {}).get(code)      # 預告，還沒開始
     if code in f.get("no_limit", []):
         out["flags"].append({"key": "no_limit", "level": "warn", "text": "新上市首五日無漲跌幅限制"})
     if code in f.get("daytrade_suspended", []):

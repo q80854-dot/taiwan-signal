@@ -14,7 +14,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 logger = logging.getLogger(__name__)
 
 EX_DAYS, NEWS_DAYS, ATTENTION_DAYS = 60, 30, 5
-LABEL = {"disposal": "處置", "exdiv": "除權息", "attention": "注意股", "news": "重大訊息", "revenue_due": "月營收期限"}
+LABEL = {"disposal": "處置", "exdiv": "除權息", "attention": "注意股", "margin_stop": "停資停券", "news": "重大訊息", "revenue_due": "月營收期限"}
 _ORDER = {k: i for i, k in enumerate(LABEL)}      # 同樣近時的先後
 _DATE = re.compile(r"(\d{2,4})/(\d{1,2})/(\d{1,2})|(\d{4})-(\d{2})-(\d{2})|(?<!\d)(\d{3})(\d{2})(\d{2})(?!\d)")
 
@@ -90,6 +90,17 @@ def _watch(codes, today, m, miss):
                 _add(m, c, "attention", a, "列為注意股" + (f"：{d['reason'][:60]}" if d.get("reason") else ""))
 
 
+def _margin_stop(codes, today, m, miss):
+    """停資停券（證交所預告表，只有上市）：進行中或還沒開始的。名單讀不到由 _watch 標示。"""
+    import market_extras as mx
+    v = mx._cache.get("v") or mx._load_last_good() or {}
+    for key in ("margin_stop", "margin_stop_next"):
+        for c in codes & set(v.get(key) or {}):
+            d = v[key][c]
+            if d.get("to") and str(d["to"]) >= today:
+                _add(m, c, "margin_stop", d.get("from"), "停資停券" + (f"：{d['reason']}" if d.get("reason") else ""), end=d["to"])
+
+
 def _news(codes, today, m, miss):
     import material_news as mn
     from state_store import store
@@ -153,7 +164,7 @@ def nearest(codes: Iterable[str]) -> Dict[str, Dict]:
     today = _today()
     m: Dict[str, List[Dict]] = {}
     miss: List = []                               # 類別名稱，或（類別名稱, 市場）
-    for fn, nm in ((_watch, "處置／注意"), (_exdiv, "除權息"), (_news, "重大訊息"), (_revenue, "月營收期限")):
+    for fn, nm in ((_watch, "處置／注意"), (_margin_stop, "停資停券"), (_exdiv, "除權息"), (_news, "重大訊息"), (_revenue, "月營收期限")):
         try:
             fn(cs, today, m, miss)
         except Exception as e:

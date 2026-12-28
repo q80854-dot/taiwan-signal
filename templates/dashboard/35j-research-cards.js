@@ -147,6 +147,7 @@ function rsEventC(){const d=_v5.d||{},fm=_v5.fm,today=todayISO(),fut=[],seen=new
   const past=[],d30=new Date(Date.parse(today)-30*864e5).toISOString().slice(0,10);
   ((fm&&fm.dividend&&fm.dividend.records)||[]).forEach(r=>{[[r.ex_cash,'除息'],[r.pay,'股利發放']].forEach(([dt,n])=>{if(!dt||(n==='除息'&&seen.has(dt)))return;const e=[dt,n,`現金 ${v5U(r.cash,2,'元')}`];if(dt>=today)fut.push(e);else if(dt>=d30)past.push({t:`${n}，現金 ${v5U(r.cash,2,'元')}`,k:n,s:dt,at:dt});});});
   const nr=d.revenue_next;if(nr&&!_v5IsFund()&&nr.date>=today)fut.push([nr.date,`${+nr.period.slice(5)} 月營收法定期限`,'公司可能提早公布']);
+  const ms=(d.flags||{}).margin_stop_next;if(ms&&ms.from>=today)fut.push([ms.from,'停資停券',`到 ${v5Md(ms.to)}${ms.reason?`，${v5E(ms.reason)}`:''}`]);
   (d.conferences||[]).forEach(c=>{const x=[c.date,'法說會',`${c.time?c.time:'時間未載明'}${c.end?`，到 ${v5Md(c.end)}`:''}${c.changed?'；之後有更正公告，請看原文':''}`];if((c.end||c.date)>=today)fut.push(x);});
   fut.sort((a,b)=>a[0]<b[0]?-1:1);
   const an=d.announcements||null,nk=pub?'all':_v5.news||'all',kd=(n,sj)=>/法說會|法人說明會/.test(sj)?'法說會':/股東(常|臨時)?會/.test(sj)?'股東會':n.category||'公告';
