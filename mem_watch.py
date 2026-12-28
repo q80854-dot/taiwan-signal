@@ -9,6 +9,7 @@
 只讀 /proc 與 cgroup、只記日誌，不改任何資料與行為。本模組不可 import app。
 例外（2026-12-24 第一批）：首頁 6 支 API 的延遲分布每天一份寫進 meta（perf_day:日期:程序），只存 bucket 次數，
 不存路徑、查詢字串與使用者；給服務水準目標跨部署累計（原本重新部署就歸零）。
+2026-12-27：每個排程工作前後的記憶體另外存進 learn_job_run（crawler/jobmem.py），算 P95 並在開跑前記下預估；只記錄。
 """
 import logging
 import os
@@ -236,13 +237,27 @@ def _trim_then_check(name: str) -> None:
     relieve(name)
 
 
+_JOB_MISSED = 2 ** 14          # apscheduler.events.EVENT_JOB_MISSED
+
+
+def _learn_before(jid: str, rss: float, others: int):
+    try:
+        from crawler import jobmem
+        return jobmem.before(jid, rss, container_limit_mb(), others)
+    except Exception:
+        return None
+
+
 def on_job_submitted(event):
     try:
         key = (getattr(event, "job_id", "?"), str(getattr(event, "scheduled_run_times", "") or ""))
         r = rss_mb()
         if r is not None:
             with _lock:
-                _job_start[key] = (r, time.time())
+                others = len(_job_start)
+            pre = _learn_before(key[0], r, others)             # 12/27：開跑前記下預估（只記錄，不延後工作）
+            with _lock:
+                _job_start[key] = (r, time.time(), pre)
                 if len(_job_start) > 500:                  # 異常時別讓這張表自己變大
                     for k in list(_job_start)[:250]:
                         _job_start.pop(k, None)
@@ -257,8 +272,11 @@ def on_job_done(event):
             # 送出事件記的是 scheduled_run_times（清單），完成事件只有 scheduled_run_time：以工作 ID 取最早的一筆
             keys = [k for k in _job_start if k[0] == jid]
             v = _job_start.pop(keys[0], None) if keys else None
-        if v:
-            _record("job", jid, v[0], rss_mb(), time.time() - v[1])
+        if v and getattr(event, "code", None) != _JOB_MISSED:      # 錯過沒跑的只清掉起點，不當成一次執行
+            now_mb = rss_mb()
+            _record("job", jid, v[0], now_mb, time.time() - v[1])
+            from crawler import jobmem
+            jobmem.after(jid, v[2], v[0], now_mb, time.time() - v[1])
     except Exception:
         pass
 
@@ -417,6 +435,11 @@ def flush_daily(store=None) -> int:
     if store is None:                                   # 12/27：順便寫入「不合理 K 棒」的暫存（barwatch 自己不丟例外）
         from engine import barwatch
         barwatch.flush()
+        try:                                            # 12/27：每個工作前後的記憶體寫進資料庫（學習用，只記錄）
+            from crawler import jobmem
+            jobmem.flush()
+        except Exception as e:
+            logger.warning(f"工作記憶體紀錄：{type(e).__name__}")
     try:
         if store is None:
             from state_store import store

@@ -2278,6 +2278,18 @@ html[data-theme] body #mi-box .mi-go{background:var(--ink)!important;color:var(-
 #crw-panel .crw-acts button:focus-visible,#crw-drawer button:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
 #crw-panel .crw-acts input{font:inherit;font-size:12px;padding:3px 8px;border:1px solid var(--line2);border-radius:6px;background:var(--s1);color:var(--t1);min-width:0;flex:1 1 140px}
 #crw-panel .crw-fb{font-size:12px;color:var(--t3)}
+#crw-panel .crw-lc{list-style:none;margin:0;padding:0}
+#crw-panel .crw-lc>li{padding:14px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.65}#crw-panel .crw-lc>li:first-child{border-top:0;padding-top:4px}
+#crw-panel .crw-lc p{margin:0;color:var(--t2)}#crw-panel .crw-lc .crw-ln2{color:var(--t1)}
+#crw-panel .crw-lh{display:flex;align-items:baseline;justify-content:space-between;gap:12px}#crw-panel .crw-lh b{font-size:15px;color:var(--t1)}
+#crw-panel .crw-ls{font-size:12px;color:var(--t3);white-space:nowrap}#crw-panel li[data-s="ready"] .crw-ls{color:var(--t1);font-weight:700}#crw-panel li[data-s="unknown"] .crw-ls{color:var(--warn)}
+#crw-panel .crw-lp{display:flex;align-items:center;gap:12px;margin:8px 0;color:var(--t3);font-size:12px;font-variant-numeric:tabular-nums}
+#crw-panel .crw-lp>i{flex:1;max-width:320px;height:3px;background:var(--line);overflow:hidden}#crw-panel .crw-lp>i>i{display:block;height:100%;background:var(--t1)}
+#crw-panel .crw-lc dl{margin:8px 0 0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px}#crw-panel .crw-lc dt{color:var(--t3)}#crw-panel .crw-lc dd{margin:0;color:var(--t2)}
+#crw-panel .crw-lc details ul{margin:8px 0 0;padding-left:18px;color:var(--t2)}
+#crw-panel .crw-h4{margin:18px 0 8px;font-size:14px;color:var(--t1)}
+#crw-panel .crw-af{color:var(--t2);margin-top:4px}#crw-panel .crw-af[data-s="worse"]{color:var(--warn)}
+#crw-panel .crw-gap{stroke:var(--t3);stroke-width:1.5}
 #crw-panel .crw-none{color:var(--t3);font-size:13px;margin:4px 0}
 #crw-panel details.crw-more{margin-top:10px;font-size:13px}
 #crw-panel details.crw-more summary{cursor:pointer;color:var(--t2)}
@@ -5702,6 +5714,7 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+<p><b>2026-12-28（抓取引擎：學習成績看得到）</b></p><p>系統工具的「學習與升級」新增五種學習的成績：公布時間、幾點開始抓、每個工作吃多少記憶體、數字的正常範圍、來源快慢排名。每一種都寫明和哪個固定做法比、比什麼、要累積多少天才能下結論；還沒滿就寫「還在累積」。公布時間改成同時記「前一次試還沒有」和「第一次拿到」，不會再學得偏晚。你同意過的提議，改了之後會自動量前後差異。這些都只做紀錄，不會自己改抓取、選股或評分。</p>
 <p><b>2026-12-28（排行榜多了多日漲跌、新高新低與量比）</b></p><p>排行榜的漲幅、跌幅可以切換單日、5 日、20 日、60 日，另外新增「新高新低」與「量比」兩個榜；市場總覽新增「市場廣度」，看每天有多少上市股票收在 20 日、60 日均線上方，以及創 60 日新高、新低的家數。全部用官方每日收盤計算；期間內除權息或減資的股票價格不能直接比，不列入並寫出檔數。官方收盤每天凌晨往前補，天數還不夠的期間會寫出目前有幾天，湊滿後自動出現。手機上排行榜的漲跌幅改放在收盤價下面，股票名稱不再被擠成一個字。</p>
 <p><b>2026-12-28（第一次打開的下載量少一半）</b></p><p>個股、市場、財經日曆的程式改成第一次用到才載入。會員第一次打開要下載的量從約 517 KB 降到約 260 KB；登入後閒下來時會先把其餘檔案抓好（手機開省流量模式就不抓），點個股不用多等。網路中斷時會自動再試一次，還是不行就在那一頁說明並給「重新載入」。同時移除約 8.5 萬字元已經沒有畫面在用的舊圖表程式。</p>
 <p><b>2026-12-28（市場環境：台灣景氣與出口）</b></p><p>總經分頁新增一段「台灣景氣與出口」：經濟成長率、出口、進口、外銷訂單、工業生產、M1B、外匯存底，另加美國 PCE。都是官方數字，寫明期別、前期和下次公布日，點一下看歷史。原本的「台股資金」「類股」兩個分頁和市場總覽重複，合併後只留市場總覽沒有的情緒指標與法人板塊，頁面也少發兩個請求。</p><p><b>2026-12-28（數字標示更正）</b></p><p>自選股日 K 不滿一年時改寫「近 N 日」，不再標 52 週；盤中的量比改用前一個完整交易日並註明。搜尋結果的類股漲跌是估算時會標出來。本益比百分位顯示實際用了幾天。連續配息年數只查得到 8 年時寫「至少」。類股法人買賣超遇到官方資料未齊的日子會標日期，類股成交金額會寫缺幾檔。持倉遇到除權息時標「未計股利」。</p><p><b>2026-12-28（漏抓的日子自動補回）</b></p><p>當天沒抓到的資料會先空著，之後每天凌晨 4 點與晚上 11 點自動回頭向官方補抓，補到就把線接上：上市融資餘額、三大法人買賣金額、期貨未平倉（近 60 個交易日）、上市估值（近 250 個交易日）、上市漲跌家數。美國休市、官方沒有公布的日子本來就沒有數字，線直接接到下一個真實的點。補回的都是官方原始數字，不用前後兩天推算。關閉方式：環境變數 GAP_REPAIR=0。</p><p><b>2026-12-28（全站圖表：數字不修飾）</b></p><p>柱子和條的長度現在一律等於「數值÷最大值」，拿掉為了好看而加的最小長度（每季獲利、市場體質、同業圖、法人買賣超、自選股法人柱、月營收年增、走勢頁量柱等）。外資持股比率、融資餘額、自選股對大盤缺一天會留空斷開。ATR、OBV、布林帶寬與融資線標出高低值。停損價遇到除權息後不再畫在還原價 K 線上，改用文字說明。個股頁版面出錯時直接說畫不出來，不再退回舊版圖表。</p><p><b>2026-12-28（圖表只畫當天真的公布的數字）</b></p><p>債券 ETF 的殖利率圖，原本會把前一天的數字帶到美國休市那天，看起來像是持平。現在沒公布的日子就斷開。自選股小走勢圖缺一天也會留空，不再往前擠。另外加了自動測試：線只能是點對點的直線，而且要能從圖上反推回原始數字。</p><p><b>2026-12-28（黃金、原油、美債等 ETF 補上淨值與說明）</b></p><p>黃金、原油、白銀、銅、黃豆、美元、日圓這 14 檔期貨 ETF 原本沒有淨值，現在每天從集保結算所的開放資料取得，折溢價與走勢照算；第一次會帶入近一個月。每檔說明價格主要看什麼、期貨換月與海外交易時間的影響。美國公債 ETF 新增「殖利率與匯率怎麼影響這檔」：同一段期間的美債殖利率（美國財政部）、美元匯率（中央銀行）與這檔實際漲跌放在一起看。簡稱沒寫年期的不猜，費用與配息公會沒有收錄期貨信託的照實寫明。</p>
@@ -6302,7 +6315,7 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
           </section>
           <section class="crw-box" aria-labelledby="crw-prop-h">
             <header><h3 id="crw-prop-h">學習與升級</h3><span class="crw-sub" id="crw-prop-n"></span></header>
-            <p class="crw-help">系統從每天的紀錄學公布時間、來源快慢、正常範圍，再提出具體提議。按「同意」只是記下你的決定；
+            <p class="crw-help">系統從每天的紀錄學，並和固定做法同時算給你比。學習只做紀錄，不會自己改抓取方式。按「同意」只是記下你的決定；
               真正修改要開 PR、跑完測試、在部署時段合併後才會生效，效果不好可以整個退回。</p>
             <div id="crw-prop"></div>
           </section>
@@ -16058,6 +16071,15 @@ function _crwIncidents(d){const el=document.getElementById('crw-inc');if(!el)ret
   if(rest.length)h+=`<details class="crw-more"><summary>已恢復、其他來源已供應或已確認的（${rest.length}）</summary><ul class="crw-cards">${rest.map(_crwIncCard).join('')}</ul></details>`;
   el.innerHTML=h;}
 
+// 12/28 學習成績：一種學習一列。比什麼、累積到哪、目前誰贏；樣本不夠就寫還在累積，不先下結論
+function _crwLearn(cs){if(!(cs||[]).length)return '';
+  return '<ul class="crw-lc" aria-label="學習成績">'+cs.map(c=>{const pc=c.have==null?null:Math.min(100,c.have/c.need*100);
+    return `<li data-s="${escH(c.state)}"><div class="crw-lh"><b>${escH(c.name)}</b><span class="crw-ls">${escH(c.state_zh)}</span></div>`
+      +`<p>${escH(c.learns)}</p>`
+      +`<div class="crw-lp"><i aria-hidden="true"><i style="width:${pc==null?0:pc.toFixed(1)}%"></i></i><span>${c.have==null?'—':escH(String(c.have))}／${escH(String(c.need))} ${escH(c.unit)}</span></div>`
+      +(c.lines||[]).map(x=>`<p class="crw-ln2">${escH(x)}</p>`).join('')
+      +`<details class="crw-more"><summary>怎麼比</summary><dl><dt>對照的固定做法</dt><dd>${escH(c.fixed)}</dd><dt>比什麼</dt><dd>${escH(c.metric)}</dd><dt>怎樣才算贏</dt><dd>${escH(c.win)}</dd></dl>`
+      +((c.more||[]).length?`<ul>${c.more.map(x=>`<li>${escH(x)}</li>`).join('')}</ul>`:'')+`</details></li>`;}).join('')+'</ul>';}
 function _crwPropCard(p,done){
   return `<li class="crw-card" data-lv="${done?'done':'mid'}"><div class="crw-ct"><span class="crw-badge">${escH(p.type_zh||'提議')}</span><b>${escH(p.item_name||'—')}</b>`
     +(done?`<span class="crw-lvl">${escH(p.status_zh||'')}</span>`:'')+`</div>`
@@ -16065,14 +16087,15 @@ function _crwPropCard(p,done){
     +(p.evidence?`<div class="crw-err">依據：${escH(p.evidence)}</div>`:'')
     +(p.effect?`<div class="crw-im">預期效果：${escH(p.effect)}</div>`:'')
     +(done?`<div class="crw-im">${escH(_crwTime(p.decided_at))} 決定${p.note?'：'+escH(p.note):''}${p.pr?'・PR #'+escH(String(p.pr)):''}${p.gone?'（目前條件已消失）':''}</div>`
+      +(p.after?`<div class="crw-af" data-s="${escH(p.after.state)}">${escH(p.after.text)}</div>`:'')
       +(p.gone?'':`<div class="crw-acts" data-prop="${escH(p.id)}"><button type="button" data-dec="pending">改回待決定</button></div>`)
     :`<div class="crw-acts" data-prop="${escH(p.id)}"><input type="text" maxlength="200" placeholder="備註（選填）" aria-label="備註"><button type="button" class="crw-pri" data-dec="approved">同意，開 PR</button><button type="button" data-dec="rejected">不採用</button></div>`)
     +`</li>`;}
 function _crwProposals(d){const el=document.getElementById('crw-prop');if(!el)return;const P=d.proposals||{},o=P.open||[],dn=P.decided||[];
   document.getElementById('crw-prop-n').textContent=o.length?`${o.length} 則待決定`:'';
   const learnt=(d.items||[]).filter(i=>(i.learned||{}).days).map(i=>`${i.name} ${i.learned.days} 天（中位數 ${i.learned.p50}）`);
-  let h=o.length?'<ul class="crw-cards">'+o.map(p=>_crwPropCard(p,false)).join('')+'</ul>'
-    :'<p class="crw-none">目前沒有提議。來源排名要每個來源各有 5 次以上紀錄、公布時間要累積 5 個交易日，才會提出。</p>';
+  let h=_crwLearn(d.cards)+'<h4 class="crw-h4">提議</h4>'+(o.length?'<ul class="crw-cards">'+o.map(p=>_crwPropCard(p,false)).join('')+'</ul>'
+    :'<p class="crw-none">目前沒有提議。來源排名要每個來源各有 5 次以上紀錄、公布時間要累積 5 個交易日，才會提出。</p>');
   h+=`<p class="crw-help" style="margin-top:10px">已經學到的公布時間：${learnt.length?escH(learnt.join('；')):'還沒有（每天官方到齊時記一次）'}</p>`;
   if(dn.length)h+=`<details class="crw-more"><summary>已決定的提議（${dn.length}）</summary><ul class="crw-cards">${dn.map(p=>_crwPropCard(p,true)).join('')}</ul></details>`;
   el.innerHTML=h;}
@@ -16214,13 +16237,14 @@ function _crwPubChart(i){
   if(p10!=null&&p90!=null)s+=`<rect class="crw-band" x="${sx(p10).toFixed(1)}" y="18" width="${Math.max(2,sx(p90)-sx(p10)).toFixed(1)}" height="${H-18}" rx="3"/>`;
   if(p50!=null)s+=`<line class="crw-med" x1="${sx(p50).toFixed(1)}" x2="${sx(p50).toFixed(1)}" y1="16" y2="${H}"/><text class="crw-lbl" x="${sx(p50).toFixed(1)}" y="12" text-anchor="middle">中位數 ${escH(L.p50)}</text>`;
   if(pm!=null)s+=`<line class="crw-cfg" x1="${sx(pm).toFixed(1)}" x2="${sx(pm).toFixed(1)}" y1="16" y2="${H}"/><text class="crw-lblw" x="${sx(pm).toFixed(1)}" y="${H+20}" text-anchor="middle">程式設定 ${escH(i.publish)}</text>`;
-  S.forEach((x,k)=>{const y=26+k*14;s+=`<circle class="crw-pt" cx="${sx(Number(x[1])).toFixed(1)}" cy="${y}" r="3.5"><title>${escH(x[0])} ${_crwHM(x[1])}</title></circle>`;});
+  const MS=i.learn_miss||{};
+  S.forEach((x,k)=>{const y=26+k*14,ms=MS[x[0]];if(ms!=null)s+=`<line class="crw-gap" x1="${sx(Math.max(lo,Number(ms))).toFixed(1)}" x2="${sx(Number(x[1])).toFixed(1)}" y1="${y}" y2="${y}"/>`;s+=`<circle class="crw-pt" cx="${sx(Number(x[1])).toFixed(1)}" cy="${y}" r="3.5"><title>${escH(x[0])} ${_crwHM(x[1])}</title></circle>`;});
   s+=`<line class="crw-ax" x1="${X0}" x2="${X1}" y1="${H+4}" y2="${H+4}"/>`;
   for(let m=lo;m<=hi;m+=60)s+=`<text x="${sx(m).toFixed(1)}" y="${H+20}" text-anchor="middle">${_crwHM(m)}</text>`;
   s+='</svg>';
-  return s+`<p class="mut">每個點是一個交易日第一次拿到應有日期的時間；灰帶是 P10～P90（${escH(L.p10||'—')}～${escH(L.p90||'—')}），共 ${S.length} 天。</p>`
+  return s+`<p class="mut">每個點是一個交易日第一次拿到應有日期的時間；灰帶是 P10～P90（${escH(L.p10||'—')}～${escH(L.p90||'—')}），共 ${S.length} 天。橫線左端是前一次試了還沒有的時間；沒有橫線的那天，第一次試就拿到，可能更早就有。</p>`
     +(L.suggest?`<p><b>提議：</b>${escH(L.suggest)}</p>`:'')
-    +`<details><summary>看每天的時間</summary><table><tr><th>日期</th><th class="crw-r">到齊</th></tr>${S.slice().reverse().map(x=>`<tr><td>${escH(x[0])}</td><td class="crw-r">${_crwHM(x[1])}</td></tr>`).join('')}</table></details>`;}
+    +`<details><summary>看每天的時間</summary><table><tr><th>日期</th><th class="crw-r">前一次試還沒有</th><th class="crw-r">到齊</th></tr>${S.slice().reverse().map(x=>`<tr><td>${escH(x[0])}</td><td class="crw-r">${_crwHM(MS[x[0]])}</td><td class="crw-r">${_crwHM(x[1])}</td></tr>`).join('')}</table></details>`;}
 function _crwLine(series){if(!series||series.length<2)return '';const W=200,H=34,mx=Math.max(...series),mn=Math.min(...series),r=Math.max(1,mx-mn);
   const pts=series.map((v,k)=>`${(4+(W-8)*k/(series.length-1)).toFixed(1)},${(H-4-(H-8)*(v-mn)/r).toFixed(1)}`).join(' ');
   return `<svg class="crw-chart" viewBox="0 0 ${W} ${H}" style="max-width:220px" aria-hidden="true"><polyline class="crw-ln" points="${pts}"/></svg>`;}

@@ -570,7 +570,7 @@ def setup_scheduler():
         import scheduled_jobs as _sj
         _sj.wire_memory_relief()                      # 12/26 資料引擎階段 1：記憶體處置要驗證是否有效
         scheduler.add_listener(mem_watch.on_job_submitted, EVENT_JOB_SUBMITTED)
-        scheduler.add_listener(mem_watch.on_job_done, EVENT_JOB_EXECUTED | EVENT_JOB_ERROR)
+        scheduler.add_listener(mem_watch.on_job_done, EVENT_JOB_EXECUTED | EVENT_JOB_ERROR | EVENT_JOB_MISSED)
         scheduler.add_job(mem_watch.log_summary, "interval", minutes=30, id="mem_summary", replace_existing=True,
                           max_instances=1, coalesce=True)
         # 2026-12-24 第一批：首頁 API 延遲分布每 10 分鐘寫進 meta（服務水準目標跨部署累計）

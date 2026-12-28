@@ -2,8 +2,8 @@
 
 1. 來源排名：每個「資料×來源」近 30 次的 有效成功率 50%＋新鮮率 35%＋速度 15%。
    只在同一等級內比較（第三方永遠排不到官方前面）；至少 5 個樣本、分數差 >0.2 才提出「建議調換」。
-2. 學公布時間：資料新鮮度輪詢（freshness.job_poll）看到某項資料「第一次拿到今天應有日期」的時間，
-   記到資料庫 meta「crawler_learn」（每項最多 20 個交易日）。算出 P10／P90，和程式裡寫的公布時間比較，
+2. 學公布時間：資料新鮮度輪詢（freshness.job_poll）記下每項資料「試了還沒有」與「第一次看到今天資料」的時間，
+   存到資料庫 meta「crawler_learn」（每項最多 20 個交易日）。算出 P10／P90，和程式裡寫的公布時間比較，
    差超過 30 分鐘就提出「建議調整試抓時間」。
 正式套用要等第 5 階段（站主核准後以 PR 開啟）。
 """
@@ -21,7 +21,7 @@ LEARN_DAYS = 20
 MIN_SAMPLES = 5
 SWAP_GAP = 0.2
 _learn_lock = threading.Lock()
-_learn_mem: Dict = {"loaded": False, "v": {}}
+_learn_mem: Dict = {"loaded": False, "v": {}, "open": {}}
 
 
 def _tpe() -> datetime:
@@ -64,68 +64,177 @@ def ranking(item_key: str, snap: Optional[Dict] = None) -> Dict:
 
 
 # ── 學公布時間 ──
+# 2026-12-27 修正：原本要「應有日期已經是今天」才記，而應有日期到了程式設定的公布時間才換成今天，所以永遠學不到比設定更早。
+# 改看資料日期本身，每天記一段區間：最後一次「試了還沒有」（miss）～第一次看到（hit）。一列＝[資料日, hit, miss, seen, tries]：
+#   hit／miss／seen 是資料日 00:00 起算的台北分鐘，隔天才到的會超過 1440；miss 是 None＝第一次試就拿到，可能更早就有了；
+#   seen＝最後一次看到還是舊日期（不一定有去試）；tries＝試了還沒有的次數。
+# 重開機後快取還沒載入（沒有日期）不算落空；整天第一次看就已經有了，不知道幾點到的，不記。
+MAX_GAP = 30                  # 前一次看到現在超過這麼久（例如停機），時間不準，留紀錄但不拿來學
+_OPEN = "crawler_learn_open"
+
+
+def _read(key: str):
+    """(讀得到嗎, 值)。讀不到和沒有資料要分開，才不會用空的蓋掉舊紀錄。"""
+    from state_store import store
+    f = getattr(store, "read_meta", None)
+    if f is None:
+        return True, store.get_meta(key)
+    st, v = f(key)
+    return st != "error", v
+
+
 def _load() -> Dict:
     with _learn_lock:
         if not _learn_mem["loaded"]:
             try:
-                from state_store import store
-                _learn_mem["v"] = dict(store.get_meta("crawler_learn") or {})
+                ok1, v = _read("crawler_learn")
+                ok2, op = _read(_OPEN)
             except Exception:
-                _learn_mem["v"] = {}
+                ok1 = ok2 = False
+            if not (ok1 and ok2):
+                return {}                                   # 下次再讀，這次不學也不寫
+            # 舊格式（只有日期、時間兩欄）記得偏晚，不拿來學；只留給 near() 判斷要不要試勤一點，滿 20 天自然換掉
+            _learn_mem["v"] = {k: [h for h in rows if isinstance(h, list) and len(h) in (2, 5)]
+                               for k, rows in (v if isinstance(v, dict) else {}).items() if isinstance(rows, list)}
+            _learn_mem["open"] = op if isinstance(op, dict) else {}
             _learn_mem["loaded"] = True
         return _learn_mem["v"]
 
 
-def learn_from_freshness(st: Dict, now: Optional[datetime] = None) -> List[str]:
-    """freshness.status() 的結果：今天的資料第一次到齊就記下時間。回傳這次新學到的項目。"""
+def usable(h) -> bool:
+    """這一天的到齊時間準不準、能不能拿來學。"""
+    if not isinstance(h, list) or len(h) != 5:
+        return False
+    last = max((x for x in h[2:4] if x is not None), default=None)
+    return last is not None and h[1] - last <= MAX_GAP
+
+
+def _trading(now: datetime) -> bool:
+    """今天是不是交易日；日曆查不到當成不知道，不記落空。"""
+    try:
+        import freshness
+        return freshness.is_trading_day(now, freshness._holiday_strict)
+    except Exception:
+        return False
+
+
+def _attempt_failed(item_key: str, since: Optional[float]) -> bool:
+    """這一輪是連線失敗或被擋（不是「官方還沒公布」）：不能當成落空的證據。沒有抓取紀錄可查時當成有試到。"""
+    if not since:
+        return False
+    st = [r["status"] for k, ring in ledger.snapshot()["rings"].items() if k.split("|", 1)[0] == item_key
+          for r in ring if r["at"] >= since]
+    return bool(st) and not any(x in ("ok", "stale", "empty") for x in st)
+
+
+def learn_from_freshness(st: Dict, now: Optional[datetime] = None, tried=(), since: Optional[float] = None) -> List[str]:
+    """freshness.status() 的結果：記下每項資料「還沒有」與「第一次看到」的時間。tried＝這一輪真的去試抓的（freshness 的 key）。
+    回傳這次新學到的項目。只寫學習紀錄，不改抓取。"""
+    import copy
+    import freshness
     now = now or _tpe()
     today = now.strftime("%Y-%m-%d")
     minute = now.hour * 60 + now.minute
     learned: List[str] = []
+    done: List = []
     try:
         data = _load()
+        if not _learn_mem["loaded"]:
+            return []
         by_fresh = {it.get("freshness"): it["key"] for it in registry.ITEMS if it.get("freshness")}
-        changed = False
+        trading = _trading(now)
         with _learn_lock:
+            opens = _learn_mem.setdefault("open", {})
+            before = copy.deepcopy(opens)
             for i in st.get("items") or []:
-                k = by_fresh.get(i.get("key"))
-                # 12/28：不再要求「應有日期已是今天」。應有日期過了表列公布時間才會變成今天，早到的都被記成表列時間，學到的一直偏晚
-                if not k or i.get("status") != "ok" or i.get("date") != today:
+                k, d = by_fresh.get(i.get("key")), freshness.parse_day(i.get("date"))
+                if not k or not d or d > today:
                     continue
-                hist = [h for h in (data.get(k) or []) if isinstance(h, list) and len(h) == 2]
-                if any(h[0] == today for h in hist):
-                    continue
-                hist.append([today, minute])
-                data[k] = hist[-LEARN_DAYS:]
-                changed = True
-                learned.append(k)
-        if changed:
-            from state_store import store
-            store.set_meta("crawler_learn", data)
-            for k in learned:
-                ledger.event("learn", f"學到 {registry.get(k).get('name', k)} 今天 {minute // 60:02d}:{minute % 60:02d} 到齊")
+                hist = [h for h in (data.get(k) or []) if isinstance(h, list)]
+                have = {h[0] for h in hist}
+                op = opens.setdefault(k, {})
+                if trading and today not in have:
+                    op.setdefault(today, {"tries": 0})
+                for day in sorted(op):
+                    o = op[day]
+                    if day in have or d > day:              # 記過了，或已經跳到更新的一天（這天幾點到的無從得知）
+                        op.pop(day)
+                        continue
+                    if o.get("skip"):
+                        continue
+                    m = minute + 1440 * (datetime.strptime(today, "%Y-%m-%d") - datetime.strptime(day, "%Y-%m-%d")).days
+                    if d < day:
+                        o["seen"] = m
+                        ft = _to_min(freshness.first_try(i["key"]))
+                        if i["key"] in tried and ft is not None and m >= ft and not _attempt_failed(k, since):
+                            o["miss"], o["tries"] = m, int(o.get("tries") or 0) + 1
+                        continue
+                    if o.get("seen") is None:               # 整天第一次看就已經有了：之後快取倒退再回來也不可當成剛到
+                        o["skip"] = 1
+                        continue
+                    op.pop(day)
+                    row = [day, m, o.get("miss"), o.get("seen"), int(o.get("tries") or 0)]
+                    done.append((k, i["key"], row, [h[1] for h in hist if usable(h)]))
+                    data[k] = hist = (hist + [row])[-LEARN_DAYS:]
+                    learned.append(k)
+                for old in sorted(op)[:-2]:
+                    op.pop(old)
+                if not op:
+                    opens.pop(k)
+            open_changed = opens != before
+            open_now = copy.deepcopy(opens)
+        from state_store import store
+        if learned:
+            ok, db = _read("crawler_learn")                 # 部署交接時新舊兩個程序都會寫：先併入對方記的
+            with _learn_lock:
+                if ok and isinstance(db, dict):
+                    for k, rows in db.items():
+                        cur = {h[0]: h for h in rows if isinstance(h, list) and len(h) in (2, 5)} if isinstance(rows, list) else {}
+                        cur.update({h[0]: h for h in data.get(k) or []})
+                        data[k] = [cur[d] for d in sorted(cur)][-LEARN_DAYS:]
+                out = {k: list(v) for k, v in data.items()}
+            if ok:
+                store.set_meta("crawler_learn", out)
+        if open_changed:
+            store.set_meta(_OPEN, open_now)
+        for k, fk, row, prior in done:
+            ledger.event("learn", f"學到 {registry.get(k).get('name', k)} {row[0]} 的資料 {_hm(row[1])} 到"
+                                  + (f"（{_hm(row[2])} 試還沒有）" if row[2] is not None else "（第一次試就有，可能更早）"))
+            if registry.get(k).get("cadence") == "daily" and usable(row):
+                from . import starts
+                fixed = _to_min(freshness.first_try(fk))
+                starts.save(k, row[0], starts.compare(row[1], row[2], row[4], prior, fixed, _to_min(registry.get(k).get("publish"))))
     except Exception as e:
-        logger.debug(f"crawler learn: {e}")
+        logger.warning(f"crawler learn: {type(e).__name__}: {e}")
     return learned
 
 
+def _to_min(hm) -> Optional[int]:
+    try:
+        h, m = str(hm).split(":")
+        return int(h) * 60 + int(m)
+    except Exception:
+        return None
+
+
 def _hm(m: int) -> str:
-    return f"{m // 60:02d}:{m % 60:02d}"
+    return ("隔天 " if m >= 1440 else "") + f"{m // 60 % 24:02d}:{m % 60:02d}"
 
 
 def window(item_key: str) -> Optional[Dict]:
-    hist = [h[1] for h in (_load().get(item_key) or []) if isinstance(h, list) and len(h) == 2]
-    if not hist:
+    rows = [h for h in (_load().get(item_key) or []) if usable(h)]
+    if not rows:
         return None
-    xs = sorted(int(x) for x in hist)
+    xs = sorted(int(h[1]) for h in rows)
     p = lambda q: xs[min(len(xs) - 1, max(0, int(round(q * (len(xs) - 1)))))]   # noqa: E731
-    out = {"days": len(xs), "p10": _hm(p(0.1)), "p50": _hm(p(0.5)), "p90": _hm(p(0.9)), "suggest": None}
+    first = sum(1 for h in rows if h[2] is None)
+    out = {"days": len(xs), "p10": _hm(p(0.1)), "p50": _hm(p(0.5)), "p90": _hm(p(0.9)), "suggest": None, "first_try_ok": first}
     pub = registry.get(item_key).get("publish") or ""
-    if len(xs) >= MIN_SAMPLES and len(pub) == 5:
-        pm = int(pub[:2]) * 60 + int(pub[3:])
-        if abs(p(0.5) - pm) > 30:
-            out["suggest"] = (f"實際多在 {out['p50']} 到齊（近 {len(xs)} 個交易日），程式寫 {pub}；"
-                              f"建議試抓從 {out['p10']} 開始、到 {out['p90']} 之後再退避")
+    pm = _to_min(pub)
+    if len(xs) >= MIN_SAMPLES and pm is not None and abs(p(0.5) - pm) > 30:
+        out["suggest"] = (f"實際多在 {out['p50']} 到齊（近 {len(xs)} 個交易日），程式寫 {pub}；"
+                          f"建議試抓從 {out['p10']} 開始、到 {out['p90']} 之後再退避"
+                          + (f"。其中 {first} 天第一次試就拿到，可能更早就有" if first else ""))
     return out
 
 
@@ -135,16 +244,18 @@ NEAR_BEFORE, NEAR_AFTER, NEAR_MIN_DAYS = 10, 20, 3
 def near(fresh_key: str, now: datetime) -> bool:
     """現在是不是「這份資料平常到齊的時間」附近（近 20 個交易日最早前 10 分鐘～第 90 百分位後 20 分鐘）。少於 3 天的紀錄不判斷。"""
     k = next((it["key"] for it in registry.ITEMS if it.get("freshness") == fresh_key), None)
-    xs = sorted(int(h[1]) for h in (_load().get(k) or []) if isinstance(h, list) and len(h) == 2)
+    xs = sorted(int(h[1]) for h in (_load().get(k) or []) if isinstance(h, list) and (len(h) == 2 or usable(h)))
     if len(xs) < NEAR_MIN_DAYS:
         return False
     m = now.hour * 60 + now.minute
+    if xs[0] >= 1440:                              # 平常隔天才到的：以前一個資料日起算
+        m += 1440
     return xs[0] - NEAR_BEFORE <= m <= xs[min(len(xs) - 1, int(round(0.9 * (len(xs) - 1))))] + NEAR_AFTER
 
 
 def reset() -> None:
     with _learn_lock:
-        _learn_mem.update({"loaded": True, "v": {}})
+        _learn_mem.update({"loaded": True, "v": {}, "open": {}})
 
 
 # ── 從失敗學改善（12/25）──

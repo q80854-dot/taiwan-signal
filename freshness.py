@@ -365,6 +365,15 @@ EARLY_TRY = {"inst": "15:00", "taifex": "14:50",
              "foreign_holding": "18:00"}
 
 
+def first_try(key: str) -> Optional[str]:
+    """程式目前從幾點開始試抓今天的資料（HH:MM）。上市收盤行情有提早更新，另計。給學習模組當「固定起點」對照用。"""
+    pub = {k: hm for k, _n, _s, hm in DATASETS}
+    if key == "tse_quote":
+        from stock_universe import EARLY_QUOTE_FROM
+        return "%02d:%02d" % EARLY_QUOTE_FROM
+    return EARLY_TRY.get(key) or pub.get(key)
+
+
 def early_due(item: Dict, now: datetime, holiday: Callable[[datetime], bool] = _is_holiday) -> bool:
     hm = EARLY_TRY.get(item.get("key"))
     if not hm or item.get("status") != "ok" or not is_trading_day(now, holiday):
@@ -429,7 +438,8 @@ def job_poll(quick: Optional[set] = None) -> Dict:
     now = now_tpe()
     _st_all = status(now)
     try:
-        # 抓取模組（12/25）：記下今天每項資料第一次到齊的時間，學實際公布時間（只寫 meta，影子模式不改試抓時程）
+        # 抓取模組（12/25）：記下每項資料「試了還沒有」與「第一次看到」的時間，學實際公布時間（影子模式不改試抓時程）。
+        # 開頭記一次（別的工作已經抓到的），這一輪補抓完再記一次（這一輪試了有沒有拿到）
         from crawler import planner as _planner
         _planner.learn_from_freshness(_st_all, now)
         from crawler import ledger as _ledger, validate as _validate
@@ -560,6 +570,20 @@ def job_poll(quick: Optional[set] = None) -> Dict:
                 futs.append(f)
         wait(futs, timeout=_POLL_WAIT_SEC)     # 逾時就先回報，慢的那組在背景跑完（下一輪看 _inflight 整組跳過）
         ex.shutdown(wait=False)
+    st2 = None
+    try:
+        now2 = now_tpe()
+        st2 = status(now2)
+        tried = {k for k in gkeys["taifex"] + gkeys["twse"] if want[k]} | ({"tse_quote", "otc_quote"} if want["quote"] else {"tse_quote"} if early_q else set())
+        with _inflight_lock:                       # 還在背景跑的那組結果未定，不當成「試了沒有」
+            tried -= {k for g, f in _inflight.items() if not f.done()
+                      for k in (("tse_quote", "otc_quote") if g == "quote" else gkeys[g])}
+        from crawler import planner as _planner
+        _planner.learn_from_freshness(st2, now2, tried=tried, since=now.timestamp())
+        from crawler import proposals as _proposals
+        _proposals.track_effect(now2.strftime("%Y-%m-%d"))
+    except Exception as e:
+        logger.debug(f"freshness learn: {e}")
     if did:
         try:
             import protect
@@ -568,7 +592,7 @@ def job_poll(quick: Optional[set] = None) -> Dict:
             pass
         logger.info(f"資料新鮮度補抓：{did}")
     try:
-        log_summary()
+        log_summary(st=st2)
     except Exception as e:
         logger.warning(f"freshness summary: {e}")
     try:
@@ -582,9 +606,9 @@ def job_poll(quick: Optional[set] = None) -> Dict:
 _last_summary = {"v": None}
 
 
-def log_summary(force: bool = False) -> str:
+def log_summary(force: bool = False, st: Optional[Dict] = None) -> str:
     """把各資料目前日期寫進伺服器紀錄（狀態有變才寫），方便從 Render log 直接核對資料是否最新。"""
-    st = status()
+    st = st or status()
     line = "；".join(f"{i.get('name', i.get('key'))} {i.get('date') or '無'}"
                     f"{'' if i.get('status') == 'ok' else '（應為 ' + str(i.get('expected')) + '）'}" for i in st["items"])
     if force or line != _last_summary["v"]:

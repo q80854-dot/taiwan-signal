@@ -4,7 +4,7 @@ import sys
 import time
 from typing import Dict, List, Optional
 
-from . import history, incidents, ledger, planner, proposals, quality, registry, scoring, speed, validate
+from . import cards, history, incidents, ledger, planner, proposals, quality, registry, scoring, speed, validate
 
 logger = logging.getLogger(__name__)
 
@@ -218,7 +218,8 @@ def snapshot() -> Dict:
                       "at": last.get("at"), "as_of": last.get("as_of"), "err": last.get("err")} if last else None),
             "using_backup": using_backup, "independent_backup": registry.independent_backup(it),
             "sources": srcs, "ranking": rk, "learned": win, "on_fail": it.get("on_fail") or "",
-            "learn_samples": [h for h in (learn.get(it["key"]) or []) if isinstance(h, list) and len(h) == 2][-20:],
+            "learn_samples": [h[:2] for h in (learn.get(it["key"]) or []) if planner.usable(h)][-20:],
+            "learn_miss": {h[0]: h[2] for h in (learn.get(it["key"]) or []) if planner.usable(h)},
             "candidates": registry.CANDIDATES.get(it["key"], []),
             "use": registry.USES.get(it["key"], ""),
             "last_ok": _last_ok(snap, it["key"]) or None,
@@ -250,7 +251,8 @@ def snapshot() -> Dict:
     except Exception:
         tb = {}
     incs = incidents.build(now, snap, checks)
-    props = proposals.build(items, incs)
+    learn_cards = cards.build(items, {i["key"]: i.get("_daily") or {} for i in items})
+    props = proposals.build(items, incs, learn_cards)
     slo = scoring.slo(items, days)
     health = scoring.health_score(items)
     qsum = quality.summary(items, {i["key"]: i.get("_daily") or {} for i in items}, days)
@@ -272,7 +274,7 @@ def snapshot() -> Dict:
                     "checked": sum(1 for i in items if i["check_status"] in ("pass", "warn", "fail")),
                     "check_fail": sum(1 for i in items if i["check_status"] == "fail"),
                     "check_warn": sum(1 for i in items if i["check_status"] == "warn")},
-        "incidents": incs, "proposals": props, "hosts": _host_rows(hosts),
+        "incidents": incs, "proposals": props, "cards": learn_cards, "hosts": _host_rows(hosts),
         "quality": qsum, "site_guard": _site_guard(),
         "audience_note": registry.AUDIENCE_NOTE,
         "licence_note": registry.LICENCE_NOTE,
