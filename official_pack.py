@@ -337,6 +337,7 @@ def _lots_half_up(shares: float) -> int:
 
 
 def _tpex_inst_map() -> Dict[str, Dict]:
+    import inst_dealer
     out = {}
     for r in _get_list(_TPEX_3I):
         c = _code(r)
@@ -354,7 +355,8 @@ def _tpex_inst_map() -> Dict[str, Dict]:
         # 外資口徑與上市 T86 存檔一致：外陸資（不含外資自營商）；外資自營商另列，不併入（Codex 最終審查）
         out[c] = {"date": f"{int(d[:3]) + 1911}-{d[3:5]}-{d[5:]}",
                   "foreign": _lots_half_up(f1), "trust": _lots_half_up(tr),
-                  "dealer": _lots_half_up(dl), "total": _lots_half_up(tot),
+                  # 與上市、FinMind 同一個算法（inst_dealer：合計−外資−投信，含外資自營商；12/28 找錯，審查 8）
+                  "dealer": inst_dealer.from_shares(tot, f1, tr), "total": _lots_half_up(tot),
                   "foreign_dealer": _lots_half_up(f2) if f2 is not None else None}
     try:                                             # 12/27：另存逐日歷史（官方只給最新一日），失敗不影響這次結果
         import market_history

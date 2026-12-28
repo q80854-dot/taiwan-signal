@@ -92,8 +92,12 @@ def suspended(market: str, day: str) -> Optional[set]:
 
 def rows_as_of(ds_key: str, data_date: str, as_of: Optional[str] = None) -> Optional[Dict[str, Dict[str, str]]]:
     """某資料日的逐列原始欄位；給 as_of 就是「那個時間點看得到的版本」。沒有保存原始檔回 None。"""
-    ds = catalog.get(ds_key)
+    ds, want = catalog.get(ds_key), None
     for c in reversed(store.captures(ds_key, data_date, as_of)):
+        # 12/28（找錯，審查 14）：最新一版的原始檔沒存到時，只能用內容相同的另一次擷取，不可默默退回舊版
+        want = want or c["content_hash"]
+        if want and c["content_hash"] != want:
+            return None
         b = store.body(c["body_sha"])
         if b is not None:
             return parse.parse(ds, b).rows

@@ -115,8 +115,8 @@ async function instQuick(){
   if(!el.querySelector('.empty'))return;
   el.innerHTML='<div class="empty" style="padding:28px 0 18px;text-align:left">輸入股票代號，或從下方快速選擇</div>'+g('今日訊號',sig)+g('持倉中',pos)+g('常用',pop);
 }
-/* 2026-12-06 隱私方案 B（站主核准）：今日訊號、持倉、風險管理（持倉風險）、交易歷史（逐筆）、停損解剖只給站主；會員只看績效彙總 */
-const _OWN_PAGES=['learning','health','audit','diag','backtest','members','fbadmin','signals','positions','risk','history','autopsy'];
+/* 2026-12-06 隱私方案 B（站主核准）：今日訊號、持倉、風險管理（持倉風險）、交易歷史（逐筆）、停損解剖只給站主；2026-12-28（OWNER-1228-OK 第 16 項）績效分析也先只給站主 */
+const _OWN_PAGES=['learning','health','audit','diag','backtest','members','fbadmin','signals','positions','risk','history','autopsy','perf'];
 window._ownerOnly=_OWN_PAGES;   // 角色確認前一律視為一般會員
 function go(id){
   if(id==='feedback'&&window._curPage&&window._curPage!=='feedback')window._fbFrom=window._curPage;

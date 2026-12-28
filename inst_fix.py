@@ -135,9 +135,17 @@ def recheck(store, day: Optional[str] = None) -> Optional[Dict]:
 
 
 def compare(mine: Dict[str, Dict], off: Dict[str, Dict]) -> Dict[str, Dict]:
-    """資料庫和官方不同（或缺）的列。已有的列只改三個數字，名稱沿用原本的（還原依據只存數字）。"""
+    """資料庫和官方不同（或缺）的列。已有的列只改數字，名稱沿用原本的（還原依據只存數字）。"""
     return {c: dict(r, name=(mine.get(c) or {}).get("name") or r.get("name")) for c, r in off.items()
             if c not in mine or _vals(mine[c]) != _vals(r)}
+
+
+def dealer_only(mine: Dict[str, Dict], off: Dict[str, Dict]) -> Dict[str, Dict]:
+    """三個數字都相同、只有自營商（股數換算）不同或還沒存的列。12/28（找錯，審查 7）：
+    修訂幅度不到 1 張時三個張數不變，自營商仍可能差 1 張；加欄位以前的列則是空的。原值可由另外三個數字推得，不另存原值。"""
+    return {c: dict(r, name=mine[c].get("name") or r.get("name")) for c, r in off.items()
+            if c in mine and _vals(mine[c]) == _vals(r) and r.get("dealer_net") is not None
+            and mine[c].get("dealer_net") != r["dealer_net"]}
 
 
 def reconcile(store, day: str, off: Dict[str, Dict], key: str, source: str = "twse_t86", **extra) -> Dict:
@@ -171,7 +179,14 @@ def _reconcile(store, day: str, off: Dict[str, Dict], key: str, source: str, ext
         log[day]["done"] = True                                # 沒存成功的話下一次會再核對，原值已在紀錄裡
         store.set_meta(key, log)
         store.set_meta(f"inst_source:{day}", {"source": source, "n": len(off), "at": time.time()})
-    if rows:
+    dl = dealer_only(mine, off)
+    if dl:
+        n = store.upsert_inst_daily(day, dl)
+        logger.info(f"法人核對 {day}：自營商補算 {n}/{len(dl)} 檔（外資、投信、合計都沒變）")
+        if n != len(dl):                                       # 沒寫完整：這一天不算完成，下一次再試
+            log[day]["done"] = False
+            store.set_meta(key, log)
+    if rows or dl:
         if ymd in df._inst_day_memo:                           # 掃描與網頁改用修訂後的數字，不沿用昨天傍晚記住的
             df._inst_memo_put(ymd, off)
         df._cache_clear("inst_today")

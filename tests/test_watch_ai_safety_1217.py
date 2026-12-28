@@ -98,7 +98,7 @@ def test_fresh_prices_snapshot_row_wrong_day_or_old_trade_rejected(monkeypatch):
 def test_fresh_prices_no_trade_from_mis_not_backfilled(monkeypatch):
     rows = {"2330": [1050.0, 1040.0, 25000, "10:58:30", "2026-12-17"]}
     _setup_fp(monkeypatch, _snap(rows=rows))
-    monkeypatch.setattr(rt, "fetch_mis", lambda pairs: {"2330": {"code": "2330", "price": None, "date": "2026-12-17"}})
+    monkeypatch.setattr(rt, "fetch_mis", lambda pairs: {"2330": {"code": "2330", "price": None, "date": "2026-12-17", "vol_zero": True}})
     out = rt.fresh_prices([("2330", None)])
     assert out["prices"] == {} and out["reasons"]["2330"] == "no_trade"
 

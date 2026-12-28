@@ -331,7 +331,17 @@ def valuation_series(code: str, days: int = KEEP_CODE_DAYS) -> List[Dict]:
 
 def otc_inst_series(code: str, days: int = 90) -> List[Dict]:
     """單檔上櫃三大法人歷史（張，舊到新）：[{d, foreign_net, trust_net, dealer_net, total_net}]。"""
-    return _series("inst_daily_otc", ("foreign_net", "trust_net", "dealer_net", "total_net"), code, days)
+    rows = _series("inst_daily_otc", ("foreign_net", "trust_net", "dealer_net", "total_net"), code, days)
+    for r in rows:
+        r["dealer_net"] = _otc_dealer(r)
+    return rows
+
+
+def _otc_dealer(r) -> Optional[int]:
+    """上櫃自營商一律用「合計 − 外資 − 投信」（與上市同口徑，含外資自營商）。12/28 以前存的是官方自營商欄（不含外資自營商），
+    讀取時統一換算，同一條線才不會混兩種定義；資料庫的原值不動（四捨五入最多差 1 張）。"""
+    v = [r[k] for k in ("total_net", "foreign_net", "trust_net")]
+    return r["dealer_net"] if None in v else v[0] - v[1] - v[2]
 
 
 def revenue_series(code: str, months: int = 24) -> List[Dict]:
@@ -356,7 +366,7 @@ def otc_inst_latest():
             return None, {}
         rows = conn.execute("SELECT code,foreign_net,trust_net,dealer_net,total_net FROM inst_daily_otc WHERE trade_date=?",
                             (d,)).fetchall()
-    return d, {x["code"]: {"foreign": x["foreign_net"], "trust": x["trust_net"], "dealer": x["dealer_net"],
+    return d, {x["code"]: {"foreign": x["foreign_net"], "trust": x["trust_net"], "dealer": _otc_dealer(x),
                            "total": x["total_net"]} for x in rows}
 
 

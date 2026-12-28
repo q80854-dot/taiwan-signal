@@ -1891,7 +1891,12 @@ def _take_snapshot(save_live=True, save_bars=False):
         logger.warning(f"source_watch(mis): {type(_e).__name__}")
     if save_live and snap["n_ok"] > 0:
         # 2026-12-03（MIS 限流事件）：照實存最新一輪（不沿用舊報價、不保留舊快照），涵蓋率不足由畫面標示「部分資料」
-        store.set_meta("intraday_snapshot", snap)
+        # 2026-12-28 例外（站主核准，引擎決定 4）：收盤集合競價那兩輪沒有連續成交、備援也不採用，幾乎是空的，
+        # 原本會蓋掉 13:20 完整的那一輪；改為保留舊的那一輪，它帶自己的取樣時間，畫面照實顯示 13:20
+        if _auction_keeps_old(store, snap):
+            logger.info(f"盤中快照：收盤集合競價這一輪只有 {snap.get('coverage')} 涵蓋率，保留前一輪完整的快照（畫面標它自己的時間）")
+        else:
+            store.set_meta("intraday_snapshot", snap)
     # 個股一檔都沒拿到時不覆蓋上一份快照（畫面依快照時間標示，超過 10 分鐘標過期），
     # 但這一輪抓到的指數照存（Codex 12/08 第 5 輪：不可因個股全失敗連指數都丟掉）
     if save_live:
@@ -1968,7 +1973,12 @@ def _take_snapshot(save_live=True, save_bars=False):
             # 收盤後每 5 分鐘一輪：後一輪若被限流只拿到少數幾檔，不可把前一輪完整的定案資料整份蓋掉——
             # 同一天的舊資料先保留，再用這一輪有拿到的覆蓋（收盤後的價量是定案值，兩輪相同）
             try:
-                _old = store.get_meta("day_bars_mis", None) or {}
+                # 12/28（找錯，審查 5）：讀不到和「還沒有」要分開；讀取失敗時不寫，免得用這一輪的少數幾檔蓋掉較完整的一份
+                _stt, _old = store.read_meta("day_bars_mis")
+                if _stt == "error":
+                    logger.warning("day_bars_mis 讀取失敗，這一輪不存（下一輪再試）")
+                    return snap
+                _old = _old or {}
                 if _old.get("date") == today and isinstance(_old.get("bars"), dict):
                     # 已存的定案值只讓成交時間 13:30:00 以後（已反映收盤撮合）的列覆蓋；早於 13:30 的列只補缺的代號，
                     # 不可用收盤前快取蓋掉已存的收盤值（Codex 12/08 第 13 輪）
@@ -1986,6 +1996,22 @@ def _take_snapshot(save_live=True, save_bars=False):
 
 _MIS_LOW = {"streak": 0}
 SNAP_USER_MIN_COVERAGE = 0.5      # 股票今日涵蓋率（含已核對的備援）低於五成才算使用者真的缺資料
+
+
+def _auction_keeps_old(store, snap) -> bool:
+    """收盤集合競價（13:25～13:33 之間開始的輪次）拿到的比前一輪少一半以上時，要不要保留前一輪。
+    只保留今天、20 分鐘內、自己涵蓋率夠（SNAP_USER_MIN_COVERAGE 以上）的那一輪；其他時段照舊存最新一輪。"""
+    import realtime
+    if not realtime.in_auction_rounds():
+        return False
+    try:
+        old = store.get_meta("intraday_snapshot", None) or {}
+        at, a, b = float(old.get("at") or 0), old.get("coverage"), snap.get("coverage") or 0
+        return bool(a and a >= SNAP_USER_MIN_COVERAGE and b < a / 2 and 0 <= float(snap.get("at") or 0) - at <= 1200
+                    and datetime.fromtimestamp(at, realtime.TZ).date() == realtime.now_tpe().date())
+    except Exception as e:
+        logger.warning(f"_auction_keeps_old: {type(e).__name__}")
+        return False
 
 
 def _snapshot_users_ok(snap):

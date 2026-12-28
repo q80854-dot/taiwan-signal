@@ -22,8 +22,9 @@ logger = logging.getLogger("price_alerts")
 
 ROTATE = 0.2                 # 超過上限時，保留兩成名額給最久沒排到的
 _OPEN, _HL_END = 9 * 3600, 13 * 3600 + 24 * 60 + 45      # 高低判斷的時段（最後一輪 13:24:15 開始抓）
-# 各來源報價最多可能落後幾秒：鉅亨 12/10 實測最大 279 秒，取寬；MIS、富果沒有實測上限，也取寬（寧可晚一點開始判斷，不誤報）
-_LAG = {"mis": 180, "fugle": 180, "cnyes": 600, "yahoo": 600}
+# 各來源報價最多可能落後幾秒：和「活躍股落後 10 分鐘就不收」同一個數字（寧可晚一點開始判斷，不誤報）。
+# 12/28（找錯，審查 6）：MIS 原本只抓 180 秒，但熱報價容許落後到 600 秒，設定前的高點可能被算成設定後碰到
+_LAG = {"mis": 600, "cnyes": 600, "yahoo": 600}
 KEEP_DAYS = 400
 
 _lock = threading.Lock()
@@ -31,6 +32,7 @@ _codes: Dict[str, Dict] = {}         # 今天還沒通知的門檻：{代號: {"
 _px: Dict[str, float] = {}           # 各代號最近一次取得的成交價（算離門檻多遠）
 _asked: Dict[str, float] = {}        # 各代號上次排進清單的時間（輪流用）
 _track: Dict[Tuple[str, str], Dict] = {}   # (代號, 來源) → 今天看過的高低、量、成交時間、開始抓的時間
+_tick: Dict[str, Tuple[int, float]] = {}   # 各代號今天採用過的最新成交（時間秒, 累計張數）：之後拿到更舊的不再拿來判斷
 _seen: Dict[str, float] = {}         # 各代號最近一次有效報價是台北當天第幾秒開始抓的
 _stat: Dict = {"day": None, "checked": None, "unsure": 0, "reset": 0}
 
@@ -66,6 +68,7 @@ def _roll(day: str) -> None:
     if _stat["day"] != day:
         _track.clear()
         _seen.clear()
+        _tick.clear()
         _stat.update(day=day, checked=None, unsure=0, reset=0)
 
 
@@ -88,6 +91,7 @@ def publish(rows: Iterable[Tuple[str, str, str, float]]) -> None:
         for d in (_px, _asked, _seen):
             for c in [c for c in d if c not in new]:
                 d.pop(c, None)
+        # _tick 留到換日才清：今天已通知的代號離開清單後，較舊的報價不可讓它重新等待（12/28 獨立複查 14）
         for k in [k for k in _track if k[0] not in new]:
             _track.pop(k, None)
 
@@ -167,6 +171,22 @@ def observe(code: str, src: str, q: Dict, at: float, day: str) -> None:
         if l < old["l"]:
             new["down"] = _move(l, old["t"], t, old["at"], traded)
         _track[(code, src)] = new
+
+
+def behind(code: str, t: Optional[int], vol, day: str, src: str = "") -> bool:
+    """這一筆比今天已採用過的成交還舊嗎（來源切換時會發生）。不舊就記下來。時間較新但累計張數明顯較少的不記、也不算舊。"""
+    with _lock:
+        _roll(day)
+        old = _tick.get(code)
+        if t is None:
+            return old is not None
+        v = float(vol or 0)
+        if old and t < old[0]:
+            # 同一來源：較舊的時間配較多的量，先前那筆不可信，照用這一筆；不同來源的張數算法不同，只看成交時間
+            return not (old[2] == src and v > old[1] + 1)
+        if not old or old[2] != src or v + 1 >= old[1]:
+            _tick[code] = (t, v, src)
+        return False
 
 
 def _move(level, t0, t1, at0, ok) -> Dict:

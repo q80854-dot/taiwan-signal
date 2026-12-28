@@ -88,7 +88,8 @@ def test_member_performance_has_no_twd(cl, monkeypatch):
     from state_store import store
     monkeypatch.setattr(store, "get_performance_summary", lambda *a, **k: json.loads(json.dumps(PERF)))
     _member(cl)
-    j = cl.get("/api/performance").get_json()
+    assert cl.get("/api/performance").status_code == 403                      # 12/28（OWNER-1228-OK 第 16 項）：只有站主
+    j = members._strip(json.loads(json.dumps(PERF)))                          # 清理函式仍要把金額拿掉（之後要開放給會員時的底線）
     s = json.dumps(j, ensure_ascii=False)
     assert "500000" not in s and "raw_json" not in s and "risk_twd" not in s and "36000" not in s
     assert j["equity_curve"][0]["balance"] == 100.0 and j["pl_ratio"] == 2.0

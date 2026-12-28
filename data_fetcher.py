@@ -1627,8 +1627,8 @@ def _apply_official_bar(ticker: str):
                     st["samples"].append([ticker, ob["date"], last["close"], new["close"], ob["source"]])
             same = all(abs(float(last[k]) - new[k]) < 0.006 for k in ("open", "high", "low", "close")) \
                 and int(last.get("volume") or 0) == new["volume"]
-            if same:
-                return
+            if same and last.get("is_final") == 1:
+                return                                  # 數字相同但還標暫定的要改成定案（12/28 找錯，日 K 審查 6）
             st["replaced"] += 1
         else:
             st["appended"] += 1
@@ -1653,6 +1653,7 @@ def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
     last_date_only = (last_date.split(" ")[0] if last_date else None)
 
     need_full = last_date is None
+    _hold_tail = False
     if not need_full:
         try:
             # ★ 2026-12-04（Codex 抓資料審查 #3）：原本「帶時區 − 不帶時區」相減必丟 TypeError，被 except 接住後
@@ -1689,7 +1690,7 @@ def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
                 #   ① 重疊那根對不上（還原價漂移）→ 整段重抓；整段重抓失敗就「這次不寫」，不把新還原基準的尾段
                 #     接在舊基準的歷史後面（混合序列會造成假跳空、ATR／停損偏差）。快取維持一致的舊序列。
                 #   ② 新資料裡找不到重疊那根（無法驗證）或檢查本身出錯 → 照舊整段重抓（等同修正前的行為）。
-                _need_redo = False
+                _need_redo = _drift = False
                 try:
                     if h is not None and not h.empty:
                         ov = store.get_cached_ohlcv_bars(ticker, tf_key, limit=2)
@@ -1701,7 +1702,7 @@ def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
                                 _need_redo = True
                             elif cb["close"] > 0 and abs(nb[k]["close"] / cb["close"] - 1) > 0.003:
                                 logger.warning(f"{ticker}/{tf_key} 還原價漂移 {cb['close']}→{nb[k]['close']}，整段重抓")
-                                _need_redo = True
+                                _need_redo = _drift = True
                 except Exception as _e:
                     logger.warning(f"{ticker} 漂移檢查失敗，改整段重抓: {_e}")
                     _need_redo = True
@@ -1714,6 +1715,9 @@ def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
                         logger.warning(f"{ticker}/{tf_key} 需整段重抓但沒拿到資料：本次不寫入，沿用快取")
                         _OHLCV_MODE["skip"] += 1
                         h = None
+                        # 12/28（找錯，日 K 審查 2）：確定還原價變了才不接官方末棒（新基準接在舊基準後面＝假跳空）；
+                        # 只是 Yahoo 缺一天、無從核對時照舊接，否則這檔整天沒有今天的 K 棒（獨立複查 9）
+                        _hold_tail = _drift
             if h is not None and not h.empty:
                 new_bars = _yf_rows_to_bars(h, tf_key)
                 if new_bars:
@@ -1725,7 +1729,7 @@ def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
             if last_date is None:
                 return None
 
-    if tf_key == "daily":
+    if tf_key == "daily" and not _hold_tail:
         _apply_official_bar(ticker)
     cached = store.get_cached_ohlcv_bars(ticker, tf_key, limit=tf["bars"] + 20)
     cached = [b for b in cached if (b.get("volume") or 0) > 0][-tf["bars"]:]
@@ -2225,6 +2229,8 @@ def _inst_ttl(cache_k: str) -> int:
     下午 3 點抓到昨天的資料會一直用到晚上 9 點，排行與個股頁都停在前一天）。"""
     if _inst_src.get(cache_k) == "db":
         return 180
+    if _inst_few.get(cache_k):
+        return 180                  # 12/28（找錯，審查 5）：筆數明顯偏少的只用 3 分鐘就重抓，不拿殘缺的用 6 小時
     if cache_k != "inst_today":
         return 6 * 3600
     today = (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y%m%d")
@@ -2232,6 +2238,7 @@ def _inst_ttl(cache_k: str) -> int:
 
 
 _inst_used: Dict[str, str] = {}
+_inst_few: Dict[str, bool] = {}         # cache_k -> 這份的筆數明顯少於平常（_INST_MEMO_MIN）
 _inst_src: Dict[str, str] = {}          # cache_k -> 這份快取的來源（twse_t86／finmind／db）
 
 
@@ -2560,6 +2567,9 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
         _inst_used[cache_k] = used
         _inst_stale.pop(cache_k, None); _inst_stale_miss.pop(cache_k, None)
         logger.info(f"三大法人：{len(result)} 檔（{used}，{_inst_meta['secs']}s）")
+        _inst_few[cache_k] = src == "twse_t86" and len(result) < _INST_MEMO_MIN
+        if _inst_few[cache_k]:
+            logger.warning(f"三大法人 {used}：只有 {len(result)} 檔（平常 {_INST_MEMO_MIN} 檔以上），可能不完整，3 分鐘後重抓")
         _inst_src[cache_k] = src                               # 資料庫來的只快取 3 分鐘，之後再試來源（見 _inst_ttl）
         info = {"date": used, "stale": False, "source": src}
         return _cache_set(cache_k, result, {"info": info}), dict(info)
@@ -2836,8 +2846,8 @@ def _fetch_foreign_bfi82u(exp: str) -> Optional[Dict]:
                 return None
         by = {r[0].strip(): _amt(r) for r in rows if len(r) >= 4}
         def _pick(*names):
-            vals = [by[n] for n in names if by.get(n) is not None]
-            return sum(vals) if vals else None
+            vals = [by.get(n) for n in names]          # 少一項就是未知，不把剩下的當成合計（12/28 找錯，審查 11）
+            return None if None in vals else sum(vals)
         # ★ 2026-10-21 口徑修正：外資＝外資及陸資(不含外資自營商)，與媒體／玩股網及 T86 張數的
         # 「外陸資」口徑一致（先前誤把外資自營商也加進來，使金額比玩股網多了一截，造成對不起來）。
         amt_foreign = by.get("外資及陸資(不含外資自營商)")

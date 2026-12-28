@@ -236,7 +236,8 @@ def _fetch_ex(_old) -> Dict:
             rows += got
         except Exception as e:
             bad.append(f"{'上市' if mk == 'TSE' else '上櫃'}（{type(e).__name__}: {str(e)[:60]}）")
-            rows += [x for x in (_old or {}).get("rows") or [] if x["m"] == mk]      # 這個市場沿用上一批
+            # 這個市場沿用上一批：每列記下原本的取得時間，畫面才不會標成今天取得（12/28 找錯，審查 13）
+            rows += [dict(x, st=x.get("st") or (_old or {}).get("at")) for x in (_old or {}).get("rows") or [] if x["m"] == mk]
     if len(bad) == 2:
         raise SourceError("、".join(bad))
     try:
@@ -286,8 +287,11 @@ def _ev_ex(lo: str, hi: str) -> List[Dict]:
     for r in rec("ex").get("rows") or []:
         ty = r.get("ty")
         cash, pc = r.get("cash"), r.get("pc")
+        src = _src("ex", "證交所除權除息預告表" if r["m"] == "TSE" else "櫃買中心除權除息預告表")
+        if r.get("st"):
+            src["as_of"] = iso(r["st"])
         out.append(event(f"ex:{r['c']}:{r['d']}", r["d"], "ex", f"{r['n']} 除{ty or '權息'}",
-                         _src("ex", "證交所除權除息預告表" if r["m"] == "TSE" else "櫃買中心除權除息預告表"), code=r["c"], name=r["n"], unit="元", stale=old,
+                         src, code=r["c"], name=r["n"], unit="元", stale=old or bool(r.get("st")),
                          detail={"type": ty, "cash": cash, "stock": r.get("stock"), "prev_close": pc, "prev_close_date": r.get("pd"), "market": r["m"],
                                  "yield_pct": round(cash / pc * 100, 2) if cash and pc else None, "pay_date": pay.get(f"{r['c']}:{r['d']}")}))
         pd_ = pay.get(f"{r['c']}:{r['d']}")

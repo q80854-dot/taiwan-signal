@@ -29,7 +29,7 @@ const { chromium } = require('playwright'), fs = require('fs');
 })().catch(e => { console.error(e); process.exit(1); });
 """
 MB_PAGES = ["overview", "marketoverview", "market", "rank", "radar", "watchlist", "calendar", "etf", "compare", "news", "events", "report",
-            "perf", "freshness", "feedback", "method", "guide", "settings", "instrument"]
+            "freshness", "feedback", "method", "guide", "settings", "instrument"]
 
 
 def _run(server, me):

@@ -145,6 +145,20 @@ def test_csv_and_json_reports_equal_openapi(clean):
     assert ob.parse_twse_report({"stat": "OK", "date": d.replace("-", ""), "fields": f, "data": rows}) == want
 
 
+def test_stocks_without_a_trade_have_blank_volume_in_daily_report(clean):
+    """12/28 正式環境：證交所每日報表對當天沒成交的 16 檔，價格與成交量都留空，原本被當成錯誤，整份不存。"""
+    d, quiet = DS[-1], CODES["TSE"][5:21]
+    rows = openapi("TSE", d)
+    for r in rows:
+        if r["Code"] in quiet:
+            r.update({k: "" for k in ("OpeningPrice", "HighestPrice", "LowestPrice", "ClosingPrice", "TradeVolume")}, Change="0.0000")
+    _, got = ob.parse_openapi("TSE", rows)
+    assert len(got) == 1000 and all(got[c] == (None, None, None, None, None, 0) for c in quiet)
+    assert ob.record("TSE", "openapi", rows) == "saved"
+    rows[0].update(TradeVolume="")                                                   # 有價格卻沒有成交量：這一檔不收
+    assert rows[0]["Code"] not in ob.parse_openapi("TSE", rows)[1]
+
+
 def test_warrants_are_skipped_and_bad_rows_limited(clean):
     d = DS[-1]
     _, rows = ob.parse_openapi("TSE", openapi("TSE", d, codes=CODES["TSE"] + ["030001", "700123", "910322", "2881A"]))

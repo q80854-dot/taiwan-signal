@@ -486,6 +486,7 @@ def _twse_list_from_mis() -> List[Dict]:
             # 沒有成交價、close 用的是昨收：只給畫面判斷（掃描池照舊用這個 close，不影響選股；第 18 輪）
             **({} if traded else {"price_is_ref": True}),
             # 盤中抓的底表：標盤中並記下取樣開始時間（較舊的快照不可覆蓋它；只給顯示判斷）
+            "mis_base": True,          # 這一列是 MIS 報價，不是官方日行情：不可當官方日 K 寫入（改走盤後定案 day_bars_mis）
             **({"intraday_base": True, "base_at": _t_start} if (_intra_cut[1] and q.get("date") == _intra_cut[0]) else {}),
         })
     logger.info(f"上市清單（估值代號＋MIS 官方報價備援）：{len(out)} 檔")
@@ -1715,7 +1716,9 @@ def _get_live_snapshot():
     if not snap or not snap.get("at"):
         return None
     if now - snap["at"] > _LIVE_MAX_AGE and not snap_is_final(snap, now):
-        return None
+        import realtime
+        if now - snap["at"] > realtime.snap_max_age():
+            return None
     return snap
 
 
@@ -1804,6 +1807,17 @@ def build_live_universe(force_refresh=False, include_backup=False) -> List[Dict]
             # （Codex 第 7 輪；第 8 輪：底表缺昨收時漲跌幅是 None，改以有效成交價判斷）
             out.append(s)
             continue
+        if not price and vol is None:
+            # 缺價又缺量＝這一筆沒拿到，不是「今天沒有成交」：整列保留原本的官方資料與日期（12/28 找錯，審查 12）
+            out.append(s)
+            continue
+        # 收盤後的快照裡，活躍股的成交時間還停在 13:30 以前＝MIS 還沒反映收盤撮合：這一列不標收盤（審查 2）
+        # 例外：鎖在漲跌停、收盤沒有撮合的，最後成交價就是收盤價（不算進來漲停家數會少）；備援列的時間是更新時間，收盤後都算
+        _rt = realtime.hms_sec(q[3])
+        _rf = _final and (not price or (_rt is not None and _rt >= realtime._CLOSE_SEC) or realtime.final_bar_time_ok(q[3], True, vol)
+                          or (len(q) > 6 and realtime.at_limit({"price": price, "limit_up": q[5], "limit_down": q[6]})))
+        # 開高低一起換成今天的；快照沒給就留空，不留昨天的（審查 11）
+        _ohl = dict(zip(("open", "high", "low"), (list(q[7:10]) + [None] * 3)[:3]))
         if not price and (vol or 0) > 0:
             # MIS 這一盤缺成交價但當日已有成交量：不能說「尚無成交」，也沒有可用價格（Codex #291 第 14、15 輪）
             # 日期換成今天、量照實，價格與漲跌留空（不沿用舊日漲跌，也不把它算進今天的廣度；第 17 輪）
@@ -1816,8 +1830,8 @@ def build_live_universe(force_refresh=False, include_backup=False) -> List[Dict]
             s2.pop("price_is_ref", None)
             s2.pop("volume_unknown", None)
             s2.pop("trade_value", None)         # 官方成交金額是底表那天的，換成即時快照後不再適用
-            s2.update({"close": None, "change": None, "change_pct": None, "volume_lots": vol,
-                       "quote_date": today, "live": True, "live_time": q[3], "live_final": _final})
+            s2.update({"close": None, "change": None, "change_pct": None, "volume_lots": vol, **_ohl,
+                       "quote_date": today, "live": True, "live_time": q[3], "live_final": _rf})
             if s.get("code") in _bsrc:
                 s2["live_source"] = _bsrc[s["code"]]
             out.append(s2)
@@ -1833,7 +1847,8 @@ def build_live_universe(force_refresh=False, include_backup=False) -> List[Dict]
         s2["quote_date"] = today
         s2["live"] = True
         s2["live_time"] = q[3]
-        s2["live_final"] = _final
+        s2["live_final"] = _rf
+        s2.update(_ohl)
         if s.get("code") in _bsrc:
             s2["live_source"] = _bsrc[s["code"]]   # 這一列是備援來源（cnyes／yahoo／fugle，畫面標示來源）
         if price:
@@ -1902,8 +1917,9 @@ def get_official_bar(code: str) -> Optional[Dict]:
     bar = None
     try:
         st = _official_index().get(code)
-        if st and st.get("quote_date") and _valid_bar(st.get("open"), st.get("high"), st.get("low"), st.get("close")) \
-                and st.get("volume_lots") is not None:
+        # 12/28（找錯，日 K 審查 1）：底表可能是盤中用 MIS 補的（intraday_base），那不是收盤，不可當官方日 K 寫入
+        if st and st.get("quote_date") and not st.get("mis_base") and _is_final_row(st) and quote_phase(st) == "close" and _valid_bar(st.get("open"), st.get("high"), st.get("low"), st.get("close")) \
+                and st.get("volume_lots") is not None and not st.get("volume_unknown"):
             bar = {"date": st["quote_date"], "open": st["open"], "high": st["high"], "low": st["low"],
                    "close": st["close"], "volume": int(st["volume_lots"]), "source": "OpenAPI"}
     except Exception as e:

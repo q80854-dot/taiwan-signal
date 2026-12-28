@@ -47,6 +47,35 @@ def load_all(conn, sub: str) -> List[dict]:
         "SELECT code, data, rev FROM member_records WHERE sub=? ORDER BY code", (sub,)).fetchall()]
 
 
+EXPORT_COLS = ("類別", "分組", "代號", "名稱", "股數", "成本", "筆記", "上漲提醒價", "下跌提醒價", "加入日期")
+
+
+def export_rows(conn, sub: str) -> List[list]:
+    """會員自己輸入的資料，一列一筆；沒填的留空。只查這個帳號，也不附任何行情。"""
+    q = lambda sql: [dict(r) for r in conn.execute(sql, (sub,)).fetchall()]
+    watch = q("SELECT grp, code, name, added_at FROM member_watch WHERE sub=? ORDER BY grp, code")
+    alerts = q("SELECT code, name, target, stop, created_at FROM member_alerts WHERE sub=? ORDER BY code")
+    names = {r["code"]: r["name"] for r in alerts + watch if r.get("name")}
+    out = [["自選股", r["grp"], r["code"], r["name"], None, None, None, None, None, str(r["added_at"] or "")[:10]] for r in watch]
+    for r in load_all(conn, sub):
+        if r.get("q") or r.get("p") or r.get("note"):
+            out.append(["持股與筆記", None, r["code"], names.get(r["code"]), r.get("q"), r.get("p"), r.get("note"), None, None, None])
+    return out + [["到價提醒", None, r["code"], r["name"], None, None, None, r["target"], r["stop"], str(r["created_at"] or "")[:10]] for r in alerts]
+
+
+def to_csv(rows: List[list]) -> str:
+    """有 BOM 的 CSV（Excel、手機試算表直接開不亂碼）。文字開頭是 = + - @ 時前面加單引號，不讓試算表當成公式執行。"""
+    import csv
+    import io
+    def cell(v):
+        return "" if v is None else "'" + v if isinstance(v, str) and v[:1] in "=+-@\t\r" and v else v
+    f = io.StringIO()
+    w = csv.writer(f)
+    w.writerow(EXPORT_COLS)
+    w.writerows([[cell(v) for v in r] for r in rows])
+    return "\ufeff" + f.getvalue()
+
+
 def load(conn, sub: str, code: str) -> dict:
     r = conn.execute("SELECT code, data, rev FROM member_records WHERE sub=? AND code=?", (sub, code)).fetchone()
     return _row(r) if r else {"code": code, "rev": 0}

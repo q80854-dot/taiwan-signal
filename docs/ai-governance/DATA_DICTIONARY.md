@@ -271,7 +271,7 @@
 |---|---|---|---|---|
 | `breadth_daily` | `trade_date`＋`market`（TSE／OTC） | `total` 檔數、`covered` 有漲跌幅的檔數、`advancers`／`decliners`／`unchanged`、`limit_up`／`limit_down`、`dist`（JSON，9 段檔數，順序見下） | 官方收盤全市場清單換新時（`build_full_universe`）；上市至少 800 檔、上櫃 600 檔才寫 | 1,100 天 |
 | `valuation_daily` | `code`＋`trade_date` | `pe` 倍、`yield_pct` %、`pb` 倍；官方沒給（例如虧損沒有本益比）為 NULL | 估值表重抓時（證交所 BWIBBU、櫃買本益比表）；沿用舊值的市場不寫 | 400 天 |
-| `inst_daily_otc` | `code`＋`trade_date` | `foreign_net`（不含外資自營商）、`trust_net`、`dealer_net`、`total_net`，張 | 櫃買三大法人日報重抓時。和上市的 `inst_daily`（掃描會讀）分開，不可混寫 | 400 天 |
+| `inst_daily_otc` | `code`＋`trade_date` | `foreign_net`（不含外資自營商）、`trust_net`、`dealer_net`、`total_net`，張。`dealer_net` 12/28 以前存的是官方自營商欄（不含外資自營商），讀取時一律換算成「合計−外資−投信」，原值不動 | 櫃買三大法人日報重抓時。和上市的 `inst_daily`（掃描會讀）分開，不可混寫 | 400 天 |
 | `revenue_monthly` | `code`＋`period`（YYYY-MM） | `revenue` 當月、`revenue_pm` 上月、`revenue_ly` 去年同月、`cum_revenue` 累計、`cum_revenue_ly` 去年累計，**千元**；`own` 1＝該期自己的公告，0＝由後一期或隔年同期的官方檔案帶出（只有當月與去年累計金額） | 月營收彙總重抓時。原本的 `monthly_revenue_history` 只存年增率、月增率（評分會讀），不動 | 120 期 |
 
 **漲跌幅分布 9 段**（`dist`，順序固定）：跌停、≤−5%（不含跌停）、>−5% 且 ≤−2%、>−2% 且 <0、0、>0 且 <2%、≥2% 且 <5%、≥5%（不含漲停）、漲停。

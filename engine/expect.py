@@ -147,9 +147,13 @@ def judge_sum(p: Parsed, members: Iterable[str]) -> Verdict:
 
 
 def filing_deadline(period: str, is_trading: Callable[[date], bool]) -> date:
-    """月營收申報期限：次月 10 日；遇非營業日順延。"""
+    """月營收申報期限：次月 10 日；遇非營業日順延。金管會公告延長的月份用公告日，和財經日曆同一份設定（12/28 找錯，審查 12）。"""
+    from calendar_rules import REV_EXT
     y, m = int(period[:4]), int(period[5:7])
     d = date(y + (m == 12), m % 12 + 1, 10)
+    ext = REV_EXT.get(f"{d.year}-{d.month:02d}")
+    if ext:
+        return date.fromisoformat(ext[0])
     for _ in range(20):
         if is_trading(d):
             return d

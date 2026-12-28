@@ -628,7 +628,7 @@ def api_intraday_overview():
                         "n_yahoo_breadth": (snap.get("breadth") or {}).get("n_yahoo") or 0,
                         # 廣度自己的新鮮度（快照是今天、10 分鐘內，或今日收盤定案）；指數全缺時畫面用它判斷（Codex 第 3 輪）
                         # 還要有可判定漲跌的股票，才算「廣度是新的」（全部未知時不標盤中即時；Codex 第 4 輪）
-                        "breadth_fresh": bool(at and (final or (age is not None and age <= 600))
+                        "breadth_fresh": bool(at and (final or (age is not None and age <= realtime.snap_max_age()))
                                               and _core.datetime.fromtimestamp(at, realtime.TZ).date() == realtime.now_tpe().date()
                                               and sum((snap.get("breadth") or {}).get(k) or 0 for k in ("up", "down", "flat")) > 0),
                         # 取樣時間；快照不是今天的就連日期一起顯示（跨日沿用的舊快照不能看起來像今天）
@@ -908,6 +908,15 @@ def api_calendar():
         return jsonify({"error": str(e)}), 500
 
 
+def _cal_owner() -> bool:
+    """日曆上只給站主看的項目用；判斷不出身分就當成會員。"""
+    try:
+        import members
+        return bool(members.viewer_is_owner())
+    except Exception:
+        return False
+
+
 @_core.app.route("/api/calendar/feed")
 def api_calendar_feed():
     """財經日曆（12/27）：排程已存好的事件，請求中不連外。mine 依目前登入者自己的自選股逐人計算，所以不進任何共用快取。"""
@@ -926,7 +935,7 @@ def api_calendar_feed():
         if not 0 <= (b - a).days < cs.MAX_DAYS:
             return jsonify({"error": f"一次最多查 {cs.MAX_DAYS} 天，而且結束日不能早於開始日"}), 400
         codes = members.viewer_watch_codes()
-        d = cs.feed(a.strftime("%Y-%m-%d"), b.strftime("%Y-%m-%d"), codes or set(), now)
+        d = cs.feed(a.strftime("%Y-%m-%d"), b.strftime("%Y-%m-%d"), codes or set(), now, owner=_cal_owner())
         _core._no_resp_cache()
         if d is None:
             return jsonify({"error": "財經日曆暫時讀不到，請稍後再試", "load_failed": True}), 503
@@ -945,7 +954,7 @@ def api_calendar_history():
     """財經日曆單一指標的最近幾期（12/27）；沒有這個鍵回 404。"""
     try:
         import calendar_store as cs
-        d = cs.history(str(request.args.get("key") or "")[:40])
+        d = cs.history(str(request.args.get("key") or "")[:40], owner=_cal_owner())
         if d is None or (d and not d["points"]):
             return jsonify({"error": "歷史數值暫時讀不到，請稍後再試", "load_failed": True}), 503
         if not d:

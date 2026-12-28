@@ -109,8 +109,11 @@ def _rows(recs: Iterable[Tuple]) -> Dict[str, Tuple]:
         if code in out:
             raise FormatChanged(f"代號重複：{code}")
         try:
-            o, h, l, c, v = _cents(o), _cents(h), _cents(l), _cents(c), _shares(v)
+            o, h, l, c = _cents(o), _cents(h), _cents(l), _cents(c)
             px = [x for x in (o, h, l, c) if x is not None]
+            # 證交所每日報表對「當天沒有成交」的股票，價格和成交量都留空（回補用的那一支則寫 0）。12/28 上市 1405 檔有 16 檔是這樣，
+            # 原本當成錯誤，超過 1% 整份不存。有價格卻沒有成交量的才是錯誤
+            v = 0 if not px and str("" if v is None else v).strip() in _BLANK else _shares(v)
             if px and (len(px) != 4 or h != max(px) or l != min(px)):
                 raise ValueError("ohlc")
         except (ValueError, TypeError):
