@@ -9,7 +9,7 @@ const KLV={
      poc＝量最多的一格；va＝從 poc 往量較大的一側擴，直到涵蓋七成的量 */
   vp(b,n){let lo=Infinity,hi=-Infinity,t=0;b.forEach(x=>{lo=Math.min(lo,x.l);hi=Math.max(hi,x.h);});if(!(hi>lo))return null;
     const st=(hi-lo)/n,u=new Array(n).fill(0),d=new Array(n).fill(0),at=v=>Math.max(0,Math.min(n-1,Math.floor((v-lo)/st)));
-    b.forEach(x=>{if(!(x.v>0))return;t+=x.v;const a=x.c>=x.o?u:d,i0=at(x.l),i1=at(x.h);if(i0===i1){a[i0]+=x.v;return;}
+    b.forEach((x,i)=>{if(!(x.v>0))return;t+=x.v;const a=kUp(x.o,x.c,i?b[i-1].c:null)?u:d,i0=at(x.l),i1=at(x.h);if(i0===i1){a[i0]+=x.v;return;}
       for(let i=i0;i<=i1;i++){const w=Math.min(x.h,lo+(i+1)*st)-Math.max(x.l,lo+i*st);if(w>0)a[i]+=x.v*w/(x.h-x.l);}});
     if(!t)return null;const s=u.map((v,i)=>v+d[i]);let poc=0;s.forEach((v,i)=>{if(v>s[poc])poc=i;});
     let a=poc,z=poc,sum=s[poc];while(sum<t*.7&&(a>0||z<n-1)){const l=a>0?s[a-1]:-1,r=z<n-1?s[z+1]:-1;if(r>=l)sum+=s[++z];else sum+=s[--a];}
@@ -56,9 +56,9 @@ function klvPrice(t,b,pc,q){const {cx,bw,y,YB}=q,f=v=>v.toFixed(1),U='var(--char
     return g('v5-bu',U,y0-12,12)+g('v5-bd',D,YB-y0,y0)+`<path d="M0 ${f(y0)}H${q.PX}" class="gd"/>`;}
   const w={u:'',d:''},r={u:'',d:'',hu:'',hd:''};
   b.forEach((x,i)=>{const X=cx(i),L=f(X-bw/2),B=f(bw),tp=y(Math.max(x.o,x.c)),bt=Math.max(tp+1,y(Math.min(x.o,x.c)));
-    if(t==='bar'){w[x.c>=x.o?'u':'d']+=`M${f(X)} ${f(y(x.h))}V${f(y(x.l))}M${L} ${f(y(x.o))}H${f(X)}M${f(X)} ${f(y(x.c))}H${f(X+bw/2)}`;return;}
+    if(t==='bar'){w[kUp(x.o,x.c,i?b[i-1].c:pc)?'u':'d']+=`M${f(X)} ${f(y(x.h))}V${f(y(x.l))}M${L} ${f(y(x.o))}H${f(X)}M${f(X)} ${f(y(x.c))}H${f(X+bw/2)}`;return;}
     /* 空心 K：顏色比前一根收盤，空心＝收高於開 */
-    const p=i?b[i-1].c:pc,k=t==='hk'&&p!=null?(x.c>=p?'u':'d'):x.c>=x.o?'u':'d';w[k]+=`M${f(X)} ${f(y(x.h))}V${f(tp)}M${f(X)} ${f(bt)}V${f(y(x.l))}`;
+    const p=i?b[i-1].c:pc,k=t==='hk'&&p!=null?(x.c>=p?'u':'d'):kUp(x.o,x.c,p)?'u':'d';w[k]+=`M${f(X)} ${f(y(x.h))}V${f(tp)}M${f(X)} ${f(bt)}V${f(y(x.l))}`;
     r[(t==='hk'&&x.c>x.o?'h':'')+k]+=`M${L} ${f(tp)}h${B}v${f(bt-tp)}h-${B}Z`;});
   const wd=t==='bar'?Math.max(1,Math.min(2,bw/4)):1;
   return ln(w.u,U,wd)+ln(w.d,D,wd)+(r.u?`<path d="${r.u}" style="fill:${U}"/>`:'')+(r.d?`<path d="${r.d}" style="fill:${D}"/>`:'')+ln(r.hu,U,1.2)+ln(r.hd,D,1.2);}

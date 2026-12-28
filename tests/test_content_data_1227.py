@@ -252,7 +252,9 @@ def _news(code, date, subject, time="10:00:00"):
 
 def test_events_nearest_and_unavailable(monkeypatch):
     import calendar_events as ce
+    import data_fetcher
     import requests
+    monkeypatch.setattr(data_fetcher, "_fetch_official_holiday_set", lambda: set())       # 休市表固定，不受執行順序影響
     monkeypatch.setattr(requests, "get", lambda *a, **k: pytest.fail("不可在請求路徑連外"))
     monkeypatch.setitem(ce._cache, "ex60", (0, {"items": [
         {"date": "2026-12-28", "code": "1101", "type": "除息", "cash": "1.50000000", "market": "上市"},

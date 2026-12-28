@@ -11,9 +11,9 @@
     <div class="pad">
     <!-- 2026-10-28 v9：股票代號查詢列改為設計語言的搜尋卡（保留 #inst-ticker 與 fetchInstrument） -->
     <div class="o-card is9">
-      <label class="is9-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="inst-ticker" placeholder="輸入股票代號或名稱，例如 2330" autocomplete="off" spellcheck="false" onkeydown="if(event.key==='Enter')fetchInstrument()" aria-label="股票代號"></label>
+      <label class="is9-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="inst-ticker" placeholder="代號或名稱，例如 2330" autocomplete="off" spellcheck="false" onkeydown="if(event.key==='Enter')fetchInstrument()" aria-label="股票代號"></label>
       <button class="btn primary is9-go" onclick="fetchInstrument()">查詢</button>
-      <div class="is9-hot" id="is9-hot"><span class="o-lbl">快速查詢</span></div>
+      <div class="is9-hot sq-l" id="is9-hot"></div>
     </div>
     <div id="inst-result" style="margin-top:20px"><div class="empty">輸入股票代號開始查詢，或從訊號卡上的股票名稱點進來</div></div>
     </div>
@@ -101,16 +101,19 @@
         <p>另設「影子追蹤」：把被規則擋下的候選與隨機對照組一併追蹤，用來檢驗規則是否真的有效，並作為日後調整的依據，而非事後挑選好看的結果。</p>
       </div></section>
       <section class="rs-sec"><header><h2>資料來源與更新頻率</h2></header><div class="b x-sc"><table class="tbl"><thead><tr><th>資料</th><th>來源</th><th>更新</th></tr></thead><tbody>
-        <tr><td>盤中現價</td><td>證交所 MIS 盤中即時成交（備援：富果 Fugle）</td><td>盤中每 5 分鐘全市場快照；個股頁即時查詢</td></tr>
-        <tr><td>日線與 K 線</td><td>Yahoo Finance（還原價）；成交量以官方數字覆蓋</td><td>每日收盤後</td></tr>
+        <tr class="own-only"><td>盤中現價</td><td>證交所 MIS 盤中即時成交（備援：富果 Fugle）</td><td>盤中每 5 分鐘全市場快照；個股頁即時查詢</td></tr>
+        <tr><td>個股走勢與收盤價</td><td>證交所、櫃買中心每日收盤行情（當時的成交價，不還原除權息）</td><td>每日收盤後</td></tr>
+        <tr><td>K 線與期間報酬</td><td>Yahoo Finance（還原價）；成交量以官方數字覆蓋</td><td>每日收盤後</td></tr>
         <tr><td>行情、漲跌家數、產業</td><td>證交所／櫃買中心 OpenAPI</td><td>每日收盤後</td></tr>
-        <tr><td>三大法人、融資餘額</td><td>證交所三大法人買賣超（T86）、買賣金額（BFI82U）、融資融券（MI_MARGN）</td><td>收盤後公布</td></tr>
+        <tr><td>三大法人、融資餘額</td><td>證交所三大法人買賣超（T86）、買賣金額（BFI82U）、融資融券（MI_MARGN）；上櫃為櫃買中心每日公布值</td><td>收盤後公布</td></tr>
         <tr><td>月營收、重大訊息</td><td>公開資訊觀測站、TWSE OpenAPI</td><td>每日</td></tr>
-        <tr><td>財報、股利、上櫃法人、個股新聞</td><td>FinMind（彙整官方資料；額度不足時改用公開資訊觀測站／TWSE／TPEx 官方資料）；新聞已排除論壇貼文</td><td>依官方公布時程</td></tr>
-        <tr><td>國際市場（VIX、S&amp;P 500、黃金、比特幣）</td><td>Yahoo Finance</td><td>約 15 分鐘延遲</td></tr>
+        <tr><td>財報、股利</td><td>證交所、櫃買中心 OpenAPI（公司申報的損益表、資產負債表、股利分派）；單季數字由相鄰兩季的累計相減</td><td>公司申報後</td></tr>
+        <tr><td>本益比、淨值比、殖利率</td><td>證交所、櫃買中心每日公布值</td><td>每日收盤後</td></tr>
+        <tr class="own-only"><td>個股補充指標、新聞</td><td>FinMind（彙整官方資料；額度不足時改用官方資料）；新聞已排除論壇貼文</td><td>依官方公布時程</td></tr>
+        <tr class="own-only"><td>國際市場（VIX、S&amp;P 500、黃金、比特幣）</td><td>Yahoo Finance</td><td>約 15 分鐘延遲</td></tr>
       </tbody></table></div></section>
       <section class="rs-sec"><header><h2>已知限制</h2></header><div class="b">
-        <p>免費資料源可能延遲、缺漏或事後修正，系統會標示資料日期與失敗狀態，不會用假資料補洞。</p>
+        <p>官方資料也可能延遲、缺漏或事後修正。每次更新後會用官方自己的其他數字重算一次，對不上的欄位先顯示「核對中」；讀不到就顯示「—」，不補數字。</p>
         <p>還原價在除權息日的漲跌幅可能與官方參考價略有差異。</p>
         <p>樣本期間有限，勝率與報酬可能因市場風格轉換而改變。</p>
       </div></section>

@@ -22,7 +22,7 @@ def test_index_names_unambiguous():
 
 
 def test_thresholds_disclosed_and_sentiment_renamed():
-    assert "P/C ≥120% 標偏多避險、≤70% 標偏空；外資期貨 ±3 萬口內為中性" in HTML
+    assert "≥120% 標賣權較多、≤70% 標買權較多；外資期貨 ±3 萬口內標接近平衡" in HTML
     assert "['單日情緒分數'," in HTML and "'組成：加權漲跌・美國 VIX・外資金額・融資增減 · 0–100'" in HTML
 
 

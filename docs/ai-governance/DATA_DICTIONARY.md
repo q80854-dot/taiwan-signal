@@ -273,6 +273,7 @@
 | `valuation_daily` | `code`＋`trade_date` | `pe` 倍、`yield_pct` %、`pb` 倍；官方沒給（例如虧損沒有本益比）為 NULL | 估值表重抓時（證交所 BWIBBU、櫃買本益比表）；沿用舊值的市場不寫 | 400 天 |
 | `inst_daily_otc` | `code`＋`trade_date` | `foreign_net`（不含外資自營商）、`trust_net`、`dealer_net`、`total_net`，張。`dealer_net` 12/28 以前存的是官方自營商欄（不含外資自營商），讀取時一律換算成「合計−外資−投信」，原值不動 | 櫃買三大法人日報重抓時。和上市的 `inst_daily`（掃描會讀）分開，不可混寫 | 400 天 |
 | `revenue_monthly` | `code`＋`period`（YYYY-MM） | `revenue` 當月、`revenue_pm` 上月、`revenue_ly` 去年同月、`cum_revenue` 累計、`cum_revenue_ly` 去年累計，**千元**；`own` 1＝該期自己的公告，0＝由後一期或隔年同期的官方檔案帶出（只有當月與去年累計金額） | 月營收彙總重抓時。原本的 `monthly_revenue_history` 只存年增率、月增率（評分會讀），不動 | 120 期 |
+| `statement_quarterly` | `code`＋`period`（YYYYQn） | 今年累計損益（`revenue`、`cost`、`gross`、`opex`、`op`、`nonop`、`pretax`、`tax`、`net`、`net_parent`、`oci`；金融業另有 `interest`、`other_income`、`provision`、`ins_reserve`）與季末資產負債（`assets`、`liabilities`、`equity`、`equity_parent`、`current_assets`、`current_liabilities`），**千元**；`eps`、`bvps` 元。官方沒給為 NULL。單季＝相鄰兩季累計相減，缺上一季就不算 | 抓到新的官方季報時（12/28 起累積）；兩次寫入以有值的欄位補上，不清掉舊值 | 不刪 |
 
 **漲跌幅分布 9 段**（`dist`，順序固定）：跌停、≤−5%（不含跌停）、>−5% 且 ≤−2%、>−2% 且 <0、0、>0 且 <2%、≥2% 且 <5%、≥5%（不含漲停）、漲停。
 母體與漲跌家數相同，九段相加＝`covered`。收盤超過 ±10% 漲跌停價、或在「首五日無漲跌幅」名單的股票不算漲跌停。
@@ -359,3 +360,5 @@
 - 回補進度在 meta `official_bars_backfill`：`night`、`used`（當晚請求數，上限 40）、`fails`、`stop`、`skip`（不同晚上兩次沒資料或格式不符的日子不再試）。
 - 開關：`OFFICIAL_BARS_BACKFILL=off` 關掉回補；`OFFICIAL_BARS_OTC_BACKFILL=on` 才會補上櫃（預設關，需站主本人確認，見 `docs/research/F22_TPEX_CLOUDFLARE_20261117.md`）。
 - 端點欄位：`adj`（`none` 未還原／`back` 還原）、`have`、`since`、`breaks`（官方參考價和前一天收盤不同的日子）、`ex`／`pct60_ex`（期間有沒有跨過這種日子，`null`＝無法判斷）。
+
+顯示前核對（`content_audit.py`，12/28）：設定存在 meta `content_audit_release`（站主放行的值，綁定數字與期別）、`content_audit_daily`（每日命中數）；環境變數 `CONTENT_AUDIT`＝`on`（預設）／`record`（只記錄）／`off`。月營收往前補：`REVENUE_BACKFILL`＝`0` 可關閉。以上都不影響掃描與評分。

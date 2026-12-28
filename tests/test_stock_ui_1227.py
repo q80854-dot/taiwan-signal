@@ -212,11 +212,12 @@ def test_overview_shows_alert_and_star_once():
 def test_events_future_first_and_no_duplicates():
     ann = {"ok": True, "days": 30, "items": [{"date": f"2026-12-{d:02d}", "subject": f"公告{d}"} for d in (22, 18, 15, 10, 8, 4)] + [{"date": "2026-12-03", "subject": "受邀參加法人說明會"}]}
     fm = {"public_only": True, "dividend": {"records": [{"ex_cash": "2027-01-05", "pay": "2027-02-01", "cash": 4.5}]}}
-    pre = _set(fm=fm, announcements=ann, ex_dividend=[{"date": "2027-01-05", "type": "息", "cash": "4.5"}, {"date": "2026-12-01", "type": "息", "cash": "1"}])
+    pre = _set(fm=fm, announcements=ann, ex_dividend=[{"date": "2027-01-05", "type": "息", "cash": "4.5"}, {"date": "2026-12-01", "type": "息", "cash": "1"}],
+               revenue_next={"period": "2026-12", "date": "2027-01-10"})
     h = run("rsEventC()", pre)
     fut = h[:h.index("最近公告")]
     assert fut.count("<li>") == 3 and fut.index("01/05") < fut.index("01/10") < fut.index("02/01") and "12/01" not in fut
-    assert fut.count("月營收公布") == 1 and h.count("公告22") == 1
+    assert fut.count("12 月營收法定期限") == 1 and h.count("公告22") == 1
     first = h[h.index("最近公告"):h.index("<details")]
     assert first.count("<li>") == 5 and "看其餘 2 則" in h and "法說會" in h
     assert "01/05 除息" in run("rsExTag()", pre)
@@ -228,7 +229,11 @@ def test_events_read_failure_is_not_no_event():
 
 
 def test_next_revenue_deadline():
-    assert run("['2026-12-10','2026-12-11','2026-12-24','2026-01-05'].map(rsNextRev)") == ["2026-12-10", "2027-01-10", "2027-01-10", "2026-01-10"]
+    """12/28 起由後端算（遇假日順延、官方延長期限都算進去），前端不再自己猜。"""
+    import ui_data
+    r = {d: ui_data.next_revenue_deadline(d) for d in ("2026-12-10", "2026-12-11", "2026-12-24")}
+    assert [x["period"] for x in r.values()] == ["2026-11", "2026-12", "2026-12"]
+    assert r["2026-12-10"]["date"] == "2026-12-10" and r["2026-12-24"]["date"] >= "2027-01-10"
 
 
 # ── P1-2 頁首 ──

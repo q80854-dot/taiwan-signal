@@ -1,7 +1,7 @@
 <style id="nv-frame">
 /* ═══ 12/28 新外框與全站變數（只覆蓋、不改舊層） ═══
    黑白中性底，顏色只留給漲跌、金色只用來強調與框選；字級 12／13／15／20／32／48；邊角收直（卡片 4、卡內 2）。
-   選到的東西用標誌的金色角框框住，不用色塊、不用膠囊。玻璃只給浮動控制項（頂列、手機底部列）。
+   玻璃只給浮動控制項（頂列、手機底部列）。
    分段規則：樣式層由上往下是 16a（質感）→ 16b（外框，class 用 nv-）→ 16c（總覽，class 用 ovk-）→ 16d（個股）→ 16e（市場各頁與自選股，class 用 mp-、wt-）→ 16f（其餘頁面，page 加 rs，頁首的結尾標籤在它最後一行；
    之後再加樣式段，結尾標籤要跟著移到最後一段；註解裡不可寫出那個標籤，後端會用它切樣式檔）。中文字型用裝置內建，不再下載；只下載 Geist 一支。 */
 
@@ -52,7 +52,13 @@ html[data-theme] body .phd h1{font:700 32px/44px var(--sans)!important;letter-sp
 html[data-theme] body .phd p{font-size:15px!important;line-height:24px;color:var(--t2)!important}
 html[data-layout=mobile][data-theme] body #content .phd{padding:4px 0!important}
 html[data-layout=mobile][data-theme] body .phd h1{font-size:20px!important;line-height:32px!important}
-html[data-layout=mobile][data-theme] body .phd h1{display:block}html[data-layout=mobile] body .nv-sub:not([hidden])~.phd h1{display:none}   /* 切換列已寫出頁名 */
+/* 切換列已寫出頁名：標題只留給讀屏器，那一句當天重點放大，直接當這一頁的開頭 */
+html[data-layout=mobile][data-theme] body .phd h1{display:block}
+html[data-theme] body .nv-sub:not([hidden])~.phd h1{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-theme] body .nv-sub:not([hidden])~.phd{padding:24px 0 8px!important}
+html[data-theme] body .nv-sub:not([hidden])~.phd p{max-width:38em;font-size:20px!important;line-height:32px;text-wrap:pretty}
+html[data-layout=mobile][data-theme] body #content .nv-sub:not([hidden])~.phd{padding:16px 0 4px!important}
+html[data-layout=mobile][data-theme] body .nv-sub:not([hidden])~.phd p{font-size:16px!important;line-height:26px}
 html[data-layout=mobile][data-theme] body .phd p{font-size:13px!important;line-height:20px}
 body.kl-fson :is(.nvt,.nvb){display:none!important}
 
@@ -87,32 +93,35 @@ html[data-theme] body .nvt .acct-i:hover{background:var(--s2)}html[data-theme] b
 .nv-th{display:flex;gap:4px;padding:2px 2px 6px}.nvt .nv-th button{flex:1;line-height:36px;font-size:13px;color:var(--t2);white-space:nowrap}
 html.touch-ui .nv-kb,html[data-layout=mobile] .nv-kb{display:none!important}
 
-/* ── 4. 角框：選到的東西 ── */
-:is(.nv-m .on,.nvb .tab.on,.nv-th button.on,.nvs .nv-i.on,.nv-sub a.on,.gs-i.sel,.nvq-b,.ov-seg button[aria-pressed=true]){position:relative}
-:is(.nv-m .on,.nvb .tab.on,.nv-th button.on,.nvs .nv-i.on,.nv-sub a.on,.gs-i.sel,.nvq-b,.ov-seg button[aria-pressed=true])::before,
-:is(.nv-m .on,.nvb .tab.on,.nv-th button.on,.nvs .nv-i.on,.nv-sub a.on,.gs-i.sel,.nvq-b)::after,html[data-theme] .ov-seg button[aria-pressed=true]::after,
-.v3-cross i{content:"";position:absolute;width:8px;height:8px;border:solid var(--gold);border-radius:0;background:none;pointer-events:none}
-:is(.nv-m .on,.nvb .tab.on,.nv-th button.on,.nvs .nv-i.on,.nv-sub a.on,.gs-i.sel,.nvq-b,.ov-seg button[aria-pressed=true])::before{left:0;top:0;border-width:2px 0 0 2px}
-:is(.nv-m .on,.nvb .tab.on,.nv-th button.on,.nvs .nv-i.on,.nv-sub a.on,.gs-i.sel,.nvq-b)::after,html[data-theme] .ov-seg button[aria-pressed=true]::after{left:auto;top:auto;right:0;bottom:0;border-width:0 2px 2px 0}
-.nv-m .on::before{top:6px}.nv-m .on::after{bottom:6px}
-/* 各頁既有的分頁、分段切換、篩選：同一種角框 */
+/* ── 4. 選到的東西 ──
+   換頁（同類頁面的切換列）用底線；頁面裡的選項（期間、排序、清單、篩選）用淡底塊，高度固定 32，觸控範圍照舊。
+   標誌的金色角框只留給「圖上的位置」：十字線的讀值、日曆選到的那一天、搜尋輸入。 */
+html[data-theme=light],html:not([data-theme=dark]){--pill:#E8EBED}html[data-theme=dark]{--pill:#262C30}
+.nvq-b{position:relative}
+.nvq-b::before,.nvq-b::after,.v3-cross i{content:"";position:absolute;width:8px;height:8px;border:solid var(--gold);border-radius:0;background:none;pointer-events:none}
+.nvq-b::before{left:0;top:0;border-width:2px 0 0 2px}.nvq-b::after{left:auto;top:auto;right:0;bottom:0;border-width:0 2px 2px 0}
+html[data-theme] body :is(.nv-th button.on,.ov-seg button[aria-pressed=true]){background:var(--pill)!important;clip-path:inset(max(0px,calc(50% - 16px)) 0 round 4px)}
+html[data-theme] body .ov-seg button[aria-pressed=true]::before,html[data-theme] body .ov-seg button[aria-pressed=true]::after{display:none}
+html[data-theme] body :is(.nvs .nv-i.on,.gs-i.sel){background:var(--s2)}
+html[data-theme] body :focus-visible{clip-path:none}
+/* 各頁既有的分頁、分段切換、篩選：同一種底塊 */
 html[data-theme] body :is(.o-tabs,.content .tabs,.k8-seg,.r-tl,#page-watchlist .mw-segs,.wlx-sw,#page-radar .rd-seg){background:none!important;padding:0!important;gap:4px!important;box-shadow:none!important}
 html[data-theme] body :is(.o-tabs .tab.on,.content .tabs button.on,.k8-seg button.on,.r-tl button.on,#page-watchlist .mw-seg.on,.wlx-sw button.on,#page-radar .rd-seg button[aria-pressed=true],.k6-rt button.on,.etf-f button.on,.wlx-chip.on,.mw-tab.on,.m6-nav button.on,.r-tabs button.on,#e6-tabs .tab.on,.fb-tabs button.on){
   border-radius:0!important;color:var(--ink)!important;font-weight:600!important;box-shadow:none!important;
-  background:linear-gradient(var(--gold) 0 0) 0 0/8px 2px,linear-gradient(var(--gold) 0 0) 0 0/2px 8px,linear-gradient(var(--gold) 0 0) 100% 100%/8px 2px,linear-gradient(var(--gold) 0 0) 100% 100%/2px 8px!important;background-repeat:no-repeat!important}
+  background:var(--pill)!important;clip-path:inset(max(0px,calc(50% - 16px)) 0 round 4px)}
 html[data-theme] body #content :is(.r-tabs,#e6-tabs){box-shadow:none!important}.m6-nav button.on::after{display:none}
-html[data-theme] body #content :is(.r-tabs button,#e6-tabs .tab).on{box-shadow:none!important;background:linear-gradient(var(--gold) 0 0) 0 0/8px 2px,linear-gradient(var(--gold) 0 0) 0 0/2px 8px,linear-gradient(var(--gold) 0 0) 100% 100%/8px 2px,linear-gradient(var(--gold) 0 0) 100% 100%/2px 8px!important;background-repeat:no-repeat!important}
-html[data-theme] body .m6-nav button.on{background-position:0 5px,0 5px,100% calc(100% - 5px),100% calc(100% - 5px)!important}   /* 角框貼著文字，不拉滿整行 */
+html[data-theme] body #content :is(.r-tabs button,#e6-tabs .tab).on{box-shadow:none!important;background:var(--pill)!important;clip-path:inset(max(0px,calc(50% - 16px)) 0 round 4px)}
 /* 財經日曆週表比畫面寬時：右緣淡出＋一行說明（34 的 c7More），看得出來還有內容 */
 
 
 html[data-theme] body .r7-dt.on{background:none;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line2)}
 html[data-theme] body #page-radar .rd-seg button:not([aria-pressed=true]){background:none!important}
-html[data-theme] body .st-opt.on{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold);background:none}
 html[data-theme=light] body .o-tag.up,html:not([data-theme=dark]) body .o-tag.up{background:color-mix(in srgb,var(--o-up) 7%,var(--s1))}html[data-theme=light] body .o-tag.down,html:not([data-theme=dark]) body .o-tag.down{background:color-mix(in srgb,var(--o-dn) 7%,var(--s1))}
 html[data-theme] body .btn.primary{background:var(--ink)!important;border-color:var(--ink)!important;color:var(--bg)!important}
 html[data-theme] body .o-ch h2,html[data-theme] body .panel-title{font-size:20px!important;line-height:28px!important;font-weight:600!important}
 html[data-layout=mobile][data-theme] body :is(.o-ch h2,.panel-title){font-size:15px!important;line-height:24px!important}
+/* 標題後面的日期、範圍接在同一行；太長才換行 */
+html[data-theme]:not([data-layout=mobile]) body #content :is(.o-ch,.mp-hd)>div:has(>h2+.o-mt){display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px;min-width:0}
 
 /* ── 5. 更多：桌機從頂列往下展開；手機是底部列上方的整頁 ── */
 .side-backdrop{display:none}
@@ -131,9 +140,9 @@ html[data-theme] body .nvs-f :is(.fresh-badge,.mkt-pill){display:inline-flex!imp
 html[data-theme] body .nvs-f :is(#fresh-text,#mkt-txt){display:inline!important;font:inherit!important}
 
 /* ── 6. 同一類頁面的切換列 ── */
-.nv-sub{display:flex;gap:8px;width:var(--nv-w);max-width:1360px;margin:4px auto 0;overflow-x:auto;scrollbar-width:none}.nv-sub[hidden]{display:none}.nv-sub::-webkit-scrollbar{display:none}
-.nv-sub a{flex:none;padding:0 10px;font:500 13px/36px var(--sans);color:var(--t2);text-decoration:none}
-.nv-sub a:hover,.nv-sub a.on{color:var(--ink)}.nv-sub a.on{font-weight:600}
+.nv-sub{display:flex;gap:28px;width:var(--nv-w);max-width:1360px;margin:0 auto;overflow-x:auto;scrollbar-width:none;box-shadow:inset 0 -1px 0 var(--line)}.nv-sub[hidden]{display:none}.nv-sub::-webkit-scrollbar{display:none}
+.nv-sub a{flex:none;font:500 15px/42px var(--sans);color:var(--t2);text-decoration:none;border-bottom:2px solid transparent}
+.nv-sub a:hover,.nv-sub a.on{color:var(--ink)}.nv-sub a.on{font-weight:600;border-color:var(--ink)}
 html[data-layout=mobile] .nv-sub a,html.touch-ui .nv-sub a{line-height:44px;font-size:15px}
 
 /* ── 7. 手機底部列 ── */
@@ -144,7 +153,7 @@ html[data-layout=mobile] .nvb::before{content:"";position:absolute;z-index:-1;in
 html[data-layout=mobile] .body::after{content:"";position:fixed;z-index:117;left:0;right:0;bottom:0;height:calc(86px + env(safe-area-inset-bottom,0px));background:linear-gradient(transparent,var(--bg) 60%);pointer-events:none}
 .nvb .tab{flex:1;display:grid;justify-items:center;align-content:center;gap:2px;min-width:0;border:0;background:none;color:var(--t2);font:500 12px/14px var(--sans);cursor:pointer;padding:0}
 .nvb .tab.on{color:var(--ink);font-weight:600}.nvb .tab.on svg{stroke-width:2}
-html[data-theme] body .nvb .tab.on::before{display:block;left:12px;right:auto;top:4px;width:8px;height:8px;border-radius:0;background:none}html[data-theme] body .nvb .tab.on::after{right:12px;bottom:4px}
+html[data-theme] body .nvb .tab.on::before,html[data-theme] body .nvb .tab.on::after{display:none}.nvb .tab.on svg{fill:color-mix(in srgb,currentColor 22%,transparent)}
 html[data-layout=mobile] :is(.nv-m,.nv-lo b,.nv-find span,.nv-find kbd){display:none}
 html[data-layout=mobile] .nv-lo{margin-right:auto}
 html[data-layout=mobile] .nvt-in{width:calc(100% - 30px);margin:0 10px 0 20px}

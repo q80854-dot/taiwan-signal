@@ -221,6 +221,8 @@ def save_valuation(market: str, rows: Dict[str, Dict]) -> None:
     try:
         def pick(v):
             t = tuple(float(v[k]) if isinstance(v.get(k), (int, float)) else None for k in ("pe", "yield_pct", "pb"))
+            if t[1] is None and v.get("no_dividend"):      # 官方明寫 0.00（未配息）是真的 0，歷史區間要算進去
+                t = (t[0], 0.0, t[2])
             return t if any(x is not None for x in t) else None
         for day, m in _by_day(rows, pick).items():
             if len(m) >= MIN_VALUATION.get(market, 10 ** 9) and writable_day(day):
@@ -353,6 +355,24 @@ def revenue_series(code: str, months: int = 24) -> List[Dict]:
         rows = conn.execute(f"SELECT period,{','.join(REV_FIELDS)},own FROM revenue_monthly WHERE code=? "
                             "ORDER BY period DESC LIMIT ?", (str(code), int(months))).fetchall()
     return [{"period": r["period"], **{k: r[k] for k in REV_FIELDS}, "own": bool(r["own"])} for r in rows][::-1]
+
+
+def otc_inst_since(codes, since: str) -> Dict[str, Dict[str, Dict]]:
+    """多檔上櫃三大法人（張）：{代號: {日期: {foreign, trust, dealer, total}}}。"""
+    codes = [str(c) for c in codes]
+    if not codes:
+        return {}
+    ensure_tables()
+    from state_store import store
+    out: Dict[str, Dict[str, Dict]] = {}
+    with store._conn() as conn:
+        for i in range(0, len(codes), 400):
+            part = codes[i:i + 400]
+            for x in conn.execute("SELECT code,trade_date,foreign_net,trust_net,dealer_net,total_net FROM inst_daily_otc "
+                                  f"WHERE code IN ({','.join('?' * len(part))}) AND trade_date>=?", (*part, since)).fetchall():
+                out.setdefault(x["code"], {})[x["trade_date"]] = {"foreign": x["foreign_net"], "trust": x["trust_net"],
+                                                                  "dealer": _otc_dealer(x), "total": x["total_net"]}
+    return out
 
 
 def otc_inst_latest():

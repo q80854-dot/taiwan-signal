@@ -761,6 +761,17 @@ def api_taifex():
             out = dict(out)
             out["errors"] = []
             out["partial"] = True
+        import ui_data
+        try:                                    # 12/28 籌碼走勢：融資餘額和期貨同一條時間軸；讀不到是 None，不影響期貨
+            out = dict(out, margin_history=ui_data.margin_history())
+        except Exception as e:
+            _core.logger.warning(f"/api/taifex 融資走勢：{type(e).__name__}")
+            out = dict(out, margin_history=None)
+        try:                                    # 三份資料合併後的官方交易日：缺的日子前端才留得出空白
+            out["flow_days"] = ui_data.flow_days(out.get("history"), out.get("margin_history"))
+        except Exception as e:
+            _core.logger.warning(f"/api/taifex 日期軸：{type(e).__name__}")
+            out["flow_days"] = None
         return jsonify(out)
     except Exception as e:
         _core.logger.warning(f"/api/taifex 失敗：{e}")

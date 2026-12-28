@@ -89,7 +89,8 @@ def learn_from_freshness(st: Dict, now: Optional[datetime] = None) -> List[str]:
         with _learn_lock:
             for i in st.get("items") or []:
                 k = by_fresh.get(i.get("key"))
-                if not k or i.get("status") != "ok" or i.get("date") != today or i.get("expected") != today:
+                # 12/28：不再要求「應有日期已是今天」。應有日期過了表列公布時間才會變成今天，早到的都被記成表列時間，學到的一直偏晚
+                if not k or i.get("status") != "ok" or i.get("date") != today:
                     continue
                 hist = [h for h in (data.get(k) or []) if isinstance(h, list) and len(h) == 2]
                 if any(h[0] == today for h in hist):
@@ -126,6 +127,19 @@ def window(item_key: str) -> Optional[Dict]:
             out["suggest"] = (f"實際多在 {out['p50']} 到齊（近 {len(xs)} 個交易日），程式寫 {pub}；"
                               f"建議試抓從 {out['p10']} 開始、到 {out['p90']} 之後再退避")
     return out
+
+
+NEAR_BEFORE, NEAR_AFTER, NEAR_MIN_DAYS = 10, 20, 3
+
+
+def near(fresh_key: str, now: datetime) -> bool:
+    """現在是不是「這份資料平常到齊的時間」附近（近 20 個交易日最早前 10 分鐘～第 90 百分位後 20 分鐘）。少於 3 天的紀錄不判斷。"""
+    k = next((it["key"] for it in registry.ITEMS if it.get("freshness") == fresh_key), None)
+    xs = sorted(int(h[1]) for h in (_load().get(k) or []) if isinstance(h, list) and len(h) == 2)
+    if len(xs) < NEAR_MIN_DAYS:
+        return False
+    m = now.hour * 60 + now.minute
+    return xs[0] - NEAR_BEFORE <= m <= xs[min(len(xs) - 1, int(round(0.9 * (len(xs) - 1))))] + NEAR_AFTER
 
 
 def reset() -> None:

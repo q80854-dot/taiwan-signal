@@ -35,15 +35,23 @@ function klPane2(sub,c){const {XS,sl,s0,s1,mid,sh,ln,barsAt,guide,zc,nn,p,pj,bar
   if(sub==='cmf'){const a=sl(XS('cmf')),m=Math.max(.25,...nn(a).map(Math.abs)),f=v=>mid-v/m*(sh/2-4);return {sb:guide(mid,'0')+ln(a,f,I),sname:`蔡金資金流量 CMF (${pj})`,sleg:[['CMF',a,I,F3]]};}
   if(sub==='hv'){const a=sl(XS('hv'));return {sb:ln(a,fit(a),I),sname:`歷史波動率 (${pj})`,sleg:[['年化',a,I,v=>v5FP(v,1)]]};}
   if(sub==='vr'){const a=sl(XS('vr')),v=[...nn(a),70,160],lo=Math.min(...v),hi=Math.max(...v),f=x=>s1-4-(x-lo)/(hi-lo)*(sh-8);return {sb:guide(f(160),'160')+guide(f(70),'70')+ln(a,f,I),sname:`容量比率 VR (${pj})`,sleg:[['VR',a,I,F0]]};}
-  /* 三大法人：官方資料只有近 20 個交易日左右，沒有資料的日子留空；只有日 K 對得上日期 */
+  /* 三大法人：官方資料約近 60 個交易日，沒有資料的日子留空；只有日 K 對得上日期 */
   if(sub==='inst'){if(_v5.per!=='d')return {sb:`<text x="${c.PX/2}" y="${mid}" text-anchor="middle">三大法人只有日 K 可以看</text>`,sname:'三大法人（張）',sleg:[]};
     const m={};(v5Inst().days||[]).forEach(x=>{m[String(x.date).slice(0,10)]=x;});const g=k=>bars.map(b=>{const x=m[b.d];return x?v5Num(x[k]):null;}),t=g('total'),a=g('foreign'),b=g('trust'),f=zc(t,a,b),n=t.filter(v=>v!=null).length;
     return {sb:n?guide(mid,'0')+barsAt(t,f,mid)+ln(a,f,'var(--kl-c1)')+ln(b,f,'var(--kl-c2)'):`<text x="${c.PX/2}" y="${mid}" text-anchor="middle">這段期間沒有三大法人資料</text>`,sname:'三大法人（張）',sleg:[['合計',t,U,F0],['外資',a,'var(--kl-c1)',F0],['投信',b,'var(--kl-c2)',F0]]};}
+  /* 月營收年增率（12/28）：放在股價下面對照。每個月的數字從「次月 11 日」起才畫（申報期限是次月 10 日），不會把還沒公布的營收畫到更早的日子；
+     那個月沒有資料就留空，不拿前一個月頂替 */
+  if(sub==='rev'){const m={};(((((_v5.d||{}).fin_series||{}).revenue_table)||{}).months||[]).forEach(x=>{const v=v5Num(x.yoy);if(v!=null)m[x.period]=v;});
+    const P=bars.map(b=>klRevPer(b.d)),t=P.map(k=>k in m?m[k]:null),q=P.map((k,i)=>t[i]==null?null:+k.replace('-','')),n=nn(t).length,lo=Math.min(0,...nn(t)),hi=Math.max(0,...nn(t)),f=v=>s1-4-(v-lo)/((hi-lo)||1)*(sh-8),z=f(0);   /* 刻度一定含 0，柱高和數字成比例 */
+    return {sb:n?guide(z,'0')+barsAt(t,f,z):`<text x="${c.PX/2}" y="${mid}" text-anchor="middle">這段期間沒有月營收年增率</text>`,sname:'月營收年增率（次月 11 日起畫）',sleg:[['年增',t,U,v=>v5SP(v,1)],['月份',q,'var(--t2)',v=>`${Math.floor(v/100)}/${v%100}`]]};}
   return null;}
+/* 那一天依申報期限應該看得到哪個月的營收：11 日（含）以後是上個月，之前是上上個月 */
+function klRevPer(d){const y=+d.slice(0,4),m=+d.slice(5,7),k=y*12+m-1-(+d.slice(8,10)>=11?1:2);return `${Math.floor(k/12)}-${String(k%12+1).padStart(2,'0')}`;}
 KL_DEF.push(
   {k:'st',w:'ov',c:'trend',n:'超級趨勢',ab:'SuperTrend',kw:'超級趨勢 supertrend atr 停損 追蹤',d:'用波動幅度畫出跟著走的一條線，收盤穿過去就翻多或翻空。'},
   {k:'piv',w:'ov',c:'trend',n:'樞紐點',ab:'Pivot',kw:'樞紐 pivot points 支撐 壓力 壓1 撐1',d:'用上個月（週 K 以上用去年）的高低收，算出這一期的參考支撐與壓力。'},
-  {k:'inst',w:'sub',c:'chip',n:'三大法人買賣超',ab:'Inst',kw:'三大法人 外資 投信 自營商 籌碼 買超 賣超',d:'每天外資、投信與三大法人合計買賣超幾張。目前有近 20 個交易日左右。'},
+  {k:'inst',w:'sub',c:'chip',n:'三大法人買賣超',ab:'Inst',kw:'三大法人 外資 投信 自營商 籌碼 買超 賣超',d:'每天外資、投信與三大法人合計買賣超幾張。目前有近 60 個交易日左右。'},
+  {k:'rev',w:'sub',c:'fund',n:'月營收年增率',ab:'Rev',kw:'月營收 營收 年增 年增率 基本面 revenue yoy',d:'公司每月營收比去年同月增減多少，直接和股價走勢對照。每個月的數字從次月 11 日起畫，也就是申報期限之後。'},
   {k:'hv',w:'sub',c:'vola',n:'歷史波動率',ab:'HV',kw:'歷史 波動率 historical volatility hv 年化',d:'近一段時間漲跌幅的標準差，換算成一年。'},
   {k:'cmf',w:'sub',c:'vol',n:'蔡金資金流量',ab:'CMF',kw:'蔡金 資金流量 chaikin money flow cmf',d:'收盤靠近高點或低點，搭配成交量看買賣壓。大於 0 偏買盤。'},
   {k:'vr',w:'sub',c:'vol',n:'容量比率',ab:'VR',kw:'容量 比率 volume ratio vr 成交量 量能',d:'上漲日與下跌日的成交量比。高於 160 偏熱，低於 70 偏冷。'}

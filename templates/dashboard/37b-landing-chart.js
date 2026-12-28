@@ -33,7 +33,7 @@ function lpChart(w){
     const every=Math.max(1,Math.ceil(58/st));
     P.forEach((k,i)=>{
       if((P.length-1-i)%every===0&&x(i)>18&&x(i)<r-6)grid+=`<text x="${x(i)}" y="${H-7}" text-anchor="middle">${+k.d.slice(5,7)}/${+k.d.slice(8)}</text>`;
-      const c=k.c>=k.o?'var(--up)':'var(--down)',a=y(Math.max(k.o,k.c)),h=Math.max(1.4,y(Math.min(k.o,k.c))-a);
+      const c=kUp(k.o,k.c,i?P[i-1].c:null)?'var(--up)':'var(--down)',a=y(Math.max(k.o,k.c)),h=Math.max(1.4,y(Math.min(k.o,k.c))-a);
       body+=`<path d="M${x(i)} ${y(k.h)}V${y(k.l)}" style="stroke:${c}" stroke-width="1.2"/><rect x="${(x(i)-bw/2).toFixed(1)}" y="${a}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" style="fill:${c}"/>`;});
     const line=(n,c)=>{if(!on[n])return '';let d='';ma(n).forEach((v,i)=>{if(v!=null)d+=(d?'L':'M')+x(i)+' '+y(v);});return d?`<path d="${d}" fill="none" stroke="${c}" stroke-width="1.8" stroke-linejoin="round"/>`:'';};
     box.innerHTML=`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="加權指數日 K，${P[0].d} 到 ${P[P.length-1].d} 共 ${P.length} 個交易日，區間最高 ${f(Math.max(...P.map(k=>k.h)))}，最低 ${f(Math.min(...P.map(k=>k.l)))}">${grid}${body}${line(5,'#b7820e')}${line(20,'#1c6fa8')}<g class="lp-see-x"></g></svg>`;

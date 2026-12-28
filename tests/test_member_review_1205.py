@@ -129,7 +129,7 @@ def test_overview_watch_cards_refetch_after_change_or_failure():
         assert "_v4o.wlDirty=true" in _fn(s, name), name
     # 已登入會員遇到 503 不退回站主端點（會拿到 403 被誤判成「請登入」）
     assert "if(r.status===503)r=await fetch('/api/watchlist/" not in s
-    assert s.count("if(r.status===503&&!(window._me&&_me.user))r=await fetch('/api/watchlist/") == 2      # 12/28：自選股頁停用的走勢卡已移除，少一處
+    assert s.count("if(r.status===503&&!(window._me&&_me.user))r=await fetch('/api/watchlist/") == 3      # 總覽、自選股動態、比較頁（12/28）；三處都先擋掉已登入會員
 
 
 def test_owner_view_unchanged_and_allocation_card_hidden_for_members():

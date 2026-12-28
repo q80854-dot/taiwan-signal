@@ -23,7 +23,8 @@ function cpSeries(L,mon){const M=L.map(s=>new Map(s.bars.map(x=>[x.d,x.c]))),all
   return {ds,from,short:all[0]>from,p:M.map(q=>{const a=q.get(ds[0]);return ds.map(d=>(q.get(d)/a-1)*100);})};}
 /* 期間最大跌幅：從期間內的高點到之後低點，最深的一次 */
 const cpDd=p=>{let h=-Infinity,m=0;p.forEach(v=>{const x=1+v/100;h=Math.max(h,x);m=Math.min(m,x/h-1);});return m*100;};
-function cpInst(d,k){const a=((d.inst||{}).days||[]).slice().sort((x,y)=>x.date<y.date?1:-1).slice(0,5),v=a.map(x=>v5Num(x[k]));return a.length<5||v.some(x=>x==null)?null:v.reduce((x,y)=>x+y,0);}
+/* 近 5 日合計用後端算好的（中間缺一個交易日就不給），不在這裡自己加 */
+function cpInst(d,k){return v5Num(((d.inst||{}).sum5||{})[k]);}
 const cpNm=c=>{const s=_cp.s[c],i=((s||{}).d||{}).info||{};return i.name||((_wl||[]).find(x=>x.code===c)||{}).name||'';};
 function cpLoadPage(){cpRead();cpDraw();}
 function cpDraw(){const el=document.getElementById('cp');if(!el)return;_cp.codes.forEach(c=>cpLoad(c));
@@ -32,12 +33,24 @@ function cpDraw(){const el=document.getElementById('cp');if(!el)return;_cp.codes
 let _cpT;function cpQ(q){_cp.q=q=q.trim();clearTimeout(_cpT);if(!q){_cp.hit=[];cpHit();return;}
   _cpT=setTimeout(async()=>{const d=await _gsFetch(q);if(q!==_cp.q)return;_cp.hit=((d&&d.items)||[]).filter(x=>CP_CODE.test(x.code||'')).slice(0,6);cpHit(d?(_cp.hit.length?'':'找不到符合的股票'):'搜尋暫時沒有回應，請再試一次');},250);}
 const cpBtn=x=>`<button type="button" class="cp-b" onclick="cpAdd('${jsA(x.code)}')">${v5E(x.name||'')} <span>${v5E(x.code)}</span></button>`;
-function cpHit(msg){const e=document.getElementById('cp-hit');if(e)e.innerHTML=_cp.hit.length?_cp.hit.map(cpBtn).join(''):msg?`<p>${msg}</p>`:cpSug();}
-function cpSug(){if(_cp.q||_cp.codes.length>1)return '';let r=[];try{r=JSON.parse(localStorage.getItem('v5-recent')||'[]').map(x=>({code:x.c,name:x.n}));}catch(e){}
-  const seen=new Set(_cp.codes),L=[...r,...(_wl||[])].filter(x=>CP_CODE.test(x.code||'')&&!seen.has(x.code)&&seen.add(x.code)).slice(0,8);return L.length?`<p>最近查過與自選股</p>${L.map(cpBtn).join('')}`:'';}
+function cpHit(msg){const e=document.getElementById('cp-hit');if(e)e.innerHTML=_cp.hit.length?_cp.hit.map(cpBtn).join(''):msg?`<p>${msg}</p>`:'';}
+/* 12/28 還沒選股票時（個股查詢、個股比較）：自選股與成交金額最大的股票，附走勢與價格，點一列就開或加入 */
+const _sq={t:0,wl:null};
+async function stkList(id,fn,skip){
+  const el=document.getElementById(id);if(!el)return;
+  if(!_sq.wl)el.innerHTML='<div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div>';
+  if(!_sq.wl||Date.now()-_sq.t>60e3){try{let r=await fetch('/api/my/watchlist?view=cards',{cache:'no-store'});if(r.status===503&&!(window._me&&_me.user))r=await fetch('/api/watchlist/cards',{cache:'no-store'});
+    _sq.wl=r.ok?((await r.json()).items||[]):[];_sq.t=Date.now();}catch(e){_sq.wl=_sq.wl||[];}}
+  const rk=await x6Get('/api/market/rankings'),M=(rk&&rk.markets)||{},mis=!!(rk&&rk.dates_mismatch),out=new Set(skip||[]),e=document.getElementById(id);if(!e)return;
+  const W=_sq.wl.filter(x=>x.code&&!out.has(x.code)).slice(0,10),T=[...((M.TSE||{}).value||[]),...(mis?[]:(M.OTC||{}).value||[])].filter(x=>x.code&&!out.has(x.code)).sort((a,b)=>(b.value_yi||0)-(a.value_yi||0)).slice(0,10);
+  const row=(c,n,mid,p,g)=>`<li><button type="button" onclick="${fn}('${jsA(v5E(c))}')"><span class="n">${v5E(n||c)}<small>${v5E(c)}</small></span>${mid}<b>${p==null?'—':v5F(p)}</b><i class="${v5C(g)}">${x6Pct(g)}</i></button></li>`;
+  const sp=x=>{const d=v4oLine(x.spark,88,28,3);return `<span class="g">${d?`<svg viewBox="0 0 88 28" aria-hidden="true"><path d="${d}"/></svg>`:''}</span>`;},qd=[...new Set(W.map(x=>x.quote_date).filter(Boolean))].sort(),d1=qd.length?x6Md(qd[qd.length-1]):'';
+  e.innerHTML=(W.length?`<section><h2>自選股<small>${d1?v5E(d1)+'，':''}線是近 20 日</small></h2><ul>${W.map(x=>row(x.code,x.name,sp(x),x.price,x.change_pct)).join('')}</ul></section>`:'')
+    +(T.length?`<section><h2>成交金額最大<small>${v5E(x6RkLbl(rk,mis?'TSE':'ALL'))}，上市${mis?'':'＋上櫃'}，億元</small></h2><ul>${T.map(x=>row(x.code,x.name,`<span class="v">${v5F(x.value_yi,1)}</span>`,x.close,x.change_pct)).join('')}</ul></section>`:'');
+}
 function cpBody(){const b=document.getElementById('cp-body'),ch=document.getElementById('cp-chips');if(!b||!ch)return;cpHit();const C=_cp.codes;
   ch.innerHTML=C.length?`<div class="cp-chips">${C.map((c,i)=>`<span class="cp-chip">${cpKey(i)}<button type="button" class="cp-go" onclick="goToInstrument('${jsA(c)}')">${v5E(cpNm(c)||c)} <small>${c}</small></button><button type="button" class="cp-x" onclick="cpDel('${jsA(c)}')" aria-label="移除 ${v5E(cpNm(c))} ${c}">×</button></span>`).join('')}</div>`:'';
-  if(C.length<2){b.innerHTML=`<p class="cp-none">${C.length?'再加入一檔就能開始比較。':'選 2 到 4 檔：同一段期間誰漲得多、跌得深，估值、營收與法人買賣也會並排列出。'}</p>`+(C.length?mcHtml(C):'');if(C.length)mcDraw(C);return;}
+  if(C.length<2){b.innerHTML=(C.length?'<p class="cp-none">再加入一檔就能開始比較。</p>':'')+'<div class="sq" id="sq-c"></div>'+(C.length?mcHtml(C):'');stkList('sq-c','cpAdd',C);if(C.length)mcDraw(C);return;}
   const st=C.map(c=>_cp.s[c]||{st:'load'}),bad=C.filter((c,i)=>st[i].st==='err'),ok=C.filter((c,i)=>st[i].st==='ok');
   b.innerHTML=(bad.length?`<div class="cp-err" role="status">${bad.map(c=>`${c} ${v5E(_cp.s[c].m||'暫時讀不到')}`).join('；')} <button type="button" class="btn sm" onclick="_cp.codes.forEach(c=>{if((_cp.s[c]||{}).st==='err')cpLoad(c,1)});cpBody()">重新讀取</button></div>`:'')
     +`<section class="o-card"><div class="o-ch"><div><h2>同期漲跌</h2><span class="o-mt" id="cp-mt"></span></div><div class="o-tabs" role="group" aria-label="比較區間">${CP_RNG.map(([k,n])=>`<button type="button" class="tab${k===_cp.rng?' on':''}" aria-pressed="${k===_cp.rng}" onclick="_cp.rng=${k};_cp.ix=null;cpBody()">${n}</button>`).join('')}</div></div><div class="o-cb"><div id="cp-leg" class="cp-leg"></div><div id="cp-ch"></div></div></section>

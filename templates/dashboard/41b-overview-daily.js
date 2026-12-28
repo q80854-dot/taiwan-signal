@@ -129,7 +129,7 @@ function ovdFlow(){
   if(tv==null)fx=card('外資臺指期淨未平倉','','—','','',_ovd.st==='load'||_ovd.st==='pending'||d.partial&&d.partial.includes('tx')?'讀取中':'未取得','','','mo-inst');
   else{const V=(t.foreign||[]).map(v5Num),f=V.findIndex(q=>q!=null),A=f<0?[]:V.slice(f),nv=A.filter(q=>q!=null);let sv='',lb='';
     if(nv.length>4){const hi=Math.max(...nv),lo=Math.min(...nv),Y=q=>6+(hi-q)/((hi-lo)||1)*52,n=A.length-1;let p='',u=0;A.forEach((q,i)=>{if(q==null){u=0;return;}p+=(u?'L':'M')+hmF(i/n*300)+' '+hmF(Y(q));u=1;});
-      const e=A.length-1-[...A].reverse().findIndex(q=>q!=null);sv=`<svg class="ln ${tv<0?'d':'u'}" viewBox="0 0 306 66" aria-hidden="true"><path d="${p}"/><circle cx="${hmF(e/n*300)}" cy="${hmF(Y(A[e]))}" r="3.5"/></svg>`;lb=`近 ${A.length} 日（口）${nv.length<A.length?`，缺 ${A.length-nv.length} 日`:''}`;}
+      const e=A.length-1-[...A].reverse().findIndex(q=>q!=null);sv=`<svg class="ln ${tv<0?'d':'u'}" viewBox="0 0 306 66" aria-hidden="true"><path d="${p}"/><circle cx="${hmF(e/n*300)}" cy="${hmF(Y(A[e]))}" r="3.5"/></svg>`;lb=`近 ${A.length} 日，${v5S(lo,0)}～${v5S(hi,0)} 口${nv.length<A.length?`，缺 ${A.length-nv.length} 日`:''}`;}
     else if(!d.old)lb='歷史每天累積一筆，滿 5 天開始畫線';
     fx=card('外資臺指期淨未平倉',ovIso(t.date),v5S(tv,0),'口',v5C(tv),v5Num(t.change)!=null?`比前一日 ${v5S(t.change,0)} 口`:'',sv,lb,'mo-inst');}
   el.innerHTML=inst.join('')+fx;

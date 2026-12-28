@@ -18,7 +18,7 @@ function mcDraw(C){const L=mcCells(C).map((x,i)=>({x,i,el:document.getElementByI
     const ma=v5Sma(all.map(x=>x.c),20),k0=all.length-n,b=all.slice(k0).map((x,i)=>({...x,m:ma[k0+i],pc:k0+i?all[k0+i-1].c:null}));
     const H=220,T=8,VH=34,B=20,R=50,hi=Math.max(...b.map(x=>Math.max(x.h,x.m||0))),lo=Math.min(...b.map(x=>Math.min(x.l,x.m||Infinity))),pd=(hi-lo||hi*.02)*.05,h1=hi+pd,l1=lo-pd,PB=H-B-VH-6;
     const st=(W-R)/n,X=i=>st*(i+.5),Y=v=>T+(h1-v)/(h1-l1)*(PB-T),mv=Math.max(1,...b.map(x=>x.v||0)),w=Math.max(1,Math.min(9,st*.66)),dg=hi<100?1:0,tk=v5Ticks(l1,h1,4).filter(v=>v>l1&&v<h1);
-    const col=x=>x.c>x.o||x.c===x.o&&(x.pc==null||x.c>=x.pc)?'var(--up)':'var(--down)',fd=d=>o.x.p==='d'?d.slice(5).replace('-','/'):d.slice(0,7).replace('-','/');
+    const col=x=>kUp(x.o,x.c,x.pc)?'var(--up)':'var(--down)',fd=d=>o.x.p==='d'?d.slice(5).replace('-','/'):d.slice(0,7).replace('-','/');
     const q=b[n-1],aria=`${cpNm(o.x.c)||o.x.c} ${MC_PER[o.x.p][0]}，${b[0].d} 到 ${q.d}，最新收盤 ${v5F(q.c)}`;
     o.el.innerHTML=`<svg class="mc-v" viewBox="0 0 ${W} ${H}" width="100%" height="${H}" tabindex="0" role="img" aria-label="${v5E(aria)}。可用左右鍵逐根查看" style="touch-action:pan-y">
       ${tk.map(v=>`<line x1="0" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${W-R+5}" y="${Y(v)+4}" class="cp-ax">${v5F(v,dg)}</text>`).join('')}

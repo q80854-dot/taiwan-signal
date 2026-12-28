@@ -36,10 +36,10 @@ function is9Remember(code){if(!code)return;let a=[];try{a=JSON.parse(localStorag
   a=[code].concat(a.filter(x=>x!==code)).slice(0,6);try{localStorage.setItem('is9-recent',JSON.stringify(a));}catch(e){}is9Hot();}
 function is9Forget(code){if(!code)return;let a=[];try{a=JSON.parse(localStorage.getItem('is9-recent')||'[]');}catch(e){}
   try{localStorage.setItem('is9-recent',JSON.stringify(a.filter(x=>x!==String(code).toUpperCase())));}catch(e){}is9Hot();}
-function is9Hot(){const el=document.getElementById('is9-hot');if(!el)return;let a=[];try{a=JSON.parse(localStorage.getItem('is9-recent')||'[]');}catch(e){}
-  const nm=c=>{const s=(window._signals||[]).find(x=>(x.code||String(x.ticker).split('.')[0])===c);return s&&s.name?s.name:'';};
+function is9Hot(){const el=document.getElementById('is9-hot');if(!el)return;let a=[],r=[];try{a=JSON.parse(localStorage.getItem('is9-recent')||'[]');r=JSON.parse(localStorage.getItem('v5-recent')||'[]');}catch(e){}
+  const nm=c=>((r.find(x=>x.c===c)||(_wl||[]).find(x=>x.code===c)||(window._signals||[]).find(x=>(x.code||String(x.ticker).split('.')[0])===c)||{}));
   el.classList.toggle('on',a.length>0);
-  el.innerHTML='<span class="o-lbl">最近查詢</span>'+a.map(c=>`<button type="button" class="is9-chip" onclick="goToInstrument('${jsA(esc2(c))}')"><b>${esc2(c)}</b>${esc2(nm(c))}</button>`).join('');}
+  el.innerHTML='<span>最近查過</span>'+a.map(c=>{const x=nm(c),n=x.n||x.name;return `<button type="button" onclick="goToInstrument('${jsA(esc2(c))}')">${esc2(n||c)}${n?` <small>${esc2(c)}</small>`:''}</button>`;}).join('');}
 document.addEventListener('DOMContentLoaded',()=>{try{is9Hot();sb9User();}catch(e){}});
 /* ★ 2026-12-02 Codex 實作規劃 U1 [09]：可分享網址（/#頁面）、瀏覽器上一頁／下一頁、
    使用者從選單換頁後焦點移到頁標題、Esc 關閉側欄選單並把焦點還給開關按鈕。 */

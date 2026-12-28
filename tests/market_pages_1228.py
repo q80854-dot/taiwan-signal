@@ -89,7 +89,7 @@ const { chromium } = require('playwright');
       out.rows[k] = await p.evaluate(() => { const H = document.getElementById('page-' + _curPage), T = [...H.querySelectorAll('.m6-nav,.k6-rt,.mp-who,.f7-pr,#e6-tabs,.mw-tabs,.mw-segs')].filter(e => e.checkVisibility()); return new Set(T.flatMap(e => [...e.children].filter(c => c.checkVisibility()).map(c => Math.round(c.getBoundingClientRect().top / 12)))).size; }); }
     if (w === 390 || w === 820) { await p.evaluate(() => go('radar')); await p.waitForTimeout(500);
       (out.rad = out.rad || {})[w] = await p.evaluate(() => { const T = document.querySelector('.rd-t'), H = () => [...document.querySelectorAll('.rd-t thead button')].map(e => e.dataset.k), a = H(), tr = [...T.querySelectorAll('tbody tr')], s = T.querySelector('tr.sel');
-        const r = { cols: a, h: Math.max(...tr.map(e => e.offsetHeight)), foot: document.getElementById('f7-foot').innerText, cells: s ? [...new Set([...s.children].map(e => getComputedStyle(e).backgroundColor))] : [], frame: s ? getComputedStyle(s).backgroundImage : '' };
+        const r = { cols: a, h: Math.max(...tr.map(e => e.offsetHeight)), foot: document.getElementById('f7-foot').innerText, cells: s ? [...new Set([...s.children].map(e => getComputedStyle(e).backgroundColor))] : [], frame: s ? getComputedStyle(s).backgroundColor : '' };
         r.when = [f7When('2026-12-24T10:40:00Z'), f7When('2026-12-24 18:40'), f7When('2026-12-24')]; return r; }); }
     out.calls.push(...p.calls); if (w === 820) {
       await p.evaluate(() => go('watchlist')); await p.waitForTimeout(300);
@@ -162,7 +162,7 @@ def test_radar_phone_rows_are_two_lines_and_empty_column_is_dropped(mp):
     m, t = mp["rad"]["390"], mp["rad"]["820"]
     assert m["cols"] == ["code", "yoy", "pe", "yld", "score"] and m["h"] <= 80, m
     assert "per" not in t["cols"] and {"rev", "cum", "pe"} <= set(t["cols"])           # 各產業有效資料不到 5 檔，算不出「本益比 / 產業」就不列
-    assert len(m["cells"]) == 1 and "linear-gradient" in m["frame"]                     # 選到的那一檔：角框圍整列，不是一格一格底色
+    assert len(m["cells"]) == 1 and m["frame"] not in ("", "rgba(0, 0, 0, 0)", "transparent")   # 選到的那一檔：整列一個淺底色，不是一格一格
     assert "18:40" in m["foot"] and "T18" not in m["foot"] and "+08:00" not in m["foot"]
     assert m["when"] == ["12/24 18:40", "12/24 18:40", "12/24"]
 

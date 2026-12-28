@@ -4,11 +4,11 @@
 .r7-dt.on .s8-c{background:var(--seal);color:#fff}
 .s8-fn{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;align-items:end}
 .s8-fs{display:flex;flex-direction:column;gap:8px}
-.s8-fs .bx{border-radius:var(--rad-inset);background:var(--s2);display:flex;align-items:flex-end;padding:10px 12px;font:500 24px/1 var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
-.s8-fs.last .bx{background:var(--ink);color:var(--s1)}
+.s8-fs .bx{display:flex;flex-direction:column;gap:8px;padding:0;font:500 24px/1 var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.s8-fs .bx b{font-weight:600}.s8-fs .bn{display:block;height:8px;background:var(--s2)}.s8-fs .bn u{display:block;height:100%;background:var(--acc)}.s8-fs.last .bn u{background:var(--ink)}
 .s8-fs span{font-size:12px;color:var(--t3);line-height:16px}.s8-fs span b{color:var(--ink);font-weight:500}.s8-fs span small{font-size:11px}
 /* 2026-12-08 篩選漏斗完善：「—」（無法確認）與 0（已確認為零）不畫實心柱；各關卡淘汰明細；站主檢查列 */
-.s8-fs.na .bx,.s8-fs.zero .bx{background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--t3)}
+.s8-fs.na .bx,.s8-fs.zero .bx{color:var(--t3)}
 .s8-fd{margin-top:14px;border-top:1px solid var(--line);padding-top:6px}
 .s8-fd summary{cursor:pointer;font-size:13px;color:var(--t2);min-height:36px;display:flex;align-items:center;gap:6px}
 .s8-fd summary::-webkit-details-marker{display:none}.s8-fd summary::before{content:'▸';font-size:11px;color:var(--t3);width:12px}.s8-fd[open] summary::before{content:'▾'}
@@ -49,7 +49,7 @@ html[data-theme=dark] .s8-note{background:rgba(242,197,92,.12);color:#f2d38a}
   html[data-theme]:not(.force-desktop) .s8-fs{display:grid;grid-template-columns:72px 1fr;align-items:center;gap:10px}
   html[data-theme]:not(.force-desktop) .s8-fs span{grid-row:1;grid-column:1}
   html[data-theme]:not(.force-desktop) .s8-fs span small,html[data-theme]:not(.force-desktop) .s8-fs span br{display:none}
-  html[data-theme]:not(.force-desktop) .s8-fs .bx{grid-row:1;grid-column:2;height:26px!important;width:var(--w);min-width:52px;box-sizing:border-box;padding:0 10px;align-items:center;font-size:13px}
+  html[data-theme]:not(.force-desktop) .s8-fs .bx{grid-row:1;grid-column:2;flex-direction:row;align-items:center;gap:10px;font-size:13px}html[data-theme]:not(.force-desktop) .s8-fs .bx b{min-width:44px;text-align:right}html[data-theme]:not(.force-desktop) .s8-fs .bn{flex:1}
   html[data-theme]:not(.force-desktop) .s8-cg{grid-template-columns:1fr}
   html[data-theme]:not(.force-desktop) .s8-t th:nth-child(3),html[data-theme]:not(.force-desktop) .s8-t td:nth-child(3),html[data-theme]:not(.force-desktop) .s8-t th:nth-child(4),html[data-theme]:not(.force-desktop) .s8-t td:nth-child(4){display:none}
   html[data-theme]:not(.force-desktop) .h8-ks{grid-template-columns:repeat(2,minmax(0,1fr))}

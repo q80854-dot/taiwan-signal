@@ -12,14 +12,17 @@ const v5QCont=ds=>{const m=ds.map(d=>{const k=v5QEnd(d);return k?(+k.slice(0,4))
 /* 上一季的季末年月（YYYY-MM）：季增、ROE 變化一律用季別鍵找上一季，不拿相鄰資料列（中間缺季時會錯接） */
 const v5PrevQ=d=>{const x=/^(\d{4})-(\d{2})/.exec(String(d||''));if(!x)return null;let n=(+x[1])*12+(+x[2])-1-3;return `${Math.floor(n/12)}-${String(n%12+1).padStart(2,'0')}`;};
 const v5Qk=d=>String(d||'').slice(0,7);
+/* 期別中間有缺就補一格空的（不把前後兩期排在一起）。step：1＝月、3＝季；key 讀期別、mk 做出空的那一格；最多補 24 格 */
+function v5Gap(a,step,key,mk){const o=[],n=x=>{const m=/^(\d{4})-(\d{2})/.exec(String(key(x)||''));return m?m[1]*12+(+m[2])-1:null;};let p=null;
+  (a||[]).forEach(x=>{const c=n(x);if(p!=null&&c!=null)for(let k=p+step,g=0;k<c&&g<24;k+=step,g++)o.push(mk(`${Math.floor(k/12)}-${String(k%12+1).padStart(2,'0')}`));o.push(x);if(c!=null)p=c;});return o;}
 /* 近四季合計：從資料裡最新一季起，用季別鍵往回找連續四季；任一季不存在或該科目缺值就回傳 null（顯示「—」），不把缺值當 0 */
 /* 季末日期只收 03-31／06-30／09-30／12-31（不是季末的列不採用）；同一季有兩列且數值不同 → 無法判定，該季視為缺值（Codex 第 5 輪） */
 const v5QEnd=d=>{const m=/^(\d{4})-(03-31|06-30|09-30|12-31)(?:$|[T ])/.exec(String(d||'').trim());return m?m[1]+'-'+m[2].slice(0,2):null;};
 const v5T4=(qs,f)=>{const by={},bad={};(qs||[]).forEach(x=>{const k=x?v5QEnd(x.date):null;if(!k)return;const v=v5Num(f(x));
     if(k in by&&by[k]!==v)bad[k]=1;else by[k]=v;});const ks=Object.keys(by).sort();if(!ks.length)return null;
   let k=ks[ks.length-1],s=0;for(let j=0;j<4;j++){const v=bad[k]?null:by[k];if(v==null)return null;s+=v;k=v5PrevQ(k);}return s;};
-/* 自由現金流統一算法＝營業現金流 − |資本支出|（現金流量卡與財報體檢共用）；任一缺就 null */
-const v5Fcf=x=>{const o=v5Num((x||{}).ocf),c=v5Num((x||{}).capex);return o!=null&&c!=null?o-Math.abs(c):null;};
+/* 自由現金流統一算法＝營業現金流 − |資本支出|（現金流量卡與財報體檢共用）；任一缺就 null。後端已用累計相減算好單季的就直接用（累計資本支出往下修的季度，前端自己取絕對值會算錯） */
+const v5Fcf=x=>{const f=v5Num((x||{}).fcf);if(f!=null)return f;const o=v5Num((x||{}).ocf),c=v5Num((x||{}).capex);return o!=null&&c!=null?o-Math.abs(c):null;};
 const v5F=(v,dg=2)=>{let n=v5Num(v);if(n==null)return '—';if(Number(Math.abs(n).toFixed(dg))===0)n=0;return n.toLocaleString('en-US',{minimumFractionDigits:dg,maximumFractionDigits:dg});};   /* 四捨五入成 0 不顯示 -0 */
 const v5Pct=(a,b)=>{const x=v5Num(a),y=v5Num(b);return x==null||y==null||y===0?null:x/y*100;};   /* 缺值不當 0 算比例 */
 /* 2026-12-03 隱私：一般會員的資金曲線是以 100 起算的指數、沒有新台幣損益 → 改顯示累計報酬% */
@@ -43,10 +46,11 @@ const v5S=(v,dg=0)=>{const n=v5Num(v);if(n==null)return '—';const r=Number(Mat
 const v5U=(v,dg,u)=>{const t=v5F(v,dg);return t==='—'?t:t+' '+u;};
 const v5SP=(v,dg=0)=>{const t=v5S(v,dg);return t==='—'?t:t+'%';},v5FP=(v,dg=2)=>{const t=v5F(v,dg);return t==='—'?t:t+'%';};
 /* 2026-12-06（站主 12/04 同意）：殖利率 0＝官方值為 0（近一年未配息），顯示「0%（未配息）」；缺值（抓不到）才是「—」 */
-const v5Yld=(v,dg=2)=>{const n=v5Num(v);if(n==null)return '—';return n===0?'0%（未配息）':v5FP(n,dg);};
+const V5_YCAP=15;   /* 與後端 config.YIELD_ANOMALY_PCT 相同 */
+const v5Yld=(v,dg=2)=>{const n=v5Num(v);if(n==null)return '—';return n===0?'0%（未配息）':v5FP(n,dg)+(n>V5_YCAP?' <small class="o-tag warn" title="官方數字，但高得不尋常，多為股價或股利基準不一致；核對前不列入排名">待核對</small>':'');};
 const v5C=v=>{const n=v5Num(v);return n==null||n===0?'':(n>0?'up':'down');};
-/* 金額（元）→ 兆／億。10 億以上取整數；不到 10 億取 1 位、不到 1 億取 2 位小數（小型股不再全部顯示成「0 億」）；負號一律「−」 */
-const v5Yi=v=>{const n=v5Num(v);if(n==null)return '—';const a=Math.abs(n);return a>=1e12?v5S(n/1e12,2).replace('+','')+' 兆':v5S(n/1e8,a>=1e9?0:a>=1e8?1:2).replace('+','')+' 億';};
+/* 金額（元）→ 兆／億。10 億以上取整數；不到 10 億取 1 位、不到 1 億取 2 位小數、不到 1,000 萬改用萬元（小型股不再全部顯示成「0 億」）；負號一律「−」 */
+const v5Yi=v=>{const n=v5Num(v);if(n==null)return '—';const a=Math.abs(n);return a>=1e12?v5S(n/1e12,2).replace('+','')+' 兆':a>0&&a<1e7?v5F(n/1e4,0).replace('-','−')+' 萬':v5S(n/1e8,a>=1e9?0:a>=1e8?1:2).replace('+','')+' 億';};
 /* 億元數值（不加單位）：|值| < 10 億取 1 位小數，其餘取整數；負號「−」、正數不加「+」、缺值「—」 */
 const v5Yv=v=>{const n=v5Num(v);if(n==null)return '—';const y=n/1e8,a=Math.abs(y);if(a>0&&a<0.005)return (y<0?'>−':'<')+'0.01';return v5S(y,a>0&&a<0.1?2:a<10?1:0).replace('+','');};   /* 極小非零值不顯示成 0.0（Codex 第 7 輪 #9） */
 /* 2026-12-06 站主：圖表要看得出數值。Y 軸整齊刻度（1／2／2.5／5 × 10 的次方），只回傳 [lo,hi] 內的刻度；
@@ -204,7 +208,7 @@ function v5Calc(b){
 }
 /* 2026-12-03 K 線個人設定：均線週期、預設疊圖／副圖、對數座標；存在這台瀏覽器，登入後同步到帳號（一段短字串） */
 const KL_MA_ALL=[5,10,20,60,120,240],KL_MA_COL={5:'var(--acc)',10:'#3d8fd1',20:'var(--amber)',60:'var(--t3)',120:'#2f8f83',240:'#b5651d'};
-const KL_SUBS=[['macd','MACD'],['kd','KD'],['rsi','RSI'],['dmi','DMI'],['wr','威廉'],['bias','乖離'],['cci','CCI'],['psy','PSY'],['atr','ATR'],['obv','OBV'],['vol','成交量'],['srsi','StochRSI'],['mfi','MFI'],['roc','ROC'],['trix','TRIX'],['aroon','Aroon'],['pb','布林%B'],['bbw','布林帶寬'],['inst','三大法人'],['hv','波動率'],['cmf','CMF'],['vr','VR']];
+const KL_SUBS=[['macd','MACD'],['kd','KD'],['rsi','RSI'],['dmi','DMI'],['wr','威廉'],['bias','乖離'],['cci','CCI'],['psy','PSY'],['atr','ATR'],['obv','OBV'],['vol','成交量'],['srsi','StochRSI'],['mfi','MFI'],['roc','ROC'],['trix','TRIX'],['aroon','Aroon'],['pb','布林%B'],['bbw','布林帶寬'],['inst','三大法人'],['hv','波動率'],['cmf','CMF'],['vr','VR'],['rev','月營收年增']];
 /* 2026-12-03 使用者：「TradingView 一次可以套用 2 個以上…例如成交量加 MACD、布林通道搭配 MACD」
    → 主圖疊圖可複選（均線／EMA／布林／SAR），副圖最多 3 個、可新增／移除／上下移動（操作參考 TradingView 的 pane buttons，外觀自己的）。
    設定字串：均線|副圖(+分隔)|疊圖(+分隔)|對數；舊格式（單一副圖、單一疊圖、none）照樣讀得懂

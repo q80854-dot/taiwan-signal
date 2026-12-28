@@ -103,13 +103,13 @@ function v4Candles(ser){
   const k=(ser||[]).filter(p=>p.o!=null&&p.h!=null&&p.l!=null).slice(-20);
   if(k.length<5)return '';
   const all=(ser||[]).map(p=>p.c),off=all.length-k.length;
-  const ma=n=>k.map((_,i)=>{const j=off+i,w=all.slice(Math.max(0,j-n+1),j+1);return w.reduce((a,b)=>a+b,0)/w.length;});
+  const ma=n=>k.map((_,i)=>{const j=off+i,w=all.slice(j-n+1,j+1);return j<n-1?null:w.reduce((a,b)=>a+b,0)/n;});
   const m5=ma(5),m10=ma(10);
-  const lo=Math.min(...k.map(p=>p.l),...m10),hi=Math.max(...k.map(p=>p.h),...m10),rg=(hi-lo)||1;
+  const lo=Math.min(...k.map(p=>p.l),...m10.filter(v=>v!=null)),hi=Math.max(...k.map(p=>p.h),...m10.filter(v=>v!=null)),rg=(hi-lo)||1;
   const W=300,H=130,st=W/k.length,y=v=>(4+(H-8)*(1-(v-lo)/rg)).toFixed(1),cx=i=>(i*st+st/2).toFixed(1);
-  const bars=k.map((p,i)=>{const up=p.c>=p.o,t=y(Math.max(p.o,p.c)),b=y(Math.min(p.o,p.c)),cls=up?'u':'d';
+  const bars=k.map((p,i)=>{const up=kUp(p.o,p.c,all[off+i-1]),t=y(Math.max(p.o,p.c)),b=y(Math.min(p.o,p.c)),cls=up?'u':'d';
     return `<path class="${cls}" d="M${cx(i)} ${y(p.h)}V${y(p.l)}"/><rect class="${cls}" x="${(i*st+st*0.22).toFixed(1)}" y="${t}" width="${(st*0.56).toFixed(1)}" height="${Math.max(1,b-t).toFixed(1)}" rx="1"/>`;}).join('');
-  const ln=m=>'M'+m.map((v,i)=>cx(i)+','+y(v)).join(' L');
+  const ln=m=>gapPath(m,cx,y);
   const last=k[k.length-1];
   return `<div class="v4k-head"><span>日 K · 近 ${k.length} 日</span><span><i class="ma5"></i>MA5 ${v3Fmt(m5[m5.length-1])}　<i class="ma10"></i>MA10 ${v3Fmt(m10[m10.length-1])}</span></div>
     <svg class="v4k" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="加權指數近 ${k.length} 日 K 線" role="img">${bars}<path class="ma5" d="${ln(m5)}"/><path class="ma10" d="${ln(m10)}"/></svg>
@@ -129,9 +129,9 @@ window.addEventListener('resize',()=>{if(_v3Hist)v3DrawChart();});
 var _v4o={loaded:0,wtab:'all',wl:null,wlView:'card'};
 const v4oE=v=>escH(v==null?'':String(v));
 function v4oLine(vals,W,H,pad,lo,hi){
-  const a=(vals||[]).map(Number).filter(isFinite);if(a.length<2)return '';
+  const g=numGap(vals),a=g.filter(v=>v!=null);if(a.length<2)return '';
   const mn=lo??Math.min(...a),mx=hi??Math.max(...a),rg=(mx-mn)||1;
-  return a.map((v,i)=>(i?'L':'M')+(i*W/(a.length-1)).toFixed(1)+','+(pad+(H-2*pad)*(1-(v-mn)/rg)).toFixed(1)).join(' ');
+  return gapPath(g,i=>(i*W/(g.length-1)).toFixed(1),v=>(pad+(H-2*pad)*(1-(v-mn)/rg)).toFixed(1));
 }
 function v4oAv(name,i){/* 顏色依名稱固定（同一檔在各列表同色），不依列序輪替 */let h=0;for(const ch of String(name||'?'))h=(h*31+ch.codePointAt(0))>>>0;return `<span class="o-av ${'pbcag'[h%5]}">${v4oE((name||'?').slice(0,1))}</span>`;}
 function v4oPct(v){if(v==null||v==='')return '—';const n=Number(v);return isFinite(n)?`${v3Arr(n)}${v3Fmt(Math.abs(n))}%`:'—';}
@@ -361,7 +361,7 @@ function wlxBadge(code){
   return `<span class="wlx-nb ${lv}" title="近 7 天 ${it.length} 則重大訊息" onclick="event.stopPropagation();wlxShowCode('${escA(code)}')">公告 ${it.length}</span>`;}
 function wlxShowCode(code){_wlx.code=code;_wlx.days=Math.max(_wlx.days,30);wlxFeedTab('news');wlxTab('feed');wlxNewsDraw();
   const s=document.querySelector('.wlx-side');if(s)s.scrollIntoView({block:'start'});}
-function wlxSpark(r){const sp=(r.spark||[]).map(Number).filter(v=>!isNaN(v));if(sp.length<2)return '—';
+function wlxSpark(r){const sp=numGap(r.spark).filter(v=>v!=null);if(sp.length<2)return '—';
   const lo=Math.min(...sp),hi=Math.max(...sp),w=96,h=26,pad=2,k=(h-2*pad)/((hi-lo)||1);
   const pts=sp.map((v,i)=>`${(i/(sp.length-1)*w).toFixed(1)},${(h-pad-(v-lo)*k).toFixed(1)}`).join(' ');
   const up=sp[sp.length-1]>=sp[0];

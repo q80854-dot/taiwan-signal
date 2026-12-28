@@ -1,7 +1,7 @@
 <style id="st-stock">
 /* ═══ 12/28 個股頁（35k 專用，class 用 st-）═══ 頁首、期間漲跌、共用日期軸的走勢圖。全站變數在 16b */
-html[data-theme]{--st-ma20:#D39A1B;--st-ma60:#7D8C95;--st-bk:#E3ECF0;--st-bkt:#2C5261;--st-on:#12313D;--st-ont:#fff}
-html[data-theme=dark]{--st-ma20:#E8B73E;--st-ma60:#77838B;--st-bk:#15222A;--st-bkt:#A9C4D0;--st-on:#F2F4F5;--st-ont:#08090A}
+html[data-theme]{--st-ma20:#D39A1B;--st-ma60:#7D8C95;--st-bk:#A9BFC9;--st-bkt:#2C5261;--st-on:#12313D;--st-ont:#fff}
+html[data-theme=dark]{--st-ma20:#E8B73E;--st-ma60:#77838B;--st-bk:#3B5562;--st-bkt:#A9C4D0;--st-on:#F2F4F5;--st-ont:#08090A}
 /* ── 頁首 ── */
 .st-hd{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 32px;align-items:end;padding:4px 0 0;font-variant-numeric:tabular-nums}
 .st-hd .r-nm{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 14px}
@@ -21,8 +21,7 @@ html[data-theme] body #content .st-rr button:disabled{cursor:default;opacity:1}
 .st-rr span,.st-rr small{display:block}.st-rr small{font:400 12px/18px var(--sans);color:var(--t3)}.st-rr u{margin-left:6px;font-size:12px;text-decoration:none;color:var(--t3)}
 .st-rr b{display:block;font:600 15px/22px var(--sans);color:var(--ink)}.st-rr b.up{color:var(--up)}.st-rr b.down{color:var(--down)}
 .st-rr button[aria-pressed=true] span{color:var(--ink);font-weight:600}.st-rr button[aria-pressed=true] u{font-weight:400}
-.st-rr button[aria-pressed=true]::before,.st-rr button[aria-pressed=true]::after{content:"";position:absolute;width:8px;height:8px;border:solid var(--gold);pointer-events:none}
-.st-rr button[aria-pressed=true]::before{left:0;top:0;border-width:2px 0 0 2px}.st-rr button[aria-pressed=true]::after{right:0;bottom:0;border-width:0 2px 2px 0}
+html[data-theme] body #content .st-rr button[aria-pressed=true]{background:var(--pill);border-radius:4px}
 /* ── 走勢圖 ── */
 #st-tl{margin:0 0 40px}#st-tl:has(.st-wait){min-height:640px}.st-wait{display:flex;flex-direction:column;gap:16px;padding-top:24px}.st-wait .skel{height:48px}.st-wait .skel:last-of-type{height:420px}
 .st-say{margin:0 0 6px;min-height:48px;font:400 15px/24px var(--sans);color:var(--t2);font-variant-numeric:tabular-nums;text-wrap:pretty}.st-say b{font-weight:600;color:var(--ink)}.st-say b:first-child{margin-right:10px}.st-say b.up{color:var(--up)}.st-say b.down{color:var(--down)}
@@ -35,8 +34,8 @@ html[data-theme] body #content .st-rr button:disabled{cursor:default;opacity:1}
 .st-ch .st-ar{fill:var(--chart-line);opacity:.05}html[data-theme=dark] .st-ch .st-ar{opacity:.09}
 .st-ch .st-m20{stroke:var(--st-ma20);stroke-width:1.5}.st-ch .st-m60{stroke:var(--st-ma60);stroke-width:1.5}.st-ch .st-li{stroke:var(--chart-line);stroke-width:1.5}.st-ch .st-pt1{fill:var(--chart-line)}
 .st-ch .st-ex{fill:var(--gold)}.st-ch :is(.st-aj,.st-an){fill:var(--bg);stroke:var(--gold);stroke-width:1.5}
-.st-pq .bk{fill:var(--st-bk)}.st-ch .st-pq text.bt{fill:var(--st-bkt);font-weight:500}.st-pq .un{fill:none;stroke:var(--t3);stroke-dasharray:2 3}
-.st-pq.on .bk{fill:var(--st-on)}.st-ch .st-pq.on text.bt{fill:var(--st-ont)}
+.st-pq .bk{fill:var(--st-bk)}.st-ch .st-pq text.bt{fill:var(--t2);font-weight:500}.st-pq .un{fill:none;stroke:var(--t3);stroke-dasharray:2 3}
+.st-pq.on .bk{fill:var(--st-on)}.st-ch .st-pq.on text.bt{fill:var(--ink)}
 .st-pq .no,.st-pq.nv .bk,.st-pq.nv .bt{display:none}.st-pq.nv .no{display:block}
 .st-fog{position:absolute;background:var(--bg);opacity:.72;pointer-events:none}
 .st-hl{position:absolute;top:0;height:1px;background:linear-gradient(90deg,var(--t3) 33%,transparent 0) 0/4px 1px;pointer-events:none}

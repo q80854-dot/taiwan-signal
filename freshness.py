@@ -403,8 +403,29 @@ def overdue(now: Optional[datetime] = None, items: Optional[List[Dict]] = None, 
     return out
 
 
-def job_poll() -> Dict:
-    """公布時段每 10 分鐘：只重抓還沒到應有日期的那幾種資料（同一來源至少隔 _RETRY_COOLDOWN_SEC）。"""
+# ★ 12/28 站主「更新速度要跟上」：每 5 分鐘輪一次，官方剛公布完最慢要等 5 分鐘。這三項的端點都是「指定日期、沒公布就回空」，
+# 接近平常到齊的時間（crawler.planner.near，從每天的紀錄學）改成每 2 分鐘試一次；其他時間照舊，不增加請求。
+QUICK_KEYS, _QUICK_COOLDOWN_SEC = ("inst", "foreign", "taifex"), 100
+
+
+def job_quick() -> List[str]:
+    """公布時間附近的加密試抓：今天的還沒到、而且現在接近平常到齊的時間，才放行一次。回傳這次放行的項目。"""
+    now = now_tpe()
+    if not is_trading_day(now):
+        return []
+    from crawler import planner
+    st = {i["key"]: i for i in status(now)["items"]}
+    today, t = now.strftime("%Y-%m-%d"), time.time()
+    due = [k for k in QUICK_KEYS if (st.get(k, {}).get("date") or "") < today and planner.near(k, now)
+           and t - _last_try.get(k, 0.0) >= _QUICK_COOLDOWN_SEC
+           and (k != "foreign" or st[k].get("expected") == today)]      # 外資金額照「應有日期」抓，表列時間前只會抓到前一天
+    if due:
+        job_poll(quick=set(due))
+    return due
+
+
+def job_poll(quick: Optional[set] = None) -> Dict:
+    """公布時段每 5 分鐘（quick：只抓指定的幾項，見 job_quick）：只重抓還沒到應有日期的那幾種資料（同一來源至少隔 _RETRY_COOLDOWN_SEC）。"""
     now = now_tpe()
     _st_all = status(now)
     try:
@@ -426,6 +447,11 @@ def job_poll() -> Dict:
     early = {k for k, it in st.items() if early_due(it, now)}
 
     def late(k):
+        if quick is not None:
+            if k not in quick:
+                return False
+            _last_try[k] = time.time()
+            return True
         # 12/20 D01：日期異常（未來日期、格式不合法）也重抓一次，讓正確的資料有機會蓋掉（同樣受冷卻間隔限制）
         _ok_st = ("late", "abnormal") if _cal_unc else ("late", "unknown", "abnormal")
         if st.get(k, {}).get("status") not in _ok_st and k not in early:
@@ -445,6 +471,7 @@ def job_poll() -> Dict:
     skip = {k for g in busy for k in gkeys[g]}
     want = {k: (k not in skip) and late(k) for k in ("taifex", "inst", "foreign", "margin", "foreign_holding")}
     want["quote"] = ("quote" not in skip) and (late("tse_quote") or late("otc_quote"))
+    early_q = quick is None and "quote" not in skip and (14, 40) <= (now.hour, now.minute) < (16, 30)      # 12/28 收盤行情提早看一次（stock_universe.early_refresh 自己判斷交易日與日期）
     did_lock = threading.Lock()
 
     def _did(x):
@@ -466,7 +493,7 @@ def job_poll() -> Dict:
             if want["inst"]:
                 from data_fetcher import collect_inst_daily
                 from state_store import store
-                _d_inst = (now.strftime("%Y%m%d") if ("inst" in early or not st["inst"].get("expected"))   # 應有日期未知（日曆不確定）時不對 None 取字串
+                _d_inst = (now.strftime("%Y%m%d") if ("inst" in early or quick or not st["inst"].get("expected"))   # 應有日期未知（日曆不確定）時不對 None 取字串
                            else st["inst"]["expected"].replace("-", ""))
                 n, _st_inst = collect_inst_daily(_d_inst, store)
                 _did(f"inst({n})")
@@ -511,12 +538,19 @@ def job_poll() -> Dict:
                 from stock_universe import refresh_if_date_stale
                 if refresh_if_date_stale():
                     _did("universe")
+            elif early_q:
+                from stock_universe import early_refresh, refresh_if_date_stale
+                if (now.hour, now.minute) < (15, 30):
+                    if early_refresh(now):
+                        _did("universe_early")
+                elif refresh_if_date_stale():                # 提早更新的那份在 15:30 後一定再抓一次定案
+                    _did("universe")
         except Exception as e:
             logger.warning(f"freshness universe: {e}")
 
     groups = [(n, g) for n, g, on in (("taifex", g_taifex, want["taifex"]),
                                       ("twse", g_twse, any(want[k] for k in gkeys["twse"])),
-                                      ("quote", g_quote, want["quote"])) if on]
+                                      ("quote", g_quote, want["quote"] or early_q)) if on]
     if groups:
         ex = ThreadPoolExecutor(max_workers=len(groups), thread_name_prefix="fresh")
         futs = []

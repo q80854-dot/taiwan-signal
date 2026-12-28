@@ -1979,15 +1979,16 @@ class StateStore:
             return True
         self._ensure_ov()
         try:
+            # 12/28：正式環境逐列寫 1,300 多列時碰過資料庫逾時。改成一次寫一批，且固定照（日期、代號）排序：
+            # 收盤定案與補檔同時寫同一天時，兩邊鎖列的順序一致，不會互相卡住。同一批裡重複的列以最後一筆為準
             now = datetime.now(timezone.utc).isoformat()
-            if USE_PG:
-                sql = ("INSERT INTO official_volume(code,bar_date,lots,updated_at) VALUES(?,?,?,?) "
-                       "ON CONFLICT (code,bar_date) DO UPDATE SET lots=EXCLUDED.lots,updated_at=EXCLUDED.updated_at")
-            else:
-                sql = "INSERT OR REPLACE INTO official_volume(code,bar_date,lots,updated_at) VALUES(?,?,?,?)"
+            vals = [(c, d, l, now) for (d, c), l in sorted({(d, c): int(l) for c, d, l in rows}.items())]
             with self._conn() as conn:
-                for c, d, l in rows:
-                    conn.execute(sql, (c, d, int(l), now))
+                for i in range(0, len(vals), 200):
+                    part = vals[i:i + 200]
+                    conn.execute(f"INSERT INTO official_volume(code,bar_date,lots,updated_at) VALUES {','.join(['(?,?,?,?)'] * len(part))} "
+                                 "ON CONFLICT (code,bar_date) DO UPDATE SET lots=EXCLUDED.lots,updated_at=EXCLUDED.updated_at",
+                                 tuple(x for r in part for x in r))
             for d in {r[1] for r in rows}:
                 self.ov_rev[d] = self.ov_rev.get(d, 0) + 1
             return True

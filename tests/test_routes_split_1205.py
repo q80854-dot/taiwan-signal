@@ -70,6 +70,9 @@ ADDED_AFTER_SPLIT = [
     ["/api/admin/manual_import", ["OPTIONS", "POST"], "api_admin_manual_import"],        # 12/27 站主手動匯入官方檔案
     ["/api/admin/crawler/decide", ["OPTIONS", "POST"], "api_admin_crawler_decide"],        # 12/25 v2 學習提議決定
     ["/api/admin/crawler/diag/<int:at_ms>", ["GET", "HEAD", "OPTIONS"], "api_admin_crawler_diag"],  # 12/25 v2 診斷包樣本
+    ["/api/admin/data-sop", ["GET", "HEAD", "OPTIONS"], "api_admin_data_sop"],    # 12/28 資料作業流程
+    ["/api/admin/content-audit", ["GET", "HEAD", "OPTIONS"], "api_admin_content_audit"],    # 12/28 數字核對
+    ["/api/admin/content-audit/release", ["OPTIONS", "POST"], "api_admin_content_audit_release"],
     ["/api/admin/crawler/feedback", ["OPTIONS", "POST"], "api_admin_crawler_feedback"],    # 12/25 v2 事件回饋
     ["/api/admin/health_watch", ["OPTIONS", "POST"], "api_admin_health_watch_run"],         # 12/27 立即健檢（原為 GET ?run=1）
     ["/api/admin/security", ["GET", "HEAD", "OPTIONS"], "api_admin_security"],                # 12/26 資安風控面板

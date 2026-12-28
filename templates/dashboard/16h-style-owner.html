@@ -37,9 +37,7 @@ html[data-theme] body #content .ow:not(#_) .chk{display:grid;grid-template-colum
 /* 分區 */
 html[data-theme] body #content .ow:not(#_) .dg-nav{display:flex;gap:4px;overflow-x:auto;position:sticky;top:0;z-index:6;margin:0 0 32px;padding:4px 0;background:var(--desk,var(--bg));scrollbar-width:none}html[data-theme] body #content .ow:not(#_) .dg-nav::-webkit-scrollbar{display:none}
 html[data-theme] body #content .ow:not(#_) .dg-nav button{position:relative;flex:none;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border:0;border-radius:0!important;background:none;color:var(--t2);font:400 15px/24px var(--sans);cursor:pointer}
-html[data-theme] body #content .ow:not(#_) .dg-nav button[aria-pressed=true]{color:var(--ink);font-weight:600}
-html[data-theme] body #content .ow:not(#_) .dg-nav button[aria-pressed=true]:is(*)::before,html[data-theme] body #content .ow:not(#_) .dg-nav button[aria-pressed=true]:is(*)::after{content:"";position:absolute;width:10px;height:10px;border:0 solid var(--gold,#b98a2c)}
-html[data-theme] body #content .ow:not(#_) .dg-nav button[aria-pressed=true]::before{left:0;top:4px;border-width:2px 0 0 2px}html[data-theme] body #content .ow:not(#_) .dg-nav button[aria-pressed=true]::after{right:0;bottom:4px;border-width:0 2px 2px 0}
+html[data-theme] body #content .ow:not(#_) .dg-nav button[aria-pressed=true]{color:var(--ink);font-weight:600;background:var(--pill)!important;clip-path:inset(6px 0 round 4px)}
 html[data-theme] body #content .ow:not(#_) .dg-nav .dg-badge{font:600 12px/18px var(--sans);color:var(--warn);background:none;font-variant-numeric:tabular-nums}html[data-theme] body #content .ow:not(#_) .dg-nav .dg-badge[data-lv=alert]{color:var(--alert)}
 #page-diag[data-dgv] [data-dg]{display:none}#page-diag[data-dgv=ops] [data-dg=ops],#page-diag[data-dgv=sec] [data-dg=sec],#page-diag[data-dgv=crw] [data-dg=crw],#page-diag[data-dgv=tools] [data-dg=tools],#page-diag[data-dgv=diag] [data-dg=diag]{display:block}
 /* 區塊收合：點標題開合；長說明收進「說明」 */
@@ -69,8 +67,8 @@ html[data-theme] body #content .ow:not(#_) :is(#sec-panel,#crw-panel)>.panel-hea
 html[data-theme] body #content .ow:not(#_) :is(.sec-verdict,.crw-verdict){margin:0 0 24px;padding:0;border:0;background:none;border-radius:0}
 html[data-theme] body #content .ow:not(#_) :is(.sec-tiles,.crw-slo){gap:0;margin:0 0 32px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:none}
 html[data-theme] body #content .ow:not(#_) :is(.sec-tile,.crw-kpi,.sec-lk,.crw-qk){margin:0;padding:16px 16px 16px 0;border:0;border-radius:0;background:none;box-shadow:none}html[data-theme] body #content .ow:not(#_) :is(.sec-tile,.sec-lk,.crw-qk)>b,html[data-theme] body #content .ow:not(#_) .crw-big{font:600 20px/28px var(--sans);font-variant-numeric:tabular-nums}
-html[data-theme] body #content .ow:not(#_) .crw-chip{position:relative;min-height:32px;padding:0 12px;border:0;border-radius:0;background:none;color:var(--t2);font:400 13px/20px var(--sans)}html[data-theme] body #content .ow:not(#_) .crw-chip[aria-pressed=true]{color:var(--ink);font-weight:600}
-html[data-theme] body #content .ow:not(#_) .crw-chip[aria-pressed=true]::before,html[data-theme] body #content .ow:not(#_) .crw-chip[aria-pressed=true]::after{content:"";position:absolute;width:8px;height:8px;border:0 solid var(--gold)}html[data-theme] body #content .ow:not(#_) .crw-chip[aria-pressed=true]::before{left:0;top:0;border-width:2px 0 0 2px}html[data-theme] body #content .ow:not(#_) .crw-chip[aria-pressed=true]::after{right:0;bottom:0;border-width:0 2px 2px 0}
+html[data-theme] body #content .ow:not(#_) .crw-chip{position:relative;min-height:32px;padding:0 12px;border:0;border-radius:0;background:none;color:var(--t2);font:400 13px/20px var(--sans)}html[data-theme] body #content .ow:not(#_) .crw-chip[aria-pressed=true]{color:var(--ink);font-weight:600;background:var(--pill);clip-path:inset(max(0px,calc(50% - 16px)) 0 round 4px)}
+
 html[data-theme] body #content .ow:not(#_) .crw-acts button,html[data-theme] body #content .ow:not(#_) .sec-btn{min-height:32px;padding:4px 12px;border-radius:0}
 html[data-theme] body #content .ow:not(#_) .crw-card{padding:16px 0;border:0;border-top:1px solid var(--line);border-radius:0;background:none}html[data-theme] body #content .ow:not(#_) .crw-cards{margin:0}html[data-theme] body #content .ow:not(#_) .crw-cards>li:first-child{border-top:0;padding-top:0}
 html[data-theme] body #content .ow:not(#_) .crw-tbl :is(th,.crw-grp td,.crw-g td){background:none}html[data-theme] body #content .ow:not(#_) .crw-tbl-wrap{border:0;border-radius:0}html[data-theme] body #content .ow:not(#_) .crw-about{border:0;border-top:1px solid var(--line);border-radius:0;padding:14px 0;background:none}
@@ -112,4 +110,3 @@ html[data-theme] body #content .ow:not(#_) .o-c8:has(.h8-t) .xr:not(.xl):has(.h8
 @media(max-width:640px){html[data-theme] body #content .ow:not(#_) .h8-ks{column-gap:12px}html[data-theme] body #content .ow:not(#_) .h8-ks .h8-v{font-size:var(--ty-18)!important}}
 </style>
 <!--owner-only:end-->
-</head>

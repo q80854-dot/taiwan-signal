@@ -11,12 +11,10 @@ html[data-theme] body #content #cx-say a:hover{background-image:linear-gradient(
 /* 控制列：一排 */
 #cx-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 24px;min-height:44px;margin-bottom:8px}
 .cx-b1,.cx-b2{display:flex;align-items:center;gap:20px}
-.cx-sg{display:flex;gap:4px;margin-left:-10px}
+.cx-sg{display:flex;gap:4px}
 html[data-theme] body #content .cx-sg button,html[data-theme] body #content .cx-cd{position:relative;min-width:0;min-height:44px;height:44px;padding:0 10px;border:0;border-radius:0;background:none;box-shadow:none;color:var(--t2);font:400 15px/44px var(--sans);white-space:nowrap;cursor:pointer}
-html[data-theme] body #content .cx-sg button[aria-pressed=true]{color:var(--ink);font-weight:600}
+html[data-theme] body #content .cx-sg button[aria-pressed=true]{color:var(--ink);font-weight:600;background:var(--pill);clip-path:inset(max(0px,calc(50% - 16px)) 0 round 4px)}
 html[data-theme] body #content .cx-cd{padding:0;color:var(--ink)}.cx-cd::after{content:"";display:inline-block;width:6px;height:6px;margin:0 2px 3px 8px;border:solid var(--t3);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}.cx-cd b{font-weight:600;color:var(--gold)}
-.cx-sg button[aria-pressed=true]::before,.cx-sg button[aria-pressed=true]::after{content:"";position:absolute;width:8px;height:8px;border:solid var(--gold);pointer-events:none}
-.cx-sg button[aria-pressed=true]::before{left:0;top:6px;border-width:2px 0 0 2px}.cx-sg button[aria-pressed=true]::after{right:0;bottom:6px;border-width:0 2px 2px 0}
 .cx-nv{display:flex;align-items:center;gap:0}.cx-nv b{min-width:112px;text-align:center;font:600 15px/24px var(--sans);color:var(--ink);white-space:nowrap}
 html[data-theme] body #content .cx-nv button{min-width:44px;height:44px;padding:0;border:0;background:none;box-shadow:none;color:var(--t2);font:400 24px/40px var(--sans);cursor:pointer}html[data-theme] body #content .cx-nv button:hover{color:var(--ink)}html[data-theme] body #content .cx-nv button:disabled{opacity:.3;cursor:default}
 html[data-theme] body #content .cx-nv .cx-td{margin-left:8px;color:var(--acc);font:400 13px/44px var(--sans)}

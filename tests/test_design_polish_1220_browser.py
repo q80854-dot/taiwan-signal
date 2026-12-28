@@ -1,6 +1,6 @@
 """2026-12-20 站主要求：整體美編質感參考 Apple／Stripe／Linear（克制與一致）。
 templates/dashboard/16a-style-polish.html 建立的規則，用瀏覽器逐頁量測守住：
-- 字級只用定義好的階梯（11／12／13／14／16／18／20／24／28／32／36／44px，12/28 新外框與總覽另加 15、48；圖表 SVG 內文字除外）
+- 字級只用定義好的階梯（11／12／13／14／16／18／20／24／28／32／36／44px，12/28 新外框與總覽另加 15、48，黑段主數字 64／88／112；圖表 SVG 內文字除外）
 - 主要卡片圓角一致（桌機 4px（12/28 邊角收直，原 8px）；手機貼齊螢幕兩側、圓角 0）、卡片內距一致（16px）（2026-12-27 改版）
 - 深淺色主題的主要文字（頁標、卡片標題與說明、側欄、按鈕、分頁籤、表格、熱力圖、設定頁）對比 ≥ 4.5
 - 沒有水平捲動
@@ -18,7 +18,7 @@ from tests.test_ui_audit_1220_browser import server  # noqa: F401  （共用同�
 
 pytestmark = pytest.mark.skipif(not _have_playwright(), reason="需要 node＋playwright")
 
-SCALE = [11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32, 36, 44, 48]
+SCALE = [11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32, 36, 44, 48, 64, 88, 112]   # 64／88／112：黑段主數字專用（12/28）
 DEVICES = ["Desktop 1440", "iPad Mini", "iPhone 15 Pro", "Pixel 7"]
 THEMES = ["light", "dark"]
 # 基本面雷達（radar）另一批改版，不在這裡量
@@ -52,7 +52,9 @@ const { chromium, devices } = require('playwright');
         const cv = document.createElement('canvas'); cv.width = cv.height = 1; const cx = cv.getContext('2d', { willReadFrequently: true });
         const rgba = c => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = '#000'; cx.fillStyle = c; cx.fillRect(0, 0, 1, 1); return [...cx.getImageData(0, 0, 1, 1).data]; };
         const lum = ([r, g, b]) => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); };
-        const bgOf = e => { const st = []; for (let n = e; n; n = n.parentElement) { const c = rgba(getComputedStyle(n).backgroundColor); if (c[3] > 0) { st.push(c); if (c[3] === 255) break; } }
+        // 12/28：頁首到 480px 是 #content 用背景圖畫的黑段（帶一點光），computed backgroundColor 讀不到；確認背景圖真的有這個黑，再當成底色
+        const ct = document.getElementById('content'), dark = getComputedStyle(ct).backgroundImage.includes('rgb(5, 8, 11)'), band = dark ? ct.getBoundingClientRect().top - ct.scrollTop + 480 : -1e9;
+        const bgOf = e => { const st = []; for (let n = e; n; n = n.parentElement) { if (n.contains(ct) && e.getBoundingClientRect().bottom <= band) { st.push([5, 8, 11, 255]); break; } const c = rgba(getComputedStyle(n).backgroundColor); if (c[3] > 0) { st.push(c); if (c[3] === 255) break; } }
           let acc = rgba(getComputedStyle(document.body).backgroundColor); if (acc[3] < 255) acc = [255, 255, 255, 255];
           for (const c of st.reverse()) { const a = c[3] / 255; acc = [0, 1, 2].map(i => c[i] * a + acc[i] * (1 - a)); } return acc; };
         const vis = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && +s.opacity > 0.5; };
@@ -75,10 +77,12 @@ const { chromium, devices } = require('playwright');
         document.querySelectorAll('.nvt a, .nvt button, .nvb .tab, .nv-sub a, .nvf span, .nvf b').forEach(chk);
         // 主要卡片：圓角、標題列左右內距一致
         // 手機總覽的「市場」區塊刻意做成無底色的橫滑區（不是卡片），只量有底色的卡片
+        // 12/28：滿版黑段（往左右鋪滿、直角）不是卡片，不量圓角與髮絲線
+        const flat = e => getComputedStyle(e).borderImageSource !== 'none';
         const solid = e => rgba(getComputedStyle(e).backgroundColor)[3] > 0;
-        const cards = [...pg.querySelectorAll('.o-card,.panel,.st-card')].filter(vis).filter(solid);
+        const cards = [...pg.querySelectorAll('.o-card,.panel,.st-card')].filter(vis).filter(solid).filter(e => !flat(e));
         const rad = [...new Set(cards.map(e => getComputedStyle(e).borderTopLeftRadius))];
-        const pads = [...new Set([...pg.querySelectorAll('.o-card>.o-ch')].filter(vis).filter(e => solid(e.parentElement)).map(e => getComputedStyle(e).paddingLeft))];
+        const pads = [...new Set([...pg.querySelectorAll('.o-card>.o-ch')].filter(vis).filter(e => solid(e.parentElement) && !flat(e.parentElement)).map(e => getComputedStyle(e).paddingLeft))];
         return { vw: de.clientWidth, sw: de.scrollWidth, offScale: offScale.slice(0, 12), low: low.slice(0, 12), rad, pads, ncards: cards.length,
                  cardSh: getComputedStyle(cards[0] || pg).boxShadow };
       }, [id, SCALE]);

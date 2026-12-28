@@ -3030,10 +3030,11 @@ def fetch_margin_change() -> Dict:
         try:
             from state_store import store
             hist = store.get_meta("margin_balance_history", [])
-            hist = [h for h in hist if h.get("date") != date_str] + [{"date": date_str, "balance": today_bal}]
-            # 12/16 系統審查：備援回傳較舊交易日時原本直接接在尾端，hist[-1] 日期倒退。改為依日期排序後保留最近 10 筆
+            if src == "twse_official" or not any(h.get("date") == date_str and h.get("src") == "twse_official" for h in hist):
+                hist = [h for h in hist if h.get("date") != date_str] + [{"date": date_str, "balance": today_bal, "src": src}]   # 備援值不蓋掉同一天的官方值
+            # 12/16 系統審查：備援回傳較舊交易日時原本直接接在尾端，hist[-1] 日期倒退。改為依日期排序；12/28 起保留最近 60 筆並記來源（市場總覽的走勢用）
             hist.sort(key=lambda h: str(h.get("date") or ""))
-            store.set_meta("margin_balance_history", hist[-10:])
+            store.set_meta("margin_balance_history", hist[-60:])
         except Exception:
             pass
         _cache_clear("margin_change_fail")

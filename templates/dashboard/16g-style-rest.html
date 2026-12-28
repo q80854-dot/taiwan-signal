@@ -1,6 +1,6 @@
 <style id="rest-pages">
 /* ═══ 12/28 其餘頁面：每日報告、重大訊息、績效、資料更新、通知、比較、設定、說明、方法論、問題回報（page 加上 rs；文字頁再加 rs-tx） ═══
-   和總覽、個股、市場同一種語言：不套卡片，靠標題、留白、細線分區；沒有值的數字不列；選取只用角框。
+   和總覽、個股、市場同一種語言：不套卡片，靠標題、留白、細線分區；沒有值的數字不列；選取用底線或淡底塊。
    最後一個樣式段是 16h（站主頁），頁首的結尾標籤在它的最後一行。
    選擇器裡的 :not(#_) 只是用來蓋過前面各層帶編號的舊規則。 */
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -19,7 +19,7 @@ html[data-theme] body #content .rs:not(#_) .rs-lk{min-height:32px;padding:0;bord
 .rs-sec+.rs-sec{margin-top:56px}.rs-sec>header{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 16px;margin-bottom:16px}.rs-sec>header p{margin:0;font:400 13px/20px var(--sans);color:var(--t2)}.rs-sec>header .rs-lk{margin-left:auto}
 html[data-theme] body #content .rs:not(#_) .o-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;max-width:100%}html[data-theme] body #content .rs:not(#_) .o-tabs :is(.tab,button){flex:none;height:36px;min-height:36px;padding:0 12px!important;background:none;border:0;color:var(--t2);font:500 15px/36px var(--sans)!important;white-space:nowrap;cursor:pointer}
 html.touch-ui[data-theme] body #content .rs:not(#_) .o-tabs :is(.tab,button){height:44px;line-height:44px!important}
-html[data-theme] body #content .rs:not(#_) .o-tabs :is(.tab,button).on{color:var(--ink)!important;font-weight:600!important;border-radius:0!important;background:linear-gradient(var(--gold) 0 0) 0 0/8px 2px,linear-gradient(var(--gold) 0 0) 0 0/2px 8px,linear-gradient(var(--gold) 0 0) 100% 100%/8px 2px,linear-gradient(var(--gold) 0 0) 100% 100%/2px 8px!important;background-repeat:no-repeat!important}
+html[data-theme] body #content .rs:not(#_) .o-tabs :is(.tab,button).on{color:var(--ink)!important;font-weight:600!important;border-radius:0!important;background:var(--pill)!important;clip-path:inset(max(0px,calc(50% - 16px)) 0 round 4px)}
 html[data-theme] body #content .rs:not(#_) .btn{border-radius:2px!important;box-shadow:none!important}
 /* 空白與失敗：一句話說發生什麼、一句話說接下來，靠左、不放圖示 */
 /* 空白與失敗：全站同一種寫法，標題＋一句說明（＋按鈕），靠左、沒有外框。保留各處原本的最小高度，讀取前後才不會跳動 */
@@ -54,7 +54,7 @@ html[data-theme] body #content .rs:not(#_) :is(.nw-it,.rr-toc button,.rr-past bu
 
 /* ── 每日報告 ── */
 .rr-dts{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}html[data-theme] body #content .rs:not(#_) .rr-dts button{flex:none;display:flex;align-items:baseline;gap:6px;height:36px;padding:0 10px;border:0;background:none;color:var(--t2);font:400 13px/36px var(--sans);font-variant-numeric:tabular-nums;cursor:pointer}.rr-dts b{font-weight:500}.rr-dts small{font-size:12px}
-html[data-theme] body #content .rs:not(#_) .rr-dts button.on{color:var(--ink);background:linear-gradient(var(--gold) 0 0) 0 0/8px 2px,linear-gradient(var(--gold) 0 0) 0 0/2px 8px,linear-gradient(var(--gold) 0 0) 100% 100%/8px 2px,linear-gradient(var(--gold) 0 0) 100% 100%/2px 8px;background-repeat:no-repeat}.rr-dts .on b{font-weight:600}
+html[data-theme] body #content .rs:not(#_) .rr-dts button.on{color:var(--ink);background:var(--pill);clip-path:inset(max(0px,calc(50% - 16px)) 0 round 4px)}.rr-dts .on b{font-weight:600}
 html.touch-ui[data-theme] body #content .rs:not(#_) .rr-dts button{height:44px;line-height:44px}
 .rr-top{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:32px 64px;align-items:start;margin-bottom:56px}.rr-top>.rr-side:only-child{grid-column:1/-1}
 .rr-ch{margin:0}.rr-cv{position:relative;height:280px;margin-right:56px}.rr-cv svg{display:block;width:100%;height:100%;overflow:visible}.rr-cv .y{position:absolute;right:-56px;width:48px;margin-top:-8px;text-align:right;font:400 12px/16px var(--sans);color:var(--t2);font-variant-numeric:tabular-nums}.rr-cv .e{position:absolute;right:-5px;width:10px;height:10px;margin-top:-5px;border-radius:50%;background:var(--chart-line);box-shadow:0 0 0 2px var(--bg)}
@@ -85,7 +85,7 @@ html[data-theme] body #content .rs:not(#_) .fr-t td b{font-weight:600;font-size:
 /* ── 文字頁與設定：標題在左、內容在右 ── */
 .rs-tx .rs-sec,.st-sec{display:grid;grid-template-columns:240px minmax(0,1fr);gap:0 64px;border-top:1px solid var(--line2);padding-top:24px}.rs-tx .rs-sec+.rs-sec,.st-sec+.st-sec{margin-top:48px}.rs-tx .rs-sec>header{display:block}
 .rs-tx .b,.rs-tx .rs-sec>.b{max-width:760px}.rs-tx .b p{margin:0 0 16px;font:400 15px/28px var(--sans);color:var(--t2);text-wrap:pretty}.rs-tx .b p b,.rs-tx .b li>b{color:var(--ink);font-weight:600}.rs-tx .b>p:last-child{margin-bottom:0}
-ol.b{list-style:none;margin:0;padding:0;counter-reset:s}ol.b>li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:0 16px;padding:16px 0;border-bottom:1px solid var(--line);counter-increment:s;font:400 15px/28px var(--sans)}ol.b>li:first-child{padding-top:0}ol.b>li:last-child{border-bottom:0}ol.b>li::before{content:counter(s);grid-row:1/span 2;font:400 20px/28px var(--sans);color:var(--t3);font-variant-numeric:tabular-nums}ol.b>li.n::before{content:""}ol.b>li>:is(b,p){grid-column:2}.rs-tx ol.b p{margin:0}
+ol.b{list-style:none;margin:0;padding:0}ol.b>li{display:grid;grid-template-columns:200px minmax(0,1fr);gap:0 32px;padding:16px 0;border-bottom:1px solid var(--line);font:400 15px/28px var(--sans)}ol.b>li:first-child{padding-top:0}ol.b>li:last-child{border-bottom:0}ol.b>li>p{grid-column:2}.rs-tx ol.b p{margin:0}
 #page-guide.rs .guide-sec{margin:0}@media(min-width:1101px){#page-guide .pad{display:grid;grid-template-columns:240px minmax(0,1fr);gap:0 64px;align-items:start}#page-guide .pad>:is(.rs-lead,.guide-sec){grid-column:2}#page-guide .rs-lead{padding-top:4px}html[data-theme] body #content #page-guide.rs:not(#_) .o-tabs{grid-column:1;grid-row:1/span 9;flex-direction:column;align-items:flex-start;overflow:visible;position:sticky;top:24px}}html[data-theme] body #content #page-guide.rs:not(#_) .tbl td:first-child,html[data-theme] body #content #page-method.rs:not(#_) .tbl td:first-child{width:200px;font-weight:600!important}
 #guide-faq.guide-sec details{border-bottom:1px solid var(--line);padding:4px 0}#guide-faq.guide-sec details>summary{justify-content:space-between;font-size:15px}#guide-faq.guide-sec details p{font:400 15px/28px var(--sans)}
 #dev-info{margin:16px 0;font:400 13px/24px var(--sans);font-variant-numeric:tabular-nums}
@@ -97,7 +97,7 @@ html[data-theme] body #content .rs:not(#_) #guide-log .panel{border:0;background
 .st-opts{display:flex;flex-wrap:wrap;gap:4px}
 .st-opt{min-height:44px;padding:0 14px;border:0;background:none;color:var(--t2);font:500 15px/20px var(--sans);cursor:pointer}.st-opt small{display:block;font:400 12px/16px var(--sans)}
 html[data-theme] body #content .rs:not(#_) .st-opt{border:0;border-radius:0;box-shadow:none}
-html[data-theme] body #content .rs:not(#_) .st-opt.on{color:var(--ink);font-weight:600;background:linear-gradient(var(--gold) 0 0) 0 0/8px 2px,linear-gradient(var(--gold) 0 0) 0 0/2px 8px,linear-gradient(var(--gold) 0 0) 100% 100%/8px 2px,linear-gradient(var(--gold) 0 0) 100% 100%/2px 8px;background-repeat:no-repeat}
+html[data-theme] body #content .rs:not(#_) .st-opt.on{color:var(--ink);font-weight:600;background:var(--pill);border-radius:4px}
 @media(hover:hover){html[data-theme] body #content .rs:not(#_) .st-opt:not(.on):hover{color:var(--ink);background:var(--sel)}}
 .st-mu>summary{justify-content:flex-start}.rs .st-mu>summary b{font:600 15px/24px var(--sans)}.rs .st-mu>summary span{margin-left:auto;font:400 13px/20px var(--sans);color:var(--t2)}.rs .st-mu .st-opts{padding:8px 0}
 .st-prev{margin:24px 0 0;max-width:560px}.st-prev svg{display:block;width:100%;height:auto;aspect-ratio:474/218}.st-prev figcaption{display:flex;flex-wrap:wrap;gap:4px 24px;align-items:baseline;margin:12px 0 0;font:400 13px/20px var(--sans);color:var(--t2)}.st-prev b{font:600 15px/24px var(--sans);font-variant-numeric:tabular-nums}.st-prev .up{color:var(--up)}.st-prev .down{color:var(--down)}
@@ -107,6 +107,21 @@ html[data-theme] body #content .rs:not(#_) .st-opt.on{color:var(--ink);font-weig
 html[data-theme] body #content .rs:not(#_) #cp :is(.o-card){margin:0!important;padding:0;border:0;border-radius:0!important;background:none;box-shadow:none!important}
 html[data-theme] body #content .rs:not(#_) #cp{display:block}html[data-theme] body #content .rs:not(#_) #cp-body{display:grid;grid-template-columns:minmax(0,1fr);gap:56px;margin-top:32px}
 html[data-theme] body #content .rs:not(#_) #cp :is(.o-ch){padding:0;flex-wrap:wrap;gap:8px 24px}html[data-theme] body #content .rs:not(#_) #cp :is(.o-cb){padding:16px 0 0}html[data-theme] body #content .rs:not(#_) #cp .o-mt{margin:0;font:400 13px/20px var(--sans);color:var(--t2)}
+/* 個股查詢、個股比較：還沒選股票時的清單 */
+html[data-theme] body #content .is9{display:flex!important;flex-wrap:wrap;align-items:center;gap:12px;margin:24px 0 0!important;padding:0!important;border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important}
+html[data-theme] body #content .is9-box{flex:0 1 480px!important;max-width:480px;height:48px;padding:0;border:0;border-bottom:1px solid var(--ink);border-radius:0;background:none;box-shadow:none}html[data-theme] body #content .is9-box:not(#_) input{height:46px;font:500 20px/28px var(--sans)!important}
+html[data-theme] body #content .is9-go{height:40px!important;border-radius:4px!important}
+.sq-l{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 20px;margin:0;font:400 13px/20px var(--sans);color:var(--t2)}html[data-theme] body #content .is9-hot.sq-l{flex:1 0 100%;margin:0;gap:0 20px}html[data-theme] body #content .page .sq-l button{min-height:44px;padding:0;border:0;background:none;color:var(--ink);font:500 15px/24px var(--sans);cursor:pointer}.sq-l small{font:400 13px/20px var(--sans);color:var(--t2)}
+.sq{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:40px 64px;margin-top:32px}.sq>.skel-wrap{grid-column:1/-1}.sq section:only-child{grid-column:1/-1;max-width:640px}
+html[data-theme] body #content .page:not(#_) .sq h2{display:flex;align-items:baseline;gap:12px;margin:0;padding-bottom:10px;border-bottom:1px solid var(--line2);font:600 16px/24px var(--sans)!important;color:var(--ink)}.sq h2 small{font:400 13px/20px var(--sans);color:var(--t2)}
+.sq ul{margin:0;padding:0;list-style:none}.sq li{border-bottom:1px solid var(--line)}
+html[data-theme] body #content .page .sq li button{display:grid;grid-template-columns:minmax(0,1fr) 88px 80px 72px;gap:0 12px;align-items:center;width:100%;min-height:52px;padding:4px 0;border:0;border-radius:0;background:none;box-shadow:none;color:var(--ink);text-align:right;font:400 15px/20px var(--sans);font-variant-numeric:tabular-nums;cursor:pointer}
+.sq .n{min-width:0;text-align:left;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sq .n small{margin-left:8px;font:400 13px/20px var(--sans);color:var(--t2)}.sq li b{font-weight:500}.sq li i{font-style:normal;font-weight:600}.sq .v{color:var(--t2)}.sq li i.up{color:var(--up)}.sq li i.down{color:var(--down)}
+.sq svg{display:block;width:88px;height:28px}.sq path{fill:none;stroke:var(--chart-line);stroke-width:1.5;vector-effect:non-scaling-stroke}
+@media(hover:hover){html[data-theme] body #content .page .sq li button:hover{background:var(--sel)}html[data-theme] body #content .page .sq-l button:hover{text-decoration:underline;text-underline-offset:4px}}
+html[data-theme] body #content .page :is(.sq li,.sq-l) button:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+@media(max-width:1000px){.sq{gap:40px 32px}html[data-theme] body #content .page .sq li button{grid-template-columns:minmax(0,1fr) 56px 68px 64px;gap:0 8px}.sq svg{width:56px}.sq .n small{display:block;margin:0}}
+@media(max-width:700px){html[data-theme] body #content .is9-box{flex:1 1 0!important;min-width:0}.sq{grid-template-columns:minmax(0,1fr)}html[data-theme] body #content .page .sq li button{grid-template-columns:minmax(0,1fr) 72px 76px 68px}.sq svg{width:72px}}
 html[data-theme] body #content .rs:not(#_) #cp .cp-add label{font:400 13px/20px var(--sans);color:var(--t2)}html[data-theme] body #content .rs:not(#_) #cp .cp-add input{height:48px;padding:0;border:0;border-bottom:1px solid var(--ink);border-radius:0;background:none;font:500 20px/28px var(--sans)}
 html[data-theme] body #content .rs:not(#_) #cp .cp-hit{gap:0 24px;margin-top:20px}html[data-theme] body #content .rs:not(#_) #cp .cp-hit p{margin-bottom:4px;font:400 13px/20px var(--sans);color:var(--t2)}
 html[data-theme] body #content .rs:not(#_) #cp .cp-b{min-height:44px;padding:0;border:0;border-radius:0;background:none;font:500 15px/24px var(--sans)}html[data-theme] body #content .rs:not(#_) #cp .cp-b span{font:400 13px/20px var(--sans);color:var(--t2)}
@@ -124,6 +139,7 @@ html[data-theme] body #content .rs:not(#_) .fb-cats label{align-items:center;ali
 .fb-it .fb-adm-act{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.fb-it .fb-adm-act input{flex:1 1 220px;min-width:0}
 
 /* ── 窄螢幕 ── */
+@media(max-width:1100px) and (min-width:641px){.rr-side .rr-dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 32px}.rr-side .rr-dl>div{flex-direction:column;justify-content:flex-start;gap:0}.rr-side .rr-dl dd{text-align:left}}
 @media(max-width:1100px){.rr-top,.rr-doc{grid-template-columns:minmax(0,1fr)}.rr-doc aside{position:static}.rr-toc{display:none}.rs-tx .rs-sec,.st-sec{grid-template-columns:minmax(0,1fr);gap:16px}.fb-g{gap:56px 48px}.rs-day{grid-template-columns:88px minmax(0,1fr);gap:0 24px}.rs-day>h2 small{display:block;margin:0}html[data-theme] body #content .rs:not(#_) .fr-t .src{display:none}html[data-theme] body #content .rs:not(#_) .fr-t .ax{padding-right:32px!important}}
 @media(max-width:767px){
 html[data-theme] body #content .rs:not(#_) .pad{padding:16px 0 40px!important}html[data-theme] body #content .rs:not(#_) .rs-h{margin-top:40px}.rs-bar{margin-bottom:24px;gap:8px 16px}.rs-bar>.rs-mt{margin-left:0;flex:1 1 100%}
@@ -135,7 +151,7 @@ html[data-theme] body #content .rs:not(#_) .nw-it{grid-template-columns:minmax(0
 .rr-top{margin-bottom:40px}.rr-cv{height:200px;margin-right:48px}.rr-cv .y{right:-48px;width:44px}.rr-cx{margin-right:48px}.rr-n{grid-template-columns:minmax(0,1fr);gap:4px}.rr-n p{grid-column:1}.rr-n h4{grid-row:auto}
 .rs-ls.d>div{grid-template-columns:72px minmax(0,1fr) auto;gap:4px 12px}.rs-ls time small{display:block;margin:0}
 .st-row{grid-template-columns:minmax(0,1fr);gap:12px;padding:16px 0}.st-sec{padding-top:16px}.rs-tx .rs-sec+.rs-sec,.st-sec+.st-sec{margin-top:32px}.st-opts{margin-left:-2px}.st-opt{padding:0 12px}
-.fb-g{grid-template-columns:minmax(0,1fr)}ol.b>li{grid-template-columns:20px minmax(0,1fr);gap:0 12px}
+.fb-g{grid-template-columns:minmax(0,1fr)}ol.b>li{grid-template-columns:minmax(0,1fr)}ol.b>li>p{grid-column:1}
 html[data-theme] body #content .rs:not(#_) .fr-t thead{display:none}.fr-t .fr-l{margin-left:6px}.fr-l .n{top:0;bottom:0}html[data-theme] body #content .rs:not(#_) .fr-t :is(tbody,tr,td){display:block}html[data-theme] body #content .rs:not(#_) .fr-t tr{display:grid;grid-template-columns:minmax(0,1fr) 104px;gap:0 16px;padding:12px 0;border-bottom:1px solid var(--line)}html[data-theme] body #content .rs:not(#_) .fr-t td{padding:0!important;border:0!important}html[data-theme] body #content .rs:not(#_) .fr-t td:nth-child(2){text-align:right}html[data-theme] body #content .rs:not(#_) .fr-t td:nth-child(3){order:3;text-align:right}html[data-theme] body #content .rs:not(#_) .fr-t .ax{min-width:0;width:auto;padding:0!important;order:2}
 html[data-theme] body #content #page-guide.rs:not(#_) .tbl td:first-child,html[data-theme] body #content #page-method.rs:not(#_) .tbl td:first-child{width:104px}html[data-theme] body #content .rs:not(#_) .tbl td{padding-right:16px!important}
 html[data-theme] body #content .rs:not(#_) #cp .cp-add{display:block}html[data-theme] body #content .rs:not(#_) #cp .cp-add input{width:100%;max-width:none}html[data-theme] body #content .rs:not(#_) #cp-body{gap:40px}
