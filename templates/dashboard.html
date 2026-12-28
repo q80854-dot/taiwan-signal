@@ -5697,6 +5697,7 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+<p><b>2026-12-28（市場總覽加上「籌碼走勢」）</b></p><p>外資期貨淨部位、P/C 未平倉比、上市融資餘額畫成三張圖，共用同一條日期軸，最多 40 個交易日。沒有存到資料的日子圖上留空，不連線也不補。融資餘額的逐日紀錄從這版開始記來源並保留 60 天，滿 5 天才畫；你在系統工具回填過的證交所歷史會直接用上。會員只看得到期交所、證交所的數字。</p>
 <p><b>2026-12-28（自選股「基本」加上營收、每股盈餘與下一件事）</b></p><p>自選股的「基本」欄位多了三項：最新一個月的營收年增（標月份）、今年累計每股盈餘（標到第幾季）、下一件事（除權息、處置期間、月營收公布期限）。資料核對中或讀不到的留「—」，不會拿舊數字頂替。只影響顯示，不影響選股與評分。</p>
 <p><b>2026-12-28（畫面改成和首頁同一套）</b></p><p>・登入後每一頁最重要的那張圖放進整片黑底，和未登入頁同一種風格；其他內容維持白底，好讀。<br>・市場體質改成一把 0 到 100 的刻度尺，金色指針就是現在的位置；趨勢、動能、廣度、資金各自附上算出分數的那張圖。<br>・月營收一次看 36 個月，點任何一個月，去年和前年的同一個月會一起亮起來；每月與年度的完整數字在下面展開。<br>・K 線、籌碼、金融股的獲利拆解、類股強弱、ETF、財經日曆、今日訊號的圖都改成黑底。刻度和數字沒有動。</p>
 <p><b>2026-12-28（個股資料補齊、顯示前核對、圖表照實畫）</b></p><p>・數字上畫面前先用官方資料重算一次，對不上的先顯示「—」並註明「核對中」，你在系統工具頁看得到是哪一檔、差多少，也可以放行。<br>・個股財報分頁多了 36 個月營收、逐季與年度損益、近四季每股盈餘、估值歷史區間；金控、銀行、保險、證券各有自己的重點指標，不再拿毛利率去看銀行。<br>・同業比較可以切換「行情與估值」和「營收與獲利」，只比同一個月、同一季，沒資料就留空。<br>・K 線副圖多一項「月營收年增」；數值從公布後才開始畫。<br>・缺資料的日子圖上會斷開，柱狀圖從 0 起，軸有截斷會標示。<br>・系統工具頁新增「資料到站」：每種資料官方幾點公布、本站幾點拿到、有沒有超過目標。完整流程寫在 docs/ops/DATA_SOP.md。<br>・未登入頁和主要頁面的排版重做，拿掉整排一樣的卡片。</p>
@@ -9091,7 +9092,7 @@ function m6Draw(){
   const grp=[['美洲',[['indices','dow','道瓊工業'],['indices','sp500','S&P 500'],['indices','nasdaq','那斯達克綜合'],['indices','sox','費城半導體']]],['亞洲',[['indices','n225','日經 225'],['indices','kospi','韓國 KOSPI'],['indices','hsi','香港恆生'],['indices','sse','上證綜合']]],['歐洲',[['indices','dax','德國 DAX'],['indices','ftse','英國 FTSE'],['indices','cac','法國 CAC'],['indices','sti','新加坡 STI']]],['匯率、商品、債券、加密貨幣',[['fx','usdtwd','美元／台幣',3],['fx','dxy','美元指數'],['commodities','gold','黃金'],['commodities','wti','WTI 原油'],...['bonds','crypto'].flatMap(g=>(W[g]||[]).filter(x=>x&&x.key&&x.price!=null).map(x=>[g,x.key,v5E(x.name)]))]]];
   const wC=!own?'':v5Card('o-c12','國際市場',W.at?`更新 ${v5E(toTaipeiHM(new Date(W.at*1000).toISOString())||'')} · 延遲報價${wMode?' · 資料日 '+v5E(x6Md(wMode))+'（另標日期者為該市場最近交易日）':''}`:'',`${stripC}${m6XCard(w)}<div class="o-sess" id="v4o-sess">${v4oSessions()}</div><div class="x6-4">${grp.map(([n,rows])=>`<div><div class="o-lbl" style="margin-bottom:4px">${n}</div><table class="r-t mp-t sm"><tbody>${rows.map(r=>wr(...r)).join('')}</tbody></table></div>`).join('')}</div>`,'',' id="mo-world"');
   m6IcPark();
-  el.innerHTML=x6FailNote(M6_SRC)+secC+intraC+volC+topC+'<i id="m6-ic-seat" hidden></i>'+instC+txC+wC;
+  el.innerHTML=x6FailNote(M6_SRC)+secC+intraC+volC+topC+'<i id="m6-ic-seat" hidden></i>'+instC+txC+m6Flow(tx)+wC;
   renderMoSourceNote(rk&&rk.data_sources);
   pgSay('marketoverview',mpSecSay(mpSecs()));
   m6After();
@@ -9672,7 +9673,7 @@ function m6Spy(){if(_m6Io){_m6Io.disconnect();_m6Io=null;}if(!window.Intersectio
 /* 權值股貢獻的卡片自己會更新，重畫整頁時整張搬過來，不重建 */
 function m6IcPark(){const c=document.getElementById('ic-card'),h=document.getElementById('m6-ic-home');if(c&&h&&c.parentNode!==h){c.classList.replace('o-c6','o-c12');h.appendChild(c);}}
 function m6IcSeat(){const c=document.getElementById('ic-card'),s=document.getElementById('m6-ic-seat');if(c&&s){c.classList.replace('o-c12','o-c6');s.replaceWith(c);}}
-function m6After(){const kc=document.getElementById('m6-kcard');if(kc)kc.classList.toggle('k8-slim',!_x6.kfull&&!!kc.querySelector('.m6-kf'));m6IcSeat();m6SecPaint();m6Spy();moToRun();}
+function m6After(){const kc=document.getElementById('m6-kcard');if(kc)kc.classList.toggle('k8-slim',!_x6.kfull&&!!kc.querySelector('.m6-kf'));m6IcSeat();m6SecPaint();const f=document.getElementById('mo-flow');if(f)rmMount(f,1);m6Spy();moToRun();}
 
 /* ---------- 類股：漲跌、成交、法人三種看法（圖在 34f；熱力圖在總覽，這裡不重複） ---------- */
 const M6_STAB=[['pct','漲跌'],['amt','成交'],['inst','法人']],M6_IFS='/api/market/inst-flow-sectors?days=5';
@@ -10226,6 +10227,26 @@ function hsStage(o){const s=o.score,at=s==null?0:s;
     <p class="hs-say">${o.say}。</p>
     <div class="hs-g n${o.fac.length}">${o.fac.map(([n,v,m])=>{const w=hsWhy(n,_x6.e);return `<div class="hs-f"><h3>${n}</h3><b style="color:${o.tone(v)}">${v}</b><span class="hs-m" aria-hidden="true"><i style="left:${v}%"></i></span>${w?`<div class="hs-w">${w[0]}</div><div class="hs-lg"><span>${w[1]}</span><span>${w[2]}</span></div>`:''}<p>${v5E(m)}</p></div>`;}).join('')||'<p class="mp-no">資料不足</p>'}</div>
     ${o.miss.length?`<p class="hs-ms">這次沒有取得：${v5E(o.miss.join('、'))}，分數只用取得的項目平均。</p>`:''}${o.reg}<div class="e9-ds">${o.foot}</div></section>`;}
+/* 2026-12-28 市場總覽「籌碼走勢」：外資期貨淨部位、P/C 未平倉比、上市融資餘額，三張圖共用同一條日期軸。
+   只畫站內真的有的日子；中間缺的交易日留空，不連線也不補值。 */
+function m6FlowRows(tx){const H=((tx||{}).history||[]).filter(x=>x&&x.d),M=((tx||{}).margin_history||[]).filter(x=>x&&x.d&&v5Num(x.v)!=null),by={};
+  const at=d=>by[d]=by[d]||{d,f:null,p:null,m:null};
+  H.forEach(x=>Object.assign(at(x.d),{f:v5Num(x.foreign),p:v5Num(x.pcr),fs:x.src}));
+  M.forEach(x=>Object.assign(at(x.d),{m:v5Num(x.v),ms:x.src}));
+  const D=Object.keys(by).sort(),miss=(tx||{}).history_missing;if(D.length)(miss||[]).forEach(d=>{if(d>D[0]&&d<D[D.length-1])at(d);});
+  return Object.values(by).sort((a,b)=>a.d<b.d?-1:1).slice(-40);}
+function m6Flow(tx){const R=m6FlowRows(tx),n=k=>R.filter(r=>r[k]!=null).length,G=[];if(!tx||R.length<5)return '';
+  const C='var(--acc)',src=s=>s?`<small>${s==='finmind'?'FinMind 轉載':'來源未記錄'}</small>`:'';
+  if(n('f')>=5)G.push({h:170,cap:'外資期貨淨部位（口，等效大台）',bars:[{v:R.map(r=>r.f),c:v=>v>0?'var(--chart-up)':'var(--chart-down)'}],zero:true});
+  if(n('p')>=5)G.push({h:120,cap:'P/C 未平倉比（%）',lines:[{v:R.map(r=>r.p),c:C}]});
+  if(n('m')>=5)G.push({h:120,cap:'上市融資餘額（億元）',lines:[{v:R.map(r=>r.m),c:'var(--ink)'}]});
+  if(!G.length)return '';
+  const rd=i=>{const r=R[i];return `<b>${v5E(ovWd(r.d))}</b>${n('f')>=5?`<span>外資期貨 <b class="${v5C(r.f)}">${v5S(r.f)}</b> 口${src(r.fs)}</span>`:''}${n('p')>=5?`<span>P/C 比 <b>${v5FP(r.p,1)}</b></span>`:''}${n('m')>=5?`<span>融資 <b>${r.m==null?'—':v5F(r.m,1)+' 億'}</b>${src(r.ms)}</span>`:''}`;};
+  const gap=R.filter(r=>r.f==null&&r.p==null&&r.m==null).length,nt=['外資期貨淨部位為多單減空單，小台、微台折算成大台。P/C 未平倉比是賣權未平倉除以買權未平倉。'];
+  if((tx||{}).history_missing==null)nt.push('這次無法確認交易日曆，缺少的日子可能沒有標出來。');else if(gap)nt.push(`其中 ${gap} 個交易日沒有存到資料，圖上留空。`);
+  if(n('m')<5)nt.push((tx||{}).margin_history==null?'融資餘額走勢暫時讀不到。':`融資餘額的逐日紀錄累積中（目前 ${n('m')} 天），滿 5 天後畫出來。`);
+  return v5Card('o-c12','籌碼走勢',`${v5E(x6Md(R[0].d))} 至 ${v5E(x6Md(R[R.length-1].d))}，${R.length} 個交易日。期交所${n('m')>=5?'、證交所':''}`,
+    rmSlot({cls:'m6-fl',n:R.length,xl:i=>x6Md(R[i].d),rd,aria:'外資期貨淨部位、P/C 未平倉比與融資餘額走勢',P:G})+nt.map(x=>`<div class="o-lbl">${x}</div>`).join(''),'',' id="mo-flow"');}
 // ===== 2026-10-28 v5：個股研究依 Design 定稿（Research.dc.html／MResearch.dc.html）重做 =====
 // 資料：/api/instruments/<code>（行情、日線、技術指標、法人、融資券、同業、公司資料）＋ /api/finmind/stock/<code>（財報、現金流、資產負債、股利、借券、當沖、外資持股、新聞）。
 // 設計稿裡沒有資料來源的卡已改用其他真實資料替換或移除（2026-10-28），不放示意數字。

@@ -580,7 +580,7 @@ function m6Draw(){
   const grp=[['美洲',[['indices','dow','道瓊工業'],['indices','sp500','S&P 500'],['indices','nasdaq','那斯達克綜合'],['indices','sox','費城半導體']]],['亞洲',[['indices','n225','日經 225'],['indices','kospi','韓國 KOSPI'],['indices','hsi','香港恆生'],['indices','sse','上證綜合']]],['歐洲',[['indices','dax','德國 DAX'],['indices','ftse','英國 FTSE'],['indices','cac','法國 CAC'],['indices','sti','新加坡 STI']]],['匯率、商品、債券、加密貨幣',[['fx','usdtwd','美元／台幣',3],['fx','dxy','美元指數'],['commodities','gold','黃金'],['commodities','wti','WTI 原油'],...['bonds','crypto'].flatMap(g=>(W[g]||[]).filter(x=>x&&x.key&&x.price!=null).map(x=>[g,x.key,v5E(x.name)]))]]];
   const wC=!own?'':v5Card('o-c12','國際市場',W.at?`更新 ${v5E(toTaipeiHM(new Date(W.at*1000).toISOString())||'')} · 延遲報價${wMode?' · 資料日 '+v5E(x6Md(wMode))+'（另標日期者為該市場最近交易日）':''}`:'',`${stripC}${m6XCard(w)}<div class="o-sess" id="v4o-sess">${v4oSessions()}</div><div class="x6-4">${grp.map(([n,rows])=>`<div><div class="o-lbl" style="margin-bottom:4px">${n}</div><table class="r-t mp-t sm"><tbody>${rows.map(r=>wr(...r)).join('')}</tbody></table></div>`).join('')}</div>`,'',' id="mo-world"');
   m6IcPark();
-  el.innerHTML=x6FailNote(M6_SRC)+secC+intraC+volC+topC+'<i id="m6-ic-seat" hidden></i>'+instC+txC+wC;
+  el.innerHTML=x6FailNote(M6_SRC)+secC+intraC+volC+topC+'<i id="m6-ic-seat" hidden></i>'+instC+txC+m6Flow(tx)+wC;
   renderMoSourceNote(rk&&rk.data_sources);
   pgSay('marketoverview',mpSecSay(mpSecs()));
   m6After();

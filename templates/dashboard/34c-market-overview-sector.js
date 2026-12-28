@@ -49,7 +49,7 @@ function m6Spy(){if(_m6Io){_m6Io.disconnect();_m6Io=null;}if(!window.Intersectio
 /* 權值股貢獻的卡片自己會更新，重畫整頁時整張搬過來，不重建 */
 function m6IcPark(){const c=document.getElementById('ic-card'),h=document.getElementById('m6-ic-home');if(c&&h&&c.parentNode!==h){c.classList.replace('o-c6','o-c12');h.appendChild(c);}}
 function m6IcSeat(){const c=document.getElementById('ic-card'),s=document.getElementById('m6-ic-seat');if(c&&s){c.classList.replace('o-c12','o-c6');s.replaceWith(c);}}
-function m6After(){const kc=document.getElementById('m6-kcard');if(kc)kc.classList.toggle('k8-slim',!_x6.kfull&&!!kc.querySelector('.m6-kf'));m6IcSeat();m6SecPaint();m6Spy();moToRun();}
+function m6After(){const kc=document.getElementById('m6-kcard');if(kc)kc.classList.toggle('k8-slim',!_x6.kfull&&!!kc.querySelector('.m6-kf'));m6IcSeat();m6SecPaint();const f=document.getElementById('mo-flow');if(f)rmMount(f,1);m6Spy();moToRun();}
 
 /* ---------- 類股：漲跌、成交、法人三種看法（圖在 34f；熱力圖在總覽，這裡不重複） ---------- */
 const M6_STAB=[['pct','漲跌'],['amt','成交'],['inst','法人']],M6_IFS='/api/market/inst-flow-sectors?days=5';

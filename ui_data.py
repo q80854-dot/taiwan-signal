@@ -322,6 +322,27 @@ def _tx_block(axis: List[str]) -> Dict:
             "have": sum(v is not None for v in vals), "unit": "口（大台等效）", "source": "臺灣期貨交易所"}
 
 
+def margin_history(days: int = DAYS) -> List[Dict]:
+    """上市融資餘額逐日序列 [{d, v 億元}]，舊到新；只用站內真的存下來的日子，缺的不補。
+    會員只看確定來自證交所的（手動回填表一律是證交所；每日存檔要有來源記號），轉載或來源不明的只給站主並附 src。"""
+    from state_store import store
+    own, t = _owner(), _now().strftime("%Y-%m-%d")
+    since, by = _back(t, days * 2), {}
+    with store._conn() as conn:
+        for r in conn.execute("SELECT bar_date,balance FROM margin_chg_daily_history WHERE bar_date>=? AND bar_date<=?", (since, t)).fetchall():
+            if (_numv(r["balance"]) or 0) > 0:
+                by[r["bar_date"]] = {"v": round(r["balance"] / 1e5, 1)}
+    st, h = store.read_meta("margin_balance_history")
+    if st == "error":
+        raise RuntimeError("margin_balance_history")
+    for x in h or []:
+        d, v = _ymd((x or {}).get("date")), _numv((x or {}).get("balance"))
+        ok = (x or {}).get("src") == "twse_official"
+        if d and v and v > 0 and since <= d <= t and (ok or (own and d not in by)):
+            by[d] = {"v": round(v / 1e5, 1), **({} if ok else {"src": x.get("src") or "unknown"})}
+    return [{"d": d, **by[d]} for d in sorted(by)][-days:]
+
+
 def _turnover_block(val: Dict[str, float]) -> Optional[Dict]:
     ds = sorted(val)
     if not ds:
