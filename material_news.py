@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
 
 import requests
+from engine import client as source_client
 
 logger = logging.getLogger(__name__)
 
@@ -137,11 +138,11 @@ _TIMEOUT = (6, 20)          # (連線, 讀取) 秒
 
 def _get(url: str, market: str):
     try:
-        return requests.get(url, headers=HEADERS, timeout=_TIMEOUT)
+        return source_client.get(url, headers=HEADERS, timeout=_TIMEOUT, share=60)
     except (requests.ConnectionError, requests.Timeout) as e:
         logger.info(f"重大訊息（{market}）第 1 次連線失敗（{str(e)[:80]}），{RETRY_WAIT:.0f} 秒後再試一次")
         time.sleep(RETRY_WAIT)
-        return requests.get(url, headers=HEADERS, timeout=_TIMEOUT)
+        return source_client.get(url, headers=HEADERS, timeout=_TIMEOUT, share=60)
 
 
 def _note(market: str, status: str, t0: float, err=None, r=None, detail: str = "") -> None:
