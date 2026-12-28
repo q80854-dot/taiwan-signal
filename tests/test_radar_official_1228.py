@@ -17,11 +17,11 @@ def w(monkeypatch):
     import company_info
     import official_bars as ob
     from state_store import store
-    fh.ensure_table()
-    with store._conn() as c:
-        for t in ("statement_quarterly", "quarterly_margin_snapshot"):
-            c.execute(f"DELETE FROM {t}")
     rx._reset_for_test(), ob._reset_for_test()
+    fh.ensure_table(), ob._ensure()
+    with store._conn() as c:                      # 其他測試檔也會寫官方收盤，先清掉，市值才不會混進來
+        for t in ("statement_quarterly", "quarterly_margin_snapshot", "official_daily_bars"):
+            c.execute(f"DELETE FROM {t}")
     monkeypatch.setattr(ca, "held", lambda code: [])
     monkeypatch.setitem(company_info._cache, "profile", {"ts": __import__("time").time(), "data": {
         "1101": {"market": "TSE", "issued_shares": 2_000_000_000}, "9105": {"market": "TSE", "issued_shares": 9e9}, "1102": {"market": "TSE", "issued_shares": None}}})
