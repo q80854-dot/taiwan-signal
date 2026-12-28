@@ -164,6 +164,11 @@ def flush(force: bool = False) -> None:
     """把失敗學習簿與每日紀錄寫回資料庫（各自有變動、且距上次超過 2 分鐘；force 時不等）。"""
     data = None
     try:
+        from . import tally
+        tally.flush(force)
+    except Exception:
+        pass
+    try:
         with _lock:
             if _fb["dirty"] and (force or _now() - _fb["flushed"] >= _FLUSH_GAP):
                 data = {k: dict(v) for k, v in _fb["v"].items()}
@@ -282,6 +287,11 @@ def snapshot() -> Dict:
     return {"rings": rings, "last": last, "inflight": infl, "events": evs}
 
 
+def _tally_reset() -> None:
+    from . import tally
+    tally.reset()
+
+
 def reset() -> None:
     """測試用。"""
     with _lock:
@@ -290,4 +300,5 @@ def reset() -> None:
         _inflight.clear()
         _events.clear()
         _diag_seen.clear()
+        _tally_reset()
         _fb.update({"loaded": True, "v": {}, "dirty": False, "flushed": 0.0})

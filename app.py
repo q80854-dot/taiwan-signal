@@ -3110,7 +3110,7 @@ def _inst_rank_compute(flow, info=None):
         if u.get("is_etf") or not u.get("close"):
             continue
         fo, tr, to = v.get("foreign_net", 0), v.get("trust_net", 0), v.get("total_net", 0)
-        de = v.get("dealer_net")    # 沒有自營商欄位（資料庫備援只存外資、投信、合計各自四捨五入的張數）：
+        de = v.get("dealer_net")    # 股數相減後換算（inst_dealer）。沒有這個值（12/27 加欄位以前存的日子只有各自進位的張數）：
         # 不用相減推算（可能差 1 張，淨額 0 會被排進買超或賣超），顯示「—」、不列入自營商排行（UI5 合併審查 12/06）
         rows.append({"code": code, "name": v.get("name") or u.get("name"), "sector": u.get("sector") or "",
                      "close": u.get("close"), "change_pct": u.get("change_pct"),
@@ -3182,7 +3182,7 @@ def _inst_cum_compute(n: int):
         rows.append({"code": r["code"], "name": u.get("name"), "sector": u.get("sector") or "", "close": u.get("close"),
                      "change_pct": u.get("change_pct"), "backup": bool(u.get("live_source")),
                      "backup_src": _BK_SRC.get(u.get("live_source")),
-                     "foreign": f, "trust": t, "dealer": a - f - t, "total": a, "n_days": int(r["n"]),
+                     "foreign": f, "trust": t, "dealer": int(r["d"] or 0), "total": a, "n_days": int(r["n"]),
                      "value_yi": _rank_val_yi(u), "volume_lots": _rank_vol(u), "pe": pe.get(r["code"])})
     from collections import Counter
     pd_ = Counter((px.get(r["code"]) or {}).get("quote_date") for r in rows if (px.get(r["code"]) or {}).get("quote_date"))

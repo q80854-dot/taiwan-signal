@@ -1063,6 +1063,14 @@ def job_fallback_recon():
     except Exception as e:
         logger.error(f"job_fallback_recon: {e}", exc_info=True)
         _job_failed("job_fallback_recon", e)
+    try:                                                      # 官方末棒與後來覆蓋它的來源差多少：只記錄
+        from engine import bardiff
+        for x in bardiff.run():
+            logger.info(f"日 K 覆蓋差異 {x['date']}：" + "、".join(
+                f"{s} {v['n']} 根（價差 {v['price']}、量差 {v['volume']}、疑似還原 {v['scaled']}）" for s, v in x["by_source"].items()))
+    except Exception as e:
+        logger.error(f"job_fallback_recon bardiff: {e}", exc_info=True)
+        _job_failed("job_bar_diff", e)
 
 
 def job_prune_finmind_persist():
@@ -1877,6 +1885,8 @@ def _take_snapshot(save_live=True, save_bars=False):
             # 卻每 30 分鐘發一次「MIS 不足」。MIS 單獨不足只記日誌、維運中心照實顯示，不發 Telegram。
             _ok_users, _detail = _snapshot_users_ok(snap)
             source_watch.outcome("mis_snapshot", _ok_users, _detail)
+            from engine import checks as _ck
+            _ck.note_round({s["code"] for s in _uni if s.get("code") and not s.get("is_etf")}, snap, _nw)      # 每輪涵蓋（只記錄）
     except Exception as _e:
         logger.warning(f"source_watch(mis): {type(_e).__name__}")
     if save_live and snap["n_ok"] > 0:

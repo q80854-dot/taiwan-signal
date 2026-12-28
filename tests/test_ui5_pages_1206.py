@@ -111,9 +111,9 @@ def test_t86_dealer_net_from_raw_shares():
     import data_fetcher
     # 外資 1,499 股、投信 1,499 股、合計 3,500 股 → 自營商 502 股＝1 張（各自取整後相減會變成 3−1−1＝1，這裡驗證用股數相減）
     assert data_fetcher._lots(3500 - 1499 - 1499) == data_fetcher._lots(502)
-    src = open(os.path.join(ROOT, "data_fetcher.py"), encoding="utf-8").read()
-    assert 'dn = _lots(pi(row[18]) - pi(row[4]) - pi(row[10]))' in src
-    assert 'dn = (_lots(sum(v.values()) - v["Foreign_Investor"] - v["Investment_Trust"])' in src
+    src = open(os.path.join(ROOT, "data_fetcher.py"), encoding="utf-8").read()       # 12/27：算式集中到 inst_dealer
+    assert 'dn = inst_dealer.from_shares(pi(row[18]), pi(row[4]), pi(row[10]))' in src
+    assert 'dn = (inst_dealer.from_shares(sum(v.values()), v["Foreign_Investor"], v["Investment_Trust"])' in src
 
 
 def test_val_date_parsing():

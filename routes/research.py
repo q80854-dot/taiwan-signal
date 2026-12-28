@@ -670,6 +670,7 @@ def _instrument_build(ticker: str) -> dict:
         out["fundamentals_error"] = str(e)
     _tk("fundamentals_done")
     try:   # 三大法人近 60 個交易日（T86，僅上市；張）。合計與連買只看最前面幾筆，不受長度影響
+        import inst_dealer
         from state_store import store as _st3
         from finmind_data import _valid_raw_date as _vrd
         dates = [x for x in (_st3.get_inst_dates(limit=65) or []) if _vrd(x)][:60]   # 先驗證日期再決定視窗與最新市場日
@@ -677,13 +678,13 @@ def _instrument_build(ticker: str) -> dict:
             rows = [r for r in _st3.get_inst_since(dates[-1], code=code)
                     if r.get("code") == code and _vrd(r.get("trade_date"))]   # 日期不合法的列不採用（明細、合計、連買同一批）
             seq = [{"date": r["trade_date"], "foreign": r["foreign_net"], "trust": r["trust_net"],
-                    # 自營商＝合計−外資−投信；任一缺值就留空，不把缺值當 0
-                    "dealer": (None if None in (r["total_net"], r["foreign_net"], r["trust_net"])
-                               else r["total_net"] - r["foreign_net"] - r["trust_net"]),
+                    "dealer": inst_dealer.of(r),       # 和買賣超排行同一個算法；缺值就留空，不當 0
                     "total": r["total_net"]} for r in sorted(rows, key=lambda r: r["trade_date"], reverse=True)]
             if seq and seq[0]["date"] < dates[:20][-1]:
                 seq = []                 # 最近 20 個交易日都沒有這一檔（例如已轉上櫃）：照舊視為沒有資料，由下方補位
             out["inst"] = {"days": seq, "latest_market_date": dates[0],
+                           # 這幾天的自營商由已進位的張數推算，最多差 1 張（加欄位以前存的日子）
+                           "dealer_derived": sorted(r["trade_date"] for r in rows if inst_dealer.derived(r)) if seq else [],
                            "sum5": {k: _core._inst_window_sum(seq, 5, k) for k in ("foreign", "trust", "dealer", "total")},
                            "sum20": {k: _core._inst_window_sum(seq, 20, k) for k in ("foreign", "trust", "dealer", "total")},
                            "streak": {k: _core._inst_streak(seq, k) for k in ("foreign", "trust")},

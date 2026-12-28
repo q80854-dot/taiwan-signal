@@ -15,10 +15,12 @@ state_store.py — 資料庫管理 v2.0（SQLite / Postgres 雙後端）
 兩種模式下對外的方法簽章、回傳格式完全一致，app.py/scanner.py 等呼叫端
 不需要跟著修改。
 """
-import sqlite3, json, logging, os, re
+import sqlite3, json, logging, os, re, time
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Optional, Any
+
+import inst_dealer
 from config import SYSTEM
 import db_guard
 
@@ -1001,6 +1003,7 @@ class StateStore:
         self._migrate_add_column("quarterly_margin_snapshot", "cum_gross_profit", "REAL")
         self._migrate_add_column("quarterly_margin_snapshot", "cum_operating_income", "REAL")
         self._migrate_add_column("quarterly_margin_snapshot", "cum_net_income", "REAL")   # STRAT-1203-FINGROWTH
+        self._migrate_add_column("inst_daily", "dealer_net", "INTEGER")                   # 12/27：股數相減後換算的張數（inst_dealer）
         self._ensure_signal_session_key()          # 2026-12-06 F-05：失敗只記錄，不影響啟動
         logger.info(f"資料庫初始化：{'Postgres（持久化）' if USE_PG else DB_PATH}")
 
@@ -2582,23 +2585,50 @@ class StateStore:
             return {}
 
     # ── 三大法人每日買賣超（多日累積，用來算連續買超／賣超）──
+    def _inst_dealer_col(self) -> bool:
+        """inst_daily 有沒有 dealer_net 欄（12/28）。加欄位若失敗（鎖住、連線中斷），讀寫照舊用原本的欄位，
+        不讓法人資料整批讀寫失敗；沒有時每 10 分鐘最多重試加一次。確認有之後不再查。"""
+        if self.__dict__.get("_inst_dealer_ok"):
+            return True
+        if time.monotonic() - self.__dict__.get("_inst_dealer_at", -1e9) < 600:
+            return False
+        self._inst_dealer_at = time.monotonic()
+        for again in (False, True):
+            if again:
+                self._migrate_add_column("inst_daily", "dealer_net", "INTEGER")
+            try:
+                with self._conn() as conn:
+                    conn.execute("SELECT dealer_net FROM inst_daily WHERE 1=0").fetchall()
+                self._inst_dealer_ok = True
+                return True
+            except Exception as e:
+                logger.warning(f"inst_daily.dealer_net 欄位還不能用，自營商改用張數相減：{type(e).__name__}")
+        return False
+
+    def _inst_dealer_sql(self) -> str:
+        return inst_dealer.SQL if self._inst_dealer_col() else inst_dealer.SQL_NO_COL
+
     # ★ 新增：2026-10-06——T86 一次只給單日，連買天數、累計買超都需要歷史，
     # 所以每天收盤後把全市場（上市）外資／投信／三大法人淨買賣超（單位：張）存起來。
     def upsert_inst_daily(self, trade_date: str, rows: Dict) -> int:
         n = 0
         try:
+            has = self._inst_dealer_col()
+            cols = "trade_date,code,name,foreign_net,trust_net,total_net" + (",dealer_net" if has else "")
+            ph = ",".join("?" * (7 if has else 6))
             if USE_PG:
-                sql = ("INSERT INTO inst_daily(trade_date,code,name,foreign_net,trust_net,total_net) "
-                       "VALUES(?,?,?,?,?,?) ON CONFLICT (trade_date,code) DO UPDATE SET "
+                sql = (f"INSERT INTO inst_daily({cols}) VALUES({ph}) ON CONFLICT (trade_date,code) DO UPDATE SET "
                        "name=EXCLUDED.name,foreign_net=EXCLUDED.foreign_net,"
-                       "trust_net=EXCLUDED.trust_net,total_net=EXCLUDED.total_net")
+                       "trust_net=EXCLUDED.trust_net,total_net=EXCLUDED.total_net"
+                       + (",dealer_net=EXCLUDED.dealer_net" if has else ""))
             else:
-                sql = ("INSERT OR REPLACE INTO inst_daily"
-                       "(trade_date,code,name,foreign_net,trust_net,total_net) VALUES(?,?,?,?,?,?)")
+                sql = f"INSERT OR REPLACE INTO inst_daily({cols}) VALUES({ph})"
             with self._conn() as conn:
                 for code, v in rows.items():
+                    dn = v.get("dealer_net")           # 沒給就寫 NULL，不留更正前的舊值（算法見 inst_dealer）
                     conn.execute(sql, (trade_date, code, v.get("name"), int(v.get("foreign_net", 0)),
-                                       int(v.get("trust_net", 0)), int(v.get("total_net", 0))))
+                                       int(v.get("trust_net", 0)), int(v.get("total_net", 0)))
+                                 + ((int(dn) if dn is not None else None,) if has else ()))
                     n += 1
         except Exception as e:
             # 12/26 階段 1：同一筆交易，中途失敗會整批回復，實際寫入 0 列；原本回傳「失敗前跑到第幾列」，呼叫端會當成成功
@@ -2621,25 +2651,28 @@ class StateStore:
     def get_inst_day(self, trade_date: str) -> Optional[Dict[str, Dict]]:
         """某一交易日（YYYY-MM-DD）已存的全市場三大法人（張）。讀取失敗回 None（與「該日沒有資料」回 {} 分開）。"""
         try:
+            dc = "dealer_net" if self._inst_dealer_col() else "NULL AS dealer_net"
             with self._conn() as conn:
                 rows = conn.execute(
-                    "SELECT code,name,foreign_net,trust_net,total_net FROM inst_daily WHERE trade_date=?",
+                    f"SELECT code,name,foreign_net,trust_net,total_net,{dc} FROM inst_daily WHERE trade_date=?",
                     (trade_date,)
                 ).fetchall()
             return {r["code"]: {"name": r["name"], "foreign_net": r["foreign_net"], "trust_net": r["trust_net"],
-                                "total_net": r["total_net"]} for r in rows}
+                                "total_net": r["total_net"], "dealer_net": r["dealer_net"]} for r in rows}
         except Exception as e:
             logger.warning(f"get_inst_day {trade_date}: {e}")
             return None
 
     def get_inst_sums(self, days: List[str]) -> List[Dict]:
-        """指定交易日的逐股三大法人累計（張）：f 外資、t 投信、a 合計、n 有資料的天數。在資料庫加總，不把明細讀進記憶體。"""
+        """指定交易日的逐股三大法人累計（張）：f 外資、t 投信、a 合計、d 自營商、n 有資料的天數。在資料庫加總，不把明細讀進記憶體。"""
         if not days:
             return []
         try:
+            dsql = self._inst_dealer_sql()
             with self._conn() as conn:
                 rows = conn.execute(
-                    "SELECT code, SUM(foreign_net) AS f, SUM(trust_net) AS t, SUM(total_net) AS a, COUNT(*) AS n "
+                    "SELECT code, SUM(foreign_net) AS f, SUM(trust_net) AS t, SUM(total_net) AS a, "
+                    f"SUM({dsql}) AS d, COUNT(*) AS n "
                     f"FROM inst_daily WHERE trade_date IN ({','.join('?' * len(days))}) GROUP BY code", tuple(days)).fetchall()
             return [dict(r) for r in rows]
         except Exception as e:
@@ -2649,15 +2682,16 @@ class StateStore:
     def get_inst_since(self, min_date: str, code: Optional[str] = None) -> List[Dict]:
         """code 有給時只讀那一檔（2026-11-14 記憶體稽核：個股頁原本每次讀全市場 20 天約 2.6 萬列、約 13MB 再於 Python 篩選）。"""
         try:
+            dc = "dealer_net" if self._inst_dealer_col() else "NULL AS dealer_net"
             with self._conn() as conn:
                 if code:
                     rows = conn.execute(
-                        "SELECT trade_date,code,name,foreign_net,trust_net,total_net FROM inst_daily "
+                        f"SELECT trade_date,code,name,foreign_net,trust_net,total_net,{dc} FROM inst_daily "
                         "WHERE trade_date>=? AND code=? ORDER BY trade_date", (min_date, str(code))
                     ).fetchall()
                 else:
                     rows = conn.execute(
-                        "SELECT trade_date,code,name,foreign_net,trust_net,total_net FROM inst_daily "
+                        f"SELECT trade_date,code,name,foreign_net,trust_net,total_net,{dc} FROM inst_daily "
                         "WHERE trade_date>=? ORDER BY trade_date", (min_date,)
                     ).fetchall()
             return [dict(r) for r in rows]
@@ -2668,21 +2702,21 @@ class StateStore:
     def get_market_inst_flow(self, limit: int = 60) -> List[Dict]:
         """全體法人資金流向（像股市同學會）：把已累積的全市場（上市）T86 逐股
         三大法人買賣超，依交易日加總成「整體市場」每日淨買賣超（單位：張）。
-        外資／投信直接加總；自營商＝三大法人合計 − 外資 − 投信（T86 的 total_net
-        本就是三大法人合計，所以這個減法與官方定義一致，不會產生臆測數字）。
+        外資／投信直接加總；自營商逐股算法見 inst_dealer（合計 − 外資 − 投信，股數相減後換張）。
         回傳新到舊。n 為當日納入加總的個股數（資料完整度參考）。"""
         try:
+            dsql = self._inst_dealer_sql()
             with self._conn() as conn:
                 rows = conn.execute(
                     "SELECT trade_date, SUM(foreign_net) AS f, SUM(trust_net) AS tr, "
-                    "SUM(total_net) AS t, COUNT(*) AS n FROM inst_daily "
+                    f"SUM(total_net) AS t, SUM({dsql}) AS d, COUNT(*) AS n FROM inst_daily "
                     "GROUP BY trade_date ORDER BY trade_date DESC LIMIT ?", (limit,)
                 ).fetchall()
             out = []
             for r in rows:
                 f = int(r["f"] or 0); tr = int(r["tr"] or 0); t = int(r["t"] or 0)
                 out.append({"date": r["trade_date"], "foreign": f, "trust": tr,
-                            "dealer": t - f - tr, "total": t, "n": int(r["n"] or 0)})
+                            "dealer": int(r["d"] or 0), "total": t, "n": int(r["n"] or 0)})
             return out
         except Exception as e:
             logger.warning(f"get_market_inst_flow: {e}")
@@ -2695,6 +2729,7 @@ class StateStore:
         以及依 |外資買賣超| 排序的前 N 檔原始列（code/name/foreign/trust/total）。
         單位沿用資料庫既有欄位（upsert_inst_daily 寫入時已換算為張），不做任何加工或臆測。"""
         try:
+            dsql = self._inst_dealer_sql()
             with self._conn() as conn:
                 row = conn.execute(
                     "SELECT trade_date FROM inst_daily ORDER BY trade_date DESC LIMIT 1"
@@ -2704,7 +2739,7 @@ class StateStore:
                 d = row["trade_date"]
                 agg = conn.execute(
                     "SELECT SUM(foreign_net) AS f, SUM(trust_net) AS tr, "
-                    "SUM(total_net) AS t, COUNT(*) AS n FROM inst_daily WHERE trade_date=?", (d,)
+                    f"SUM(total_net) AS t, SUM({dsql}) AS d, COUNT(*) AS n FROM inst_daily WHERE trade_date=?", (d,)
                 ).fetchone()
                 tops = conn.execute(
                     "SELECT code,name,foreign_net,trust_net,total_net FROM inst_daily "
@@ -2715,7 +2750,7 @@ class StateStore:
                 "date": d,
                 "rows": int(agg["n"] or 0),
                 "unit": "張（upsert 時 T86 股數已÷1000）",
-                "agg": {"foreign": f, "trust": tr, "dealer": t - f - tr, "total": t},
+                "agg": {"foreign": f, "trust": tr, "dealer": int(agg["d"] or 0), "total": t},
                 "top": [{"code": r["code"], "name": r["name"],
                          "foreign": int(r["foreign_net"] or 0),
                          "trust": int(r["trust_net"] or 0),

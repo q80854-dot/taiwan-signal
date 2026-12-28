@@ -108,6 +108,14 @@
 | `engine_capture` | 每次擷取一列，只新增；`raw_sha`＝當次收到的位元組，`body_sha`＝保存的那一份（內容相同時指向先前那份；因上限沒存為 NULL）。以 `captured_at` 篩選即可重建某時間點看得到的版本 |
 | `engine_day.status` | `complete` 該有的都有／`gaps` 有說不出原因的缺漏（`detail.missing` 新出現、`detail.persistent` 前次也缺）／`partial` 筆數與官方宣告不符／`provisional` 尚未通過隔天複查／`collecting` 申報期限未到／`unverified` 沒有對照清單或規則／`not_published`／`error` |
 | `engine_change` | 同一資料日兩次擷取之間，逐檔逐欄的舊值與新值 |
+| `engine_bar_diff` | 官方行情和資料庫那一根日 K 不同的股票（12/27；留 60 天）。主鍵 `data_date, ticker, source`；`kind`＝`price` 收盤不同／`volume` 只有成交量不同（每天最多留差最多的 200 檔）／`scaled` 四個價格同比例，可能是還原價；`official_close`／`stored_close` 元；`official_volume`／`stored_volume` 張；`source_time` 那一根的取得時間；`first_seen`／`last_seen` |
+| `engine_day.detail.rules` | 第二層內容檢查（`engine/rules.py`）：`status`、`notes`、`missing`、`explained`。和 `engine_day.status` 分開，不互相影響 |
+
+12/27 相關 meta（站主專用，只記錄）：`bar_diff_days` 每日各來源的根數（`same`／`price`／`volume`／`scaled`／`ex` 資料日之後已除權息／`no_official`）、`close_max_pct`、`volume_median_pct`（%），60 天；
+`engine_checks` 內容檢查的最近結果與 30 天狀態；`engine_statement_codes` 六張綜合損益表各有哪些代號；`engine_index_last` 類股指數成員；`engine_rounds` 盤中每輪「7 分鐘內拿到過今日報價」的股票比例，30 天。
+站主 API `/api/admin/engine` 對應欄位：`bar_diff`、`checks`、`datasets[].last.rules`、`datasets[].last.quality`（`available`／`pending`／`degraded`／`missing`，只供顯示）。
+
+`inst_daily.dealer_net`（12/27）：自營商（含外資自營商）買賣超，張；股數相減後換算，全站算法在 `inst_dealer.py`。NULL＝加欄位以前存的日子，顯示時用合計−外資−投信的張數推算，最多差 1 張。
 
 判定規則（`engine/catalog.py` 的 `rule`）：`universe` 上市櫃公司名冊（日行情、外資持股）／`subset` 官方宣告筆數＋隔天複查（三大法人）／`filing` 申報期限（月營收）／`roster` 和前 5 個資料日比（融資融券，無官方名冊）／`grid` 每個商品的固定項目（期貨、選擇權、大額交易人）／`sum` 各項相加等於官方合計（買賣金額）。
 
