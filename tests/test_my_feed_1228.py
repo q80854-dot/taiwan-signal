@@ -3,7 +3,7 @@ import json
 import logging
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 
@@ -50,6 +50,8 @@ def put(src, rows=None, extra=None, err=None, at=None):
 def world(monkeypatch):
     """固定今天，放入一組虛構的官方資料（只在記憶體與暫存資料庫）。"""
     now = datetime(2026, 12, 28, 10, 0, tzinfo=my_events._TPE)
+    t0 = time.time()                       # 通知的寫入時間也要落在固定的「今天」，先後順序照實際經過時間；否則 12/29 起通知會變成「未來」
+    monkeypatch.setattr(members, "_now", lambda: datetime.fromtimestamp(now.timestamp() + time.time() - t0, timezone.utc).isoformat())
     monkeypatch.setattr(members, "enabled", lambda: True)
     monkeypatch.setenv("OWNER_EMAILS", "boss@example.test")
     monkeypatch.setattr(my_events, "now", lambda: now)
