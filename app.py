@@ -3212,6 +3212,40 @@ def _inst_cum_compute(n: int):
     return out
 
 
+def _inst_otc_rank(n: int = 1) -> dict:
+    """上櫃法人買賣超排行（12/29）：櫃買中心每天的存檔，最近 n 個連續交易日累計（1＝單日），股票不含 ETF。
+    與上市同規則：中間缺一天就不湊合計。只讀資料庫，讀不到回 failed，不影響上市那一半。"""
+    try:
+        import market_history as mh
+        from stock_universe import build_live_universe
+        dates = mh.otc_inst_dates(n + 1)
+        if not dates:
+            return {"date": None, "have": 0, "insufficient": True}
+        chain = [dates[0]] if n == 1 else _inst_trading_chain(dates)[0][:n]
+        if len(chain) < n:
+            return {"date": chain[0], "have": len(chain), "insufficient": True}
+        px = {s.get("code"): s for s in build_live_universe(include_backup=True)}
+        pe, _ = _pe_cached()
+        rows = []
+        for r in mh.otc_inst_sums(chain):
+            u = px.get(r["code"]) or {}
+            if u.get("is_etf") or not u.get("close") or None in (r["f"], r["t"], r["a"]):
+                continue
+            rows.append({"code": r["code"], "name": u.get("name"), "sector": u.get("sector") or "", "close": u.get("close"),
+                         "change_pct": u.get("change_pct"), "backup": bool(u.get("live_source")),
+                         "backup_src": _BK_SRC.get(u.get("live_source")), "foreign": int(r["f"]), "trust": int(r["t"]),
+                         "dealer": int(r["d"]), "total": int(r["a"]), "n_days": int(r["n"]), "value_yi": _rank_val_yi(u),
+                         "value_est": _rk_value(u)[1], "volume_lots": _rank_vol(u), "pe": pe.get(r["code"])})
+        out = {"date": chain[0], "from": chain[-1], "n": len(rows), "source": "櫃買中心三大法人買賣超日報（單位：張）"}
+        for k in ("foreign", "trust", "dealer", "total"):
+            out[k + "_buy"] = sorted((r for r in rows if r[k] > 0), key=lambda r: -r[k])[:20]
+            out[k + "_sell"] = sorted((r for r in rows if r[k] < 0), key=lambda r: r[k])[:20]
+        return out
+    except Exception as e:
+        logger.warning(f"_inst_otc_rank: {type(e).__name__}")
+        return {"failed": True}
+
+
 import threading as _th
 _INST_FLOW_CACHE = {"t": 0, "v": None, "lock": _th.Lock()}
 

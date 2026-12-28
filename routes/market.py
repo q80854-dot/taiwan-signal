@@ -349,7 +349,7 @@ def api_market_breadth_trend():
 
 @_core.app.route("/api/market/inst-rank")
 def api_market_inst_rank():
-    """三大法人買賣超排行（T86，僅上市）。資料量大，與主排行分開載入。
+    """三大法人買賣超排行（上市：T86；上櫃：櫃買中心存檔，放在 otc）。資料量大，與主排行分開載入。
     12/06 UI5：①加自營商、三大法人合計榜；②買超榜只列淨買（>0）、賣超榜只列淨賣（<0）；③端點自己的 60 秒快取
     （鍵是「這一份法人資料」本身，不吃查詢參數；只存成功結果；同時進來只算一次）；④資料日與來源取自這一份法人資料，
     備援來源照實標示；⑤法人資料讀不到回 503＋load_failed，不回空榜；錯誤訊息不回傳內部例外內容。"""
@@ -372,6 +372,7 @@ def api_market_inst_rank():
                 resp = {"load_failed": True}
             if resp.get("load_failed"):
                 return jsonify({"error": "法人排行暫時無法取得", "load_failed": True}), 503
+            resp["otc"] = _core._inst_otc_rank(nd)
             _core._INST_CUM_CACHE[key] = (_t.time() + 60, resp)
             return jsonify(resp)
     try:
@@ -403,6 +404,7 @@ def api_market_inst_rank():
         except Exception as e:
             _core.logger.warning(f"api_market_inst_rank: {e}")
             return jsonify({"error": "法人排行暫時無法取得", "load_failed": True}), 503
+        resp["otc"] = _core._inst_otc_rank()                    # 12/29：上櫃另附一份（自己的資料日），前端日期相同才合併排名
         if resp.pop("_meta_ok", False):            # 這一份資料帶著日期與來源才快取；缺日期（不應發生）只回這一次
             c.update(v=resp, t=_t.time(), k=flow, m=mk)  # 留著這一份的參照（以物件本身比對，不用 id）與標示
         else:

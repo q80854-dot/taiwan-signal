@@ -55,7 +55,7 @@ def test_inst_rank_returns_price_date(monkeypatch):
         r = A.api_market_inst_rank()
     d = r.get_json()
     assert d["date"] == "20261203" and d["px_date"] == "2026-12-04"
-    assert "function irPxNote(d)" in HTML and "${irPxNote(ir)}" in HTML
+    assert "function irPxNote(d)" in HTML and "irPxNote(mk==='OTC'?{date:d8(O.date),px_date:D.px_date}:ir)" in HTML
 
 
 def test_radar_discloses_exclusions_and_mixed_periods():

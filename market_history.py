@@ -398,6 +398,27 @@ def otc_inst_latest():
                            "total": x["total_net"]} for x in rows}
 
 
+def otc_inst_dates(limit: int) -> List[str]:
+    """上櫃法人有存檔的交易日（新到舊）。"""
+    ensure_tables()
+    from state_store import store
+    with store._conn() as conn:
+        return [str(r["d"])[:10] for r in conn.execute(
+            "SELECT DISTINCT trade_date AS d FROM inst_daily_otc ORDER BY trade_date DESC LIMIT ?", (int(limit),)).fetchall()]
+
+
+def otc_inst_sums(days: List[str]) -> List[Dict]:
+    """指定交易日的上櫃逐股法人累計（張）：f 外資、t 投信、a 合計、d 自營商（同 _otc_dealer 的口徑：合計−外資−投信）、n 有資料的天數。"""
+    if not days:
+        return []
+    from state_store import store
+    with store._conn() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT code, SUM(foreign_net) AS f, SUM(trust_net) AS t, SUM(total_net) AS a, "
+            "SUM(total_net-foreign_net-trust_net) AS d, COUNT(*) AS n "
+            f"FROM inst_daily_otc WHERE trade_date IN ({','.join('?' * len(days))}) GROUP BY code", tuple(days)).fetchall()]
+
+
 def prune() -> Dict[str, int]:
     """刪除超過保留期限的列（每週日的清理工作呼叫）。"""
     ensure_tables()
