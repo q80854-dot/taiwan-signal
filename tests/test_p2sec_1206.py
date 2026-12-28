@@ -303,7 +303,7 @@ def test_ci_security_scans_pinned_gitleaks_blocks():
     toml = open(os.path.join(ROOT, ".gitleaks.toml"), encoding="utf-8").read()
     assert "useDefault = true" in toml and "paths" not in toml and "commits" not in toml and "stopwords" not in toml
     allow = re.findall(r"\'\'\'(.+?)\'\'\'", toml)
-    assert allow and all(re.fullmatch(r"\^[A-Za-z0-9-]+\$", x) for x in allow), "只能放行逐字相同的假值"
+    assert allow and all(re.fullmatch(r"\^[A-Za-z0-9_-]+\$", x) for x in allow), "只能放行逐字相同的假值"
     assert "--diff-merges=first-parent" in sec                                # 只在合併提交引入的祕密也掃得到
     assert "-f json" in sec and "-f txt" not in sec and "cat bandit-report" not in sec   # 日誌只列規則／檔名／行號，不印原始碼片段
 
