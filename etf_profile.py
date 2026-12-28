@@ -99,12 +99,11 @@ def drivers(axis: List[str], etf: List[Optional[float]], rate: List[list], fx: L
     k = n
     while k > s + 1 and etf[k - 1] is not None:
         k -= 1
-    e, series = 1.0, []
+    e, series, day = 1.0, [], {r[0]: r[1] for r in rate}
     for i in range(s, n):
         if i >= k:
             e *= 1 + etf[i] / 100
-        r = _before(rate, axis[i], True)
-        series.append([axis[i], round((e - 1) * 100, 2) if i >= k - 1 and k < n else None, r[1] if r else None])
+        series.append([axis[i], round((e - 1) * 100, 2) if i >= k - 1 and k < n else None, day.get(axis[i])])      # 圖上只放當天真的公布的殖利率，不把前一天的帶過來
     return {"date": axis[-1], "rows": rows, "rate": r1[:2] if r1 else None, "fx": f1[:2] if f1 else None, "series": series}
 
 

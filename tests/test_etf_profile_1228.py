@@ -95,7 +95,9 @@ def test_drivers_use_the_previous_us_day_and_leave_gaps():
     assert r["days"] == 5 and r["from"] == ax[-6] and abs(r["etf"] - ((.99 * 1.01) ** 2 * 1.01 - 1) * 100) < .02
     assert r["rate"] == .5 and d["rate"] == [ax[-2], 4.8] and r["fx"] == -1.0      # 最新殖利率取前一個美國交易日，不取同一天
     s = {x[0]: x[1:] for x in d["series"]}
-    assert s[ax[2]][0] is None and s[ax[3]][0] == 0.0 and s[ax[4]][0] == 1.0 and s[ax[0]][1] is None
+    assert s[ax[2]][0] is None and s[ax[3]][0] == 0.0 and s[ax[4]][0] == 1.0 and s[ax[0]][1] == 4.0
     old = ep.drivers(ax, etf, [["2026-01-05", 4.0]], [])
     assert old["rate"] is None and old["rows"][0]["rate"] is None                  # 太舊的不拿來當最新
+    gap = ep.drivers(ax, etf, [r for r in rate if r[0] != ax[5]], [])
+    assert {x[0]: x[2] for x in gap["series"]}[ax[5]] is None                      # 當天沒公布：圖上斷開，不把前一天的數字帶過來
     assert ep.drivers(ax, [None] * 10, [], []) is None

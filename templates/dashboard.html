@@ -5702,7 +5702,7 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
-<p><b>2026-12-28（黃金、原油、美債等 ETF 補上淨值與說明）</b></p><p>黃金、原油、白銀、銅、黃豆、美元、日圓這 14 檔期貨 ETF 原本沒有淨值，現在每天從集保結算所的開放資料取得，折溢價與走勢照算；第一次會帶入近一個月。每檔說明價格主要看什麼、期貨換月與海外交易時間的影響。美國公債 ETF 新增「殖利率與匯率怎麼影響這檔」：同一段期間的美債殖利率（美國財政部）、美元匯率（中央銀行）與這檔實際漲跌放在一起看。簡稱沒寫年期的不猜，費用與配息公會沒有收錄期貨信託的照實寫明。</p>
+<p><b>2026-12-28（圖表只畫當天真的公布的數字）</b></p><p>債券 ETF 的殖利率圖，原本會把前一天的數字帶到美國休市那天，看起來像是持平。現在沒公布的日子就斷開。自選股小走勢圖缺一天也會留空，不再往前擠。另外加了自動測試：線只能是點對點的直線，而且要能從圖上反推回原始數字。</p><p><b>2026-12-28（黃金、原油、美債等 ETF 補上淨值與說明）</b></p><p>黃金、原油、白銀、銅、黃豆、美元、日圓這 14 檔期貨 ETF 原本沒有淨值，現在每天從集保結算所的開放資料取得，折溢價與走勢照算；第一次會帶入近一個月。每檔說明價格主要看什麼、期貨換月與海外交易時間的影響。美國公債 ETF 新增「殖利率與匯率怎麼影響這檔」：同一段期間的美債殖利率（美國財政部）、美元匯率（中央銀行）與這檔實際漲跌放在一起看。簡稱沒寫年期的不猜，費用與配息公會沒有收錄期貨信託的照實寫明。</p>
 <p><b>2026-12-28（槓桿、反向、期貨型 ETF 分開說明）</b></p><p>查 00631L 這類 ETF 時，走勢頁最上面先說明它主要持有期貨；「淨值與費用」新增「這檔 ETF 怎麼運作」與「和指數倍數的差距」，用官方收盤算出近 5、20、60、120 日實際漲跌和指數倍數差多少。只有追蹤加權指數與臺灣50的有對照，其他指數沒有開放資料，不做比較。股票、期貨、現金各占多少沒有開放資料，先附投信與證交所的公布頁。</p>
 <p><b>2026-12-28（股利年度表與停資停券預告）</b></p><p>個股「財報」的股利改成兩張表：每個盈餘年度的現金股利合計、每股盈餘與配發率，以及逐次紀錄（除權息日、發放日）。還沒配完的年度標明，不計算配發率；虧損年度不適用。證交所預告但還沒開始的停資停券，現在會出現在個股的「接下來」與自選股的「下一件事」。</p>
 <p><b>2026-12-28（個股頁的 ETF 補上淨值、費用與配息）</b></p><p>查 ETF 時，原本的「財報」分頁改成「淨值與費用」：官方淨值與折溢價走勢、當月實際費用率與細項、逐次配息。數字來自投信投顧公會的開放資料，折溢價由本站用同一天的收盤計算；缺的日子留空，單月費用不換算成年費。官方檔案沒有收錄的 ETF 會寫出原因。</p>
@@ -12952,7 +12952,7 @@ function etDrv(p){const D=p.drivers;if(!D)return '';const R=D.rows||[],S=D.serie
   return v5Card('o-c12','殖利率與匯率怎麼影響這檔',`至 ${dy(D.date)}`,`<p class="et-g">近 ${g.days} 個交易日，美債 ${v5E(D.tenor)}殖利率${g.rate==null?'沒有資料':g.rate===0?'持平':`${g.rate>0?'上升':'下降'} ${v5F(Math.abs(g.rate),2)} 個百分點`}${g.etf==null?'':`，這檔${g.etf===0?'持平':`${g.etf>0?'上漲':'下跌'} ${v5FP(Math.abs(g.etf),2)}`}`}</p>
     ${P.length?rmSlot({n:S.length,xl:i=>x6Md(S[i][0]),aria:'美債殖利率與這檔 ETF 的走勢',rd:i=>`<b>${dy(S[i][0])}</b><span>殖利率 <b>${S[i][2]==null?'—':v5FP(S[i][2],2)}</b></span>${he?`<span>這檔 <b>${pc(S[i][1])}</b></span>`:''}`,P}):''}
     <table class="r-t mp-t"><thead><tr><th>交易日</th><th>這檔 ETF</th><th>殖利率變化</th><th>美元兌新臺幣</th></tr></thead><tbody>${R.map(r=>`<tr><td>近 ${r.days} 日</td><td class="${v5C(r.etf)}">${pc(r.etf)}</td><td>${pt(r.rate)}</td><td>${pc(r.fx)}</td></tr>`).join('')}</tbody></table>
-    <div class="o-lbl">${D.rate?`殖利率最新是 ${dy(D.rate[0])} 的 ${v5FP(D.rate[1],2)}，`:''}${D.fx?`匯率最新是 ${dy(D.fx[0])} 的 ${v5F(D.fx[1],3)} 元。`:''}殖利率變化的「點」是百分點；美元兌新臺幣正數代表美元變貴。台股收盤時美國還沒開盤，所以殖利率取前一個美國交易日。美債 ${v5E(D.tenor)}是最接近的公布天期，和這檔持有的債券不完全相同。</div>${(D.attribution||[]).map(a=>`<div class="o-lbl et-src">${v5E(a.t)} <a href="${escH(safeU(a.u))}" target="_blank" rel="noopener">${v5E(a.l)}</a></div>`).join('')}`);}
+    <div class="o-lbl">${D.rate?`殖利率最新是 ${dy(D.rate[0])} 的 ${v5FP(D.rate[1],2)}，`:''}${D.fx?`匯率最新是 ${dy(D.fx[0])} 的 ${v5F(D.fx[1],3)} 元。`:''}殖利率變化的「點」是百分點；美元兌新臺幣正數代表美元變貴。圖上每一點都是當天公布的殖利率，美國休市或還沒公布的日子留空。表格比的是台股收盤時已經知道的數字，也就是前一個美國交易日。美債 ${v5E(D.tenor)}是最接近的公布天期，和這檔持有的債券不完全相同。</div>${(D.attribution||[]).map(a=>`<div class="o-lbl et-src">${v5E(a.t)} <a href="${escH(safeU(a.u))}" target="_blank" rel="noopener">${v5E(a.l)}</a></div>`).join('')}`);}
 function etCmp(p){if(p.cat!=='lev'||!p.mult)return '';const C=p.compare,m=p.mult,T=`指數 × ${m<0?'−':''}${Math.abs(m)}`;
   if(!C)return p.why==='no_index'?'':v5Card('o-c12','和指數倍數的差距','',v5Empty('目前算不出來','連續的官方收盤還不到 5 天。資料每天累積，足夠後自動顯示。'));
   const S=C.series||[],g=C.rows[C.rows.length-1],pc=v=>v5SP(v,2);
@@ -18147,11 +18147,11 @@ function wlxBadge(code){
   return `<span class="wlx-nb ${lv}" title="近 7 天 ${it.length} 則重大訊息" onclick="event.stopPropagation();wlxShowCode('${escA(code)}')">公告 ${it.length}</span>`;}
 function wlxShowCode(code){_wlx.code=code;_wlx.days=Math.max(_wlx.days,30);wlxFeedTab('news');wlxTab('feed');wlxNewsDraw();
   const s=document.querySelector('.wlx-side');if(s)s.scrollIntoView({block:'start'});}
-function wlxSpark(r){const sp=numGap(r.spark).filter(v=>v!=null);if(sp.length<2)return '—';
+function wlxSpark(r){const al=numGap(r.spark),sp=al.filter(v=>v!=null);if(sp.length<2)return '—';
   const lo=Math.min(...sp),hi=Math.max(...sp),w=96,h=26,pad=2,k=(h-2*pad)/((hi-lo)||1);
-  const pts=sp.map((v,i)=>`${(i/(sp.length-1)*w).toFixed(1)},${(h-pad-(v-lo)*k).toFixed(1)}`).join(' ');
+  const pts=gapPath(al,i=>i/(al.length-1)*w,v=>h-pad-(v-lo)*k);   /* 缺的那天斷開，不把後面往前擠 */
   const up=sp[sp.length-1]>=sp[0];
-  return `<svg class="wlx-spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="近 20 日收盤${up?'上漲':'下跌'}"><polyline points="${pts}" fill="none" stroke="${up?'var(--up)':'var(--down)'}" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`;}
+  return `<svg class="wlx-spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="近 20 日收盤${up?'上漲':'下跌'}"><path d="${pts}" fill="none" stroke="${up?'var(--up)':'var(--down)'}" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`;}
 /* 清單摘要：只列要留意的（交易警示、近 7 天公告、沒有報價、站主的訊號），點了到下面的動態；漲跌檔數在頁首那一句 */
 function wlxSummary(items){
   const na=items.filter(r=>r.change_pct==null).length,sig=document.documentElement.classList.contains('is-owner')?items.filter(r=>r.signal).length:0,fl=items.filter(r=>(r.flags||[]).length).length;
