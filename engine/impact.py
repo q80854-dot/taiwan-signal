@@ -15,9 +15,9 @@ _TPE = timezone(timedelta(hours=8))
 KEY = "revision_impact"
 KEEP = 100                      # 留最近幾筆更正
 BATCH = 2000                    # 一次最多看幾筆更正，其餘隔天接著看
-# 各資料回看幾個交易日（暫定：均線最長 250 根、法人 20 日、融資券前一日、月營收約兩個月）
-LOOKBACK = {"tse_quote": 250, "otc_quote": 250, "inst_tse": 20, "inst_otc": 20, "margin_tse": 1, "margin_otc": 1,
-            "foreign_holding": 20, "revenue_tse": 45, "revenue_otc": 45}
+# 資料日和決策 K 棒日最多相隔幾個交易日（暫定：均線 250 根含當天＝隔 249 天、法人 20 日＝隔 19 天、融資券看前一日、月營收約兩個月）
+LOOKBACK = {"tse_quote": 249, "otc_quote": 249, "inst_tse": 19, "inst_otc": 19, "margin_tse": 1, "margin_otc": 1,
+            "foreign_holding": 19, "revenue_tse": 45, "revenue_otc": 45}
 
 
 def _dt(v) -> Optional[datetime]:
@@ -43,10 +43,13 @@ def bar_day(made: datetime, is_trading: Callable[[date], bool]) -> Optional[str]
 def _data_day(ch: Dict) -> Optional[str]:
     """月營收的資料日是年月（2026-11）：從次月 1 日起才可能被看到。"""
     s = str(ch["data_date"])
-    if len(s) == 7:
-        y, m = int(s[:4]), int(s[5:])
-        return f"{y + m // 12}-{m % 12 + 1:02d}-01"
-    return s[:10] if len(s) >= 10 else None
+    try:
+        if len(s) == 7:
+            y, m = int(s[:4]), int(s[5:])
+            return date(y + m // 12, m % 12 + 1, 1).isoformat()
+        return date.fromisoformat(s[:10]).isoformat()
+    except ValueError:
+        return None
 
 
 def affected(ch: Dict, decisions: Iterable[Dict], days_between: Callable[[str, str], int]) -> List[Dict]:
@@ -87,7 +90,7 @@ def run(now: Optional[datetime] = None) -> Dict:
     with es._db() as c:
         rows = [dict(r) for r in c.execute("SELECT id,dataset,data_date,item,kind,seen_at FROM engine_change WHERE id>? ORDER BY id LIMIT ?",
                                            (int(old.get("last_id") or 0), BATCH)).fetchall()]
-    chs = [r for r in rows if r["kind"] in ("changed", "removed") and r["dataset"] in LOOKBACK]
+    chs = [r for r in rows if r["kind"] in ("changed", "removed") and r["dataset"] in LOOKBACK and _data_day(r)]
     memo: Dict[date, bool] = {}
 
     def trading(d: date) -> bool:
@@ -103,7 +106,7 @@ def run(now: Optional[datetime] = None) -> Dict:
         return n
     hits = []
     if chs:
-        first = min(d for d in (_data_day(r) for r in chs) if d)
+        first = min(_data_day(r) for r in chs)
         dec = _decisions(sorted({r["item"] for r in chs}), first, trading)
         by: Dict[str, List[Dict]] = {}
         for x in dec:

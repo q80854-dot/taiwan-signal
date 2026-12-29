@@ -21,9 +21,12 @@ def _rows(sql: str, args: tuple = ()) -> List[Dict]:
         return [dict(r) for r in c.execute(sql, args).fetchall()]
 
 
-def _res(key: str, basis: str, n: int, bad: List[Tuple[str, str]], skip: str = "") -> Dict:
+def _res(key: str, basis: str, n: int, bad: List[Tuple[str, str]], skip: str = "", day_of: Optional[Dict[str, str]] = None) -> Dict:
+    """skip 有字＝這次比得不完整，畫面不會寫「一致」。ids 用「項目＋該筆的資料日＋代號」，只供判斷通知過沒有；
+    一次超過 200 檔多半是整批資料的問題，只記一個識別碼。"""
+    ids = sorted(f"{key}|{(day_of or {}).get(c, basis)}|{c}" for c, _ in bad) if len(bad) <= 200 else [f"{key}|{basis}|整批"]
     return {"key": key, "name": NAMES[key], "basis": basis, "checked": n, "n_bad": len(bad), "skip": skip,
-            "bad": [{"code": c, "why": w} for c, w in sorted(bad)[:SAMPLES]], "ids": sorted(f"{key}|{basis}|{c}" for c, _ in bad)}
+            "bad": [{"code": c, "why": w} for c, w in sorted(bad)[:SAMPLES]], "ids": ids}
 
 
 def revenue() -> Dict:
@@ -42,7 +45,7 @@ def revenue() -> Dict:
         tol = max(0.1, abs(calc) * 1e-3) + 50 / ly * (1 + abs(now / ly))          # 金額以千元為單位，營收很小時進位誤差較大
         if abs(calc - y) > tol:
             bad.append((r["code"], f"存檔 {y:.2f}%，金額重算 {calc:.2f}%"))
-    return _res("revenue", p, n, bad, "" if n else "這一期兩邊沒有共同的公司")
+    return _res("revenue", p, n, bad, "" if n >= MIN_ROWS else "這一期多數公司還沒公告")
 
 
 def inst() -> Dict:
@@ -69,7 +72,7 @@ def close() -> Dict:
     for x in (raw or {}).get("stocks") or []:
         if x.get("quote_date") and not x.get("mis_base") and su._is_final_row(x) and su.quote_phase(x) == "close":
             by.setdefault((x.get("market"), x["quote_date"]), []).append(x)
-    n, bad, days, no = 0, [], [], []
+    n, bad, days, no, day_of = 0, [], [], [], {}
     for (m, d), xs in sorted(by.items()):
         if len(xs) < MIN_ROWS:
             continue
@@ -78,6 +81,7 @@ def close() -> Dict:
             no.append(f"{'上市' if m == 'TSE' else '上櫃'} {d}")
             continue
         days.append(d)
+        n0 = n
         for x in xs:
             b = off.get(x["code"])
             if b is None or b.close is None or x.get("close") is None:
@@ -89,7 +93,10 @@ def close() -> Dict:
                 lots = b.volume / 1000
                 if abs(lots - x["volume_lots"]) > max(1, lots * 0.005):
                     bad.append((x["code"], f"清單成交量 {x['volume_lots']:,.0f} 張，官方存檔 {lots:,.0f} 張"))
-    return _res("close", "、".join(sorted(set(days))), n, bad, ("沒有同一天的官方存檔：" + "、".join(no)) if no else "" if n else "行情清單還沒載入")
+            day_of[x["code"]] = d
+        if n - n0 < MIN_ROWS:
+            no.append(f"{'上市' if m == 'TSE' else '上櫃'} {d}（只對到 {n - n0} 檔）")
+    return _res("close", "、".join(sorted(set(days))), n, bad, ("沒有同一天的完整官方存檔：" + "、".join(no)) if no else "" if n else "行情清單還沒載入", day_of)
 
 
 CHECKS: Tuple[Callable[[], Dict], ...] = (revenue, inst, close)
@@ -109,7 +116,9 @@ def daily() -> Optional[str]:
     seen = set((old or {}).get("ids") or []) if isinstance(old, dict) else set()
     ids = sorted(i for r in out for i in r["ids"])
     new = [i for i in ids if i not in seen]
-    store.set_meta(META, {"at": time.time(), "ids": ids[:3000], "rows": [{k: v for k, v in r.items() if k != "ids"} for r in out]})
+    part = {r["key"] for r in out if r["skip"]}                                 # 這次沒比完整的項目：保留上次通知過的，恢復後不重複通知
+    keep = sorted(set(ids) | {i for i in seen if i.split("|", 1)[0] in part})
+    store.set_meta(META, {"at": time.time(), "ids": keep, "rows": [{k: v for k, v in r.items() if k != "ids"} for r in out]})
     logger.info("cross_check：" + "；".join(f"{r['key']} {r['basis'] or '—'} 比 {r['checked']}、不一致 {r['n_bad']}{'、' + r['skip'] if r['skip'] else ''}" for r in out))
     if not new:
         return None

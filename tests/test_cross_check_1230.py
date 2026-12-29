@@ -40,7 +40,7 @@ def test_revenue_flags_stale_rate_but_not_rounding(db):
     _rev("9004", 1_500_000, 1_000_000, 20.0)           # 公司更正金額，存檔的年增率沒跟上
     _rev("9005", 1_500_000, 0, 5.0)                    # 去年同月是 0，不能算
     r = cc.revenue()
-    assert (r["basis"], r["checked"], r["n_bad"]) == ("2026-11", 4, 1) and r["bad"][0]["code"] == "9004"
+    assert (r["basis"], r["checked"], r["n_bad"], r["skip"]) == ("2026-11", 4, 1, "這一期多數公司還沒公告") and r["bad"][0]["code"] == "9004"
     assert "20.00%" in r["bad"][0]["why"] and "50.00%" in r["bad"][0]["why"]
 
 
@@ -94,6 +94,23 @@ def test_daily_tells_owner_once_and_one_failure_does_not_hide_others(db, monkeyp
     assert cc.daily() is None                          # 同一件事不重複通知
     v = {r["key"]: r for r in cc.view()["rows"]}
     assert v["revenue"]["n_bad"] == 1 and v["inst"]["skip"] == "還沒有法人資料" and v["close"]["skip"] == "這一項沒有跑完" and v["close"]["checked"] == 0
+
+
+def test_overlap_too_small_and_ids_follow_the_day(db, monkeypatch):
+    _universe(monkeypatch, c1001={"close": 50.5})
+    monkeypatch.setattr(ob, "day_rows", lambda m, d: {str(1390 + i): ob.Bar(50.0, 50.0, 50.0, 50.0, 1_000_000, None) for i in range(400)})
+    r = cc.close()
+    assert r["checked"] == 10 and "只對到 10 檔" in r["skip"]
+    _official(monkeypatch)
+    assert cc.close()["ids"] == [f"close|{DAY}|1001"]
+    assert cc._res("inst", DAY, 900, [(str(i), "") for i in range(500)])["ids"] == [f"inst|{DAY}|整批"]
+
+
+def test_a_failed_run_does_not_cause_a_second_notice(db, monkeypatch):
+    bad = cc._res("close", DAY, 400, [("1001", "x")])
+    for r, told in ((bad, True), (cc._res("close", "", 0, [], "行情清單還沒載入"), False), (bad, False), (cc._res("close", DAY, 400, []), False), (bad, True)):
+        monkeypatch.setattr(cc, "CHECKS", (lambda r=r: r,))
+        assert bool(cc.daily()) is told
 
 
 def test_strategy_code_never_reads_it():

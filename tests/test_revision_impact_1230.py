@@ -37,7 +37,7 @@ def test_affected_rules():
     assert impact.affected(ch, [{**x, "bar": "2026-12-23"}], _gap) == []                       # 決策在資料日之前
     assert impact.affected(ch, [{**x, "made": made + timedelta(days=1)}], _gap) == []           # 已經看到更正後的數字
     late = {**ch, "seen_at": "2027-02-01T07:20:00+08:00"}
-    assert impact.affected(late, [{**x, "bar": "2027-01-13"}], _gap) and not impact.affected(late, [{**x, "bar": "2027-01-14"}], _gap)
+    assert impact.affected(late, [{**x, "bar": "2027-01-12"}], _gap) and not impact.affected(late, [{**x, "bar": "2027-01-13"}], _gap)
     assert impact.affected({**ch, "dataset": "revenue_tse", "data_date": "2026-11"}, [{**x, "bar": "2026-11-30"}], _gap) == []
     assert impact.affected({**ch, "dataset": "revenue_tse", "data_date": "2026-11"}, [{**x, "bar": "2026-12-24"}], _gap)
     assert impact._data_day({"data_date": "2026-12"}) == "2027-01-01"
@@ -45,7 +45,7 @@ def test_affected_rules():
 
 
 def test_lookback_keys_exist_in_catalog():
-    assert set(impact.LOOKBACK) <= {d.key for d in catalog.all_datasets()} if hasattr(catalog, "all_datasets") else {k for k in impact.LOOKBACK if catalog.get(k)} == set(impact.LOOKBACK)
+    assert all(catalog.get(k) for k in impact.LOOKBACK)
 
 
 @pytest.fixture
@@ -71,6 +71,12 @@ def _change(kind="changed", item=CODE, day="2026-12-24", seen="2026-12-25T07:20:
     with store._conn() as c:
         c.execute("INSERT INTO engine_change(dataset,data_date,item,kind,fields,from_hash,to_hash,seen_at) VALUES(?,?,?,?,?,?,?,?)",
                   ("inst_tse", day, item, kind, "{}", "a", "b", seen))
+
+
+def test_bad_date_does_not_block_the_queue(db):
+    _change(day="unknown")
+    r = impact.run(NOW)
+    assert r["hits"] == [] and r["last_id"] > 0
 
 
 def test_run_lists_each_change_once_and_keeps_history_untouched(db):
