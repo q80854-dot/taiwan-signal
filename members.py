@@ -419,9 +419,11 @@ def remove_group(sub: str, name: str) -> str:
 # 長度上限 40 → 400（前端 KL_STR_MAX＝400，全部指標都改參數、疊圖全開、4 個副圖、6 條均線約 300 字）。
 # 2026-12-26 K 線第 1 階段：多了第 6 段（同一指標第 2、3 組的參數）與第 7 段（線的顏色、粗細），上限 400 → 1600；12/27 加 6 個指標，放寬到 1900（仍受 _PREF_MAX_BYTES 限制）。
 _PREF_KEYS = {"view", "sort", "sort_dir", "theme", "default_grp", "mobile", "density", "marketPalette", "kline", "radar", "events"}
-_PREF_MAX_BYTES = 4000
+_PREF_MAX_BYTES = 6000         # 12/29：雷達條件由 3 個數值加到 10 個，最多 8 組
 _KLINE_MAX = 1900
 _RADAR_MAX = 8            # 基本面雷達存下的篩選條件（12/27）：最多 8 組，加上最長的 kline 仍小於 _PREF_MAX_BYTES
+# 數值條件的儲存代號（12/29）：單月年增、累計年增、本益比、本益比／產業、淨值比、殖利率、毛利率、營業利益率、累計 EPS、市值
+_RADAR_NUM = ("y", "c", "e", "r", "b", "d", "g", "w", "q", "v")
 
 
 def _clean_radar(v) -> list:
@@ -438,7 +440,7 @@ def _clean_radar(v) -> list:
             row["s"] = txt["s"]
         if x.get("m") in ("TSE", "OTC"):
             row["m"] = x["m"]
-        for k in ("y", "e", "d"):              # 年增下限、本益比上限、殖利率下限
+        for k in _RADAR_NUM:
             n = x.get(k)
             if isinstance(n, (int, float)) and not isinstance(n, bool) and abs(n) <= 1e5:   # NaN／無限大比較必為 False
                 row[k] = round(n, 2)
