@@ -308,6 +308,35 @@ def _fred_get(url, **k):
 _RELDATES_GOOD_SEC = 3 * 86400      # 單一發布的排程抓不到時，沿用最近一次成功結果的期限（排程是官方預排，3 天內不會變）
 
 
+_SCHED_META = "econ_fred_sched"     # 發布排程與「數列屬於哪個發布」留一份在資料庫：重啟時剛好 FRED 沒回應，日期不會整批消失
+
+
+def _sched_load() -> None:
+    """重啟後第一次用到時讀回（只讀一次）；仍受 3 天期限限制，數值不在這裡。"""
+    if _cache.get("sched_read"):
+        return
+    _cache["sched_read"] = True
+    try:
+        from state_store import store
+        g = store.get_meta(_SCHED_META) or {}
+        good, rid = _cache.setdefault("reldates", {}), _cache.setdefault("rid", {})
+        for k, v in (g.get("rel") or {}).items():
+            good.setdefault(int(k), (float(v[0]), v[1], v[2], [tuple(x) for x in v[3]]))
+        for k, v in (g.get("rid") or {}).items():
+            rid.setdefault(k, (float(v[0]), int(v[1])))
+    except Exception as e:
+        logger.warning(f"econ_calendar 讀取發布排程備份失敗：{type(e).__name__}")
+
+
+def _sched_save() -> None:
+    try:
+        from state_store import store
+        store.set_meta(_SCHED_META, {"rel": {str(k): list(v) for k, v in (_cache.get("reldates") or {}).items()},
+                                     "rid": {k: list(v) for k, v in (_cache.get("rid") or {}).items()}})
+    except Exception as e:
+        logger.warning(f"econ_calendar 發布排程備份失敗：{type(e).__name__}")
+
+
 def _fred_release_dates_one(key: str, rid, frm: str, to: str):
     """單一發布（release_id）在 frm～to 的官方發布日，回傳 [(date, rid, name)]；失敗回 None。"""
     r = _fred_get(FRED_RELEASE_DATES_URL, params={
@@ -346,6 +375,7 @@ def _fred_future_releases(frm: str, to: str, rids=None):
     rids = sorted({r for r in (rids if rids is not None else _FRED_RELEASE_WL) if r})
     if not rids:
         return []
+    _sched_load()
     good = _cache.setdefault("reldates", {})       # rid -> (抓取時間, frm, to, rows)
     from concurrent.futures import ThreadPoolExecutor
 
@@ -372,6 +402,8 @@ def _fred_future_releases(frm: str, to: str, rids=None):
     _cache["reldates_stale_at"] = min(good[r][0] for r in stale) if stale else None   # 畫面註明沿用幾點取得的排程
     if stale:
         logger.warning(f"econ_calendar FRED 發布排程 {stale} 本輪抓取失敗，沿用 3 天內最近一次成功的官方排程")
+    if ok:
+        _sched_save()
     if not ok and not stale:
         return None
     return sorted(out)
@@ -467,6 +499,7 @@ _RID_TTL = 24 * 3600
 
 def _release_id_cached(series_id: str):
     """數列所屬 release_id（一天內沿用，不必每次刷新都問 FRED）；問不到不快取。"""
+    _sched_load()
     hit = (_cache.get("rid") or {}).get(series_id)
     if hit and time.time() - hit[0] < _RID_TTL:
         return hit[1]
