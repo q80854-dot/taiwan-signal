@@ -77,6 +77,7 @@
 
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
+| 2026-12-30 | OWNER-1230-BTSTAT | 回測顯示統計：組合回測天數與平均同時持倉不含暖身期、單檔期末估值報酬率分母改用出場前資金；`data_fetcher` 週線重抓多寫一行對照日誌（不改抓法與數值）。不改門檻、權重、選股公式、進出場規則，config_hash `f233cd85a876` 不變。 | 站主 12/30（DECISION_LOG） | revert 該 PR（無資料表變更） |
 | 2026-12-29 | DATA-1229-REGIME-GAP | 大盤中期趨勢：最近 65 個交易日裡缺整個月時，補問證交所一次，仍缺就改用備援來源；都不行視為資料不全（既有規則：不發新的做多）。不改門檻、權重、選股公式，config_hash `f233cd85a876` 不變。 | 站主 12/29（DECISION_LOG） | revert 該 PR（無資料表變更） |
 | 2026-12-28 | DATA-1228-MARKET-DATE | 大盤中期趨勢抓取失敗只記 5 分鐘；加權指數備用來源核對日期，日期落後視同資料缺失（不發新訊號）。不改門檻、權重、選股公式，config_hash `f233cd85a876` 不變。 | 站主 12/28（DECISION_LOG） | revert 該 PR（無資料表變更） |
 | 2026-12-27 | STRAT-1227-INSMARGIN | 凍結檔變更：`scanner._filter_and_rank` 保險業 `quality_check` 記 `not_applicable`；`fundamentals.get_profitability_quality(strategy=True)` 對保險業不回單季毛利率、營益率與季變化，評分與掃描不再使用。其他產業、門檻、權重、config_hash 不變 | 使用者 12/27「好保險股的部分不計分」 | revert 該 commit |

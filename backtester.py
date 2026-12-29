@@ -1175,7 +1175,7 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
         _locked_end=_bt_bar_ok(dates,opens,highs,lows,closes,n-1) and _bt_exit_locked(d,dates,opens,highs,lows,closes,n-1)
         _miss=(n-1-last_px_i) if last_px_i is not None else None
         trades.append({"ticker":ticker,"direction":d,"entry":open_trade["fill_price"],"close":cp,
-                        "result":"forced_close","pnl_twd":pnl,"shares":shares,"pnl_pct":round(pnl/balance*100,2),
+                        "result":"forced_close","pnl_twd":pnl,"shares":shares,"pnl_pct":_ret_pct(pnl,pre_bal),   # 分母＝出場前資金，和其他出場一致（站主 12/30 核准）
                         "score":open_trade["score"],"bar_in":open_trade["bar"],"bar_out":n-1,"hold_days":n-1-open_trade["bar"],
                         "terminal_valued":True,"estimated":"locked" if _locked_end else "data_end",
                         "valuation_price":cp,"valuation_date":dates[n-1] if n-1<len(dates) else None,
@@ -1798,6 +1798,8 @@ def portfolio_backtest_tw(tickers=None, min_score=None, max_positions=None,
     else:
         _base_eq = equity[_s - 1] if _s > 0 else round(float(ACCOUNT_BALANCE_TWD), 0)
         metrics = calc_performance_metrics([_base_eq] + equity[_s:], trades, dates=_with_base_day(axis[_s:]))
+    # 站主 12/30 核准：天數與平均同時持倉只算可交易期間，和上面的年化、夏普同一段；暖身期天數另列
+    _live = concur[_s:] if _s is not None else []
     wins = len([x for x in trades if x["pnl_twd"] > 0]); losses = len([x for x in trades if x["pnl_twd"] <= 0])
     _traded = {x["ticker"] for x in trades}
     cov = _cov_new(len(targets))
@@ -1814,7 +1816,7 @@ def portfolio_backtest_tw(tickers=None, min_score=None, max_positions=None,
         return {"n_trades": len(ts), "n_wins": w, "n_losses": len(ts) - w,
                 "win_rate": round(w / max(len(ts), 1) * 100, 1),
                 "total_pnl_twd": round(sum(x["pnl_twd"] for x in ts), 0)}
-    return {"method": "portfolio", "n_tickers": len(data), "n_days": len(axis),
+    return {"method": "portfolio", "n_tickers": len(data), "n_days": len(_live), "n_warmup_days": len(axis) - len(_live),
             "coverage": cov, "metrics_version": METRICS_VERSION, "result_schema": RESULT_SCHEMA,
             **_net_outcome_stats(trades), **_target_hit_stats(trades, _hit_by_legs),
             "win_rate_basis": "舊口徑：淨損益>0 為勝、≤0 為負，含期末估值；扣費淨勝（不含期末估值）見 net_win_rate",
@@ -1831,7 +1833,7 @@ def portfolio_backtest_tw(tickers=None, min_score=None, max_positions=None,
             "metrics_valid": bool(metrics.get("valid")), "undefined_metrics": _undefined_metrics(metrics),
             "metrics_basis": metrics.get("basis"),
             "max_concurrent": max(concur) if concur else 0,
-            "avg_concurrent": round(sum(concur) / max(len(concur), 1), 2),
+            "avg_concurrent": round(sum(_live) / len(_live), 2) if _live else None,
             "max_positions": max_pos, "max_portfolio_risk_pct": round(port_risk * 100, 1),
             "min_score_used": min_score, "by_direction": {"buy": _dir("buy"), "sell": _dir("sell")},
             "equity_curve": equity, "dates": axis, "trades": trades[-50:],

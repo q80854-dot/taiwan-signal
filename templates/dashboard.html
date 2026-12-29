@@ -5748,6 +5748,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-30（回測統計）</b></p><p>依你的核准改兩處：組合回測的交易日數和平均同時持倉只算可以交易的期間，不再把前面 130 天的暖身期算進去；單檔回測最後一筆未平倉的報酬率，分母改用出場前的資金。進出場規則、選股都沒有動。之前存下來的組合回測會標「舊結果，含暖身期」，重跑一次就會更新。另外，每週 K 線對不上時多寫一行對照紀錄，用來查原因。</p>
           <p><b>2026-12-30（數字再查一次）</b></p><p>逐頁核對之前沒查過的數字，改正 11 處，都只影響顯示，不影響選股。會員也看得到的有：財經日曆把 2027 年 2/2、2/3 寫成「也不交割」，官方其實是「僅辦理結算交割」，已改正；美國 CPI 年增率改用勞工統計局公布的未季調口徑；「比前次」改用畫面上那兩個數字相減；現金增資列出認購股數與認購價；自選股的本益比等標出資料日；個股信用交易的備援數字註明未附日期，不和有日期的混用。只有你看得到的有：抓取監控的完整度不再把「今天還沒公布」和「本來就不是每天抓」算成缺；整天都沒抓到會算進準時率；學習頁的訓練時間改成台北時間、版本號超過 50 版後繼續往上加、無法結算的紀錄不再寫「追蹤中」、分數校準表的「勝率」改名「觸及停利率」。</p>
           <p><b>2026-12-30（少看的頁面）</b></p><p>內容很短的頁面，頁首黑底不會再從下面露出一條；市場環境的國際盤勢排成三欄；ETF 表頭對齊；沒有交易紀錄、還沒跑回測時不擺空的區塊；資料來源連不上時先寫中文原因，原文移到滑鼠提示。</p>
           <p><b>2026-12-30（全站版面整理）</b></p><p>每一頁最上面的說明句改成同一種資料列：日期一欄，每個數字一欄，不用讀完一句話才找得到數字。總覽的自選股表格移到法人與總經下面，並拿掉和它重複的摘要列。市場環境改成表格，市場結構拿掉裝飾用的刻度條；雷達圖只標你選的那一家，右側欄不再重複列本益比與殖利率；個股比較、每日報告、ETF、沒有資料時的畫面一起精簡。拿掉膠囊形外框、頁首光暈、左側色條和「·」「✓」「◆」這類符號，圖示改用自己畫的線條圖。數字、算法、選股與風控都沒有改。</p>
@@ -7661,7 +7662,7 @@ function b7Draw(){
   const tC=v5Card('o-c12','交易明細',b7Rec(tr.length,d.n_trades),tl.length?`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>進場（第幾根）</th><th>方向</th><th>股數</th><th>進場</th><th>出場</th><th>停損</th><th>損益（含成本）</th><th>報酬</th><th>天數</th><th>出場原因</th><th>評分</th></tr></thead><tbody>${tl.map(t=>`<tr><td class="o-mono">${t.bar_in}～${t.bar_out}</td><td><span class="o-tag solid-${t.direction==='buy'?'up':'dn'}">${t.direction==='buy'?'多':'空'}</span></td><td>${v5F(t.shares,0)}</td><td>${x9Px(t.entry)}</td><td>${v5F(t.close)}</td><td>${v5F(t.sl)}</td><td class="${v5C(t.pnl_twd)}" style="font-weight:500">${v5S(t.pnl_twd)}</td><td><span class="o-tag ${v5C(t.pnl_pct)}">${v5SP(t.pnl_pct,2)}</span></td><td>${v5E(t.hold_days)}</td><td>${v5E(res2[t.result]||t.result)}</td><td>${v5E(t.score)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="o-lbl">—</div>',`<div class="o-tabs">${[['all','全部'],['win','獲利'],['loss','虧損']].map(([k,n])=>`<button type="button" id="b7-f-${k}" class="tab${k===ft?' on':''}" aria-pressed="${k===ft}" onclick="_x7.btF='${k}';b7Draw()">${n}</button>`).join('')}</div>`);
   const pbd=(pr&&pr.by_direction)||{};
   const portC=v5Card('o-c8','組合級回測（單一共享帳戶）',
-    pr?`${prOld?'上次成功　':''}${pr.n_tickers} 檔　${pr.n_days} 交易日　${pr.n_trades} 筆　同時持倉上限 ${pr.max_positions}　${v5E(x8Date(pr.completed_at))}`
+    pr?`${prOld?'上次成功　':''}${pr.n_tickers} 檔　${pr.n_days} 交易日${pr.n_warmup_days==null?'（舊結果，含暖身期）':''}　${pr.n_trades} 筆　同時持倉上限 ${pr.max_positions}　${v5E(x8Date(pr.completed_at))}`
       :(pp.status==='running'?`執行中 ${pp.done||0}/${pp.total||'—'}（${v5E(pp.ticker||'')}）`:(pp.status==='error'?'上次執行失敗':'尚未執行')),
     b7Job(px)+(pr?`<div class="o-inset" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px">
         <div class="o-stat">總報酬<b class="${v5C(pr.return_pct)}">${v5SP(pr.return_pct,2)}</b></div>
