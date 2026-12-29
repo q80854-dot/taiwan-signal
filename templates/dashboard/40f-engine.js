@@ -61,6 +61,9 @@ async function siteLogOlder(d){const b=d.querySelector('.lg-old');if(!d.open||!b
 function _engAdj(w){if(!w||w.error)return '<p class="crw-none">紀錄暫時無法讀取。</p>';const r=(w.runs||[])[0],pc=v=>v==null?'—':`${v>0?'+':''}${v}%`;if(!r)return '<p class="crw-none">還沒有比對過，下一個交易日早上會跑第一次。</p>';
   return `<p class="crw-help">${escH(String(r.at).slice(0,16).replace('T',' '))}，${_engN(r.tickers)} 檔，官方存檔上市 ${_engN((r.days||{}).TSE||0)} 天、上櫃 ${_engN((r.days||{}).OTC||0)} 天。每天的漲跌幅：相同 ${_engN(r.same)} 筆、除權息日不同 ${_engN(r.ex)} 筆、一般日不同 ${_engN(r.price)} 筆（共 ${_engN(r.bad_tickers)} 檔）、資料庫缺 ${_engN(r.missing)} 筆、無法判斷 ${_engN(r.unknown)} 筆。</p>`
     +((w.top||[]).length?`<h4 class="crw-h4">差異最大項目</h4><ul class="eng-ul">${w.top.slice(0,12).map(x=>`<li><b>${escH(x.date)}　${escH(x.ticker)}</b>（${x.kind==='ex'?'除權息日':'一般日'}）：官方 ${escH(pc(x.official))}，資料庫 ${escH(pc(x.stored))}</li>`).join('')}</ul>`:'');}
+function _engImpact(v){if(!v||v.error)return '<p class="crw-none">紀錄暫時無法讀取。</p>';if(!v.at)return '<p class="crw-none">還沒有比對過，每天 07:27 比對一次。</p>';const h=v.hits||[];
+  return `<p class="crw-help">官方更正某一檔的數字時，往後找同一檔、在更正之前就產生的正式訊號與影子紀錄。這些紀錄當時可能看過更正前的數字，不代表結果一定不同；只列出，不改歷史。回看天數為暫定值。更新到 ${escH(String(v.at).slice(0,16).replace('T',' '))}，累計看過 ${_engN(v.looked||0)} 筆更正${v.more?'，還有較舊的更正隔天接著看':''}。</p>`
+    +(h.length?`<ul class="eng-ul">${h.map(x=>`<li><b>${escH(x.date)}　${escH(x.code)}</b>（${escH(x.name)}）：正式訊號 ${_engN(x.signals)} 筆、影子紀錄 ${_engN(x.shadow)} 筆</li>`).join('')}</ul>`:'<p class="crw-none">目前沒有對到任何紀錄。</p>');}
 async function fetchEngine(){const el=document.getElementById('eng-body'),n=document.getElementById('eng-n');if(!el)return;
   try{const r=await fetch('/api/admin/engine',{cache:'no-store'});
     if(r.status===401||r.status===403){el.innerHTML='';if(n)n.textContent='';return;}
@@ -74,6 +77,7 @@ async function fetchEngine(){const el=document.getElementById('eng-body'),n=docu
       +`<details class="crw-more"><summary>寫入時發現的不合理 K 棒${d.bar_watch&&d.bar_watch.total?`（${_engN(d.bar_watch.total)} 根）`:''}</summary>${_engBars(d.bar_watch)}</details>`
       +`<details class="crw-more"><summary>還原日 K 和官方對照</summary>${_engAdj(d.adj_compare)}</details>`
       +`<details class="crw-more"><summary>官方事後更改（最近 ${(d.changes||[]).length} 筆）</summary>${_engChanges(d.changes||[])}</details>`
+      +`<details class="crw-more"><summary>官方更正對到的訊號</summary>${_engImpact(d.impact)}</details>`
       +`<details class="crw-more"><summary>掃描耗時分析</summary>${_engProfile(d.profile,d.profile_enabled)}</details>`;
   }catch(e){el.innerHTML='<p class="crw-none">資料引擎紀錄暫時無法讀取（網路或伺服器忙），請稍後按「重新整理」。</p>';}
   finally{if(typeof dgFoldInit==='function')dgFoldInit();}}

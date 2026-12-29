@@ -334,7 +334,7 @@ const STI={ok:[TS_IC.ck,'var(--t1)'],warn:['!','var(--warn)'],fail:[TS_IC.xs,'va
 function chkRow(i){const m=STI[i.status]||STI.info;return `<div class="chk"><span class="chk-i" style="color:${m[1]};border-color:${m[1]}">${m[0]}</span><div class="chk-b"><b>${escH(i.name||'')}</b><span>${escH(i.detail||'')}</span></div></div>`;}
 /* ★ 2026-12-02 Codex 實作規劃 D2：推播投遞紀錄。「結果不確定」不會自動重送，站主確認後才補發。 */
 const DL_ZH={accepted:'已送達 Telegram',rejected:'被拒收',retryable:'待重試',unknown:'結果不確定',sending:'傳送中',pending:'待送'};
-const JOB_ZH={done:'已完成',zero:'已完成（零筆）',running:'執行中',pending:'… 尚未到時間',late:'逾時未完成',missing:'沒有開始',not_applicable:'— 休市不適用',failed:'失敗',blocked:'被擋下'};
+const JOB_ZH={done:'已完成',zero:'已完成（零筆）',running:'執行中',pending:'尚未到時間',late:'逾時未完成',missing:'沒有開始',not_applicable:'休市不適用',failed:'失敗',blocked:'被擋下'};
 async function loadJobs(){
   const el=document.getElementById('jobs-panel');if(!el)return;
   let d;try{const r=await fetch('/api/admin/jobs',{cache:'no-store'});if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){el.innerHTML='<div class="empty">'+(r.status===403?'僅站主可查看':'暫時無法讀取排程紀錄')+'</div>';return;}d=await r.json();}catch(e){el.innerHTML='<div class="empty">暫時無法讀取排程紀錄</div>';return;}

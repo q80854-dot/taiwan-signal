@@ -4957,7 +4957,7 @@ html.touch-ui[data-theme] body #content .ow:not(#_) :is(.crw-chip,.crw-acts butt
 /* 會員管理 */
 html[data-theme] body #content .ow:not(#_) .mem-kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:24px;margin:0 0 56px}html[data-theme] body #content .ow:not(#_) .mem-k b{display:block;font:600 32px/40px var(--sans);font-variant-numeric:tabular-nums;color:var(--ink)}html[data-theme] body #content .ow:not(#_) .mem-k span{font:400 13px/20px var(--sans);color:var(--t2)}html[data-theme] body #content .ow:not(#_) .mem-k.warn b{color:var(--alert)}
 .mem-hours{display:flex;align-items:flex-end;gap:3px;height:110px;padding:4px 0}.mem-hours .mh-col{flex:1;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-end}.mem-hours .mh-bar{width:100%;max-width:14px;min-height:2px;background:var(--navy)}.mem-hours .mh-col span{height:16px;margin-top:4px;font:400 11px/16px var(--sans);color:var(--t2)}
-html[data-theme] body #content .ow:not(#_) .mem-tbl td.nw{white-space:nowrap!important}html[data-theme] body #content .ow:not(#_) .mem-tbl td>.pill:first-child{padding-left:0;margin-left:0}.mem-acts{display:flex;flex-wrap:wrap;gap:8px}html[data-theme] body #content .ow:not(#_) .mem-acts .btn.danger{border-color:var(--alert)!important;color:var(--alert)!important}
+html[data-theme] body #content .ow:not(#_) .mem-tbl td.nw{white-space:nowrap!important}html[data-theme] body #content .ow:not(#_) .mem-tbl td>.pill:first-child{padding-left:0;margin-left:0}.mem-tbl td:nth-child(5){min-width:52px}.mem-em{display:block;font:400 13px/20px var(--sans);color:var(--t2);overflow-wrap:anywhere}.mem-acts{display:flex;flex-wrap:wrap;gap:8px}html[data-theme] body #content .ow:not(#_) .mem-acts .btn.danger{border-color:var(--alert)!important;color:var(--alert)!important}
 /* 策略學習、回測、回報管理 */
 html[data-theme] body #content .ow:not(#_) #lrn-nav{margin:8px 0 24px!important}html[data-theme] body #content .ow:not(#_) .lr-kpg{gap:0!important;border:0!important;background:none!important}html[data-theme] body #content .ow:not(#_) .lr-kpg{column-gap:24px!important}html[data-theme] body #content .ow:not(#_) .lr-kpg>*{padding:16px 0!important;border:0!important;border-top:1px solid var(--line)!important;box-shadow:none!important;outline:0!important;background:none!important}
 /* 訊號、持倉、風險、歷史、停損、回測：卡片拿掉外框，數字列只留上下細線 */
@@ -5364,7 +5364,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <div id="ad-alerts"></div>
       <div class="sec-label"><div class="bar"></div><div class="tx">每週學習摘要</div></div>
       <div class="panel card" style="margin-bottom:14px"><div class="panel-body" id="ad-weekly"><div class="empty">讀取中…</div></div></div>
-      <details class="note-box" style="margin-bottom:14px"><summary style="cursor:pointer;font-weight:700;color:var(--t1)">學習機制說明<span style="font-weight:400;color:var(--t3)">（點開看說明）</span></summary><div style="margin-top:8px">每次盤後掃描，同時記錄三種「假想單」並用和實盤<b>完全相同的停損停利規則</b>追蹤結果：<b>候選</b>（通過全部規則的標的，不論有沒有發出）、<b>被規則擋下的</b>（分數夠高卻被某條規則否決，用來檢驗規則是否誤擋）、<b>對照組</b>（沒有訊號、隨機抽樣）。累積足夠樣本後，用統計檢定列出哪些條件真的有效。樣本不足或交易日太少時只顯示、不下結論。</div></details>
+      <details class="note-box" style="margin-bottom:14px"><summary style="cursor:pointer;font-weight:700;color:var(--t1)">學習機制說明</summary><div style="margin-top:8px">每次盤後掃描，同時記錄三種「假想單」並用和實盤<b>完全相同的停損停利規則</b>追蹤結果：<b>候選</b>（通過全部規則的標的，不論有沒有發出）、<b>被規則擋下的</b>（分數夠高卻被某條規則否決，用來檢驗規則是否誤擋）、<b>對照組</b>（沒有訊號、隨機抽樣）。累積足夠樣本後，用統計檢定列出哪些條件真的有效。樣本不足或交易日太少時只顯示、不下結論。</div></details>
       <!-- ★ 2026-11-11 P1-D：策略學習分組導覽（brief §4 策略學習）——健康摘要/三組比較/因子/
            模型與實驗/原始資料。只包版面與顯示分組，所有資料 id 與渲染函式不變；
            自動刷新只重寫各 id 內容，分組與展開狀態不會被重置（鐵律 4）。 -->
@@ -5749,6 +5749,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
           <p><b>2026-12-30（回測統計）</b></p><p>依你的核准改兩處：組合回測的交易日數和平均同時持倉只算可以交易的期間，不再把前面 130 天的暖身期算進去；單檔回測最後一筆未平倉的報酬率，分母改用出場前的資金。進出場規則、選股都沒有動。之前存下來的組合回測會標「舊結果，含暖身期」，重跑一次就會更新。另外，每週 K 線對不上時多寫一行對照紀錄，用來查原因。</p>
+          <p><b>2026-12-30（兩處數字比對）</b></p><p>系統工具頁的「數字核對」多一段：每天早上 07:27 把月營收年增率、上市三大法人、收盤價與成交量在兩個地方存的數字互相比一次，不一致會列出代號和兩邊的數字，並通知你；日期不同或資料還沒收齊會寫「不能比」，不算通過。只檢查，不改任何資料。個股 AI 報告的估值補上資料日期。資料引擎多一份「官方更正對到的訊號」：官方事後改了某檔的數字時，列出更正之前就產生的訊號與影子紀錄各幾筆，只列出、不改歷史。會員統計頁拿掉和頁首重複的四個數字，帳號信箱改放在名稱下面。</p>
           <p><b>2026-12-30（數字再查一次）</b></p><p>逐頁核對之前沒查過的數字，改正 11 處，都只影響顯示，不影響選股。會員也看得到的有：財經日曆把 2027 年 2/2、2/3 寫成「也不交割」，官方其實是「僅辦理結算交割」，已改正；美國 CPI 年增率改用勞工統計局公布的未季調口徑；「比前次」改用畫面上那兩個數字相減；現金增資列出認購股數與認購價；自選股的本益比等標出資料日；個股信用交易的備援數字註明未附日期，不和有日期的混用。只有你看得到的有：抓取監控的完整度不再把「今天還沒公布」和「本來就不是每天抓」算成缺；整天都沒抓到會算進準時率；學習頁的訓練時間改成台北時間、版本號超過 50 版後繼續往上加、無法結算的紀錄不再寫「追蹤中」、分數校準表的「勝率」改名「觸及停利率」。</p>
           <p><b>2026-12-30（少看的頁面）</b></p><p>內容很短的頁面，頁首黑底不會再從下面露出一條；市場環境的國際盤勢排成三欄；ETF 表頭對齊；沒有交易紀錄、還沒跑回測時不擺空的區塊；資料來源連不上時先寫中文原因，原文移到滑鼠提示。</p>
           <p><b>2026-12-30（全站版面整理）</b></p><p>每一頁最上面的說明句改成同一種資料列：日期一欄，每個數字一欄，不用讀完一句話才找得到數字。總覽的自選股表格移到法人與總經下面，並拿掉和它重複的摘要列。市場環境改成表格，市場結構拿掉裝飾用的刻度條；雷達圖只標你選的那一家，右側欄不再重複列本益比與殖利率；個股比較、每日報告、ETF、沒有資料時的畫面一起精簡。拿掉膠囊形外框、頁首光暈、左側色條和「·」「✓」「◆」這類符號，圖示改用自己畫的線條圖。數字、算法、選股與風控都沒有改。</p>
@@ -13326,7 +13327,7 @@ async function loadMembersPage(){
   try{if(!r.ok)throw 0;d=await r.json();}
   catch(e){kpi.innerHTML='<div class="empty">會員統計暫時無法讀取（伺服器錯誤 '+r.status+'），請稍後重新整理</div>';return;}
   const k=(v,l,w)=>`<div class="mem-k${w?' warn':''}"><b>${v}</b><span>${l}</span></div>`;
-  document.getElementById('mem-kpi').innerHTML=k(d.total,'會員總數')+k(d.new_today,'今日新增')+k(d.new_7d,'近 7 天新增')+k(d.new_30d,'近 30 天新增')+k(d.active_today,'今日登入人數')+k(d.active_7d,'7 天內活躍')+k(d.active_30d,'30 天內活躍')+k(d.fails_24h,'24 小時登入失敗',d.fails_24h>0)+k(d.disabled,'已停權');
+  document.getElementById('mem-kpi').innerHTML=k(d.new_7d,'近 7 天新增')+k(d.new_30d,'近 30 天新增')+k(d.active_today,'今日登入人數')+k(d.active_7d,'7 天內活躍')+k(d.active_30d,'30 天內活躍');
   {const st=(d.members||[]).filter(m=>m.disabled||m.suspended).length;pgSay('members',hdK('',[['會員',d.total,'','人'],['今日新增',d.new_today,'','人'],['近 24 小時登入失敗',d.fails_24h||0,'','次'],st&&['停權中',st,'','人']]));
     setEl('mem-ev-n',`${(d.events||[]).length} 筆，失敗 ${(d.events||[]).filter(e=>!e.ok).length} 筆`);setEl('mem-fail-n','近 60 天共 '+(d.fail_reasons||[]).reduce((a,x)=>a+x.n,0)+' 次');}
   // 登入次數（堆疊）＋新增會員（折線）近 60 天
@@ -13352,7 +13353,7 @@ async function loadMembersPage(){
       +`<button class="btn" onclick="memberLogout('${jsA(escA(m.sub))}')">強制登出</button>`
       +`<button class="btn danger" data-s="${escA(m.sub)}" data-l="${escA(m.name||m.email||m.sub)}" onclick="memberDelete(this.dataset.s,this.dataset.l)">刪除</button>`
       +`</div>`;};
-  document.getElementById('mem-table').innerHTML=`<table class="tbl mem-tbl"><thead><tr><th>名稱</th><th>Email</th><th>加入日</th><th>最後登入</th><th class="r">登入次數</th><th>狀態</th><th>管控</th></tr></thead><tbody>${d.members.map(m=>`<tr><td>${esc2(m.name||'—')}${m.owner?' <span class="pill">站主</span>':''}</td><td>${esc2(m.email)}</td><td class="nw">${esc2(m.created)}</td><td class="nw">${esc2(m.last_login)}</td><td class="num r">${m.logins}</td><td>${mStatus(m)}</td><td>${mActs(m)}</td></tr>`).join('')||'<tr><td colspan="9" class="mut" style="padding:14px">尚無會員</td></tr>'}</tbody></table>`;
+  document.getElementById('mem-table').innerHTML=`<table class="tbl mem-tbl"><thead><tr><th>會員</th><th>加入日</th><th>最後登入</th><th class="r">登入次數</th><th>狀態</th><th>管控</th></tr></thead><tbody>${d.members.map(m=>`<tr><td>${esc2(m.name||'—')}${m.owner?' <span class="pill">站主</span>':''}<small class="mem-em">${esc2(m.email).replace('@','<wbr>@')}</small></td><td class="nw">${esc2(m.created)}</td><td class="nw">${esc2(m.last_login)}</td><td class="num r">${m.logins}</td><td>${mStatus(m)}</td><td>${mActs(m)}</td></tr>`).join('')||'<tr><td colspan="6" class="mut" style="padding:14px">尚無會員</td></tr>'}</tbody></table>`;
   document.getElementById('mem-events').innerHTML=`<table class="tbl mem-tbl"><thead><tr><th>時間</th><th>結果</th><th>Email</th><th>原因</th><th>來源（雜湊）</th><th>瀏覽器</th></tr></thead><tbody>${d.events.map(e=>`<tr><td>${esc2(toTaipeiStr(e.at)||'—')}</td><td>${e.ok?'成功':'<span class="pill warn">失敗</span>'}</td><td>${esc2(e.email||'—')}</td><td>${esc2(e.reason)}</td><td>${esc2(e.ip)}</td><td>${esc2(e.ua)}</td></tr>`).join('')||'<tr><td colspan="6" class="mut" style="padding:14px">近 30 天沒有登入紀錄</td></tr>'}</tbody></table>`;
   owT('mem-table','mem-events');
 }
@@ -14603,7 +14604,7 @@ const STI={ok:[TS_IC.ck,'var(--t1)'],warn:['!','var(--warn)'],fail:[TS_IC.xs,'va
 function chkRow(i){const m=STI[i.status]||STI.info;return `<div class="chk"><span class="chk-i" style="color:${m[1]};border-color:${m[1]}">${m[0]}</span><div class="chk-b"><b>${escH(i.name||'')}</b><span>${escH(i.detail||'')}</span></div></div>`;}
 /* ★ 2026-12-02 Codex 實作規劃 D2：推播投遞紀錄。「結果不確定」不會自動重送，站主確認後才補發。 */
 const DL_ZH={accepted:'已送達 Telegram',rejected:'被拒收',retryable:'待重試',unknown:'結果不確定',sending:'傳送中',pending:'待送'};
-const JOB_ZH={done:'已完成',zero:'已完成（零筆）',running:'執行中',pending:'… 尚未到時間',late:'逾時未完成',missing:'沒有開始',not_applicable:'— 休市不適用',failed:'失敗',blocked:'被擋下'};
+const JOB_ZH={done:'已完成',zero:'已完成（零筆）',running:'執行中',pending:'尚未到時間',late:'逾時未完成',missing:'沒有開始',not_applicable:'休市不適用',failed:'失敗',blocked:'被擋下'};
 async function loadJobs(){
   const el=document.getElementById('jobs-panel');if(!el)return;
   let d;try{const r=await fetch('/api/admin/jobs',{cache:'no-store'});if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){el.innerHTML='<div class="empty">'+(r.status===403?'僅站主可查看':'暫時無法讀取排程紀錄')+'</div>';return;}d=await r.json();}catch(e){el.innerHTML='<div class="empty">暫時無法讀取排程紀錄</div>';return;}
@@ -16699,6 +16700,9 @@ async function siteLogOlder(d){const b=d.querySelector('.lg-old');if(!d.open||!b
 function _engAdj(w){if(!w||w.error)return '<p class="crw-none">紀錄暫時無法讀取。</p>';const r=(w.runs||[])[0],pc=v=>v==null?'—':`${v>0?'+':''}${v}%`;if(!r)return '<p class="crw-none">還沒有比對過，下一個交易日早上會跑第一次。</p>';
   return `<p class="crw-help">${escH(String(r.at).slice(0,16).replace('T',' '))}，${_engN(r.tickers)} 檔，官方存檔上市 ${_engN((r.days||{}).TSE||0)} 天、上櫃 ${_engN((r.days||{}).OTC||0)} 天。每天的漲跌幅：相同 ${_engN(r.same)} 筆、除權息日不同 ${_engN(r.ex)} 筆、一般日不同 ${_engN(r.price)} 筆（共 ${_engN(r.bad_tickers)} 檔）、資料庫缺 ${_engN(r.missing)} 筆、無法判斷 ${_engN(r.unknown)} 筆。</p>`
     +((w.top||[]).length?`<h4 class="crw-h4">差異最大項目</h4><ul class="eng-ul">${w.top.slice(0,12).map(x=>`<li><b>${escH(x.date)}　${escH(x.ticker)}</b>（${x.kind==='ex'?'除權息日':'一般日'}）：官方 ${escH(pc(x.official))}，資料庫 ${escH(pc(x.stored))}</li>`).join('')}</ul>`:'');}
+function _engImpact(v){if(!v||v.error)return '<p class="crw-none">紀錄暫時無法讀取。</p>';if(!v.at)return '<p class="crw-none">還沒有比對過，每天 07:27 比對一次。</p>';const h=v.hits||[];
+  return `<p class="crw-help">官方更正某一檔的數字時，往後找同一檔、在更正之前就產生的正式訊號與影子紀錄。這些紀錄當時可能看過更正前的數字，不代表結果一定不同；只列出，不改歷史。回看天數為暫定值。更新到 ${escH(String(v.at).slice(0,16).replace('T',' '))}，累計看過 ${_engN(v.looked||0)} 筆更正${v.more?'，還有較舊的更正隔天接著看':''}。</p>`
+    +(h.length?`<ul class="eng-ul">${h.map(x=>`<li><b>${escH(x.date)}　${escH(x.code)}</b>（${escH(x.name)}）：正式訊號 ${_engN(x.signals)} 筆、影子紀錄 ${_engN(x.shadow)} 筆</li>`).join('')}</ul>`:'<p class="crw-none">目前沒有對到任何紀錄。</p>');}
 async function fetchEngine(){const el=document.getElementById('eng-body'),n=document.getElementById('eng-n');if(!el)return;
   try{const r=await fetch('/api/admin/engine',{cache:'no-store'});
     if(r.status===401||r.status===403){el.innerHTML='';if(n)n.textContent='';return;}
@@ -16712,6 +16716,7 @@ async function fetchEngine(){const el=document.getElementById('eng-body'),n=docu
       +`<details class="crw-more"><summary>寫入時發現的不合理 K 棒${d.bar_watch&&d.bar_watch.total?`（${_engN(d.bar_watch.total)} 根）`:''}</summary>${_engBars(d.bar_watch)}</details>`
       +`<details class="crw-more"><summary>還原日 K 和官方對照</summary>${_engAdj(d.adj_compare)}</details>`
       +`<details class="crw-more"><summary>官方事後更改（最近 ${(d.changes||[]).length} 筆）</summary>${_engChanges(d.changes||[])}</details>`
+      +`<details class="crw-more"><summary>官方更正對到的訊號</summary>${_engImpact(d.impact)}</details>`
       +`<details class="crw-more"><summary>掃描耗時分析</summary>${_engProfile(d.profile,d.profile_enabled)}</details>`;
   }catch(e){el.innerHTML='<p class="crw-none">資料引擎紀錄暫時無法讀取（網路或伺服器忙），請稍後按「重新整理」。</p>';}
   finally{if(typeof dgFoldInit==='function')dgFoldInit();}}
@@ -16948,7 +16953,10 @@ async function caLoad(){const el=document.getElementById('ca-out'),n=document.ge
   el.innerHTML=`<p class="ca-sum">已核對：${Object.keys(K).filter(k=>c[k]).map(k=>`${K[k]} ${Number(c[k]).toLocaleString()} 檔`).join('、')||'還沒有資料'}。${no.length?`還沒載入、未核對：${no.map(k=>K[k]).join('、')}。`:''}</p>`
     +(j.guard.length?`<p class="mi-bad">這些規則一次命中太多檔，可能是官方改了格式，先不擋：${j.guard.map(k=>escH((j.counts[k]||{}).name||k)).join('、')}。</p>`:'')
     +(H.length?tb(H):'<p class="crw-none">目前沒有需要先隱藏的數字。</p>')
-    +(N.length?`<details class="r-more"><summary>只提醒、照常顯示（${j.total>j.rows.length?'前 '+N.length:N.length} 項）</summary>${tb(N)}</details>`:'');}
+    +(N.length?`<details class="r-more"><summary>只提醒、照常顯示（${j.total>j.rows.length?'前 '+N.length:N.length} 項）</summary>${tb(N)}</details>`:'')+caCross(j.cross);}
+// 2026-12-30：同一個數字存在兩個地方，每天早上 07:27 對一次。
+function caCross(c){if(!c)return '<p class="ca-sum">兩處數字比對：還沒有紀錄，每天 07:27 比對一次。</p>';
+  return `<p class="ca-sum">兩處數字比對（${_crwTime(c.at)}）</p><ul class="ds-l ca">${c.rows.map(r=>`<li><b>${escH(r.name)}</b><span class="dq ${r.n_bad?'s-fail':r.skip||!r.checked?'s-wait':'s-ok'}">${r.n_bad?`${r.n_bad} 檔不一致`:r.checked?'一致':'不能比'}</span><p>${r.basis?`${escH(r.basis)}，`:''}比了 ${Number(r.checked).toLocaleString()} 檔${r.skip?`；${escH(r.skip)}`:''}</p>${r.bad.length?`<small>${r.bad.map(b=>`${escH(b.code)}：${escH(b.why)}`).join('<br>')}${r.n_bad>r.bad.length?`<br>另有 ${r.n_bad-r.bad.length} 檔`:''}</small>`:''}</li>`).join('')}</ul>`;}
 async function caSet(code,field,id,on,b){if(b.disabled)return;b.disabled=true;
   try{const r=await fetch('/api/admin/content-audit/release',{method:'POST',headers:{'Content-Type':'application/json','X-TS':'1'},body:JSON.stringify({code,field,id,on})}),j=await r.json();if(!r.ok)throw new Error(j.error||'沒有存成功');toast(on?'已放行，會員端會顯示這個數字':'已收回');caLoad();}
   catch(e){b.disabled=false;toast(String(e.message||'沒有存成功'));}}

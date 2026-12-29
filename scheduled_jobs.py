@@ -1077,6 +1077,12 @@ def job_fallback_recon():
     except Exception as e:
         logger.error(f"job_fallback_recon adjcmp: {e}", exc_info=True)
         _job_failed("job_adj_compare", e)
+    try:                                                      # 12/30 官方事後更正對到哪些已產生的訊號與影子紀錄：只列出
+        from engine import impact
+        impact.run()
+    except Exception as e:
+        logger.error(f"job_fallback_recon impact: {e}", exc_info=True)
+        _job_failed("job_revision_impact", e)
     try:                                                      # 12/28 顯示前核對：每天早上核一次全市場，有新的不符才通知站主
         import content_audit
         t = content_audit.daily()
@@ -1085,6 +1091,14 @@ def job_fallback_recon():
     except Exception as e:
         logger.error(f"job_fallback_recon content_audit: {e}", exc_info=True)
         _job_failed("job_content_audit", e)
+    try:                                                      # 12/30 同一個數字在兩個地方是否一致：只讀存檔、只通知站主
+        import cross_check
+        t = cross_check.daily()
+        if t:
+            _notify_owner(t, "warning", private=True)
+    except Exception as e:
+        logger.error(f"job_fallback_recon cross_check: {e}", exc_info=True)
+        _job_failed("job_cross_check", e)
 
 
 def job_revenue_backfill():
