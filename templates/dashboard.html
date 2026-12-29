@@ -4936,7 +4936,7 @@ html[data-theme] body #content .ow:not(#_) [data-fold="1"] .dg-hbtn{display:none
 /* 維運中心：一項一列，有事的攤開 */
 .ops-sum{margin-bottom:16px;font:400 13px/20px var(--sans);color:var(--t2)}.ops-grid.ops-old{opacity:.55}
 html[data-theme] body #content .ow:not(#_) .ops-grid{display:block}html[data-theme] body #content .ow:not(#_) .ops-card{padding:0;border:0;border-top:1px solid var(--line);border-radius:0;background:none}html[data-theme] body #content .ow:not(#_) .ops-card:last-child{border-bottom:1px solid var(--line)}
-html[data-theme] body #content .ow:not(#_) .ops-card h4{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:48px;cursor:pointer}html[data-theme] body #content .ow:not(#_) .ops-card h4>span:first-child{display:inline-flex;align-items:center;gap:8px}
+html[data-theme] body #content .ow:not(#_) #ad-recon h4:not(:first-child){margin-top:24px}html[data-theme] body #content .ow:not(#_) .card+.note-box{margin-top:12px}html[data-theme] body #content .ow:not(#_) .ops-card h4{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:48px;cursor:pointer}html[data-theme] body #content .ow:not(#_) .ops-card h4>span:first-child{display:inline-flex;align-items:center;gap:8px}
 html[data-theme] body #content .ow:not(#_) .ops-card[data-fold="1"]>*:not(h4){display:none}html[data-theme] body #content .ow:not(#_) .ops-card[data-fold="0"]{padding-bottom:24px}
 .ops-st{font:600 13px/20px var(--sans);color:var(--t2);white-space:nowrap}.ops-st[data-st=ok]{color:var(--ok)}.ops-st[data-st=warn]{color:var(--warn)}.ops-st[data-st=fail]{color:var(--alert)}
 .ops-scope{margin:0 0 8px;font:400 13px/20px var(--sans);color:var(--t2)}.ops-note{margin-top:12px;font:400 13px/20px var(--sans);color:var(--t2);max-width:760px}
@@ -5748,7 +5748,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
-          <p><b>2026-12-30（會員端數字稽核與站主頁說明）</b></p><p>逐項核對會員看得到的數字，修正 6 處：總覽類股圖的平盤家數不再把除權息等沒有漲跌幅的股票算進去；類股「近 60 日」改成和 60 個交易日前比，和市場總覽、排行榜一致；收盤剛好等於均線時不再通知「跌破」；加權指數缺一整個月時，成交金額圖不再把跨月變動寫成單日漲跌；兩市場資料日不同時，多日排行只計算有參加排名的市場；證交所法人資料由 FinMind 補上的日子，會員端留空等官方資料。站主頁：因子分析的正負說明原本寫反，已改正；沒有分出勝負時不再當成 0% 比較。使用說明的到價提醒次數改成和實際規則一致。</p>
+          <p><b>2026-12-30（會員端數字稽核與站主頁說明）</b></p><p>逐項核對會員看得到的數字，修正 6 處：總覽類股圖的平盤家數不再把除權息等沒有漲跌幅的股票算進去；類股「近 60 日」改成和 60 個交易日前比，和市場總覽、排行榜一致；收盤剛好等於均線時不再通知「跌破」；加權指數缺一整個月時，成交金額圖不再把跨月變動寫成單日漲跌；兩市場資料日不同時，多日排行只計算有參加排名的市場；證交所法人資料由 FinMind 補上的日子，會員端留空等官方資料。站主頁：因子分析的正負說明原本寫反，已改正；沒有分出勝負時不再當成 0% 比較。使用說明的到價提醒次數改成和實際規則一致。財經日曆補上 3 個官網已公布的日期：FOMC 會議紀要（美國時間 12/30）、密西根大學消費者信心（1/8）、世界大型企業研究會消費者信心（1/26）。</p>
           <p><b>2026-12-30（回測統計）</b></p><p>依你的核准改兩處：組合回測的交易日數和平均同時持倉只算可以交易的期間，不再把前面 130 天的暖身期算進去；單檔回測最後一筆未平倉的報酬率，分母改用出場前的資金。進出場規則、選股都沒有動。之前存下來的組合回測會標「舊結果，含暖身期」，重跑一次就會更新。另外，每週 K 線對不上時多寫一行對照紀錄，用來查原因。</p>
           <p><b>2026-12-30（兩處數字比對）</b></p><p>系統工具頁的「數字核對」多一段：每天早上 07:27 把月營收年增率、上市三大法人、收盤價與成交量在兩個地方存的數字互相比一次，不一致會列出代號和兩邊的數字，並通知你；日期不同或資料還沒收齊會寫「不能比」，不算通過。只檢查，不改任何資料。個股 AI 報告的估值補上資料日期。資料引擎多一份「官方更正對到的訊號」：官方事後改了某檔的數字時，列出更正之前就產生的訊號與影子紀錄各幾筆，只列出、不改歷史。會員統計頁拿掉和頁首重複的四個數字，帳號信箱改放在名稱下面。</p>
           <p><b>2026-12-30（數字再查一次）</b></p><p>逐頁核對之前沒查過的數字，改正 11 處，都只影響顯示，不影響選股。會員也看得到的有：財經日曆把 2027 年 2/2、2/3 寫成「也不交割」，官方其實是「僅辦理結算交割」，已改正；美國 CPI 年增率改用勞工統計局公布的未季調口徑；「比前次」改用畫面上那兩個數字相減；現金增資列出認購股數與認購價；自選股的本益比等標出資料日；個股信用交易的備援數字註明未附日期，不和有日期的混用。只有你看得到的有：抓取監控的完整度不再把「今天還沒公布」和「本來就不是每天抓」算成缺；整天都沒抓到會算進準時率；學習頁的訓練時間改成台北時間、版本號超過 50 版後繼續往上加、無法結算的紀錄不再寫「追蹤中」、分數校準表的「勝率」改名「觸及停利率」。</p>
@@ -7788,10 +7788,12 @@ function r7Draw(){
 const C9_FOMC=['2026-01-28','2026-03-18','2026-04-29','2026-06-17','2026-07-29','2026-09-16','2026-10-28','2026-12-09','2027-01-27','2027-03-17','2027-04-28','2027-06-09','2027-07-28','2027-09-15','2027-10-27','2027-11-17'];
 const C16_SEP=new Set(['2026-03-18','2026-06-17','2026-09-16','2026-12-09','2027-03-17','2027-06-09','2027-09-15','2027-11-17']);   // 同時公布經濟預測摘要（點陣圖）
 // FOMC 會議紀要：官網列出的公布日（美東 14:00）。尚未公告的場次不推算、不列。
-const C16_MIN=['2026-02-18','2026-04-08','2026-05-20','2026-07-08','2026-08-19','2026-10-07','2026-11-18'];
-// 美國調查類數據（不在 FRED 發布排程內）：只列發布機構官網寫明的「下一次」日期（2026-12-17 查證），之後的日期官網公布後再加，不推算。
+const C16_MIN=['2026-02-18','2026-04-08','2026-05-20','2026-07-08','2026-08-19','2026-10-07','2026-11-18','2026-12-30'];
+// 美國調查類數據（不在 FRED 發布排程內）：只列發布機構官網寫明的「下一次」日期（2026-12-17、12-30 查證），之後的日期官網公布後再加，不推算。
 const C16_USX=[['2026-12-18','密西根大學消費者信心（12 月終值）','密西根大學 Surveys of Consumers 官網：12/18 美東 10:00 公布 12 月終值'],
-  ['2026-12-22','美國消費者信心指數（世界大型企業研究會）','The Conference Board 官網：12/22 美東 10:00 公布']];
+  ['2026-12-22','美國消費者信心指數（世界大型企業研究會）','The Conference Board 官網：12/22 美東 10:00 公布'],
+  ['2027-01-08','密西根大學消費者信心（1 月初值）','密西根大學 Surveys of Consumers 官網：1/8 美東 10:00 公布 1 月初值'],
+  ['2027-01-26','美國消費者信心指數（世界大型企業研究會）','The Conference Board 官網：1/26 美東 10:00 公布']];
 // 台灣央行理監事聯席會議。2026 年：央行 2025/12/18 新聞稿（下午 2 時開會，會後發布決議並舉行記者會）。
 // 2027 年：央行 2026/12/17（115）新聞發布第 203 號，只寫日期與「會後舉行記者會」，沒寫開會時刻，所以不沿用 14:00。
 // https://www.cbc.gov.tw/tw/cp-302-197354-6795d-1.html
@@ -15033,7 +15035,7 @@ async function lmChallengers(){
       +srow('選中者',sl.selected)+srow('規則基準',sl.baseline_rule)+srow('現任 champion（同批）',sl.champion_same_batch)
       +'</tbody></table></div>'
       +'<div style="color:var(--t3);margin-top:6px">'+safe(m.holdout_note||'')+'（累計查看 '+lmFmt(m.attempts)+' 次'+(m.disclosure&&m.disclosure.recorded?'、涵蓋 '+lmFmt(m.disclosure.n_versions)+' 個資料版本、本版本第 '+lmFmt(m.disclosure.this_version_views)+' 次':'；本次查看紀錄未寫入'+(m.disclosure&&m.disclosure.reason?'：'+safe(m.disclosure.reason):''))+'）</div>'
-      +(d.legacy_holdout_ranked&&d.legacy_holdout_ranked.entries&&d.legacy_holdout_ranked.entries.length?'<div style="color:var(--t3);margin-top:4px">舊口徑對照（holdout 排名＝選模與評估同批，審查 M03 指出的缺陷）：第一名 '+safe((d.legacy_holdout_ranked.entries[0]||{}).label||'')+'，holdout AUC '+lmFmt((d.legacy_holdout_ranked.entries[0]||{}).holdout_auc)+'</div>':'');
+      +(d.legacy_holdout_ranked&&d.legacy_holdout_ranked.entries&&d.legacy_holdout_ranked.entries.length?'<div style="color:var(--t3);margin-top:4px">舊算法對照（holdout 排名＝選模與評估同批，審查 M03 指出的缺陷）：第一名 '+safe((d.legacy_holdout_ranked.entries[0]||{}).label||'')+'，holdout AUC '+lmFmt((d.legacy_holdout_ranked.entries[0]||{}).holdout_auc)+'</div>':'');
   }else{
     html='<div style="margin-bottom:6px">半自動挑戰者（M03 協定不可用'+(m.reason||m.error?('：'+safe(m.reason||m.error)):'')+'，改用舊 holdout 排名口徑；樣本 '+d.n+'，holdout '+lmFmt(d.n_holdout)+' 筆／'+lmFmt(d.holdout_days)+' 交易日，規則基準 holdout AUC '+lmFmt(d.baseline_holdout_auc)+'）</div>'
       +'<div style="color:var(--t3);margin-bottom:6px">'+champ+'</div>'
@@ -15345,8 +15347,8 @@ function adRenderProgress(d,o){
     const head=lg?`帳本：接受 ${n(lg.accepted)}／${n(lg.denominator)}（結果不明 ${n(lg.unknown)}、被拒收 ${n(lg.rejected)}），待送 ${n(lg.pending)}`:safe(dv.ledger_note||'投遞帳本暫時無法讀取');
     const np=fb?`　未排入推播 ${n(fb.not_planned)}（偏好過濾／只送站主略過）`:'';
     const lb=dv.flag_class_labels||{};
-    const old=`影子表旗標（舊口徑）：已標送達 ${n(dv.delivered)}／${n(dv.reconcilable!=null?dv.reconcilable:dv.sent)}${dv.confirmed_rate!=null?`（${dv.confirmed_rate}%）`:''}，未標 ${n(dv.unconfirmed)}`+(fb?(Object.keys(lb).some(k=>fb[k])?'：'+Object.keys(lb).filter(k=>fb[k]).map(k=>`${safe(lb[k])} ${fb[k]}`).join('、'):''):'（對照帳本暫時無法讀取）')+(dv.no_field?`；舊紀錄無對帳欄位 ${dv.no_field} 筆不納入`:'');
-    return ['推播平台接受率',lg&&lg.accept_rate!=null?lg.accept_rate+'%':'—',`${head}${np}　平台接受不等於已讀<details style="margin-top:2px"><summary style="cursor:pointer">舊口徑</summary>${old}</details>`];})();
+    const old=`影子表旗標（舊算法）：已標送達 ${n(dv.delivered)}／${n(dv.reconcilable!=null?dv.reconcilable:dv.sent)}${dv.confirmed_rate!=null?`（${dv.confirmed_rate}%）`:''}，未標 ${n(dv.unconfirmed)}`+(fb?(Object.keys(lb).some(k=>fb[k])?'：'+Object.keys(lb).filter(k=>fb[k]).map(k=>`${safe(lb[k])} ${fb[k]}`).join('、'):''):'（對照帳本暫時無法讀取）')+(dv.no_field?`；舊紀錄無對帳欄位 ${dv.no_field} 筆不納入`:'');
+    return ['推播平台接受率',lg&&lg.accept_rate!=null?lg.accept_rate+'%':'—',`${head}${np}　平台接受不等於已讀<details style="margin-top:2px"><summary style="cursor:pointer">舊算法</summary>${old}</details>`];})();
   /* 12/22 決策項：數字加千分位；缺值（undefined／null）顯示「—」，不顯示成 0（資料量 o.meta.total 缺時原本顯示 0）。
      推播平台接受率（_dlvKpi）的文字邏輯不動，只跟著排版。 */
   const N=lmN,mt=o.meta||{};

@@ -349,4 +349,4 @@ def test_data_usable_summary(monkeypatch):
     c, f = _data_card(monkeypatch, packs=0, missing=0, items=late)
     assert f["可否使用"] == "部分受影響：上市日行情落後"
     c, f = _data_card(monkeypatch, packs=0, missing=0, down=True)
-    assert "證交所中斷" in f["可否使用"] and c["state"] == "fail"
+    assert "證交所 中斷" in f["可否使用"] and c["state"] == "fail"
