@@ -178,6 +178,7 @@ def test_strategy_code_never_reads_price_ranks():
             if f.endswith(".py") and re.search(r"\bprice_ranks\b", open(os.path.join(base, f), encoding="utf-8").read()):
                 seen.add(os.path.relpath(os.path.join(base, f), ROOT))
     assert seen == {"price_ranks.py", "app.py", "scheduled_jobs.py", os.path.join("routes", "market.py"),
+                    "quarter_card.py",                     # 12/29：站主的每季成績單（只算 0050 含息對照）
                     "my_notify.py"}                        # 12/29：會員收盤後彙整的文字（只通知，不進選股）
 
 

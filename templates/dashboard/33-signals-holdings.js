@@ -312,11 +312,22 @@ function x9Eq(pf,hist){
 }
 async function p9Load(){
   const [pf,hist]=await Promise.all([x6Get('/api/performance',120e3),x6Get('/api/index/history?months=14',600e3)]);
+  x6Get('/api/performance/quarters',600e3).then(q=>{_x9.qc=q&&!q.load_failed?q:null;p9Draw();}).catch(()=>{_x9.qc=null;p9Draw();});   /* 每季成績單另外讀，不拖慢這一頁 */
   _x9.pf=(!pf||pf.load_failed)?{_loadFailed:true}:pf;_x9.hist=hist;p9Draw();   /* UI-07：讀取失敗（含資料庫錯誤）不顯示成 0 */if(document.getElementById('hi9-body'))hi9Draw();
 }
 /* 沒有值的數字不列（不擺一排「—」）；each：[名稱, 值, 說明, 漲跌色] */
 const x9Nums=a=>{const L=a.filter(x=>x&&x[1]!=null&&x[1]!=='—'&&x[1]!=='');return L.length?`<dl class="rs-ns">${L.map(x=>`<div><dt>${x[0]}</dt><dd class="${x[3]||''}">${x[1]}</dd>${x[2]?`<small>${x[2]}</small>`:''}</div>`).join('')}</dl>`:'';};
 const rsSec=(t,mt,body,right)=>body?`<section class="rs-sec"><header><h2>${t}</h2>${mt?`<p>${mt}</p>`:''}${right||''}</header>${body}</section>`:'';
+/* 12/29 每季成績單（只給站主）：已結案訊號的淨報酬，對照同一段期間持有 0050 的含息報酬；只是報告，不影響策略 */
+function p9Qc(){
+  const d=_x9.qc;if(d===undefined)return'';
+  if(!d)return rsSec('每季成績單','','<p class="rs-no">每季成績單暫時讀不到，稍後重新整理再看。</p>');
+  const t=d.total,Q=[...(d.quarters||[])].reverse();if(!t||!Q.length)return'';
+  const md=x=>`${+x.slice(5,7)}/${+x.slice(8)}`,df=(a,b)=>a==null||b==null?null:a-b,c=(v,n)=>`<td class="r ${v5C(v)}">${v==null?'—':v5SP(v,n)}</td>`,bn=(b,to)=>b.pct==null?'<td class="r">—</td>':`<td class="r ${v5C(b.pct)}">${v5SP(b.pct,2)}${b.to&&b.to<to?`<small style="white-space:nowrap">到 ${md(b.to)}</small>`:''}</td>`,pt=v=>`<td class="r ${v5C(v)}">${v==null?'—':v5S(v,2)}</td>`;
+  const row=(nm,sub,n,r,ret,b,to)=>`<tr><td>${nm}<small>${sub}</small></td><td class="r">${n}</td><td class="r ${v5C(r)}">${r==null?'—':(r>0?'+':r<0?'–':'')+Math.abs(r).toFixed(2)}</td>${c(ret,2)}${bn(b,to)}${pt(df(ret,b.pct))}</tr>`;
+  const nob=Q.filter(q=>q.bench.pct==null),why=t.verdict==='insufficient'?`結案 ${t.r_n} 筆，至少要 ${t.min_n} 筆才判斷。`:`每筆平均 ${t.avg_r>0?'+':''}${t.avg_r} R，95% 區間 ${t.lo}～${t.hi}${t.lo<=0?'，區間包含 0 或更低，賺錢可能只是運氣':t.verdict==='not_proven'?'，但累計報酬沒有高於 0050':''}。`;
+  return rsSec('每季成績單','已結案訊號，扣掉成本後和 0050 比',`<p class="p9-vd"><b>${v5E(t.verdict_zh)}</b>${why}</p><div class="p9-qw"><table class="tbl p9-qt"><thead><tr><th>季</th><th class="r">結案</th><th class="r">平均 R</th><th class="r">系統報酬</th><th class="r">0050 含息</th><th class="r">差距<small>百分點</small></th></tr></thead><tbody>${Q.map(q=>row(q.q.replace('Q',' Q'),`${md(q.from)}～${q.open?'今天':md(q.to)}`,q.n,q.avg_r,q.ret,q.bench,q.open?d.asof:x7Add(q.to,-6))).join('')}${Q.length>1?row('全部',`${md(d.first)} 起`,t.n,t.avg_r,t.ret,t.bench,d.asof):''}</tbody></table></div>${nob.length?`<p class="rs-no">0050 沒有數字：${nob.map(q=>`${q.q.replace('Q',' Q')} ${v5E(q.bench.why||'')}`).join('；')}。補齊後自動算出。</p>`:''}<p class="rs-no">系統報酬是當季結案損益除以當季開始時的追蹤資金，還沒結案的不計；資金多半沒有全部投入，0050 則是全部投入。0050 用證交所收盤價加上官方配息逐日連乘。1 R 是一筆交易預設的最大虧損。${t.undated?`另有 ${t.undated} 筆沒有結案時間，未列入各季。`:''}</p>`);
+}
 function p9Draw(){
   const el=document.getElementById('p9-body');if(!el||!_x9.pf)return;
   if(_x9.pf._loadFailed){pgSay('perf','');el.innerHTML=failBox('績效資料讀取失敗','網路或伺服器暫時沒有回應。這不代表沒有交易紀錄。','_x9.pf=null;p9Load()');return;}
@@ -347,7 +358,7 @@ function p9Draw(){
     ow+=rsSec('多空表現','已結案，勝率不含到期出場',(dirs.length?`<table class="tbl"><thead><tr><th>方向</th><th class="r">筆數</th><th class="r">勝率</th>${twd?'<th class="r">損益（元）</th>':''}</tr></thead><tbody>${dirs.map(d=>`<tr><td>${d.n}</td><td class="r">${d.c}</td><td class="r">${v5FP(d.wr,0)}</td>${twd?`<td class="r ${v5C(d.p)}">${v5S(d.p,0)}</td>`:''}</tr>`).join('')}</tbody></table>`:'')+(w.excluded_etf_short_count?`<p class="rs-no">另有 ${w.excluded_etf_short_count} 筆 ETF 放空僅供研究，未計入勝率與損益。</p>`:''));
     ow+=wbC+rsSec('近期交易',tr.length?`最新 ${Math.min(8,tr.length)} 筆`:'',tr.length?x9Tbl(tr.slice(0,8),true):'',`<button type="button" class="rs-lk" onclick="go('history')">完整交易歷史</button>`);
   }
-  el.innerHTML=eq+st+(own?ow:wbC)+`<div class="rs-go"><button type="button" class="rs-lk" onclick="go('method')">績效怎麼計算</button></div>`;
+  el.innerHTML=(own?p9Qc():'')+eq+st+(own?ow:wbC)+`<div class="rs-go"><button type="button" class="rs-lk" onclick="go('method')">績效怎麼計算</button></div>`;
 }
 /*owner-only:end*/
 // 手機版表格→卡片：依表頭替每格加 data-l 標籤；含股票名稱的格子佔滿整列

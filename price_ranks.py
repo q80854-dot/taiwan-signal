@@ -103,9 +103,9 @@ def _one(c: List[Optional[int]], v: List[Optional[int]], ref: List, have: List[b
     return out, ([] if etf else days)
 
 
-def _etf_ret(c: List[Optional[int]], v: List[Optional[int]], ref: List, have: List[bool], cash: List[Optional[float]]) -> List:
-    """一檔 ETF 近 5／20／60 日含息報酬（%）。"div"＝期間有除息或分割但沒有可用的官方金額；None＝資料天數不夠或無法判斷。"""
-    n, last, fac = len(c) - 1, None, []            # fac[i]：第 i 天相對前一次成交的倍數；沒成交是 1
+def _etf_fac(c: List[Optional[int]], v: List[Optional[int]], ref: List, have: List[bool], cash: List[Optional[float]]) -> List:
+    """一檔 ETF 每天相對前一次成交的含息倍數；沒成交是 1。"div"＝那天除息或分割但沒有可用的官方金額；None＝缺資料或無法判斷。"""
+    n, last, fac = len(c) - 1, None, []
     for i in range(n + 1):
         if not have[i]:
             fac.append(None)
@@ -122,7 +122,12 @@ def _etf_ret(c: List[Optional[int]], v: List[Optional[int]], ref: List, have: Li
                 f = c[i] / base if base > 0 and abs(c[i] / base - 1) < ETF_JUMP else "div"
             fac.append(f)
             last = c[i]
-    out = []
+    return fac
+
+
+def _etf_ret(c: List[Optional[int]], v: List[Optional[int]], ref: List, have: List[bool], cash: List[Optional[float]]) -> List:
+    """一檔 ETF 近 5／20／60 日含息報酬（%）。"div"＝期間有除息或分割但沒有可用的官方金額；None＝資料天數不夠或無法判斷。"""
+    n, fac, out = len(c) - 1, _etf_fac(c, v, ref, have, cash), []
     for k in RET:
         w = fac[n - k + 1:] if n >= k and have[n - k] and c[n] is not None else [None]
         if None in w:
@@ -157,6 +162,11 @@ def _ex_seen(old: Optional[Dict]) -> Dict[str, Dict[str, float]]:
     low = (now_tpe() - timedelta(days=EX_KEEP)).strftime("%Y-%m-%d")
     out = {c: {d: x for d, x in v.items() if d >= low} for c, v in out.items()}
     return {c: v for c, v in out.items() if v}
+
+
+def ex_kept() -> Dict[str, Dict[str, float]]:
+    """上次排行更新時存下的交易所除息預告（{代號: {除息日: 元}}）。"""
+    return dict((_get() or {}).get("ex") or {})
 
 
 def _cash(need: Dict[str, List[str]], ex: Dict[str, Dict[str, float]]) -> Dict[Tuple[str, str], float]:

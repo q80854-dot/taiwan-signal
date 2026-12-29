@@ -19,8 +19,10 @@ class _S(_Store):
 @pytest.fixture
 def mem(monkeypatch):
     import state_store
+    import quarter_card
     st = _S()
     monkeypatch.setattr(state_store, "store", st)
+    monkeypatch.setattr(quarter_card, "build", lambda *a: {})          # 每季成績單另有測試（test_quarter_card_1229.py）
     return st
 
 
@@ -99,6 +101,8 @@ def test_all_failed_does_not_overwrite(mem, monkeypatch):
     import learning
     bad = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("db"))
     monkeypatch.setattr(wr, "_experiments", bad)
+    import quarter_card
+    monkeypatch.setattr(quarter_card, "build", bad)
     for f in ("_rows", "score_calibration", "factor_ic_report"):
         monkeypatch.setattr(learning, f, bad)
     with pytest.raises(RuntimeError):
