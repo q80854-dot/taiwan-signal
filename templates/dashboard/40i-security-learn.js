@@ -26,7 +26,7 @@ function slRender(L){
     +'<div class="sec-ctl" style="margin-top:10px"><button type="button" class="sec-btn" data-sl="check">現在檢查一次</button></div>');
   const V=(v&&v.items)||[];
   h+=dt('vul','套件弱點',v&&v.ok_at?`${escH(String(v.total))} 個`:'—',
-    (V.length?'<ul class="sec-vl">'+V.map(x=>`<li><span>${escH(x.pkg)} ${escH(x.ver)}<small>${escH(x.scope_zh)}・${escH(x.sev_zh)}${x.kev===1?'・已有人實際利用':x.kev===2?'・利用情況未確認':''}${x.imported?'・執行中有用到':''}・${x.fixed_in?'升到 '+escH(x.fixed_in)+' 可修好':'目前沒有修好的版本'}</small>`
+    (V.length?'<ul class="sec-vl">'+V.map(x=>`<li><span>${escH(x.pkg)} ${escH(x.ver)}<small>${escH(x.scope_zh)}，${escH(x.sev_zh)}${x.kev===1?'，已有人實際利用':x.kev===2?'，利用情況未確認':''}${x.imported?'，執行中有用到':''}，${x.fixed_in?'升到 '+escH(x.fixed_in)+' 可修好':'目前沒有修好的版本'}</small>`
         +`<a href="${escH(safeU('https://osv.dev/vulnerability/'+encodeURIComponent(x.id)))}" target="_blank" rel="noopener noreferrer">${escH(x.id)}</a></span>`
         +`<span class="sec-lchip" data-lv="${x.late?'suspicious':'notice'}">${x.late?'已逾期':escH(_slDay(x.due))+' 前處理'}</span></li>`).join('')+'</ul>'
         +(v.total>V.length?`<p>另外還有 ${escH(String(v.total-V.length))} 個。</p>`:'')
@@ -37,7 +37,7 @@ function slRender(L){
   const E=(w&&w.events)||[],R=(u&&u.rows)||[];
   h+=dt('ev','可疑來源與平常值',off?'已關閉':w?`近 7 天 ${E.length>=12?'12 筆以上':E.length+' 筆'}`:'—',
     off?'<p class="sec-none">觀察已關閉。</p>':!w?'<p class="sec-none">無法讀取。</p>':
-    (E.length?'<ul class="sec-vl">'+E.map(x=>`<li><span>${escH(x.rules.join('、')||'—')}<small>${escH(_secT(x.at))}・來源代號 ${escH(x.src||'已清除')}・${escH(String(x.points))} 分</small></span>`
+    (E.length?'<ul class="sec-vl">'+E.map(x=>`<li><span>${escH(x.rules.join('、')||'—')}<small>${escH(_secT(x.at))}，來源代號 ${escH(x.src||'已清除')}，${escH(String(x.points))} 分</small></span>`
         +(x.verdict==='fp'?'<span class="sec-lchip" data-lv="normal">已標誤報</span>':`<span class="sec-ctl"><span class="sec-lchip" data-lv="${x.lv==='high'?'suspicious':'notice'}">${escH(x.lv_name)}</span><button type="button" class="sec-btn" data-sl="fp" data-t="${escH(x.id)}">誤報</button></span>`)+'</li>').join('')+'</ul>'
       :'<p class="sec-none">近 7 天沒有可疑來源。</p>')
     +((w.advice||[]).map(x=>`<p>建議：${escH(x)}</p>`).join(''))
@@ -63,7 +63,7 @@ async function _slDo(b){
     if(r.status===401){_secClear();if(typeof adLock==='function')adLock('登入已逾時，請重新登入。');return;}
     if(!r.ok){say(j.error||'沒有完成，請稍後再試',true);return;}
     if(act==='hdr'){const o=document.getElementById('sl-hdr');
-      if(o)o.innerHTML=`<p>網站認定的來源：${escH(j.used)}</p><p>經過的位址（由外到內）：${j.hops.length?j.hops.map(escH).join(' → '):'沒有'}</p><p>標頭名稱：${escH(j.names.join('、'))}</p>`;}
+      if(o)o.innerHTML=`<p>網站認定的來源：${escH(j.used)}</p><p>經過的位址（由外到內）：${j.hops.length?j.hops.map(escH).join('、'):'沒有'}</p><p>標頭名稱：${escH(j.names.join('、'))}</p>`;}
     else{say(j.msg||'已完成');if(typeof toast==='function')toast(j.msg||'已完成');fetchSecurity(true);}
   }catch(e){say('連線不穩，請稍後再試。',true);}
   finally{b.disabled=false;b.textContent=lab;}}

@@ -30,7 +30,7 @@ function tlDraw(){
     ${L.length?`${A?`<div class="tl-r ax hd" aria-hidden="true"><span></span><span></span><div class="tl-x"><u>${tlMd(A.lo)}</u><u class="n" style="left:${A.t.toFixed(2)}%">今天</u><u>${tlMd(A.hi)}</u></div><span></span></div>`:''}<ul class="tl-l">${L.map(r=>tlRow(r,g.key,A,W.has(r.code))).join('')}</ul>`:g.fail.length?'':_tl.own?v5Empty('自選股都不在這份名單裡',`這一類目前有 ${g.items.length} 檔。`):v5Empty(`目前沒有${v5E(g.label)}的股票`,`${v5E(ovWd(d.date))}的官方名單是空的。`)}
     <p class="rs-no">名單日期 ${v5E(ovWd(d.date))}${d.stale?'，本次無法讀取新的，沿用這一份':''}。${g.others?`另有 ${g.others} 檔權證或可轉債，沒有列出。`:''}${g.key==='margin_stop'?`只有上市股票：證交所公布預告表，上櫃沒有對應的公開資料。${nx?`其中 ${nx} 檔還沒開始。`:''}`:''}來源：證交所${g.key==='margin_stop'?'':'、櫃買中心'}公開資料。</p>`;
   el.querySelectorAll('li').forEach(li=>{const x=li.querySelector('details');if(x&&op.has(li.querySelector('.tl-n small').textContent))x.open=true;});
-  const n=k=>{const x=G.find(y=>y.key===k);return x&&!(x.fail.length&&!x.items.length)?x.items.filter(r=>!r.next).length:null;},P=[['disposal','處置'],['altered','變更交易'],['halt','暫停交易'],['margin_stop','停資停券']].map(([k,l])=>n(k)==null?'':`${l} <b>${n(k)}</b> 檔`).filter(Boolean);
-  pgSay('news',P.length?`${ovWd(d.date)}的名單：${P.join('、')}。`:'');
+  const n=k=>{const x=G.find(y=>y.key===k);return x&&!(x.fail.length&&!x.items.length)?x.items.filter(r=>!r.next).length:null;},P=[['disposal','處置'],['altered','變更交易'],['halt','暫停交易'],['margin_stop','停資停券']].map(([k,l])=>n(k)==null?null:[l,n(k),'','檔']).filter(Boolean);
+  pgSay('news',P.length?hdK(ovWd(d.date)+' 名單',P):'');
 }
 /*lazy:end*/

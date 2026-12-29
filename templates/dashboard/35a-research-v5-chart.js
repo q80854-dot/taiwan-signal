@@ -118,11 +118,11 @@ function v5Chart(){
       const b=bars[e.i],x=cx(e.i),buy=e.h.direction==='buy';
       if(e.kind==='sig'){
         const yy=buy?Math.min(YB+54,y(b.l)+10):Math.max(18,y(b.h)-10);
-        const tip=v5E(`${buy?'做多':'做空'}訊號 ${b.d} · 評分 ${e.h.score??'—'} · 價格 ${v5F(e.h.current_price)}＝訊號日收盤（來源：系統訊號紀錄）`);
+        const tip=v5E(`${buy?'做多':'做空'}訊號 ${b.d}　評分 ${e.h.score??'—'}　價格 ${v5F(e.h.current_price)}＝訊號日收盤（來源：系統訊號紀錄）`);
         return `<path d="M${(x-4.5).toFixed(1)} ${(buy?yy+7:yy-7).toFixed(1)}H${(x+4.5).toFixed(1)}L${x.toFixed(1)} ${yy.toFixed(1)}Z" style="fill:${buy?'var(--chart-up)':'var(--chart-down)'}"><title>${tip}</title></path>`;
       }
       const yy=Math.max(18,y(b.h)-10);
-      const tip=v5E(`${e.h.exit_estimated?(e.h.exit_estimated==='locked'?`估算取價日 ${String(e.h.exit_date||'').slice(0,10)}（一價鎖死無法成交，寬限期滿後以這天收盤價估算結算，不是實際出清日）`:`最後可得價格日 ${String(e.h.exit_date||'').slice(0,10)}（資料停更：以這天收盤價估算結算，不是實際出清日）`):`最後出場日 ${String(e.h.exit_date||'').slice(0,10)}（部位在這天全部出清）`} · 整筆結果：${e.h.result==='sl'&&+e.h.pnl_pct>0?'停損觸發出場（費後淨獲利）':(RES[e.h.result]||e.h.result)}；分批出場可能跨日，損益為整筆費後合計（來源：訊號結算紀錄）`);
+      const tip=v5E(`${e.h.exit_estimated?(e.h.exit_estimated==='locked'?`估算取價日 ${String(e.h.exit_date||'').slice(0,10)}（一價鎖死無法成交，寬限期滿後以這天收盤價估算結算，不是實際出清日）`:`最後可得價格日 ${String(e.h.exit_date||'').slice(0,10)}（資料停更：以這天收盤價估算結算，不是實際出清日）`):`最後出場日 ${String(e.h.exit_date||'').slice(0,10)}（部位在這天全部出清）`}　整筆結果：${e.h.result==='sl'&&+e.h.pnl_pct>0?'停損觸發出場（費後淨獲利）':(RES[e.h.result]||e.h.result)}；分批出場可能跨日，損益為整筆費後合計（來源：訊號結算紀錄）`);
       return `<rect x="${(x-3.5).toFixed(1)}" y="${(yy-3.5).toFixed(1)}" width="7" height="7" transform="rotate(45 ${x.toFixed(1)} ${yy.toFixed(1)})" style="fill:var(--t2)"><title>${tip}</title></rect>`;
     }).join('');
   }}catch(e){evSvg='';evn=0;}   // 事件層失敗絕不影響主圖
@@ -132,7 +132,7 @@ function v5Chart(){
     const di={};bars.forEach((x,i)=>{di[x.d]=i;});
     const recs=(((_v5.fm||{}).dividend||{}).records)||[];dvN=recs.length;
     const ev={};   // 日期 → 該日的除息／除權說明（同一天兩者都有就合併成一個「權息」標記，不疊在一起）
-    recs.forEach(r=>{[[r.ex_cash,'息',`除息 · 現金股利 ${v5U(r.cash,2,'元')}`],[r.ex_stock,'權',`除權 · 股票股利 ${v5U(r.stock,2,'元')}`]].forEach(([dt,t,tip])=>{
+    recs.forEach(r=>{[[r.ex_cash,'息',`除息　現金股利 ${v5U(r.cash,2,'元')}`],[r.ex_stock,'權',`除權　股票股利 ${v5U(r.stock,2,'元')}`]].forEach(([dt,t,tip])=>{
       if(!dt)return;const k=String(dt).slice(0,10);(ev[k]=ev[k]||{t:new Set(),tip:[]}).t.add(t);ev[k].tip.push(`${tip}（${r.period||''}）`);});});
     const pts=Object.keys(ev).sort().map(k=>{const i=di[k];return i==null?null:{x:cx(i),t:new Set(ev[k].t),tip:ev[k].tip.map(z=>`${k} ${z}`)};}).filter(Boolean),cl=[];
     const wOf=c=>c.t.size>1?24:14;
@@ -199,9 +199,9 @@ function v5Chart(){
     return `<span>${v5E(dlab(x.d))}</span><span>開 <b>${v5F(x.o)}</b></span><span>高 <b class="${hc(x.h)}">${v5F(x.h)}</b></span><span>低 <b class="${hc(x.l)}">${v5F(x.l)}</b></span><span>收 <b>${v5F(x.c)}</b></span>${ch==null?'':`<span><b class="${cc}">${v5S(ch,2)}（${v5SP(ch/pv*100,2)}）</b></span>`}${volMain||subs.some(k=>klB(k)==='vol')?'':`<span>量 <b>${v5F(x.v,0)}</b> 張</span>`}`;};   /* 下面已經有成交量圖就不重複印 */
   const unit={d:'個交易日',w:'週',m:'個月',q:'季'}[per],pn={d:'日 K',w:'週 K',m:'月 K',q:'季 K'}[per];
   /* 副標題固定短字，拖曳時不會換行把圖往下推；日期範圍改放圖的下方 */
-  const plab=`${pn} · ${v5PxN(all.raw)}${_lg?' · 對數座標':''}`,drng=`${bars[0].d.replace(/-/g,'/')}–${bars[N-1].d.replace(/-/g,'/')}，${N} ${unit}`;
+  const plab=`${pn}　${v5PxN(all.raw)}${_lg?'　對數座標':''}`,drng=`${bars[0].d.replace(/-/g,'/')}–${bars[N-1].d.replace(/-/g,'/')}，${N} ${unit}`;
   const mt=document.getElementById('v5-chart-mt'),h2=card&&card.querySelector('.o-ch h2'),inf0=(_v5.d||{}).info||{},_ra=all[all.length-1],_rb=all[all.length-2],inf=_v5.rp?{name:inf0.name,code:inf0.code,quote_date:_ra.d,close:_ra.c,change_pct:_rb&&_rb.c>0?(_ra.c/_rb.c-1)*100:null}:inf0;   /* 回放時標題也只用那一天為止的資料 */
-  if(mt)mt.textContent=fs?`${_v5.rp?'回放到 ':''}${String(inf.quote_date||'').replace(/-/g,'/')||'—'} · ${plab}`:plab;
+  if(mt)mt.textContent=fs?`${_v5.rp?'回放到 ':''}${String(inf.quote_date||'').replace(/-/g,'/')||'—'}　${plab}`:plab;
   /* 全螢幕看不到頁首：標題改成是哪一檔、現在多少 */
   if(h2)h2.innerHTML=fs?`${v5E(inf.name||'—')} <small>${v5E(inf.code||'')}</small> <b>${v5F(inf.close)}</b> <small class="${v5C(inf.change_pct)}">${v5SP(inf.change_pct,2)}</small>`:'技術線圖';
   _v5._N=n0;_v5._tot=all.length;
@@ -221,10 +221,10 @@ function v5Chart(){
   const ctl=v5Tl('per',KL_PER,per)+(_nar?'':sel('圖形','圖形種類',"klvSet('t',this.value)",KL_TYPES,vo.t))+kliBtn;
   const foot=`<div class="r-tl" role="group" aria-label="顯示區間" title="${all.raw?'目前只有未還原股價，不計算區間漲跌':'區間漲跌用還原價計算，含除權息'}">${RG.map(([n,t])=>btn(rgCur===n,rgCur===n&&!_nar?_rgLab(n,t):t,`v5Rng(${n})`)).join('')}</div>${_nar?'':`<span class="kl-dr">${v5E(drng)}</span>`}${zoom}`,ftEl=document.getElementById('v5-foot');if(ftEl)ftEl.innerHTML=foot;
   document.querySelectorAll('.v5-ctl').forEach(c=>c.innerHTML=ctl);
-  const more=n0<all.length,hint=_nar?'左右滑動平移・兩指縮放・點一下或長按看數值，長按後左右拖可以一根一根看':'拖曳平移・Ctrl／⌘＋滾輪縮放・Shift＋滾輪左右移動・拖曳價格軸或日期列可以拉長壓扁・雙擊回預設';
+  const more=n0<all.length,hint=_nar?'左右滑動平移，兩指縮放，點一下或長按看數值，長按後左右拖可以一根一根看':'拖曳平移，Ctrl／⌘＋滾輪縮放，Shift＋滾輪左右移動，拖曳價格軸或日期列可以拉長壓扁，雙擊回預設';
   const top=`<span id="v5-ibx" style="display:contents">${ib(N-1)}</span><i class="kl-br"></i><span id="v5-ovl" style="display:contents">${legAt(N-1)}</span>`,bot=hint,fl=`${_v5.zend>mg||_v5.zend<0?`<button type="button" class="kl-fl kl-now" style="top:${YB-44}px;right:${W-PX+8}px" onclick="v5Latest()">回到最新 ›</button>`:''}${ys?`<button type="button" class="kl-fl kl-au" style="top:${YB-34}px" onclick="klvAuto()" title="價格軸恢復自動範圍">自動</button>`:''}`;
   /* 圖上記號和操作方式的說明放在「設定」最下面，圖上不再重複印 */
-  _v5._note=[sgX&&per==='d'&&!_v5.rp?`停損 ${v5F(sg.stop_loss)} 是除權息前的價位，和還原價 K 線不同基準，圖上不畫`:'',evn?'▲▼ 訊號日 · ◆ 結案日（點一下看定義）':'',dvSvg?`息／權＝除息／除權日（近 ${dvN} 次股利紀錄）`:'',subHid.length?`${subHid.map(k=>(KL_SUBS.find(x=>x[0]===klB(k))||[])[1]||k).join('、')} 只在桌機顯示`:'',hint].filter(Boolean);
+  _v5._note=[sgX&&per==='d'&&!_v5.rp?`停損 ${v5F(sg.stop_loss)} 是除權息前的價位，和還原價 K 線不同基準，圖上不畫`:'',evn?'三角形為訊號日，菱形為結案日（點選看定義）':'',dvSvg?`息／權＝除息／除權日（近 ${dvN} 次股利紀錄）`:'',subHid.length?`${subHid.map(k=>(KL_SUBS.find(x=>x[0]===klB(k))||[])[1]||k).join('、')} 只在桌機顯示`:'',hint].filter(Boolean);
   const pf=v=>v5F(v,hi>1000?0:hi>100?1:2);
   _v5._r={MH,PH,axf:pB?v=>v5SP((v/pB-1)*100,2):pf,N,n0,mg,NS,wd:_wd,W,PX,cx,ib,legAt,slegAt,dlab,bars,yinv,pf,more,tot:all.length,all,off,yd,Ht,YB,panes:panes.map(P=>[P.s0,P.s1])};
   /* 2026-12-03（參考 TradingView 的操作）：圖已存在且寬度沒變時，只換圖形內容；操作層（滑鼠／觸控／鍵盤）保留，

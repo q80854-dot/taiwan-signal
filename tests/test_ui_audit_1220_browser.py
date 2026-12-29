@@ -218,7 +218,7 @@ def test_u02_scan_card_states(ui):
     assert "資料交易日 12/18" in n["h"] and "下次排程" in n["barFirst"] and "清晨複核" in n["barFirst"]   # 主標題先給資料交易日、下一場次
     assert n["dq"].replace("\u00a0", " ").find("已取得日線 1,203/1,216") >= 0 and "上一次" not in n["dq"]
     s = ui["stale"]   # 保留上一批：沿用並標示
-    assert "上一次讀到" in s["date"] and "上一次讀到" in s["dq"] and "已取得日線 1,203/1,216" in s["dq"] and "資料交易日 12/18" in s["h"]
+    assert "上次取得" in s["date"] and "上次取得" in s["dq"] and "已取得日線 1,203/1,216" in s["dq"] and "資料交易日 12/18" in s["h"]
     u = ui["unknown"]  # 未確認
     assert u["sent"] == "未確認" and "本批數量尚未確認" in u["sst"] and "定案狀態未確認" in u["sst"]
     z = ui["zero"]     # 已確認 0：照實顯示 0，不加「尚未確認」

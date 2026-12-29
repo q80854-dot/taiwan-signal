@@ -45,7 +45,7 @@ function etfDraw(){
 }
 function etfSay(){
   const L=_etf.d.items,day=etfDay(L),T=L.filter(r=>r.quote_date===day&&r.change_pct!=null),up=T.filter(r=>r.change_pct>0).length,dn=T.filter(r=>r.change_pct<0).length,V=L.filter(r=>r.quote_date===day&&r.value!=null),sum=V.reduce((a,r)=>a+r.value,0),top=V.reduce((m,r)=>!m||r.value>m.value?r:m,null);
-  pgSay('etf',day&&T.length?`${ovWd(day)}收盤，${T.length} 檔 ETF 裡 <b class="up">${up}</b> 檔漲、<b class="down">${dn}</b> 檔跌${top?`；合計成交 <b>${etfAmt(sum)}</b>，最多的是<b>${v5E(top.name||top.code)}</b> ${etfAmt(top.value)}`:''}。`:'');
+  pgSay('etf',day&&T.length?hdK(`${ovWd(day)}收盤`,[['上漲',up,'up','/ '+T.length+' 檔'],['下跌',dn,'down','/ '+T.length+' 檔'],top&&['合計成交',etfAmt(sum)],top&&['成交金額最大',v5E(top.name||top.code),'',etfAmt(top.value)]]):'');
 }
 /* 每一類一列：一個圓點是一檔 ETF，左右是漲跌幅、大小是成交金額；彼此錯開，不疊在一起。整列就是類型選單 */
 function etfSwarm(){
@@ -61,7 +61,6 @@ function etfSwarm(){
         P.push({x,y,q,r});});
       const dd=f=>P.filter(o=>f(o.r.change_pct)).map(o=>`M${(o.x-o.q).toFixed(1)} ${(H/2+o.y).toFixed(1)}a${o.q.toFixed(1)} ${o.q.toFixed(1)} 0 1 0 ${(2*o.q).toFixed(1)} 0a${o.q.toFixed(1)} ${o.q.toFixed(1)} 0 1 0 ${(-2*o.q).toFixed(1)} 0`).join('');
       sv=`<svg width="${w0}" height="${H}" aria-hidden="true"><path class="z" d="M${w0/2} 0V${H}"/><path class="u" d="${dd(v=>v>0)}"/><path class="d" d="${dd(v=>v<0)}"/><path class="f" d="${dd(v=>v===0)}"/></svg>`;_etf.pt[c.k]=P;}
-    else{const u=T.filter(r=>r.change_pct>0).length,n=T.filter(r=>r.change_pct<0).length,z=T.length-u-n;sv=`<span class="bar"><i class="u" style="flex:${u}"></i><i class="f" style="flex:${z}"></i><i class="d" style="flex:${n}"></i></span>`;}
     const m=etfMed(T.map(r=>r.change_pct)),v=c.L.some(r=>r.quote_date===day&&r.value!=null)?c.L.reduce((a,r)=>a+(r.quote_date===day?r.value||0:0),0):null;
     b.classList.toggle('on',on);b.classList.toggle('all',all);b.setAttribute('aria-pressed',on);
     b.innerHTML=`<span class="n"><b>${v5E(c.n)}</b><small>${c.L.length} 檔</small></span><span class="g">${sv}</span><span class="m ${v5C(m)}"><i class="lb">中位數 </i>${m==null?'—':v5SP(m,2)}</span><span class="v"><i class="lb">成交 </i>${etfAmt(v)}</span>`;});

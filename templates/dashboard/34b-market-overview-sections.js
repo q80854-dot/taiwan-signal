@@ -2,7 +2,7 @@
 // ===== 12/27 市場總覽、排行榜的新區塊（主程式在 34-radar-market.js） =====
 /* 期交所資料的來源狀態（從已移除的隱藏區塊搬來）：沿用前次、當日還沒公布、改用 FinMind，都寫在日期旁 */
 function m6TxNote(tx){if(!tx||!tx.date)return '';const m=m6TpeMin(),late=m!=null&&m>=900&&String(tx.date).slice(0,10)<x7Today();
-  return ((tx.stale||[]).length?'（期交所這次沒回資料，沿用上一次取得的數字）':late?'（今日資料尚未公布）':'')+(tx.source==='finmind'?' · 期交所尚未更新，改用 FinMind':'');}
+  return ((tx.stale||[]).length?'（期交所這次沒回資料，沿用上一次取得的數字）':late?'（今日資料尚未公布）':'')+(tx.source==='finmind'?'　期交所尚未更新，改用 FinMind':'');}
 
 /* 期交所資料只進不退（從已移除的隱藏區塊搬來，規則不變）：
    - 日期晚於今天的不採用；比畫面上已顯示的舊、或這次沒有期貨資料，就沿用已顯示的那份。
@@ -60,8 +60,8 @@ function k6fOut(){const f=_k6f;
   if(!f.d)return v5Empty('設定條件後按「篩選」','例：類股選半導體、漲跌幅至少 3%。範圍是全部上市與上櫃股票。');
   const L=f.d.items||[],n=v5Num(f.d.total_matched)??L.length,ds=k6fDate(f.d.data_sources);
   if(!L.length)return f.d.empty_reason==='no_universe_data'||f.d.empty_reason==='sector_data_unavailable'?failBox('資料暫時不齊',(f.d.empty_reason==='sector_data_unavailable'?'類股分類':'行情')+'資料這次沒有取到，不代表沒有符合條件的股票。','k6fRun()'):v5Empty('沒有符合條件的股票',v5E(ds)+'。可以放寬條件再試。');
-  return `<div class="o-lbl" role="status" style="margin-bottom:8px">共 ${v5F(n,0)} 檔符合${n>L.length?`，列出排序最前面的 ${L.length} 檔`:''} · ${v5E(ds)}</div><div class="x-sc"><table class="r-t k6-t k6-f"><thead><tr><th style="width:40px">#</th><th>股票</th><th>價格</th><th class="k">漲跌幅</th><th class="c">成交量（張）</th><th></th></tr></thead><tbody>${L.map((r,i)=>{const c=jsA(v5E(r.code));
-    return `<tr><td><span class="k6-rn">${i+1}</span></td><td><span role="link" tabindex="0" style="display:block;cursor:pointer" onclick="goToInstrument('${jsA(v5E(r.code))}')" onkeydown="rowKey(event)"><b style="font-weight:500;color:var(--ink)">${v5E(r.name)}</b><small style="display:block;font:400 11px var(--mono);color:var(--t3)">${v5E(r.code)} · ${v5E(secS(r.sector||''))}${r.market==='OTC'?' · 櫃':''}${K6F_BK[r.live_source]?' · '+K6F_BK[r.live_source]+' 備援價':''}${r.is_disposal_or_attention?' · <span style="color:var(--alert)">處置／注意</span>':''}</small></span></td><td>${v5F(r.close)}</td><td class="k ${v5C(r.change_pct)}">${x6Pct(v5Num(r.change_pct))}</td><td class="c">${r.volume_lots!=null?v5F(r.volume_lots,0):'—'}</td><td>${wlStar(r.ticker||(r.code||'')+(r.market==='OTC'?'.TWO':'.TW'))}</td></tr>`;}).join('')}</tbody></table></div>`;}
+  return `<div class="o-lbl" role="status" style="margin-bottom:8px">共 ${v5F(n,0)} 檔符合${n>L.length?`，列出排序最前面的 ${L.length} 檔`:''}　${v5E(ds)}</div><div class="x-sc"><table class="r-t k6-t k6-f"><thead><tr><th style="width:40px">#</th><th>股票</th><th>價格</th><th class="k">漲跌幅</th><th class="c">成交量（張）</th><th></th></tr></thead><tbody>${L.map((r,i)=>{const c=jsA(v5E(r.code));
+    return `<tr><td><span class="k6-rn">${i+1}</span></td><td><span role="link" tabindex="0" style="display:block;cursor:pointer" onclick="goToInstrument('${jsA(v5E(r.code))}')" onkeydown="rowKey(event)"><b style="font-weight:500;color:var(--ink)">${v5E(r.name)}</b><small style="display:block;font:400 11px var(--mono);color:var(--t3)">${v5E(r.code)}　${v5E(secS(r.sector||''))}${r.market==='OTC'?'　櫃':''}${K6F_BK[r.live_source]?'　'+K6F_BK[r.live_source]+' 備援價':''}${r.is_disposal_or_attention?'　<span style="color:var(--alert)">處置／注意</span>':''}</small></span></td><td>${v5F(r.close)}</td><td class="k ${v5C(r.change_pct)}">${x6Pct(v5Num(r.change_pct))}</td><td class="c">${r.volume_lots!=null?v5F(r.volume_lots,0):'—'}</td><td>${wlStar(r.ticker||(r.code||'')+(r.market==='OTC'?'.TWO':'.TW'))}</td></tr>`;}).join('')}</tbody></table></div>`;}
 function k6fCard(){return `<section class="o-card o-c12"><div class="o-cb" style="padding-top:18px" id="k6f-out">${k6fOut()}</div></section>`;}
 
 /* ---------- 從別頁直接到市場總覽的某一段 ----------

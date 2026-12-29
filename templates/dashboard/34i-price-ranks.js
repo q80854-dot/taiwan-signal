@@ -21,9 +21,9 @@ function k6cCols(tp){
   if(tp==='mg')return [['pv','融資增減（張）',r=>v5S(r.v),r=>v5C(r.v)],['mp','增減幅',r=>x6Pct(r.pct),r=>v5C(r.pct)],['mb','融資餘額（張）',r=>v5F(r.balance,0),'']];
   return [['pv','每週增減（百分點）',r=>v5S(r.v,2),r=>v5C(r.v)],['k1','本週比率',r=>v5FP(r.k1000,2),''],['k0','上週比率',r=>v5FP(r.k1000_prev,2),'']];}
 function k6cSrc(d){const g=d.group,M=Object.entries(d.markets||{}),x=(M.find(([,m])=>m.date===d.date)||[])[1]||{},off=M.filter(([,m])=>!m.date||m.why||d.date&&m.date!==d.date);
-  return `${x6Md(d.date)||'日期未知'} · ${g==='iv'?'買賣超張數 ÷ 同一天的成交張數':g==='mg'?'當天融資餘額減前一個交易日餘額':`持股 1,000 張以上的股東合計比率，和 ${x6Md(x.prev)||'上一週'}比`} · 排除 ETF 與成交量未滿 ${d.min_lots} 張${g==='bg'&&x.px_date?` · 收盤與成交量是 ${x6Md(x.px_date)}`:''}`
-    +(off.length&&d.date?` · ${off.map(([m,v])=>`${k6pMk(m)}${v.date?v.why==='no_bars'?`${x6Md(v.date)}還沒有官方成交資料`:`的資料日是 ${x6Md(v.date)}`:'還沒有資料'}，沒有列入`).join('、')}`:'')
-    +` · 來源：${g==='bg'?'集保結算所股權分散表':'證交所、櫃買中心'}`;}
+  return `${x6Md(d.date)||'日期未知'}　${g==='iv'?'買賣超張數 ÷ 同一天的成交張數':g==='mg'?'當天融資餘額減前一個交易日餘額':`持股 1,000 張以上的股東合計比率，和 ${x6Md(x.prev)||'上一週'}比`}　排除 ETF 與成交量未滿 ${d.min_lots} 張${g==='bg'&&x.px_date?`　收盤與成交量是 ${x6Md(x.px_date)}`:''}`
+    +(off.length&&d.date?`　${off.map(([m,v])=>`${k6pMk(m)}${v.date?v.why==='no_bars'?`${x6Md(v.date)}還沒有官方成交資料`:`的資料日是 ${x6Md(v.date)}`:'還沒有資料'}，沒有列入`).join('、')}`:'')
+    +`　來源：${g==='bg'?'集保結算所股權分散表':'證交所、櫃買中心'}`;}
 function k6cEmpty(d){const M=Object.values(d.markets||{}),w=M.map(m=>m.why).filter(Boolean);
   if(d.date)return v5Empty('沒有符合條件的股票','調整市場、類股或只看自選試試。');
   if(w.includes('no_prev_week'))return v5Empty('上一週的集保資料沒有存到','這個榜要連續兩週的資料才算得出來，下一次公布後自動出現。');
@@ -31,10 +31,10 @@ function k6cEmpty(d){const M=Object.values(d.markets||{}),w=M.map(m=>m.why).filt
   return v5Empty('還沒有資料',d.group==='mg'?'個股融資餘額每個交易日約 21:30 公布，存檔後自動出現。':'官方資料存檔後自動出現。');}
 function k6pSrc(){const d=(_x6.k6||{}).pr;if(!d)return '';if(d.group)return k6cSrc(d);const k=_x6.k,sh=k6pShort(d),n=d.days;
   const how=k[0]==='g'||k[0]==='l'&&k!=='lo'?`當天收盤和 ${n} 個交易日前的收盤比`:k==='vr'?`當天成交量除以前 ${n} 個交易日平均成交量`:`當天收盤${k==='hi'?'高':'低'}於前 ${n} 個交易日的每一個收盤，依超過的幅度排序`;
-  return `${x6Md(d.date)||'日期未知'}收盤 · ${how} · 排除 ETF 與成交量未滿 ${d.min_lots} 張`
-    +(d.adjusted?` · 期間內有除權息或減資的 ${d.adjusted} 檔價格不能直接比，不列入`:'')
-    +(sh.length&&(d.items||[]).length?` · ${sh.map(([m,x])=>`${k6pMk(m)}連續的官方收盤只有 ${x.have} 天，還沒列入`).join('、')}`:'')
-    +(d.dates_mismatch?' · 兩個市場的資料日不同，只排較新的那一個':'')+` · 來源：證交所${Object.keys(d.markets||{}).includes('OTC')?'、櫃買中心':''}每日收盤`;}
+  return `${x6Md(d.date)||'日期未知'}收盤　${how}　排除 ETF 與成交量未滿 ${d.min_lots} 張`
+    +(d.adjusted?`　期間內有除權息或減資的 ${d.adjusted} 檔價格不能直接比，不列入`:'')
+    +(sh.length&&(d.items||[]).length?`　${sh.map(([m,x])=>`${k6pMk(m)}連續的官方收盤只有 ${x.have} 天，還沒列入`).join('、')}`:'')
+    +(d.dates_mismatch?'　兩個市場的資料日不同，只排較新的那一個':'')+`　來源：證交所${Object.keys(d.markets||{}).includes('OTC')?'、櫃買中心':''}每日收盤`;}
 function k6pEmpty(){const s=_x6.k6,d=s.pr;if(s.pL)return '<div class="o-lbl" style="padding:20px 0" role="status">讀取中…</div>';
   if(!d)return failBox('排行資料讀取失敗','這不代表沒有符合條件的股票。','k6pRetry()');
   if(d.group)return k6cEmpty(d);

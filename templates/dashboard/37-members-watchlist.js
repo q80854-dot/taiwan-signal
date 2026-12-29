@@ -233,7 +233,7 @@ function loginWall(){
   #login-wall .lp-hb{position:absolute;z-index:2;left:0;right:0;bottom:22px;font:400 12px/1.65 var(--sans);color:#98a4ab}
   #login-wall .lp-hb .lp-wrap{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:40px;align-items:end}
   #login-wall .lp-hb p{margin:0}
-  #login-wall .lp-safe{padding-left:14px;border-left:2px solid var(--gold);color:#c3ccd1}
+  #login-wall .lp-safe{color:#c3ccd1}
   #login-wall .lp-safe b{font-weight:600;color:#fff;margin-right:8px}
   @media (prefers-reduced-motion:no-preference){
     #login-wall .lp-mt img{transition:opacity .5s ease-out}
@@ -351,7 +351,7 @@ function loginWall(){
   #login-wall .lp-cal-out small{display:block;margin-top:4px;font:400 13px/1.5 var(--sans);color:var(--dm)}
   #login-wall .lp-cal-out small:empty{display:none}
   #login-wall .lp-cal-out2{margin-top:0}
-  #login-wall .lp-cal>p.lp-cal-warn{margin:12px 0;padding:2px 0 2px 14px;color:#ffdf8f;font:500 14px/1.7 var(--sans);border-left:3px solid var(--gold)}
+  #login-wall .lp-cal>p.lp-cal-warn{margin:12px 0;padding:0;color:#ffdf8f;font:500 14px/1.7 var(--sans)}
   #login-wall .lp-cal-warn[hidden]{display:none}
   #login-wall .lp-cal>p.lp-cal-err{margin:0;font:500 13px/1.5 var(--sans);color:#ffc98a;text-align:right}
   #login-wall .lp-cal-err:empty{display:none}
@@ -752,7 +752,7 @@ function loginWall(){
     if(fdE)fdE.textContent='通過篩選條件，尚未排名';
     setT('lp-brief-t',head&&isoD(sc.data_date)?`資料交易日 ${md(sc.data_date)} 的掃描`:'最近一次掃描');
     if(dq){const ok=head&&num(sc.examined)!=null;dq.hidden=!ok;
-      dq.textContent=ok?`最近一批掃描${isoD(sc.data_date)?`（資料交易日 ${md(sc.data_date)}）`:''}：已取得日線 ${fmt(sc.examined,0)}/${fmt(sc.universe,0)} 檔`+(scStale?'（上一次讀到）':''):'';}
+      dq.textContent=ok?`最近一批掃描${isoD(sc.data_date)?`（資料交易日 ${md(sc.data_date)}）`:''}：已取得日線 ${fmt(sc.examined,0)}/${fmt(sc.universe,0)} 檔`+(scStale?'（上次取得）':''):'';}
     if(head){
       const dm=String(sc.date||'').match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/);
       setT('lp-scan-date',(dm?`完成 ${dm[1]}/${+dm[2]}/${+dm[3]} ${dm[4]}（台北時間）`:'完成時間未提供')+(bk&&bk.inferred?'；場次依完成時間判斷':''));
@@ -773,7 +773,7 @@ function loginWall(){
         setT('lp-sig-k','定案狀態');setT('lp-sig-n',hidSt);setT('lp-sig-u','');setT('lp-sig-st',pre?'08:20 盤前定案後更新':'');}
       if(sameDayFb){if(sr)sr.textContent='這一批的綜合定案沒有完成';if(fsn)fsn.classList.add('txt');setT('lp-fn-sent','未完成');
         const _b=w.querySelector('.lp-fn-row[data-k="sent"] .lp-fn-bar i');if(_b)_b.style.width='0%';}   // 不把這批的 0 說成正式定案結果
-      if(fin&&flNew){setT('lp-sig-n',fmt(flN,0));setT('lp-sig-st',`${md(fl.session)} ${fl.mode==='fallback'?'08:55 備援定案':'盤前定案'}`+(flStale?'（上一次讀到）':''));}   // 頁首以較新的定案為準
+      if(fin&&flNew){setT('lp-sig-n',fmt(flN,0));setT('lp-sig-st',`${md(fl.session)} ${fl.mode==='fallback'?'08:55 備援定案':'盤前定案'}`+(flStale?'（上次取得）':''));}   // 頁首以較新的定案為準
       if(!hid){const sn=$('lp-sig-n'),ss=$('lp-sig-st');if(sn&&ss&&sn.textContent==='—')ss.textContent='本批數量尚未確認'+(ss.textContent?'；'+ss.textContent:'');}
       setT('lp-fn-note',hid?`這是${bk&&bk.name?bk.name:'定案狀態未確認的掃描'}（${hidSt}）。初步候選與正式訊號的檔數限站主查看，這裡不公開。`:found==null||(fin&&sent==null)?'本批初步候選及正式訊號數暫未確認，先不顯示，避免和另一批掃描混用。'+flTxt
         :!fin?`這是${bkLbl}：初步候選 ${fmt(found,0)} 檔（尚未排名與檢查風險上限）。正式訊號在盤前定案時，綜合多場掃描產生。`+flTxt
@@ -920,7 +920,7 @@ async function loadMembersPage(){
   catch(e){kpi.innerHTML='<div class="empty">會員統計暫時無法讀取（伺服器錯誤 '+r.status+'），請稍後重新整理</div>';return;}
   const k=(v,l,w)=>`<div class="mem-k${w?' warn':''}"><b>${v}</b><span>${l}</span></div>`;
   document.getElementById('mem-kpi').innerHTML=k(d.total,'會員總數')+k(d.new_today,'今日新增')+k(d.new_7d,'近 7 天新增')+k(d.new_30d,'近 30 天新增')+k(d.active_today,'今日登入人數')+k(d.active_7d,'7 天內活躍')+k(d.active_30d,'30 天內活躍')+k(d.fails_24h,'24 小時登入失敗',d.fails_24h>0)+k(d.disabled,'已停權');
-  {const st=(d.members||[]).filter(m=>m.disabled||m.suspended).length;pgSay('members',`會員 ${d.total} 人，今天新增 ${d.new_today} 人；近 24 小時登入失敗 ${d.fails_24h?`<b>${d.fails_24h} 次</b>`:'0 次'}${st?`，${st} 人停權中`:''}`);
+  {const st=(d.members||[]).filter(m=>m.disabled||m.suspended).length;pgSay('members',hdK('',[['會員',d.total,'','人'],['今日新增',d.new_today,'','人'],['近 24 小時登入失敗',d.fails_24h||0,'','次'],st&&['停權中',st,'','人']]));
     setEl('mem-ev-n',`${(d.events||[]).length} 筆，失敗 ${(d.events||[]).filter(e=>!e.ok).length} 筆`);setEl('mem-fail-n','近 60 天共 '+(d.fail_reasons||[]).reduce((a,x)=>a+x.n,0)+' 次');}
   // 登入次數（堆疊）＋新增會員（折線）近 60 天
   const S=d.series,mx=Math.max(1,...S.map(x=>x.ok+x.fail)),nmx=Math.max(1,...S.map(x=>x.new||0)),W=Math.max(280,Math.min(720,document.getElementById('mem-chart').clientWidth||720)),H=140,bw=W/S.length;
@@ -936,7 +936,7 @@ async function loadMembersPage(){
   document.getElementById('mem-fails').innerHTML=FR.length?FR.map(x=>`<div class="kv"><span>${esc2(x.reason)}</span><span style="color:var(--alert);font-weight:600">${x.n}</span></div>`).join(''):'<div class="empty" style="padding:10px">近 60 天沒有登入失敗</div>';
   // 裝置分佈（2026-12-03 自選股隱私：不列自選股人數／檔數／分組統計，會員少時可由前後差異推回個人清單）
   const dv=d.devices||{mobile:0,desktop:0},dt=dv.mobile+dv.desktop||1;
-  document.getElementById('mem-usage').innerHTML=`<div class="kv"><span>登入裝置（近 60 天）</span><span>手機 ${dv.mobile}（${Math.round(dv.mobile/dt*100)}%）・桌機 ${dv.desktop}（${Math.round(dv.desktop/dt*100)}%）</span></div>`;
+  document.getElementById('mem-usage').innerHTML=`<div class="kv"><span>登入裝置（近 60 天）</span><span>手機 ${dv.mobile}（${Math.round(dv.mobile/dt*100)}%），桌機 ${dv.desktop}（${Math.round(dv.desktop/dt*100)}%）</span></div>`;
   const mStatus=m=>m.disabled?'<span class="pill warn">已停權</span>':m.suspended?`<span class="pill warn">暫停至 ${esc2(m.suspended_until||'')}</span>`:'正常';
   const mActs=m=>{if(m.owner)return '';const blocked=m.disabled||m.suspended;
     return `<div class="mem-acts">`
@@ -1294,7 +1294,7 @@ function mwRenderRes(){
     const seen=new Set(),sug=[];
     (_signals||[]).slice(0,8).forEach(x=>{const c=x.code||String(x.ticker||'').split('.')[0];if(c&&!seen.has(c)){seen.add(c);sug.push([c,x.name||c,true]);}});
     WL_HOT.forEach(([c,n])=>{if(!seen.has(c)){seen.add(c);sug.push([c,n,false]);}});
-    const chip=s=>`<button class="wl-chip${have.has(s[0])?' on':''}" ${have.has(s[0])?'disabled':`onclick="mwAdd('${esc2(s[0])}','${esc2(s[1])}')"`}><i>${have.has(s[0])?'✓':'＋'}</i>${esc2(s[1])}<span class="mut"> ${esc2(s[0])}</span></button>`;
+    const chip=s=>`<button class="wl-chip${have.has(s[0])?' on':''}" ${have.has(s[0])?'disabled':`onclick="mwAdd('${esc2(s[0])}','${esc2(s[1])}')"`}><i>${have.has(s[0])?TS_IC.ck:TS_IC.pl}</i>${esc2(s[1])}<span class="mut"> ${esc2(s[0])}</span></button>`;
     const a=sug.filter(s=>s[2]),b=sug.filter(s=>!s[2]);
     box.innerHTML=`<div class="wl-res"><div class="wl-res-h"><span>點一下即可加入；也可以一次貼上多個代號</span><button onclick="mwOpen(false)">收起</button></div>
       ${a.length?`<div class="wl-sec">今日訊號</div><div class="wl-sug">${a.map(chip).join('')}</div>`:''}

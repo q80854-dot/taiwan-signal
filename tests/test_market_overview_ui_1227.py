@@ -103,7 +103,7 @@ def test_sector_chart_joins_official_change_with_same_day_leaders():
     h = _sec("return [mpSecHtml(X,'pct'),mpSecSay(X),X];")
     assert re.findall(r'class="mp-r" data-s="([^"]+)"', h[0]) == ["半導體業", "航運業"]            # 依漲跌排序；沒有漲跌的不畫
     assert "1 類沒有漲跌" in h[0] and "undefined" not in h[0] and "NaN" not in h[0]
-    assert h[1].startswith("12/24（四）收盤，上市 2 類股裡") and "半導體" in h[1] and "+0.89%" in h[1]
+    assert "12/24（四）收盤" in h[1] and "上市上漲類股" in h[1] and "/ 2<" in h[1] and "半導體" in h[1] and "+0.89%" in h[1]
     assert h[2]["off"] and h[2]["items"][0]["up"]["code"] == "9001"
 
 

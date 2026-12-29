@@ -57,7 +57,7 @@ def test_inst_rank_with_otc(iop):
     for w in ("820", "1440"):
         a, b, over = o["ov" + w]
         assert "+111" in a and "+7,777" in a and "-222" not in a and "−222" not in a and over <= 0
-        assert "上櫃 · 近 1 個交易日" in b and "222" in b and "+7,777" not in b.split("上櫃 · 近")[1] and "金額" not in b
+        assert "上櫃 近 1 個交易日" in b and "222" in b and "+7,777" not in b.split("上櫃 近")[1] and "金額" not in b
 
 
 __all__ = ["iop", "test_inst_rank_with_otc"]

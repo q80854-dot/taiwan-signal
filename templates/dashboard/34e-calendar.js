@@ -80,13 +80,13 @@ function cxAct(e){const s=cxSt(e),D=e.detail||{};if(s==='released'&&e.actual!=nu
 function cxFact(e){const D=e.detail||{},n=v=>{const x=v5Num(v);return x==null?null:String(+x.toFixed(4));},a=[];
   if(e.cat==='ex'){if(n(D.cash)!=null)a.push(D.kind==='pay'?`每股發放 ${n(D.cash)} 元`:`現金 ${n(D.cash)} 元`);if(n(D.stock)!=null)a.push(`股票 ${n(D.stock)} 元`);if(D.yield_pct!=null)a.push(`殖利率 ${cxNum(D.yield_pct,{digits:2})}%`);if(!a.length)a.push('金額尚未公告');}
   else if(e.cat==='conf')a.push(D.online?'線上':D.place||'地點未填');
-  else if(e.cat==='agm')a.push([D.topic,D.place].filter(Boolean).join(' · ')||'地點未填');
+  else if(e.cat==='agm')a.push([D.topic,D.place].filter(Boolean).join('　')||'地點未填');
   else if(e.cat==='ipo')a.push(n(D.price)!=null?`承銷價 ${n(D.price)} 元`:D.note||'承銷價尚未公告');
   else if(e.cat==='rev')a.push(D.total?`已公布 ${cxNum(D.done,{})}／${cxNum(D.total,{})} 家`:'上市、上櫃公司');
   else if(e.cat==='disp')a.push(D.from&&D.to?`${cxMd(D.from)}–${cxMd(D.to)}`:'');
   else if(e.cat==='fut')a.push(D.product||'');else if(e.cat==='index')a.push(D.index_name||'');else if(e.cat==='report')a.push(D.who||'');
   else if(D.no_value)a.push(D.no_value);else if(e.cat==='hol'&&D.kind==='closed')a.push(e.country==='TW'?'不交易，也不交割':'');
-  return a.filter(Boolean).join(' · ');}
+  return a.filter(Boolean).join('　');}
 const cxTm=e=>e.time||(/後公布|收盤後/.test(e.tz_note||'')?'收盤後':(e.detail||{}).date_note||e.cat==='conf'?'時間未定':'全天');
 const cxFull=e=>(['macro','cb'].includes(e.cat)&&!/^(聯準會|台灣|歐洲|日本|英國)/.test(e.title)?(CX_CTY[e.country]||'')+' ':'')+e.title;
 
@@ -126,17 +126,17 @@ function cxPick(){if(_cx.v==='list')return '';const [a,b]=cxSpan(),mo=_cx.v==='m
 // ---------- 時間線 ----------
 function cxRow(e,same){const D=e.detail||{},op=_cx.o===e.id,past=cxPast(e),m=stM(),num=cxIsNum(e),ct=CX_CTY[e.country]||e.country,t=cxTm(e),id=v5E(e.id);
   const old=e.stale?`<em class="cx-old">沿用${e.source&&e.source.as_of?' '+cxMd(e.source.as_of.slice(0,10)):'上次'}</em>`:'',tag=(D.date_note?'<em class="cx-old">日期未定案</em>':'')+(e.check&&e.check.state==='differs'?'<em class="cx-old">兩個來源不同</em>':'');
-  const sub=[m&&!e.code?ct:'',m&&e.code?e.code:'',e.period?e.period+(D.stage?'（'+D.stage+'）':''):'',m&&!num?cxFact(e):'',!num||m||!D.what?'':D.what].filter(Boolean).map(v5E).join(' · ');
+  const sub=[m&&!e.code?ct:'',m&&e.code?e.code:'',e.period?e.period+(D.stage?'（'+D.stage+'）':''):'',m&&!num?cxFact(e):'',!num||m||!D.what?'':D.what].filter(Boolean).map(v5E).join('　');
   const A=num?cxAct(e):null,rv=e.prev_revised!=null&&e.prev!=null&&e.prev_revised!==e.prev,pv=cxVal(cxBase(e),e,D.prev_low);
   const vs=!num?`<span class="cx-f">${v5E(m?'':cxFact(e))}</span>`:m?`<span class="cx-v"><b class="${A[1]}"><span class="nv-sr">實際 </span>${A[0]}</b><small>前次 ${pv}</small></span>`:
     `<span class="cx-v"><b class="p"><span class="nv-sr">前次 </span>${pv}</b>${rv?`<small>修正前 ${cxVal(e.prev,e)}</small>`:''}</span><span class="cx-v"><b class="${A[1]}"><span class="nv-sr">實際 </span>${A[0]}</b></span><span class="cx-v"><b class="p"><span class="nv-sr">比前次 </span>${cxDiff(e)}</b></span>`;
   return `<li class="cx-e i${e.imp||1}${e.mine?' me':''}${past?' past':''}${op?' op':''}"><button type="button" class="cx-b" data-cx="ev" data-id="${id}" aria-expanded="${op}"><span class="cx-t">${same.t?`<span class="nv-sr">${t}</span>`:t}</span><span class="cx-y">${same.c||e.code?`<span class="nv-sr">${ct}</span>`:ct}</span><i class="cx-d" aria-hidden="true"></i><span class="cx-m"><b>${e.mine?'<span class="nv-sr">你的自選股：</span>':''}${v5E(e.title)}${e.code&&!m?` <i>${v5E(e.code)}</i>`:''}</b>${sub||tag||m&&old?`<small>${sub}${tag}${m?old:''}</small>`:''}</span>${vs}<span class="cx-s">${v5E((e.source||{}).name||'—')}${old}</span></button>${op?`<div class="cx-x" id="cx-x">${cxMore(e)}</div>`:''}</li>`;}
 function cxGrpRow(k,a,d){const id=d+k,op=!!_cx.g[id],nm=k==='disp'?'處置起訖':CX_CAT[k],u=k==='ex'||k==='disp'?'檔':'家',f=a.slice(0,3).map(e=>e.name||e.title);
   return `<li class="cx-e i1 gp${op?' op':''}"><button type="button" class="cx-b" data-cx="grp" data-id="${v5E(id)}" aria-expanded="${op}"><span class="cx-t">${k==='conf'?'各場次':'全天'}</span><span class="cx-y"></span><i class="cx-d" aria-hidden="true"></i><span class="cx-m"><b>${nm} ${a.length} ${u}</b><small>${v5E(f.join('、'))}${a.length>3?' 等':''}</small></span><span class="cx-f"></span><span class="cx-s"></span></button>
-    ${op?`<ul class="cx-gl">${a.map(e=>`<li><button type="button" data-stk="${v5E(e.code)}"><b>${v5E(k==='ex'||k==='disp'?e.title:e.name||e.title)}</b><small>${v5E([e.code,e.time,cxFact(e)].filter(Boolean).join(' · '))}</small></button></li>`).join('')}</ul>`:''}</li>`;}
+    ${op?`<ul class="cx-gl">${a.map(e=>`<li><button type="button" data-stk="${v5E(e.code)}"><b>${v5E(k==='ex'||k==='disp'?e.title:e.name||e.title)}</b><small>${v5E([e.code,e.time,cxFact(e)].filter(Boolean).join('　'))}</small></button></li>`).join('')}</ul>`:''}</li>`;}
 const CX_TH='<div class="cx-e cx-th" aria-hidden="true"><div class="cx-b"><span class="cx-t">時間</span><span class="cx-y">國家</span><i></i><span class="cx-m">事件</span><span class="cx-v">前次</span><span class="cx-v">實際</span><span class="cx-v">比前次</span><span class="cx-s">來源</span></div></div>';
 function cxDayH(d,o){const t=cxToday(),r=_cx.D[d],ev=cxEv(d),h=((r||{}).ev||[]).find(e=>e.cat==='hol'&&e.country==='TW'&&(e.detail||{}).kind==='closed'),wk=[0,6].includes(new Date(d+'T00:00:00Z').getUTCDay());
-  const hd=`<header class="cx-h"><h2>${cxMd(d)}<span>週${x7Wk(d)}</span></h2><p>${[cxRel(d,t),h?h.title:wk?'週末不交易':'',r?`${ev.length} 件`:''].filter(Boolean).map(v5E).join(' · ')}</p></header>`;
+  const hd=`<header class="cx-h"><h2>${cxMd(d)}<span>週${x7Wk(d)}</span></h2><p>${[cxRel(d,t),h?h.title:wk?'週末不交易':'',r?`${ev.length} 件`:''].filter(Boolean).map(v5E).join('　')}</p></header>`;
   if(!r)return `<section class="cx-day">${hd}<div class="cx-sk"><i class="skel"></i><i class="skel"></i><i class="skel"></i></div></section>`;
   if(!ev.length)return o&&o.skip?'':`<section class="cx-day">${hd}<p class="cx-0">${cxOn()&&r.ev.length?`這天有 ${r.ev.length} 件，都不符合目前的篩選。<button type="button" data-cx="clear">看全部</button>`:cxMiss()?'還有名單沒取得，目前沒有找到這天的事件。':'這天沒有排定的事件。'}</p></section>`;
   /* 有時刻的依時間排；公司事件同一天太多就收成一列，自己的自選股一定單獨列出 */
@@ -190,7 +190,7 @@ function cxMine(){const M=_cx.M;if(!M)return '';const t=cxToday(),u=typeof _me!=
   if(M.noMine)return hd+'<p class="cx-0">自選股本次無法讀取，稍後會自動再試。</p>';
   const a=M.mine.filter(e=>e.date>=t);if(!a.length)return hd+`<p class="cx-0">${_cx.wl===0?'還沒有加自選股。加了之後，除權息、法說會、股東會、處置和掛牌會列在這裡。<button type="button" onclick="go(\'watchlist\')">去加自選股</button>':M.src.some(s=>s.status==='missing'&&(s.cats||[]).some(x=>['ex','conf','agm','disp'].includes(x)))?'除權息、法說會等名單還沒取得齊全，目前沒有找到自選股的事件。':'自選股在這段期間沒有排定的事件。'}</p>`;
   const nr=Object.values(_cx.D).flatMap(r=>r.ev).filter(e=>e.cat==='rev'&&e.date>=t).sort((x,y)=>x.date.localeCompare(y.date))[0];
-  return hd+`<ul class="cx-ml">${a.map(e=>`<li><button type="button" data-cx="go" data-d="${e.date}" data-id="${v5E(e.id)}"><span>${cxMd(e.date)}<small>${cxRel(e.date,t)}</small></span><b>${v5E(e.title)}<small>${v5E([e.time,cxFact(e)].filter(Boolean).join(' · '))}</small></b></button></li>`).join('')}</ul>${M.mine.length>=8?'<p class="cx-nt">先列最近 8 件，其他的把篩選切到「自選與通知」看。</p>':''}${nr?`<p class="cx-nt">${v5E(nr.period||'')}營收最晚 ${cxMd(nr.date)} 公布，每家公司的日子不同。</p>`:''}`;}
+  return hd+`<ul class="cx-ml">${a.map(e=>`<li><button type="button" data-cx="go" data-d="${e.date}" data-id="${v5E(e.id)}"><span>${cxMd(e.date)}<small>${cxRel(e.date,t)}</small></span><b>${v5E(e.title)}<small>${v5E([e.time,cxFact(e)].filter(Boolean).join('　'))}</small></b></button></li>`).join('')}</ul>${M.mine.length>=8?'<p class="cx-nt">先列最近 8 件，其他的把篩選切到「自選與通知」看。</p>':''}${nr?`<p class="cx-nt">${v5E(nr.period||'')}營收最晚 ${cxMd(nr.date)} 公布，每家公司的日子不同。</p>`:''}`;}
 
 // ---------- 來源 ----------
 function cxSrc(){const M=_cx.M;if(!M)return '';const S=M.src.filter(s=>s.key!=='est'),N=S.filter(s=>s.status!=='not_configured').length,mi=S.filter(s=>s.status==='missing'),many=mi.length>3,bad=S.filter(s=>s.status==='stale'||s.status==='missing'&&!many),ok=S.filter(s=>s.status==='ok').length,fr=S.some(s=>s.key==='us_fred'&&(s.status==='ok'||s.status==='stale'));

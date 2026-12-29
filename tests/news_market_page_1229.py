@@ -46,7 +46,7 @@ def test_news_market_page(nmp):
             assert o[k]["bad"] == [] and o[k]["over"] <= 0, (w, k, o[k])
         assert o["cats"] == ["全部 1,237", "司法／調查 1", "股利／股東會 1,236"] and o["n1"] == 50
         assert "留意" in o["t1"] and "上櫃公司的公告最近一次沒有抓到" in o["t1"] and "前段沒有資料" in o["t1"] and "2026/12/24 開始" in o["t1"]
-        assert "共 1,237 則" in o["say"]
+        assert "1,237 則" in " ".join(o["say"].split())
         assert "測試內文" in o["d"] and "只留前 3,000 字" in o["d"] and o["img"] == 0 and o["exp"] == "true" and "nw-it" in o["foc"]
         assert o["n2"] == 51 and o["more"] == 0 and o["days"] == ["12/28", "12/25", "12/24"]       # 重複的一則不會列兩次
         assert "近 7 天沒有和「沒有」有關的公告" in o["none"] and o["focq"] == "nm-q"

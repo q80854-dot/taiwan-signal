@@ -49,13 +49,13 @@ async function fetchCrawler(manual){
 }
 function _crwRenderAll(){const d=_crwLast;if(!d)return;
   const at=document.getElementById('crw-at');
-  if(at)at.textContent='更新於 '+_crwTime(d.at)+(d.stale?'（沿用 '+_crwTime(d.fetched_at)+' 的資料）':'')+'・系統 '+_crwTime(d.boot_at)+' 啟動';
+  if(at)at.textContent='更新於 '+_crwTime(d.at)+(d.stale?'（沿用 '+_crwTime(d.fetched_at)+' 的資料）':'')+'，系統 '+_crwTime(d.boot_at)+' 啟動';
   _crwVerdict(d);_crwSlo(d);_crwIncidents(d);_crwProposals(d);_crwTable(d);if(typeof _crwLicOther==='function')_crwLicOther(d);if(typeof _crwQuality==='function')_crwQuality(d);if(typeof _crwSpeed==='function')_crwSpeed(d);_crwCross(d);_crwHosts(d);_crwLive(d);
   const m=document.getElementById('crw-mode');if(m)m.textContent=d.mode||'';
   if(typeof dgBadge==='function'){const op=(d.incidents||[]).filter(x=>x.state==='open').length,pr=((d.proposals||{}).open||[]).length;
     dgBadge('crw',op+pr,(d.incidents||[]).some(x=>x.state==='open'&&x.level==='high')?'alert':'warn');}
   if(typeof dgFoldInit==='function')dgFoldInit();
-  if(typeof dgTodo==='function')dgTodo('crw',(d.incidents||[]).filter(x=>!x.hidden&&x.state==='open').map(x=>({lv:x.level==='high'?'fail':'warn',b:x.item_name,t:`${x.source_name}・${_CRW_KIND[x.kind]||x.kind}，累計 ${x.count} 次${x.advice?'。下一步：'+x.advice:''}`,go:'#crw-inc'}))
+  if(typeof dgTodo==='function')dgTodo('crw',(d.incidents||[]).filter(x=>!x.hidden&&x.state==='open').map(x=>({lv:x.level==='high'?'fail':'warn',b:x.item_name,t:`${x.source_name}，${_CRW_KIND[x.kind]||x.kind}，累計 ${x.count} 次${x.advice?'。下一步：'+x.advice:''}`,go:'#crw-inc'}))
     .concat(((d.proposals||{}).open||[]).length?[{lv:'info',b:`系統提了 ${d.proposals.open.length} 項改善`,t:'按「同意」只是記下決定，不會自己改程式。',go:'#crw-prop'}]:[]));
   if(_crwDrawerKey)_crwDrawerFill(_crwDrawerKey);}
 
@@ -95,7 +95,7 @@ function _crwIncCard(x){const done=x.state!=='open';const fb=x.feedback;
   if(x.covered_by)facts.push(`目前由 ${x.covered_by} 供應，資料是最新的`);
   if(x.resolved_at)facts.push(`${_crwTime(x.resolved_at)} 恢復`);
   return `<li class="crw-card" data-lv="${done?'done':escH(x.level)}">`
-    +`<div class="crw-ct"><b>${escH(x.item_name)}</b><span class="mut">${escH(x.source_name)}・${escH(_CRW_KIND[x.kind]||x.kind)}</span>`
+    +`<div class="crw-ct"><b>${escH(x.item_name)}</b><span class="mut">${escH(x.source_name)}，${escH(_CRW_KIND[x.kind]||x.kind)}</span>`
     +`<span class="crw-lvl">${done?_crwSt(x.state==='ack'?'ack':'resolved',_CRW_INC[x.state]||x.state):escH(_CRW_LV[x.level]||'')}</span></div>`
     +`<div class="crw-facts">${facts.map(f=>'<span>'+escH(f)+'</span>').join('')}</div>`
     +(x.err?`<div class="crw-err">最近錯誤：${escH(x.err)}</div>`:'')
@@ -129,7 +129,7 @@ function _crwPropCard(p,done){
     +`<div class="crw-nx">${escH(p.text||'')}</div>`
     +(p.evidence?`<div class="crw-err">依據：${escH(p.evidence)}</div>`:'')
     +(p.effect?`<div class="crw-im">預期效果：${escH(p.effect)}</div>`:'')
-    +(done?`<div class="crw-im">${escH(_crwTime(p.decided_at))} 決定${p.note?'：'+escH(p.note):''}${p.pr?'・PR #'+escH(String(p.pr)):''}${p.gone?'（目前條件已消失）':''}</div>`
+    +(done?`<div class="crw-im">${escH(_crwTime(p.decided_at))} 決定${p.note?'：'+escH(p.note):''}${p.pr?'，PR #'+escH(String(p.pr)):''}${p.gone?'（目前條件已消失）':''}</div>`
       +(p.after?`<div class="crw-af" data-s="${escH(p.after.state)}">${escH(p.after.text)}</div>`:'')
       +(p.gone?'':`<div class="crw-acts" data-prop="${escH(p.id)}"><button type="button" data-dec="pending">改回待決定</button></div>`)
     :`<div class="crw-acts" data-prop="${escH(p.id)}"><input type="text" maxlength="200" placeholder="備註（選填）" aria-label="備註"><button type="button" class="crw-pri" data-dec="approved">同意，開 PR</button><button type="button" data-dec="rejected">不採用</button></div>`)

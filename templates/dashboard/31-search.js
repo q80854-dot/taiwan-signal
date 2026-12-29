@@ -57,7 +57,7 @@ function gsQuery(){
     const stockHtml=_gsItems.length?'<div class="gs-grp">股票</div>'+_gsItems.map((x,i)=>gsRow(x,q,i===top0,i===0?d.spark:null)).join('')
       :((d.emerging&&d.emerging.length)?`<div class="gs-empty">「${esc2(q)}」是<b>興櫃</b>股票：${d.emerging.map(x=>esc2(x.code+' '+x.name)).join('、')}。本站目前只分析上市、上櫃股票與 ETF，興櫃暫無資料。</div>`
         :(pages.length||(d.sectors||[]).length?'':`<div class="gs-empty">找不到「${esc2(q)}」。可以輸入代號（例：2849）或名稱的一部分（例：安泰）；若代號正確仍找不到，可能已下市或尚未掛牌。</div>`));
-    const secHtml=(d.sectors||[]).length?`<div class="gs-grp">類股${d.sectors[0].date?`<small>${esc2(gsMd(d.sectors[0].date))} · ${esc2(d.sectors[0].scope||'上市')}${d.sectors[0].est?' · 市值加權估算':''}</small>`:''}</div>`+d.sectors.slice(0,6).map(x=>`<div class="gs-i gs-sc" data-s="${esc2(x.name)}" onmousedown="gsSec(this.dataset.s)"><span class="n">${gsMark(x.label||x.name,q)}</span>${gsPct(x.pct)}</div>`).join(''):'';
+    const secHtml=(d.sectors||[]).length?`<div class="gs-grp">類股${d.sectors[0].date?`<small>${esc2(gsMd(d.sectors[0].date))}　${esc2(d.sectors[0].scope||'上市')}${d.sectors[0].est?'　市值加權估算':''}</small>`:''}</div>`+d.sectors.slice(0,6).map(x=>`<div class="gs-i gs-sc" data-s="${esc2(x.name)}" onmousedown="gsSec(this.dataset.s)"><span class="n">${gsMark(x.label||x.name,q)}</span>${gsPct(x.pct)}</div>`).join(''):'';
     dd.innerHTML=pgTop?pageHtml+stockHtml+secHtml:stockHtml+secHtml+pageHtml;
     if(!dd.querySelector('.gs-i.sel')){const f=dd.querySelector('.gs-i');if(f)f.classList.add('sel');_gsSel=f?0:-1;}
     dd.classList.add('on');
@@ -103,7 +103,7 @@ function _gsEnterFallback(e){
 }
 // 2026-12-04 財經觀察員 #13：法人排行的成交價／漲跌幅取自最新行情，日期與 T86 法人資料不同時另外標示
 function irPxNote(d){const a=String((d&&d.date)||'').replace(/\D/g,''),b=String((d&&d.px_date)||'').replace(/\D/g,'');
-  return a&&b&&a!==b?` · 成交價與漲跌幅為 ${b.slice(4,6)}/${b.slice(6,8)} 行情`:'';}
+  return a&&b&&a!==b?`　成交價與漲跌幅為 ${b.slice(4,6)}/${b.slice(6,8)} 行情`:'';}
 async function instQuick(){
   if(window._noQuick){window._noQuick=false;return;}
   const el=document.getElementById('inst-result');if(!el||!el.querySelector('.empty,.sq')||instShown())return;

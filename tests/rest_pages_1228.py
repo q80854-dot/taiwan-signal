@@ -105,7 +105,7 @@ def test_rest_pages_text_never_overlaps_or_leaves_the_screen(rs):
 
 def test_rest_pages_open_with_the_point_of_the_day(rs):
     assert "38,040.02" in rs["say"]["report"] and "中性偏多" in rs["say"]["report"]
-    assert "自選股 2 則" in rs["say"]["news"] and "風險用語的 1 則" in rs["say"]["news"]          # 民國日期、六位數時間也認得；自選股裡帶風險用語的那則算在兩邊
+    assert "自選股 2 則" in " ".join(rs["say"]["news"].split()) and "風險用語 1 則" in " ".join(rs["say"]["news"].split())          # 民國日期、六位數時間也認得；自選股裡帶風險用語的那則算在兩邊
     assert "3 件和你的股票有關" in rs["say"]["events"] and "1 件要留意" in rs["say"]["events"] and "上市日行情" in rs["say"]["freshness"]
 
 

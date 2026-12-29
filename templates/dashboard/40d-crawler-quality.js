@@ -7,11 +7,11 @@ function _crwQReasons(rs,total){if(!(rs||[]).length)return '<p class="crw-none">
     +'</tbody></table></div>'+(total?`<p class="crw-help">沒拿到新資料的請求共 ${escH(String(total))} 次，依原因分開算。</p>`:'');}
 // 12/26 抓取速度：每份資料×來源最近一天的耗時、和平常比、逾時次數；沒有紀錄顯示「—」
 function _crwSpeedRow(name,r){const st=!r.n?_crwSt('none','還沒有紀錄'):r.slow?_crwSt('warn','變慢'):r.ok?_crwSt('ok','正常'):_crwSt('fail','沒有成功');
-  const sub=r.n?[`平常 ${_crwMs(r.base)}`,`P90 ${_crwMs(r.p90)}`,`最慢 ${_crwMs(r.max)}`,`成功 ${r.ok}／${r.n} 次`,r.to?`逾時 ${r.to} 次`:'',r.day?String(r.day).slice(5).replace('-','/'):''].filter(Boolean).join('・'):'';
+  const sub=r.n?[`平常 ${_crwMs(r.base)}`,`P90 ${_crwMs(r.p90)}`,`最慢 ${_crwMs(r.max)}`,`成功 ${r.ok}／${r.n} 次`,r.to?`逾時 ${r.to} 次`:'',r.day?String(r.day).slice(5).replace('-','/'):''].filter(Boolean).join('，'):'';
   return `<li><div class="crw-spd-n">${name==null?`<b>${escH(r.name)}</b>`:`<b>${escH(name)}</b><span>${escH(r.name)}</span>`}</div><strong>${r.p50==null?'—':escH(_crwMs(r.p50))}</strong>${st}${sub?`<small>${escH(sub)}</small>`:''}</li>`;}
 function _crwSpeed(d){const el=document.getElementById('crw-speed'),n=document.getElementById('crw-s-n');if(!el)return;
   const rs=(d.items||[]).flatMap(i=>(i.speed||[]).map(r=>[i.name,r])),has=rs.filter(x=>x[1].n),slow=has.filter(x=>x[1].slow).length;
-  if(n)n.textContent=has.length?`有紀錄 ${has.length}／${rs.length} 個來源・變慢 ${slow}`:'';
+  if(n)n.textContent=has.length?`有紀錄 ${has.length}／${rs.length} 個來源，變慢 ${slow}`:'';
   if(!has.length){el.innerHTML='<p class="crw-none">還沒有紀錄；下一次抓取後就會出現。</p>';return;}
   has.sort((a,b)=>(b[1].slow-a[1].slow)||((b[1].p50??-1)-(a[1].p50??-1)));
   const no=rs.filter(x=>!x[1].n);
@@ -26,7 +26,7 @@ function _crwFb(f){
   return a.length?`<ul class="crw-log">${a.join('')}</ul>`:'<p class="crw-none">近期沒有用到需要對帳的備援資料。</p>';}
 function _crwQuality(d){const el=document.getElementById('crw-q'),n=document.getElementById('crw-q-n');if(!el)return;const q=d.quality;
   if(!q){el.innerHTML='<p class="crw-none">—</p>';return;}
-  if(n)n.textContent=`近 ${q.days||14} 天・${q.attempts||0} 次請求`;
+  if(n)n.textContent=`近 ${q.days||14} 天，${q.attempts||0} 次請求`;
   const sp=q.speed_change_pct;
   const spTxt=sp==null?'—':(sp<0?'快了 '+escH(String(-sp))+'%':sp>0?'慢了 '+escH(String(sp))+'%':'持平');
   const k=(lab,val,sub,lv)=>`<div class="crw-qk"${lv?` data-lv="${lv}"`:''}><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`;
@@ -53,7 +53,7 @@ function _crwQuality(d){const el=document.getElementById('crw-q'),n=document.get
     +'</div></div>';}
 function _crwAudDetail(i){const a=i.audience;if(!a)return '<p class="mut">還沒登記。</p>';
   return '<div class="crw-tw"><table class="crw-audt"><tbody>'+['visitor','member','owner'].map(w=>{const x=a[w]||{};const on=x.on===1||x.on===true?'1':x.on==='i'?'i':'0';
-    return `<tr><td>${_CRW_WHO[w]}</td><td><span class="crw-aud"><span data-on="${on}">${on==='1'?'✓ 看得到':on==='i'?'△ 只看得到結果':'✕ 看不到'}</span></span></td><td>${escH(x.where||'—')}</td></tr>`;}).join('')
+    return `<tr><td>${_CRW_WHO[w]}</td><td><span class="crw-aud"><span data-on="${on}">${on==='1'?'可見':on==='i'?'間接（只看得到結果）':'不可見'}</span></span></td><td>${escH(x.where||'—')}</td></tr>`;}).join('')
     +'</tbody></table></div>';}
 // 12/26 使用範圍：A 可給會員、B 改管道後可給會員、C 只做站主研究（站主指示：沒有對外授權的來源只做研究與訓練、不轉傳、不做商業用途、要驗證）
 function _crwLicOther(d){const el=document.getElementById('crw-lic-other');if(!el)return;const o=(d||{}).member_c_other||[];

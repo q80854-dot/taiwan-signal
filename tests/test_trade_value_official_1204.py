@@ -44,7 +44,7 @@ def test_labels_tell_the_truth():
     s = _html()
     assert "≈ 為盤中估算" in s                                   # 成交值估算標示
     assert "不含 ETF、注意股與處置股" in s                          # 漲跌家數範圍（財經 A1，暫以揭露處理）
-    assert "' · 排除 ETF 與成交量未滿 500 張':' · 含 ETF'" in s       # 篩選只套用在漲跌幅（A11）
+    assert "'　排除 ETF 與成交量未滿 500 張':'　含 ETF'" in s       # 篩選只套用在漲跌幅（A11）
     assert "篩選只在全市場前 20 名內進行" in s                       # A12
     assert "x6OtherDay(tx.pcr&&tx.pcr.date,tx.date)" in s          # 期貨卡各區塊日期（A5）
     assert "成交筆數（上市）" in s                                  # 成交統計市場範圍（A14）

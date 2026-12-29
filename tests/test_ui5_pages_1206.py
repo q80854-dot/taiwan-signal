@@ -472,7 +472,7 @@ def test_pages_behaviour_in_browser(server):
     assert "上櫃法人排行暫時沒有名單" in o["dmOtc"] and "自營商排行暫時沒有資料" not in o["dmOtc"]      # 上櫃說明優先
     assert "基本面資料讀取失敗" in o["f7"] and "<b>沒有符合條件的股票</b>" not in o["f7"]
     assert "0 檔" not in o["f7pr"] and "— 檔" in o["f7pr"]                         # 讀取失敗不顯示「0 檔」
-    assert "淨值比" in o["f7ok"] and "5.20" in o["f7ok"] and "上市 12/04・上櫃 —" in o["f7ok"]
+    assert "淨值比" in o["f7ok"] and "5.20" in o["f7ok"] and "上市 12/04，上櫃 —" in o["f7ok"]
     assert "報告讀取失敗" in o["r7"] and "還沒有產生" not in o["r7"]
     assert "報告讀取失敗" not in o["r7none"]                                       # 真的沒有報告時維持原本說法
     assert "報告讀取失敗" in o["r7db"]                                             # 資料庫讀不到（503＋load_failed）
@@ -943,5 +943,7 @@ def test_r6_sidebar_pe_and_yield_anomaly():
     import pathlib
     js = pathlib.Path("templates/dashboard/34-radar-market.js").read_text(encoding="utf-8")
     assert "r.pe>0&&r.pe<=15?80:r.pe>0?40:null" in js  # 12/06：缺本益比不當 0 分
-    assert "本益比<b>${r.pe>0?" in js
-    assert "殖利率<b>${r.yield!=null?(r.yield_anomaly?" in js
+    # 12/30：側欄不再重複列本益比與殖利率，改由「與同業比較」表列出；異常殖利率不顯示數字並註明待核對
+    side = pathlib.Path("templates/dashboard/34a-radar.js").read_text(encoding="utf-8")
+    assert "row('本益比',r.pe>0?r.pe:null" in side
+    assert "yv=r.yield==null||r.yield_anomaly?null:r.yield" in side and "官方數值待核對" in side

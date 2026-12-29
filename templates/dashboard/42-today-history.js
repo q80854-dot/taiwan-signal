@@ -4,7 +4,7 @@
 function v4oAttn(){
   const el=document.getElementById('v4o-attn'),mt=document.getElementById('v4o-attn-mt');if(!el)return;
   const op=window._v4oOpen;let need=[];
-  if(op==='err')need.push(['warn','持倉資料未取得——無法確認是否有需處理部位','positions']);
+  if(op==='err')need.push(['warn','持倉資料未取得，無法確認是否有需處理的部位','positions']);
   else if(Array.isArray(op))op.forEach(p=>{
     if(p.breached)need.push(['alert',`${p.name||''} 已觸/穿越停損 ${v3Fmt(p.stop)}（穿越 ${v3Fmt(p.breach_pct,1)}%），待盤後結算確認`,'positions']);
     else if(p.cushion_pct!=null&&p.cushion_pct<3)need.push(['alert',`${p.name} 距停損僅 ${v3Fmt(p.cushion_pct,1)}%`,'positions']);
@@ -15,13 +15,13 @@ function v4oAttn(){
   /* 12/22 決策項 12：只縮間距（列距 12→2、去列間分隔線），文字不刪 */
   const R2='class="o-row2" style="padding:2px 0;border:0;gap:8px;';
   const nd=need.length?need.slice(0,4).map(([t,x,pg])=>`<div ${R2}align-items:flex-start;cursor:pointer" onclick="go('${pg}')"><span style="flex:none;width:8px;height:8px;border-radius:50%;margin-top:6px;background:${dot(t)}"></span><span style="flex:1;font-size:13px;line-height:20px">${v4oE(x)}</span></div>`).join('')
-    :(op===undefined?'<div class="o-lbl" style="line-height:20px;padding:2px 0">載入中…</div>':'<div '+R2+'align-items:center"><span style="color:var(--c-ok,var(--ok))">✓</span><span style="font-size:13px;line-height:20px;color:var(--t2)">'+(document.documentElement.classList.contains('is-owner')?'你的持倉與通知':'你的通知')+'目前沒有待處理事項</span></div>');
+    :(op===undefined?'<div class="o-lbl" style="line-height:20px;padding:2px 0">載入中…</div>':'<div '+R2+'align-items:center"><span style="color:var(--c-ok,var(--ok))">'+TS_IC.ck+'</span><span style="font-size:13px;line-height:20px;color:var(--t2)">'+(document.documentElement.classList.contains('is-owner')?'你的持倉與通知':'你的通知')+'目前沒有待處理事項</span></div>');
   let fr=null;try{fr=_frLast;}catch(e){}
   const it=(fr&&fr.items)||[],late=it.filter(i=>i.status==='late'),okN=it.filter(i=>i.status==='ok').length,unkN=it.filter(i=>i.status==='unknown').length,abN=it.filter(i=>i.status==='abnormal').length;
   const sF=toTaipeiStr((_state||{}).last_scan_time||'')||'',scanT=window._v4oScanT?(/^\d/.test(sF)?sF:window._v4oScanT):'';   /* 帶日期：隔幾天才開網頁也看得出是哪一天掃的 */
   const L0='<div class="o-lbl" style="line-height:20px;padding:2px 0">',iss=late.length||unkN||abN;
   /* 12/22 決策項 12：沒有延遲／異常／無法讀取的項目時，資料狀態收成一行（最新筆數＋最後掃描＋檢查時間同一行）；有狀況照舊逐行列出 */
-  const tmB=fr&&!fr._err?`<span style="font-size:12px;line-height:20px;color:var(--t3)">${scanT?'最後掃描 '+v4oE(scanT)+' · ':''}檢查時間 ${fr.now?v4oE(String(fr.now).slice(5,16).replace('-','/')):'—'}</span>`:'';
+  const tmB=fr&&!fr._err?`<span style="font-size:12px;line-height:20px;color:var(--t3)">${scanT?'最後掃描 '+v4oE(scanT)+'　':''}檢查時間 ${fr.now?v4oE(String(fr.now).slice(5,16).replace('-','/')):'—'}</span>`:'';
   const frB=!fr?L0+'資料狀態載入中…</div>'
     :fr._err?L0+'資料狀態暫時無法讀取，稍後會自動重試</div>'
     :(!it.length?L0+'資料狀態未取得</div>'
@@ -37,12 +37,12 @@ function v4oAttn(){
   const tf=(t0=>(t0&&t0.date&&t0.date!==x7Today())?{state:'unknown'}:t0)(window._v4oTF||(_state&&_state.today_final)||null);
   const tfAt=tf&&tf.at?(()=>{try{return toTaipeiHM(tf.at)||'';}catch(e){return '';}})():'';
   const TF={closed:['muted','今天休市，不發正式訊號'],pending:['muted','今天 08:20 定案正式訊號（尚未到時間）'],
-    running:['warn',document.documentElement.classList.contains('is-owner')?'08:20 定案進行中…（08:55 有備援定案）':'今日正式訊號定案中…'],missing:['alert','今天的正式定案沒有完成——今日沒有正式訊號'],none:['muted','今日沒有正式訊號'],unknown:['muted','今日定案狀態暫時無法讀取']};
+    running:['warn',document.documentElement.classList.contains('is-owner')?'08:20 定案進行中…（08:55 有備援定案）':'今日正式訊號定案中…'],missing:['alert','今天的正式定案沒有完成，今日沒有正式訊號'],none:['muted','今日沒有正式訊號'],unknown:['muted','今日定案狀態暫時無法讀取']};
   let tfRow='';
   if(tf&&document.documentElement.classList.contains('is-owner')){   /* 方案 B：今日訊號定案檔數只給站主 */
     let tone,txt,act='';
     if(tf.state==='done'){tone='ok';txt=(tf.sent==null||tf.sent==='')?`今日已定案（訊號檔數暫時無法讀取）${tfAt?'（'+tfAt+'）':''}`:tf.sent>0?`今日正式訊號已定案：${tf.sent} 檔${tfAt?'（'+tfAt+'）':''}`:`今日已定案：沒有發出新訊號${tfAt?'（'+tfAt+'）':''}`;   /* 2026-12-08 Codex：檔數無法讀取不說成 0；只陳述發出結果 */
-      if(tf.mode&&String(tf.mode).startsWith('fallback'))txt+='・備援定案';
+      if(tf.mode&&String(tf.mode).startsWith('fallback'))txt+='，備援定案';
       if(tf.sent>0)act='<button type="button" class="btn sm" onclick="go(\'signals\')">查看訊號</button>';}
     else{[tone,txt]=TF[tf.state]||TF.unknown;}
     const col=tone==='ok'?'var(--c-ok,var(--ok))':tone==='warn'?'var(--c-warn,var(--warn))':tone==='alert'?'var(--c-alert,var(--alert))':'var(--t3)';
@@ -56,7 +56,7 @@ function v4oAttn(){
   /* ★ 2026-12-02 外行人檢查：副標先講系統是否正常（與第一行同一件事），再講個人待辦，避免「無需處理」與「定案沒完成」互相矛盾 */
   const _tfBad=tf&&(tf.state==='missing'||tf.state==='unknown')&&document.documentElement.classList.contains('is-owner');   /* 方案 B：訊號定案狀態只給站主 */
   /* Codex 第 7 輪：無法讀取（unknown）不能說成未完成；只有確認沒完成（missing）才說未完成 */
-  if(mt)mt.textContent=`${_tfBad?(tf.state==='missing'?'今日正式訊號未完成':'今日定案狀態無法讀取'):(tf&&tf.state==='done'?'今日已定案':'')}${_tfBad||(tf&&tf.state==='done')?' · ':''}${need.length?'你有 '+need.length+' 項需注意':(op===undefined?'載入中':(document.documentElement.classList.contains('is-owner')?'你的持倉與通知':'你的通知')+'：沒有待辦')}${it.length?` · 資料 ${okN}/${it.length} 已更新`:''}`;
+  if(mt)mt.textContent=`${_tfBad?(tf.state==='missing'?'今日正式訊號未完成':'今日定案狀態無法讀取'):(tf&&tf.state==='done'?'今日已定案':'')}${_tfBad||(tf&&tf.state==='done')?'　':''}${need.length?'你有 '+need.length+' 項需注意':(op===undefined?'載入中':(document.documentElement.classList.contains('is-owner')?'你的持倉與通知':'你的通知')+'：沒有待辦')}${it.length?`　資料 ${okN}/${it.length} 已更新`:''}`;
 }
 // 今日訊號：第一檔有效訊號＋價位尺（停損／進場區／目標 1／目標 2）
 function v4oSignal(d){
@@ -67,7 +67,7 @@ function v4oSignal(d){
   // ★ 2026-11-11 LIVE07：顯示中的有效訊號可能是較早批次（例如昨日盤後），不得以「今日訊號」
   // 的標題讓人誤以為是今天新發——副標明示批次日期與「最近有效訊號（非今日新發）」。
   const _bd=sigs.length?x8Date(sigs[0].generated_at):null,_isToday=_bd===x7Today();
-  if(mt)mt.textContent=(sigs.length&&!_isToday?`${_bd} 批次（最近有效訊號，非今日新發） · `:(d&&d.last_scan_time?toTaipeiHM(d.last_scan_time)+' · ':''))+(sigs.length?[nb?nb+' 檔多方':'',ns?ns+' 檔空方':''].filter(Boolean).join('、'):'尚無訊號');
+  if(mt)mt.textContent=(sigs.length&&!_isToday?`${_bd} 批次（最近有效訊號，非今日新發）　`:(d&&d.last_scan_time?toTaipeiHM(d.last_scan_time)+'　':''))+(sigs.length?[nb?nb+' 檔多方':'',ns?ns+' 檔空方':''].filter(Boolean).join('、'):'尚無訊號');
   if(!sigs.length){el.innerHTML='<p class="ovk-no">今日尚無訊號。每個交易日 08:20 開盤前定案，有訊號會列在這裡。</p>';return;}
   el.innerHTML=`<table class="wl-t sg-t"><thead><tr><th>股票</th><th>方向</th><th class="c5">評分</th><th>股價</th><th class="c5">進場</th><th>停損</th><th class="c6">目標 1</th></tr></thead><tbody>${sigs.slice(0,5).map(s=>{const buy=s.direction==='buy',cd=s.code||s.ticker,g=`goToInstrument('${jsA(v4oE(cd))}')`,a=v5Num(s.entry_zone_low),b=v5Num(s.entry_zone_high);
     return `<tr onclick="${g}"><td><button type="button" onclick="event.stopPropagation();${g}">${nm2(s.name)}</button><small>${[v4oE(cd),s.sector&&s.sector!=='其他'?v4oE(s.sector):''].filter(Boolean).join('<i></i>')}</small></td><td class="${buy?'up':'down'}">${buy?'多':'空'}</td><td class="c5">${v4oE(s.score??'—')}</td><td><b>${v3Fmt(s.current_price)}</b><small class="${v3Cls(s.change_pct)}">${s.change_pct==null?'—':v5SP(s.change_pct,2)}</small></td><td class="c5">${a!=null&&b!=null?v3Fmt(Math.min(a,b))+'–'+v3Fmt(Math.max(a,b)):'—'}</td><td>${v3Fmt(s.stop_loss)}</td><td class="c6">${v3Fmt(s.tp1)}</td></tr>`;}).join('')}</tbody></table>${sigs.length>5?`<button type="button" class="ov-lk fl-m" onclick="go('signals')">全部 ${sigs.length} 檔</button>`:''}`;
@@ -99,7 +99,7 @@ async function v4oNotes(){
   const rows=_events.filter(e=>!evIsSys(e)&&!evMine(e)).slice(0,5).map(e=>({t:String(e.title||'').replace(/^[ℹ⚠️\s]+/,''),m:e.body||'',at:e.ts,c:e.ts>seen?'var(--acc)':'var(--t3)'}));
   window._v4oUnread=unread;try{v4oAttn();}catch(e){}
   {const c=document.getElementById('v4o-nt-card');if(c)c.hidden=!unread;}   /* 12/27：沒有未讀就不占位；讀取失敗時照樣顯示說明 */
-  if(mt)mt.textContent=`${unread} 則未讀${sysN?` · 系統 ${sysN}`:''}`;
+  if(mt)mt.textContent=`${unread} 則未讀${sysN?`　系統 ${sysN}`:''}`;
   if(!rows.length){el.innerHTML='<div class="o-lbl" style="padding:12px 0">目前沒有通知</div>';return;}
   el.innerHTML=rows.map(n=>`<div class="o-row2"><i style="width:8px;height:8px;border-radius:50%;margin-top:6px;flex:none;background:${n.c}"></i><span style="flex:1;min-width:0"><span style="display:block;font:500 13px/18px var(--sans)">${v4oE(n.t)}</span><span class="nm2" title="${v4oE(n.m)}" style="font-size:12px;line-height:17px;color:var(--t3)">${v4oE(n.m)}</span></span><span style="font:400 11px/18px var(--mono);color:var(--t3)">${n.at?toTaipeiHM(n.at)||'':''}</span></div>`).join('');
 }
@@ -122,7 +122,7 @@ function tsCtxLine(extra,rid){
   const c=window._tsCtx||{};
   /* 2026-12-03 隱私觀察員：批次代號只給站主看 */
   const _own=document.documentElement.classList.contains('is-owner');
-  return `研究脈絡：策略版本 ${c.cfg?esc2(String(c.cfg)):'未取得'}${c.eff?'（風控上限生效日 '+esc2(String(c.eff).replace(/-/g,'/'))+'）':''}${extra||''}${_own?` · run_id：${rid?esc2(String(rid)):'逐筆見訊號紀錄（2026-11-12 起記錄，舊訊號無）'}`:''}`;
+  return `研究脈絡：策略版本 ${c.cfg?esc2(String(c.cfg)):'未取得'}${c.eff?'（風控上限生效日 '+esc2(String(c.eff).replace(/-/g,'/'))+'）':''}${extra||''}${_own?`　run_id：${rid?esc2(String(rid)):'逐筆見訊號紀錄（2026-11-12 起記錄，舊訊號無）'}`:''}`;
 }
 function renderSidebar(d){
   setEl('market-session-side',d.market_session?.session_zh||'—');
@@ -139,14 +139,14 @@ const _FR_DT={early:'提前公布',stalled:'盤中快照停止更新',calendar_u
 const frX=t=>{const m=String(t||'').match(/^(\d{1,2}):(\d{2})/);return m?Math.max(0,Math.min(100,(+m[1]+m[2]/60-9)/15*100)):null;};
 function fr9Sum(d){
   const it=d.items||[],ok=it.filter(i=>i.status==='ok').length,late=it.filter(i=>i.status==='late'),ab=it.filter(i=>i.status==='abnormal'),no=it.filter(i=>i.status==='unknown'),nm=a=>a.slice(0,3).map(i=>escH(i.name)).join('、')+(a.length>3?` 等 ${a.length} 項`:'');
-  pgSay('freshness',it.length?`${it.length} 項資料裡 <b>${ok}</b> 項是最新${late.length?`；還沒更新：${nm(late)}`:''}${ab.length?`；日期異常：${nm(ab)}`:''}${no.length?`；沒有資料：${nm(no)}`:''}。`:'');
+  pgSay('freshness',it.length?hdK('',[['已更新',ok,'','/ '+it.length+' 項'],late.length&&['尚未更新',nm(late)],ab.length&&['日期異常',nm(ab)],no.length&&['沒有資料',nm(no)]]):'');
   const now=String(d.now||''),live=it.some(i=>i.expected===now.slice(0,10));   /* 今天是交易日才畫「現在」 */
   setHtml('fr-ax',[9,12,15,18,21,24].map(h=>`<i style="left:${(h-9)/15*100}%">${h}</i>`).join(''));
   return live?frX(now.slice(11)):null;
 }
 /* 盤中報價逐一列出各指數日期（最舊的決定狀態）與最近一次成功更新時間 */
 function frParts(i){const p=Array.isArray(i.parts)?i.parts:[];if(!p.length&&!i.last_success)return '';
-  return '<small>'+p.map(x=>safe(x.name)+' '+(x.date?safe(String(x.date).slice(5).replace('-','/')):'—')+(x.time?' '+safe(String(x.time).slice(0,5)):'')).join('・')+(i.last_success?'；最近成功 '+safe(String(i.last_success).slice(5).replace('-','/')):'')+'</small>';}
+  return '<small>'+p.map(x=>safe(x.name)+' '+(x.date?safe(String(x.date).slice(5).replace('-','/')):'—')+(x.time?' '+safe(String(x.time).slice(0,5)):'')).join('，')+(i.last_success?'；最近成功 '+safe(String(i.last_success).slice(5).replace('-','/')):'')+'</small>';}
 async function pollFreshness(render){
   let d;try{d=await(await fetch('/api/freshness',{cache:'no-store'})).json();}catch(e){d=null;}
   if(!d||!d.items){   /* 12/06：讀取失敗不能讓首頁一直停在「載入中…」；已有上一次資料就沿用 */
@@ -252,7 +252,7 @@ async function fbLoadAdmin(){
     window._fbStatuses=d.statuses||{};
     const c=d.counts||{};setEl('fb-open-badge',c.open?String(c.open):'');
     setHtml('fb-adm-tabs',[['','全部'],...Object.entries(d.statuses||{})].map(([k,v])=>`<button type="button" class="tab${k===_fbFilter?' on':''}" aria-pressed="${k===_fbFilter}" onclick="_fbFilter='${k}';fbLoadAdmin()">${v}${k&&c[k]!=null?' '+c[k]:''}</button>`).join(''));
-    el.innerHTML=(d.items||[]).length?d.items.map(x=>fbItemHtml(x,true)).join(''):v5Empty('沒有回報','目前沒有符合條件的回報。');pgSay('fbadmin',c.open?`<b>${c.open} 則待處理</b>${c.doing?`，處理中 ${c.doing} 則`:''}`:'沒有待處理的回報');
+    el.innerHTML=(d.items||[]).length?d.items.map(x=>fbItemHtml(x,true)).join(''):v5Empty('沒有回報','目前沒有符合條件的回報。');pgSay('fbadmin',c.open?hdK('',[['待處理',c.open,'','則'],c.doing&&['處理中',c.doing,'','則']]):'沒有待處理的回報');
   }catch(e){el.innerHTML='<div class="empty">暫時無法讀取回報，請稍後重新整理</div>';}
 }
 async function fbSave(id){

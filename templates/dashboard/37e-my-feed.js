@@ -78,7 +78,7 @@ const mfKn=x=>x.kind==='ex'&&/^除/.test(x.title)||x.kind_name.includes(x.title)
 function mfRow(x){
   const w=mfWhen(x,_mf.d.date),L=x.lines||[],op=!!_mf.open[x.id],url=/^https:\/\//.test(x.url||'')?x.url:'',id=jsA(x.id);
   const src=[x.source,x.as_of?(x.stale?`沿用 ${mfAt(x.as_of)} 的資料`:`資料時間 ${mfAt(x.as_of)}`):''].filter(Boolean);
-  const who=x.code?`<button type="button" class="mf-n" data-f="n${id}" onclick="mfOpen('${id}')"><b>${tsE(mfWho(x))}</b><i>${tsE(x.code)}${x.held?`・持有 ${_fmtN(x.held)} 股`:''}</i></button>`:`<div class="mf-n"><b>${tsE(mfWho(x))}</b></div>`;
+  const who=x.code?`<button type="button" class="mf-n" data-f="n${id}" onclick="mfOpen('${id}')"><b>${tsE(mfWho(x))}</b><i>${tsE(x.code)}${x.held?`，持有 ${_fmtN(x.held)} 股`:''}</i></button>`:`<div class="mf-n"><b>${tsE(mfWho(x))}</b></div>`;
   const act=(L.length?`<button type="button" data-f="l${id}" aria-expanded="${op}" onclick="mfLines('${id}')">${op?'收起':`看 ${L.length} 檔`}</button>`:'')
     +(url?`<a href="${v5E(safeU(url))}" target="_blank" rel="noopener noreferrer">原文</a>`:'')
     +(x.read?'':`<button type="button" data-f="r${id}" onclick="mfRead(['${id}'])" aria-label="把這一則標為已讀">標為已讀</button>`);

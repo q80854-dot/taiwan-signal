@@ -57,7 +57,7 @@ def test_frontend_does_not_fall_back_to_entry_price():
     src, h8 = _h8()
     assert not re.search(r"p\.last\|\|p\.entry", src)          # 整份前端都不再用進場價代替現價
     assert "pm=op.some(p=>p.last==null)" in h8
-    assert "p.last==null?[!p.stop?'現價暫缺・缺停損價':'現價暫缺',!p.stop?'alert':'warn']" in h8
+    assert "p.last==null?[!p.stop?'現價暫缺，缺停損價':'現價暫缺',!p.stop?'alert':'warn']" in h8
     assert "cost&&un!=null?" in h8                              # 未實現損益未知時不顯示 0.00%
     assert "last=v5Num(p.last)" in src and "pnl=last!=null&&en?" in src        # 總覽持倉卡：Number(null)=0 會算成 −100%
 

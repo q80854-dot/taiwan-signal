@@ -23,7 +23,7 @@ function diagRiskHtml(r){if(!r)return '';const st=_RK_ST[r.state]||_RK_ST.unknow
   const src=(r.sources||[]).map(x=>`<div style="font-size:11px;color:var(--t3)">${safe(x.name)}：${x.state==='ok'?'可讀':'無法讀取'}${x.updated_at?'（'+safe(x.updated_at)+'）':''}</div>`).join('');
   const SZ={meta:'meta 紀錄',signals:'signals 表',both:'兩邊相同',memory:'本程序記憶體'};
   const days=Object.entries(r.by_day||{}).map(([d,v])=>`<div style="font-size:11px;color:var(--t3)">${safe(d)}：TWD ${Number(v).toLocaleString()}（採用 ${safe(SZ[(r.decision_source||{})[d]]||'—')}）</div>`).join('');
-  return `<div class="kv"><span>風控每日虧損來源</span><span style="color:${st[1]}"><div style="text-align:left">${st[0]}${r.exceeded?'・已熔斷'+(r.blocking_day?'（'+safe(r.blocking_day)+'）':''):''}`
+  return `<div class="kv"><span>風控每日虧損來源</span><span style="color:${st[1]}"><div style="text-align:left">${st[0]}${r.exceeded?'，已熔斷'+(r.blocking_day?'（'+safe(r.blocking_day)+'）':''):''}`
     +`<div style="font-size:11px;color:var(--t3)">檢查時間 ${safe(r.checked_at||'—')}（台北）；${safe(r.rule||'')}</div>${src}${days}</div></span></div>`;}
 async function fetchDiag(){
   if(!await adGuard(fetchDiag))return;
@@ -120,7 +120,7 @@ async function fetchAdminTools(){
     const d=await r.json();
     const m=d.market||{},jobs=(d.jobs||[]).slice().sort((a,b)=>String(a.next||'').localeCompare(String(b.next||''))).slice(0,6);
     el.innerHTML=
-      `市場狀態：<b>${escH(m.session_zh||'—')}</b> · 記憶體：<b>${d.memory_mb!=null?d.memory_mb+' MB':'—'}</b> · 記憶體快取：<b>${d.cache_entries!=null?d.cache_entries+' 筆':'—'}</b><br>`
+      `市場狀態：<b>${escH(m.session_zh||'—')}</b>　記憶體：<b>${d.memory_mb!=null?d.memory_mb+' MB':'—'}</b>　記憶體快取：<b>${d.cache_entries!=null?d.cache_entries+' 筆':'—'}</b><br>`
       +`最後掃描：<b>${d.last_scan?escH(toTaipeiStr(d.last_scan)||d.last_scan):'尚無'}</b>${d.scanning?'　<span style="color:var(--warn)">（掃描進行中）</span>':''}<br>`
       +`接下來的排程：${jobs.length?jobs.map(j=>`${escH(j.id)}＠${escH(j.next||'—')}`).join('、'):'—'}`
       +_memDetail(d);
@@ -157,8 +157,8 @@ async function opsBackupVerify(btn){
     if(d.recorded===false)toast('這次驗證結果沒有存進資料庫，維運中心看不到這次結果');
     if(!d.ok){if(el)el.innerHTML='<span style="color:var(--down)">備份還原驗證失敗：'+escH(d.error||'')+'</span>';return;}
     const ok=d.match;
-    if(el)el.innerHTML='<b>備份還原驗證</b>：'+(ok?'<span style="color:var(--up)">✓ 可還原、筆數一致</span>':'<span style="color:var(--down)">筆數不一致，請檢查</span>')
-      +`　資料庫 ${d.rows_db} 筆／CSV ${d.rows_csv} 筆／還原 ${d.rows_restored} 筆・${d.columns} 欄・${(d.size_bytes/1024).toFixed(0)} KB`;
+    if(el)el.innerHTML='<b>備份還原驗證</b>：'+(ok?'<span style="color:var(--up)">可還原，筆數一致</span>':'<span style="color:var(--down)">筆數不一致，請檢查</span>')
+      +`　資料庫 ${d.rows_db} 筆／CSV ${d.rows_csv} 筆／還原 ${d.rows_restored} 筆，${d.columns} 欄，${(d.size_bytes/1024).toFixed(0)} KB`;
   }catch(e){if(el)el.textContent='備份還原驗證失敗，請稍後再試。';}
   finally{if(btn){btn.disabled=false;btn.textContent=_t;}}
 }
@@ -176,7 +176,7 @@ async function saveNotifyPrefs(btn){
   try{
     const r=await fetch('/api/admin/notify_prefs',{method:'POST',headers:TS_H,body:JSON.stringify({min_grade:g.value,direction:dr.value,watchlist_only:wl.checked})});
     const d=await r.json().catch(()=>({}));
-    if(msg)msg.textContent=r.ok&&d.ok?'✓ 已儲存':('儲存失敗：'+esc2(d.error||''));
+    if(msg)msg.textContent=r.ok&&d.ok?'已儲存':('儲存失敗：'+esc2(d.error||''));
     if(msg)msg.style.color=r.ok&&d.ok?'var(--up)':'var(--down)';
   }catch(e){if(msg){msg.textContent='儲存失敗，請稍後再試';msg.style.color='var(--down)';}}
   finally{if(btn){btn.disabled=false;btn.textContent=_t;}}
@@ -237,7 +237,7 @@ function renderMaterialNewsPage(){
   wb.innerHTML=mine.length?(W&&W.err?'<div class="x6-fail" role="status"><b>自選股公告本次未取得</b><span>下面只有帶風險用語的公告，可能不完整。</span><button type="button" class="btn sm" onclick="fetchNewsWatch()">重新讀取</button></div>':'')+newsRows(mine):!W?'<div class="empty">載入中…</div>':W.err?failBox('自選股公告暫時無法讀取','連線或伺服器這次沒有回應。','fetchNewsWatch()'):!codes.size?v5Empty('還沒有自選股','加入自選股後，這裡會列出它們的最新公告。'):W.source_ok===false?failBox('公告來源暫時無法讀取',`無法確認追蹤的 ${codes.size} 檔今天有沒有新公告，恢復後會自動更新。`,'fetchNewsWatch()'):v5Empty('目前沒有新公告',`追蹤的 ${codes.size} 檔都沒有新公告。`);
   box.innerHTML=_materialNews.length?newsRows(_materialNews):_materialNewsOk===false?failBox('重大訊息暫時無法讀取','來源這次沒有回應，不代表沒有公告。','fetchMaterialNews()'):_materialNewsOk===true?v5Empty('目前沒有風險公告','近期的上市公司重大訊息都沒有出現列管的風險用語。'):'<div class="empty">載入中…</div>';
   const ds=[...mine,..._materialNews].map(n=>newsIso(n.date)).filter(Boolean).sort(),d=ds[ds.length-1];
-  pgSay('news',d?`最新公告 ${ovWd(d)}${[W&&!W.err?`你的自選股 <b>${mine.length}</b> 則`:'',_materialNewsOk==null?'':`全市場帶風險用語的 <b>${_materialNews.length}</b> 則`].filter(Boolean).map((x,i)=>(i?'，':'：')+x).join('')}。`:'');
+  pgSay('news',d?hdK(`最新公告 ${ovWd(d)}`,[W&&!W.err&&['你的自選股',mine.length,'','則'],_materialNewsOk!=null&&['全市場帶風險用語',_materialNews.length,'','則']]):'');
   setEl('news-source-note','「留意」是標題出現風險用語的公告，例如下市、重大虧損、起訴。全市場風險公告只涵蓋上市公司（證交所公開資料）；自選股另含上櫃公司（櫃買中心）。每 10 到 15 分鐘更新。'+(_materialNewsOk===false?'本次抓取失敗，以下可能不是最新。':''));
 }
 
@@ -347,7 +347,7 @@ function dgTodo(k,L){_dgT[k]=L;const el=document.getElementById('dg-todo');if(!e
   const row=i=>`<li data-lv="${i.lv}"><b>${{alert:'緊急',fail:'異常',warn:'注意',info:'待決定'}[i.lv]}</b><div><strong>${escH(i.b||_DG_N[i.k])}</strong>${i.t?`<p>${escH(i.t)}</p>`:''}</div><button type="button" class="rs-lk" data-dgo="${escH(i.k)}" data-to="${escH(i.go||'')}">查看</button></li>`;
   el.innerHTML='<h2 class="rs-h">待處理事項</h2>'+(A.length?`<ul class="ow-td">${A.slice(0,6).map(row).join('')}</ul>${A.length>6?`<details class="ow-more"><summary>其餘 ${A.length-6} 項</summary><ul class="ow-td">${A.slice(6).map(row).join('')}</ul></details>`:''}`:wait.length?'':bad.length===K.length?'':'<p class="ow-ok">目前沒有。</p>')
     +(wait.length||bad.length?`<p class="rs-no" role="status">${wait.length?wait.join('、')+'讀取中。':''}${bad.length?bad.join('、')+'本次無法讀取，不代表沒有事，請到該分區按「重新整理」。':''}</p>`:'');
-  pgSay('diag',wait.length===K.length?'':A.length?`${A.length} 件要看：<b>${hot} 件異常</b>、${n(['warn'])} 件注意${n(['info'])?`、${n(['info'])} 件待決定`:''}`:wait.length||bad.length?'':'維運、資安、抓取都沒有要處理的事');}
+  pgSay('diag',wait.length===K.length?'':A.length?hdK('',[['異常',`<span${hot?' style="color:var(--alert)"':''}>${hot}</span>`,'','件'],['注意',n(['warn']),'','件'],['待決定',n(['info']),'','件']]):wait.length||bad.length?'':'維運、資安、抓取皆無待處理事項');}
 const _DG_KEY='ts_dg_view';
 function dgNavInit(){const nav=document.getElementById('dg-nav'),pg=document.getElementById('page-diag');if(!nav||!pg||nav.dataset.ready)return;
   const secs=[];pg.querySelectorAll('[data-dg]').forEach(e=>{if(!secs.some(x=>x.k===e.dataset.dg))secs.push({k:e.dataset.dg,n:e.dataset.dgn||e.dataset.dg});});

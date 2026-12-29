@@ -23,7 +23,7 @@ def test_index_names_unambiguous():
 
 def test_thresholds_disclosed_and_sentiment_renamed():
     assert "≥120% 標賣權較多、≤70% 標買權較多；外資期貨 ±3 萬口內標接近平衡" in HTML
-    assert "['單日情緒分數'," in HTML and "'組成：加權漲跌・美國 VIX・外資金額・融資增減 · 0–100'" in HTML
+    assert "['單日情緒分數'," in HTML and "'組成：加權漲跌，美國 VIX，外資金額，融資增減　0–100'" in HTML
 
 
 def test_sentiment_words_are_descriptive_not_advice():
@@ -77,15 +77,15 @@ def test_sector_average_and_inst_scope_labelled():
     # 12/28：類股只在市場總覽顯示，漲跌的算法依當次來源照實寫
     for w in ("official_index:'漲跌是證交所類股指數'", "cap_weighted:'漲跌以官方收盤、市值加權估算'", "avg:'漲跌是成分股平均'"):
         assert w in HTML, w
-    assert "近 ${dd.length} 個交易日 · 張（全部證券加總，含 ETF）" in HTML
+    assert "近 ${dd.length} 個交易日　張（全部證券加總，含 ETF）" in HTML
     # 個股研究的法人卡是本檔 T86 逐檔資料（不是全市場加總），2026-12-06 改正標示
-    assert "單位：張 · 資料到 ${v5Md(IV.latest)}" in HTML
-    assert "上市 · 近 ${days.length} 日 · 張（全部證券加總，含 ETF）" not in HTML
+    assert "單位：張　資料到 ${v5Md(IV.latest)}" in HTML
+    assert "上市　近 ${days.length} 日　張（全部證券加總，含 ETF）" not in HTML
 
 
 def test_world_tiles_and_rows_show_data_date():
     """財經 #8：國際行情每格與每列標資料日期。"""
-    assert "x.asof?x6Md(x.asof)+' · 延遲':null" in HTML
+    assert "x.asof?x6Md(x.asof)+'　延遲':null" in HTML
     assert "${x.asof&&x.asof!==wMode?` <small style=\"color:var(--t3);font-size:11px\">${v5E(x6Md(x.asof))}</small>`:''}" in HTML
     assert "資料日 '+v5E(x6Md(wMode))+'（另標日期者為該市場最近交易日）" in HTML
 

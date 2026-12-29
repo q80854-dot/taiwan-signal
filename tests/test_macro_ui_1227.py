@@ -187,7 +187,7 @@ def test_env_refuses_stale_numbers():
 def test_stale_curve_and_fx_are_marked():
     c = {"stale": True, "tenors": ["3 個月", "10 年"], "now": {"date": "2026-12-10", "v": [4.4, 5.0]}, "m1": None, "y1": None, "spread": ["2026-12-10", 0.6], "spread_y1": []}
     h = _js("[macCurve(),macFx()]", {"curve": c, "series": {"usdtwd": _e(unit="元", digits=3, freq="D", period="2026-12-10", value=32.1, stale=True)}})
-    assert "12/10 · 沿用" in h[0] and "最近一筆（12/10）" in h[0] and "現在（" not in h[0] and "12/10 · 沿用" in h[1]
+    assert "12/10　沿用" in h[0] and "最近一筆（12/10）" in h[0] and "現在（" not in h[0] and "12/10　沿用" in h[1]
 
 
 def test_threshold_uses_unrounded_change():

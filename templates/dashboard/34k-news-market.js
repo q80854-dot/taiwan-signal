@@ -31,6 +31,6 @@ function nmDraw(foc){
       :G.map(g=>`<section class="rs-day"><h2>${+g.d.slice(5,7)}/${+g.d.slice(8)}<small>週${x7Wk(g.d)}</small></h2><div>${g.a.map(nmRow).join('')}</div></section>`).join('')+(_nm.nx?`<p class="nm-m"><button type="button" class="btn" id="nm-more" onclick="nmMore()"${_nm.more?' disabled':''}>${_nm.more?'讀取中…':'再看 50 則'}</button>${_nm.moreErr?'<span role="status">本次未取得，請再按一次。</span>':''}</p>`:'')}
     <p class="rs-no">來源：證交所與櫃買中心公開的重大訊息，本站每天存檔${_nm.since?`，從 ${v5E(_nm.since.replace(/-/g,'/'))} 開始`:''}。分類由本站依主旨關鍵字判斷，內容以官方原文為準。${part?'<b>所選範圍早於存檔起日，前段沒有資料。</b>':''}${bad.length?`<b>${v5E(bad.join('、'))}公司的公告最近一次沒有抓到，可能不是最新。</b>`:''}</p>`;
   const f=foc?document.getElementById('bnm-'+foc):k?document.getElementById(k):null;if(f){f.focus({preventScroll:true});if(k==='nm-q'&&f.setSelectionRange)f.setSelectionRange(f.value.length,f.value.length);}
-  if(_nm.L&&_nm.L.length)pgSay('news',`${ovWd(_nm.L[0].date)}有最新公告：${NM_D.find(x=>x[0]===_nm.days)[1]}共 <b>${v5F(_nm.n,0)}</b> 則${_nm.q?`和「${v5E(_nm.q)}」有關`:''}。`);
+  if(_nm.L&&_nm.L.length)pgSay('news',hdK(`最新公告 ${ovWd(_nm.L[0].date)}`,[[NM_D.find(x=>x[0]===_nm.days)[1],v5F(_nm.n,0),'','則'],_nm.q&&['關鍵字',v5E(_nm.q)]]));
 }
 /*lazy:end*/

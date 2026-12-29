@@ -30,6 +30,6 @@ function nfDraw(){
       <div class="nf-l ${k==='quarter'?'q':''}">${L.slice(0,_nf.n).map(r=>nfRow(r,k)).join('')}</div>${L.length>_nf.n?`<p class="nm-m"><button type="button" class="btn" id="nf-more" onclick="_nf.n+=60;nfDraw()">再看 60 家</button><span>已列 ${_nf.n}／${v5F(L.length,0)} 家</span></p>`:''}`}
     <p class="rs-no">來源：證交所、櫃買中心的${k==='revenue'?'每月營業收入彙總':'綜合損益表彙總'}。日期是本站取得的日子，官方彙總檔沒有每家公司的公布時間。${d&&d.since?`本站從 ${v5E(d.since.replace(/-/g,'/'))} 開始逐日記錄，更早公布的不在這份清單，最多往回列 45 天。`:''}沒有去年同期或上個月可比的寫「—」。</p>`;
   const f=foc&&document.getElementById(foc);if(f)f.focus({preventScroll:true});
-  pgSay('news',d&&L.length?`${ovWd(d.day)}取得 <b>${v5F(L.length,0)}</b> 家公司的新${w}。`:'');
+  pgSay('news',d&&L.length?hdK(ovWd(d.day),[['新取得'+w,v5F(L.length,0),'','家']]):'');
 }
 /*lazy:end*/

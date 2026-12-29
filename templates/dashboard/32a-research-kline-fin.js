@@ -5,7 +5,7 @@ function renderInstrument(d){
   if(!d.info){   /* 查無這個代號或興櫃：直接說明，也不留在「最近查詢」 */
     try{is9Forget(String(d.code||'').toUpperCase());}catch(e){}
     const em=(d.emerging||[])[0];
-    el.innerHTML=`<div class="panel card"><div class="panel-body"><div class="empty">${em?`${safe(d.code)} ${safe(em.name)} 是興櫃股票（尚未上市櫃）。本站目前只分析上市、上櫃股票與 ETF，興櫃暫無行情與分析資料。`:`查無 ${safe(d.code)}——上市、上櫃與 ETF 清單中都沒有這個代號（可能是代號輸入錯誤，或該股票已下市）`}</div></div></div>`;return;
+    el.innerHTML=`<div class="panel card"><div class="panel-body"><div class="empty">${em?`${safe(d.code)} ${safe(em.name)} 是興櫃股票（尚未上市櫃）。本站目前只分析上市、上櫃股票與 ETF，興櫃暫無行情與分析資料。`:`查無 ${safe(d.code)}：上市、上櫃與 ETF 清單中沒有這個代號，可能是輸入錯誤或已下市`}</div></div></div>`;return;
   }
   // 12/28 站主：圖表照實畫。版面出錯時直接說無法顯示，不再退回舊版（舊圖缺季會直接連線、刻度取整數，和現在的圖不一致）。
   try{v5Render(el,d);}catch(e){console.error('v5 research',e);el.innerHTML='<div class="x6-fail" role="status"><b>頁面暫時無法顯示</b><span>資料已經讀到，但版面出錯。請重新整理再試一次。</span></div>';}

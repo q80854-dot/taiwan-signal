@@ -275,7 +275,7 @@ function resetViewMode(){applyForcedMode(null);}
   try{
     if(document.getElementById('view-auto-btn'))return;
     const b=document.createElement('button');
-    b.id='view-auto-btn';b.type='button';b.textContent='↩ 回到自動版型';
+    b.id='view-auto-btn';b.type='button';b.textContent='回到自動版型';
     b.title='清除手動的手機版／電腦版設定，恢復照螢幕寬度自動判斷';
     b.setAttribute('aria-label','回到自動版型');
     b.addEventListener('click',resetViewMode);
@@ -314,7 +314,7 @@ async function fetchAudit(refresh){
     const L={match:['完全吻合','var(--t1)'],adjusted:['還原價（形狀一致）','var(--t2)'],mismatch:['不符','var(--alert)'],nodata:['無資料','var(--t3)'],error:['取得失敗','var(--alert)']};
     const sm=d.summary||{};
     const nN=(d.items||[]).length,nB=(sm.nodata||0)+(sm.error||0);
-    pgSay('audit',nN?nB===nN?`這次 ${nN} 檔都沒有資料可比，還不能判斷對不對得上`:`${nN-nB} 檔和官方價格比對過，${sm.mismatch?`<b style="color:var(--alert)">${sm.mismatch} 檔不符</b>`:'沒有不符'}${nB?`；另 ${nB} 檔這次沒有資料可比`:''}`:'');
+    pgSay('audit',nN?nB===nN?`本次 ${nN} 檔皆無可比對資料，無法判斷。`:hdK('',[['已與官方價格比對',nN-nB,'','檔'],['不符',`<span${sm.mismatch?' style="color:var(--alert)"':''}>${sm.mismatch||0}</span>`,'','檔'],nB&&['無可比對資料',nB,'','檔']]):'');
     setHtml('audit-sum',nN?`<p class="rs-no">吻合 ${sm.match||0} 檔、還原價 ${sm.adjusted||0} 檔、不符 ${sm.mismatch||0} 檔、無資料或取得失敗 ${nB} 檔。稽核時間 ${escH(d.generated_at||'—')}</p>`:'');
     const aO={mismatch:0,error:1,nodata:2,adjusted:3,match:4};(d.items||[]).sort((a,b)=>(aO[a.status]??9)-(aO[b.status]??9));
     if(d.running&&!d.items.length)tb.innerHTML='<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--t3)">正在向證交所／櫃買逐檔取得官方資料（約 30 秒）…</td></tr>';
@@ -330,7 +330,7 @@ async function fetchAudit(refresh){
 function owT(...ids){ids.forEach(id=>{const e=document.getElementById(id);if(!e)return;(e.tagName==='TABLE'?[e]:[...e.querySelectorAll('table')]).forEach(t=>{const H=[...t.querySelectorAll('thead th')].map(x=>x.textContent.trim());t.classList.add('ow-t');
   t.querySelectorAll('tbody tr').forEach(r=>[...r.children].forEach((c,i)=>{if(!c.hasAttribute('colspan'))c.dataset.l=H[i]||'';}));});});}
 /* ★ LIVE14：unknown＝檢查無法完成（灰「?」，非綠勾、非異常）；na＝不適用（灰「—」）。 */
-const STI={ok:['✓','var(--t1)'],warn:['!','var(--warn)'],fail:['✕','var(--alert)'],info:['i','var(--t3)'],unknown:['?','var(--t3)'],na:['—','var(--t3)']};
+const STI={ok:[TS_IC.ck,'var(--t1)'],warn:['!','var(--warn)'],fail:[TS_IC.xs,'var(--alert)'],info:['i','var(--t3)'],unknown:['?','var(--t3)'],na:['—','var(--t3)']};
 function chkRow(i){const m=STI[i.status]||STI.info;return `<div class="chk"><span class="chk-i" style="color:${m[1]};border-color:${m[1]}">${m[0]}</span><div class="chk-b"><b>${escH(i.name||'')}</b><span>${escH(i.detail||'')}</span></div></div>`;}
 /* ★ 2026-12-02 Codex 實作規劃 D2：推播投遞紀錄。「結果不確定」不會自動重送，站主確認後才補發。 */
 const DL_ZH={accepted:'已送達 Telegram',rejected:'被拒收',retryable:'待重試',unknown:'結果不確定',sending:'傳送中',pending:'待送'};
@@ -340,7 +340,7 @@ async function loadJobs(){
   let d;try{const r=await fetch('/api/admin/jobs',{cache:'no-store'});if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){el.innerHTML='<div class="empty">'+(r.status===403?'僅站主可查看':'暫時無法讀取排程紀錄')+'</div>';return;}d=await r.json();}catch(e){el.innerHTML='<div class="empty">暫時無法讀取排程紀錄</div>';return;}
   const tk=d.scheduler_tick_min_ago;
   const jb=(d.jobs||[]).filter(j=>/^(late|missing|failed|blocked)$/.test(j.state));
-  const head=(jb.length?'<p class="ow-hot">'+jb.length+' 個排程沒有照時間完成：'+jb.map(j=>escH(j.label)).join('、')+'</p>':'')+'<p class="rs-no">'+escH(d.date||'')+(d.trading_day===false?'（休市）':'')+'・排程器心跳：'+(tk==null?'尚無紀錄':(tk>5?''+'<b>'+escH(tk)+' 分鐘前（排程器可能停了）</b>':escH(tk)+' 分鐘前'))+'</p>';
+  const head=(jb.length?'<p class="ow-hot">'+jb.length+' 個排程沒有照時間完成：'+jb.map(j=>escH(j.label)).join('、')+'</p>':'')+'<p class="rs-no">'+escH(d.date||'')+(d.trading_day===false?'（休市）':'')+'，排程器心跳：'+(tk==null?'尚無紀錄':(tk>5?''+'<b>'+escH(tk)+' 分鐘前（排程器可能停了）</b>':escH(tk)+' 分鐘前'))+'</p>';
   const tr=(d.jobs||[]).map(j=>'<tr'+(jb.includes(j)?' class="hot"':'')+'><td>'+escH(j.label)+'</td><td>'+escH(j.start)+'～'+escH(j.due)+'</td><td>'+escH(JOB_ZH[j.state]||j.state)+(j.reason?'<br><span style="color:var(--t3);font-size:11px">'+escH(j.reason)+'</span>':'')+'</td><td>'+escH(j.attempts==null?'—':j.attempts)+'</td></tr>').join('');
   el.innerHTML=head+'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th scope="col">排程</th><th scope="col">應完成時段</th><th scope="col">狀態</th><th scope="col">嘗試次數</th></tr></thead><tbody>'+tr+'</tbody></table></div>';
   owT('jobs-panel');
@@ -349,7 +349,7 @@ async function loadDeliveries(){
   const el=document.getElementById('dl-panel');if(!el)return;
   let d;try{const r=await fetch('/api/admin/deliveries?limit=60',{cache:'no-store'});if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){el.innerHTML='<div class="empty">'+(r.status===403?'僅站主可查看':'暫時無法讀取投遞紀錄')+'</div>';return;}d=await r.json();}catch(e){el.innerHTML='<div class="empty">暫時無法讀取投遞紀錄</div>';return;}
   const c=d.counts||{},rows=d.rows||[];
-  const sum=Object.keys(DL_ZH).filter(k=>c[k]).map(k=>escH(DL_ZH[k])+' '+c[k]).join('・')||'尚無紀錄';
+  const sum=Object.keys(DL_ZH).filter(k=>c[k]).map(k=>escH(DL_ZH[k])+' '+c[k]).join('，')||'尚無紀錄';
   const warn=(c.unknown||0)+(c.rejected||0);
   const head=(warn?'<p class="ow-hot">有 '+warn+' 筆需要你確認（結果不確定或被拒收）。確定對方沒收到再按「補發」；系統不會自動重送，避免重複推播。</p>':'')+'<p class="rs-no">統計：'+sum+'</p>';
   const tr=rows.map(r=>{const bad=r.status==='unknown'||r.status==='rejected'||r.status==='retryable';
@@ -364,10 +364,10 @@ function dlReportIncomplete(inc,rc,d){
   if((dd.reports||{}).error)er.push('報告投遞紀錄讀取失敗：'+escH(dd.reports.error));
   if(dd.report_incomplete_unavailable)er.push('報告未完成段落讀取失敗：'+escH(dd.report_incomplete_unavailable));
   const eb=er.length?'<div class="note-box" role="alert" style="margin:12px 0 8px;color:var(--alert)">'+er.join('<br>')+'（這不代表沒有未完成的段落，請稍後重新整理）</div>':'';
-  const rs=Object.keys(DL_ZH).filter(k=>rc&&rc[k]).map(k=>escH(DL_ZH[k])+' '+rc[k]).join('・');
+  const rs=Object.keys(DL_ZH).filter(k=>rc&&rc[k]).map(k=>escH(DL_ZH[k])+' '+rc[k]).join('，');
   if(!inc.length)return eb+(rs?'<div class="note-box" style="margin:12px 0 8px">站主報告投遞統計：'+rs+'</div>':'');
   const tr=inc.map(r=>'<tr><td>'+escH(r.occurrence_key||'')+'</td><td>'+escH(r.subject_key||'')+'</td><td>'+escH(DL_ZH[r.status]||r.status)+(r.error?'<br><span style="color:var(--t3);font-size:11px">'+escH(r.error)+'</span>':'')+(r.resend_status?'<br><span style="color:var(--t3);font-size:11px">補送：'+escH(DL_ZH[r.resend_status]||r.resend_status)+'</span>':'')+'</td><td>'+escH(toTaipeiStr(r.updated_at)||'—')+'</td><td>'+(r.status==='sending'?'':'<button type="button" class="btn" onclick="resendDelivery('+Number(r.id)+',this)">補送</button>')+'</td></tr>').join('');
-  return eb+'<div class="note-box" style="margin:12px 0 8px">站主報告未完成段落 '+inc.length+' 段'+(rs?'・統計：'+rs:'')+'（啟用投遞帳本時，待送、待重試的段落由排程每 10 分鐘自動補送；結果不確定或被拒收的不會自動重送；確定沒收到再按「補送」）</div><div style="overflow-x:auto"><table class="tbl"><thead><tr><th scope="col">場次</th><th scope="col">段落</th><th scope="col">結果</th><th scope="col">時間</th><th scope="col">操作</th></tr></thead><tbody>'+tr+'</tbody></table></div>';
+  return eb+'<div class="note-box" style="margin:12px 0 8px">站主報告未完成段落 '+inc.length+' 段'+(rs?'，統計：'+rs:'')+'（啟用投遞帳本時，待送、待重試的段落由排程每 10 分鐘自動補送；結果不確定或被拒收的不會自動重送；確定沒收到再按「補送」）</div><div style="overflow-x:auto"><table class="tbl"><thead><tr><th scope="col">場次</th><th scope="col">段落</th><th scope="col">結果</th><th scope="col">時間</th><th scope="col">操作</th></tr></thead><tbody>'+tr+'</tbody></table></div>';
 }
 async function resendDelivery(id,btn){
   if(btn){btn.disabled=true;btn.textContent='補發中…';}
@@ -391,7 +391,7 @@ async function fetchHealth(manual,rt){
     }
     if(h.error)throw new Error(h.error);
     const C=h.counts||{},all=(h.sections||[]).flatMap(x=>(x.items||[]).map(i=>({...i,s:x.title}))),hot=['fail','warn','unknown'].flatMap(k=>all.filter(i=>i.status===k));
-    pgSay('health',C.fail||C.warn?`${C.fail?`<b style="color:var(--alert)">${C.fail} 項異常</b>`:''}${C.fail&&C.warn?'、':''}${C.warn?`${C.warn} 項要留意`:''}，其餘 ${C.ok||0} 項正常`:C.unknown?`沒有異常，${C.unknown} 項這次查不到`:'全部正常');
+    pgSay('health',hdK('',[['異常',`<span${C.fail?' style="color:var(--alert)"':''}>${C.fail||0}</span>`,'','項'],['注意',C.warn||0,'','項'],['正常',C.ok||0,'','項'],C.unknown&&['無法檢查',C.unknown,'','項']]));
     setHtml('hl-sum',(hot.length?'':'<p class="ow-ok">目前沒有。</p>')+`<p class="rs-no">健檢時間 ${escH(h.generated_at||'—')}（台北）${C.unknown?'。「未知」是這次無法完成檢查，不算正常也不算異常':''}</p>`);
     setHtml('hl-hot',hot.length?`<ul class="ow-td">${hot.map(i=>`<li data-lv="${i.status==='unknown'?'info':i.status}"><b>${{fail:'異常',warn:'注意',unknown:'未知'}[i.status]}</b><div><strong>${escH(i.name||'')}</strong><p>${escH(i.detail||'')}</p></div></li>`).join('')}</ul>`:'');
     setEl('hl-n',`${all.length} 項：正常 ${C.ok||0}、留意 ${C.warn||0}、異常 ${C.fail||0}${C.unknown?`、未知 ${C.unknown}`:''}${C.na?`、不適用 ${C.na}`:''}、參考 ${C.info||0}`);
@@ -439,10 +439,10 @@ const AD_KIND={candidate:'候選',rejected:'被擋下',control:'對照',matched:
 function adGate(state,msg){
   document.getElementById('ad-main').style.display='none';
   document.getElementById('ad-gate').style.display='block';
-  setEl('ad-gate-title',({learning:'策略學習',health:'系統檢查與設定',audit:'資料稽核',diag:'系統診斷'}[window._curPage]||'管理後台')+'・需要登入');
+  setEl('ad-gate-title',({learning:'策略學習',health:'系統檢查與設定',audit:'資料稽核',diag:'系統診斷'}[window._curPage]||'管理後台')+'，需要登入');
   const el=document.getElementById('ad-gate-body');
   if(state==='unconfigured'){
-    el.innerHTML='<div style="font-size:13px;line-height:1.8">後台目前是<b>鎖定</b>狀態：尚未設定管理密碼。<br>請到 Render → taiwan-signal → Environment 新增環境變數 <b>ADMIN_PASSWORD</b>（至少 8 碼，建議 12 碼以上），儲存後服務會重新啟動，再回到這裡登入。<br><span style="color:var(--t3);font-size:11px">密碼只存在 Render，不會出現在程式碼或 GitHub。</span></div>';
+    el.innerHTML='<div style="font-size:13px;line-height:1.8">後台目前是<b>鎖定</b>狀態：尚未設定管理密碼。<br>請到 Render 的 taiwan-signal 服務，在 Environment 新增環境變數 <b>ADMIN_PASSWORD</b>（至少 8 碼，建議 12 碼以上），儲存後服務會重新啟動，再回到這裡登入。<br><span style="color:var(--t3);font-size:11px">密碼只存在 Render，不會出現在程式碼或 GitHub。</span></div>';
     return;
   }
   el.innerHTML=`<div style="font-size:12px;color:var(--t3);margin-bottom:10px">${msg||'這裡包含策略的學習資料與後台資訊，僅限管理者查看。每次進入都需要輸入密碼，離開此頁會自動登出。'}</div>

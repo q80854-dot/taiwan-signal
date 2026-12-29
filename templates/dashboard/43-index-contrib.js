@@ -61,13 +61,13 @@ function icRow(r,mx,showPts){
   const p=showPts?icN(r.points):null,w=mx>0&&p!=null?Math.min(100,Math.abs(p)/mx*100).toFixed(1)+'%':'0%',cut=p!=null&&Math.abs(p)>mx;
   return `<div class="ic-r" role="button" tabindex="0" onclick="goToInstrument('${jsA(v4oE(r.code))}')" onkeydown="icKey(event,'${jsA(v4oE(r.code))}')" aria-label="${v4oE(r.name)} ${v4oE(r.code)}，權重 ${v3Fmt(r.weight,2)}%，漲跌 ${icS(r.pct)}%${showPts?'，貢獻 '+icS(p)+' 點':''}${r.check==='warn'?'，有注意事項':''}">
     <span class="ic-rk"${r.rank!=null?` title="權重排名第 ${v4oE(r.rank)}"`:''}>${r.rank!=null?v4oE(r.rank):''}</span>
-    <span class="ic-nm"><b>${v4oE(r.name)} <em>${v4oE(r.code)}</em>${r.check==='warn'?'<i class="ic-wn" title="'+v4oE((r.notes||[]).join('；'))+'">注意</i>':''}</b><small>權重 ${v3Fmt(r.weight,2)}% · <span class="${v3Cls(r.pct)}">${icS(r.pct)}%</span>${r.sector?`<i class="idt"> · </i><span class="ind">${v4oE(r.sector)}</span>`:''}</small></span>
+    <span class="ic-nm"><b>${v4oE(r.name)} <em>${v4oE(r.code)}</em>${r.check==='warn'?'<i class="ic-wn" title="'+v4oE((r.notes||[]).join('；'))+'">注意</i>':''}</b><small>權重 ${v3Fmt(r.weight,2)}%　<span class="${v3Cls(r.pct)}">${icS(r.pct)}%</span>${r.sector?`<i class="idt">　</i><span class="ind">${v4oE(r.sector)}</span>`:''}</small></span>
     ${icBar(p,w,showPts,cut)}
     <span class="ic-pt ${showPts?v3Cls(p):''}">${showPts?icS(p):'—'}<small>點</small></span></div>`;
 }
 function icSecRow(x,mx,showPts){
   const p=showPts?icN(x.points):null,w=mx>0&&p!=null?Math.min(100,Math.abs(p)/mx*100).toFixed(1)+'%':'0%',cut=p!=null&&Math.abs(p)>mx;
-  return `<div class="ic-r ic-sec"><span class="ic-rk"></span><span class="ic-nm"><b>${v4oE(x.sector)}</b><small>${v4oE(x.n)} 檔 · 合計權重 ${v3Fmt(x.weight,2)}%</small></span>
+  return `<div class="ic-r ic-sec"><span class="ic-rk"></span><span class="ic-nm"><b>${v4oE(x.sector)}</b><small>${v4oE(x.n)} 檔　合計權重 ${v3Fmt(x.weight,2)}%</small></span>
     ${icBar(p,w,showPts,cut)}
     <span class="ic-pt ${showPts?v3Cls(p):''}">${showPts?icS(p):'—'}<small>點</small></span></div>`;
 }
@@ -151,10 +151,10 @@ function icDraw(){
   const ck=el.querySelector('details.ic-ck');if(ck)_ic.open=ck.open;
   const c=d.check||{},ix=d.index||{},sm=d.summary||{},ok=icPtsOk(d);
   if(!icTabsAvail().some(t=>t[0]===_ic.tab))_ic.tab='w';
-  if(mt)mt.textContent=`${d.date&&/^\d{4}-\d{2}-\d{2}$/.test(d.date)?d.date.slice(5).replace('-','/'):'—'} 收盤 · 依證交所官方資料計算`;
+  if(mt)mt.textContent=`${d.date&&/^\d{4}-\d{2}-\d{2}$/.test(d.date)?d.date.slice(5).replace('-','/'):'—'} 收盤　依證交所官方資料計算`;
   /* 2026-12-24 P0-5：缺漏資料但加總仍與官方一致時，用中性的溯源說明（缺幾項、展開看是哪些），不寫成像故障的「資料來源不全」 */
   const _gn=(c.gaps||[]).length;
-  const st={pass:['ok','✓','對帳通過'],warn:d.warn_reason==='gaps'?['wn','ⓘ',`對帳一致 · 缺 ${_gn||'部分'}${_gn?' 項':''}資料（展開看明細）`]:['wn','!','差距偏大'],fail:['bad','✕','對帳未通過']}[c.status]||['wn','!','未對帳'];
+  const st={pass:['ok','','對帳通過'],warn:d.warn_reason==='gaps'?['wn','',`對帳一致　缺 ${_gn||'部分'}${_gn?' 項':''}資料（展開看明細）`]:['wn','','差距偏大'],fail:['bad','','對帳未通過']}[c.status]||['wn','','未對帳'];
   const nz=v=>v==null?'—':v4oE(v),pt=v=>ok&&icN(v)!=null?icS(v)+' 點':'';
   const ckt=[ok&&c.sum_points!=null&&c.resid!=null?`個股貢獻加總 <b>${icS(c.sum_points)}</b> 點，證交所公布 <b>${icS(c.official_points)}</b> 點，差 ${v3Fmt(Math.abs(c.resid),2)} 點${c.resid_pct!=null?'（'+v3Fmt(c.resid_pct,2)+'%）':''}`:[icN(c.official_points)!=null&&`證交所公布 <b>${icS(c.official_points)}</b> 點`,!ok&&'本站個股加總未通過檢核，不公布'].filter(Boolean).join('；'),
     [icN(c.included)!=null&&`成分股 ${v4oE(c.included)} 檔`,c.excluded&&`資料缺漏排除 ${v4oE(c.excluded)} 檔`,icN(c.warned)!=null&&`注意 ${v4oE(c.warned)} 檔`].filter(Boolean).join('、')].filter(Boolean).join('；');

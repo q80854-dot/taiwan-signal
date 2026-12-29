@@ -118,7 +118,7 @@ def test_unreadable_exploited_list_is_never_called_exploited(osv):
 
 def test_panel_wording_for_unconfirmed():
     js = open(os.path.join(ROOT, "templates", "dashboard", "40i-security-learn.js"), encoding="utf-8").read()
-    assert "x.kev===1?'・已有人實際利用':x.kev===2?'・利用情況未確認'" in js
+    assert "x.kev===1?'，已有人實際利用':x.kev===2?'，利用情況未確認'" in js
 
 
 def test_unreadable_inventory_does_not_close_items(osv, monkeypatch):

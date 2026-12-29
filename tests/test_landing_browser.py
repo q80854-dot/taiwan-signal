@@ -55,7 +55,7 @@ SC = {
     "pv_final_err": dict(_BASE, scan=dict(_FUN, date="2026-12-02 16:46", data_date="2026-12-02", found=4, sent=None,
                                           batch={"name": "盤後初篩", "final": False}), final={"error": True}),
     "scan_err_final_null": dict(_BASE, scan={"error": True}, final=None),
-    # 定案摘要讀取失敗：沿用上一次確認的定案（同日備援、較新的備援），判斷不倒退成漏斗數字，文字標「上一次讀到」
+    # 定案摘要讀取失敗：沿用上一次確認的定案（同日備援、較新的備援），判斷不倒退成漏斗數字，文字標「上次取得」
     "same_day_ferr": dict(_BASE, scan=dict(_FUN, date="2026-12-02 08:36", data_date="2026-12-01", found=5, sent=0,
                                            batch={"name": "盤前定案", "final": True}), final={"error": True}),
     "old_final_ferr": dict(_BASE, scan=dict(_FUN, date="2026-12-01 08:36", data_date="2026-11-28", found=5, sent=3,
@@ -198,7 +198,7 @@ def test_landing_refresh_and_calculator_behaviour(server):
     assert "盤後初篩（推定）" in o["inferred"]["mini"] and o["inferred"]["sent"] == "未確認"
     # 完整批次 → HTTP 200 部分失敗：保留上一份並標示
     assert o["first"]["sig"] == "3" and "正式訊號 3 檔" in o["first"]["mini"]
-    assert o["err"]["sig"] == "3" and "上一次讀到" in o["err"]["date"]
+    assert o["err"]["sig"] == "3" and "上次取得" in o["err"]["date"]
     # → 尚無紀錄：不殘留 3 檔；風控設定空的時候沿用上一份
     assert o["none"]["mini"] == "查看掃描摘要" and o["none"]["sig"] == "—" and o["none"]["sent"] == "—" and o["none"]["pt"] == "2%"
     # 同時間只有一筆摘要請求
@@ -215,17 +215,17 @@ def test_landing_refresh_and_calculator_behaviour(server):
     # 同日 08:55 備援：正式訊號以備援為準，漏斗保留原掃描數字
     assert o["sameDay"]["sig"] == "2" and "正式訊號 2 檔" in o["sameDay"]["mini"].replace("\u00a0", " ")
     assert "08:55 備援定案為準" in o["sameDay"]["note"] and o["sameDay"]["sent"] == "未完成" and "未完成定案" in o["sameDay"]["badge"]
-    # 定案摘要讀取失敗：沿用上一次確認的結果（不倒退成漏斗數字），全部標「上一次讀到」、不替本次下結論
+    # 定案摘要讀取失敗：沿用上一次確認的結果（不倒退成漏斗數字），全部標「上次取得」、不替本次下結論
     for k in ("sameDayFerr", "sameDayStale"):
         assert o[k]["sig"] == "2" and "未完成定案" in o[k]["badge"] and o[k]["sent"] == "未完成", k
-        assert "上一次讀到" in o[k]["mini"] and "上一次讀到" in o[k]["note"] and "以 08:55 備援定案為準" not in o[k]["note"], k
-    assert o["oldNewFerr"]["sig"] == "0" and "12/2" in o["oldNewFerr"]["mini"] and "上一次讀到" in o["oldNewFerr"]["mini"]
+        assert "上次取得" in o[k]["mini"] and "上次取得" in o[k]["note"] and "以 08:55 備援定案為準" not in o[k]["note"], k
+    assert o["oldNewFerr"]["sig"] == "0" and "12/2" in o["oldNewFerr"]["mini"] and "上次取得" in o["oldNewFerr"]["mini"]
     assert "12/1 盤前定案" in o["oldNewFerr"]["note"] and "本次" not in o["oldNewFerr"]["note"]
     # 08:20 綜合定案尚未完成：不宣稱已定案；最近一次已完成的定案另外標日期
     pd = o["pending"]
     assert pd["sigk"] == "本批初步候選" and pd["sig"] == "5" and "定案尚未完成" in pd["badge"] and pd["sent"] == "尚未完成"
     assert "12/1" in pd["mini"] and "正式訊號 3 檔" in pd["mini"].replace("\u00a0", " ") and "正式訊號 0" not in pd["note"]
-    # 掃描與定案都讀取失敗：沿用的舊漏斗標「上一次讀到」，不稱「本次」
+    # 掃描與定案都讀取失敗：沿用的舊漏斗標「上次取得」，不稱「本次」
     be = o["bothErr"]
     assert "本次" not in be["note"] and "12/1 盤前定案" in be["note"] and "上次取得的盤前定案（12/1）" in be["mini"]
     # 08:55 備援已完成但備援摘要讀不到：不拿這批的 0 充數
@@ -235,21 +235,21 @@ def test_landing_refresh_and_calculator_behaviour(server):
     assert fo["sig"] == "2" and "未完成定案" in fo["badge"] and fo["sent"] == "未完成" and "08:55 備援定案為準" in fo["note"]
     # HTTP 500：沿用上一份並標示，不稱本次／最近一次
     h5 = o["http500"]
-    assert "本次" not in h5["note"] and "上一次讀到" in h5["mini"] and "上一次讀到" in h5["date"]
+    assert "本次" not in h5["note"] and "上次取得" in h5["mini"] and "上次取得" in h5["date"]
     h5f = o["http500fb"]
-    assert "最近一次盤前定案" not in h5f["note"] and "上次取得的盤前定案" in h5f["note"] and "上一次讀到" in h5f["mini"]
+    assert "最近一次盤前定案" not in h5f["note"] and "上次取得的盤前定案" in h5f["note"] and "上次取得" in h5f["mini"]
     hn = o["http500none"]   # 「尚無紀錄」之後整筆失敗：不再沿用「尚無紀錄／第一次掃描完成後」
     assert "暫時無法讀取" in hn["date"] and "尚無掃描紀錄" not in hn["date"] and "第一次掃描完成後" not in hn["note"] and "暫時無法讀取" in hn["note"]
     pf = o["pendFb"]
     assert pf["sig"] == "2" and "尚未完成" not in pf["sst"] and "未完成定案" in pf["badge"] and pf["sent"] == "未完成"
     # 12/1 漏斗 0 檔＋12/2 備援 2 檔 → 讀取失敗：0 檔明確歸給 12/1，不寫「本次」
-    assert o["old0Ferr"]["sig"] == "2" and "上一次讀到" in o["old0Ferr"]["mini"] and o["old0Ferr"]["sent"] == "0"
-    assert "12/2 08:55 備援定案（上一次讀到）" in o["old0Ferr"]["sst"]
+    assert o["old0Ferr"]["sig"] == "2" and "上次取得" in o["old0Ferr"]["mini"] and o["old0Ferr"]["sent"] == "0"
+    assert "12/2 08:55 備援定案（上次取得）" in o["old0Ferr"]["sst"]
     assert "12/1 盤前定案有 5 檔初步候選" in o["old0Ferr"]["note"] and "本次" not in o["old0Ferr"]["note"]
     # 第一次載入定案就讀取失敗：照實說讀不到
     assert "摘要暫時無法讀取" in o["firstFerr"]["note"]
     # 定案讀取失敗：沿用並標示；之後成功讀到 null：不再顯示舊定案
     assert "正式訊號 0 檔" in o["pv"]["mini"].replace("\u00a0", " ") and "上一次" not in o["pv"]["mini"]
-    assert "上一次讀到" in o["pvErr"]["mini"] and "上一次讀到" in o["pvErr"]["note"]
+    assert "上次取得" in o["pvErr"]["mini"] and "上次取得" in o["pvErr"]["note"]
     assert "盤前定案（12/2" not in o["pvNull"]["mini"] and "備援定案" not in o["pvNull"]["note"]
     assert o["slowStarted"] >= 1

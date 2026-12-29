@@ -178,7 +178,7 @@ const stRetOld=()=>(_v5.tl||{}).st==='err'?rsRetC():'';
 /* 公告分頁：重大訊息與接下來的日期（35j）＋近一年的股利公告與除權息 */
 function stEvC(){const T=_v5.tl||{},x=T.d,E=x?(x.events||[]).slice().sort((a,b)=>a.date<b.date?1:-1):[],n=(x&&x.partial||[]).includes('events');
   const b=T.st==='load'?'<div class="o-lbl">讀取中…</div>':!x||n?'<div class="o-lbl">本次無法讀取，不代表沒有公告；稍後重新整理會再試。</div>':E.length?`<ul class="rs-nw st-evl">${E.map(e=>`<li><time datetime="${v5E(e.date)}">${stDt(e.date,1)}</time><span class="o-tag">${e.kind==='ex'?v5E(e.text||'除權息'):'股利公告'}</span><div>${e.kind==='ex'?(v5Num(e.cash)!=null?`現金 ${v5F(e.cash,2)} 元`:v5Num(e.stock)!=null?`股票股利 ${v5F(e.stock,2)} 元`:'')||'官方資料沒有附金額':v5E(e.text)}${e.status==='upcoming'?'<small>預告</small>':''}</div></li>`).join('')}</ul>`:'<div class="o-lbl">站內保存的期間沒有股利公告或除權息紀錄。</div>';
-  return v5Card('o-c12','股利公告與除權息','近一年 · 官方公告',b,'',' data-stc="ev"');}
+  return v5Card('o-c12','股利公告與除權息','近一年　官方公告',b,'',' data-stc="ev"');}
 const v5TabNews=()=>rsEventC()+stEvC();
 /* 每股盈餘：每一季一格；官方只有累計時照寫累計，不拆成單季；還沒公布的寫法定期限 */
 function stEpsC(){const T=_v5.tl||{},x=T.d,E=(x&&x.EP||[]).slice(-5),yr=p=>`${String(p.k).slice(0,4)} ${p.lab}`;

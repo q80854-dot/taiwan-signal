@@ -45,7 +45,7 @@ function ovdHeat(){
     const hd=`<b>${v5E(t.n)}</b><i class="${v5C(t.p)}">${v5SP(t.p,2)}</i>`;
     return tap?`<button type="button" class="g${on}" style="${st}" data-s="${v5E(t.k)}" onclick="hmPick(this.dataset.s)" aria-label="${lb}"><span class="h">${hd}</span>${cells}</button>`
       :`<div class="g${on}" style="${st}"><button type="button" class="h" data-s="${v5E(t.k)}" onclick="hmPick(this.dataset.s)" title="${lb}">${hd}</button>${cells}</div>`;}).join('');
-  if(mt)mt.textContent=`${ovWd(S.date)}${S.scope||'上市'}。面積是${yi?'成交金額':'成交比重'}，顏色是漲跌幅${ba?'；'+ba:''}${my?'；金框是你的自選股':''}`;
+  if(mt)mt.textContent=`${ovWd(S.date)}${S.scope||'上市'}。面積是${yi?'成交金額':'成交比重'}，顏色是漲跌幅${ba?'；'+ba:''}${my?'；左上角金色角標為自選股':''}`;
   hmSide(it,yi);
 }
 /* 點類股：右邊（手機在下面）換成這一類的明細；再點一次或按「全部類股」回到排名 */

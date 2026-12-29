@@ -7,7 +7,7 @@
 #crw-panel{--crw-cell:16px;--crw-gap:3px}
 #crw-panel .panel-head{gap:10px;flex-wrap:wrap}
 #crw-panel h2.panel-title{margin:0;font-size:inherit}
-#crw-panel .crw-own{font-size:11px;font-weight:600;color:var(--t2);border:1px solid var(--line2);border-radius:999px;padding:1px 8px}
+#crw-panel .crw-own{font-size:11px;font-weight:600;color:var(--t2);border:1px solid var(--line2);border-radius:var(--rad-sm);padding:1px 8px}
 #crw-panel .crw-at{font-size:12px;color:var(--t3);font-variant-numeric:tabular-nums}
 #crw-panel .crw-intro{margin:0 0 14px;font-size:13px;line-height:1.75;color:var(--t2);max-width:70em}
 #crw-panel .crw-help{margin:0 0 10px;font-size:12px;line-height:1.7;color:var(--t3);max-width:68em}
@@ -98,7 +98,7 @@ html[data-theme] body #mi-box .mi-go{background:var(--ink)!important;color:var(-
 #crw-panel .crw-card .crw-nx{color:var(--t1);margin-top:4px}
 #crw-panel .crw-card .crw-im{color:var(--t3);font-size:12px}
 #crw-panel .crw-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
-#crw-panel .crw-acts button,#crw-drawer .crw-acts button{font:inherit;font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--line2);background:var(--s1);color:var(--t1);cursor:pointer}
+#crw-panel .crw-acts button,#crw-drawer .crw-acts button{font:inherit;font-size:12px;padding:3px 10px;border-radius:var(--rad-sm);border:1px solid var(--line2);background:var(--s1);color:var(--t1);cursor:pointer}
 #crw-panel .crw-acts button.crw-pri{background:var(--t1);color:var(--s1);border-color:var(--t1);font-weight:600}
 #crw-panel .crw-acts button[disabled]{opacity:.5;cursor:default}
 #crw-panel .crw-acts button:focus-visible,#crw-drawer button:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
@@ -121,9 +121,9 @@ html[data-theme] body #mi-box .mi-go{background:var(--ink)!important;color:var(-
 #crw-panel details.crw-more summary{cursor:pointer;color:var(--t2)}
 #crw-panel .crw-badge{display:inline-block;font-size:11px;padding:0 7px;border-radius:4px;border:1px solid var(--line2);color:var(--t2);white-space:nowrap;line-height:1.7}
 
-/* S4／S5 每份資料・近 14 天 */
+/* S4／S5 每份資料（近 14 天） */
 #crw-panel .crw-filter{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
-#crw-panel .crw-chip{font:inherit;font-size:12px;padding:3px 11px;border-radius:999px;border:1px solid var(--line2);background:var(--s1);color:var(--t2);cursor:pointer}
+#crw-panel .crw-chip{font:inherit;font-size:12px;padding:3px 11px;border-radius:var(--rad-sm);border:1px solid var(--line2);background:var(--s1);color:var(--t2);cursor:pointer}
 #crw-panel .crw-chip[aria-pressed="true"]{background:var(--t1);border-color:var(--t1);color:var(--s1);font-weight:600}
 #crw-panel .crw-chip:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
 #crw-panel .crw-chip b{font-variant-numeric:tabular-nums;margin-left:4px}
@@ -217,8 +217,8 @@ html[data-theme] body #mi-box .mi-go{background:var(--ink)!important;color:var(-
 #crw-panel .crw-xhead{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;margin:6px 0}
 
 /* S8 即時動態 */
-#crw-panel .crw-tabs{display:flex;gap:2px;margin-left:auto;border:1px solid var(--line2);border-radius:999px;padding:2px}
-#crw-panel .crw-tabs button{font:inherit;font-size:12px;border:0;background:transparent;color:var(--t2);padding:3px 12px;border-radius:999px;cursor:pointer}
+#crw-panel .crw-tabs{display:flex;gap:2px;margin-left:auto;border:1px solid var(--line2);border-radius:var(--rad-sm);padding:2px}
+#crw-panel .crw-tabs button{font:inherit;font-size:12px;border:0;background:transparent;color:var(--t2);padding:3px 12px;border-radius:var(--rad-sm);cursor:pointer}
 #crw-panel .crw-tabs button[aria-selected="true"]{background:var(--t1);color:var(--s1);font-weight:600}
 #crw-panel .crw-tabs button:focus-visible{outline:2px solid var(--navy);outline-offset:1px}
 #crw-panel .crw-log{list-style:none;margin:0;padding:0;font-size:13px;line-height:1.6;max-height:280px;overflow-y:auto}
@@ -244,7 +244,7 @@ html[data-theme] body #mi-box .mi-go{background:var(--ink)!important;color:var(-
 #crw-drawer .crw-d-head{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
 #crw-drawer .crw-d-head h3{margin:0;font-size:16px;flex:1;min-width:0}
 #crw-drawer .crw-d-head h3:focus{outline:none}
-#crw-drawer .crw-x{font:inherit;font-size:13px;padding:4px 12px;border-radius:999px;border:1px solid var(--line2);background:var(--s1);color:var(--t1);cursor:pointer}
+#crw-drawer .crw-x{font:inherit;font-size:13px;padding:4px 12px;border-radius:var(--rad-sm);border:1px solid var(--line2);background:var(--s1);color:var(--t1);cursor:pointer}
 #crw-drawer .crw-d-body{overflow-y:auto;padding:14px 18px calc(24px + env(safe-area-inset-bottom,0px));font-size:13px;line-height:1.65;display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
 #crw-drawer .crw-d-body>section{min-width:0}
 #crw-drawer section h4{margin:0 0 6px;font-size:13px;color:var(--t2);font-weight:700}

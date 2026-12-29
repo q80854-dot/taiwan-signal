@@ -74,7 +74,7 @@ def test_unread_excludes_system_only():
 def test_index_contrib_gaps_label_is_neutral():
     s = dashboard_part("43-index-contrib.js")
     assert "'資料來源不全'" not in s
-    assert "對帳一致 · 缺 " in s and "d.warn_reason==='gaps'" in s
+    assert "對帳一致　缺 " in s and "d.warn_reason==='gaps'" in s
 
 
 # 防詐提醒

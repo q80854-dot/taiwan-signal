@@ -6,7 +6,7 @@ const _engN=v=>v==null?'—':Number(v).toLocaleString();
 function _engRow(d){const l=d.last;
   if(!l)return `<li class="eng-row"><div class="eng-line"><span class="crw-st" data-st="none">還沒有紀錄</span><b>${escH(d.name)}</b></div></li>`;
   const st=_ENG_ST[l.status]||[l.status,'unknown'],ex=Object.entries(l.explained||{});
-  const cnt=l.n_rows==null?'—':l.n_expected!=null?`${_engN(l.n_rows)} 筆・應有 ${_engN(l.n_expected)}・缺 ${_engN(l.n_missing)}`:`${_engN(l.n_rows)} 筆`;
+  const cnt=l.n_rows==null?'—':l.n_expected!=null?`${_engN(l.n_rows)} 筆，應有 ${_engN(l.n_expected)}，缺 ${_engN(l.n_missing)}`:`${_engN(l.n_rows)} 筆`;
   const body=[(l.missing||[]).length?`<p><b>說不出原因的缺漏：</b>${l.missing.map(escH).join('、')}${l.n_missing>l.missing.length?` 等 ${_engN(l.n_missing)} 項`:''}</p>`:'',
     ex.length?`<p><b>有官方原因：</b>${ex.map(([k,n])=>`${escH(k)} ${_engN(n)} 項`).join('、')}</p>`:'',
     (l.notes||[]).length?`<p>${l.notes.map(escH).join('；')}</p>`:'',l.raw_skipped?`<p><b>原始檔沒有保存：</b>${escH(l.raw_skipped)}</p>`:'',
@@ -47,7 +47,7 @@ function _engBars(w){if(!w||w.error)return '<p class="crw-none">紀錄暫時無�
     +(w.items||[]).map(x=>`<li><b>${escH(x.code)}　${escH(x.date)}</b>：${(x.why||[]).map(escH).join('、')}（開 ${_engN(x.v[0])}、高 ${_engN(x.v[1])}、低 ${_engN(x.v[2])}、收 ${_engN(x.v[3])}、量 ${_engN(x.v[4])}；${escH(x.source)}）</li>`).join('')+'</ul>';}
 function _engChanges(cs){if(!cs.length)return '<p class="crw-none">目前沒有記錄到官方事後更改。</p>';
   const kd={added:'新增',removed:'移除',changed:'修改'};
-  return '<ul class="eng-ul">'+cs.map(c=>{const f=Object.entries(c.fields||{}),x=c.kind==='changed'?f.slice(0,3).map(([n,v])=>`${escH(n.replace(/^\d+ /,''))} ${escH(String(v[0]??'—'))} → ${escH(String(v[1]??'—'))}`).join('；')+(f.length>3?`；另 ${f.length-3} 欄`:''):'';
+  return '<ul class="eng-ul">'+cs.map(c=>{const f=Object.entries(c.fields||{}),x=c.kind==='changed'?f.slice(0,3).map(([n,v])=>`${escH(n.replace(/^\d+ /,''))} 由 ${escH(String(v[0]??'—'))} 變為 ${escH(String(v[1]??'—'))}`).join('；')+(f.length>3?`；另 ${f.length-3} 欄`:''):'';
     return `<li><b>${escH(c.date)}　${escH(c.name)}　${escH(c.item)}</b>：${escH(kd[c.kind]||c.kind)}${x?'，'+x:''}</li>`;}).join('')+'</ul>';}
 function _engProfile(p,on){if(!p)return `<p class="crw-none">${on?'下一次掃描時開始量，掃描後才有數字。':'沒有啟用。'}</p>`;
   return `<p class="crw-help">最近一次 ${escH(p.at||'—')}：掃描 ${escH(String(p.wall_sec))} 秒，其中運算 ${escH(String(p.cpu_sec))} 秒，其餘是等待（網路、資料庫、排隊）。</p>`
@@ -68,7 +68,7 @@ async function fetchEngine(){const el=document.getElementById('eng-body'),n=docu
     if(!r.ok||d.error){el.innerHTML='<p class="crw-none">資料引擎紀錄暫時無法讀取，請稍後按「重新整理」。</p>';return;}
     if(!d.enabled&&!d.profile_enabled){if(n)n.textContent='未啟用';el.innerHTML='<p class="crw-none">還沒啟用。啟用後會從下一個排程時段開始記錄。</p>';return;}
     const ds=d.datasets||[],bad=ds.filter(x=>x.last&&['gaps','partial','error'].includes(x.last.status)).length,rec=ds.filter(x=>x.last).length;
-    if(n)n.textContent=rec?`${ds.length} 份資料・${bad?bad+' 份要看':'目前沒有要看的'}`:'等第一次記錄';
+    if(n)n.textContent=rec?`${ds.length} 份資料，${bad?bad+' 份要看':'目前沒有要看的'}`:'等第一次記錄';
     el.innerHTML=`<ul class="eng-list">${ds.map(_engRow).join('')}</ul><p class="crw-help">原始檔用了 ${escH(String(d.raw_mb))} MB（上限 ${escH(String(d.raw_max_mb))} MB，到上限就停止新增，不刪舊檔）${d.raw_full_in!=null?`，照最近 14 天的用量約 ${_engN(d.raw_full_in)} 天後會滿`:''}。</p>`
       +`<details class="crw-more"><summary>資料庫盤點</summary>${_engAudit(d.audit)}</details>`
       +`<details class="crw-more"><summary>寫入時發現的不合理 K 棒${d.bar_watch&&d.bar_watch.total?`（${_engN(d.bar_watch.total)} 根）`:''}</summary>${_engBars(d.bar_watch)}</details>`
