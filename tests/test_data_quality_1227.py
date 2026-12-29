@@ -320,7 +320,18 @@ def test_series_gap_and_overdue():
     assert rules.judge_series(["2026-09"], date(2026, 12, 10), date(2026, 12, 10), m).status == "complete"
     assert rules.judge_series(["2026-09"], date(2026, 12, 10), date(2026, 12, 11), m).status == "gaps"
     assert rules.judge_series([], None, date(2026, 12, 27), m).status == "unverified"
+    v = rules.judge_series(["2025-09", "2025-11", "2025-12"], None, date(2026, 12, 27), m, ("2025-10",))
+    assert v.status == "complete" and not v.missing and v.explained == {"官方沒有公布": ["2025-10"]}
+    v = rules.judge_series(["2025-08", "2025-11"], None, date(2026, 12, 27), m, ("2025-10",))      # 9 月是真的漏
+    assert v.status == "gaps" and v.missing == ["2025-08→2025-11"] and not v.explained
     assert _gap_ok("D")("2026-02-13", "2026-02-23") and not _gap_ok("D")("2026-02-01", "2026-02-20")
+
+
+def test_log_line_says_why():
+    from engine.observe import _why
+    assert _why({"status": "error", "error": "http: HTTP 503"}) == "［http: HTTP 503］"
+    assert _why({"status": "gaps", "missing": 1, "persistent": 1, "codes": ["1111", "2222"]}) == " 缺2（1111、2222）"
+    assert _why({"status": "complete", "missing": 0, "persistent": 0, "codes": []}) == ""
 
 
 def test_index_members_and_values():

@@ -208,9 +208,17 @@ def capture(ds: catalog.Dataset, day: date, slot: str, now: Optional[datetime] =
                   settled_at=((cur or {}).get("settled_at") or at) if settled else None, rule_ver=expect.RULE_VERSION)
     if out.get("status") != "not_published":
         out["status"] = v.status
-    out.update(got=got, n=len(p.rows), missing=len(v.missing), persistent=len(v.persistent), changed=len(changes),
+    out.update(got=got, n=len(p.rows), missing=len(v.missing), persistent=len(v.persistent), codes=(v.missing + v.persistent)[:8], changed=len(changes),
                versions=versions, settled=settled, raw_kept=bool(kept))
     return out
+
+
+def _why(r: Dict) -> str:
+    """日誌要看得出原因：出錯寫錯誤類型；有缺寫缺幾檔與前幾個代號（官方清單的代號，和會員無關）。"""
+    if r.get("status") == "error" and r.get("error"):
+        return f"［{str(r['error'])[:80]}］"
+    n = (r.get("missing") or 0) + (r.get("persistent") or 0)
+    return f" 缺{n}（{'、'.join(r.get('codes') or [])}）" if n and r.get("status") == "gaps" else ""
 
 
 def run_slot(slot: str, now: Optional[datetime] = None, fetch: Callable = transport.fetch, gap: float = GAP_SEC) -> Dict:
@@ -244,7 +252,7 @@ def run_slot(slot: str, now: Optional[datetime] = None, fetch: Callable = transp
             blocked.add(host)
         res.append(r)
     logger.info(f"資料引擎 {slot} {day}：" + "、".join(
-        f"{r['dataset']}={r['status']}" + (f"({r['n']})" if r.get("n") else "") + (f" 變{r['changed']}" if r.get("changed") else "")
+        f"{r['dataset']}={r['status']}" + (f"({r['n']})" if r.get("n") else "") + (f" 變{r['changed']}" if r.get("changed") else "") + _why(r)
         for r in res))
     if slot == catalog.SLOT_SETTLE:
         try:
