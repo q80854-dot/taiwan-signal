@@ -140,6 +140,35 @@ def test_sector_filter_runs_before_top20(world):
     assert pr.ranking("vr", sector="沒有這一類")["items"] == [] and pr.ranking("vr", sector="測試類")["total"] == pr.ranking("vr")["total"]
 
 
+def test_watch_same_as_definition(world):
+    """會員彙整用的均線穿越與 60 日新高新低，和直接照定義算的答案相同；期間內有價格調整或資料不明的不列。"""
+    px, seen = world["px"], 0
+    broken = {"1103": 100, "1104": None, "1105": 125}
+    for t in range(-12, 0):
+        i = len(DAYS) + t
+        got = pr.watch({"TSE": CODES, "OTC": ["5483"]}, DAYS[i])
+        for c in ("1101", "1102", "0050"):
+            q, want = px[c], {}
+            ma = []
+            for k in (20, 60):
+                a, b = q[i] * k > sum(q[i - k + 1:i + 1]), q[i - 1] * k > sum(q[i - k:i])
+                if a != b:
+                    ma.append((k, 1 if a else -1, round(sum(q[i - k + 1:i + 1]) / k) / 100))
+            if ma:
+                want["ma"] = ma
+            if q[i] > max(q[i - 60:i]):
+                want["hl"] = (1, max(q[i - 60:i]) / 100)
+            elif q[i] < min(q[i - 60:i]):
+                want["hl"] = (-1, min(q[i - 60:i]) / 100)
+            assert got.get(c, {}) == want, (c, DAYS[i])
+            seen += bool(want)
+        assert "hl" not in got.get("1103", {}) and "5483" not in got      # 60 天內除息過；沒有存檔
+        if i > broken["1105"]:
+            assert "1105" not in got
+    assert seen >= 3
+    assert pr.watch({"TSE": ["1101"]}, "2030-01-02") == {} and pr.watch({}, DAYS[-1]) == {}
+
+
 def test_strategy_code_never_reads_price_ranks():
     """只供畫面：除了路由與排程，任何程式都不可讀。"""
     seen = set()
@@ -148,4 +177,5 @@ def test_strategy_code_never_reads_price_ranks():
         for f in files:
             if f.endswith(".py") and re.search(r"\bprice_ranks\b", open(os.path.join(base, f), encoding="utf-8").read()):
                 seen.add(os.path.relpath(os.path.join(base, f), ROOT))
-    assert seen == {"price_ranks.py", "app.py", "scheduled_jobs.py", os.path.join("routes", "market.py")}
+    assert seen == {"price_ranks.py", "app.py", "scheduled_jobs.py", os.path.join("routes", "market.py"),
+                    "my_notify.py"}                        # 12/29：會員收盤後彙整的文字（只通知，不進選股）

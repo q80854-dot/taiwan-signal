@@ -293,6 +293,33 @@ def test_optional_close_items(w):
     assert store.get_meta("my_high52_ready") is False             # 沒有官方日線就不判斷
 
 
+def test_moving_average_and_60_day(w):
+    import price_ranks
+    a, _ = person()
+    add(a, A1, B1)
+    w.setattr(stock_universe, "build_full_universe", rows)
+    w.setattr(price_ranks, "watch", lambda by, day: {A1: {"ma": [(20, 1, 1050.5), (60, -1, 1201.0)], "hl": (1, 1099.0)}})
+    my_feed.save_prefs(a, {"on": {"move": False, "ma": True, "high60": True}})
+    assert my_notify.send_close() == 1
+    line, = json.loads(_meta(a))["lines"]
+    assert line["text"] == "站上 20 日均線（1,050.50 元）、跌破 60 日均線（1,201.00 元）；創 60 日新高（之前最高收盤 1,099.00 元）"
+
+
+def test_moving_average_off_by_default_and_failure_said(w):
+    import price_ranks
+    a, _ = person()
+    add(a, A1, B1)
+    w.setattr(stock_universe, "build_full_universe", rows)
+
+    def boom(by, day):
+        raise RuntimeError("x")
+    w.setattr(price_ranks, "watch", boom)
+    assert my_feed.prefs_of(a)["on"]["ma"] is False and my_feed.prefs_of(a)["on"]["high60"] is False
+    my_feed.save_prefs(a, {"on": {"move": True, "ma": True}, "move_pct": 3})
+    assert my_notify.send_close() == 1
+    assert "均線與 60 日新高新低這次沒有算出來，沒有列入" in json.loads(_meta(a))["d"]
+
+
 def _meta(sub):
     with members._store()._conn() as c:
         return c.execute("SELECT data FROM member_note_meta WHERE sub=?", (sub,)).fetchone()["data"]

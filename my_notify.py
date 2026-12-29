@@ -384,6 +384,24 @@ def _high52(rows: Dict[str, Dict], codes: set, today: str) -> Dict[str, str]:
     return out
 
 
+def _price_marks(rows: Dict[str, Dict], codes: set, today: str) -> Dict[str, Dict[str, str]]:
+    """站上／跌破均線、60 日新高新低的文字：{代號: {"ma": 文字, "high60": 文字}}。只用交易所原始收盤價。"""
+    import price_ranks
+    by: Dict[str, List[str]] = {}
+    for c in sorted(codes & set(rows)):
+        by.setdefault(rows[c].get("market"), []).append(c)
+    out = {}
+    for c, r in price_ranks.watch(by, today).items():
+        t = {}
+        if r.get("ma"):
+            t["ma"] = "、".join(f"{'站上' if way > 0 else '跌破'} {k} 日均線（{px:,.2f} 元）" for k, way, px in r["ma"])
+        if r.get("hl"):
+            way, px = r["hl"]
+            t["high60"] = f"創 60 日新{'高' if way > 0 else '低'}（之前最{'高' if way > 0 else '低'}收盤 {px:,.2f} 元）"
+        out[c] = t
+    return out
+
+
 def send_close(last: bool = False) -> Optional[int]:
     """收盤後彙整一人一則：達到自己開啟的條件（漲跌幅等）的股票，加上今天還沒通知過的公告；都沒有就不發。
     今天的官方收盤還沒齊就回 None；法人還沒公布時，有開這一項的人等下一次。last=True 時照發並寫明沒有列入的項目，收盤沒取得則在最後拋出。"""
@@ -413,6 +431,7 @@ def send_close(last: bool = False) -> Optional[int]:
     inst = safe(_inst_streaks, want("inst"), today)
     vol = safe(_volume_ratio, rows, want("volume"), today)
     hi52 = safe(_high52, rows, want("high52"), today) or {}
+    marks = safe(_price_marks, rows, want("ma") | want("high60"), today)
     rdata = safe(my_radar.load) if any(prefs[s]["pm"] for s in radar) else None
 
     def one(sub, me):
@@ -430,7 +449,8 @@ def send_close(last: bool = False) -> Optional[int]:
         for s in (rows[c] for c in me["names"] if c in rows):
             c, x = s["code"], s.get("change_pct")
             got = [f"{'上漲' if x > 0 else '下跌'} {abs(x):.2f}%"] if on["move"] and x is not None and abs(x) >= p["move_pct"] else []
-            got += [t for k, t in (("high52", hi52.get(c)), ("volume", (vol or {}).get(c))) if on[k] and t]
+            mk = (marks or {}).get(c) or {}
+            got += [t for k, t in (("ma", mk.get("ma")), ("high60", mk.get("high60")), ("high52", hi52.get(c)), ("volume", (vol or {}).get(c))) if on[k] and t]
             got += ((inst or {}).get(c) or []) if on["inst"] else []
             if got:
                 lines.append({"code": c, "name": me["names"].get(c) or s.get("name") or c, "close": s["close"], "pct": x, "text": "；".join(got)})
@@ -449,6 +469,7 @@ def send_close(last: bool = False) -> Optional[int]:
         off = ["今天的官方收盤沒有取得，沒有比較漲跌幅"] if not rows else []
         off += ["法人買賣超今天還沒有取得，沒有列入"] if on["inst"] and inst is None else []
         off += ["前 20 日成交量不完整，沒有比較成交量"] if on["volume"] and vol is None and rows else []
+        off += ["均線與 60 日新高新低這次沒有算出來，沒有列入"] if (on["ma"] or on["high60"]) and marks is None else []
         off += rnote
         texts = [_label(r["name"], r["code"]) + (f"收盤 {r['close']:,.2f} 元，" if r["close"] is not None else "") + r["text"] for r in lines] + [_say(e, today) for e in ann]
         ids = [my_feed.item_id(sub, e["dkey"]) for e in ann]
