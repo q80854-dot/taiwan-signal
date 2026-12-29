@@ -317,7 +317,8 @@ def _mis_health(ok, t0, code=None, err=None):
 # 一恢復又立刻全開。改為連續交易時段只要幾批、輪流換一段代號，其餘由同一輪的備援提供（昨收逐檔核對官方，成交價抽樣核對）；
 # 官方報價因此能整天持續和備援交叉核對。收盤後（定案日 K）照舊全市場都要。備援不可用時自動改回全市場都要。
 MIS_SAMPLE_DEFAULT = 4
-_mis_rot = {"day": None, "i": 0}
+_mis_rot = {"day": None, "i": 0, "must": set()}   # must：上一輪備援有今天的成交、但核對不過而沒採用的代號（多半是除權息、新上市）
+_MIS_MUST_MAX = 150                                # 每輪固定問 MIS 的代號上限（3 批），其餘名額才輪流
 
 
 def mis_sample_batches() -> int:
@@ -328,20 +329,26 @@ def mis_sample_batches() -> int:
         return MIS_SAMPLE_DEFAULT
 
 
-def mis_sample(pairs: List[tuple], n: datetime) -> List[tuple]:
+def mis_sample(pairs: List[tuple], n: datetime, known: Iterable[str] = ()) -> List[tuple]:
     """這一輪快照要向 MIS 要的代號：連續交易時段輪流取一段，走完一圈再從頭；其他時段全部。
-    MIS 暫停中不前進，恢復後從還沒輪到的地方接著要。"""
+    MIS 暫停中不前進，恢復後從還沒輪到的地方接著要。
+    known：有官方昨收可以核對備援的代號。昨收底表不可用（多數代號沒有）時備援整批不能採用，照舊全市場都要；
+    少數沒有官方昨收的，加上上一輪備援核對不過的，只有 MIS 能給價，每輪都問。"""
     k = mis_sample_batches() * BATCH
-    if not k or len(pairs) <= k or not hot_window(n):
+    known = set(known)
+    if not k or len(pairs) <= k or not hot_window(n) or sum(1 for c, _m in pairs if c in known) * 5 < len(pairs) * 4:
         return pairs
     day = n.strftime("%Y-%m-%d")
     if _mis_rot["day"] != day:
-        _mis_rot.update(day=day, i=0)
-    ps = sorted(pairs, key=lambda x: str(x[0]))
+        _mis_rot.update(day=day, i=0, must=set())
+    must = [p for p in pairs if p[0] not in known or p[0] in _mis_rot["must"]]
+    must = sorted(must, key=lambda x: (x[0] not in _mis_rot["must"], str(x[0])))[:_MIS_MUST_MAX]
+    _ms = {c for c, _m in must}
+    ps = sorted((p for p in pairs if p[0] not in _ms), key=lambda x: str(x[0]))
     i = _mis_rot["i"] % len(ps)
     if not _mis_cooling():
         _mis_rot["i"] = (i + k) % len(ps)
-    return (ps[i:] + ps[:i])[:k]
+    return must + (ps[i:] + ps[:i])[:k]
 
 
 def _cn_ready() -> bool:
@@ -1871,7 +1878,8 @@ def snapshot(universe: List[Dict]) -> Dict:
     with _snap_mis_lock:                             # 個股 MIS 這段期間熱報價不送 MIS（不疊加請求、不干擾連續失敗計數）
         _snap_mis_n[0] += 1
     _mis_raw: Dict[str, Dict] = {}
-    mis_pairs = mis_sample(pairs, _now) if cn_fut is not None and _cn_ready() else pairs
+    off_prev = _official_prev_closes(universe, _today0)
+    mis_pairs = mis_sample(pairs, _now, off_prev) if cn_fut is not None and _cn_ready() else pairs
     try:
         quotes = fetch_mis(mis_pairs, deadline=t0 + _MIS_BUDGET, raw=_mis_raw)
     finally:
@@ -1906,7 +1914,6 @@ def snapshot(universe: List[Dict]) -> Dict:
             return True
         return not q.get("price") and q.get("vol_zero") is not True   # 今天有列但沒成交價、也沒確認零成交（Codex 第 6 輪）
     need = [c for c, _m in pairs if _gap(c)] if _win else []
-    off_prev = _official_prev_closes(universe, _today0)
     _off_cache.update(day=_today0, map=off_prev, at=time.time())     # 風控現價的富果備援也用同一份官方昨收核對
     if any(str(c).startswith("00") for c in need):
         # 只有缺 ETF 時才需要當天除權除息名單；最多等 3 秒，沒等到這輪無漲跌幅 ETF 照舊不收
@@ -2077,6 +2084,10 @@ def snapshot(universe: List[Dict]) -> Dict:
     for k, d in (("cnyes", cn_use), ("yahoo", yq), ("fugle", fq)):
         if isinstance(chk.get(k), dict) and "used" in chk[k]:
             chk[k]["used"] = len(d)
+    if cq and not _demoted("cnyes") and _mis_rot["day"] == _today0:
+        # 備援有今天的成交卻沒採用、MIS 這一輪也沒有價：下一輪一定問 MIS。這次靠 MIS 拿到價的繼續留著，隔天清空
+        _miss = {c for c, q in cq.items() if q.get("date") == _today0 and c not in cn_use and c not in yq and c not in fq}
+        _mis_rot["must"] = {c for c in _miss if _gap(c) or c in _mis_rot["must"]}
     try:                                          # 觀察用：鉅亨說今天還沒成交的，和這一輪 MIS 對得上嗎（只進日誌）
         import cnyes_quotes
         if cn_fut is not None and cnyes_quotes.last_idle["at"] >= t0:

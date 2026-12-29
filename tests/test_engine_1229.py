@@ -14,6 +14,7 @@ from engine import client
 
 DAY = "2026-12-29"
 UNI = [(f"{1000 + i}", "TSE") for i in range(1000)]
+OFF = {c: 10.0 for c, _m in UNI}                 # 官方昨收底表
 
 
 def _at(h, m, s=5):
@@ -25,7 +26,7 @@ def _clean(monkeypatch):
     monkeypatch.delenv("MIS_SNAPSHOT_BATCHES", raising=False)
     monkeypatch.setattr(realtime, "_trading_day_open", lambda n: True)
     monkeypatch.setitem(realtime._stats, "mis_breaker_until", None)
-    realtime._mis_rot.update(day=None, i=0)
+    realtime._mis_rot.update(day=None, i=0, must=set())
     client.reset()
     yield
     client.reset()
@@ -35,31 +36,31 @@ def test_sample_covers_everything_once_per_lap():
     k = realtime.MIS_SAMPLE_DEFAULT * realtime.BATCH
     seen = []
     for _ in range(len(UNI) // k):
-        got = realtime.mis_sample(UNI, _at(10, 0))
+        got = realtime.mis_sample(UNI, _at(10, 0), OFF)
         assert len(got) == k
         seen += got
     assert sorted(seen) == sorted(UNI)                       # 走一圈剛好每檔一次
-    assert len(realtime.mis_sample(UNI[:k], _at(10, 0))) == k
+    assert len(realtime.mis_sample(UNI[:k], _at(10, 0), OFF)) == k
 
 
 @pytest.mark.parametrize("h,m", [(8, 59), (13, 25), (13, 30), (13, 40)])
 def test_outside_continuous_trading_asks_for_all(h, m):
-    assert realtime.mis_sample(UNI, _at(h, m)) == UNI        # 收盤定案日 K 要全市場
+    assert realtime.mis_sample(UNI, _at(h, m), OFF) == UNI        # 收盤定案日 K 要全市場
 
 
 def test_switch_and_bad_value(monkeypatch):
     monkeypatch.setenv("MIS_SNAPSHOT_BATCHES", "0")
-    assert realtime.mis_sample(UNI, _at(10, 0)) == UNI
+    assert realtime.mis_sample(UNI, _at(10, 0), OFF) == UNI
     monkeypatch.setenv("MIS_SNAPSHOT_BATCHES", "x")
     assert realtime.mis_sample_batches() == realtime.MIS_SAMPLE_DEFAULT
 
 
 def test_rotation_waits_while_mis_is_paused(monkeypatch):
-    a = realtime.mis_sample(UNI, _at(10, 0))
-    realtime._mis_rot.update(day=None, i=0)
+    a = realtime.mis_sample(UNI, _at(10, 0), OFF)
+    realtime._mis_rot.update(day=None, i=0, must=set())
     monkeypatch.setattr(realtime, "_mis_cooling", lambda: True)
-    assert realtime.mis_sample(UNI, _at(10, 0)) == a
-    assert realtime.mis_sample(UNI, _at(10, 5)) == a         # 沒送出去的那一段，恢復後還會要到
+    assert realtime.mis_sample(UNI, _at(10, 0), OFF) == a
+    assert realtime.mis_sample(UNI, _at(10, 5), OFF) == a         # 沒送出去的那一段，恢復後還會要到
 
 
 def test_backup_trouble_means_full_mis(monkeypatch):
@@ -91,13 +92,56 @@ def test_opening_round_is_not_mistaken_for_a_broken_backup(monkeypatch):
     assert not realtime._cn_ready()                          # 開盤 20 分鐘還全是昨天的：不能當主要來源
 
 
+def test_no_official_prev_close_table_means_full_market():
+    """昨收底表不可用時備援整批不採用：不可只抽樣，否則畫面只剩 200 檔。"""
+    assert realtime.mis_sample(UNI, _at(10, 0), {}) == UNI
+    assert realtime.mis_sample(UNI, _at(10, 0), dict(list(OFF.items())[:700])) == UNI
+
+
+def test_codes_the_backup_cannot_verify_are_asked_every_round():
+    known = {c: v for c, v in OFF.items() if c != "1500"}              # 1500：新上市，官方沒有昨收
+    realtime.mis_sample(UNI, _at(10, 0), known)
+    realtime._mis_rot["must"] = {"1700"}                               # 1700：除權息日，備援昨收對不上
+    seen = []
+    for _ in range(6):
+        got = [c for c, _m in realtime.mis_sample(UNI, _at(10, 5), known)]
+        assert {"1500", "1700"} <= set(got) and len(got) == len(set(got)) == 202
+        seen += got
+    assert set(seen) == {c for c, _m in UNI}                           # 其餘照樣輪得到
+    realtime._mis_rot["must"] = {c for c, _m in UNI}
+    assert len(realtime.mis_sample(UNI, _at(10, 5), known)) == realtime._MIS_MUST_MAX + 200
+
+
+def test_snapshot_remembers_exdiv_codes_until_the_backup_can_verify(monkeypatch):
+    def cn(prev):
+        return {"code": "1300", "market": "TSE", "date": DAY, "time": "09:59:58", "price": 9.6, "prev_close": prev, "prev_raw": prev,
+                "volume_lots": 900, "open": 9.6, "high": 9.6, "low": 9.6, "limit_up": round(prev * 1.1, 2), "limit_down": round(prev * 0.9, 2)}
+    asked, rows = [], {"1300": cn(9.5)}                                # 官方昨收 10、來源參考價 9.5：除權息日
+    monkeypatch.setattr(realtime, "now_tpe", lambda: _at(10, 0))
+    monkeypatch.setattr(realtime, "fetch_mis", lambda p, deadline=None, raw=None: asked.append({c for c, _m in p}) or {})
+    monkeypatch.setattr(realtime, "fetch_indices", lambda deadline=None: {})
+    monkeypatch.setattr(realtime, "_official_prev_closes", lambda u, d: OFF)
+    monkeypatch.setattr(realtime, "_cn_ready", lambda: True)
+    monkeypatch.setattr(cnyes_quotes, "enabled", lambda: True)
+    monkeypatch.setattr(cnyes_quotes, "fetch", lambda want, today, deadline: dict(rows))
+    monkeypatch.setattr(realtime, "_fugle_fill", lambda *a, **k: ({}, {"checked": 0, "bad": 0}))
+    import yahoo_quotes
+    monkeypatch.setattr(yahoo_quotes, "enabled", lambda: False)
+    monkeypatch.setattr(realtime, "_cn_fut", None)
+    u = [{"code": c, "market": m} for c, m in UNI]
+    s1 = realtime.snapshot(u)
+    assert "1300" not in asked[0] and "1300" not in s1["quotes_cnyes"] and realtime._mis_rot["must"] == {"1300"}
+    realtime.snapshot(u)
+    assert "1300" in asked[1]                                          # 下一輪一定問 MIS
+
+
 @pytest.mark.parametrize("ready,want", [(True, 200), (False, 1000)])
 def test_snapshot_asks_only_the_sample_when_backup_is_ready(monkeypatch, ready, want):
     asked = []
     monkeypatch.setattr(realtime, "now_tpe", lambda: _at(10, 0))
     monkeypatch.setattr(realtime, "fetch_mis", lambda p, deadline=None, raw=None: asked.extend(p) or {})
     monkeypatch.setattr(realtime, "fetch_indices", lambda deadline=None: {})
-    monkeypatch.setattr(realtime, "_official_prev_closes", lambda u, d: {})
+    monkeypatch.setattr(realtime, "_official_prev_closes", lambda u, d: OFF)
     monkeypatch.setattr(realtime, "_cn_ready", lambda: ready)
     monkeypatch.setattr(cnyes_quotes, "enabled", lambda: True)
     monkeypatch.setattr(cnyes_quotes, "fetch", lambda want, today, deadline: {})
