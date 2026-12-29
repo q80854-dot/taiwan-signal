@@ -16,7 +16,7 @@ INDEX_MOVE_MAX = 10.5         # 個股漲跌幅上限 10%，指數單日超過 1
 
 
 def num(v) -> Optional[float]:
-    s = str(v if v is not None else "").replace(",", "").replace("+", "").strip()
+    s = str(v if v is not None else "").replace(",", "").replace("+", "").replace("%", "").strip()
     if s in _BLANK:
         return None
     try:
@@ -55,6 +55,28 @@ def required_value(v: Verdict, p, field: str) -> Verdict:
         v.missing = sorted(set(v.missing) | set(lack))
         _worse(v, "partial" if len(lack) > len(p.rows) * 0.05 else "gaps")
         v.notes.append(f"{field} 空白 {len(lack)} 家")
+    return v
+
+
+def filled(v: Verdict, p, *fields: str, max_blank: float = 0.05) -> Verdict:
+    """每檔都該有值的欄位：空白或不是數字的比例超過 max_blank＝整份異常（欄位改名、整欄抓壞）。空白的代號照列。"""
+    for f in fields:
+        lack = sorted(c for c, r in p.rows.items() if num(r.get(f)) is None)
+        if lack and len(lack) / len(p.rows) > max_blank:
+            _worse(v, "partial")
+            v.notes.append(f"{f} 沒有數值 {len(lack)}／{len(p.rows)} 檔，超過 {max_blank:.0%}")
+        elif lack:
+            v.explained[f"{f} 沒有數值"] = lack
+    return v
+
+
+def within(v: Verdict, p, field: str, lo: float, hi: float) -> Verdict:
+    """比率類欄位：超出合理範圍的逐檔列出，不改數字。"""
+    odd = sorted(c for c, r in p.rows.items() if (x := num(r.get(field))) is not None and not lo <= x <= hi)
+    if odd:
+        _worse(v, "partial")
+        v.explained[f"{field} 超出 {lo:g}～{hi:g}"] = odd
+        v.notes.append(f"{field} 超出合理範圍 {len(odd)} 檔")
     return v
 
 
@@ -250,6 +272,9 @@ DATASET_RULES: Dict[str, List[Tuple]] = {
     "tse_quote": [(values_ok, "ClosingPrice", "TradeVolume")],
     "otc_quote": [(values_ok, "Close", "TradingShares")],
     "inst_otc": [(count_floor,)],
+    "valuation_tse": [(count_floor,), (filled, "06 股價淨值比")],
+    "valuation_otc": [(count_floor,), (filled, "PriceBookRatio", "YieldRatio")],
+    "foreign_holding_otc": [(count_floor,), (filled, "PercentageOfSharesOC/FMIHeld"), (within, "PercentageOfSharesOC/FMIHeld", 0, 100)],
     "revenue_tse": [(required_value, _REV)],
     "revenue_otc": [(required_value, _REV)],
     "margin_tse": [(balance, "融資", "05 前日餘額", ("02 買進",), ("03 賣出", "04 現金償還"), "06 今日餘額"),

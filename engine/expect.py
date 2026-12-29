@@ -88,7 +88,7 @@ def judge_subset(p: Parsed, quote_codes: Optional[Set[str]], settled: bool) -> V
 
 
 def judge_roster(p: Parsed, prev_codes: Optional[Set[str]], prev_missing: Optional[Set[str]],
-                 quote_codes: Optional[Set[str]]) -> Verdict:
+                 quote_codes: Optional[Set[str]], normal: str = "停止信用交易") -> Verdict:
     """沒有官方名冊的清單：前幾個資料日有、這次沒有的列出來。官方停止某檔信用交易也會這樣，所以是「要看」，不等於漏抓。"""
     bad = structural(p)
     if bad:
@@ -101,7 +101,7 @@ def judge_roster(p: Parsed, prev_codes: Optional[Set[str]], prev_missing: Option
     old = sorted(gone & (prev_missing or set()))
     v = Verdict("gaps" if gone else "complete", None, sorted(gone - set(old)), old, {"當天沒有行情（停牌或下市）": off} if off else {})
     if gone:
-        v.notes.append("前幾天在清單內、這次不在；可能是停止信用交易，也可能是漏抓，請對照官方公告")
+        v.notes.append(f"前幾天在清單內、這次不在；可能是{normal}，也可能是漏抓，請對照官方公告")
     if not quote_codes:
         v.notes.append("沒有同日行情可對照")
     return v

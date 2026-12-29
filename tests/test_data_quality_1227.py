@@ -495,7 +495,7 @@ def _ring(ledger, item, src):
 def test_every_item_without_own_record_is_covered_by_the_shared_point():
     from crawler import registry, speed, tally
     srcs = {(i, s) for _h, _p, i, s in speed._RULES} | set(speed._FINMIND.values()) | set(speed._YAHOO.values()) | {("ohlcv", "yahoo_ohlcv")}
-    assert len(tally.ITEMS) == 16 and tally.ITEMS <= {i["key"] for i in registry.ITEMS}
+    assert len(tally.ITEMS) == 19 and tally.ITEMS <= {i["key"] for i in registry.ITEMS}
     miss = {(i, s["id"]) for i in tally.ITEMS for s in registry.get(i)["sources"]} - srcs
     assert miss == {("tse_quote", "twse_mis"), ("ohlcv", "db_cache"), ("holidays", "static_holiday")}     # 補價併在即時報價；另兩個不連外
 
