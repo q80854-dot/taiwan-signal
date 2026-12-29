@@ -48,8 +48,8 @@ def test_pce_two_month_lag_still_detected():
 def test_not_yet_ingested_keeps_actual_empty():
     # 公布日版本與前一天相同 → FRED 尚未納入：公佈值留空，前值＝公布前最後一筆
     same = [("2026-11-01", 2.9), ("2026-10-01", 3.0)]
-    vin = _vin("CPIAUCSL", "pc1", "2026-12-10", same, list(same))
-    assert ec._fred_release_values("CPIAUCSL", "pc1", "2026-12-10", vin) == ("pending", None, 2.9)
+    vin = _vin("CPIAUCNS", "pc1", "2026-12-10", same, list(same))
+    assert ec._fred_release_values("CPIAUCNS", "pc1", "2026-12-10", vin) == ("pending", None, 2.9)
 
 
 def test_revision_of_same_period_uses_previous_estimate_as_prior():

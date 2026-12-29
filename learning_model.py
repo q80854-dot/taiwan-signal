@@ -23,7 +23,6 @@ import hashlib
 import json
 import logging
 import threading
-import time
 from typing import Optional
 
 import numpy as np
@@ -658,7 +657,7 @@ def train_and_eval(k: int = 5, l2: float = 1.0, persist: bool = True, target: st
            "log_loss": pri.get("log_loss"), "pr_auc": pri.get("pr_auc"), "base_pr_auc": pri.get("base_pr_auc"),
            "pr_auc_base_rate": pri.get("pr_auc_base_rate"),
            "deciles": pri["deciles"], "top_features": coef[:15],
-           "n_features": len(cols), "trained_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+           "n_features": len(cols), "trained_at": _now_tw()}
     out["target"] = target
     out["label_definition"] = TARGETS[target]
     out["dated"] = evd
@@ -800,7 +799,7 @@ def run_competition(k: int = 5) -> dict:
     return {"ok": True, "n": ds["n"], "n_eval": n_eval,
             "win_base_rate": round(float(y.mean()) * 100, 1),
             "baseline_auc_rule_score": round(base_auc, 4) if base_auc is not None else None,
-            "entries": entries, "evaluated_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+            "entries": entries, "evaluated_at": _now_tw()}
 
 
 # 模型版本管理：每次正式訓練（persist）就把該版本的評估摘要追加進歷史，供排行榜與回溯。
@@ -814,7 +813,7 @@ def _save_version_safe(result: dict):
         from state_store import store
         st, hist = store.read_meta(HISTORY_KEY)
         hist = hist if (st == "ok" and isinstance(hist, list)) else []
-        rec = {"version": len(hist) + 1, "trained_at": result.get("trained_at"),
+        rec = {"version": max([int(h.get("version") or 0) for h in hist if isinstance(h, dict)] or [0]) + 1, "trained_at": result.get("trained_at"),
                "n": result.get("n"), "n_eval": result.get("n_eval"),
                "model_auc": result.get("model_auc"),
                "baseline_auc": result.get("baseline_auc_rule_score"),
@@ -1408,7 +1407,7 @@ def run_challengers(k: int = 5, embargo_days: int = EMBARGO_DAYS) -> dict:
                       + ("2026-12-20 起只在 dev 段上算，不讀新封存段。" if legacy_scope == "dev_only" else "")}
     out = {"ok": True, "n": n, "direction": ds.get("direction", "buy"),
            "embargo_days": embargo_days, "champion": champ, "m03": m03,
-           "evaluated_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+           "evaluated_at": _now_tw()}
     if m03.get("ok"):
         p = m03.get("protocol") or {}
         out.update({
@@ -1540,7 +1539,7 @@ def _promote_locked(cfg, config_id, evaluation_id):
     holdout_auc = (sealed_sel or {}).get("auc") if m03r.get("ok") else entry.get("holdout_auc")
     try:
         from state_store import store
-        trained_at = time.strftime("%Y-%m-%d %H:%M:%S")
+        trained_at = _now_tw()
         raw_c, raw_m = inc.get("_raw") or (None, None)
         extra = {"trained_at": trained_at, "n": ds["n"], "model_auc": holdout_auc,
                  "baseline_auc": res.get("baseline_holdout_auc"),

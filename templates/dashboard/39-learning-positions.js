@@ -106,7 +106,7 @@ async function lmCompete(){
 async function lmModels(){
   const d=await lmCall('/api/learning/models');if(!d)return;const el=document.getElementById('lm-out');
   if(!d.ok||!d.count){el.innerHTML='<div class="empty">尚無已訓練版本（先按「訓練＋評估」）</div>';return;}
-  el.innerHTML='<div style="margin-bottom:6px">模型版本排行（依 AUC，共 '+d.count+' 版）</div>'
+  el.innerHTML='<div style="margin-bottom:6px">模型版本排行（依 AUC，最近 '+d.count+' 版）</div>'
     +'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>版本</th><th>時間</th><th>樣本</th><th>AUC</th><th>vs 基準</th><th>Brier</th></tr></thead><tbody>'
     +d.leaderboard.map(v=>'<tr><td>v'+lmFmt(v.version)+'</td><td>'+adAgo(v.trained_at)+'</td><td>'+lmFmt(v.n)+'</td><td><b>'+lmFmt(v.model_auc)+'</b></td><td>'+lmFmt(v.auc_lift)+'</td><td>'+lmFmt(v.brier)+'</td></tr>').join('')
     +'</tbody></table></div>';
@@ -392,7 +392,7 @@ async function loadScoreCalib(){
       const rows=(s.buckets||[]).map(b=>b.n?`<tr><td>${esc2(b.bucket)}</td><td>${b.n}</td><td>${b.avg_net_r}</td><td>${b.ci_lo==null?'—':b.ci_lo+' ~ '+b.ci_hi}</td><td>${b.win_rate}%</td></tr>`:`<tr><td>${esc2(b.bucket)}</td><td>0</td><td>—</td><td>—</td><td>—</td></tr>`).join('');
       return `<div style="margin-bottom:14px"><div style="font-weight:700;margin-bottom:4px">${esc2(s.side)}（n=${s.n}）</div>`+
         `<div style="font-size:13px;color:var(--t2);margin-bottom:6px">${esc2(s.verdict||'')}</div>`+
-        `<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>分數桶</th><th>n</th><th>平均淨R</th><th>95% CI</th><th>勝率</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+        `<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>分數桶</th><th>n</th><th>平均淨R</th><th>95% CI</th><th>觸及停利率</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
     }).join('')+`<div style="font-size:11px;color:var(--t3)">${esc2(d.disclaimer||'')}</div>`;
   }catch(e){el.innerHTML='<div class="empty">載入失敗</div>';}
 }
@@ -476,7 +476,7 @@ function adRenderShadow(o){
   setHtml('ad-days',dk.length?dk.map(k=>`<tr><td>${k}</td><td>${days[k].candidate||0}</td><td>${days[k].rejected||0}</td><td>${days[k].control||0}</td></tr>`).join(''):'<tr><td colspan="4" style="text-align:center;padding:24px;color:var(--t3)">尚無資料</td></tr>');
   const cn=o.coverage_n||{};
   setHtml('ad-cov',(o.coverage||[]).length?`<div style="font-size:11px;color:var(--t3);margin-bottom:8px">樣本數：${Object.entries(cn).map(([k,v])=>(AD_KIND[k]||k)+' '+v).join('、')}。百分比＝該欄位有值的比例，偏低代表那個來源常缺資料。</div>`+o.coverage.map(c=>`<div class="kv"><span style="font-family:monospace;font-size:12px">${safe(c.key)}</span><span>${Object.entries(c.pct).map(([k,v])=>`${AD_KIND[k]||k} <b style="color:${v<60?'var(--warn)':'var(--t1)'}">${v}%</b>`).join('　')}</span></div>`).join(''):'<div class="empty">尚無資料</div>');
-  setHtml('ad-recent',(o.recent||[]).length?o.recent.map(x=>`<tr><td>${x.bar_date}</td><td><b style="color:var(--t1)">${safe(x.name||'')}</b> ${safe(x.ticker)}</td><td>${AD_KIND[x.kind]||x.kind}${x.reject?`<br><small style="color:var(--t3)">${safe(x.reject)}</small>`:''}</td><td>${x.direction==='buy'?'多':'空'}</td><td>${f(x.score)}</td><td>${f(x.entry)}</td><td>${f(x.stop)}</td><td>${x.status==='closed'?`${({sl:'停損',tp1:'停利1',tp2:'停利2',tp3:'停利3',expired:'逾期'})[x.result]||x.result} ${f(x.r_multiple)}R`:'追蹤中'}</td></tr>`).join(''):'<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--t3)">尚無資料</td></tr>');
+  setHtml('ad-recent',(o.recent||[]).length?o.recent.map(x=>`<tr><td>${x.bar_date}</td><td><b style="color:var(--t1)">${safe(x.name||'')}</b> ${safe(x.ticker)}</td><td>${AD_KIND[x.kind]||x.kind}${x.reject?`<br><small style="color:var(--t3)">${safe(x.reject)}</small>`:''}</td><td>${x.direction==='buy'?'多':'空'}</td><td>${f(x.score)}</td><td>${f(x.entry)}</td><td>${f(x.stop)}</td><td>${x.status==='closed'?`${({sl:'停損',tp1:'停利1',tp2:'停利2',tp3:'停利3',expired:'逾期'})[x.result]||x.result} ${f(x.r_multiple)}R`:x.status==='unresolved'?`無法結算<br><small style="color:var(--t3)">${({nodata:'沒有日線資料',unfilled_limit:'漲跌停鎖死，未成交',bad_risk:'停損距離太小'})[x.result]||safe(x.result||'')}</small>`:'追蹤中'}</td></tr>`).join(''):'<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--t3)">尚無資料</td></tr>');
 
 }
 function adRenderLearning(d){

@@ -2525,7 +2525,7 @@ def build_rows(items, view="quote", info=None):
             import content_audit
             from fundamentals import yield_shown
             v = vm.get(c) or {}
-            row.update({"pe": v.get("pe"), "yield_pct": yield_shown(v),
+            row.update({"val_date": v.get("date"), "pe": v.get("pe"), "yield_pct": yield_shown(v),
                         "pb": None if "pb" in content_audit.held_fields(c) else v.get("pb"), **(fund.get(c) or {})})
         elif view in ("chips", "cards"):
             q = inst.get(c) or {}

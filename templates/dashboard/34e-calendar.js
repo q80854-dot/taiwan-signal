@@ -73,19 +73,20 @@ const cxNum=(v,e)=>{const n=v5Num(v);return n==null?'—':(n<0?'−':'')+Math.ab
 const cxU=e=>e.unit==='%'?'%':e.unit?' '+e.unit:'';
 const cxVal=(v,e,lo)=>v==null?'—':(lo!=null?cxNum(lo,Object.assign({},e,{digits:2}))+'–'+cxNum(v,Object.assign({},e,{digits:2})):cxNum(v,e))+cxU(e);
 const cxBase=e=>e.prev_revised!=null?e.prev_revised:e.prev;
-const cxDiff=e=>{const b=cxBase(e);if(cxSt(e)!=='released'||e.actual==null||b==null)return '—';const k=10**(e.digits||0),x=Math.round((e.actual-b)*k)/k;return x===0?'持平':(x>0?'高 ':'低 ')+cxNum(Math.abs(x),e);};
+const cxPl=(v,e)=>Number(v).toLocaleString('en-US',{maximumFractionDigits:e.digits||0,useGrouping:false});
+const cxDiff=e=>{const b=cxBase(e);if(cxSt(e)!=='released'||e.actual==null||b==null)return '—';const k=10**(e.digits||0),x=Math.round((cxPl(e.actual,e)-cxPl(b,e))*k)/k;   /* 用畫面上那兩個數字相減，才不會「2.6 → 2.5 持平」 */return x===0?'持平':(x>0?'高 ':'低 ')+cxNum(Math.abs(x),e);};
 const cxIsNum=e=>(e.cat==='macro'||e.cat==='cb')&&!((e.detail||{}).no_value&&e.prev==null&&e.actual==null);
 function cxAct(e){const s=cxSt(e),D=e.detail||{};if(s==='released'&&e.actual!=null)return [cxVal(e.actual,e,D.low),'k'];
   if(D.no_value)return ['不列數值','n'];return s==='awaiting'?['等待數字','w']:s==='released'?['—','n']:['尚未公布','n'];}
 function cxFact(e){const D=e.detail||{},n=v=>{const x=v5Num(v);return x==null?null:String(+x.toFixed(4));},a=[];
-  if(e.cat==='ex'){if(n(D.cash)!=null)a.push(D.kind==='pay'?`每股發放 ${n(D.cash)} 元`:`現金 ${n(D.cash)} 元`);if(n(D.stock)!=null)a.push(`股票 ${n(D.stock)} 元`);if(D.yield_pct!=null)a.push(`殖利率 ${cxNum(D.yield_pct,{digits:2})}%`);if(!a.length)a.push('金額尚未公告');}
+  if(e.cat==='ex'){if(n(D.cash)!=null)a.push(D.kind==='pay'?`每股發放 ${n(D.cash)} 元`:`現金 ${n(D.cash)} 元`);if(n(D.stock)!=null)a.push(`股票 ${n(D.stock)} 元`);if(D.yield_pct!=null)a.push(`殖利率 ${cxNum(D.yield_pct,{digits:2})}%`);if(n(D.sub)!=null&&D.sub>0)a.push(`現金增資每千股可認購 ${cxNum(D.sub*1000,{digits:2})} 股`+(n(D.sub_px)!=null?`，認購價 ${Number(D.sub_px).toLocaleString('en-US',{maximumFractionDigits:2})} 元`:''));if(!a.length)a.push(D.type==='權'?'預告表未列條件':'金額尚未公告');}
   else if(e.cat==='conf')a.push(D.online?'線上':D.place||'地點未填');
   else if(e.cat==='agm')a.push([D.topic,D.place].filter(Boolean).join('　')||'地點未填');
   else if(e.cat==='ipo')a.push(n(D.price)!=null?`承銷價 ${n(D.price)} 元`:D.note||'承銷價尚未公告');
   else if(e.cat==='rev')a.push(D.total?`已公布 ${cxNum(D.done,{})}／${cxNum(D.total,{})} 家`:'上市、上櫃公司');
   else if(e.cat==='disp')a.push(D.from&&D.to?`${cxMd(D.from)}–${cxMd(D.to)}`:'');
   else if(e.cat==='fut')a.push(D.product||'');else if(e.cat==='index')a.push(D.index_name||'');else if(e.cat==='report')a.push(D.who||'');
-  else if(D.no_value)a.push(D.no_value);else if(e.cat==='hol'&&D.kind==='closed')a.push(e.country==='TW'?'不交易，也不交割':'');
+  else if(D.no_value)a.push(D.no_value);else if(e.cat==='hol'&&D.kind==='closed')a.push(e.country==='TW'?(D.settle?'不交易，但照常辦理交割':'不交易，也不交割'):'');
   return a.filter(Boolean).join('　');}
 const cxTm=e=>e.time||(/後公布|收盤後/.test(e.tz_note||'')?'收盤後':(e.detail||{}).date_note||e.cat==='conf'?'時間未定':'全天');
 const cxFull=e=>(['macro','cb'].includes(e.cat)&&!/^(聯準會|台灣|歐洲|日本|英國)/.test(e.title)?(CX_CTY[e.country]||'')+' ':'')+e.title;

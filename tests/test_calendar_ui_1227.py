@@ -37,6 +37,31 @@ def _e(d, t=None, **k):
     return e
 
 
+def test_diff_matches_the_two_numbers_on_screen():
+    """12/30：FRED 換算值帶 6 位小數；相減要用畫面上取整後的兩個數字。"""
+    j = json.dumps
+    e = _e("2026-12-28", "09:00", digits=1, status="released")
+    for prev, act, want in ((2.551, 2.549, "低 0.1"), (2.551, 2.449, "低 0.2"), (2.56, 2.64, "持平"), (-0.04, 0.26, "高 0.3")):
+        assert _run(f"cxDiff({j(dict(e, prev=prev, actual=act))})") == want, (prev, act)
+    k = _e("2026-12-28", digits=0, unit="千人", status="released", prev=1234.4, actual=2345.6)
+    assert _run(f"cxDiff({j(k)})") == "高 1,112"
+
+
+def test_settlement_only_days_and_rights_issue_text():
+    j = json.dumps
+    h = _e("2027-02-02", cat="hol", detail={"kind": "closed", "market": "TW", "settle": True})
+    assert _run(f"cxFact({j(h)})") == "不交易，但照常辦理交割"
+    assert _run(f"cxFact({j(dict(h, detail={'kind': 'closed', 'market': 'TW'}))})") == "不交易，也不交割"
+    x = _e("2026-12-04", cat="ex", detail={"type": "權", "cash": None, "stock": None, "sub": 0.01782156, "sub_px": 1217.0})
+    assert _run(f"cxFact({j(x)})") == "現金增資每千股可認購 17.82 股，認購價 1,217 元"
+    x["detail"].update(sub_px=None)
+    assert _run(f"cxFact({j(x)})") == "現金增資每千股可認購 17.82 股"
+    x["detail"].update(sub=None)
+    assert _run(f"cxFact({j(x)})") == "預告表未列條件"
+    x["detail"].update(type="息")
+    assert _run(f"cxFact({j(x)})") == "金額尚未公告"
+
+
 def test_diff_uses_revised_previous_and_never_guesses():
     j = json.dumps
     a = _e("2026-12-28", "09:00", prev=8.21, prev_revised=8.35, actual=9.02, status="released")

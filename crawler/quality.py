@@ -77,8 +77,8 @@ def _ms(cells: List[Dict]) -> List[float]:
     return out
 
 
-def item(daily: Dict[str, Dict], days: List[Dict]) -> Dict:
-    """單一項目近 N 天（days＝scoring.day_list）的品質與效率。"""
+def item(daily: Dict[str, Dict], days: List[Dict], it: Optional[Dict] = None, now=None) -> Dict:
+    """單一項目近 N 天（days＝scoring.day_list）的品質與效率。it＝登錄表那一筆：不是每日更新的項目不算完整度。"""
     ds = [d["d"] for d in days]
     cells = [daily.get(d) for d in ds]
     t = _counts([c for c in cells if c])
@@ -91,6 +91,12 @@ def item(daily: Dict[str, Dict], days: List[Dict]) -> Dict:
     trade = [d["d"] for d in days if d.get("kind") == "trade"]
     started = [d for d in trade if (daily.get(d) or {}).get("n")]
     span = trade[trade.index(started[0]):] if started else []
+    if it is not None:
+        from . import scoring
+        if it.get("cadence") != "daily":
+            span = []          # 每週、每月或隔幾天才抓一次：沒有「每個交易日都要有」這回事
+        else:                  # 今天還沒到公布時間：先不算缺
+            span = [d for d in span if (daily.get(d) or {}).get("ok") or not scoring.not_due(d, it, now)]
     got = sum(1 for d in span if (daily.get(d) or {}).get("ok"))
     return {
         "trade_days": len(span), "got_days": got, "complete_pct": _pct(got, len(span)),
