@@ -113,7 +113,7 @@ def test_lock_record_not_overwritten_before_loaded(monkeypatch):
 
 
 # 條款或隱私說明的文字有改，就要換 members.TERMS_VERSION（會員下次登入重新確認、已登入的會員看到一次提示），再更新這裡。
-LEGAL = ("2026-12-27", "564f09578a5183f0")
+LEGAL = ("2026-12-29", "542fec1a6637f8bb")
 
 
 def test_legal_text_and_version_move_together():

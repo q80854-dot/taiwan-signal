@@ -158,7 +158,7 @@ function fr9Sum(d){
 }
 /* 盤中報價逐一列出各指數日期（最舊的決定狀態）與最近一次成功更新時間 */
 function frParts(i){const p=Array.isArray(i.parts)?i.parts:[];if(!p.length&&!i.last_success)return '';
-  return '<small>'+p.map(x=>safe(x.name)+' '+(x.date?safe(String(x.date).slice(5)):'—')+(x.time?' '+safe(String(x.time).slice(0,5)):'')).join('・')+(i.last_success?'；最近成功 '+safe(String(i.last_success).slice(5)):'')+'</small>';}
+  return '<small>'+p.map(x=>safe(x.name)+' '+(x.date?safe(String(x.date).slice(5).replace('-','/')):'—')+(x.time?' '+safe(String(x.time).slice(0,5)):'')).join('・')+(i.last_success?'；最近成功 '+safe(String(i.last_success).slice(5).replace('-','/')):'')+'</small>';}
 async function pollFreshness(render){
   let d;try{d=await(await fetch('/api/freshness',{cache:'no-store'})).json();}catch(e){d=null;}
   if(!d||!d.items){   /* 12/06：讀取失敗不能讓首頁一直停在「載入中…」；已有上一次資料就沿用 */
@@ -174,7 +174,7 @@ async function pollFreshness(render){
       try{fetchState();if(window._curPage==='overview')ovdLoad(1);}catch(e){}
       if(window._curPage==='marketoverview'){try{M6_SRC.forEach(x=>{_x6.t[x[1]]=0;});m6Load();}catch(e){}}
       if(window._curPage==='instrument'){try{const c=(document.getElementById('inst-ticker')||{}).value;if(c&&document.getElementById('inst-result')&&document.getElementById('inst-result').innerHTML)fetchInstrument();}catch(e){}}
-      if(typeof toast==='function')toast('已更新最新資料：'+changed.map(i=>i.name+' '+i.date.slice(5)).join('、'));
+      if(typeof toast==='function')toast('已更新最新資料：'+changed.map(i=>i.name+' '+i.date.slice(5).replace('-','/')).join('、'));
     }
   }
   _frLast=d;

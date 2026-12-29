@@ -116,9 +116,16 @@ async function instQuick(){
 /* 2026-12-06 隱私方案 B（站主核准）：今日訊號、持倉、風險管理（持倉風險）、交易歷史（逐筆）、停損解剖只給站主；2026-12-28（OWNER-1228-OK 第 16 項）績效分析也先只給站主 */
 const _OWN_PAGES=['learning','health','audit','diag','backtest','members','fbadmin','signals','positions','risk','history','autopsy','perf'];
 window._ownerOnly=_OWN_PAGES;   // 角色確認前一律視為一般會員
+/* 各頁每天被打開幾次（12/29 站主核准）：只送頁名和次數，離開或切到背景時一次送出；不送股票代號，伺服器也不存帳號 */
+const _pv={n:0,p:{}};
+function pvHit(id){const a=k=>{_pv.p[k]=Math.min(50,(_pv.p[k]||0)+1);};if(!_pv.n++&&id!=='overview'&&performance.now()>4000)a('overview');a(id);}   /* 剛開網站停在總覽，不會經過 go() */
+function pvSend(){if(!_me.user)return;if(!_pv.n)pvHit('overview');const p=_pv.p;if(!Object.keys(p).length)return;_pv.p={};
+  fetch('/api/my/page_use',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','X-TS':'1'},body:JSON.stringify({p})}).catch(()=>{});}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pvSend();});
 function go(id){
   if(id==='feedback'&&window._curPage&&window._curPage!=='feedback')window._fbFrom=window._curPage;
   if((window._ownerOnly||[]).includes(id)){if(typeof toast==='function')toast('此頁僅限站主使用');return;}
+  if(id!==window._curPage||id==='instrument')pvHit(id);
   try{if(id!==window._curPage&&window.v5FitRelease)window.v5FitRelease();}catch(e){}   /* 離開個股研究頁：釋放文字防遮擋的監看（重新進入時 v5Render 會再掛上） */
   nvFindClose();
   try{document.getElementById('content').scrollTop=0;}catch(e){}try{document.body.scrollTop=0;document.documentElement.scrollTop=0;window.scrollTo(0,0);}catch(e){}

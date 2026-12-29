@@ -240,5 +240,7 @@
  "PUT /api/my/layouts": "member",
  "PUT /api/my/notify": "member",
  "PUT /api/my/prefs": "member",
- "PUT /api/my/records": "member"
+ "PUT /api/my/records": "member",
+ "GET /api/admin/page_use": "owner",
+ "POST /api/my/page_use": "member"
 }
