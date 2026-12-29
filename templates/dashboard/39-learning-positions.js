@@ -108,7 +108,7 @@ async function lmModels(){
   if(!d.ok||!d.count){el.innerHTML='<div class="empty">尚無已訓練版本（先按「訓練＋評估」）</div>';return;}
   el.innerHTML='<div style="margin-bottom:6px">模型版本排行（依 AUC，最近 '+d.count+' 版）</div>'
     +'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>版本</th><th>時間</th><th>樣本</th><th>AUC</th><th>vs 基準</th><th>Brier</th></tr></thead><tbody>'
-    +d.leaderboard.map(v=>'<tr><td>v'+lmFmt(v.version)+'</td><td>'+adAgo(v.trained_at)+'</td><td>'+lmFmt(v.n)+'</td><td><b>'+lmFmt(v.model_auc)+'</b></td><td>'+lmFmt(v.auc_lift)+'</td><td>'+lmFmt(v.brier)+'</td></tr>').join('')
+    +d.leaderboard.map(v=>'<tr><td>v'+lmFmt(v.version)+'</td><td>'+adAgo(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(v.trained_at||'')?v.trained_at.replace(' ','T')+'+08:00':v.trained_at)+'</td><td>'+lmFmt(v.n)+'</td><td><b>'+lmFmt(v.model_auc)+'</b></td><td>'+lmFmt(v.auc_lift)+'</td><td>'+lmFmt(v.brier)+'</td></tr>').join('')
     +'</tbody></table></div>';
 }
 async function lmChallengers(){

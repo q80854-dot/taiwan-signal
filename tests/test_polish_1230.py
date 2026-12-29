@@ -121,6 +121,7 @@ def test_learning_times_and_labels():
     with open(os.path.join(ROOT, "learning_model.py"), encoding="utf-8") as f:
         assert "time.strftime(" not in f.read()       # 一律台北時間
     s = dashboard_part("39-learning-positions.js")
+    assert "v.trained_at.replace(' ','T')+'+08:00'" in s      # 沒帶時區的字串要當台北時間，不看瀏覽器時區
     assert "x.status==='unresolved'?`無法結算" in s and "<th>觸及停利率</th></tr></thead><tbody>${rows}" in s
 
 
@@ -166,4 +167,4 @@ def test_watchlist_valuation_carries_its_date():
 def test_margin_card_does_not_mix_two_sources():
     s = dashboard_part("35b-research-v5-data.js")
     assert "m0=v5Num(mg.margin)==null&&v5Num(mg.short)==null?d.margin||{}:{}" in s
-    assert "mgOff=mgAlt||" in s and "官方最新一期（未附日期）" in s
+    assert "mgOff=mgAlt||" in s and "mg.date&&!mgAlt?" in s and "官方最新一期（未附日期）" in s

@@ -10405,7 +10405,7 @@ function v5TabChip(){
       <details class="r-more"><summary>看每日明細（${mgd.length} 日）</summary><div style="overflow-x:auto"><table class="r-t"><thead><tr><th>日期</th><th>融資</th><th>增減</th><th>融券</th><th>增減</th></tr></thead><tbody>${rows}</tbody></table></div></details></div>`);})():'';
   const mg=(fm&&fm.margin&&fm.margin.latest)||{},m0=v5Num(mg.margin)==null&&v5Num(mg.short)==null?d.margin||{}:{},dp=d.dispersion||{};
   const mgAlt=v5Num(m0.margin_balance)!=null||v5Num(m0.short_balance)!=null,mgOff=mgAlt||fm&&fm.margin&&fm.margin.fallback==='official';   /* 補充資料還沒到：整張用備援那一份並註明，不和有日期的混用 */
-  const mgC=fm&&v5Num(mg.margin??m0.margin_balance)==null&&v5Num(mg.short??m0.short_balance)==null?stNil('信用交易','目前沒有這檔的官方融資融券資料：可能不能信用交易，或這次沒有取得。','o-c6'):v5Card('o-c6','信用交易',mgOff?(mg.date?'官方 '+v5E(mg.date.slice(5).replace('-','/')):'官方最新一期（未附日期）'):v5E((mg.date||'').slice(5).replace('-','/')),`<div class="o-inset" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+  const mgC=fm&&v5Num(mg.margin??m0.margin_balance)==null&&v5Num(mg.short??m0.short_balance)==null?stNil('信用交易','目前沒有這檔的官方融資融券資料：可能不能信用交易，或這次沒有取得。','o-c6'):v5Card('o-c6','信用交易',mgOff?(mg.date&&!mgAlt?'官方 '+v5E(mg.date.slice(5).replace('-','/')):'官方最新一期（未附日期）'):v5E((mg.date||'').slice(5).replace('-','/')),`<div class="o-inset" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
     <div class="o-stat">融資餘額<b>${v5F(mg.margin??m0.margin_balance,0)}</b></div><div class="o-stat">融資增減<b class="${v5C(mg.margin_chg)}">${v5S(mg.margin_chg)}</b></div><div class="o-stat">使用率<b>${v5FP(fm&&fm.margin?fm.margin.margin_use_pct:null,1)}</b></div>
     <div class="o-stat">融券餘額<b>${v5F(mg.short??m0.short_balance,0)}</b></div><div class="o-stat">融券增減<b class="${v5C(mg.short_chg)}">${v5S(mg.short_chg)}</b></div><div class="o-stat">券資比<b>${v5Num(mg.short)!=null&&v5Num(mg.margin)>0?v5FP(mg.short/mg.margin*100,2):'—'}</b></div></div>`);
   /* 12/27：大戶持股獨立成一張，放每週走勢圖（集保結算所每週公布） */
@@ -15006,7 +15006,7 @@ async function lmModels(){
   if(!d.ok||!d.count){el.innerHTML='<div class="empty">尚無已訓練版本（先按「訓練＋評估」）</div>';return;}
   el.innerHTML='<div style="margin-bottom:6px">模型版本排行（依 AUC，最近 '+d.count+' 版）</div>'
     +'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>版本</th><th>時間</th><th>樣本</th><th>AUC</th><th>vs 基準</th><th>Brier</th></tr></thead><tbody>'
-    +d.leaderboard.map(v=>'<tr><td>v'+lmFmt(v.version)+'</td><td>'+adAgo(v.trained_at)+'</td><td>'+lmFmt(v.n)+'</td><td><b>'+lmFmt(v.model_auc)+'</b></td><td>'+lmFmt(v.auc_lift)+'</td><td>'+lmFmt(v.brier)+'</td></tr>').join('')
+    +d.leaderboard.map(v=>'<tr><td>v'+lmFmt(v.version)+'</td><td>'+adAgo(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(v.trained_at||'')?v.trained_at.replace(' ','T')+'+08:00':v.trained_at)+'</td><td>'+lmFmt(v.n)+'</td><td><b>'+lmFmt(v.model_auc)+'</b></td><td>'+lmFmt(v.auc_lift)+'</td><td>'+lmFmt(v.brier)+'</td></tr>').join('')
     +'</tbody></table></div>';
 }
 async function lmChallengers(){
