@@ -177,7 +177,7 @@ def test_learning_kpi_thousands_separator_and_missing_is_dash_not_zero():
     out = _run("39-learning-positions.js", _KPI_BODY)
     full = {a: (b, c) for a, b, c in out["full"]}
     assert len(out["full"]) == 8
-    assert out["say"] == "|資料日 1 天|候選 1 筆|已結算 0 筆|追蹤中 0 筆"
+    assert "say" not in out                                          # 12/30：頁首不再重複下方 8 張卡片已有的數字
     assert full["候選"] == ("12,345", "已結算 9,876")
     assert full["被擋下"][0] == "1,234,567" and full["被擋下"][1].startswith("已結算 12,000")
     assert full["對照組"] == ("5,432", "已結算 5,000")
