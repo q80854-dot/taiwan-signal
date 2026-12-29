@@ -585,25 +585,41 @@ def _direct_points(sid: str, units: str, mul: float, files: Dict) -> List[list]:
     return pts
 
 
+def _note_fred(via: List[str], why: Optional[str], ms: int) -> None:
+    """抓取監控：FRED 與原始機關各記各的，備援成功也看得到 FRED 失敗。"""
+    try:
+        import crawler
+        if why:
+            crawler.note("cal_us_fred", "fred", "blocked" if "HTTP 403" in why or "HTTP 429" in why else "error", err=why)
+        elif "" in via:
+            crawler.note("cal_us_fred", "fred", "ok", ms=ms)
+        if any(via):
+            crawler.note("cal_us_fred", "us_direct", "ok")
+    except Exception:
+        pass
+
+
 def _fetch_us_fred_more(old) -> Dict:
     """FRED 只要有一次連不上，這一輪剩下的項目就不再等它，全部直接改向原始機關要（12/29 站主：失敗要馬上切備援）。"""
     import us_direct as ud
-    want, got, bad, via, files, down = _want("us_fred_more", old), {}, [], {}, {}, False
+    want, got, bad, via, files, down, why = _want("us_fred_more", old), {}, [], {}, {}, False, None
+    t0 = time.time()
     for sid, (key, units, mul) in _FRED.items():
         if want and key not in want:
             continue
-        why = "FRED 沒有回應"
+        now = "FRED 沒有回應"
         if not down:
             try:
                 got[key], via[key] = _fred_points(sid, key, units, mul), ""
                 continue
             except Exception as e:
-                why = f"{type(e).__name__}: {str(e)[:40]}"
+                why = now = f"{type(e).__name__}: {str(e)[:40]}"
                 down = str(e).startswith(("連線失敗", "暫停中", "對方要求", "HTTP 5", "HTTP 429"))
         try:
             got[key], via[key] = _direct_points(sid, units, mul, files), ud.DIRECT[sid][0][0]
         except Exception as e:
-            bad.append(f"{sid}（{why}；備援 {type(e).__name__}: {str(e)[:40]}）")
+            bad.append(f"{sid}（{now}；備援 {type(e).__name__}: {str(e)[:40]}）")
+    _note_fred(list(via.values()), why, round((time.time() - t0) * 1000))
     if not got:
         raise SourceError("；".join(bad)[:150])
     if any(via.values()):

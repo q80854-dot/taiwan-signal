@@ -157,6 +157,10 @@ ITEMS: List[Dict] = [
      "sources": [_s("cbc_fxr", "中央銀行開放資料", "www.cbc.gov.tw", "cbc")], "on_fail": "沿用上次的內容並標資料時間"},
     {"key": "cal_us_sched", "name": "美國商務部公布日程", "cadence": "daily", "publish": "",
      "sources": [_s("us_sched", "經濟分析局、普查局", "apps.bea.gov", "us_commerce")], "on_fail": "沿用上次的內容並標資料時間"},
+    {"key": "cal_us_fred", "name": "美國零售、耐久財、房市、工業生產、貿易、失業金", "cadence": "daily", "publish": "",
+     "sources": [_s("fred", "聯準銀行 FRED", "api.stlouisfed.org", "fred"),
+                 _s("us_direct", "普查局、聯準會原始檔", "www.census.gov", "us_commerce", note="FRED 沒有回應時馬上改用；失業金沒有這一條備援")],
+     "on_fail": "沿用上次的內容並標資料時間"},
     {"key": "cal_us_bea", "name": "美國 PCE、GDP", "cadence": "monthly", "publish": "",
      "sources": [_s("bea", "經濟分析局 NIPA 檔", "apps.bea.gov", "us_commerce", note="檔案約 37 MB，串流過濾；只在公布後抓")], "on_fail": "沿用上次的內容並標資料時間"},
     {"key": "cal_fed", "name": "聯準會行事曆", "cadence": "daily", "publish": "",
@@ -212,6 +216,7 @@ USES: Dict[str, str] = {'official_hist': '會員看的個股歷史收盤價（�
     'cal_tw_stat': '財經日曆：台灣總經數值（出口、外銷訂單、工業生產、GDP、薪資、M1B）',
     'cal_tw_fxr': '財經日曆：外匯存底',
     'cal_us_sched': '財經日曆：美國商務部公布日程',
+    'cal_us_fred': '財經日曆：美國零售、耐久財、房市、工業生產、貿易、失業金',
     'cal_us_bea': '財經日曆：美國 PCE、GDP',
     'cal_fed': '財經日曆：聯準會行事曆',
     'cal_ecb': '財經日曆：歐洲央行利率',
@@ -265,7 +270,7 @@ CATEGORY: Dict[str, str] = {
     "monthly_revenue": "基本面", "financials": "基本面", "dividend": "基本面", "valuation": "基本面", "valuation_otc": "基本面",
     "etf_nav": "基本面", "etf_fee": "基本面", "etf_div": "基本面", "etf_fnav": "基本面", "sector_index": "行情",
     "macro_ust": "總經", "macro_fed": "總經", "macro_us_labor": "總經", "macro_usdtwd": "總經", "macro_cbc_rate": "總經", "macro_tw_cpi": "總經", "macro_tw_unemp": "總經", "macro_tw_signal": "總經",
-    "cal_tw_sched": "事件與日曆", "cal_tw_stat": "事件與日曆", "cal_tw_fxr": "事件與日曆", "cal_us_sched": "事件與日曆", "cal_us_bea": "事件與日曆", "cal_fed": "事件與日曆", "cal_ecb": "事件與日曆", "cal_boe": "事件與日曆", "cal_boj": "事件與日曆", "cal_lpr": "事件與日曆", "cal_agm": "事件與日曆", "cal_ipo": "事件與日曆",
+    "cal_tw_sched": "事件與日曆", "cal_tw_stat": "事件與日曆", "cal_tw_fxr": "事件與日曆", "cal_us_sched": "事件與日曆", "cal_us_fred": "事件與日曆", "cal_us_bea": "事件與日曆", "cal_fed": "事件與日曆", "cal_ecb": "事件與日曆", "cal_boe": "事件與日曆", "cal_boj": "事件與日曆", "cal_lpr": "事件與日曆", "cal_agm": "事件與日曆", "cal_ipo": "事件與日曆",
     "news_tse": "事件與日曆", "news_otc": "事件與日曆", "holidays": "事件與日曆", "typhoon": "事件與日曆",
 }
 CATEGORY_ORDER = ["行情", "籌碼", "期貨與選擇權", "基本面", "總經", "事件與日曆"]
@@ -341,6 +346,7 @@ _AUD = {
     "cal_tw_stat": (_V0, {"on": 1, "where": "財經日曆：台灣總經數值（出口、外銷訂單、工業生產、GDP、薪資、M1B）"}, "沒有另外的用途"),
     "cal_tw_fxr": (_V0, {"on": 1, "where": "財經日曆：外匯存底"}, "沒有另外的用途"),
     "cal_us_sched": (_V0, {"on": 1, "where": "財經日曆：美國商務部公布日程"}, "沒有另外的用途"),
+    "cal_us_fred": (_V0, {"on": 1, "where": "財經日曆：美國零售、耐久財、房市、工業生產、貿易、失業金"}, "沒有另外的用途"),
     "cal_us_bea": (_V0, {"on": 1, "where": "財經日曆：美國 PCE、GDP"}, "沒有另外的用途"),
     "cal_fed": (_V0, {"on": 1, "where": "財經日曆：聯準會行事曆"}, "沒有另外的用途"),
     "cal_ecb": (_V0, {"on": 1, "where": "財經日曆：歐洲央行利率"}, "沒有另外的用途"),
@@ -387,6 +393,7 @@ LICENCE: Dict[str, tuple] = {
     # 12/27 財經日曆：新增來源，站主於合併時核准
     "stat_sched": ("A", "主計總處網站開放宣告：" + _OPEN + "（要顯名）"), "nstatdb": ("A", "主計總處網站開放宣告：" + _OPEN + "（要顯名）"),
     "cbc_fxr": ("A", _OPEN + "（資料集 6025，要顯名）"),
+    "fred": ("B", "聖路易聯邦準備銀行 FRED：須附指定聲明（頁面已附）；條款細節待確認"), "us_direct": ("A", "美國聯邦政府資料"),
     "us_sched": ("A", "美國聯邦政府資料"), "bea": ("A", "美國聯邦政府資料"), "fed_json": ("A", "美國聯邦政府資料"),
     "ecb": ("A", "歐洲央行網站聲明：可自由使用，須註明出處、改動要說明"), "boe": ("A", "英國央行資料庫：UK Open Government Licence，要顯名"),
     "boj": ("B", "日本銀行：註明出處可引用，商業用途的重製要先聯絡；目前只引用利率數字與會議日期"),
