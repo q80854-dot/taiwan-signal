@@ -1921,7 +1921,9 @@ def _take_snapshot(save_live=True, save_bars=False):
     _uni = build_full_universe()
     snap = realtime.snapshot(_uni)
     try:
-        snap["quality"] = realtime.quality_check(snap["quotes"], _uni)      # 只檢查 MIS 官方列（Yahoo 補的另放）
+        # 只檢查 MIS 官方列（Yahoo 補的另放）；這一輪只抽樣向 MIS 要時，沒要的代號不算缺
+        _asked = _uni if snap.get("n_mis_req", snap["n_req"]) >= snap["n_req"] else [s for s in _uni if s.get("code") in snap["quotes"]]
+        snap["quality"] = realtime.quality_check(snap["quotes"], _asked)
         _ql = snap["quality"]
         if (_ql.get("mismatch_rate") or 0) > 0.05 or _ql.get("out_of_limit", 0) > 5:
             logger.warning(f"盤中快照品質異常：{_ql}")
@@ -1965,7 +1967,7 @@ def _take_snapshot(save_live=True, save_bars=False):
         except Exception as _e:
             logger.warning(f"index_intraday: {_e}")
     logger.info(f"盤中快照：要求 {snap['n_req']} 檔、取得 {snap['n_ok']} 檔（完整度 {snap.get('completeness')}，"
-                f"股票今日涵蓋 {snap.get('coverage')}）、耗時 {snap['secs']}s、廣度 {snap.get('breadth')}")
+                f"股票今日涵蓋 {snap.get('coverage')}，MIS 要 {snap.get('n_mis_req')} 回 {snap.get('n_mis_today')}）、耗時 {snap['secs']}s、廣度 {snap.get('breadth')}")
     # 回應率（含 ETF）與股票今日涵蓋率各自檢查：任一低於九成都告警（只看涵蓋率會漏掉 ETF 大量沒回的情況）
     # 用原始筆數判斷（不用四捨五入後的比例；89.995% 不可被進位成 90%）；回應率只算要求清單內的回應
     _cm, _cv = snap.get("completeness"), snap.get("coverage")
@@ -1974,7 +1976,11 @@ def _take_snapshot(save_live=True, save_bars=False):
     if _low_resp or (_cv is not None and _cv < realtime.SNAP_FULL):
         logger.warning(f"盤中快照不完整（回應率 {_cm}、股票今日涵蓋率 {_cv}），來源可能限流或不完整")
     if snap.get("n_cnyes") or snap.get("n_yahoo") or snap.get("n_fugle"):
-        logger.warning(f"盤中快照：MIS 只取得今日 {snap.get('n_mis_today')} 檔，改用備援補 鉅亨 {snap.get('n_cnyes') or 0}、"
+        # 抽樣那幾輪由備援補是正常情形，只記資訊；要的那些 MIS 也沒回到一半，才當警告
+        _rq, _nt = snap.get("n_mis_req"), snap.get("n_mis_today") or 0
+        _sampled = _rq is not None and _rq < snap["n_req"] and _nt * 2 >= _rq
+        logger.log(logging.INFO if _sampled else logging.WARNING,
+                       f"盤中快照：MIS {'抽樣' if _sampled else '只'}取得今日 {snap.get('n_mis_today')} 檔，{'其餘由' if _sampled else '改用'}備援補 鉅亨 {snap.get('n_cnyes') or 0}、"
                        f"Yahoo {snap.get('n_yahoo') or 0}、富果 {snap.get('n_fugle') or 0} 檔（只供盤中顯示）；審查 {snap.get('backup_check')}")
     if snap.get("n_mis", snap["n_ok"]) == 0:
         logger.warning(f"盤中快照：證交所 MIS 全部抓不到（{'這一輪開始時 MIS 在暫停中' if snap.get('mis_skipped') else realtime.status().get('last_error')}）")
@@ -2091,14 +2097,17 @@ def _mis_low_check(snap, now):
     _nr = snap.get("n_req") or 0
     # MIS 本身的涵蓋率（只算 MIS 有價或確認零量的股票；有量缺價不算）。備援補滿也不可掩蓋 MIS 不足（Codex 12/08 第 7 輪）
     _cvm = snap.get("coverage_mis")
-    if _cvm is not None:
+    _rq = snap.get("n_mis_req")
+    if _rq is not None and _rq < _nr:            # 這一輪只抽樣：看要的那些有沒有回，不拿全市場當分母
+        mis_low, _cvm = (snap.get("n_mis_today") or 0) * 2 < _rq, None
+    elif _cvm is not None:
         mis_low = _cvm < 0.5
     else:
         mis_low = "n_mis_today" in snap and _nr and snap["n_mis_today"] * 2 < _nr
     _MIS_LOW["streak"] = _MIS_LOW["streak"] + 1 if (low or mis_low) else 0
     if _MIS_LOW["streak"] >= 2 and _MIS_LOW["streak"] % 6 == 2:      # 約每 30 分鐘記一次日誌，不發通知
         _ny = (snap.get("n_cnyes") or 0) + (snap.get("n_yahoo") or 0) + (snap.get("n_fugle") or 0)
-        logger.warning(f"盤中即時報價連續 {_MIS_LOW['streak']} 輪 MIS 不足（MIS 今日 {snap.get('n_mis_today', snap.get('n_ok', 0))}/{_nr} 檔"
+        logger.warning(f"盤中即時報價連續 {_MIS_LOW['streak']} 輪 MIS 不足（MIS 今日 {snap.get('n_mis_today', snap.get('n_ok', 0))}/{_rq or _nr} 檔"
                        + (f"、MIS 股票涵蓋率 {_cvm}" if _cvm is not None else "")
                        + f"，備援補 {_ny} 檔，股票今日涵蓋率 {cv if cv is not None else '—'}）"
                        + ("；使用者缺資料，通知由 source_watch 發" if low else "；備援已補上，不通知"))

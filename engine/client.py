@@ -26,6 +26,10 @@ REFUSED_WAIT = 60.0
 LIMIT_WAIT, LIMIT_MAX = 60.0, 900.0
 SHARE_BYTES = 24_000_000          # 共用中的內容合計上限
 _REFUSED = (307, 401, 403)
+# 2026-12-29（正式環境 14:41～14:43、15:01～15:05 日誌）：重啟後各模組同時向櫃買要好幾份大檔，十秒上下就逾時，全部要重抓。
+# 同一主機同時最多幾個請求；背景工作多等一下第一段回應（網頁請求不放寬，等待上限照舊）。
+HOST_SLOTS = {"www.tpex.org.tw": 2}
+HOST_READ = {"www.tpex.org.tw": 30.0}
 
 _limits: ContextVar[Optional[Tuple[float, int]]] = ContextVar("fetch_limits", default=None)
 _lock = threading.Lock()
@@ -33,6 +37,9 @@ _host_until: Dict[str, float] = {}
 _url_until: Dict[str, float] = {}
 _shared: Dict[str, Tuple[float, requests.Response]] = {}
 _flight: Dict[str, threading.Lock] = {}
+
+
+_slots = {h: threading.BoundedSemaphore(n) for h, n in HOST_SLOTS.items()}
 
 
 class Stopped(requests.RequestException):
@@ -204,18 +211,45 @@ def _get(url, total, max_bytes, tries, k):
         left = end - time.monotonic()
         if left <= 0:
             raise Stopped("deadline", f"超過 {total:.0f} 秒")
+        h = urlsplit(url).hostname or ""
+        slot = _slots.get(h)
+        if slot is not None and not slot.acquire(timeout=left):       # 排隊的時間也算在總時間內
+            raise Stopped("deadline", f"等 {h} 的空位超過 {total:.0f} 秒")
+        left = max(0.5, end - time.monotonic())
         tok = _limits.set((left, max_bytes))
         try:
-            r = _send(url, dict(k))
+            r = _send(url, _patient(h, k, left))
         except requests.ConnectionError:           # 含 ConnectTimeout；ReadTimeout 不在內
             if i + 1 >= tries or end - time.monotonic() <= 2 ** i:
                 raise
-            time.sleep(2 ** i)
-            continue
+            r = None
         finally:
             _limits.reset(tok)
+            if slot is not None:
+                slot.release()
+        if r is None:                              # 先讓出空位再等，不占著位子睡
+            time.sleep(2 ** i)
+            continue
         _mark_page(url, r)
         return r
+
+
+def _patient(host: str, k: dict, left: float) -> dict:
+    """背景工作對回應慢的主機放寬「等第一段回應」的秒數；連線逾時不變，只放寬、不縮短。"""
+    k, want = dict(k), HOST_READ.get(host)
+    if not want or k.get("timeout") is None:
+        return k
+    try:
+        import req_budget
+        if req_budget.in_request():
+            return k
+    except Exception:
+        return k
+    t = k["timeout"]
+    con, rd = t if isinstance(t, tuple) else (t, t)
+    if rd is not None and rd < min(want, left):
+        k["timeout"] = (con, min(want, left))
+    return k
 
 
 def reset() -> None:
