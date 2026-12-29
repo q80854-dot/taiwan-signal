@@ -6,6 +6,7 @@
 · 只有「連不上」才重試，間隔逐次拉長；讀到一半逾時不重試（對方可能正忙）。預設不重試，和原本次數相同。
 · 被拒絕（403、驗證頁、證交所 307 阻擋頁）就停手：同一個網址 60 秒內不再送出，不換身分、不試探。
 · 被限流（429，或 503 帶 Retry-After）：依對方指定的時間等，整台主機在那之前都不送出（沒寫就 60 秒，最多 15 分鐘）。
+· 指定的主機（HOST_TRIP）連續幾次都連不上或逾時：先停幾分鐘，不再一項一項各等一次；時間到放行，再失敗一次就再停。
 · 同一份大檔 60 秒內共用（share），不重複抓；失敗的結果不共用。
 停手與逾時都丟 Stopped（requests.RequestException 的子類別），原本接住連線錯誤的地方照樣接得住。
 紀錄（耗時、成功失敗、是哪一份資料）由 source_health 包裝統一處理，這裡不另外記。
@@ -30,11 +31,16 @@ _REFUSED = (307, 401, 403)
 # 同一主機同時最多幾個請求；背景工作多等一下第一段回應（網頁請求不放寬，等待上限照舊）。
 HOST_SLOTS = {"www.tpex.org.tw": 2}
 HOST_READ = {"www.tpex.org.tw": 30.0}
+# 2026-12-29 16:16～16:19 日誌：FRED 沒有回應時，十幾個數列一個接一個各等 12 秒，還佔著執行緒。
+# 主機 →（連續幾次連不上或逾時就停, 停幾秒）。只列「一次要問很多項、停了有前一份可沿用」的來源；官方盤後資料不在內。
+HOST_TRIP = {"api.stlouisfed.org": (3, 180.0)}
 
 _limits: ContextVar[Optional[Tuple[float, int]]] = ContextVar("fetch_limits", default=None)
 _lock = threading.Lock()
 _host_until: Dict[str, float] = {}
 _url_until: Dict[str, float] = {}
+_down_until: Dict[str, float] = {}
+_down_n: Dict[str, int] = {}
 _shared: Dict[str, Tuple[float, requests.Response]] = {}
 _flight: Dict[str, threading.Lock] = {}
 
@@ -43,7 +49,7 @@ _slots = {h: threading.BoundedSemaphore(n) for h, n in HOST_SLOTS.items()}
 
 
 class Stopped(requests.RequestException):
-    """依規則停手。kind：refused／limited／deadline／too_large。"""
+    """依規則停手。kind：refused／limited／down／deadline／too_large。"""
 
     def __init__(self, kind: str, detail: str):
         super().__init__(f"{kind}: {detail}")
@@ -145,13 +151,45 @@ def _mark_page(url: str, r) -> None:
 def _gate(url: str) -> None:
     now, h = time.monotonic(), urlsplit(url).hostname or ""
     with _lock:
-        for d in (_host_until, _url_until):
+        for d in (_host_until, _url_until, _down_until):
             for key in [x for x, t in d.items() if t <= now]:
                 d.pop(key, None)
         if h in _host_until:
             raise Stopped("limited", f"{h} 要求稍後再試，還有 {_host_until[h] - now:.0f} 秒")
+        if h in _down_until:
+            raise Stopped("down", f"{h} 連續沒有回應，還有 {_down_until[h] - now:.0f} 秒再試")
         if url in _url_until:
             raise Stopped("refused", f"剛被對方拒絕，{_url_until[url] - now:.0f} 秒內不再送出")
+
+
+def note(url: str, ok: bool) -> None:
+    """HOST_TRIP 裡的主機：記一次有沒有回應（有任何狀態碼就算有回應）。"""
+    h = urlsplit(url).hostname or ""
+    lim = HOST_TRIP.get(h)
+    if not lim:
+        return
+    with _lock:
+        if ok:
+            _down_n.pop(h, None)
+            _down_until.pop(h, None)
+            return
+        _down_n[h] = _down_n.get(h, 0) + 1
+        if _down_n[h] >= lim[0]:
+            _down_until[h] = time.monotonic() + lim[1]
+
+
+def guarded(fn, url: str, **k):
+    """自己送請求的模組用：停手中就不送（丟 Stopped），送出後記下有沒有回應、有沒有被限流。fn 是該模組的 requests.get。"""
+    _gate(url)
+    try:
+        r = fn(url, **k)
+    except (requests.ConnectionError, requests.Timeout):
+        note(url, False)
+        raise
+    note(url, True)
+    if isinstance(r, requests.Response):
+        _mark_status(url, r)
+    return r
 
 
 def _take(url: str) -> Optional[requests.Response]:
@@ -219,7 +257,12 @@ def _get(url, total, max_bytes, tries, k):
         tok = _limits.set((left, max_bytes))
         try:
             r = _send(url, _patient(h, k, left))
+            note(url, True)
+        except requests.ReadTimeout:
+            note(url, False)
+            raise
         except requests.ConnectionError:           # 含 ConnectTimeout；ReadTimeout 不在內
+            note(url, False)
             if i + 1 >= tries or end - time.monotonic() <= 2 ** i:
                 raise
             r = None
@@ -255,4 +298,4 @@ def _patient(host: str, k: dict, left: float) -> dict:
 def reset() -> None:
     """測試用：清掉停手與共用狀態。"""
     with _lock:
-        _host_until.clear(); _url_until.clear(); _shared.clear()
+        _host_until.clear(); _url_until.clear(); _shared.clear(); _down_until.clear(); _down_n.clear()

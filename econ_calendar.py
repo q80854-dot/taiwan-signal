@@ -299,12 +299,18 @@ def _fmp_events(frm: str, to: str):
         return None
 
 
+def _fred_get(url, **k):
+    """FRED 一律走這裡：連續 3 次沒有回應就先停 3 分鐘，不再一個數列一個數列各等 12 秒（12/29 日誌）；停的時候和抓取失敗走同一條路。"""
+    from engine import client
+    return client.guarded(requests.get, url, **k)
+
+
 _RELDATES_GOOD_SEC = 3 * 86400      # 單一發布的排程抓不到時，沿用最近一次成功結果的期限（排程是官方預排，3 天內不會變）
 
 
 def _fred_release_dates_one(key: str, rid, frm: str, to: str):
     """單一發布（release_id）在 frm～to 的官方發布日，回傳 [(date, rid, name)]；失敗回 None。"""
-    r = requests.get(FRED_RELEASE_DATES_URL, params={
+    r = _fred_get(FRED_RELEASE_DATES_URL, params={
         "api_key": key, "file_type": "json", "release_id": rid, "sort_order": "asc",
         "include_release_dates_with_no_data": "true",
         "realtime_start": frm, "realtime_end": to, "limit": 1000,
@@ -377,7 +383,7 @@ def _fred_series_release(series_id: str):
     if not key:
         return None
     try:
-        r = requests.get(FRED_SERIES_RELEASE_URL, params={
+        r = _fred_get(FRED_SERIES_RELEASE_URL, params={
             "series_id": series_id, "api_key": key, "file_type": "json",
         }, headers=_HEADERS, timeout=12)
         if r.status_code != 200:
@@ -406,7 +412,7 @@ def _fred_obs_latest(series_id: str, units: str = "lin", n: int = 4):
     if not key:
         return []
     try:
-        r = requests.get(FRED_OBS_URL, params={
+        r = _fred_get(FRED_OBS_URL, params={
             "series_id": series_id, "api_key": key, "file_type": "json",
             "units": units, "sort_order": "desc", "limit": n,
         }, headers=_HEADERS, timeout=12)
@@ -486,7 +492,7 @@ def _fred_obs_asof(series_id: str, units: str, asof: str, n: int = 3):
     if not key:
         return []
     try:
-        r = requests.get(FRED_OBS_URL, params={
+        r = _fred_get(FRED_OBS_URL, params={
             "series_id": series_id, "api_key": key, "file_type": "json",
             "units": units, "sort_order": "desc", "limit": n,
             "realtime_start": asof, "realtime_end": asof,
@@ -527,7 +533,7 @@ def _fred_has_vintage(series_id: str, day: str):
     if not key:
         return None
     try:
-        r = requests.get(FRED_VINTAGES_URL, params={
+        r = _fred_get(FRED_VINTAGES_URL, params={
             "series_id": series_id, "api_key": key, "file_type": "json",
             "realtime_start": day, "realtime_end": day,
         }, headers=_HEADERS, timeout=12)

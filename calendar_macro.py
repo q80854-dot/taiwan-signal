@@ -44,9 +44,13 @@ def _num(v) -> Optional[float]:
 
 def _get(url: str, cap: int = 2_000_000, timeout=(8, 30), **k) -> bytes:
     """串流讀取，超過上限就停。例外訊息不帶網址（FRED 的網址含金鑰）。"""
+    from engine import client
     from macro_official import _read
     try:
-        r = requests.get(url, headers=UA, timeout=timeout, stream=True, **k)
+        # 停手中（連續沒回應、被限流）就不送；FRED 和財經日曆共用同一個判斷
+        r = client.guarded(requests.get, url, headers=UA, timeout=timeout, stream=True, **k)
+    except client.Stopped as e:
+        raise SourceError("暫停中，稍後再試" if e.kind == "down" else "對方要求稍後再試") from None
     except requests.RequestException as e:
         raise SourceError(f"連線失敗 {type(e).__name__}") from None
     return _read(r, cap)
