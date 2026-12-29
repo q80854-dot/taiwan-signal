@@ -4396,6 +4396,7 @@ html[data-theme] body #content .st-wrap2 .o-card:not(.kl-fs)>.o-ch{padding:0}htm
 html[data-theme] body #content .st-wrap2 .o-card>.o-ch h2,html[data-theme] body #content .st-nil h2{margin:0;font:600 20px/28px var(--sans);color:var(--ink)}
 html[data-theme] body #content .st-wrap2 .st-nil{display:flex;flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:4px 20px;padding-bottom:0}.st-nil p{flex:1 1 320px;margin:0;font:400 14px/22px var(--sans);color:var(--t2)}.st-nil p b{font-weight:600;color:var(--ink)}.st-nil p b.up{color:var(--up)}.st-nil p b.down{color:var(--down)}
 .st-q{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:16px 24px}.st-q .o-stat:last-child{grid-column:span 2}.st-q small{font:400 12px/16px var(--sans);color:var(--t2)}
+html[data-theme] body #content .st-q .st-src:not(#_){display:block;width:100%;min-height:44px!important;height:auto!important;padding:0!important;border:0!important;border-radius:0!important;background:none!important;text-align:left;white-space:normal;cursor:pointer;color:var(--t2)}.st-q .st-src>span{text-decoration:underline dotted;text-decoration-color:var(--t3);text-underline-offset:4px}.st-q .st-src b{display:block}html[data-theme] body .ts-db:is(:focus,:focus-visible):not(#_){outline:none!important;box-shadow:none!important}.ts-db .st-sv{font:500 20px/28px var(--sans);color:var(--ink);font-variant-numeric:tabular-nums}.ts-db .st-sv small{font:400 13px/20px var(--sans);color:var(--t2)}.ts-db .st-sv .o-pos{display:none}
 .st-q .o-pos{display:block;margin-top:9px;height:4px}.st-q .o-pos i{width:10px;height:10px;margin-left:-5px;top:-3px}
 .rs-kg{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:16px 56px}.rs-kg>div{display:flex;flex-direction:column;gap:12px;min-width:0}.rs-key.one .rs-kg{grid-template-columns:minmax(0,1fr);gap:4px}.rs-key.one .rs-kg>div{gap:4px}
 .rs-dt{display:flex;flex-wrap:wrap;gap:0 28px}.rs-dt .r-more{margin:0}.rs-dt .r-more[open]{flex:1 1 100%}.rs-sc small{grid-column:1/-1;font:400 12px/18px var(--sans);color:var(--t2)}
@@ -5843,6 +5844,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
           <p><b>2026-12-29（關注理由）</b></p><p>個股頁的「筆記」可以寫下為什麼關注這一檔，每檔最多 10 則。系統會記住寫的那天和最近一次官方收盤，之後在個股頁與自選股頁列出到最新收盤的漲跌幅；期間內有除權息、調整或缺日就只列兩個價格，不算漲跌幅。內容只有本人看得到，刪除帳號時一起刪除，也列入「下載我的資料」。</p>
+          <p><b>2026-12-29（點數字看出處）</b></p><p>個股頁「行情與估值」的每一格都能點開，列出這個數字的資料日期、來源與算法；估算的數字會寫明是本站估算。原本的說明要用滑鼠停在上面才看得到，手機和平板看不到。</p>
           <p><b>2026-12-29（各頁使用次數、日期寫法）</b></p><p>系統工具的「總覽」分區多一張表：每一頁今天和最近 30 天被打開幾次，會員和站主分開算。只存每頁每天的總數，不存帳號、IP 或看了哪一檔股票，保留 90 天。隱私說明補上這一項，會員下次開網站會看到一次更新提示，重新登入時要再勾選同意。更新提示、重大訊息與每週學習的日期統一寫成 12/29；參數版本不再加英文字首。持倉沒有停損價與目標價時不再畫出空的進度條。手機版的個股搜尋框與黑底之間留出間距，ETF 表頭對齊，籌碼摘要每項分開換行。</p>
           <p><b>2026-12-29（大盤趨勢缺月份、雷達預設排序）</b></p><p>判斷大盤中期趨勢時，證交所的指數日收盤如果有一整個月抓不到，先補問一次，還是缺就改用備援來源；都沒有時視為資料不全，不發新的做多訊號。原本會用不相連的日子算 60 日均線。基本面雷達的預設排序改成單月營收年增（高到低），原本是綜合分數；存好的條件照各自的排序。</p>
           <p><b>2026-12-29（來源沒有回應時改用備援）</b></p><p>FRED 沒有回應時，零售銷售、耐久財訂單、工業生產、新屋開工、營建許可、新屋銷售、貿易收支改向美國普查局與聯準會的原始檔取得，畫面的出處也會跟著改寫；初領、續領失業金沒有備援，沿用上次的數字。美國數據的發布日期會留一份在資料庫，重啟後最多沿用 3 天。上櫃融資融券一天公布一次，已經取得最新一期就不再重抓；櫃買中心沒有回應時也用同一期那份，日期不是最新一期就顯示「—」。</p>
@@ -11034,15 +11036,15 @@ function v5Render(el,d){
      否則以 收盤 × 張數 × 1000 估算並標「成交值（估算）」 */
   const _tv=v5Num(info.trade_value),_tvO=_tv!=null&&_tv>0&&!info.quote_applied&&!info.header_official&&!info.live,
     _tvE=(v5Num(info.volume_lots)>0&&v5Num(info.close)>0)?info.close*info.volume_lots*1000:null,_tvV=_tvO?_tv:_tvE,
-    _tvT=_tvV==null?'—':_tvV>=1e7?v5F(_tvV/1e8,_tvV>=1e9?1:2)+' 億':v5F(_tvV/1e4,0)+' 萬',_own=document.documentElement.classList.contains('is-owner');
+    _tvT=_tvV==null?'—':_tvV>=1e7?v5F(_tvV/1e8,_tvV>=1e9?1:2)+' 億':v5F(_tvV/1e4,0)+' 萬',_own=document.documentElement.classList.contains('is-owner'),_mkS=/上市/.test(mkt)?'臺灣證券交易所':/上櫃/.test(mkt)?'櫃買中心':'證交所、櫃買中心';
   const sesT=info.from_master?'官方日行情':info.no_trade_today?'尚無成交':info.no_trade_date?'無成交':info.live?'盤中':'收盤';
   const _lim=q.no_price_limit?'<span style="color:var(--t3)">無漲跌幅限制</span>':q.limit_up==null&&q.limit_down==null?'<span style="color:var(--t3)" title="交易所即時報價沒有提供漲跌停價">—</span>':`<span class="up">${v5F(q.limit_up,dg)}</span> / <span class="down">${v5F(q.limit_down,dg)}</span>`,
     _limD=q.date&&info.quote_date&&q.date!==info.quote_date&&(q.limit_up!=null||q.limit_down!=null)?`<small>（${v5E(String(q.date).slice(5).replace('-','/'))} 盤）</small>`:'';
   /* 開高低收量在走勢圖左側已有，這裡只放圖上沒有的；盤中（站主）走勢圖還停在前一天，才補今天的開高低 */
   const _hl=v=>`<span class="${prev>0&&v!=null?v5C(v-prev):''}">${v5F(v,dg)}</span>`;
-  _v5.stat=()=>stStatC({mt:`${v5Md(info.quote_date)} ${sesT}`,live:info.live,I:[...(info.live?[['今天開／高／低',[OP,HI,LO].map(_hl).join(' / ')]]:[]),['參考價',v5F(prev,dg),'漲跌的計算基準：前一交易日收盤；除權息日為交易所公告的除權息參考價'],['漲停／跌停'+_limD,_lim],[_tvO?'成交值':'成交值<small>（估算）</small>',_tvT,_tvO?'':'收盤價 × 成交張數 × 1000 估算，非官方成交金額'],
-    ...(_v5IsFund()?[]:[['本益比',`<span class="v5-hpe">${v5F(rsPe(),1)}</span>${rsPmed()!=null?` <small>同業中位 ${v5F(rsPmed(),1)}</small>`:''}`],['股價淨值比',v5F(val.pb,2)]]),['殖利率',v5Yld(val.yield_pct)],...(_own?[['掃描池',info.in_scan_universe?'在內':'未達門檻']]:[]),
-    [_rgLab,`${v5F(lo52,dg)} – ${v5F(hi52,dg)}${pos!=null?`<span class="o-pos"><i style="left:${pos.toFixed(0)}%"></i></span>`:''}`,`K 線為${o.adjusted===false?'未還原價':'還原價（含除權息調整）'}；位置以同一份 K 線最新收盤計算`]]});
+  _v5.stat=()=>stStatC({mt:`${v5Md(info.quote_date)} ${sesT}`,live:info.live,I:[...(info.live?[['今天開／高／低',[OP,HI,LO].map(_hl).join(' / '),{d:info.quote_date,s:info.quote_source||'交易所盤中報價'}]]:[]),['參考價',v5F(prev,dg),{d:info.quote_date,s:_mkS,h:'漲跌的計算基準：前一交易日收盤；除權息日是交易所公告的除權息參考價'}],['漲停／跌停'+_limD,_lim,{d:q.date,s:_mkS,h:'參考價加減漲跌幅限制，交易所依升降單位公布'}],[_tvO?'成交值':'成交值<small>（估算）</small>',_tvT,{d:info.quote_date,s:_tvO?_mkS:'本站估算',h:_tvO?'當天每一筆成交金額加總':'收盤價 × 成交張數 × 1000，不是官方成交金額'}],
+    ...(_v5IsFund()?[]:[['本益比',`<span class="v5-hpe">${v5F(rsPe(),1)}</span>${rsPmed()!=null?` <small>同業中位 ${v5F(rsPmed(),1)}</small>`:''}`,()=>({t:'pe',d:rsVal().date,s:_mkS,h:'收盤價 ÷ 最近四季每股盈餘，由交易所計算'+(rsPmed()!=null?'；同業中位是本站把同產業的本益比排序後取中間':'')})],['股價淨值比',v5F(val.pb,2),{t:'pb',d:val.date,s:_mkS,h:'收盤價 ÷ 每股淨值，由交易所計算'}]]),['殖利率',v5Yld(val.yield_pct),{t:'yield',d:val.date,s:_mkS,h:'每股股利 ÷ 收盤價，由交易所計算'}],...(_own?[['掃描池',info.in_scan_universe?'在內':'未達門檻']]:[]),
+    [_rgLab,`${v5F(lo52,dg)} – ${v5F(hi52,dg)}${pos!=null?`<span class="o-pos"><i style="left:${pos.toFixed(0)}%"></i></span>`:''}`,{d:info.quote_date,s:o.adjusted===false?'交易所原始成交價':'Yahoo Finance 還原價',h:`區間內最低價到最高價，用${o.adjusted===false?'未還原價':'還原價（除權息調整後）'}；圓點是最新收盤在區間裡的位置`}]]});
   el.innerHTML=`<div class="r-wrap st-wrap2">
     <header class="st-hd"><div class="st-id"><div class="r-nm"><h1>${v5E(info.name)}</h1><span class="st-cd"><b>${v5E(info.code)}</b><span>${mkt}</span><span>${v5E(sec)}</span></span><span class="r-star">${wlStar(d.ticker)}</span></div>
       <div class="st-px"><b>${stP(v5Num(info.close))}</b>${info.no_trade_today||info.no_trade_date||info.close==null?`<span class="o-tag" style="height:26px;font-size:13px">${info.no_trade_today?(info.close!=null?'今日尚無成交 · 參考價（昨收）':'今日尚無成交'):info.no_trade_date?`${v5E(String(info.no_trade_date).slice(5).replace('-','/'))} 無成交${info.close!=null?' · 參考價':''}`:info.from_master&&!info.traded_on_quote_date&&info.quote_date?'當日無成交':'行情暫缺'}</span>`:`<em class="${v5C(info.change_pct)}">${v5S(ch,ch!=null&&Number.isInteger(+(+ch).toFixed(2))?0:2)}</em><em class="${v5C(info.change_pct)}">${v5SP(info.change_pct,2)}</em>`}</div>
@@ -12301,8 +12303,11 @@ function stFold(card,line,k){_v5.stm=stM();if(!card||!_v5.stm)return card;const 
   return `<details class="o-card o-c12 st-fold" data-k="st-${k}"><summary><h2>${m?m[1]:''}</h2><span>${line||''}</span></summary>${card.replace(/<h2>[\s\S]*?<\/h2>/,'').replace('class="o-card','class="o-card st-fi')}</details>`;}
 /* 沒有內容的段落只留一行 */
 const stNil=(t,x,c)=>`<section class="o-card ${c||'o-c12'} st-nil"><h2>${t}</h2><p>${x}</p></section>`;
-function stStatC(o){const v=rsVal(),b=`<div class="st-q">${o.I.map(([n,x,t])=>`<div class="o-stat"${t?` title="${v5E(t)}"`:''}>${n}<b>${x}</b></div>`).join('')}</div>${o.live?'<div class="o-lbl" style="margin-top:10px">價格為盤中即時；本益比、淨值比、殖利率是官方收盤後估值（非盤中同一時點），成交值為暫定值，收盤後以官方日線為準。</div>':''}`;
+function stStatC(o){const v=rsVal(),b=`<div class="st-q">${(_v5.src=o.I).map(([n,x,t],i)=>t?`<button type="button" class="o-stat st-src" data-tsf="stSrc" data-tsv="${i}" aria-haspopup="dialog"><span>${n}</span><b>${x}</b></button>`:`<div class="o-stat">${n}<b>${x}</b></div>`).join('')}</div>${o.live?'<div class="o-lbl" style="margin-top:10px">價格為盤中即時；本益比、淨值比、殖利率是官方收盤後估值（非盤中同一時點），成交值為暫定值，收盤後以官方日線為準。</div>':''}`;
   return stFold(v5Card('o-c12','行情與估值',o.mt,b),_v5IsFund()?`殖利率 <b>${v5Yld(v.yl)}</b>`:`本益比 <b class="v5-hpe">${v5F(v.pe,1)}</b> · 殖利率 <b>${v5Yld(v.yl)}</b>`,'stat');}
+/* 點數字看出處：這個數字、資料日期、來源、怎麼算（名詞白話說明用 TS_TERMS） */
+function stSrc(i){const r=(_v5.src||[])[+i];if(!r)return;const m=typeof r[2]==='function'?r[2]():r[2],t=TS_TERMS[m.t],w=x=>x?v5E(String(x).slice(0,10).replace(/-/g,'/')):'沒有標示日期';
+  tsSheet(String(r[0]).replace(/<small>[\s\S]*?<\/small>/g,''),`<p class="st-sv">${r[1]}</p>${t?`<p>${v5E(t[1])}</p>`:''}<dl><dt>資料日期</dt><dd>${w(m.d)}</dd><dt>來源</dt><dd>${v5E(m.s)}</dd>${m.h?`<dt>怎麼算</dt><dd>${v5E(m.h)}</dd>`:''}</dl>`);}
 /* 月營收：金額在走勢圖的日期軸，這裡看年增率怎麼變 */
 function stRevC(){const R=rsRev(),S=rsYoySeries(12),has=S.filter(x=>v5Num(x.yoy_pct)!=null).length>1,lk=`<span class="o-lk" onclick="v5Set('tab','fin')">財報 →</span>`;if(!R)return stNil('月營收年增率','目前沒有這檔的官方月營收。','o-c6');
   const t=`${+R.ym.slice(5)} 月年增 <b class="${v5C(R.yoy)}">${v5SP(R.yoy,1)}</b>`;
