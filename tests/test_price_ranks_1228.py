@@ -37,7 +37,7 @@ def world(env, monkeypatch):  # noqa: F811
         c.execute("DELETE FROM meta WHERE key=?", (pr.META,))
     pr._reset_for_test()
     monkeypatch.setattr(mh, "prev_days", lambda day, n: [d for d in reversed(DS) if d < day][:n])
-    monkeypatch.setattr(su, "build_full_universe", lambda **k: [{"code": c, "name": f"測試{c}", "sector": "測試類"} for c in CODES])
+    monkeypatch.setattr(su, "build_full_universe", lambda force_refresh=False: [{"code": c, "name": f"測試{c}", "sector": "測試類"} for c in CODES])
     rnd, px, vol, ref = random.Random(7), {c: [] for c in CODES}, {c: [] for c in CODES}, {c: [] for c in CODES}
     last = {c: 5000 for c in CODES}
     for i, d in enumerate(DAYS):

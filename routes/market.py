@@ -468,72 +468,71 @@ def api_market_inst_flow():
 
 @_core.app.route("/api/market/inst-flow-sectors")
 def api_market_inst_flow_sectors():
-    """法人資金流向板塊圖：把已累積的全市場（上市）T86 逐股三大法人買賣超，近 days 日
-    依「產業板塊」加總，看三大法人的錢流進／流出哪些板塊（單位：張）。
-    外資／投信直接加總；自營商＝三大法人合計 − 外資 − 投信（與 T86 定義一致，不臆測）。
-    產業分類取自官方上市產業別（查無分類者歸「其他」，不納入板塊圖，避免雜訊）。"""
+    """類股法人買賣超：已存檔的逐股三大法人買賣超，近 days 個交易日（1、5、20）依官方產業別加總（單位：張）。
+    market=TSE 用證交所 T86 存檔，OTC 用櫃買中心存檔，兩個市場各看各的、不相加。自營商口徑見 inst_dealer。
+    查無分類、ETF、少於 3 檔的產業不列。加總在資料庫做，不把逐日明細讀進記憶體。"""
     import req_budget
     import time as _t
     try:
         days = int(request.args.get("days", 5))
-    except Exception:
+    except ValueError:
         days = 5
-    days = max(1, min(days, 20))
+    days = days if days in (1, 5, 20) else 5
+    otc = (request.args.get("market") or "").upper() == "OTC"
+    mk, key = ("上櫃" if otc else "上市"), ("OTC" if otc else "TSE", days)
     _c = _core._INST_SECTOR_CACHE
-    if _c["v"] is not None and _c["key"] == days and _t.time() - _c["t"] < 300:
-        return jsonify(_c["v"])
+    hit = _c["m"].get(key)
+    if hit and _t.time() - hit[0] < 300:
+        return jsonify(hit[1])
     with _c["lock"]:
-        if _c["v"] is not None and _c["key"] == days and _t.time() - _c["t"] < 300:
-            return jsonify(_c["v"])
+        hit = _c["m"].get(key)
+        if hit and _t.time() - hit[0] < 300:
+            return jsonify(hit[1])
         try:
-            import inst_dealer
             from state_store import store
             from stock_universe import build_full_universe
-            dates = store.get_inst_dates(limit=days)      # 新到舊
+            if otc:
+                import market_history as mh
+                dates = mh.otc_inst_dates(days)
+            else:
+                dates = store.get_inst_dates(limit=days)      # 新到舊
             if not dates:
                 # 12/06 UI5：資料庫讀取失敗時 get_inst_dates 也回空，分不出來，所以不快取、文字不說死
                 _core.protect.skip_shared_cache()     # 共用快取也不留：資料庫恢復後下一個請求就讀得到（p2sec 合併審查 MEDIUM）
-                return jsonify({"days": days, "dates": [], "latest_date": None, "unit": "張", "sectors": [],
-                                "note": "尚未累積足夠的三大法人（T86）資料，或資料暫時讀不到"})
-            min_date = min(dates)
-            ds = set(dates)
-            rows = [r for r in store.get_inst_since(min_date) if r.get("trade_date") in ds]   # 只算列出的這幾天（查詢之間新入庫的一天不混進來）
+                return jsonify({"days": days, "market": key[0], "dates": [], "latest_date": None, "unit": "張", "sectors": [],
+                                "note": f"尚未累積足夠的{mk}三大法人資料，或資料暫時讀不到"})
+            rows = mh.otc_inst_sums(dates) if otc else store.get_inst_sums(dates)     # 只加總列出的這幾天
             if not rows:        # 有日期卻讀不到明細＝讀取失敗，不回空榜
                 return jsonify({"error": "法人板塊資料暫時讀不到", "load_failed": True}), 503
-            srcs = {}
-            for d in dates:     # 各日入庫來源（證交所 T86／FinMind 備援）；沒記錄的不猜
-                try:
-                    srcs[d] = (store.get_meta(f"inst_source:{d}", None) or {}).get("source")
-                except Exception:
-                    srcs[d] = None
-            part = store.get_meta("inst_partial", None) or {}      # 官方當天只給到一部分股票的日子：照加，但要標出來
-            sect = {s["code"]: (s.get("sector") or "其他") for s in build_full_universe()}
+            srcs, part = {}, {}
+            if not otc:
+                for d in dates:     # 各日入庫來源（證交所 T86／FinMind 備援）；沒記錄的不猜
+                    try:
+                        srcs[d] = (store.get_meta(f"inst_source:{d}", None) or {}).get("source")
+                    except Exception:
+                        srcs[d] = None
+                part = store.get_meta("inst_partial", None) or {}      # 官方當天只給到一部分股票的日子：照加，但要標出來
+            sect = {s["code"]: s.get("sector") for s in build_full_universe() if not s.get("is_etf")}
             agg = {}
             for r in rows:
-                sec = sect.get(r["code"], "其他")
-                a = agg.setdefault(sec, {"foreign": 0, "trust": 0, "dealer": 0, "total": 0, "codes": set()})
-                a["foreign"] += int(r.get("foreign_net") or 0)
-                a["trust"] += int(r.get("trust_net") or 0)
-                a["total"] += int(r.get("total_net") or 0)
-                a["dealer"] += inst_dealer.of(r) or 0
-                a["codes"].add(r["code"])
-            sectors = []
-            for sec, v in agg.items():
-                if sec == "其他" or len(v["codes"]) < 3:      # 分類不明或樣本太少不畫，避免誤導
+                sec = sect.get(r["code"])
+                if not sec or sec in ("其他", "ETF"):
                     continue
-                sectors.append({"sector": sec, "foreign": v["foreign"], "trust": v["trust"],
-                                "dealer": v["dealer"], "total": v["total"],
-                                "n": len(v["codes"])})
-            sectors.sort(key=lambda x: x["foreign"], reverse=True)   # 以外資淨額排序（主力資金流向）
-            resp = {"days": days, "dates": dates, "latest_date": dates[0], "unit": "張",
+                a = agg.setdefault(sec, {"foreign": 0, "trust": 0, "dealer": 0, "total": 0, "n": 0})
+                for k, f in (("foreign", "f"), ("trust", "t"), ("dealer", "d"), ("total", "a")):
+                    a[k] += int(r[f] or 0)
+                a["n"] += 1
+            sectors = [{"sector": sec, **v} for sec, v in agg.items() if v["n"] >= 3]      # 樣本太少不畫，避免誤導
+            sectors.sort(key=lambda x: x["foreign"], reverse=True)
+            resp = {"days": days, "market": key[0], "dates": dates, "latest_date": dates[0], "unit": "張",
                     "n_sectors": len(sectors), "sectors": sectors, "sources": srcs, "partial": [d for d in dates if d in part],
-                    "source": "證交所 T86 全市場（上市）三大法人買賣超，依產業板塊加總（單位：張）。產業別取自官方上市分類。"}
-            _c.update(t=_t.time(), v=resp, key=days)
+                    "source": ("櫃買中心三大法人買賣超日報" if otc else "證交所 T86 三大法人買賣超") + f"（{mk}），依官方產業別加總（單位：張）。"}
+            _c["m"][key] = (_t.time(), resp)
             return jsonify(resp)
         except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
             return _core._pending_response("類股法人買賣超")
         except Exception as e:
-            _core.logger.warning(f"api_market_inst_flow_sectors: {e}")
+            _core.logger.warning(f"api_market_inst_flow_sectors: {type(e).__name__}")
             return jsonify({"error": "法人板塊資料暫時無法取得", "load_failed": True}), 500
 
 

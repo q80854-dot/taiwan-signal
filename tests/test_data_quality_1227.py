@@ -320,7 +320,18 @@ def test_series_gap_and_overdue():
     assert rules.judge_series(["2026-09"], date(2026, 12, 10), date(2026, 12, 10), m).status == "complete"
     assert rules.judge_series(["2026-09"], date(2026, 12, 10), date(2026, 12, 11), m).status == "gaps"
     assert rules.judge_series([], None, date(2026, 12, 27), m).status == "unverified"
+    v = rules.judge_series(["2025-09", "2025-11", "2025-12"], None, date(2026, 12, 27), m, ("2025-10",))
+    assert v.status == "complete" and not v.missing and v.explained == {"官方沒有公布": ["2025-10"]}
+    v = rules.judge_series(["2025-08", "2025-11"], None, date(2026, 12, 27), m, ("2025-10",))      # 9 月是真的漏
+    assert v.status == "gaps" and v.missing == ["2025-08→2025-11"] and not v.explained
     assert _gap_ok("D")("2026-02-13", "2026-02-23") and not _gap_ok("D")("2026-02-01", "2026-02-20")
+
+
+def test_log_line_says_why():
+    from engine.observe import _why
+    assert _why({"status": "error", "error": "http: HTTP 503"}) == "［http: HTTP 503］"
+    assert _why({"status": "gaps", "missing": 1, "persistent": 1, "codes": ["1111", "2222"]}) == " 缺2（1111、2222）"
+    assert _why({"status": "complete", "missing": 0, "persistent": 0, "codes": []}) == ""
 
 
 def test_index_members_and_values():
@@ -599,3 +610,10 @@ def test_index_check_failure_does_not_drop_index(monkeypatch):
     monkeypatch.setattr(index_contrib, "_index_openapi", lambda rows: {"ok": len(rows)})
     monkeypatch.setattr(checks, "note_index", boom)
     assert index_contrib._fetch_index("openapi") == {"ok": 1}
+
+
+def test_bar_diff_log_line_has_counts_only():
+    from engine import bardiff
+    s = {"n": 10, "same": 7, "price": 1, "volume": 2, "scaled": 0, "ex": 0, "no_official": 0, "close_max_pct": 0.5, "volume_median_pct": None}
+    assert bardiff._line({"測試來源": s}) == ("測試來源 10 檔（相同 7、價格不同 1、只有成交量不同 2、還原價 0、除權息 0、官方沒有 0；"
+                                         "收盤最多差 0.5%、成交量中位差 —）")

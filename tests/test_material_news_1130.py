@@ -95,7 +95,7 @@ def test_fundamentals_negative_map_reads_trailing_space_key(monkeypatch):
 def test_news_job_seeds_then_pushes_only_watched(clean, monkeypatch):
     sent, events = [], []
     import telegram_bot
-    monkeypatch.setattr(telegram_bot, "send_alert", lambda msg, *a, **k: sent.append(msg))
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda msg, *a, **k: sent.append(msg) if "重大訊息" in msg else None)   # 只數公告推播：前面測試留下的背景工作可能同時發別種告警
     monkeypatch.setattr(store, "add_event", lambda *a, **k: events.append(a))
     monkeypatch.setattr(app_module, "_watched_codes", lambda: {"9992"})
     feeds = {"上市": [mn.parse_row(TWSE_ROW, "上市")], "上櫃": []}
@@ -108,6 +108,7 @@ def test_news_job_seeds_then_pushes_only_watched(clean, monkeypatch):
     app_module.job_news_watch()
     assert len(sent) == 1 and "9992" in sent[0] and "下市／停止買賣" in sent[0] and "高風險" in sent[0]
     app_module.job_news_watch()                                                # 同一則不重推
+    telegram_bot.send_alert("🛑 股票母體無法取得")                               # 模擬別的背景工作在這時發告警
     assert len(sent) == 1
 
 

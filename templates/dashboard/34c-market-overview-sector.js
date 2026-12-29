@@ -60,21 +60,25 @@ function m6InstP(){const inf=_x6.inf||{},o=_x6.iMk==='OTC',D=(o?inf.otc:inf)||{}
   return {mt:`${o?'上櫃':'上市'} · 近 ${dd.length} 個交易日 · 張（全部證券加總，含 ETF）`,b:dd.length?(m6Nar()?S+T:T+S):v5Empty(o&&D.failed?'上櫃法人資料暫時讀不到':'暫無法人資料','')};}
 function m6InstC(inf){_x6.inf=inf;const p=m6InstP(),k=_x6.iMk==='OTC'?'OTC':'TSE';return v5Card('o-c6','三大法人買賣超',`<span id="mo-inst-mt">${p.mt}</span>`,`<div id="mo-inst-b">${p.b}</div>`,`<div class="ov-seg" id="mo-inst-tab" role="group" aria-label="市場">${[['TSE','上市'],['OTC','上櫃']].map(([v,n])=>`<button type="button" data-k="${v}" aria-pressed="${v===k}" onclick="m6InstMk('${v}')">${n}</button>`).join('')}</div>`,' id="mo-inst"');}
 function m6InstMk(k){_x6.iMk=k;const p=m6InstP();setEl('mo-inst-mt',p.mt);const b=document.getElementById('mo-inst-b');if(b)b.innerHTML=p.b;document.querySelectorAll('#mo-inst-tab button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.k===k)));}
-const M6_STAB=[['pct','當天'],['5','5 日'],['20','20 日'],['60','60 日'],['amt','成交'],['inst','法人']],M6_IFS='/api/market/inst-flow-sectors?days=5';
+const M6_STAB=[['pct','當天'],['5','5 日'],['20','20 日'],['60','60 日'],['amt','成交'],['inst','法人']],m6IfsUrl=()=>{const q=_x6.iq;return `/api/market/inst-flow-sectors?days=${q.d}${q.mk==='OTC'?'&market=OTC':''}`;};
+/* 類股法人：市場、天數、法人別。換市場或天數才重新讀取，換法人別只重畫 */
+const M6_IFT=[['w',[['foreign','外資'],['trust','投信'],['dealer','自營商'],['total','合計']],'法人別'],['mk',[['TSE','上市'],['OTC','上櫃']],'市場'],['d',[[1,'1 日'],[5,'5 日'],[20,'20 日']],'期間']];
+const m6IfsBar=()=>`<div class="ifs-b">${M6_IFT.map(([k,o,n])=>`<div class="ov-seg" role="group" aria-label="${n}">${o.map(([v,t])=>`<button type="button" data-k="${k}|${v}" aria-pressed="${_x6.iq[k]===v}" onclick="m6IfsSet('${k}','${v}')">${t}</button>`).join('')}</div>`).join('')}</div>`;
+function m6IfsSet(k,v){const q=_x6.iq||(_x6.iq={mk:'TSE',d:5,w:'foreign'});v=k==='d'?+v:v;if(q[k]===v)return;q[k]=v;if(k!=='w')_x6.ifs=undefined;m6SecPaint();const b=document.querySelector(`#m6-sec-b [data-k="${k}|${v}"]`);if(b)b.focus({preventScroll:true});}
 function m6SecCard(){return `<section class="o-card o-c12" id="mo-sector" aria-label="類股強弱"><div class="o-ch"><div><h2>類股強弱</h2><span class="o-mt" id="m6-sec-mt"></span></div><div class="ov-seg" id="m6-sec-tab" role="group" aria-label="類股看法">${M6_STAB.map(([k,n])=>`<button type="button" data-k="${k}" aria-pressed="${k===(_x6.sect||'pct')}" onclick="m6SecTab('${k}')">${n}</button>`).join('')}</div></div><div class="o-cb" id="m6-sec-b"></div></section>`;}
 function m6SecTab(k){_x6.sect=k;document.querySelectorAll('#m6-sec-tab button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.k===k)));m6SecPaint();}
 function m6SecPick(n){_x6.secSel=_x6.secSel===n?'':n;m6SecPaint();const e=document.getElementById('m6-secd');if(e&&_x6.secSel)e.scrollIntoView({block:'nearest'});
   const b=[...document.querySelectorAll('#m6-sec-b [data-s]')].find(x=>x.dataset.s===n);if(b)b.focus({preventScroll:true});}
 function m6SecPaint(){const el=document.getElementById('m6-sec-b'),mt=document.getElementById('m6-sec-mt');if(!el||!_x6.m)return;
   const {hist}=_x6.m,t=_x6.sect||'pct';
-  if(t==='inst'){const f=_x6.ifs;if(f===undefined){m6IfsLoad();if(mt)mt.textContent='';el.innerHTML='<div class="skel-wrap" role="status" aria-label="讀取中"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div>';return;}
-    if(mt)mt.innerHTML=e6IfsMeta(f,hist);el.innerHTML=`<div class="m6-ifs">${e6IfsHtml(f)}</div>${f&&(f.dates||[]).length?'':'<button type="button" class="btn" style="margin-top:10px;min-height:44px" onclick="_x6.ifs=undefined;m6SecPaint()">重新讀取</button>'}`;return;}
+  if(t==='inst'){_x6.iq=_x6.iq||{mk:'TSE',d:5,w:'foreign'};const f=_x6.ifs,wait=f===undefined;if(wait)m6IfsLoad();if(mt)mt.innerHTML=wait?'':e6IfsMeta(f||{market:_x6.iq.mk},hist);
+    el.innerHTML=m6IfsBar()+(wait?'<div class="skel-wrap" role="status" aria-label="讀取中"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div>':`<div class="m6-ifs">${e6IfsHtml(f,_x6.iq.w,8)}</div>${f&&(f.dates||[]).length?'':'<button type="button" class="btn" style="margin-top:10px;min-height:44px" onclick="_x6.ifs=undefined;m6SecPaint()">重新讀取</button>'}`);return;}
   if(+t){mpSpan(el,mt,t);return;}
   const X=mpSecs();
   if(mt)mt.textContent=X.date?`${mpDay(X.date,X.live,X.time)}，${X.scope}。${X.items.length?X.basis:'漲跌尚未取得'}`:'';
   const rd=(_x6.m.rk||{}).dates_mismatch&&!X.items.length;
   el.innerHTML=rd?v5Empty('上市與上櫃行情時間不同，暫不合併計算',v5E(x6RkLbl(_x6.m.rk,'ALL'))):mpSecHtml(X,t);}
-async function m6IfsLoad(){const f=await x6Get(M6_IFS,600e3);if(!f||!(f.dates||[]).length)_x6.t[M6_IFS]=0;_x6.ifs=f||null;if(_x6.sect==='inst')m6SecPaint();}
+async function m6IfsLoad(){const u=m6IfsUrl(),f=await x6Get(u,600e3);if(!f||!(f.dates||[]).length)_x6.t[u]=0;if(u!==m6IfsUrl())return;_x6.ifs=f||null;if(_x6.sect==='inst')m6SecPaint();}   /* 等待期間換了市場或天數：這份作廢 */
 /* 點開的那一類：家數、領漲、領跌、看全部股票 */
 function m6SecInfo(xs){const n=_x6.secSel;if(!n)return '';const s=xs.sectors.find(x=>x.sector===n),h=xs.heat.find(x=>x.sector===n);if(!s)return '';
   const st=(l,o)=>o&&o.code?`<button type="button" class="m6-ld" onclick="goToInstrument('${jsA(v5E(o.code))}')"><small>${l}</small><span>${v5E(o.name)} <em>${v5E(o.code)}</em></span><b class="${v5C(o.chg)}">${x6Pct(o.chg)}</b>${o.src?`<small>${v5E(o.src)} 備援</small>`:''}</button>`:'';

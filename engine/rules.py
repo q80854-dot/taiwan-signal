@@ -173,13 +173,23 @@ def judge_events(rows: Optional[List[Dict]], code_field: str, date_field: str, t
 
 
 # ── 序列（總經、匯率）與固定成員（類股指數）──
-def judge_series(periods: Iterable[str], next_release: Optional[date], today: date, gap_ok: Callable[[str, str], bool]) -> Verdict:
-    """期別中間不可跳；超過應公布日還沒有新一期＝要看。"""
+def judge_series(periods: Iterable[str], next_release: Optional[date], today: date, gap_ok: Callable[[str, str], bool],
+                 known: Iterable[str] = ()) -> Verdict:
+    """期別中間不可跳；超過應公布日還沒有新一期＝要看。known：官方公告不會公布的期別（只有兩端剛好夾著它才算已說明）。"""
     ks = sorted(set(periods))
     if not ks:
         return Verdict("unverified", notes=["沒有資料"])
-    holes = [f"{a}→{b}" for a, b in zip(ks, ks[1:]) if not gap_ok(a, b)]
-    v = Verdict("gaps" if holes else "complete", len(ks) + len(holes), holes)
+    kn = sorted(set(known))
+    pairs = [(a, b) for a, b in zip(ks, ks[1:]) if not gap_ok(a, b)]
+    told = []
+    for a, b in list(pairs):
+        mid = [k for k in kn if a < k < b]
+        chain = [a] + mid + [b]
+        if mid and all(gap_ok(x, y) for x, y in zip(chain, chain[1:])):
+            told += mid
+            pairs.remove((a, b))
+    holes = [f"{a}→{b}" for a, b in pairs]
+    v = Verdict("gaps" if holes else "complete", len(ks) + len(holes), holes, explained={"官方沒有公布": told} if told else {})
     if next_release and today > next_release:
         v.status = "gaps"
         v.notes.append(f"最新一期是 {ks[-1]}，{next_release.isoformat()} 前應有新的一期")

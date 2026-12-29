@@ -540,7 +540,7 @@ def setup_scheduler():
     # 2026-11-14 記憶體／磁碟稽核：每週清一次 FinMind 持久快取中 40 天以上沒更新的鍵（之後不可能再被讀到）
     scheduler.add_job(job_prune_ohlcv_hourly, CronTrigger(day_of_week="sun", hour=3, minute=47, timezone=TZ_TAIPEI),
                       id="prune_ohlcv_hourly", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
-    scheduler.add_job(job_gap_repair, CronTrigger(hour="4,23", minute="2-35/3", second=25, timezone=TZ_TAIPEI),
+    scheduler.add_job(job_gap_repair, CronTrigger(hour="0,1,4,23", minute="2-35/3", second=25, timezone=TZ_TAIPEI),
                       id="gap_repair", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=120)
     scheduler.add_job(job_price_ranks, CronTrigger(hour="5,14,17,20,23", minute=52, second=40, timezone=TZ_TAIPEI),
                       id="price_ranks", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
@@ -3250,7 +3250,7 @@ import threading as _th
 _INST_FLOW_CACHE = {"t": 0, "v": None, "lock": _th.Lock()}
 
 
-_INST_SECTOR_CACHE = {"t": 0, "v": None, "key": None, "lock": _th.Lock()}
+_INST_SECTOR_CACHE = {"m": {}, "lock": _th.Lock()}      # m：{(市場, 天數): (時間, 回應)}，最多 6 份
 
 
 import threading as _th

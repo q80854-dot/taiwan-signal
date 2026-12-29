@@ -208,9 +208,17 @@ def capture(ds: catalog.Dataset, day: date, slot: str, now: Optional[datetime] =
                   settled_at=((cur or {}).get("settled_at") or at) if settled else None, rule_ver=expect.RULE_VERSION)
     if out.get("status") != "not_published":
         out["status"] = v.status
-    out.update(got=got, n=len(p.rows), missing=len(v.missing), persistent=len(v.persistent), changed=len(changes),
+    out.update(got=got, n=len(p.rows), missing=len(v.missing), persistent=len(v.persistent), codes=(v.missing + v.persistent)[:8], changed=len(changes),
                versions=versions, settled=settled, raw_kept=bool(kept))
     return out
+
+
+def _why(r: Dict) -> str:
+    """日誌要看得出原因：出錯寫錯誤類型；有缺寫缺幾檔與前幾個代號（官方清單的代號，和會員無關）。"""
+    if r.get("status") == "error" and r.get("error"):
+        return f"［{str(r['error'])[:80]}］"
+    n = (r.get("missing") or 0) + (r.get("persistent") or 0)
+    return f" 缺{n}（{'、'.join(r.get('codes') or [])}）" if n and r.get("status") == "gaps" else ""
 
 
 def run_slot(slot: str, now: Optional[datetime] = None, fetch: Callable = transport.fetch, gap: float = GAP_SEC) -> Dict:
@@ -224,13 +232,11 @@ def run_slot(slot: str, now: Optional[datetime] = None, fetch: Callable = transp
     if day is None:
         return {"slot": slot, "skipped": "holiday", "results": []}
     res, last_at, blocked = [], {}, set()
-    for ds in catalog.DATASETS.values():
-        if slot not in ds.slots:
-            continue
+
+    def one(ds) -> Dict:
         host = urlsplit(ds.url).hostname or ""
         if host in blocked:
-            res.append({"dataset": ds.key, "status": "skipped", "error": f"{host} 本輪已拒絕，停手"})
-            continue
+            return {"dataset": ds.key, "status": "skipped", "error": f"{host} 本輪已拒絕，停手"}
         wait = gap - (time.monotonic() - last_at.get(host, -1e9))
         if wait > 0:
             time.sleep(wait)
@@ -242,9 +248,19 @@ def run_slot(slot: str, now: Optional[datetime] = None, fetch: Callable = transp
         last_at[host] = time.monotonic()
         if r.get("kind") == "blocked":
             blocked.add(host)
-        res.append(r)
+        return r
+
+    for ds in catalog.DATASETS.values():
+        if slot in ds.slots:
+            res.append(one(ds))
+    # 連線逾時或伺服器錯誤：其他都抓完後再補抓一次（同一個官方網址，只補一次）。被拒絕的主機不再打
+    for i, r in enumerate(res):
+        if r.get("status") == "error" and r.get("kind") in ("network", "http"):
+            again = one(catalog.DATASETS[r["dataset"]])
+            if again["status"] != "skipped":
+                res[i] = dict(again, retried=True)
     logger.info(f"資料引擎 {slot} {day}：" + "、".join(
-        f"{r['dataset']}={r['status']}" + (f"({r['n']})" if r.get("n") else "") + (f" 變{r['changed']}" if r.get("changed") else "")
+        f"{r['dataset']}={r['status']}" + (f"({r['n']})" if r.get("n") else "") + (f" 變{r['changed']}" if r.get("changed") else "") + _why(r) + ("（補抓）" if r.get("retried") else "")
         for r in res))
     if slot == catalog.SLOT_SETTLE:
         try:
