@@ -296,7 +296,7 @@ def refresh(force: bool = False) -> Dict:
         return {"state": "same"}
     try:
         from stock_universe import build_full_universe
-        names = {str(s.get("code")): {"name": s.get("name"), "sector": s.get("sector")} for s in build_full_universe(include_backup=True)}
+        names = {str(s.get("code")): {"name": s.get("name"), "sector": s.get("sector")} for s in build_full_universe()}
     except Exception as e:
         logger.warning(f"chip_ranks 名稱：{type(e).__name__}")
         names = {}
