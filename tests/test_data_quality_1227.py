@@ -610,3 +610,10 @@ def test_index_check_failure_does_not_drop_index(monkeypatch):
     monkeypatch.setattr(index_contrib, "_index_openapi", lambda rows: {"ok": len(rows)})
     monkeypatch.setattr(checks, "note_index", boom)
     assert index_contrib._fetch_index("openapi") == {"ok": 1}
+
+
+def test_bar_diff_log_line_has_counts_only():
+    from engine import bardiff
+    s = {"n": 10, "same": 7, "price": 1, "volume": 2, "scaled": 0, "ex": 0, "no_official": 0, "close_max_pct": 0.5, "volume_median_pct": None}
+    assert bardiff._line({"測試來源": s}) == ("測試來源 10 檔（相同 7、價格不同 1、只有成交量不同 2、還原價 0、除權息 0、官方沒有 0；"
+                                         "收盤最多差 0.5%、成交量中位差 —）")

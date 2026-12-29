@@ -121,6 +121,12 @@ def _compare_day(day: str, today: str, at: str) -> Dict:
     return {"date": day, "at": at, "by_source": by}
 
 
+def _line(by: Dict[str, Dict]) -> str:
+    pc = lambda x: "—" if x is None else f"{x}%"
+    return "、".join(f"{k} {v['n']} 檔（相同 {v['same']}、價格不同 {v['price']}、只有成交量不同 {v['volume']}、還原價 {v['scaled']}、除權息 {v['ex']}、"
+                    f"官方沒有 {v['no_official']}；收盤最多差 {pc(v['close_max_pct'])}、成交量中位差 {pc(v['volume_median_pct'])}）" for k, v in sorted(by.items()))
+
+
 def run(now: Optional[datetime] = None) -> List[Dict]:
     """每天早上跟著備援對帳跑一次。沒有官方行情的日子不做；同一天可以重跑，保留第一次看到差異的時間。"""
     from state_store import store
@@ -137,6 +143,8 @@ def run(now: Optional[datetime] = None) -> List[Dict]:
     m.update({x["date"]: x for x in out if x["by_source"]})
     if out and not store.set_meta(KEY, [m[d] for d in sorted(m)]):
         raise RuntimeError("比對結果寫入失敗")
+    if out and out[-1]["by_source"]:                    # 每天一行，看得出各來源和官方差多少（只有檔數，沒有代號）
+        logger.info(f"官方末棒對照 {out[-1]['date']}：" + _line(out[-1]["by_source"]))
     with es._db() as c:
         c.execute("DELETE FROM engine_bar_diff WHERE data_date<?", (lo,))
     return out

@@ -233,5 +233,6 @@ from tests.etf_columns_1228 import *  # noqa: E402,F401,F403
 from tests.radar_official_1228 import *  # noqa: E402,F401,F403  （12/28 官方財報欄位與會員側欄）
 from tests.inst_otc_page_1229 import *  # noqa: E402,F401,F403  12/29 排行：上櫃法人
 from tests.news_market_page_1229 import *  # noqa: E402,F401,F403  12/29 公告頁全市場公告
+from tests.news_filed_page_1229 import *  # noqa: F401,F403,E402  12/29 公告頁「新公布營收財報」
 from tests.trade_limits_page_1228 import *  # noqa: E402,F401,F403  12/28 公告頁交易限制
 from tests.text_contrast_1229 import *  # noqa: E402,F401,F403  12/29 反白標籤與所有填色規則的字色對比

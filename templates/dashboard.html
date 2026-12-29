@@ -4954,6 +4954,11 @@ html[data-theme] body #content .rs:not(#_) .tl-k button[aria-pressed=true]{borde
 .nm-f{display:grid;gap:12px;margin-bottom:24px}.nm-f form{display:grid;grid-template-columns:auto minmax(0,360px) auto;justify-content:start;gap:4px 12px;align-items:center}.nm-f label{font:400 14px/22px var(--sans);color:var(--t2)}html[data-theme] body #content .rs:not(#_) .nm-f input{width:100%;min-height:44px;padding:0 12px;border:1px solid var(--line2);border-radius:var(--rad-sm);background:var(--s1);color:var(--ink);font:400 16px/24px var(--sans)}html[data-theme] body #content .rs:not(#_) .nm-f input:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 .nm-c{display:flex;flex-wrap:wrap;gap:0 20px;border-top:1px solid var(--line);padding-top:4px}html[data-theme] body #content .rs:not(#_) .nm-c button{min-height:44px;padding:0;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--t2);font:400 14px/22px var(--sans);cursor:pointer}html[data-theme] body #content .rs:not(#_) .nm-c button b{font-weight:600;font-variant-numeric:tabular-nums}html[data-theme] body #content .rs:not(#_) .nm-c button[aria-pressed=true]{border-bottom-color:var(--ink);color:var(--ink)}
 .nm-r{border-bottom:1px solid var(--line)}html[data-theme] body #content .rs:not(#_) .nm-r .nw-it{border-bottom:0}.nm-d{padding:0 0 20px 204px;font:400 14px/24px var(--sans)}.nm-d p{margin:0 0 8px}.nm-d .mut{color:var(--t2);font-size:13px}.nm-d .tx{max-width:72ch;white-space:pre-line;overflow-wrap:anywhere}.nm-m{display:flex;gap:16px;align-items:center;margin:24px 0 0;font:400 13px/20px var(--sans);color:var(--t2)}.nm-r.on em{font-weight:600}
+.nf-h{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;justify-content:space-between}.nf-h p{margin:0;font:400 14px/22px var(--sans);color:var(--ink)}
+html[data-theme] body #content .rs:not(#_) .nf-r{display:grid;grid-template-columns:minmax(0,1.6fr) repeat(4,minmax(0,1fr));gap:4px 16px;align-items:baseline;width:100%;min-height:44px;padding:10px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;color:var(--ink);font:400 14px/22px var(--sans);text-align:left;cursor:pointer}html[data-theme] body #content .rs:not(#_) .q .nf-r{grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr))}
+.nf-r b{font-weight:600}.nf-r b small{font:400 13px/20px var(--sans);color:var(--t2)}.nf-r span{display:grid;text-align:right}.nf-r i{font:400 12px/18px var(--sans);color:var(--t2)}.nf-r em{font-style:normal;font-variant-numeric:tabular-nums}html[data-theme] body #content .rs:not(#_) .nf-r:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+@media(hover:hover){.nf-r:hover b{text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--line2)}}
+@media(max-width:767px){html[data-theme] body #content .rs:not(#_) .nf-r{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px 8px}html[data-theme] body #content .rs:not(#_) .q .nf-r{grid-template-columns:repeat(3,minmax(0,1fr))}.nf-r b{grid-column:1/-1}.nf-r span{text-align:left}}
 @media(max-width:767px){.nm-d{padding-left:0}.nm-f form{grid-template-columns:minmax(0,1fr) auto}.nm-f label{grid-column:1/-1}}
 .tl-l{margin:0;padding:0;list-style:none}.tl-r{display:grid;grid-template-columns:150px minmax(0,1fr) 116px;gap:0 24px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line)}.tl-r.ax{grid-template-columns:150px minmax(0,1fr) minmax(180px,30%) 116px}
 html[data-theme] body #content .rs:not(#_) .tl-n{display:block;min-height:0;padding:0;border:0;background:none;color:var(--ink);font:600 15px/22px var(--sans);text-align:left;cursor:pointer}.tl-n small{display:block;font:400 13px/20px var(--sans);color:var(--t2)}
@@ -5387,6 +5392,7 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
     <div id="news-watch" aria-live="polite"><div class="empty">載入中…</div></div>
     <div id="news-list" hidden></div>
     <div id="news-mkt" hidden></div>
+    <div id="news-filed" hidden></div>
     <div id="news-limit" aria-live="polite" hidden></div>
     <p class="rs-no" id="news-source-note"></p>
   </div></div>
@@ -5805,6 +5811,7 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-29（新公布營收財報）</b></p><p>・公告頁新增「新公布營收財報」：每天有哪些公司的新月營收、新季報，可選日期，依年增率、營收、EPS 或代號排序，點一家看個股。<br>・日期是本站取得的日子，因為官方彙總檔沒有每家公司的公布時間；沒有去年同期可比的寫「—」。<br>・每天早上拿官方收盤與成交量對照資料庫的 K 棒，結果寫進日誌。<br>・資料引擎抓失敗時（例如櫃買中心連線逾時），同一輪最後會再補抓一次；對方拒絕的不再打。</p>
           <p><b>2026-12-29（類股法人可以換市場、天數與法人）</b></p><p>・市場總覽「類股強弱」的「法人」可以選外資、投信、自營商或合計，上市或上櫃，1、5、20 個交易日；左邊列買超最多，右邊列賣超最多。<br>・美國 CPI 年增率與失業率的走勢圖，缺月會寫清楚原因：2025/10 因政府停擺官方沒有調查；2026/10 缺去年同月的指數，算不出年增率。<br>・晚上補抓歷史缺漏的次數與數量加倍（每晚最多 48 項），圖表的空白會更快補齊。<br>・資料引擎的日誌會寫出缺哪幾檔、為什麼出錯。</p>
           <p><b>2026-12-29（多日排行、籌碼排行沒有資料）</b></p><p>這兩個排行整理時取股票名稱的那一步寫錯，從上線起每次都沒算完，畫面沒有資料。已修正，上線後下一次整理（交易日 14:52）就會出現。另外加了自動檢查：程式呼叫的參數和定義對不上，就不能合併。</p>
           <p><b>2026-12-29（反白標籤的字看不到）</b></p><p>深色模式下，更新紀錄的標題、帳號選單的「站主」是白底白字；淺色模式下，各市場的「○○ 後開盤」完全看不見、「● 交易中」看不清楚。原因是底色會跟著深淺色切換，字色卻固定是白色。已全部改成跟著主題走，並把整份樣式每一條填色規則、每一頁和每個分頁的深淺色都量過一次；以後再出現會被自動檢查擋下。</p><p>一起修正：總覽走勢圖選 3 個月時，最前面兩個月份疊在一起；ETF 清單的追蹤指數名稱被截斷，改成完整顯示；ETF 排序與自選股「刪除此清單」的可點範圍加大；手機排行的產業與「上櫃」不再被切掉。</p>
@@ -6669,7 +6676,7 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
 /* 12/28 載入速度：個股、市場、日曆的程式到第一次用到時才載入（assets.py 依 lazy 標記拆成獨立檔）。
    entry 列的是會從別頁直接呼叫的函式：還沒載入時先由同名的接頭等檔案到齊再執行。沒有拆檔時 LZ_SRC 是空的，照原本直接執行。 */
 /*lazy:entry stk fetchInstrument stkList cpLoadPage*/
-/*lazy:entry mkt tlLoad nmLoad r7Load k6Load m6Load e6Load f7Load b7Load etfLoad moSec moGo e6Tab m6Nav*/
+/*lazy:entry mkt tlLoad nmLoad nfLoad r7Load k6Load m6Load e6Load f7Load b7Load etfLoad moSec moGo e6Tab m6Nav*/
 /*lazy:entry cal c7Load cxOv*/
 const LZ_SRC={};
 const _lz={};
@@ -9691,6 +9698,41 @@ function nmDraw(foc){
     <p class="rs-no">來源：證交所與櫃買中心公開的重大訊息，本站每天存檔${_nm.since?`，從 ${v5E(_nm.since.replace(/-/g,'/'))} 開始`:''}。分類由本站依主旨關鍵字判斷，內容以官方原文為準。${part?'<b>所選範圍早於存檔起日，前段沒有資料。</b>':''}${bad.length?`<b>${v5E(bad.join('、'))}公司的公告最近一次沒有抓到，可能不是最新。</b>`:''}</p>`;
   const f=foc?document.getElementById('bnm-'+foc):k?document.getElementById(k):null;if(f){f.focus({preventScroll:true});if(k==='nm-q'&&f.setSelectionRange)f.setSelectionRange(f.value.length,f.value.length);}
   if(_nm.L&&_nm.L.length)pgSay('news',`${ovWd(_nm.L[0].date)}有最新公告：${NM_D.find(x=>x[0]===_nm.days)[1]}共 <b>${v5F(_nm.n,0)}</b> 則${_nm.q?`和「${v5E(_nm.q)}」有關`:''}。`);
+}
+/*lazy:end*/
+/*lazy:start mkt*/
+/* 2026-12-29 公告頁「新公布營收財報」：哪些公司有新一期月營收或季報，依本站取得日（/api/news/filed）。
+   官方彙總檔沒有每家公司的公布日期，所以只寫「取得」，不寫成公布日。沒有基期的寫「—」。 */
+var _nf={kind:'revenue',day:'',sort:'yoy',n:60,d:null,err:false,run:0,t:0};
+const NF_S={revenue:[['yoy','年增率'],['revenue','營收'],['code','代號']],quarter:[['diff','比去年同期'],['eps','EPS'],['code','代號']]};
+function nfLoad(force){
+  if(!force&&_nf.d&&Date.now()-_nf.t<12e4){nfDraw();return;}
+  const id=++_nf.run,g=_sessGen;_nf.err=false;_nf.d=null;nfDraw();
+  rsJson('/api/news/filed?kind='+_nf.kind+(_nf.day?'&day='+_nf.day:'')).then(d=>{if(!d||!Array.isArray(d.items))throw 0;if(id!==_nf.run||g!==_sessGen)return;_nf.d=d;_nf.t=Date.now();nfDraw();})
+    .catch(()=>{if(id===_nf.run&&g===_sessGen){_nf.err=true;nfDraw();}});}
+function nfSet(k,v){if(_nf[k]===v)return;_nf[k]=v;_nf.n=60;if(k==='sort'){nfDraw();return;}if(k==='kind'){_nf.day='';_nf.sort=NF_S[v][0][0];}nfLoad(1);}
+const nfDiff=r=>r.eps==null||r.eps_ly==null?null:Math.round((r.eps-r.eps_ly)*100)/100;
+function nfVal(r,k){return k==='diff'?nfDiff(r):v5Num(r[k]);}
+/* 沒有數字的一律排最後，不當成 0 */
+function nfSorted(L,k){return L.slice().sort((a,b)=>{if(k==='code')return String(a.code).localeCompare(String(b.code));const x=nfVal(a,k),y=nfVal(b,k);return x==null?(y==null?0:1):y==null?-1:y-x;});}
+const nfYi=v=>v==null?'—':Math.abs(v)>=1e8?v5F(v/1e8,2)+' 億':v5F(v/1e4,0)+' 萬';
+const nfPer=(k,p)=>k==='revenue'?`${+p.slice(0,4)} 年 ${+p.slice(5)} 月`:`${p.slice(0,4)} 年第 ${p.slice(5)} 季`;
+function nfRow(r,k){
+  const c=k==='revenue'?[['當月營收',nfYi(v5Num(r.revenue)),''],['年增率',v5SP(r.yoy,1),v5C(r.yoy)],['月增率',v5SP(r.mom,1),v5C(r.mom)],['連續年增',r.streak>=2?r.streak+' 個月':'—','']]
+    :[[r.period.slice(5)==='1'?'EPS':`前 ${r.period.slice(5)} 季 EPS`,r.eps==null?'—':v5F(r.eps,2)+' 元',''],['去年同期',r.eps_ly==null?'—':v5F(r.eps_ly,2)+' 元',''],['增減',nfDiff(r)==null?'—':v5S(nfDiff(r),2)+' 元',v5C(nfDiff(r))]];
+  return `<button type="button" class="nf-r" onclick="goToInstrument('${jsA(r.code)}')"><b>${v5E(r.name||r.code)} <small>${r.name?v5E(r.code):''}${r.sector?' '+v5E(secS(r.sector)):''}</small></b>${c.map(([l,v,s])=>`<span><i>${l}</i><em class="${s}">${v}</em></span>`).join('')}</button>`;}
+function nfDraw(){
+  const el=document.getElementById('news-filed');if(!el||el.hidden)return;const a=document.activeElement,foc=a&&el.contains(a)?a.id:'';
+  const d=_nf.d,k=_nf.kind,w=k==='revenue'?'月營收':'季報',D=(d&&d.days)||[],L=d?nfSorted(d.items,_nf.sort):[],P=[...new Set(L.map(r=>r.period))].sort();
+  const up=k==='revenue'?L.filter(r=>r.yoy>0).length:L.filter(r=>nfDiff(r)>0).length,cmp=L.filter(r=>nfVal(r,k==='revenue'?'yoy':'diff')!=null).length,tab=(id,on,fn,t)=>`<button type="button" id="${id}" class="tab${on?' on':''}" aria-pressed="${on}" onclick="${fn}">${t}</button>`;
+  el.innerHTML=`<div class="nm-f"><div class="o-tabs" role="group" aria-label="種類">${tab('nf-k0',k==='revenue',"nfSet('kind','revenue')",'月營收')}${tab('nf-k1',k==='quarter',"nfSet('kind','quarter')",'季報')}</div>
+    ${D.length?`<div class="nm-c" role="group" aria-label="取得日">${D.map((x,i)=>`<button type="button" id="nf-d${i}" aria-pressed="${x.day===d.day}" onclick="nfSet('day','${jsA(x.day)}')">${+x.day.slice(5,7)}/${+x.day.slice(8)} <b>${v5F(x.n,0)}</b></button>`).join('')}</div>`:''}</div>
+    ${_nf.err?failBox('清單暫時讀不到','連線或伺服器這次沒有回應，不代表沒有新公布。','nfLoad(1)'):!d?'<div class="empty">載入中…</div>':!L.length?v5Empty(`${d.since?`${v5E(d.since.replace(/-/g,'/'))} 開始記錄後，還`:'最近'}沒有新的${w}`,k==='revenue'?'公司每月 10 日前公布上個月營收，取得後會列在這裡。':'年報與各季財報公布後會列在這裡。')
+      :`<div class="nf-h"><p>${P.map(p=>nfPer(k,p)).join('、')}${k==='revenue'?'營收':'財報'}，${v5F(L.length,0)} 家；可以比較的 ${v5F(cmp,0)} 家裡，${v5F(up,0)} 家比去年同期${k==='revenue'?'成長':'增加'}。</p><div class="o-tabs" role="group" aria-label="排序">${NF_S[k].map(([s,l],i)=>tab('nf-s'+i,_nf.sort===s,`nfSet('sort','${s}')`,l)).join('')}</div></div>
+      <div class="nf-l ${k==='quarter'?'q':''}">${L.slice(0,_nf.n).map(r=>nfRow(r,k)).join('')}</div>${L.length>_nf.n?`<p class="nm-m"><button type="button" class="btn" id="nf-more" onclick="_nf.n+=60;nfDraw()">再看 60 家</button><span>已列 ${_nf.n}／${v5F(L.length,0)} 家</span></p>`:''}`}
+    <p class="rs-no">來源：證交所、櫃買中心的${k==='revenue'?'每月營業收入彙總':'綜合損益表彙總'}。日期是本站取得的日子，官方彙總檔沒有每家公司的公布時間。${d&&d.since?`本站從 ${v5E(d.since.replace(/-/g,'/'))} 開始逐日記錄，更早公布的不在這份清單，最多往回列 45 天。`:''}沒有去年同期或上個月可比的寫「—」。</p>`;
+  const f=foc&&document.getElementById(foc);if(f)f.focus({preventScroll:true});
+  pgSay('news',d&&L.length?`${ovWd(d.day)}取得 <b>${v5F(L.length,0)}</b> 家公司的新${w}。`:'');
 }
 /*lazy:end*/
 // ===== 2026-10-28 v5：個股研究依 Design 定稿（Research.dc.html／MResearch.dc.html）重做 =====
@@ -16088,10 +16130,11 @@ function renderMaterialNewsPage(){
   const box=document.getElementById('news-list'),wb=document.getElementById('news-watch');if(!box||!wb)return;
   const W=_newsW,codes=new Set([...(getWatchlist()||[]).map(w=>String(w.code||w.ticker||'').split('.')[0]),...((W&&W.codes)||[])]),k=n=>n.code+'|'+newsIso(n.date)+'|'+n.subject,hit=_materialNews.filter(n=>codes.has(String(n.code))),hk=new Set(hit.map(k)),
     seen=new Set(),mine=[...((W&&W.news)||[]).map(n=>hk.has(k(n))?{...n,negative:true}:n),...hit.map(n=>({...n,negative:true}))].filter(n=>!seen.has(k(n))&&seen.add(k(n))),f=window._newsF||(mine.length||(codes.size&&(!W||W.err||W.source_ok===false))?'mine':'mkt');   /* 還沒讀到或讀不到時停在自選，照實說明；確定沒有公告才預設全市場 */
-  setHtml('news-filter',[['mine','我的自選',W&&!W.err?mine.length:hit.length||(W?'—':'')],['mkt','全市場公告',''],['all','風險公告',_materialNewsOk==null?'':_materialNewsOk===false&&!_materialNews.length?'—':_materialNews.length],['limit','交易限制','']].map(([x,l,c])=>`<button type="button" class="tab${f===x?' on':''}" aria-pressed="${f===x}" onclick="_newsF='${x}';renderMaterialNewsPage()">${l} ${c}</button>`).join(''));
-  const lb=document.getElementById('news-limit'),mb=document.getElementById('news-mkt');if(mb)mb.hidden=f!=='mkt';wb.hidden=f!=='mine';box.hidden=f!=='all';if(lb)lb.hidden=f!=='limit';document.getElementById('news-source-note').hidden=f==='limit'||f==='mkt';
+  setHtml('news-filter',[['mine','我的自選',W&&!W.err?mine.length:hit.length||(W?'—':'')],['mkt','全市場公告',''],['filed','新公布營收財報',''],['all','風險公告',_materialNewsOk==null?'':_materialNewsOk===false&&!_materialNews.length?'—':_materialNews.length],['limit','交易限制','']].map(([x,l,c])=>`<button type="button" class="tab${f===x?' on':''}" aria-pressed="${f===x}" onclick="_newsF='${x}';renderMaterialNewsPage()">${l} ${c}</button>`).join(''));
+  const lb=document.getElementById('news-limit'),mb=document.getElementById('news-mkt');if(mb)mb.hidden=f!=='mkt';{const nf=document.getElementById('news-filed');if(nf)nf.hidden=f!=='filed';}wb.hidden=f!=='mine';box.hidden=f!=='all';if(lb)lb.hidden=f!=='limit';document.getElementById('news-source-note').hidden=f==='limit'||f==='mkt'||f==='filed';
   if(f==='limit'){lzDo('mkt',()=>tlLoad());return;}
   if(f==='mkt'){lzDo('mkt',()=>nmLoad());return;}
+  if(f==='filed'){lzDo('mkt',()=>nfLoad());return;}
   wb.innerHTML=mine.length?(W&&W.err?'<div class="x6-fail" role="status"><b>自選股公告這次沒有讀到</b><span>下面只有帶風險用語的公告，可能不完整。</span><button type="button" class="btn sm" onclick="fetchNewsWatch()">重新讀取</button></div>':'')+newsRows(mine):!W?'<div class="empty">載入中…</div>':W.err?failBox('自選股公告暫時讀不到','連線或伺服器這次沒有回應。','fetchNewsWatch()'):!codes.size?v5Empty('還沒有自選股','加入自選股後，這裡會列出它們的最新公告。'):W.source_ok===false?failBox('公告來源暫時讀不到',`無法確認追蹤的 ${codes.size} 檔今天有沒有新公告，恢復後會自動更新。`,'fetchNewsWatch()'):v5Empty('目前沒有新公告',`追蹤的 ${codes.size} 檔都沒有新公告。`);
   box.innerHTML=_materialNews.length?newsRows(_materialNews):_materialNewsOk===false?failBox('重大訊息暫時讀不到','來源這次沒有回應，不代表沒有公告。','fetchMaterialNews()'):_materialNewsOk===true?v5Empty('目前沒有風險公告','近期的上市公司重大訊息都沒有出現列管的風險用語。'):'<div class="empty">載入中…</div>';
   const ds=[...mine,..._materialNews].map(n=>newsIso(n.date)).filter(Boolean).sort(),d=ds[ds.length-1];
