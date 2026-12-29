@@ -1087,6 +1087,17 @@ function amHide(el){if(el.hidden)return;el.hidden=true;const b=_amBack;_amBack=n
 document.addEventListener('keydown',e=>{const m=e.key==='Tab'&&document.querySelector('.amodal:not([hidden])');if(!m)return;
   const L=[...m.querySelectorAll('button,input,textarea')].filter(x=>!x.disabled&&x.offsetParent),a=L[0],z=L[L.length-1],c=document.activeElement;
   if(!m.contains(c)||c===(e.shiftKey?a:z)){e.preventDefault();(e.shiftKey?z:a).focus();}});
+/* 12/29 每個方向最多 3 個價位：第一個是原本的欄位，其餘用 amAdd 加列 */
+function amMore(k){return [...document.querySelectorAll(`#am-m${k} input`)];}
+function amAdd(k,v){
+  const n=amMore(k).length;if(n>=2)return;
+  const up=k==='t',d=document.createElement('div');d.className='am-m';
+  d.innerHTML=`<input type="number" inputmode="decimal" step="any" min="0" aria-label="${up?'上漲':'下跌'}提醒價，另一個價位"><button type="button" onclick="amDrop(this,'${k}')">移除</button>`;
+  document.getElementById('am-m'+k).appendChild(d);
+  const i=d.querySelector('input');if(v!=null)i.value=v;else i.focus();
+  document.getElementById('am-a'+k).hidden=n+1>=2;
+}
+function amDrop(b,k){b.parentNode.remove();const a=document.getElementById('am-a'+k);a.hidden=false;a.focus();}
 async function mwAlertOpen(code,name,price){
   if(!(_me&&_me.user)){toast('請先用 Google 登入，才能設定到價提醒');return;}
   const el=document.getElementById('alert-modal');
@@ -1095,12 +1106,15 @@ async function mwAlertOpen(code,name,price){
   const tI=document.getElementById('am-target'),sI=document.getElementById('am-stop');
   const _p=(price!=null&&price!==''&&+price>0)?+price:null,_r=v=>v>=100?Math.round(v):Math.round(v*10)/10;
   tI.placeholder=_p?`例如 ${_r(_p*1.05)}`:'';sI.placeholder=_p?`例如 ${_r(_p*0.95)}`:'';   // 依目前股價 ±5% 示範，沒有股價就不放範例
-  tI.value='';sI.value='';el.dataset.code=code;el.dataset.price=_p||'';amShow(el);
+  tI.value='';sI.value='';['t','s'].forEach(k=>{setHtml('am-m'+k,'');document.getElementById('am-a'+k).hidden=true;});el._was=null;el.dataset.code=code;el.dataset.price=_p||'';amShow(el);
   /* 12/27 快捷：依目前股價換算，取到升降單位 */
   [['am-qt','am-target',[3,5,10]],['am-qs','am-stop',[-3,-5,-10]]].forEach(([q,i,L])=>setHtml(q,_p?L.map(k=>{const v=pxTick(_p*(1+k/100),code,k>0);return `<button type="button" onclick="document.getElementById('${i}').value='${v}'">${k>0?'+':'−'}${Math.abs(k)}%<small>${v}</small></button>`;}).join(''):''));
   document.getElementById('am-del').style.display='none';
   try{const r=await fetch('/api/my/alerts',{cache:'no-store'});   // 帶出已設定過的值（如果有）
-    if(r.ok){const cur=((await r.json()).alerts||[]).find(a=>a.code===code);
+    if(r.ok){const cur=((await r.json()).alerts||[]).find(a=>a.code===code);if(el.dataset.code!==code)return;
+      ['t','s'].forEach(k=>{document.getElementById('am-a'+k).hidden=false;});
+      el._was=[cur&&cur.target,cur&&cur.stop,...((cur&&cur.more)||[]).map(x=>x.price)].filter(x=>x!=null);   // 讀到了才送出其他價位；沒讀到就不動它們
+      ((cur&&cur.more)||[]).forEach(x=>amAdd(x.side==='target'?'t':'s',x.price));
       if(cur){tI.value=cur.target!=null?cur.target:'';sI.value=cur.stop!=null?cur.stop:'';document.getElementById('am-del').style.display='';}}
   }catch(e){}
   setTimeout(()=>{try{tI.focus();}catch(e){}},50);
@@ -1110,14 +1124,15 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){const el=document.g
 async function mwAlertSave(){
   const el=document.getElementById('alert-modal'),code=el.dataset.code;
   const t=document.getElementById('am-target').value.trim(),s=document.getElementById('am-stop').value.trim();
-  if(!t&&!s){toast('請至少填一個提醒價');return;}
-  const tn=t?+t:null,sn=s?+s:null,px=+el.dataset.price||null;
-  if((tn!=null&&!(tn>0))||(sn!=null&&!(sn>0))){toast('提醒價要大於 0');return;}
-  if(tn!=null&&sn!=null&&tn<=sn){toast('上漲提醒價要高於下跌提醒價');return;}
-  if(px&&tn!=null&&tn<=px){toast(`上漲提醒價要高於目前股價（${_fmtN(px,2)}）`);return;}
-  if(px&&sn!=null&&sn>=px){toast(`下跌提醒價要低於目前股價（${_fmtN(px,2)}）`);return;}
-  if(px&&((tn!=null&&tn>px*3)||(sn!=null&&sn<px/3))){toast(`提醒價離目前股價（${_fmtN(px,2)}）太遠，請確認是否輸入錯誤`);return;}
-  try{const r=await fetch('/api/my/alerts',{method:'PUT',headers:TS_H,body:JSON.stringify({code,target:t||null,stop:s||null})});
+  const num=k=>amMore(k).map(x=>x.value.trim()).filter(Boolean).map(Number),mt=num('t'),ms=num('s'),was=el._was||[];
+  const T=[...(t?[+t]:[]),...mt],D=[...(s?[+s]:[]),...ms],px=+el.dataset.price||null;
+  if(!T.length&&!D.length){toast('請至少填一個提醒價');return;}
+  if([...T,...D].some(v=>!(v>0))){toast('提醒價要大於 0');return;}
+  if(T.length&&D.length&&Math.min(...T)<=Math.max(...D)){toast('上漲提醒價要高於下跌提醒價');return;}
+  if(px&&T.some(v=>v<=px&&!was.includes(v))){toast(`上漲提醒價要高於目前股價（${_fmtN(px,2)}）`);return;}      // 沒有改的價位可能已經到過，不擋
+  if(px&&D.some(v=>v>=px&&!was.includes(v))){toast(`下跌提醒價要低於目前股價（${_fmtN(px,2)}）`);return;}
+  if(px&&(T.some(v=>v>px*3)||D.some(v=>v<px/3))){toast(`提醒價離目前股價（${_fmtN(px,2)}）太遠，請確認是否輸入錯誤`);return;}
+  try{const r=await fetch('/api/my/alerts',{method:'PUT',headers:TS_H,body:JSON.stringify({code,target:t||null,stop:s||null,...(el._was?{more:{target:mt,stop:ms}}:{})})});
     const j=await r.json().catch(()=>({}));if(!r.ok){toast(j.error||'設定失敗');return;}
     toast('已設定到價提醒');mwAlertClose();try{renderMyAlerts();}catch(e){}}catch(e){toast('設定失敗，請稍後再試');}
 }
@@ -1138,7 +1153,7 @@ async function renderMyAlerts(){
     const row=x=>{const f=x.fired||{};
       return `<div class="ma-row">
         <button type="button" class="ma-nm" onclick="goToInstrument('${jsA(escA(x.code))}')">${escH(x.name||x.code)}<small>${escH(x.code)}</small></button>
-        <div class="ma-px">${x.target!=null?`漲到 ${_fmtN(x.target,2)}${f.target===today?' <span style="color:var(--up)">（今日已到）</span>':''}`:''}${x.target!=null&&x.stop!=null?'　':''}${x.stop!=null?`跌到 ${_fmtN(x.stop,2)}${f.stop===today?' <span style="color:var(--down)">（今日已破）</span>':''}`:''}</div>
+        <div class="ma-px">${[['target',x.target,f.target],...(x.more||[]).map(m=>[m.side,m.price,m.fired]),['stop',x.stop,f.stop]].filter(m=>m[1]!=null).sort((a,b)=>b[1]-a[1]).map(([k,v,d])=>`<span style="white-space:nowrap">${k==='target'?'漲':'跌'}到 ${_fmtN(v,2)}${d===today?` <span style="color:var(--${k==='target'?'up':'down'})">（今日已${k==='target'?'到':'破'}）</span>`:''}</span>`).join('　')}</div>
         <div class="ma-act"><button type="button" class="tx-b" onclick="mwAlertOpen('${escA(x.code)}','${escA(x.name||'')}')">編輯</button><button type="button" class="tx-b" onclick="myAlertDel('${jsA(escA(x.code))}')">刪除</button></div>
       </div>`;};
     el.innerHTML=a.map(row).join('');
