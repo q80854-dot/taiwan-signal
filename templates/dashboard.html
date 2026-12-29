@@ -5204,6 +5204,8 @@ html[data-layout=mobile] #content .wt-t.sr tr{grid-template-columns:minmax(0,1fr
 @media(max-width:374px){html[data-layout=mobile][data-theme] body #content .page .mw-sortsel:not(#_) select{width:76px}html[data-layout=mobile] #content .wt-t.sr tr{grid-template-columns:minmax(0,1fr) 64px 84px 28px}}
 html[data-layout=mobile][data-theme] body #content .page .mw-dir:not(#_){color:var(--ink);font-size:16px}
 html[data-layout=mobile] #content .st-hr{top:10px}
+html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){padding-top:20px!important}html[data-theme] body #content .sq-h button:not(#_){text-align:left}
+.st-nil p>span{display:inline-block;margin-right:20px}html[data-theme] body #content .etf-t th:first-child:not(#_){padding-bottom:6px!important}
 </style>
 </head>
 <body>
@@ -5835,7 +5837,7 @@ html[data-layout=mobile] #content .st-hr{top:10px}
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
-          <p><b>2026-12-29（各頁使用次數、日期寫法）</b></p><p>系統工具的「總覽」分區多一張表：每一頁今天和最近 30 天被打開幾次，會員和站主分開算。只存每頁每天的總數，不存帳號、IP 或看了哪一檔股票，保留 90 天。隱私說明補上這一項，會員下次開網站會看到一次更新提示，重新登入時要再勾選同意。更新提示、重大訊息與每週學習的日期統一寫成 12/29；參數版本不再加英文字首。</p>
+          <p><b>2026-12-29（各頁使用次數、日期寫法）</b></p><p>系統工具的「總覽」分區多一張表：每一頁今天和最近 30 天被打開幾次，會員和站主分開算。只存每頁每天的總數，不存帳號、IP 或看了哪一檔股票，保留 90 天。隱私說明補上這一項，會員下次開網站會看到一次更新提示，重新登入時要再勾選同意。更新提示、重大訊息與每週學習的日期統一寫成 12/29；參數版本不再加英文字首。持倉沒有停損價與目標價時不再畫出空的進度條。手機版的個股搜尋框與黑底之間留出間距，ETF 表頭對齊，籌碼摘要每項分開換行。</p>
           <p><b>2026-12-29（大盤趨勢缺月份、雷達預設排序）</b></p><p>判斷大盤中期趨勢時，證交所的指數日收盤如果有一整個月抓不到，先補問一次，還是缺就改用備援來源；都沒有時視為資料不全，不發新的做多訊號。原本會用不相連的日子算 60 日均線。基本面雷達的預設排序改成單月營收年增（高到低），原本是綜合分數；存好的條件照各自的排序。</p>
           <p><b>2026-12-29（來源沒有回應時改用備援）</b></p><p>FRED 沒有回應時，零售銷售、耐久財訂單、工業生產、新屋開工、營建許可、新屋銷售、貿易收支改向美國普查局與聯準會的原始檔取得，畫面的出處也會跟著改寫；初領、續領失業金沒有備援，沿用上次的數字。美國數據的發布日期會留一份在資料庫，重啟後最多沿用 3 天。上櫃融資融券一天公布一次，已經取得最新一期就不再重抓；櫃買中心沒有回應時也用同一期那份，日期不是最新一期就顯示「—」。</p>
           <p><b>2026-12-29（一檔可設多個到價提醒）</b></p><p>到價提醒每個方向最多 3 個價位，例如漲到 100、105、110 各通知一次。每個價位各自計算，同一個價位每天最多通知一次；編輯時沒有改到的價位維持原本的狀態。自選股頁由高到低列出所有價位，下載自己的資料也會一併列出。</p>
@@ -12305,7 +12307,7 @@ function stMgC(){const c=rsMarC('o-c6'),p=x=>parseInt(x.period)*4+ +String(x.per
 /* 法人逐日在走勢圖上；這裡只留一行合計、外資持股與大戶 */
 function stFlowL(){const fm=_v5.fm,IV=v5Inst(),H=rsHold(fm),dp=(_v5.d||{}).dispersion||{},x=[];
   if(IV.days.length)x.push(`${rsFlowSay(IV)}（${rsFlowMt(IV).replace('單位：張 · ','')}）`);if(H.r!=null)x.push(`外資持股 <b>${v5FP(H.r,2)}</b>${H.d?`（${H.d}）`:''}`);if(dp.big_pct!=null)x.push(`400 張以上大戶 <b>${v5FP(dp.big_pct,1)}</b>${dp.date?`（${v5Wd(dp.date)}${dp.stale?'，沿用前次':''}）`:''}`);
-  return `<section class="o-card o-c12 st-nil"><h2>籌碼</h2><p>${x.length?x.join(' · '):fm?'目前沒有這檔的法人買賣超資料。':'載入中…'}</p><span class="o-lk" onclick="v5Set('tab','chip')">籌碼 →</span></section>`;}
+  return `<section class="o-card o-c12 st-nil"><h2>籌碼</h2><p>${x.length?x.map(t=>`<span>${t}</span>`).join(' '):fm?'目前沒有這檔的法人買賣超資料。':'載入中…'}</p><span class="o-lk" onclick="v5Set('tab','chip')">籌碼 →</span></section>`;}
 function stFallL(){const i=((_v5.fm||{}).income)||{},Y=i.fallback==='official'&&i.ytd?i.ytd:(i.quarters||[]).filter(x=>v5QEnd(x.date)).slice(-1)[0]||{},r=v5Num(Y.revenue),n=v5Num(Y.net);
   return !_v5.fm?'載入中…':r>0&&n!=null?`每 100 元${v5E(i.revenue_label||'營收')}${n<0?'虧損':'留下'} <b>${v5F(Math.abs(n/r*100),1)} 元</b>`:'沒有可拆解的數字';}
 function stValL(){const p=(_v5.d||{}).peers||{},r=p.rank_by_pe,v=rsVal();return Array.isArray(r)&&v5Num(r[0])!=null?`本益比由低到高第 <b>${r[0]}</b>／${r[1]}`:v.pe!=null&&rsPmed()!=null?`本益比 <b>${v5F(v.pe,1)}</b>，同業中位 ${v5F(rsPmed(),1)}`:'沒有可比較的同業';}
@@ -18926,7 +18928,7 @@ function etfList(){
     ofT=no.length===3&&!of?'官方淨值、折溢價、費用率與配息這次讀不到，稍後會自動再試。':(no.length?`${v5E(no.join('、'))}的官方資料還沒有取得，取得後才列出。`:'')+(old2.length?`${v5E(old2.join('；'))}。`:'')+(gaps.length?`官方檔案沒有收錄或不能計算的顯示「—」：${v5E(gaps.join('；'))}。`:'')+(on('div_sum')?'配息是上面那段期間的合計，和收盤價不是同一個時間，所以不換算殖利率。':'');
   b.innerHTML=(L.length?`<table class="mp-t etf-t"><thead><tr><th scope="col">ETF</th>${C.map(th).join('')}<th scope="col" class="etf-ex">近期除息</th></tr></thead><tbody>${L.slice(0,_etf.n).map(r=>`<tr>
     <td><button type="button" class="rec-a" onclick="goToInstrument('${jsA(r.code)}')"><b>${v5E(r.name||r.code)}</b><small>${v5E(r.code)}${_etf.cat==='all'?`<i class="etf-c">${v5E((d.cats||{})[r.cat]||'')}</i>`:''}${r.fx?'<i>外幣計價</i>':''}${r.index?`<i class="etf-i">${v5E(r.index)}</i>`:''}</small>${r.ex_date?`<small class="etf-x">${v5E(md(r.ex_date))} 除息${r.ex_cash!=null?` ${v3Fmt(r.ex_cash)} 元`:''}</small>`:''}</button></td>
-    ${C.map(([k])=>`<td class="etf-${k==='fee_pct'?'fee_12m_pct':k}${_etf.k===k?' k':''}${k==='change_pct'?' '+v5C(r.change_pct):''}">${cell[k](r)}</td>`).join('')}<td class="etf-ex">${r.ex_date?`${v5E(md(r.ex_date))}${r.ex_cash!=null?`<small>${v3Fmt(r.ex_cash)} 元</small>`:''}`:'—'}</td></tr>`).join('')}</tbody></table>${L.length>_etf.n?`<button type="button" class="mp-all" onclick="_etf.n+=40;etfList()">再顯示 ${Math.min(40,L.length-_etf.n)} 檔，還有 ${L.length-_etf.n} 檔</button>`:''}`:'<p class="etf-no">沒有符合的 ETF，換個關鍵字或類型試試。</p>')
+    ${C.map(([k])=>`<td class="etf-${k==='fee_pct'?'fee_12m_pct':k}${_etf.k===k?' k':''}${k==='change_pct'?' '+v5C(r.change_pct):''}">${cell[k](r)}</td>`).join('')}<td class="etf-ex">${r.ex_date?`${v5E(md(r.ex_date))}${r.ex_cash!=null?`<small>${v3Fmt(r.ex_cash)} 元</small>`:''}`:'—'}</td></tr>`).join('')}</tbody></table>${L.length>_etf.n?`<button type="button" class="mp-all" onclick="_etf.n+=40;etfList()">再顯示 ${Math.min(40,L.length-_etf.n)} 檔，還有 ${L.length-_etf.n} 檔</button>`:''}`:`<p class="etf-no">${d.items.length?'沒有符合的 ETF，換個關鍵字或類型試試。':'ETF 行情這次沒有讀到，請過幾分鐘再開這一頁。'}</p>`)
     +`<p class="mp-no">${d.info_pending?'基本資料還在讀取，分類與規模稍後補上。':d.info_date?`基本資料：證交所 ${v5E(d.info_date.replace(/-/g,'/'))} 出表${d.info_stale?'（這次讀不到新的，沿用這一份）':''}，只有上市 ETF；上櫃 ETF 的追蹤指數與規模沒有官方彙總表。`:'基本資料這次讀不到，追蹤指數與規模顯示「—」。'}規模估算＝發行單位數 × 市價，不是官方淨資產。${(d.ex_missing||[]).length?`除息：${v5E(d.ex_missing.join('、'))}名單這次讀不到。`:'近期除息是公告中的未來三週。'}${ofT}</p>`+(of&&no.length<3?`<p class="mp-no">${[['nav','premium','折溢價：'],[FK,'fee','費用率：'],['div_sum','div','配息：']].filter(x=>on(x[0])&&(of.notes||{})[x[1]]).map(x=>x[2]+(x[0]==='fee_12m_pct'?'這欄是連續 12 個月的合計。':'')+v5E(of.notes[x[1]])).join('<br>')}</p>${(Array.isArray(of.attribution)?of.attribution:[]).map(a=>`<p class="mp-no">${v5E(a.t)}${a.u?`<a href="${v5E(safeU(a.u))}" target="_blank" rel="noopener noreferrer">${v5E(a.l||'授權條款')}</a>`:''}</p>`).join('')}`:'');
 }
 function etfSort2(k){_etf.k=k;_etf.dir=-1;_etf.n=40;etfList();}
