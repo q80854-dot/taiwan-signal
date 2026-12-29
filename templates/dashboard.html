@@ -5469,7 +5469,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
     <p class="rs-no">把資料庫裡的日 K 逐日對照證交所、櫃買中心公布的個股日成交資料，近 10 個交易日。</p>
     <div id="audit-sum"></div>
     <div class="x-sc"><table class="tbl" id="audit-t">
-      <thead><tr><th>股票</th><th>市場</th><th>比對天數</th><th>完全吻合</th><th>判定</th><th>量比（我們／官方）</th><th>說明</th></tr></thead>
+      <thead><tr><th>股票</th><th>市場</th><th>比對天數</th><th>完全吻合</th><th>判定</th><th>量比（本站／官方）</th><th>說明</th></tr></thead>
       <tbody id="audit-tbody"><tr><td colspan="7">載入中…</td></tr></tbody></table></div>
     <h2 class="rs-h">最近一次掃描的自我稽核</h2><div id="audit-scan"><div class="empty">載入中…</div></div>
     <details class="ow-d"><summary><h2>資料來源與已知限制</h2><span>每一種資料從哪裡來、多久更新</span></summary>
@@ -14931,7 +14931,7 @@ async function lmTrain(){
     +lmProbRow(d)
     +(lmProbRow(d)?'<div style="color:var(--t3)">Log loss 越低越好；PR-AUC 高於基準才代表比隨機猜好。兩者只供參考，不進採用閘門。</div>':'')
     +lmChampTarget(d.champion_target)
-    +'<div style="color:var(--t3);margin-top:4px">評估方式：'+(d.eval_method==='dated_purged_walkforward'?'日期感知 purged walk-forward（按決策日切分＋標籤成熟 purge，主口徑，2026-11-12 切換）':'時間序列 walk-forward（按筆數；dated 口徑不可用時的誠實退回）')+'</div>'
+    +'<div style="color:var(--t3);margin-top:4px">評估方式：'+(d.eval_method==='dated_purged_walkforward'?'日期感知 purged walk-forward（按決策日切分＋標籤成熟 purge，主口徑，2026-11-12 切換）':'時間序列 walk-forward（按筆數；dated 口徑不可用時使用）')+'</div>'
     +(d.legacy_count_based?'<div style="color:var(--t3)">舊按筆數口徑對照：AUC '+lmFmt(d.legacy_count_based.model_auc)+'，Brier '+lmFmt(d.legacy_count_based.brier)+'（審查 M01 指出的洩漏口徑，僅供對照）</div>':'')
     +(d.dated_note&&d.eval_method!=='dated_purged_walkforward'?'<div style="color:var(--t3)">'+safe(d.dated_note)+'</div>':'')
     +(d.persist_skipped?'<div style="color:var(--t3)">'+safe(d.persist_skipped)+'</div>':d.persisted===false?'<div style="color:var(--t3)">模型沒有寫入（寫入失敗，詳見伺服器紀錄）</div>':'')
@@ -15021,7 +15021,7 @@ async function lmChallengers(){
     // ★ 2026-11-12 M03 協定切換（使用者核准）：內層 dev 折選模、封存段只評一次
     const sl=m.sealed_once||{};
     const srow=(nm,s)=>s?('<tr><td>'+nm+'</td><td><b>'+lmFmt(s.auc)+'</b></td><td>'+lmFmt(s.brier)+'</td><td>'+lmFmt(s.sel_net_r)+'（n='+lmFmt(s.sel_n)+'）</td><td>'+lmFmt(s.n_train)+'</td></tr>')
-      :('<tr><td>'+nm+'</td><td colspan="4" style="color:var(--t3)">無（誠實缺值，不以舊期間數字冒充）</td></tr>');
+      :('<tr><td>'+nm+'</td><td colspan="4" style="color:var(--t3)">沒有資料（不用舊期間的數字代替）</td></tr>');
     html='<div style="margin-bottom:6px">挑戰者評估：M03 協定（內層 dev 折選模；樣本 '+d.n+'，dev '+lmFmt(d.dev_n)+' 筆／封存 '+lmFmt(d.n_holdout)+' 筆，'+lmFmt(d.holdout_days)+' 交易日）</div>'
       +'<div style="color:var(--t3);margin-bottom:6px">'+champ+'</div>'
       +'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>#</th><th>模型（dev 段選模）</th><th>dev AUC</th><th>dev Brier</th><th>評估數</th></tr></thead><tbody>'
@@ -15034,7 +15034,7 @@ async function lmChallengers(){
       +'<div style="color:var(--t3);margin-top:6px">'+safe(m.holdout_note||'')+'（累計查看 '+lmFmt(m.attempts)+' 次'+(m.disclosure&&m.disclosure.recorded?'、涵蓋 '+lmFmt(m.disclosure.n_versions)+' 個資料版本、本版本第 '+lmFmt(m.disclosure.this_version_views)+' 次':'；本次查看紀錄未寫入'+(m.disclosure&&m.disclosure.reason?'：'+safe(m.disclosure.reason):''))+'）</div>'
       +(d.legacy_holdout_ranked&&d.legacy_holdout_ranked.entries&&d.legacy_holdout_ranked.entries.length?'<div style="color:var(--t3);margin-top:4px">舊口徑對照（holdout 排名＝選模與評估同批，審查 M03 指出的缺陷）：第一名 '+safe((d.legacy_holdout_ranked.entries[0]||{}).label||'')+'，holdout AUC '+lmFmt((d.legacy_holdout_ranked.entries[0]||{}).holdout_auc)+'</div>':'');
   }else{
-    html='<div style="margin-bottom:6px">半自動挑戰者（M03 協定不可用'+(m.reason||m.error?('：'+safe(m.reason||m.error)):'')+'，誠實退回舊 holdout 排名口徑；樣本 '+d.n+'，holdout '+lmFmt(d.n_holdout)+' 筆／'+lmFmt(d.holdout_days)+' 交易日，規則基準 holdout AUC '+lmFmt(d.baseline_holdout_auc)+'）</div>'
+    html='<div style="margin-bottom:6px">半自動挑戰者（M03 協定不可用'+(m.reason||m.error?('：'+safe(m.reason||m.error)):'')+'，改用舊 holdout 排名口徑；樣本 '+d.n+'，holdout '+lmFmt(d.n_holdout)+' 筆／'+lmFmt(d.holdout_days)+' 交易日，規則基準 holdout AUC '+lmFmt(d.baseline_holdout_auc)+'）</div>'
       +'<div style="color:var(--t3);margin-bottom:6px">'+champ+'</div>'
       +'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>#</th><th>模型</th><th>holdout AUC</th><th>dev AUC</th><th>Brier</th><th>特徵</th></tr></thead><tbody>'
       +d.entries.map(e=>'<tr><td>'+e.rank+'</td><td>'+safe(e.label||'')+'</td><td><b>'+lmFmt(e.holdout_auc)+'</b></td><td>'+lmFmt(e.dev_auc)+'</td><td>'+lmFmt(e.holdout_brier)+'</td><td>'+lmFmt(e.n_features)+'</td></tr>').join('')
@@ -15350,7 +15350,6 @@ function adRenderProgress(d,o){
      推播平台接受率（_dlvKpi）的文字邏輯不動，只跟著排版。 */
   const N=lmN,mt=o.meta||{};
   const kp=[['累積資料日',N(p.days),p.first?`${p.first} 起`:'尚未開始'],['候選',N(p.candidates),`已結算 ${N(p.closed_candidates)}`],['被擋下',N(p.rejected),`已結算 ${N(p.closed_rejected)}${p.rejected_is_sampled?'，抽樣保存（非全數）':''}`],['對照組',N(p.controls),`已結算 ${N(p.closed_controls)}`],['追蹤中',N(p.pending),'尚未到價'],['無法結算',N(p.unresolved),_ubDesc],_dlvKpi,['資料量',N(mt.total),mt.feat_bytes!=null&&isFinite(+mt.feat_bytes)?N(Math.round(mt.feat_bytes/1024))+' KB 特徵':'']];
-  pgSay('learning',p.days!=null?hdK('',[['資料日',N(p.days),'','天'],['候選',N(p.candidates),'','筆'],['已結算',N(p.closed_candidates),'','筆'],['追蹤中',N(p.pending),'','筆']]):'');
   setHtml('lr-progress',kp.map(([a,b,c])=>`<div class="kpi" style="border-left:none"><div class="kpi-label">${a}</div><div class="kpi-val">${b}</div><div class="kpi-sub">${c}</div></div>`).join(''));
 }
 /* ★ 2026-12-22 收集紀錄「被擋下」欄：候選前引擎關卡逐原因計數（shadow_runs.rej_seen_by_reason，JSON 字串或物件）。

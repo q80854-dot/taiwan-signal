@@ -1290,6 +1290,12 @@ def _agg_by_direction(results):
     return agg
 
 
+def _decided_wr(r):
+    """整體勝率；沒有任何一筆分出勝負時是 None，不是 0%（0% 會被拿去相減，變成假的差異）。"""
+    r = r or {}
+    return None if r.get("n_decided_total") == 0 else r.get("overall_win_rate")
+
+
 def _common_sample(before, after, order=None):
     """★ 2026-12-20（外部審查 S09）同組比較的共同樣本：兩側都有效的標的才相減；另列兩側可用集合、
     只有一側有效者、缺失原因（取自 coverage）與兩側原始覆蓋率。多／空分方向（by_direction）也只用共同樣本。"""
@@ -1883,9 +1889,9 @@ def run_comparison_backtest_tw(tickers=None, min_score=65.0, progress_cb=None) -
                                    use_macro_overlay=True, use_fundamentals_filter=True)
     def _delta(a,b): return round(b-a,2) if a is not None and b is not None else None   # F-09②：平均夏普可能無法定義
     comparison={
-        "win_rate_before":baseline.get("overall_win_rate",0),
-        "win_rate_after":overlay.get("overall_win_rate",0),
-        "win_rate_delta":_delta(baseline.get("overall_win_rate",0),overlay.get("overall_win_rate",0)),
+        "win_rate_before":_decided_wr(baseline),
+        "win_rate_after":_decided_wr(overlay),
+        "win_rate_delta":_delta(_decided_wr(baseline),_decided_wr(overlay)),
         "n_trades_before":baseline.get("n_trades_total",0),
         "n_trades_after":overlay.get("n_trades_total",0),
         "avg_sharpe_before":baseline.get("avg_sharpe",0),
@@ -1965,11 +1971,11 @@ def run_factor_ablation_tw(tickers=None, min_score=65.0, progress_cb=None) -> Di
     factor_zh={"ema":"EMA排列","trend200":"半年線突破","rsi":"RSI區間","macd":"MACD動能",
                "volume":"成交量確認","adx":"ADX趨勢強度加成","weekly":"週線逆勢懲罰"}
     ablation_table=[]
-    base_wr=baseline.get("overall_win_rate",0); base_sharpe=baseline.get("avg_sharpe",0)
+    base_wr=_decided_wr(baseline); base_sharpe=baseline.get("avg_sharpe",0)
     base_ret=baseline.get("avg_return_pct",0); base_n=baseline.get("n_trades_total",0)
     for factor in FACTOR_KEYS:
         r=factor_results[factor]
-        wr=r.get("overall_win_rate",0); sharpe=r.get("avg_sharpe",0); ret=r.get("avg_return_pct",0)
+        wr=_decided_wr(r); sharpe=r.get("avg_sharpe",0); ret=r.get("avg_return_pct",0)
         _cs=_common_sample(baseline,r,list(targets))
         ablation_table.append({
             "factor":factor,"factor_zh":factor_zh.get(factor,factor),
@@ -1980,17 +1986,18 @@ def run_factor_ablation_tw(tickers=None, min_score=65.0, progress_cb=None) -> Di
             "avg_sharpe_without":sharpe,"avg_sharpe_delta_if_removed":_delta(base_sharpe,sharpe),
             "avg_return_pct_without":ret,"avg_return_pct_delta_if_removed":_delta(base_ret,ret),
             "n_trades_without":r.get("n_trades_total",0),
-            "interpretation":("移除後表現變差，此因子有正貢獻" if wr<base_wr
+            "interpretation":("沒有分出勝負的交易，無法比較" if wr is None or base_wr is None else
+                              "移除後表現變差，此因子有正貢獻" if wr<base_wr
                                else "移除後表現變好或持平，此因子目前的加分規則可能沒有實際預測力，建議重新檢視"),
         })
-    ablation_table.sort(key=lambda x:x["win_rate_delta_if_removed"])
+    ablation_table.sort(key=lambda x:(x["win_rate_delta_if_removed"] is None,x["win_rate_delta_if_removed"] or 0))
     return {"completed_at":datetime.now(timezone.utc).isoformat(),"min_score":min_score,"n_tickers":len(targets),
             "baseline":{"win_rate":base_wr,"avg_sharpe":base_sharpe,"avg_return_pct":base_ret,"n_trades_total":base_n},
             "baseline_coverage":baseline.get("coverage"),
             "ablation_table":ablation_table,
             "note":("每一列代表「把這個因子關掉之後」重跑全市場回測的結果，win_rate_delta_if_removed 等"
-                    "欄位＝baseline減去關閉後的數值，正值代表關掉後表現變差（該因子有貢獻），負值或接近0"
-                    "代表關掉後表現持平甚至變好（該因子目前可能沒有實際預測力）。此分析只消融評分因子本身，"
+                    "欄位＝關閉後減去 baseline 的數值，負值代表關掉後表現變差（該因子有貢獻），正值或接近0"
+                    "代表關掉後表現持平甚至變好（該因子目前可能沒有實際預測力）；任一側沒有分出勝負的交易時為空值，不比較。此分析只消融評分因子本身，"
                     "不涉及總經加權/基本面過濾（那兩項見 run_comparison_backtest_tw）。")}
 
 
@@ -2294,8 +2301,8 @@ def run_short_gate_validation_tw(tickers=None, min_score=65.0, progress_cb=None)
         ),
         "scope_note":(
             "只套用 Layer1(大盤regime)/Layer2(週線+ADX方向)兩層硬性閘門，Layer1次要保護"
-            "(SHORT_MAX_SENTIMENT單日情緒)因為沒有歷史逐日情緒分數可回填，這裡誠實跳過未套用"
-            "（不是假裝一直通過），理由跟 run_comparison_backtest_tw() 對外資買賣超的處理原則一致。"
+            "(SHORT_MAX_SENTIMENT單日情緒)因為沒有歷史逐日情緒分數可回填，這裡未套用"
+            "（不當成通過），理由跟 run_comparison_backtest_tw() 對外資買賣超的處理原則一致。"
         ),
         # ★ 2026-12-20（外部審查 S09）：上面 sell_* 是兩輪各自的全樣本（一邊失敗的標的只少在那一邊）；
         # 共同樣本只用兩側都有效的標的，另列兩側可用集合、缺失原因與原始覆蓋率

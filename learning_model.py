@@ -685,7 +685,7 @@ def train_and_eval(k: int = 5, l2: float = 1.0, persist: bool = True, target: st
                              "legacy_count_based 為舊按筆數口徑對照。")
     else:
         out["dated_note"] = ("dated 口徑不可用（" + str(evd.get("reason") or evd.get("error") or "原因不明")
-                             + "），本次主數字退回按筆數 walk-forward（誠實標示，非已切換）。")
+                             + "），本次主數字退回按筆數 walk-forward（尚未切換）。")
     # ★ 2026-12-05 稽核 F-07：已有站主採用的 champion 時，手動「訓練」不得覆寫它的權重（META_KEY 是
     # shadow 平行評分用的模型；原本按一次訓練就被預設設定蓋掉，champion 中繼資料卻還寫著舊設定）。
     # 要換模型請走挑戰者評估＋晉升流程。champion 狀態讀不到時同樣不寫（fail-closed）。
@@ -1438,7 +1438,7 @@ def run_challengers(k: int = 5, embargo_days: int = EMBARGO_DAYS) -> dict:
             "dev_n": dev_n, "n_holdout": n_holdout, "holdout_days": hold_days,
             "baseline_holdout_auc": round(base_auc, 4) if base_auc is not None else None,
             "m03_note": "M03 協定不可用（" + str(m03.get("reason") or m03.get("error") or "原因不明")
-                        + "），本次誠實退回舊 holdout 排名口徑（非已切換主口徑的數字）。"})
+                        + "），本次使用舊 holdout 排名口徑（不是新主口徑的數字）。"})
     # ★ 2026-12-20 審查 M05：不可變評估編號——資料版本＋程式版本＋設定＋推薦＋現任指紋；採用時後端重算比對。
     rec_final = out.get("recommendation") or {}
     evaluation = {"data_version": dv, "code_version": _CODE_VERSION,
