@@ -5811,6 +5811,7 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-29（盤中報價改成細水長流）</b></p><p>・問題：盤中每 5 分鐘一口氣向證交所要兩千多檔，之後就一直逾時，推測是超過對方允許的量。12/29 只有 09:02 那一輪拿到官方報價，之後到 13:40 都沒有，當天斷線 48 次。<br>・改法：開盤到 13:24 每輪只向證交所要 200 檔，輪流換，約一小時走完全市場；其餘用備援：每檔的昨收都和官方核對、價格要在漲跌幅範圍內；成交價只有抽到的那些和證交所比對。到價提醒的股票照舊每 30 秒問一次證交所。除權息當天、新上市這類備援核對不過的股票，每輪都問證交所。備援不能用或官方昨收還沒拿到時，自動改回全市場都問證交所。收盤後的定案價照舊全市場都用官方。<br>・櫃買中心：盤後資料同時最多 2 個請求；背景工作（含櫃買指數）等久一點，減少重啟後和開盤前的逾時。<br>・效果要看下一個交易日的日誌才知道。</p>
           <p><b>2026-12-29（新公布營收財報）</b></p><p>・公告頁新增「新公布營收財報」：每天有哪些公司的新月營收、新季報，可選日期，依年增率、營收、EPS 或代號排序，點一家看個股。<br>・日期是本站取得的日子，因為官方彙總檔沒有每家公司的公布時間；沒有去年同期可比的寫「—」。<br>・每天早上拿官方收盤與成交量對照資料庫的 K 棒，結果寫進日誌。<br>・資料引擎抓失敗時（例如櫃買中心連線逾時），同一輪最後會再補抓一次；對方拒絕的不再打。</p>
           <p><b>2026-12-29（類股法人可以換市場、天數與法人）</b></p><p>・市場總覽「類股強弱」的「法人」可以選外資、投信、自營商或合計，上市或上櫃，1、5、20 個交易日；左邊列買超最多，右邊列賣超最多。<br>・美國 CPI 年增率與失業率的走勢圖，缺月會寫清楚原因：2025/10 因政府停擺官方沒有調查；2026/10 缺去年同月的指數，算不出年增率。<br>・晚上補抓歷史缺漏的次數與數量加倍（每晚最多 48 項），圖表的空白會更快補齊。<br>・資料引擎的日誌會寫出缺哪幾檔、為什麼出錯。</p>
           <p><b>2026-12-29（多日排行、籌碼排行沒有資料）</b></p><p>這兩個排行整理時取股票名稱的那一步寫錯，從上線起每次都沒算完，畫面沒有資料。已修正，上線後下一次整理（交易日 14:52）就會出現。另外加了自動檢查：程式呼叫的參數和定義對不上，就不能合併。</p>
@@ -12458,7 +12459,7 @@ function renderMoSourceNote(ds){
   // 避免使用者把 TWSE/TPEX 官方尚未更新（非今日）誤會成張數算錯。
   const tdate=qs.quote_trading_date;
   const lv=document.documentElement.classList.contains('is-owner')?(ds.intraday||(ds.quote_and_sector||{}).intraday):null;   /* 盤中快照狀態只給站主 */
-  const tdateHtml=(lv&&lv.active)?`<div style="font-size:12px;line-height:1.6;color:var(--t2);font-weight:400;margin-bottom:4px"><b style="color:var(--t1);font-weight:600">${lv.final?'今日收盤最終資料':'盤中即時資料'}</b>（${_bkAny(lv)?`證交所 MIS；MIS 報價不足，其中 ${_bkList(lv)}備援補上`:'證交所 MIS'}，${lv.final?'定案於':'更新於'} ${new Date(lv.snapshot_at*1000).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}${lv.final?'；官方日行情公布後會自動換成官方數字':'，約 5 分鐘更新一次'}；${lv.n_stock_req!=null?(lv.coverage!=null?`股票當日報價 ${lv.n_stock_today}／${lv.n_stock_req} 檔（${(Math.floor(lv.coverage*1000)/10).toFixed(1)}%）${lv.coverage<0.9?'，部分資料':''}`:`${lv.n_ok} 檔（這一輪沒有要求股票，股票涵蓋率不適用）`):`${lv.n_ok} 檔，回應率 ${lv.completeness!=null?(Math.floor(lv.completeness*1000)/10).toFixed(1)+'%'+(lv.completeness<0.9?'，部分資料':''):'—'}`}）。${_bkAny(lv)?'備援補上的個股取樣時間略有先後。':'上市／上櫃皆為同一時點。'}</div>`:tdate?`<div style="font-size:12px;color:var(--t1);font-weight:600;margin-bottom:4px">本頁統計為 ${safe(tdate)} 收盤後資料${tdate!==todayISO()?'（非今日；官方還沒公布更新的收盤資料）':'（今日收盤）'}</div>`:'<div style="color:var(--warn)">無法判斷這份資料的交易日期，請自行核對是否為最新收盤資料</div>';
+  const tdateHtml=(lv&&lv.active)?`<div style="font-size:12px;line-height:1.6;color:var(--t2);font-weight:400;margin-bottom:4px"><b style="color:var(--t1);font-weight:600">${lv.final?'今日收盤最終資料':'盤中即時資料'}</b>（${_bkAny(lv)?`證交所 MIS；其中 ${_bkList(lv)}備援補上（昨收逐檔核對官方，成交價抽樣核對）`:'證交所 MIS'}，${lv.final?'定案於':'更新於'} ${new Date(lv.snapshot_at*1000).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}${lv.final?'；官方日行情公布後會自動換成官方數字':'，約 5 分鐘更新一次'}；${lv.n_stock_req!=null?(lv.coverage!=null?`股票當日報價 ${lv.n_stock_today}／${lv.n_stock_req} 檔（${(Math.floor(lv.coverage*1000)/10).toFixed(1)}%）${lv.coverage<0.9?'，部分資料':''}`:`${lv.n_ok} 檔（這一輪沒有要求股票，股票涵蓋率不適用）`):`${lv.n_ok} 檔，回應率 ${lv.completeness!=null?(Math.floor(lv.completeness*1000)/10).toFixed(1)+'%'+(lv.completeness<0.9?'，部分資料':''):'—'}`}）。${_bkAny(lv)?'備援補上的個股取樣時間略有先後。':'上市／上櫃皆為同一時點。'}</div>`:tdate?`<div style="font-size:12px;color:var(--t1);font-weight:600;margin-bottom:4px">本頁統計為 ${safe(tdate)} 收盤後資料${tdate!==todayISO()?'（非今日；官方還沒公布更新的收盤資料）':'（今日收盤）'}</div>`:'<div style="color:var(--warn)">無法判斷這份資料的交易日期，請自行核對是否為最新收盤資料</div>';
   // ★ 新增：2026-09-29——使用者回報「市場總覽的上漲/下跌加起來的數字都有
   // 錯」，根因是 TWSE(上市)／TPEX(上櫃) 兩邊官方資料常常不是同一交易日
   // （見 stock_universe.get_market_breadth() 修正說明），把兩邊混在一起
@@ -18575,7 +18576,7 @@ function k8Flow(B){const d=_k8.d||{},O=d.orders||[],o=O[O.length-1],cmp=d.compar
    備援補了幾檔、快照不是今天、昨收核對結果。沒抓到任何股票時只留說明，不顯示 0／0 */
 function k8Cov(ov){if(!ov)return '';const b=ov.breadth||{},n=(b.up||0)+(b.down||0)+(b.flat||0),cv=ov.coverage,w=[],i=[];
   if(cv!=null&&cv<0.9)w.push(ov.n_stock_req!=null?`部分資料：股票只取得 ${v5F(ov.n_stock_today,0)}／${v5F(ov.n_stock_req,0)} 檔的當日報價${n?'，上面的漲跌家數只算這些':''}`:`部分資料：這一輪只取得約 ${Math.floor(cv*100)}% 的報價${n?'，上面的漲跌家數只算這些':''}`);
-  if(_bkAny(ov))i.push(`MIS 報價不足，${_bkList(ov)}備援補${_bkBr(ov)?`（漲跌家數含其中 ${_bkBr(ov)} 檔股票）`:''}`);
+  if(_bkAny(ov))i.push(`${_bkList(ov)}備援補${_bkBr(ov)?`（漲跌家數含其中 ${_bkBr(ov)} 檔股票）`:''}。備援每檔的昨收都和官方核對；成交價只有抽樣的部分和證交所 MIS 核對`);
   const q=ov.quality;if(q&&q.mismatch_rate!=null)i.push(`資料核對：昨收與官方吻合 ${((1-q.mismatch_rate)*100).toFixed(1)}%（${v5F(q.checked,0)} 檔）`);
   return (w.length?`<div class="o-lbl" style="color:var(--warn)">${w.join('；')}</div>`:'')+(i.length?`<div class="o-lbl">${i.join('；')}</div>`:'');}
 /* 資訊欄：每項都標來源與資料時間 */
