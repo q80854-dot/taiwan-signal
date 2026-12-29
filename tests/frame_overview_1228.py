@@ -23,7 +23,7 @@ def _daily():
     items = [{"name": n, "label": s, "pct": round(4.4 - i * .8, 2), "amt": round(1500 / (i + 1), 1), "n": 20,
               "closes": [100 + (k * (i + 3)) % 17 for k in range(60)], "pct60": -3.21} for i, (n, s) in enumerate(names)]
     d20 = days[-20:]
-    one = lambda k, amt, st: {"lots": [((i * 7919 * k) % 60000) - 30000 for i in range(19)] + [12000 * (1 if amt > 0 else -1)], "amt": [None] * 19 + [amt],
+    one = lambda k, amt, st: {"lots": [((i * 7919 * k) % 60000) - 30000 for i in range(19 - abs(st))] + [-900 if st > 0 else 900] + [12000 * (1 if st > 0 else -1)] * abs(st), "amt": [None] * 19 + [amt],
                               "last": {"date": days[-1], "lots": 12000 * (1 if amt > 0 else -1), "amt": amt}, "streak": st}
     br = lambda dt, sc: {"date": dt, "up": 651, "down": 321, "flat": 105, "limit_up": 18, "limit_down": 1, "scope": sc}
     return {"ok": True, "date": days[-1], "index": {"dates": days, "closes": closes, "close": closes[-1], "change": closes[-1] - closes[-2], "change_pct": .4,
@@ -120,7 +120,7 @@ def test_overview_reads_one_daily_source_and_labels_scope_unit_date(m):
     assert m["market"].count("/api/market/daily") == 1
     assert not {"/api/index/history", "/api/market/turnover", "/api/market/breadth", "/api/market/rankings", "/api/market/inst-flow", "/api/taifex", "/api/world"} & set(m["market"])
     t = m["text"]
-    for s in ("上市成交", "上市", "上櫃", "12/23", "連 2 天買超", "連 3 天賣超", "近 20 日買賣超（張）", "近 40 日，", "面積是成交金額"):
+    for s in ("上市成交", "上市", "上櫃", "12/23", "連 2 天買超", "連 3 天賣超", "近 20 日", "上市買賣超，單位張", "近 40 日 ", "面積是成交金額"):
         assert s in t, s
     assert m["lines"] >= 3 and m["ticks"] >= m["lines"] - 1          # 每條格線都標數字，只有被目前價蓋到的那一條可以不標
 
@@ -129,7 +129,7 @@ def test_overview_states_are_truthful(m):
     s = m["state"]
     assert "類股資料讀取中" in s["pending"] and "漲跌家數讀取中" in s["pending"] and "未取得" not in s["pending"]
     assert "類股資料未取得" in s["error"] and "再試一次" in s["error"]
-    assert "類股資料本次未取得，稍後自動再讀" in s["partial"] and "上市成交" in s["partial"] and "—" in s["partial"]
+    assert "類股資料本次未取得，稍後自動再讀" in s["partial"] and "三大法人買賣超本次未取得" in s["partial"] and "上市成交" in s["partial"]
     assert "600 漲" in s["old"] and "上櫃" not in s["old"].split("類股")[0]
 
 
@@ -164,7 +164,7 @@ def test_owner_entries_stay_owner_only():
     s = dashboard_part("17-body-pages.html")
     s = s[s.index('id="side"'):s.index('id="content"')]
     for go in ("signals", "positions", "risk", "history", "autopsy", "learning", "audit", "backtest", "health", "diag", "fbadmin", "members"):
-        tag = re.search(r'<button[^>]*data-go="%s"' % go, s).group(0)
+        tag = re.search(r'<(?:button|a) [^>]*data-go="%s"' % go, s).group(0)
         assert "own-only" in tag, go
 
 
