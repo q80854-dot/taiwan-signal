@@ -61,6 +61,7 @@ def export_rows(conn, sub: str) -> List[list]:
     for r in load_all(conn, sub):
         if r.get("q") or r.get("p") or r.get("note"):
             out.append(["持股與筆記", None, r["code"], names.get(r["code"]), r.get("q"), r.get("p"), r.get("note"), None, None, None])
+        out += [["關注理由", None, r["code"], names.get(r["code"]), None, None, w["t"], None, None, w["d"]] for w in r.get("why") or ()]
     return out + [["到價提醒", None, r["code"], r["name"], None, None, None, r["target"], r["stop"], str(r["created_at"] or "")[:10]] for r in alerts
                   if r["target"] is not None or r["stop"] is not None] + [
         ["到價提醒", None, r["code"], names.get(r["code"]), None, None, None, *((float(r["price"]), None) if r["side"] == "target" else (None, float(r["price"]))),

@@ -4941,6 +4941,10 @@ html[data-theme] body #content .tx-b{flex:none;min-height:44px!important;padding
 .rec-l>summary::after{content:'';position:absolute;right:4px;top:20px;width:7px;height:7px;border:solid var(--t2);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}.rec-l[open]>summary::after{top:24px;transform:rotate(225deg)}.rec-l>summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .rec-l small{font:400 13px/20px var(--sans);color:var(--t2)}.rec-l td small{display:block}.rec-l :is(b,td){font-variant-numeric:tabular-nums}.rec-l :is(td,th).r{text-align:right;white-space:nowrap}html[data-theme] body #content .rec-l :is(td,th):first-child{padding-left:0!important}html[data-theme] body #content .rec-l :is(td,th):last-child{padding-right:0!important}
 .rec-l .rec-a{display:block;min-height:44px;padding:0;border:0;background:none;color:inherit;font:400 15px/24px var(--sans);text-align:left;cursor:pointer}.rec-l .rec-a b{font-weight:500}.rec-l .rec-s2{display:none}.rec-f{margin:0;padding:12px 0 20px;max-width:760px;font:400 13px/20px var(--sans);color:var(--t2)}
+.rec-y{flex:1 1 260px;min-width:0;margin:0;font:400 14px/22px var(--sans);color:var(--ink);overflow-wrap:anywhere}.rec-y small{display:block;font:400 13px/20px var(--sans);color:var(--t2)}
+.rec-wl{list-style:none;margin:0;padding:0}.rec-wl li{display:flex;gap:16px;align-items:flex-start;justify-content:space-between;padding:12px 0;border-top:1px solid var(--line)}.rec-wl li>div{min-width:0}.rec-wl time{font:400 13px/20px var(--sans);color:var(--t2);font-variant-numeric:tabular-nums}.rec-wl p{margin:0;font:400 14px/22px var(--sans);color:var(--ink);overflow-wrap:anywhere}.rec-wl small{font:400 13px/20px var(--sans);color:var(--t2);font-variant-numeric:tabular-nums}.rec-wl li.off :is(p,small,time){text-decoration:line-through;color:var(--t3)}.rec-wl b.up{color:var(--up)}.rec-wl b.down{color:var(--down)}
+#rec-whys{max-height:240px;overflow-y:auto;margin-top:12px}#rec-whys:empty{display:none}html[data-theme] body #rec-why{min-height:64px!important;height:64px}
+html[data-theme] body #rec-whys .tx-b{flex:none;min-width:44px;min-height:44px!important;padding:0!important;border:0!important;background:none!important;color:var(--ink);font:500 13px/20px var(--sans);text-align:right;text-decoration:underline;text-decoration-color:var(--line2);text-underline-offset:5px;white-space:nowrap}
 html[data-theme] body #content :is(.rec-l,.rec-c) .up,.rec-l .rec-pl.up small{color:var(--up)!important}html[data-theme] body #content :is(.rec-l,.rec-c) .down,.rec-l .rec-pl.down small{color:var(--down)!important}html[data-theme] body #content .rec-l th{background:none!important;border-radius:0!important}
 .ma-row{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;padding:8px 0;border-bottom:1px solid var(--line);font:400 13px/20px var(--sans);color:var(--t2);font-variant-numeric:tabular-nums}.ma-nm{flex:1 1 100%;min-height:32px;padding:0;border:0;background:none;color:var(--ink);font:500 15px/24px var(--sans);text-align:left;cursor:pointer}.ma-nm small{margin-left:8px;font:400 13px/20px var(--sans);color:var(--t2)}.ma-px{flex:1}.ma-act{display:flex;gap:16px}
 @media(max-width:640px){.amodal{align-items:flex-end;padding:0}.amodal .box{max-width:none;max-height:92dvh;padding:20px 20px calc(24px + env(safe-area-inset-bottom,0px));border-radius:0}.amodal .amx{top:12px;right:8px}.rec-l .rec-w{display:none}.rec-l .rec-s2{display:block}html[data-theme] body #content .rec-c{gap:0 16px;padding-top:8px}.rec-c :is(h2,.rec-w){display:none}.rec-c .rec-n{flex:1 1 calc(100% - 90px);order:8}.rec-c .tx-b{order:9}}
@@ -5261,7 +5265,8 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
     <div class="box" role="dialog" aria-modal="true" aria-labelledby="rec-t" onkeydown="if(event.key==='Escape')recClose()">
       <button class="amx" onclick="recClose()" aria-label="關閉">×</button>
       <h3 id="rec-t">我的紀錄</h3>
-      <div class="fld"><label for="rec-note">筆記<small id="rec-cnt"></small></label><textarea id="rec-note" maxlength="1000" rows="5" placeholder="買進理由、想觀察的事…" oninput="recCnt();recMsg('')"></textarea></div>
+      <div class="fld"><label for="rec-why">為什麼關注這一檔</label><textarea id="rec-why" maxlength="200" rows="2" placeholder="例如：月營收連三個月年增，想看能不能延續" oninput="recMsg('')"></textarea><p class="hint">存下來會記住今天的日期和最近一次官方收盤，之後可以回頭對照。</p><ul id="rec-whys" class="rec-wl"></ul></div>
+      <div class="fld"><label for="rec-note">筆記<small id="rec-cnt"></small></label><textarea id="rec-note" maxlength="1000" rows="5" placeholder="想觀察的事…" oninput="recCnt();recMsg('')"></textarea></div>
       <div class="rec-2"><div class="fld"><label for="rec-q">股數（選填，1 張＝1000 股）</label><input id="rec-q" inputmode="numeric" autocomplete="off" oninput="recMsg('')"></div>
       <div class="fld"><label for="rec-p">平均成本（元）</label><input id="rec-p" type="number" inputmode="decimal" step="any" min="0" autocomplete="off" oninput="recMsg('')"></div></div>
       <p class="rec-m" id="rec-msg" role="alert" hidden></p>
@@ -5837,6 +5842,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-29（關注理由）</b></p><p>個股頁的「筆記」可以寫下為什麼關注這一檔，每檔最多 10 則。系統會記住寫的那天和最近一次官方收盤，之後在個股頁與自選股頁列出到最新收盤的漲跌幅；期間內有除權息、調整或缺日就只列兩個價格，不算漲跌幅。內容只有本人看得到，刪除帳號時一起刪除，也列入「下載我的資料」。</p>
           <p><b>2026-12-29（各頁使用次數、日期寫法）</b></p><p>系統工具的「總覽」分區多一張表：每一頁今天和最近 30 天被打開幾次，會員和站主分開算。只存每頁每天的總數，不存帳號、IP 或看了哪一檔股票，保留 90 天。隱私說明補上這一項，會員下次開網站會看到一次更新提示，重新登入時要再勾選同意。更新提示、重大訊息與每週學習的日期統一寫成 12/29；參數版本不再加英文字首。持倉沒有停損價與目標價時不再畫出空的進度條。手機版的個股搜尋框與黑底之間留出間距，ETF 表頭對齊，籌碼摘要每項分開換行。</p>
           <p><b>2026-12-29（大盤趨勢缺月份、雷達預設排序）</b></p><p>判斷大盤中期趨勢時，證交所的指數日收盤如果有一整個月抓不到，先補問一次，還是缺就改用備援來源；都沒有時視為資料不全，不發新的做多訊號。原本會用不相連的日子算 60 日均線。基本面雷達的預設排序改成單月營收年增（高到低），原本是綜合分數；存好的條件照各自的排序。</p>
           <p><b>2026-12-29（來源沒有回應時改用備援）</b></p><p>FRED 沒有回應時，零售銷售、耐久財訂單、工業生產、新屋開工、營建許可、新屋銷售、貿易收支改向美國普查局與聯準會的原始檔取得，畫面的出處也會跟著改寫；初領、續領失業金沒有備援，沿用上次的數字。美國數據的發布日期會留一份在資料庫，重啟後最多沿用 3 天。上櫃融資融券一天公布一次，已經取得最新一期就不再重抓；櫃買中心沒有回應時也用同一期那份，日期不是最新一期就顯示「—」。</p>
@@ -14149,7 +14155,7 @@ function termsNews(){
   if(ok){if(old)old.remove();return;}
   if(old)return;
   const b=document.createElement('div');b.id='terms-news';b.className='tn-bar';b.setAttribute('role','status');
-  b.innerHTML='<span>隱私說明已更新（'+escH(v)+'）：補上個股筆記、持股成本與圖表範本的說明，並更正畫面偏好存放的位置。</span><a href="/privacy" target="_blank" rel="noopener">查看</a><button type="button" class="btn sm">知道了</button>';
+  b.innerHTML='<span>隱私說明已更新（'+escH(v)+'）：新增各頁每天使用次數的統計（只有總數，不記帳號，也不記看了哪一檔），以及你自己寫的關注理由怎麼保存。</span><a href="/privacy" target="_blank" rel="noopener">查看</a><button type="button" class="btn sm">知道了</button>';
   b.querySelector('button').onclick=()=>{try{localStorage.setItem('tsTermsSeen',v);}catch(e){}b.remove();};
   const c=document.querySelector('.page')?.parentNode;if(c)c.insertBefore(b,c.firstChild);
 }
@@ -18749,14 +18755,14 @@ if(window.addEventListener)window.addEventListener('resize',mkbFit,{passive:true
 /* ===== 2026-12-27 我的紀錄：每檔股票的筆記，與選填的股數、平均成本（/api/my/records，只存取自己的）。
    未實現損益＝（現價−平均成本）×股數，不含手續費、交易稅、股利；現價標資料日期，沒有現價就不算、也不計入合計。
    讀不到既有紀錄時不開放編輯，避免用空白蓋掉。 */
-var _rec={st:'',m:{},q:{},qf:false};
+var _rec={st:'',m:{},q:{},qf:false,w:{},wf:false},_recDel=new Set();
 function recLoad(force){
   if(!(_me&&_me.user))return Promise.resolve(false);
   if(_rec.p)return _rec.p;
   if(_rec.st==='ok'&&!force)return Promise.resolve(true);
   const g=_sessGen;
   const p=fetch('/api/my/records',{cache:'no-store'}).then(async r=>{if(!r.ok)throw 0;const j=await r.json();if(g!==_sessGen)return false;
-    _rec.m={};(j.items||[]).forEach(x=>{_rec.m[x.code]=x;});_rec.q=j.quotes||{};_rec.qf=!!j.quotes_failed;_rec.st='ok';return true;})
+    _rec.m={};(j.items||[]).forEach(x=>{_rec.m[x.code]=x;});_rec.q=j.quotes||{};_rec.qf=!!j.quotes_failed;_rec.w=j.since||{};_rec.wf=!!j.since_failed;_rec.st='ok';return true;})
     .catch(()=>{if(g===_sessGen&&_rec.st!=='ok')_rec.st='err';return false;}).then(v=>{if(_rec.p===p)_rec.p=null;return v;});
   _rec.p=p;return p;
 }
@@ -18773,14 +18779,25 @@ const recMd=s=>String(s||'').slice(5,10).replace('-','/');
 const recAmt=v=>v==null?'—':(v>0?'+':v<0?'−':'')+v3Fmt(Math.abs(v),0);
 const recPc=v=>v==null?'':'（'+(v>0?'+':v<0?'−':'')+v3Fmt(Math.abs(v),2)+'%）';
 
+/* 關注理由：寫的那天收盤 → 最新收盤（官方收盤，未還原）。沒有就說沒有，不當成 0 */
+function recWhy(c,i){
+  const w=((_rec.m[c]||{}).why||[])[i],n=(_rec.w[c]||[])[i];if(!w)return '';
+  const a=w.px==null?'當時沒有取得收盤價':`當時收盤 ${v3Fmt(w.px)}（${escH(recMd(w.pd))}）`;
+  if(w.px==null)return a;
+  if(!n)return a+(_rec.wf?'，之後的收盤暫時讀不到':'，還沒有新的收盤可以比');
+  return a+`，${escH(recMd(n.d))} 收盤 ${v3Fmt(n.px)}，`+(n.pct==null?'期間內有除權息、調整或缺日，不算漲跌幅':`<b class="${v3Cls(n.pct)}">${recPc(n.pct).slice(1,-1)}</b>`);
+}
+const recYmd=(d,y)=>d.slice(0,4)===y?recMd(d):d.slice(0,10).replace(/-/g,'/');
+
 /* 個股頁：有紀錄才出現的一張卡 */
 function recBox(){
   const el=document.getElementById('rec-box');if(!el)return;
   const c=el.dataset.code,r=_rec.m[c];
-  if(_rec.st!=='ok'||!r||!(r.note||r.q)){el.innerHTML='';return;}
+  if(_rec.st!=='ok'||!r||!(r.note||r.q||(r.why||[]).length)){el.innerHTML='';return;}
   const px=el.dataset.px===''?null:+el.dataset.px,x=recPL(r,px),d=recMd(el.dataset.d);
   el.innerHTML=`<section class="rec-c" aria-label="我的紀錄（只有你登入後看得到）"><h2>我的紀錄</h2>
     ${r.q?`<span>${v3Fmt(r.q,0)} 股 · 均價 ${v3Fmt(r.p)}</span><span class="rec-w">市值${d?`（${escH(d)}）`:''} <b>${x?v3Fmt(x.mv,0):'—'}</b></span><span title="未含手續費、交易稅與股利">損益 <b class="${x?v3Cls(x.pl):''}">${x?recAmt(x.pl)+recPc(x.pc):'—'}</b></span>`:''}
+    ${(r.why||[]).length?`<p class="rec-y"><span>${escH(recYmd(r.why[0].d,x7Today().slice(0,4)))} 寫下：${escH(r.why[0].t)}</span><small>${recWhy(c,0)}${r.why.length>1?`　另有 ${r.why.length-1} 則較早的理由`:''}</small></p>`:''}
     ${r.note?`<p class="rec-n" title="${escA(r.note)}">${escH(r.note)}</p>`:''}<button type="button" class="tx-b" onclick="recOpen('${jsA(c)}')">${r.note?'查看／編輯':'編輯'}</button></section>`;
 }
 function recMount(info){
@@ -18798,12 +18815,17 @@ async function recOpen(code){
   const m=document.getElementById('rec-modal'),r=_rec.m[code]||{},b=document.getElementById('rec-box'),n=(b&&b.dataset.code===code&&b.dataset.n)||(_rec.q[code]||{}).name||'';
   m.dataset.code=code;m.dataset.rev=r.rev||0;
   setEl('rec-t',`我的紀錄：${n?n+'（'+code+'）':code}`);
-  document.getElementById('rec-note').value=r.note||'';document.getElementById('rec-q').value=r.q||'';document.getElementById('rec-p').value=r.p||'';
-  recMsg('');recCnt();amShow(m);document.getElementById('rec-note').focus();
+  _recDel.clear();document.getElementById('rec-why').value='';recWhys();document.getElementById('rec-note').value=r.note||'';document.getElementById('rec-q').value=r.q||'';document.getElementById('rec-p').value=r.p||'';
+  recMsg('');recCnt();amShow(m);document.getElementById('rec-why').focus();
 }
+function recWhys(){
+  const c=document.getElementById('rec-modal').dataset.code,L=((_rec.m[c]||{}).why)||[];
+  document.getElementById('rec-whys').innerHTML=L.map((w,i)=>`<li${_recDel.has(i)?' class="off"':''}><div><time>${escH(w.d.replace(/-/g,'/'))}</time><p>${escH(w.t)}</p><small>${recWhy(c,i)}</small></div><button type="button" class="tx-b" onclick="recWhyDel(${i})">${_recDel.has(i)?'復原':'刪除'}</button></li>`).join('');
+}
+function recWhyDel(i){_recDel.has(i)?_recDel.delete(i):_recDel.add(i);recMsg('');recWhys();}
 function recMsg(t){const e=document.getElementById('rec-msg');e.textContent=t;e.hidden=!t;}
 function recCnt(){setEl('rec-cnt',document.getElementById('rec-note').value.length+'／1000');}
-function recClose(){const m=document.getElementById('rec-modal');amHide(m);m.dataset.code='';['rec-note','rec-q','rec-p'].forEach(i=>{document.getElementById(i).value='';});}
+function recClose(){const m=document.getElementById('rec-modal');amHide(m);m.dataset.code='';_recDel.clear();document.getElementById('rec-whys').innerHTML='';['rec-why','rec-note','rec-q','rec-p'].forEach(i=>{document.getElementById(i).value='';});}
 async function recSave(clear){
   const m=document.getElementById('rec-modal'),b=document.getElementById('rec-ok'),code=m.dataset.code;if(!code||b.disabled)return;
   const V=i=>document.getElementById(i).value.trim(),q=clear?'':V('rec-q'),p=clear?'':V('rec-p');
@@ -18811,12 +18833,12 @@ async function recSave(clear){
   if(!q!==!p){recMsg('股數和平均成本要一起填');return;}
   const g=_sessGen;b.disabled=true;recMsg('');
   try{
-    const r=await fetch('/api/my/records',{method:'PUT',headers:TS_H,body:JSON.stringify({code,rev:+m.dataset.rev,note:clear?'':V('rec-note'),q:q?+q:null,p:p?+p:null})});
+    const r=await fetch('/api/my/records',{method:'PUT',headers:TS_H,body:JSON.stringify({code,rev:+m.dataset.rev,note:clear?'':V('rec-note'),q:q?+q:null,p:p?+p:null,...(clear?{clear:true}:{why_add:V('rec-why')||null,why_del:[..._recDel]})})});
     const j=await r.json().catch(()=>({}));if(g!==_sessGen)return;
-    if(r.status===409&&j.item){m.dataset.rev=j.item.rev;_rec.m[code]=j.item;recBox();recMsg('另一台裝置剛改過這檔。再按一次會用這裡的內容取代；按「取消」就保留另一台的。');return;}
+    if(r.status===409&&j.item){m.dataset.rev=j.item.rev;_rec.m[code]=j.item;_recDel.clear();recWhys();recBox();recMsg('另一台裝置剛改過這檔。再按一次會用這裡的內容取代；按「取消」就保留另一台的。');return;}
     if(!r.ok){recMsg(j.error||'沒有存成功，請稍後再試');return;}
     _rec.m[code]=j.item;recClose();recBox();toast(clear?'已清除這檔的紀錄':'已儲存');
-    if(j.item.q&&!_rec.q[code]||window._curPage==='watchlist')recLoad(true).then(recList);
+    if((j.item.q||j.item.why)&&!_rec.q[code]||j.item.why||window._curPage==='watchlist')recLoad(true).then(()=>{recBox();recList();});
   }catch(e){if(g===_sessGen)recMsg('連不上伺服器，沒有存成功，請再試一次');}
   finally{b.disabled=false;}
 }
@@ -18825,16 +18847,25 @@ async function recSave(clear){
 function recList(){
   const el=document.getElementById('rec-list');if(!el)return;
   const L=_rec.st==='ok'?Object.values(_rec.m).filter(r=>r.q).map(r=>({r,q:_rec.q[r.code]||{}})):[];
-  if(!L.length){el.innerHTML='';return;}
-  const s=recSum(L),was=el.querySelector('details'),open=!!(was&&was.open),d1=s.ds[s.ds.length-1]||'',old=s.ds.length>1;
+  const wy=recReasons(el);
+  if(!L.length){el.innerHTML=wy;return;}
+  const s=recSum(L),was=el.querySelector('.rec-h'),open=!!(was&&was.open),d1=s.ds[s.ds.length-1]||'',old=s.ds.length>1;
   L.sort((a,b)=>((recPL(b.r,b.q.price)||{mv:-1}).mv)-((recPL(a.r,a.q.price)||{mv:-1}).mv));
-  el.innerHTML=`<details class="rec-l"${open?' open':''}><summary><span>我的持股 ${L.length} 檔</span><b class="${v3Cls(s.pl)}">${s.pl==null?'—':recAmt(s.pl)+' 元'+recPc(s.pc)}</b><small>${d1?escH(recMd(d1))+' 價格':''}</small></summary>
+  el.innerHTML=`<details class="rec-l rec-h"${open?' open':''}><summary><span>我的持股 ${L.length} 檔</span><b class="${v3Cls(s.pl)}">${s.pl==null?'—':recAmt(s.pl)+' 元'+recPc(s.pc)}</b><small>${d1?escH(recMd(d1))+' 價格':''}</small></summary>
     <div class="rec-s"><table class="tbl"><thead><tr><th>股票</th><th class="r">現價</th><th class="r rec-w">股數</th><th class="r rec-w">平均成本</th><th class="r rec-w">市值</th><th class="r">未實現損益</th></tr></thead><tbody>${L.map(({r,q})=>{const x=recPL(r,q.price);
       return `<tr><td><button type="button" class="rec-a" onclick="goToInstrument('${jsA(r.code)}')"><b>${escH(q.name||r.code)}</b><small>${escH(r.code)}</small><small class="rec-s2">${v3Fmt(r.q,0)} 股・成本 ${v3Fmt(r.p)}</small></button></td><td class="r">${v3Fmt(q.price)}${q.price&&(q.quote_date!==d1)?`<small>${escH(recMd(q.quote_date)||'日期不明')}</small>`:''}</td><td class="r rec-w">${v3Fmt(r.q,0)}</td><td class="r rec-w">${v3Fmt(r.p)}</td><td class="r rec-w">${x?v3Fmt(x.mv,0):'—'}</td><td class="r rec-pl ${x?v3Cls(x.pl):''}">${x?recAmt(x.pl)+`<small>${recPc(x.pc).slice(1,-1)}</small>`:'—'}</td></tr>`;}).join('')}</tbody></table></div>
-    <p class="rec-f">未含手續費、交易稅與股利。${s.miss?`有 ${s.miss} 檔${_rec.qf?'暫時讀不到價格':'沒有價格'}，未計入合計。`:''}${old?'部分股票的價格日期較舊，已標在價格下方。':''}要修改請點進個股頁。只有你登入後看得到。</p></details>`;
+    <p class="rec-f">未含手續費、交易稅與股利。${s.miss?`有 ${s.miss} 檔${_rec.qf?'暫時讀不到價格':'沒有價格'}，未計入合計。`:''}${old?'部分股票的價格日期較舊，已標在價格下方。':''}要修改請點進個股頁。只有你登入後看得到。</p></details>`+wy;
+}
+/* 自選股頁：我的關注理由（收合，新的在前） */
+function recReasons(el){
+  const L=_rec.st==='ok'?Object.values(_rec.m).flatMap(r=>(r.why||[]).map((w,i)=>({c:r.code,w,i}))).sort((a,b)=>a.w.d<b.w.d?1:a.w.d>b.w.d?-1:0):[];
+  if(!L.length)return '';
+  const o=el.querySelector('.rec-v'),y=x7Today().slice(0,4),n=new Set(L.map(x=>x.c)).size;
+  return `<details class="rec-l rec-v"${o&&o.open?' open':''}><summary><span>我的關注理由 ${L.length} 則</span><small>${n} 檔</small></summary><ul class="rec-wl">${L.map(({c,w,i})=>`<li><div><time>${escH(recYmd(w.d,y))}</time><button type="button" class="rec-a" onclick="goToInstrument('${jsA(c)}')"><b>${escH((_rec.q[c]||{}).name||c)}</b> <small>${escH(c)}</small></button><p>${escH(w.t)}</p><small>${recWhy(c,i)}</small></div></li>`).join('')}</ul>
+    <p class="rec-f">價格是交易所公布的收盤，沒有扣除股利。只有你登入後看得到。</p></details>`;
 }
 function recWatch(){recList();recLoad(true).then(ok=>{if(ok)recList();});}
-function recClear(){_rec={st:'',m:{},q:{},qf:false};['rec-box','rec-list'].forEach(i=>{const e=document.getElementById(i);if(e)e.innerHTML='';});recClose();}
+function recClear(){_rec={st:'',m:{},q:{},qf:false,w:{},wf:false};['rec-box','rec-list'].forEach(i=>{const e=document.getElementById(i);if(e)e.innerHTML='';});recClose();}
 /*lazy:start mkt*/
 /* ===== 2026-12-27 ETF 專區：官方行情＋證交所基金基本資料（/api/etf）。上櫃沒有官方彙總表，指數與規模顯示「—」。 */
 var _etf={st:'',d:null,cat:'all',q:'',k:'value',dir:-1,n:40};

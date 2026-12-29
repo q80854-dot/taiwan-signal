@@ -3118,14 +3118,22 @@ def my_records_get():
     except Exception as e:
         logger.warning(f"my_records_get: {type(e).__name__}")       # 不印內容
         return jsonify({"error": "紀錄暫時讀不到"}), 503
-    quotes, held, bad = {}, [r for r in items if r.get("q")], False
+    quotes, held, bad = {}, [r for r in items if r.get("q") or r.get("why")], False
     if held:
         try:
             quotes = {r["code"]: {k: r.get(k) for k in ("name", "price", "change", "quote_date", "live")} for r in build_rows(held)}
         except Exception as e:
             logger.warning(f"my_records_get quotes: {type(e).__name__}")
             bad = True
-    return jsonify({"items": items, "quotes": quotes, "quotes_failed": bad})
+    out = {"items": items, "quotes": quotes, "quotes_failed": bad}
+    if any(r.get("why") for r in items):
+        import reasons
+        try:
+            out["since"] = reasons.since(items)
+        except Exception as e:
+            logger.warning(f"my_records_get since: {type(e).__name__}")
+            out["since"], out["since_failed"] = {}, True
+    return jsonify(out)
 
 
 @bp.route("/api/my/export", methods=["GET"])
@@ -3150,12 +3158,22 @@ def my_export():
 @bp.route("/api/my/records", methods=["PUT"])
 @login_required
 def my_records_put():
+    import realtime
+    import reasons
     import records
     j = request.get_json(silent=True)
     j = j if isinstance(j, dict) else {}
     code, rev = str(j.get("code") or "").strip().upper(), j.get("rev")
     if not _CODE_RE.match(code) or isinstance(rev, bool) or not isinstance(rev, int) or not 0 <= rev < 2 ** 31:
         return jsonify({"error": "格式不正確"}), 400
+    today = realtime.now_tpe().strftime("%Y-%m-%d")
+
+    def price():
+        try:
+            return reasons.last_close(code, today)
+        except Exception as e:
+            logger.warning(f"my_records_put price: {type(e).__name__}")
+            return None, None                                          # 當時收盤讀不到就留空，之後顯示「—」
     try:
         rec = records.clean(j)
     except records.Bad as e:
@@ -3163,7 +3181,14 @@ def my_records_put():
     try:
         ensure_tables()
         with _store()._conn() as conn:
-            st, r = records.save(conn, request.member["sub"], code, rev, rec, _now())
+            cur = records.load(conn, request.member["sub"], code)
+        why = cur.get("why") or []
+        if cur["rev"] == rev:                                          # 版本不同時不編輯，交給 save 回衝突
+            why = [] if j.get("clear") is True else reasons.edit(why, j.get("why_add"), j.get("why_del"), today, price)
+        with _store()._conn() as conn:
+            st, r = records.save(conn, request.member["sub"], code, rev, dict(rec, **({"why": why} if why else {})), _now())
+    except records.Bad as e:
+        return jsonify({"error": str(e)}), 400
     except Exception as e:
         logger.warning(f"my_records_put: {type(e).__name__}")
         return jsonify({"error": "沒有存成功，請稍後再試"}), 503
