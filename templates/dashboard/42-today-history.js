@@ -197,7 +197,7 @@ async function pollSourceHealth(){
       `<td class="num" style="color:${rateC}">${rate}<small style="color:var(--t3);font-size:11px">（${r.attempts} 次）</small></td>`+
       `<td class="num" style="color:var(--t3)">${lat}</td>`+
       `<td class="num fr-x" style="color:var(--t3)">${_agoTxt(r.last_success_ago)}</td>`+
-      `<td class="fr-x" style="color:var(--alert);white-space:normal;font-size:11px">${r.last_err?safe(r.last_err):''}</td></tr>`;}).join('');
+      `<td class="fr-x" style="color:var(--alert);white-space:normal;font-size:11px">${r.last_err?`<span title="${safe(r.last_err)}">${safe(r.last_err_brief||r.last_err)}</span>`:''}</td></tr>`;}).join('');
 }
 function updateStatusBar(){
   const tw=new Date(Date.now()+8*3600e3),h=tw.getUTCHours()*60+tw.getUTCMinutes(),wd=tw.getUTCDay(),open=wd>=1&&wd<=5&&h>=540&&h<=810;

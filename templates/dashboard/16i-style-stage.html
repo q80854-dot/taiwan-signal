@@ -20,6 +20,9 @@ html[data-mp=acc][data-theme] body :is(.nvt,.nvs,.nvb,#mkb,#nv-sub,#phd,#statusb
 html[data-theme] body .nvt .ts-mark .q{stroke:#F4F8F9}html[data-theme] body .nvt .ts-mark .w{stroke:#F4CE5A}
 /* 頁面上緣：一片帶一點藍綠光的黑（未登入頁同一片光） */
 html[data-theme] body #content{background:linear-gradient(#05080B,#05080B) no-repeat local 0 0/100% 480px,var(--bg)!important}
+/* 上面那段黑底固定 480px：內容很短的頁面要夠高才蓋得住，否則下面會露出一條 */
+html[data-theme] body #content>.page.on:not(#_){min-height:420px}
+html[data-theme]:not([data-layout=mobile]) body #phd.say>h1+#phd-d:has(.hk):not(#_){margin-left:16px}
 html[data-theme] body .nvt{background:linear-gradient(transparent,transparent)}
 html[data-theme] body #content .page.on{background:var(--bg);overflow-x:clip;padding-bottom:64px}
 /* 整段黑：真的底色，再用 border-image 往左右延伸，不管外層留白多少都鋪滿畫面寬（不裁切裡面的選單）；段與段之間不留縫 */

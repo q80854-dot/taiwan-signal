@@ -235,7 +235,7 @@ function b7Draw(){
       :v5Empty('還沒有組合級回測結果','按上方「執行組合級回測」：模擬單一共享帳戶，在同時持倉上限、買力、未平倉風險上限（與正式發訊相同）下跨檔逐日交易，產出一條真實的帳戶權益曲線（有別於各檔獨立回測的加總）。')));
   /* U03：重繪整張卡片時保住焦點與游標（輪詢每 5 秒重繪；原本會把鍵盤焦點丟回頁首、打到一半的代號被覆蓋） */
   const ae=document.activeElement,fid=ae&&el.contains(ae)&&ae.id,sel=fid==='b7-t'?[ae.selectionStart,ae.selectionEnd]:null;
-  el.innerHTML=set+resC+fullC+portC+distC+dirC+senC+tC;
+  el.innerHTML=set+resC+fullC+portC+(ok?distC+dirC+senC+tC:'');   // 還沒有單檔結果：不擺空的分組與明細
   if(fid){const n=document.getElementById(fid);if(n){try{n.focus({preventScroll:true});if(sel)n.setSelectionRange(sel[0],sel[1]);}catch(e){}}}
 }
 /*owner-only:end*/
@@ -308,7 +308,7 @@ function r7Draw(){
   const brH=[bOk(BR.tse)?bb('上市',BR.tse):'',bOk(BR.otc)?bb('上櫃',BR.otc):''].join('');
   if(isToday&&post)add('漲跌家數與成交金額','',(brH?brH+'<p class="rs-no">不含 ETF、注意股與處置股，和證交所、櫃買公布的家數會有差距。</p>':'')+(tvl?r7Dl([{l:'上市成交金額',v:v5F(tvl.value/1e8,0)+' 億',s:a20?`比 20 日均 ${v5SP((tvl.value/a20-1)*100,1)}`:'',sc:a20?v5C(tvl.value-a20):''},a20?{l:'20 日均',v:v5F(a20/1e8,0)+' 億'}:null,{l:'成交筆數',v:tvl.trades?v5F(tvl.trades/1e4,1)+' 萬筆':''}]):''));
   add('系統解讀','',r7Narr(narr.join('\n')));
-  if(!R.member_view)add('國際盤勢','',['us','commodities','rates_fx'].map(id=>{const s=sec(id),h=r7Kf(s.items);return h?`<h4 class="rr-h4">${v5E(s.title)}</h4>${h}`:'';}).join(''));
+  if(!R.member_view){const w=['us','commodities','rates_fx'].map(id=>{const s=sec(id),h=r7Kf(s.items);return h?`<div><h4 class="rr-h4">${v5E(s.title)}</h4>${h}</div>`:'';}).join('');add('國際盤勢','',w&&`<div class="rr-w">${w}</div>`);}
   if(isToday){
     const am=((L.inf||{}).foreign_amount||{}).amounts||{},T=(L.tx||{}).items||{},yi=v=>v!=null?v5S(v/1e8,1)+' 億':'',md=d=>d?`（${v5E(x6Md(d))}）`:'',fd=md(((L.inf||{}).foreign_amount||{}).date),fx=(T['外資及陸資']||{}).tx_net_oi,mg=(((L.s||{}).market_overview)||{}).margin||{},mb=Number(mg.balance);
     const m=r7Dl([{l:'外資及陸資買賣超'+fd,v:yi(am.foreign),c:v5C(am.foreign)},{l:'投信買賣超'+fd,v:yi(am.trust),c:v5C(am.trust)},{l:'自營商買賣超'+fd,v:yi(am.dealer),c:v5C(am.dealer)},{l:'外資大台淨部位'+md((L.tx||{}).date),v:fx!=null?v5S(fx)+' 口':'',c:v5C(fx)},{l:'上市融資餘額'+md(mg.date),v:mb>0?v5F(mb/1e5,1)+' 億':'',s:mg.chg_pct==null?'':v5SP(mg.chg_pct,2),sc:v5C(mg.chg_pct)}]);
