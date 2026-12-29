@@ -134,7 +134,7 @@ function tsCtxLine(extra,rid){
   const c=window._tsCtx||{};
   /* 2026-12-03 隱私觀察員：批次代號只給站主看 */
   const _own=document.documentElement.classList.contains('is-owner');
-  return `研究脈絡：策略版本 ${c.cfg?('champion-'+c.cfg):'未取得'}${c.eff?'（風控上限生效日 '+esc2(String(c.eff))+'）':''}${extra||''}${_own?` · run_id：${rid?esc2(String(rid)):'逐筆見訊號紀錄（2026-11-12 起記錄，舊訊號無）'}`:''}`;
+  return `研究脈絡：策略版本 ${c.cfg?esc2(String(c.cfg)):'未取得'}${c.eff?'（風控上限生效日 '+esc2(String(c.eff).replace(/-/g,'/'))+'）':''}${extra||''}${_own?` · run_id：${rid?esc2(String(rid)):'逐筆見訊號紀錄（2026-11-12 起記錄，舊訊號無）'}`:''}`;
 }
 function renderSidebar(d){
   setEl('market-session-side',d.market_session?.session_zh||'—');
