@@ -90,7 +90,7 @@ function mwDraw(keep){
   const sorts=[['code','代號'],['name','名稱'],['price','價格'],['change_pct','漲跌幅'],['volume_lots','成交量（張）']].concat(V==='quote'?S?[['pct60','60 日漲跌'],['vol_x','成交量比平常'],['inst3','三大法人']]:[]:COLS[V].filter(c=>c[0]!=='spark').map(c=>[c[0],c[1]]))
       .map(o=>`<option value="${o[0]}"${k===o[0]?' selected':''}>${o[1]}</option>`).join('');
   const bar=d.items.length?`<div class="mw-toolbar"><div class="mw-segs" role="group" aria-label="欄位">${Object.entries(MW_VIEWS).map(([v,l])=>`<button class="mw-seg${V===v?' on':''}" aria-pressed="${V===v}" onclick="mwView('${v}')">${l}</button>`).join('')}</div>
-      <label class="mw-sortsel"><select aria-label="排序欄位" onchange="mwSortSel(this.value)">${sorts}</select><button type="button" class="mw-dir" aria-label="切換升冪、降冪" onclick="mwSortDir()">${dir>0?'▲':'▼'}</button></label>${wlxSummary(d.items)}<button type="button" class="wl-edit" aria-pressed="${!!_mw.edit}" onclick="mwEdit()">${_mw.edit?'完成':'編輯'}</button></div>`:'';
+      <label class="mw-sortsel"><select aria-label="排序欄位" onchange="mwSortSel(this.value)">${sorts}</select><button type="button" class="mw-dir" aria-label="現在${dir>0?'由低到高':'由高到低'}，按一下反過來" onclick="mwSortDir()">${dir>0?'↑':'↓'}</button></label>${wlxSummary(d.items)}<button type="button" class="wl-edit" aria-pressed="${!!_mw.edit}" onclick="mwEdit()">${_mw.edit?'完成':'編輯'}</button></div>`:'';
   const ed=(_mw.data.items||[]).find(r=>r.inst_date),nt=[];
   if(V==='quote'&&S)nt.push(`走勢是近 ${D60.length} 個交易日的漲跌幅，粗線是個股，細線是加權指數；中間塗紅是贏過大盤，塗綠是落後，每列各自縮放。${html9Mouse()?'指到走勢的哪一天，就改從那天起算。':''}`,'成交量比平常：和前 20 個交易日平均比，直線是 1 倍；加權指數用上市成交金額。三大法人的小柱是近 20 個交易日，上櫃目前只有最新一天。');
   else if(V==='quote'&&_mw.ser&&_mw.ser.ok===false)nt.push('近 60 日走勢與法人資料準備中，稍後自動補上。');

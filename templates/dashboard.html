@@ -5104,7 +5104,7 @@ html[data-theme] body .nvt .ts-mark .q{stroke:#F4F8F9}html[data-theme] body .nvt
 /* 頁面上緣：一片帶一點藍綠光的黑（未登入頁同一片光） */
 html[data-theme] body #content{background:radial-gradient(900px 420px at 74% -190px,rgb(24 82 98/.62),transparent 74%) no-repeat local 0 0/100% 480px,linear-gradient(#05080B,#05080B) no-repeat local 0 0/100% 480px,var(--bg)!important}
 html[data-theme] body .nvt{background:linear-gradient(transparent,transparent)}
-html[data-theme] body #content .page.on{background:var(--bg);overflow-x:clip}
+html[data-theme] body #content .page.on{background:var(--bg);overflow-x:clip;padding-bottom:64px}
 /* 整段黑：真的底色，再用 border-image 往左右延伸，不管外層留白多少都鋪滿畫面寬（不裁切裡面的選單）；段與段之間不留縫 */
 html[data-theme] body #content :is(.sg,#st-tl,#cx-say,#cx-bar,#cx-pick,#etf>section:first-child,#mo-sector,#statusbar,#e6-tabs,.k6-rt,.m6-nav,.st-hd,#rec-box,.r-stick):not(#_){background:#05080B!important;box-shadow:none!important;border-radius:0!important;border-image:conic-gradient(#05080B 0 0) fill 0//0 100vmax!important}
 html[data-theme] body #content #page-overview .ovk:not(#_){border-image:linear-gradient(transparent,#05080B 162px) fill 0//0 100vmax!important}   /* 上緣透出頁首的光，下緣跟著內容高度走，不寫死 */
@@ -5134,7 +5134,7 @@ html[data-theme] body #content #e6 .mac-ew:not(#_){order:4;font:400 13px/20px va
 @media(hover:hover){html[data-theme] body #content #e6 .mac-er:hover .mac-tg{text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:1px}}
 @media(max-width:760px){html[data-theme] body #content #e6 .mac-env:not(#_){grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 20px}html[data-theme] body #content #e6 .mac-tg:not(#_){font-size:20px;line-height:28px}}
 html[data-theme] body #content #st-tl:not(#_){margin:0 0 40px!important;padding:20px 0 32px!important}html[data-theme] body #content #v5-body:has(>#st-tl):not(#_){padding-top:0}
-html[data-theme] body #content #statusbar:not(#_){margin-top:64px;padding:28px 0 32px;border-top:0}
+html[data-theme] body #content #statusbar:not(#_){margin-top:0;padding:28px 0 32px;border-top:0}
 /* 個股頁的數字：先看到數字，再看到名稱 */
 html[data-theme] body #content .st-wrap2 .o-stat:not(#_){font:400 13px/20px var(--sans);color:var(--t2)}html[data-theme] body #content .st-wrap2 .o-stat>b:not(#_){display:block;margin-top:2px;font:500 24px/32px var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 html[data-theme] body #content .st-wrap2 .o-inset.rs-g4:not(#_){gap:20px 24px;padding:0;border:0;background:none}
@@ -5148,6 +5148,8 @@ html[data-theme] body #content #cx-say:not(#_){margin:0!important;padding:16px 0
 html[data-theme] body #content .st-wrap2 .kl-sg:not(.kl-fs):not(#_){padding:20px 0 24px!important;margin:0 0 40px!important}html[data-theme] body #content .st-wrap2 .iv-sg:not(#_){padding:32px 0 36px!important;margin:16px 0 40px!important}.kl-sg select{color-scheme:dark}
 html[data-theme] body #content #statusbar:not(#_):not(#_){border-image-outset:0 100vmax 100vmax!important}   /* 內容很短的頁面，頁尾下方不露白 */
 html[data-theme] body #content .s8-sg:not(#_){display:flex;flex-direction:column;gap:12px;margin:24px 0!important;padding:28px 0 24px!important}
+/* 今日訊號：電腦版右邊有「部位計算」一欄，黑底只佔自己這一欄，不往右鋪過去蓋住數字 */
+@media(min-width:1101px){html[data-theme] body #content .s8-sg:not(#_):not(#_):not(#_){border-image:none!important;border-radius:var(--rad-card)!important;padding:20px!important}}
 html[data-layout=mobile] .body::after{display:none}   /* 頁尾是黑的，底部不再疊白色漸層；浮動分頁列自己有底 */
 /* 市場體質 */
 .hs-lg s{text-decoration:none;white-space:nowrap;margin-right:6px}
@@ -5180,6 +5182,24 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
 .rv-tb>summary{list-style:none}.rv-tb>summary::-webkit-details-marker{display:none}.rv-tb>summary::before{content:"+";width:20px;font-weight:400}.rv-tb[open]>summary::before{content:"−"}.rv-tb>summary~*{margin-top:12px}
 @media(max-width:760px){.rv-s .rm-rd{grid-template-columns:minmax(0,1fr)}.rv-m b{font-size:48px;line-height:54px}.rv-k{gap:0 12px}.rv-k b{font-size:18px;line-height:26px}}
 @media(prefers-reduced-motion:reduce){.rv svg rect[data-i]{transition:none}}
+/* 12/29 對齊：選中的標籤有底色，底色的左邊要對齊內容邊線，不往外凸 */
+html[data-theme] body #content :is(.ov-seg,.mp-who,.f7-pr,.st-opts):not(#_):not(#_){margin-left:0!important}
+html[data-theme] body #content .etf-r .n:not(#_){margin-left:0}
+html[data-layout=mobile][data-theme] body #content :is(.ov-seg,.f7-pr):not(#_):not(#_){margin-right:0!important}
+html[data-layout=mobile][data-theme] body #content .r-stick:not(#_):not(#_){padding-left:0!important;padding-right:0!important}
+html[data-theme] body #content .etf-r:not(.on):not(#_) .n{padding-left:0}
+/* 市場總覽統計：日期放在名稱下面，數字一律和名稱同一行 */
+html[data-layout=mobile][data-theme] body #content #m6 .mp-nums .o-stat:not(#_){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 6px}html[data-layout=mobile] #content #m6 .mp-nums .o-stat small{grid-column:1;line-height:16px}html[data-layout=mobile] #content #m6 .mp-nums .o-stat b{grid-column:2;grid-row:1}
+#m6 .ic-nm small .ind{white-space:nowrap}#m6 .ic-nm .idt{font-style:normal}html[data-layout=mobile] #m6 .ic-nm .idt{display:none}html[data-layout=mobile] #m6 .ic-nm small .ind{display:block}
+.s8-go{justify-content:center!important;text-align:center!important}
+/* 12/29 手機細節：星號、鬧鐘貼齊右邊線；個股的鈴鐺和名稱同一條中線 */
+@media(min-width:360px){html[data-layout=mobile][data-theme] body #content .k6-t .c-close:not(#_){width:74px!important}html[data-layout=mobile][data-theme] body #content .k6-t .st:not(#_){width:28px!important}html[data-layout=mobile][data-theme] body #content .k6-t :is(th,td):nth-child(2){padding-right:0}}
+html[data-layout=mobile][data-theme] body #content .page .k6-t .st .wl-star:not(#_){float:right;width:44px;margin-left:-16px!important;padding:0!important;text-align:right}
+html[data-layout=mobile][data-theme] body #content .page .wt-t .mw-bell:not(#_){float:right;width:44px;margin:0 0 0 -16px!important;padding:0!important;justify-content:flex-end;text-align:right}
+html[data-layout=mobile] #content .wt-t.sr tr{grid-template-columns:minmax(0,1fr) 72px 86px 28px;column-gap:10px}
+@media(max-width:374px){html[data-layout=mobile][data-theme] body #content .page .mw-sortsel:not(#_) select{width:76px}html[data-layout=mobile] #content .wt-t.sr tr{grid-template-columns:minmax(0,1fr) 64px 84px 28px}}
+html[data-layout=mobile][data-theme] body #content .page .mw-dir:not(#_){color:var(--ink);font-size:16px}
+html[data-layout=mobile] #content .st-hr{top:10px}
 </style>
 </head>
 <body>
@@ -5811,6 +5831,7 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-29（介面細節檢查）</b></p><p>・手機：選中的標籤底色一律對齊內容左邊線（總覽、排行、ETF、雷達、設定、個股共 7 處原本往外凸或往內縮）；排行的星號、自選股的鬧鐘對齊右邊線。<br>・排行榜第二行改成「代號 上櫃 產業」，寬 390 的手機不再折成兩行；自選股的排序方向改用 ↓ ↑，和 ETF 表一致；市場總覽的統計數字一律和名稱同一行，日期放在名稱下面。<br>・電腦：今日訊號的黑色區塊不再蓋住右邊「部位計算」的數字；內容短的頁面，頁尾上方不再露出一條黑線。<br>・只改排版，數字和資料來源都沒有變。</p>
           <p><b>2026-12-29（新公布營收財報）</b></p><p>・公告頁新增「新公布營收財報」：每天有哪些公司的新月營收、新季報，可選日期，依年增率、營收、EPS 或代號排序，點一家看個股。<br>・日期是本站取得的日子，因為官方彙總檔沒有每家公司的公布時間；沒有去年同期可比的寫「—」。<br>・每天早上拿官方收盤與成交量對照資料庫的 K 棒，結果寫進日誌。<br>・資料引擎抓失敗時（例如櫃買中心連線逾時），同一輪最後會再補抓一次；對方拒絕的不再打。</p>
           <p><b>2026-12-29（類股法人可以換市場、天數與法人）</b></p><p>・市場總覽「類股強弱」的「法人」可以選外資、投信、自營商或合計，上市或上櫃，1、5、20 個交易日；左邊列買超最多，右邊列賣超最多。<br>・美國 CPI 年增率與失業率的走勢圖，缺月會寫清楚原因：2025/10 因政府停擺官方沒有調查；2026/10 缺去年同月的指數，算不出年增率。<br>・晚上補抓歷史缺漏的次數與數量加倍（每晚最多 48 項），圖表的空白會更快補齊。<br>・資料引擎的日誌會寫出缺哪幾檔、為什麼出錯。</p>
           <p><b>2026-12-29（多日排行、籌碼排行沒有資料）</b></p><p>這兩個排行整理時取股票名稱的那一步寫錯，從上線起每次都沒算完，畫面沒有資料。已修正，上線後下一次整理（交易日 14:52）就會出現。另外加了自動檢查：程式呼叫的參數和定義對不上，就不能合併。</p>
@@ -7470,7 +7491,7 @@ function s8Draw(){
       <div style="padding:16px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="o-lbl">規則試算股數</div><div style="display:flex;align-items:baseline;gap:6px"><span style="font:500 40px/44px var(--sans);letter-spacing:-.03em">${sh!=null?v5F(sh,0):'—'}</span><span style="font-size:14px;color:var(--t2)">${sh!=null?'股'+(sh&&sh<1000?'（零股）':(!mineCalc&&s.suggested_lots)?'（'+v5F(s.suggested_lots,1)+' 張）':''):''}</span></div><div style="font-size:12px;color:var(--t2);margin-top:2px">${sh!=null?`每股風險 ${v5F(rps)} × ${v5F(sh,0)} ＝ ${v5F(rps*sh,0)}`:'輸入你的資金即可試算股數（每股風險 '+v5F(rps)+'）'}</div></div>
       <div>${out('投入金額',sh!=null?v5F(inv,0)+(bal?' · 占 '+v5FP(inv/bal*100,0):''):'—')}${out('停損估損（進場→停損）',sh!=null?(rps*sh>0?'−':'')+v5F(rps*sh,0)+(bal?' · '+v5FP(rps*sh/bal*100,2):''):'—','var(--down)','按停損價估算：進場價−停損價×股數，未含手續費/稅與跳空；實際跳空時可能超過')}${s.tp1?out('目標 1　'+v5F(s.tp1),(sh!=null?'+'+v5F(g(s.tp1),0)+' · ':'')+'風報比 1 : '+v5F(rr(s.tp1),1),'#ff7a74'):''}${s.tp2?out('目標 2　'+v5F(s.tp2),(sh!=null?'+'+v5F(g(s.tp2),0)+' · ':'')+'風報比 1 : '+v5F(rr(s.tp2),1),'#ff7a74'):''}${s.roundtrip_cost?out('來回手續費＋稅',v5F(s.roundtrip_cost,0)):''}</div>
       <div class="o-lbl" style="color:var(--t2)">${s.target_session?`價位依進場日前一個交易日的收盤計算，最早於進場日 ${v5E(s.target_session)} 開盤成交`:'訊號收盤後才產生，最早只能下一個交易日開盤成交'}，開盤跳空時實際風報比會不同。</div>
-      <div style="display:flex;gap:8px;align-items:center"><button class="btn lg" style="flex:1;background:#fff;color:#111113;border-color:#fff" onclick="goToInstrument('${jsA(v5E(code))}')">看個股研究</button><span class="s8-star">${wlStar(s.ticker)}</span></div></div></section>`;}
+      <div style="display:flex;gap:8px;align-items:center"><button class="btn lg s8-go" style="flex:1;background:#fff;color:#111113;border-color:#fff" onclick="goToInstrument('${jsA(v5E(code))}')">看個股研究</button><span class="s8-star">${wlStar(s.ticker)}</span></div></div></section>`;}
   // 2026-10-28：「接近觸發」名單沒有資料來源，移除該卡
   // 近期訊號追蹤
   const rec=sg.filter(r=>x8Date(r.generated_at)>=x7Add(t,-30)).slice(0,10),hold=rec.filter(r=>r.result==='pending').length;
@@ -8542,7 +8563,7 @@ function k6Draw(){
     if(key!=='chg')cols[0]=['close',C[0][1],r=>`${v5F(r.close)}<small class="${v5C(r.change_pct)}">${x6Pct(r.change_pct)}</small>`,''];}   /* 12/28 手機：漲跌幅放在收盤價下面，股票名稱才有位置 */   /* 12/27 手機：排序欄緊接名稱，不用橫捲就看得到 */
   const mine=new Set(_x6.k6.wl||[]),cc=c=>`c-${c[0]}${c[0]===key?' k':''}`;
   const wm=K6_VAL[key]?Math.max(0,...top.map(r=>Math.abs(v5Num(K6_VAL[key](r))||0))):0;   /* 排序欄數字下的細線：和榜上最大的一檔比 */
-  const tbl=top.length?`<table class="r-t mp-t k6-t${instOnly?' ins':''}"><thead><tr><th class="no">名次</th><th>股票</th>${cols.map(c=>{const s=_x6.kso&&_x6.kso.c===c[0]?_x6.kso.d:0;return `<th class="${cc(c)}" aria-sort="${s<0?'descending':s>0?'ascending':'none'}"><button type="button" class="k6-h" id="k6-h-${c[0]}" onclick="k6Sort('${c[0]}')">${c[1]}<i aria-hidden="true">${s<0?'▼':s>0?'▲':''}</i></button></th>`;}).join('')}<th class="st"></th></tr></thead><tbody>${top.map((r,i)=>`${split&&(i===0||top[i-1].market!==r.market)?`<tr class="gp"><td colspan="${cols.length+3}">${r.market==='OTC'?'上櫃':'上市'} · ${v5E(K6_INST[k]?k6InstD(r.market):x6RkLbl(_x6.k6.rk,r.market))} · 前 10 名</td></tr>`:''}<tr><td class="no">${r._rk}</td><td><button type="button" class="nm" onclick="goToInstrument('${jsA(v5E(r.code))}')"><b>${v5E(r.name)}</b><small>${v5E(r.code)} ${v5E(secS(r.sector||''))}${r.market==='OTC'?'，上櫃':''}${cum&&r.n_days<_x6.kper?`，僅 ${r.n_days} 日`:''}${r.backup?'，'+v5E(r.backup_src||'Yahoo')+' 備援價':''}</small></button></td>${cols.map(c=>`<td class="${cc(c)}${typeof c[3]==='function'?' '+c[3](r):''}">${c[2](r)}${c[0]===key&&wm?`<span class="k6-wb"><i class="k6-w" style="width:${(Math.abs(v5Num(K6_VAL[key](r))||0)/wm*100).toFixed(1)}%"></i></span>`:''}</td>`).join('')}<td class="st">${wlStar((r.code||'')+(r.market==='OTC'?'.TWO':'.TW'))}</td></tr>`).join('')}</tbody></table>`:(()=>{const fu=['gain','loss','value','volume'].includes(k)?'/api/market/rankings':K6_INST[k]?'/api/market/inst-rank':'/api/market/inst-streak',kd=_x6.k6[{'/api/market/rankings':'rk','/api/market/inst-rank':'ir','/api/market/inst-streak':'is'}[fu]];
+  const tbl=top.length?`<table class="r-t mp-t k6-t${instOnly?' ins':''}"><thead><tr><th class="no">名次</th><th>股票</th>${cols.map(c=>{const s=_x6.kso&&_x6.kso.c===c[0]?_x6.kso.d:0;return `<th class="${cc(c)}" aria-sort="${s<0?'descending':s>0?'ascending':'none'}"><button type="button" class="k6-h" id="k6-h-${c[0]}" onclick="k6Sort('${c[0]}')">${c[1]}<i aria-hidden="true">${s<0?'▼':s>0?'▲':''}</i></button></th>`;}).join('')}<th class="st"></th></tr></thead><tbody>${top.map((r,i)=>`${split&&(i===0||top[i-1].market!==r.market)?`<tr class="gp"><td colspan="${cols.length+3}">${r.market==='OTC'?'上櫃':'上市'} · ${v5E(K6_INST[k]?k6InstD(r.market):x6RkLbl(_x6.k6.rk,r.market))} · 前 10 名</td></tr>`:''}<tr><td class="no">${r._rk}</td><td><button type="button" class="nm" onclick="goToInstrument('${jsA(v5E(r.code))}')"><b>${v5E(r.name)}</b><small>${v5E(r.code)}${r.market==='OTC'?' 上櫃':''} ${v5E(secS(r.sector||''))}${cum&&r.n_days<_x6.kper?`，僅 ${r.n_days} 日`:''}${r.backup?'，'+v5E(r.backup_src||'Yahoo')+' 備援價':''}</small></button></td>${cols.map(c=>`<td class="${cc(c)}${typeof c[3]==='function'?' '+c[3](r):''}">${c[2](r)}${c[0]===key&&wm?`<span class="k6-wb"><i class="k6-w" style="width:${(Math.abs(v5Num(K6_VAL[key](r))||0)/wm*100).toFixed(1)}%"></i></span>`:''}</td>`).join('')}<td class="st">${wlStar((r.code||'')+(r.market==='OTC'?'.TWO':'.TW'))}</td></tr>`).join('')}</tbody></table>`:(()=>{const fu=['gain','loss','value','volume'].includes(k)?'/api/market/rankings':K6_INST[k]?'/api/market/inst-rank':'/api/market/inst-streak',kd=_x6.k6[{'/api/market/rankings':'rk','/api/market/inst-rank':'ir','/api/market/inst-streak':'is'}[fu]];
     const _oD=K6_INST[k]?(cum?_x6.k6.cu:_x6.k6.ir):null;
     return K6_PR[k]?k6pEmpty():_x6.kmk==='OTC'&&(k==='fst'||k==='tst')&&_x6.k6.is&&!(_x6.k6.is.otc||{}).latest?v5Empty('上櫃法人連買暫時沒有名單',(_x6.k6.is.otc||{}).failed?'資料暫時讀不到，稍後再看。':'上櫃的法人存檔還沒有資料。'):_x6.kmk==='OTC'&&_oD&&!(_oD.otc&&_oD.otc.date&&!_oD.otc.insufficient)?v5Empty('上櫃法人排行暫時沒有名單',k6OtcWhy(_oD.otc,_oD)+'。'):cum?k6CumEmpty():x6Failed(fu)&&!kd?failBox('排行資料讀取失敗','這不代表沒有符合條件的股票。','k6Load()'):(k==='db'||k==='ds')&&kd&&kd.dealer_missing&&x6DealerGapInView(kd)?v5Empty('自營商排行暫時沒有資料','這次的法人資料有部分或全部股票沒有自營商明細；不代表沒有買賣超。'):v5Empty('沒有符合條件的股票','調整篩選條件試試。');})();
   const _ir=_x6.k6.ir,dGap=!cum&&top.length&&(k==='db'||k==='ds')&&_ir&&_ir.dealer_missing&&x6DealerGapInView(_ir)?'<div class="o-lbl" style="padding:8px 0 0">部分股票這次沒有自營商明細，沒有列入這個排行，名單可能不完整。</div>':'';   /* UI5 第 4 輪：部分缺漏但仍有名單時也要說 */
@@ -14256,7 +14277,7 @@ function mwDraw(keep){
   const sorts=[['code','代號'],['name','名稱'],['price','價格'],['change_pct','漲跌幅'],['volume_lots','成交量（張）']].concat(V==='quote'?S?[['pct60','60 日漲跌'],['vol_x','成交量比平常'],['inst3','三大法人']]:[]:COLS[V].filter(c=>c[0]!=='spark').map(c=>[c[0],c[1]]))
       .map(o=>`<option value="${o[0]}"${k===o[0]?' selected':''}>${o[1]}</option>`).join('');
   const bar=d.items.length?`<div class="mw-toolbar"><div class="mw-segs" role="group" aria-label="欄位">${Object.entries(MW_VIEWS).map(([v,l])=>`<button class="mw-seg${V===v?' on':''}" aria-pressed="${V===v}" onclick="mwView('${v}')">${l}</button>`).join('')}</div>
-      <label class="mw-sortsel"><select aria-label="排序欄位" onchange="mwSortSel(this.value)">${sorts}</select><button type="button" class="mw-dir" aria-label="切換升冪、降冪" onclick="mwSortDir()">${dir>0?'▲':'▼'}</button></label>${wlxSummary(d.items)}<button type="button" class="wl-edit" aria-pressed="${!!_mw.edit}" onclick="mwEdit()">${_mw.edit?'完成':'編輯'}</button></div>`:'';
+      <label class="mw-sortsel"><select aria-label="排序欄位" onchange="mwSortSel(this.value)">${sorts}</select><button type="button" class="mw-dir" aria-label="現在${dir>0?'由低到高':'由高到低'}，按一下反過來" onclick="mwSortDir()">${dir>0?'↑':'↓'}</button></label>${wlxSummary(d.items)}<button type="button" class="wl-edit" aria-pressed="${!!_mw.edit}" onclick="mwEdit()">${_mw.edit?'完成':'編輯'}</button></div>`:'';
   const ed=(_mw.data.items||[]).find(r=>r.inst_date),nt=[];
   if(V==='quote'&&S)nt.push(`走勢是近 ${D60.length} 個交易日的漲跌幅，粗線是個股，細線是加權指數；中間塗紅是贏過大盤，塗綠是落後，每列各自縮放。${html9Mouse()?'指到走勢的哪一天，就改從那天起算。':''}`,'成交量比平常：和前 20 個交易日平均比，直線是 1 倍；加權指數用上市成交金額。三大法人的小柱是近 20 個交易日，上櫃目前只有最新一天。');
   else if(V==='quote'&&_mw.ser&&_mw.ser.ok===false)nt.push('近 60 日走勢與法人資料準備中，稍後自動補上。');
@@ -18271,7 +18292,7 @@ function icRow(r,mx,showPts){
   const p=showPts?icN(r.points):null,w=mx>0&&p!=null?Math.min(100,Math.abs(p)/mx*100).toFixed(1)+'%':'0%',cut=p!=null&&Math.abs(p)>mx;
   return `<div class="ic-r" role="button" tabindex="0" onclick="goToInstrument('${jsA(v4oE(r.code))}')" onkeydown="icKey(event,'${jsA(v4oE(r.code))}')" aria-label="${v4oE(r.name)} ${v4oE(r.code)}，權重 ${v3Fmt(r.weight,2)}%，漲跌 ${icS(r.pct)}%${showPts?'，貢獻 '+icS(p)+' 點':''}${r.check==='warn'?'，有注意事項':''}">
     <span class="ic-rk"${r.rank!=null?` title="權重排名第 ${v4oE(r.rank)}"`:''}>${r.rank!=null?v4oE(r.rank):''}</span>
-    <span class="ic-nm"><b>${v4oE(r.name)} <em>${v4oE(r.code)}</em>${r.check==='warn'?'<i class="ic-wn" title="'+v4oE((r.notes||[]).join('；'))+'">注意</i>':''}</b><small>權重 ${v3Fmt(r.weight,2)}% · <span class="${v3Cls(r.pct)}">${icS(r.pct)}%</span>${r.sector?' · '+v4oE(r.sector):''}</small></span>
+    <span class="ic-nm"><b>${v4oE(r.name)} <em>${v4oE(r.code)}</em>${r.check==='warn'?'<i class="ic-wn" title="'+v4oE((r.notes||[]).join('；'))+'">注意</i>':''}</b><small>權重 ${v3Fmt(r.weight,2)}% · <span class="${v3Cls(r.pct)}">${icS(r.pct)}%</span>${r.sector?`<i class="idt"> · </i><span class="ind">${v4oE(r.sector)}</span>`:''}</small></span>
     ${icBar(p,w,showPts,cut)}
     <span class="ic-pt ${showPts?v3Cls(p):''}">${showPts?icS(p):'—'}<small>點</small></span></div>`;
 }
@@ -18790,7 +18811,7 @@ function etfDraw(){
   const el=document.getElementById('etf');if(!el)return;
   if(!_etf.d){el.innerHTML=_etf.st==='err'?failBox('ETF 資料暫時讀不到','伺服器這次沒有回應，不代表沒有資料。','etfLoad(1)'):'<p class="etf-no">讀取中…</p>';return;}
   if(!document.getElementById('etf-q'))el.innerHTML=`<section><div class="mp-hd"><h2>各類型的漲跌</h2><p id="etf-sm"></p></div><div id="etf-sw" role="group" aria-label="ETF 類型，選一類只看那一類"></div></section>
-    <section><div class="mp-hd etf-h"><div><h2 id="etf-tt"></h2><p id="etf-m"></p></div><label class="etf-s"><span class="sr">排序</span><select id="etf-k" onchange="etfSort2(this.value)"></select></label><input id="etf-q" type="search" autocomplete="off" aria-label="搜尋 ETF" placeholder="代號、名稱或追蹤指數" oninput="etfSet('q',this.value)"></div><div id="etf-b"></div></section>`;
+    <section><div class="mp-hd etf-h"><div><h2 id="etf-tt"></h2><p id="etf-m"></p></div><label class="etf-s"><span class="sr">排序</span><select id="etf-k" onchange="etfSort2(this.value)"></select></label><input id="etf-q" type="search" autocomplete="off" aria-label="搜尋 ETF" placeholder="代號、名稱、指數" oninput="etfSet('q',this.value)"></div><div id="etf-b"></div></section>`;
   document.getElementById('etf-q').value=_etf.q;etfSay();etfSwarm();etfList();
 }
 function etfSay(){
