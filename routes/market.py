@@ -1106,9 +1106,21 @@ def api_etf():
                 etf_official.attach(rows)
         except Exception as e:
             _core.logger.warning(f"api_etf official: {type(e).__name__}: {str(e)[:150]}")
+        ret = None
+        try:                                     # 12/29 含息報酬：排程算好的，這裡只讀；資料日和這一列的價格不同天就不附
+            import price_ranks
+            p = price_ranks.etf_returns()
+            for r in rows:
+                z = (p["items"].get(r["market"]) or {}).get(r["code"])
+                if z and p["dates"].get(r["market"]) == r["quote_date"]:
+                    r.update(zip(("tr5", "tr20", "tr60"), z))
+            ret = {"dates": p["dates"], "days": p["days"]} if any(p["items"].values()) else None
+        except Exception as e:
+            _core.logger.warning(f"api_etf returns: {type(e).__name__}: {str(e)[:150]}")
+            _core._no_resp_cache()
         if official is None:
             _core._no_resp_cache()
-        return jsonify({"items": rows, "cats": etf_info.CATS, "official": official,
+        return jsonify({"items": rows, "returns": ret, "cats": etf_info.CATS, "official": official,
                         "info_date": info.get("date"), "info_stale": bool(info.get("stale")), "info_pending": bool(info.get("pending")),
                         "ex_missing": ["上市", "上櫃"] if ex is None else ex.get("unavailable_markets") or []})
     except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
