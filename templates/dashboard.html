@@ -5015,7 +5015,7 @@ html[data-theme] body .nvt .ts-mark .q{stroke:#F4F8F9}html[data-theme] body .nvt
 html[data-theme] body #content{background:linear-gradient(#05080B,#05080B) no-repeat local 0 0/100% 480px,var(--bg)!important}
 /* 上面那段黑底固定 480px：內容很短的頁面要夠高才蓋得住，否則下面會露出一條 */
 html[data-theme] body #content>.page.on:not(#_){min-height:420px}
-html[data-theme]:not([data-layout=mobile]) body .nv-sub[hidden]~#phd.say h1+#phd-d:has(.hk):not(#_){margin-left:20px}
+html[data-theme]:not([data-layout=mobile]) body .nv-sub[hidden]~#phd.say h1+#phd-d:has(.hk):not(#_){margin-left:20px!important}
 html[data-theme] body .nvt{background:linear-gradient(transparent,transparent)}
 html[data-theme] body #content .page.on{background:var(--bg);overflow-x:clip;padding-bottom:64px}
 /* 整段黑：真的底色，再用 border-image 往左右延伸，不管外層留白多少都鋪滿畫面寬（不裁切裡面的選單）；段與段之間不留縫 */
@@ -7221,7 +7221,7 @@ function h8Draw(){
   const eq=(pf.equity_curve||[]).filter(x=>x&&x.date&&x.balance),eqB=x9Eq(pf,hist);   /* 12/28：和績效頁同一張圖（兩條線共用同一條日期軸、有刻度） */
   // ★ 2026-11-11 P2-D B05（圖表比較）：同期基準（起點=100）＋費後口徑＋最大回撤一起可讀；
   //   回撤取自績效彙總（不前端重算指標）；基準只疊同期間（H.filter(p=>p.d>=d0)），不同期間不疊加。
-  const eqC=v5Card('o-c8','權益曲線',eq.length?`${(d=>d?v5E(d)+' 起，':'')((eq.find(x=>/^\d{4}-\d{2}-\d{2}/.test(String(x.date||'')))||{}).date)}起始日為 100，和加權指數同期比較。只計已平倉的損益，已扣估列的滑價、手續費、證交稅（放空另含借券費）。最大回撤 ${pf.max_drawdown!=null?(Math.abs(pf.max_drawdown)<0.05?'0.0%':'−'+v5FP(Math.abs(pf.max_drawdown),1)):'未取得'}${pf.equity_curve_undated>0?`　另有 ${pf.equity_curve_undated} 筆平倉缺日期（${v5S(pf.equity_curve_undated_pnl)}），已計入已實現損益、未畫進曲線`:''}`:'',eqB);
+  const eqC=v5Card('o-c8','權益曲線',eq.length?`${(d=>d?v5E(d)+' 起，':'')((eq.find(x=>/^\d{4}-\d{2}-\d{2}/.test(String(x.date||'')))||{}).date)}起始日為 100，和加權指數同期比較。只計已平倉的已實現損益，已扣估列的滑價、手續費、證交稅（放空另含借券費）。最大回撤 ${pf.max_drawdown!=null?(Math.abs(pf.max_drawdown)<0.05?'0.0%':'−'+v5FP(Math.abs(pf.max_drawdown),1)):'未取得'}${pf.equity_curve_undated>0?`　另有 ${pf.equity_curve_undated} 筆平倉缺日期（${v5S(pf.equity_curve_undated_pnl)}），已計入已實現損益、未畫進曲線`:''}`:'',eqB);
   const cols=['var(--acc)','var(--gold)','var(--t2)','var(--t3)','var(--s3)'],items=op.map(p=>({n:p.name,v:hid?1:(p.last??p.entry)*sh(p),amt:hid||p.last==null?null:(+p.last)*sh(p)})).sort((a,b)=>b.v-a.v),cash=cashA!=null?Math.max(0,cashA):0,tot=items.reduce((a,x)=>a+x.v,0)+cash||1;
   const noPx=!hid&&op.some(p=>p.last==null&&p.entry==null);   /* 12/06 Codex：有部位現價與進場價都缺 → 無法算配置，不把它當 0% */
   const al2=noPx?v5Card('o-c4','持股配置','',v5Empty('暫時無法計算配置比例','有部位缺少現價與進場價。')):v5Card('o-c4','持股配置',hid?'依持倉檔數':(pm?'依市值（缺現價的部位以進場價估算占比）':'依市值')+(bal&&cost==null?'　現金未列（有部位缺進場價）':bal&&cashA==null?'　現金未列（已實現損益暫時無法讀取）':''),`<div style="display:flex;flex-direction:column;gap:12px"><div class="o-bar" style="height:14px">${items.map((x,i)=>`<i style="flex:${x.v};background:${cols[i%cols.length]}"></i>`).join('')}${cash?`<i style="flex:${cash};background:var(--s3)"></i>`:''}</div>${items.map((x,i)=>`<div class="o-row2" style="align-items:center"><i style="width:10px;height:10px;border-radius:3px;background:${cols[i%cols.length]};flex:none"></i><span style="flex:1;font-size:13px">${v5E(x.n)}</span><b style="font-weight:500">${v5F(x.amt,0)}</b><span class="o-tag">${v5FP(x.v/tot*100,0)}</span></div>`).join('')}${cash?`<div class="o-row2" style="align-items:center"><i style="width:10px;height:10px;border-radius:3px;background:var(--s3);flex:none"></i><span style="flex:1;font-size:13px">現金</span><b style="font-weight:500">${v5F(cash,0)}</b><span class="o-tag">${v5FP(cash/tot*100,0)}</span></div>`:''}</div>`);
