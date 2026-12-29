@@ -441,10 +441,10 @@ function adRenderProgress(d,o){
   // 影子表旗標（舊口徑）的數字與分類收在「舊口徑」說明裡。沒有分母顯示「—」，不把未知當成功或失敗。
   const _dlvKpi=(function(){const dv=o.delivery,lg=dv&&dv.ledger,fb=dv&&dv.flag_breakdown,n=v=>v===null||v===undefined?'—':v;
     if(!dv)return ['推播平台接受率','—','對帳中'];
-    const head=lg?`帳本：接受 ${n(lg.accepted)}／${n(lg.denominator)}（結果不明 ${n(lg.unknown)}、被拒收 ${n(lg.rejected)}）· 待送 ${n(lg.pending)}`:safe(dv.ledger_note||'投遞帳本暫時讀不到');
+    const head=lg?`帳本：接受 ${n(lg.accepted)}／${n(lg.denominator)}（結果不明 ${n(lg.unknown)}、被拒收 ${n(lg.rejected)}）· 待送 ${n(lg.pending)}`:safe(dv.ledger_note||'投遞帳本暫時無法讀取');
     const np=fb?` · 未排入推播 ${n(fb.not_planned)}（偏好過濾／只送站主略過）`:'';
     const lb=dv.flag_class_labels||{};
-    const old=`影子表旗標（舊口徑）：已標送達 ${n(dv.delivered)}／${n(dv.reconcilable!=null?dv.reconcilable:dv.sent)}${dv.confirmed_rate!=null?`（${dv.confirmed_rate}%）`:''}，未標 ${n(dv.unconfirmed)}`+(fb?(Object.keys(lb).some(k=>fb[k])?'：'+Object.keys(lb).filter(k=>fb[k]).map(k=>`${safe(lb[k])} ${fb[k]}`).join('、'):''):'（對照帳本暫時讀不到）')+(dv.no_field?`；舊紀錄無對帳欄位 ${dv.no_field} 筆不納入`:'');
+    const old=`影子表旗標（舊口徑）：已標送達 ${n(dv.delivered)}／${n(dv.reconcilable!=null?dv.reconcilable:dv.sent)}${dv.confirmed_rate!=null?`（${dv.confirmed_rate}%）`:''}，未標 ${n(dv.unconfirmed)}`+(fb?(Object.keys(lb).some(k=>fb[k])?'：'+Object.keys(lb).filter(k=>fb[k]).map(k=>`${safe(lb[k])} ${fb[k]}`).join('、'):''):'（對照帳本暫時無法讀取）')+(dv.no_field?`；舊紀錄無對帳欄位 ${dv.no_field} 筆不納入`:'');
     return ['推播平台接受率',lg&&lg.accept_rate!=null?lg.accept_rate+'%':'—',`${head}${np} · 平台接受不等於已讀<details style="margin-top:2px"><summary style="cursor:pointer">舊口徑</summary>${old}</details>`];})();
   /* 12/22 決策項：數字加千分位；缺值（undefined／null）顯示「—」，不顯示成 0（資料量 o.meta.total 缺時原本顯示 0）。
      推播平台接受率（_dlvKpi）的文字邏輯不動，只跟著排版。 */
@@ -514,8 +514,8 @@ async function renderPortfolioRisk(){
   try{
     const r=await fetch('/api/risk/portfolio',{cache:'no-store'});
     let _e=null;if(r.status===503){try{_e=await r.clone().json();}catch(_){}}
-    if(_e&&_e.code==='positions_unreadable'){   // 讀不到持倉：照實說，不顯示成「沒有開倉」（登入牆等其他 503 照舊隱藏）
-      box.innerHTML='<div class="panel card"><div class="panel-body"><div class="empty" style="margin:0">持倉資料暫時讀不到，稍後重新整理再看。</div></div></div>';
+    if(_e&&_e.code==='positions_unreadable'){   // 無法讀取持倉：照實說，不顯示成「沒有開倉」（登入牆等其他 503 照舊隱藏）
+      box.innerHTML='<div class="panel card"><div class="panel-body"><div class="empty" style="margin:0">持倉資料暫時無法讀取，稍後重新整理再看。</div></div></div>';
       box.hidden=false;return;
     }
     if(!r.ok){hide();return;}                 // 非機主(403)/未登入(401)→ 不顯示
@@ -532,7 +532,7 @@ async function renderPortfolioRisk(){
     const f=(v,u)=>v===null||v===undefined?'—':v+(u||'');
     const col=v=>(v||0)>=0?'var(--up)':'var(--down)';
     const kpi=(lab,val,sub,c)=>`<div><div class="o-lbl">${lab}</div><div class="h8-v" style="color:${c||'var(--ink)'}">${val}</div><div class="h8-s">${sub||''}</div></div>`;
-    let html='<section><h2 class="rs-h">大盤下跌時會怎樣</h2><div class="h8-ks x9-k4">'
+    let html='<section><h2 class="rs-h">大盤下跌情境</h2><div class="h8-ks x9-k4">'
       +kpi('最壞同時停損', (d.worst_case_incomplete&&!d.worst_case_loss)?'未知':f(d.worst_case_loss_pct,'%')+(d.worst_case_incomplete?'＋未知':''), d.worst_case_incomplete?('未含 '+[(d.stop_missing||[]).length?(d.stop_missing.length+' 檔缺停損價（'+safe(d.stop_missing.join('、'))+'）'):'',(d.unpriced||[]).length?(d.unpriced.length+' 筆缺股數或進場價（'+safe(d.unpriced.join('、'))+'）'):'',(d.qty_unresolved||[]).length?(d.qty_unresolved.length+' 筆股數單位不明（'+safe(d.qty_unresolved.map(u=>u.code||'').join('、'))+'）'):''].filter(Boolean).join('、')):'TWD '+f(d.worst_case_loss)+'（進場→停損×股數，未含費用/跳空）', col(-1))
       +kpi('總曝險', f(d.gross_pct,'%'), f(d.n)+' 檔・多 '+f(d.long_pct,'%')+'／空 '+f(d.short_pct,'%'))
       +kpi('淨方向曝險', f(d.net_pct,'%'), '多−空', col(d.net_pct))
@@ -633,7 +633,7 @@ async function fetchState(){
     netWarn(true);
   }
 }
-/* 2026-11-29 資料源備援總檢查 A7：資料庫讀取失敗時，勝率／訊號清單可能是「讀不到」而顯示成 0 或空白，用固定橫幅提醒（不用 toast，避免每 30 秒洗版） */
+/* 2026-11-29 資料源備援總檢查 A7：資料庫讀取失敗時，勝率／訊號清單可能是「無法讀取」而顯示成 0 或空白，用固定橫幅提醒（不用 toast，避免每 30 秒洗版） */
 function dbWarn(on){
   let b=document.getElementById('db-warn');
   if(!on){if(b)b.hidden=true;return;}

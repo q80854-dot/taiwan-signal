@@ -122,7 +122,7 @@ def test_performance_numbers_consistent_for_members():
 
 
 def test_member_help_text_hides_owner_only_pages():
-    assert '<span class="o-lk own-only" onclick="go(\'backtest\')">回測細節 →</span>' in HTML
+    assert '<span class="o-lk own-only" onclick="go(\'backtest\')">回測細節</span>' in HTML
     assert '<span class="own-only" style="font-size:11px">參數版本' in HTML
 
 

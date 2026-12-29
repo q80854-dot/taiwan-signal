@@ -142,7 +142,7 @@ def refresh(only=None, max_age_h: float = 0, force: bool = False) -> Dict[str, s
     out: Dict[str, str] = {}
     try:
         if not load(force=not _state["loaded"]):
-            raise SourceError("資料庫讀不到上次的資料，這一輪先不抓（避免用部分資料蓋掉上一批）")
+            raise SourceError("資料庫無法讀取上次的資料，這一輪先不抓（避免用部分資料蓋掉上一批）")
         for s, meta in SOURCES.items():
             if (only and s not in only) or not meta.get("fetch"):
                 continue

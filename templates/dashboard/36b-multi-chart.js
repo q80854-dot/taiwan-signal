@@ -4,7 +4,7 @@
 const MC_PER={d:['日 K',80],w:['週 K',60],m:['月 K',48]};
 const _mc={per:'d',d:null};
 function mcCells(C){return C.length===1?['d','w','m'].map(p=>({c:C[0],p})):C.map(c=>({c,p:_mc.per}));}
-/* 價格口徑照實際拿到的資料寫；還沒讀到就不寫 */
+/* 價格口徑照實際拿到的資料寫；還未取得就不寫 */
 function mcAdj(C){const a=[...new Set(C.map(c=>_cp.s[c]).filter(s=>s&&s.st==='ok').map(s=>s.raw?'未還原價':'還原價'))];return a.length>1?'部分為未還原價':a[0]||'日 K 資料';}
 function mcHtml(C){const one=C.length===1;
   return `<section class="o-card" id="mc"><div class="o-ch"><div><h2>${one?'日、週、月一起看':'K 線並排'}</h2><span class="o-mt">${mcAdj(C)}；移到任一張圖，其他圖會標出同一天</span></div>${one?'':`<div class="o-tabs" role="group" aria-label="K 線週期">${Object.entries(MC_PER).map(([k,v])=>`<button type="button" class="tab${k===_mc.per?' on':''}" aria-pressed="${k===_mc.per}" onclick="mcPer('${k}')">${v[0]}</button>`).join('')}</div>`}</div>
@@ -14,8 +14,8 @@ function mcPer(p){_mc.per=p;_mc.d=null;cpBody();const b=document.querySelector('
 function mcKey(p,d){if(p==='d')return d;if(p==='m')return d.slice(0,7);const t=new Date(d+'T00:00:00Z');return new Date(t.getTime()-(t.getUTCDay()+6)%7*864e5).toISOString().slice(0,10);}
 function mcAt(b,d,p){const k=mcKey(p,d);return b.findIndex(x=>mcKey(p,x.d)===k);}
 function mcDraw(C){const L=mcCells(C).map((x,i)=>({x,i,el:document.getElementById('mc-s'+i),rd:document.getElementById('mc-r'+i)})).filter(o=>o.el);
-  L.forEach(o=>{const s=_cp.s[o.x.c]||{st:'load'};if(s.st!=='ok'){o.el.innerHTML=`<p class="cp-none">${s.st==='err'?'暫時讀不到這一檔':'讀取中…'}</p>`;return;}
-    const all=v5Bars(o.x.p,s.d),W=Math.max(240,o.el.clientWidth||320),n=Math.min(all.length,Math.round(MC_PER[o.x.p][1]*(W<360?.75:1)));if(n<2){o.el.innerHTML='<p class="cp-none">這個週期的資料不足，畫不出來。</p>';return;}
+  L.forEach(o=>{const s=_cp.s[o.x.c]||{st:'load'};if(s.st!=='ok'){o.el.innerHTML=`<p class="cp-none">${s.st==='err'?'暫時無法讀取這一檔':'讀取中…'}</p>`;return;}
+    const all=v5Bars(o.x.p,s.d),W=Math.max(240,o.el.clientWidth||320),n=Math.min(all.length,Math.round(MC_PER[o.x.p][1]*(W<360?.75:1)));if(n<2){o.el.innerHTML='<p class="cp-none">這個週期的資料不足，無法顯示。</p>';return;}
     const ma=v5Sma(all.map(x=>x.c),20),k0=all.length-n,b=all.slice(k0).map((x,i)=>({...x,m:ma[k0+i],pc:k0+i?all[k0+i-1].c:null}));
     const H=220,T=8,VH=34,B=20,R=50,hi=Math.max(...b.map(x=>Math.max(x.h,x.m||0))),lo=Math.min(...b.map(x=>Math.min(x.l,x.m||Infinity))),pd=(hi-lo||hi*.02)*.05,h1=hi+pd,l1=lo-pd,PB=H-B-VH-6;
     const st=(W-R)/n,X=i=>st*(i+.5),Y=v=>T+(h1-v)/(h1-l1)*(PB-T),mv=Math.max(1,...b.map(x=>x.v||0)),w=Math.max(1,Math.min(9,st*.66)),dg=hi<100?1:0,tk=v5Ticks(l1,h1,4).filter(v=>v>l1&&v<h1);

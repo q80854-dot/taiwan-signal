@@ -25,18 +25,18 @@ JS = r"""const { chromium } = require('playwright');
       const L = c => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); };
       const mix = (c, b) => [0, 1, 2].map(i => c[i] * c[3] + b[i] * (1 - c[3])), base = pc(getComputedStyle(document.body).backgroundColor);
       const ratio = (f, g, under) => { const B = mix(g, under), F = mix(f, B), x = L(F), y = L(B); return +((Math.max(x, y) + .05) / (Math.min(x, y) + .05)).toFixed(2); };
-      const probe = document.createElement('div'); document.getElementById('content').appendChild(probe); const bad = []; let n = 0; const T = document.documentElement.dataset.theme;
+      const probe = document.createElement('div'), home = document.getElementById('content'), dark = document.createElement('section'); dark.className = 'sg'; home.appendChild(dark); home.appendChild(probe); const bad = []; let n = 0; const T = document.documentElement.dataset.theme;
       const walk = rs => { for (const r of rs) { if (!r.selectorText) { if (r.cssRules) walk(r.cssRules); continue; }
         const c = r.style.color, g = r.style.backgroundColor || r.style.background || (r.cssText.match(/[{;]\s*background(?:-color)?:([^;}]+)/) || [])[1];
         if (!c || !g || /inherit|currentcolor|transparent|none/i.test(c + g)) continue;
         if ((/data-theme="?dark/.test(r.selectorText) && T !== 'dark') || (/data-theme="?light/.test(r.selectorText) && T === 'dark')) continue;
-        probe.style.cssText = ''; probe.style.setProperty('background', g, 'important'); probe.style.setProperty('color', c, 'important'); const q = getComputedStyle(probe); if (q.backgroundImage !== 'none') continue;
+        (/\.ovk-(hs|hm|mp)/.test(r.selectorText) ? dark : home).appendChild(probe);   /* 只在黑段裡的，用黑段的顏色量 */ probe.style.cssText = ''; probe.style.setProperty('background', g, 'important'); probe.style.setProperty('color', c, 'important'); const q = getComputedStyle(probe); if (q.backgroundImage !== 'none') continue;
         n++; const k = ratio(pc(q.color), pc(q.backgroundColor), base); if (k < 4.45) bad.push([r.selectorText, k]); } };
-      for (const s of document.styleSheets) { if (s.href && !s.href.startsWith(location.origin)) continue; walk(s.cssRules); } probe.remove();
+      for (const s of document.styleSheets) { if (s.href && !s.href.startsWith(location.origin)) continue; walk(s.cssRules); } probe.remove(); dark.remove();
       const eff = e => { const st = []; for (let x = e; x; x = x.parentElement) { const c = pc(getComputedStyle(x).backgroundColor); if (c[3] > 0) { st.push(c); if (c[3] >= 1) break; } } let b = base; for (const c of st.reverse()) b = mix(c, b); return ratio(pc(getComputedStyle(e).color), [0, 0, 0, 0], b); };
       const live = {}, add = (k, e) => { live[k] = Math.min(live[k] || 99, eff(e)); };
       document.querySelectorAll('#guide-log .panel-body p>b:only-child').forEach(e => add('log', e));
-      const m = document.createElement('div'); m.className = 'acct-h'; m.innerHTML = '<b>測試</b><span>x</span><em>站主</em>'; document.body.appendChild(m); m.querySelectorAll('*').forEach(e => add('acct', e)); m.remove();
+      const m = document.createElement('div'); m.className = 'acct-h'; m.innerHTML = '<b>測試</b><span>x</span><em>站主</em>'; (document.getElementById('acct-menu') || document.body).appendChild(m); m.querySelectorAll('*').forEach(e => add('acct', e)); m.remove();
       toast('測試訊息'); add('toast', document.querySelector('.toast'));
       const pg = document.getElementById('page-marketoverview'), s = document.createElement('div'); s.className = 'ss6'; s.innerHTML = v4oSessions(); pg.appendChild(s); live.sessText = s.innerText; s.querySelectorAll('.nm>span').forEach(e => add('sess', e)); s.remove();
       const t = document.createElement('p'); pg.appendChild(t); for (const k of ['solid-up', 'solid-dn']) { t.innerHTML = `<span class="o-tag ${k}">x</span>`; add('tag', t.firstChild); } t.remove();
@@ -57,7 +57,8 @@ def ctr(server):  # noqa: F811
 def test_every_filled_rule_is_readable(ctr, theme):
     o = ctr[theme]
     assert o["n"] > 200                                            # 真的有量到樣式
-    assert [x for x in o["bad"] if x[0] not in OVERRIDDEN] == []
+    bad = [x for x in o["bad"] if x[0] not in OVERRIDDEN]
+    assert bad == [], bad
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])

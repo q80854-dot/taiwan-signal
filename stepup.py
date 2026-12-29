@@ -67,7 +67,7 @@ def problems() -> List[str]:
         if not members.enabled():
             out.append("Google 登入沒有開啟")
     except Exception:
-        out.append("登入設定讀不到")
+        out.append("登入設定無法讀取")
     if _aesgcm() is None:
         out.append("伺服器缺少加密元件")
     return out
@@ -452,7 +452,7 @@ def control() -> Dict:
         with _conn() as x:
             n = int(dict(x.execute("SELECT COUNT(*) AS n FROM stepup_mfa WHERE state='active'").fetchone())["n"])
     except Exception:
-        return dict(c, status="unverified", how="綁定狀態讀不到")
+        return dict(c, status="unverified", how="綁定狀態無法讀取")
     return dict(c, status="on") if n else dict(c, how="開關已開但還沒綁定手機，重大操作會被擋下。請在下方「兩步驟驗證」完成綁定")
 
 

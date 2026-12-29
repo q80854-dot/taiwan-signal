@@ -51,6 +51,6 @@ def test_closed_today_uses_official_calendar_and_fails_open(monkeypatch):
     import freshness
 
     def boom(_d):
-        raise RuntimeError("休市表讀不到")
+        raise RuntimeError("休市表無法讀取")
     monkeypatch.setattr(freshness, "is_trading_day", boom)
     assert sj._tw_market_closed_today(datetime(2026, 12, 5, 22, 0, tzinfo=TPE)) is False    # 出錯照常發送

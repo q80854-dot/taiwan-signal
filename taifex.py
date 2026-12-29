@@ -998,7 +998,7 @@ def summary(store=None, official_only: bool = False) -> Dict:
                                "外資大台等效淨多單，期貨端偏積極" if n >= 30000 else "外資期貨部位接近中性")
     try:
         if _h is None:
-            raise RuntimeError("歷史讀不到")
+            raise RuntimeError("歷史無法讀取")
         out.update(history_fields(out, pcr, _h))
     except Exception as e:
         logger.warning(f"taifex summary 歷史序列: {type(e).__name__}")

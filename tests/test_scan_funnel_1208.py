@@ -247,8 +247,8 @@ def test_round3_empty_card_only_states_confirmed_result():
     p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard", "33-signals-holdings.js")
     s = open(p, encoding="utf-8").read()
     assert "_sn===0?['今日沒有新訊號','今日已定案，沒有發出新訊號；'+_fp+_trk]" in s
-    assert "_tf0.date&&_tf0.date!==x7Today()" in s and "今日定案狀態暫時讀不到" in s
-    assert "訊號清單暫時讀不到" in s and "今日訊號暫時無法確認" in s
+    assert "_tf0.date&&_tf0.date!==x7Today()" in s and "今日定案狀態暫時無法讀取" in s
+    assert "訊號清單暫時無法讀取" in s and "今日訊號暫時無法確認" in s
     assert "今日 08:20 已定案（" not in s            # 不再引用可能不同批的漏斗檔數
     assert "if(!(cr&&o.run_id&&String(o.run_id)===String(cr))" in s
 
@@ -299,4 +299,4 @@ def test_round7_overview_subtitle_unknown_not_called_unfinished():
     import os
     d = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard")
     ov = open(os.path.join(d, "42-today-history.js"), encoding="utf-8").read()
-    assert "(tf.state==='missing'?'今日正式訊號未完成':'今日定案狀態讀不到')" in ov
+    assert "(tf.state==='missing'?'今日正式訊號未完成':'今日定案狀態無法讀取')" in ov

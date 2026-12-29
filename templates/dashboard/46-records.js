@@ -1,6 +1,6 @@
 /* ===== 2026-12-27 我的紀錄：每檔股票的筆記，與選填的股數、平均成本（/api/my/records，只存取自己的）。
    未實現損益＝（現價−平均成本）×股數，不含手續費、交易稅、股利；現價標資料日期，沒有現價就不算、也不計入合計。
-   讀不到既有紀錄時不開放編輯，避免用空白蓋掉。 */
+   無法讀取既有紀錄時不開放編輯，避免用空白蓋掉。 */
 var _rec={st:'',m:{},q:{},qf:false,w:{},wf:false},_recDel=new Set();
 function recLoad(force){
   if(!(_me&&_me.user))return Promise.resolve(false);
@@ -30,7 +30,7 @@ function recWhy(c,i){
   const w=((_rec.m[c]||{}).why||[])[i],n=(_rec.w[c]||[])[i];if(!w)return '';
   const a=w.px==null?'當時沒有取得收盤價':`當時收盤 ${v3Fmt(w.px)}（${escH(recMd(w.pd))}）`;
   if(w.px==null)return a;
-  if(!n)return a+(_rec.wf?'，之後的收盤暫時讀不到':'，還沒有新的收盤可以比');
+  if(!n)return a+(_rec.wf?'，之後的收盤暫時無法讀取':'，還沒有新的收盤可以比');
   return a+`，${escH(recMd(n.d))} 收盤 ${v3Fmt(n.px)}，`+(n.pct==null?'期間內有除權息、調整或缺日，不算漲跌幅':`<b class="${v3Cls(n.pct)}">${recPc(n.pct).slice(1,-1)}</b>`);
 }
 const recYmd=(d,y)=>d.slice(0,4)===y?recMd(d):d.slice(0,10).replace(/-/g,'/');
@@ -56,7 +56,7 @@ function recMount(info){
 async function recOpen(code){
   if(!(_me&&_me.user)){toast('請先用 Google 登入，才能寫筆記');return;}
   const g=_sessGen;
-  if(!await recLoad(_rec.st!=='ok')&&_rec.st!=='ok'){if(g===_sessGen)toast('暫時讀不到你原本的紀錄，為了不蓋掉它，請稍後再試');return;}
+  if(!await recLoad(_rec.st!=='ok')&&_rec.st!=='ok'){if(g===_sessGen)toast('暫時無法讀取你原本的紀錄，為了不蓋掉它，請稍後再試');return;}
   if(g!==_sessGen)return;
   const m=document.getElementById('rec-modal'),r=_rec.m[code]||{},b=document.getElementById('rec-box'),n=(b&&b.dataset.code===code&&b.dataset.n)||(_rec.q[code]||{}).name||'';
   m.dataset.code=code;m.dataset.rev=r.rev||0;
@@ -100,7 +100,7 @@ function recList(){
   el.innerHTML=`<details class="rec-l rec-h"${open?' open':''}><summary><span>我的持股 ${L.length} 檔</span><b class="${v3Cls(s.pl)}">${s.pl==null?'—':recAmt(s.pl)+' 元'+recPc(s.pc)}</b><small>${d1?escH(recMd(d1))+' 價格':''}</small></summary>
     <div class="rec-s"><table class="tbl"><thead><tr><th>股票</th><th class="r">現價</th><th class="r rec-w">股數</th><th class="r rec-w">平均成本</th><th class="r rec-w">市值</th><th class="r">未實現損益</th></tr></thead><tbody>${L.map(({r,q})=>{const x=recPL(r,q.price);
       return `<tr><td><button type="button" class="rec-a" onclick="goToInstrument('${jsA(r.code)}')"><b>${escH(q.name||r.code)}</b><small>${escH(r.code)}</small><small class="rec-s2">${v3Fmt(r.q,0)} 股・成本 ${v3Fmt(r.p)}</small></button></td><td class="r">${v3Fmt(q.price)}${q.price&&(q.quote_date!==d1)?`<small>${escH(recMd(q.quote_date)||'日期不明')}</small>`:''}</td><td class="r rec-w">${v3Fmt(r.q,0)}</td><td class="r rec-w">${v3Fmt(r.p)}</td><td class="r rec-w">${x?v3Fmt(x.mv,0):'—'}</td><td class="r rec-pl ${x?v3Cls(x.pl):''}">${x?recAmt(x.pl)+`<small>${recPc(x.pc).slice(1,-1)}</small>`:'—'}</td></tr>`;}).join('')}</tbody></table></div>
-    <p class="rec-f">未含手續費、交易稅與股利。${s.miss?`有 ${s.miss} 檔${_rec.qf?'暫時讀不到價格':'沒有價格'}，未計入合計。`:''}${old?'部分股票的價格日期較舊，已標在價格下方。':''}要修改請點進個股頁。只有你登入後看得到。</p></details>`+wy;
+    <p class="rec-f">未含手續費、交易稅與股利。${s.miss?`有 ${s.miss} 檔${_rec.qf?'暫時無法讀取價格':'沒有價格'}，未計入合計。`:''}${old?'部分股票的價格日期較舊，已標在價格下方。':''}要修改請點進個股頁。只有你登入後看得到。</p></details>`+wy;
 }
 /* 自選股頁：我的關注理由（收合，新的在前） */
 function recReasons(el){

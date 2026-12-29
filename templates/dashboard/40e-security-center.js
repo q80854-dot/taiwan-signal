@@ -17,9 +17,9 @@ async function fetchSecurity(manual){
     const d=await r.json().catch(()=>({}));
     if(r.status===503&&(d.code==='load_pending'||d.pending)&&_secRetry<3){_secRetry++;
       v.innerHTML='<p class="sec-load">資料整理中，10 秒後自動再讀一次…</p>';setTimeout(()=>fetchSecurity(false),10000);return;}
-    if(!r.ok){v.innerHTML='<p class="sec-load">'+escH(d.error||'暫時讀不到')+'</p>';if(typeof dgTodo==='function')dgTodo('sec',null);return;}
+    if(!r.ok){v.innerHTML='<p class="sec-load">'+escH(d.error||'暫時無法讀取')+'</p>';if(typeof dgTodo==='function')dgTodo('sec',null);return;}
     _secRetry=0;_secLast=d;_secRender(d);
-  }catch(e){v.innerHTML='<p class="sec-load">暫時讀不到（網路或伺服器忙），稍後按「重新整理」。</p>';if(typeof dgTodo==='function')dgTodo('sec',null);}
+  }catch(e){v.innerHTML='<p class="sec-load">暫時無法讀取（網路或伺服器忙），稍後按「重新整理」。</p>';if(typeof dgTodo==='function')dgTodo('sec',null);}
   finally{_secBusy=false;}}
 function _secRender(d){
   const at=document.getElementById('sec-at');if(at)at.textContent='更新於 '+_secT(d.at)+(d.stale?'（沿用 '+_secT(d.fetched_at)+' 的資料）':'');
@@ -33,7 +33,7 @@ function _secRender(d){
   const mf=d.member_fail_24h;
   document.getElementById('sec-tiles').innerHTML=
     tile('後台密碼輸錯',a.enabled?escH(String(a.recent??'—'))+' 次':'—',a.enabled?`近 ${escH(String(a.window_min||15))} 分鐘；鎖定中的來源 ${escH(String(a.locked||0))} 個`+(a.global_locked?'；全域鎖定中':''):'後台第二層密碼沒有開啟',a.global_locked?'alert':a.locked?'warn':'')
-    +tile('會員登入失敗',mf==null?'—':escH(String(mf))+' 次',mf==null?'登入紀錄讀不到':`近 24 小時（${escH(String(d.member_fail_warn||20))} 次以上要留意）`,mf!=null&&mf>=(d.member_fail_warn||20)?'warn':'')
+    +tile('會員登入失敗',mf==null?'—':escH(String(mf))+' 次',mf==null?'登入紀錄無法讀取':`近 24 小時（${escH(String(d.member_fail_warn||20))} 次以上要留意）`,mf!=null&&mf>=(d.member_fail_warn||20)?'warn':'')
     +tile('封鎖中的來源',escH(String(g.banned_now??'—'))+' 個',`5 分鐘內被拒超過 ${escH(String(lim.ban_denies||'—'))} 次就封鎖 ${escH(String(Math.round((lim.ban_secs||0)/60)))} 分鐘`,g.banned_now?'warn':'')
     +tile('被限流',escH(String(g.limited??'—'))+' 次',`系統這次啟動後；每 IP 每分鐘 ${escH(String(lim.rate||'—'))} 次、重查詢 ${escH(String(lim.heavy||'—'))} 次`,'')
     +_secLwTile(d.logins,tile);
@@ -65,7 +65,7 @@ function _secRender(d){
 // 12/27 重大操作本人確認（op_confirm.panel）：最近通知過的操作與你的回覆
 const _SEC_CF={open:'notice',mine:'normal',notmine:'suspicious'};
 function _secCf(c){const u=document.getElementById('sec-cf');if(!u)return;
-  if(!c){u.innerHTML='<p class="sec-none">確認紀錄暫時讀不到。</p>';return;}
+  if(!c){u.innerHTML='<p class="sec-none">確認紀錄暫時無法讀取。</p>';return;}
   const R=c.rows||[];
   u.innerHTML=(c.mail_ready?'':'<p class="sec-none">還沒設定寄件信箱（Render 的 BACKUP_SMTP_USER／BACKUP_SMTP_PASS），目前只會送 Telegram。</p>')
     +'<div class="sec-ctl"><button type="button" class="sec-btn" data-sec="confirm_test">寄一封測試確認信</button></div>'
@@ -75,7 +75,7 @@ function _secCf(c){const u=document.getElementById('sec-cf');if(!u)return;
 // 12/27 站主操作紀錄（owner_audit）：每一筆都簽章串接，改動或刪除都驗得出來
 function _secOps(o){
   const v=document.getElementById('sec-opsv'),u=document.getElementById('sec-ops');if(!v||!u)return;
-  if(!o){v.textContent='操作紀錄暫時讀不到。';u.innerHTML='';return;}
+  if(!o){v.textContent='操作紀錄暫時無法讀取。';u.innerHTML='';return;}
   const a=o.audit||{},R=o.recent||[];
   v.textContent=(a.ok===true?`完整：${a.rows} 筆都沒有被改動或刪除`:a.ok===false?`驗證不通過：第 ${a.broken_at??'—'} 筆起對不上`:'這次無法確認完整性，稍後再看')
     +(a.old_key?`（其中 ${a.old_key} 筆是更換登入金鑰以前的，只能驗證順序）`:'')+'。登入、掃描、補發、處置都會記，不能修改或刪除。';
@@ -86,11 +86,11 @@ const _SEC_MAIL={queued:'已寄通知信',skip_mode:'依設定不寄',skip_gap:'
   no_mail:'沒有寄件設定',no_addr:'沒有信箱',baseline_skip:'建立基準，不寄'};
 const _SEC_LV={normal:'常用',notice:'新環境',suspicious:'可疑',baseline:'建立基準'};
 function _secN(v){return v==null?'—':escH(String(v));}
-function _secLwTile(L,tile){if(!L)return tile('可疑登入','—','登入偵測資料讀不到','');
+function _secLwTile(L,tile){if(!L)return tile('可疑登入','—','登入偵測資料無法讀取','');
   const o=(L.today||{}).owner||{},m=(L.today||{}).member||{};const os=L.owner_susp_24h||0;
   return tile('可疑登入',`${_secN(os)}／${_secN(m.suspicious)}`,'站主近 24 小時（未確認）／會員今天',os?'alert':(m.suspicious||0)>=3?'warn':'');}
 function _secLw(L){
-  if(!L)return '<p class="sec-none">登入偵測資料讀不到。</p>';
+  if(!L)return '<p class="sec-none">登入偵測資料無法讀取。</p>';
   const T=L.today||{},Wk=L.week||{},to=T.owner||{},tm=T.member||{},wo=Wk.owner||{},wm=Wk.member||{};
   const k=(lab,val,sub,lv)=>`<div class="sec-lk"${lv?` data-lv="${lv}"`:''}><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`;
   const pct=v=>v==null?'—':escH(String(v))+'%';
@@ -99,7 +99,7 @@ function _secLw(L){
     +k('會員今天登入',_secN(tm.total)+' 次',`新環境 ${_secN(tm.notice)}・可疑 ${_secN(tm.suspicious)}`,(tm.suspicious||0)>=3?'warn':'')
     +k('近 7 天非常用比例',pct(wm.risky_pct)+'／'+pct(wo.risky_pct),'會員／站主（新環境＋可疑 ÷ 已判定）','')
     +k('近 7 天通知信',_secN(((wo.mail_sent||0)+(wm.mail_sent||0)))+' 封',`失敗 ${_secN((wo.mail_fail||0)+(wm.mail_fail||0))}・`+(L.mail_ready?'寄件已設定':'<em>尚未設定寄件</em>'),L.mail_ready?((wo.mail_fail||0)+(wm.mail_fail||0)?'warn':''):'warn')
-    +k('站主常用環境',L.known?_secN(L.known.devices)+' 台':'—',L.known?`網段 ${_secN(L.known.nets)} 個・累積 ${_secN(L.known.logins)} 次登入`:'讀不到','')
+    +k('站主常用環境',L.known?_secN(L.known.devices)+' 台':'—',L.known?`網段 ${_secN(L.known.nets)} 個・累積 ${_secN(L.known.logins)} 次登入`:'無法讀取','')
     +'</div>';
   const D=L.days||[];
   if(D.length){const mx=Math.max(1,...D.map(x=>(x.owner||0)+(x.member||0)));
@@ -122,7 +122,7 @@ function _secLw(L){
   h+='<div class="sec-lctl">'
     +`<div class="sec-ctl"><span>站主登入通知</span>${sel('owner')}<button type="button" class="sec-btn" data-sec="mail_mode" data-who="owner">儲存</button></div>`
     +`<div class="sec-ctl"><span>會員登入通知</span>${sel('member')}<button type="button" class="sec-btn" data-sec="mail_mode" data-who="member">儲存</button></div>`
-    +`<div class="sec-ctl"><button type="button" class="sec-btn" data-sec="trust_login"${L.pending_trust?'':' disabled'}>這次是我</button>`
+    +`<div class="sec-ctl"><button type="button" class="sec-btn" data-sec="trust_login"${L.pending_trust?'':' disabled'}>是本人操作</button>`
     +'<button type="button" class="sec-btn" data-sec="forget_devices" data-danger="1">重設常用裝置</button></div></div>';
   return h;}
 // 12/26 內容保護：AI 爬蟲擋下次數、每個帳號的用量偵測（usage_watch.summary）、站主帳號綁定。缺的一律「—」
@@ -130,10 +130,10 @@ function _secPr(d){
   const u=d.usage,ab=d.ai_bots,ob=d.owner_bind,F=(u&&u.flagged)||[],nl=F.filter(x=>x.limited).length;
   const k=(lab,val,sub,lv)=>`<div class="sec-lk"${lv?` data-lv="${lv}"`:''}><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`;
   let h='<div class="sec-lks sec-lks3">'
-    +k('擋下的 AI 爬蟲',ab?_secN(ab.blocked)+' 次':'—',ab?`系統這次啟動後；名單 ${_secN(ab.names)} 個`:'讀不到','')
-    +k('今天用量偏高的帳號',u?_secN(F.length)+' 個':'—',u?`提醒 ${_secN(u.warn)} 檔・`+(u.limit?`上限 ${_secN(u.limit)} 檔`:'不自動限制')+(nl?`・已限制 ${_secN(nl)} 個`:''):'用量偵測讀不到',F.length?'warn':'')
+    +k('擋下的 AI 爬蟲',ab?_secN(ab.blocked)+' 次':'—',ab?`系統這次啟動後；名單 ${_secN(ab.names)} 個`:'無法讀取','')
+    +k('今天用量偏高的帳號',u?_secN(F.length)+' 個':'—',u?`提醒 ${_secN(u.warn)} 檔・`+(u.limit?`上限 ${_secN(u.limit)} 檔`:'不自動限制')+(nl?`・已限制 ${_secN(nl)} 個`:''):'用量偵測無法讀取',F.length?'warn':'')
     +k('站主帳號綁定',!ob?'—':ob.bound?(ob.valid?'已綁定':'格式錯誤'):'只比對信箱',
-       !ob?'讀不到':ob.bound?(ob.valid?'信箱與 Google 帳號編號都要符合':'OWNER_SUBS 要填純數字的帳號編號'):'可在 Render 設 OWNER_SUBS，再綁定 Google 帳號編號',ob&&ob.bound&&!ob.valid?'alert':'')
+       !ob?'無法讀取':ob.bound?(ob.valid?'信箱與 Google 帳號編號都要符合':'OWNER_SUBS 要填純數字的帳號編號'):'可在 Render 設 OWNER_SUBS，再綁定 Google 帳號編號',ob&&ob.bound&&!ob.valid?'alert':'')
     +'</div>';
   return h+(F.length?'<ul class="sec-ulog">'+F.map(x=>`<li><span><b>${escH(x.name||'（沒有名稱）')}</b><small>${escH(x.email||'—')}</small></span>`
       +`<span class="sec-un">${_secN(x.codes)} 檔・${_secN(x.req)} 次請求</span>`

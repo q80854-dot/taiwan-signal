@@ -186,7 +186,7 @@ def run(now: Optional[datetime] = None) -> Dict:
     with _lock:
         st, rows = store.read_meta(KEY)
         if st == "error":
-            raise RuntimeError("讀不到備援紀錄")
+            raise RuntimeError("無法讀取備援紀錄")
         rows = [r for r in (rows or []) if isinstance(r, dict)]
         dirty = False
         for r in rows:

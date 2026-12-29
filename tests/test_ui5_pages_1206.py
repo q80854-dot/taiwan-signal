@@ -204,7 +204,7 @@ def test_inst_flow_sectors_failures_not_cached(monkeypatch):
     monkeypatch.setattr(store, "get_inst_dates", lambda limit=5: [])
     with A.app.test_request_context("/api/market/inst-flow-sectors?days=5"):
         d = A.api_market_inst_flow_sectors().get_json()
-    assert d["sectors"] == [] and "暫時讀不到" in d["note"] and not A._INST_SECTOR_CACHE["m"]
+    assert d["sectors"] == [] and "暫時無法讀取" in d["note"] and not A._INST_SECTOR_CACHE["m"]
     monkeypatch.setattr(store, "get_inst_dates", lambda limit=5: ["2026-12-04", "2026-12-03"])
     monkeypatch.setattr(store, "get_inst_sums", lambda days: [])
     with A.app.test_request_context("/api/market/inst-flow-sectors?days=5"):
@@ -290,7 +290,7 @@ def test_frontend_wiring_strings():
         assert k in HTML, k
     assert "['db','自營商買超']" in HTML and "['as','三大法人賣超']" in HTML
     assert "serOld=!!(ser&&ser.date&&ser.date!==td)" in HTML and "td=x7Today()" in HTML   # 12/08 搬進 m6IntraBody
-    assert "dates.length?'部分日期這次讀不到':'日期清單這次讀不到'" in HTML   # 部分讀不到時照列讀到的（p2sec 合併審查）
+    assert "dates.length?'部分日期本次無法讀取':'日期清單本次無法讀取'" in HTML   # 部分無法讀取時照列讀到的（p2sec 合併審查）
     assert "if(ifs&&!(ifs.dates||[]).length)_x6.t['/api/market/inst-flow-sectors?days=5']=0;" in HTML                       # 沿用的舊分時不畫成今日
     assert "(st!==503&&(st===0||st>=500||!rep))" in HTML   # 代理回空的 5xx 不說成「尚未產生」（12/28：舊報告函式移除，只剩 r7Draw 這一處）
     assert "onclick=\"b7Run('${jsA(String(r.ticker).split('.')[0])}')" in HTML
@@ -395,7 +395,7 @@ const { chromium } = require('playwright');
     // 每日報告：讀取失敗
     _x7.rep = { st: 0, rep: null }; _x7.rl = {}; r7Draw(); o.r7 = document.getElementById('r7-body').textContent;
     _x7.rep = { st: 200, rep: { ok: false, report: null, dates: [] } }; r7Draw(); o.r7none = document.getElementById('r7-body').textContent;
-    _x7.rep = { st: 503, rep: { ok: false, load_failed: true, error: '報告暫時讀不到' } }; r7Draw(); o.r7db = document.getElementById('r7-body').textContent;
+    _x7.rep = { st: 503, rep: { ok: false, load_failed: true, error: '報告暫時無法讀取' } }; r7Draw(); o.r7db = document.getElementById('r7-body').textContent;
     _x7.rep = { st: 503, rep: { error: 'x' } }; r7Draw(); o.r7login = document.getElementById('r7-body').textContent;
     _x7.rep = { st: 503, rep: { error: '伺服器暫時無法處理，請稍後再試', code: 'report_unreadable' } }; r7Draw(); o.r7prot = document.getElementById('r7-body').textContent;
     _x7.rep = { st: 200, rep: { ok: false, report: null, dates: [], dates_load_failed: true } }; r7Draw(); o.r7dfail = document.getElementById('r7-body').textContent;
@@ -478,17 +478,17 @@ def test_pages_behaviour_in_browser(server):
     assert "報告讀取失敗" in o["r7db"]                                             # 資料庫讀不到（503＋load_failed）
     assert "報告讀取失敗" in o["r7prot"]                                           # 正式環境經保護層改寫後只剩 code
     assert "報告讀取失敗" not in o["r7login"] and "本機" not in o["r7login"]        # 不對會員透露部署細節
-    assert "其他日期的清單這次讀不到" in o["r7dfail"]
-    assert "排行資料讀取失敗" in o["k6failOtc"] and "資料暫時讀不到" in o["k6failOtc"] and "部分資料這次讀取失敗" in o["k6failOtc"], o["k6failOtc"]
+    assert "其他日期的清單本次無法讀取" in o["r7dfail"]
+    assert "排行資料讀取失敗" in o["k6failOtc"] and "資料暫時無法讀取" in o["k6failOtc"] and "部分資料這次讀取失敗" in o["k6failOtc"], o["k6failOtc"]
     assert o["f7stT"] == 0 and o["f7stS"] == "TSE"
     assert o["f7pbOnly"] == "yield:TSE|value:TSE|garp:TSE|growth:", o["f7pbOnly"]
     assert o["f7vmT"] == 0                                                         # 估值缺漏的結果不在瀏覽器快取
-    assert "估值資料暫時讀不到" in o["f7vm"] and "低估值— 檔" in o["f7vm"], o["f7vm"][:300]
+    assert "估值資料暫時無法讀取" in o["f7vm"] and "低估值— 檔" in o["f7vm"], o["f7vm"][:300]
     fy_pr, fy_rules, fy_body = o["f7fy"].split("|", 2)
     assert "高殖利率— 檔" in fy_pr and "低估值1 檔" in fy_pr, fy_pr      # 逐欄位判斷
-    assert "符合 — 檔" in fy_rules and "上市估值暫時讀不到，名單只含上櫃公司" in fy_rules, fy_rules
-    assert "上櫃估值這次沒更新，沿用較早的資料" in fy_rules and "估值資料暫時讀不到" in fy_body and "不代表沒有符合條件" in fy_body
-    assert "符合 1 檔" in o["f7fv"] and "估值暫時讀不到" not in o["f7fv"], o["f7fv"][:300]                          # 低估值只要本益比，上市有
+    assert "符合 — 檔" in fy_rules and "上市估值暫時無法讀取，名單只含上櫃公司" in fy_rules, fy_rules
+    assert "上櫃估值這次沒更新，沿用較早的資料" in fy_rules and "估值資料暫時無法讀取" in fy_body and "不代表沒有符合條件" in fy_body
+    assert "符合 1 檔" in o["f7fv"] and "估值暫時無法讀取" not in o["f7fv"], o["f7fv"][:300]                          # 低估值只要本益比，上市有
     assert o["portStats"][1].endswith("—") and o["portStats"][2].endswith("—") and o["portStats"][3].endswith("—"), o["portStats"]
     assert o["lbRow"][2] == "—" and o["lbRow"][4] == "—" and o["lbRow"][5] == "—" and o["lbRow"][6] == "—", o["lbRow"]
     assert "以 0 計入平均" in o["fullTxt"]                                  # 舊版結果（沒有 metrics_basis）註明舊口徑
@@ -511,11 +511,11 @@ def test_report_unreadable_code_survives_protect_5xx_rewrite():
     import protect
     from flask import jsonify
     with A.app.test_request_context("/api/report/postmarket"):
-        resp = jsonify({"ok": False, "load_failed": True, "code": "report_unreadable", "error": "報告暫時讀不到"})
+        resp = jsonify({"ok": False, "load_failed": True, "code": "report_unreadable", "error": "報告暫時無法讀取"})
         resp.status_code = 503
         out = protect.after(resp)
         body = out.get_json()
-    assert out.status_code == 503 and body.get("code") == "report_unreadable" and "報告暫時讀不到" not in json.dumps(body, ensure_ascii=False)
+    assert out.status_code == 503 and body.get("code") == "report_unreadable" and "報告暫時無法讀取" not in json.dumps(body, ensure_ascii=False)
 
 
 def test_inst_rank_unknown_source_not_labelled_t86(monkeypatch):

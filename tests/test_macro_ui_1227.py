@@ -264,7 +264,7 @@ def test_ma_sentence():
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr[-800:]
     a = json.loads(r.stdout)
-    assert a == ["加權指數 349，站上 6／6 條均線", "加權指數日線暫時讀不到", "加權指數 129，站上 3／3 條均線"]
+    assert a == ["加權指數 349，站上 6／6 條均線", "加權指數日線暫時無法讀取", "加權指數 129，站上 3／3 條均線"]
 
 
 def test_sector_link_works_without_target():

@@ -293,7 +293,7 @@ def control() -> Dict:
     try:
         s = summary()
     except Exception:
-        return dict(c, status="unverified", how="讀不到比對結果")
+        return dict(c, status="unverified", how="無法讀取比對結果")
     if not s["ok"]:
         d = datetime.fromtimestamp(s["ok_at"], TPE).strftime("%Y-%m-%d") if s["ok_at"] else ""
         return dict(c, status="unverified", how=f"今天沒查到，上次成功是 {d}" if d else "還沒有比對過，每天清晨會自動跑")
@@ -301,7 +301,7 @@ def control() -> Dict:
     if late:
         return dict(c, status="off", zh="有逾期", how=f"{len(late)} 個弱點超過處理期限，明細在「自我檢查與學習」")
     if s["part"]:
-        return dict(c, status="unverified", how="只完成一部分，這些讀不到：" + "、".join(s["part"]))
+        return dict(c, status="unverified", how="只完成一部分，這些無法讀取：" + "、".join(s["part"]))
     return dict(c, status="on", how=f"比對 {s['n']} 個套件")
 
 

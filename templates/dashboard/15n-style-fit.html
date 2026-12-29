@@ -37,7 +37,7 @@ html .r-g>.o-empty{grid-column:1/-1}
 :is(.m6-nav,.dg-nav,.r-tabs).xr::after,:is(.m6-nav,.dg-nav,.r-tabs).xl::before{content:"";position:sticky;z-index:2;flex:none;align-self:stretch;width:36px;pointer-events:none}
 :is(.m6-nav,.dg-nav,.r-tabs).xr::after{right:-12px;margin-left:-36px;background:linear-gradient(90deg,transparent,var(--bg) 80%)}
 :is(.m6-nav,.dg-nav,.r-tabs).xl::before{left:-12px;margin-right:-40px;background:linear-gradient(270deg,transparent,var(--bg) 80%)}
-/* 誰在帶盤／類股強弱：沒資料的那塊只占一行；兩塊都沒有時整張卡改成一列 */
+/* 指數貢獻／類股強弱：沒資料的那塊只占一行；兩塊都沒有時整張卡改成一列 */
 #v4o-mv-card{display:flex;flex-direction:column}#v4o-mv-card>.ov-rows:not(.ov-nil){flex:1 0 auto;display:flex;flex-direction:column;justify-content:space-between}#v4o-mv-card>.ov-nil{padding-top:4px}
 #v4o-mv-card.ov-slim,.o-card:has(+#v4o-mv-card.ov-slim){grid-column:1/-1}
 @media(min-width:900px){#v4o-mv-card.ov-slim{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center}#v4o-mv-card.ov-slim>.o-cb{padding-bottom:0}#v4o-mv-card.ov-slim{padding-bottom:12px}}

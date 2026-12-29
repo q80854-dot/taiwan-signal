@@ -257,7 +257,7 @@ def paper_report(limit: int = 500, start_capital: Optional[float] = None,
         st, rows = store.read_closed_trades(limit=limit)
         st2, pending = store.read_pending_signals() if st == "ok" else ("error", [])
         if st != "ok" or st2 != "ok":
-            return {"unavailable": True, "error": "交易紀錄暫時讀不到，無法計算 Paper 帳戶"}
+            return {"unavailable": True, "error": "交易紀錄暫時無法讀取，無法計算 Paper 帳戶"}
         return simulate_paper_portfolio(
             rows,
             start_capital=start_capital if start_capital is not None else ACCOUNT_BALANCE_TWD,

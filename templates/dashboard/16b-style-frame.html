@@ -43,6 +43,8 @@ html[data-theme] body{font-family:var(--sans)!important}
 html[data-theme] body #login-wall h1{font-weight:600}   /* 不再下載 Noto Sans TC 500：正黑體沒有 500，會掉到細體，標題改 600 */
 html[data-theme] .body{position:relative}
 html[data-theme] body #content{padding-top:var(--nvh)!important;padding-bottom:0!important;scroll-padding-top:8px;overflow-x:clip}
+/* 12/30 內容短的頁面：頁尾貼在畫面最下方，不在頁尾下面留一大片黑 */
+html[data-theme]:not([data-layout=mobile]) body #content{display:flex;flex-direction:column}html[data-theme]:not([data-layout=mobile]) body #content>*{flex:none;width:100%;min-width:0;box-sizing:border-box}html[data-theme]:not([data-layout=mobile]) body #content>#statusbar:not(#_):not(#_){margin-top:auto}
 html[data-layout=mobile][data-theme] body #content{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))!important}
 html[data-theme] body .pad{padding:8px 0 40px!important;width:var(--nv-w);max-width:1360px!important;margin:0 auto!important}
 html[data-layout=mobile][data-theme]{--bleed:-20px}
@@ -83,7 +85,7 @@ body.kl-fson :is(.nvt,.nvb){display:none!important}
 .nvt .nv-in{height:36px;padding:0 16px;border-radius:4px;background:var(--ink);color:var(--bg);font-weight:600;margin-left:4px;white-space:nowrap}
 .nvt .nv-in[hidden]{display:none}
 /* 選單：帳號、通知 */
-html[data-theme] body .nvt .acct-menu{position:absolute;right:0;top:48px;width:260px;max-height:min(560px,calc(100dvh - 96px));overflow:auto;padding:8px;border:0!important;border-radius:4px!important;background:var(--s1);box-shadow:var(--pop-sh)!important;font-weight:400}
+html[data-theme] body .nvt .acct-menu{position:absolute;right:0;top:48px;width:260px;max-height:min(560px,calc(100dvh - 96px));overflow:auto;padding:8px;border:0!important;border-radius:4px!important;background:#10171C;box-shadow:0 0 0 1px rgb(255 255 255/.14),0 16px 40px rgb(0 0 0/.45)!important;font-weight:400}
 html[data-theme] body .nvt #mnotif-menu{width:340px}
 html[data-theme] body .nvt .acct-i{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:40px;padding:0 10px!important;border-radius:2px;text-align:left;font:400 15px/24px var(--sans)!important;color:var(--ink)}
 html[data-theme] body .nvt .acct-i:hover{background:var(--s2)}html[data-theme] body .nvt .acct-i.danger{color:var(--up)}
@@ -127,12 +129,13 @@ html[data-theme]:not([data-layout=mobile]) body #content :is(.o-ch,.mp-hd)>div:h
 .side-backdrop.open{display:block!important;position:fixed!important;inset:0!important;z-index:110!important;background:rgb(0 0 0/.28)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
 .nvs{position:absolute;z-index:119;left:0;right:0;top:0;max-height:100%;overflow:auto;padding-top:var(--nvh);background:var(--bg);box-shadow:var(--pop-sh);visibility:hidden;opacity:0;transform:translateY(-8px);transition:opacity 160ms ease-out,transform 160ms ease-out,visibility 0s 160ms;font:400 15px/24px var(--sans);color:var(--ink)}
 .nvs.open{visibility:visible;opacity:1;transform:none;transition-delay:0s}
-.nvs-in{width:var(--nv-w);max-width:1360px;margin:0 auto;padding:16px 0 24px}
-.nvs-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:24px 32px}
+.nvs-in{width:var(--nv-w);max-width:1360px;margin:0 auto;padding:16px 0 20px}
+.nvs-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:28px 24px}
 .nvs h2{margin:0 0 6px;font:500 13px/20px var(--sans);color:var(--t2)}
-.nvs .nv-i{display:flex;align-items:center;justify-content:space-between;gap:8px;width:calc(100% + 10px);margin-left:-10px;min-height:40px;padding:0 10px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.nvs .nv-i{display:flex;flex-wrap:wrap;align-items:baseline;align-content:center;gap:0 8px;width:calc(100% + 10px);margin-left:-10px;min-height:40px;padding:6px 10px;box-sizing:border-box;color:inherit;font:inherit;text-decoration:none;cursor:pointer}
+.nvs .nv-i small{flex-basis:100%;font:400 13px/18px var(--sans);color:var(--t2)}.nvs .nv-i.on>span:first-child{color:var(--gold)}
 @media(hover:hover){.nvs .nv-i:hover{background:var(--s2)}}.nvs .nv-i.on{font-weight:600}
-html[data-theme] body .nvs .nv-i .nbadge{position:static;display:inline;min-width:0;height:auto;padding:0!important;border:0!important;background:none!important;color:var(--mk)!important;font:600 13px/20px var(--sans)!important}html[data-theme] body .nvs .nv-i .nbadge.v4-zero{display:none}
+html[data-theme] body .nvs .nv-i .nbadge:not(#_){position:static;display:inline;min-width:0;height:auto;margin:0!important;padding:0!important;border:0!important;background:none!important;color:var(--mk)!important;font:600 13px/20px var(--sans)!important}html[data-theme] body .nvs .nv-i .nbadge.v4-zero:not(#_){display:none}
 .nvs-f{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;margin-top:20px;padding-top:14px;border-top:1px solid var(--line);font-size:13px;color:var(--t2)}
 .nvs-st{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;min-height:36px}.nvs-b{margin-left:auto;display:flex;gap:8px}
 html[data-theme] body .nvs-f :is(.fresh-badge,.mkt-pill){display:inline-flex!important;align-items:center;gap:6px;height:auto;padding:0!important;border:0!important;background:none!important;color:inherit!important;font:inherit!important;box-shadow:none!important}
@@ -160,7 +163,7 @@ html[data-layout=mobile] .nvt .nv-find{width:44px;height:44px;margin:0;padding:0
 html[data-layout=mobile] .nv-find .nv-ic{width:22px;height:22px}
 html[data-layout=mobile] .nvs{position:fixed;inset:0;max-height:none;padding-bottom:calc(100px + env(safe-area-inset-bottom,0px));box-shadow:none;transform:translateY(12px)}html[data-layout=mobile] .nvs.open{transform:none}
 html[data-layout=mobile] .side-backdrop.open{display:none!important}   /* 手機是整頁面板，不需要遮罩，底部列要能直接按 */
-html[data-layout=mobile] .nvs-g{grid-template-columns:1fr 1fr;gap:20px 24px}html[data-layout=mobile] .nvs .nv-i{min-height:44px}
+html[data-layout=mobile] .nvs-g{grid-template-columns:1fr 1fr;gap:20px 24px}html[data-layout=mobile] .nvs .nv-i{min-height:44px}html[data-layout=mobile] .nvs .nv-i small{display:none}
 html[data-layout=mobile] .nvs-b{margin-left:0;width:100%}html[data-layout=mobile] .nvs-b .btn{flex:1;min-height:44px}
 html[data-layout=mobile][data-theme] body .nvt #mnotif-menu{position:fixed;left:14px;right:14px;top:var(--nvh);width:auto}
 html.touch-ui .nvs .nv-i,html.touch-ui .nvt .acct-i,html.touch-ui .nvt .nv-find,html.touch-ui .nvt .nv-in{min-height:44px!important}

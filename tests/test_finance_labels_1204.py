@@ -147,13 +147,19 @@ def test_source_notes_truthful_about_finmind_and_yahoo():
 
 def test_breadcrumbs_match_sidebar_groups_and_rail_fade():
     """設計觀察員 #30／#25：麵包屑分組與選單一致（12/28 左側選單改成頂列＋「更多」面板，不再有側欄淡出）。"""
-    for k, g in (("report", "報告"), ("news", "報告"), ("freshness", "報告"), ("radar", "市場"),
-                 ("learning", "站主工具"), ("backtest", "站主工具"), ("members", "站主工具")):
-        assert f'"{k}": ["{g}"' in HTML, k
-    assert '"fbadmin":["站主工具"' in HTML
+    import re
     panel = dashboard_part("17-body-pages.html")
-    for g in ("交易", "市場", "個股", "報告", "站主工具"):
-        assert f"<h2>{g}</h2>" in panel, g
+    panel = panel[panel.index('id="side"'):]
+    panel = panel[:panel.index("</nav>")] if "</nav>" in panel else panel
+    meta = dict(re.findall(r'"(\w+)": ?\["([^"]+)"', HTML[HTML.index("const PAGE_META={"):].split("\n", 1)[0]))
+    n = 0
+    for g, body in re.findall(r"<section[^>]*><h2>([^<]+)</h2>(.*?)</section>", panel, re.S):
+        for k in re.findall(r'data-go="(\w+)"', body):
+            if k == "overview":
+                continue
+            assert meta.get(k) == g, (k, meta.get(k), g)      # 12/30：每一頁的分類都要和選單同一組
+            n += 1
+    assert n >= 25, n
 
 
 def test_accent_stripe_follows_card_corners():

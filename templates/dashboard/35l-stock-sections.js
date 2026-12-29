@@ -13,7 +13,7 @@ function stStatC(o){const v=rsVal(),b=`<div class="st-q">${(_v5.src=o.I).map(([n
 function stSrc(i){const r=(_v5.src||[])[+i];if(!r)return;const m=typeof r[2]==='function'?r[2]():r[2],t=TS_TERMS[m.t],w=x=>x?v5E(String(x).slice(0,10).replace(/-/g,'/')):'沒有標示日期';
   tsSheet(String(r[0]).replace(/<small>[\s\S]*?<\/small>/g,''),`<p class="st-sv">${r[1]}</p>${t?`<p>${v5E(t[1])}</p>`:''}<dl><dt>資料日期</dt><dd>${w(m.d)}</dd><dt>來源</dt><dd>${v5E(m.s)}</dd>${m.h?`<dt>怎麼算</dt><dd>${v5E(m.h)}</dd>`:''}</dl>`);}
 /* 月營收：金額在走勢圖的日期軸，這裡看年增率怎麼變 */
-function stRevC(){const R=rsRev(),S=rsYoySeries(12),has=S.filter(x=>v5Num(x.yoy_pct)!=null).length>1,lk=`<span class="o-lk" onclick="v5Set('tab','fin')">財報 →</span>`;if(!R)return stNil('月營收年增率','目前沒有這檔的官方月營收。','o-c6');
+function stRevC(){const R=rsRev(),S=rsYoySeries(12),has=S.filter(x=>v5Num(x.yoy_pct)!=null).length>1,lk=`<span class="o-lk" onclick="v5Set('tab','fin')">財報</span>`;if(!R)return stNil('月營收年增率','目前沒有這檔的官方月營收。','o-c6');
   const t=`${+R.ym.slice(5)} 月年增 <b class="${v5C(R.yoy)}">${v5SP(R.yoy,1)}</b>`;
   return stFold(v5Card('o-c6','月營收年增率',`到 ${rsYm(R.ym)} · 官方每月公布`,`<div class="rs-col">${has?rsYoyChart(S,150):`<p class="rs-say">${t}、月增 <b class="${v5C(R.mom)}">${v5SP(R.mom,1)}</b>。年增率歷史從本站開始累積，兩個月以上才畫圖。</p>`}${R.cyoy==null?'':`<div class="rs-ft"><span>今年${R.ym.slice(5)==='01'?' 1 月':` 1～${+R.ym.slice(5)} 月`}累計年增 <b class="${v5C(R.cyoy)}">${v5SP(R.cyoy,1)}</b></span></div>`}</div>`,lk),t,'rev');}
 function stMgC(){const c=rsMarC('o-c6'),p=x=>parseInt(x.period)*4+ +String(x.period).slice(-1);if(!c)return '';
@@ -22,7 +22,7 @@ function stMgC(){const c=rsMarC('o-c6'),p=x=>parseInt(x.period)*4+ +String(x.per
 /* 法人逐日在走勢圖上；這裡只留一行合計、外資持股與大戶 */
 function stFlowL(){const fm=_v5.fm,IV=v5Inst(),H=rsHold(fm),dp=(_v5.d||{}).dispersion||{},x=[];
   if(IV.days.length)x.push(`${rsFlowSay(IV)}（${rsFlowMt(IV).replace('單位：張 · ','')}）`);if(H.r!=null)x.push(`外資持股 <b>${v5FP(H.r,2)}</b>${H.d?`（${H.d}）`:''}`);if(dp.big_pct!=null)x.push(`400 張以上大戶 <b>${v5FP(dp.big_pct,1)}</b>${dp.date?`（${v5Wd(dp.date)}${dp.stale?'，沿用前次':''}）`:''}`);
-  return `<section class="o-card o-c12 st-nil"><h2>籌碼</h2><p>${x.length?x.map(t=>`<span>${t}</span>`).join(' '):fm?'目前沒有這檔的法人買賣超資料。':'載入中…'}</p><span class="o-lk" onclick="v5Set('tab','chip')">籌碼 →</span></section>`;}
+  return `<section class="o-card o-c12 st-nil"><h2>籌碼</h2><p>${x.length?x.map(t=>`<span>${t}</span>`).join(' '):fm?'目前沒有這檔的法人買賣超資料。':'載入中…'}</p><span class="o-lk" onclick="v5Set('tab','chip')">籌碼</span></section>`;}
 function stFallL(){const i=((_v5.fm||{}).income)||{},Y=i.fallback==='official'&&i.ytd?i.ytd:(i.quarters||[]).filter(x=>v5QEnd(x.date)).slice(-1)[0]||{},r=v5Num(Y.revenue),n=v5Num(Y.net);
   return !_v5.fm?'載入中…':r>0&&n!=null?`每 100 元${v5E(i.revenue_label||'營收')}${n<0?'虧損':'留下'} <b>${v5F(Math.abs(n/r*100),1)} 元</b>`:'沒有可拆解的數字';}
 function stValL(){const p=(_v5.d||{}).peers||{},r=p.rank_by_pe,v=rsVal();return Array.isArray(r)&&v5Num(r[0])!=null?`本益比由低到高第 <b>${r[0]}</b>／${r[1]}`:v.pe!=null&&rsPmed()!=null?`本益比 <b>${v5F(v.pe,1)}</b>，同業中位 ${v5F(rsPmed(),1)}`:'沒有可比較的同業';}

@@ -735,7 +735,7 @@ def test_rebuild_button_passes_kind_and_checks_response():
 
 # ── Claude 審查 #4：盤中走勢讀取失敗不說成「尚未累積」 ──
 def test_intraday_failure_not_shown_as_empty():
-    assert "今日分時暫時讀不到" in _js("34-radar-market.js")
+    assert "今日分時暫時無法讀取" in _js("34-radar-market.js")
 
 
 # ══ Codex 第 2 輪 ══

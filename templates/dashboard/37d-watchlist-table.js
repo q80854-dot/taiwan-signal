@@ -1,5 +1,5 @@
 // ===== 12/28 自選股的表：和大盤比（樣式在 16e，class 用 wt-）=====
-/* 大盤自己也是一列，照同一個排序插進表裡當分界。走勢粗線是個股、細線是加權指數，從同一天的 0% 起算，中間塗紅＝贏過大盤、塗綠＝落後。
+/* 大盤自己也是一列，照同一個排序插進表裡當分界。走勢粗線是個股、細線是加權指數，從同一天的 0% 起算，中間塗紅＝領先大盤、塗綠＝落後。
    近 60 日序列跟著原本那支清單請求一起要（series=1），換清單、加了股票、有新的收盤日才再要一次，不另外發請求。
    序列屬於個人清單：換帳號時跟清單一起清掉（clearPrivateState）。 */
 /* 這一份序列是不是目前這張清單的 */
@@ -34,7 +34,7 @@ function wlAt(e){const S=wlSer(),t=document.querySelector('.wt-t');if(!S||!t)ret
   const d=t.querySelector('.wt-dt');if(d){d.textContent=ovWd(S.dates[i]);d.style.left=Math.max(14,Math.min(86,i/(n-1)*100))+'%';}
   const h=t.querySelector('#wt-h60');if(h)h.textContent=ovSd(S.dates[i])+' 至今';
   t.querySelectorAll('td.sn[data-c] b').forEach(b=>{const c=b.parentNode.dataset.c,v=wlPct(c==='IX'?S.taiex:((S.items||{})[c]||{}).closes,i);b.textContent=v==null?'—':v5SP(v,2);b.className=v5C(v)||'';});}
-const WL_IX={change_pct:['贏過大盤','輸給大盤'],pct60:['贏過大盤','輸給大盤'],vol_x:['量比大盤熱','量比大盤冷'],inst3:['法人買超','法人賣超']};
+const WL_IX={change_pct:['領先大盤','落後大盤'],pct60:['領先大盤','落後大盤'],vol_x:['量比大盤熱','量比低於大盤'],inst3:['法人買超','法人賣超']};
 function mwDraw(keep){
   const el=document.getElementById('watchlist-container');if(!el||!_mw.data)return;
   const d=_mw.data,old=document.getElementById('mw-in'),had=old&&document.activeElement===old,typed=old?old.value:_mw.q||'',S0=wlSer(),S=_mw.view==='quote'?S0:null,V=_mw.view;
@@ -92,9 +92,9 @@ function mwDraw(keep){
   const bar=d.items.length?`<div class="mw-toolbar"><div class="mw-segs" role="group" aria-label="欄位">${Object.entries(MW_VIEWS).map(([v,l])=>`<button class="mw-seg${V===v?' on':''}" aria-pressed="${V===v}" onclick="mwView('${v}')">${l}</button>`).join('')}</div>
       <label class="mw-sortsel"><select aria-label="排序欄位" onchange="mwSortSel(this.value)">${sorts}</select><button type="button" class="mw-dir" aria-label="現在${dir>0?'由低到高':'由高到低'}，按一下反過來" onclick="mwSortDir()">${dir>0?'↑':'↓'}</button></label>${wlxSummary(d.items)}<button type="button" class="wl-edit" aria-pressed="${!!_mw.edit}" onclick="mwEdit()">${_mw.edit?'完成':'編輯'}</button></div>`:'';
   const ed=(_mw.data.items||[]).find(r=>r.inst_date),nt=[];
-  if(V==='quote'&&S)nt.push(`走勢是近 ${D60.length} 個交易日的漲跌幅，粗線是個股，細線是加權指數；中間塗紅是贏過大盤，塗綠是落後，每列各自縮放。${html9Mouse()?'指到走勢的哪一天，就改從那天起算。':''}`,'成交量比平常：和前 20 個交易日平均比，直線是 1 倍；加權指數用上市成交金額。三大法人的小柱是近 20 個交易日，上櫃目前只有最新一天。');
+  if(V==='quote'&&S)nt.push(`走勢是近 ${D60.length} 個交易日的漲跌幅，粗線是個股，細線是加權指數；中間塗紅是領先大盤，塗綠是落後，每列各自縮放。${html9Mouse()?'指到走勢的哪一天，就改從那天起算。':''}`,'成交量比平常：和前 20 個交易日平均比，直線是 1 倍；加權指數用上市成交金額。三大法人的小柱是近 20 個交易日，上櫃目前只有最新一天。');
   else if(rows.length&&V==='quote'&&_mw.ser&&_mw.ser.ok===false)nt.push('近 60 日走勢與法人資料準備中，稍後自動補上。');
-  if(V==='chips'){nt.push(iD?`法人是 ${x6Md(iD)}${iD===x7Today()?'（今日）':''} 三大法人買賣超（上市證交所、上櫃櫃買中心；當天公布前顯示前一個交易日）。連續天數從那一天往前數，中間缺資料就停。`:'法人資料暫時讀不到，不是 0。');if(mD)nt.push(`融資是 ${x6Md(mD)} 餘額與較前一交易日的增減。`);}
+  if(V==='chips'){nt.push(iD?`法人是 ${x6Md(iD)}${iD===x7Today()?'（今日）':''} 三大法人買賣超（上市證交所、上櫃櫃買中心；當天公布前顯示前一個交易日）。連續天數從那一天往前數，中間缺資料就停。`:'法人資料暫時無法讀取，不是 0。');if(mD)nt.push(`融資是 ${x6Md(mD)} 餘額與較前一交易日的增減。`);}
   if(V==='basic')nt.push('營收年增是最新一個月和去年同月比；每股盈餘是當年到那一季的累計，不是單季。過了公布期限還沒有新一期資料的留空。','本益比、殖利率、淨值比是官方每日收盤後的估值。下一件事包含除權息、處置期間、停資停券（上市）與月營收公布期限。');
   if(S&&S.limits_note)nt.push(esc2(S.limits_note));
   nt.push(`${rows.length?`共 ${rows.length} 檔。${live?'價格為證交所官方即時快照（約 5 分鐘更新）':'價格為最近一個交易日收盤'}，每 60 秒自動更新${_mw.at?'，最後成功更新 '+_mw.at.toLocaleTimeString('zh-TW',{hour12:false,timeZone:'Asia/Taipei'}):''}。`:''}每個清單上限 100 檔，換手機也看得到。${d.groups.length>1?`<a href="#" class="wt-del" onclick="mwDelGroup();return false">${_mw.delArm?'再按一次確定刪除「'+esc2(d.grp)+'」':'刪除此清單'}</a>`:''}`);
@@ -107,7 +107,7 @@ function mwDraw(keep){
     <div class="wl-foot">${nt.map(x=>`<p>${x}</p>`).join('')}</div>`;   /* #24：「登出所有裝置」只放在帳號選單 */
   _mw.at60=0;
   const u=rows.filter(r=>r.change_pct>0).length,n=rows.filter(r=>r.change_pct<0).length,win=same?rows.filter(r=>r.change_pct!=null&&ovIso(r.quote_date)===day&&r.change_pct>v5Num(S0.taiex_pct)).length:null;
-  pgSay('watchlist',rows.length&&day?`${ovWd(day)}${live?'盤中':'收盤'}，${rows.length} 檔裡 <b class="up">${u}</b> 漲 <b class="down">${n}</b> 跌${win!=null?`，<b>${win}</b> 檔贏過大盤`:''}。`:'');
+  pgSay('watchlist',rows.length&&day?`${ovWd(day)}${live?'盤中':'收盤'}，${rows.length} 檔裡 <b class="up">${u}</b> 漲 <b class="down">${n}</b> 跌${win!=null?`，<b>${win}</b> 檔領先大盤`:''}。`:'');
   const ni=document.getElementById('mw-in');
   if(ni&&had){ni.focus();try{ni.setSelectionRange(ni.value.length,ni.value.length);}catch(e){}}
   if(_mw.newg){const g=document.getElementById('mw-gn');if(g&&!keep)g.focus();}
@@ -119,7 +119,7 @@ function mwDraw(keep){
 }
 const wlQ=p=>{const q={1:'第 1 季',2:'上半年',3:'前 3 季',4:'全年'}[p.slice(-1)];return q?(p.slice(0,4)===x7Today().slice(0,4)?'':p.slice(0,4)+' ')+q:p;};   /* 季報是當年累計；不是今年的要寫年度 */
 function wlNext(r){const e=r.next_event,N={exdiv:'除權息',disposal:'處置',attention:'注意',revenue_due:'營收公布',margin_stop:'停資停券'},on=e&&e.end&&(e.kind==='disposal'||e.kind==='margin_stop'&&e.days===0);
-  if(!e){const u=(r.event_unavailable||[]).filter(x=>x!=='重大訊息');return u.length?`<span title="${escA(u.join('、'))} 這次讀不到">讀不到</span>`:'—';}
+  if(!e){const u=(r.event_unavailable||[]).filter(x=>x!=='重大訊息');return u.length?`<span title="${escA(u.join('、'))} 本次無法讀取">無法讀取</span>`:'—';}
   const nm=e.kind==='exdiv'?String(e.text||'').split('，')[0]||N.exdiv:N[e.kind]||'事件';
   return `<b>${esc2(nm)}</b><small title="${escA(e.text||'')}">${on?'到 '+x6Md(e.end):e.kind==='disposal'?'進行中':(e.kind==='revenue_due'?'最晚 ':'')+x6Md(e.date)}</small>`;}
 const html9Mouse=()=>!!(window.matchMedia&&matchMedia('(hover:hover)').matches);

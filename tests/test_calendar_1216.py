@@ -74,7 +74,7 @@ def test_monthly_settlement_holiday_shift():
 def test_without_holiday_table_says_not_checked():
     evs = _events([])["ev"]
     tx = next(e for e in evs if e["cc"] == "TX" and e["date"] == "2026-12-16")
-    assert "休市表暫時讀不到" in tx["note"]
+    assert "休市表暫時無法讀取" in tx["note"]
     assert not _find(evs, lambda e: e["cat"] == "hol")
 
 

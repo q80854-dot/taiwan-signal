@@ -7,7 +7,7 @@ const GS_PAGES=[
   ['market','市場環境','regime'],['rank','排行榜','熱度 ranking'],['instrument','個股研究','個股'],
   ['compare','個股比較','並排 對照 同業'],['etf','ETF 專區','基金 高股息 債券 槓桿 主動式 0050'],['radar','基本面雷達','營收 財報'],['settings','個人設定','設定 配色 紅漲綠跌 深色 版型 偏好'],['calendar','財經日曆','行事曆'],['report','每日報告','盤前 盤後'],
   ['news','公告與交易限制','重大訊息公告 處置 注意 變更交易 暫停交易 停資停券'],['freshness','資料更新狀態','新鮮度 資料'],['risk','風險管理','風控',1],
-  ['perf','績效分析','績效 performance'],['history','交易歷史','歷史',1],['autopsy','停損解剖','停損',1],
+  ['perf','績效分析','績效 performance'],['history','交易歷史','歷史',1],['autopsy','停損分析','停損',1],
   ['method','方法論與風險聲明','方法 聲明'],['guide','使用說明','新手 help'],['feedback','問題回報','回報 bug'],
   // 站主專屬（is-owner 才顯示）
   ['learning','策略學習','研究 shadow',1],['audit','資料稽核','稽核',1],['backtest','回測','backtest',1],
@@ -113,7 +113,7 @@ async function instQuick(){
   if(!el.querySelector('.empty,.sq'))return;
   el.innerHTML=`<div class="sq-h">${ln('今日訊號',sig)+ln('持倉中',pos)}</div><div class="sq" id="sq-i"></div>`;stkList('sq-i','goToInstrument');
 }
-/* 2026-12-06 隱私方案 B（站主核准）：今日訊號、持倉、風險管理（持倉風險）、交易歷史（逐筆）、停損解剖只給站主；2026-12-28（OWNER-1228-OK 第 16 項）績效分析也先只給站主 */
+/* 2026-12-06 隱私方案 B（站主核准）：今日訊號、持倉、風險管理（持倉風險）、交易歷史（逐筆）、停損分析只給站主；2026-12-28（OWNER-1228-OK 第 16 項）績效分析也先只給站主 */
 const _OWN_PAGES=['learning','health','audit','diag','backtest','members','fbadmin','signals','positions','risk','history','autopsy','perf'];
 window._ownerOnly=_OWN_PAGES;   // 角色確認前一律視為一般會員
 /* 各頁每天被打開幾次（12/29 站主核准）：只送頁名和次數，離開或切到背景時一次送出；不送股票代號，伺服器也不存帳號 */

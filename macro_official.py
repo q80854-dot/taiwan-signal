@@ -403,7 +403,7 @@ def refresh(region: Optional[str] = None, max_age_h: float = 0) -> Dict[str, str
         return {}
     try:
         if not _load(force=not _state["loaded"]):
-            raise SourceError("資料庫讀不到上次的資料，這一輪先不抓（避免用部分資料蓋掉歷史）")
+            raise SourceError("資料庫無法讀取上次的資料，這一輪先不抓（避免用部分資料蓋掉歷史）")
         from state_store import store
         out: Dict[str, str] = {}
         for s, meta in SOURCES.items():
@@ -658,7 +658,7 @@ def _more() -> tuple:
             return {}, {}
         return {k: e for k in MORE for e in [_more_entry(k)] if e["value"] is not None}, _next()          # 還沒抓到的不放，前端會寫「尚未取得」
     except Exception as e:
-        logger.warning(f"macro_official 財經日曆的統計讀不到：{type(e).__name__}")
+        logger.warning(f"macro_official 財經日曆的統計無法讀取：{type(e).__name__}")
         return {}, {}
 
 

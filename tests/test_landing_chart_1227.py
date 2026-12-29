@@ -37,8 +37,8 @@ def test_chart_only_draws_real_bars():
     r = subprocess.run(["node", "-e", _RUN, str(JS)], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr[-1500:]
     o = json.loads(r.stdout)
-    assert "暫時讀不到" in o["none"] and "<svg" not in o["none"]            # 沒資料不畫示意圖
-    assert "暫時讀不到" in o["few"]
+    assert "暫時無法讀取" in o["none"] and "<svg" not in o["none"]            # 沒資料不畫示意圖
+    assert "暫時無法讀取" in o["few"]
     assert o["svg"].count("<rect") == 24 and "<img" not in o["svg"]         # 缺值、日期不合格的不畫
     assert "125.00" in o["read"] and "2026/11/24" in o["read"] and "▲ 1.00（+0.81%）" in o["read"]
     assert "資料到 2026/11/24" in o["src"] and "臺灣證券交易所" in o["src"]

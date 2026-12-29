@@ -970,7 +970,7 @@ def _is_revoked(tok: str) -> bool:
             if now - _REVOKED["try"] >= 30:            # 每 30 秒最多記一行
                 _REVOKED["try"] = now
                 logger.warning(f"member_revoked 載入失敗，暫時無法確認身分: {type(e).__name__}")
-            raise AuthUnavailable("登出作廢名單讀不到") from e
+            raise AuthUnavailable("登出作廢名單無法讀取") from e
     return _cookie_h(tok) in _REVOKED["h"]
 
 
@@ -3037,7 +3037,7 @@ def my_drawings_get():
             return jsonify(drawings.load(conn, request.member["sub"], code))
     except Exception as e:
         logger.warning(f"my_drawings_get: {type(e).__name__}")       # 不印內容
-        return jsonify({"error": "畫線暫時讀不到"}), 503
+        return jsonify({"error": "畫線暫時無法讀取"}), 503
 
 
 @bp.route("/api/my/drawings", methods=["PUT"])
@@ -3078,7 +3078,7 @@ def my_layouts_get():
             return jsonify(drawings.load(conn, request.member["sub"], drawings.LAYOUTS))
     except Exception as e:
         logger.warning(f"my_layouts_get: {type(e).__name__}")
-        return jsonify({"error": "範本暫時讀不到"}), 503
+        return jsonify({"error": "範本暫時無法讀取"}), 503
 
 
 @bp.route("/api/my/layouts", methods=["PUT"])
@@ -3117,7 +3117,7 @@ def my_records_get():
             items = records.load_all(conn, request.member["sub"])
     except Exception as e:
         logger.warning(f"my_records_get: {type(e).__name__}")       # 不印內容
-        return jsonify({"error": "紀錄暫時讀不到"}), 503
+        return jsonify({"error": "紀錄暫時無法讀取"}), 503
     quotes, held, bad = {}, [r for r in items if r.get("q") or r.get("why")], False
     if held:
         try:
@@ -3148,7 +3148,7 @@ def my_export():
             rows = records.export_rows(conn, request.member["sub"])
     except Exception as e:
         logger.warning(f"my_export: {type(e).__name__}")            # 不印內容
-        return jsonify({"error": "資料暫時讀不到，請稍後再試"}), 503
+        return jsonify({"error": "資料暫時無法讀取，請稍後再試"}), 503
     r = Response(records.to_csv(rows), content_type="text/csv; charset=utf-8")
     r.headers["Content-Disposition"] = f'attachment; filename="taiwan-signal-my-data-{_now()[:10]}.csv"'
     r.headers["Cache-Control"] = "private, no-store"

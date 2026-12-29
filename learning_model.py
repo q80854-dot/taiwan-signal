@@ -699,7 +699,7 @@ def train_and_eval(k: int = 5, l2: float = 1.0, persist: bool = True, target: st
                 out["persist_skipped"] = "已有採用中的 champion，訓練結果只供參考、不覆寫；要更換請走挑戰者評估與晉升"
             elif cst == "error":
                 out["persisted"] = False
-                out["persist_skipped"] = "讀不到 champion 狀態，為避免覆寫本次不寫入"
+                out["persist_skipped"] = "無法讀取 champion 狀態，為避免覆寫本次不寫入"
             else:
                 _ex = dict(trained_at=out["trained_at"], n=n, model_auc=out["model_auc"],
                            baseline_auc=out["baseline_auc_rule_score"], source="training",
@@ -1320,7 +1320,7 @@ def _record_disclosure(dv, holdout_first, protocol):
         from state_store import store
         st, att = store.read_meta(_M03_ATTEMPTS_KEY)
         if st == "error":
-            return {"recorded": False, "reason": "讀不到查看紀錄，為免覆寫歷史本次不寫入"}, None
+            return {"recorded": False, "reason": "無法讀取查看紀錄，為免覆寫歷史本次不寫入"}, None
         att = att if (st == "ok" and isinstance(att, dict)) else {}
         views = int(att.get("count", 0) or 0) + 1
         events = [e for e in (att.get("events") or []) if isinstance(e, dict)]
@@ -1569,7 +1569,7 @@ def _promote_locked(cfg, config_id, evaluation_id):
         if wr == "conflict":
             return _stale("寫入當下現任模型已被變更，本次未寫入，請重新評估", None)
         if wr == "error_no_restore_point":
-            return {"ok": False, "reason": "讀不到目前的模型，為避免無法還原拒絕晉升"}
+            return {"ok": False, "reason": "無法讀取目前的模型，為避免無法還原拒絕晉升"}
         if wr == "error_restored":
             return {"ok": False, "reason": "寫入失敗（模型已還原）"}
         if wr == "error_restore_failed":

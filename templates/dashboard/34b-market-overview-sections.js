@@ -46,7 +46,7 @@ async function k6fRun(){k6fRead();const f=_k6f,p=new URLSearchParams(),my=++f.se
   p.set('limit','100');f.busy=1;f.err=null;k6fPaint();
   try{const r=await fetch('/api/screener?'+p.toString(),{cache:'no-store'});let j=null;try{j=await r.json();}catch(e){}
     if(my!==f.seq)return;if(!r.ok||!j||j.error)throw new Error((j&&r.status===400&&j.error)||'');f.d=j;}
-  catch(e){if(my!==f.seq)return;f.d=null;f.err=(e&&e.name==='Error'&&e.message)||'資料暫時讀不到';}
+  catch(e){if(my!==f.seq)return;f.d=null;f.err=(e&&e.name==='Error'&&e.message)||'資料暫時無法讀取';}
   f.busy=0;k6fPaint();}
 /* 只重畫結果，不動表單：正在輸入的欄位不會失焦 */
 function k6fPaint(){const el=document.getElementById('k6f-out');if(el)el.innerHTML=k6fOut();}

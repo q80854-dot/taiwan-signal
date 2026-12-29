@@ -69,7 +69,7 @@ def api_fundamentals_radar():
         _core.logger.error(f"api_fundamentals_radar: {e}")
         return jsonify({"error": "基本面資料暫時無法取得", "load_failed": True, "rows": []}), 503
     if not rev:
-        return jsonify({"error": "月營收資料暫時讀不到", "load_failed": True, "rows": []}), 503
+        return jsonify({"error": "月營收資料暫時無法讀取", "load_failed": True, "rows": []}), 503
 
     def _hit():
         h = _core._RADAR_CACHE.get(kind)    # (時間, 回應, 月營收物件, 估值物件)：底層資料換新一份就重算
@@ -132,7 +132,7 @@ def api_news_market():
         return jsonify(out)
     except Exception as e:
         _core.logger.warning(f"news-market: {type(e).__name__}: {str(e)[:120]}")
-        return jsonify({"error": "公告暫時讀不到", "load_failed": True}), 503
+        return jsonify({"error": "公告暫時無法讀取", "load_failed": True}), 503
 
 
 @_core.app.route("/api/news/filed")
@@ -153,7 +153,7 @@ def api_news_filed():
         return jsonify(filed_list.listing(request.args.get("kind", ""), request.args.get("day", ""), names))
     except Exception as e:
         _core.logger.warning(f"news-filed: {type(e).__name__}: {str(e)[:120]}")
-        return jsonify({"error": "清單暫時讀不到", "load_failed": True}), 503
+        return jsonify({"error": "清單暫時無法讀取", "load_failed": True}), 503
 
 
 @_core.app.route("/api/news/detail")
@@ -164,7 +164,7 @@ def api_news_detail():
         r = material_news.detail_of(request.args.get("id", ""))
     except Exception as e:
         _core.logger.warning(f"news-detail: {type(e).__name__}: {str(e)[:120]}")
-        return jsonify({"error": "公告內文暫時讀不到", "load_failed": True}), 503
+        return jsonify({"error": "公告內文暫時無法讀取", "load_failed": True}), 503
     return jsonify(r) if r else (jsonify({"error": "找不到這則公告"}), 404)
 
 
@@ -252,7 +252,7 @@ def api_report(kind):
             from state_store import store as _st
             _rs, _rv = _st.read_meta(reports._meta_key(kind, d) if d else f"report_{kind}_latest")
             if _rs == "error" or (_rs == "ok" and _rv):    # 讀取失敗，或剛才沒讀到但其實有存檔（暫時性失敗）
-                return jsonify({"ok": False, "load_failed": True, "code": "report_unreadable", "error": "報告暫時讀不到"}), 503
+                return jsonify({"ok": False, "load_failed": True, "code": "report_unreadable", "error": "報告暫時無法讀取"}), 503
         dates_failed = False
         if request.args.get("with_dates") == "1":
             try:
@@ -1081,4 +1081,4 @@ def api_timeline(code: str):
         return _core._pending_response("個股時間軸")
     except Exception as e:
         _core.logger.warning(f"api_timeline: {type(e).__name__}: {str(e)[:120]}")
-        return jsonify({"ok": False, "error": "個股時間軸暫時讀不到"}), 500
+        return jsonify({"ok": False, "error": "個股時間軸暫時無法讀取"}), 500

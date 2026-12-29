@@ -550,7 +550,7 @@ def check_infra():
                 msg = (f"本進程 RSS 約 {d['rss_mb']} MB，占容器上限 {d['limit_mb']} MB 的 {d['pct']}%"
                        f"（≥{mem_watch.WARN_PCT}% 警告、≥{mem_watch.FAIL_PCT}% 嚴重）")
             else:
-                msg = f"本進程 RSS 約 {d['rss_mb']} MB（讀不到容器上限，無法判斷占比）"
+                msg = f"本進程 RSS 約 {d['rss_mb']} MB（無法讀取容器上限，無法判斷占比）"
             out.append(_c("記憶體用量", d["level"], msg))
     except Exception:
         pass
@@ -773,7 +773,7 @@ def risk_daily_loss_status(now=None) -> dict:
     checked = n.strftime("%Y-%m-%d %H:%M")
     max_daily = rm.ACCOUNT_BALANCE_TWD * rm.MAX_DAILY_RISK
     base = {"checked_at": checked, "max_loss": round(max_daily, 0),
-            "rule": "每天取兩個來源的最大值（不相加）；只有一邊可讀時以可讀的那邊判斷；兩邊都讀不到就暫停新增訊號"}
+            "rule": "每天取兩個來源的最大值（不相加）；只有一邊可讀時以可讀的那邊判斷；兩邊都無法讀取就暫停新增訊號"}
     try:
         days = rm.breaker_window_days(n)
         target = rm.risk_target_session(n)

@@ -243,7 +243,7 @@ def _fetch_ex(_old) -> Dict:
     try:
         px = _closes()
     except Exception as e:
-        logger.warning(f"calendar ex 收盤價讀不到：{type(e).__name__}")
+        logger.warning(f"calendar ex 收盤價無法讀取：{type(e).__name__}")
         px = {}
     old = {(x["c"], x["d"]): x for x in (_old or {}).get("rows") or []}
     today = datetime.now(_TPE).strftime("%Y-%m-%d")

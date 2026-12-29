@@ -66,12 +66,12 @@ function _crwDrawerClose(){const dr=document.getElementById('crw-drawer');if(!dr
 async function _crwDiag(id,from){const body=document.getElementById('crw-d-body'),title=document.getElementById('crw-d-title');if(!body)return;
   _crwDrawerKey=null;title.textContent='診斷包';body.innerHTML='<p class="mut">讀取中…</p>';_crwDrawerShow(from);
   try{const r=await fetch('/api/admin/crawler/diag/'+encodeURIComponent(id),{cache:'no-store'});const j=await r.json().catch(()=>({}));
-    if(!r.ok){body.innerHTML='<p class="mut">'+escH(j.error||'讀不到')+'</p>';return;}
+    if(!r.ok){body.innerHTML='<p class="mut">'+escH(j.error||'無法讀取')+'</p>';return;}
     title.textContent='診斷包：'+(j.item||'');
     body.innerHTML=`<dl class="crw-kv"><dt>時間</dt><dd>${escH(_crwTime(j.at))}</dd><dt>來源</dt><dd>${escH(j.source||'—')}</dd><dt>原因</dt><dd>${escH(_CRW_KIND[j.kind]||j.kind||'—')}</dd>`
       +`<dt>HTTP</dt><dd>${escH(j.code==null?'—':String(j.code))}</dd><dt>內容類型</dt><dd>${escH(j.ctype||'—')}</dd><dt>說明</dt><dd>${escH(j.detail||'—')}</dd></dl>`
       +`<section><h4>失敗樣本（已去除金鑰、信箱、權杖等字樣，最多 2 KB）</h4><pre>${escH(j.sample||'（沒有樣本）')}</pre></section>`;
-  }catch(e){body.innerHTML='<p class="mut">讀不到（網路或伺服器忙）。</p>';}}
+  }catch(e){body.innerHTML='<p class="mut">無法讀取（網路或伺服器忙）。</p>';}}
 document.addEventListener('click',e=>{if(e.target.closest('#crw-drawer [data-close]'))_crwDrawerClose();});
 document.addEventListener('keydown',e=>{const dr=document.getElementById('crw-drawer');if(!dr||dr.hidden)return;
   if(e.key==='Escape'){e.preventDefault();_crwDrawerClose();return;}

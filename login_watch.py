@@ -458,7 +458,7 @@ def _compose(ev: Dict, owner: bool, link: str = ""):
              f"裝置：{ev['kind']}",
              f"判定：{LEVEL_NAMES.get(lv, lv)}（{sig}）", ""]
     if owner:
-        lines += ["如果是你本人，不用處理；若是新裝置，可在「系統工具 → 資安風控」按「這次是我」。",
+        lines += ["如果是你本人，不用處理；若是新裝置，可在「系統工具 → 資安風控」按「是本人操作」。",
                   "如果不是你：",
                   f"1. 打開 {link} 按「不是我」：系統會立刻凍結站主帳號、登出所有裝置、保存證據並寄給你。" if link
                   else "1. 到「系統工具 → 資安風控」按「登出所有後台登入」。",
@@ -521,7 +521,7 @@ def _telegram(ev: Dict, link: str = "") -> None:
         where = "後台密碼" if ev["via"] == "admin" else "Google"
         scheduled_jobs._notify_owner(
             f"🔐 站主帳號{LEVEL_NAMES.get(ev['level'])}登入（{where}）：{ev['kind']}；{sig}。"
-            "是你就到資安風控按「這次是我」；不是你就立刻「登出所有後台登入」並更換後台密碼。",
+            "是你就到資安風控按「是本人操作」；不是你就立刻「登出所有後台登入」並更換後台密碼。",
             "warning", private=True)
         if link:      # 上面那則也會進網頁通知中心，凍結連結不能放那裡，另外只送 Telegram
             import op_confirm

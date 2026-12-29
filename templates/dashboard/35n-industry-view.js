@@ -17,7 +17,7 @@ function ivStat(k){const d=_v5.d||{},Q=((d.fin_series||{}).quarters||{}),A=(Q.qu
     debt_ratio:()=>['負債比',v5FP(pk('debt').debt,1),pe(pk('debt'))],current_ratio:()=>['流動比率',v5FP(pk('current').current,0),pe(pk('current'))],yield:()=>['殖利率',v5Yld(v.yl),vd]}[k]||(()=>null))();}
 function ivFocusC(){const F=ivF();if(!F||_v5IsFund())return '';
   const A=F.keys.map(ivStat).filter(Boolean),na=(F.na||[]).map(k=>IV_NA[k]).filter(Boolean);if(!A.some(x=>x[1]!=='—'))return '';
-  return v5Card('o-c12','重點數字',v5E(F.name),`<div class="rs-col"><dl class="iv-g">${A.map(([n,v,p,c])=>`<div><dt>${n}</dt><dd class="${c||''}">${v}</dd><dd class="iv-p">${p||''}</dd></div>`).join('')}</dl>
+  return v5Card('o-c12','重點數據',v5E(F.name),`<div class="rs-col"><dl class="iv-g">${A.map(([n,v,p,c])=>`<div><dt>${n}</dt><dd class="${c||''}">${v}</dd><dd class="iv-p">${p||''}</dd></div>`).join('')}</dl>
     ${F.why?`<p class="iv-w">${v5E(F.why)}</p>`:''}${na.length?`<p class="iv-w">不適用：${na.join('、')}。</p>`:''}</div>`);}
 /* 金融業的獲利拆解：科目加總已在後端和官方稅前損益核對過 */
 function ivFallRows(Y){const s=ivS(),P=(s||{}).parts,N=v5Num((Y||{}).net);if(!P||N==null||!(P.total>0)||P.interest<0)return null;

@@ -13,13 +13,13 @@ from tests.test_landing_browser import _have_playwright, _node  # noqa: F401
 pytestmark = pytest.mark.skipif(not _have_playwright(), reason="需要 node＋playwright")
 
 _RISK = {"per_trade_pct": 2.0, "daily_new_pct": 6.0, "portfolio_hard_cap_pct": 15.0, "max_positions": 5, "exdiv_block_days": 3}
-_NEXT = {"at": "2099-12-21T06:00:00+08:00", "name": "清晨複掃"}
+_NEXT = {"at": "2099-12-21T06:00:00+08:00", "name": "清晨複核"}
 _FUN = {"universe": 1216, "examined": 1203, "passed": 1174}
 SC = {
     # 公開端點實際的樣子：候選／正式訊號數只給站主（found、sent 都是 null）
     "night": {"ok": True, "next_scan": _NEXT, "index": [], "risk": _RISK, "final": None,
               "scan": dict(_FUN, date="2026-12-18 22:05", data_date="2026-12-18", found=None, sent=None,
-                           batch={"name": "夜間複掃", "final": False})},
+                           batch={"name": "夜間複核", "final": False})},
     "unknown": {"ok": True, "next_scan": _NEXT, "index": [], "risk": _RISK, "final": None,
                 "scan": dict(_FUN, date="2026-12-18 22:05", data_date="2026-12-18", found=None, sent=None, batch=None)},
     # 已確認 0 檔（站主視角或日後公開時）：08:20 定案完成，正式訊號 0
@@ -30,7 +30,7 @@ SC = {
     # 12/26 S19：依權限不公開檔數（公開端點現在的樣子）
     "hidden_pre": {"ok": True, "next_scan": _NEXT, "index": [], "risk": _RISK, "final": None,
                    "scan": dict(_FUN, date="2026-12-18 22:05", data_date="2026-12-18", found=None, sent=None,
-                                withheld=["found", "sent"], batch={"name": "夜間複掃", "final": False})},
+                                withheld=["found", "sent"], batch={"name": "夜間複核", "final": False})},
     "hidden_fb": {"ok": True, "next_scan": _NEXT, "index": [], "risk": _RISK,
                   "final": {"session": "2026-12-18", "mode": "fallback", "sent": None, "at": "x"},
                   "scan": dict(_FUN, date="2026-12-18 08:36", data_date="2026-12-17", found=None, sent=None, final_confirmed="fallback",
@@ -215,7 +215,7 @@ def test_u02_scan_card_states(ui):
     n = ui["night"]   # 尚未定案（夜間複掃）：數字旁直接標「本批數量尚未確認」
     assert n["sent"] == "未定案" and "本批數量尚未確認" in n["sentD"] and n["found"] == "—" and "本批數量尚未確認" in n["foundD"]
     assert n["sig"] == "—" and "本批數量尚未確認" in n["sst"]
-    assert "資料交易日 12/18" in n["h"] and "下次排程" in n["barFirst"] and "清晨複掃" in n["barFirst"]   # 主標題先給資料交易日、下一場次
+    assert "資料交易日 12/18" in n["h"] and "下次排程" in n["barFirst"] and "清晨複核" in n["barFirst"]   # 主標題先給資料交易日、下一場次
     assert n["dq"].replace("\u00a0", " ").find("已取得日線 1,203/1,216") >= 0 and "上一次" not in n["dq"]
     s = ui["stale"]   # 保留上一批：沿用並標示
     assert "上一次讀到" in s["date"] and "上一次讀到" in s["dq"] and "已取得日線 1,203/1,216" in s["dq"] and "資料交易日 12/18" in s["h"]
@@ -225,20 +225,20 @@ def test_u02_scan_card_states(ui):
     assert z["sig"] == "0" and z["sent"] == "0" and "尚未確認" not in z["sst"] + z["sentD"] + z["foundD"], z
     assert "資料交易日 12/17" in z["h"]
     e = ui["err"]      # 資料來源失敗：不顯示日線數字、不顯示資料交易日
-    assert "暫時讀不到" in e["date"] and e["dq"] == "" and "資料交易日" not in e["h"] and e["sig"] == "—"
+    assert "暫時無法讀取" in e["date"] and e["dq"] == "" and "資料交易日" not in e["h"] and e["sig"] == "—"
 
 
 def test_s15_pulse_cards_do_not_wait_for_slow_source(ui):
     e, d = ui["pulse"]["early"], ui["pulse"]["done"]
     assert "600 漲" in e and "300 跌" in e and "三大法人買賣超讀取中" in e, e      # 三大法人歷史還沒回應，漲跌家數已顯示
-    assert "近 2 日買賣超（張）" in d and "+5張" in d and "三大法人買賣超讀取中" not in d, d
+    assert "單位張" in d and "連續" in d and "買超 1 天" in d and "三大法人買賣超讀取中" not in d, d
 
 
 def test_s19_hidden_counts_are_not_called_unavailable(ui):
     for k, st in (("hiddenPre", "未定案"), ("hiddenFb", "備援定案")):
         c = ui[k]
         assert c["sig"] == st and c["found"] == c["sent"] == "不公開" and "限站主查看" in c["sentD"] + c["foundD"], c
-        assert not any(w in c["sst"] + c["sentD"] + c["foundD"] for w in ("讀不到", "尚未確認")), c
+        assert not any(w in c["sst"] + c["sentD"] + c["foundD"] for w in ("無法讀取", "尚未確認")), c
 
 
 def test_u03_backtest_keyboard_and_single_job(ui):

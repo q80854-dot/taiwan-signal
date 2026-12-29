@@ -91,4 +91,6 @@ html[data-theme] body #content .r-tabs button{white-space:nowrap}
 @media(max-width:350px){.st-in>.st-rr b{font-size:12px;letter-spacing:-.03em}}
 #content .st-ep small{display:block;margin-top:2px;font:400 12px/18px var(--sans);color:var(--t2)}
 @media(min-width:641px){#content .st-ep{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}}
+/* 12/30 手機「更多」選單：外框一層就好，項目不再各自加框 */
+html[data-layout=mobile][data-theme] body #content .page .r-act .r-mn .btn:not(#_):not(#_){border:0!important;box-shadow:none!important;border-radius:var(--rad-sm)!important;justify-content:flex-start}
 </style>

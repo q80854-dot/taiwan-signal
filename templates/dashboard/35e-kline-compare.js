@@ -25,7 +25,7 @@ function cmpLine(bars,m){const b=bars.findIndex(x=>m[x.d]>0);if(b<0)return null;
   return {b,d:bars[b].d,a:bars.map((x,i)=>i>=b&&m[x.d]>0?c0*m[x.d]/k0:null),pc:i=>i>=b&&m[bars[i].d]>0?(m[bars[i].d]/k0-1)*100:null,own:i=>i>=b?(bars[i].c/c0-1)*100:null};}
 function v5CmpNow(bars){const q=_v5.cmp;if(!q||q.id===(_v5.d||{}).code)return {leg:()=>''};const s=cmpLoad(q.id),n=v5E(q.n);
   if(s.st==='load')return {leg:()=>`<span>比較 ${n}：讀取中…</span>`};
-  if(s.st==='err')return {leg:()=>`<span>比較 ${n}：暫時讀不到 <button type="button" class="kl-re" onclick="cmpLoad('${v5E(q.id)}',1);v5Chart()">重試</button></span>`};
+  if(s.st==='err')return {leg:()=>`<span>比較 ${n}：暫時無法讀取 <button type="button" class="kl-re" onclick="cmpLoad('${v5E(q.id)}',1);v5Chart()">重試</button></span>`};
   const r=cmpLine(bars,s.m);if(!r)return {leg:()=>`<span>比較 ${n}：這段期間沒有共同的交易日</span>`};
   return {a:r.a,leg:i=>`<span title="${bars.raw||s.raw?'有一檔目前只有未還原股價，跨過除權息或分割時漲跌會失真':q.id==='TAIEX'?'本檔為還原價（含除權息），加權指數不含息':'兩檔都用還原價（含除權息）'}"><i style="background:var(--ink)"></i>${n} <b>${v5SP(r.pc(i),1)}</b>　本檔 <b>${v5SP(r.own(i),1)}</b>（自 ${r.d.slice(2).replace(/-/g,'/')}）</span>`};}
 function v5CmpOpts(){const me=(_v5.d||{}).code,seen=new Set([me]),L=[['','不比較'],['TAIEX','加權指數']];let rc=[];try{rc=JSON.parse(localStorage.getItem('v5-recent')||'[]').map(x=>({code:x.c,name:x.n}));}catch(e){}
@@ -60,7 +60,7 @@ function v5LayOpen(){_kli.ret=document.activeElement;_lay.msg='';let dlg=documen
     <div class="kli-list" id="lay-list" role="list"></div><div class="kli-ft" id="lay-ft"></div>`;
   document.body.classList.add('kli-on');layDraw();document.getElementById('lay-n').focus();layLoad();}
 function layDraw(){const b=document.getElementById('lay-list'),f=document.getElementById('lay-ft');if(!b||!f)return;const L=_lay.items;
-  b.innerHTML=_lay.st==='err'?`<p class="kli-none">讀不到你的範本。<button type="button" class="dr-a" onclick="layLoad()">重新讀取</button></p>`:_lay.st!=='ok'?'<p class="kli-none">讀取中…</p>'
+  b.innerHTML=_lay.st==='err'?`<p class="kli-none">無法讀取你的範本。<button type="button" class="dr-a" onclick="layLoad()">重新讀取</button></p>`:_lay.st!=='ok'?'<p class="kli-none">讀取中…</p>'
     :L.length?L.map((x,i)=>`<div class="lay-row" role="listitem"><div><b>${v5E(x.n)}</b><small>${v5E(layDesc(x))}</small></div><button type="button" class="dr-a" onclick="v5LayUse(${i})">套用</button><button type="button" class="dr-a dr-x" onclick="v5LayDel(${i})" aria-label="刪除範本 ${v5E(x.n)}">刪除</button></div>`).join('')
     :'<p class="kli-none">還沒有範本。把圖調成你習慣的樣子，取個名字存起來，之後換任何股票都能一鍵套用。</p>';
   document.querySelectorAll('#kli-dlg .lay-add button,#lay-list button').forEach(e=>{e.disabled=_lay.busy||_lay.st==='load';});if(_lay.st==='err'){const a=document.querySelector('#kli-dlg .lay-add button');if(a)a.disabled=true;}

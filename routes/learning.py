@@ -212,7 +212,7 @@ def api_learning_weekly():
         return jsonify(weekly_review.snapshot())
     except Exception as e:
         _core.logger.warning(f"api_learning_weekly: {e}")
-        return jsonify({"error": "每週學習摘要暫時讀不到"}), 503
+        return jsonify({"error": "每週學習摘要暫時無法讀取"}), 503
 
 
 @_core.app.route("/api/performance/quarters")
@@ -225,7 +225,7 @@ def api_performance_quarters():
         return jsonify(quarter_card.snapshot())
     except Exception as e:
         _core.logger.warning(f"api_performance_quarters: {type(e).__name__}: {e}")
-        return jsonify({"error": "每季成績單暫時讀不到", "load_failed": True}), 503
+        return jsonify({"error": "每季成績單暫時無法讀取", "load_failed": True}), 503
 
 
 @_core.app.route("/api/learning/weekly/decide", methods=["POST"])

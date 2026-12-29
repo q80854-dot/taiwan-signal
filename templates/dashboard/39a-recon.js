@@ -6,14 +6,14 @@ const _rcD=s=>s?escH(String(s).slice(5,16).replace('-','/')):'—';
 function _rcScan(s){
   const row=(lab,x,why)=>`<li><b>${lab}</b><span>${x?`${escH(x.slot)}，資料日 ${_rcD(x.bar_date)}，${_rcD(x.finished_at)} 完成`:'還沒有紀錄'}</span><small>${why}</small></li>`;
   const rec=(s.recent||[]).map(h=>`<li>${_rcD(h.finished_at)}　${escH(h.slot)}　掃描 ${_rcN(h.scanned)} 檔、候選 ${_rcN(h.found)} 檔</li>`).join('');
-  return `<h4>最後掃描是哪一場</h4><ul class="rc-k">`
+  return `<h4>最近一次掃描場次</h4><ul class="rc-k">`
     +row('網站「最後掃描」',s.site,'每一場掃描完成都會更新。')+row('學習資料',s.learning,'一天只寫一場，預設夜間 22:00；那一場沒完成，才由隔天 06:00 代替。')
     +`</ul>${rec?`<details><summary>最近 ${s.recent.length} 場掃描</summary><ul class="rc-l">${rec}</ul></details>`:''}`;}
 function _rcPend(p,at){
   const rep=_lrn.d&&_lrn.d.progress,li=(t,a,f)=>a&&a.length?`<details><summary>${t}：${a.length} 檔</summary><ul class="rc-l">${a.map(x=>`<li>${escH(x.name||'')} ${escH(x.code||'')}（訊號日 ${_rcD(x.date)}）${f?f(x):''}</li>`).join('')}</ul></details>`:'';
   const rz={sl:'停損',tp1:'目標 1',tp2:'目標 2',tp3:'目標 3',expired:'到期'};
   const d=rep&&rep.pending!=null?p.shadow_total-rep.pending:null;
-  return `<h4>待結算有幾筆</h4><p>影子追蹤現在 <b>${_rcN(p.shadow_total)}</b> 筆：${(p.by_kind||[]).map(k=>`${escH(k.name)} ${_rcN(k.n)}`).join('、')||'沒有'}${p.oldest?`；最早 ${escH(p.oldest)}`:''}。`
+  return `<h4>待結算筆數</h4><p>影子追蹤現在 <b>${_rcN(p.shadow_total)}</b> 筆：${(p.by_kind||[]).map(k=>`${escH(k.name)} ${_rcN(k.n)}`).join('、')||'沒有'}${p.oldest?`；最早 ${escH(p.oldest)}`:''}。`
     +`維運中心的「待結算」和上方的「追蹤中」都是這個數字。${d==null?'':d===0?'上方報告的數字相同。':`上方報告是 ${escH(String(_lrn.d.generated_at||'').slice(5,16))} 產生的 ${_rcN(rep.pending)} 筆，和現在差 ${_rcN(Math.abs(d))} 筆，是讀取時間不同。`}</p>`
     +`<p>正式訊號進行中 <b>${_rcN(p.formal_total)}</b> 檔，是另一份紀錄。其中 ${_rcN(p.both)} 檔在影子追蹤裡也還沒結束。</p>`
     +li('影子已結束、正式還在進行',p.shadow_closed,x=>`，影子以${escH(rz[x.result]||x.result||'—')}結束`)
@@ -40,7 +40,7 @@ function _rcDraw(){
   const el=document.getElementById('ad-recon'),j=_rcLast;if(!el||!j)return;
   el.dataset.ok='1';
   el.innerHTML=`<p class="rc-why">${escH(String(j.at).slice(5,16))} 讀取。只做對照，不會改動任何資料。</p>${_rcScan(j.scans||{})}${_rcPend(j.pending||{},j.at)}`
-    +`<h4>兩種 R 值差在哪裡</h4><p>「一次出場」是碰到第一個價位就全部賣出（研究用）；「分三批出場」和正式訊號相同。兩者的成本算法一樣，差距只來自出場方式。「影響」是這種結束方式讓全部平均差了多少。</p>`
+    +`<h4>兩種 R 值的定義</h4><p>「一次出場」是碰到第一個價位就全部賣出（研究用）；「分三批出場」和正式訊號相同。兩者的成本算法一樣，差距只來自出場方式。「影響」是這種結束方式讓全部平均差了多少。</p>`
     +_rcRsec(j.r_recent,`近 ${j.days} 天的訊號`)+_rcRsec(j.r_all,'全部訊號');
 }
 /*owner-only:end*/

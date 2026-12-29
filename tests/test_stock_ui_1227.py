@@ -197,8 +197,8 @@ def test_key_card_at_most_three_each_and_alerts_first():
 
 
 def test_key_card_unknown_is_said_and_no_total_without_data():
-    h = _key(rk=[["—", "", "注意股／處置股", "名單暫時讀不到"]], sc={"tot": None, "lab": "—", "tech": 63, "chip": None, "fund": None})
-    assert "資料不足，不給總分" in h and "名單暫時讀不到" in h.split("<details")[0] and "其他檢查正常" not in h
+    h = _key(rk=[["—", "", "注意股／處置股", "名單暫時無法讀取"]], sc={"tot": None, "lab": "—", "tech": 63, "chip": None, "fund": None})
+    assert "資料不足，不給總分" in h and "名單暫時無法讀取" in h.split("<details")[0] and "其他檢查正常" not in h
     assert "籌碼面需要本頁連續 20 個交易日" in h
 
 
@@ -225,7 +225,7 @@ def test_events_future_first_and_no_duplicates():
 
 def test_events_read_failure_is_not_no_event():
     h = run("rsEventC()", _set(announcements={"ok": False, "items": []}, failed_blocks=[{"block": "ex_dividend"}]))
-    assert "除權息預告暫時讀不到" in h and "預告表裡沒有這檔" not in h and "重大訊息公告暫時查不到" in h
+    assert "除權息預告暫時無法讀取" in h and "預告表裡沒有這檔" not in h and "重大訊息公告暫時查不到" in h
 
 
 def test_next_revenue_deadline():

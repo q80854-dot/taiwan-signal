@@ -285,7 +285,7 @@ def send_morning(last: bool = False) -> Optional[int]:
         both = sorted(mine + ann, key=lambda e: (-e["importance"], e["date"], e["time"] or "99"))
         if not both:
             return 0
-        notes = [f"{_WAIT[k]}暫時讀不到，這次沒有列入" for k in _WAIT if k in gone and p["on"][k]] + [n for k, n in old.items() if p["on"][k]]
+        notes = [f"{_WAIT[k]}暫時無法讀取，這次沒有列入" for k in _WAIT if k in gone and p["on"][k]] + [n for k, n in old.items() if p["on"][k]]
         only = {e["code"] for e in both}
         ids = [my_feed.item_id(sub, e["dkey"]) for e in both]
         texts = [_say(e, today) for e in both]

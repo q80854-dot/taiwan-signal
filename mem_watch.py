@@ -470,7 +470,7 @@ def perf_history(days: int = 30, now: Optional[datetime] = None, store=None) -> 
     cutoff = (now.date() - timedelta(days=days - 1)).isoformat()
     st, rows = store.list_meta_prefix(PERSIST_PREFIX)
     if st != "ok":
-        raise RuntimeError("perf_day 讀不到")
+        raise RuntimeError("perf_day 無法讀取")
     with _perf_lock:
         mine = {d: {r: {**h, "b": list(h["b"]), "cls": dict(h.get("cls") or {})} for r, h in day.items()}
                 for d, day in _daily.items()}

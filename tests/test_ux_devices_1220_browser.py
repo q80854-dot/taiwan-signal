@@ -35,11 +35,11 @@ pytestmark = pytest.mark.skipif(not _have_playwright(), reason="需要 node＋pl
 
 DEVICES = ["Desktop 1280", "iPad Mini", "iPad Mini landscape", "iPad Pro 11", "iPhone SE", "iPhone 15 Pro",
            "iPhone 15 Pro Max", "Pixel 7", "Galaxy S9+"]
-SUM = {"ok": True, "next_scan": {"at": "2099-12-21T06:00:00+08:00", "name": "清晨複掃"}, "index": [],
+SUM = {"ok": True, "next_scan": {"at": "2099-12-21T06:00:00+08:00", "name": "清晨複核"}, "index": [],
        "risk": {"per_trade_pct": 2.0, "daily_new_pct": 6.0, "portfolio_hard_cap_pct": 15.0, "max_positions": 5, "exdiv_block_days": 3},
        "final": None,
        "scan": {"universe": 1216, "examined": 1203, "passed": 1174, "date": "2026-12-18 22:05", "data_date": "2026-12-18",
-                "found": None, "sent": None, "batch": {"name": "夜間複掃", "final": False}}}
+                "found": None, "sent": None, "batch": {"name": "夜間複核", "final": False}}}
 
 JS = r"""
 const { chromium, devices } = require('playwright');
@@ -180,7 +180,7 @@ const { chromium } = require('playwright');
 (async () => {
   const [base] = process.argv.slice(2);
   const b = await chromium.launch(); const out = {};
-  const LONG = '讀不到｜目前 —｜期間 —｜樣本 —｜排程紀錄讀不到（資料庫）；這是一段很長的說明文字，用來確認手機上不會被擠成一個字一行';
+  const LONG = '無法讀取｜目前 —｜期間 —｜樣本 —｜排程紀錄無法讀取（資料庫）；這是一段很長的說明文字，用來確認手機上不會被擠成一個字一行';
   const ops = { at: '2026-12-26 14:00:00', age_s: 1, counts: { ok: 1, fail: 1 }, cards: [
     { title: '正式網站', state: 'fail', scope: '服務健康度', facts: [['站內心跳檢查', '需要處理'], ['08:20 正式訊號定案成功率（目標 ≥ 99%，近 30 個交易日、08:58 前完成）', LONG]] },
     { title: '資料庫', state: 'ok', scope: '容量與連線', facts: [['往返時間', '1 ms']] }] };

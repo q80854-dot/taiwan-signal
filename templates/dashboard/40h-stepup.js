@@ -62,7 +62,7 @@ function suAsk(action){if(_suP)return action===_suAct?_suP:Promise.resolve('busy
 async function suPanel(force){const box=document.getElementById('sec-su');if(!box||_suEnr&&!force)return;
   try{const g=_sessGen,r=await fetch('/api/admin/stepup/status');if(!r.ok)throw 0;const s=await r.json();if(g!==_sessGen||_suEnr)return;_suSt=s;box.innerHTML=_suView(s);
     if(s.on&&!s.enrolled&&typeof dgOpen==='function')dgOpen(box.closest('.sec-box'));}
-  catch(e){if(!_suEnr)box.innerHTML='<p class="sec-none">狀態讀不到，請按上方「重新整理」。</p>';}}
+  catch(e){if(!_suEnr)box.innerHTML='<p class="sec-none">狀態無法讀取，請按上方「重新整理」。</p>';}}
 const _suLi=(ok,t)=>`<li data-ok="${ok?1:0}">${t}</li>`;
 function _suView(s){
   if(!s.on)return `<p class="su-now">目前沒有開啟，重大操作只要後台密碼。</p><p>要開啟，請到 Render 的 Environment 新增三項，存檔後約 2 分鐘生效：</p>`

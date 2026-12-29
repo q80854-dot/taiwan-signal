@@ -97,7 +97,7 @@ def _effect(rec: Dict) -> Optional[Dict]:
     try:
         return effect.measure(rec)
     except Exception:
-        return {"state": "unknown", "text": "前後對照：紀錄暫時讀不到。"}
+        return {"state": "unknown", "text": "前後對照：紀錄暫時無法讀取。"}
 
 
 def build(items: List[Dict], incs: Optional[List[Dict]] = None, cards: Optional[List[Dict]] = None) -> Dict:

@@ -31,7 +31,7 @@ def _have_playwright():
 pytestmark = pytest.mark.skipif(not _have_playwright(), reason="需要 node＋playwright")
 
 _RISK = {"per_trade_pct": 2.0, "daily_new_pct": 6.0, "portfolio_hard_cap_pct": 15.0, "max_positions": 5, "exdiv_block_days": 3}
-_BASE = {"ok": True, "next_scan": {"at": "2099-01-01T00:00:00+08:00", "name": "夜間複掃"}, "index": [], "risk": _RISK, "final": None}
+_BASE = {"ok": True, "next_scan": {"at": "2099-01-01T00:00:00+08:00", "name": "夜間複核"}, "index": [], "risk": _RISK, "final": None}
 _FUN = {"universe": 1200, "examined": 1190, "passed": 1100}
 SC = {
     # 12/1 08:20 定案 3 檔的漏斗，但 12/2 已有 08:55 備援定案 0 檔
@@ -42,7 +42,7 @@ SC = {
                                     batch={"name": "盤前定案", "final": True})),
     "unknown_batch": dict(_BASE, scan=dict(_FUN, date="2026-12-02 16:46", data_date="2026-12-02", found=4, sent=None, batch=None)),
     "inferred": dict(_BASE, scan=dict(_FUN, date="2026-12-02 16:46", data_date="2026-12-02", found=4, sent=None,
-                                      batch={"name": "盤後初掃", "final": False, "inferred": True})),
+                                      batch={"name": "盤後初篩", "final": False, "inferred": True})),
     "scan_err": dict(_BASE, scan={"error": True}, final={"error": True}),
     # 同日：08:20 掃描有寫稽核（正式訊號 0），但綜合定案失敗、08:55 備援定案 2 檔
     "same_day_fallback": dict(_BASE, scan=dict(_FUN, date="2026-12-02 08:36", data_date="2026-12-01", found=5, sent=0,
@@ -50,10 +50,10 @@ SC = {
                               final={"session": "2026-12-02", "mode": "fallback", "sent": 2, "at": "x"}),
     # 預覽批次＋定案 → 定案讀取失敗（沿用並標示）→ 掃描失敗但定案確實沒有（null 照收）
     "pv_final": dict(_BASE, scan=dict(_FUN, date="2026-12-02 16:46", data_date="2026-12-02", found=4, sent=None,
-                                      batch={"name": "盤後初掃", "final": False}),
+                                      batch={"name": "盤後初篩", "final": False}),
                      final={"session": "2026-12-02", "mode": "fallback", "sent": 0, "at": "x"}),
     "pv_final_err": dict(_BASE, scan=dict(_FUN, date="2026-12-02 16:46", data_date="2026-12-02", found=4, sent=None,
-                                          batch={"name": "盤後初掃", "final": False}), final={"error": True}),
+                                          batch={"name": "盤後初篩", "final": False}), final={"error": True}),
     "scan_err_final_null": dict(_BASE, scan={"error": True}, final=None),
     # 定案摘要讀取失敗：沿用上一次確認的定案（同日備援、較新的備援），判斷不倒退成漏斗數字，文字標「上一次讀到」
     "same_day_ferr": dict(_BASE, scan=dict(_FUN, date="2026-12-02 08:36", data_date="2026-12-01", found=5, sent=0,
@@ -195,7 +195,7 @@ def test_landing_refresh_and_calculator_behaviour(server):
     assert o["oldNew"]["sig"] == "0" and "備援" in o["oldNew"]["sst"] and "08:55 備援定案" in o["oldNew"]["note"]
     # 未知場次、推定場次：不暗示已知順序
     assert "定案狀態未確認的掃描" in o["unknown"]["mini"] and o["unknown"]["sent"] == "未確認"
-    assert "盤後初掃（推定）" in o["inferred"]["mini"] and o["inferred"]["sent"] == "未確認"
+    assert "盤後初篩（推定）" in o["inferred"]["mini"] and o["inferred"]["sent"] == "未確認"
     # 完整批次 → HTTP 200 部分失敗：保留上一份並標示
     assert o["first"]["sig"] == "3" and "正式訊號 3 檔" in o["first"]["mini"]
     assert o["err"]["sig"] == "3" and "上一次讀到" in o["err"]["date"]
@@ -230,7 +230,7 @@ def test_landing_refresh_and_calculator_behaviour(server):
     assert "本次" not in be["note"] and "12/1 盤前定案" in be["note"] and "上一次讀到的盤前定案（12/1）" in be["mini"]
     # 08:55 備援已完成但備援摘要讀不到：不拿這批的 0 充數
     ff = o["fbFerr"]
-    assert ff["sig"] == "5" and ff["sigk"] == "本批初步候選" and "備援結果暫時讀不到" in ff["badge"] and "正式訊號 0" not in ff["mini"]
+    assert ff["sig"] == "5" and ff["sigk"] == "本批初步候選" and "備援結果暫時無法讀取" in ff["badge"] and "正式訊號 0" not in ff["mini"]
     fo = o["fbOk"]
     assert fo["sig"] == "2" and "未完成定案" in fo["badge"] and fo["sent"] == "未完成" and "08:55 備援定案為準" in fo["note"]
     # HTTP 500：沿用上一份並標示，不稱本次／最近一次
@@ -239,7 +239,7 @@ def test_landing_refresh_and_calculator_behaviour(server):
     h5f = o["http500fb"]
     assert "最近一次盤前定案" not in h5f["note"] and "上一次讀到的盤前定案" in h5f["note"] and "上一次讀到" in h5f["mini"]
     hn = o["http500none"]   # 「尚無紀錄」之後整筆失敗：不再沿用「尚無紀錄／第一次掃描完成後」
-    assert "暫時讀不到" in hn["date"] and "尚無掃描紀錄" not in hn["date"] and "第一次掃描完成後" not in hn["note"] and "暫時讀不到" in hn["note"]
+    assert "暫時無法讀取" in hn["date"] and "尚無掃描紀錄" not in hn["date"] and "第一次掃描完成後" not in hn["note"] and "暫時無法讀取" in hn["note"]
     pf = o["pendFb"]
     assert pf["sig"] == "2" and "尚未完成" not in pf["sst"] and "未完成定案" in pf["badge"] and pf["sent"] == "未完成"
     # 12/1 漏斗 0 檔＋12/2 備援 2 檔 → 讀取失敗：0 檔明確歸給 12/1，不寫「本次」
@@ -247,7 +247,7 @@ def test_landing_refresh_and_calculator_behaviour(server):
     assert "12/2 08:55 備援定案（上一次讀到）" in o["old0Ferr"]["sst"]
     assert "12/1 盤前定案有 5 檔初步候選" in o["old0Ferr"]["note"] and "本次" not in o["old0Ferr"]["note"]
     # 第一次載入定案就讀取失敗：照實說讀不到
-    assert "摘要暫時讀不到" in o["firstFerr"]["note"]
+    assert "摘要暫時無法讀取" in o["firstFerr"]["note"]
     # 定案讀取失敗：沿用並標示；之後成功讀到 null：不再顯示舊定案
     assert "正式訊號 0 檔" in o["pv"]["mini"].replace("\u00a0", " ") and "上一次" not in o["pv"]["mini"]
     assert "上一次讀到" in o["pvErr"]["mini"] and "上一次讀到" in o["pvErr"]["note"]

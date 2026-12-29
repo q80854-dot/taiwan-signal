@@ -71,7 +71,7 @@ function rsYoyChart(S,h){return rmBars({n:S.length,xl:i=>S[i].period.slice(2).re
   rd:i=>`<b>${rsYm(S[i].period)}</b><span>年增 <b class="${v5C(S[i].yoy_pct)}">${v5SP(S[i].yoy_pct,1)}</b></span><span>月增 <b class="${v5C(S[i].mom_pct)}">${v5SP(S[i].mom_pct,1)}</b></span>`,
   aria:`近 ${S.length} 個月營收年增率，最新 ${rsYm(S[S.length-1].period)} ${v5SP(S[S.length-1].yoy_pct,1)}`},h);}
 const rsFin=()=>!!((_v5.d||{}).fundamental_profile||{}).financial||['bd','fh','basi','ins'].includes(((_v5.d||{}).profitability_quality||{}).industry_type);
-function rsRevC(mini){const R=rsRev(),S=rsYoySeries(mini?12:24),has=S.filter(x=>v5Num(x.yoy_pct)!=null).length>1,lk=mini?`<span class="o-lk" onclick="v5Set('tab','fin')">財報 →</span>`:'';
+function rsRevC(mini){const R=rsRev(),S=rsYoySeries(mini?12:24),has=S.filter(x=>v5Num(x.yoy_pct)!=null).length>1,lk=mini?`<span class="o-lk" onclick="v5Set('tab','fin')">財報</span>`:'';
   if(!R)return mini?v5Card('o-c6','月營收','',`<div class="o-lbl">沒有月營收資料</div>`,lk):'';
   const y=+R.ym.slice(0,4),mo=+R.ym.slice(5),st=(n,v,c)=>`<div class="o-stat">${n}<b class="${c||''}">${v}</b></div>`,mx=Math.max(R.rev||0,R.ly||0),row=(l,v,c)=>`<div class="rs-hb"><span>${l}</span><div><i style="width:${(v/mx*100).toFixed(1)}%;background:${c}"></i></div><b>${v5Yi(v)}</b></div>`;
   const top=`<div class="o-inset rs-g4">${st(`${mo} 月營收`,R.rev==null?'—':v5Yi(R.rev))}${st('單月年增',v5Yp(R.yoy,1),v5C(R.yoy))}${st('單月月增',v5Yp(R.mom,1),v5C(R.mom))}${st(`${mo===1?'1 月':'1～'+mo+' 月'}累計年增`,v5Yp(R.cyoy,1),v5C(R.cyoy))}</div>${R.neg?`<div class="o-lbl">${R.neg}</div>`:''}`;
@@ -96,10 +96,10 @@ function rsMarC(cls){const pre=['fh','basi'].includes(((_v5.d||{}).profitability
 function rsFallRows(Y){const R=v5Num(Y.revenue),G=v5Num(Y.gross),O=v5Num(Y.op),N=v5Num(Y.net);if(!(R>0)||G==null||O==null||N==null)return null;
   const T=v=>v5Yv(v),p=v=>v5FP(v/R*100,1).replace('-','−'),cut=(n,a,b)=>({n,a,b,t:(b-a>0?'+':'')+T(b-a),p:p(b-a),k:b-a>0?'add':'cut'}),sum=(n,v)=>({n,a:0,b:v,t:T(v),p:p(v),k:'sum'});
   return [sum('營收',R),cut('營業成本',R,G),sum('毛利',G),cut('營業費用及其他',G,O),sum('營業利益',O),cut('業外損益與所得稅',O,N),sum('淨利',N)];}
-function rsFallC(mini){const fm=_v5.fm,inc=(fm&&fm.income)||{},lk=mini?`<span class="o-lk" onclick="v5Set('tab','fin')">財報 →</span>`:'';
+function rsFallC(mini){const fm=_v5.fm,inc=(fm&&fm.income)||{},lk=mini?`<span class="o-lk" onclick="v5Set('tab','fin')">財報</span>`:'';
   if(!fm)return v5Card('o-c6','獲利拆解','','<div class="o-lbl">財報載入中…</div>',lk);
   const off=inc.fallback==='official'&&inc.ytd,qs=(inc.quarters||[]).filter(x=>v5QEnd(x.date)).slice(-4),qi=Math.min(qs.length-1,Math.max(0,_v5.fq??qs.length-1)),Y=off?inc.ytd:qs[qi];
-  if(!Y)return v5Card('o-c6','獲利拆解','',`<div class="o-lbl">${(inc.none&&v5E(inc.none))||'財報暫時讀不到，稍後重新整理會再試。'}</div>`,lk);
+  if(!Y)return v5Card('o-c6','獲利拆解','',`<div class="o-lbl">${(inc.none&&v5E(inc.none))||'財報暫時無法讀取，稍後重新整理會再試。'}</div>`,lk);
   const qn=x=>`${String(x.date).slice(0,4)} 第 ${Math.ceil(+String(x.date).slice(5,7)/3)} 季`,nq=inc.quarters_in_ytd,per=off?`${String(Y.date).slice(0,4)} 年${nq===4?'全年':nq===1?'第 1 季':nq?`前 ${nq} 季累計`:'今年累計'}`:qn(Y),fr=off?ivFallRows(Y):null,rows=fr||rsFallRows(Y),R=v5Num(Y.revenue),N=v5Num(Y.net),h=R>0&&N!=null?N/R*100:null;
   const pn=v5Num(Y.net_parent),pl=off&&pn!=null&&N!=null&&Math.abs(pn-N)>Math.max(1e6,Math.abs(N)*.005)?`<div class="o-lbl">淨利是合併數字，含子公司其他股東的部分；其中屬於母公司 <b>${v5Yi(pn)}</b>，每股盈餘只用這一筆計算。</div>`:'';
   const say=`<p class="rs-say">EPS <b>${v5Num(Y.eps)==null?'—':v5F(Y.eps,2).replace('-','−')+' 元'}</b>${h==null?'':` · 每 100 元${v5E(inc.revenue_label||'營收')}，最後${h<0?'虧損':'留下'} <b class="${h<0?'down':''}">${v5F(Math.abs(h),1)} 元</b>`}</p>`;
@@ -116,11 +116,11 @@ function rsValC(cls,mini){const d=_v5.d||{},fm=_v5.fm,pz=d.peers||{},val=d.valua
   const A=blk('本益比',pe==null?'—':x(pe)+' 倍',rk(pz.rank_by_pe,'由低到高'),rmStrip(pz.pe_q,pe,x)+(pe==null?'<div class="o-lbl">官方未提供本益比（通常是近四季虧損）。</div>':'')),
     B=blk('殖利率',v5Yld(yl),rk(pz.rank_by_yield,'由高到低'),rmStrip(pz.yield_q,yl,p));
   const no=!pz.pe_q&&!pz.yield_q?`<div class="o-lbl">${pz.sector?`同業有資料的不到 5 檔，不畫位置圖。${rsPmed()!=null?`同業本益比中位 ${x(rsPmed())} 倍。`:''}`:'這檔沒有可比較的同業分類。'}</div>`:'';
-  return v5Card(cls||'o-c6','估值在同業的位置',`${pz.sector?v5E(pz.sector)+' '+v5E(pz.n||'—')+' 檔 · ':''}官方最新一期${date?' '+v5Md(date):''}`,`<div class="rs-col" style="gap:20px">${A}${B}${yr}${mini?'':rfValHist(!!yr)}${no}<div class="o-lbl">股價淨值比 ${v5U(pb,2,'倍')}。${pz.pe_q||pz.yield_q?'色塊是同業中間一半的範圍。':''}</div></div>`,`<span class="o-lk" onclick="v5Set('tab','co')">同業 →</span>`);}
+  return v5Card(cls||'o-c6','估值在同業的位置',`${pz.sector?v5E(pz.sector)+' '+v5E(pz.n||'—')+' 檔 · ':''}官方最新一期${date?' '+v5Md(date):''}`,`<div class="rs-col" style="gap:20px">${A}${B}${yr}${mini?'':rfValHist(!!yr)}${no}<div class="o-lbl">股價淨值比 ${v5U(pb,2,'倍')}。${pz.pe_q||pz.yield_q?'色塊是同業中間一半的範圍。':''}</div></div>`,`<span class="o-lk" onclick="v5Set('tab','co')">同業</span>`);}
 /* ── 重點整理 ── 把系統評分、規則整理出的理由、風險檢查合成一張。正面、留意各最多 3 句，其餘收在展開裡 */
 function rsKeyC(o){const {sc,bull,risk,rk,sess,sr,act,plan,more}=o,g=v5Num;
   const say=x=>x[2]+(x[3]?`：${x[3]}`:''),bad=rk.filter(x=>x[1]==='alert').concat(rk.filter(x=>x[1]==='warn')).map(say),good=rk.filter(x=>x[1]==='up').map(say),
-    ok=rk.filter(x=>x[1]===''&&x[0]!=='—').map(say),unk=rk.filter(x=>x[0]==='—').map(x=>x[2]+'：'+(x[3]||'暫時讀不到'));
+    ok=rk.filter(x=>x[1]===''&&x[0]!=='—').map(say),unk=rk.filter(x=>x[0]==='—').map(x=>x[2]+'：'+(x[3]||'暫時無法讀取'));
   const U=good.concat(bull.map(v5E)),D=bad.concat(risk.map(v5E)),li=(a,ic,c)=>a.map(t=>`<li><i style="color:${c}" aria-hidden="true">${ic}</i><span>${t}</span></li>`).join('');
   const bar=(n,v)=>`<div><span>${n} <b>${v??'—'}</b></span><i><u style="width:${v==null?0:Math.max(0,Math.min(100,v))}%"></u></i></div>`;
   const rest=li(U.slice(3),'▲','var(--o-up)')+li(D.slice(3),'◆','var(--warn)')+li(ok,'·','var(--t3)'),nx=Math.max(0,U.length-3)+Math.max(0,D.length-3);
@@ -136,7 +136,7 @@ function rsKeyC(o){const {sc,bull,risk,rk,sess,sr,act,plan,more}=o,g=v5Num;
     <p class="rs-say">${R!=null||S!=null?`最近壓力 <b>${v5F(R)}</b> · 支撐 <b>${v5F(S)}</b>`:'支撐與壓力資料不足'}${act?`。${act}`:''}</p>
     <div class="rs-dt">${rest?`<details class="r-more" data-k="rest"><summary>${nx?`還有 ${nx} 項重點`:''}${nx&&ok.length?'、':''}${ok.length?`其他檢查正常（${ok.length} 項）`:''}</summary><ul class="rs-ul">${rest}</ul></details>`:''}
       <details class="r-more"><summary>全部關鍵價位</summary>${o.live?'<div class="o-lbl">含今日暫定K棒，未收盤</div>':''}${v5Lv()}<div class="o-lbl" style="margin-top:8px">${plan}</div></details>
-      <details class="r-more"><summary>評分怎麼算</summary><div class="o-lbl">技術 40% · 籌碼 30% · 基本面 30%，本頁規則計算，不是掃描訊號的分數。${no.length?(sc.tot==null?'缺兩項以上，不給總分。':'缺資料的項目不計入，其餘依比例加權。'):''}${sc.chip==null?'籌碼面需要本頁連續 20 個交易日的三大法人明細，目前明細不足 20 日或中間有缺。':''}</div>${more||''}</details></div></div></div>`),
+      <details class="r-more"><summary>評分計算方式</summary><div class="o-lbl">技術 40% · 籌碼 30% · 基本面 30%，本頁規則計算，不是掃描訊號的分數。${no.length?(sc.tot==null?'缺兩項以上，不給總分。':'缺資料的項目不計入，其餘依比例加權。'):''}${sc.chip==null?'籌碼面需要本頁連續 20 個交易日的三大法人明細，目前明細不足 20 日或中間有缺。':''}</div>${more||''}</details></div></div></div>`),
     sc.tot==null?'資料不足，不給總分':`${sc.tot} 分，${v5E(sc.lab)}`,'key');}
 /* ── 事件與公告 ── 左：接下來的日期；右：已經發生的 */
 const rsExN=x=>{const t=String(x.type||'');return /權/.test(t)&&/息/.test(t)?'除權息':/權/.test(t)?'除權':/息/.test(t)?'除息':'除權息';};
@@ -158,10 +158,10 @@ function rsEventC(){const d=_v5.d||{},fm=_v5.fm,today=todayISO(),fut=[],seen=new
   const row=n=>`<li><span class="o-tag ${n.w?'warn':''}">${v5E(n.k)}</span><div>${n.u?`<a href="${escH(safeU(n.u))}" target="_blank" rel="noopener noreferrer">${v5E(n.t)}</a>`:v5E(n.t)}<small>${v5E(n.s)}</small>${n.x?`<details class="r-more rs-tx" data-k="${v5E('an-'+n.s)}"><summary>看公告全文</summary><p>${v5E(n.x)}</p>${n.cut?'<div class="o-lbl">內容較長，後面請到公開資訊觀測站看。</div>':''}</details>`:''}</div></li>`;
   const none=()=>{const f=fm&&fm.news,ns=!!(f&&f.ok&&f.complete),as=!!(an&&an.ok&&an.days>0),aT=as?`近 ${an.days} 天沒有重大訊息公告（公告存檔涵蓋的期間）`:'重大訊息公告暫時查不到，稍後重新整理會再試',nT=!fm?'新聞載入中…':ns?'近 7 天沒有這檔的相關新聞':'新聞有部分日期暫時查不到，稍後重新整理會再試';
     if(nk==='ann'||pub)return aT;if(nk==='news')return nT;return as&&ns?'近期沒有公告或新聞':!fm?'新聞載入中…':'目前查到的範圍內沒有公告或新聞，但有部分資料暫時查不到，稍後重新整理會再試';};
-  const ex=rsExFail()?'除權息預告暫時讀不到，稍後重新整理會再試。':rsExList().length?'':'目前的除權息預告表裡沒有這檔。';
+  const ex=rsExFail()?'除權息預告暫時無法讀取，稍後重新整理會再試。':rsExList().length?'':'目前的除權息預告表裡沒有這檔。';
   return v5Card('o-c12','事件與公告',`${an&&an.market?v5E(an.market)+' · ':''}重大訊息近 ${an&&an.days?an.days:30} 天${pub||!fm?'':'與近期新聞'}`,`<div class="rs-ev"><div><h3>接下來</h3><ul class="rs-fu">${fut.slice(0,6).map(e=>`<li><time datetime="${v5E(e[0])}">${v5Md(e[0])}</time><b>${e[1]}</b><span>${e[2]}</span></li>`).join('')}</ul>${ex?`<div class="o-lbl">${ex}</div>`:''}</div>
     <div><h3>最近公告</h3>${L.length?`<ul class="rs-nw">${L.slice(0,5).map(row).join('')}</ul>${L.length>5?`<details class="r-more"><summary>看其餘 ${L.length-5} 則</summary><ul class="rs-nw">${L.slice(5).map(row).join('')}</ul></details>`:''}`:`<div class="o-lbl">${none()}</div>`}</div></div>`,
-    `<span class="rs-hr">${pub||!fm?'':`<span class="o-tabs">${[['all','全部'],['ann','公告'],['news','新聞']].map(([k,n])=>`<button type="button" class="tab${k===nk?' on':''}" onclick="rsSet('news','${k}')">${n}</button>`).join('')}</span>`}<span class="o-lk" onclick="go('calendar')">財經日曆 →</span></span>`);}
+    `<span class="rs-hr">${pub||!fm?'':`<span class="o-tabs">${[['all','全部'],['ann','公告'],['news','新聞']].map(([k,n])=>`<button type="button" class="tab${k===nk?' on':''}" onclick="rsSet('news','${k}')">${n}</button>`).join('')}</span>`}<span class="o-lk" onclick="go('calendar')">財經日曆</span></span>`);}
 /* 估值全頁同一組：官方收盤估值有這檔就整組用它（本益比空白＝近四季虧損，不拿別的日期補）；整份沒有才用備援那一組與它的日期 */
 function rsVal(){const v=(_v5.d||{}).valuation,f=(_v5.fm||{}).valuation||{};return v?{pe:v5Num(v.pe),yl:v5Num(v.yield_pct),pb:v5Num(v.pb),date:v.date}:{pe:v5Num((f.per||{}).cur),yl:v5Num(f.yield),pb:v5Num((f.pbr||{}).cur),date:f.date};}
 const rsPe=()=>rsVal().pe;
@@ -194,5 +194,5 @@ function rsPeerC(){const pz=(_v5.d||{}).peers||{},hasF=(pz.rows||[]).some(p=>v5N
   const nm=k=>k==='close'?(pz.phase==='intraday'?'現價':pz.phase==='close'?'收盤':'價格'):PC.find(x=>x[0]===k)[1];
   const row=p=>{const c=jsA(v5E(p.code)),nt=[p.other_time?'行情時間不同':'',p.backup?v5E(p.backup_src||'Yahoo')+' 備援價':''].filter(Boolean).join(' · '),inn=_cp.codes.includes(String(p.code));
     return `<tr${p.self?' class="me"':''}><td class="n"><button type="button" onclick="goToInstrument('${jsA(v5E(p.code))}')">${v5E(p.name)}<small>${v5E(p.code)}${p.self?' · 本檔':''}${nt?' · '+nt:''}</small></button></td>${PC.map(([k,,f])=>`<td class="${k}" data-l="${nm(k)}">${k==='change_pct'||k==='rev_yoy'?`<span class="${v5C(p[k])}">${f(p)}</span>`:f(p)}</td>`).join('')}<td class="a"><button type="button" class="btn sm" aria-label="${inn?'已在比較清單':'加入比較'}：${v5E(p.name)}" onclick="rsCmp('${c}')">${inn?'已加入':'＋比較'}</button></td></tr>`;};
-  return v5Card('o-c12','同業比較',sub,`<div class="rs-col">${hasF?`<div class="r-tl rs-pv" role="group" aria-label="欄位">${[['v','行情與估值'],['f','營收與獲利']].map(([k,n])=>`<button type="button" class="${(fv?'f':'v')===k?'on':''}" aria-pressed="${(fv?'f':'v')===k}" onclick="rsSet('pv','${k}')">${n}</button>`).join('')}</div>`:''}${say?`<p class="rs-say">${say}</p>`:''}<table class="r-t rs-pe${fv?' f':''}"><thead><tr><th scope="col">股票</th>${PC.map(([k])=>`<th scope="col" aria-sort="${o.k===k?(o.d>0?'ascending':'descending'):'none'}"><button type="button" onclick="rsPs('${k}')">${nm(k)}<i aria-hidden="true">${o.k===k?(o.d>0?'↑':'↓'):''}</i></button></th>`).join('')}<th scope="col"><span class="rs-vis">比較</span></th></tr></thead><tbody>${pr.map(row).join('')}</tbody></table></div>`,`<span class="o-lk" onclick="go('compare')">看比較 →</span>`);}
+  return v5Card('o-c12','同業比較',sub,`<div class="rs-col">${hasF?`<div class="r-tl rs-pv" role="group" aria-label="欄位">${[['v','行情與估值'],['f','營收與獲利']].map(([k,n])=>`<button type="button" class="${(fv?'f':'v')===k?'on':''}" aria-pressed="${(fv?'f':'v')===k}" onclick="rsSet('pv','${k}')">${n}</button>`).join('')}</div>`:''}${say?`<p class="rs-say">${say}</p>`:''}<table class="r-t rs-pe${fv?' f':''}"><thead><tr><th scope="col">股票</th>${PC.map(([k])=>`<th scope="col" aria-sort="${o.k===k?(o.d>0?'ascending':'descending'):'none'}"><button type="button" onclick="rsPs('${k}')">${nm(k)}<i aria-hidden="true">${o.k===k?(o.d>0?'↑':'↓'):''}</i></button></th>`).join('')}<th scope="col"><span class="rs-vis">比較</span></th></tr></thead><tbody>${pr.map(row).join('')}</tbody></table></div>`,`<span class="o-lk" onclick="go('compare')">看比較</span>`);}
 /*lazy:end*/

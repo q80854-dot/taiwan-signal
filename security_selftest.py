@@ -157,7 +157,7 @@ def freeze() -> Result:
     from state_store import store
     st, _ = store.read_meta(op_confirm.FREEZE_META + "selftest")
     if st == "error":
-        return "unk", "資料庫讀不到凍結狀態"
+        return "unk", "資料庫無法讀取凍結狀態"
     if (os.environ.get("OWNER_UNFREEZE") or "").strip():
         return "warn", "Render 還留著 OWNER_UNFREEZE，用完請刪掉"
     return "ok", "凍結狀態讀得到，沒有留下解除凍結的設定"

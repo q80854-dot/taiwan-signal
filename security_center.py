@@ -161,7 +161,7 @@ def _controls() -> List[Dict]:
                     "status": "on" if members.enabled() else "off",
                     "how": "在 Render 設定 Google 登入的用戶端編號與密鑰"})
     except Exception:
-        out.append({"key": "member_login", "name": "會員 Google 登入", "status": "unverified", "how": "讀不到設定"})
+        out.append({"key": "member_login", "name": "會員 Google 登入", "status": "unverified", "how": "無法讀取設定"})
     try:
         import trading_auth
         probs = trading_auth.config_problems()
@@ -169,13 +169,13 @@ def _controls() -> List[Dict]:
                     "status": "on" if not probs else "off",
                     "how": "未開放下單；需要時依交易安全中心說明在 Render 設定" if probs else "已設定齊全"})
     except Exception:
-        out.append({"key": "trading", "name": "交易安全中心（四重驗證）", "status": "unverified", "how": "讀不到設定"})
+        out.append({"key": "trading", "name": "交易安全中心（四重驗證）", "status": "unverified", "how": "無法讀取設定"})
     try:
         import stepup
         out.append(stepup.control())
     except Exception as e:
         logger.warning(f"security_center stepup: {type(e).__name__}")
-        out.append({"key": "stepup", "name": "重大操作兩步驟驗證", "status": "unverified", "how": "讀不到設定"})
+        out.append({"key": "stepup", "name": "重大操作兩步驟驗證", "status": "unverified", "how": "無法讀取設定"})
     return out
 
 
@@ -206,7 +206,7 @@ def _learn(now: float, issues: List[Dict]) -> Dict:
         if v["miss"] >= 3:
             issues.append({"lv": "warn", "text": f"套件弱點比對連續 {v['miss']} 次沒查到"})
         elif v["ok"] and v["part"]:
-            issues.append({"lv": "warn", "text": "套件弱點只比對了一部分，這些讀不到：" + "、".join(v["part"])})
+            issues.append({"lv": "warn", "text": "套件弱點只比對了一部分，這些無法讀取：" + "、".join(v["part"])})
     except Exception as e:
         logger.warning(f"security_center vuln: {type(e).__name__}")
     try:
@@ -282,7 +282,7 @@ def snapshot() -> Dict:
         logger.warning(f"security_center logins: {e}")
     if logins:
         if logins.get("owner_susp_24h"):
-            issues.append({"lv": "alert", "text": f"24 小時內有 {logins['owner_susp_24h']} 次站主帳號可疑登入：是你就按「這次是我」，不是你就立刻登出所有後台登入"})
+            issues.append({"lv": "alert", "text": f"24 小時內有 {logins['owner_susp_24h']} 次站主帳號可疑登入：是你就按「是本人操作」，不是你就立刻登出所有後台登入"})
         mw = ((logins.get("today") or {}).get("member") or {})
         if (mw.get("suspicious") or 0) >= 3:
             issues.append({"lv": "warn", "text": f"今天有 {mw['suspicious']} 次會員可疑登入（已寄信提醒本人）"})

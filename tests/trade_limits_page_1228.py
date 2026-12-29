@@ -61,7 +61,7 @@ def test_trade_limits_page(tlp):
         assert "約每 25 分鐘撮合一次" in o["rows"][0] and "12/23～12/30" in o["rows"][0] and "還沒開始" in o["rows"][2]
         assert "處置 2 檔、變更交易 2 檔、停資停券 0 檔" in o["say"] and "暫停交易" not in o["say"]
         assert "另有 3 檔權證或可轉債" in o["foot"]
-        assert "上櫃名單這次沒有讀到" in o["halt"] and "不代表沒有" in o["halt"] and "目前沒有暫停交易的股票" not in o["halt"]
+        assert "上櫃名單本次未取得" in o["halt"] and "不代表沒有" in o["halt"] and "目前沒有暫停交易的股票" not in o["halt"]
         assert "目前沒有停資停券的股票" in o["margin_stop"] and "約每 30 分鐘撮合一次" in o["altered"]
 
 

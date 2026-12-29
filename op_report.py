@@ -145,7 +145,7 @@ def html(r: Dict, snap: Dict, t: Dict, parts: Dict) -> str:
       _table([{"內容": dict(FILES).get(k, k), "保存時間": p["at"], "SHA-256": p["sha256"]} for k, p in parts.items()], ("內容", "保存時間", "SHA-256")),
       f"<p class='s'>程式版本 {escape(str(snap.get('程式版本', '—')))}。交給警方前不要改檔名以外的任何內容，自己另外留一份。</p>")
     bad = [k for k, v in snap.items() if str(v).startswith("讀取失敗")]
-    h("十、限制", f"<p>{escape(str(t.get('限制', '—')))}</p>", f"<p>這幾項當時沒有讀到：{escape(_join(bad))}</p>" if bad else "")
+    h("十、限制", f"<p>{escape(str(t.get('限制', '—')))}</p>", f"<p>這幾項當時未取得：{escape(_join(bad))}</p>" if bad else "")
     return "".join(out) + "</html>"
 
 

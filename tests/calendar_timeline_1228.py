@@ -123,7 +123,7 @@ const { chromium } = require('playwright'), fs = require('fs');
   /* 月曆只多抓沒有的日期；清單延長也是 */
   { const p = await open(1440, 900, 'std', { cx: { v: 'month' } }); await p.waitForFunction(() => !_cx.busy && document.querySelectorAll('#cx-pick .cx-c').length === 35); out.month = { feed: [...p.feed], n: await p.evaluate(() => document.querySelectorAll('#cx-pick .cx-c').length) }; await p.click('[data-cx=view][data-v=week]'); await p.waitForTimeout(150); out.month.after = p.feed.length; await p.context().close(); }
   for (const v of ['none', 'nomine', 'bad', 'sat', 'empty', 'first']) { const p = await open(390, 844, v); await p.waitForTimeout(250); out[v] = { say: await T(p, '#cx-say'), all: await T(p), scan: await p.evaluate(scan, '#c7'), sel: await p.evaluate(() => _cx.sel) }; await p.context().close(); }
-  /* 第一次就讀不到：寫原因、可重試，不留假內容；讀過之後失敗：留著舊內容並寫取得時間 */
+  /* 第一次就無法讀取：寫原因、可重試，不留假內容；讀過之後失敗：留著舊內容並寫取得時間 */
   { const p = await open(390, 844, 'std', { fail: 1 }); out.fail = await T(p, '#cx-main'); p.st.fail = 0; await p.click('[data-cx=retry]'); await p.waitForFunction(() => _cx.M); await p.waitForTimeout(100); out.retry = await T(p, '#cx-main'); p.st.fail = 1; await p.evaluate(() => cxGet(1)); out.kept = [await T(p, '#cx-er'), (await T(p, '#cx-main')).includes('景氣對策信號')]; await p.context().close(); }
   /* 手機日期列寫「等 N 項」：點開停在那個時刻，全部名稱都看得到 */
   { const p = await open(390, 844, 'std'); const s = '#cx-main .cx-rs [data-n="1"]'; out.many = { txt: (await p.evaluate(s => [...document.querySelectorAll(s)].map(e => e.innerText.replace(/\s+/g, ' ')), s)) };
@@ -196,11 +196,11 @@ def test_calendar_keyboard_filters_and_what_is_remembered(cx_m):
 
 def test_calendar_empty_unavailable_and_failed_states(cx_m):
     assert "還沒有加自選股" in cx_m["none"]["say"] and "去加自選股" in cx_m["none"]["all"]
-    assert "自選股這次讀不到" in cx_m["nomine"]["say"] and "還沒有加自選股" not in cx_m["nomine"]["all"]
+    assert "自選股本次無法讀取" in cx_m["nomine"]["say"] and "還沒有加自選股" not in cx_m["nomine"]["all"]
     assert "沿用 12/24 17:52" in cx_m["bad"]["all"] and "還沒有取得資料" in cx_m["bad"]["all"] and "1／3 個正常" in cx_m["bad"]["all"]
     assert cx_m["sat"]["say"].startswith("財經日曆： 下週") and "12/28" not in cx_m["sat"]["sel"] and cx_m["sat"]["sel"] == "2027-01-04"
     assert "沒有重要的公布" in cx_m["empty"]["say"] and "這天沒有排定的事件" in cx_m["empty"]["all"]
-    assert "讀不到" in cx_m["fail"] and "現在重試" in cx_m["fail"] and "景氣對策信號" in cx_m["retry"]
+    assert "無法讀取" in cx_m["fail"] and "現在重試" in cx_m["fail"] and "景氣對策信號" in cx_m["retry"]
     assert "這次沒有更新成功，畫面是 14:32 取得的內容" in cx_m["kept"][0] and cx_m["kept"][1] is True
     assert "你的自選股" in cx_m["owner"] and "測試股甲" in cx_m["owner"]
 

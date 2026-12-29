@@ -432,5 +432,5 @@ def daily() -> Optional[str]:
     if v["guard"]:
         L.append("這些規則一次命中太多，先不擋，請看是不是官方改了格式：" + "、".join(RULES[k][0] for k in v["guard"]))
     if miss:
-        L.append("今天沒有讀到、未核對：" + "、".join(miss))
+        L.append("今天未取得、未核對：" + "、".join(miss))
     return "\n".join(L + ["詳細在系統工具頁的「數字核對」。"])

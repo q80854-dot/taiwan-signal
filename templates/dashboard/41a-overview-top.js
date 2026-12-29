@@ -1,4 +1,4 @@
-// ===== 12/27 總覽最上面：一句話、自選摘要、三格（漲跌／外資／成交）、誰在帶盤；加權 K 線模式 =====
+// ===== 12/27 總覽最上面：一句話、自選摘要、三格（漲跌／外資／成交）、指數貢獻；加權 K 線模式 =====
 const ovIso=d=>{const s=String(d||'');return /^\d{8}/.test(s)?s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6,8):/^\d{4}-\d{2}-\d{2}/.test(s)?s.slice(0,10):'';};
 const ovMd=d=>{const s=ovIso(d);return s?s.slice(5,7)+'/'+s.slice(8,10):'';};
 const ovBrd=o=>!!o&&o.covered>0&&((o.advancers||0)+(o.decliners||0)+(o.unchanged||0))>0;   /* 沒有任何一檔算得出漲跌＝沒資料，不寫成 0 漲 0 跌 */
@@ -24,7 +24,7 @@ function v4oSum(){
   const own=document.documentElement.classList.contains('is-owner'),open=_mktOpenNow()&&window._mktClosed!==true,P=v4oSumParts(),X=_v4o.ixv||{};
   const base=(P.find(p=>p[0]&&p[0]!=='live')||[])[0]||'',live=P.length&&P[0][0]==='live',td=x7Today();
   let h;
-  if(!P.length)h=`<p>${_v9p.pend.size?'收盤資料讀取中':'收盤資料暫時讀不到，稍後會自動再讀'}</p>`;
+  if(!P.length)h=`<p>${_v9p.pend.size?'收盤資料讀取中':'收盤資料暫時無法讀取，稍後會自動再讀'}</p>`;
   else{const lead=live?`盤中 ${v5E(X.at||'')}`:base?ovMd(base)+' 收盤':'最近收盤',ref=live?td:base;
     h=`<p><strong>${lead}</strong>${P.map(([d,x])=>`<span>${x}${d&&d!=='live'&&d!==ref?` <small>${ovMd(d)}</small>`:''}</span>`).join('')}${!own&&open&&base&&base<td?'<span>今天的資料收盤後更新</span>':''}</p>${!own&&open?iaNoteHTML(1):''}`;}
   el.innerHTML=h+v4oSumWl();
@@ -33,7 +33,7 @@ function v4oSumWl(){
   const st=_v4o.wlSt,L=_v4o.wlFull||[];
   const row=(tx,act)=>`<button type="button" class="ov-wl" onclick="${act}">${tx}<i aria-hidden="true">›</i></button>`;
   if(st==='login')return row('登入後看你的自選股','memberBtn()');
-  if(st==='err')return row('自選股暫時讀不到，點這裡再試一次','v4oWatch()');
+  if(st==='err')return row('自選股暫時無法讀取，點這裡再試一次','v4oWatch()');
   if(st!=='ok')return '<div class="ov-wl mut">自選股讀取中</div>';
   if(!L.length)return row('加入自選股，這裡會列出它們的漲跌、公告與除權息',"go('watchlist')");
   /* 只算同一個資料日、有漲跌的檔數；盤中蓋上去的報價不混進來（用原本的收盤資料） */
@@ -45,7 +45,7 @@ function v4oSumWl(){
   return row(`<span>自選 ${L.length} 檔${D&&D!==base?` <small>${ovMd(D)}</small>`:''}：<span class="up">${u} 漲</span> <span class="down">${dn} 跌</span>${fl?` ${fl} 平`:''}${rest?`，${rest} 檔沒有當日漲跌`:''}</span><span>變動最大 ${v5E(top.n)} <span class="${v5C(top.c)}">${v5SP(top.c,2)}</span></span>`,"go('watchlist')");
 }
 
-/* 今天誰在帶盤：權值股貢獻點數，拉抬、拖累各 3 檔。對帳沒過就不顯示點數（同完整版規則） */
+/* 指數貢獻：權值股貢獻點數，拉抬、拖累各 3 檔。對帳沒過就不顯示點數（同完整版規則） */
 /* 12/27 沒資料的那一塊縮成一行並寫原因，另一塊多列幾筆補上；兩塊都沒有時整張卡變成一列，不留空洞（不可寫成 0） */
 const _mv={ic:'',sec:''};
 function mvNil(k,el,msg){const was=_mv[k];_mv[k]=msg||'';el.classList.toggle('ov-nil',!!msg);if(msg)el.innerHTML=`<div class="o-lbl">${msg}</div>`;
@@ -54,7 +54,7 @@ function mvNil(k,el,msg){const was=_mv[k];_mv[k]=msg||'';el.classList.toggle('ov
 function v4oMovers(){
   const el=document.getElementById('v4o-ic'),mt=document.getElementById('v4o-ic-mt');if(!el)return;const d=_ic.d;
   if(!d){if(_ic.err)mvNil('ic',el,v5E(_ic.err)+(_ic.retry&&_ic.retry<12?'；稍後自動重試':''));else el.innerHTML='<div class="o-lbl">載入中…</div>';return;}
-  setEl('v4o-ic-h',ovIso(d.date)===x7Today()?'今天誰在帶盤':'誰在帶盤');
+  
   if(mt)mt.textContent=`${icMD(d.date)} 收盤 · 對加權指數的貢獻點數`;
   if(!icPtsOk(d)){mvNil('ic',el,'個股加總與官方指數漲跌對帳未通過，這次不顯示點數');return;}
   const k=_mv.sec?6:3,ok=L=>(L||[]).filter(r=>icN(r.points)!=null).slice(0,k),g=ok(d.gainers),l=ok(d.losers),mx=Math.max(1e-9,...[...g,...l].map(r=>Math.abs(icN(r.points)||0)));
@@ -73,7 +73,7 @@ function v3Seg(){document.querySelectorAll('#v3-rng button').forEach(b=>b.setAtt
 function v3SetMode(k){_v3Md=k==='k'?'k':'line';if(_v3Md==='k'&&_v3Rng>3)_v3Rng=3;v3Seg();
   if(_v3Md==='k'&&_v3Hist&&_v3Hist.light){   /* 總覽平常只有收盤：第一次看 K 線才抓開高低收 */
     const rd=document.getElementById('v3c-range-chg');if(rd)rd.textContent='開高低讀取中…';
-    v3LoadHist().then(()=>{if(_v3Hist&&_v3Hist.light&&_v3Md==='k'){_v3Md='line';v3Seg();toast('開高低資料暫時讀不到，稍後再試');}v3DrawChart();v4oIndex();});return;}
+    v3LoadHist().then(()=>{if(_v3Hist&&_v3Hist.light&&_v3Md==='k'){_v3Md='line';v3Seg();toast('開高低資料暫時無法讀取，稍後再試');}v3DrawChart();v4oIndex();});return;}
   v3DrawChart();if(_v3Hist)v4oIndex();}
 /* 讀值列：滑動、點圖或按左右鍵時顯示那一天的開高低收與漲跌；沒在看時給提示 */
 function v3Read(p,prev){const el=document.getElementById('v3c-rd');if(!el)return;

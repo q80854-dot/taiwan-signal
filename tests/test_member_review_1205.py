@@ -38,7 +38,7 @@ def test_positions_and_risk_pages_do_not_multiply_hidden_shares():
     assert "hid=op.some(p=>sh(p)==null)" in h8 and "sum=f=>hid?null:op.reduce(f,0)" in h8
     assert "const pl=sh(p)==null||p.last==null?null:" in h8      # 12/05 NEW-08：取不到現價也是 —
     assert "curRisk!=null?v5F(curRisk,0)+' 元':'—'" in h8
-    rk = s[s.index("async function rk9Load("):s.index("// ---------- 停損解剖")]
+    rk = s[s.index("async function rk9Load("):s.index("// ---------- 停損分析")]
     assert "hidR=risk.some(x=>x.r==null)" in rk and "hidR?'依持倉檔數':'依停損風險金額'" in rk
     assert "rp=bal&&cur!=null?cur/bal*100:null" in rk
     # 會員看不到建議股數時不寫「建議 0 股」
@@ -117,7 +117,7 @@ def test_manage_alerts_switches_to_feed_on_narrow_screens():
 def test_prefs_load_failure_is_not_shown_as_synced():
     s = _src()
     assert "else{this._loaded=true;this.loadErr=true;try{if(window._curPage==='settings')stRender();}" in s
-    assert "MyPrefs.loadErr?'帳號設定暫時讀不到，目前使用這台瀏覽器的設定':'已同步到你的帳號'" in s
+    assert "MyPrefs.loadErr?'帳號設定暫時無法讀取，目前使用這台瀏覽器的設定':'已同步到你的帳號'" in s
 
 
 def test_overview_watch_cards_refetch_after_change_or_failure():
@@ -137,7 +137,7 @@ def test_owner_view_unchanged_and_allocation_card_hidden_for_members():
     h8 = _fn(s, "h8Draw")
     assert "sh=p=>{const v=x8Sh(p);return v==null&&own?0:v;}" in h8           # 站主照舊當 0
     assert "v:hid?1:(p.last??p.entry)*sh(p),amt:hid||p.last==null?null:" in h8 and "hid?'依持倉檔數':(pm?'依市值（缺現價的部位以進場價估算占比）':'依市值')" in h8
-    rk = s[s.index("async function rk9Load("):s.index("// ---------- 停損解剖")]
+    rk = s[s.index("async function rk9Load("):s.index("// ---------- 停損分析")]
     assert "sh=p=>{const v=x8Sh(p);return v==null&&own?0:v;}" in rk
     assert "if(d)window._v4oTF=d.today_final||null;" in s
 
@@ -155,7 +155,7 @@ def test_400_user_messages_kept_and_signal_check_text_neutral():
 def test_positions_fetch_failure_not_shown_as_empty():
     s = _src()
     assert "psErr:!ps" in s and "if(_x8.h.psErr){" in _fn(s, "h8Draw")
-    rk = s[s.index("async function rk9Load("):s.index("// ---------- 停損解剖")]
+    rk = s[s.index("async function rk9Load("):s.index("// ---------- 停損分析")]
     assert "if(!ps){el.innerHTML=" in rk
     # 多單／空單合計各自判斷
     h8 = _fn(s, "h8Draw")

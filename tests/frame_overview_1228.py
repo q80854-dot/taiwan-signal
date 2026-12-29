@@ -76,7 +76,7 @@ const { chromium } = require('playwright');
   const bar = (d, v) => ({ d, o: 100, h: 110, l: 90, c: 105, v }), mk = (v, n) => ({ ok: true, months: 14, source: 'x', missing_months: [], series: Array.from({ length: n }, (_, i) => bar('2026-12-' + String(24 - n + 1 + i).padStart(2, '0'), v)) });
   out.k = {}; for (const [k, v] of [['none', null], ['zero', 0], ['have', 5883.2e8]]) { const p = await open(1280, 800, { body: daily, hist: mk(v, 20) }); await p.click('#v4o-tr-card button:has-text("K 線")'); await p.waitForTimeout(700); out.k[k] = await p.evaluate(() => document.getElementById('v4o-ix').innerText.replace(/\s+/g, ' ')); await p.context().close(); }
   { const p = await open(1280, 800, { body: daily, hist: mk(1e11, 20) }); out.k.other = await p.evaluate(() => { _v3Hist = { ok: true, series: [{ d: '2026-12-22', o: 1, h: 2, l: 1, c: 2, v: 1e11 }, { d: '2026-12-23', o: 1, h: 2, l: 1, c: 2, v: 1e11 }, { d: '2026-12-24', c: 3 }] }; v4oIndex(); return document.getElementById('v4o-ix').innerText.replace(/\s+/g, ' '); }); await p.context().close(); }
-  // 頂部市場列：放不下的整項不顯示，看得到的都完整；「與你有關」的箭頭和文字同一列、在最右邊
+  // 頂部市場列：放不下的整項不顯示，看得到的都完整；「自選與通知」的箭頭和文字同一列、在最右邊
   out.mkb = {}; out.arrow = {}; for (const [w, h] of [[320, 640], [390, 844], [768, 954], [820, 1048], [1024, 1240], [1280, 800], [1440, 900]]) { const p = await open(w, h, { body: daily, mkb: 1 });
     out.arrow[w] = await p.evaluate(() => { _v4o.wlSt = 'ok'; _v4o.wlFull = [{ code: '9001', name: '測試股名稱很長的那一檔', change_pct: -6.21, quote_date: '2026-12-24' }, { code: '9002', name: '測試股乙', change_pct: 1.2, quote_date: '2026-12-24' }]; v4oSum(); const b = document.querySelector('#v4o .ov-wl'), i = b.querySelector('i').getBoundingClientRect(), r = b.getBoundingClientRect(), t = [...b.querySelectorAll(':scope>span')].map(e => e.getBoundingClientRect()); return [Math.round(r.right - i.right) <= 8, i.bottom <= r.bottom && i.top >= r.top, t.every(x => x.right <= i.left)]; });
     await p.evaluate(() => { go('news'); mkbFit(); }); out.mkb[w] = await p.evaluate(() => { const m = document.getElementById('mkb'), R = m.getBoundingClientRect(), B = [...m.querySelectorAll('button')], V = B.filter(b => getComputedStyle(b).visibility !== 'hidden'); return { all: B.length, n: V.length, cut: V.filter(b => { const r = b.getBoundingClientRect(); return r.right > R.right + 1 || r.bottom > R.bottom + 1; }).length }; }); await p.context().close(); }
@@ -129,7 +129,7 @@ def test_overview_states_are_truthful(m):
     s = m["state"]
     assert "類股資料讀取中" in s["pending"] and "漲跌家數讀取中" in s["pending"] and "未取得" not in s["pending"]
     assert "類股資料未取得" in s["error"] and "再試一次" in s["error"]
-    assert "類股資料這次沒讀到，稍後自動再讀" in s["partial"] and "上市成交" in s["partial"] and "—" in s["partial"]
+    assert "類股資料本次未取得，稍後自動再讀" in s["partial"] and "上市成交" in s["partial"] and "—" in s["partial"]
     assert "600 漲" in s["old"] and "上櫃" not in s["old"].split("類股")[0]
 
 
