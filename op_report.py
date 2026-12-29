@@ -141,7 +141,7 @@ def html(r: Dict, snap: Dict, t: Dict, parts: Dict) -> str:
       "<li>Google 寄來的登入警告信、這封證據包的原信：不要刪除。原信標頭有第三方的收信時間。</li>"
       "<li>Render 的 Logs 與 Events：把事發前後的內容存下來，保存天數有限。</li>"
       "<li>GitHub「Settings → Security log」：確認程式碼沒有被動過，並截圖。</li><li>可疑的簡訊、信件、連結或檔案：保留原件，不要點開。</li></ol>")
-    h("九、證據怎麼保管", "<p>紀錄在按下「不是我」之後立刻存進只能新增、不能修改或刪除的資料表，每份附 SHA-256 與伺服器簽章。壓縮檔裡每個檔案的雜湊值在「7-檔案雜湊值.txt」。</p>",
+    h("九、證據保管方式", "<p>紀錄在按下「不是我」之後立刻存進只能新增、不能修改或刪除的資料表，每份附 SHA-256 與伺服器簽章。壓縮檔裡每個檔案的雜湊值在「7-檔案雜湊值.txt」。</p>",
       _table([{"內容": dict(FILES).get(k, k), "保存時間": p["at"], "SHA-256": p["sha256"]} for k, p in parts.items()], ("內容", "保存時間", "SHA-256")),
       f"<p class='s'>程式版本 {escape(str(snap.get('程式版本', '—')))}。交給警方前不要改檔名以外的任何內容，自己另外留一份。</p>")
     bad = [k for k, v in snap.items() if str(v).startswith("讀取失敗")]

@@ -629,7 +629,7 @@ def api_quote(code):
         finally:
             _core._QUOTE_SEM.release()
         if not q:
-            _b = {"ok": False, "code": c, "error": "即時報價暫時抓不到"}
+            _b = {"ok": False, "code": c, "error": "即時報價暫時無法取得"}
             if _core._viewer_is_owner():
                 _b["status"] = realtime.status()      # 來源健康與斷路器狀態只給站主
             return jsonify(_b), 200
@@ -640,7 +640,7 @@ def api_quote(code):
         return _core._pending_response("報價")
     except Exception as e:
         _core.logger.warning(f"api_quote: {type(e).__name__}")
-        return jsonify({"ok": False, "error": "即時報價暫時抓不到"}), 500
+        return jsonify({"ok": False, "error": "即時報價暫時無法取得"}), 500
 
 
 @_core.app.route("/api/intraday/overview")

@@ -134,5 +134,6 @@ def test_sector_info_two_taps_to_a_stock_and_backup_label():
 
 def test_overview_sector_row_keeps_chinese_name():
     """類股名稱是中文，不能走只留英數的 jsA()；改放 data-s，點了用 dataset 取回。"""
-    assert 'data-s="${v5E(t.k)}" onclick="moSec(this.dataset.s)"' in _seg("41b-overview-daily.js") and "moSec('${jsA(" not in _seg("41b-overview-daily.js")
-    assert "data-s=\"${v5E(key)}\"" in _seg("41a-overview-top.js")
+    m = _seg("41c-overview-map.js")
+    assert 'data-s="${v5E(t.k)}" onclick="moSec(this.dataset.s)"' in m
+    assert not any("jsA(" in x for f in ("41a-overview-top.js", "41b-overview-daily.js", "41c-overview-map.js") for x in re.findall(r"(?:moSec|hmPick)\([^)]*\)", _seg(f)))

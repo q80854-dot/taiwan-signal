@@ -70,7 +70,7 @@ def _vol_phrase(vr: Optional[float]) -> Optional[str]:
     if vr is None:
         return None
     if vr >= 2.0:
-        return f"量比 {vr:.1f}x：爆量，資金明顯進駐"
+        return f"量比 {vr:.1f}x：成交量明顯放大"
     if vr >= 1.5:
         return f"量比 {vr:.1f}x：量能放大、有量有價"
     if vr >= 1.0:

@@ -727,7 +727,7 @@ def slo_home_api(perf: Optional[Dict] = None) -> Dict:
     if not pool:
         r["status"] = "insufficient"
         r["value_text"] = "—，部署後累積中"
-        r["reason"] = "首頁 API 還算不出 p95"
+        r["reason"] = "首頁 API 尚無法計算 p95"
         return r
     wk, wv = max(pool, key=lambda kv: kv[1]["p95_ms"])
     r["value"] = int(wv["p95_ms"])

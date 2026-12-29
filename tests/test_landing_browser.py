@@ -227,7 +227,7 @@ def test_landing_refresh_and_calculator_behaviour(server):
     assert "12/1" in pd["mini"] and "正式訊號 3 檔" in pd["mini"].replace("\u00a0", " ") and "正式訊號 0" not in pd["note"]
     # 掃描與定案都讀取失敗：沿用的舊漏斗標「上一次讀到」，不稱「本次」
     be = o["bothErr"]
-    assert "本次" not in be["note"] and "12/1 盤前定案" in be["note"] and "上一次讀到的盤前定案（12/1）" in be["mini"]
+    assert "本次" not in be["note"] and "12/1 盤前定案" in be["note"] and "上次取得的盤前定案（12/1）" in be["mini"]
     # 08:55 備援已完成但備援摘要讀不到：不拿這批的 0 充數
     ff = o["fbFerr"]
     assert ff["sig"] == "5" and ff["sigk"] == "本批初步候選" and "備援結果暫時無法讀取" in ff["badge"] and "正式訊號 0" not in ff["mini"]
@@ -237,7 +237,7 @@ def test_landing_refresh_and_calculator_behaviour(server):
     h5 = o["http500"]
     assert "本次" not in h5["note"] and "上一次讀到" in h5["mini"] and "上一次讀到" in h5["date"]
     h5f = o["http500fb"]
-    assert "最近一次盤前定案" not in h5f["note"] and "上一次讀到的盤前定案" in h5f["note"] and "上一次讀到" in h5f["mini"]
+    assert "最近一次盤前定案" not in h5f["note"] and "上次取得的盤前定案" in h5f["note"] and "上一次讀到" in h5f["mini"]
     hn = o["http500none"]   # 「尚無紀錄」之後整筆失敗：不再沿用「尚無紀錄／第一次掃描完成後」
     assert "暫時無法讀取" in hn["date"] and "尚無掃描紀錄" not in hn["date"] and "第一次掃描完成後" not in hn["note"] and "暫時無法讀取" in hn["note"]
     pf = o["pendFb"]

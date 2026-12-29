@@ -31,7 +31,7 @@ JS = r"""const { chromium } = require('playwright');
         if (!c || !g || /inherit|currentcolor|transparent|none/i.test(c + g)) continue;
         if ((/data-theme="?dark/.test(r.selectorText) && T !== 'dark') || (/data-theme="?light/.test(r.selectorText) && T === 'dark')) continue;
         (/\.ovk-(hs|hm|mp)/.test(r.selectorText) ? dark : home).appendChild(probe);   /* 只在黑段裡的，用黑段的顏色量 */ probe.style.cssText = ''; probe.style.setProperty('background', g, 'important'); probe.style.setProperty('color', c, 'important'); const q = getComputedStyle(probe); if (q.backgroundImage !== 'none') continue;
-        n++; const k = ratio(pc(q.color), pc(q.backgroundColor), base); if (k < 4.45) bad.push([r.selectorText, k]); } };
+        n++; const k = ratio(pc(q.color), pc(q.backgroundColor), probe.parentElement === dark ? [5, 8, 11] : base); if (k < 4.45) bad.push([r.selectorText, k]); } };
       for (const s of document.styleSheets) { if (s.href && !s.href.startsWith(location.origin)) continue; walk(s.cssRules); } probe.remove(); dark.remove();
       const eff = e => { const st = []; for (let x = e; x; x = x.parentElement) { const c = pc(getComputedStyle(x).backgroundColor); if (c[3] > 0) { st.push(c); if (c[3] >= 1) break; } } let b = base; for (const c of st.reverse()) b = mix(c, b); return ratio(pc(getComputedStyle(e).color), [0, 0, 0, 0], b); };
       const live = {}, add = (k, e) => { live[k] = Math.min(live[k] || 99, eff(e)); };

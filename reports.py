@@ -486,7 +486,7 @@ def _rule_narrative(kind: str, facts: dict) -> str:
     # 後市觀察：由規則推出的提醒
     watch = []
     if vix and vix.get("raw") is not None and vix["raw"] >= 25:
-        watch.append(f"VIX {vix['value']} 偏高，市場波動加大、追高宜謹慎")
+        watch.append(f"VIX {vix['value']} 偏高，市場預期波動較大")
     if foreign and foreign.get("raw") is not None and foreign["raw"] < 0:
         watch.append("外資呈賣超，資金面偏空，留意權值股賣壓")
     if sent and sent.get("raw") is not None and sent["raw"] < 40:

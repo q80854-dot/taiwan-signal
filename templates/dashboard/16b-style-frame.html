@@ -43,8 +43,8 @@ html[data-theme] body{font-family:var(--sans)!important}
 html[data-theme] body #login-wall h1{font-weight:600}   /* 不再下載 Noto Sans TC 500：正黑體沒有 500，會掉到細體，標題改 600 */
 html[data-theme] .body{position:relative}
 html[data-theme] body #content{padding-top:var(--nvh)!important;padding-bottom:0!important;scroll-padding-top:8px;overflow-x:clip}
-/* 12/30 內容短的頁面：頁尾貼在畫面最下方，不在頁尾下面留一大片黑 */
-html[data-theme]:not([data-layout=mobile]) body #content{display:flex;flex-direction:column}html[data-theme]:not([data-layout=mobile]) body #content>*{flex:none;width:100%;min-width:0;box-sizing:border-box}html[data-theme]:not([data-layout=mobile]) body #content>#statusbar:not(#_):not(#_){margin-top:auto}
+/* 12/30 內容短的頁面：頁尾貼在畫面最下方，不在頁尾下面留一大片黑。左右留白靠負邊界撐開的區塊不可設寬度 */
+html[data-theme] body #content{display:flex;flex-direction:column}html[data-theme] body #content>*{flex:none;min-width:0}html[data-theme] body #content>.page{align-self:stretch}html[data-theme] body #content>#statusbar:not(#_):not(#_){margin-top:auto}
 html[data-layout=mobile][data-theme] body #content{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))!important}
 html[data-theme] body .pad{padding:8px 0 40px!important;width:var(--nv-w);max-width:1360px!important;margin:0 auto!important}
 html[data-layout=mobile][data-theme]{--bleed:-20px}

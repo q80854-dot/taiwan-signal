@@ -11,7 +11,7 @@ function stStatC(o){const v=rsVal(),b=`<div class="st-q">${(_v5.src=o.I).map(([n
   return stFold(v5Card('o-c12','行情與估值',o.mt,b),_v5IsFund()?`殖利率 <b>${v5Yld(v.yl)}</b>`:`本益比 <b class="v5-hpe">${v5F(v.pe,1)}</b> · 殖利率 <b>${v5Yld(v.yl)}</b>`,'stat');}
 /* 點數字看出處：這個數字、資料日期、來源、怎麼算（名詞白話說明用 TS_TERMS） */
 function stSrc(i){const r=(_v5.src||[])[+i];if(!r)return;const m=typeof r[2]==='function'?r[2]():r[2],t=TS_TERMS[m.t],w=x=>x?v5E(String(x).slice(0,10).replace(/-/g,'/')):'沒有標示日期';
-  tsSheet(String(r[0]).replace(/<small>[\s\S]*?<\/small>/g,''),`<p class="st-sv">${r[1]}</p>${t?`<p>${v5E(t[1])}</p>`:''}<dl><dt>資料日期</dt><dd>${w(m.d)}</dd><dt>來源</dt><dd>${v5E(m.s)}</dd>${m.h?`<dt>怎麼算</dt><dd>${v5E(m.h)}</dd>`:''}</dl>`);}
+  tsSheet(String(r[0]).replace(/<small>[\s\S]*?<\/small>/g,''),`<p class="st-sv">${r[1]}</p>${t?`<p>${v5E(t[1])}</p>`:''}<dl><dt>資料日期</dt><dd>${w(m.d)}</dd><dt>來源</dt><dd>${v5E(m.s)}</dd>${m.h?`<dt>計算方式</dt><dd>${v5E(m.h)}</dd>`:''}</dl>`);}
 /* 月營收：金額在走勢圖的日期軸，這裡看年增率怎麼變 */
 function stRevC(){const R=rsRev(),S=rsYoySeries(12),has=S.filter(x=>v5Num(x.yoy_pct)!=null).length>1,lk=`<span class="o-lk" onclick="v5Set('tab','fin')">財報</span>`;if(!R)return stNil('月營收年增率','目前沒有這檔的官方月營收。','o-c6');
   const t=`${+R.ym.slice(5)} 月年增 <b class="${v5C(R.yoy)}">${v5SP(R.yoy,1)}</b>`;

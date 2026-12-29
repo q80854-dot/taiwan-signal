@@ -3894,8 +3894,8 @@ html[data-theme] body{font-family:var(--sans)!important}
 html[data-theme] body #login-wall h1{font-weight:600}   /* 不再下載 Noto Sans TC 500：正黑體沒有 500，會掉到細體，標題改 600 */
 html[data-theme] .body{position:relative}
 html[data-theme] body #content{padding-top:var(--nvh)!important;padding-bottom:0!important;scroll-padding-top:8px;overflow-x:clip}
-/* 12/30 內容短的頁面：頁尾貼在畫面最下方，不在頁尾下面留一大片黑 */
-html[data-theme]:not([data-layout=mobile]) body #content{display:flex;flex-direction:column}html[data-theme]:not([data-layout=mobile]) body #content>*{flex:none;width:100%;min-width:0;box-sizing:border-box}html[data-theme]:not([data-layout=mobile]) body #content>#statusbar:not(#_):not(#_){margin-top:auto}
+/* 12/30 內容短的頁面：頁尾貼在畫面最下方，不在頁尾下面留一大片黑。左右留白靠負邊界撐開的區塊不可設寬度 */
+html[data-theme] body #content{display:flex;flex-direction:column}html[data-theme] body #content>*{flex:none;min-width:0}html[data-theme] body #content>.page{align-self:stretch}html[data-theme] body #content>#statusbar:not(#_):not(#_){margin-top:auto}
 html[data-layout=mobile][data-theme] body #content{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))!important}
 html[data-theme] body .pad{padding:8px 0 40px!important;width:var(--nv-w);max-width:1360px!important;margin:0 auto!important}
 html[data-layout=mobile][data-theme]{--bleed:-20px}
@@ -4190,6 +4190,7 @@ html[data-theme] body #page-overview #v4o .o-card>.o-ch h2{font-size:20px!import
 @media(max-width:720px){html:not([data-layout=mobile]) .ovk{grid-template-columns:minmax(0,1fr);gap:16px}}
 html.touch-ui[data-theme] body #content .page .ovk .ov-seg button{height:44px;line-height:44px}
 /* 手機 */
+html[data-layout=mobile][data-theme] body #content .page .wl-t td>button{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;white-space:normal;word-break:break-all;overflow:hidden}
 html[data-layout=mobile] #v4o-ix{min-height:100px}html[data-layout=mobile] #ovk-day{min-height:96px}html[data-layout=mobile] #ovk-hm-mt{min-height:18px}
 html[data-layout=mobile] .ovk{display:block;padding-top:0}
 html[data-layout=mobile] .ovk-h{font-size:15px;line-height:24px}html[data-layout=mobile] .ovk-n{line-height:52px}html[data-layout=mobile] .ovk-c{font-size:15px;line-height:24px}html[data-layout=mobile] .ovk-tx{margin-top:2px;font-size:13px;line-height:22px}html[data-layout=mobile] .ovk-b{margin-top:8px}html[data-layout=mobile] .ovk-b .r{margin-left:auto;flex-basis:auto;order:0}
@@ -5149,8 +5150,8 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
     <div class="box" role="dialog" aria-modal="true" aria-labelledby="rec-t" onkeydown="if(event.key==='Escape')recClose()">
       <button class="amx" onclick="recClose()" aria-label="關閉">×</button>
       <h3 id="rec-t">我的紀錄</h3>
-      <div class="fld"><label for="rec-why">關注理由</label><textarea id="rec-why" maxlength="200" rows="2" placeholder="例如：月營收連三個月年增，想看能不能延續" oninput="recMsg('')"></textarea><p class="hint">儲存時一併記錄當日日期與最近一次官方收盤價，供日後對照。</p><ul id="rec-whys" class="rec-wl"></ul></div>
-      <div class="fld"><label for="rec-note">筆記<small id="rec-cnt"></small></label><textarea id="rec-note" maxlength="1000" rows="5" placeholder="想觀察的事…" oninput="recCnt();recMsg('')"></textarea></div>
+      <div class="fld"><label for="rec-why">關注理由</label><textarea id="rec-why" maxlength="200" rows="2" placeholder="例如：月營收連三個月年增，想看是否延續" oninput="recMsg('')"></textarea><p class="hint">儲存時一併記錄當日日期與最近一次官方收盤價，供日後對照。</p><ul id="rec-whys" class="rec-wl"></ul></div>
+      <div class="fld"><label for="rec-note">筆記<small id="rec-cnt"></small></label><textarea id="rec-note" maxlength="1000" rows="5" placeholder="觀察重點" oninput="recCnt();recMsg('')"></textarea></div>
       <div class="rec-2"><div class="fld"><label for="rec-q">股數（選填）</label><input id="rec-q" inputmode="numeric" autocomplete="off" oninput="recMsg('')"></div>
       <div class="fld"><label for="rec-p">平均成本（元）</label><input id="rec-p" type="number" inputmode="decimal" step="any" min="0" autocomplete="off" oninput="recMsg('')"></div></div>
       <p class="rec-m" id="rec-msg" role="alert" hidden></p>
@@ -5279,7 +5280,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
             <label><input type="radio" name="fbcat" value="bug" checked><span>錯誤回報</span><small>畫面壞掉、按鈕沒反應</small></label>
             <label><input type="radio" name="fbcat" value="data"><span>資料不正確</span><small>數字、日期和官方不一致</small></label>
             <label><input type="radio" name="fbcat" value="idea"><span>功能建議</span><small>希望新增或改善的地方</small></label>
-            <label><input type="radio" name="fbcat" value="other"><span>其他</span><small>任何想告訴我們的事</small></label>
+            <label><input type="radio" name="fbcat" value="other"><span>其他</span><small>其他意見</small></label>
           </div>
           <label class="fb-lab" for="fb-msg">詳細說明</label>
           <textarea id="fb-msg" maxlength="2000" rows="7" placeholder="哪一頁、哪個數字、你預期看到什麼。&#10;如果是資料問題，請附上股票代號與日期。"></textarea>
@@ -5343,7 +5344,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <div id="ad-alerts"></div>
       <div class="sec-label"><div class="bar"></div><div class="tx">每週學習摘要</div></div>
       <div class="panel card" style="margin-bottom:14px"><div class="panel-body" id="ad-weekly"><div class="empty">讀取中…</div></div></div>
-      <details class="note-box" style="margin-bottom:14px"><summary style="cursor:pointer;font-weight:700;color:var(--t1)">學習機制說明<span style="font-weight:400;color:var(--t3)">（點開看說明）</span></summary><div style="margin-top:8px">每次盤後掃描，同時記錄三種「假想單」並用和實盤<b>完全相同的停損停利規則</b>追蹤結果：<b>候選</b>（通過全部規則的標的，不論有沒有發出）、<b>被規則擋下的</b>（分數夠高卻被某條規則否決，用來檢驗規則有沒有擋錯）、<b>對照組</b>（沒有訊號、隨機抽樣）。累積足夠樣本後，用統計檢定列出哪些條件真的有效。樣本不足或交易日太少時只顯示、不下結論。</div></details>
+      <details class="note-box" style="margin-bottom:14px"><summary style="cursor:pointer;font-weight:700;color:var(--t1)">學習機制說明<span style="font-weight:400;color:var(--t3)">（點開看說明）</span></summary><div style="margin-top:8px">每次盤後掃描，同時記錄三種「假想單」並用和實盤<b>完全相同的停損停利規則</b>追蹤結果：<b>候選</b>（通過全部規則的標的，不論有沒有發出）、<b>被規則擋下的</b>（分數夠高卻被某條規則否決，用來檢驗規則是否誤擋）、<b>對照組</b>（沒有訊號、隨機抽樣）。累積足夠樣本後，用統計檢定列出哪些條件真的有效。樣本不足或交易日太少時只顯示、不下結論。</div></details>
       <!-- ★ 2026-11-11 P1-D：策略學習分組導覽（brief §4 策略學習）——健康摘要/三組比較/因子/
            模型與實驗/原始資料。只包版面與顯示分組，所有資料 id 與渲染函式不變；
            自動刷新只重寫各 id 內容，分組與展開狀態不會被重置（鐵律 4）。 -->
@@ -5397,7 +5398,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
 
       <div class="lrn-g lrn-hide" data-g="compare">
       <div class="sec-label"><div class="bar"></div><div class="tx">分數 ↔ 淨 R 校準</div></div>
-      <div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>規則分數提高，有沒有換到更好的淨 R？（Spearman 等級相關＋分桶，多空分開）</span></div>
+      <div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>規則分數與淨 R 的關係（Spearman 等級相關＋分桶，多空分開）</span></div>
         <div class="panel-body" id="sc-calib" style="padding:12px"><div class="empty">載入中…</div></div></div>
 
       <div class="sec-label"><div class="bar"></div><div class="tx">學習結果</div></div>
@@ -5428,7 +5429,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <div class="lrn-g lrn-hide" data-g="compare">
       <div class="sec-label"><div class="bar"></div><div class="tx">逐月績效</div></div>
       <div class="panel card"><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>月份</th><th>已結算</th><th>勝率</th><th>平均 R</th><th>累積 R</th></tr></thead><tbody id="lr-monthly"></tbody></table></div></div>
-      <div class="sec-label"><div class="bar"></div><div class="tx">規則檢驗：被擋下的單後來怎麼了？</div></div>
+      <div class="sec-label"><div class="bar"></div><div class="tx">規則檢驗：被排除訊號的後續表現</div></div>
       <div class="panel card"><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>被擋下的原因</th><th>方向</th><th>已結算</th><th>勝率</th><th>平均 R</th><th>結論</th></tr></thead><tbody id="lr-rules"></tbody></table></div><div style="font-size:11px;color:var(--t3);padding:8px 14px">假想成交，已估列滑價、來回手續費＋證交稅與放空借券費（皆為估計值）；放空另有軋空與券源風險，實際結果可能更差。</div></div>
       <div class="sec-label"><div class="bar"></div><div class="tx">統計上站得住腳的發現</div></div>
       <div class="panel card"><div class="panel-body" id="lr-find"></div></div>
@@ -5598,7 +5599,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <div class="guide-sec on" id="guide-start">
         <ol class="b mem-only">
           <li><b>查看大盤</b><p>「總覽」由上到下是加權指數、成交與漲跌家數、類股圖、三大法人；點選任一類股可查看成分股。</p></li>
-          <li><b>建立自選股</b><p>在「自選股」搜尋代號或名稱按「加入」，或在個股頁按股名旁的 ☆。可以分成多個清單，換手機登入也看得到。</p></li>
+          <li><b>建立自選股</b><p>在「自選股」搜尋代號或名稱按「加入」，或在個股頁按股名旁的 ☆。可以分成多個清單，各裝置同步。</p></li>
           <li><b>查詢個股</b><p>按 <b>Ctrl+K</b>（手機點上方搜尋圖示）輸入代號或名稱，直接打開「個股研究」：K 線、技術指標、基本面、法人與公告都在同一頁。K 線上方可以換週期、加指標、畫線，設定會留著。</p></li>
           <li><b>設定到價提醒</b><p>在個股頁或自選股按「到價提醒」，填上漲或下跌的價位（可只填一個）。到價時右上角的通知會提醒你，同方向每天最多一次。</p></li>
           <li><b>追蹤事件</b><p>右上角鈴鐺與「通知」頁列出你的股票今天與接下來的事件，要收哪幾類在「個人設定 → 通知」調整。「財經日曆」列出除權息、法說會、營收截止與美國重要數據；「每日報告」整理當天市場重點。</p></li>
@@ -5627,7 +5628,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
           <tr><td>ATR</td><td>平均真實波幅，衡量這檔股票一天通常波動多少，用來設定停損與判斷是否追高。</td></tr>
           <tr><td>ADX</td><td>趨勢強度（不分漲跌）。數字越高代表趨勢越明確；偏低代表盤整。</td></tr>
           <tr><td>RSI</td><td>相對強弱指標，範圍 0–100。過高可能短線過熱，過低可能超賣。</td></tr>
-          <tr><td>量比</td><td>今天成交量和前幾天平均量的比值。1.5 代表今天量是平常的 1.5 倍。用幾天平均，各處不同，見「數字怎麼算」。</td></tr>
+          <tr><td>量比</td><td>今天成交量和前幾天平均量的比值。1.5 代表今天量是平常的 1.5 倍。用幾天平均，各處不同，見「計算方式」。</td></tr>
           <tr class="own-only"><td>追高風險（低／中／高）</td><td>股價離 20 日均線越遠、越接近漲停，風險越高。系統會擋掉明顯追高的標的，並對仍通過者標示風險程度。</td></tr>
           <tr><td>基本面（強／中…）</td><td>依月營收年增、累計營收、營業利益率、本益比等綜合給的提示，只作為加減分與提醒。</td></tr>
           <tr><td>三大法人</td><td>外資、投信、自營商。買賣超單位為「張」（1 張＝1,000 股）。外資與投信連續買超，常被視為籌碼偏多的參考。</td></tr>
@@ -5709,13 +5710,13 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
         <div class="b">
           <details class="own-only"><summary><b>為什麼今天沒有訊號？</b></summary><p>系統只在條件同時成立時才發出訊號，市場偏空或整體量能不足時，沒有訊號是正常結果，不會為了湊數而放寬標準。</p></details>
           <details class="own-only"><summary><b>訊號什麼時候更新？</b></summary><p>每個交易日 08:20（開盤前）定案正式訊號：綜合前一晚 16:30、18:30、22:00 與當天 06:00、08:20 共 5 次掃描，只採用多次都合格、分數穩定的股票；08:20 若沒完成，08:55 會用已存的資料備援定案。盤中（09:00–13:30）只檢查已追蹤訊號是否到價，不會產生新訊號。</p></details>
-          <details><summary><b>勝率與報酬怎麼算？</b></summary><p>每筆訊號從發出日起全程追蹤，以停損、停利或到期結算。結果是「假想成交」，已估列手續費、證交稅、滑價與放空借券費（估計值）；實際成交仍可能有落差。細節見「方法論與風險聲明」。</p></details>
+          <details><summary><b>勝率與報酬如何計算？</b></summary><p>每筆訊號從發出日起全程追蹤，以停損、停利或到期結算。結果是「假想成交」，已估列手續費、證交稅、滑價與放空借券費（估計值）；實際成交仍可能有落差。細節見「方法論與風險聲明」。</p></details>
           <details><summary><b>數字和券商 App 不一樣？</b></summary><p>可能是資料延遲或來源不同。日線用還原價，除權息日的漲跌幅可能與官方參考價有差；成交量已改用官方數字。<span class="own-only">「資料稽核」頁會列出差異。</span></p></details>
           <details class="own-only"><summary><b>可以照著訊號直接下單嗎？</b></summary><p>不建議。訊號僅供研究參考，不構成投資建議。請搭配自己的資金規劃，每筆風險建議不超過資金的 2%。</p></details>
           <details class="own-only"><summary><b>做空訊號算績效嗎？</b></summary><p>不算。做空訊號僅供研究，不計入實際績效。</p></details>
-          <details><summary><b>資料顯示過期或缺漏怎麼辦？</b></summary><p>系統會標示資料日期與來源狀態，並在頂端顯示最後更新時間；資料抓取失敗時不會用假資料補洞。可到「資料更新狀態」查看各項資料的日期與來源。</p></details>
-          <details><summary><b>手機上怎麼用？</b></summary><p>網頁會依螢幕寬度自動切換版面。下方是常用頁面，其他頁面點「更多」。</p></details>
-          <details><summary><b>深色模式怎麼開？</b></summary><p>到「設定」選「深色」。第一次進站會跟隨你裝置的系統設定，之後記住你的選擇。</p></details>
+          <details><summary><b>資料顯示過期或缺漏時如何處理？</b></summary><p>系統會標示資料日期與來源狀態，並在頂端顯示最後更新時間；資料抓取失敗時不會用假資料補洞。可到「資料更新狀態」查看各項資料的日期與來源。</p></details>
+          <details><summary><b>手機版操作方式</b></summary><p>網頁會依螢幕寬度自動切換版面。下方是常用頁面，其他頁面點「更多」。</p></details>
+          <details><summary><b>如何切換深色模式？</b></summary><p>到「設定」選「深色」。第一次進站會跟隨你裝置的系統設定，之後記住你的選擇。</p></details>
         </div>
       </div>
 
@@ -6572,9 +6573,9 @@ const TS_TERMS={
   adv:['漲跌家數','當天上漲、下跌和平盤的檔數。指數漲但上漲家數少，代表是少數權值股在撐。',[['資料','證交所、櫃買中心收盤行情']]],
   turnover:['成交金額','當天買賣的總金額。和近 20 日平均相比，才看得出今天是熱還是冷。',[['單位','億元'],['資料','證交所、櫃買中心']]],
   inst:['三大法人','外資、投信、自營商三種大型機構。買賣超是買進減賣出，正數代表買得比賣得多。',[['更新','每個交易日傍晚'],['資料','證交所、櫃買中心']]],
-  contrib:['影響指數較大的權值股','每檔個股讓加權指數漲或跌了幾點。市值越大的股票影響越大。',[['怎麼算','用市值占比和漲跌幅推算，和指數實際漲跌核對過才顯示']]],
-  ma20:['20 日均線（月線）','近 20 個交易日收盤價的平均。',[['怎麼算','用還原權息後的收盤價']]],
-  bias:['乖離','股價離均線多遠。數字越大，代表短期漲跌越多，不代表一定會拉回。',[['怎麼算','（收盤價 − 均線）÷ 均線']]],
+  contrib:['影響指數較大的權值股','每檔個股讓加權指數漲或跌了幾點。市值越大的股票影響越大。',[['計算方式','用市值占比和漲跌幅推算，和指數實際漲跌核對過才顯示']]],
+  ma20:['20 日均線（月線）','近 20 個交易日收盤價的平均。',[['計算方式','用還原權息後的收盤價']]],
+  bias:['乖離','股價離均線多遠。數字越大，代表短期漲跌越多，不代表一定會拉回。',[['計算方式','（收盤價 − 均線）÷ 均線']]],
   volr:['量比','今天的成交量是前幾天平均的幾倍。1 倍代表和平常一樣。',[['排行榜','和前 20 個交易日平均比'],['自選股、加權指數','標「5 日」，和前 5 個交易日平均比']]],
   pe:['本益比','股價是每股一年獲利的幾倍。虧損的公司沒有本益比。',[['資料','證交所、櫃買中心每日公布'],['注意','不同產業的水準差很多，適合和同業比']]],
   pb:['股價淨值比','股價是每股淨值的幾倍。',[['資料','證交所、櫃買中心每日公布']]],
@@ -6591,7 +6592,7 @@ const TS_TERMS={
   attn:['注意股與處置股','注意：交易出現異常，交易所提醒投資人。處置：撮合變慢、買賣限制較多，有起訖日期。',[['資料','證交所、櫃買中心公告']]],
   exdiv:['除權息','公司發股利那天，股價會先扣掉股利的價值，扣完的價格就是當天的參考價。',[]],
   adj:['還原價','把除權息造成的跳空補回去後的價格，適合看長期走勢；和當時實際成交價不同。',[]],
-  nav:['淨值與折溢價','淨值是 ETF 每一單位實際值多少錢。股價高於淨值叫溢價，低於淨值叫折價。',[['怎麼算','（收盤價 − 淨值）÷ 淨值，只在兩者同一天時計算'],['資料','投信投顧公會']]],
+  nav:['淨值與折溢價','淨值是 ETF 每一單位實際值多少錢。股價高於淨值叫溢價，低於淨值叫折價。',[['計算方式','（收盤價 − 淨值）÷ 淨值，只在兩者同一天時計算'],['資料','投信投顧公會']]],
   lev:['槓桿與反向 ETF','目標是「單日」報酬的倍數。持有超過一天，因為每天重新計算，結果會和指數累積報酬的倍數不同。',[]],
   atr:['平均波動（ATR）','這檔股票平常一天大約波動多少元。',[]],
   vola:['年化波動','把每天漲跌的起伏換算成一年的幅度，數字越大代表起伏越大。',[]]
@@ -7185,7 +7186,7 @@ function h8Draw(){
   const tbl=v5Card('o-c8','持倉明細','位置圖：左端停損、右端目標 1；細線為進場價，粗線為現價',`<div style="overflow-x:auto"><table class="r-t h8-t"><thead><tr><th>股票</th><th>股數</th><th>進場</th><th>現價</th><th>損益</th><th>停損－目標</th><th>持有</th><th>狀態</th></tr></thead><tbody>${rows.map((p,i)=>{const pl=sh(p)==null||p.last==null?null:p.entry==null?null:((+p.last)-p.entry)*dir(p)*sh(p),[s,c]=stt(p);return `<tr onclick="goToInstrument('${jsA(v5E(p.code))}')" style="cursor:pointer"><td><span style="display:inline-flex;align-items:center;gap:8px"><span style="font-weight:500;color:var(--ink)">${v5E(p.name)}<small style="display:block;font:400 11px var(--mono);color:var(--t3)">${v5E(p.code)} · ${p.direction==='buy'?'多':'空'}</small></span></span></td><td>${v5F(x8Sh(p),0)}</td><td>${x9Px(p.entry)}</td><td>${v5F(p.last)}${p.last!=null&&p.last_date&&p.last_date!==x7Today()?`<small style="display:block;font-size:11px;color:var(--t3)">${v5E(String(p.last_date).slice(5).replace('-','/'))} 收盤</small>`:''}</td><td><span class="${v5C(pl)}" style="display:block;font-weight:500">${v5S(pl)}</span><span class="${v5C(p.pnl_now_pct)}" style="font-size:11px">${p.pnl_now_pct==null?'':v5SP(p.pnl_now_pct,2)}${p.r_now==null?'':' · '+v5S(p.r_now,2)+'R'}</span>${p.ex_rights?'<small style="display:block;font-size:11px;color:var(--t3)">持有期間除權息過，未計股利</small>':''}</td><td style="min-width:150px">${p.stop==null&&p.tp1==null?'—':`<div class="h8-prg">${p.entry_mark==null?'':`<b style="left:${Math.max(0,Math.min(100,p.entry_mark*100)).toFixed(0)}%"></b>`}${p.progress==null?'':`<i style="left:${Math.max(0,Math.min(100,p.progress*100)).toFixed(0)}%"></i>`}</div><div style="display:flex;justify-content:space-between;margin-top:6px;font:400 11px/12px var(--mono)"><span class="down">${x9Px(p.stop)}</span><span class="up">${x9Px(p.tp1)}</span></div>`}</td><td>${p.days_held??'—'} 天</td><td><span class="o-tag ${c}">${s}</span></td></tr>`;}).join('')}</tbody></table></div>`,
     `<div class="o-tabs">${[['all','全部 '+op.length],['win','獲利 '+op.filter(p=>(p.r_now??p.pnl_now_pct??0)>0).length],['loss','虧損 '+op.filter(p=>(p.r_now??p.pnl_now_pct??0)<0).length]].map(([k,n])=>`<button class="tab${k===f?' on':''}" onclick="_x8.hf='${k}';h8Draw()">${n}</button>`).join('')}</div>`);
   const rp=bal&&curRisk!=null?curRisk/bal*100:null,al=[];op.forEach(p=>{if(p.breached)al.push(['!','#ff7a74',`${p.name||''} 現價 ${v5F(p.last)} 已觸/穿越停損 ${x9Px(p.stop)}（穿越 ${v5FP(p.breach_pct,1)}），待盤後結算確認`]);else if(p.cushion_pct!=null&&p.cushion_pct<3)al.push(['✕','#ff7a74',`${p.name||''} 距停損 ${x9Px(p.stop)} 僅 ${v5FP(p.cushion_pct,1)}`]);if(p.stop_suggest)al.push(['◆','#e8c35a',`${escH(p.name)}：${escH(p.stop_suggest_why)}（${v5F(p.stop_suggest)}）`]);});
-  const rkC=v5Card('o-c4 o-dark','風險監控','以停損價計算的潛在虧損',`<div style="display:flex;flex-direction:column;gap:16px"><div><div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font:500 30px/34px var(--sans);letter-spacing:-.03em">${rp!=null?v5FP(rp,2):'—'}</span><span style="font-size:12px;color:var(--t2)">組合風險 · 警示門檻 ${v5FP(cap*100,0)}</span></div><div class="o-bar" style="height:8px;margin-top:10px;background:#2a2a2e"><i style="flex:${Math.min(rp||0,cap*100)};background:${(rp||0)>=cap*100?'#ff7a74':'#fff'}"></i><i style="flex:${Math.max(0,cap*100-(rp||0))}"></i></div><div style="font-size:12px;color:var(--t2);margin-top:8px">若全部從現價觸及停損，估計虧損 <b style="color:#fff">${curRisk!=null?v5F(curRisk,0)+' 元':'—'}</b><br><span style="font-size:11px">基準：現價→停損價×股數，未含手續費/稅；跳空或流動性不足時實際損失可能超過，非實損上限</span><br><span class="own-only" style="font-size:11px">參數版本 ${rk.config_version?v5E(rk.config_version):'未取得'}${rk.effective_at?'（風控上限生效日 '+v5E(rk.effective_at)+'）':''} · run_id 逐筆見訊號紀錄（2026-11-12 起記錄）</span></div></div>
+  const rkC=v5Card('o-c4 o-dark','風險監控','以停損價計算的潛在虧損',`<div style="display:flex;flex-direction:column;gap:16px"><div><div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font:500 30px/34px var(--sans);letter-spacing:-.03em">${rp!=null?v5FP(rp,2):'—'}</span><span style="font-size:12px;color:var(--t2)">組合風險 · 警示門檻 ${v5FP(cap*100,0)}</span></div><div class="o-bar" style="height:8px;margin-top:10px;background:#2a2a2e"><i style="flex:${Math.min(rp||0,cap*100)};background:${(rp||0)>=cap*100?'#ff7a74':'#fff'}"></i><i style="flex:${Math.max(0,cap*100-(rp||0))}"></i></div><div style="font-size:12px;color:var(--t2);margin-top:8px">若全部從現價觸及停損，估計虧損 <b style="color:#fff">${curRisk!=null?v5F(curRisk,0)+' 元':'—'}</b><br><span style="font-size:11px">基準：（現價 − 停損價）× 股數，未含手續費/稅；跳空或流動性不足時實際損失可能超過，非實損上限</span><br><span class="own-only" style="font-size:11px">參數版本 ${rk.config_version?v5E(rk.config_version):'未取得'}${rk.effective_at?'（風控上限生效日 '+v5E(rk.effective_at)+'）':''} · run_id 逐筆見訊號紀錄（2026-11-12 起記錄）</span></div></div>
     <div><div class="o-lbl" style="margin-bottom:8px">各部位風險占比</div>${op.map(p=>{const r=sh(p)==null||p.last==null||!p.stop?null:Math.max(0,((+p.last)-p.stop)*dir(p))*sh(p),w=curRisk&&r!=null?r/curRisk*100:null;return `<div class="h8-rk">${nm2(p.name)}<div class="o-bar" style="height:6px;background:#2a2a2e"><i style="flex:${w||0};background:#fff"></i><i style="flex:${100-(w||0)}"></i></div><span class="o-mono">${v5FP(w,0)}</span></div>`;}).join('')}</div>
     <div><div class="o-lbl" style="margin-bottom:8px">提醒</div>${al.length?al.slice(0,4).map(([i,c,t2])=>`<div class="h8-al"><span style="color:${c}">${i}</span><span>${v5E(t2)}</span></div>`).join(''):'<div class="h8-al"><span>✓</span><span>目前沒有需要處理的部位</span></div>'}</div></div>`);
   // 權益曲線：系統追蹤資金 vs 加權指數（同期間，起點＝100）
@@ -7263,7 +7264,7 @@ function p9Draw(){
   const d0=(w.equity_curve||[]).map(x=>x&&x.date).filter(d=>/^\d{4}-/.test(d||''))[0]||'';
   const fd=own&&w.pending?`，追蹤中 ${w.pending} 筆`:'';
   pgSay('perf',has?`已結案 <b>${n}</b> 筆${fd}：勝率 <b>${v5FP(w.win_rate,1)}</b>${rt!=null?`，累計報酬 <b class="${v5C(rt)}">${v5SP(rt,1)}</b>`:''}${d0?`（${ovWd(d0)}第一筆出場起）`:''}。`:`還沒有結案的交易${fd}，勝率與報酬要等第一筆結案才算得出來。`);
-  if(!has&&!tr.length){el.innerHTML=v5Empty('第一筆結案後，這裡會出現資金曲線','訊號碰到目標價或停損價、或持有到期，才算結案。之後會列出勝率、累計報酬、最大回撤，並和同期的加權指數比較。')+`<div class="rs-go"><button type="button" class="rs-lk" onclick="go('method')">績效怎麼計算</button>${own?`<button type="button" class="rs-lk" onclick="go('history')">完整交易歷史</button>`:''}</div>`;return;}
+  if(!has&&!tr.length){el.innerHTML=v5Empty('第一筆結案後，這裡會出現資金曲線','訊號碰到目標價或停損價、或持有到期，才算結案。之後會列出勝率、累計報酬、最大回撤，並和同期的加權指數比較。')+`<div class="rs-go"><button type="button" class="rs-lk" onclick="go('method')">績效計算方式</button>${own?`<button type="button" class="rs-lk" onclick="go('history')">完整交易歷史</button>`:''}</div>`;return;}
   const eq=rsSec('資金曲線','系統追蹤資金和加權指數，起點都是 100',x9Eq(w,_x9.hist));
   const ks=x9Nums([own?['訊號總數',v5F(n+(w.pending||0),0),`已結案 ${n}，追蹤中 ${w.pending||0}`]:['已結案',v5F(n,0)+' 筆','進行中的部位不公開'],['勝率',has?v5FP(w.win_rate,1):null,`碰到目標 ${w.wins}，停損 ${w.losses}${w.expired?`，到期 ${w.expired}（不計）`:''}`],
     w.total_pnl!=null?['累計損益',has?v5S(w.total_pnl||0,0)+' 元':null,'已扣成本估計',v5C(w.total_pnl)]:['累計報酬',rt!=null?v5SP(rt,1):null,'資金曲線起點到最新',v5C(rt)],
@@ -7283,7 +7284,7 @@ function p9Draw(){
     ow+=rsSec('多空表現','已結案，勝率不含到期出場',(dirs.length?`<table class="tbl"><thead><tr><th>方向</th><th class="r">筆數</th><th class="r">勝率</th>${twd?'<th class="r">損益（元）</th>':''}</tr></thead><tbody>${dirs.map(d=>`<tr><td>${d.n}</td><td class="r">${d.c}</td><td class="r">${v5FP(d.wr,0)}</td>${twd?`<td class="r ${v5C(d.p)}">${v5S(d.p,0)}</td>`:''}</tr>`).join('')}</tbody></table>`:'')+(w.excluded_etf_short_count?`<p class="rs-no">另有 ${w.excluded_etf_short_count} 筆 ETF 放空僅供研究，未計入勝率與損益。</p>`:''));
     ow+=wbC+rsSec('近期交易',tr.length?`最新 ${Math.min(8,tr.length)} 筆`:'',tr.length?x9Tbl(tr.slice(0,8),true):'',`<button type="button" class="rs-lk" onclick="go('history')">完整交易歷史</button>`);
   }
-  el.innerHTML=(own?p9Qc():'')+eq+st+(own?ow:wbC)+`<div class="rs-go"><button type="button" class="rs-lk" onclick="go('method')">績效怎麼計算</button></div>`;
+  el.innerHTML=(own?p9Qc():'')+eq+st+(own?ow:wbC)+`<div class="rs-go"><button type="button" class="rs-lk" onclick="go('method')">績效計算方式</button></div>`;
 }
 /*owner-only:end*/
 // 手機版表格→卡片：依表頭替每格加 data-l 標籤；含股票名稱的格子佔滿整列
@@ -11207,7 +11208,7 @@ function v5LayOpen(){_kli.ret=document.activeElement;_lay.msg='';let dlg=documen
 function layDraw(){const b=document.getElementById('lay-list'),f=document.getElementById('lay-ft');if(!b||!f)return;const L=_lay.items;
   b.innerHTML=_lay.st==='err'?`<p class="kli-none">無法讀取你的範本。<button type="button" class="dr-a" onclick="layLoad()">重新讀取</button></p>`:_lay.st!=='ok'?'<p class="kli-none">讀取中…</p>'
     :L.length?L.map((x,i)=>`<div class="lay-row" role="listitem"><div><b>${v5E(x.n)}</b><small>${v5E(layDesc(x))}</small></div><button type="button" class="dr-a" onclick="v5LayUse(${i})">套用</button><button type="button" class="dr-a dr-x" onclick="v5LayDel(${i})" aria-label="刪除範本 ${v5E(x.n)}">刪除</button></div>`).join('')
-    :'<p class="kli-none">還沒有範本。把圖調成你習慣的樣子，取個名字存起來，之後換任何股票都能一鍵套用。</p>';
+    :'<p class="kli-none">尚無範本。調整好指標與版面後命名儲存，之後可套用到任何股票。</p>';
   document.querySelectorAll('#kli-dlg .lay-add button,#lay-list button').forEach(e=>{e.disabled=_lay.busy||_lay.st==='load';});if(_lay.st==='err'){const a=document.querySelector('#kli-dlg .lay-add button');if(a)a.disabled=true;}
   f.innerHTML=`<span>存週期、區間、指標、參數、顏色與比較對象；最多 ${LAY_MAX} 組，同名會更新。${_lay.local?'只存在這台裝置。':''}</span>${_lay.msg?`<b role="status">${v5E(_lay.msg)}</b>`:''}`;}
 /*lazy:end*/
@@ -11927,7 +11928,7 @@ function stStatC(o){const v=rsVal(),b=`<div class="st-q">${(_v5.src=o.I).map(([n
   return stFold(v5Card('o-c12','行情與估值',o.mt,b),_v5IsFund()?`殖利率 <b>${v5Yld(v.yl)}</b>`:`本益比 <b class="v5-hpe">${v5F(v.pe,1)}</b> · 殖利率 <b>${v5Yld(v.yl)}</b>`,'stat');}
 /* 點數字看出處：這個數字、資料日期、來源、怎麼算（名詞白話說明用 TS_TERMS） */
 function stSrc(i){const r=(_v5.src||[])[+i];if(!r)return;const m=typeof r[2]==='function'?r[2]():r[2],t=TS_TERMS[m.t],w=x=>x?v5E(String(x).slice(0,10).replace(/-/g,'/')):'沒有標示日期';
-  tsSheet(String(r[0]).replace(/<small>[\s\S]*?<\/small>/g,''),`<p class="st-sv">${r[1]}</p>${t?`<p>${v5E(t[1])}</p>`:''}<dl><dt>資料日期</dt><dd>${w(m.d)}</dd><dt>來源</dt><dd>${v5E(m.s)}</dd>${m.h?`<dt>怎麼算</dt><dd>${v5E(m.h)}</dd>`:''}</dl>`);}
+  tsSheet(String(r[0]).replace(/<small>[\s\S]*?<\/small>/g,''),`<p class="st-sv">${r[1]}</p>${t?`<p>${v5E(t[1])}</p>`:''}<dl><dt>資料日期</dt><dd>${w(m.d)}</dd><dt>來源</dt><dd>${v5E(m.s)}</dd>${m.h?`<dt>計算方式</dt><dd>${v5E(m.h)}</dd>`:''}</dl>`);}
 /* 月營收：金額在走勢圖的日期軸，這裡看年增率怎麼變 */
 function stRevC(){const R=rsRev(),S=rsYoySeries(12),has=S.filter(x=>v5Num(x.yoy_pct)!=null).length>1,lk=`<span class="o-lk" onclick="v5Set('tab','fin')">財報</span>`;if(!R)return stNil('月營收年增率','目前沒有這檔的官方月營收。','o-c6');
   const t=`${+R.ym.slice(5)} 月年增 <b class="${v5C(R.yoy)}">${v5SP(R.yoy,1)}</b>`;
@@ -12096,7 +12097,7 @@ function etDrv(p){const D=p.drivers;if(!D)return '';const R=D.rows||[],S=D.serie
     <table class="r-t mp-t"><thead><tr><th>交易日</th><th>這檔 ETF</th><th>殖利率變化</th><th>美元兌新臺幣</th></tr></thead><tbody>${R.map(r=>`<tr><td>近 ${r.days} 日</td><td class="${v5C(r.etf)}">${pc(r.etf)}</td><td>${pt(r.rate)}</td><td>${pc(r.fx)}</td></tr>`).join('')}</tbody></table>
     <div class="o-lbl">${D.rate?`殖利率最新是 ${dy(D.rate[0])} 的 ${v5FP(D.rate[1],2)}，`:''}${D.fx?`匯率最新是 ${dy(D.fx[0])} 的 ${v5F(D.fx[1],3)} 元。`:''}殖利率變化的「點」是百分點；美元兌新臺幣正數代表美元變貴。圖上每一點都是當天公布的殖利率，美國休市那天沒有數字，線直接連到下一個公布日；還沒公布的留空。表格比的是台股收盤時已經知道的數字，也就是前一個美國交易日。美債 ${v5E(D.tenor)}是最接近的公布天期，和這檔持有的債券不完全相同。</div>${(D.attribution||[]).map(a=>`<div class="o-lbl et-src">${v5E(a.t)} <a href="${escH(safeU(a.u))}" target="_blank" rel="noopener">${v5E(a.l)}</a></div>`).join('')}`);}
 function etCmp(p){if(p.cat!=='lev'||!p.mult)return '';const C=p.compare,m=p.mult,T=`指數 × ${m<0?'−':''}${Math.abs(m)}`;
-  if(!C)return p.why==='no_index'?'':v5Card('o-c12','和指數倍數的差距','',v5Empty('目前算不出來','連續的官方收盤還不到 5 天。資料每天累積，足夠後自動顯示。'));
+  if(!C)return p.why==='no_index'?'':v5Card('o-c12','和指數倍數的差距','',v5Empty('目前無法計算','連續的官方收盤還不到 5 天。資料每天累積，足夠後自動顯示。'));
   const S=C.series||[],g=C.rows[C.rows.length-1],pc=v=>v5SP(v,2);
   return v5Card('o-c12','和指數倍數的差距',`收盤價，至 ${v5E(C.date.replace(/-/g,'/'))}`,`<p class="et-g">近 ${g.days} 個交易日，${v5E(p.base_name)} ${pc(g.base)}，這檔 ${pc(g.etf)}</p>
     ${S.length>5?`<div class="et-lg"><span><i style="background:var(--acc)"></i>這檔 ETF</span><span><i class="d"></i>${T}</span></div>`+rmLine({n:S.length,xl:i=>x6Md(S[i][0]),aria:'這檔 ETF 與指數倍數的累積漲跌',rd:i=>`<b>${v5E(S[i][0].replace(/-/g,'/'))}</b><span>這檔 <b>${pc(S[i][1])}</b></span><span>${T} <b>${pc(S[i][2])}</b></span>`,lines:[{v:S.map(r=>r[2]),c:'var(--t3)',dash:'5 4'},{v:S.map(r=>r[1]),c:'var(--acc)'}]},210):''}
@@ -12882,7 +12883,7 @@ function loginWall(){
     </div>
     <div class="lp-hb"><div class="lp-wrap">
       <p>背景圖為加權指數 1999 年到 2026/12/24 的走勢：最前緣為每日收盤，越往後為越長天期的平均。</p>
-      <p class="lp-safe" role="note"><b>防詐提醒</b>本站只用 Google 登入，不會用電話、簡訊、LINE 或電子郵件索取密碼、驗證碼或券商帳號，也不會邀你加群組或匯款。有疑慮請撥 165 查證。</p>
+      <p class="lp-safe" role="note"><b>防詐提醒</b>本站只用 Google 登入，不會用電話、簡訊、LINE 或電子郵件索取密碼、驗證碼或券商帳號，也不會邀請加入群組或要求匯款。有疑慮請撥 165 查證。</p>
     </div></div></section>
 
     <div class="lp-edge" id="lp-ix-svg" aria-hidden="true"></div>
@@ -12909,7 +12910,7 @@ function loginWall(){
         <tr><th scope="row">除權息與法說會</th><td>自選股的事件於前一個交易日提醒</td><td>公司公告後</td></tr>
         <tr><th scope="row">重大訊息</th><td>公司發布的公告</td><td>公告當天</td></tr>
       </tbody></table>
-      <p class="lp-run">市場總覽、排行榜、ETF 與財經日曆也在裡面。自選股在各裝置間同步，僅本人可見；到達設定價位時由站內通知。</p>
+      <p class="lp-run">另提供市場總覽、排行榜、ETF 與財經日曆。自選股在各裝置間同步，僅本人可見；到達設定價位時由站內通知。</p>
     </div></section>
 
     <section class="lp-sec lp-dark" id="lp-method" tabindex="-1" aria-labelledby="lp-h-method"><div class="lp-wrap">
@@ -12991,7 +12992,7 @@ function loginWall(){
     <section class="lp-sec" id="lp-trust" tabindex="-1" aria-labelledby="lp-h-trust"><div class="lp-wrap">
       <div class="lp-two"><h2 class="lp-h2" id="lp-h-trust">帳號、隱私與 cookie</h2>
       <div><dl class="lp-trust">
-        <div><dt>只用 Google 登入</dt><dd>沒有另外的帳號密碼，也沒有其他登入方式。本站只取得 Google 提供的帳號識別碼、名稱與電子郵件，拿不到、也不保存你的 Google 密碼。</dd></div>
+        <div><dt>只用 Google 登入</dt><dd>沒有另外的帳號密碼，也沒有其他登入方式。本站只取得 Google 提供的帳號識別碼、名稱與電子郵件，不會取得或保存你的 Google 密碼。</dd></div>
         <div><dt>cookie 只有三種</dt><dd>登入用（30 天，登出即刪除）、裝置代號（約 13 個月，用於偵測帳號遭冒用）、登入過程的暫時 cookie。沒有廣告或追蹤用的 cookie。</dd></div>
         <div><dt>自選股僅本人可見</dt><dd>每個人的自選股彼此不可見，站主在管理頁面也看不到你加了哪些股票。本站不出售個人資料，也不提供給廣告業者。</dd></div>
         <div><dt>內容不提供 AI 訓練</dt><dd>本站內容不得用於訓練 AI 模型，也不得轉載或轉售；已表明身分的 AI 爬蟲由伺服器拒絕存取。登入後可在「設定」頁自行刪除帳號與站內資料。</dd></div>
@@ -13005,7 +13006,7 @@ function loginWall(){
       </div></div>
       <div class="lp-two"><h2 class="lp-h2">我們不做的事</h2>
       <ul class="lp-no" aria-label="我們不做的事">
-        <li><b>不代客操作</b><span>不經手你的資金或帳戶，所有交易由你自己決定、自己下單。</span></li>
+        <li><b>不代客操作</b><span>不經手你的資金或帳戶，所有交易決策與下單由你自行負責。</span></li>
         <li><b>不保證獲利</b><span>研究與規則篩選都可能出錯，任何訊號都可能虧損。</span></li>
         <li><b>不推薦個股</b><span>不經營私訊群組，不推銷付費「飆股」，也不收取個股推薦費。</span></li>
         <li><b>缺漏資料留空</b><span>資料缺漏不估算、不以其他數字替代；查無資料時如實標示。</span></li>
@@ -13013,10 +13014,10 @@ function loginWall(){
       <div class="lp-two"><h2 class="lp-h2" id="lp-h-faq">常見問題</h2>
       <div class="lp-faq" id="lp-faq" tabindex="-1">
         <details><summary>需要付費嗎？</summary><p>目前免費使用，只要用 Google 帳號登入。</p></details>
-          <details><summary>正式訊號是怎麼產生的？</summary><p>16:30、18:30、22:00、06:00 四場預覽掃描產生候選；08:20 定案掃描綜合多場結果，發訊前再檢查風險上限並算出股數（未完成時 08:55 嘗試備援定案）。沒有符合條件的股票，當天就沒有訊號。正式訊號目前只供站主查看。</p></details>
-          <details><summary>資料從哪裡來？多久更新？</summary><p>以臺灣證券交易所、證券櫃檯買賣中心的公開資料為主，收盤資料於當天更新，三大法人與融資融券依官方公布時間更新。每個數字旁都標示資料日期。</p></details>
-          <details><summary>沒有登入可以看到什麼？</summary><p>可以看最近一次掃描前三關剩幾檔、大盤走勢、研究流程與風控規格。個股研究、自選股與到價提醒需要登入；初步候選與正式訊號的檔數不公開。本頁的試算器只示範公式。</p></details>
-          <details><summary>我的帳號資料怎麼處理？</summary><p>只用 Google 驗證身分，本站不保存你的密碼；登入前會先請你確認隱私說明與 cookie 的使用。重點整理在上面的<a href="#lp-trust">帳號、隱私與 cookie</a>，完整內容請看<a href="/privacy">隱私說明</a>。</p></details>
+          <details><summary>正式訊號如何產生？</summary><p>16:30、18:30、22:00、06:00 四場預覽掃描產生候選；08:20 定案掃描綜合多場結果，發訊前再檢查風險上限並算出股數（未完成時 08:55 嘗試備援定案）。沒有符合條件的股票，當天就沒有訊號。正式訊號目前只供站主查看。</p></details>
+          <details><summary>資料來源與更新時間</summary><p>以臺灣證券交易所、證券櫃檯買賣中心的公開資料為主，收盤資料於當天更新，三大法人與融資融券依官方公布時間更新。每個數字旁都標示資料日期。</p></details>
+          <details><summary>未登入可使用哪些內容？</summary><p>可以看最近一次掃描前三關剩幾檔、大盤走勢、研究流程與風控規格。個股研究、自選股與到價提醒需要登入；初步候選與正式訊號的檔數不公開。本頁的試算器只示範公式。</p></details>
+          <details><summary>帳號資料如何處理？</summary><p>只用 Google 驗證身分，本站不保存你的密碼；登入前會先請你確認隱私說明與 cookie 的使用。重點整理在上面的<a href="#lp-trust">帳號、隱私與 cookie</a>，完整內容請看<a href="/privacy">隱私說明</a>。</p></details>
       </div></div>
     </div></section>
 
@@ -13100,20 +13101,20 @@ function loginWall(){
     const fbKnown=finSlot&&fc!==true&&!!(fl&&flN!=null&&fl.mode==='fallback'&&fl.session===scDay);
     const finPend=finSlot&&!fbKnown&&(fc===false||fc===null||fc==='fallback'),fin=finSlot&&!finPend;
     const pre=!!(bk&&!bk.final&&!bk.inferred);   // pre＝明確的預覽場次
-    const scStale=!!s._scanStale;                // 掃描這次讀取失敗、沿用上一次讀到的漏斗
+    const scStale=!!s._scanStale;                // 掃描這次讀取失敗、沿用上次取得的漏斗
     const bkLbl=bk&&bk.name?(finPend?`${bk.name.replace('盤前定案','08:20 掃描')}（${fc===false?'定案尚未完成':fc==='fallback'?'未完成定案；備援結果暫時無法讀取':'定案狀態未確認'}）`
       :bk.name+(bk.inferred?'（推定）':'')):'定案狀態未確認的掃描';   // 頁首、說明共用同一個場次標籤
     // 12/26 S19：公開摘要依權限不給檔數時，狀態仍要分清楚：未定案／尚未完成／無法讀取／備援定案／已定案
     const hid=Array.isArray(sc.withheld)&&sc.withheld.includes('sent')&&num(sc.sent)==null;
     const hidSt=!finSlot?(pre?'未定案':'未確認'):fc===false?'尚未完成':fc===null?'無法讀取':fc==='fallback'?'備援定案':'已定案';
     const fnSess=fin&&/^\d{4}-\d{2}-\d{2}/.test(String(sc.date||''))?String(sc.date).slice(0,10):null;    // 漏斗這批若是定案，它的場次日
-    const flStale=!!s._finalStale,flErr=!!s._finalErr;   // 定案摘要這次讀取失敗：沿用上一次讀到的／完全沒有可沿用的
+    const flStale=!!s._finalStale,flErr=!!s._finalErr;   // 定案摘要這次讀取失敗：沿用上次取得的／完全沒有可沿用的
     // 定案結果比漏斗那批新（同日 08:55 備援＝08:20 綜合定案未完成）就以它為準。這次讀取失敗而沿用上一次確認的結果時，
     // 判斷照舊（不倒退成漏斗數字），但所有文字都標「上一次讀到」，不替本次下結論
     const flNew=!!(fl&&flN!=null&&(!fnSess||fl.session>fnSess||(fl.session===fnSess&&fl.mode==='fallback')));
     const sameDayFb=!!(flNew&&fnSess&&fl.session===fnSess);   // 漏斗這批是 08:20 掃描，但它的綜合定案沒有完成
     const fnLbl=(flNew||scStale)&&fnSess?(sameDayFb?`${md(fnSess)} 08:20 掃描`:`${md(fnSess)} 盤前定案`):'本次盤前定案';   // 沿用的舊漏斗不稱「本次」
-    const flTxt=flNew?`${flStale?'上一次讀到的':'最近一次'}盤前定案（${md(fl.session)}${fl.mode==='fallback'?'，08:55 備援定案':''}）：正式訊號 ${fmt(flN,0)} 檔`+(flStale?'（定案摘要暫時無法讀取，這是上一次讀到的結果）。':'。'):(flErr?'最近一次盤前定案的摘要暫時無法讀取。':'');
+    const flTxt=flNew?`${flStale?'上次取得的':'最近一次'}盤前定案（${md(fl.session)}${fl.mode==='fallback'?'，08:55 備援定案':''}）：正式訊號 ${fmt(flN,0)} 檔`+(flStale?'（定案摘要暫時無法讀取，這是上次取得的結果）。':'。'):(flErr?'最近一次盤前定案的摘要暫時無法讀取。':'');
     // 每次重畫先清回初始狀態（避免新舊批次混在一起）
     const bb=$('lp-batch'),fsn=$('lp-fn-sent'),sr=w.querySelector('.lp-fn-row[data-k="sent"] .lp-fn-l span'),mini=$('lp-mini');
     if(bb){bb.hidden=true;bb.textContent='';bb.classList.remove('final');}
@@ -13152,15 +13153,15 @@ function loginWall(){
       if(!hid){const sn=$('lp-sig-n'),ss=$('lp-sig-st');if(sn&&ss&&sn.textContent==='—')ss.textContent='本批數量尚未確認'+(ss.textContent?'；'+ss.textContent:'');}
       setT('lp-fn-note',hid?`這是${bk&&bk.name?bk.name:'定案狀態未確認的掃描'}（${hidSt}）。初步候選與正式訊號的檔數限站主查看，這裡不公開。`:found==null||(fin&&sent==null)?'本批初步候選及正式訊號數暫未確認，先不顯示，避免和另一批掃描混用。'+flTxt
         :!fin?`這是${bkLbl}：初步候選 ${fmt(found,0)} 檔（尚未排名與檢查風險上限）。正式訊號在盤前定案時，綜合多場掃描產生。`+flTxt
-        :(sameDayFb?(flStale?`依上一次讀到的定案摘要，${md(fnSess)} 08:20 掃描的綜合定案沒有完成、當時改以 08:55 備援定案。`
+        :(sameDayFb?(flStale?`依上次取得的定案摘要，${md(fnSess)} 08:20 掃描的綜合定案沒有完成、當時改以 08:55 備援定案。`
                              :`${md(fnSess)} 08:20 掃描的綜合定案沒有完成，正式訊號以 08:55 備援定案為準。`)
         :sent>0?`${fnLbl}有 ${fmt(sent,0)} 檔通過全部條件，成為正式訊號；個股、價位與部位試算請登入後查看。`
         :found>0?`${fnLbl}有 ${fmt(found,0)} 檔初步候選，最後沒有成為正式訊號。`
         :`${fnLbl}無符合全部條件的正式訊號。`)+flTxt);
       if(mini){
-        if(flNew)mini.innerHTML=`<span class="lp-mini-x">${flStale?'上一次讀到的':'最近一次'}盤前定案（${md(fl.session)}${fl.mode==='fallback'?'，備援':''}）：正式訊號 <b>${fmt(flN,0)}</b> 檔，</span>查看掃描摘要`;
-        else if(fin&&sent!=null)mini.innerHTML=`<span class="lp-mini-x">${scStale&&fnSess?`上一次讀到的盤前定案（${md(fnSess)}）`:'最近一次盤前定案'}：正式訊號 <b>${fmt(sent,0)}</b> 檔，</span>查看掃描摘要`;
-        else if(!fin&&found!=null)mini.innerHTML=`<span class="lp-mini-x">${scStale?'上一次讀到的掃描':'最近一次掃描'}（${bkLbl}）：初步候選 <b>${fmt(found,0)}</b> 檔，</span>查看掃描摘要`;}
+        if(flNew)mini.innerHTML=`<span class="lp-mini-x">${flStale?'上次取得的':'最近一次'}盤前定案（${md(fl.session)}${fl.mode==='fallback'?'，備援':''}）：正式訊號 <b>${fmt(flN,0)}</b> 檔，</span>查看掃描摘要`;
+        else if(fin&&sent!=null)mini.innerHTML=`<span class="lp-mini-x">${scStale&&fnSess?`上次取得的盤前定案（${md(fnSess)}）`:'最近一次盤前定案'}：正式訊號 <b>${fmt(sent,0)}</b> 檔，</span>查看掃描摘要`;
+        else if(!fin&&found!=null)mini.innerHTML=`<span class="lp-mini-x">${scStale?'上次取得的掃描':'最近一次掃描'}（${bkLbl}）：初步候選 <b>${fmt(found,0)}</b> 檔，</span>查看掃描摘要`;}
     }else if(num(sc.universe)===0){
       setT('lp-scan-date','本批掃描池為 0 檔');
       setT('lp-fn-note','這一批的掃描池為 0 檔（當天資料不足），沒有進行篩選。'+flTxt);
@@ -13190,7 +13191,7 @@ function loginWall(){
         if(!w.isConnected)return;                  // 頁面已移除：不再更新、也不再排下一次
         if(!s||typeof s!=='object')throw new Error('bad');
         s=Object.assign({},s);                     // 回應與其他區塊共用：只改自己的淺拷貝
-        // 後端單一區塊讀取失敗（HTTP 200）：已有畫面時沿用上一次讀到的該區塊，並在卡片上標示
+        // 後端單一區塊讀取失敗（HTTP 200）：已有畫面時沿用上次取得的該區塊，並在卡片上標示
         let stale=false;
         if(s.final&&s.final.error){s.final=_goodFinal;s._finalStale=_goodFinal!=null;s._finalErr=_goodFinal==null;}   // 定案摘要讀取失敗≠沒有定案：沿用上一次並標示
         else _goodFinal=s.final==null?null:s.final;                                   // 成功讀到（含 null＝確實沒有）就以這次為準
@@ -13200,7 +13201,7 @@ function loginWall(){
           if((!Array.isArray(s.index)||!s.index.length)&&_good.index){s.index=_good.index;s.index_stale=true;}   // 沿用上一份就標示
         }
         renderSum(s);_good=s;w.dataset.rv=String((+w.dataset.rv||0)+1);
-        if(stale){const d=$('lp-scan-date');if(d)d.textContent+='（最新摘要暫時無法讀取，這是上一次讀到的結果）';}
+        if(stale){const d=$('lp-scan-date');if(d)d.textContent+='（最新摘要暫時無法讀取，這是上次取得的結果）';}
       })
       .catch(()=>{if(!w.isConnected)return;
         if(_good){   // 整筆更新失敗：用上一份重畫，但所有文字改標「上一次讀到」（不稱本次／最近一次）
@@ -13208,7 +13209,7 @@ function loginWall(){
           // 上一份是「尚無紀錄」時不能沿用（之後可能已掃描過）：改成「無法讀取掃描摘要」
           const g=Object.assign({},_good,{scan:sOk?_good.scan:{error:true},_scanStale:sOk,_finalStale:_good.final!=null,_finalErr:false,index_stale:true});
           renderSum(g);const d=$('lp-scan-date');
-          if(d&&sOk)d.textContent+='（最新摘要暫時無法讀取，這是上一次讀到的結果）';
+          if(d&&sOk)d.textContent+='（最新摘要暫時無法讀取，這是上次取得的結果）';
           w.dataset.rv=String((+w.dataset.rv||0)+1);return;}
         setT('lp-scan-date','掃描摘要暫時無法讀取');setT('lp-fn-note','最近一次掃描的資料暫時無法讀取，稍後會自動再試。');seeDraw(null);})
       .finally(()=>{_inflight=null;});
@@ -13742,7 +13743,7 @@ function loginConsent(onOk){
   <h2 id="lgc-h">登入前請先確認</h2>
   <p class="lgc-sub" id="lgc-sub">本站只用 Google 帳號登入。下面是登入後會發生的事；完整內容在<a href="/privacy" target="_blank" rel="noopener">隱私說明</a>與<a href="/terms" target="_blank" rel="noopener">服務條款</a>。</p>
   <dl>
-    <div><dt>取得的資料</dt><dd>Google 提供的帳號識別碼、名稱與電子郵件。本站拿不到、也不保存你的 Google 密碼。</dd></div>
+    <div><dt>取得的資料</dt><dd>Google 提供的帳號識別碼、名稱與電子郵件。本站不會取得或保存你的 Google 密碼。</dd></div>
     <div><dt>使用的 cookie</dt><dd>只有維持登入與安全所必需的三種：登入用（30 天，登出即刪除）、裝置代號（約 13 個月，只用於偵測帳號遭冒用並寄信提醒你）、登入過程的暫時 cookie（完成即刪除）。沒有廣告或追蹤用的 cookie。</dd></div>
     <div><dt>誰看得到</dt><dd>你的自選股、畫線、個股筆記與持股成本只有你自己看得到，站主也看不到。本站不出售個人資料，也不提供給廣告業者。登入後可在「設定」頁自行刪除帳號與站內資料。</dd></div>
     <div><dt>使用規範</dt><dd>內容僅供研究參考，不構成投資建議。不得用程式大量擷取，不得用於訓練 AI 模型，也不得轉載或轉售。系統會統計每個帳號一天查了幾檔個股（只記數量）來發現大量擷取。</dd></div>
@@ -13967,7 +13968,7 @@ function mwDraw(keep){
   if(V==='chips'){nt.push(iD?`法人是 ${x6Md(iD)}${iD===x7Today()?'（今日）':''} 三大法人買賣超（上市證交所、上櫃櫃買中心；當天公布前顯示前一個交易日）。連續天數從那一天往前數，中間缺資料就停。`:'法人資料暫時無法讀取，不是 0。');if(mD)nt.push(`融資是 ${x6Md(mD)} 餘額與較前一交易日的增減。`);}
   if(V==='basic')nt.push('營收年增是最新一個月和去年同月比；每股盈餘是當年到那一季的累計，不是單季。過了公布期限還沒有新一期資料的留空。','本益比、殖利率、淨值比是官方每日收盤後的估值。下一件事包含除權息、處置期間、停資停券（上市）與月營收公布期限。');
   if(S&&S.limits_note)nt.push(esc2(S.limits_note));
-  nt.push(`${rows.length?`共 ${rows.length} 檔。${live?'價格為證交所官方即時快照（約 5 分鐘更新）':'價格為最近一個交易日收盤'}，每 60 秒自動更新${_mw.at?'，最後成功更新 '+_mw.at.toLocaleTimeString('zh-TW',{hour12:false,timeZone:'Asia/Taipei'}):''}。`:''}每個清單上限 100 檔，換手機也看得到。${d.groups.length>1?`<a href="#" class="wt-del" onclick="mwDelGroup();return false">${_mw.delArm?'再按一次確定刪除「'+esc2(d.grp)+'」':'刪除此清單'}</a>`:''}`);
+  nt.push(`${rows.length?`共 ${rows.length} 檔。${live?'價格為證交所官方即時快照（約 5 分鐘更新）':'價格為最近一個交易日收盤'}，每 60 秒自動更新${_mw.at?'，最後成功更新 '+_mw.at.toLocaleTimeString('zh-TW',{hour12:false,timeZone:'Asia/Taipei'}):''}。`:''}每個清單上限 100 檔，各裝置同步。${d.groups.length>1?`<a href="#" class="wt-del" onclick="mwDelGroup();return false">${_mw.delArm?'再按一次確定刪除「'+esc2(d.grp)+'」':'刪除此清單'}</a>`:''}`);
   el.innerHTML=`<div class="wl-bar"><div class="mw-tabs" role="group" aria-label="清單">${tabs}<button class="mw-tab add" onclick="mwNewGroup()">＋ 新清單</button></div><div class="wt-acts">${d.items.length?`<button type="button" class="wt-add" aria-label="加入股票" aria-expanded="${!!_mw.add}" aria-controls="wt-find" onclick="mwAddOpen()">＋ 加入<span>股票</span></button>`:''}</div></div>${ng}
     <div id="wt-find"${_mw.add?'':' hidden'}><div class="wl-search${typed?' has':''}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/></svg><input id="mw-in" aria-label="搜尋代號或名稱，加入自選股" type="search" inputmode="search" enterkeyhint="search" placeholder="代號或名稱，加入「${escA(d.grp)}」" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="mwSearch()" onpaste="mwPaste(event)" onfocus="mwOpen(true)" onkeydown="if(event.key==='Enter')mwEnter();else if(event.key==='Escape')mwAddOpen()" value="${escA(typed)}"><button class="wl-clr" aria-label="清除" onclick="mwClear()">×</button></div>
     <div id="mw-res" onmousedown="event.preventDefault()"></div></div>

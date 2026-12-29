@@ -114,7 +114,7 @@ def check_fundamentals():
     # 估值表與失敗市場一次取得（同一個快取項目），空表時也照列失敗的市場。
     val, vfail = fetch_valuation_map_status()
     if vfail:
-        out.append(_c("本益比／淨值比／殖利率", "warn", f"{len(val)} 檔；{'、'.join(vfail)}這次抓不到有效本益比，沿用較早的資料或缺漏，約 2 分鐘後重試"))
+        out.append(_c("本益比／淨值比／殖利率", "warn", f"{len(val)} 檔；{'、'.join(vfail)}本次未取得有效本益比，沿用較早的資料或缺漏，約 2 分鐘後重試"))
     else:
         out.append(_c("本益比／淨值比／殖利率", "ok" if len(val) > 1500 else "warn", f"{len(val)} 檔"))
     # ★ 2026-11-11 LIVE14 補漏：重大訊息來源取得失敗＝檢查無法完成（外部來源暫時無法連線），

@@ -48,7 +48,7 @@ function loginConsent(onOk){
   <h2 id="lgc-h">登入前請先確認</h2>
   <p class="lgc-sub" id="lgc-sub">本站只用 Google 帳號登入。下面是登入後會發生的事；完整內容在<a href="/privacy" target="_blank" rel="noopener">隱私說明</a>與<a href="/terms" target="_blank" rel="noopener">服務條款</a>。</p>
   <dl>
-    <div><dt>取得的資料</dt><dd>Google 提供的帳號識別碼、名稱與電子郵件。本站拿不到、也不保存你的 Google 密碼。</dd></div>
+    <div><dt>取得的資料</dt><dd>Google 提供的帳號識別碼、名稱與電子郵件。本站不會取得或保存你的 Google 密碼。</dd></div>
     <div><dt>使用的 cookie</dt><dd>只有維持登入與安全所必需的三種：登入用（30 天，登出即刪除）、裝置代號（約 13 個月，只用於偵測帳號遭冒用並寄信提醒你）、登入過程的暫時 cookie（完成即刪除）。沒有廣告或追蹤用的 cookie。</dd></div>
     <div><dt>誰看得到</dt><dd>你的自選股、畫線、個股筆記與持股成本只有你自己看得到，站主也看不到。本站不出售個人資料，也不提供給廣告業者。登入後可在「設定」頁自行刪除帳號與站內資料。</dd></div>
     <div><dt>使用規範</dt><dd>內容僅供研究參考，不構成投資建議。不得用程式大量擷取，不得用於訓練 AI 模型，也不得轉載或轉售。系統會統計每個帳號一天查了幾檔個股（只記數量）來發現大量擷取。</dd></div>
