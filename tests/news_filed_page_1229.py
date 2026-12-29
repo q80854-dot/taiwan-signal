@@ -15,16 +15,16 @@ JS = r"""const { chromium } = require('playwright');
     const c = await b.newContext({ viewport: { width: w, height: h }, colorScheme: theme, isMobile: w < 768, hasTouch: w < 1000, reducedMotion: 'reduce', serviceWorkers: 'block' }), p = await c.newPage(), U = []; let bad = false;
     p.on('pageerror', e => errs.push(w + ' ' + e.message)); await p.addInitScript(t => { localStorage.setItem('dashTheme', t); localStorage.setItem('dashThemeV3', '1'); }, theme);
     await p.route('**/api/**', r => { const u = new URL(r.request().url()), J = (o, s = 200) => r.fulfill({ status: s, contentType: 'application/json', body: JSON.stringify(o) });
-      if (u.pathname !== '/api/news/filed') return J({}, 503); U.push(decodeURIComponent(u.search)); if (bad) return J({}, 503);
+      if (u.pathname !== '/api/news/filed') return J({}, 503); U.push(decodeURIComponent(u.search)); if (bad === 1) return J({}, 503); if (bad) return J({ kind: 'revenue', days: [], day: null, since: '2026-12-24', items: [] });
       if (u.searchParams.get('kind') === 'quarter') return J({ kind: 'quarter', days: [{ day: '2026-12-28', n: 2 }], day: '2026-12-28', items: Q });
-      const d = u.searchParams.get('day'); return J({ kind: 'revenue', days: [{ day: '2026-12-28', n: 71 }, { day: '2026-12-10', n: 1 }], day: d || '2026-12-28', items: d === '2026-12-10' ? [R(5)] : A }); });
+      const d = u.searchParams.get('day'); return J({ kind: 'revenue', days: [{ day: '2026-12-28', n: 71 }, { day: '2026-12-10', n: 1 }], day: d || '2026-12-28', since: '2026-12-24', items: d === '2026-12-10' ? [R(5)] : A }); });
     await p.clock.setFixedTime(new Date('2026-12-28T10:00:00+08:00')); await p.goto(base + '/', { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => typeof lzLoad === 'function'); await p.evaluate(() => { _newsF = 'filed'; go('news'); }); await p.waitForSelector('.nf-r');
     const o = out[w] = {}, scan = () => p.evaluate(() => { const bad = []; for (const e of document.querySelectorAll('#news-filed *')) { if (e.children.length || !e.textContent.trim()) continue; const r = document.createRange(); r.selectNodeContents(e); for (const q of r.getClientRects()) if (q.width && (q.right > innerWidth + 1 || q.left < -1)) { bad.push(e.textContent.slice(0, 20)); break; } } return { bad, over: document.documentElement.scrollWidth - innerWidth }; });
     const snap = async k => { if (dir) { await p.waitForTimeout(80); await p.screenshot({ path: dir + 'nf' + w + k + '.png' }); } }, txt = () => p.evaluate(() => document.getElementById('news-filed').innerText.replace(/\s+/g, ' ')), codes = () => p.evaluate(() => [...document.querySelectorAll('.nf-r')].map(x => x.innerText.match(/99\d\d/)[0]));
     o.t1 = await txt(); o.c1 = await codes(); o.say = await p.evaluate(() => document.getElementById('phd-d').innerText); o.s1 = await scan(); await snap('a');
     await p.click('#nf-more'); o.c2 = await codes(); await p.click('#nf-s2'); o.c3 = (await codes()).slice(0, 2); o.foc = await p.evaluate(() => document.activeElement.id);
     await p.click('#nf-d1'); await p.waitForFunction(() => document.querySelectorAll('.nf-r').length === 1); await p.click('#nf-k1'); await p.waitForFunction(() => /EPS/.test(document.querySelector('.nf-r')?.innerText || '')); o.t2 = await txt(); o.s2 = await scan(); await snap('b');
-    bad = true; await p.click('#nf-k0'); await p.waitForFunction(() => /暫時讀不到/.test(document.getElementById('news-filed').innerText)); o.fail = await txt(); o.U = U; await c.close(); }));
+    bad = 1; await p.click('#nf-k0'); await p.waitForFunction(() => /暫時讀不到/.test(document.getElementById('news-filed').innerText)); o.fail = await txt(); bad = 2; await p.evaluate(() => nfLoad(1)); await p.waitForFunction(() => /還沒有新的/.test(document.getElementById('news-filed').innerText)); o.none = await txt(); o.U = U; await c.close(); }));
   out.errs = errs; console.log(JSON.stringify(out)); await b.close(); })().catch(e => { console.error(e); process.exit(1); });
 """
 
@@ -47,7 +47,8 @@ def test_newly_filed_page(nfp):
         assert o["c3"] == ["9901", "9902"] and o["foc"] == "nf-s2"
         assert "前 3 季 EPS 12.50 元" in o["t2"] and "+2.50 元" in o["t2"] and "-0.50 元" in o["t2"].replace("−", "-") and "undefined" not in o["t1"] + o["t2"]
         assert "不代表沒有新公布" in o["fail"]
-        assert o["U"] == ["?kind=revenue", "?kind=revenue&day=2026-12-10", "?kind=quarter", "?kind=revenue"]
+        assert o["U"] == ["?kind=revenue", "?kind=revenue&day=2026-12-10", "?kind=quarter", "?kind=revenue", "?kind=revenue"]
+        assert "2026/12/24 開始記錄後，還沒有新的月營收" in o["none"] and "更早公布的不在這份清單" in o["none"]
 
 
 __all__ = ["nfp", "test_newly_filed_page"]

@@ -9,6 +9,7 @@ from typing import Callable, Dict, List, Optional
 
 KINDS = ("revenue", "quarter")
 DAYS = 45                     # 日期清單往回看幾天
+SINCE = "2026-12-28"          # my_events.scan 上線、開始逐日記錄的日子；更早公布的只當底稿，沒有取得日
 
 
 def _growth(a: Optional[float], b: Optional[float]) -> Optional[float]:
@@ -46,5 +47,5 @@ def listing(kind: str, day: str = "", names: Optional[Callable[[], Dict]] = None
                                            (kind, pick)).fetchall()] if pick else []
     nm = (names() if names and rows else None) or {}
     checked = (st.get_meta("feed_seen_state") or {}).get(kind)
-    return {"kind": kind, "days": days, "day": pick, "checked_at": checked,
+    return {"kind": kind, "days": days, "day": pick, "checked_at": checked, "since": SINCE,
             "items": [_item(kind, r["code"], r["period"], json.loads(r["data"] or "{}"), nm) for r in rows]}

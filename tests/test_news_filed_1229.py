@@ -46,7 +46,7 @@ def test_pick_day_and_bad_input(seen):
 
 def test_empty_does_not_ask_for_names(seen):
     r = filed_list.listing("quarter", names=lambda: pytest.fail("沒有資料時不必讀公司清單"), today="2027-06-01")
-    assert r["days"] == [] and r["day"] is None and r["items"] == []
+    assert r["days"] == [] and r["day"] is None and r["items"] == [] and r["since"] == filed_list.SINCE
 
 
 def test_route_survives_without_names_and_reports_failure(seen, monkeypatch):

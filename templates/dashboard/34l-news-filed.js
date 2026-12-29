@@ -25,10 +25,10 @@ function nfDraw(){
   const up=k==='revenue'?L.filter(r=>r.yoy>0).length:L.filter(r=>nfDiff(r)>0).length,cmp=L.filter(r=>nfVal(r,k==='revenue'?'yoy':'diff')!=null).length,tab=(id,on,fn,t)=>`<button type="button" id="${id}" class="tab${on?' on':''}" aria-pressed="${on}" onclick="${fn}">${t}</button>`;
   el.innerHTML=`<div class="nm-f"><div class="o-tabs" role="group" aria-label="種類">${tab('nf-k0',k==='revenue',"nfSet('kind','revenue')",'月營收')}${tab('nf-k1',k==='quarter',"nfSet('kind','quarter')",'季報')}</div>
     ${D.length?`<div class="nm-c" role="group" aria-label="取得日">${D.map((x,i)=>`<button type="button" id="nf-d${i}" aria-pressed="${x.day===d.day}" onclick="nfSet('day','${jsA(x.day)}')">${+x.day.slice(5,7)}/${+x.day.slice(8)} <b>${v5F(x.n,0)}</b></button>`).join('')}</div>`:''}</div>
-    ${_nf.err?failBox('清單暫時讀不到','連線或伺服器這次沒有回應，不代表沒有新公布。','nfLoad(1)'):!d?'<div class="empty">載入中…</div>':!L.length?v5Empty(`最近 45 天沒有新的${w}`,k==='revenue'?'公司每月 10 日前公布上個月營收，取得後會列在這裡。':'年報與各季財報公布後會列在這裡。')
+    ${_nf.err?failBox('清單暫時讀不到','連線或伺服器這次沒有回應，不代表沒有新公布。','nfLoad(1)'):!d?'<div class="empty">載入中…</div>':!L.length?v5Empty(`${d.since?`${v5E(d.since.replace(/-/g,'/'))} 開始記錄後，還`:'最近'}沒有新的${w}`,k==='revenue'?'公司每月 10 日前公布上個月營收，取得後會列在這裡。':'年報與各季財報公布後會列在這裡。')
       :`<div class="nf-h"><p>${P.map(p=>nfPer(k,p)).join('、')}${k==='revenue'?'營收':'財報'}，${v5F(L.length,0)} 家；可以比較的 ${v5F(cmp,0)} 家裡，${v5F(up,0)} 家比去年同期${k==='revenue'?'成長':'增加'}。</p><div class="o-tabs" role="group" aria-label="排序">${NF_S[k].map(([s,l],i)=>tab('nf-s'+i,_nf.sort===s,`nfSet('sort','${s}')`,l)).join('')}</div></div>
       <div class="nf-l ${k==='quarter'?'q':''}">${L.slice(0,_nf.n).map(r=>nfRow(r,k)).join('')}</div>${L.length>_nf.n?`<p class="nm-m"><button type="button" class="btn" id="nf-more" onclick="_nf.n+=60;nfDraw()">再看 60 家</button><span>已列 ${_nf.n}／${v5F(L.length,0)} 家</span></p>`:''}`}
-    <p class="rs-no">來源：證交所、櫃買中心的${k==='revenue'?'每月營業收入彙總':'綜合損益表彙總'}。日期是本站取得的日子，官方彙總檔沒有每家公司的公布時間。沒有去年同期或上個月可比的寫「—」。</p>`;
+    <p class="rs-no">來源：證交所、櫃買中心的${k==='revenue'?'每月營業收入彙總':'綜合損益表彙總'}。日期是本站取得的日子，官方彙總檔沒有每家公司的公布時間。${d&&d.since?`本站從 ${v5E(d.since.replace(/-/g,'/'))} 開始逐日記錄，更早公布的不在這份清單，最多往回列 45 天。`:''}沒有去年同期或上個月可比的寫「—」。</p>`;
   const f=foc&&document.getElementById(foc);if(f)f.focus({preventScroll:true});
   pgSay('news',d&&L.length?`${ovWd(d.day)}取得 <b>${v5F(L.length,0)}</b> 家公司的新${w}。`:'');
 }
