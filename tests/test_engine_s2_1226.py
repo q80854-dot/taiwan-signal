@@ -200,6 +200,21 @@ def test_run_slot_stops_host_after_block_and_skips_holiday(monkeypatch):
     assert observe.run_slot("2250", NIGHT, f, gap=0)["skipped"] == "calendar_unknown"
 
 
+def test_run_slot_retries_failed_once_but_never_a_refused_host():
+    seen = []
+
+    def f(name, url):
+        seen.append(url)
+        kind = "network" if "tpex.org.tw" in url else "blocked" if "taifex" in url else "http"
+        raise transport.FetchError(kind, "x")
+    r = observe.run_slot("2250", NIGHT, f, gap=0)
+    n = {h: [u for u in seen if h in u] for h in ("tpex.org.tw", "taifex", "twse.com.tw")}
+    assert len(n["taifex"]) == 1                                                     # 被拒絕就停手
+    for h in ("tpex.org.tw", "twse.com.tw"):
+        assert n[h] and all(seen.count(u) == 2 for u in n[h])                       # 每份只補一次
+    assert len({x["dataset"] for x in r["results"]}) == len(r["results"]) and any(x.get("retried") for x in r["results"])
+
+
 def test_http_transport_treats_challenge_as_blocked_and_browser_is_off(monkeypatch):
     import requests
 
