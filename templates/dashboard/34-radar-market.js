@@ -647,7 +647,7 @@ function e6IfsGap(f,hist){const d=((f||{}).dates||[]).slice().sort(),H=((hist||{
   return {g:H.filter(x=>x>d[0]&&x<d[d.length-1]&&!d.includes(x)).length,late:H.filter(x=>x>d[d.length-1])};}   /* late：官方日線已有、法人資料還沒入庫的最新交易日 */
 function e6IfsMeta(f,hist){const o=(f||{}).market==='OTC',mk=o?'上櫃':'上市';if(!f||!(f.dates||[]).length)return `${mk} · 三大法人買賣超依產業加總`;const d=f.dates,G=e6IfsGap(f,hist),g=G.g,
     fm=d.filter(x=>((f.sources||{})[x])==='finmind').sort();
-  return `${mk} · ${g?`有資料的 ${d.length} 個交易日（中間缺 ${g} 天）`:d.length>1?`近 ${d.length} 個交易日`:'單日'}（${d.length>1?v5E(x6Md(d[d.length-1]))+'–':''}${v5E(x6Md(d[0]))}）${f.days>d.length?` · 存檔還不滿 ${f.days} 天`:''}${G.late.length?` · ${v5E(G.late.map(x6Md).join('、'))} 法人資料尚未入庫`:''}${(f.partial||[]).length?` · ${v5E(f.partial.map(x6Md).join('、'))} 官方資料未齊`:''} · 張 · ${o?'櫃買中心':'證交所'}三大法人買賣超（每日入庫${fm.length?`；其中 ${v5E(fm.map(x6Md).join('、'))} 為 FinMind 轉載備援`:''}）`;}
+  return `${mk} · ${g?`有資料的 ${d.length} 個交易日（中間缺 ${g} 天）`:d.length>1?`近 ${d.length} 個交易日`:'單日'}（${d.length>1?v5E(x6Md(d[d.length-1]))+'～':''}${v5E(x6Md(d[0]))}）${f.days>d.length?` · 存檔還不滿 ${f.days} 天`:''}${G.late.length?` · ${v5E(G.late.map(x6Md).join('、'))} 法人資料尚未入庫`:''}${(f.partial||[]).length?` · ${v5E(f.partial.map(x6Md).join('、'))} 官方資料未齊`:''} · 張 · ${o?'櫃買中心':'證交所'}三大法人買賣超（每日入庫${fm.length?`；其中 ${v5E(fm.map(x6Md).join('、'))} 為 FinMind 轉載備援`:''}）`;}
 const E6_WHO={foreign:['外資','外資及陸資'],trust:['投信','投信'],dealer:['自營商','自營商'],total:['三大法人','三大法人合計']};
 function e6IfsHtml(f,w='foreign',n=5){const S=((f||{}).sectors||[]).filter(x=>x&&x[w]!=null),L=E6_WHO[w][0];if(!S.length)return v5Empty(f?'法人板塊資料暫無':'法人板塊資料暫時讀不到',f?'尚未累積，或資料暫時讀不到。':'');
   const top=S.slice().sort((a,b)=>b[w]-a[w]),inn=top.filter(x=>x[w]>0).slice(0,n),out=top.filter(x=>x[w]<0).reverse().slice(0,n),mx=Math.max(1,...S.map(x=>Math.abs(x[w])));   /* 淨買只列正值、淨賣只列負值；長條共用同一把尺 */
@@ -665,7 +665,7 @@ function e6Draw(){
   /* 2026-12-27 站主決定 B7：會員端不講「訊號閘門／暫停新訊號」，改說市場風險高不高；資料缺漏造成的暫停不可說成風險高 */
   const _es=sys.env_score,_risk=String(mo.market_status||'').startsWith('data')||_es==null?'資料暫缺，無法判斷':sys.stop_buy||mo.market_status==='stop'||_es<50?'偏高':mo.market_status==='caution'||_es<90?'略高':'沒有明顯升高';
   const _riskHi=_risk==='偏高'||_risk==='略高';
-  const advice=!_own?(_riskHi?`市場風險${_risk}：大盤走勢、波動或外資動向有一項以上轉弱`:_risk==='沒有明顯升高'?'市場風險沒有明顯升高；這是看大盤當下的狀態，不預測明天':'大盤資料暫缺，暫時無法判斷市場風險'):sys.stop_buy?'系統目前暫停新多單（大盤風控觸發）':sys.can_trade===false?'系統目前不建議新進場':_own&&_bear?'風控閘門放行，但大盤中期空頭：做多正式訊號暫停（只記假想單追蹤）、放空正式訊號停發中，今日不會有新的正式訊號':'風控閘門放行；是否出現正式訊號仍取決於策略條件，不代表今日一定有訊號';
+  const advice=!_own?(_riskHi?`市場風險${_risk}：大盤走勢、波動或外資動向有一項以上轉弱`:_risk==='沒有明顯升高'?'市場風險沒有明顯升高；這是看大盤當下的狀態，不預測明天':score==null?'大盤資料暫缺，暫時無法判斷市場風險':'判斷市場風險要用的資料不齊，這一項暫不判斷；上面的分數只用下列四項計算'):sys.stop_buy?'系統目前暫停新多單（大盤風控觸發）':sys.can_trade===false?'系統目前不建議新進場':_own&&_bear?'風控閘門放行，但大盤中期空頭：做多正式訊號暫停（只記假想單追蹤）、放空正式訊號停發中，今日不會有新的正式訊號':'風控閘門放行；是否出現正式訊號仍取決於策略條件，不代表今日一定有訊號';
   // 2026-10-28 v9：市場體質卡重做——台股配色（紅多綠空）的儀表、彩色因子列、近 30 日收盤線＋型態色帶
   const E9t=v=>v==null?'var(--t2)':v>=60?'var(--up)':v>=40?'var(--t2)':'var(--down)';   /* 文字用深色（設計觀察員 #4：淺色字在淺底對比不到 3:1）；淺色只用在色條 */   /* 2026-12-02：跟隨個人設定的漲跌配色 */
   const _P2=_pal(),RC={bull:[_P2.u,'多頭排列'],up:[_P2.um,'站上季線'],flat:['#c9c9c4','盤整'],bear:[_P2.d,'空頭排列']};
@@ -687,12 +687,12 @@ function e6Draw(){
   const pos=(v,a,z)=>v==null?null:Math.max(0,Math.min(100,(v-a)/(z-a)*100));
   const sent=[...(roHas(mo,'vix')?[]:[[((mo.index||{}).vix||{}).asof?`VIX 波動率（美股 ${v5E(String(mo.index.vix.asof).slice(5).replace('-','/'))} 收盤）`:'美國 VIX 波動率',vix!=null?v5F(vix,1):'—',vix==null?['—','']:vix<20?['平穩','']:vix<30?['偏高','warn']:['恐慌','alert'],pos(vix,10,40),'10–40']]),
     ['P/C 未平倉比',pcr!=null?v5FP(pcr,1):'—',pcr==null?['—','']:pcr>=120?['賣權較多','']:pcr<=70?['買權較多','']:['相近',''],pos(pcr,40,160),'40–160%'],
-    [`上市融資金額日增減${(mo.margin||{}).date?'（'+v5E(x6Md(mo.margin.date))+((mo.margin||{}).source==='finmind'?'，證交所數字經 FinMind 轉載':'')+'）':''}`,mg!=null?v5SP(mg,2):'—',mg==null?['—','']:mg>1?['擴張','warn']:mg<-1?['去槓桿','']:['持平',''],pos(mg,-3,3),'−3%–+3%'],
+    [`上市融資金額日增減${(mo.margin||{}).date?'（'+v5E(x6Md(mo.margin.date))+((mo.margin||{}).source==='finmind'?'，證交所數字經 FinMind 轉載':'')+'）':''}`,mg!=null?v5SP(mg,2):'—',mg==null?['—','']:mg>1?['擴張','warn']:mg<-1?['去槓桿','']:['持平',''],pos(mg,-3,3),'±3%'],
     ['外資期貨等效部位',fe!=null?v5S(fe):'—',fe==null?['—','']:fe<-30000?['淨空單較多','']:fe>30000?['淨多單較多','']:['接近平衡',''],pos(fe,-120000,120000),'±12 萬口'],
     ...(mo.sentiment_hidden?[]:[['單日情緒分數',ss!=null?String(ss):'—',[v5E(mo.sentiment_zh||'—'),''],pos(ss,0,100),'組成：加權漲跌・美國 VIX・外資金額・融資增減 · 0–100'+((mo.sentiment_missing||[]).length?' · 缺 '+v5E(mo.sentiment_missing.join('、'))+'，分數不計算（資料不全）':'')]])];
-  const seC=v5Card('o-c12','情緒指標','標記位置為各指標常見區間；P/C 是賣權未平倉除以買權未平倉，≥120% 標賣權較多、≤70% 標買權較多；外資期貨 ±3 萬口內標接近平衡。外資期貨是等效大台：大台＋小台÷4＋微台÷20',sent.map(([n,v,[st2,tc],p,rng])=>`<div class="x6-sent"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span style="font:500 13px/18px var(--sans)">${n}</span><span><b style="font-weight:500;font-variant-numeric:tabular-nums">${v}</b> <span class="o-tag ${tc}" style="margin-left:6px">${st2}</span></span></div>${p!=null?`<div class="o-pos" style="height:4px"><i style="${oDot(p)};width:10px;height:10px;top:-3px"></i></div><div class="o-lbl" style="text-align:right">${p===0||p===100?'已到或超出這個範圍，畫在邊緣：':''}${rng}</div>`:''}</div>`).join(''));
+  const seC=v5Card('o-c12 e6-hf','情緒指標','標記位置為各指標常見區間；P/C 是賣權未平倉除以買權未平倉，≥120% 標賣權較多、≤70% 標買權較多；外資期貨 ±3 萬口內標接近平衡。外資期貨是等效大台：大台＋小台÷4＋微台÷20',sent.map(([n,v,[st2,tc],p,rng])=>`<div class="x6-sent"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span style="font:500 13px/18px var(--sans)">${n}</span><span><b style="font-weight:500;font-variant-numeric:tabular-nums">${v}</b> <span class="o-tag ${tc}" style="margin-left:6px">${st2}</span></span></div>${p!=null?`<div class="o-pos" style="height:4px"><i style="${oDot(p)};width:10px;height:10px;top:-3px"></i></div><div class="o-lbl" style="text-align:right">${p===0||p===100?'已到或超出這個範圍，畫在邊緣：':''}${rng}</div>`:''}</div>`).join(''));
   // 12/06 UI5：法人資金流向板塊（證交所 T86 逐股買賣超依產業加總，系統已累積的資料）
-  const ifC=v5Card('o-c12','法人資金流向板塊',e6IfsMeta(_x6.e.ifs,hist),e6IfsHtml(_x6.e.ifs));
+  const ifC=v5Card('o-c12 e6-hf','法人資金流向板塊',e6IfsMeta(_x6.e.ifs,hist),e6IfsHtml(_x6.e.ifs));
   /* 12/28：環境＝體質與判讀，總經＝官方數字，資金與情緒＝選擇權、期貨、融資、法人板塊。成交、漲跌家數、類股只在市場總覽 */
   const mac=macCards()+macCurve();
   el.innerHTML=x6FailNote(E6_SRC)+({mac:()=>mac+macFx(),flow:()=>seC+ifC+'<div class="o-c12 mac-lk"><button type="button" class="mac-more" onclick="macSec()">漲跌家數、成交金額與類股在市場總覽</button></div>'}[t]||(()=>bodyC+macEnvCard()))();
