@@ -5,7 +5,7 @@
 import os
 from typing import Dict, List, Optional
 
-from . import audit as _audit, bardiff, barwatch, catalog, checks, observe, prof, rules, store
+from . import adjcmp, audit as _audit, bardiff, barwatch, catalog, checks, observe, prof, rules, store
 
 RECENT = 10
 
@@ -87,5 +87,5 @@ def summary() -> Dict:
             "datasets": datasets(),
             "changes": [{"name": names.get(c["dataset"], c["dataset"]), "date": c["data_date"], "item": c["item"], "kind": c["kind"],
                          "fields": c["fields"], "seen_at": c["seen_at"]} for c in ch],
-            "bar_watch": barwatch.snapshot(st), "bar_diff": bardiff.snapshot(), "checks": checks.snapshot(),
+            "bar_watch": barwatch.snapshot(st), "bar_diff": bardiff.snapshot(), "adj_compare": adjcmp.snapshot(), "checks": checks.snapshot(),
             "audit": audit(st.get_meta("engine_audit", None)), "profile": profile(st.get_meta("engine_scan_profile", None))}

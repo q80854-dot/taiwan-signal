@@ -53,6 +53,10 @@ function _engProfile(p,on){if(!p)return `<p class="crw-none">${on?'下一次掃�
   return `<p class="crw-help">最近一次 ${escH(p.at||'—')}：掃描 ${escH(String(p.wall_sec))} 秒，其中運算 ${escH(String(p.cpu_sec))} 秒，其餘是等待（網路、資料庫、排隊）。</p>`
     +`<ul class="eng-ul">${p.threads.map(t=>`<li>${escH(t.name)}：運算 ${escH(String(t.cpu_sec))} 秒</li>`).join('')}</ul>`
     +(p.top.length?`<h4 class="crw-h4">停留最久的地方</h4><ul class="eng-ul">${p.top.map(t=>`<li>${escH(t.where)}（${escH(t.thread)}）：${escH(String(t.thread_sec))} 秒</li>`).join('')}</ul>`:'');}
+/* 官方價格自己算的漲跌，對照資料庫的還原日 K（12/29，只記錄） */
+function _engAdj(w){if(!w||w.error)return '<p class="crw-none">紀錄暫時讀不到。</p>';const r=(w.runs||[])[0],pc=v=>v==null?'—':`${v>0?'+':''}${v}%`;if(!r)return '<p class="crw-none">還沒有比對過，下一個交易日早上會跑第一次。</p>';
+  return `<p class="crw-help">${escH(String(r.at).slice(0,16).replace('T',' '))}，${_engN(r.tickers)} 檔，官方存檔上市 ${_engN((r.days||{}).TSE||0)} 天、上櫃 ${_engN((r.days||{}).OTC||0)} 天。每天的漲跌幅：相同 ${_engN(r.same)} 筆、除權息日不同 ${_engN(r.ex)} 筆、一般日不同 ${_engN(r.price)} 筆（共 ${_engN(r.bad_tickers)} 檔）、資料庫缺 ${_engN(r.missing)} 筆、無法判斷 ${_engN(r.unknown)} 筆。</p>`
+    +((w.top||[]).length?`<h4 class="crw-h4">差最多的</h4><ul class="eng-ul">${w.top.slice(0,12).map(x=>`<li><b>${escH(x.date)}　${escH(x.ticker)}</b>（${x.kind==='ex'?'除權息日':'一般日'}）：官方 ${escH(pc(x.official))}，資料庫 ${escH(pc(x.stored))}</li>`).join('')}</ul>`:'');}
 async function fetchEngine(){const el=document.getElementById('eng-body'),n=document.getElementById('eng-n');if(!el)return;
   try{const r=await fetch('/api/admin/engine',{cache:'no-store'});
     if(r.status===401||r.status===403){el.innerHTML='';if(n)n.textContent='';return;}
@@ -64,6 +68,7 @@ async function fetchEngine(){const el=document.getElementById('eng-body'),n=docu
     el.innerHTML=`<ul class="eng-list">${ds.map(_engRow).join('')}</ul><p class="crw-help">原始檔用了 ${escH(String(d.raw_mb))} MB（上限 ${escH(String(d.raw_max_mb))} MB，到上限就停止新增，不刪舊檔）。</p>`
       +`<details class="crw-more"><summary>資料庫盤點</summary>${_engAudit(d.audit)}</details>`
       +`<details class="crw-more"><summary>寫入時發現的不合理 K 棒${d.bar_watch&&d.bar_watch.total?`（${_engN(d.bar_watch.total)} 根）`:''}</summary>${_engBars(d.bar_watch)}</details>`
+      +`<details class="crw-more"><summary>還原日 K 和官方對照</summary>${_engAdj(d.adj_compare)}</details>`
       +`<details class="crw-more"><summary>官方事後更改（最近 ${(d.changes||[]).length} 筆）</summary>${_engChanges(d.changes||[])}</details>`
       +`<details class="crw-more"><summary>掃描時間花在哪</summary>${_engProfile(d.profile,d.profile_enabled)}</details>`;
   }catch(e){el.innerHTML='<p class="crw-none">資料引擎紀錄暫時讀不到（網路或伺服器忙），請稍後按「重新整理」。</p>';}

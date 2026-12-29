@@ -5845,6 +5845,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
         <div class="panel"><div class="panel-body b">
           <p><b>2026-12-29（關注理由）</b></p><p>個股頁的「筆記」可以寫下為什麼關注這一檔，每檔最多 10 則。系統會記住寫的那天和最近一次官方收盤，之後在個股頁與自選股頁列出到最新收盤的漲跌幅；期間內有除權息、調整或缺日就只列兩個價格，不算漲跌幅。內容只有本人看得到，刪除帳號時一起刪除，也列入「下載我的資料」。</p>
           <p><b>2026-12-29（點數字看出處）</b></p><p>個股頁「行情與估值」的每一格都能點開，列出這個數字的資料日期、來源與算法；估算的數字會寫明是本站估算。原本的說明要用滑鼠停在上面才看得到，手機和平板看不到。</p>
+          <p><b>2026-12-29（資料核對）</b></p><p>上櫃的除權息預告每天保存一份，還沒到期的預告如果突然消失會列出來。另外每天早上用官方收盤價與參考價自己算漲跌幅，和資料庫的還原日 K 逐日比對，結果在系統工具的「還原日 K 和官方對照」；只記錄，掃描與 K 線圖用的資料沒有換。</p>
           <p><b>2026-12-29（各頁使用次數、日期寫法）</b></p><p>系統工具的「總覽」分區多一張表：每一頁今天和最近 30 天被打開幾次，會員和站主分開算。只存每頁每天的總數，不存帳號、IP 或看了哪一檔股票，保留 90 天。隱私說明補上這一項，會員下次開網站會看到一次更新提示，重新登入時要再勾選同意。更新提示、重大訊息與每週學習的日期統一寫成 12/29；參數版本不再加英文字首。持倉沒有停損價與目標價時不再畫出空的進度條。手機版的個股搜尋框與黑底之間留出間距，ETF 表頭對齊，籌碼摘要每項分開換行。</p>
           <p><b>2026-12-29（大盤趨勢缺月份、雷達預設排序）</b></p><p>判斷大盤中期趨勢時，證交所的指數日收盤如果有一整個月抓不到，先補問一次，還是缺就改用備援來源；都沒有時視為資料不全，不發新的做多訊號。原本會用不相連的日子算 60 日均線。基本面雷達的預設排序改成單月營收年增（高到低），原本是綜合分數；存好的條件照各自的排序。</p>
           <p><b>2026-12-29（來源沒有回應時改用備援）</b></p><p>FRED 沒有回應時，零售銷售、耐久財訂單、工業生產、新屋開工、營建許可、新屋銷售、貿易收支改向美國普查局與聯準會的原始檔取得，畫面的出處也會跟著改寫；初領、續領失業金沒有備援，沿用上次的數字。美國數據的發布日期會留一份在資料庫，重啟後最多沿用 3 天。上櫃融資融券一天公布一次，已經取得最新一期就不再重抓；櫃買中心沒有回應時也用同一期那份，日期不是最新一期就顯示「—」。</p>
@@ -17031,6 +17032,10 @@ function _engProfile(p,on){if(!p)return `<p class="crw-none">${on?'下一次掃�
   return `<p class="crw-help">最近一次 ${escH(p.at||'—')}：掃描 ${escH(String(p.wall_sec))} 秒，其中運算 ${escH(String(p.cpu_sec))} 秒，其餘是等待（網路、資料庫、排隊）。</p>`
     +`<ul class="eng-ul">${p.threads.map(t=>`<li>${escH(t.name)}：運算 ${escH(String(t.cpu_sec))} 秒</li>`).join('')}</ul>`
     +(p.top.length?`<h4 class="crw-h4">停留最久的地方</h4><ul class="eng-ul">${p.top.map(t=>`<li>${escH(t.where)}（${escH(t.thread)}）：${escH(String(t.thread_sec))} 秒</li>`).join('')}</ul>`:'');}
+/* 官方價格自己算的漲跌，對照資料庫的還原日 K（12/29，只記錄） */
+function _engAdj(w){if(!w||w.error)return '<p class="crw-none">紀錄暫時讀不到。</p>';const r=(w.runs||[])[0],pc=v=>v==null?'—':`${v>0?'+':''}${v}%`;if(!r)return '<p class="crw-none">還沒有比對過，下一個交易日早上會跑第一次。</p>';
+  return `<p class="crw-help">${escH(String(r.at).slice(0,16).replace('T',' '))}，${_engN(r.tickers)} 檔，官方存檔上市 ${_engN((r.days||{}).TSE||0)} 天、上櫃 ${_engN((r.days||{}).OTC||0)} 天。每天的漲跌幅：相同 ${_engN(r.same)} 筆、除權息日不同 ${_engN(r.ex)} 筆、一般日不同 ${_engN(r.price)} 筆（共 ${_engN(r.bad_tickers)} 檔）、資料庫缺 ${_engN(r.missing)} 筆、無法判斷 ${_engN(r.unknown)} 筆。</p>`
+    +((w.top||[]).length?`<h4 class="crw-h4">差最多的</h4><ul class="eng-ul">${w.top.slice(0,12).map(x=>`<li><b>${escH(x.date)}　${escH(x.ticker)}</b>（${x.kind==='ex'?'除權息日':'一般日'}）：官方 ${escH(pc(x.official))}，資料庫 ${escH(pc(x.stored))}</li>`).join('')}</ul>`:'');}
 async function fetchEngine(){const el=document.getElementById('eng-body'),n=document.getElementById('eng-n');if(!el)return;
   try{const r=await fetch('/api/admin/engine',{cache:'no-store'});
     if(r.status===401||r.status===403){el.innerHTML='';if(n)n.textContent='';return;}
@@ -17042,6 +17047,7 @@ async function fetchEngine(){const el=document.getElementById('eng-body'),n=docu
     el.innerHTML=`<ul class="eng-list">${ds.map(_engRow).join('')}</ul><p class="crw-help">原始檔用了 ${escH(String(d.raw_mb))} MB（上限 ${escH(String(d.raw_max_mb))} MB，到上限就停止新增，不刪舊檔）。</p>`
       +`<details class="crw-more"><summary>資料庫盤點</summary>${_engAudit(d.audit)}</details>`
       +`<details class="crw-more"><summary>寫入時發現的不合理 K 棒${d.bar_watch&&d.bar_watch.total?`（${_engN(d.bar_watch.total)} 根）`:''}</summary>${_engBars(d.bar_watch)}</details>`
+      +`<details class="crw-more"><summary>還原日 K 和官方對照</summary>${_engAdj(d.adj_compare)}</details>`
       +`<details class="crw-more"><summary>官方事後更改（最近 ${(d.changes||[]).length} 筆）</summary>${_engChanges(d.changes||[])}</details>`
       +`<details class="crw-more"><summary>掃描時間花在哪</summary>${_engProfile(d.profile,d.profile_enabled)}</details>`;
   }catch(e){el.innerHTML='<p class="crw-none">資料引擎紀錄暫時讀不到（網路或伺服器忙），請稍後按「重新整理」。</p>';}
