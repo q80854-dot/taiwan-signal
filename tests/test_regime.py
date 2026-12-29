@@ -70,3 +70,19 @@ def test_volatility_reports_its_data_date(monkeypatch):
     monkeypatch.setattr(data_fetcher, "twse_market_stats", lambda months=2: {})
     v = R.regime_snapshot()["components"]["volatility"]
     assert v["asof"] == "2026-11-25" and v["annualized_pct"] is not None
+
+
+def test_vol_series_matches_headline_and_skips_missing_month():
+    """12/29：市場環境的台股波動走勢＝同一份收盤、同一個算法；中間少一段資料的日子不算、不補值。"""
+    import datetime
+    import regime
+    d0 = datetime.date(2026, 10, 1)
+    days = [d for d in (d0 + datetime.timedelta(i) for i in range(90)) if d.weekday() < 5][:60]
+    pts = [(d.isoformat(), 30000 + (i * 37) % 900) for i, d in enumerate(days)]
+    s = regime._vol_series(pts)
+    assert len(s) == 40 and s[-1] == [pts[-1][0], regime._realized_vol_annual([c for _, c in pts])]
+    assert [d for d, _ in s] == [d for d, _ in pts[-40:]]
+    gap = pts[:10] + pts[31:]                    # 少了約一個月
+    s2 = regime._vol_series(gap)
+    assert [d for d, _ in s2] == [d for d, _ in gap[30:]]      # 只留 21 個收盤都連續的日子
+    assert regime._vol_series(pts[:20]) == [] and regime._vol_series([]) == []
