@@ -434,7 +434,34 @@ def _twse_index_daily_closes(months: int = 5) -> list:
     """用 TWSE 官方「加權指數歷史」MI_5MINS_HIST 取最近 months 個月的『每日收盤』
     （不依賴 yfinance）。回傳依日期由舊到新的 float 收盤清單；失敗回 []。
     欄位：row[0]=民國年月日、row[4]=收盤指數（與 analysis_foreign._taiex_month 同一來源與解析）。"""
-    return [c for _, c in _twse_index_daily_points(months)]
+    pts = dict(_twse_index_daily_points(months))
+    if _index_gap(sorted(pts), months):
+        # 2026-12-29（站主核准）：均線要用到的月份缺一個月時，60 日均線會拿不相連的日子平均。先向證交所補問缺的月份，
+        # 還是缺就回空清單，由呼叫端改用備援來源；不拿有缺口的序列判斷多空。
+        for ym in _index_gap(sorted(pts), months)[:2]:
+            pts.update({d: v[3] for d, v in _twse_index_month(ym).items()})
+        if gap := _index_gap(sorted(pts), months):
+            logger.warning(f"加權指數日收盤缺 {'、'.join(gap)}，改用備援來源判斷大盤中期趨勢")
+            return []
+    return [pts[d] for d in sorted(pts)]
+
+
+def _index_gap(days: list, months: int) -> list:
+    """最近 65 個交易日（60 日均線與 5 日斜率要用的範圍）裡，整個月都沒有資料的月份（YYYYMM）。
+    本月還沒有任何一個已收盤的交易日（例如月初連假）不算缺。"""
+    if len(days) < 65:
+        return []
+    now = datetime.now(timezone.utc) + timedelta(hours=8)
+    first, this = days[-65][:7].replace("-", ""), f"{now:%Y%m}"
+    out = [m for m in _index_missing_months([(d,) for d in days], months) if m > first]
+    if this in out:
+        try:
+            import freshness
+            if all(d.weekday() > 4 or freshness._holiday_strict(d) for d in (now.replace(day=i) for i in range(1, now.day))):
+                out.remove(this)
+        except Exception as e:
+            logger.warning(f"本月有沒有交易日無法確定（休市表：{type(e).__name__}），本月當成缺資料")
+    return out
 
 
 _INDEX_MONTH_BUCKETS = (1, 2, 3, 6, 12, 14, 24)

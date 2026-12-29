@@ -130,3 +130,74 @@ def test_overview_without_regime_is_not_kept_for_thirty_minutes(w):
     now[0] += 299; df.fetch_market_overview(); assert len(n) == 1
     now[0] += 2; df.fetch_market_overview(); assert len(n) == 2
     now[0] += 1700; df.fetch_market_overview(); assert len(n) == 2
+
+
+# ── 12/29：均線範圍內缺一整個月 → 補問一次，還是缺就用備援來源 ──
+def _daily(skip=(), start="2026-08-03", end="2026-12-28", c=28000.0):
+    return [(d.strftime("%Y-%m-%d"), c + i) for i, d in enumerate(pd.bdate_range(start, end)) if f"{d:%Y%m}" not in skip]
+
+
+@pytest.fixture
+def g(w):
+    class Now(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 29, 0, 30, tzinfo=timezone.utc)
+    w.setattr(df, "datetime", Now)
+    asked = []
+
+    def use(points, month=None, yahoo=()):
+        w.setattr(df, "_twse_index_daily_points", lambda months=5, pause=0.0: points)
+        w.setattr(df, "_twse_index_month", lambda ym: asked.append(ym) or (month or {}))
+        return _yahoo(w, *yahoo)
+    return use, asked, Now, w
+
+
+def test_regime_full_series_is_untouched(g):
+    use, asked, *_ = g
+    p = _daily()
+    y = use(p)
+    assert df._twse_index_daily_closes(5) == [c for _, c in p] and not asked
+    assert df.fetch_market_regime()["source"] == "twse_official" and not y
+
+
+def test_regime_missing_month_is_asked_again(g):
+    use, asked, *_ = g
+    full = _daily()
+    use(_daily(skip=("202611",)), {d: (0, 0, 0, c) for d, c in full if d[:7] == "2026-11"})
+    assert df._twse_index_daily_closes(5) == [c for _, c in full] and asked == ["202611"]
+
+
+def test_regime_missing_month_uses_backup_source(g):
+    use, asked, *_ = g
+    full = _daily()
+    y = use(_daily(skip=("202611",)), yahoo=full)
+    r = df.fetch_market_regime()
+    assert r["source"] == "yfinance" and y and asked == ["202611"]
+    assert r["ma60"] == round(sum(c for _, c in full[-60:]) / 60, 1)
+
+
+def test_regime_missing_everywhere_is_unavailable(g):
+    use, *_ = g
+    use(_daily(skip=("202611",)))
+    r = df.fetch_market_regime()
+    assert r["available"] is False and r["bearish_regime"] is False
+
+
+def test_regime_old_gap_outside_the_window_is_ignored(g):
+    use, asked, *_ = g
+    p = _daily(skip=("202608",), start="2026-08-03")
+    use(p)
+    assert df._twse_index_daily_closes(5) == [c for _, c in p] and not asked
+
+
+def test_regime_month_without_trading_days_is_not_a_gap(g):
+    """二月初連假到 8 日：本月還沒有交易日，不算缺。"""
+    use, asked, Now, w = g
+    w.setattr(Now, "now", classmethod(lambda cls, tz=None: cls(2027, 2, 9, 0, 30, tzinfo=timezone.utc)))
+    p = _daily(start="2026-10-01", end="2027-01-29")
+    use(p)
+    w.setattr(freshness, "_holiday_strict", lambda d: d.month == 2)
+    assert df._twse_index_daily_closes(5) == [c for _, c in p] and not asked
+    w.setattr(freshness, "_holiday_strict", lambda d: False)
+    assert df._twse_index_daily_closes(5) == [] and asked == ["202702"]

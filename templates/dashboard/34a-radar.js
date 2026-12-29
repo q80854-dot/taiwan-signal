@@ -7,7 +7,7 @@ const f7Pg=()=>window.innerWidth<=640?25:window.innerWidth<1100?30:F7_PAGE;   /*
 /* 數字格式：與 v5F 相同結果（千分位、固定小數、四捨五入成 0 不顯示 -0），但重用格式器（名單每格都要格式化，v5F 每次新建較慢） */
 const _f7NF={};
 function f7F(v,dg){const n=v5Num(v);if(n==null)return '—';const f=_f7NF[dg]||(_f7NF[dg]=new Intl.NumberFormat('en-US',{minimumFractionDigits:dg,maximumFractionDigits:dg}));const t=f.format(n);return /^-0(\.0+)?$/.test(t)?t.slice(1):t;}
-var _f7={lim:0,sk:'score',sd:-1,q:'',sec:'',mk:'',c:{},map:null,sheet:false,cols:null,L:[],pts:[]};
+var _f7={lim:0,sk:'yoy',sd:-1,q:'',sec:'',mk:'',c:{},map:null,sheet:false,cols:null,L:[],pts:[]};
 const f7Mob=()=>!!(window.matchMedia&&window.matchMedia('(max-width: 1099px)').matches);
 const f7Pc=v=>`<span class="${v5C(v)}">${x6Pct(v)}</span>`;
 const f7P1=v=>`<span class="${v5C(v)}">${v==null||!isFinite(v)?'—':(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(1)+'%'}</span>`;   /* 名單用小數 1 位（摘要面板 2 位） */
