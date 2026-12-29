@@ -122,6 +122,8 @@ const { chromium, devices } = require('playwright');
     await p.route('**/api/me', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ login_enabled: false, user: null }) }));
     await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
     await p.waitForFunction(() => typeof go === 'function'); await p.waitForTimeout(800);
+    // 固定帶入一檔訊號：表格裡的名稱按鈕也要量到（12/30：沒有訊號時量不到，曾漏掉 20px 高的按鈕）
+    await p.evaluate(() => v4oSignal({ active_signals: [{ code: '9001', name: '測試股A', direction: 'buy', current_price: 16903.36, stop_loss: 16000, tp1: 17931.52, entry_zone_low: 16800, entry_zone_high: 16900, change_pct: 1.2, generated_at: '2026-12-18T08:20:00+08:00' }] }));
     out[name] = {};
     for (const id of JSON.parse(pagesJson)) {
       await p.evaluate(id => go(id), id); await p.waitForTimeout(400);
