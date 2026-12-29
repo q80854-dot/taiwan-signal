@@ -5192,6 +5192,7 @@ html[data-theme] body #content .etf-r:not(.on):not(#_) .n{padding-left:0}
 html[data-layout=mobile][data-theme] body #content #m6 .mp-nums .o-stat:not(#_){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 6px}html[data-layout=mobile] #content #m6 .mp-nums .o-stat small{grid-column:1;line-height:16px}html[data-layout=mobile] #content #m6 .mp-nums .o-stat b{grid-column:2;grid-row:1}
 #m6 .ic-nm small .ind{white-space:nowrap}#m6 .ic-nm .idt{font-style:normal}html[data-layout=mobile] #m6 .ic-nm .idt{display:none}html[data-layout=mobile] #m6 .ic-nm small .ind{display:block}
 .s8-go{justify-content:center!important;text-align:center!important}
+#content .st-hx{paint-order:stroke;stroke:#05080B;stroke-width:4px;stroke-linejoin:round}   /* 最高、最低的字壓在線上時，字邊留一圈底色 */
 /* 12/29 手機細節：星號、鬧鐘貼齊右邊線；個股的鈴鐺和名稱同一條中線 */
 @media(min-width:360px){html[data-layout=mobile][data-theme] body #content .k6-t .c-close:not(#_){width:74px!important}html[data-layout=mobile][data-theme] body #content .k6-t .st:not(#_){width:28px!important}html[data-layout=mobile][data-theme] body #content .k6-t :is(th,td):nth-child(2){padding-right:0}}
 html[data-layout=mobile][data-theme] body #content .page .k6-t .st .wl-star:not(#_){float:right;width:44px;margin-left:-16px!important;padding:0!important;text-align:right}
@@ -5832,7 +5833,7 @@ html[data-layout=mobile] #content .st-hr{top:10px}
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
           <p><b>2026-12-29（盤中報價改成細水長流）</b></p><p>・問題：盤中每 5 分鐘一口氣向證交所要兩千多檔，之後就一直逾時，推測是超過對方允許的量。12/29 只有 09:02 那一輪拿到官方報價，之後到 13:40 都沒有，當天斷線 48 次。<br>・改法：開盤到 13:24 每輪只向證交所要 200 檔，輪流換，約一小時走完全市場；其餘用備援：每檔的昨收都和官方核對、價格要在漲跌幅範圍內；成交價只有抽到的那些和證交所比對。到價提醒的股票照舊每 30 秒問一次證交所。除權息當天、新上市這類備援核對不過的股票，每輪都問證交所。備援不能用或官方昨收還沒拿到時，自動改回全市場都問證交所。收盤後的定案價照舊全市場都用官方。<br>・櫃買中心：盤後資料同時最多 2 個請求；背景工作（含櫃買指數）等久一點，減少重啟後和開盤前的逾時。<br>・效果要看下一個交易日的日誌才知道。</p>
-          <p><b>2026-12-29（介面細節檢查）</b></p><p>・手機：選中的標籤底色一律對齊內容左邊線（總覽、排行、ETF、雷達、設定、個股共 7 處原本往外凸或往內縮）；排行的星號、自選股的鬧鐘對齊右邊線。<br>・排行榜第二行改成「代號 上櫃 產業」，寬 390 的手機不再折成兩行；自選股的排序方向改用 ↓ ↑，和 ETF 表一致；市場總覽的統計數字一律和名稱同一行，日期放在名稱下面。<br>・電腦：今日訊號的黑色區塊不再蓋住右邊「部位計算」的數字；內容短的頁面，頁尾上方不再露出一條黑線。<br>・只改排版，數字和資料來源都沒有變。</p>
+          <p><b>2026-12-29（介面細節檢查）</b></p><p>・手機：選中的標籤底色一律對齊內容左邊線（總覽、排行、ETF、雷達、設定、個股共 7 處原本往外凸或往內縮）；排行的星號、自選股的鬧鐘對齊右邊線。<br>・排行榜第二行改成「代號 上櫃 產業」，寬 390 的手機不再折成兩行；自選股的排序方向改用 ↓ ↑，和 ETF 表一致；市場總覽的統計數字一律和名稱同一行，日期放在名稱下面。<br>・電腦：今日訊號的黑色區塊不再蓋住右邊「部位計算」的數字；內容短的頁面，頁尾上方不再露出一條黑線。<br>・市場環境「台股波動」補上近 40 個交易日的走勢：用同一份證交所官方日收盤、同一個算法逐日計算，中間少一段資料的日子不算。<br>・其他只改排版，數字和資料來源都沒有變。</p>
           <p><b>2026-12-29（新公布營收財報）</b></p><p>・公告頁新增「新公布營收財報」：每天有哪些公司的新月營收、新季報，可選日期，依年增率、營收、EPS 或代號排序，點一家看個股。<br>・日期是本站取得的日子，因為官方彙總檔沒有每家公司的公布時間；沒有去年同期可比的寫「—」。<br>・每天早上拿官方收盤與成交量對照資料庫的 K 棒，結果寫進日誌。<br>・資料引擎抓失敗時（例如櫃買中心連線逾時），同一輪最後會再補抓一次；對方拒絕的不再打。</p>
           <p><b>2026-12-29（類股法人可以換市場、天數與法人）</b></p><p>・市場總覽「類股強弱」的「法人」可以選外資、投信、自營商或合計，上市或上櫃，1、5、20 個交易日；左邊列買超最多，右邊列賣超最多。<br>・美國 CPI 年增率與失業率的走勢圖，缺月會寫清楚原因：2025/10 因政府停擺官方沒有調查；2026/10 缺去年同月的指數，算不出年增率。<br>・晚上補抓歷史缺漏的次數與數量加倍（每晚最多 48 項），圖表的空白會更快補齊。<br>・資料引擎的日誌會寫出缺哪幾檔、為什麼出錯。</p>
           <p><b>2026-12-29（多日排行、籌碼排行沒有資料）</b></p><p>這兩個排行整理時取股票名稱的那一步寫錯，從上線起每次都沒算完，畫面沒有資料。已修正，上線後下一次整理（交易日 14:52）就會出現。另外加了自動檢查：程式呼叫的參數和定義對不上，就不能合併。</p>
@@ -9131,8 +9132,8 @@ function macEnv(d,rg,vix){const S=(d||{}).series||{},r=[],add=(n,go,o,old)=>r.pu
 function macEnvSay(r){const ok=r.filter(x=>x.tag&&x.s),no=r.filter(x=>!x.tag&&!x.old).map(x=>x.n),od=r.filter(x=>x.old).map(x=>x.n);if(ok.length<3)return '資料不足，先看下方各項。';
   return ok.map(x=>x.s).join('；')+'。'+(no.length?`${no.join('、')}：資料未取得。`:'')+(od.length?`${od.join('、')}：這次沒有更新到，不判斷。`:'');}
 function macEnvCard(){const own=document.documentElement.classList.contains('is-owner'),mo=((_x6.e||{}).st||{}).market_overview||{},ld=_mac.d===void 0||_mac.rg===void 0,r=macEnv(_mac.d,_mac.rg,own?(mo.index||{}).vix||null:void 0);
-  const S=(_mac.d||{}).series||{},K={'資金成本':'ust_10y','美國通膨':'us_cpi_yoy','台灣通膨':'tw_cpi_yoy','新台幣':'usdtwd'},cv=((_mac.d||{}).curve||{}).spread_y1||[],
-    sp=x=>K[x.n]?macSpark(K[x.n],S[K[x.n]]):x.n==='殖利率曲線'&&cv.length>1?macSpark('ust_10y',{spark:cv}):'',W=r.filter(x=>x.tag||x.old),no=r.filter(x=>!x.tag&&!x.old).map(x=>x.n);
+  const S=(_mac.d||{}).series||{},K={'資金成本':'ust_10y','美國通膨':'us_cpi_yoy','台灣通膨':'tw_cpi_yoy','新台幣':'usdtwd'},cv=((_mac.d||{}).curve||{}).spread_y1||[],vs=((((_mac.rg||{}).components||{}).volatility||{}).spark)||[],
+    sp=x=>K[x.n]?macSpark(K[x.n],S[K[x.n]]):x.n==='殖利率曲線'&&cv.length>1?macSpark('ust_10y',{spark:cv}):x.n==='台股波動'&&vs.length>1?macSpark('ust_10y',{spark:vs}):'',W=r.filter(x=>x.tag||x.old),no=r.filter(x=>!x.tag&&!x.old).map(x=>x.n);
   return v5Card('o-c12 mac-card','現在的環境','由官方數字照固定規則算出，不是預測；點一列看那個數字的走勢',`${ld||W.length>2?`<p class="mac-say mac-lead" role="status">${ld?'資料讀取中':v5E(macEnvSay(W))}</p>`:''}${W.length?`<div class="mac-env">${W.map(x=>`<button type="button" class="mac-er" onclick="macGo('${x.go}')"><span class="mac-en">${x.n}</span><span class="mac-tg">${x.tag?v5E(x.tag):'—'}</span><span class="mac-es">${sp(x)}</span><span class="mac-ew">${v5E(x.why)}</span><span class="mac-ea">${x.at?v5E(macP(x.at)):''}</span></button>`).join('')}</div>`:''}${!ld&&no.length?`<p class="mp-no" role="status">${v5E(no.join('、'))}：資料未取得，這次不判斷。</p>`:''}
     <details class="mac-src"><summary>怎麼算的</summary><p>資金成本：美國 10 年期殖利率和 20 個交易日前相比，差 0.15 個百分點以上才算上升或下降。</p><p>殖利率曲線：10 年減 3 個月，小於 0 是倒掛，0 到 0.5 是平坦，超過 0.5 是正斜率。</p><p>通膨：最新年增率和前 3 個月平均相比，差 0.2 個百分點以上才算升溫或降溫。</p><p>新台幣：美元兌台幣 20 個交易日變動 1% 以上才算走貶或走升。</p><p>台股波動：加權指數近 20 日報酬換算成一年的波動，低於 12% 是低，超過 22% 是高。</p></details>`,'',' id="mac-env"');}
 /* 點一列：數字在「總經」分頁，切過去再捲到那一張 */
@@ -17640,7 +17641,7 @@ function wlxNewsDraw(){
   if(!(j.codes||[]).length){el.innerHTML=wlxWarnBlock()+head+'<div class="o-lbl" style="padding:8px 0">還沒有自選股，加入後這裡會列出它們的重大訊息</div>';return;}
   if(!rows.length){el.innerHTML=wlxWarnBlock()+head+`<div class="o-lbl" style="padding:8px 0">近 ${_wlx.days} 天沒有${_wlx.lv==='all'?'':'符合篩選的'}重大訊息公告</div>`;return;}
   el.innerHTML=wlxWarnBlock()+head+rows.slice(0,120).map((x,i)=>{const L=WLX_LV[x.level]||WLX_LV.low,op=_wlx['o'+i];
-    return `<div class="wlx-it"><div class="when">${escH(x.date.slice(5))}<br>${escH((x.time||'').slice(0,5))}</div><div class="wlx-ib">
+    return `<div class="wlx-it"><div class="when">${escH(x.date.slice(5).replace('-','/'))}<br>${escH((x.time||'').slice(0,5))}</div><div class="wlx-ib">
       <div class="hd"><b style="font-size:13px;cursor:pointer" onclick="goToInstrument('${jsA(escA(x.code))}')">${escH(x.name)}</b><span class="mut" style="font-size:12px">${escH(x.code)} ${escH({TSE:'上市',OTC:'上櫃',ESB:'興櫃'}[x.market]||x.market)}</span><span class="wlx-nb ${L[1]}" style="margin:0">${L[0]}</span><span class="o-tag">${escH(x.category)}</span></div>
       <div class="sj">${escH(x.subject)}</div>
       ${x.detail?`<button class="btn sm" style="margin-top:6px" onclick="wlxToggleDetail(${i})">${op?'收合說明':'看說明'}</button>`:''}

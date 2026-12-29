@@ -412,7 +412,7 @@ function wlxNewsDraw(){
   if(!(j.codes||[]).length){el.innerHTML=wlxWarnBlock()+head+'<div class="o-lbl" style="padding:8px 0">還沒有自選股，加入後這裡會列出它們的重大訊息</div>';return;}
   if(!rows.length){el.innerHTML=wlxWarnBlock()+head+`<div class="o-lbl" style="padding:8px 0">近 ${_wlx.days} 天沒有${_wlx.lv==='all'?'':'符合篩選的'}重大訊息公告</div>`;return;}
   el.innerHTML=wlxWarnBlock()+head+rows.slice(0,120).map((x,i)=>{const L=WLX_LV[x.level]||WLX_LV.low,op=_wlx['o'+i];
-    return `<div class="wlx-it"><div class="when">${escH(x.date.slice(5))}<br>${escH((x.time||'').slice(0,5))}</div><div class="wlx-ib">
+    return `<div class="wlx-it"><div class="when">${escH(x.date.slice(5).replace('-','/'))}<br>${escH((x.time||'').slice(0,5))}</div><div class="wlx-ib">
       <div class="hd"><b style="font-size:13px;cursor:pointer" onclick="goToInstrument('${jsA(escA(x.code))}')">${escH(x.name)}</b><span class="mut" style="font-size:12px">${escH(x.code)} ${escH({TSE:'上市',OTC:'上櫃',ESB:'興櫃'}[x.market]||x.market)}</span><span class="wlx-nb ${L[1]}" style="margin:0">${L[0]}</span><span class="o-tag">${escH(x.category)}</span></div>
       <div class="sj">${escH(x.subject)}</div>
       ${x.detail?`<button class="btn sm" style="margin-top:6px" onclick="wlxToggleDetail(${i})">${op?'收合說明':'看說明'}</button>`:''}

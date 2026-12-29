@@ -9,6 +9,7 @@ fetch_market_regime()）。策略路由（依 regime 切換可啟用策略）需
 且目前樣本期間過短，尚不足以證明 regime 的增量價值——故此處只建地基、不改決策。
 廣度（Breadth，個股站上均線比例／漲跌家數）需逐檔均線資料，成本較高，暫列未建、標暫無。
 """
+import datetime
 import logging
 import math
 
@@ -72,6 +73,24 @@ def _liquidity_state(stats):
         return "unknown", "暫無", None
 
 
+def _vol_series(pts, n: int = 40) -> list:
+    """近 n 個交易日，每天的「近 20 日年化波動」[[日期, 值]…]（12/29，市場環境頁畫線用，不影響標籤）。
+    同一份官方日收盤、同一個算法；21 個收盤中間相隔超過 12 天（少了一段資料）的那天不算，不補值。"""
+    out = []
+    for i in range(max(21, len(pts) - n + 1), len(pts) + 1):
+        w = pts[i - 21:i]
+        try:
+            ds = [datetime.date.fromisoformat(str(d)[:10]) for d, _ in w]
+        except ValueError:
+            return []
+        if any((b - a).days > 12 for a, b in zip(ds, ds[1:])):
+            continue
+        v = _realized_vol_annual([c for _, c in w])
+        if v is not None:
+            out.append([str(w[-1][0])[:10], v])
+    return out
+
+
 def regime_snapshot() -> dict:
     """回傳多維度市場狀態 baseline（研究/顯示用，不接線上決策）。"""
     out = {"ok": True, "components": {}, "note": "規則式 baseline；僅供研究與顯示，未接入線上訊號決策。"}
@@ -92,15 +111,17 @@ def regime_snapshot() -> dict:
         out["components"]["trend"] = {"state": "unknown", "label": "暫無"}
     # 波動
     vol = asof = None
+    spark = []
     try:
         from data_fetcher import _twse_index_daily_points
         pts = _twse_index_daily_points(months=3)
         vol = _realized_vol_annual([c for _, c in pts])
         asof = pts[-1][0] if pts and vol is not None else None      # 資料日期（12/27 市場環境頁顯示用，不影響標籤）
+        spark = _vol_series(pts)
     except Exception as e:
         logger.warning(f"regime vol: {e}")
     vstate, vzh = _vol_state(vol)
-    out["components"]["volatility"] = {"state": vstate, "label": vzh, "annualized_pct": vol, "asof": asof,
+    out["components"]["volatility"] = {"state": vstate, "label": vzh, "annualized_pct": vol, "asof": asof, "spark": spark,
                                        "source": "加權指數近 20 日報酬年化"}
     # 流動性
     lstate, lzh, lratio = "unknown", "暫無", None
