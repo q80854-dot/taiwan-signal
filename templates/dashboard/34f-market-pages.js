@@ -59,10 +59,10 @@ function mpSpan(el,mt,t){
 }
 const mpSecOpen=(X,x)=>m6SecInfo({sectors:[{...x.s,sector:x.k,n:x.s.n??null,avg_change_pct:x.p,share:x.sh}],heat:x.h?[x.h]:[]});
 
-/* ---------- 上市成交金額：近 30 個交易日的柱子，顏色跟當天加權指數漲跌 ---------- */
-function mpTurn(days,hist){
+/* ---------- 上市成交金額：近 30 個交易日的柱子，顏色跟當天加權指數漲跌；中間缺整個月的指數就不算那天的漲跌 ---------- */
+function mpTurn(days,hist,miss){
   const D=(days||[]).filter(x=>x&&x.d).slice(-30),V=D.map(x=>v5Num(x.value)),ok=V.filter(v=>v!=null);if(ok.length<2)return '';
-  const H=(hist||[]),C={};H.forEach((p,i)=>{const q=H[i-1];if(q&&p.c!=null&&q.c)C[String(p.d).slice(0,10)]=p.c-q.c;});
+  const H=(hist||[]),C={};H.forEach((p,i)=>{const q=H[i-1],a=q&&String(q.d).slice(0,7),b=String(p.d).slice(0,7);if(q&&p.c!=null&&q.c&&!(miss||[]).some(m=>m>a&&m<=b))C[String(p.d).slice(0,10)]=p.c-q.c;});
   const L=(days||[]).slice(-21,-1).map(x=>v5Num(x.value)),av=L.length===20&&L.every(v=>v!=null)?L.reduce((a,b)=>a+b,0)/20:null,mx=Math.max(...ok,av||0)*1.04,n=D.length;_x6.tnA=av;_x6.tnD=D.map((x,i)=>[x.d,V[i],C[String(x.d).slice(0,10)]]);
   const cols=D.map((x,i)=>{const c=C[String(x.d).slice(0,10)];return `<i class="${c>0?'u':c<0?'d':''}${i===n-1?' on':''}" style="height:${V[i]==null?0:(V[i]/mx*100).toFixed(1)}%"></i>`;}).join('');
   const tk=[];D.forEach((x,i)=>{const m=ovIso(x.d).slice(5,7);if(i&&m!==ovIso(D[i-1].d).slice(5,7)&&i>2&&i<n-4)tk.push([i,+m+' 月']);});

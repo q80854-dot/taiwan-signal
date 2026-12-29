@@ -412,6 +412,25 @@ def api_market_inst_rank():
         return jsonify(resp)
 
 
+def _inst_flow_headline(days):
+    return {k: {"d1": days[0][k] if days else None, "sum5": _core._inst_window_sum(days, 5, k), "sum20": _core._inst_window_sum(days, 20, k)}
+            for k in ("foreign", "trust", "dealer", "total")}
+
+
+def _inst_flow_view(resp):
+    """依看的人整理：FinMind 轉載補的日子只給站主，會員那天留空等官方資料（和總覽、法人排行同一規則，12/27）；
+    來源讀不到時不當成官方資料給會員。"""
+    if _core.research_access.allowed():
+        return jsonify(resp)
+    if not resp.get("source_ok"):
+        _core.protect.skip_shared_cache()
+        return jsonify({"error": "官方法人資料暫時無法讀取", "load_failed": True}), 503
+    if not any(d.get("relay") for d in resp["days"]):
+        return jsonify(resp)
+    days = [dict(d, foreign=None, trust=None, dealer=None, total=None) if d.get("relay") else d for d in resp["days"]]
+    return jsonify(dict(resp, days=days, headline=_inst_flow_headline(days)))
+
+
 @_core.app.route("/api/market/inst-flow")
 def api_market_inst_flow():
     """全體法人資金流向（像股市同學會）：全市場（上市）三大法人逐日淨買賣超加總。
@@ -421,19 +440,19 @@ def api_market_inst_flow():
     import time as _t
     _c = _core._INST_FLOW_CACHE
     if _c["v"] is not None and _t.time() - _c["t"] < 300:
-        return jsonify(_c["v"])
+        return _inst_flow_view(_c["v"])
     with _c["lock"]:
         if _c["v"] is not None and _t.time() - _c["t"] < 300:
-            return jsonify(_c["v"])
+            return _inst_flow_view(_c["v"])
         try:
             from state_store import store
             days = _core._inst_flow_mark_partial(store.get_market_inst_flow(limit=60))   # 新到舊
+            st, src = store.read_metas([f"inst_source:{d['date']}" for d in days])       # 哪幾天是 FinMind 轉載補的
+            if st == "ok":
+                days = [dict(d, relay=True) if (src.get(f"inst_source:{d['date']}") or {}).get("source") == "finmind" else d for d in days]
             # 2026-12-03（第三方複測 M1）：累積不足 n 個交易日、或中間缺一天時，「n 日合計」留空，
             # 不把 2 天的加總標成 5 日；沒有資料時單日也留空，不寫成 0 張（與研究頁同一規則）
-            def _sum(key, n):
-                return _core._inst_window_sum(days, n, key)
-            headline = {k: {"d1": days[0][k] if days else None, "sum5": _sum(k, 5), "sum20": _sum(k, 20)}
-                        for k in ("foreign", "trust", "dealer", "total")}
+            headline = _inst_flow_headline(days)
             # 官方 BFI82U 三大法人買賣金額（最新一日，金額口徑；與上方張數並列顯示，供規模對照）
             foreign_amt = None
             _ft_pending = False
@@ -450,7 +469,7 @@ def api_market_inst_flow():
             except Exception:
                 pass
             resp = {"days": days, "headline": headline, "latest_date": days[0]["date"] if days else None,
-                    "n_days": len(days), "foreign_amount": foreign_amt,
+                    "n_days": len(days), "foreign_amount": foreign_amt, "source_ok": st == "ok",
                     "source": "證交所 T86 全市場（上市）三大法人買賣超，依交易日加總（單位：張）。自營商含外資自營商（＝合計−外資−投信）"}
             try:                                             # 12/29：上櫃另列（櫃買中心存檔），不和上市相加；讀不到標 failed
                 import market_history
@@ -460,8 +479,8 @@ def api_market_inst_flow():
                 _core.logger.warning(f"inst-flow otc: {type(e).__name__}")
                 resp["otc"] = {"failed": True}
             # 外資金額還在背景抓：只快取 30 秒（不讓留空的對照欄位沿用 5 分鐘）
-            _c["v"] = resp; _c["t"] = _t.time() - (270 if _ft_pending else 0)
-            return jsonify(resp)
+            _c["v"] = resp; _c["t"] = _t.time() - (270 if _ft_pending or st != "ok" else 0)
+            return _inst_flow_view(resp)
         except Exception as e:
             return jsonify({"error": str(e)}), 500
 

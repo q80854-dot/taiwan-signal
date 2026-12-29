@@ -569,7 +569,7 @@ function m6Draw(){
   const M=(rk&&rk.markets)||{},tseVal=((M.TSE||{}).value||[]).slice(0,10).reduce((a,r)=>a+(r.value_yi||0),0),_tseSame=!!(tl.d&&(M.TSE||{}).date===tl.d&&(M.TSE||{}).phase==='close'),top10=tl.value&&_tseSame&&tseVal>0?tseVal*1e8/tl.value*100:null;   /* 只有確認為收盤階段才和官方成交額比；空榜留空 */
   const _miss=((hist||{}).missing_months||[]).some(m=>m>String(prev.d||'').slice(0,7)&&m<=String(last.d||'').slice(0,7)),amp=!_miss&&prev.c&&last.h!=null&&last.l!=null?(last.h-last.l)/prev.c*100:null,sd=(d,r)=>d&&r&&ovIso(d)!==ovIso(r)?`<small>${v5E(x6Md(d))}</small>`:'';
   const vc=v=>!_miss&&prev.c&&v!=null?v5C(v-prev.c):'';   /* 顏色一律和前一日收盤比，不是「最高就紅、最低就綠」 */
-  const tn=mpTurn(tdays,H),stat=(n,v,c)=>`<div class="o-stat">${n}<b${c?` class="${c}"`:''}>${v}</b></div>`;
+  const tn=mpTurn(tdays,H,(hist||{}).missing_months),stat=(n,v,c)=>`<div class="o-stat">${n}<b${c?` class="${c}"`:''}>${v}</b></div>`;
   const volC=v5Card('o-c12','成交金額',`上市，成交量含 ETF、權證${avg20?`，比 20 日均${tl.value>=avg20?'多':'少'} ${v5FP(Math.abs((tl.value/avg20-1)*100),1)}`:''}`,`<div class="mp-2"><div>${tn?`<p class="mp-tv" id="mp-tv">${mpTnTx(_x6.tnD[_x6.tnD.length-1])}</p>${tn}`:v5Empty('成交金額尚未取得',to&&to.pending?'證交所資料讀取中，稍後會再試。':'')}</div>
     <div class="mp-nums" role="group" aria-label="大盤數據">${intraC?'':stat('開盤'+sd(last.d,tl.d),v5F(last.o),vc(last.o))+stat('最高',v5F(last.h),vc(last.h))+stat('最低',v5F(last.l),vc(last.l))+stat('振幅',v5FP(amp,2))}${m6Wk52(hist,last)}
     ${stat('成交量',tl.shares?v5F(tl.shares/1e8,1)+' 億股':'—')}${stat('成交筆數（上市）',tl.trades?v5F(tl.trades/1e4,1)+' 萬':'—')}${stat('前 10 大成交占比',top10!=null&&top10<=100?v5FP(top10,1):'—')}${m6Margin(mo.margin)}</div></div>`,'',' id="mo-ix"');

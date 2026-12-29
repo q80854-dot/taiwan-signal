@@ -230,7 +230,7 @@ def test_flow_table_never_mixes_units_and_leaves_gaps_empty():
 
 def test_sector_map_sector_and_stock_links_and_basis():
     top = [["9001", "測試A", 3.2, 700.0], ["9002", "測試B", None, 300.0], ["9003", "測試C", -1.0, 200.0]]
-    items = [{"name": "半導體業", "label": "半導體", "pct": 2.17, "amt": 1512, "n": 90, "up": 60, "down": 20, "closes": None, "pct60": None, "top": top},
+    items = [{"name": "半導體業", "label": "半導體", "pct": 2.17, "amt": 1512, "n": 90, "up": 60, "down": 20, "flat": 8, "closes": None, "pct60": None, "top": top},
              {"name": "航運業", "label": "航運", "pct": None, "amt": 800, "n": 20, "closes": None, "pct60": None}]
     body = {"sectors": {"date": "2026-12-24", "scope": "上市", "pct_basis": "official_index", "items": items}}
     h = _daily(body, "ovdHeat(1);hmSide=()=>{};ovdHeat")
@@ -239,7 +239,8 @@ def test_sector_map_sector_and_stock_links_and_basis():
     assert "其他 87 檔" in h                                             # 沒列出的股票併成一格，面積不丟
     assert re.search(r'class="g o x"[^>]*data-s="航運業"[^>]*title="航運 —，成交 800 億"', h)      # 沒有個股資料的類股：整塊一格
     s = _daily(body, "hmPick('半導體業');ovdHeat")
-    assert "60／10／20" in s and "moSec(this.dataset.s)" in s and "<svg" not in s and "全部類股" in s     # 沒有歷史就不畫線
+    assert "60／8／20" in s and "moSec(this.dataset.s)" in s and "<svg" not in s and "全部類股" in s     # 沒有歷史就不畫線
+    assert "另 2 檔無漲跌幅" in s
 
 
 def test_heatmap_tiles_are_always_big_enough_to_tap():

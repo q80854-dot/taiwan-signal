@@ -256,9 +256,10 @@ def _sectors(rows: List[Dict], axis: List[str]) -> Optional[Dict]:
     for r in sorted((r for r in g if (_numv(r.get("trade_value")) or 0) > 0), key=lambda r: -r["trade_value"])[:MAP_N]:
         top.setdefault(r["sector"], []).append([r["code"], r.get("name") or r["code"], _numv(r.get("change_pct")), round(r["trade_value"] / 1e8, 1)])
     for r in g:
-        a = acc.setdefault(r["sector"], {"n": 0, "v": 0.0, "miss": 0, "w": 0.0, "wp": 0.0, "up": 0, "dn": 0})
+        a = acc.setdefault(r["sector"], {"n": 0, "v": 0.0, "miss": 0, "w": 0.0, "wp": 0.0, "up": 0, "dn": 0, "flat": 0})
         c = _numv(r.get("change_pct"))
         a["up"], a["dn"] = a["up"] + (c is not None and c > 0), a["dn"] + (c is not None and c < 0)
+        a["flat"] += c == 0                             # 官方註記不比價（除權息等）的沒有漲跌幅，不能算成平盤
         a["n"] += 1
         tv = _numv(r.get("trade_value"))
         a["v"], a["miss"] = a["v"] + (tv or 0), a["miss"] + (tv is None)
@@ -272,11 +273,12 @@ def _sectors(rows: List[Dict], axis: List[str]) -> Optional[Dict]:
         cl = [h[pos[d]] if d in pos else None for d in ds60] if h else None
         if cl and not any(x is not None for x in cl):
             cl = None
+        base = h[pos[axis[-DAYS - 1]]] if cl and len(axis) > DAYS and axis[-DAYS - 1] in pos else None    # 往前第 60 個交易日，和市場總覽、排行榜同一個算法
         items.append({"name": sec, "label": k, "n": a["n"],
                       "pct": off.get(k) if off else (round(a["wp"] / a["w"], 2) if a["w"] else None),
                       "amt": round(a["v"] / 1e8, 1) if a["miss"] < a["n"] else None, "amt_miss": a["miss"],
-                      "closes": cl, "pct60": _pct(cl[-1], cl[0]) if cl and len(cl) == DAYS else None,
-                      "up": a["up"], "down": a["dn"], "top": top.get(sec) or []})
+                      "closes": cl, "pct60": _pct(cl[-1], base) if cl else None,
+                      "up": a["up"], "down": a["dn"], "flat": a["flat"], "top": top.get(sec) or []})
     items.sort(key=lambda x: (x["amt"] is None, -(x["amt"] or 0)))
     return {"date": day, "scope": "上市", "pct_basis": basis, "dates": ds60, "items": items,
             "closes_since": (m.get("d") or [None])[0]}

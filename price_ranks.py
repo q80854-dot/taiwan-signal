@@ -289,9 +289,14 @@ def watch(codes_by_market: Dict[str, List[str]], day: str) -> Dict[str, Dict]:
             o, days = _one(c, [x.volume if x else None for x in b], [cents(x.ref) if x else None for x in b], [x is not None for x in b], False)
             if len(days) < 2:
                 continue
-            prev, now = days[-2], days[-1]
-            ma = [(k, 1 if now[i] else -1, round(sum(c[-k:]) / k) / 100) for i, k in enumerate(MA)
-                  if None not in (prev[i], now[i]) and prev[i] != now[i]]
+            ma = []
+            for i, k in enumerate(MA):
+                # 高於 1、低於 −1、剛好等於 0（不算站上也不算跌破）、無法判斷 None；由新到舊
+                s = [None if days[-j][i] is None else (lambda x: (x > 0) - (x < 0))(c[-j] * k - sum(c[len(c) - j + 1 - k:len(c) - j + 1]))
+                     for j in range(1, len(days) + 1)]
+                before = next((x for x in s[1:] if x != 0), None)      # 前一天剛好等於均線時，往前找最近一次分得出高低的那天
+                if s[0] and before and before != s[0]:
+                    ma.append((k, s[0], round(sum(c[-k:]) / k) / 100))
             hl = o.get("hl")
             r = {**({"ma": ma} if ma else {}), **({"hl": (hl[0], hl[2])} if isinstance(hl, list) else {})}
             if r:
@@ -362,7 +367,7 @@ def ranking(kind: str, market: str = "ALL", sector: str = "") -> Dict:
     M = (_get() or {}).get("markets") or {}
     want = [m for m in ("TSE", "OTC") if market in ("ALL", m)]
     out = {"kind": kind, "days": KINDS[kind], "markets": {}, "items": [], "adjusted": 0, "total": 0, "min_lots": MIN_LOTS}
-    dates = set()
+    dates, adj = set(), {}
     for m in want:
         x = M.get(m)
         have = min((x or {}).get("run") or 0, _need(kind))
@@ -375,7 +380,7 @@ def ranking(kind: str, market: str = "ALL", sector: str = "") -> Dict:
                 continue
             val = r[6 + RET.index(KINDS[kind])] if kind[0] == "r" else r[9] if kind in ("hi", "lo") else r[10]
             if val == "adj":
-                out["adjusted"] += 1
+                adj[m] = adj.get(m, 0) + 1
                 continue
             if val is None or (kind in ("hi", "lo") and val[0] != (1 if kind == "hi" else -1)):
                 continue
@@ -391,6 +396,7 @@ def ranking(kind: str, market: str = "ALL", sector: str = "") -> Dict:
     out["date"] = max(dates) if dates else None
     if out["dates_mismatch"]:                      # 兩市場資料日不同：只排較新的那一個，不混在一起
         out["items"] = [i for i in out["items"] if M[i["market"]]["date"] == out["date"]]
+    out["adjusted"] = sum(n for m, n in adj.items() if M[m]["date"] == out["date"])     # 沒參加排名的市場不算進來
     key = "over" if kind in ("hi", "lo") else "v"
     out["items"].sort(key=lambda i: (i[key] if kind.endswith("dn") or kind == "lo" else -i[key], i["code"]))
     out["total"] = len(out["items"])

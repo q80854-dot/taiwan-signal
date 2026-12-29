@@ -82,8 +82,9 @@ function ovdSrc(){
 {let t=0,w=window.innerWidth;window.addEventListener('resize',()=>{if(window.innerWidth===w)return;w=window.innerWidth;clearTimeout(t);t=setTimeout(()=>{if(window._curPage==='overview'||!window._curPage)ovdHeat();},120);});}
 /* 開頁就讀盤後資料，不等 /api/state（它慢或失敗時大盤照樣看得到）；沒登入時不抓 */
 function ovStart(){
-  if(_ovd.go||typeof _me!=='undefined'&&_me&&_me.login_enabled&&!_me.user)return;_ovd.go=1;ovLazy();setTimeout(lzWarm,6000);
-  if((window._curPage||'overview')==='overview')ovdLoad();
+  if(_ovd.go||typeof _me!=='undefined'&&_me&&_me.login_enabled&&!_me.user)return;_ovd.go=1;setTimeout(lzWarm,6000);
+  /* 上方內容畫好、頁面撐開之後才開始看下方卡片有沒有捲到；太早看會全部算在畫面內，首頁白載檔案。最多等 4 秒 */
+  if((window._curPage||'overview')==='overview')Promise.race([Promise.resolve(ovdLoad()).catch(()=>{}),new Promise(r=>setTimeout(r,4000))]).then(ovLazy);else ovLazy();
   setInterval(()=>{if((window._curPage||'overview')==='overview'&&!document.hidden)ovdLoad(1);},120e3);
 }
 /* 捲到附近才載入：指數貢獻、總經數字、財經日曆 */
