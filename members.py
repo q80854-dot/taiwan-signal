@@ -447,6 +447,8 @@ def _clean_radar(v) -> list:
         col = re.sub(r"[^a-z]", "", str(x.get("k") or ""))[:8]
         if col:
             row["k"], row["o"] = col, 1 if x.get("o") == 1 else -1
+        if x.get("a") == 1:                      # 有新公司符合時列進收盤後彙整（my_radar）
+            row["a"] = 1
         out.append(row)
     return out
 
@@ -2194,7 +2196,7 @@ def admin_member_delete():
 # ★ 2026-12-03（全站檢視：使用者不能自己刪帳號；站主刪除時漏掉意見回饋）：一個函式刪完這個人的所有資料，
 # 站主刪除與本人刪除共用，之後新增個人資料表只要加進這份清單。
 MEMBER_TABLES = ("member_watch", "member_groups", "member_status", "member_prefs", "member_alerts",
-                 "member_drawings", "member_records", "member_notes", "member_note_meta", "member_sent", "member_notify", "member_feed_read", "member_push",
+                 "member_drawings", "member_records", "member_notes", "member_note_meta", "member_sent", "member_notify", "member_feed_read", "member_radar_seen", "member_push",
                  "member_consent", "login_events", "members")
 
 

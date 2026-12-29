@@ -16,6 +16,7 @@ from typing import Dict, List, Optional
 
 import my_events
 import my_feed
+import my_radar
 from my_events import KINDS, md
 
 logger = logging.getLogger(__name__)
@@ -77,6 +78,8 @@ def deliver(sub: str, notes: List[Dict], today: str, single: bool = True) -> int
             for i in n.get("claims") or []:                    # 列進彙整的公告：同一個交易記下，之後不再通知
                 _claim(conn, sub, i, today, False)
             _save(conn, sub, n, nid)
+            if n.get("tx"):                                    # 和通知同一個交易要一起寫的東西
+                n["tx"](conn)
             n_new += 1
         if rest:
             _more(conn, sub, today, rest)
@@ -392,6 +395,10 @@ def send_close(last: bool = False) -> Optional[int]:
             return None
         rows = {}
     who = everyone()
+    with my_feed._conn() as conn:
+        radar = my_radar.wanted(conn, my_feed._members()._clean_radar)
+    for s in radar:                                       # 沒有自選股、只存了雷達條件的人也要處理
+        who.setdefault(s, {"names": {}, "holdings": {}, "since": {}})
     prefs = {s: my_feed.prefs_of(s) for s in who}
     evs, _miss = my_events.collect(_codes(who), my_events.day(today, -FRESH_DAYS), my_events.day(today, 7), macro=False)
     new = [e for e in evs if _fresh(e, today, now, since)]
@@ -406,12 +413,19 @@ def send_close(last: bool = False) -> Optional[int]:
     inst = safe(_inst_streaks, want("inst"), today)
     vol = safe(_volume_ratio, rows, want("volume"), today)
     hi52 = safe(_high52, rows, want("high52"), today) or {}
+    rdata = safe(my_radar.load) if any(prefs[s]["pm"] for s in radar) else None
 
     def one(sub, me):
         p = prefs[sub]
         on = p["on"]
         if not p["pm"] or (on["inst"] and inst is None and not last):
             return 0
+        fs, rgot, rnote, rsave = radar.get(sub), [], [], []
+        if fs:
+            with my_feed._conn() as conn:
+                rgot, rnote, rsave, gap = my_radar.compare(conn, sub, fs, rdata, today)
+            if gap and not last:                          # 資料不齊：等下一次；最後一次照發並寫明
+                return 0
         lines = []
         for s in (rows[c] for c in me["names"] if c in rows):
             c, x = s["code"], s.get("change_pct")
@@ -421,19 +435,31 @@ def send_close(last: bool = False) -> Optional[int]:
             if got:
                 lines.append({"code": c, "name": me["names"].get(c) or s.get("name") or c, "close": s["close"], "pct": x, "text": "；".join(got)})
         lines.sort(key=lambda r: -abs(r["pct"] or 0))
+        own = len(lines)
+        for g in rgot:
+            c = str(g["row"]["code"])
+            s = rows.get(c) or {}
+            lines.append({"code": c, "name": g["row"].get("name") or c, "close": s.get("close"), "pct": s.get("change_pct"), "text": f"新符合「{g['name']}」"})
         ann = sorted(_news_for(sub, me, p, new), key=lambda e: (-e["importance"], e["date"], e["time"] or "99"))
         if not lines and not ann:
+            if rsave:
+                with my_feed._conn() as conn:
+                    my_radar.commit(conn, sub, fs, rsave)
             return 0
         off = ["今天的官方收盤沒有取得，沒有比較漲跌幅"] if not rows else []
         off += ["法人買賣超今天還沒有取得，沒有列入"] if on["inst"] and inst is None else []
         off += ["前 20 日成交量不完整，沒有比較成交量"] if on["volume"] and vol is None and rows else []
-        texts = [f"{_label(r['name'], r['code'])}收盤 {r['close']:,.2f} 元，{r['text']}" for r in lines] + [_say(e, today) for e in ann]
+        off += rnote
+        texts = [_label(r["name"], r["code"]) + (f"收盤 {r['close']:,.2f} 元，" if r["close"] is not None else "") + r["text"] for r in lines] + [_say(e, today) for e in ann]
         ids = [my_feed.item_id(sub, e["dkey"]) for e in ann]
-        head = "、".join(x for x in (f"{len(lines)} 檔收盤有變化" if lines else "", _counts(ann)) if x)
+        head_own = f"{own} 檔收盤有變化" if own else ""
+        head_radar = f"{len({g['row']['code'] for g in rgot})} 檔新符合雷達條件" if rgot else ""
+        head = "、".join(x for x in (head_own, head_radar, _counts(ann)) if x)
         return deliver(sub, [{"key": f"close|{today}", "kind": "close", "code": lines[0]["code"] if len(lines) == 1 and not ann else "", "claims": ids,
+                              "tx": (lambda conn: my_radar.commit(conn, sub, fs, rsave)) if rsave else None,
                               "title": f"{md(today)} 收盤後：{head}", "body": _body(texts, off),
-                              "meta": {"t": f"{len(lines)} 檔收盤有變化", "d": "。".join(off), "date": today, "time": None, "lines": lines, "hide": not lines, "covers": ids,
-                                       "as_of": today, "source": "證交所、櫃買中心每日收盤行情"}}], today, single=False)
+                              "meta": {"t": "、".join(x for x in (head_own, head_radar) if x) or "0 檔收盤有變化", "d": "。".join(off), "date": today, "time": None, "lines": lines, "hide": not lines, "covers": ids,
+                                       "as_of": today, "source": "證交所、櫃買中心每日收盤行情" + ("；基本面雷達名單" if rgot else "")}}], today, single=False)
     n = len(_each(who, one, "close"))
     if not rows:
         raise RuntimeError("今天的官方收盤行情沒有取得")
@@ -462,4 +488,5 @@ def prune() -> None:
     cut = my_events.day(my_events.now().strftime("%Y-%m-%d"), -KEEP_SENT_DAYS)
     with my_feed._conn() as conn:
         conn.execute("DELETE FROM member_sent WHERE day<?", (cut,))
+        conn.execute("DELETE FROM member_radar_seen WHERE day<?", (cut,))
     my_events.prune()

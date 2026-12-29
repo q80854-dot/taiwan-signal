@@ -79,11 +79,14 @@ function f7SvDraw(){const el=document.getElementById('f7-sv');if(!el)return;cons
   const L=f7SvGet(),cur=f7SvKey(f7SvNow('')),on=L.findIndex(x=>f7SvKey(x)===cur),can=on<0&&cur!==f7SvKey({p:'all'});
   const n=x=>f7NA(x.p,A)||F7_C.some(k=>x[k[5]]!=null&&(k[4]==='估值'&&_x7.fvm||!f7Has(k[0])))?'—':f7Filt(f7SvSt(x)).length;
   const old=document.getElementById('f7-svn');if(_f7.svo&&old&&can&&document.activeElement===old)return;if(!can)_f7.svo=false;
-  el.innerHTML=(L.length?'<span class="rd-cl">我存的條件</span>':f7SvMem()&&MyPrefs._loaded&&!MyPrefs._ok?'<span class="rd-cl">存在帳號裡的條件這次讀不到</span>':'')+L.map((x,i)=>`<span class="rd-svc${i===on?' on':''}"><button type="button" onclick="f7SvUse(${i})" aria-pressed="${i===on}">${v5E(x.n)}<small>${n(x)} 檔</small></button><button type="button" class="x" onclick="f7SvDel(${i})" aria-label="刪除「${v5E(x.n)}」">✕</button></span>`).join('')
+  el.innerHTML=(L.length?'<span class="rd-cl">我存的條件</span>':f7SvMem()&&MyPrefs._loaded&&!MyPrefs._ok?'<span class="rd-cl">存在帳號裡的條件這次讀不到</span>':'')+L.map((x,i)=>`<span class="rd-svc${i===on?' on':''}"><button type="button" onclick="f7SvUse(${i})" aria-pressed="${i===on}">${v5E(x.n)}<small>${n(x)} 檔</small></button>${f7SvMem()?`<button type="button" class="nt" onclick="f7SvBell(${i})" aria-pressed="${x.a===1}" aria-label="「${v5E(x.n)}」有新公司符合時通知">通知${x.a===1?'已開':''}</button>`:''}<button type="button" class="x" onclick="f7SvDel(${i})" aria-label="刪除「${v5E(x.n)}」">✕</button></span>`).join('')
     +(can?_f7.svo?`<form class="rd-svf" onsubmit="event.preventDefault();f7SvAdd()"><input id="f7-svn" maxlength="12" value="${v5E(f7SvName())}" aria-label="條件名稱"><button type="submit" class="rd-btn">儲存</button><button type="button" class="rd-btn" onclick="_f7.svo=false;f7SvDraw()">取消</button></form>`:`<button type="button" class="rd-btn" onclick="_f7.svo=true;f7SvDraw();const i=document.getElementById('f7-svn');i.focus();i.select()">儲存目前條件</button>`:'');}
 function f7SvAdd(){const e=document.getElementById('f7-svn'),n=((e||{}).value||'').replace(/[<>"'&\\]/g,'').trim().slice(0,12);if(!n){if(e)e.focus();return;}
-  const a=f7SvGet(),i=a.findIndex(x=>x.n===n);if(i>=0)a[i]=f7SvNow(n);else{if(a.length>=F7_SV){toast(`最多存 ${F7_SV} 組，請先刪掉一組`);return;}a.push(f7SvNow(n));}
+  const a=f7SvGet(),i=a.findIndex(x=>x.n===n);if(i>=0)a[i]=Object.assign(f7SvNow(n),a[i].a===1?{a:1}:{});else{if(a.length>=F7_SV){toast(`最多存 ${F7_SV} 組，請先刪掉一組`);return;}a.push(f7SvNow(n));}
   if(f7SvPut(a)){_f7.svo=false;if(e)e.blur();toast(_f7.q?`已儲存「${n}」（搜尋文字不會一起存）`:`已儲存「${n}」`);f7SvDraw();}}
+/* 新公司符合時列進收盤後彙整（後端 my_radar）；第一次比對只記名單不通知 */
+function f7SvBell(i){const a=f7SvGet().map(x=>({...x})),x=a[i];if(!x)return;if(x.a===1)delete x.a;else x.a=1;
+  if(f7SvPut(a)){toast(x.a===1?`「${x.n}」已開通知：交易日傍晚比對，第一次先記下目前的名單，之後有新公司符合就列進收盤後彙整`:`「${x.n}」已關閉通知`);f7SvDraw();const b=document.querySelectorAll('#f7-sv .nt')[i];if(b)b.focus();}}
 function f7SvDel(i){const a=f7SvGet(),x=a[i];if(x&&f7SvPut(a.filter((_,j)=>j!==i))){toast(`已刪除「${x.n}」`);f7SvDraw();}}
 function f7SvUse(i){const x=f7SvGet()[i];if(!x)return;const s=f7SvSt(x);if(s.sec&&!(_x7.f||[]).some(r=>r.sector===s.sec)){toast(`名單裡目前沒有「${s.sec}」的公司`);return;}Object.assign(_f7,{q:'',sec:s.sec,mk:s.mk,c:s.c,sk:F7_COLS.some(c=>c[0]===x.k)?x.k:'score',sd:x.o===1?1:-1,toolsA:null,svo:false});f7Set(x.p);}
 // ---------- 頁首：一句當期重點＋資料日期 ----------

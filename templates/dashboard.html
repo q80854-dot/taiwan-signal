@@ -1966,6 +1966,7 @@ html[data-theme=dark] .s8-note{background:rgba(242,197,92,.12);color:#f2d38a}
 #page-radar .rd-svc button{border:0;background:none;color:var(--ink);font:600 13px/1.2 var(--sans);padding:0 4px 0 14px;cursor:pointer;border-radius:var(--rad-inset)}
 #page-radar .rd-svc small{margin-left:6px;font:400 12px/1 var(--sans);color:var(--t2);font-variant-numeric:tabular-nums}
 #page-radar .rd-svc .x{min-width:36px;padding:0;color:var(--t3);font-size:11px}
+#page-radar .rd-svc .nt{padding:0 8px;color:var(--t2);font-weight:500;font-size:12px}#page-radar .rd-svc .nt[aria-pressed=true]{color:var(--acc);font-weight:600}
 #page-radar .rd-svf{display:flex;flex-wrap:wrap;gap:8px}
 #page-radar .rd-svf input{height:40px;width:180px;padding:0 12px;border:0;border-radius:var(--rad-inset);background:var(--s1);box-shadow:inset 0 0 0 1px var(--line2);color:var(--ink);font:400 16px/1 var(--sans)}
 @media(max-width:1099px){#page-radar .rd-svc,#page-radar .rd-svf input,#page-radar .rd-sv .rd-btn{min-height:44px}#page-radar .rd-svc .x{min-width:44px}}
@@ -5834,6 +5835,8 @@ html[data-layout=mobile] #content .st-hr{top:10px}
         <div class="panel"><div class="panel-body b">
           <p><b>2026-12-29（基本面雷達：數值條件由 3 個加到 10 個）</b></p>
           <p>新增累計年增、本益比／產業、淨值比、毛利率、營業利益率、累計 EPS、市值，都能存進「我存的條件」。桌機和平板設了某個條件，名單會自動帶出那一欄。沒有資料的公司一律不算符合：虧損公司沒有本益比、殖利率待核對的都排除。這是名單的篩選，分數算法、選股策略都沒有改。</p>
+          <p><b>2026-12-29（存好的雷達條件可以通知）</b></p>
+          <p>登入後，「我存的條件」每一組都能按「通知」，預設關閉。交易日傍晚拿當時的名單比對一次，有新的公司符合就列進收盤後彙整；第一次只記下目前的名單，不通知。同一家公司 30 天內符合過就不再列。條件要用的資料那天不齊就不比較，並寫明。要開著收盤後彙整才會收到。</p>
           <p><b>2026-12-29（資料引擎：FRED 先停、補登三份官方資料）</b></p>
           <p>① 美國總經資料庫 FRED 連續 3 次沒有回應，就先停 3 分鐘，財經日曆和市場環境共用這個判斷。之前遇到 FRED 當機，十幾個數列會一個接一個各等 12 秒。停的時候和抓取失敗走同一條路，畫面沿用上次的值。② 資料引擎多核對三份官方資料：上市與上櫃的本益比、殖利率、淨值比，以及上櫃的外資持股。每份都會看：前幾天有、這次不見的代號，筆數有沒有突然變少，主要欄位有沒有整欄空白。③ 抓取監控多了這三項，之前沒有列出來。資料引擎只做紀錄，選股、評分、風控都不讀。</p>
           <p><b>2026-12-29（盤中報價改成細水長流）</b></p><p>・問題：盤中每 5 分鐘一口氣向證交所要兩千多檔，之後就一直逾時，推測是超過對方允許的量。12/29 只有 09:02 那一輪拿到官方報價，之後到 13:40 都沒有，當天斷線 48 次。<br>・改法：開盤到 13:24 每輪只向證交所要 200 檔，輪流換，約一小時走完全市場；其餘用備援：每檔的昨收都和官方核對、價格要在漲跌幅範圍內；成交價只有抽到的那些和證交所比對。到價提醒的股票照舊每 30 秒問一次證交所。除權息當天、新上市這類備援核對不過的股票，每輪都問證交所。備援不能用或官方昨收還沒拿到時，自動改回全市場都問證交所。收盤後的定案價照舊全市場都用官方。<br>・櫃買中心：盤後資料同時最多 2 個請求；背景工作（含櫃買指數）等久一點，減少重啟後和開盤前的逾時。<br>・效果要看下一個交易日的日誌才知道。</p>
@@ -8668,11 +8671,14 @@ function f7SvDraw(){const el=document.getElementById('f7-sv');if(!el)return;cons
   const L=f7SvGet(),cur=f7SvKey(f7SvNow('')),on=L.findIndex(x=>f7SvKey(x)===cur),can=on<0&&cur!==f7SvKey({p:'all'});
   const n=x=>f7NA(x.p,A)||F7_C.some(k=>x[k[5]]!=null&&(k[4]==='估值'&&_x7.fvm||!f7Has(k[0])))?'—':f7Filt(f7SvSt(x)).length;
   const old=document.getElementById('f7-svn');if(_f7.svo&&old&&can&&document.activeElement===old)return;if(!can)_f7.svo=false;
-  el.innerHTML=(L.length?'<span class="rd-cl">我存的條件</span>':f7SvMem()&&MyPrefs._loaded&&!MyPrefs._ok?'<span class="rd-cl">存在帳號裡的條件這次讀不到</span>':'')+L.map((x,i)=>`<span class="rd-svc${i===on?' on':''}"><button type="button" onclick="f7SvUse(${i})" aria-pressed="${i===on}">${v5E(x.n)}<small>${n(x)} 檔</small></button><button type="button" class="x" onclick="f7SvDel(${i})" aria-label="刪除「${v5E(x.n)}」">✕</button></span>`).join('')
+  el.innerHTML=(L.length?'<span class="rd-cl">我存的條件</span>':f7SvMem()&&MyPrefs._loaded&&!MyPrefs._ok?'<span class="rd-cl">存在帳號裡的條件這次讀不到</span>':'')+L.map((x,i)=>`<span class="rd-svc${i===on?' on':''}"><button type="button" onclick="f7SvUse(${i})" aria-pressed="${i===on}">${v5E(x.n)}<small>${n(x)} 檔</small></button>${f7SvMem()?`<button type="button" class="nt" onclick="f7SvBell(${i})" aria-pressed="${x.a===1}" aria-label="「${v5E(x.n)}」有新公司符合時通知">通知${x.a===1?'已開':''}</button>`:''}<button type="button" class="x" onclick="f7SvDel(${i})" aria-label="刪除「${v5E(x.n)}」">✕</button></span>`).join('')
     +(can?_f7.svo?`<form class="rd-svf" onsubmit="event.preventDefault();f7SvAdd()"><input id="f7-svn" maxlength="12" value="${v5E(f7SvName())}" aria-label="條件名稱"><button type="submit" class="rd-btn">儲存</button><button type="button" class="rd-btn" onclick="_f7.svo=false;f7SvDraw()">取消</button></form>`:`<button type="button" class="rd-btn" onclick="_f7.svo=true;f7SvDraw();const i=document.getElementById('f7-svn');i.focus();i.select()">儲存目前條件</button>`:'');}
 function f7SvAdd(){const e=document.getElementById('f7-svn'),n=((e||{}).value||'').replace(/[<>"'&\\]/g,'').trim().slice(0,12);if(!n){if(e)e.focus();return;}
-  const a=f7SvGet(),i=a.findIndex(x=>x.n===n);if(i>=0)a[i]=f7SvNow(n);else{if(a.length>=F7_SV){toast(`最多存 ${F7_SV} 組，請先刪掉一組`);return;}a.push(f7SvNow(n));}
+  const a=f7SvGet(),i=a.findIndex(x=>x.n===n);if(i>=0)a[i]=Object.assign(f7SvNow(n),a[i].a===1?{a:1}:{});else{if(a.length>=F7_SV){toast(`最多存 ${F7_SV} 組，請先刪掉一組`);return;}a.push(f7SvNow(n));}
   if(f7SvPut(a)){_f7.svo=false;if(e)e.blur();toast(_f7.q?`已儲存「${n}」（搜尋文字不會一起存）`:`已儲存「${n}」`);f7SvDraw();}}
+/* 新公司符合時列進收盤後彙整（後端 my_radar）；第一次比對只記名單不通知 */
+function f7SvBell(i){const a=f7SvGet().map(x=>({...x})),x=a[i];if(!x)return;if(x.a===1)delete x.a;else x.a=1;
+  if(f7SvPut(a)){toast(x.a===1?`「${x.n}」已開通知：交易日傍晚比對，第一次先記下目前的名單，之後有新公司符合就列進收盤後彙整`:`「${x.n}」已關閉通知`);f7SvDraw();const b=document.querySelectorAll('#f7-sv .nt')[i];if(b)b.focus();}}
 function f7SvDel(i){const a=f7SvGet(),x=a[i];if(x&&f7SvPut(a.filter((_,j)=>j!==i))){toast(`已刪除「${x.n}」`);f7SvDraw();}}
 function f7SvUse(i){const x=f7SvGet()[i];if(!x)return;const s=f7SvSt(x);if(s.sec&&!(_x7.f||[]).some(r=>r.sector===s.sec)){toast(`名單裡目前沒有「${s.sec}」的公司`);return;}Object.assign(_f7,{q:'',sec:s.sec,mk:s.mk,c:s.c,sk:F7_COLS.some(c=>c[0]===x.k)?x.k:'score',sd:x.o===1?1:-1,toolsA:null,svo:false});f7Set(x.p);}
 // ---------- 頁首：一句當期重點＋資料日期 ----------

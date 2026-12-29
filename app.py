@@ -2261,6 +2261,21 @@ def _radar_compute(kind, rev, val):
     except Exception as e:
         logger.error(f"api_fundamentals_radar: {e}"); return {"error": "基本面資料暫時無法取得", "load_failed": True}, 500
 
+def _radar_rows_now():
+    """收盤後通知用（my_radar）：同步抓月營收與估值，算一份和雷達頁相同的名單。只有排程會呼叫。"""
+    from fundamentals import fetch_monthly_revenue_map, fetch_valuation_map_status
+    rev = fetch_monthly_revenue_map()
+    if not rev:
+        return None
+    val, vfail = fetch_valuation_map_status()
+    out, code = _radar_compute("all", rev, val)
+    return dict(out, valuation_stale_markets=list(vfail or [])) if code == 200 else None
+
+
+import my_radar as _my_radar
+_my_radar.SOURCE["rows"] = _radar_rows_now
+
+
 def _valuation_missing_markets(val, need=None, yield_cap=None):
     """估值表裡整批沒有資料的市場（TSE／OTC）。本益比、殖利率、淨值比都沒有有效值的列不算有資料（UI5 第 2 輪審查 12/06）。
     need：這個榜必須「同一列」同時具備的欄位（低估值榜要本益比和殖利率），沒給就是任一欄有效即可（UI5 第 3 輪審查）。

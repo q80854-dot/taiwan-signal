@@ -35,8 +35,11 @@ DDL = """
     CREATE TABLE IF NOT EXISTS member_feed_read (
         sub TEXT, id TEXT, at TEXT, PRIMARY KEY (sub, id)
     );
+    CREATE TABLE IF NOT EXISTS member_radar_seen (
+        sub TEXT, k TEXT, data TEXT, day TEXT, PRIMARY KEY (sub, k)
+    );
 """
-TABLES = ("member_notify", "member_note_meta", "member_sent", "member_feed_read")
+TABLES = ("member_notify", "member_note_meta", "member_sent", "member_feed_read", "member_radar_seen")
 
 
 def _members():
