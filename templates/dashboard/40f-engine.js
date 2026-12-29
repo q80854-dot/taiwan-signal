@@ -53,6 +53,10 @@ function _engProfile(p,on){if(!p)return `<p class="crw-none">${on?'下一次掃�
   return `<p class="crw-help">最近一次 ${escH(p.at||'—')}：掃描 ${escH(String(p.wall_sec))} 秒，其中運算 ${escH(String(p.cpu_sec))} 秒，其餘是等待（網路、資料庫、排隊）。</p>`
     +`<ul class="eng-ul">${p.threads.map(t=>`<li>${escH(t.name)}：運算 ${escH(String(t.cpu_sec))} 秒</li>`).join('')}</ul>`
     +(p.top.length?`<h4 class="crw-h4">停留最久的地方</h4><ul class="eng-ul">${p.top.map(t=>`<li>${escH(t.where)}（${escH(t.thread)}）：${escH(String(t.thread_sec))} 秒</li>`).join('')}</ul>`:'');}
+/* 較早的更新紀錄：點開才讀（內容是本站自己寫的固定檔案） */
+async function siteLogOlder(d){const b=d.querySelector('.lg-old');if(!d.open||!b||d.dataset.ok)return;
+  try{const r=await fetch('/api/admin/site-log'),j=await r.json();if(!r.ok||!j.html)throw 0;b.innerHTML=j.html;d.dataset.ok='1';}
+  catch(e){b.innerHTML='<p>目前讀不到，收起來再點開會重試。</p>';}}
 /* 官方價格自己算的漲跌，對照資料庫的還原日 K（12/29，只記錄） */
 function _engAdj(w){if(!w||w.error)return '<p class="crw-none">紀錄暫時讀不到。</p>';const r=(w.runs||[])[0],pc=v=>v==null?'—':`${v>0?'+':''}${v}%`;if(!r)return '<p class="crw-none">還沒有比對過，下一個交易日早上會跑第一次。</p>';
   return `<p class="crw-help">${escH(String(r.at).slice(0,16).replace('T',' '))}，${_engN(r.tickers)} 檔，官方存檔上市 ${_engN((r.days||{}).TSE||0)} 天、上櫃 ${_engN((r.days||{}).OTC||0)} 天。每天的漲跌幅：相同 ${_engN(r.same)} 筆、除權息日不同 ${_engN(r.ex)} 筆、一般日不同 ${_engN(r.price)} 筆（共 ${_engN(r.bad_tickers)} 檔）、資料庫缺 ${_engN(r.missing)} 筆、無法判斷 ${_engN(r.unknown)} 筆。</p>`

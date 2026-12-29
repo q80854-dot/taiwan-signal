@@ -15,6 +15,7 @@
  "GET /api/admin/data_gaps": "owner",
  "GET /api/admin/deliveries": "owner",
  "GET /api/admin/engine": "owner",
+ "GET /api/admin/site-log": "owner",
  "GET /api/admin/engine/bars": "owner",
  "GET /api/admin/feedback": "owner",
  "GET /api/admin/health_watch": "owner",

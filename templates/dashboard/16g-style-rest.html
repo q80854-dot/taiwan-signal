@@ -89,7 +89,7 @@ ol.b{list-style:none;margin:0;padding:0}ol.b>li{display:grid;grid-template-colum
 #page-guide.rs .guide-sec{margin:0}@media(min-width:1101px){#page-guide .pad{display:grid;grid-template-columns:240px minmax(0,1fr);gap:0 64px;align-items:start}#page-guide .pad>:is(.rs-lead,.guide-sec){grid-column:2}#page-guide .rs-lead{padding-top:4px}html[data-theme] body #content #page-guide.rs:not(#_) .o-tabs{grid-column:1;grid-row:1/span 9;flex-direction:column;align-items:flex-start;overflow:visible;position:sticky;top:24px}}html[data-theme] body #content #page-guide.rs:not(#_) .tbl td:first-child,html[data-theme] body #content #page-method.rs:not(#_) .tbl td:first-child{width:200px;font-weight:600!important}
 #guide-faq.guide-sec details{border-bottom:1px solid var(--line);padding:4px 0}#guide-faq.guide-sec details>summary{justify-content:space-between;font-size:15px}#guide-faq.guide-sec details p{font:400 15px/28px var(--sans)}
 #dev-info{margin:16px 0;font:400 13px/24px var(--sans);font-variant-numeric:tabular-nums}
-html[data-theme] body #content .rs:not(#_) #guide-log .panel{border:0;background:none;box-shadow:none!important;border-radius:0!important}html[data-theme] body #content .rs:not(#_) #guide-log .panel-body{padding:0!important}
+html[data-theme] body #content .rs:not(#_) #guide-log .panel{margin-inline:0!important;border:0;background:none;box-shadow:none!important;border-radius:0!important}html[data-theme] body #content .rs:not(#_) #guide-log .panel-body{padding:0!important}
 
 /* ── 個人設定 ── */
 .st-row{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:8px 48px;padding:20px 0;border-bottom:1px solid var(--line)}.st-row:first-child{padding-top:0}.st-row:last-child{border-bottom:0}
@@ -158,10 +158,7 @@ html[data-theme] body #content .rs:not(#_) #cp .cp-add{display:block}html[data-t
 }
 
 /* ── 12. 面板：通知、到價提醒、我的紀錄 ── */
-html[data-theme] body .nvt .mn-i{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;width:100%;padding:12px 10px;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);text-align:left;font:400 13px/20px var(--sans);cursor:pointer}
-.nvt .mn-i:hover{background:var(--s2)}.mn-i:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}.mn-i b{font-weight:500;font-size:15px;line-height:24px}.mn-i.new b::before{content:'';display:inline-block;width:6px;height:6px;margin:0 8px 3px 0;background:var(--gold)}
-.mn-i time{color:var(--t2);line-height:24px;white-space:nowrap;font-variant-numeric:tabular-nums}.mn-i span{grid-column:1/-1;color:var(--t2)}.mn-e{margin:0;padding:8px 10px 16px;font:400 13px/20px var(--sans);color:var(--t2)}
-.mn-s{margin-top:8px;padding-top:8px;border-top:1px solid var(--line2)}.nvt .mn-s .acct-i{margin-top:4px;border-top:1px solid var(--line)}
+
 .amodal{position:fixed;inset:0;z-index:900;display:flex;align-items:center;justify-content:center;padding:20px;background:rgb(0 0 0/.36)}
 .amodal[hidden]{display:none!important}   /* class 的 display:flex 會蓋過 [hidden]，一定要讓 hidden 取勝，不然視窗一載入就蓋住整站 */
 .amodal .box{position:relative;width:100%;max-width:480px;max-height:100%;overflow:auto;padding:28px 32px 32px;border-radius:4px;background:var(--bg);box-shadow:var(--pop-sh);font:400 15px/24px var(--sans);color:var(--ink)}

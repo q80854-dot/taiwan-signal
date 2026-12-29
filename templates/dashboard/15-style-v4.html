@@ -11,8 +11,6 @@ html[data-theme] .phd h1{font:600 24px/28px var(--sans)!important}
 html[data-theme] .phd-crumb{font:500 11px/16px var(--mono)!important;letter-spacing:.08em!important}
 html[data-theme] .sec-label{margin:24px 0 12px!important}
 html[data-theme] .sec-label .tx{font:600 16px/22px var(--sans)!important}
-html[data-theme] .lnk,html[data-theme] .sec-label .lnk{color:var(--acc)!important;font-size:12px!important}
-html[data-theme] .lnk:hover{color:var(--ink)!important}
 
 /* 側欄：分組標題縮小、0 不顯示徽章、今日訊號徽章朱紅、底部狀態卡可點 */
 html[data-theme] .nbadge:empty,html[data-theme] .nbadge.v4-zero{display:none!important}
@@ -46,22 +44,6 @@ html[data-theme] .tabbar .tab.on svg{background:var(--ink);color:var(--s1);strok
 .v4i-tabs button{flex:none;height:36px;padding:0 20px;border:0;border-radius:999px;background:none;color:var(--t2);font:500 14px/1 var(--sans);cursor:pointer}
 .v4i-tabs button:hover{color:var(--ink)}
 .v4i-tabs button.on{background:var(--ink);color:var(--s1)}
-.v4i-pane{display:none}
-.v4i[data-tab=ov] .v4i-pane[data-pane=ov],.v4i[data-tab=tech] .v4i-pane[data-pane=tech],.v4i[data-tab=chip] .v4i-pane[data-pane=chip],
-.v4i[data-tab=fin] .v4i-pane[data-pane=fin],.v4i[data-tab=co] .v4i-pane[data-pane=co],
-.v4i[data-tab=ov] .v4i-pane[data-pane=kl],.v4i[data-tab=tech] .v4i-pane[data-pane=kl]{display:block}
-html[data-theme] .v4i-pane>.sec-label:first-child{margin-top:0!important}
-html[data-theme] .v4i-pane[data-pane=kl]+.v4i-pane{margin-top:16px}
-.v4i-sum{margin-top:16px}
-.v4i-sum-g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
-.v4i-sum ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:7px}
-.v4i-sum li{display:flex;gap:8px;font-size:13px;line-height:20px;color:var(--t2)}
-.v4i-sum li span{flex:none}
-.v4i-lbl{margin-bottom:8px;font:500 11px/14px var(--sans);letter-spacing:.04em;color:var(--t3)}
-.v4i-act{padding:12px 14px;border-radius:var(--rad-inset);background:var(--acc-soft)}
-.v4i-act .v4i-lbl{color:var(--acc)}
-.v4i-act p{margin:0;font:500 13px/21px var(--sans);color:var(--ink)}
-@media(max-width:900px){.v4i-sum-g{grid-template-columns:1fr}}
 
 /* 總覽（2026-10-28 Design 定稿 Overview.dc.html）：12 欄格線、白卡、一張深色全球市場卡 */
 .v4o{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px;--o-up:var(--up);--o-dn:var(--down);--o-cu:var(--chart-up);--o-cd:var(--chart-down)}
