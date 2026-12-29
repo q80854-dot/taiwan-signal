@@ -40,6 +40,7 @@ SOURCES = [
     ("tpex_notice", _TPEX + "tpex_trading_warning_information", "json", "上櫃 注意股票"),
     ("tpex_cmode", _TPEX + "tpex_cmode", "json", "上櫃 變更交易／分盤／管理股票／停止交易"),
     ("tpex_halt_today", _TPEX + "tpex_spendi_today", "json", "上櫃 當日暫停／恢復交易"),
+    ("tpex_exright_preview", _TPEX + "tpex_exright_prepost", "json", "上櫃 除權除息預告"),
     ("tpex_company", _TPEX + "mopsfin_t187ap03_O", "json", "上櫃公司基本資料（含產業別）"),
     ("tdcc_holding_dist", "https://opendata.tdcc.com.tw/getOD.ashx?id=1-5", "csv", "集保 股權分散表（週）"),
 ]
