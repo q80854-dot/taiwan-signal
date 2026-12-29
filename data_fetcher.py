@@ -846,10 +846,11 @@ def _fetch_tpex_uncached() -> Optional[Dict]:
     # 查詢路徑與 yfinance ^TWOII 保留作為次要備援，避免 OpenAPI 哪天改版
     # 或暫時失效時整個指標消失。
     try:
-        from engine import client as source_client      # 12/29：和其他櫃買資料共用連線上限與等待秒數（08:19 定案前兩個網址都逾時）
-        r = source_client.get(
+        import req_budget as _rb
+        r = requests.get(
             "https://www.tpex.org.tw/openapi/v1/tpex_index",
-            headers=HEADERS, timeout=10, total=20,      # 會拖住大盤刷新：排隊加等待最多 20 秒
+            # 12/29：背景抓取等回應放寬到 20 秒（08:19 定案前 10 秒不夠、兩個網址都逾時）；網頁請求照舊 10 秒
+            headers=HEADERS, timeout=10 if _rb.in_request() else (10, 20),
         )
         if r.status_code == 200 and r.text.strip():
             data = r.json()
@@ -904,8 +905,7 @@ def _fetch_tpex_uncached() -> Optional[Dict]:
 
     try:
         # ★ 12/26 站主核准：原本用 curl_cffi 偽裝瀏覽器＋關閉憑證檢查，改為一般請求、誠實標示身分、正常驗證憑證
-        from engine import client as source_client
-        r = source_client.get(json_url, headers=tpex_headers, timeout=10, total=15)
+        r = requests.get(json_url, headers=tpex_headers, timeout=10)
         body = r.text.strip()
         if r.status_code == 200 and body:
             try:
