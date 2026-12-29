@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402
 from flask import jsonify, request
 
-__all__ = ['api_fundamentals', 'api_fundamentals_radar', 'api_news_watch', 'api_news_market', 'api_news_detail', 'api_material_news', 'api_report', 'api_report_rebuild', 'api_stock_report', 'api_finmind_stock', 'api_finmind_market', 'api_finmind_status', 'api_instrument', 'api_timeline']
+__all__ = ['api_fundamentals', 'api_fundamentals_radar', 'api_news_watch', 'api_news_market', 'api_news_filed', 'api_news_detail', 'api_material_news', 'api_report', 'api_report_rebuild', 'api_stock_report', 'api_finmind_stock', 'api_finmind_market', 'api_finmind_status', 'api_instrument', 'api_timeline']
 
 
 @_core.app.route("/api/fundamentals/<code>")
@@ -133,6 +133,27 @@ def api_news_market():
     except Exception as e:
         _core.logger.warning(f"news-market: {type(e).__name__}: {str(e)[:120]}")
         return jsonify({"error": "公告暫時讀不到", "load_failed": True}), 503
+
+
+@_core.app.route("/api/news/filed")
+def api_news_filed():
+    """新公布的月營收或季報清單（依本站取得日）。只讀資料庫；公司名稱用既有清單，等不到就先只給代號。"""
+    import filed_list
+    import req_budget as _rb
+
+    def names():
+        from stock_universe import build_full_universe
+        try:
+            uni = _rb.run("full_universe_names", build_full_universe, 4)
+        except Exception as e:
+            _core.logger.info(f"news-filed 名稱：{type(e).__name__}")
+            return {}
+        return {str(s.get("code")): {"name": s.get("name"), "sector": s.get("sector")} for s in uni or []}
+    try:
+        return jsonify(filed_list.listing(request.args.get("kind", ""), request.args.get("day", ""), names))
+    except Exception as e:
+        _core.logger.warning(f"news-filed: {type(e).__name__}: {str(e)[:120]}")
+        return jsonify({"error": "清單暫時讀不到", "load_failed": True}), 503
 
 
 @_core.app.route("/api/news/detail")
