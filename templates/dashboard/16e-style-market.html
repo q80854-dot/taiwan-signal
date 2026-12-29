@@ -48,6 +48,11 @@ html[data-theme] body #content .page .mp-r[aria-pressed=true]{background:var(--s
 html[data-theme] body #m6 .m6-secd{margin:8px 0 16px;padding:16px;border-radius:4px;background:var(--s2)}
 html[data-theme] body #content .mp-no{max-width:none}.mp-no{margin:16px 0 0;font:400 13px/20px var(--sans);color:var(--t2);text-wrap:pretty}.mp-no:empty{display:none}
 html[data-theme] body #content .page :is(.mp-all,.ic-more){display:block;width:100%;min-height:44px;margin-top:8px;border:0;border-top:1px solid var(--line);border-radius:0;background:none;color:var(--ink);font:500 13px/20px var(--sans);cursor:pointer}@media(hover:hover){html[data-theme] body #content .page :is(.mp-all,.ic-more):hover{background:var(--sel)}}
+/* 類股法人：選項列、左右兩欄 */
+.ifs-b{display:flex;flex-wrap:wrap;gap:4px 24px;margin:0 0 12px}html[data-theme] body #m6 .ifs-b .ov-seg{margin:0 0 0 -12px}
+.ifs-c{display:grid;gap:12px 56px}.ifs-c>div{min-width:0}.ifs-c .o-lbl{margin-bottom:4px}.ifs-n{margin-top:12px}
+html[data-theme] body #content .page .ifs-r{grid-template-columns:112px minmax(0,1fr) 84px;gap:12px;height:32px;min-height:32px}.ifs-r .nm{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ifs-r .o-mono{text-align:right}
+@media(min-width:900px){#m6 .ifs-c{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* ── 成交金額 ── */
 .mp-2{display:grid;grid-template-columns:minmax(0,1fr) 456px;gap:56px}

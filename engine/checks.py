@@ -143,6 +143,11 @@ def corp_actions(day: str) -> Dict[str, Dict]:
 
 
 # ── 總經序列 ──
+# 2025/10 美國政府停擺，勞工統計局公告當月 CPI 與家戶調查（失業率）不補做、不公布；
+# 少了 2025/10 的指數，2026/10 的年增率也就算不出來。https://www.bls.gov/cpi/additional-resources/2025-federal-government-shutdown-impact-cpi-faq.htm
+NOT_RELEASED = {"us_cpi_yoy": ("2025-10", "2026-10"), "us_unemp": ("2025-10",)}
+
+
 def _gap_ok(freq: str):
     if freq == "M":
         return lambda a, b: (int(b[:4]) * 12 + int(b[5:7])) - (int(a[:4]) * 12 + int(a[5:7])) == 1
@@ -159,7 +164,7 @@ def series(today: date) -> Dict[str, Dict]:
         ks = [p[0] for p in mo._have(src, key)]
         lag = mo.SOURCES[src]["lag"]
         due = mo._period_end(ks[-1]) + timedelta(days=lag) if ks and lag else None
-        out[f"macro_{key}"] = dict(rules.pack(rules.judge_series(ks, due, today, _gap_ok(freq))), name=name)
+        out[f"macro_{key}"] = dict(rules.pack(rules.judge_series(ks, due, today, _gap_ok(freq), NOT_RELEASED.get(key, ()))), name=name)
     return out
 
 

@@ -27,15 +27,14 @@ def test_inst_flow_sectors_empty_not_shared_cached(monkeypatch):
     from state_store import store
     import stock_universe
     import threading
-    monkeypatch.setattr(A, "_INST_SECTOR_CACHE", {"t": 0, "v": None, "key": None, "lock": threading.Lock()})   # 失敗時也還原
+    monkeypatch.setattr(A, "_INST_SECTOR_CACHE", {"m": {}, "lock": threading.Lock()})   # 失敗時也還原
     monkeypatch.setattr(store, "get_inst_dates", lambda limit=5: [])
     c = A.app.test_client()
     r1 = c.get("/api/market/inst-flow-sectors?days=5")
     assert r1.status_code == 200 and r1.get_json()["dates"] == []
     # 資料庫恢復：下一個請求要讀到新資料，不能拿到共用快取裡的空結果
     monkeypatch.setattr(store, "get_inst_dates", lambda limit=5: ["2026-12-04"])
-    monkeypatch.setattr(store, "get_inst_since", lambda d: [
-        {"trade_date": "2026-12-04", "code": "1", "foreign_net": 10, "trust_net": 0, "total_net": 10}])
+    monkeypatch.setattr(store, "get_inst_sums", lambda days: [{"code": "1", "f": 10, "t": 0, "d": 0, "a": 10, "n": 1}])
     monkeypatch.setattr(stock_universe, "build_full_universe", lambda: [{"code": "1", "sector": "甲業"}])
     monkeypatch.setattr(store, "get_meta", lambda k, default=None: {"source": "twse_t86"})
     r2 = c.get("/api/market/inst-flow-sectors?days=5")

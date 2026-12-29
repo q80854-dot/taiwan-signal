@@ -200,25 +200,25 @@ def test_radar_kind_validation_cache_and_failures(monkeypatch):
 def test_inst_flow_sectors_failures_not_cached(monkeypatch):
     from state_store import store
     import stock_universe
-    A._INST_SECTOR_CACHE.update(t=0, v=None, key=None)
+    A._INST_SECTOR_CACHE["m"].clear()
     monkeypatch.setattr(store, "get_inst_dates", lambda limit=5: [])
     with A.app.test_request_context("/api/market/inst-flow-sectors?days=5"):
         d = A.api_market_inst_flow_sectors().get_json()
-    assert d["sectors"] == [] and "暫時讀不到" in d["note"] and A._INST_SECTOR_CACHE["v"] is None
+    assert d["sectors"] == [] and "暫時讀不到" in d["note"] and not A._INST_SECTOR_CACHE["m"]
     monkeypatch.setattr(store, "get_inst_dates", lambda limit=5: ["2026-12-04", "2026-12-03"])
-    monkeypatch.setattr(store, "get_inst_since", lambda d: [])
+    monkeypatch.setattr(store, "get_inst_sums", lambda days: [])
     with A.app.test_request_context("/api/market/inst-flow-sectors?days=5"):
         rv = A.api_market_inst_flow_sectors()
-    assert rv[1] == 503 and rv[0].get_json()["load_failed"] is True and A._INST_SECTOR_CACHE["v"] is None
-    rows = [{"trade_date": "2026-12-04", "code": c, "foreign_net": 10, "trust_net": 0, "total_net": 10} for c in ("1", "2", "3")]
-    rows += [{"trade_date": "2026-12-05", "code": c, "foreign_net": 1000, "trust_net": 0, "total_net": 1000} for c in ("1", "2", "3")]   # 查詢之間新入庫的一天
-    monkeypatch.setattr(store, "get_inst_since", lambda d: rows)
+    assert rv[1] == 503 and rv[0].get_json()["load_failed"] is True and not A._INST_SECTOR_CACHE["m"]
+    asked = []
+    monkeypatch.setattr(store, "get_inst_sums", lambda days: asked.append(list(days)) or [{"code": c, "f": 10, "t": 0, "d": 0, "a": 10, "n": 1} for c in ("1", "2", "3")])
     monkeypatch.setattr(stock_universe, "build_full_universe", lambda: [{"code": c, "sector": "甲業"} for c in ("1", "2", "3")])
     monkeypatch.setattr(store, "get_meta", lambda k, default=None: {"source": "finmind"} if k.endswith("2026-12-03") else {"source": "twse_t86"})
     with A.app.test_request_context("/api/market/inst-flow-sectors?days=5"):
         d = A.api_market_inst_flow_sectors().get_json()
     assert d["sources"] == {"2026-12-04": "twse_t86", "2026-12-03": "finmind"} and d["sectors"][0]["foreign"] == 30
-    A._INST_SECTOR_CACHE.update(t=0, v=None, key=None)
+    assert asked == [["2026-12-04", "2026-12-03"]]          # 只加總列出的那幾天
+    A._INST_SECTOR_CACHE["m"].clear()
 
     def boom():
         raise RuntimeError("/secret/path")
