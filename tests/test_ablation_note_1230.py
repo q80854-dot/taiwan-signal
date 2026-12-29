@@ -33,3 +33,11 @@ def test_owner_text_is_not_a_chat():
         assert "請告訴我" not in (t := (root / f).read_text(encoding="utf-8")) and "請先和我討論" not in t, f
     js = (root / "templates/dashboard/39-learning-positions.js").read_text(encoding="utf-8")
     assert "誠實缺值" not in js and "誠實退回" not in js
+
+
+def test_guide_matches_alert_rule():
+    from pathlib import Path
+    import members
+    g = (Path(bt.__file__).parent / "templates/dashboard/20a-body-guide.html").read_text(encoding="utf-8")
+    assert "同方向每天最多一次" not in g and g.count("每個價位每天最多一次") == 2
+    assert g.count(f"每個方向最多 {members.MAX_LEVELS} 個") == 2
