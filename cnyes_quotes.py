@@ -188,6 +188,11 @@ def _get(sess, syms: List[str], end: Optional[float] = None):
     return data
 
 
+# 2026-12-29 觀察用（只記日誌）：最近一輪全市場裡，來源有回、但今天還沒有成交的代號。
+# 用來確認能不能把「今天還沒成交」和「沒抓到」分開；確認前不影響涵蓋率與畫面。
+last_idle: Dict = {"at": 0.0, "codes": set()}
+
+
 def fetch(want, today: str, deadline: float, record_stats: bool = True) -> Dict[str, Dict]:
     """抓 want（代號清單或 {代號: 市場}）今天的報價。回傳 {code: quote}，只含 usable 的列；市場欄填呼叫端給的市場。
     deadline：絕對時間（time.time()），到期就不再送新請求、回傳已拿到的部分。
@@ -204,6 +209,7 @@ def fetch(want, today: str, deadline: float, record_stats: bool = True) -> Dict[
     t0 = time.time()
     parts = [codes[i:i + _BATCH] for i in range(0, len(codes), _BATCH)]
     st = {"fail": 0, "bad": 0, "stop": False, "rows": 0}
+    idle: set = set()
     sess = requests.Session()
     sess.headers.update(_HEADERS)
 
@@ -232,6 +238,9 @@ def fetch(want, today: str, deadline: float, record_stats: bool = True) -> Dict[
                 with _lock:
                     st["bad"] += 1
                 continue
+            if q["code"] in want_set and q.get("price") and (q.get("date") or "") < today:
+                with _lock:
+                    idle.add(q["code"])               # 來源有這一檔，但最近一筆成交還在前幾天
             if q["code"] in want_set and usable(q, today):
                 q["market"] = mkt.get(q["code"])
                 got[q["code"]] = q
@@ -243,10 +252,13 @@ def fetch(want, today: str, deadline: float, record_stats: bool = True) -> Dict[
                 out.update(res)
     finally:
         sess.close()
+    if record_stats:
+        last_idle.update(at=time.time(), codes=idle)
     _st["rounds"] += 1
     _st.update(last_n=len(out), last_req=len(codes), last_bad=st["bad"], last_secs=round(time.time() - t0, 1),
+                  # 開盤前後每檔都還停在前一日成交是正常的，不算壞（12/29：否則開盤第一輪會退回全市場都向 MIS 要）
                   # 有回列卻一列都不能用（例如 data=[{}]）：不記成正常（Codex 12/08 第 8 輪）
-                  last_mode="stopped" if st["stop"] else ("bad" if st["rows"] and not out else "ok"))
+                  last_mode="stopped" if st["stop"] else ("bad" if st["rows"] and not out and not idle else "ok"))
     if out:
         _st["last_ok_at"] = time.time()
     if st["bad"]:

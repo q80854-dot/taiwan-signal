@@ -166,7 +166,7 @@ function k8Flow(B){const d=_k8.d||{},O=d.orders||[],o=O[O.length-1],cmp=d.compar
    備援補了幾檔、快照不是今天、昨收核對結果。沒抓到任何股票時只留說明，不顯示 0／0 */
 function k8Cov(ov){if(!ov)return '';const b=ov.breadth||{},n=(b.up||0)+(b.down||0)+(b.flat||0),cv=ov.coverage,w=[],i=[];
   if(cv!=null&&cv<0.9)w.push(ov.n_stock_req!=null?`部分資料：股票只取得 ${v5F(ov.n_stock_today,0)}／${v5F(ov.n_stock_req,0)} 檔的當日報價${n?'，上面的漲跌家數只算這些':''}`:`部分資料：這一輪只取得約 ${Math.floor(cv*100)}% 的報價${n?'，上面的漲跌家數只算這些':''}`);
-  if(_bkAny(ov))i.push(`MIS 報價不足，${_bkList(ov)}備援補${_bkBr(ov)?`（漲跌家數含其中 ${_bkBr(ov)} 檔股票）`:''}`);
+  if(_bkAny(ov))i.push(`${_bkList(ov)}備援補${_bkBr(ov)?`（漲跌家數含其中 ${_bkBr(ov)} 檔股票）`:''}。備援每檔的昨收都和官方核對；成交價只有抽樣的部分和證交所 MIS 核對`);
   const q=ov.quality;if(q&&q.mismatch_rate!=null)i.push(`資料核對：昨收與官方吻合 ${((1-q.mismatch_rate)*100).toFixed(1)}%（${v5F(q.checked,0)} 檔）`);
   return (w.length?`<div class="o-lbl" style="color:var(--warn)">${w.join('；')}</div>`:'')+(i.length?`<div class="o-lbl">${i.join('；')}</div>`:'');}
 /* 資訊欄：每項都標來源與資料時間 */
