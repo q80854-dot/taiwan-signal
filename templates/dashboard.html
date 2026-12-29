@@ -2894,7 +2894,7 @@ button.ic-tc{cursor:pointer}button.ic-tc:hover{filter:brightness(.94)}button.ic-
 .mkb span{color:var(--t2)}.mkb b{font-weight:600}.mkb em{font-style:normal;font-weight:500}.mkb small{font-size:12px;color:var(--t3)}
 .mkb .up{color:var(--up)}.mkb .down{color:var(--down)}
 @media(max-width:640px){html:not(.force-desktop) .mkb{padding:0}html:not(.force-desktop) .mkb button{min-height:44px;padding:13px 8px;gap:5px}html:not(.force-desktop) .mkb .mkb-d{padding:0 2px 0 12px}}
-#m6-kcard .v4k-ohlc{display:none}@media(min-width:761px){#m6-kcard .v4k{height:220px}}#inst-result:has(>.r-wrap){margin-top:4px!important}
+#m6-kcard .v4k-ohlc{display:none}@media(min-width:761px){#m6-kcard .v4k{height:220px}}#inst-result:has(>.r-wrap){margin-top:0!important}
 /* 2026-12-27：深色模式的 --navy 是淺色，提示訊息原本變成白底白字；文字與底色固定用相反的一對 */
 .toast{background:var(--ink);color:var(--s1)}
 /* 2026-12-27 財經日曆：法說會 */
@@ -3160,9 +3160,9 @@ html:not(.is-owner) #v4o-attn-card>.o-ch{display:none}html:not(.is-owner) body #
    不套外框：標題＋細線＋留白；選到的用金色角框。字級 12／13／15／20／32 */
 #c7{--cx-g:60px 56px 14px minmax(0,1fr) 104px 104px 72px 124px;display:block;font-variant-numeric:tabular-nums}
 html[data-theme] body #content #c7 :is(button,a){font-family:var(--sans)}
-html[data-theme] body #content #cx-say{min-height:92px;margin:0 0 20px;font:400 32px/46px var(--sans);letter-spacing:-.01em;color:var(--t3);text-wrap:pretty}
-html[data-theme] body #content #cx-say a{color:var(--ink);font-weight:600;text-decoration:none;background:linear-gradient(var(--line2),var(--line2)) 0 100%/100% 1px no-repeat}
-html[data-theme] body #content #cx-say a:hover{background-image:linear-gradient(var(--ink),var(--ink))}
+html[data-theme] body #content #cx-say{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 40px;min-height:46px;margin:0 0 20px;font:400 13px/20px var(--sans);letter-spacing:0;color:var(--t2)}
+html[data-theme] body #content #cx-say .hk{display:block;max-width:360px;color:var(--t2);text-decoration:none}#cx-say .hk>:is(i,b){display:block}#cx-say .hk>b{font:600 18px/26px var(--sans);color:var(--ink);text-wrap:pretty}#cx-say .cx-n{align-self:flex-end;line-height:26px}
+html[data-theme] body #content #cx-say a:hover b{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
 #c7 :is(a,button):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .cx-me{flex:none;display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--gold)}
 /* 控制列：一排 */
@@ -3240,10 +3240,11 @@ html[data-theme] body #content :is(.cx-0,#cx-er) button{display:inline-flex;alig
 #cx-src{margin-top:8px;padding-top:16px;border-top:1px solid var(--line);font:400 12px/18px var(--sans);color:var(--t3)}#cx-src p{margin:0 0 4px}#cx-src .cx-bad{color:var(--warn)}html[data-theme] body #content #cx-src a{color:inherit;text-decoration:underline;text-underline-offset:2px}
 #cx-src summary{display:inline-flex;align-items:center;min-height:32px;color:var(--t2);cursor:pointer}#cx-src ul{margin:0;padding:0;list-style:none}#cx-src li{display:grid;grid-template-columns:minmax(0,280px) 64px minmax(0,1fr);gap:0 16px;padding:5px 0;border-top:1px solid var(--line)}
 #v4o-cal .cx-g{border-bottom:1px solid var(--line)}
-@media(max-width:1100px){.cx-w2{grid-template-columns:minmax(0,1fr)}html[data-theme] body #content #cx-say{font-size:20px;line-height:32px;min-height:64px}#cx-my{margin-bottom:32px}
+@media(max-width:1100px){.cx-w2{grid-template-columns:minmax(0,1fr)}#cx-my{margin-bottom:32px}
   .cx-x{grid-template-columns:minmax(0,1fr)}html[data-theme] body #content .cx-g:not(.mo) .cx-c{padding-inline:8px}.mo .cx-tps{display:none}html[data-theme] body #content .mo .cx-c{min-height:88px}}
 @media(max-width:900px){#c7{--cx-g:56px 48px 14px minmax(0,1fr) 92px 96px 68px}.cx-e .cx-s{display:none}.cx-x,.cx-gl{margin-left:154px}.cx-gl{grid-template-columns:repeat(2,minmax(0,1fr))}.cx-l>.cx-e.op:not(:last-child)::before{left:134px}}
 /* 手機 */
+html[data-layout=mobile][data-theme] body #content #cx-say{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;align-items:start}html[data-layout=mobile] #cx-say :is(.cx-n,.hk-d){grid-column:1/-1}html[data-layout=mobile] #cx-say .hk{align-content:start}html[data-layout=mobile] #cx-say .hk>b{font-size:15px;line-height:22px}
 html[data-layout=mobile] #c7{--cx-g:44px 14px minmax(0,1fr) auto}
 html[data-layout=mobile] #cx-bar{display:block;margin-bottom:4px}html[data-layout=mobile] :is(.cx-b1,.cx-b2){justify-content:space-between;gap:8px}
 html[data-layout=mobile] .cx-nv b{min-width:84px}html[data-layout=mobile][data-theme] body #content .cx-nv button{min-width:36px}html[data-layout=mobile][data-theme] body #content .cx-nv .cx-td{margin:0;min-width:0;white-space:nowrap}
@@ -8979,20 +8980,20 @@ function cxFact(e){const D=e.detail||{},n=v=>{const x=v5Num(v);return x==null?nu
 const cxTm=e=>e.time||(/後公布|收盤後/.test(e.tz_note||'')?'收盤後':(e.detail||{}).date_note||e.cat==='conf'?'時間未定':'全天');
 const cxFull=e=>(['macro','cb'].includes(e.cat)&&!/^(聯準會|台灣|歐洲|日本|英國)/.test(e.title)?(CX_CTY[e.country]||'')+' ':'')+e.title;
 
-// ---------- 一句話重點 ----------
+// ---------- 頁首：這週重要的公布與自選股事件（一件一欄，點了跳到那天） ----------
 function cxSay(){const t=cxToday(),wd=(new Date(t+'T00:00:00Z').getUTCDay()+6)%7,mon=x7Add(cxMon(t),wd>=5?7:0),a=wd>=5?mon:t,b=x7Add(mon,6),w=wd>=5?'下週':'這週';
   let E=[];for(let d=a;d<=b;d=x7Add(d,1)){if(!_cx.D[d])return '';E.push(..._cx.D[d].ev);}
   const up=E.filter(e=>!cxPast(e)),seen=new Set(),pk=(f,n)=>{const o=[];for(const e of up.filter(f)){const k=e.date+e.time+e.country;if(seen.has(k))continue;seen.add(k);o.push([e,up.filter(x=>f(x)&&x.date+x.time+x.country===k).length]);if(o.length>=n)break;}return o;};
   const hol=up.find(e=>e.cat==='hol'&&e.country==='TW'&&(e.detail||{}).kind==='closed');
   let A=pk(e=>e.imp===3&&e.cat!=='hol',hol?1:2);if(!A.length)A=pk(e=>e.imp===2&&['macro','cb','fut','index','rev'].includes(e.cat),1);
   if(hol)A.push([hol,1]);A.sort((x,y)=>(x[0].date+(x[0].time||'99')).localeCompare(y[0].date+(y[0].time||'99')));
-  const lk=(e,s,n)=>`<a href="#calendar" data-cx="go" data-d="${e.date}" data-id="${v5E(e.id)}"${n>1?' data-n="1"':''}>${s}</a>`;
-  const m=up.filter(e=>e.mine),one=([e,n])=>lk(e,`${cxDay(e.date,t)}${e.time?' '+e.time:''} ${v5E(cxFull(e).replace(/（.*?）$/,x=>e.cat==='hol'?x:''))}${n>1?` 等 ${n} 項`:''}`,n);
+  const lk=(e,k,s,n)=>`<a class="hk" href="#calendar" data-cx="go" data-d="${e.date}" data-id="${v5E(e.id)}"${n>1?' data-n="1"':''}><i>${k}${cxDay(e.date,t)}${e.time?' '+e.time:''} </i><b>${s}</b></a>`,nt=s=>`<span class="cx-n">${s}</span>`;
+  const m=up.filter(e=>e.mine),one=([e,n])=>lk(e,'',`${v5E(cxFull(e).replace(/（.*?）$/,x=>e.cat==='hol'?x:''))}${n>1?` 等 ${n} 項`:''}`,n);
   /* 來源還沒取得過（剛上線、清單空的）：不可以說成「沒有事件」 */
   const mi=c=>(_cx.M.src||[]).some(s=>s.status==='missing'&&(s.cats||[]).some(x=>c.includes(x)));
   const mc=(_cx.M.src||[]).filter(s=>s.key!=='est'&&s.status!=='not_configured'&&(s.cats||[]).includes('macro')),mm=mi(['macro'])&&(!A.length||mc.filter(s=>s.status==='missing').length*2>=mc.length);
-  const s1=(A.length?`${w}先看${A.map(one).join('，和')}。`:mm?'':`${w}沒有重要的公布。`)+(mm?'經濟數據的公布日程還沒有取得齊全，取得後自動補上。':'');
-  return s1+(_cx.M.noMine?'你的自選股本次無法讀取。':m.length?`你的自選股有&nbsp;${m.length}&nbsp;件，最近是${lk(m[0],`${cxDay(m[0].date,t)}${m[0].time?' '+m[0].time:''} ${v5E(m[0].title)}`)}。`:_cx.wl===0?'還沒有加自選股，所以沒有標出和你有關的事件。':mi(['ex','conf','agm'])?'自選股的除權息、法說會名單也還沒取得齊全。':`你的自選股${w}沒有排定的事件。`);}
+  const s1=`<span class="hk-d">${w}重要公布</span>`+(A.length?A.map(one).join(''):mm?'':nt(`${w}沒有重要的公布`))+(mm?nt('經濟數據的公布日程還沒有取得齊全，取得後自動補上'):'');
+  return s1+(_cx.M.noMine?nt('自選股本次無法讀取'):m.length?lk(m[0],`自選股 ${m.length} 件，最近 `,v5E(m[0].title)):_cx.wl===0?nt('還沒有加自選股，因此沒有標出相關事件'):mi(['ex','conf','agm'])?nt('自選股的除權息、法說會名單還沒取得齊全'):nt(`自選股${w}沒有排定的事件`));}
 
 // ---------- 日期列與月曆 ----------
 /* 一天的刻度：0–24 時一條線，同一時刻只畫最重要的一根 */

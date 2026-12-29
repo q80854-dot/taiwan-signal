@@ -90,20 +90,20 @@ function cxFact(e){const D=e.detail||{},n=v=>{const x=v5Num(v);return x==null?nu
 const cxTm=e=>e.time||(/後公布|收盤後/.test(e.tz_note||'')?'收盤後':(e.detail||{}).date_note||e.cat==='conf'?'時間未定':'全天');
 const cxFull=e=>(['macro','cb'].includes(e.cat)&&!/^(聯準會|台灣|歐洲|日本|英國)/.test(e.title)?(CX_CTY[e.country]||'')+' ':'')+e.title;
 
-// ---------- 一句話重點 ----------
+// ---------- 頁首：這週重要的公布與自選股事件（一件一欄，點了跳到那天） ----------
 function cxSay(){const t=cxToday(),wd=(new Date(t+'T00:00:00Z').getUTCDay()+6)%7,mon=x7Add(cxMon(t),wd>=5?7:0),a=wd>=5?mon:t,b=x7Add(mon,6),w=wd>=5?'下週':'這週';
   let E=[];for(let d=a;d<=b;d=x7Add(d,1)){if(!_cx.D[d])return '';E.push(..._cx.D[d].ev);}
   const up=E.filter(e=>!cxPast(e)),seen=new Set(),pk=(f,n)=>{const o=[];for(const e of up.filter(f)){const k=e.date+e.time+e.country;if(seen.has(k))continue;seen.add(k);o.push([e,up.filter(x=>f(x)&&x.date+x.time+x.country===k).length]);if(o.length>=n)break;}return o;};
   const hol=up.find(e=>e.cat==='hol'&&e.country==='TW'&&(e.detail||{}).kind==='closed');
   let A=pk(e=>e.imp===3&&e.cat!=='hol',hol?1:2);if(!A.length)A=pk(e=>e.imp===2&&['macro','cb','fut','index','rev'].includes(e.cat),1);
   if(hol)A.push([hol,1]);A.sort((x,y)=>(x[0].date+(x[0].time||'99')).localeCompare(y[0].date+(y[0].time||'99')));
-  const lk=(e,s,n)=>`<a href="#calendar" data-cx="go" data-d="${e.date}" data-id="${v5E(e.id)}"${n>1?' data-n="1"':''}>${s}</a>`;
-  const m=up.filter(e=>e.mine),one=([e,n])=>lk(e,`${cxDay(e.date,t)}${e.time?' '+e.time:''} ${v5E(cxFull(e).replace(/（.*?）$/,x=>e.cat==='hol'?x:''))}${n>1?` 等 ${n} 項`:''}`,n);
+  const lk=(e,k,s,n)=>`<a class="hk" href="#calendar" data-cx="go" data-d="${e.date}" data-id="${v5E(e.id)}"${n>1?' data-n="1"':''}><i>${k}${cxDay(e.date,t)}${e.time?' '+e.time:''} </i><b>${s}</b></a>`,nt=s=>`<span class="cx-n">${s}</span>`;
+  const m=up.filter(e=>e.mine),one=([e,n])=>lk(e,'',`${v5E(cxFull(e).replace(/（.*?）$/,x=>e.cat==='hol'?x:''))}${n>1?` 等 ${n} 項`:''}`,n);
   /* 來源還沒取得過（剛上線、清單空的）：不可以說成「沒有事件」 */
   const mi=c=>(_cx.M.src||[]).some(s=>s.status==='missing'&&(s.cats||[]).some(x=>c.includes(x)));
   const mc=(_cx.M.src||[]).filter(s=>s.key!=='est'&&s.status!=='not_configured'&&(s.cats||[]).includes('macro')),mm=mi(['macro'])&&(!A.length||mc.filter(s=>s.status==='missing').length*2>=mc.length);
-  const s1=(A.length?`${w}先看${A.map(one).join('，和')}。`:mm?'':`${w}沒有重要的公布。`)+(mm?'經濟數據的公布日程還沒有取得齊全，取得後自動補上。':'');
-  return s1+(_cx.M.noMine?'你的自選股本次無法讀取。':m.length?`你的自選股有&nbsp;${m.length}&nbsp;件，最近是${lk(m[0],`${cxDay(m[0].date,t)}${m[0].time?' '+m[0].time:''} ${v5E(m[0].title)}`)}。`:_cx.wl===0?'還沒有加自選股，所以沒有標出和你有關的事件。':mi(['ex','conf','agm'])?'自選股的除權息、法說會名單也還沒取得齊全。':`你的自選股${w}沒有排定的事件。`);}
+  const s1=`<span class="hk-d">${w}重要公布</span>`+(A.length?A.map(one).join(''):mm?'':nt(`${w}沒有重要的公布`))+(mm?nt('經濟數據的公布日程還沒有取得齊全，取得後自動補上'):'');
+  return s1+(_cx.M.noMine?nt('自選股本次無法讀取'):m.length?lk(m[0],`自選股 ${m.length} 件，最近 `,v5E(m[0].title)):_cx.wl===0?nt('還沒有加自選股，因此沒有標出相關事件'):mi(['ex','conf','agm'])?nt('自選股的除權息、法說會名單還沒取得齊全'):nt(`自選股${w}沒有排定的事件`));}
 
 // ---------- 日期列與月曆 ----------
 /* 一天的刻度：0–24 時一條線，同一時刻只畫最重要的一根 */
