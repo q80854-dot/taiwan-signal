@@ -125,6 +125,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)pvSend();})
 function go(id){
   if(id==='feedback'&&window._curPage&&window._curPage!=='feedback')window._fbFrom=window._curPage;
   if((window._ownerOnly||[]).includes(id)){if(typeof toast==='function')toast('此頁僅限站主使用');return;}
+  if(!document.getElementById('page-'+id))id='overview';   /* 沒有這一頁（舊連結、打錯）：回總覽，不留整頁空白 */
   if(id!==window._curPage||id==='instrument')pvHit(id);
   try{if(id!==window._curPage&&window.v5FitRelease)window.v5FitRelease();}catch(e){}   /* 離開個股研究頁：釋放文字防遮擋的監看（重新進入時 v5Render 會再掛上） */
   nvFindClose();

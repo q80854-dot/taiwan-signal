@@ -228,16 +228,17 @@ function v4oWlPick(){const full=_v4o.wlFull||[],top=[...full].sort((a,b)=>v4oWlA
   if(_v4o.wl)lqDrop(full.filter(s=>!top.includes(s)),{},1);   /* 換下去的先還原成原本的卡片資料，不留盤中價 */
   _v4o.wl=top;_v4o.wlN=v4oWlN();}
 // 自選股卡：近 20 日走勢＋20MA、52 週位置、量比、外資、RSI（/api/my/watchlist?view=cards；登入功能關閉時讀 /api/watchlist/cards）
+const v4oWlHide=h=>{const c=document.getElementById('v4o-wl-card');if(c)c.hidden=h;};
 async function v4oWatch(){
   const el=document.getElementById('v4o-wl'),mt=document.getElementById('v4o-wl-mt');if(!el)return;
   _v4o.wlDirty=false;_v4o.wlAllAt=Date.now();
   try{
     let r=await fetch('/api/my/watchlist?view=cards',{cache:'no-store'});
     if(r.status===503&&!(window._me&&_me.user))r=await fetch('/api/watchlist/cards',{cache:'no-store'});
-    if(r.status===401||r.status===403){_v4o.wlSt='login';v4oSum();el.innerHTML=`<div class="o-empty"><b>登入後建立自己的自選股</b><p>自選股卡會顯示近 20 日走勢、52 週位置與量比。</p><button class="btn sm" onclick="memberBtn()">Google 登入</button></div>`;return;}
+    if(r.status===401||r.status===403){_v4o.wlSt='login';v4oWlHide(false);v4oSum();el.innerHTML=`<div class="o-empty"><b>登入後建立自己的自選股</b><p>自選股卡會顯示近 20 日走勢、52 週位置與量比。</p><button class="btn sm" onclick="memberBtn()">Google 登入</button></div>`;return;}
     if(!r.ok)throw new Error('http '+r.status);
     const j=await r.json();_v4o.wlAll=(j.items||[]).map(x=>x.code).filter(Boolean);_v4o.wlAllAt=Date.now();_v4o.wlFull=j.items||[];v4oWlPick();_v4o.wlErr=false;_v4o.wlSt='ok';
-  }catch(e){el.innerHTML='<div class="o-lbl">自選股載入失敗，稍後自動重試</div>';_v4o.wlErr=true;_v4o.wlSt='err';v4oSum();
+  }catch(e){v4oWlHide(false);el.innerHTML='<div class="o-lbl">自選股載入失敗，稍後自動重試</div>';_v4o.wlErr=true;_v4o.wlSt='err';v4oSum();
     if(!_v4o.wlRt)_v4o.wlRt=setTimeout(()=>{_v4o.wlRt=null;if(window._curPage==='overview')v4oWatch();},60e3);return;}
   v4oSum();v4oWlDraw();ovdHeat();lqTick(true);
 }
@@ -255,7 +256,8 @@ function v4oWlTag(s){
 function v4oWlDraw(){
   const el=document.getElementById('v4o-wl'),mt=document.getElementById('v4o-wl-mt'),view=_v4o.wlView;if(!el)return;
   const it=[...(_v4o.wl||[])];
-  if(!it.length){el.innerHTML=`<div class="o-empty"><b>還沒有自選股</b><p>到個股研究頁按 ☆ 加入，這裡會顯示走勢與指標。</p><button class="btn sm" onclick="go('instrument')">前往個股研究</button></div>`;if(mt)mt.textContent='';return;}
+  v4oWlHide(!it.length);   /* 還沒有自選股：上面「與你有關」已有一行可以去加，這裡不再重複 */
+  if(!it.length){el.innerHTML='';if(mt)mt.textContent='';return;}
   it.sort((a,b)=>v4oWlAbs(b)-v4oWlAbs(a));
   const all=_v4o.wlFull||it,moved=all.filter(s=>s.signal||(s.flags||[]).length||Math.abs(s.change_pct||0)>=2).length;
   if(mt)mt.textContent=`${all.length>it.length?`${all.length} 檔中變動最大的 ${it.length} 檔`:`${it.length} 檔`}${moved?' · '+moved+' 檔有異動':''}${all.length>it.length?'':' · 依今日變動排序'}`;
@@ -409,7 +411,7 @@ function wlxNewsDraw(){
   const chip=(v,l,on,fn)=>`<button class="wlx-chip${on?' on':''}" onclick="${fn}(${typeof v==='string'?`'${v}'`:v})">${l}</button>`;
   const head=`<div class="wlx-chips">${chip('all','全部',_wlx.lv==='all','wlxSetLv')}${chip('need','需留意',_wlx.lv==='need','wlxSetLv')}${chip('high','高風險',_wlx.lv==='high','wlxSetLv')}<span style="flex:1"></span>${[7,30,90].map(d=>chip(d,d+' 天',_wlx.days===d,'wlxSetDays')).join('')}</div>`
     +(_wlx.code?`<div class="wlx-chips"><button class="wlx-chip on" onclick="wlxClearCode()">只看 ${escH(_wlx.code)}，取消</button></div>`:'');
-  if(!(j.codes||[]).length){el.innerHTML=wlxWarnBlock()+head+'<div class="o-lbl" style="padding:8px 0">還沒有自選股，加入後這裡會列出它們的重大訊息</div>';return;}
+  if(!(j.codes||[]).length){el.innerHTML=wlxWarnBlock()+'<div class="o-lbl" style="padding:8px 0">加入自選股後，這裡會列出它們的重大訊息。</div>';return;}
   if(!rows.length){el.innerHTML=wlxWarnBlock()+head+`<div class="o-lbl" style="padding:8px 0">近 ${_wlx.days} 天沒有${_wlx.lv==='all'?'':'符合篩選的'}重大訊息公告</div>`;return;}
   el.innerHTML=wlxWarnBlock()+head+rows.slice(0,120).map((x,i)=>{const L=WLX_LV[x.level]||WLX_LV.low,op=_wlx['o'+i];
     return `<div class="wlx-it"><div class="when">${escH(x.date.slice(5).replace('-','/'))}<br>${escH((x.time||'').slice(0,5))}</div><div class="wlx-ib">

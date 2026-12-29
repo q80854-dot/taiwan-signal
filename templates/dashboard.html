@@ -2936,7 +2936,7 @@ html[data-theme] .k6-ff :is(input,select){width:100%;height:44px;box-sizing:bord
   html[data-theme]:not(.force-desktop) .k6-f th{white-space:normal!important}html[data-theme]:not(.force-desktop) .k6-f{min-width:0!important}html[data-theme]:not(.force-desktop) .k6-f :is(th,td).c{padding-left:6px!important;padding-right:4px!important}}
 
 /* ---------- 總覽（12/27） ---------- */
-#v4o-nt-card[hidden]{display:none}
+:is(#v4o-nt-card,#v4o-wl-card)[hidden]{display:none}
 #v4o-sum{padding:14px 20px 6px}
 #v4o-sum p{display:flex;flex-wrap:wrap;gap:2px 16px;margin:0;font:400 14px/22px var(--sans);color:var(--ink);font-variant-numeric:tabular-nums}
 #v4o-sum p>span{white-space:nowrap}#v4o-sum p strong{font-weight:600}#v4o-sum p b{font-weight:600}
@@ -5666,6 +5666,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-29（新會員的第一個畫面）</b></p><p>還沒有自選股時，總覽只留一行「加入自選股」，點了直接到自選股頁；原本同一件事講兩次，還要繞去個股研究頁。自選股頁沒有股票時，不再寫「走勢準備中」「共 0 檔」，也不列公告的篩選鈕。舊連結指到不存在的頁面時回到總覽，不留整頁空白。</p>
           <p><b>2026-12-29（電腦版版面）</b></p><p>總覽的通知與今日狀態、市場環境的情緒指標與法人資金流向，在電腦上改成左右並排，手機與平板直式不變。判斷市場風險的資料不齊時，改寫明只有這一項不判斷，不再像是整頁沒有大盤資料。資料引擎的原始檔用量會照最近 14 天推估幾天後到上限；到上限仍然只停止新增，不刪舊檔。</p>
           <p><b>2026-12-29（ETF 專區：近 5／20／60 日含息報酬）</b></p><p>用官方每日收盤與參考價連乘，除息日扣掉官方公布的每單位配息當比較基準，等於把配息加回去；沒有扣稅與手續費。配息金額先用投信投顧公會每月公布的資料，還沒公布的用交易所除權息預告；兩份對不上、外幣配息、像是分割，或收盤存檔天數不夠的一律顯示「—」並寫出幾檔。上市日線還在每晚回補，60 日要存滿才會出現；上櫃從 12/28 開始累積。只供畫面，選股與評分不讀。</p>
           <p><b>2026-12-29（關注理由）</b></p><p>個股頁的「筆記」可以寫下為什麼關注這一檔，每檔最多 10 則。系統會記住寫的那天和最近一次官方收盤，之後在個股頁與自選股頁列出到最新收盤的漲跌幅；期間內有除權息、調整或缺日就只列兩個價格，不算漲跌幅。內容只有本人看得到，刪除帳號時一起刪除，也列入「下載我的資料」。</p>
@@ -6652,6 +6653,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)pvSend();})
 function go(id){
   if(id==='feedback'&&window._curPage&&window._curPage!=='feedback')window._fbFrom=window._curPage;
   if((window._ownerOnly||[]).includes(id)){if(typeof toast==='function')toast('此頁僅限站主使用');return;}
+  if(!document.getElementById('page-'+id))id='overview';   /* 沒有這一頁（舊連結、打錯）：回總覽，不留整頁空白 */
   if(id!==window._curPage||id==='instrument')pvHit(id);
   try{if(id!==window._curPage&&window.v5FitRelease)window.v5FitRelease();}catch(e){}   /* 離開個股研究頁：釋放文字防遮擋的監看（重新進入時 v5Render 會再掛上） */
   nvFindClose();
@@ -13871,11 +13873,11 @@ function mwDraw(keep){
       <label class="mw-sortsel"><select aria-label="排序欄位" onchange="mwSortSel(this.value)">${sorts}</select><button type="button" class="mw-dir" aria-label="現在${dir>0?'由低到高':'由高到低'}，按一下反過來" onclick="mwSortDir()">${dir>0?'↑':'↓'}</button></label>${wlxSummary(d.items)}<button type="button" class="wl-edit" aria-pressed="${!!_mw.edit}" onclick="mwEdit()">${_mw.edit?'完成':'編輯'}</button></div>`:'';
   const ed=(_mw.data.items||[]).find(r=>r.inst_date),nt=[];
   if(V==='quote'&&S)nt.push(`走勢是近 ${D60.length} 個交易日的漲跌幅，粗線是個股，細線是加權指數；中間塗紅是贏過大盤，塗綠是落後，每列各自縮放。${html9Mouse()?'指到走勢的哪一天，就改從那天起算。':''}`,'成交量比平常：和前 20 個交易日平均比，直線是 1 倍；加權指數用上市成交金額。三大法人的小柱是近 20 個交易日，上櫃目前只有最新一天。');
-  else if(V==='quote'&&_mw.ser&&_mw.ser.ok===false)nt.push('近 60 日走勢與法人資料準備中，稍後自動補上。');
+  else if(rows.length&&V==='quote'&&_mw.ser&&_mw.ser.ok===false)nt.push('近 60 日走勢與法人資料準備中，稍後自動補上。');
   if(V==='chips'){nt.push(iD?`法人是 ${x6Md(iD)}${iD===x7Today()?'（今日）':''} 三大法人買賣超（上市證交所、上櫃櫃買中心；當天公布前顯示前一個交易日）。連續天數從那一天往前數，中間缺資料就停。`:'法人資料暫時讀不到，不是 0。');if(mD)nt.push(`融資是 ${x6Md(mD)} 餘額與較前一交易日的增減。`);}
   if(V==='basic')nt.push('營收年增是最新一個月和去年同月比；每股盈餘是當年到那一季的累計，不是單季。過了公布期限還沒有新一期資料的留空。','本益比、殖利率、淨值比是官方每日收盤後的估值。下一件事包含除權息、處置期間、停資停券（上市）與月營收公布期限。');
   if(S&&S.limits_note)nt.push(esc2(S.limits_note));
-  nt.push(`共 ${rows.length} 檔。${live?'價格為證交所官方即時快照（約 5 分鐘更新）':'價格為最近一個交易日收盤'}，每 60 秒自動更新${_mw.at?'，最後成功更新 '+_mw.at.toLocaleTimeString('zh-TW',{hour12:false,timeZone:'Asia/Taipei'}):''}。每個清單上限 100 檔，換手機也看得到。${d.groups.length>1?`<a href="#" class="wt-del" onclick="mwDelGroup();return false">${_mw.delArm?'再按一次確定刪除「'+esc2(d.grp)+'」':'刪除此清單'}</a>`:''}`);
+  nt.push(`${rows.length?`共 ${rows.length} 檔。${live?'價格為證交所官方即時快照（約 5 分鐘更新）':'價格為最近一個交易日收盤'}，每 60 秒自動更新${_mw.at?'，最後成功更新 '+_mw.at.toLocaleTimeString('zh-TW',{hour12:false,timeZone:'Asia/Taipei'}):''}。`:''}每個清單上限 100 檔，換手機也看得到。${d.groups.length>1?`<a href="#" class="wt-del" onclick="mwDelGroup();return false">${_mw.delArm?'再按一次確定刪除「'+esc2(d.grp)+'」':'刪除此清單'}</a>`:''}`);
   el.innerHTML=`<div class="wl-bar"><div class="mw-tabs" role="group" aria-label="清單">${tabs}<button class="mw-tab add" onclick="mwNewGroup()">＋ 新清單</button></div><div class="wt-acts">${d.items.length?`<button type="button" class="wt-add" aria-label="加入股票" aria-expanded="${!!_mw.add}" aria-controls="wt-find" onclick="mwAddOpen()">＋ 加入<span>股票</span></button>`:''}</div></div>${ng}
     <div id="wt-find"${_mw.add?'':' hidden'}><div class="wl-search${typed?' has':''}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/></svg><input id="mw-in" aria-label="搜尋代號或名稱，加入自選股" type="search" inputmode="search" enterkeyhint="search" placeholder="代號或名稱，加入「${escA(d.grp)}」" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="mwSearch()" onpaste="mwPaste(event)" onfocus="mwOpen(true)" onkeydown="if(event.key==='Enter')mwEnter();else if(event.key==='Escape')mwAddOpen()" value="${escA(typed)}"><button class="wl-clr" aria-label="清除" onclick="mwClear()">×</button></div>
     <div id="mw-res" onmousedown="event.preventDefault()"></div></div>
@@ -17064,16 +17066,17 @@ function v4oWlPick(){const full=_v4o.wlFull||[],top=[...full].sort((a,b)=>v4oWlA
   if(_v4o.wl)lqDrop(full.filter(s=>!top.includes(s)),{},1);   /* 換下去的先還原成原本的卡片資料，不留盤中價 */
   _v4o.wl=top;_v4o.wlN=v4oWlN();}
 // 自選股卡：近 20 日走勢＋20MA、52 週位置、量比、外資、RSI（/api/my/watchlist?view=cards；登入功能關閉時讀 /api/watchlist/cards）
+const v4oWlHide=h=>{const c=document.getElementById('v4o-wl-card');if(c)c.hidden=h;};
 async function v4oWatch(){
   const el=document.getElementById('v4o-wl'),mt=document.getElementById('v4o-wl-mt');if(!el)return;
   _v4o.wlDirty=false;_v4o.wlAllAt=Date.now();
   try{
     let r=await fetch('/api/my/watchlist?view=cards',{cache:'no-store'});
     if(r.status===503&&!(window._me&&_me.user))r=await fetch('/api/watchlist/cards',{cache:'no-store'});
-    if(r.status===401||r.status===403){_v4o.wlSt='login';v4oSum();el.innerHTML=`<div class="o-empty"><b>登入後建立自己的自選股</b><p>自選股卡會顯示近 20 日走勢、52 週位置與量比。</p><button class="btn sm" onclick="memberBtn()">Google 登入</button></div>`;return;}
+    if(r.status===401||r.status===403){_v4o.wlSt='login';v4oWlHide(false);v4oSum();el.innerHTML=`<div class="o-empty"><b>登入後建立自己的自選股</b><p>自選股卡會顯示近 20 日走勢、52 週位置與量比。</p><button class="btn sm" onclick="memberBtn()">Google 登入</button></div>`;return;}
     if(!r.ok)throw new Error('http '+r.status);
     const j=await r.json();_v4o.wlAll=(j.items||[]).map(x=>x.code).filter(Boolean);_v4o.wlAllAt=Date.now();_v4o.wlFull=j.items||[];v4oWlPick();_v4o.wlErr=false;_v4o.wlSt='ok';
-  }catch(e){el.innerHTML='<div class="o-lbl">自選股載入失敗，稍後自動重試</div>';_v4o.wlErr=true;_v4o.wlSt='err';v4oSum();
+  }catch(e){v4oWlHide(false);el.innerHTML='<div class="o-lbl">自選股載入失敗，稍後自動重試</div>';_v4o.wlErr=true;_v4o.wlSt='err';v4oSum();
     if(!_v4o.wlRt)_v4o.wlRt=setTimeout(()=>{_v4o.wlRt=null;if(window._curPage==='overview')v4oWatch();},60e3);return;}
   v4oSum();v4oWlDraw();ovdHeat();lqTick(true);
 }
@@ -17091,7 +17094,8 @@ function v4oWlTag(s){
 function v4oWlDraw(){
   const el=document.getElementById('v4o-wl'),mt=document.getElementById('v4o-wl-mt'),view=_v4o.wlView;if(!el)return;
   const it=[...(_v4o.wl||[])];
-  if(!it.length){el.innerHTML=`<div class="o-empty"><b>還沒有自選股</b><p>到個股研究頁按 ☆ 加入，這裡會顯示走勢與指標。</p><button class="btn sm" onclick="go('instrument')">前往個股研究</button></div>`;if(mt)mt.textContent='';return;}
+  v4oWlHide(!it.length);   /* 還沒有自選股：上面「與你有關」已有一行可以去加，這裡不再重複 */
+  if(!it.length){el.innerHTML='';if(mt)mt.textContent='';return;}
   it.sort((a,b)=>v4oWlAbs(b)-v4oWlAbs(a));
   const all=_v4o.wlFull||it,moved=all.filter(s=>s.signal||(s.flags||[]).length||Math.abs(s.change_pct||0)>=2).length;
   if(mt)mt.textContent=`${all.length>it.length?`${all.length} 檔中變動最大的 ${it.length} 檔`:`${it.length} 檔`}${moved?' · '+moved+' 檔有異動':''}${all.length>it.length?'':' · 依今日變動排序'}`;
@@ -17245,7 +17249,7 @@ function wlxNewsDraw(){
   const chip=(v,l,on,fn)=>`<button class="wlx-chip${on?' on':''}" onclick="${fn}(${typeof v==='string'?`'${v}'`:v})">${l}</button>`;
   const head=`<div class="wlx-chips">${chip('all','全部',_wlx.lv==='all','wlxSetLv')}${chip('need','需留意',_wlx.lv==='need','wlxSetLv')}${chip('high','高風險',_wlx.lv==='high','wlxSetLv')}<span style="flex:1"></span>${[7,30,90].map(d=>chip(d,d+' 天',_wlx.days===d,'wlxSetDays')).join('')}</div>`
     +(_wlx.code?`<div class="wlx-chips"><button class="wlx-chip on" onclick="wlxClearCode()">只看 ${escH(_wlx.code)}，取消</button></div>`:'');
-  if(!(j.codes||[]).length){el.innerHTML=wlxWarnBlock()+head+'<div class="o-lbl" style="padding:8px 0">還沒有自選股，加入後這裡會列出它們的重大訊息</div>';return;}
+  if(!(j.codes||[]).length){el.innerHTML=wlxWarnBlock()+'<div class="o-lbl" style="padding:8px 0">加入自選股後，這裡會列出它們的重大訊息。</div>';return;}
   if(!rows.length){el.innerHTML=wlxWarnBlock()+head+`<div class="o-lbl" style="padding:8px 0">近 ${_wlx.days} 天沒有${_wlx.lv==='all'?'':'符合篩選的'}重大訊息公告</div>`;return;}
   el.innerHTML=wlxWarnBlock()+head+rows.slice(0,120).map((x,i)=>{const L=WLX_LV[x.level]||WLX_LV.low,op=_wlx['o'+i];
     return `<div class="wlx-it"><div class="when">${escH(x.date.slice(5).replace('-','/'))}<br>${escH((x.time||'').slice(0,5))}</div><div class="wlx-ib">
@@ -17302,7 +17306,7 @@ function v4oSumWl(){
   if(st==='login')return row('登入後看你的自選股','memberBtn()');
   if(st==='err')return row('自選股暫時讀不到，點這裡再試一次','v4oWatch()');
   if(st!=='ok')return '<div class="ov-wl mut">自選股讀取中</div>';
-  if(!L.length)return row('還沒有自選股，加入自選股',"go('watchlist')");
+  if(!L.length)return row('加入自選股，這裡會列出它們的漲跌、公告與除權息',"go('watchlist')");
   /* 只算同一個資料日、有漲跌的檔數；盤中蓋上去的報價不混進來（用原本的收盤資料） */
   const V=L.map(s=>({n:s.name||s.code,c:v5Num(s.lq_base?s.lq_base.change_pct:s.change_pct),d:ovIso(s.quote_date)})),ok=V.filter(v=>v.c!=null),cnt={};
   ok.forEach(v=>{cnt[v.d]=(cnt[v.d]||0)+1;});const D=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]||(a<b?1:-1))[0]||'',S=ok.filter(v=>v.d===D);
