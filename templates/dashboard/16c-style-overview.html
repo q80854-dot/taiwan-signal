@@ -75,7 +75,10 @@ html[data-theme] body #page-overview .pad{padding-bottom:0!important}
 html[data-theme] body #page-overview #v4o .o-card>.o-ch h2{font-size:20px!important;line-height:28px!important}html[data-layout=mobile][data-theme] body #page-overview #v4o .o-card>.o-ch h2{font-size:15px!important;line-height:24px!important}
 @media(min-width:1100px){html:not([data-layout=mobile]) #v4o-wl .o-wls{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(min-width:900px){html:not([data-layout=mobile]) #v4o-ic:has(.ov-r){display:grid;grid-template-columns:1fr 1fr;grid-auto-flow:column;grid-template-rows:repeat(3,auto);column-gap:56px}}
-@media(min-width:1101px){html:not([data-layout=mobile])[data-theme] body #v4o{flex-flow:row wrap;column-gap:56px;align-items:flex-start}#v4o>*,#v4o .ov-wl,#v4o .ovk-yh{flex:0 0 100%;min-width:0}#v4o>.o-c6{flex:0 0 calc(50% - 28px)}}
+@media(min-width:1101px){html:not([data-layout=mobile])[data-theme] body #v4o{flex-flow:row wrap;column-gap:56px;align-items:flex-start}#v4o>*,#v4o .ov-wl,#v4o .ovk-yh{flex:0 0 100%;min-width:0}#v4o>.o-c6{flex:0 0 calc(50% - 28px)}
+  /* 通知與今日狀態並排；會員沒有「今日狀態」標題列，通知清單自己分兩欄 */
+  html.is-owner:not([data-layout=mobile]) #v4o:has(>#v4o-nt-card:not([hidden]))>:is(#v4o-nt-card,#v4o-attn-card){flex:0 0 calc(50% - 28px)}
+  html:not(.is-owner):not([data-layout=mobile]) #v4o-nt:has(.mf-m){display:grid;grid-template-columns:1fr 1fr;column-gap:56px}}
 /* iPad 直式與窄視窗：仍是左右兩欄，讀值列移到按鈕下面；法人兩欄 */
 @media(max-width:1100px){#ovk-day{min-height:140px}.ovk-l{align-self:start}.ovk{grid-template-columns:272px minmax(0,1fr);gap:32px}.ovk-n{font-size:48px}.ovk-b .r{margin-left:0;flex-basis:100%;order:2}.ovk-b .bar{order:1}
   html[data-theme] .ovk .ov-bar{flex-wrap:wrap;justify-content:space-between;padding-right:0;gap:0}html[data-theme] .ovk .ov-rd{flex-basis:100%;order:3;min-height:20px}

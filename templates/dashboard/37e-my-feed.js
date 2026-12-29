@@ -69,7 +69,7 @@ function mfGo(x){if(!x.code)return;goToInstrument(x.code);if(/^(ov|tech|chip|fin
 function mfPage(tab){nvMenusOff();if(tab)_mf.tab=tab;go('events');}
 function mfToSet(){nvMenusOff();go('settings');const e=document.getElementById('mf-set');if(e)e.scrollIntoView({block:'start'});}
 function mfWhen(x,today){
-  if(x.end&&x.end!==x.date)return [`${mfMd(x.date)}－${mfMd(x.end)}`,x.date<=today&&today<=x.end?(x.end===today?'今天最後一天':`還有 ${mfDays(today,x.end)} 天`):x.date>today?`${mfDays(today,x.date)} 天後`:''];
+  if(x.end&&x.end!==x.date)return [`${mfMd(x.date)}～${mfMd(x.end)}`,x.date<=today&&today<=x.end?(x.end===today?'今天最後一天':`還有 ${mfDays(today,x.end)} 天`):x.date>today?`${mfDays(today,x.date)} 天後`:''];
   const n=mfDays(today,x.date);
   return n===0?['今天',x.time||'']:[`${mfMd(x.date)}（${mfWk(x.date)}）`,n===1?'明天'+(x.time?' '+x.time:''):n>1?`${n} 天後`:x.time||''];
 }
