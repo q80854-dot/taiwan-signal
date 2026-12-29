@@ -27,7 +27,7 @@ _mem = {"loaded": False, "v": {}}
 
 
 def pid(kind: str, item: str, core: str) -> str:
-    return hashlib.sha1(f"{kind}|{item}|{core}".encode("utf-8")).hexdigest()[:10]
+    return hashlib.sha1(f"{kind}|{item}|{core}".encode("utf-8"), usedforsecurity=False).hexdigest()[:10]
 
 
 def _decisions() -> Dict:

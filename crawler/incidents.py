@@ -28,7 +28,7 @@ MAX_FEEDBACK = 300
 
 
 def inc_id(key: str) -> str:
-    return hashlib.sha1(key.encode("utf-8")).hexdigest()[:10]
+    return hashlib.sha1(key.encode("utf-8"), usedforsecurity=False).hexdigest()[:10]
 
 
 def _feedback() -> Dict:

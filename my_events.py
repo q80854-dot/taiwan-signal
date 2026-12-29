@@ -185,7 +185,7 @@ def _cal_event(x: Dict) -> Optional[Dict]:
         k.update(importance=3, tab=None)
     else:
         return None
-    key = "" if c in ("ex", "conf") and not k.get("pay") else hashlib.sha1(x["id"].encode()).hexdigest()[:10]
+    key = "" if c in ("ex", "conf") and not k.get("pay") else hashlib.sha1(x["id"].encode(), usedforsecurity=False).hexdigest()[:10]
     return ev(kind, x.get("code") or "", x.get("name"), t[:80], x["date"], x["source"]["name"], "，".join(n for n in note if n)[:220], key=key,
               time=x.get("time"), as_of=x["source"].get("as_of"), stale=bool(x.get("stale")), cash=None if k.get("pay") else dt.get("cash"), **k)
 
