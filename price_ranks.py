@@ -272,7 +272,7 @@ def watch(codes_by_market: Dict[str, List[str]], day: str) -> Dict[str, Dict]:
     {代號: {"ma": [(20|60, 1 站上|-1 跌破, 均線價)], "hl": (1 新高|-1 新低, 之前的最高|最低價)}}；資料不足或期間內有價格調整的不列。"""
     import market_history as mh
     import official_bars as ob
-    axis = ([day] + mh.prev_days(day, HL + 1))[::-1]
+    axis = ([day] + mh.prev_days(day, HL + 10))[::-1]          # 多取幾天：連續幾天剛好等於均線時，還找得到之前在哪一邊
     if len(axis) < max(MA) + 1 or not any(codes_by_market.values()):
         return {}
     got, stored = ob.load(codes_by_market, axis[0])

@@ -425,6 +425,8 @@ def _inst_flow_view(resp):
     if not resp.get("source_ok"):
         _core.protect.skip_shared_cache()
         return jsonify({"error": "官方法人資料暫時無法讀取", "load_failed": True}), 503
+    if (resp.get("foreign_amount") or {}).get("relay"):
+        resp = dict(resp, foreign_amount=None)
     if not any(d.get("relay") for d in resp["days"]):
         return jsonify(resp)
     days = [dict(d, foreign=None, trust=None, dealer=None, total=None) if d.get("relay") else d for d in resp["days"]]
@@ -447,8 +449,10 @@ def api_market_inst_flow():
         try:
             from state_store import store
             days = _core._inst_flow_mark_partial(store.get_market_inst_flow(limit=60))   # 新到舊
-            st, src = store.read_metas([f"inst_source:{d['date']}" for d in days])       # 哪幾天是 FinMind 轉載補的
+            st, src = store.read_metas(["inst_partial"] + [f"inst_source:{d['date']}" for d in days])       # 哪幾天不齊、哪幾天是 FinMind 轉載補的
             if st == "ok":
+                part = src.get("inst_partial") or {}
+                days = [dict(d, foreign=None, trust=None, dealer=None, total=None, partial=True) if d["date"] in part else d for d in days]
                 days = [dict(d, relay=True) if (src.get(f"inst_source:{d['date']}") or {}).get("source") == "finmind" else d for d in days]
             # 2026-12-03（第三方複測 M1）：累積不足 n 個交易日、或中間缺一天時，「n 日合計」留空，
             # 不把 2 天的加總標成 5 日；沒有資料時單日也留空，不寫成 0 張（與研究頁同一規則）
@@ -466,6 +470,8 @@ def api_market_inst_flow():
                                    "amounts": ft.get("amounts")}   # {foreign,trust,dealer,total} 元，官方非估算
                     if ft.get("stale"):
                         foreign_amt["stale"] = True
+                    if ft.get("source") == "finmind":
+                        foreign_amt["relay"] = True
             except Exception:
                 pass
             resp = {"days": days, "headline": headline, "latest_date": days[0]["date"] if days else None,

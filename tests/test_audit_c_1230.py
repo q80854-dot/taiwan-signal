@@ -84,10 +84,17 @@ def test_turnover_colour_skips_missing_month():
     assert "mpTurn(tdays,H,(hist||{}).missing_months)" in dashboard_part("34-radar-market.js")
 
 
-def _flow(monkeypatch, client, q=""):
+def test_two_equal_days_then_break_sixty_day_average(flat):
+    px = [5000] * 62 + [5000] * 6 + [4900, 5100] + [5000, 5000, 4900]           # 上方 → 連兩天相等 → 跌破
+    flat(px)
+    ma = {k: w for k, w, _ in pr.watch({"TSE": ["9001"], "OTC": []}, DS[-1]).get("9001", {}).get("ma", [])}
+    assert ma == {20: -1, 60: -1}
+
+
+def _flow(monkeypatch, client, q="", ft=None):
     import app as A
     import data_fetcher as df
-    monkeypatch.setattr(df, "fetch_foreign_total_flow_web", lambda *a, **k: {})
+    monkeypatch.setattr(df, "fetch_foreign_total_flow_web", lambda *a, **k: dict(ft or {}))
     A._INST_FLOW_CACHE.update(t=0, v=None)
     try:
         return client.get("/api/market/inst-flow" + q)
@@ -101,7 +108,13 @@ def test_relay_day_hidden_from_member(who, request, monkeypatch):
     days = [{"date": d, "foreign": 10, "trust": 1, "dealer": 1, "total": 12, "n": 1000} for d in reversed(DS[-6:])]
     monkeypatch.setattr(store, "get_market_inst_flow", lambda limit=60: [dict(d) for d in days])
     store.set_meta(f"inst_source:{DS[-1]}", {"source": "finmind"})
-    j = _flow(monkeypatch, c).get_json()
+    store.set_meta("inst_partial", {DS[-2]: 5})
+    ft = {"date": DS[-1], "net_buy_twd": 1e9, "amounts": {"foreign": 1e9}, "source": "finmind"}
+    j = _flow(monkeypatch, c, ft=ft).get_json()
+    assert j["days"][1]["partial"] is True and j["days"][1]["foreign"] is None and j["headline"]["foreign"]["sum5"] is None
+    assert (j["foreign_amount"] is None) == (who == "member")
+    store.set_meta("inst_partial", {})
+    j = _flow(monkeypatch, c, "?again=2").get_json()
     assert j["days"][0]["relay"] is True and "relay" not in j["days"][1]
     if who == "member":
         assert j["days"][0]["foreign"] is None and j["headline"]["foreign"] == {"d1": None, "sum5": None, "sum20": None}
