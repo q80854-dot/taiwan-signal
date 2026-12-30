@@ -31,6 +31,8 @@ from tests.lazy_page_1228 import *  # noqa: E402,F401,F403
 
 from tests.new_member_page_1229 import *  # noqa: E402,F401,F403
 
+from tests.flow_page_1231 import *  # noqa: E402,F401,F403
+
 pytestmark = pytest.mark.skipif(not _have_playwright(), reason="需要 node＋playwright")
 
 DEVICES = ["Desktop 1280", "iPad Mini", "iPad Mini landscape", "iPad Pro 11", "iPhone SE", "iPhone 15 Pro",

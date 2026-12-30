@@ -28,7 +28,7 @@ addEventListener('storage',e=>{if(e.key==='tsIdent'&&_meKey!==null&&e.newValue&&
 /* 從瀏覽器往返快取（上一頁／下一頁）回來時：舊畫面可能屬於上一位，先清空再整頁重新載入（不等身分確認） */
 addEventListener('pageshow',e=>{if(e.persisted&&_meKey!==null){clearPrivateState();location.reload();}});
 function clearPrivateState(){
-  _sessGen++;try{mfClear();}catch(e){}
+  _sessGen++;try{_rsC.clear();}catch(e){}try{mfClear();}catch(e){}
   ['localStorage','sessionStorage'].forEach(n=>{try{window[n].removeItem('ts_lv');}catch(e){}});try{document.dispatchEvent(new Event('ts-out'));}catch(e){}   /* 盤中報價的金鑰只存在這台裝置，登出就刪 */
   try{_mw.data=null;_mw.ser=null;_mw.serG=null;_mw.serAt=0;}catch(e){}try{_cp.s={};_cp.hit=[];_insNav=null;setHtml('gs-dd','');document.getElementById('gs-dd').classList.remove('on');}catch(e){}try{if(typeof v5DrClear==='function')v5DrClear();if(typeof _lay!=='undefined')_lay={st:'',items:[],rev:0,local:false,msg:'',busy:false};}catch(e){}
   try{clearTimeout(MyPrefs._t);MyPrefs._ok=false;MyPrefs._server=null;MyPrefs._dirty=null;if(typeof f7SvDraw==='function')f7SvDraw();}catch(e){}
@@ -914,11 +914,11 @@ async function loadMembersPage(){
   if(!(await adGuard(loadMembersPage)))return;
   let d,r;
   try{r=await fetch('/api/admin/members',{cache:'no-store'});}
-  catch(e){kpi.innerHTML='<div class="empty">會員統計暫時無法讀取（網路連線失敗），請稍後重新整理</div>';return;}
+  catch(e){kpi.innerHTML='<div class="empty">會員統計暫時無法讀取（網路連線失敗）。'+reBtn+'</div>';return;}
   if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}
   if(r.status===403){kpi.innerHTML='<div class="empty">這個 Google 帳號不是站主帳號（請確認 Render 的 OWNER_EMAILS）</div>';return;}
   try{if(!r.ok)throw 0;d=await r.json();}
-  catch(e){kpi.innerHTML='<div class="empty">會員統計暫時無法讀取（伺服器錯誤 '+r.status+'），請稍後重新整理</div>';return;}
+  catch(e){kpi.innerHTML='<div class="empty">會員統計暫時無法讀取（伺服器錯誤 '+r.status+'）。'+reBtn+'</div>';return;}
   const k=(v,l,w)=>`<div class="mem-k${w?' warn':''}"><b>${v}</b><span>${l}</span></div>`;
   document.getElementById('mem-kpi').innerHTML=k(d.new_7d,'近 7 天新增')+k(d.new_30d,'近 30 天新增')+k(d.active_today,'今日登入人數')+k(d.active_7d,'7 天內活躍')+k(d.active_30d,'30 天內活躍');
   {const st=(d.members||[]).filter(m=>m.disabled||m.suspended).length;pgSay('members',hdK('',[['會員',d.total,'','人'],['今日新增',d.new_today,'','人'],['近 24 小時登入失敗',d.fails_24h||0,'','次'],st&&['停權中',st,'','人']]));
@@ -1132,7 +1132,7 @@ async function mwAlertOpen(code,name,price){
 function mwAlertClose(){const el=document.getElementById('alert-modal');if(el)amHide(el);}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const el=document.getElementById('alert-modal');if(el&&!el.hidden)mwAlertClose();}});
 async function mwAlertSave(){
-  const el=document.getElementById('alert-modal'),code=el.dataset.code;
+  const el=document.getElementById('alert-modal'),code=el.dataset.code,sb=document.getElementById('am-save');if(sb.disabled)return;
   const t=document.getElementById('am-target').value.trim(),s=document.getElementById('am-stop').value.trim();
   const num=k=>amMore(k).map(x=>x.value.trim()).filter(Boolean).map(Number),mt=num('t'),ms=num('s'),was=el._was||[];
   const T=[...(t?[+t]:[]),...mt],D=[...(s?[+s]:[]),...ms],px=+el.dataset.price||null;
@@ -1142,9 +1142,11 @@ async function mwAlertSave(){
   if(px&&T.some(v=>v<=px&&!was.includes(v))){toast(`上漲提醒價要高於目前股價（${_fmtN(px,2)}）`);return;}      // 沒有改的價位可能已經到過，不擋
   if(px&&D.some(v=>v>=px&&!was.includes(v))){toast(`下跌提醒價要低於目前股價（${_fmtN(px,2)}）`);return;}
   if(px&&(T.some(v=>v>px*3)||D.some(v=>v<px/3))){toast(`提醒價離目前股價（${_fmtN(px,2)}）太遠，請確認是否輸入錯誤`);return;}
+  sb.disabled=true;sb.textContent='儲存中';      /* 等伺服器回應，連按不會送兩次 */
   try{const r=await fetch('/api/my/alerts',{method:'PUT',headers:TS_H,body:JSON.stringify({code,target:t||null,stop:s||null,...(el._was?{more:{target:mt,stop:ms}}:{})})});
     const j=await r.json().catch(()=>({}));if(!r.ok){toast(j.error||'設定失敗');return;}
     toast('已設定到價提醒');mwAlertClose();try{renderMyAlerts();}catch(e){}}catch(e){toast('設定失敗，請稍後再試');}
+  finally{sb.disabled=false;sb.textContent='儲存';}
 }
 async function mwAlertDelete(){
   const el=document.getElementById('alert-modal'),code=el.dataset.code;
@@ -1233,7 +1235,18 @@ function mwNote(d){
 function mwSort(c){_mw.sort=_mw.sort.k===c?{k:c,d:-_mw.sort.d}:{k:c,d:(c==='code'||c==='name')?1:-1};mwSavePref();mwDraw(true);}
 function mwSortSel(c){_mw.sort={k:c,d:(c==='code'||c==='name')?1:-1};mwSavePref();mwDraw(true);}
 function mwSortDir(){_mw.sort={k:_mw.sort.k,d:-_mw.sort.d};mwSavePref();mwDraw(true);}
-async function mwView(v){if(_mw.view===v)return;_mw.view=v;mwSavePref();_mw.data=null;if(await mwFetch())mwDraw();}
+/* 12/31：按下去馬上換選中的按鈕，表格先變淡等新欄位；沒拿到就回到原本的檢視並說明 */
+function mwViewOn(v,busy){const c=document.getElementById('watchlist-container');if(!c)return;c.classList.toggle('mw-wait',!!busy);
+  c.querySelectorAll('.mw-segs .mw-seg').forEach(b=>{const on=(b.getAttribute('onclick')||'')===`mwView('${v}')`;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));});}
+async function mwView(v){
+  if(_mw.view===v)return;
+  const was=_mw.data?(_mw.was={v:_mw.view,d:_mw.data,g:_mw.grp}):_mw.was;      /* 連按時記住最後一份有畫出來的 */
+  _mw.view=v;_mw.data=null;mwViewOn(v,true);
+  const ok=await mwFetch();if(ok===null)return;                                  /* 有更新的請求在路上，由它收尾 */
+  if(ok){mwSavePref();mwViewOn(v,false);mwDraw();return;}
+  if(was&&!_mw.data&&_mw.grp===was.g&&_me&&_me.user){_mw.view=was.v;_mw.data=was.d;mwViewOn(was.v,false);mwDraw();toast('這個檢視暫時無法讀取，先保留原本的內容');}
+  else{mwViewOn(v,false);renderMyWatch();}
+}
 function mwEdit(){_mw.edit=!_mw.edit;mwDraw(true);}
 function mwOpen(v){_mw.open=v;mwRenderRes();}
 function mwClear(){const i=document.getElementById('mw-in');if(i){i.value='';i.focus();}_mw.q='';_mw.res=null;_mw.resQ=null;_mw.bk=null;document.querySelector('.wl-search')?.classList.remove('has');mwRenderRes();}
@@ -1270,9 +1283,17 @@ async function mwDelGroup(){
   _mw.grp=null;_mw.data=null;try{_v4o.wlDirty=true;}catch(e){}await loadMyStarList();renderMyWatch();
 }
 async function mwRemove(code){
-  try{const r=await fetch('/api/my/watchlist',{method:'DELETE',headers:TS_H,body:JSON.stringify({code,grp:_mw.grp})});if(!r.ok)toast('移除失敗，請稍後再試');}catch(e){toast('移除失敗，請檢查網路後再試');}
+  const grp=_mw.grp,it=((_mw.data||{}).items||[]).find(x=>x.code===code);let ok=false;
+  if(it){_mw.data.items=_mw.data.items.filter(x=>x!==it);mwDraw(true);}      /* 先從畫面拿掉；沒刪成功時下面重讀會放回來 */
+  try{const r=await fetch('/api/my/watchlist',{method:'DELETE',headers:TS_H,body:JSON.stringify({code,grp})});ok=r.ok;if(!ok)toast('移除失敗，請稍後再試');}catch(e){toast('移除失敗，請檢查網路後再試');}
+  if(ok)toast(`已移除 ${(it&&it.name)||code}`,{t:'復原',fn:()=>mwUndo(code,(it&&it.name)||code,grp)});
   try{_v4o.wlDirty=true;}catch(e){}
   await mwFetch();mwDraw(true);loadMyStarList();
+}
+async function mwUndo(code,name,grp){
+  let ok=false;try{ok=(await fetch('/api/my/watchlist',{method:'POST',headers:TS_H,body:JSON.stringify({code,grp})})).ok;}catch(e){}
+  toast(ok?`已放回 ${name}`:'復原失敗，請重新加入');if(!ok)return;_mw.serX=true;try{_v4o.wlDirty=true;}catch(e){}
+  if(await mwFetch())mwDraw(true);loadMyStarList();
 }
 var _mwT=null;
 function mwSearch(){

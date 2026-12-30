@@ -50,8 +50,29 @@ const instHashOf=c=>'#instrument'+(c?'/'+c:'');
 function instSetHash(code){
   const e=document.getElementById('inst-result');if(e)e.dataset.code=code||'';
   if(window._curPage!=='instrument'||!code)return;
-  const h=instHashOf(code);if(location.hash===h)return;
-  try{history[location.hash.includes('/')?'pushState':'replaceState']({p:'instrument'},'',h);}catch(x){}
+  const h=instHashOf(code)+instTabH();if(location.hash===h)return;
+  const c=location.hash.slice(1).split('/')[1];
+  try{c&&c.toUpperCase()!==code?hsPush(h,'instrument'):hsRep(h,'instrument');}catch(x){}
+}
+/* 個股停在哪個分頁也寫進網址（#instrument/2330/chip），重新整理後回到同一頁；分享的連結不帶分頁 */
+const INST_TABS=['ov','tech','chip','fin','news','co'];
+const instTabH=()=>{const t=typeof _v5==='object'&&_v5.tab;return t&&t!=='ov'&&INST_TABS.includes(t)?'/'+t:'';};
+/* 返回時回到離開前的位置（12/31）：每一格瀏覽紀錄有自己的編號，位置只留在這個分頁的記憶體。
+   從選單進頁面仍從頂端開始；使用者自己動了就不再調整。 */
+let _hsK=(history.state&&history.state.k)||0,_hsN=Date.now();const _hsY={};
+try{history.scrollRestoration='manual';}catch(e){}
+const hsNow=()=>{const c=document.getElementById('content');return [c?c.scrollTop:0,window.scrollY||0];};
+function hsPush(h,p){_hsK=++_hsN;history.pushState({p,k:_hsK},'',h);}
+function hsRep(h,p){history.replaceState({p,k:_hsK},'',h);}
+function hsBack(y){
+  if(!y||!(y[0]>0||y[1]>0))return;const k=_hsK,c=document.getElementById('content'),t0=Date.now();let stop=false,ok=0;
+  const ev=['wheel','touchstart','pointerdown','keydown'],off=()=>{stop=true;ev.forEach(n=>removeEventListener(n,off,true));};ev.forEach(n=>addEventListener(n,off,{capture:true,passive:true}));
+  (function step(){
+    if(stop||k!==_hsK)return off();
+    const d=document.scrollingElement||document.documentElement,a=!c||c.scrollHeight-c.clientHeight>=y[0]-2,b=d.scrollHeight-innerHeight>=y[1]-2;
+    if(a&&b){if(c&&Math.abs(c.scrollTop-y[0])>2)c.scrollTop=y[0];if(Math.abs(window.scrollY-y[1])>2)window.scrollTo(0,y[1]);ok=ok||Date.now();}
+    if((ok&&Date.now()-ok>700)||Date.now()-t0>6000)return off();setTimeout(step,60);
+  })();
 }
 async function instShare(name,code){
   const url=location.origin+location.pathname+instHashOf(code);
@@ -64,24 +85,26 @@ async function instShare(name,code){
   const _go=go;let fromHist=false;
   window.go=function(id){
     const a=document.activeElement,byNav=!!(a&&a.closest&&a.closest('#nvt,#side,#tabbar,#nv-sub'));
+    if(!fromHist)_hsY[_hsK]=hsNow();      /* 換頁會捲到頂端，先記下離開的位置 */
     const r=_go.apply(this,arguments);
     try{
       if(valid(id)&&window._curPage===id){
-        const h=id==='instrument'?instHashOf(instShown()):id==='compare'?cpHash():'#'+id;
-        if(!fromHist&&location.hash!==h)history.pushState({p:id},'',h);
+        const nx=window._instNext,h=id==='instrument'?instHashOf(INST_CODE.test(nx||'')?nx:instShown())+instTabH():id==='compare'?cpHash():id==='radar'&&typeof f7Hash==='function'?f7Hash():'#'+id;
+        if(!fromHist&&location.hash!==h)hsPush(h,id);
         if(byNav){const t=document.getElementById('page-title');if(t){t.setAttribute('tabindex','-1');t.focus({preventScroll:true});}}
       }
     }catch(e){}
     return r;
   };
   /* 12/26 UX-1：個股網址帶代號（#instrument/2330），重新整理、分享、上一頁都回到同一檔；代號格式不對就當成沒有代號 */
-  const fromHash=()=>{const [id0,arg]=location.hash.slice(1).split('/'),id=id0||'overview';if(!valid(id))return;
+  const fromHash=()=>{const [id0,arg,sub]=location.hash.slice(1).split('/'),id=id0||'overview';if(!valid(id))return;
     fromHist=true;try{
-      if(id==='instrument'&&INST_CODE.test(arg||'')){if(arg.toUpperCase()!==instShown()||window._curPage!==id)goToInstrument(arg.toUpperCase());}
+      if(id==='instrument'&&INST_CODE.test(arg||'')){if(arg.toUpperCase()!==instShown()||window._curPage!==id){window._instTab=INST_TABS.includes(sub)?sub:'ov';goToInstrument(arg.toUpperCase());}}
+      else if(id==='radar'){window._f7Hash=arg||'';if(window._curPage!==id)window.go(id);else f7Load();}
       else if(id==='compare'&&arg){cpSet(arg.split(','));if(window._curPage!==id)window.go(id);}
       else if(id!==window._curPage)window.go(id);
     }finally{fromHist=false;}};
-  window.addEventListener('popstate',fromHash);
+  window.addEventListener('popstate',e=>{_hsY[_hsK]=hsNow();_hsK=(e.state&&e.state.k)||0;const y=_hsY[_hsK];fromHash();hsBack(y);});
   document.addEventListener('DOMContentLoaded',()=>{if(location.hash.length>1)fromHash();});
   document.addEventListener('keydown',e=>{
     if(e.key!=='Escape')return;
@@ -364,7 +387,7 @@ function dlReportIncomplete(inc,rc,d){
   const dd=d||{},er=[];
   if((dd.reports||{}).error)er.push('報告投遞紀錄讀取失敗：'+escH(dd.reports.error));
   if(dd.report_incomplete_unavailable)er.push('報告未完成段落讀取失敗：'+escH(dd.report_incomplete_unavailable));
-  const eb=er.length?'<div class="note-box" role="alert" style="margin:12px 0 8px;color:var(--alert)">'+er.join('<br>')+'（這不代表沒有未完成的段落，請稍後重新整理）</div>':'';
+  const eb=er.length?'<div class="note-box" role="alert" style="margin:12px 0 8px;color:var(--alert)">'+er.join('<br>')+'（這不代表沒有未完成的段落）'+reBtn+'</div>':'';
   const rs=Object.keys(DL_ZH).filter(k=>rc&&rc[k]).map(k=>escH(DL_ZH[k])+' '+rc[k]).join('，');
   if(!inc.length)return eb+(rs?'<div class="note-box" style="margin:12px 0 8px">站主報告投遞統計：'+rs+'</div>':'');
   const tr=inc.map(r=>'<tr><td>'+escH(r.occurrence_key||'')+'</td><td>'+escH(r.subject_key||'')+'</td><td>'+escH(DL_ZH[r.status]||r.status)+(r.error?'<br><span style="color:var(--t3);font-size:11px">'+escH(r.error)+'</span>':'')+(r.resend_status?'<br><span style="color:var(--t3);font-size:11px">補送：'+escH(DL_ZH[r.resend_status]||r.resend_status)+'</span>':'')+'</td><td>'+escH(toTaipeiStr(r.updated_at)||'—')+'</td><td>'+(r.status==='sending'?'':'<button type="button" class="btn" onclick="resendDelivery('+Number(r.id)+',this)">補送</button>')+'</td></tr>').join('');

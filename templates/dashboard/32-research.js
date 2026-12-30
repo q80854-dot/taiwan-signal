@@ -21,7 +21,7 @@ async function fetchInstrument(){
   // 資料」，即使該股票的資料其實存在、也正確。修正：前端不再自己猜後綴，
   // 原始輸入（只 trim 不加「.TW」）直接交給後端做完整的上市/上櫃自動判斷。
   let ticker=raw;
-  const el=document.getElementById('inst-result');el.dataset.code='';
+  const el=document.getElementById('inst-result'),was=instShown();el.dataset.code='';
   /* ★ 2026-12-02：輸入的是名稱（例：安泰銀、台積電）而不是代號時，先用搜尋換成代號，不再直接拿名稱去查而「查無資料」 */
   const _codeLike=/^[0-9A-Za-z]{4,6}(\.TWO?)?$/i.test(raw);
   if(!_codeLike){
@@ -37,7 +37,9 @@ async function fetchInstrument(){
   el.innerHTML='<div class="empty ld" role="status"><i class="spin"></i>查詢中…<small id="ld-hint"></small></div><div class="skel-wrap inst-skel" aria-hidden="true"><i class="skel"></i><i class="skel s2"></i></div><div class="skel-wrap inst-skel" aria-hidden="true" style="min-height:220px"><i class="skel"></i><i class="skel s2"></i><i class="skel"></i></div><div class="skel-wrap inst-skel" aria-hidden="true"><i class="skel s2"></i></div>';
   setTimeout(()=>{const h=document.getElementById('ld-hint');if(h)h.textContent='首次查詢這檔股票需要下載歷史 K 線，約 10–30 秒，之後會很快。';},5000);
   try{
-    let d=await rsJson('/api/instruments/'+encodeURIComponent(ticker));
+    /* 剛看過的直接用；停在同一檔按重新讀取一定重抓。走勢圖同時先抓，不必等這一份畫完 */
+    const url='/api/instruments/'+encodeURIComponent(ticker),cd=ticker.split('.')[0].toUpperCase();if(cd===was){_rsC.delete(url);_rsC.delete('/api/timeline/'+cd);}
+    let d=rsHave(url);if(!d){if(_codeLike)stPre(cd);d=await rsJson(url);}
     /* ★ 2026-12-20 載入效能：後端最多等約 8 秒，外部來源慢時回 pending（背景繼續組裝）；自動再查最多 3 次（間隔 4 秒），
        仍無法讀取才顯示可重試的訊息（不顯示空白或假值） */
     for(let k=0;k<3&&d&&d.pending&&my===_instSeq;k++){
@@ -48,6 +50,7 @@ async function fetchInstrument(){
     }
     if(my!==_instSeq)return;            /* 使用者已改查別檔 */
     if(d.error){el.innerHTML=d.pending||d.load_failed||d._srv?failBox('這檔股票暫時無法讀取',esc2(d.error),'fetchInstrument()'):`<div class="empty">${esc2(d.error)}</div>`;return;}
+    if(!d.stale&&!d.pending)rsKeep(url,d);
     renderInstrument(d);
     instSetHash(d.code);
     mountStockAIReport(d.code);

@@ -34,7 +34,7 @@ function mpSecSay(X){
 const MP_SN=6;   /* 一欄時先列最強與最弱各幾類 */
 function mpSecHtml(X,mode){
   const P=X.items.filter(x=>mode==='amt'?x.sh!=null||x.amt!=null:x.p!=null).sort((a,b)=>mode==='amt'?(b.amt??b.sh)-(a.amt??a.sh):b.p-a.p),no=X.items.length-P.length;
-  if(!P.length)return v5Empty(mode==='amt'?'類股成交金額尚未取得':'類股漲跌尚未取得',X.date?v5E(ovWd(X.date))+'的資料還沒有公布。':'稍後重新整理會再讀一次。');
+  if(!P.length)return v5Empty(mode==='amt'?'類股成交金額尚未取得':'類股漲跌尚未取得',X.date?v5E(ovWd(X.date))+'的資料還沒有公布。':reBtn);
   const two=innerWidth>1100&&!sb9Mobile(),all=two||_x6.secAll||P.length<=MP_SN*2,mxA=Math.max(...P.map(x=>x.amt??x.sh??0)),b=v5Num((_x6.twB||{}).v);
   const M=Math.max(5,...P.flatMap(x=>[x.p,x.up&&x.up.chg,x.dn&&x.dn.chg]).filter(v=>v!=null).map(Math.abs)),R=M>5?10:5,at=v=>(50+Math.max(-R,Math.min(R,v))/R*50).toFixed(2)+'%';
   const row=x=>{const lo=Math.min(x.p??0,x.dn?+x.dn.chg:x.p??0),hi=Math.max(x.p??0,x.up?+x.up.chg:x.p??0),s=x.s,q=(s.up||0)+(s.down||0),on=_x6.secSel===x.k,am=x.amt!=null?v5F(x.amt,x.amt<10?1:0)+' 億':v5FP(x.sh,1);

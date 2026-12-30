@@ -514,7 +514,7 @@ async function renderPortfolioRisk(){
     const r=await fetch('/api/risk/portfolio',{cache:'no-store'});
     let _e=null;if(r.status===503){try{_e=await r.clone().json();}catch(_){}}
     if(_e&&_e.code==='positions_unreadable'){   // 無法讀取持倉：照實說，不顯示成「沒有開倉」（登入牆等其他 503 照舊隱藏）
-      box.innerHTML='<div class="panel card"><div class="panel-body"><div class="empty" style="margin:0">持倉資料暫時無法讀取，稍後重新整理再看。</div></div></div>';
+      box.innerHTML='<div class="panel card"><div class="panel-body"><div class="empty" style="margin:0">持倉資料暫時無法讀取。'+reBtn+'</div></div></div>';
       box.hidden=false;return;
     }
     if(!r.ok){hide();return;}                 // 非機主(403)/未登入(401)→ 不顯示
@@ -613,6 +613,7 @@ function netWarn(on){
   b.hidden=false;
 }
 window.addEventListener('online',()=>{try{fetchState();}catch(e){}});
+window.addEventListener('offline',()=>{try{netWarn(true);}catch(e){}});      /* 12/31：一斷線就提示，不等下一次更新 */
 async function fetchState(){
   const my=++_ui.seq;   // 只採用最新一次請求的結果，較慢回來的舊請求不覆蓋新畫面
   try{

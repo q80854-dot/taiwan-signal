@@ -10,7 +10,7 @@ function cpRead(){if(_cp.codes)return;let a=[];try{a=JSON.parse(localStorage.get
 const cpClean=a=>[...new Set((Array.isArray(a)?a:[]).map(x=>String(x).toUpperCase()).filter(x=>CP_CODE.test(x)))].slice(0,CP_MAX);
 const cpHash=()=>{cpRead();return '#compare'+(_cp.codes.length?'/'+_cp.codes.join(','):'');};
 function cpSet(a){_cp.codes=cpClean(a);_cp.ix=null;try{localStorage.setItem('tsCompare',JSON.stringify(_cp.codes));}catch(e){}
-  if(window._curPage==='compare'){try{history.replaceState({p:'compare'},'',cpHash());}catch(e){}if(typeof cpDraw==='function')cpDraw();}}
+  if(window._curPage==='compare'){try{hsRep(cpHash(),'compare');}catch(e){}if(typeof cpDraw==='function')cpDraw();}}
 /*lazy:start stk*/
 function cpAdd(c){cpRead();if(_cp.codes.includes(c)){toast('已經在比較清單裡');return;}if(_cp.codes.length>=CP_MAX){toast(`最多比較 ${CP_MAX} 檔，請先移除一檔`);return;}
   _cp.hit=[];_cp.q='';const i=document.getElementById('cp-in');if(i)i.value='';cpSet([..._cp.codes,c]);}
@@ -54,6 +54,7 @@ async function stkList(id,fn,skip){
     _sq.wl=r.ok?((await r.json()).items||[]):[];_sq.t=Date.now();}catch(e){_sq.wl=_sq.wl||[];}}
   const rk=await x6Get('/api/market/rankings'),M=(rk&&rk.markets)||{},mis=!!(rk&&rk.dates_mismatch),out=new Set(skip||[]),e=document.getElementById(id);if(!e)return;
   const W=_sq.wl.filter(x=>x.code&&!out.has(x.code)).slice(0,10),T=[...((M.TSE||{}).value||[]),...(mis?[]:(M.OTC||{}).value||[])].filter(x=>x.code&&!out.has(x.code)).sort((a,b)=>(b.value_yi||0)-(a.value_yi||0)).slice(0,10);
+  if(!W.length&&!T.length){e.innerHTML=rk?'<p class="cp-none">輸入代號或名稱就能開始。</p>':`<p class="cp-none" role="status">自選股與成交排行暫時無法讀取，可以直接輸入代號或名稱。${reBtn}</p>`;return;}
   const row=(c,n,mid,p,g)=>`<li><button type="button" onclick="${fn}('${jsA(v5E(c))}')"><span class="n">${v5E(n||c)}<small>${v5E(c)}</small></span>${mid}<b>${p==null?'—':v5F(p)}</b><i class="${v5C(g)}">${x6Pct(g)}</i></button></li>`;
   const sp=x=>{const d=v4oLine(x.spark,88,28,3);return `<span class="g">${d?`<svg viewBox="0 0 88 28" aria-hidden="true"><path d="${d}"/></svg>`:''}</span>`;},qd=[...new Set(W.map(x=>x.quote_date).filter(Boolean))].sort(),d1=qd.length?x6Md(qd[qd.length-1]):'';
   e.innerHTML=(W.length?`<section><h2>自選股<small>${d1?v5E(d1)+'，':''}線是近 20 日</small></h2><ul>${W.map(x=>row(x.code,x.name,sp(x),x.price,x.change_pct)).join('')}</ul></section>`:'')

@@ -165,7 +165,7 @@ function v4oIndex(){
   const _sv=t=>_wait?'<span style="color:var(--t3);font-weight:400">讀取中</span>':t;
   const _hErr=String((_v3Hist&&(_v3Hist.error||_v3Hist.message))||'證交所暫時沒有回傳日線');
   const _hNote=_hSt==='loading'?'開高低、成交、量比：官方日線讀取中…'
-    :_hSt==='pending'?('加權指數日線向證交所讀取中，'+(_v4oIx.n<V4O_IX_MAX||_v4oIx.t?`約 ${V4O_IX_MS/1000} 秒後自動再讀（第 ${_v4oIx.n}/${V4O_IX_MAX} 次）`:`已自動再讀 ${V4O_IX_MAX} 次仍未取得，稍後重新整理再試`))
+    :_hSt==='pending'?('加權指數日線向證交所讀取中，'+(_v4oIx.n<V4O_IX_MAX||_v4oIx.t?`約 ${V4O_IX_MS/1000} 秒後自動再讀（第 ${_v4oIx.n}/${V4O_IX_MAX} 次）`:`已自動再讀 ${V4O_IX_MAX} 次仍未取得`))
     :_hSt==='error'?'開高低、成交、量比讀取失敗：'+_hErr:'';
   const _hStale=_hSt==='stale'?(v4oIxHM(_v3Hist.fetched_at)?`沿用 ${v4oIxHM(_v3Hist.fetched_at)} 取得的日線（證交所回應慢，背景更新中）`:'沿用先前取得的日線（證交所回應慢，背景更新中）'):'';
   const d=_v3State||{},mo=d.market_overview||{},ix=(mo.index||{}).twii||{},fg=mo.foreign||{};
@@ -195,7 +195,7 @@ function v4oIndex(){
   const _row=!(_v3Hist&&_v3Hist.light)&&_hSt!=='error'||last.o!=null;
   box.innerHTML=`<h1 class="ovk-h">加權指數<small>${asof}${src&&ixLive?'　'+src:''}</small></h1><p class="ovk-n">${v3Fmt(px)}</p><p class="ovk-c ${v3Cls(ch)}">${cp!=null?v3Sgn(cp):'—'}　${ch!=null?v3Sgn(ch)+'%':'—'}</p>
     ${_row?`<div class="ovk-o">${_st('開盤',_sv(v3Fmt(last.o)))}${_st('最高',_sv(v3Fmt(last.h)),(prevK&&last.h!=null)?v5C(last.h-prevK.c):'')}${_st('最低',_sv(v3Fmt(last.l)),(prevK&&last.l!=null)?v5C(last.l-prevK.c):'')}${_st('昨收',_prevShow!=null?v3Fmt(_prevShow):_sv('—'))}${_st('成交',_tvOk?v3Fmt(tv/1e8,0)+' 億':_sv('—'))}${_st('量比 5 日',_sv(vr?vr.toFixed(2)+'x':'—'))}</div>`:''}
-    ${_row&&dt&&(_v4o.ixv.d!==last.d||_hStale)?`<div class="o-lbl">開高低、成交、量比為 ${dt} 官方日線${_v4o.ixv.d&&_v4o.ixv.d!==last.d?(ixLive&&_open?'；上方主數值是較新的即時報價':'；上方主數值是 '+_v4o.ixv.d.slice(5).replace('-','/')+' 收盤'):''}${_hStale?'；'+escH(_hStale):''}</div>`:''}${_hNote?`<div class="o-lbl" role="status"${_hSt==='error'?' style="color:var(--warn,#d97706)"':''}>${escH(_hNote)}</div>`:''}`;
+    ${_row&&dt&&(_v4o.ixv.d!==last.d||_hStale)?`<div class="o-lbl">開高低、成交、量比為 ${dt} 官方日線${_v4o.ixv.d&&_v4o.ixv.d!==last.d?(ixLive&&_open?'；上方主數值是較新的即時報價':'；上方主數值是 '+_v4o.ixv.d.slice(5).replace('-','/')+' 收盤'):''}${_hStale?'；'+escH(_hStale):''}</div>`:''}${_hNote?`<div class="o-lbl" role="status"${_hSt==='error'?' style="color:var(--warn,#d97706)"':''}>${escH(_hNote)}${_hSt==='pending'&&!(_v4oIx.n<V4O_IX_MAX||_v4oIx.t)?reBtn:''}</div>`:''}`;
 }
 
 // 全球交易時段（台北時間；歐美依夏令時間自動調整）。12/27：全球市場卡併入市場總覽「國際市場」，只有站主看得到
