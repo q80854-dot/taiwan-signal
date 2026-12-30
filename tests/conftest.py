@@ -481,3 +481,17 @@ def _many_seats(monkeypatch):
     if m is not None:
         monkeypatch.setattr(m, "MEMBER_CAP", 10 ** 6)
     yield
+
+
+EXIT_WAIT = float(os.environ.get("TEST_EXIT_WAIT", "90"))
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_unconfigure(config):
+    """2026-12-31：測試都跑完、程序卻不結束（CI 發生過兩次，空等到 20 分鐘上限才被中止，也看不出原因）。
+    超過 EXIT_WAIT 秒還沒結束，就把每個執行緒停在哪一行印出來，並以失敗結束。"""
+    import faulthandler
+    try:
+        faulthandler.dump_traceback_later(EXIT_WAIT, exit=True, file=sys.__stderr__)
+    except Exception:
+        pass
