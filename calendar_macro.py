@@ -11,6 +11,7 @@ import csv
 import html
 import io
 import json
+import logging
 import re
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -21,6 +22,8 @@ import requests
 
 import calendar_rules as cr
 from calendar_store import SourceError, event, iso, rec, stale
+
+logger = logging.getLogger(__name__)
 
 _TPE = timezone(timedelta(hours=8))
 _ET = cr._ET
@@ -44,9 +47,13 @@ def _num(v) -> Optional[float]:
 
 def _get(url: str, cap: int = 2_000_000, timeout=(8, 30), **k) -> bytes:
     """串流讀取，超過上限就停。例外訊息不帶網址（FRED 的網址含金鑰）。"""
+    from engine import client
     from macro_official import _read
     try:
-        r = requests.get(url, headers=UA, timeout=timeout, stream=True, **k)
+        # 停手中（連續沒回應、被限流）就不送；FRED 和財經日曆共用同一個判斷
+        r = client.guarded(requests.get, url, headers=UA, timeout=timeout, stream=True, **k)
+    except client.Stopped as e:
+        raise SourceError("暫停中，稍後再試" if e.kind == "down" else "對方要求稍後再試") from None
     except requests.RequestException as e:
         raise SourceError(f"連線失敗 {type(e).__name__}") from None
     return _read(r, cap)
@@ -552,28 +559,58 @@ def _fred_key() -> str:
     return ec._fred_key()
 
 
-def _fetch_us_fred_more(old) -> Dict:
+def _fred_points(sid: str, key: str, units: str, mul: float) -> List[list]:
     import econ_calendar as ec
-    want, got, bad = _want("us_fred_more", old), {}, []
+    j = json.loads(_get(ec.FRED_OBS_URL, 300_000, (5, 12), params={"series_id": sid, "api_key": _fred_key(), "file_type": "json", "units": units,
+                                                                  "sort_order": "desc", "limit": 30}))
+    lv = {}
+    for o in j.get("observations") or []:
+        v, d = _num(o.get("value")), str(o.get("date") or "")
+        if v is not None and re.fullmatch(r"\d{4}-\d\d-\d\d", d):
+            lv[d if key in ("us_claims", "us_cclaims") else d[:7]] = round(v * mul, 4)
+    if not lv:
+        raise SourceError("沒有數值")
+    return _pts(lv)
+
+
+def _direct_points(sid: str, units: str, mul: float, files: Dict) -> List[list]:
+    """同一個數字改向原始發布機關要（普查局、聯準會）。月增率用公布的水準值換算，和 FRED 的算法相同。"""
+    import us_direct as ud
+    lv = ud.levels(sid, files)
+    if units == "pch":
+        lv = growth(lv, 1, 6)
+    pts = _pts({p: round(v * mul, 4) for p, v in sorted(lv.items())[-30:]})
+    if not pts or not ud.fresh_enough(pts[-1][0], date.fromisoformat(_today())):
+        raise SourceError("原始檔不是最新一期")
+    return pts
+
+
+def _fetch_us_fred_more(old) -> Dict:
+    """FRED 只要有一次連不上，這一輪剩下的項目就不再等它，全部直接改向原始機關要（12/29 站主：失敗要馬上切備援）。"""
+    import us_direct as ud
+    want, got, bad, via, files, down = _want("us_fred_more", old), {}, [], {}, {}, False
     for sid, (key, units, mul) in _FRED.items():
         if want and key not in want:
             continue
+        why = "FRED 沒有回應"
+        if not down:
+            try:
+                got[key], via[key] = _fred_points(sid, key, units, mul), ""
+                continue
+            except Exception as e:
+                why = f"{type(e).__name__}: {str(e)[:40]}"
+                down = str(e).startswith(("連線失敗", "暫停中", "對方要求", "HTTP 5", "HTTP 429"))
         try:
-            j = json.loads(_get(ec.FRED_OBS_URL, 300_000, (5, 12), params={"series_id": sid, "api_key": _fred_key(), "file_type": "json", "units": units,
-                                                                          "sort_order": "desc", "limit": 30}))
-            lv = {}
-            for o in j.get("observations") or []:
-                v, d = _num(o.get("value")), str(o.get("date") or "")
-                if v is not None and re.fullmatch(r"\d{4}-\d\d-\d\d", d):
-                    lv[d if key in ("us_claims", "us_cclaims") else d[:7]] = round(v * mul, 4)
-            if not lv:
-                raise SourceError("沒有數值")
-            got[key] = _pts(lv)
+            got[key], via[key] = _direct_points(sid, units, mul, files), ud.DIRECT[sid][0][0]
         except Exception as e:
-            bad.append(f"{sid}（{type(e).__name__}: {str(e)[:40]}）")
+            bad.append(f"{sid}（{why}；備援 {type(e).__name__}: {str(e)[:40]}）")
     if not got:
         raise SourceError("；".join(bad)[:150])
+    if any(via.values()):
+        logger.info("美國總經：FRED 沒有回應，%d 項改用原始機關（%s）", sum(map(bool, via.values())), "、".join(sorted({v for v in via.values() if v})))
     m = _merge(old, got)
+    was = ((old or {}).get("extra") or {}).get("via") or {}
+    m["extra"]["via"] = {**was, **{k: v for k, v in via.items() if m["series"].get(k) == got[k]}}
     m["part"] = "；".join([x for x in (m["part"], *bad) if x])[:150] or None
     return m
 
@@ -716,6 +753,10 @@ def _vsrc(key: str, sched: str) -> Dict:
     """事件的出處：有數值時寫數值的來源，還沒有時寫日程的來源。"""
     from calendar_sources import _macro_src, _src
     s = _FROM.get(key) or sched
+    if s == "us_fred_more" and rec(s).get("at"):
+        import us_direct as ud
+        who = ((rec(s).get("extra") or {}).get("via") or {}).get(key)          # 這個數字實際上向誰取得，就寫誰
+        return _src(s, *next((x[0] for x in ud.DIRECT.values() if x[0][0] == who), ("", "")))
     return _macro_src(s[6:]) if s.startswith("macro:") else _src(s if rec(s).get("at") else sched)
 
 

@@ -107,7 +107,7 @@ def test_position_view_error_is_generic():
 
 def test_entry_day_text_follows_target_session():
     s = _src()
-    assert "最早於進場日 ${v5E(s.target_session)} 開盤成交" in s
+    assert "最早於進場日 ${v5E(String(s.target_session).replace(/-/g,'/'))} 開盤成交" in s
 
 
 def test_manage_alerts_switches_to_feed_on_narrow_screens():

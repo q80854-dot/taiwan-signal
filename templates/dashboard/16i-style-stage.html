@@ -15,7 +15,7 @@ html[data-theme] body .nvt .ts-mark .q{stroke:#F4F8F9}html[data-theme] body .nvt
 /* 頁面上緣：一片帶一點藍綠光的黑（未登入頁同一片光） */
 html[data-theme] body #content{background:radial-gradient(900px 420px at 74% -190px,rgb(24 82 98/.62),transparent 74%) no-repeat local 0 0/100% 480px,linear-gradient(#05080B,#05080B) no-repeat local 0 0/100% 480px,var(--bg)!important}
 html[data-theme] body .nvt{background:linear-gradient(transparent,transparent)}
-html[data-theme] body #content .page.on{background:var(--bg);overflow-x:clip}
+html[data-theme] body #content .page.on{background:var(--bg);overflow-x:clip;padding-bottom:64px}
 /* 整段黑：真的底色，再用 border-image 往左右延伸，不管外層留白多少都鋪滿畫面寬（不裁切裡面的選單）；段與段之間不留縫 */
 html[data-theme] body #content :is(.sg,#st-tl,#cx-say,#cx-bar,#cx-pick,#etf>section:first-child,#mo-sector,#statusbar,#e6-tabs,.k6-rt,.m6-nav,.st-hd,#rec-box,.r-stick):not(#_){background:#05080B!important;box-shadow:none!important;border-radius:0!important;border-image:conic-gradient(#05080B 0 0) fill 0//0 100vmax!important}
 html[data-theme] body #content #page-overview .ovk:not(#_){border-image:linear-gradient(transparent,#05080B 162px) fill 0//0 100vmax!important}   /* 上緣透出頁首的光，下緣跟著內容高度走，不寫死 */
@@ -45,7 +45,7 @@ html[data-theme] body #content #e6 .mac-ew:not(#_){order:4;font:400 13px/20px va
 @media(hover:hover){html[data-theme] body #content #e6 .mac-er:hover .mac-tg{text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:1px}}
 @media(max-width:760px){html[data-theme] body #content #e6 .mac-env:not(#_){grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 20px}html[data-theme] body #content #e6 .mac-tg:not(#_){font-size:20px;line-height:28px}}
 html[data-theme] body #content #st-tl:not(#_){margin:0 0 40px!important;padding:20px 0 32px!important}html[data-theme] body #content #v5-body:has(>#st-tl):not(#_){padding-top:0}
-html[data-theme] body #content #statusbar:not(#_){margin-top:64px;padding:28px 0 32px;border-top:0}
+html[data-theme] body #content #statusbar:not(#_){margin-top:0;padding:28px 0 32px;border-top:0}
 /* 個股頁的數字：先看到數字，再看到名稱 */
 html[data-theme] body #content .st-wrap2 .o-stat:not(#_){font:400 13px/20px var(--sans);color:var(--t2)}html[data-theme] body #content .st-wrap2 .o-stat>b:not(#_){display:block;margin-top:2px;font:500 24px/32px var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 html[data-theme] body #content .st-wrap2 .o-inset.rs-g4:not(#_){gap:20px 24px;padding:0;border:0;background:none}
@@ -59,6 +59,8 @@ html[data-theme] body #content #cx-say:not(#_){margin:0!important;padding:16px 0
 html[data-theme] body #content .st-wrap2 .kl-sg:not(.kl-fs):not(#_){padding:20px 0 24px!important;margin:0 0 40px!important}html[data-theme] body #content .st-wrap2 .iv-sg:not(#_){padding:32px 0 36px!important;margin:16px 0 40px!important}.kl-sg select{color-scheme:dark}
 html[data-theme] body #content #statusbar:not(#_):not(#_){border-image-outset:0 100vmax 100vmax!important}   /* 內容很短的頁面，頁尾下方不露白 */
 html[data-theme] body #content .s8-sg:not(#_){display:flex;flex-direction:column;gap:12px;margin:24px 0!important;padding:28px 0 24px!important}
+/* 今日訊號：電腦版右邊有「部位計算」一欄，黑底只佔自己這一欄，不往右鋪過去蓋住數字 */
+@media(min-width:1101px){html[data-theme] body #content .s8-sg:not(#_):not(#_):not(#_){border-image:none!important;border-radius:var(--rad-card)!important;padding:20px!important}}
 html[data-layout=mobile] .body::after{display:none}   /* 頁尾是黑的，底部不再疊白色漸層；浮動分頁列自己有底 */
 /* 市場體質 */
 .hs-lg s{text-decoration:none;white-space:nowrap;margin-right:6px}
@@ -91,5 +93,26 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
 .rv-tb>summary{list-style:none}.rv-tb>summary::-webkit-details-marker{display:none}.rv-tb>summary::before{content:"+";width:20px;font-weight:400}.rv-tb[open]>summary::before{content:"−"}.rv-tb>summary~*{margin-top:12px}
 @media(max-width:760px){.rv-s .rm-rd{grid-template-columns:minmax(0,1fr)}.rv-m b{font-size:48px;line-height:54px}.rv-k{gap:0 12px}.rv-k b{font-size:18px;line-height:26px}}
 @media(prefers-reduced-motion:reduce){.rv svg rect[data-i]{transition:none}}
+/* 12/29 對齊：選中的標籤有底色，底色的左邊要對齊內容邊線，不往外凸 */
+html[data-theme] body #content :is(.ov-seg,.mp-who,.f7-pr,.st-opts):not(#_):not(#_){margin-left:0!important}
+html[data-theme] body #content .etf-r .n:not(#_){margin-left:0}
+html[data-layout=mobile][data-theme] body #content :is(.ov-seg,.f7-pr):not(#_):not(#_){margin-right:0!important}
+html[data-layout=mobile][data-theme] body #content .r-stick:not(#_):not(#_){padding-left:0!important;padding-right:0!important}
+html[data-theme] body #content .etf-r:not(.on):not(#_) .n{padding-left:0}
+/* 市場總覽統計：日期放在名稱下面，數字一律和名稱同一行 */
+@media(min-width:360px){html[data-layout=mobile][data-theme] body #content #m6 .mp-nums .o-stat:not(#_){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 6px}html[data-layout=mobile] #content #m6 .mp-nums .o-stat small{grid-column:1;line-height:16px}html[data-layout=mobile] #content #m6 .mp-nums .o-stat b{grid-column:2;grid-row:1}}
+#m6 .ic-nm small .ind{white-space:nowrap}#m6 .ic-nm .idt{font-style:normal}html[data-layout=mobile] #m6 .ic-nm .idt{display:none}html[data-layout=mobile] #m6 .ic-nm small .ind{display:block}
+.s8-go{justify-content:center!important;text-align:center!important}
+#content .st-hx{paint-order:stroke;stroke:#05080B;stroke-width:4px;stroke-linejoin:round}   /* 最高、最低的字壓在線上時，字邊留一圈底色 */
+/* 12/29 手機細節：星號、鬧鐘貼齊右邊線；個股的鈴鐺和名稱同一條中線 */
+@media(min-width:360px){html[data-layout=mobile][data-theme] body #content .k6-t:not(.px5) .c-close:not(#_){width:74px!important}html[data-layout=mobile][data-theme] body #content .k6-t .st:not(#_){width:28px!important}html[data-layout=mobile][data-theme] body #content .k6-t :is(th,td):nth-child(2){padding-right:0}}
+html[data-layout=mobile][data-theme] body #content .page .k6-t .st .wl-star:not(#_){float:right;width:44px;margin-left:-16px!important;padding:0!important;text-align:right}
+html[data-layout=mobile][data-theme] body #content .page .wt-t .mw-bell:not(#_){float:right;width:44px;margin:0 0 0 -16px!important;padding:0!important;justify-content:flex-end;text-align:right}
+html[data-layout=mobile] #content .wt-t.sr tr{grid-template-columns:minmax(0,1fr) 72px 86px 28px;column-gap:10px}html[data-layout=mobile][data-theme] body #content .wt-t.sr td.px:not(#_){padding-left:0!important}
+@media(max-width:374px){html[data-layout=mobile][data-theme] body #content .page .mw-sortsel:not(#_) select{width:76px}html[data-layout=mobile] #content .wt-t.sr tr{grid-template-columns:minmax(0,1fr) 64px 84px 28px}}
+html[data-layout=mobile][data-theme] body #content .page .mw-dir:not(#_){color:var(--ink);font-size:16px}
+html[data-layout=mobile] #content .st-hr{top:10px}
+html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){padding-top:20px!important}html[data-theme] body #content .sq-h button:not(#_){text-align:left}
+.st-nil p>span{display:inline-block;margin-right:20px}html[data-theme] body #content .etf-t th:first-child:not(#_){padding-bottom:6px!important}
 </style>
 </head>

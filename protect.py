@@ -410,6 +410,21 @@ _SENSITIVE = re.compile(
     r"\.s\.PGSQL|/home/|/usr/|/var/|host=|dbname=|password|FATAL:|"
     r"could not connect|connection to server|FileNotFoundError|OperationalError",
     re.IGNORECASE)
+# 12/29 效能：每個 /api 回應送出前都要比對一次，雷達名單（約 500 KB）光這一步就要 56 毫秒 CPU。上面的規則全是固定字串，
+# 先轉小寫逐一找（約 2 毫秒），疑似才跑完整比對；_ODD_CASE 是忽略大小寫時才會相等、轉小寫卻對不上的字元，出現就直接跑完整比對。
+_SENSITIVE_WORDS = ("postgres://", "postgresql://", "psycopg2", "sqlite3", "traceback", "file \"", ".py\", line", ".s.pgsql", "/home/", "/usr/", "/var/",
+                    "host=", "dbname=", "password", "fatal:", "could not connect", "connection to server", "filenotfounderror", "operationalerror")
+_ODD_CASE = ("\u017f", "\u0131", "\u0130")
+
+
+def has_sensitive(text: str) -> bool:
+    """結果與 bool(_SENSITIVE.search(text)) 相同，只是快。"""
+    low = text.lower()
+    if any(w in low for w in _SENSITIVE_WORDS) or any(c in text for c in _ODD_CASE):
+        return bool(_SENSITIVE.search(text))
+    return False
+
+
 _SAFE_ERR = "系統暫時無法取得資料，請稍後再試"
 
 # 2026-12-06 系統檢查：站主通知中心的系統警報常夾帶原始錯誤（例如資料庫斷線訊息），整段被上面的攔截換成
@@ -463,7 +478,7 @@ def _scrub_internal(resp):
         raw = resp.get_data(as_text=True)
     except Exception:
         return
-    if not _SENSITIVE.search(raw):
+    if not has_sensitive(raw):
         return
     logger.warning(f"內部細節外洩攔截 {request.method} {request.path} ({resp.status_code})"
                    + ("" if _private_path(request.path) else f": {raw[:200]}"))

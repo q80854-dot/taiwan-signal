@@ -61,7 +61,7 @@ function icRow(r,mx,showPts){
   const p=showPts?icN(r.points):null,w=mx>0&&p!=null?Math.min(100,Math.abs(p)/mx*100).toFixed(1)+'%':'0%',cut=p!=null&&Math.abs(p)>mx;
   return `<div class="ic-r" role="button" tabindex="0" onclick="goToInstrument('${jsA(v4oE(r.code))}')" onkeydown="icKey(event,'${jsA(v4oE(r.code))}')" aria-label="${v4oE(r.name)} ${v4oE(r.code)}，權重 ${v3Fmt(r.weight,2)}%，漲跌 ${icS(r.pct)}%${showPts?'，貢獻 '+icS(p)+' 點':''}${r.check==='warn'?'，有注意事項':''}">
     <span class="ic-rk"${r.rank!=null?` title="權重排名第 ${v4oE(r.rank)}"`:''}>${r.rank!=null?v4oE(r.rank):''}</span>
-    <span class="ic-nm"><b>${v4oE(r.name)} <em>${v4oE(r.code)}</em>${r.check==='warn'?'<i class="ic-wn" title="'+v4oE((r.notes||[]).join('；'))+'">注意</i>':''}</b><small>權重 ${v3Fmt(r.weight,2)}% · <span class="${v3Cls(r.pct)}">${icS(r.pct)}%</span>${r.sector?' · '+v4oE(r.sector):''}</small></span>
+    <span class="ic-nm"><b>${v4oE(r.name)} <em>${v4oE(r.code)}</em>${r.check==='warn'?'<i class="ic-wn" title="'+v4oE((r.notes||[]).join('；'))+'">注意</i>':''}</b><small>權重 ${v3Fmt(r.weight,2)}% · <span class="${v3Cls(r.pct)}">${icS(r.pct)}%</span>${r.sector?`<i class="idt"> · </i><span class="ind">${v4oE(r.sector)}</span>`:''}</small></span>
     ${icBar(p,w,showPts,cut)}
     <span class="ic-pt ${showPts?v3Cls(p):''}">${showPts?icS(p):'—'}<small>點</small></span></div>`;
 }

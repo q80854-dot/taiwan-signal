@@ -471,8 +471,35 @@ def _build_foreign_holding_map() -> dict:
     return out
 
 
+_QFIIS_LAST = "qfiis_last_"
+_QFIIS_COLS = ("ratio", "ceiling", "held_shares", "date", "source")
+
+
+def _build_foreign_holding_map_lg() -> dict:
+    """12/30 斷線演練：外資持股比率原本只存在記憶體，重啟後來源剛好掛掉就整塊空白。
+    兩個市場抓成功時各存一份進資料庫；某個市場抓不到、記憶體也沒有上一份時才讀回，保留原本的資料日期並標 stale。
+    FinMind 補的不存，讀回的一定是證交所、櫃買中心的官方資料。"""
+    out = _build_foreign_holding_map()
+    try:
+        from state_store import store
+        in_mem = bool((_cache.get("qfiis") or {}).get("data"))
+        for mk in ("TSE", "OTC"):
+            rows = {k: v for k, v in out.items() if v.get("market") == mk}
+            if rows and not any(v.get("source") == "finmind" for v in rows.values()):
+                store.set_meta(_QFIIS_LAST + mk, {k: [v.get(c) for c in _QFIIS_COLS] for k, v in rows.items()})
+            elif not rows and not in_mem:
+                lg = store.get_meta(_QFIIS_LAST + mk) or {}
+                for k, v in (lg.items() if isinstance(lg, dict) else ()):
+                    out.setdefault(k, dict(zip(_QFIIS_COLS, v), market=mk, stale=True))
+                if lg:
+                    logger.warning(f"外資持股比率（{mk}）：來源失敗，改用資料庫上一份（{len(lg)} 檔）")
+    except Exception as e:
+        logger.warning(f"外資持股比率備份：{type(e).__name__}: {str(e)[:120]}")
+    return out
+
+
 def get_foreign_holding(code: str) -> Optional[dict]:
-    return (_cached("qfiis", _build_foreign_holding_map) or {}).get(str(code).strip())
+    return (_cached("qfiis", _build_foreign_holding_map_lg) or {}).get(str(code).strip())
 
 
 # ──────────────────── 集保股權分散（大戶／散戶持股） ────────────────────

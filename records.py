@@ -55,12 +55,17 @@ def export_rows(conn, sub: str) -> List[list]:
     q = lambda sql: [dict(r) for r in conn.execute(sql, (sub,)).fetchall()]
     watch = q("SELECT grp, code, name, added_at FROM member_watch WHERE sub=? ORDER BY grp, code")
     alerts = q("SELECT code, name, target, stop, created_at FROM member_alerts WHERE sub=? ORDER BY code")
+    lv = q("SELECT code, side, price, created_at FROM member_alert_levels WHERE sub=? ORDER BY code, side, price")
     names = {r["code"]: r["name"] for r in alerts + watch if r.get("name")}
     out = [["自選股", r["grp"], r["code"], r["name"], None, None, None, None, None, str(r["added_at"] or "")[:10]] for r in watch]
     for r in load_all(conn, sub):
         if r.get("q") or r.get("p") or r.get("note"):
             out.append(["持股與筆記", None, r["code"], names.get(r["code"]), r.get("q"), r.get("p"), r.get("note"), None, None, None])
-    return out + [["到價提醒", None, r["code"], r["name"], None, None, None, r["target"], r["stop"], str(r["created_at"] or "")[:10]] for r in alerts]
+        out += [["關注理由", None, r["code"], names.get(r["code"]), None, None, w["t"], None, None, w["d"]] for w in r.get("why") or ()]
+    return out + [["到價提醒", None, r["code"], r["name"], None, None, None, r["target"], r["stop"], str(r["created_at"] or "")[:10]] for r in alerts
+                  if r["target"] is not None or r["stop"] is not None] + [
+        ["到價提醒", None, r["code"], names.get(r["code"]), None, None, None, *((float(r["price"]), None) if r["side"] == "target" else (None, float(r["price"]))),
+         str(r["created_at"] or "")[:10]] for r in lv]
 
 
 def to_csv(rows: List[list]) -> str:

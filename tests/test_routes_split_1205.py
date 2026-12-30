@@ -15,6 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics", "market", "research", "public", "trading", "stepup")
 # 拆分之後才新增的路由（明確列出，其餘必須與拆分前快照完全相同）
 ADDED_AFTER_SPLIT = [
+    ["/api/my/page_use", ["OPTIONS", "POST"], "page_use.hit"], ["/api/admin/page_use", ["GET", "HEAD", "OPTIONS"], "page_use.report"],   # 12/29 各頁使用次數（只有總數）
     ["/api/news/filed", ["GET", "HEAD", "OPTIONS"], "api_news_filed"],   # 12/29 新公布的月營收與季報
     ["/api/news/market", ["GET", "HEAD", "OPTIONS"], "api_news_market"], ["/api/news/detail", ["GET", "HEAD", "OPTIONS"], "api_news_detail"],   # 12/29 全市場公告清單
     ["/api/market/trade-limits", ["GET", "HEAD", "OPTIONS"], "api_market_trade_limits"],   # 12/28 交易限制清單
@@ -34,6 +35,7 @@ ADDED_AFTER_SPLIT = [
     ["/api/diagnostics/proxy_headers", ["GET", "HEAD", "OPTIONS"], "diagnostics_proxy_headers"],   # 12/06 SEC-02 站主唯讀診斷
     ["/api/market/index-contrib", ["GET", "HEAD", "OPTIONS"], "api_market_index_contrib"],   # 12/06 權值股貢獻點數
     ["/api/admin/engine/bars", ["GET", "HEAD", "OPTIONS"], "api_admin_engine_bars"],   # 12/27 異常日 K 明細（站主唯讀）
+    ["/api/admin/site-log", ["GET", "HEAD", "OPTIONS"], "api_admin_site_log"],   # 12/29 較早的更新紀錄（站主唯讀）
     ["/api/admin/engine", ["GET", "HEAD", "OPTIONS"], "api_admin_engine"],   # 12/26 資料引擎（站主唯讀）
     ["/api/learning/weekly", ["GET", "HEAD", "OPTIONS"], "api_learning_weekly"],   # 12/27 每週學習摘要（站主）
     ["/api/learning/weekly/decide", ["OPTIONS", "POST"], "api_learning_weekly_decide"],

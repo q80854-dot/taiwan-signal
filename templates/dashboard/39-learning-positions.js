@@ -625,7 +625,7 @@ async function fetchState(){
     _ui.okAt=Date.now();_ui.fails=0;netWarn(false);
     if(_ui.rendered&&userBusy()){const first=!_ui.pend;_ui.pend=d;if(first){_ui.pendSince=Date.now();setTimeout(_flushPending,1500);}}
     else{_ui.pend=null;_ui.pendSince=0;_applyState(d);_ui.rendered=true;}
-    dbWarn(d.db_ok===false);
+    dbWarn(d.db_ok===false||d.partial_numbers===true);
   }catch(e){
     if(my!==_ui.seq)return;
     _ui.fails++;

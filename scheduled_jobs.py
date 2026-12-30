@@ -1071,6 +1071,12 @@ def job_fallback_recon():
     except Exception as e:
         logger.error(f"job_fallback_recon bardiff: {e}", exc_info=True)
         _job_failed("job_bar_diff", e)
+    try:                                                      # 12/29 用官方價格自己算的漲跌，對照資料庫的還原日 K：只記錄
+        from engine import adjcmp
+        adjcmp.run()
+    except Exception as e:
+        logger.error(f"job_fallback_recon adjcmp: {e}", exc_info=True)
+        _job_failed("job_adj_compare", e)
     try:                                                      # 12/28 顯示前核對：每天早上核一次全市場，有新的不符才通知站主
         import content_audit
         t = content_audit.daily()
@@ -1921,7 +1927,9 @@ def _take_snapshot(save_live=True, save_bars=False):
     _uni = build_full_universe()
     snap = realtime.snapshot(_uni)
     try:
-        snap["quality"] = realtime.quality_check(snap["quotes"], _uni)      # 只檢查 MIS 官方列（Yahoo 補的另放）
+        # 只檢查 MIS 官方列（Yahoo 補的另放）；這一輪只抽樣向 MIS 要時，沒要的代號不算缺
+        _asked = _uni if snap.get("n_mis_req", snap["n_req"]) >= snap["n_req"] else [s for s in _uni if s.get("code") in snap["quotes"]]
+        snap["quality"] = realtime.quality_check(snap["quotes"], _asked)
         _ql = snap["quality"]
         if (_ql.get("mismatch_rate") or 0) > 0.05 or _ql.get("out_of_limit", 0) > 5:
             logger.warning(f"盤中快照品質異常：{_ql}")
@@ -1965,7 +1973,7 @@ def _take_snapshot(save_live=True, save_bars=False):
         except Exception as _e:
             logger.warning(f"index_intraday: {_e}")
     logger.info(f"盤中快照：要求 {snap['n_req']} 檔、取得 {snap['n_ok']} 檔（完整度 {snap.get('completeness')}，"
-                f"股票今日涵蓋 {snap.get('coverage')}）、耗時 {snap['secs']}s、廣度 {snap.get('breadth')}")
+                f"股票今日涵蓋 {snap.get('coverage')}，MIS 要 {snap.get('n_mis_req')} 回 {snap.get('n_mis_today')}）、耗時 {snap['secs']}s、廣度 {snap.get('breadth')}")
     # 回應率（含 ETF）與股票今日涵蓋率各自檢查：任一低於九成都告警（只看涵蓋率會漏掉 ETF 大量沒回的情況）
     # 用原始筆數判斷（不用四捨五入後的比例；89.995% 不可被進位成 90%）；回應率只算要求清單內的回應
     _cm, _cv = snap.get("completeness"), snap.get("coverage")
@@ -1974,7 +1982,11 @@ def _take_snapshot(save_live=True, save_bars=False):
     if _low_resp or (_cv is not None and _cv < realtime.SNAP_FULL):
         logger.warning(f"盤中快照不完整（回應率 {_cm}、股票今日涵蓋率 {_cv}），來源可能限流或不完整")
     if snap.get("n_cnyes") or snap.get("n_yahoo") or snap.get("n_fugle"):
-        logger.warning(f"盤中快照：MIS 只取得今日 {snap.get('n_mis_today')} 檔，改用備援補 鉅亨 {snap.get('n_cnyes') or 0}、"
+        # 抽樣那幾輪由備援補是正常情形，只記資訊；要的那些 MIS 也沒回到一半，才當警告
+        _rq, _nt = snap.get("n_mis_req"), snap.get("n_mis_today") or 0
+        _sampled = _rq is not None and _rq < snap["n_req"] and _nt * 2 >= _rq
+        logger.log(logging.INFO if _sampled else logging.WARNING,
+                       f"盤中快照：MIS {'抽樣' if _sampled else '只'}取得今日 {snap.get('n_mis_today')} 檔，{'其餘由' if _sampled else '改用'}備援補 鉅亨 {snap.get('n_cnyes') or 0}、"
                        f"Yahoo {snap.get('n_yahoo') or 0}、富果 {snap.get('n_fugle') or 0} 檔（只供盤中顯示）；審查 {snap.get('backup_check')}")
     if snap.get("n_mis", snap["n_ok"]) == 0:
         logger.warning(f"盤中快照：證交所 MIS 全部抓不到（{'這一輪開始時 MIS 在暫停中' if snap.get('mis_skipped') else realtime.status().get('last_error')}）")
@@ -2091,14 +2103,17 @@ def _mis_low_check(snap, now):
     _nr = snap.get("n_req") or 0
     # MIS 本身的涵蓋率（只算 MIS 有價或確認零量的股票；有量缺價不算）。備援補滿也不可掩蓋 MIS 不足（Codex 12/08 第 7 輪）
     _cvm = snap.get("coverage_mis")
-    if _cvm is not None:
+    _rq = snap.get("n_mis_req")
+    if _rq is not None and _rq < _nr:            # 這一輪只抽樣：看要的那些有沒有回，不拿全市場當分母
+        mis_low, _cvm = (snap.get("n_mis_today") or 0) * 2 < _rq, None
+    elif _cvm is not None:
         mis_low = _cvm < 0.5
     else:
         mis_low = "n_mis_today" in snap and _nr and snap["n_mis_today"] * 2 < _nr
     _MIS_LOW["streak"] = _MIS_LOW["streak"] + 1 if (low or mis_low) else 0
     if _MIS_LOW["streak"] >= 2 and _MIS_LOW["streak"] % 6 == 2:      # 約每 30 分鐘記一次日誌，不發通知
         _ny = (snap.get("n_cnyes") or 0) + (snap.get("n_yahoo") or 0) + (snap.get("n_fugle") or 0)
-        logger.warning(f"盤中即時報價連續 {_MIS_LOW['streak']} 輪 MIS 不足（MIS 今日 {snap.get('n_mis_today', snap.get('n_ok', 0))}/{_nr} 檔"
+        logger.warning(f"盤中即時報價連續 {_MIS_LOW['streak']} 輪 MIS 不足（MIS 今日 {snap.get('n_mis_today', snap.get('n_ok', 0))}/{_rq or _nr} 檔"
                        + (f"、MIS 股票涵蓋率 {_cvm}" if _cvm is not None else "")
                        + f"，備援補 {_ny} 檔，股票今日涵蓋率 {cv if cv is not None else '—'}）"
                        + ("；使用者缺資料，通知由 source_watch 發" if low else "；備援已補上，不通知"))
@@ -2315,6 +2330,8 @@ def job_intraday_snapshot():
     try:
         _n = realtime.now_tpe()
         _snap = _take_snapshot(save_live=True, save_bars=(_n.hour * 60 + _n.minute >= 13 * 60 + 33))
+        if _n.hour * 60 + _n.minute >= 13 * 60 + 33 and realtime.mis_tally_text():     # 收盤後記一次當日統計，判斷中斷和送出時間、請求重疊的關係
+            logger.info(f"MIS 盤中請求統計：{realtime.mis_tally_text()}")
     except Exception as e:
         logger.error(f"job_intraday_snapshot: {e}", exc_info=True)
         _job_failed_repeat("job_intraday_snapshot", e, within=1500)
@@ -2994,6 +3011,12 @@ def job_llm_usage_flush():
     except Exception as e:
         logger.warning(f"AI 用量補寫失敗（下次再試）：{e}")
         _job_failed_repeat("job_llm_usage_flush", e, within=1800)
+    try:
+        import page_use
+        page_use.flush()                 # 各頁使用次數（只有總數）併進資料庫；失敗留在記憶體，下次再試
+    except Exception as e:
+        logger.warning(f"各頁使用次數寫入失敗（下次再試）：{type(e).__name__}")
+        _job_failed_repeat("job_page_use_flush", e, within=1800)
 
 
 def job_op_confirm_sweep():
@@ -3160,7 +3183,12 @@ def job_data_engine(slot):
             logger.info(f"資料引擎 {slot}：記憶體吃緊或掃描中，跳過本輪")
             return
         from engine import observe
-        observe.run_slot(slot)
+        res = observe.run_slot(slot)
+        from engine.catalog import SLOT_SETTLE
+        bad = observe.settle_problems(res) if slot == SLOT_SETTLE else []
+        if bad:                        # 12/30：原本只顯示在系統工具頁，要自己打開才知道
+            _alert_once(f"engine_gap_{res['day']}", f"官方資料隔天複查（{res['day']}）有缺漏：\n" + "\n".join("• " + x for x in bad)
+                        + "\n這是資料引擎的紀錄，網站與掃描不讀它；請到「系統工具」的資料引擎看明細。", "warning", ttl_sec=3 * 86400, private=True)
         from engine import store as _es
         used, cap = _es.raw_usage_mb(), float(os.environ.get("ENGINE_RAW_MAX_MB") or _es.RAW_MAX_MB_DEFAULT)
         if used >= cap * 0.8:          # 到上限會停止保存原始檔（不自動刪舊檔），先提醒站主決定保留多久；30 天一次
@@ -4035,7 +4063,7 @@ def _alert_owner_bounded(key: str, message: str, level: str = "warning", ttl_sec
     if chat and getattr(telegram_bot, "TELEGRAM_BOT_TOKEN", ""):
         for text, pm in ((f"{emoji} <b>系統通知</b>\n{_h.escape(str(message), quote=False)}", "HTML"),
                          (f"{emoji} 系統通知\n{message}", "")):
-            dk = "tg:" + chat + ":" + hashlib.sha1(text.encode("utf-8")).hexdigest()
+            dk = "tg:" + chat + ":" + hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()
             dup = _bounded(lambda dk=dk: store.claim_notice(dk, 600), None, what="訊息去重")
             if dup is False:
                 # 第 5 輪複審 #2：鍵已存在只代表有人登記過（可能仍在傳送、也可能失敗），不算送達；

@@ -54,8 +54,11 @@ def check(ticker: str, tf_key: str, bars: List[Dict]) -> int:
     """由 state_store.upsert_ohlcv_bars 呼叫；絕不丟例外、不做任何資料庫動作。回傳這次新記的根數。"""
     n = 0
     try:
+        today = datetime.now(_TPE).strftime("%Y-%m-%d")
         for b in bars:
             p = problems(b)
+            if str(b.get("date") or "")[:10] > today:                       # 12/30：未來日期原本沒有記到
+                p = p + ["日期在未來"]
             if not p:
                 continue
             key = (ticker, tf_key, str(b.get("date"))[:10 if tf_key == "daily" else 16], "|".join(p))   # 小時 K 同一天有好幾根

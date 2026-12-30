@@ -35,5 +35,5 @@ def test_three_pages_mounted():
     s = _dash()
     assert 'id="sig-ctx"' in s and "tsCtxLine(` · 批次" in s       # 訊號頁含批次 as_of
     assert 'id="lrn-ctx"' in s                                      # 策略學習頁
-    assert s.count("參數版本 ${rk.config_version?'champion-'") == 2  # 持倉：風險設定卡＋風險監控卡
+    assert s.count("參數版本 ${rk.config_version?v5E(rk.config_version)") == 2  # 持倉：風險設定卡＋風險監控卡
     assert "歷史訊號依產生當時參數判讀" in s

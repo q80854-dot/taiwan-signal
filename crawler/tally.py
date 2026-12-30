@@ -16,11 +16,13 @@ from statistics import median
 from typing import Dict, Optional
 
 ITEMS = frozenset(("tse_quote", "otc_quote", "inst", "foreign", "margin", "foreign_holding", "monthly_revenue", "financials", "taiex",
-                   "intraday", "vix", "ohlcv", "holidays", "typhoon", "dividend", "tdcc"))
+                   "intraday", "vix", "ohlcv", "holidays", "typhoon", "dividend", "tdcc",
+                   "foreign_holding_otc", "valuation", "valuation_otc"))
 HOT = frozenset(("intraday", "ohlcv"))
 HOT_GAP, GAP = 600.0, 60.0
 # 上市日行情、法人等：回應裡的資料日期。預告表、休市表、停班公告的日期不是「資料日」，不讀
-_DATED = frozenset(("tse_quote", "otc_quote", "inst", "foreign", "margin", "foreign_holding", "tdcc"))
+_DATED = frozenset(("tse_quote", "otc_quote", "inst", "foreign", "margin", "foreign_holding", "tdcc",
+                    "foreign_holding_otc", "valuation", "valuation_otc"))
 _DATE = re.compile(rb'"[Dd]ate"\s*:\s*"(\d{7,8})"|^(?:\xef\xbb\xbf)?[^\n]*\n(\d{8}),')
 _CODE = re.compile(r"\$?\b[0-9]{4,6}[A-Z]?\.TWO?\b")
 _NODATA = ("沒有符合", "查無", "無資料")

@@ -299,12 +299,53 @@ def _fmp_events(frm: str, to: str):
         return None
 
 
+def _fred_get(url, **k):
+    """FRED 一律走這裡：連續 3 次沒有回應就先停 3 分鐘，不再一個數列一個數列各等 12 秒（12/29 日誌）；停的時候和抓取失敗走同一條路。"""
+    from engine import client
+    return client.guarded(requests.get, url, **k)
+
+
+def _fail_log(what: str, e: Exception) -> None:
+    """停手中不逐項寫警告（12/30：一次停手寫了十幾行一樣的）；真的送出去才失敗的照寫。"""
+    from engine import client
+    (logger.debug if isinstance(e, client.Stopped) else logger.warning)(f"econ_calendar {what}: {type(e).__name__}: {e}")
+
+
 _RELDATES_GOOD_SEC = 3 * 86400      # 單一發布的排程抓不到時，沿用最近一次成功結果的期限（排程是官方預排，3 天內不會變）
+
+
+_SCHED_META = "econ_fred_sched"     # 發布排程與「數列屬於哪個發布」留一份在資料庫：重啟時剛好 FRED 沒回應，日期不會整批消失
+
+
+def _sched_load() -> None:
+    """重啟後第一次用到時讀回（只讀一次）；仍受 3 天期限限制，數值不在這裡。"""
+    if _cache.get("sched_read"):
+        return
+    _cache["sched_read"] = True
+    try:
+        from state_store import store
+        g = store.get_meta(_SCHED_META) or {}
+        good, rid = _cache.setdefault("reldates", {}), _cache.setdefault("rid", {})
+        for k, v in (g.get("rel") or {}).items():
+            good.setdefault(int(k), (float(v[0]), v[1], v[2], [tuple(x) for x in v[3]]))
+        for k, v in (g.get("rid") or {}).items():
+            rid.setdefault(k, (float(v[0]), int(v[1])))
+    except Exception as e:
+        logger.warning(f"econ_calendar 讀取發布排程備份失敗：{type(e).__name__}")
+
+
+def _sched_save() -> None:
+    try:
+        from state_store import store
+        store.set_meta(_SCHED_META, {"rel": {str(k): list(v) for k, v in (_cache.get("reldates") or {}).items()},
+                                     "rid": {k: list(v) for k, v in (_cache.get("rid") or {}).items()}})
+    except Exception as e:
+        logger.warning(f"econ_calendar 發布排程備份失敗：{type(e).__name__}")
 
 
 def _fred_release_dates_one(key: str, rid, frm: str, to: str):
     """單一發布（release_id）在 frm～to 的官方發布日，回傳 [(date, rid, name)]；失敗回 None。"""
-    r = requests.get(FRED_RELEASE_DATES_URL, params={
+    r = _fred_get(FRED_RELEASE_DATES_URL, params={
         "api_key": key, "file_type": "json", "release_id": rid, "sort_order": "asc",
         "include_release_dates_with_no_data": "true",
         "realtime_start": frm, "realtime_end": to, "limit": 1000,
@@ -340,6 +381,7 @@ def _fred_future_releases(frm: str, to: str, rids=None):
     rids = sorted({r for r in (rids if rids is not None else _FRED_RELEASE_WL) if r})
     if not rids:
         return []
+    _sched_load()
     good = _cache.setdefault("reldates", {})       # rid -> (抓取時間, frm, to, rows)
     from concurrent.futures import ThreadPoolExecutor
 
@@ -347,7 +389,7 @@ def _fred_future_releases(frm: str, to: str, rids=None):
         try:
             return rid, _fred_release_dates_one(key, rid, frm, to)
         except Exception as e:
-            logger.warning(f"econ_calendar FRED release/dates {rid}: {type(e).__name__}: {e}")
+            _fail_log(f"FRED release/dates {rid}", e)
             return rid, None
 
     out, ok, stale = [], 0, []
@@ -366,6 +408,8 @@ def _fred_future_releases(frm: str, to: str, rids=None):
     _cache["reldates_stale_at"] = min(good[r][0] for r in stale) if stale else None   # 畫面註明沿用幾點取得的排程
     if stale:
         logger.warning(f"econ_calendar FRED 發布排程 {stale} 本輪抓取失敗，沿用 3 天內最近一次成功的官方排程")
+    if ok:
+        _sched_save()
     if not ok and not stale:
         return None
     return sorted(out)
@@ -377,7 +421,7 @@ def _fred_series_release(series_id: str):
     if not key:
         return None
     try:
-        r = requests.get(FRED_SERIES_RELEASE_URL, params={
+        r = _fred_get(FRED_SERIES_RELEASE_URL, params={
             "series_id": series_id, "api_key": key, "file_type": "json",
         }, headers=_HEADERS, timeout=12)
         if r.status_code != 200:
@@ -386,7 +430,7 @@ def _fred_series_release(series_id: str):
         rels = r.json().get("releases") or []
         return rels[0].get("id") if rels else None
     except Exception as e:
-        logger.warning(f"econ_calendar FRED series/release {series_id}: {e}")
+        _fail_log(f"FRED series/release {series_id}", e)
         return None
 
 
@@ -406,7 +450,7 @@ def _fred_obs_latest(series_id: str, units: str = "lin", n: int = 4):
     if not key:
         return []
     try:
-        r = requests.get(FRED_OBS_URL, params={
+        r = _fred_get(FRED_OBS_URL, params={
             "series_id": series_id, "api_key": key, "file_type": "json",
             "units": units, "sort_order": "desc", "limit": n,
         }, headers=_HEADERS, timeout=12)
@@ -421,7 +465,7 @@ def _fred_obs_latest(series_id: str, units: str = "lin", n: int = 4):
                 out.append((o.get("date"), v))
         return out
     except Exception as e:
-        logger.warning(f"econ_calendar FRED obs {series_id}: {e}")
+        _fail_log(f"FRED obs {series_id}", e)
         _obs_fail_note(series_id)
         return []
 
@@ -461,6 +505,7 @@ _RID_TTL = 24 * 3600
 
 def _release_id_cached(series_id: str):
     """數列所屬 release_id（一天內沿用，不必每次刷新都問 FRED）；問不到不快取。"""
+    _sched_load()
     hit = (_cache.get("rid") or {}).get(series_id)
     if hit and time.time() - hit[0] < _RID_TTL:
         return hit[1]
@@ -486,7 +531,7 @@ def _fred_obs_asof(series_id: str, units: str, asof: str, n: int = 3):
     if not key:
         return []
     try:
-        r = requests.get(FRED_OBS_URL, params={
+        r = _fred_get(FRED_OBS_URL, params={
             "series_id": series_id, "api_key": key, "file_type": "json",
             "units": units, "sort_order": "desc", "limit": n,
             "realtime_start": asof, "realtime_end": asof,
@@ -527,7 +572,7 @@ def _fred_has_vintage(series_id: str, day: str):
     if not key:
         return None
     try:
-        r = requests.get(FRED_VINTAGES_URL, params={
+        r = _fred_get(FRED_VINTAGES_URL, params={
             "series_id": series_id, "api_key": key, "file_type": "json",
             "realtime_start": day, "realtime_end": day,
         }, headers=_HEADERS, timeout=12)
@@ -590,7 +635,7 @@ def _fred_release_values(series_id: str, units: str, rel_date: str, vin: dict = 
     return "pending", None, b[0][1]
 
 
-_SRC_SNAP_MAX_AGE = 12 * 3600      # 與整份 econ_last_good 相同：超過 12 小時的快照不再沿用
+_SRC_SNAP_MAX_AGE = 12 * 3600      # 超過 12 小時的快照不再補數值（日期另可沿用 3 天，見 _last_good）
 _SRC_LABEL = {"fmp": "FMP", "fred": "FRED"}
 
 
@@ -736,6 +781,23 @@ def _fred_mark(e: dict, fields) -> None:
     e.setdefault("_fred_set", set()).update(fields)
 
 
+def _last_good(good: dict, at: float, frm: str) -> dict:
+    """來源全部抓不到時沿用的那一份，每筆都註明是幾點取得的。12 小時內整份照用；
+    12 小時～3 天只沿用官方排定的公布日期與已經公布的數字，還沒公布的項目不帶前值（中間可能已有新數字）。
+    12/30：FRED 從 12/29 16:45 起連不上，滿 12 小時後整份日程變成空白。"""
+    old = time.time() - at >= _SRC_SNAP_MAX_AGE
+    evs = []
+    for e in good.get("events") or []:
+        if str(e.get("date") or "") < frm:
+            continue
+        c = dict(e)
+        if old and c.get("actual") is None:
+            c["prev"] = c["estimate"] = None
+        c.setdefault("stale_from", {"source": str(c.get("source") or ""), "at": at})
+        evs.append(c)
+    return dict(good, events=evs, stale=True)
+
+
 def _cache_age_ok():
     """回傳 (快取內容, 是否仍在有效期內)；沒有快取回 (None, False)。"""
     c = _cache.get("econ")
@@ -746,7 +808,7 @@ def _cache_age_ok():
     # 來源全部失敗（no_source）只快取 2 分鐘，避免一次逾時就整小時沒資料。
     ok = c[1].get("status") == "ok"
     ttl = (90 if _hot_window() else _TTL) if ok else _FAIL_TTL
-    if ok and c[1].get("stale_sources"):
+    if ok and (c[1].get("stale_sources") or c[1].get("stale")):
         ttl = min(ttl, 600)                      # 有來源沿用舊快照：10 分鐘後再試，不鎖一整小時
     return c, time.time() - c[0] < ttl
 
@@ -1048,9 +1110,9 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
                     good = (float(g["at"]), g)
             except Exception:
                 pass
-        if good and time.time() - good[0] < 12 * 3600:
+        if good and time.time() - good[0] < _RELDATES_GOOD_SEC:
             # 2026-10-29：已設金鑰但這次抓取失敗（逾時／限流）→ 沿用最近一次成功的資料，不讓頁面變空
-            stale = dict(good[1], stale=True)
+            stale = _last_good(good[1], good[0], frm)
             _cache["econ"] = (time.time(), stale)
             return stale
     _cache["econ"] = (time.time(), out)

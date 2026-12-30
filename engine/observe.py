@@ -135,7 +135,8 @@ def judge(ds: catalog.Dataset, p: parse.Parsed, now: datetime, settled: bool) ->
         return expect.judge_subset(p, _quote_codes(ds.market, d), settled)
     if ds.rule == "roster":
         prev, prev_missing = _prev_codes(ds, d, 5)
-        return expect.judge_roster(p, prev, prev_missing, _quote_codes(ds.market, d))
+        return expect.judge_roster(p, prev, prev_missing, _quote_codes(ds.market, d),
+                                   "停止信用交易" if ds.item == "margin" else "下市、下櫃或停止交易")
     if ds.rule == "grid":
         return expect.judge_grid(p, ds.members, _prev_codes(ds, d, 5)[0])
     if ds.rule == "sum":
@@ -219,6 +220,22 @@ def _why(r: Dict) -> str:
         return f"［{str(r['error'])[:80]}］"
     n = (r.get("missing") or 0) + (r.get("persistent") or 0)
     return f" 缺{n}（{'、'.join(r.get('codes') or [])}）" if n and r.get("status") == "gaps" else ""
+
+
+def settle_problems(res: Dict) -> List[str]:
+    """隔天複查後要告訴站主的項目（12/30）。前一次就缺的（persistent）不重複說；抓取出錯但前一天已經存到的也不算。"""
+    out = []
+    for r in res.get("results") or []:
+        ds, st = catalog.DATASETS[r["dataset"]], r.get("status")
+        if st == "gaps" and r.get("missing"):
+            out.append(f"{ds.name}少 {r['missing']} 檔（{'、'.join((r.get('codes') or [])[:min(5, r['missing'])])}）")
+        elif st == "partial":
+            out.append(f"{ds.name}內容不完整")
+        elif st in ("error", "skipped", "not_published") and ds.period == "day":
+            cur = store.day(ds.key, res["day"])
+            if not (cur and cur["content_hash"]):
+                out.append(f"{ds.name}沒有取得")
+    return out
 
 
 def run_slot(slot: str, now: Optional[datetime] = None, fetch: Callable = transport.fetch, gap: float = GAP_SEC) -> Dict:

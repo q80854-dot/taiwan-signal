@@ -42,6 +42,7 @@ OAUTH_TTL = 600
 MAX_GROUPS = 10
 MAX_PER_GROUP = 100
 MAX_ALERTS = 100            # 每位會員最多設定的到價提醒檔數
+MAX_LEVELS = 3              # 每檔每個方向最多幾個價位（第一個在 member_alerts，其餘在 member_alert_levels）
 MAX_NOTES = 100             # 每位會員保留的站內通知則數（超過自動清掉最舊的）
 DEFAULT_GROUP = "自選股"
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -188,6 +189,9 @@ def ensure_tables():
             sub TEXT, code TEXT, name TEXT, market TEXT, target REAL, stop REAL,
             enabled INTEGER DEFAULT 1, created_at TEXT, fired TEXT, PRIMARY KEY (sub, code)
         );
+        CREATE TABLE IF NOT EXISTS member_alert_levels (
+            sub TEXT, code TEXT, side TEXT, price TEXT, created_at TEXT, fired TEXT, PRIMARY KEY (sub, code, side, price)
+        );
         CREATE TABLE IF NOT EXISTS member_notes (
             id TEXT PRIMARY KEY, sub TEXT, at TEXT, kind TEXT, title TEXT, body TEXT, code TEXT, read INTEGER DEFAULT 0
         );
@@ -214,9 +218,11 @@ def ensure_tables():
     # 的 CREATE 一起回滾掉，導致 production（Postgres）一直說這些表不存在、API 噴 UndefinedTable。
     # （SQLite 不會這樣中止整個交易，所以本機測試過得了、沒抓到。）改成放在獨立交易：即使這條
     # ALTER 失敗也只回滾它自己，不影響上面的建表。
+    from state_store import USE_PG                # Postgres 用 IF NOT EXISTS：每次重啟不再在資料庫日誌留四筆假錯誤（12/30）
     try:
         with _store()._conn() as conn:
-            conn.execute("ALTER TABLE member_status ADD COLUMN disabled_until TEXT")
+            conn.execute("ALTER TABLE member_status ADD COLUMN IF NOT EXISTS disabled_until TEXT" if USE_PG
+                         else "ALTER TABLE member_status ADD COLUMN disabled_until TEXT")
     except Exception:
         pass
     # Codex 第 10 輪：status_of() 一定會查 disabled_until；補欄位沒成功就不標記就緒，下次再整組重試（否則登入會一直失敗）
@@ -231,7 +237,8 @@ def ensure_tables():
     alter_err = None
     try:
         with _store()._conn() as conn:
-            conn.execute("ALTER TABLE members ADD COLUMN gen TEXT")
+            conn.execute("ALTER TABLE members ADD COLUMN IF NOT EXISTS gen TEXT" if USE_PG
+                         else "ALTER TABLE members ADD COLUMN gen TEXT")
     except Exception as e:
         alter_err = type(e).__name__          # 欄位已存在也會到這裡，下面以探測結果為準
     r = _gen_probe()
@@ -419,9 +426,11 @@ def remove_group(sub: str, name: str) -> str:
 # 長度上限 40 → 400（前端 KL_STR_MAX＝400，全部指標都改參數、疊圖全開、4 個副圖、6 條均線約 300 字）。
 # 2026-12-26 K 線第 1 階段：多了第 6 段（同一指標第 2、3 組的參數）與第 7 段（線的顏色、粗細），上限 400 → 1600；12/27 加 6 個指標，放寬到 1900（仍受 _PREF_MAX_BYTES 限制）。
 _PREF_KEYS = {"view", "sort", "sort_dir", "theme", "default_grp", "mobile", "density", "marketPalette", "kline", "radar", "events"}
-_PREF_MAX_BYTES = 4000
+_PREF_MAX_BYTES = 6000         # 12/29：雷達條件由 3 個數值加到 10 個，最多 8 組
 _KLINE_MAX = 1900
 _RADAR_MAX = 8            # 基本面雷達存下的篩選條件（12/27）：最多 8 組，加上最長的 kline 仍小於 _PREF_MAX_BYTES
+# 數值條件的儲存代號（12/29）：單月年增、累計年增、本益比、本益比／產業、淨值比、殖利率、毛利率、營業利益率、累計 EPS、市值
+_RADAR_NUM = ("y", "c", "e", "r", "b", "d", "g", "w", "q", "v")
 
 
 def _clean_radar(v) -> list:
@@ -438,13 +447,15 @@ def _clean_radar(v) -> list:
             row["s"] = txt["s"]
         if x.get("m") in ("TSE", "OTC"):
             row["m"] = x["m"]
-        for k in ("y", "e", "d"):              # 年增下限、本益比上限、殖利率下限
+        for k in _RADAR_NUM:
             n = x.get(k)
             if isinstance(n, (int, float)) and not isinstance(n, bool) and abs(n) <= 1e5:   # NaN／無限大比較必為 False
                 row[k] = round(n, 2)
         col = re.sub(r"[^a-z]", "", str(x.get("k") or ""))[:8]
         if col:
             row["k"], row["o"] = col, 1 if x.get("o") == 1 else -1
+        if x.get("a") == 1:                      # 有新公司符合時列進收盤後彙整（my_radar）
+            row["a"] = 1
         out.append(row)
     return out
 
@@ -522,9 +533,14 @@ def alerts_of(sub: str) -> list:
     with _store()._conn() as conn:
         rows = conn.execute("SELECT code, name, market, target, stop, enabled, fired FROM member_alerts "
                             "WHERE sub=? ORDER BY code", (sub,)).fetchall()
+        lv = conn.execute("SELECT code, side, price, fired FROM member_alert_levels WHERE sub=?", (sub,)).fetchall()
+    more = {}
+    for x in lv:
+        more.setdefault(x["code"], []).append({"side": x["side"], "price": float(x["price"]), "fired": _alert_fired(x["fired"]).get(x["side"])})
     out = []
     for r in rows:
         d = dict(r)
+        d["more"] = sorted(more.get(d["code"], ()), key=lambda x: (x["side"] != "target", x["price"] if x["side"] == "target" else -x["price"]))
         d["enabled"] = bool(d.get("enabled", 1))
         try:
             d["fired"] = json.loads(d["fired"]) if d.get("fired") else {}
@@ -535,11 +551,37 @@ def alerts_of(sub: str) -> list:
     return out
 
 
-def set_alert(sub: str, code: str, name: str, market: str, target, stop) -> str:
-    """設定/更新一檔到價提醒。回傳 ok／need_price／full。target 或 stop 至少要有一個。"""
+def _levels(more, t, s) -> dict:
+    """{方向: [價格文字]}：同方向重複的、和第一個價位相同的不留。"""
+    out = {}
+    for k, first in (("target", t), ("stop", s)):
+        v = more.get(k)
+        px = dict.fromkeys(f"{x:.2f}" for x in map(_f, v if isinstance(v, list) else []) if x is not None and x < 1e6)
+        px.pop("0.00", None)
+        if first is not None:
+            px.pop(f"{first:.2f}", None)
+        out[k] = list(px)
+    return out
+
+
+def _save_levels(conn, sub: str, code: str, want: dict, now: str) -> None:
+    """留著的價位不動（保住「今天已通知」），拿掉的刪除，新的加入。"""
+    have = {(r["side"], r["price"]) for r in conn.execute("SELECT side, price FROM member_alert_levels WHERE sub=? AND code=?", (sub, code)).fetchall()}
+    new = {(k, p) for k, v in want.items() for p in v}
+    for k, p in have - new:
+        conn.execute("DELETE FROM member_alert_levels WHERE sub=? AND code=? AND side=? AND price=?", (sub, code, k, p))
+    for k, p in sorted(new - have):
+        conn.execute("INSERT INTO member_alert_levels (sub, code, side, price, created_at, fired) VALUES (?, ?, ?, ?, ?, ?) "
+                     "ON CONFLICT (sub, code, side, price) DO NOTHING", (sub, code, k, p, now, json.dumps({"_set": {k: now}})))
+
+
+def set_alert(sub: str, code: str, name: str, market: str, target, stop, more=None) -> str:
+    """設定/更新一檔到價提醒。回傳 ok／need_price／full。至少要有一個價位。
+    more：{"target": [價], "stop": [價]}＝第一個以外的價位，整份取代；None＝沒有提到，維持原樣。"""
     ensure_tables()
     t, s = _f(target), _f(stop)
-    if t is None and s is None:
+    lv = _levels(more, t, s) if isinstance(more, dict) else None
+    if t is None and s is None and not any((lv or {}).values()):
         return "need_price"
     import price_alerts
     import realtime
@@ -576,8 +618,13 @@ def set_alert(sub: str, code: str, name: str, market: str, target, stop) -> str:
                                    "WHERE sub=? AND code=? AND COALESCE(fired,'')=?",
                                    (name, market, t, s, json.dumps(fired), sub, code, old["fired"] or ""))
             done = (cur.rowcount or 0) == 1
+            if done and lv is not None:
+                _save_levels(conn, sub, code, lv, now)
         if done:
             price_alerts.note_set(code, market, t, s)
+            for k, v in (lv or {}).items():
+                for p in v:
+                    price_alerts.note_set(code, market, *((float(p), None) if k == "target" else (None, float(p))))
             return "ok"
     raise RuntimeError("到價提醒同時被修改，請再試一次")
 
@@ -596,6 +643,7 @@ def remove_alert(sub: str, code: str):
     ensure_tables()
     with _store()._conn() as conn:
         conn.execute("DELETE FROM member_alerts WHERE sub=? AND code=?", (sub, code))
+        conn.execute("DELETE FROM member_alert_levels WHERE sub=? AND code=?", (sub, code))
 
 
 def add_note(sub: str, kind: str, title: str, body: str, code: str = "") -> str:
@@ -771,6 +819,29 @@ def _alert_hit(r: dict, fired: dict, got, today: str):
     return None
 
 
+def _alert_rows(conn) -> list:
+    """所有會員的提醒。第一個以外的價位各自當成一筆只有單一方向的提醒（side 不是 None），判斷規則完全相同。"""
+    rows = [dict(r, side=None) for r in conn.execute("SELECT sub, code, name, market, target, stop, created_at, fired "
+                                                     "FROM member_alerts WHERE enabled=1").fetchall()]
+    for r in conn.execute("SELECT l.sub, l.code, a.name, a.market, l.side, l.price, l.created_at, l.fired FROM member_alert_levels l "
+                          "JOIN member_alerts a ON a.sub=l.sub AND a.code=l.code WHERE a.enabled=1").fetchall():
+        d = dict(r, target=None, stop=None)
+        d[d["side"]] = float(d["price"])
+        rows.append(d)
+    return rows
+
+
+def _alert_mark(conn, r: dict, raw: str) -> bool:
+    """改寫這一筆的觸發紀錄；讀出來之後被別人改過就不成立。"""
+    if r["side"] is None:
+        cur = conn.execute("UPDATE member_alerts SET fired=? WHERE sub=? AND code=? AND COALESCE(fired,'')=?",
+                           (raw, r["sub"], r["code"], r.get("fired") or ""))
+    else:
+        cur = conn.execute("UPDATE member_alert_levels SET fired=? WHERE sub=? AND code=? AND side=? AND price=? AND COALESCE(fired,'')=?",
+                           (raw, r["sub"], r["code"], r["side"], r["price"], r.get("fired") or ""))
+    return (cur.rowcount or 0) == 1
+
+
 def check_member_alerts(snap=None, network=True) -> int:
     """盤中檢查所有會員到價提醒，到價就寫站內通知（同方向每天最多一次，而且只在穿越那天）。回傳發出的通知數。
     排程：每 30 秒熱報價之後（network=False，只用已取得的報價，不多打外部來源）、以及每 5 分鐘全市場快照之後（帶 snap）。
@@ -780,8 +851,7 @@ def check_member_alerts(snap=None, network=True) -> int:
     ensure_tables()
     today = realtime.now_tpe().strftime("%Y-%m-%d")
     with _store()._conn() as conn:
-        rows = [dict(r) for r in conn.execute("SELECT sub, code, name, market, target, stop, created_at, fired "
-                                              "FROM member_alerts WHERE enabled=1").fetchall()]
+        rows = _alert_rows(conn)
     marks = [_alert_fired(r.get("fired")) for r in rows]
     price_alerts.roll(today)                         # 先換日：今天還沒有報價時，不可拿昨天的高低來判斷
     price_alerts.publish((r["code"], r["market"] or "TSE", way, r[key]) for r, f in zip(rows, marks)
@@ -800,10 +870,8 @@ def check_member_alerts(snap=None, network=True) -> int:
             raw = json.dumps(fired)
             try:
                 with _store()._conn() as conn:       # 剛好被會員改掉就不寫，下一輪用新的設定重算
-                    cur = conn.execute("UPDATE member_alerts SET fired=? WHERE sub=? AND code=? AND COALESCE(fired,'')=?",
-                                       (raw, r["sub"], r["code"], r.get("fired") or ""))
-                if (cur.rowcount or 0) != 1:
-                    continue
+                    if not _alert_mark(conn, r, raw):
+                        continue
             except Exception as e:
                 logger.warning(f"check_member_alerts: 重新等待的紀錄寫入失敗，下一輪再試 {type(e).__name__}")
                 continue
@@ -822,9 +890,7 @@ def check_member_alerts(snap=None, network=True) -> int:
             if not wants[r["sub"]]:
                 continue
             with _store()._conn() as conn:
-                cur = conn.execute("UPDATE member_alerts SET fired=? WHERE sub=? AND code=? AND COALESCE(fired,'')=?",
-                                   (json.dumps({**fired, key: today, "_re": {k: v for k, v in (fired.get("_re") or {}).items() if k != key}}), r["sub"], r["code"], r.get("fired") or ""))
-                if (cur.rowcount or 0) != 1:
+                if not _alert_mark(conn, r, json.dumps({**fired, key: today, "_re": {k: v for k, v in (fired.get("_re") or {}).items() if k != key}})):
                     continue
                 nid = _insert_note(conn, r["sub"], "price_up" if key == "target" else "price_down", title, body, r["code"])
                 price_alerts.hook("in_tx", conn, r["sub"], nid, today)
@@ -2191,8 +2257,8 @@ def admin_member_delete():
 
 # ★ 2026-12-03（全站檢視：使用者不能自己刪帳號；站主刪除時漏掉意見回饋）：一個函式刪完這個人的所有資料，
 # 站主刪除與本人刪除共用，之後新增個人資料表只要加進這份清單。
-MEMBER_TABLES = ("member_watch", "member_groups", "member_status", "member_prefs", "member_alerts",
-                 "member_drawings", "member_records", "member_notes", "member_note_meta", "member_sent", "member_notify", "member_feed_read", "member_push",
+MEMBER_TABLES = ("member_watch", "member_groups", "member_status", "member_prefs", "member_alerts", "member_alert_levels",
+                 "member_drawings", "member_records", "member_notes", "member_note_meta", "member_sent", "member_notify", "member_feed_read", "member_radar_seen", "member_push",
                  "member_consent", "login_events", "members")
 
 
@@ -2258,7 +2324,7 @@ def my_account_delete():
 
 
 # ★ 2026-12-03：服務條款與隱私說明的同意紀錄。登入頁寫明「登入即表示同意」並附連結；每次登入記下目前版本（同版本只記一次）。
-TERMS_VERSION = "2026-12-27"      # 12/27：補上個股筆記、持股成本、圖表範本，並更正「畫面偏好存在哪裡」；legal.html 內容有改就要換版本（有測試）。12/26：隱私說明補上登入安全資料與 cookie 清單、條款補上禁止 AI 訓練與轉售；登入前要先勾選同意
+TERMS_VERSION = "2026-12-29"      # 12/29：補上各頁使用次數（只有總數）。12/27：補上個股筆記、持股成本、圖表範本，並更正「畫面偏好存在哪裡」；legal.html 內容有改就要換版本（有測試）。12/26：隱私說明補上登入安全資料與 cookie 清單、條款補上禁止 AI 訓練與轉售；登入前要先勾選同意
 
 
 def record_consent(sub: str) -> bool:
@@ -2907,7 +2973,7 @@ def my_prefs_set():
 @bp.route("/api/my/alerts", methods=["GET"])
 @login_required
 def my_alerts_get():
-    return jsonify({"alerts": alerts_of(request.member["sub"]), "max": MAX_ALERTS})
+    return jsonify({"alerts": alerts_of(request.member["sub"]), "max": MAX_ALERTS, "max_levels": MAX_LEVELS})
 
 
 @bp.route("/api/my/alerts", methods=["PUT", "POST"])
@@ -2926,15 +2992,21 @@ def my_alerts_set():
     def _f(v):
         try:
             x = float(v)
-            return x if x > 0 else None
+            return x if 0 < x < 1e6 else None
         except (TypeError, ValueError):
             return None
     _t, _s, _px = _f(j.get("target")), _f(j.get("stop")), _f(s.get("close"))
-    if _t is not None and _s is not None and _t <= _s:
+    more = j.get("more")
+    if more is not None and not (isinstance(more, dict) and all(isinstance(v, list) and len(v) < MAX_LEVELS and all(_f(x) for x in v)
+                                                                for v in (more.get("target", []), more.get("stop", [])))):
+        return jsonify({"error": f"每個方向最多 {MAX_LEVELS} 個價位，而且都要大於 0"}), 400
+    ups = [x for x in [_t, *map(_f, (more or {}).get("target", []))] if x is not None]
+    downs = [x for x in [_s, *map(_f, (more or {}).get("stop", []))] if x is not None]
+    if ups and downs and min(ups) <= max(downs):
         return jsonify({"error": "上漲提醒價要高於下跌提醒價"}), 400
-    if _px and ((_t is not None and _t > _px * 3) or (_s is not None and _s < _px / 3)):
+    if _px and (any(x > _px * 3 for x in ups) or any(x < _px / 3 for x in downs)):
         return jsonify({"error": f"價格離目前股價（{_px:g}）太遠，請確認是否輸入錯誤"}), 400
-    r = set_alert(request.member["sub"], code, s.get("name", ""), s.get("market", ""), j.get("target"), j.get("stop"))
+    r = set_alert(request.member["sub"], code, s.get("name", ""), s.get("market", ""), j.get("target"), j.get("stop"), more)
     if r == "need_price":
         return jsonify({"error": "請至少填一個提醒價"}), 400
     if r == "full":
@@ -3049,14 +3121,22 @@ def my_records_get():
     except Exception as e:
         logger.warning(f"my_records_get: {type(e).__name__}")       # 不印內容
         return jsonify({"error": "紀錄暫時讀不到"}), 503
-    quotes, held, bad = {}, [r for r in items if r.get("q")], False
+    quotes, held, bad = {}, [r for r in items if r.get("q") or r.get("why")], False
     if held:
         try:
             quotes = {r["code"]: {k: r.get(k) for k in ("name", "price", "change", "quote_date", "live")} for r in build_rows(held)}
         except Exception as e:
             logger.warning(f"my_records_get quotes: {type(e).__name__}")
             bad = True
-    return jsonify({"items": items, "quotes": quotes, "quotes_failed": bad})
+    out = {"items": items, "quotes": quotes, "quotes_failed": bad}
+    if any(r.get("why") for r in items):
+        import reasons
+        try:
+            out["since"] = reasons.since(items)
+        except Exception as e:
+            logger.warning(f"my_records_get since: {type(e).__name__}")
+            out["since"], out["since_failed"] = {}, True
+    return jsonify(out)
 
 
 @bp.route("/api/my/export", methods=["GET"])
@@ -3081,12 +3161,22 @@ def my_export():
 @bp.route("/api/my/records", methods=["PUT"])
 @login_required
 def my_records_put():
+    import realtime
+    import reasons
     import records
     j = request.get_json(silent=True)
     j = j if isinstance(j, dict) else {}
     code, rev = str(j.get("code") or "").strip().upper(), j.get("rev")
     if not _CODE_RE.match(code) or isinstance(rev, bool) or not isinstance(rev, int) or not 0 <= rev < 2 ** 31:
         return jsonify({"error": "格式不正確"}), 400
+    today = realtime.now_tpe().strftime("%Y-%m-%d")
+
+    def price():
+        try:
+            return reasons.last_close(code, today)
+        except Exception as e:
+            logger.warning(f"my_records_put price: {type(e).__name__}")
+            return None, None                                          # 當時收盤讀不到就留空，之後顯示「—」
     try:
         rec = records.clean(j)
     except records.Bad as e:
@@ -3094,7 +3184,14 @@ def my_records_put():
     try:
         ensure_tables()
         with _store()._conn() as conn:
-            st, r = records.save(conn, request.member["sub"], code, rev, rec, _now())
+            cur = records.load(conn, request.member["sub"], code)
+        why = cur.get("why") or []
+        if cur["rev"] == rev:                                          # 版本不同時不編輯，交給 save 回衝突
+            why = [] if j.get("clear") is True else reasons.edit(why, j.get("why_add"), j.get("why_del"), today, price)
+        with _store()._conn() as conn:
+            st, r = records.save(conn, request.member["sub"], code, rev, dict(rec, **({"why": why} if why else {})), _now())
+    except records.Bad as e:
+        return jsonify({"error": str(e)}), 400
     except Exception as e:
         logger.warning(f"my_records_put: {type(e).__name__}")
         return jsonify({"error": "沒有存成功，請稍後再試"}), 503

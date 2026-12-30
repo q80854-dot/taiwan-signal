@@ -59,10 +59,13 @@ def _json(url: str) -> List[Dict]:
 
 def _both(old, urls: Dict[str, str], parse) -> Dict:
     """上市、上櫃各抓各的；一邊失敗沿用那一邊上一批，兩邊都失敗才算失敗。已經過去的留 75 天。"""
-    rows, bad, prev = [], [], (old or {}).get("rows") or []
+    rows, bad, prev, now = [], [], (old or {}).get("rows") or [], _today().isoformat()
     for mk, url in urls.items():
         try:
-            rows += parse(_json(url), mk)
+            data = _json(url)
+            if not data and any(x["m"] == mk and x["d"] >= now for x in prev):       # 12/30 斷線演練：空清單不當成「全部取消」
+                raise SourceError("回應是空的，上一批還有未到的日期")
+            rows += parse(data, mk)
         except Exception as e:
             bad.append(f"{'上市' if mk == 'TSE' else '上櫃'}（{type(e).__name__}: {str(e)[:60]}）")
             rows += [x for x in prev if x["m"] == mk]

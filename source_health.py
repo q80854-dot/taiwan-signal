@@ -43,6 +43,9 @@ _FRIENDLY = {
     "home.treasury.gov": "美國財政部（殖利率）",
     "markets.newyorkfed.org": "紐約聯邦準備銀行",
     "api.bls.gov": "美國勞工統計局 BLS",
+    "api.stlouisfed.org": "聯準銀行 FRED 資料庫",
+    "www.census.gov": "美國普查局",
+    "www.federalreserve.gov": "美國聯準會",
     "cpx.cbc.gov.tw": "中央銀行 開放資料",
     "www.cbc.gov.tw": "中央銀行",
     "ws.dgbas.gov.tw": "行政院主計總處",
@@ -100,7 +103,9 @@ _BACKUP_HOSTS = {"wwwc.twse.com.tw"}
 # 12/25 起用 Cloudflare 驗證擋自動程式（HTTP 403），系統不繞過、改走官方 OpenAPI。主來源連線正常時，
 # 備援網站連不上只在面板照實顯示「中斷」，健檢不發紅色異常、也不列留意（站主 12/25 收到 fail 1 告警）。
 # 主來源本身也中斷時照舊列為異常；資料真的沒更新另有「資料新鮮度」逾時告警把關。
-_SECONDARY_OF = {"www.taifex.com.tw": "openapi.taifex.com.tw"}
+# 12/29：FRED 也比照——美國數據在 FRED 沒回應時改向普查局、聯準會原始檔取得；普查局剛成功過，代表已經換過去了。
+# 發布日期另由 source_watch 的 econ_us 看守，這裡不重複通知同一件事。
+_SECONDARY_OF = {"www.taifex.com.tw": "openapi.taifex.com.tw", "api.stlouisfed.org": "www.census.gov"}
 
 
 def _secondary_covered(rows) -> set:
@@ -121,8 +126,11 @@ _PLAYBOOK = {
     "openapi.twse.com.tw": ("上市日行情、重大訊息（上市）、處置／注意名單備援",
                             "日行情改用證交所報表（含 CSV）與 MIS 補價；重大訊息下一輪重試",
                             "通常不用；超過 1 小時未恢復請告訴我"),
-    "www.tpex.org.tw": ("上櫃日行情、上櫃重大訊息、上櫃處置／注意名單",
-                        "沿用前一份上櫃清單（標示過期）、下一輪重試；不把舊資料當今天",
+    "api.stlouisfed.org": ("財經日曆的美國發布日期與數值",
+                           "數值改向普查局、聯準會原始檔取得（初領、續領失業金沒有備援，沿用上次）；發布日期沿用 3 天內取得的官方排程",
+                           "通常不用"),
+    "www.tpex.org.tw": ("上櫃日行情、上櫃重大訊息、上櫃處置／注意名單、上櫃融資融券",
+                        "沿用前一份上櫃清單（標示過期）、下一輪重試；融資融券用已取得的同一期資料；不把舊資料當今天",
                         "通常不用；收盤後仍未恢復會影響當晚上櫃訊號，請告訴我"),
     "api.fugle.tw": ("盤中報價備援（MIS 失效時才用到）、加權指數第一來源",
                      "加權指數改用證交所指數報表與 yfinance；MIS 正常時不受影響",

@@ -434,7 +434,34 @@ def _twse_index_daily_closes(months: int = 5) -> list:
     """用 TWSE 官方「加權指數歷史」MI_5MINS_HIST 取最近 months 個月的『每日收盤』
     （不依賴 yfinance）。回傳依日期由舊到新的 float 收盤清單；失敗回 []。
     欄位：row[0]=民國年月日、row[4]=收盤指數（與 analysis_foreign._taiex_month 同一來源與解析）。"""
-    return [c for _, c in _twse_index_daily_points(months)]
+    pts = dict(_twse_index_daily_points(months))
+    if _index_gap(sorted(pts), months):
+        # 2026-12-29（站主核准）：均線要用到的月份缺一個月時，60 日均線會拿不相連的日子平均。先向證交所補問缺的月份，
+        # 還是缺就回空清單，由呼叫端改用備援來源；不拿有缺口的序列判斷多空。
+        for ym in _index_gap(sorted(pts), months)[:2]:
+            pts.update({d: v[3] for d, v in _twse_index_month(ym).items()})
+        if gap := _index_gap(sorted(pts), months):
+            logger.warning(f"加權指數日收盤缺 {'、'.join(gap)}，改用備援來源判斷大盤中期趨勢")
+            return []
+    return [pts[d] for d in sorted(pts)]
+
+
+def _index_gap(days: list, months: int) -> list:
+    """最近 65 個交易日（60 日均線與 5 日斜率要用的範圍）裡，整個月都沒有資料的月份（YYYYMM）。
+    本月還沒有任何一個已收盤的交易日（例如月初連假）不算缺。"""
+    if len(days) < 65:
+        return []
+    now = datetime.now(timezone.utc) + timedelta(hours=8)
+    first, this = days[-65][:7].replace("-", ""), f"{now:%Y%m}"
+    out = [m for m in _index_missing_months([(d,) for d in days], months) if m > first]
+    if this in out:
+        try:
+            import freshness
+            if all(d.weekday() > 4 or freshness._holiday_strict(d) for d in (now.replace(day=i) for i in range(1, now.day))):
+                out.remove(this)
+        except Exception as e:
+            logger.warning(f"本月有沒有交易日無法確定（休市表：{type(e).__name__}），本月當成缺資料")
+    return out
 
 
 _INDEX_MONTH_BUCKETS = (1, 2, 3, 6, 12, 14, 24)
@@ -846,9 +873,11 @@ def _fetch_tpex_uncached() -> Optional[Dict]:
     # 查詢路徑與 yfinance ^TWOII 保留作為次要備援，避免 OpenAPI 哪天改版
     # 或暫時失效時整個指標消失。
     try:
+        import req_budget as _rb
         r = requests.get(
             "https://www.tpex.org.tw/openapi/v1/tpex_index",
-            headers=HEADERS, timeout=10,
+            # 12/29：背景抓取等回應放寬到 20 秒（08:19 定案前 10 秒不夠、兩個網址都逾時）；網頁請求照舊 10 秒
+            headers=HEADERS, timeout=10 if _rb.in_request() else (10, 20),
         )
         if r.status_code == 200 and r.text.strip():
             data = r.json()
@@ -2831,16 +2860,50 @@ def fetch_foreign_total_flow_web(budget: Optional[float] = None) -> Dict:
         return fetch_foreign_total_flow()
     exp = _foreign_expected_date()
     if (c := _cache_get("foreign_total", 3600)) and str(c.get("date", "")) == exp:
-        return fetch_foreign_total_flow()            # 快取還新鮮：原函式第一步就回同一份快取
+        return _foreign_keep(fetch_foreign_total_flow())     # 快取還新鮮：原函式第一步就回同一份快取
     wait = _FOREIGN_WEB_WAIT if budget is None else budget
     try:
-        return _rb.run("foreign_total_flow", fetch_foreign_total_flow, wait)
+        got = _rb.run("foreign_total_flow", fetch_foreign_total_flow, wait)
     except _rb.Pending:
-        e = _cache.get("foreign_total")
-        old = e.get("data") if isinstance(e, dict) else None
-        if isinstance(old, dict) and old.get("date") and old.get("net_buy_twd") is not None:
-            return dict(old, stale=True, _pending=True)
-        return {"_pending": True}
+        old = _foreign_last()
+        return dict(old, stale=True, _pending=True) if old else {"_pending": True}
+    if got:
+        return _foreign_keep(got)
+    old = _foreign_last()                    # 12/30 斷線演練：來源直接回失敗時原本整格變空，手上明明還有上一份
+    return dict(old, stale=True) if old else {}
+
+
+_FOREIGN_LAST_KEY = "foreign_total_last"     # 只供網頁顯示；掃描走 fetch_foreign_total_flow()，不讀這份
+
+
+def _foreign_ok(d) -> bool:
+    return isinstance(d, dict) and bool(d.get("date")) and d.get("net_buy_twd") is not None
+
+
+def _foreign_keep(d: Dict) -> Dict:
+    """證交所官方的那份每個資料日存一次進資料庫，重啟後來源剛好掛掉時還有上一份可看。備援來源的不存。"""
+    if _foreign_ok(d) and d.get("source") == "twse_bfi82u" and (_cache.get("foreign_total_kept") or {}).get("data") != d["date"]:
+        try:
+            from state_store import store
+            if store.set_meta(_FOREIGN_LAST_KEY, d) is not False:
+                _cache["foreign_total_kept"] = {"data": d["date"], "ts": time.time()}
+        except Exception as e:
+            logger.warning(f"外資金額存檔失敗：{type(e).__name__}")
+    return d
+
+
+def _foreign_last() -> Optional[Dict]:
+    """最近一次成功的那份（帶它自己的 date）：先看記憶體，沒有再讀資料庫。"""
+    e = _cache.get("foreign_total")
+    if isinstance(e, dict) and _foreign_ok(e.get("data")):
+        return e["data"]
+    try:
+        from state_store import store
+        d = store.get_meta(_FOREIGN_LAST_KEY)
+    except Exception as e:
+        logger.warning(f"外資金額讀回失敗：{type(e).__name__}")
+        return None
+    return d if _foreign_ok(d) and str(d["date"]) <= _foreign_expected_date() else None
 
 
 def parse_bfi82u_amounts(rows: List[list]) -> Dict:
@@ -3529,7 +3592,8 @@ def _dgpa_check(now) -> Optional[bool]:
         logger.warning(f"_dgpa_check: {type(e).__name__}")
         _dgpa_watch(False, type(e).__name__)
         return None
-    _dgpa_watch(True)
+    # 12/30 斷線演練：回 200 但沒有公告日期（驗證頁、空白頁）不算查到，要計入連續失敗告警；休市判定不變
+    _dgpa_watch(bool(res.get("page_date")), "" if res.get("page_date") else "頁面沒有公告日期")
     _dgpa_state["res"] = res.get("closed")
     if res.get("ambiguous") and _dgpa_state.get("amb_noted") != date_str:
         _dgpa_state["amb_noted"] = date_str

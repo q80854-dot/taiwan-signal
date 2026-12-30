@@ -660,23 +660,50 @@ def _twse_list_openapi() -> List[Dict]:
     except Exception as e:
         logger.error(f"_twse_list_openapi: {e}"); return []
 
+TPEX_LIST_WEB = "https://www.tpex.org.tw/www/zh-tw/afterTrading/otc?type=EW&response=json"
+_TPEX_WEB_COLS = {"代號": "SecuritiesCompanyCode", "名稱": "CompanyName", "收盤": "Close", "漲跌": "Change", "開盤": "Open", "最高": "High",
+                  "最低": "Low", "成交股數": "TradingShares", "成交金額(元)": "TransactionAmount"}
+
+
+def _tpex_web_on() -> bool:
+    from fundamentals import tpex_web_on
+    return tpex_web_on()
+
+
+def _tpex_web_items(j) -> List[Dict]:
+    """櫃買中心網站「上櫃股票每日收盤行情」（最新一天）→ 開放資料版的欄位名稱，後面的解析共用。
+    欄名對不上、日期看不懂、筆數不符都丟例外：寧可沒有，不用位置猜。"""
+    t = next(t for t in j["tables"] if t.get("data"))
+    f = [str(x).split("<")[0].strip() for x in t["fields"]]
+    ix = {en: f.index(zh) for zh, en in _TPEX_WEB_COLS.items()}
+    day = str(t["date"]).replace("/", "")
+    if not _parse_roc_date(day) or len(t["data"]) != int(t["totalCount"]) or len(t["data"]) < 300:
+        raise ValueError("日期或筆數不符")
+    return [{"Date": day, **{en: r[i] for en, i in ix.items()}} for r in t["data"]]
+
+
 def _fetch_tpex_list() -> List[Dict]:
     # ★ 2026-10-21：上櫃只有單一來源（www.tpex.org.tw），偶發逾時/5xx 就會讓「整個上櫃市場」
     # 退回前次清單並發故障通知（使用者回報「上櫃日行情抓取失敗」）。TWSE 那端有三段備援，
     # 這裡至少補上「重試＋退避」：連線逾時/中斷/非 200 時退避後重試最多 3 次，多半重試即通，
     # 大幅減少這類暫時性失敗。連 3 次仍失敗才回空（上游會沿用前次上櫃清單，不顯示過期價）。
-    r = None
+    # ★ 2026-12-29（站主：失敗要馬上切備援）：開關打開時，第 2 次改問櫃買中心網站版的同一張表（預設關閉，見 fundamentals.tpex_web_on）。
+    # 兩個網址同一台主機，整台沒回應時仍然沿用前次清單；證交所 MIS 不在開放授權範圍，會員看得到的清單不用它補。
+    r = items = None
     for attempt in range(3):
+        web = attempt == 1 and _tpex_web_on()
         try:
             # ★ 12/26 站主核准：移除「憑證驗證失敗就改用不驗證憑證」的退路（12/10 起正式環境日誌沒有再發生過憑證錯誤）；
             # 憑證錯誤照一般失敗處理：重試、仍失敗就沿用前次上櫃清單並標出
-            r = source_client.get(TPEX_LIST_URL, headers=HEADERS, timeout=15, share=60)
+            r = source_client.get(TPEX_LIST_WEB if web else TPEX_LIST_URL, headers=HEADERS, timeout=15, share=60)
             if r.status_code == 200:
+                if web:
+                    items = _tpex_web_items(r.json())
                 break
             logger.warning(f"_fetch_tpex_list: HTTP {r.status_code}（第 {attempt + 1}/3 次）- {r.text[:160]}")
         except Exception as e:
             logger.warning(f"_fetch_tpex_list 連線失敗（第 {attempt + 1}/3 次）：{type(e).__name__} {str(e)[:120]}")
-            r = None
+            r = items = None
         if attempt < 2:
             time.sleep(1.5 * (attempt + 1))        # 1.5s、3s 退避
     if r is None or r.status_code != 200:
@@ -684,7 +711,7 @@ def _fetch_tpex_list() -> List[Dict]:
         return []
     try:
         stocks = []
-        items = r.json()
+        items = items or r.json()
         _keep_official("OTC", "openapi", items)
         for item in items:
             code = str(item.get("SecuritiesCompanyCode","")).strip()

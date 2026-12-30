@@ -33,11 +33,13 @@ KINDS: Dict[str, tuple] = {
     "quarter": ("季報", True, "本站取得新一季財報後，列入最近一次彙整"),
     "move": ("收盤漲跌幅", True, "收盤漲跌超過你選的幅度時，列入收盤後彙整"),
     "high52": ("創 52 週新高或新低", False, "收盤價是一年來最高或最低時，列入收盤後彙整"),
+    "ma": ("站上或跌破均線", False, "收盤價當天站上或跌破 20 日、60 日均線時，列入收盤後彙整。用官方收盤價計算，期間內有除權息或減資的股票不判斷；上櫃的官方日線從 2026/12/28 起累積，天數不夠時不判斷"),
+    "high60": ("創 60 日新高或新低", False, "收盤價高於或低於前 60 個交易日的每一個收盤價時，列入收盤後彙整。不判斷的情況和均線相同"),
     "inst": ("法人連續買賣超", False, "外資或投信連續 5 個交易日買超或賣超時，列入收盤後彙整"),
     "volume": ("成交量放大", False, "成交量超過前 20 個交易日平均的 3 倍時，列入收盤後彙整"),
     "macro": ("重要經濟數據", False, "公布當天早上，含央行利率會議"),
 }
-CLOSE_KINDS = ("move", "high52", "inst", "volume")      # 只在收盤整理時算，不在網頁請求裡算
+CLOSE_KINDS = ("move", "ma", "high60", "high52", "inst", "volume")      # 只在收盤整理時算，不在網頁請求裡算
 
 DDL = """
     CREATE TABLE IF NOT EXISTS feed_seen (
@@ -185,7 +187,7 @@ def _cal_event(x: Dict) -> Optional[Dict]:
         k.update(importance=3, tab=None)
     else:
         return None
-    key = "" if c in ("ex", "conf") and not k.get("pay") else hashlib.sha1(x["id"].encode()).hexdigest()[:10]
+    key = "" if c in ("ex", "conf") and not k.get("pay") else hashlib.sha1(x["id"].encode(), usedforsecurity=False).hexdigest()[:10]
     return ev(kind, x.get("code") or "", x.get("name"), t[:80], x["date"], x["source"]["name"], "，".join(n for n in note if n)[:220], key=key,
               time=x.get("time"), as_of=x["source"].get("as_of"), stale=bool(x.get("stale")), cash=None if k.get("pay") else dt.get("cash"), **k)
 

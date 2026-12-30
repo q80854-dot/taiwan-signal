@@ -514,6 +514,16 @@ def api_admin_engine():
         return jsonify({"error": "資料引擎紀錄暫時讀不到"}), 503
 
 
+@_core.app.route("/api/admin/site-log")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_site_log():
+    """較早的站主更新紀錄（2026-12-25 以前）：點開才讀，不放進每次載入的頁面。"""
+    import os
+    with open(os.path.join(_core.app.root_path, "templates", "site_log_archive.html"), encoding="utf-8") as f:
+        return jsonify({"html": f.read()})
+
+
 @_core.app.route("/api/admin/engine/bars")
 @_core.members.owner_required
 @_core.admin_auth.admin_required

@@ -120,6 +120,42 @@ def _reset_member_revoked():
 
 
 @pytest.fixture(autouse=True)
+def _reset_engine_client():
+    """共用抓取入口（engine/client.py）的停手狀態是模組層的：前一個測試讓 FRED 連續逾時，後面的財經日曆測試就會被一起停住（12/29 CI）。"""
+    m = sys.modules.get("engine.client")
+    if m is not None:
+        m.reset()
+    yield
+
+
+_LAST_SEQ = [0]
+
+
+@pytest.fixture(autouse=True)
+def _no_shared_leftovers(request, monkeypatch):
+    """12/29：發布排程與上櫃融資券會在資料庫各留一份，測試共用同一個資料庫，不讓前一個測試的內容跑進下一個（專屬測試檔自己換掉存取）。"""
+    if request.node.fspath.basename != "test_failover_1229.py":
+        m = sys.modules.get("econ_calendar")
+        if m is not None:
+            monkeypatch.setattr(m, "_sched_load", lambda: None)
+            monkeypatch.setattr(m, "_sched_save", lambda: None)
+        f = sys.modules.get("fundamentals")
+        if f is not None:
+            monkeypatch.setattr(f, "_otc_margin_current", lambda max_age=None: None)
+            monkeypatch.setattr(f, "_otc_margin_keep", lambda *a: None)
+    # 12/30：來源全掛時的「2 分鐘內不重抓」與存進資料庫的上一份，每個測試用自己的
+    _LAST_SEQ[0] += 1
+    f = sys.modules.get("fundamentals")
+    if f is not None:
+        f._cache.pop("valuation_map_fail", None)
+    for mod, key in (("data_fetcher", "_FOREIGN_LAST_KEY"), ("company_info", "_QFIIS_LAST"), ("fundamentals", "_REV_LAST_KEY")):
+        m = sys.modules.get(mod)
+        if m is not None and hasattr(m, key):
+            monkeypatch.setattr(m, key, f"t{_LAST_SEQ[0]}_{getattr(m, key)}")
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _reset_source_watch():
     """資料來源連續失敗計數（source_watch，2026-12-17）是模組層狀態：前一個測試累積的失敗／已告警，
     會讓後面測試多出一則「已恢復」通知。每個測試前歸零。"""
@@ -398,3 +434,26 @@ def settled_pack(_req_budget_isolation):
     import concurrent.futures as cf
     cf.wait(_LEFT_PACKS, timeout=120)
     yield
+
+
+def _watch_keys():
+    m = sys.modules.get("members")
+    if m is None:
+        return None
+    try:
+        with m._store()._conn() as conn:
+            return {(r["sub"], r["grp"], r["code"]) for r in conn.execute("SELECT sub, grp, code FROM member_watch").fetchall()}
+    except Exception:                              # 這個測試檔沒有用到會員資料表
+        return set()
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _drop_watch_rows_of_this_file():
+    """測試共用同一個資料庫：一個檔加的假會員自選股，跑完就刪，否則「全站最多人加入的股票」會被前面的檔影響（12/29）。"""
+    before = _watch_keys() or set()
+    yield
+    extra = (_watch_keys() or set()) - before
+    if extra:
+        with sys.modules["members"]._store()._conn() as conn:
+            for k in extra:
+                conn.execute("DELETE FROM member_watch WHERE sub=? AND grp=? AND code=?", k)

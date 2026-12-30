@@ -374,7 +374,8 @@ def setup_scheduler():
     # 掃描全市場找新訊號——為什麼不能在盤中重新掃描找新訊號，見 scanner.py
     # check_intraday_price_alerts() 開頭的說明。
     scheduler.add_job(job_intraday_check,   CronTrigger(hour="9-13", minute="*", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_check", replace_existing=True, max_instances=1, coalesce=True)
-    scheduler.add_job(job_intraday_snapshot, CronTrigger(hour="9-13", minute="*/5", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_snapshot", replace_existing=True, max_instances=1, coalesce=True)
+    # 2026-12-30：由整分第 0 秒改到第 22 秒（12/30 日誌：整分送出的 MIS 請求常整批逾時；也避開 :00 到價檢查、:07 指數、:15 熱報價）
+    scheduler.add_job(job_intraday_snapshot, CronTrigger(hour="9-13", minute="*/5", second=22, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_snapshot", replace_existing=True, max_instances=1, coalesce=True)
     # 2026-12-09 站主核准「盤中即時報價 30 秒內」：重點清單（畫面要求的代號最多 100 檔＋進行中訊號與站主自選股最多 50 檔，每輪最多 150 檔）
     # 每 30 秒更新（:15、:45 秒，錯開每分鐘 :00 的到價檢查與 :07、:37 的指數取點；工作內只在 09:00～13:24:30 交易日執行）
     scheduler.add_job(job_hot_quotes, CronTrigger(hour="9-13", minute="*", second="15,45", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="hot_quotes", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=10)
@@ -982,21 +983,23 @@ _VIEW_STALE_MAX = 6 * 3600
 
 
 def _bounded_payload(key: str, build, budget: float, fresh_ttl: float = 60.0, stale_max: float = _VIEW_STALE_MAX,
-                     ok=None):
+                     ok=None, weak=None):
     """回傳 (payload, 沿用資訊或 None)。build() 在背景執行（帶網頁情境與 contextvars）；ok(payload) 為 False 的結果
-    照樣回給這一次請求，但不記住（例如帶 error 的回應）。"""
+    照樣回給這一次請求，但不記住（例如帶 error 的回應）。weak(payload) 為 True＝主要內容這次沒讀到（12/30）：
+    只當 15 秒新的，也不蓋掉還能用的上一份，來源恢復後很快就會換成完整的。"""
     import req_budget as _rb
     now = _time.time()
     with _VIEW_LAST_LOCK:
         lg = _VIEW_LAST.get(key)
-    if lg and now - lg[0] < fresh_ttl:
+    if lg and now - lg[0] < (min(fresh_ttl, 15.0) if weak and weak(lg[1]) else fresh_ttl):
         return lg[1], None
     lg = lg if (lg and now - lg[0] < stale_max) else None
     inner = _rb.web_job(build)
 
     def _job():
         v = inner()
-        if ok is None or ok(v):
+        keep = lg and weak and weak(v) and not weak(lg[1])       # 手上那份是完整的：這次沒讀到主要內容就不換
+        if (ok is None or ok(v)) and not keep:
             with _VIEW_LAST_LOCK:
                 _VIEW_LAST[key] = (_time.time(), v)
                 while len(_VIEW_LAST) > _VIEW_LAST_MAX:
@@ -1320,6 +1323,7 @@ def api_state():
             "today_final":         today_final,
             # ★ 2026-11-29 資料源備援總檢查 A7：本次回應期間資料庫有讀取失敗 → 勝率、訊號清單等可能是「讀不到」的假空值
             "db_ok":               store.last_read_error_at < _t_req,
+            "partial_numbers":     store.last_read_error_at >= _t_req,     # 12/30：會員看得到的中性旗標（db_ok 只給站主）
         })
         _lap("serialize")
         _state_timing_note(seg, (_pc() - t0) * 1000)
@@ -1362,6 +1366,8 @@ except Exception as _e:
     logger.warning(f"record_deploy_seen at startup: {type(_e).__name__}")
 import feedback
 app.register_blueprint(feedback.bp)   # 問題回報（會員送出、站主管理）
+import page_use
+app.register_blueprint(page_use.bp)   # 各頁每天使用次數（只有總數）
 app.before_request(members.gate)   # 登入牆：登入功能啟用後，/api/* 需登入（沒設 GOOGLE_CLIENT_ID／SECRET 時整個功能關閉）
 app.before_request(request_safety.require_object)   # 寫入端點的本體必須是 JSON 物件（12/27）
 
@@ -2260,6 +2266,21 @@ def _radar_compute(kind, rev, val):
         return _resp, 200
     except Exception as e:
         logger.error(f"api_fundamentals_radar: {e}"); return {"error": "基本面資料暫時無法取得", "load_failed": True}, 500
+
+def _radar_rows_now():
+    """收盤後通知用（my_radar）：同步抓月營收與估值，算一份和雷達頁相同的名單。只有排程會呼叫。"""
+    from fundamentals import fetch_monthly_revenue_map, fetch_valuation_map_status
+    rev = fetch_monthly_revenue_map()
+    if not rev:
+        return None
+    val, vfail = fetch_valuation_map_status()
+    out, code = _radar_compute("all", rev, val)
+    return dict(out, valuation_stale_markets=list(vfail or [])) if code == 200 else None
+
+
+import my_radar as _my_radar
+_my_radar.SOURCE["rows"] = _radar_rows_now
+
 
 def _valuation_missing_markets(val, need=None, yield_cap=None):
     """估值表裡整批沒有資料的市場（TSE／OTC）。本益比、殖利率、淨值比都沒有有效值的列不算有資料（UI5 第 2 輪審查 12/06）。
@@ -3511,12 +3532,12 @@ def api_source_health():
     try:
         import source_health
         snap = source_health.snapshot()
+        # 12/06：只給錯誤類別。12/30：站主也一樣——原始錯誤字串帶主機與連線細節，會被外洩攔截整段換掉，反而看不到原因；原文在日誌
+        snap["sources"] = [({**r, "last_err": source_health.brief_error(r["last_err"])} if r.get("last_err") else r) for r in snap.get("sources", [])]
         if not _viewer_is_owner():
             # 2026-12-03 自選股隱私：Telegram 只用來投遞（含只送站主本人的自選股公告／警示），
             # 它的請求次數與最後請求時間會隨站主自選股命中而變動，一般會員看不到這一列。
             src = [r for r in snap.get("sources", []) if r.get("host") not in _PRIVATE_DELIVERY_HOSTS]
-            # 12/06：會員只看錯誤類別（原始錯誤字串留給站主診斷）
-            src = [({**r, "last_err": source_health.brief_error(r["last_err"])} if r.get("last_err") else r) for r in src]
             snap = {**snap, "sources": src,
                     "counts": {k: sum(1 for r in src if r.get("state") == k)
                                for k in ("ok", "warn", "down", "limited", "unknown")}}

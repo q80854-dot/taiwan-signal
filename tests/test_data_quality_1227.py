@@ -407,6 +407,9 @@ def test_checks_run_on_saved_files_without_network(checks_db, monkeypatch):
     save("tpex_notice", b"", status="error")
     save("twse_exright_preview", [{"Date": "1160107", "Code": "1101", "Exdividend": "息", "CashDividend": "1"}], day="2026-12-23")
     save("twse_exright_preview", [{"Date": "1160108", "Code": "1102", "Exdividend": "息", "CashDividend": ""}])
+    ex = lambda c, d, cash: {"ExRrightsExDividendDate": d, "SecuritiesCompanyCode": c, "ExRrightsExDividend": "除息", "CashDividend": cash}
+    save("tpex_exright_preview", [ex("6101", "1160107", "1"), ex("6102", "1151222", "1")], day="2026-12-23")
+    save("tpex_exright_preview", [ex("6103", "1160108", "")])
     save("twse_company", [{"公司代號": "1101", "上市日期": "19620209"}])
     save("tpex_company", [{"SecuritiesCompanyCode": "1240", "DateOfListing": "20150101"}])
     lines = "".join(f"20261224,{c}  ,{i},1,{10 if i < 16 else 0 if i == 16 else 150},0\r\n" for c in ("1101", "1240") for i in range(1, 18))
@@ -416,6 +419,8 @@ def test_checks_run_on_saved_files_without_network(checks_db, monkeypatch):
     assert it["twse_notice"]["status"] == "complete" and it["tpex_notice"]["status"] == "unverified"
     assert it["twse_exright_preview"]["status"] == "gaps" and it["twse_exright_preview"]["missing"] == ["1101|2027-01-07"]
     assert it["twse_exright_preview"]["explained"]["金額待公告"]["codes"] == ["1102"]
+    assert it["tpex_exright_preview"]["missing"] == ["6101|2027-01-07"]          # 日期已過的 6102 不算消失
+    assert it["tpex_exright_preview"]["explained"]["金額待公告"]["codes"] == ["6103"]
     assert it["tdcc"]["status"] == "complete" and it["tdcc"]["data_date"] == "2026-12-24"
     assert not [k for k in it if k.startswith("error_")]
     assert checks.snapshot()["last"]["history"]["2026-12-25"]["tdcc"] == "complete"
@@ -495,7 +500,7 @@ def _ring(ledger, item, src):
 def test_every_item_without_own_record_is_covered_by_the_shared_point():
     from crawler import registry, speed, tally
     srcs = {(i, s) for _h, _p, i, s in speed._RULES} | set(speed._FINMIND.values()) | set(speed._YAHOO.values()) | {("ohlcv", "yahoo_ohlcv")}
-    assert len(tally.ITEMS) == 16 and tally.ITEMS <= {i["key"] for i in registry.ITEMS}
+    assert len(tally.ITEMS) == 19 and tally.ITEMS <= {i["key"] for i in registry.ITEMS}
     miss = {(i, s["id"]) for i in tally.ITEMS for s in registry.get(i)["sources"]} - srcs
     assert miss == {("tse_quote", "twse_mis"), ("ohlcv", "db_cache"), ("holidays", "static_holiday")}     # 補價併在即時報價；另兩個不連外
 

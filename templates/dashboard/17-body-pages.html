@@ -37,9 +37,9 @@
       <button class="amx" onclick="mwAlertClose()" aria-label="關閉">×</button>
       <h3 id="am-title">到價提醒</h3>
       <p class="am-cur" id="am-cur"></p>
-      <p class="hint">設定後，盤中股價漲到或跌到你設的價位，右上角的通知會提醒你（同方向每天最多一次）。盤中約每 30 秒檢查一次；設定後曾經碰到又回來也會通知。可以只填其中一個。</p>
-      <div class="fld"><label for="am-target">上漲提醒價（漲到此價提醒）</label><input id="am-target" type="number" inputmode="decimal" step="any" min="0" placeholder=""><div class="am-q" id="am-qt"></div></div>
-      <div class="fld"><label for="am-stop">下跌提醒價（跌到此價提醒）</label><input id="am-stop" type="number" inputmode="decimal" step="any" min="0" placeholder=""><div class="am-q" id="am-qs"></div></div>
+      <p class="hint">設定後，盤中股價漲到或跌到你設的價位，右上角的通知會提醒你（同一個價位每天最多一次）。盤中約每 30 秒檢查一次；設定後曾經碰到又回來也會通知。每個方向最多 3 個價位，可以只填其中一個。</p>
+      <div class="fld"><label for="am-target">上漲提醒價（漲到此價提醒）</label><input id="am-target" type="number" inputmode="decimal" step="any" min="0" placeholder=""><div class="am-q" id="am-qt"></div><div id="am-mt"></div><button type="button" class="am-add" id="am-at" onclick="amAdd('t')" hidden>再加一個上漲價位</button></div>
+      <div class="fld"><label for="am-stop">下跌提醒價（跌到此價提醒）</label><input id="am-stop" type="number" inputmode="decimal" step="any" min="0" placeholder=""><div class="am-q" id="am-qs"></div><div id="am-ms"></div><button type="button" class="am-add" id="am-as" onclick="amAdd('s')" hidden>再加一個下跌價位</button></div>
       <div class="act">
         <button class="btn" id="am-del" onclick="mwAlertDelete()" style="display:none">移除提醒</button>
         <button class="btn" onclick="mwAlertClose()">取消</button>
@@ -51,7 +51,8 @@
     <div class="box" role="dialog" aria-modal="true" aria-labelledby="rec-t" onkeydown="if(event.key==='Escape')recClose()">
       <button class="amx" onclick="recClose()" aria-label="關閉">×</button>
       <h3 id="rec-t">我的紀錄</h3>
-      <div class="fld"><label for="rec-note">筆記<small id="rec-cnt"></small></label><textarea id="rec-note" maxlength="1000" rows="5" placeholder="買進理由、想觀察的事…" oninput="recCnt();recMsg('')"></textarea></div>
+      <div class="fld"><label for="rec-why">為什麼關注這一檔</label><textarea id="rec-why" maxlength="200" rows="2" placeholder="例如：月營收連三個月年增，想看能不能延續" oninput="recMsg('')"></textarea><p class="hint">存下來會記住今天的日期和最近一次官方收盤，之後可以回頭對照。</p><ul id="rec-whys" class="rec-wl"></ul></div>
+      <div class="fld"><label for="rec-note">筆記<small id="rec-cnt"></small></label><textarea id="rec-note" maxlength="1000" rows="5" placeholder="想觀察的事…" oninput="recCnt();recMsg('')"></textarea></div>
       <div class="rec-2"><div class="fld"><label for="rec-q">股數（選填，1 張＝1000 股）</label><input id="rec-q" inputmode="numeric" autocomplete="off" oninput="recMsg('')"></div>
       <div class="fld"><label for="rec-p">平均成本（元）</label><input id="rec-p" type="number" inputmode="decimal" step="any" min="0" autocomplete="off" oninput="recMsg('')"></div></div>
       <p class="rec-m" id="rec-msg" role="alert" hidden></p>

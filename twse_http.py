@@ -71,6 +71,7 @@ def _bad_content(url: str, why: str):
 
 def get(url: str, **kw):
     """同 requests.get；證交所主站失敗時改用備用主機。兩邊都失敗時丟出最後一個例外或回最後一個回應。"""
+    kw.setdefault("timeout", (5, 40))          # 呼叫端漏寫逾時也不會無限等
     alt = alt_url(url)
     if alt is None:
         return requests.get(url, **kw)
@@ -118,6 +119,7 @@ def get_both(url: str, deadline: Optional[float] = None, usable=None, first_read
     兩台都不能用時交回最後一份 JSON 回應，由呼叫端判斷（12/08 Codex 審查 #4：例如 stat 是「系統忙碌」）。
     first_read：先試的那台最多等幾秒沒回應就換另一台（12/27 階段 3：曾白等 40 秒）；另一台維持原本的讀取逾時。
     冷卻中 www 補試失敗不延長冷卻；補試成功就結束冷卻（www 已恢復，其他報表也改回 www；12/08 審查）。"""
+    kw.setdefault("timeout", (5, 40))
     alt = alt_url(url)
     if alt is None:
         return requests.get(url, **kw)

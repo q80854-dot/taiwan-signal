@@ -183,6 +183,7 @@ def test_cnyes_rules_vol_zero_demoted_and_busy(clock, monkeypatch):
     monkeypatch.setattr(cnyes_quotes, "enabled", lambda: True)
     asked = []
     monkeypatch.setattr(cnyes_quotes, "fetch", lambda want, *a, **k: asked.append(sorted(want)) or {"2317": _q("2317", market="TSE")})
+    clock(10, 15, 15)                                                        # 每分鐘的前半輪才問 MIS（12/29 省量）
     r = realtime.hot_refresh([])
     assert asked == [["2317"]] and r["cnyes"] == 1                           # 1101 不問鉅亨
 
@@ -422,6 +423,7 @@ def test_base_list_read_after_pool_backup_and_time_boxed(clock, monkeypatch):
     def base():
         seen["pool_calls_before_base"] = list(calls)
         return [("6488", "OTC")]
+    clock(10, 15, 15)                                                        # 每分鐘的前半輪才問 MIS（12/29 省量）
     r = realtime.hot_refresh(base)
     assert seen["pool_calls_before_base"] == [["2330"]] and calls == [["2330"]]
     assert asked == [["2330"], ["6488"]] and r["pub_ok"] == 0 and r["base_ok"] == 1      # 2330 昨收對不上官方：照樣不收
