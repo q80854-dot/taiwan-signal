@@ -6,12 +6,14 @@ import uuid
 import pytest
 
 import app as appmod
+import login_watch
 import members
 import request_safety as rs
 from test_op_confirm_1227 import _client, env  # noqa: F401
 from tests.test_kline_drawings_1226 import two  # noqa: F401
 
 H = {"X-TS": "1"}
+_on_owner_use = login_watch.on_owner_use
 DEEP = "[" * 100000
 ODD = ["\ud800abc", "abc\x00", 10 ** 400, float("nan"), float("inf")]
 
@@ -67,6 +69,7 @@ def test_owner_use_on_unknown_device_notifies_once(env, monkeypatch):
     said = []
     monkeypatch.setattr(scheduled_jobs, "_notify_owner", lambda t, *a, **k: said.append(t))
     monkeypatch.setattr(op_confirm, "_telegram", lambda *a, **k: True)
+    monkeypatch.setattr(lw, "on_owner_use", _on_owner_use)
     monkeypatch.setattr(lw, "_use_seen", {})
     tok, now = "K" * 24, time.time()
     lw._store().set_meta(lw._META_EVENTS, [])

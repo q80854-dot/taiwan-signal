@@ -35,6 +35,7 @@ def env(monkeypatch):
     monkeypatch.setattr(admin_auth, "REQUIRED", True)
     box = {"mail": [], "tg": [], "rdap": [], "mail_ok": True, "tg_ok": True}
     monkeypatch.setattr(login_watch, "send_mail", lambda to, s, b, files=None: box["mail"].append((to, s, b, files)) or box["mail_ok"])
+    monkeypatch.setattr(login_watch, "on_owner_use", lambda *a: False)      # 使用中提醒另外測（test_input_rules_1231）
     monkeypatch.setattr(oc, "RETRY_WAIT", 0)
     monkeypatch.setattr(oc, "_tg_ready", lambda: True)
     monkeypatch.setattr(oc, "_telegram", lambda text, doc=None: box["tg"].append((text, doc)) or box["tg_ok"])
