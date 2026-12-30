@@ -218,9 +218,11 @@ def ensure_tables():
     # 的 CREATE 一起回滾掉，導致 production（Postgres）一直說這些表不存在、API 噴 UndefinedTable。
     # （SQLite 不會這樣中止整個交易，所以本機測試過得了、沒抓到。）改成放在獨立交易：即使這條
     # ALTER 失敗也只回滾它自己，不影響上面的建表。
+    from state_store import USE_PG                # Postgres 用 IF NOT EXISTS：每次重啟不再在資料庫日誌留四筆假錯誤（12/30）
     try:
         with _store()._conn() as conn:
-            conn.execute("ALTER TABLE member_status ADD COLUMN disabled_until TEXT")
+            conn.execute("ALTER TABLE member_status ADD COLUMN IF NOT EXISTS disabled_until TEXT" if USE_PG
+                         else "ALTER TABLE member_status ADD COLUMN disabled_until TEXT")
     except Exception:
         pass
     # Codex 第 10 輪：status_of() 一定會查 disabled_until；補欄位沒成功就不標記就緒，下次再整組重試（否則登入會一直失敗）
@@ -235,7 +237,8 @@ def ensure_tables():
     alter_err = None
     try:
         with _store()._conn() as conn:
-            conn.execute("ALTER TABLE members ADD COLUMN gen TEXT")
+            conn.execute("ALTER TABLE members ADD COLUMN IF NOT EXISTS gen TEXT" if USE_PG
+                         else "ALTER TABLE members ADD COLUMN gen TEXT")
     except Exception as e:
         alter_err = type(e).__name__          # 欄位已存在也會到這裡，下面以探測結果為準
     r = _gen_probe()

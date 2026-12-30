@@ -305,6 +305,12 @@ def _fred_get(url, **k):
     return client.guarded(requests.get, url, **k)
 
 
+def _fail_log(what: str, e: Exception) -> None:
+    """停手中不逐項寫警告（12/30：一次停手寫了十幾行一樣的）；真的送出去才失敗的照寫。"""
+    from engine import client
+    (logger.debug if isinstance(e, client.Stopped) else logger.warning)(f"econ_calendar {what}: {type(e).__name__}: {e}")
+
+
 _RELDATES_GOOD_SEC = 3 * 86400      # 單一發布的排程抓不到時，沿用最近一次成功結果的期限（排程是官方預排，3 天內不會變）
 
 
@@ -383,7 +389,7 @@ def _fred_future_releases(frm: str, to: str, rids=None):
         try:
             return rid, _fred_release_dates_one(key, rid, frm, to)
         except Exception as e:
-            logger.warning(f"econ_calendar FRED release/dates {rid}: {type(e).__name__}: {e}")
+            _fail_log(f"FRED release/dates {rid}", e)
             return rid, None
 
     out, ok, stale = [], 0, []
@@ -424,7 +430,7 @@ def _fred_series_release(series_id: str):
         rels = r.json().get("releases") or []
         return rels[0].get("id") if rels else None
     except Exception as e:
-        logger.warning(f"econ_calendar FRED series/release {series_id}: {e}")
+        _fail_log(f"FRED series/release {series_id}", e)
         return None
 
 
@@ -459,7 +465,7 @@ def _fred_obs_latest(series_id: str, units: str = "lin", n: int = 4):
                 out.append((o.get("date"), v))
         return out
     except Exception as e:
-        logger.warning(f"econ_calendar FRED obs {series_id}: {e}")
+        _fail_log(f"FRED obs {series_id}", e)
         _obs_fail_note(series_id)
         return []
 

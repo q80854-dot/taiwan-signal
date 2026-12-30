@@ -77,7 +77,7 @@ def check_data():
     from state_store import store
     cs = store.get_ohlcv_cache_stats()
     out.append(_c("K 線快取", "ok" if cs.get("tickers", 0) > 300 else "warn",
-                  f"{cs.get('tickers', 0)} 檔、{cs.get('bars', 0)} 根；最後更新 {cs.get('last_updated')}"))
+                  f"{cs.get('tickers', 0)} 檔、{'約 ' if cs.get('approx') else ''}{cs.get('bars', 0)} 根；最後更新 {cs.get('last_updated')}"))
     from data_fetcher import fetch_ohlcv
     from stock_universe import get_stock_info_any
     for tk in ("2330.TW", "6488.TWO"):

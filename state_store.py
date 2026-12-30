@@ -2481,9 +2481,23 @@ class StateStore:
 
     def get_ohlcv_cache_stats(self) -> Dict:
         """給 /api/diagnostics 用：目前快取涵蓋幾檔股票、最舊/最新更新時間，
-        讓「快取到底有沒有在運作」這件事可以直接從網站看到，不用查資料庫。"""
+        讓「快取到底有沒有在運作」這件事可以直接從網站看到，不用查資料庫。
+        12/30 正式環境資料庫日誌：整表統計每小時跑一次、每次 6～10 秒，盤中也照跑。Postgres 改成只走主鍵索引：
+        每檔各查一筆（最新一根日 K 的更新時間），總根數用資料庫自己的估計值（approx=True，畫面標「約」）。"""
         try:
             with self._conn() as conn:
+                if USE_PG:
+                    row = conn.execute("""WITH RECURSIVE t AS (
+                        (SELECT ticker FROM ohlcv_bars ORDER BY ticker LIMIT 1)
+                        UNION ALL
+                        SELECT (SELECT b.ticker FROM ohlcv_bars b WHERE b.ticker > t.ticker ORDER BY b.ticker LIMIT 1)
+                        FROM t WHERE t.ticker IS NOT NULL)
+                        SELECT COUNT(t.ticker) AS tickers,
+                               (SELECT GREATEST(reltuples, 0)::bigint FROM pg_class WHERE oid = 'ohlcv_bars'::regclass) AS bars,
+                               MAX((SELECT b.updated_at FROM ohlcv_bars b WHERE b.ticker = t.ticker AND b.tf_key = 'daily'
+                                    ORDER BY b.bar_date DESC LIMIT 1)) AS last_updated
+                        FROM t WHERE t.ticker IS NOT NULL""").fetchone()
+                    return {**dict(row), "approx": True}
                 row = conn.execute(
                     "SELECT COUNT(DISTINCT ticker) as tickers, COUNT(*) as bars, "
                     "MAX(updated_at) as last_updated FROM ohlcv_bars"
