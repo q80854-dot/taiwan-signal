@@ -17,6 +17,7 @@ from flask import Blueprint, jsonify, request
 
 import members
 import owner_audit
+import vault
 from request_safety import json_body
 
 logger = logging.getLogger(__name__)
@@ -104,14 +105,18 @@ def submit():
     with members._store()._conn() as conn:
         conn.execute("INSERT INTO feedback (id, at, sub, email, name, category, message, page, ctx, status, note, updated_at) "
                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                     (fid, _now(), m["sub"], m.get("email", ""), m.get("name", ""), cat, msg, page,
+                     (fid, _now(), m["sub"], *(vault.enc("feedback." + k, m["sub"], v) for k, v in (("email", m.get("email", "")), ("name", m.get("name", "")))), cat, vault.enc("feedback.message", m["sub"], msg), page,
                       _clean_ctx(j.get("ctx")), "open", "", _now()))
     _notify(cat, fid)
     return jsonify({"ok": True, "id": fid})
 
 
 def _row(r, admin: bool) -> dict:
-    d = dict(r)
+    d = vault.person(r, "feedback")
+    try:
+        d["message"] = vault.dec("feedback.message", d.get("sub"), d["message"])
+    except vault.Unreadable:
+        d["message"] = "（加密金鑰不符，內容無法顯示）"
     out = {"id": d["id"], "at": d["at"], "category": d["category"], "category_zh": CATEGORIES.get(d["category"], d["category"]),
            "message": d["message"], "page": d["page"], "status": d["status"],
            "status_zh": STATUSES.get(d["status"], d["status"]), "note": d.get("note") or "", "updated_at": d.get("updated_at")}

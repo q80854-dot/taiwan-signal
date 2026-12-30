@@ -17,6 +17,7 @@ from typing import Dict, List, Optional
 import my_events
 import my_feed
 import my_radar
+import vault
 from my_events import KINDS, md
 
 logger = logging.getLogger(__name__)
@@ -99,8 +100,8 @@ def everyone() -> Dict[str, Dict]:
             return out.setdefault(s, {"names": {}, "holdings": {}, "since": {}})
         for r in conn.execute("SELECT sub, code, data FROM member_records").fetchall():
             try:
-                q = json.loads(r["data"]).get("q")
-            except ValueError:
+                q = json.loads(vault.dec("member_records.data", r["sub"], r["data"])).get("q")
+            except (ValueError, vault.Unreadable):
                 q = None
             if q:
                 x = me(r["sub"])
