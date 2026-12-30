@@ -184,8 +184,9 @@ def set_safe(sub: str, raw: dict, code: str, now=None) -> dict:
     if new == was:
         raise Stop("same", "和目前的設定相同。", 409)
     _hold(ta._t(now))
-    ta.verify_code(sub, code, "desk_code", now)
-    _ctl_write("safe", new, sub)
+    with _LOCK:
+        ta.verify_code(sub, code, "desk_code", now)
+        _ctl_write("safe", new, sub)
     ta._notify(f"下單台的安全設定已變更（{'；'.join(ch) or '送單時段或重新儲存'}）。不是你本人操作的話，請立刻到交易頁按「全部停止」。")
     return new
 
@@ -232,30 +233,31 @@ def set_mode(sub: str, m: str, code: str = "", now=None) -> str:
     """調高要一組新的動態密碼；調低（含設定壞掉時改回只提醒）不用。"""
     if m not in MODES:
         raise Stop("bad_mode", "沒有這個模式。", 400)
-    try:
-        cur = mode(now)
-    except Stop:
-        cur = "notify"
-    if RANK[m] > RANK[cur] or m == "auto":       # 全自動每次延長都要重新驗證，不能一直自己續下去
-        _hold(now)
-        if halted():
-            raise Stop("halted", "目前是全部停止，請先解除。", 409)
-        lim = limits()
-        if not lim:
-            raise Stop("no_limits", "請先設定可支配金額。", 409)
-        if not lim[m]["per_order"]:
-            raise Stop("no_limits", f"「{MODES[m]}」的金額還是 0，請先到資金設定填寫。", 409)
-        sf = safe()
-        ta.verify_code(sub, code, "desk_code", now)
-        if m == "auto" and sf["auto"]["twice"] and "mode" not in _half:
-            _half["mode"] = ta._t(now) + 180
-            return "again"                                # 第一組過了；等手機換下一組再輸入一次
-        if m == "auto" and sf["auto"]["twice"] and ta._t(now) >= _half.pop("mode"):
-            raise Stop("late", "兩組 6 位數相隔超過 3 分鐘，請重新開始。", 409)
-        _wrong["n"] = 0
-    _ctl_write("mode", {"m": m, "at": ta._t(now), **({"until": ta._t(now) + min(AUTO_DAYS, safe()["auto"]["days"]) * 86400} if m == "auto" else {})}, sub)
-    ta._notify(f"下單方式已改成「{MODES[m]}」（目前接的是{_bk().LABEL}）。不是你本人操作的話，請立刻到交易頁按「全部停止」。")
-    return m
+    with _LOCK:      # 判斷高低、驗證、寫入要一氣呵成，中間不能被另一個要求改掉
+        try:
+            cur = mode(now)
+        except Stop:
+            cur = "notify"
+        if RANK[m] > RANK[cur] or m == "auto":       # 全自動每次延長都要重新驗證，不能一直自己續下去
+            _hold(now)
+            if halted():
+                raise Stop("halted", "目前是全部停止，請先解除。", 409)
+            lim = limits()
+            if not lim:
+                raise Stop("no_limits", "請先設定可支配金額。", 409)
+            if not lim[m]["per_order"]:
+                raise Stop("no_limits", f"「{MODES[m]}」的金額還是 0，請先到資金設定填寫。", 409)
+            sf = safe()
+            ta.verify_code(sub, code, "desk_code", now)
+            if m == "auto" and sf["auto"]["twice"] and "mode" not in _half:
+                _half["mode"] = ta._t(now) + 180
+                return "again"                                # 第一組過了；等手機換下一組再輸入一次
+            if m == "auto" and sf["auto"]["twice"] and ta._t(now) >= _half.pop("mode"):
+                raise Stop("late", "兩組 6 位數相隔超過 3 分鐘，請重新開始。", 409)
+            _wrong["n"] = 0
+        _ctl_write("mode", {"m": m, "at": ta._t(now), **({"until": ta._t(now) + min(AUTO_DAYS, safe()["auto"]["days"]) * 86400} if m == "auto" else {})}, sub)
+        ta._notify(f"下單方式已改成「{MODES[m]}」（目前接的是{_bk().LABEL}）。不是你本人操作的話，請立刻到交易頁按「全部停止」。")
+        return m
 
 
 def _hold(now) -> None:
@@ -400,6 +402,15 @@ def price_c(v) -> int:
     return int(d)
 
 
+def _js(raw) -> dict:
+    """券商回報的內容；存壞了讀不出來當成沒有，畫面和其他委託照常，那一筆由逐筆核對擋下。"""
+    try:
+        v = json.loads(raw or "{}")
+        return v if isinstance(v, dict) else {}
+    except ValueError:
+        return {}
+
+
 def propose(code, side, qty, price, src="manual", scene="fill", req_key="", valid_until=0, now=None, sid="", memo="", stop_c=0, conn=None) -> dict:
     """建立一筆建議（還沒送出）。同一個 req_key 只會有一筆，重複呼叫回同一筆。"""
     now = ta._t(now)
@@ -448,7 +459,7 @@ def book(now=None, since: int = 0) -> dict:
         rows = [dict(r) for r in c.execute("SELECT id, code, side, qty, filled, price_c, fill_amt, echo, tday, done_at, sid, stop_c, fee_c, tax_c FROM trading_orders WHERE filled > 0 "
                                            "AND broker=? ORDER BY done_at, id", (_bk().NAME,)).fetchall()]
     for r in rows:
-        e = json.loads(r["echo"] or "{}")
+        e = _js(r["echo"])
         code, side = (e["code"], e["side"]) if e.get("ok") else (r["code"], r["side"])      # 站主確認過「以券商為準」的，用券商的內容記帳
         q, cost = pos.get(code, (0, 0))
         n = int(r["filled"])
@@ -559,6 +570,8 @@ def _gate(o: dict, now, auto: bool, look: bool = False) -> None:
     if o["sid"] and ta._one("SELECT 1 AS x FROM trading_orders WHERE sid=? AND side='buy' AND id<>? AND via IS NOT NULL AND (filled>0 OR state IN "
                             "('reserved','sending','unknown','accepted','partial')) LIMIT 1", (o["sid"], o["id"])):
         raise Stop("dup_signal", "這個訊號已經買過或正在買。", 409)
+    if lim["lot"] == "whole" and q % df.LOT:
+        raise Stop("whole", "你設定只買整張，這一筆是零股。", 409)
     via = "auto" if auto else "semi"
     fp = df.plan_of(lim)
     each, u, need, mo = lim[via], used(now, via, o["id"], fp), df.cost(q, pc, fp), money(now, lim, o["id"])
@@ -574,8 +587,11 @@ def _gate(o: dict, now, auto: bool, look: bool = False) -> None:
         raise Stop("budget", f"超過可支配金額，目前只剩 {max(0, mo['left']) // 100:,} 元。", 409)
     if o["code"] not in mo["codes"] and len(mo["codes"]) >= lim["max_pos"]:
         raise Stop("max_pos", f"已經持有或買進中 {len(mo['codes'])} 檔，達到上限。", 409)
-    if int(o["stop_c"] or 0) and df.loss_at(q, pc, int(o["stop_c"]), o["code"], fp) > lim["risk"] * 100:
-        raise Stop("risk", "碰到停損時的虧損會超過每筆最多虧損。", 409)
+    st = int(o["stop_c"] or 0)
+    if st >= pc:
+        raise Stop("bad_stop", "停損價要低於買進價。", 409)
+    if (df.loss_at(q, pc, st, o["code"], fp) if st else need) > lim["risk"] * 100:      # 沒有停損價，最壞就是整筆賠光
+        raise Stop("risk", "碰到停損時的虧損會超過每筆最多虧損。" if st else "沒有填停損價，最壞會賠掉整筆金額，超過每筆最多虧損。請填停損價或減少股數。", 409)
     if mo["day_pnl"] <= -lim["day_loss"] * 100:
         raise Stop("day_loss", "今天已實現虧損達到上限，不再買進。", 409)
 
@@ -858,7 +874,7 @@ def verify(now=None) -> dict:
             if not o:
                 bad.append(f"券商單號 {r['no']} 不是這裡送出的")
                 continue
-            e = json.loads(o["echo"] or "{}")
+            e = _js(o["echo"])
             if o["state"] in ("blocked", "accepted", "partial") and not e.get("ok") and (o["state"], int(o["filled"] or 0), int(o["fill_amt"] or 0)) != (r["status"], r["filled"], r["amt"]):
                 o = _apply(o["id"], r, now)            # 券商那邊有新進展：先更新再比
             # 站主確認過以券商為準的，拿當時確認的內容當基準；之後再變動一樣會抓到
@@ -1253,7 +1269,7 @@ def _account(now, b: dict, fp: tuple) -> dict:
                     "ends": len(ends), "win": sum(e["pnl"] > 0 for e in ends), "pnl": sum(e["pnl"] for e in ends) / 100}}
 
 
-def trial(code, side, qty, price, now=None) -> dict:
+def trial(code, side, qty, price, now=None, stop="") -> dict:
     """下單票邊填邊算：帳單、漲跌停範圍、在目前設定下最多能買幾股、現在送得出去嗎。不建立任何東西。"""
     now = ta._t(now)
     code = str(code or "").strip().upper()
@@ -1274,14 +1290,14 @@ def trial(code, side, qty, price, now=None) -> dict:
     if pc % df.tick(pc, code):
         out["why"] = f"這個價位的升降單位是 {out['tick']:g} 元"
         return out
-    via = "auto" if mode(now) == "auto" else "semi"
+    via = "semi"          # 下單票是站主自己下，一律照半自動的金額
     if mo and side == "buy" and lim[via]["per_order"]:
         u = used(now, via, fp=fp)
         by, cash = min((("單筆金額", lim[via]["per_order"] * 100), ("今天剩下的金額", lim[via]["day_amount"] * 100 - u["amount"]), ("可支配金額剩餘", mo["left"])), key=lambda x: x[1])
         out.update(max=df._top(lambda n: df.cost(n, pc, fp) <= cash, lim["lot"]), by=by)
     if re.fullmatch(r"[0-9]{1,8}", str(qty)) and 0 < int(qty) <= df.MAX_QTY:
         q = int(qty)
-        o = {"id": "", "code": code, "side": side, "qty": q, "price_c": pc, "stop_c": 0, "sid": "", "src": "manual", "broker": _bk().NAME, "tday": _today(now), "valid_until": now + 60}
+        o = {"id": "", "code": code, "side": side, "qty": q, "price_c": pc, "stop_c": price_c(stop) if side == "buy" and str(stop or "").strip() else 0, "sid": "", "src": "manual", "broker": _bk().NAME, "tday": _today(now), "valid_until": now + 60}
         out["bill"] = _bill(o, mo, fp)
         if lim_px and not lim_px[1] <= pc <= lim_px[0]:
             out["why"] = f"超出 {day[5:].replace('-', '/')} 收盤推算的漲跌停範圍"
@@ -1297,7 +1313,7 @@ def trial(code, side, qty, price, now=None) -> dict:
 
 def _echo(r):
     """券商記錄的內容（給畫面並排比對）；還沒有回覆就是 None。"""
-    e = json.loads(r["echo"] or "null")
+    e = _js(r["echo"])
     if not e or e.get("code") is None:
         return None
     return {"code": e["code"], "side": e["side"], "qty": e["qty"], "price": e["price_c"] / 100, "filled": e["filled"], "same": not _diff({**r}, e)}

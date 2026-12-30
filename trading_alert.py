@@ -19,7 +19,7 @@ CHANNELS = {"tg": "Telegram", "mail": "Gmail", "push": "手機推播"}
 HEDGE = 6                                   # Telegram 超過這麼多秒沒確認，就不等了，直接寄 Gmail
 BACKOFF = (10, 30, 60, 300, 900, 1800)
 GIVE_UP = 86400
-LEASE = 90
+LEASE = 180
 _DDL = """
     CREATE TABLE IF NOT EXISTS trading_alerts (
         id TEXT PRIMARY KEY, made BIGINT, title TEXT, body TEXT, major BIGINT, tg TEXT DEFAULT '', mail TEXT DEFAULT '', push TEXT DEFAULT '',
@@ -142,7 +142,7 @@ def _deliver(r: dict) -> dict:
     if t:
         t.join(25)
         st["tg"] = box.get("tg", "fail")
-    if "ok" not in (st["tg"], st["mail"]):
+    if "ok" not in (st["tg"], st["mail"], st["push"]):
         st["push"] = _safe(_push, title, body)
     got = [k for k in CHANNELS if st[k] == "ok"]
     old = _ms() - r["made"] > GIVE_UP * 1000
@@ -161,7 +161,7 @@ def flush() -> int:
         ids = [r["id"] for r in c.execute("SELECT id FROM trading_alerts WHERE done=0 AND next_at<=? AND lease<=? ORDER BY made LIMIT 30", (now, now)).fetchall()]
     for i in ids:
         now = int(time.time())
-        if ta._exec("UPDATE trading_alerts SET lease=? WHERE id=? AND done=0 AND lease<=?", (now + LEASE, i, now)) != 1:
+        if ta._exec("UPDATE trading_alerts SET lease=? WHERE id=? AND done=0 AND lease<=? AND next_at<=?", (now + LEASE, i, now, now)) != 1:
             continue
         v = _deliver(ta._one("SELECT * FROM trading_alerts WHERE id=?", (i,)))
         ta._exec("UPDATE trading_alerts SET tg=?, mail=?, push=?, tries=?, done=?, lease=?, next_at=?, sent_ms=? WHERE id=?",
@@ -200,4 +200,4 @@ def recent(limit: int = 30) -> list:
 
 def waiting(older: int = 0) -> int:
     """還沒送到任何一個管道的有幾則（older：只算建立超過這麼多秒的）。"""
-    return int(ta._one("SELECT COUNT(*) AS n FROM trading_alerts WHERE sent_ms IS NULL AND made<=?", (_ms() - older * 1000,))["n"]) if ensure() else 0
+    return int(ta._one("SELECT COUNT(*) AS n FROM trading_alerts WHERE sent_ms IS NULL AND done=0 AND made<=?", (_ms() - older * 1000,))["n"]) if ensure() else 0

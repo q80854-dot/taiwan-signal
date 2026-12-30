@@ -60,6 +60,10 @@ def _stop(code, fn, *a, **k):
 
 
 def _buy(qty=100, price=50, code="1001", **k):
+    try:
+        k.setdefault("stop_c", round(float(price) * 100) - 50)
+    except (TypeError, ValueError, OverflowError):      # 故意填錯的價格
+        pass
     return od.propose(code, "buy", qty, price, **k)
 
 

@@ -220,6 +220,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
           <label>委託價（元，限價，當日有效）<span class="step"><button type="button" class="ghost" id="p-pd" aria-label="降一檔">−</button><input id="p-price" inputmode="decimal" autocomplete="off"><button type="button" class="ghost" id="p-pu" aria-label="升一檔">+</button></span></label>
           <label>股數<span class="step"><button type="button" class="ghost" id="p-dn" aria-label="減少">−</button><input id="p-qty" inputmode="numeric" autocomplete="off" value="1000"><button type="button" class="ghost" id="p-up" aria-label="增加">+</button></span></label>
           <div class="quick" id="p-quick"></div>
+          <label id="p-stop-l">停損價（用來算每筆最多虧損，碰到不會自動賣）<input id="p-stop" inputmode="decimal" autocomplete="off"></label>
           <div class="rule" id="p-rule" hidden></div>
           <dl class="kv" id="p-sum"></dl>
           <p class="can" id="p-can" role="status" hidden></p>
@@ -336,7 +337,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
   /* 上鎖或失效：清掉畫面上的交易資料；gen 加一，還沒回來的舊回應一律丟掉 */
   var gen = 0, codeT = null;
   function wipe() {
-    gen++; D = null; endAt = 0; show("desk", false); show("rail", false); show("now", false); T = null; ["p-ticker", "p-price"].forEach(function (id) { $(id).value = ""; });
+    gen++; D = null; endAt = 0; show("desk", false); show("rail", false); show("now", false); T = null; ["p-ticker", "p-price", "p-stop"].forEach(function (id) { $(id).value = ""; });
     ["d-orders", "d-pos", "d-log", "d-sess", "d-used", "p-sum", "rail", "f-box", "f-sub", "s-box", "s-day", "v-kv", "v-bad", "l-rv", "now", "p-name", "p-rule", "p-quick", "p-can", "d-ends", "d-sum", "d-al", "d-alerts", "d-mc", "v-tabs", "audit"].forEach(function (id) { $(id).textContent = ""; });
     show("l-rv", false); rev = {}; setRv = null; FK.forEach(function (k) { $("l-" + k).value = ""; });
   }
@@ -736,14 +737,14 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     put(box, list.length ? t : el("p", "none", "還沒有紀錄。"));
   }
   /* 下單票：數字全部由伺服器試算，和核對、送出用的是同一套，畫面自己不算 */
-  var askT = null, askN = 0;
+  var askT = null, askN = 0, sigC = "";
   function val(id) { return $(id).value.replace(/,/g, "").trim(); }
   function ask() {
     clearTimeout(askT); if (!D) { return; }
     askT = setTimeout(function () {
       var n = ++askN, g = gen, c = val("p-ticker").toUpperCase(); if (!/^[0-9]{4,6}[A-Z]?$/.test(c)) { T = null; ticket(); return; }
-      post("/api/trading/desk/trial", {ticker: c, side: side, qty: val("p-qty"), price: val("p-price")}).then(function (r) {
-        if (n !== askN || g !== gen || !D) { return; } T = r.ok ? r.j : {err: (r.j && r.j.error) || "暫時無法試算。"}; ticket();
+      post("/api/trading/desk/trial", {ticker: c, side: side, qty: val("p-qty"), price: val("p-price"), stop: val("p-stop")}).then(function (r) {
+        if (n !== askN || g !== gen || !D) { return; } if (r.ok && r.j.sig && side === "buy" && !val("p-stop") && sigC !== c) { sigC = c; $("p-stop").value = String(r.j.sig.stop); ask(); } T = r.ok ? r.j : {err: (r.j && r.j.error) || "暫時無法試算。"}; ticket();
       });
     }, 250);
   }
@@ -759,7 +760,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     var pr = Number(val("p-price")) || 0, b = t.bill;
     if (t.ref) {
       var kv = el("dl", "kv"), tr = el("div", "tk"), hi = t.band && t.band[0], lo = t.band && t.band[1], pct = function (v) { var x = (v / t.ref - 1) * 100; return (x > 0 ? "+" : "") + x.toFixed(2) + "%"; };
-      [["", "收盤 " + t.day.slice(5).replace("-", "/"), t.ref], ["me", "委託價", pr], ["even", "損益兩平", side === "buy" && b ? b.even : 0], ["cut", "訊號停損", t.sig ? t.sig.stop : 0]].forEach(function (x) {
+      [["", "收盤 " + t.day.slice(5).replace("-", "/"), t.ref], ["me", "委託價", pr], ["even", "損益兩平", side === "buy" && b ? b.even : 0], ["cut", "停損", side === "buy" ? Number(val("p-stop")) || 0 : 0]].forEach(function (x) {
         if (!x[2]) { return; } if (hi && x[2] >= lo && x[2] <= hi) { var i = el("i", x[0]); i.style.left = (x[2] - lo) / (hi - lo) * 100 + "%"; put(tr, i); }
         put(kv, put(el("div"), el("dt", x[0], x[1]), el("dd", "", num(x[2]) + (x[0] ? "（" + pct(x[2]) + "）" : ""))));
       });
@@ -769,19 +770,20 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     if (b) {
       pair(dl, "成交金額", num(b.amount) + " 元"); pair(dl, "手續費" + (b.tax ? "與交易稅" : ""), num(b.fee + (b.tax || 0)) + " 元");
       pair(dl, side === "buy" ? "要準備" : "約可收回", num(b.total) + " 元"); if (side === "buy" && b.left != null) { pair(dl, "送出後還能用", num(Math.floor(b.left)) + " 元", b.left < 0 ? "bad" : ""); }
+      if (b.loss) { pair(dl, "碰到停損的虧損", num(b.loss) + " 元", "bad"); } if (b.r1) { pair(dl, "賺到同樣金額的價位", num(b.r1) + " 元"); }
       if (b.pnl != null) { pair(dl, "這一筆的損益", money(b.pnl) + " 元", sign(b.pnl)); }
     }
     if (side === "buy" && t.by) { pair(dl, "最多可以買", num(t.max) + " 股（受" + t.by + "限制）"); } if (t.have || side === "sell") { pair(dl, "目前持有", num(t.have) + " 股"); }
     if (t.tick) { pair(dl, "升降單位", num(t.tick) + " 元"); }
     if (b || t.why) { can.textContent = t.why ? "現在不能下：" + t.why : "通過目前的檢查，建立後還要核對並輸入 6 位數。"; can.className = "can " + (t.why ? "bad" : "ok"); show("p-can", true); }
   }
-  function setSide(v) { side = v; $("p-buy").setAttribute("aria-pressed", String(v === "buy")); $("p-sell").setAttribute("aria-pressed", String(v === "sell")); ticket(); ask(); }
+  function setSide(v) { side = v; show("p-stop-l", v === "buy"); $("p-buy").setAttribute("aria-pressed", String(v === "buy")); $("p-sell").setAttribute("aria-pressed", String(v === "sell")); ticket(); ask(); }
   function stepQty(n) { var q = Number(val("p-qty")) || 0, u = q >= 1000 && !(q % 1000) && q + n * 1000 > 0 ? 1000 : q < 1000 ? (n > 0 && q >= 900 ? 1000 - q : 100) : 1000; $("p-qty").value = num(Math.max(0, q + n * u)); ask(); }
   function stepPx(n) { var p = Number(val("p-price")) || (T && T.ref) || 0, t = (T && T.tick) || 0; if (!p) { say("先填股票代號。", "bad"); return; } $("p-price").value = String(Math.round((p + (val("p-price") ? n * t : 0)) * 100) / 100); ask(); }
   $("p-pd").addEventListener("click", function () { stepPx(-1); }); $("p-pu").addEventListener("click", function () { stepPx(1); });
   $("p-buy").addEventListener("click", function () { setSide("buy"); }); $("p-sell").addEventListener("click", function () { setSide("sell"); });
   $("p-dn").addEventListener("click", function () { stepQty(-1); }); $("p-up").addEventListener("click", function () { stepQty(1); });
-  ["p-ticker", "p-price", "p-qty"].forEach(function (id) { $(id).addEventListener("input", ask); });
+  ["p-ticker", "p-price", "p-qty", "p-stop"].forEach(function (id) { $(id).addEventListener("input", ask); });
   $("d-mode-btn").addEventListener("click", function () {
     var c = $("d-mc").querySelector("input[name=dm]:checked"), up = {notify: 0, semi: 1, auto: 2}; if (!c) { return; }
     if (up[c.value] >= up[D.mode] && c.value !== "notify" && !$("d-mode-code").value) { $("d-mode-code").focus(); say("調高下單方式要輸入新的 6 位數。", "bad"); return; }
@@ -807,7 +809,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
   FK.forEach(function (k) { var i = $("l-" + k); if (i.inputMode === "numeric") { i.addEventListener("blur", function () { var v = i.value.replace(/,/g, "").trim(); if (/^[0-9]{1,12}$/.test(v)) { i.value = num(Number(v)); } }); } });
   $("v-btn").addEventListener("click", function () { act("verify", {}, "核對完成。", this); });
   $("p-btn").addEventListener("click", function () {
-    act("propose", {ticker: $("p-ticker").value, side: side, qty: $("p-qty").value.replace(/,/g, ""), price: $("p-price").value, scene: $("p-scene").value}, "已建立，還沒有送出。", this).then(goNew);
+    act("propose", {ticker: $("p-ticker").value, side: side, qty: $("p-qty").value.replace(/,/g, ""), price: $("p-price").value, stop: side === "buy" ? $("p-stop").value : "", scene: $("p-scene").value}, "已建立，還沒有送出。", this).then(goNew);
   });
   ["unlock-code", "enroll-code"].forEach(function (id) { $(id).addEventListener("keydown", function (e) { if (e.key === "Enter") { $(id === "unlock-code" ? "btn-unlock" : "btn-confirm").click(); } }); });
   function tick() {

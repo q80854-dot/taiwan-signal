@@ -316,17 +316,66 @@ def test_paid_fee_is_kept_when_the_plan_changes(desk):
 
 def test_trial_matches_what_is_sent(desk):
     _ready()
-    t = od.trial("1001", "buy", "1000", "50")
+    t = od.trial("1001", "buy", "1000", "50", stop="49.5")
     o = _buy(1000, 50)
     j = od.prepare(o["id"], o["mac"])
     assert t["why"] == "" and t["max"] == 1000 and all(t["bill"][k] == j[k] for k in ("amount", "fee", "total", "even", "left"))
     assert od.trial("1001", "buy", "1000", "50.02")["why"].startswith("這個價位的升降單位")
-    assert od.trial("1001", "buy", "2000", "60")["why"] == "超過單筆金額上限。"
+    assert od.trial("1001", "buy", "2000", "60", stop="59")["why"] == "超過單筆金額上限。"
     _ok(o)
     s = od.trial("1001", "sell", "1000", "55")
     assert s["have"] == 1000 and s["bill"]["pnl"] == s["bill"]["total"] - 50_072
     v = od.view()
     assert v["pos"][0]["even"] == j["even"] and v["due"][0]["amt"] == -50_072 and v["sum"]["fee"] == 72
+
+
+def test_no_stop_means_the_whole_amount_is_at_risk(desk):
+    _ready()
+    _stop("risk", _ok, _buy(1000, 50, stop_c=0))
+    assert _ok(_buy(100, 50, stop_c=0))["state"] == "filled"         # 整筆 5,007 元都在上限內，可以
+    _stop("bad_stop", _ok, _buy(100, 50, stop_c=5000))
+    assert "沒有填停損價" in od.trial("1001", "buy", "1000", "50")["why"]
+
+
+def test_whole_lot_setting_also_applies_to_orders_typed_by_hand(desk):
+    _limits({**LIM, "lot": "whole"})
+    od.set_mode(S, "semi", "ok")
+    _stop("whole", _ok, _buy(100))
+    assert _ok(_buy(1000))["state"] == "filled"
+
+
+def test_unreadable_broker_echo_does_not_break_the_page(desk):
+    _ready()
+    o = _ok(_buy())
+    ta._exec("UPDATE trading_orders SET echo='{壞掉' WHERE id=?", (o["id"],))
+    v = od.view()
+    assert v["pos"][0]["qty"] == 100 and v["orders"][0]["echo"] is None
+
+
+def test_mode_cannot_be_raised_by_two_requests_at_once(desk):
+    """一個要求看到「全自動→半自動是調降」，另一個同時改成只提醒：最後不可以變成沒有密碼的半自動。"""
+    for _ in range(8):
+        _ready("auto")
+        ts = [threading.Thread(target=od.set_mode, args=(S, "notify")), threading.Thread(target=lambda: _quiet(od.set_mode, S, "semi", "bad"))]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        assert od.mode() == "notify"
+
+
+def _quiet(fn, *a):
+    try:
+        return fn(*a)
+    except (od.Stop, ta.Denied):
+        return None
+
+
+def test_given_up_alerts_do_not_block_auto_forever(desk, monkeypatch):
+    ta._exec("DELETE FROM trading_alerts")
+    _pipe(monkeypatch, tg="fail", mail="fail", push="fail")
+    _put("a")
+    ta._exec("UPDATE trading_alerts SET made=made-90000000")
+    al.flush()
+    assert al.recent()[0]["done"] == 2 and al.waiting() == 0
 
 
 def test_view_and_new_actions_need_unlock(desk, monkeypatch):

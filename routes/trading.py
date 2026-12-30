@@ -243,7 +243,7 @@ def api_trading_desk_do(act):
         b = request.get_json(silent=True)
         b = b if isinstance(b, dict) else {}
         s = {k: str(b.get(k, ""))[:2000 if k == "codes" else 80] for k in
-             ("mode", "id", "mac", "code", "ticker", "side", "qty", "price", "scene", "codes", *od.df.FIELDS, *od.ds.FIELDS)}
+             ("mode", "id", "mac", "code", "ticker", "side", "qty", "price", "scene", "stop", "codes", *od.df.FIELDS, *od.ds.FIELDS)}
         s["ticket"] = str(b.get("ticket", ""))[:120]
         out = {}
         if not od.ensure():
@@ -269,7 +269,7 @@ def api_trading_desk_do(act):
         elif act in ("halt", "resume"):
             od.halt(sub, act == "halt", s["code"])
         elif act == "trial":
-            out = od.trial(s["ticker"], s["side"], s["qty"], s["price"])
+            out = od.trial(s["ticker"], s["side"], s["qty"], s["price"], stop=s["stop"])
             nm = _names([out["code"]])
             od.NAMES.update({k: v for k, v in nm.items() if v})
             out["name"] = nm.get(out["code"], "")
@@ -278,7 +278,8 @@ def api_trading_desk_do(act):
             if not ta._one("SELECT 1 AS x FROM trading_alerts WHERE id LIKE ? AND made>? LIMIT 1", ("test:%", (ta._t() - 30) * 1000)):
                 trading_alert.send("測試通知", "這是一則測試，確認 Telegram 和 Gmail 都收得到。", major=True, key="test:" + str(ta._t()))
         elif act == "propose":
-            out = {"id": od.propose(s["ticker"], s["side"], s["qty"], s["price"], "manual", s["scene"] or "fill")["id"]}
+            out = {"id": od.propose(s["ticker"], s["side"], s["qty"], s["price"], "manual", s["scene"] or "fill",
+                                    stop_c=od.price_c(s["stop"]) if s["side"] == "buy" and s["stop"].strip() else 0)["id"]}
         elif act == "confirm":
             out = {"again": bool(od.confirm(sub, s["id"], s["mac"], s["code"], s["ticket"]).get("again"))}
         elif act == "decline":

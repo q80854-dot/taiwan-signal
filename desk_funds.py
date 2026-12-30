@@ -85,7 +85,14 @@ def reach(qty: int, cost_c: int, gain_c: int, code: str, fp: tuple = STD) -> int
     p = align(lo, code, True)
     while net(qty, p, code, fp) < cost_c + gain_c:       # 手續費進位會讓實拿金額偶爾倒退一元
         p += tick(p, code)
-    return p
+    best, q = p, p
+    for _ in range(60):                                  # 同樣因為進位，更低的價位可能已經夠了；往下找一小段，取最低的
+        q = align(q - 1, code) if q > 1 else 0
+        if q <= 0:
+            break
+        if net(qty, q, code, fp) >= cost_c + gain_c:
+            best = q
+    return best
 
 
 def band(ref_c: int, code: str):
