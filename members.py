@@ -161,10 +161,11 @@ def _store():
 
 def _my_ddl() -> str:
     """個人事件與通知的資料表（12/28）：定義放在各自的模組，跟著會員資料表一起建立。"""
+    import member_devices
     import my_events
     import my_feed
     import webpush
-    return my_events.DDL + my_feed.DDL + webpush.DDL
+    return my_events.DDL + my_feed.DDL + webpush.DDL + member_devices.DDL
 
 
 def ensure_tables():
@@ -1087,7 +1088,10 @@ def revoke_cookie(tok: str) -> bool:
     p = unsign(tok)
     if not p:
         return True                      # 本來就無效，不用記
-    h, exp = _cookie_h(tok), int(p.get("exp") or 0)
+    return revoke_hash(_cookie_h(tok), int(p.get("exp") or 0))
+
+
+def revoke_hash(h: str, exp: int) -> bool:
     _REVOKED["h"][h] = exp
     now = int(time.time())
     for k in [k for k, e in list(_REVOKED["h"].items()) if e <= now]:
@@ -1945,6 +1949,8 @@ def api_me():
     u = None
     if m:
         u = {"name": m.get("name") or m.get("email"), "email": m.get("email"), "owner": is_owner(m)}
+        import member_devices
+        member_devices.note(request.cookies.get(COOKIE, ""), request)
         if u["owner"]:
             u["sub"] = m.get("sub")      # 12/24：站主設定 TRADING_OWNER_SUB 用（自己的 Google 帳號編號，只回給站主本人）
     return jsonify({"login_enabled": True, "user": u, "terms_version": TERMS_VERSION,
@@ -2098,6 +2104,8 @@ def _finish_login(sub: str, email: str, tok, ttl: int):
         return redirect("/?login=failed")
     resp = redirect("/?login=ok")
     _set_cookie(resp, COOKIE, tok, ttl)
+    import member_devices
+    member_devices.note(tok, request)
     import webpush
     webpush.on_login(sub, request)              # 12/28：這台裝置之前若開過別的帳號的手機通知，立刻失效
     resp.delete_cookie(OAUTH_COOKIE, path="/")
@@ -2241,6 +2249,40 @@ def auth_logout_all():
                               "請重新登入，到「系統工具 → 資安」再按一次登出所有後台登入。")
         resp.delete_cookie(COOKIE, path="/")
     return resp
+
+
+@bp.route("/api/my/devices", methods=["GET"])
+@login_required
+def my_devices_get():
+    """登入中的裝置（12/31）：只回登入者自己的。"""
+    import member_devices
+    tok = request.cookies.get(COOKIE, "")
+    try:
+        member_devices.note(tok, request)
+        return jsonify({"items": member_devices.listing(request.member["sub"], tok)})
+    except Exception as e:
+        logger.warning(f"my_devices_get: {type(e).__name__}")
+        return jsonify({"error": "裝置清單暫時無法讀取"}), 503
+
+
+@bp.route("/api/my/devices/logout", methods=["POST"])
+@login_required
+def my_devices_logout():
+    """登出其中一台：那台的登入憑證立即作廢。"""
+    import member_devices
+    did = json_body().get("id")
+    try:
+        r = member_devices.end(request.member["sub"], did if isinstance(did, str) else "", request.cookies.get(COOKIE, ""))
+    except Exception as e:
+        logger.error(f"my_devices_logout: {type(e).__name__}")
+        return jsonify({"error": "登出沒有完成，請稍後再按一次。"}), 503
+    if r == "me":
+        return jsonify({"error": "這是你現在用的裝置，請用帳號選單的「登出」。"}), 400
+    if r == "gone":
+        return jsonify({"error": "這台已經登出，或登入已到期。"}), 404
+    if r == "late":
+        return jsonify({"error": "那台已經擋下，但紀錄還沒寫成，系統會自動補寫。幾分鐘後請再看一次清單。"}), 503
+    return jsonify({"ok": True})
 
 
 # ───────── 路由：站主後台（會員統計） ─────────
@@ -2434,7 +2476,7 @@ def admin_member_delete():
 # ★ 2026-12-03（全站檢視：使用者不能自己刪帳號；站主刪除時漏掉意見回饋）：一個函式刪完這個人的所有資料，
 # 站主刪除與本人刪除共用，之後新增個人資料表只要加進這份清單。
 MEMBER_TABLES = ("member_watch", "member_groups", "member_status", "member_prefs", "member_alerts", "member_alert_levels",
-                 "member_drawings", "member_records", "member_notes", "member_note_meta", "member_sent", "member_notify", "member_feed_read", "member_radar_seen", "member_push",
+                 "member_drawings", "member_records", "member_notes", "member_note_meta", "member_sent", "member_notify", "member_feed_read", "member_radar_seen", "member_push", "member_sessions",
                  "member_consent", "login_events", "members")
 
 
@@ -2502,7 +2544,7 @@ def my_account_delete():
 
 
 # ★ 2026-12-03：服務條款與隱私說明的同意紀錄。登入頁寫明「登入即表示同意」並附連結；每次登入記下目前版本（同版本只記一次）。
-TERMS_VERSION = "2026-12-29"      # 12/29：補上各頁使用次數（只有總數）。12/27：補上個股筆記、持股成本、圖表範本，並更正「畫面偏好存在哪裡」；legal.html 內容有改就要換版本（有測試）。12/26：隱私說明補上登入安全資料與 cookie 清單、條款補上禁止 AI 訓練與轉售；登入前要先勾選同意
+TERMS_VERSION = "2026-12-31"      # 12/31：補上登入中的裝置清單。12/29：補上各頁使用次數（只有總數）。12/27：補上個股筆記、持股成本、圖表範本，並更正「畫面偏好存在哪裡」；legal.html 內容有改就要換版本（有測試）。12/26：隱私說明補上登入安全資料與 cookie 清單、條款補上禁止 AI 訓練與轉售；登入前要先勾選同意
 
 
 def record_consent(sub: str) -> bool:

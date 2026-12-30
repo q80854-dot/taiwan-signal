@@ -287,6 +287,17 @@ def head() -> str:
     return "#?"
 
 
+def audit_point(seen=None) -> dict:
+    """給執行端保存的稽核位置：最後一列的序號與雜湊；seen 是執行端上次存的，回報那一列還在不在。
+    資料庫裡的紀錄和錨點可能被一起刪掉，另一台電腦存著一份才比得出來。"""
+    last = _one("SELECT n, h FROM trading_audit ORDER BY n DESC LIMIT 1")
+    out = {"n": int(last["n"]) if last else 0, "h": last["h"] if last else "", "kept": True}
+    if isinstance(seen, dict) and type(seen.get("n")) is int and 0 < seen["n"] < 2 ** 53:
+        r = _one("SELECT h FROM trading_audit WHERE n=?", (seen["n"],))
+        out["kept"] = bool(r) and hmac.compare_digest(str(r["h"]).encode(), str(seen.get("h") or "").encode())
+    return out
+
+
 def audit_verify(cached: bool = False) -> dict:
     """逐列重算簽章與鏈結，並和錨點比對最後一列。回傳 {ok, rows, broken_at}；broken_at 是第一個出問題的序號
     （尾巴被刪時是錨點記的序號）。cached=True（狀態頁輪詢用）時 60 秒內重用上次結果，本程序寫入稽核就重算。"""

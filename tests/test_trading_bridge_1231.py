@@ -163,6 +163,16 @@ def test_open_page_keeps_its_quotes(ex, monkeypatch):
     assert tb._watch["2330"] > end["2330"]
 
 
+def test_audit_point_tells_when_a_row_is_gone(ex):
+    for i in range(3):
+        assert ta.audit("t", "", result="ok", reason=str(i))
+    a = ex.step()["audit"]
+    assert a["kept"] and a["n"] >= 3
+    assert ta.audit_point({"n": a["n"], "h": a["h"]})["kept"]
+    assert not ta.audit_point({"n": a["n"], "h": "0" * 64})["kept"] and not ta.audit_point({"n": a["n"] + 1, "h": a["h"]})["kept"]
+    assert ta.audit_point({"n": "1", "h": None})["kept"], "格式不對就當成沒帶"
+
+
 # ── 身分與防重放 ──
 
 def test_absent_without_key(site, monkeypatch):
@@ -244,7 +254,7 @@ def test_same_req_key_is_handed_out_once(ex):
 
 def test_no_result_is_unknown_and_never_sent_again(ex, monkeypatch):
     """領走之後沒有回報（執行端當掉、回應在路上遺失）：結果不明，之後只能查。"""
-    monkeypatch.setattr(tb, "WAIT", 1.0)
+    monkeypatch.setattr(tb, "WAIT", 2.0)
     ex.act = lambda m: None if m["kind"] == "submit" else ex.answer(m)
     with _Run(ex):
         with pytest.raises(tb.NoReply) as e:
