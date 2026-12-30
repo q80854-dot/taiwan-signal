@@ -327,14 +327,9 @@ def _audit_verify() -> dict:
 
 
 def _notify(msg: str):
-    """通知站主（Telegram，只送站主本人）。背景送出，不拖慢請求；失敗只記日誌。"""
-    def run():
-        try:
-            import scheduled_jobs
-            scheduled_jobs._notify_owner(f"🔐 交易安全：{msg}\n（稽核紀錄 {head()}）", "warning", private=True)
-        except Exception as e:
-            logger.warning(f"trading notify: {type(e).__name__}")
-    threading.Thread(target=run, daemon=True).start()
+    """安全與重大事件：Telegram 和 Gmail 同時通知站主，沒送到會重送（trading_alert）。只送站主本人，不寫入網站的通知中心。"""
+    import trading_alert
+    trading_alert.send("下單台安全通知", f"{msg}\n\n稽核紀錄 {head()}", major=True)
 
 
 # ───────── TOTP（RFC 6238：HMAC-SHA1、6 位、30 秒） ─────────

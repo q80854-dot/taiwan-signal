@@ -1,7 +1,8 @@
 """下單金額的計算（2026-12-31 站主要求：依可支配金額量身計算，實際下單不超過設定）。只有計算，不碰資料庫、不送單。
 
 金額一律用「分」的整數算，不用小數，避免進位誤差。買進成本含估計手續費，所以「不超過可支配金額」是連手續費一起算的。
-手續費 0.1425% 無條件進位，整張最低 20 元、零股最低 1 元（多數券商牌告；實際折扣只會更低）。
+手續費 0.1425%×折數，無條件進位到元，有最低金額；沒填就用多數券商的牌告（不打折、整張最低 20 元、零股最低 1 元）。
+折扣是「月底退」的，下單當下仍要準備全額，所以額度照全額算。券商回報實際手續費後，帳上改用實際的。
 """
 import re
 
@@ -17,15 +18,25 @@ SHARED = (("budget", "可支配金額", 1_000, 200_000_000), ("max_pos", "最多
           ("day_loss", "每日虧損上限", 1, 50_000_000), ("slip", "賣出讓價百分比", 0, 9))
 # 半自動、全自動各自的上限；0 代表不開放這種方式
 EACH = (("per_order", "單筆金額", 0, 200_000_000), ("day_amount", "每日金額", 0, 200_000_000), ("day_count", "每日筆數", 0, 100))
-FIELDS = tuple(k for k, *_ in SHARED) + tuple(f"{m}_{k}" for m in MODES for k, *_ in EACH) + ("lot", "scope")
+FIELDS = tuple(k for k, *_ in SHARED) + tuple(f"{m}_{k}" for m in MODES for k, *_ in EACH) + ("lot", "scope", "fee_disc", "fee_min", "fee_odd", "fee_back")
 MODE_NAME = {"semi": "半自動", "auto": "全自動"}
 
 
-def fee(amt_c: int, qty: int) -> int:
-    """估計手續費（分）：無條件進位到元，整張最低 20 元、零股最低 1 元。"""
+STD = (1000, 20, 1)                          # 手續費設定：（折數×100, 整張最低, 零股最低）。1000＝不打折
+
+
+def plan_of(lim: dict, full: bool = False) -> tuple:
+    """資金設定裡的手續費。月底才退的折扣，成交當下照全額（full=True 時一律不看折扣）。"""
+    if not lim or "fee_disc" not in lim:
+        return STD
+    return (1000 if full or lim["fee_back"] == "later" else lim["fee_disc"], lim["fee_min"], lim["fee_odd"])
+
+
+def fee(amt_c: int, qty: int, fp: tuple = STD) -> int:
+    """估計手續費（分）：無條件進位到元，低於最低金額照最低算。"""
     if amt_c <= 0:
         return 0
-    return max(20 if qty >= LOT else 1, -(-amt_c * _BP // 100_000_000)) * 100
+    return max(fp[1] if qty >= LOT else fp[2], -(-amt_c * _BP * fp[0] // 100_000_000_000)) * 100
 
 
 def tax(amt_c: int, code: str) -> int:
@@ -33,9 +44,15 @@ def tax(amt_c: int, code: str) -> int:
     return -(-amt_c * round(sell_tax_rate(code) * 10_000) // 1_000_000) * 100
 
 
-def cost(qty: int, price_c: int) -> int:
+def cost(qty: int, price_c: int, fp: tuple = STD) -> int:
     """買進要準備的錢（分），含估計手續費。"""
-    return qty * price_c + fee(qty * price_c, qty)
+    return qty * price_c + fee(qty * price_c, qty, fp)
+
+
+def net(qty: int, price_c: int, code: str, fp: tuple = STD) -> int:
+    """賣出實拿的錢（分），扣掉估計手續費與證交稅。"""
+    amt = qty * price_c
+    return amt - fee(amt, qty, fp) - tax(amt, code)
 
 
 def tick(price_c: int, code: str) -> int:
@@ -54,10 +71,35 @@ def align(price_c: int, code: str, up: bool = False) -> int:
     return -(-price_c // t) * t if up else price_c // t * t
 
 
-def loss_at(qty: int, price_c: int, stop_c: int, code: str) -> int:
+def loss_at(qty: int, price_c: int, stop_c: int, code: str, fp: tuple = STD) -> int:
     """在停損價賣出時的虧損（分），含買賣手續費與證交稅。"""
-    out = qty * stop_c
-    return cost(qty, price_c) - (out - fee(out, qty) - tax(out, code))
+    return cost(qty, price_c, fp) - net(qty, stop_c, code, fp)
+
+
+def reach(qty: int, cost_c: int, gain_c: int, code: str, fp: tuple = STD) -> int:
+    """賣在哪個價位（分，對齊升降單位）才實拿 cost_c＋gain_c；gain_c=0 就是損益兩平價。"""
+    lo, hi = 1, (cost_c + gain_c) // qty * 2 + 10_000
+    while lo < hi:
+        mid = (lo + hi) // 2
+        lo, hi = (lo, mid) if net(qty, mid, code, fp) >= cost_c + gain_c else (mid + 1, hi)
+    p = align(lo, code, True)
+    while net(qty, p, code, fp) < cost_c + gain_c:       # 手續費進位會讓實拿金額偶爾倒退一元
+        p += tick(p, code)
+    best, q = p, p
+    for _ in range(60):                                  # 同樣因為進位，更低的價位可能已經夠了；往下找一小段，取最低的
+        q = align(q - 1, code) if q > 1 else 0
+        if q <= 0:
+            break
+        if net(qty, q, code, fp) >= cost_c + gain_c:
+            best = q
+    return best
+
+
+def band(ref_c: int, code: str):
+    """一般股票的漲停、跌停（分）：參考價 ±10%，漲停往下、跌停往上對齊升降單位。ETF 等規則不同的回 None。"""
+    if not re.fullmatch(r"[1-9][0-9]{3}", code) or ref_c <= 0:
+        return None
+    return align(ref_c * 110 // 100, code), align(-(-ref_c * 90 // 100), code, True)
 
 
 def _top(ok, lot: str) -> int:
@@ -71,21 +113,21 @@ def _top(ok, lot: str) -> int:
     return most(LOT, MAX_QTY // LOT) or (most(1, LOT - 1) if lot == "odd" else 0)
 
 
-def size(code: str, price_c: int, stop_c: int, caps, risk_c: int, lot: str) -> dict:
+def size(code: str, price_c: int, stop_c: int, caps, risk_c: int, lot: str, fp: tuple = STD) -> dict:
     """依金額算股數。caps：[(名稱, 可用金額（分）)]，取最緊的一項；另外碰到停損時的虧損（含費用）不超過 risk_c。
     回 {qty, cost, loss, by（哪一項決定的）, why（算出 0 股的原因）}。"""
     if not 0 < stop_c < price_c:
         return {"qty": 0, "cost": 0, "loss": 0, "by": "", "why": "這筆訊號沒有可用的停損價，不計算股數"}
     by, cash = min(caps, key=lambda x: x[1])
-    q = _top(lambda n: cost(n, price_c) <= cash, lot)
-    r = _top(lambda n: loss_at(n, price_c, stop_c, code) <= risk_c, lot)
+    q = _top(lambda n: cost(n, price_c, fp) <= cash, lot)
+    r = _top(lambda n: loss_at(n, price_c, stop_c, code, fp) <= risk_c, lot)
     if r < q:
         q, by = r, "每筆最多虧損"
     if not q:
         n, name = (1, "一股") if lot == "odd" else (LOT, "一張")
-        need = f"含費用的停損虧損要 {-(-loss_at(n, price_c, stop_c, code) // 100):,} 元" if by == "每筆最多虧損" else f"含手續費要 {-(-cost(n, price_c) // 100):,} 元"
+        need = f"含費用的停損虧損要 {-(-loss_at(n, price_c, stop_c, code, fp) // 100):,} 元" if by == "每筆最多虧損" else f"含手續費要 {-(-cost(n, price_c, fp) // 100):,} 元"
         return {"qty": 0, "cost": 0, "loss": 0, "by": by, "why": f"受「{by}」限制，不夠買{name}（{need}）"}
-    return {"qty": q, "cost": cost(q, price_c), "loss": loss_at(q, price_c, stop_c, code), "by": by, "why": ""}
+    return {"qty": q, "cost": cost(q, price_c, fp), "loss": loss_at(q, price_c, stop_c, code, fp), "by": by, "why": ""}
 
 
 def parse(raw: dict) -> dict:
@@ -116,4 +158,11 @@ def parse(raw: dict) -> dict:
     if out["scope"] == "list" and not codes:
         raise Denied("bad_codes", "選「只買名單內」時，名單至少要有一檔。", 400)
     out["codes"] = codes
+    disc = str(raw.get("fee_disc") or "10").strip()
+    if not re.fullmatch(r"[0-9]{1,2}(\.[0-9]{1,2})?", disc) or not 0 < round(float(disc) * 100) <= 1000:
+        raise Denied("bad_limit", "「手續費折數」填 10 以下的數字，例如 2.8；不打折填 10。", 400)
+    out["fee_disc"] = round(float(disc) * 100)
+    for k, name, dft in (("fee_min", "整張最低手續費", STD[1]), ("fee_odd", "零股最低手續費", STD[2])):
+        out[k] = num(k, name, 0, 1000) if str(raw.get(k) or "").strip() else dft
+    out["fee_back"] = "later" if raw.get("fee_back") == "later" else "now"
     return out

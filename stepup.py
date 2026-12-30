@@ -174,9 +174,9 @@ def identity() -> Optional[Tuple[str, str]]:
 def _check_lock(row: Dict, now: int) -> None:
     ls = lock_state(row, now)
     if ls["hard"]:
-        raise Denied("hard_locked", "錯誤次數過多，兩步驟驗證已完全鎖住。請到 Render 用 STEPUP_RESET 重設。", 423)
+        raise Denied("hard_locked", "錯誤次數過多，6 位數已完全鎖住。請改用一組備援碼，通過後會一起解鎖；備援碼也沒有了，才需要到 Render 用 STEPUP_RESET 重設。", 423)
     if ls["locked"]:
-        raise Denied("locked", f"錯誤次數過多，請 {_mins(ls['wait'])} 分鐘後再試。", 429, wait=ls["wait"])
+        raise Denied("locked", f"錯誤次數過多，請 {_mins(ls['wait'])} 分鐘後再試，或現在改用一組備援碼。", 429, wait=ls["wait"])
 
 
 def _fail(sub: str, now: int) -> None:
@@ -201,7 +201,7 @@ def _fail(sub: str, now: int) -> None:
             c.execute("DELETE FROM stepup_pass WHERE sub=?", (sub,))
     if hard:
         _audit("stepup_lock", "hard")
-        _notify(f"24 小時內輸錯 {HARD_LOCK_AFTER} 次，已完全鎖住，要到 Render 用 STEPUP_RESET 重設。")
+        _notify(f"24 小時內輸錯 {HARD_LOCK_AFTER} 次，6 位數已完全鎖住。你本人可以用一組備援碼進來，通過後會自動解鎖。")
     elif lock:
         _audit("stepup_lock", f"{lock // 60} min")
         _notify(f"連續輸錯 {LOCK_AFTER} 次，已鎖定 {_mins(lock)} 分鐘。不是你本人的話，請立刻更換後台密碼並登出所有裝置。")
@@ -225,6 +225,10 @@ class _Undo(Exception):
     """交易中途條件不成立：整筆回復，不留下只做一半的結果（例如備援碼用掉了卻沒有通過）。"""
 
 
+# 備援碼通過＝站主本人：之前別人亂猜造成的鎖定一起解除
+_UNLOCK = "UPDATE stepup_mfa SET fails=0, fails_day=0, lock_level=0, locked_until=0, hard_locked=0 WHERE sub=? AND state='active'"
+
+
 def _use_recovery(c, sub: str, code: str, now: int) -> bool:
     return bool(_rows(c.execute("UPDATE stepup_recovery SET used_at=? WHERE sub=? AND code_hash=? AND used_at IS NULL",
                                 (now, sub, _rec_hash(code)))))
@@ -238,7 +242,8 @@ def verify(sub: str, bind: str, password: str, code: str = "", recovery: str = "
         row = _row(sub)
         if not row or row.get("state") != "active":
             raise Denied("stepup_setup", "兩步驟驗證還沒綁定手機，請先到「系統工具 → 資安」完成設定。", 409)
-        _check_lock(row, now)
+        if not rec:                    # 亂猜只鎖 6 位數；備援碼 50 位元隨機、猜不中，永遠是站主本人的出口
+            _check_lock(row, now)
         step = 0 if rec else match_step(_dec(row["seed_enc"], sub), code, now)
         ok = _password(password)
         exp = now + PASS_TTL
@@ -249,7 +254,7 @@ def verify(sub: str, bind: str, password: str, code: str = "", recovery: str = "
                 with _conn() as c:     # 用掉驗證碼與發通行證同一筆交易；兩個請求同時送同一組碼，只有一個成功
                     if rec:
                         ok = _use_recovery(c, sub, recovery, now) and bool(_rows(c.execute(
-                            "UPDATE stepup_mfa SET fails=0 WHERE sub=? AND state='active' AND hard_locked=0 AND locked_until<=?", (sub, now))))
+                            _UNLOCK, (sub,))))
                     else:
                         ok = bool(_rows(c.execute(
                             "UPDATE stepup_mfa SET last_step=?, fails=0 WHERE sub=? AND state='active' AND last_step<? "
@@ -265,7 +270,7 @@ def verify(sub: str, bind: str, password: str, code: str = "", recovery: str = "
                 used = not rec and bool(r) and r.get("state") == "active" and int(r.get("last_step") or 0) >= step
         else:
             ok = False
-        if not ok and not used:
+        if not ok and not used and not rec:
             _fail(sub, now)
     if used:            # 密碼對、數字也對，只是用過了（剛綁定完、或上次的回應沒收到）：不算輸錯，也不放行
         _audit("stepup_verify_fail", "used")
@@ -293,7 +298,8 @@ def login(sub: str, code: str = "", recovery: str = "", now=None) -> None:
         row = _row(sub)
         if not row or row.get("state") != "active":
             raise Denied("stepup_setup", "還沒綁定手機驗證器。", 409)
-        _check_lock(row, now)
+        if not rec:                    # 亂猜只鎖 6 位數；備援碼 50 位元隨機、猜不中，永遠是站主本人的出口
+            _check_lock(row, now)
         step = 0 if rec else match_step(_dec(row["seed_enc"], sub), code, now)
         ok = False
         if rec or step:
@@ -301,7 +307,7 @@ def login(sub: str, code: str = "", recovery: str = "", now=None) -> None:
                 with _conn() as c:
                     if rec:
                         ok = _use_recovery(c, sub, recovery, now) and bool(_rows(c.execute(
-                            "UPDATE stepup_mfa SET fails=0 WHERE sub=? AND state='active' AND hard_locked=0 AND locked_until<=?", (sub, now))))
+                            _UNLOCK, (sub,))))
                     else:
                         ok = bool(_rows(c.execute(
                             "UPDATE stepup_mfa SET last_step=?, fails=0 WHERE sub=? AND state='active' AND last_step<? "
@@ -311,7 +317,7 @@ def login(sub: str, code: str = "", recovery: str = "", now=None) -> None:
             except _Undo:
                 r = _row(sub)
                 used = not rec and bool(r) and r.get("state") == "active" and int(r.get("last_step") or 0) >= step
-        if not ok and not used:
+        if not ok and not used and not rec:
             _fail(sub, now)
     if used:
         _audit("owner_login_fail", "used")

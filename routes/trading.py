@@ -227,6 +227,7 @@ def api_trading_desk():
     d = od.view()
     codes = {o["code"] for o in d["orders"]} | {p["code"] for p in d["pos"]}
     d["names"] = _names(codes) if codes else {}
+    od.NAMES.update({k: v for k, v in d["names"].items() if v})
     r = jsonify(d)
     r.headers["Cache-Control"] = "no-store"
     return r
@@ -234,7 +235,7 @@ def api_trading_desk():
 
 @_core.app.route("/api/trading/desk/<act>", methods=["POST"])
 def api_trading_desk_do(act):
-    """act：mode、preview、limits、halt、resume、propose、revise、prepare、confirm、decline、query、accept、verify、cancel。
+    """act：mode、preview、limits、halt、resume、propose、revise、prepare、confirm、decline、query、accept、verify、cancel、safe（安全設定）、trial（只試算）、ping（測試通知）。
     兩段式：preview → limits、prepare → confirm；第一段只核對、回傳憑證，第二段要憑證加新的動態密碼。
     「全部停止」和「調回只提醒」不必先解鎖（出事時要能馬上停）；其餘都要解鎖，調高權限與每筆確認另要新的動態密碼。"""
     def run(ta, sub, mtok, asid):
@@ -242,7 +243,7 @@ def api_trading_desk_do(act):
         b = request.get_json(silent=True)
         b = b if isinstance(b, dict) else {}
         s = {k: str(b.get(k, ""))[:2000 if k == "codes" else 80] for k in
-             ("mode", "id", "mac", "code", "ticker", "side", "qty", "price", "scene", "codes", *od.df.FIELDS)}
+             ("mode", "id", "mac", "code", "ticker", "side", "qty", "price", "scene", "stop", "codes", *od.df.FIELDS, *od.ds.FIELDS)}
         s["ticket"] = str(b.get("ticket", ""))[:120]
         out = {}
         if not od.ensure():
@@ -250,9 +251,11 @@ def api_trading_desk_do(act):
         if not (act == "halt" or (act == "mode" and s["mode"] == "notify")) and not _unlocked(ta, sub, mtok, asid):
             raise ta.Denied("locked_out", "請先解鎖。", 401)
         if act == "mode":
-            od.set_mode(sub, s["mode"], s["code"])
+            out = {"again": od.set_mode(sub, s["mode"], s["code"]) == "again"}
         elif act == "limits":
             od.set_limits(sub, s, s["code"], s["ticket"])
+        elif act == "safe":
+            od.set_safe(sub, s, s["code"])
         elif act == "preview":
             out = od.preview_limits(s)
         elif act == "prepare":
@@ -265,10 +268,20 @@ def api_trading_desk_do(act):
             od.tend()
         elif act in ("halt", "resume"):
             od.halt(sub, act == "halt", s["code"])
+        elif act == "trial":
+            out = od.trial(s["ticker"], s["side"], s["qty"], s["price"], stop=s["stop"])
+            nm = _names([out["code"]])
+            od.NAMES.update({k: v for k, v in nm.items() if v})
+            out["name"] = nm.get(out["code"], "")
+        elif act == "ping":
+            import trading_alert
+            if not ta._one("SELECT 1 AS x FROM trading_alerts WHERE id LIKE ? AND made>? LIMIT 1", ("test:%", (ta._t() - 30) * 1000)):
+                trading_alert.send("測試通知", "這是一則測試，確認 Telegram 和 Gmail 都收得到。", major=True, key="test:" + str(ta._t()))
         elif act == "propose":
-            out = {"id": od.propose(s["ticker"], s["side"], s["qty"], s["price"], "manual", s["scene"] or "fill")["id"]}
+            out = {"id": od.propose(s["ticker"], s["side"], s["qty"], s["price"], "manual", s["scene"] or "fill",
+                                    stop_c=od.price_c(s["stop"]) if s["side"] == "buy" and s["stop"].strip() else 0)["id"]}
         elif act == "confirm":
-            od.confirm(sub, s["id"], s["mac"], s["code"], s["ticket"])
+            out = {"again": bool(od.confirm(sub, s["id"], s["mac"], s["code"], s["ticket"]).get("again"))}
         elif act == "decline":
             od.decline(sub, s["id"])
         elif act == "query":

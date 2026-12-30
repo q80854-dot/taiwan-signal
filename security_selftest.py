@@ -191,6 +191,11 @@ def owner() -> Result:
     return ("warn", "還沒設定：" + "、".join(off)) if off else ("ok", "動態密碼、站主帳號編號、備用信箱都已設定")
 
 
+def keys() -> Result:
+    import control_room
+    return control_room.keys()
+
+
 def rules() -> Result:
     import security_rules as R
     return ("ok", f"規則版本 {R.EXPECTED_HASH}，和核准的相同") if R.rules_hash() == R.EXPECTED_HASH else ("fail", "觀察規則和核准的版本不同")
@@ -198,7 +203,7 @@ def rules() -> Result:
 
 CHECKS = (("headers", "網頁安全標頭", headers), ("access", "登入與站主權限", access), ("order", "防護關卡順序", order),
           ("cookies", "登入 cookie", cookies), ("limits", "頻率限制", limits), ("audit", "操作紀錄與證據", audit),
-          ("freeze", "帳號凍結", freeze), ("settings", "必要設定", settings), ("owner", "站主帳號保護", owner), ("rules", "觀察規則", rules))
+          ("freeze", "帳號凍結", freeze), ("settings", "必要設定", settings), ("owner", "站主帳號保護", owner), ("keys", "加密金鑰與備援碼", keys), ("rules", "觀察規則", rules))
 NAMES = {k: n for k, n, _ in CHECKS}
 
 
@@ -232,6 +237,13 @@ def run(why: str = "daily", now: Optional[float] = None) -> Dict:
            "bad": sorted(set(old.get("bad") or []) | set(fails)),
            "warn": sorted(set(old.get("warn") or []) | {i["k"] for i in items if i["s"] == "warn"})}
     res["saved"] = bool(store.set_meta(key, res))
+    try:
+        import control_room
+        control_room.record(res)
+        if why == "daily":
+            store.prune_meta_prefix(control_room.VER, control_room.KEEP_DAYS)
+    except Exception as e:
+        logger.warning(f"control_room record: {type(e).__name__}")
     if why == "daily":
         store.prune_meta_prefix(PREFIX, KEEP_DAYS)
     return res

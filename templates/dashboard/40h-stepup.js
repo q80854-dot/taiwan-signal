@@ -68,7 +68,7 @@ function _suView(s){
   if(!s.on)return `<p class="su-now">目前沒有開啟，重大操作只要後台密碼。</p><p>要開啟，請到 Render 的 Environment 新增三項，存檔後約 2 分鐘生效：</p>`
     +`<ul class="su-env"><li><code>STEPUP_ENABLED</code><span>填 1</span></li><li><code>STEPUP_SECRET_KEY</code><span>32 個字以上的隨機字串 <button type="button" class="sec-btn" onclick="suKey(this)">幫我產生一組</button></span></li><li><code>STEPUP_ENROLL</code><span>填 1（綁好手機後刪掉）</span></li></ul><div id="su-key"></div>`;
   if((s.problems||[]).length)return `<p class="su-now" data-lv="warn">開關已開，但設定還不全，重大操作暫停：</p><ul class="su-list">${s.problems.map(x=>_suLi(false,escH(x))).join('')}</ul>`;
-  if(s.hard_locked)return '<p class="su-now" data-lv="warn">24 小時內輸錯 20 次，已完全鎖住。</p><p>請到 Render 設定 <code>STEPUP_RESET</code>（填任意新的字）與 <code>STEPUP_ENROLL</code>（填 1），重新啟動後回到這裡重新綁定。</p>';
+  if(s.hard_locked)return '<p class="su-now" data-lv="warn">24 小時內輸錯 20 次，6 位數已完全鎖住。</p><p>你本人用一組備援碼完成任何一項重大操作的驗證，就會一起解鎖。備援碼也沒有了，才到 Render 設定 <code>STEPUP_RESET</code>（填任意新的字）與 <code>STEPUP_ENROLL</code>（填 1），重新啟動後回到這裡重新綁定。</p>';
   if(!s.enrolled)return s.enroll_open?`<p class="su-now" data-lv="warn">還沒綁定手機，重大操作暫停。</p><p>先在手機裝好 Google Authenticator（或 Microsoft Authenticator、1Password），再輸入後台密碼開始綁定。</p>`
       +`<form class="su-f" onsubmit="suStart(this);return false"><label>後台密碼<input type="password" name="pw" autocomplete="current-password" required></label><button class="sec-btn">開始綁定</button></form><p class="su-err" role="alert"></p>`
     :'<p class="su-now" data-lv="warn">還沒綁定手機，重大操作暫停。</p><p>請到 Render 的 Environment 新增 <code>STEPUP_ENROLL</code>（填 1），存檔後約 2 分鐘回到這裡開始綁定。</p>';

@@ -7,6 +7,7 @@ import pytest
 import broker_sim as bs
 import order_desk as od
 import trading_auth as ta
+import trading_alert as al
 from tests.test_trading_auth_1224 import OWNER_SUB, _client, _enroll, _get, _post, env  # noqa: F401
 
 S = OWNER_SUB
@@ -19,11 +20,13 @@ def desk(env, monkeypatch):      # noqa: F811
     od._ready["ok"] = od._checking["on"] = False
     assert od.ensure()
     with ta._store()._conn() as c:
-        for t in ("trading_orders", "trading_ctl", "trading_sim"):
+        for t in ("trading_orders", "trading_ctl", "trading_sim", "trading_alerts"):
             c.execute(f"DELETE FROM {t}")
     od._ready["ok"] = False
     assert od.ensure()
     monkeypatch.setattr(ta, "verify_code", _codes := _Codes())
+    monkeypatch.setitem(od.ds.DEFAULT, "auto", {**od.ds.DEFAULT["auto"], "from": "00:00", "to": "23:59", "twice": 0, "alert": 0})      # 各項安全設定另外測
+    monkeypatch.setattr(al, "kick", lambda: None)          # 測試不真的送通知
     yield _codes
     od._ready["ok"] = od._checking["on"] = False
 
@@ -57,6 +60,10 @@ def _stop(code, fn, *a, **k):
 
 
 def _buy(qty=100, price=50, code="1001", **k):
+    try:
+        k.setdefault("stop_c", round(float(price) * 100) - 50)
+    except (TypeError, ValueError, OverflowError):      # 故意填錯的價格
+        pass
     return od.propose(code, "buy", qty, price, **k)
 
 
@@ -327,7 +334,7 @@ def test_signal_filter_reads_only_todays_final_buys(desk, monkeypatch):
 def test_endpoints_end_to_end(env):      # noqa: F811
     with ta._store()._conn() as c:
         c.executescript(od._DDL + bs._DDL)
-        for t in ("trading_orders", "trading_ctl", "trading_sim"):
+        for t in ("trading_orders", "trading_ctl", "trading_sim", "trading_alerts"):
             c.execute(f"DELETE FROM {t}")
     od._ready["ok"] = False
     c = _client()
