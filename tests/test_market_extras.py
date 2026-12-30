@@ -34,7 +34,7 @@ def test_build_flags(monkeypatch):
                        {"SecuritiesCompanyCode": "9999", "Date": "1151007", "AlteredTrading": "", "PeriodicTrading": "", "ManagedStock": "", "SuspensionOfTrading": ""}],
         "tpex_spendi_today": [{"SecuritiesCompanyCode": "", "暫停交易": "", "恢復交易": ""}, {"SecuritiesCompanyCode": "6000", "暫停交易": "09:00", "恢復交易": ""}],
         # 2026-11-30 新增來源：上市處置／注意（證交所 announcement/punish、notice），本測試不驗內容
-        "announcement/punish": [],
+        "announcement/punish": [{"Code": ""}],
         "announcement/notice": [],
     }
     monkeypatch.setattr(mx, "_get", lambda url, timeout=20: next(v for k, v in data.items() if url.endswith(k)))
@@ -50,7 +50,7 @@ def test_failed_source_isolated_and_hard_exclude(monkeypatch):
     def fake(url, timeout=20):
         if url.endswith("TWT85U"):
             raise RuntimeError("boom")
-        return []
+        return [{"Code": ""}]                       # 官方沒有資料時回一列空白
     monkeypatch.setattr(mx, "_get", fake)
     f = mx.build_flags(datetime(2026, 10, 7, 12, 0))
     assert len(f["errors"]) == 1 and "變更交易" in f["errors"][0]
