@@ -319,11 +319,14 @@ def test_fetch_all_news_rows_with_status_distinguishes_failure(monkeypatch):
     class _R:
         def __init__(self, code, payload=None): self.status_code, self._p = code, payload
         def json(self): return self._p
-    for resp, expect_ok in ((_R(500), False), (_R(200, []), True)):
+    import backup_sources
+    monkeypatch.setattr(backup_sources, "listed_news", lambda: None)
+    one = [{"公司代號": "9901", "公司名稱": "測試", "主旨 ": "公告", "發言日期": "1151230", "發言時間": "1"}]
+    for resp, expect_ok in ((_R(500), False), (_R(200, []), False), (_R(200, one), True)):      # 12/30：空清單又沒有備援＝沒讀到
         fd._cache.pop("all_news_rows", None); fd._cache.pop("all_news_rows_ok", None)
         monkeypatch.setattr(fd.requests, "get", lambda *a, _r=resp, **k: _r)
         rows, ok = fd.fetch_all_news_rows_with_status()
-        assert rows == [] and ok is expect_ok
+        assert bool(rows) is expect_ok and ok is expect_ok
     fd._cache.pop("all_news_rows", None); fd._cache.pop("all_news_rows_ok", None)
     monkeypatch.setattr(fd.requests, "get", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
     assert fd.fetch_all_news_rows_with_status() == ([], False) and fd.fetch_all_news_rows() == []

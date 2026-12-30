@@ -48,11 +48,16 @@ def _member(c):
     return s
 
 
+def _archive(monkeypatch, rows):
+    """公告存檔（12/30 起自選股公告讀這裡）：照真的查詢方式，只回指定代號。"""
+    import material_news
+    monkeypatch.setattr(material_news, "query", lambda codes, days=30, level=None, limit=300: [dict(r, market="上市") for r in rows if r["code"] in codes])
+
+
 def test_news_watch_only_own_codes(cl, monkeypatch):
-    import fundamentals
     from state_store import store
     rows = [{"code": c, "name": c, "date": "2026-12-03", "time": "10:00", "subject": "公告" + c} for c in ("1101", "3008", "2330")]
-    monkeypatch.setattr(fundamentals, "fetch_all_news_rows_with_status", lambda: (rows, True))
+    _archive(monkeypatch, rows)
     _owner(cl)
     cl.post("/api/watchlist", json={"ticker": "1101.TW", "code": "1101", "name": "台泥"}, headers=H)
     a = _member(cl)
@@ -112,9 +117,8 @@ def test_events_limit_applies_after_filter(cl):
 
 
 def test_news_watch_includes_all_member_groups(cl, monkeypatch):
-    import fundamentals
     rows = [{"code": "3008", "name": "大立光", "date": "2026-12-03", "time": "10:00", "subject": "公告"}]
-    monkeypatch.setattr(fundamentals, "fetch_all_news_rows_with_status", lambda: (rows, True))
+    _archive(monkeypatch, rows)
     _member(cl)
     assert cl.post("/api/my/groups", json={"name": "短線"}, headers=H).status_code == 200
     cl.post("/api/my/watchlist", json={"code": "3008", "grp": "短線"}, headers=H)          # 只放在非預設分組

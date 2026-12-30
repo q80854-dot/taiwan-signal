@@ -167,12 +167,15 @@ def refresh(only=None, max_age_h: float = 0, force: bool = False) -> Dict[str, s
                     if got.get(k) is not None:
                         new[k] = got[k]
                 new["part"] = got.get("part")                # 部分失敗的說明（有的照用）
+                if got.get("down"):                          # 主要來源沒抓到、這次用備援：記下從什麼時候開始
+                    new["down"] = {"t": (old.get("down") or {}).get("t") or new["t"], "err": got["down"]}
                 new["retry"] = (old.get("retry") or 0) + 1 if new["part"] and meta.get("part_retry", True) else 0
                 if meta.get("persist", True) and not store.set_meta(META + s, new):
                     logger.warning(f"calendar_store {s} 寫入資料庫失敗，先留在記憶體")
                 _put(s, new)
                 out[s] = "ok" if not new["part"] else f"部分：{new['part']}"
-                _crawl(s, "ok", ms=new["ms"], n=new["n"])
+                down = got.get("down") or ""
+                _crawl(s, "ok" if not down else "blocked" if "HTTP 403" in down or "HTTP 429" in down else "error", ms=new["ms"], n=new["n"], err=down or None)
             except Exception as e:
                 msg = f"{type(e).__name__}: {str(e)[:160]}"
                 bad = {**old, "t": round(time.time()), "err": msg, "fails": (old.get("fails") or 0) + 1}
@@ -210,6 +213,8 @@ def due(src: str, now: Optional[datetime] = None) -> bool:
         return True
     if 0 < (r.get("retry") or 0) <= PART_MAX and ts - at >= _BACKOFF[r["retry"] - 1]:
         return True                                          # 只抓到一部分：補抓幾次，還是缺就等下一個排定時刻
+    if (r.get("down") or (r.get("extra") or {}).get("bk")) and ts - t >= _BACKOFF[-1]:
+        return True                                          # 正在用備援：每 6 小時再問一次主要來源
     if m.get("extra_due") and m["extra_due"](r, now):
         return True
     if m.get("every"):
@@ -450,6 +455,8 @@ def problems() -> List[str]:
             out.append(f"{m['name']}筆數異常{why}")
         elif time.time() - r["at"] > m.get("max_age_h", 48) * 3600:
             out.append(f"{m['name']}超過 {m.get('max_age_h', 48)} 小時沒有抓成功{why}")
+        elif (r.get("down") or {}).get("t", time.time()) < time.time() - 36 * 3600:
+            out.append(f"{m['name']}超過 36 小時抓不到，目前用備援（{r['down']['err']}）")
     import calendar_macro
     return out + calendar_macro.dates_running_out()
 

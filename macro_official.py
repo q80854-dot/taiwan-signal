@@ -6,8 +6,11 @@
   bls      美國勞工統計局 失業率、CPI（公開 API v1，每天最多抓一次、一次請求帶兩個序列）
   cbc_fx   中央銀行 新臺幣／美元銀行間收盤匯率（JSON）
   cbc_rate 中央銀行 重貼現率（CSV 停在 2024/3，之後的調整照新聞稿登錄在 CBC_DECISIONS）
-  tw_cpi、tw_unemp  行政院主計總處 消費者物價年增率、失業率（XML）
+  tw_cpi   行政院主計總處 總體統計資料庫的消費者物價總指數（CSV，約 9 KB），年增率由本站計算
+  tw_unemp 行政院主計總處 失業率（XML）
   tw_signal 國家發展委員會 景氣對策信號（ZIP 內的 CSV）
+
+主要來源這次抓不到、回空白或資料日比手上舊時，才問第二個官方來源（macro_backup，12/30），畫面標實際出處。
 
 原則：
 - 每個來源各自成功或失敗；失敗就沿用上次成功的值，期別照實標示並加 stale，沒有就是 None（畫面顯示「—」），不補值。
@@ -68,8 +71,8 @@ SOURCES: Dict[str, Dict] = {
                "url": "https://data.gov.tw/dataset/7232", "item": "macro_usdtwd", "sid": "cbc_fx"},
     "cbc_rate": {"name": "中央銀行", "title": "中央銀行貼放利率", "region": "tw", "lag": None,
                  "url": "https://data.gov.tw/dataset/6022", "item": "macro_cbc_rate", "sid": "cbc_rate"},
-    "tw_cpi": {"name": "行政院主計總處", "title": "消費者物價基本分類指數", "region": "tw", "lag": 75,
-               "url": "https://data.gov.tw/dataset/6019", "item": "macro_tw_cpi", "sid": "dgbas_cpi"},
+    "tw_cpi": {"name": "行政院主計總處", "title": "總體統計資料庫：消費者物價基本分類指數", "region": "tw", "lag": 75,
+               "url": "https://nstatdb.dgbas.gov.tw/", "item": "macro_tw_cpi", "sid": "nst_cpi"},
     "tw_unemp": {"name": "行政院主計總處", "title": "失業率", "region": "tw", "lag": 75,
                  "url": "https://data.gov.tw/dataset/6637", "item": "macro_tw_unemp", "sid": "dgbas_unemp"},
     "tw_signal": {"name": "國家發展委員會", "title": "景氣指標及燈號", "region": "tw", "lag": 85,
@@ -323,7 +326,8 @@ def _fetch_ust() -> Dict:
 
 def _fetch_nyfed() -> Dict:
     t, have = _today(), _have("nyfed", "effr")
-    a = date.fromisoformat(have[-1][0]) - timedelta(days=30) if have else t - timedelta(days=365 * 5 + 40)
+    since = [v["since"] for v in ((_mem.get("nyfed") or {}).get("via") or {}).values()]      # 用過備援：從那之前重抓，才能逐日核對
+    a = date.fromisoformat(min([have[-1][0], *since])) - timedelta(days=30) if have else t - timedelta(days=365 * 5 + 40)
     return parse_nyfed(_get(URL_NYFED.format(a=a.isoformat(), b=t.isoformat())))
 
 
@@ -342,6 +346,15 @@ def _fetch_bls() -> Optional[Dict]:
 
 
 def _fetch_tw_cpi() -> Dict:
+    """12/30：改抓資料庫的總指數（約 9 KB），不再每天下載 16 MB 的整份檔案；那一份改當備援。
+    年增率由指數換算，和官方檔附的年增率逐月核對 2002 年以來 299 個月，全部相同。"""
+    import calendar_macro as cm
+    u = cm._NST.format(f="A030101015", c=41, fld="1", cod="&codlst0=1", a="9001", b=f"{_today().year - 1911}12")
+    idx = cm.parse_nst(cm._get(u, 300_000), [("cpi", "總指數", "", 2)])["cpi"]
+    return {"tw_cpi_yoy": _clean("tw_cpi_yoy", {p: (v,) for p, v in cm.growth(idx, 12, 2).items()})}
+
+
+def _fetch_tw_cpi_file() -> Dict:
     with requests.get(URL_TW_CPI, headers=_HEADERS, timeout=(8, 40), stream=True) as r:
         if r.status_code != 200:
             raise SourceError(f"HTTP {r.status_code}")
@@ -354,6 +367,37 @@ FETCH: Dict[str, Callable] = {
     "tw_cpi": _fetch_tw_cpi, "tw_unemp": lambda: parse_tw_unemp(_get(URL_TW_UNEMP)),
     "tw_signal": lambda: parse_tw_signal(_get(URL_TW_SIGNAL)),
 }
+
+
+def _backup_cpi(keys, held) -> Dict:
+    import macro_backup as mb
+    return {"tw_cpi_yoy": ("dgbas_cpi", mb.ask("dgbas_cpi", URL_TW_CPI, fetch=lambda: _fetch_tw_cpi_file()["tw_cpi_yoy"]))}
+
+
+def _backup(src: str) -> Optional[Callable]:
+    import macro_backup as mb
+    return {"ust": mb.ust, "nyfed": mb.fed, "cbc_fx": mb.usdtwd, "tw_cpi": _backup_cpi, "tw_unemp": mb.tw_unemp, "tw_signal": mb.tw_signal}.get(src)
+
+
+def _fill(src: str, keys: List[str], old: Dict) -> tuple:
+    """主要來源沒給的序列改問備援 → ({鍵: 接好的序列}, {鍵: 出處紀錄}, 沒補到的原因)。合理範圍檢查和主要來源相同。"""
+    import macro_backup as mb
+    held, was, out, via, why = old.get("series") or {}, old.get("via") or {}, {}, {}, []
+    try:
+        got = _backup(src)(keys, held)
+    except mb.Unusable as e:
+        return out, via, f"備援：{e}"
+    for k in keys:
+        if k not in got:
+            why.append(f"{k} 沒有取得")
+            continue
+        sid, pts = got[k]
+        try:
+            out[k], v = mb.take(sid, held.get(k), _clean(k, {p[0]: tuple(p[1:]) for p in pts}), was.get(k))
+            via.update({k: v} if v else {})
+        except mb.Unusable as e:
+            why.append(str(e))
+    return out, via, "備援：" + "；".join(dict.fromkeys(why)) if why else ""
 
 
 def _merge(old: List[list], new: List[list]) -> List[list]:
@@ -412,31 +456,58 @@ def refresh(region: Optional[str] = None, max_age_h: float = 0) -> Dict[str, str
             if region and meta["region"] != region:
                 continue
             old = _mem.get(s) or {}
-            if max_age_h and time.time() - (old.get("at") or 0) < max_age_h * 3600:
+            if max_age_h and not old.get("down") and time.time() - (old.get("at") or 0) < max_age_h * 3600:      # 正在用備援的，開機也再問一次主要來源
                 out[s] = "skip"
                 continue
             t0 = time.time()
             try:
-                got = FETCH[s]()
-                if got is None:
-                    out[s] = "skip"
-                    continue
-                keys = [k for k, v in SERIES.items() if v[3] == s]
-                empty = [k for k in keys if not got.get(k)]
-                if len(empty) == len(keys):
-                    raise SourceError("沒有解析到資料：" + "、".join(empty))
-                ser = {k: _merge((old.get("series") or {}).get(k), got.get(k) or []) for k in keys}
-                ser = {k: v for k, v in ser.items() if v}
+                import macro_backup as mb
+                keys, held, was = _keys(s), old.get("series") or {}, old.get("via") or {}
+                can, down, code = bool(_backup(s)), None, "empty"
+                try:
+                    got = FETCH[s]()
+                    if got is None:
+                        out[s] = "skip"
+                        continue
+                    empty = [k for k in keys if not got.get(k)]
+                    # 主要來源退回比它自己給過的還舊的內容也算這次沒抓到；手上最新一期若是備援給的，主要來源晚一點是正常的
+                    own = {k: [p[0] for p in held.get(k) or [] if k not in was or p[0] < was[k]["since"]] for k in keys}
+                    back = [k for k in keys if can and k not in empty and own[k] and got[k][-1][0] < own[k][-1]]
+                    if empty or back:
+                        down = "；".join(x for x in ("沒有解析到資料：" + "、".join(empty) if empty else "", "資料日比手上舊：" + "、".join(back) if back else "") if x)
+                except Exception as e:
+                    if not can:
+                        raise
+                    got, empty, back, down = {}, keys, [], f"{type(e).__name__}: {str(e)[:160]}"
+                    code = "blocked" if "HTTP 403" in down or "HTTP 429" in down else "error"
+                bad = empty + back
+                fill, via, why = _fill(s, bad, old) if bad and can else ({}, {}, "")
+                miss = [k for k in bad if k not in fill]
+                err = down + (f"（{why}）" if why else "") if miss else None       # 部分序列沒拿到：有的照用，沒拿到的標沿用
+                if len(miss) == len(keys):
+                    raise SourceError(err)
+                ser = {**held, **fill}
+                for k in keys:
+                    if k not in bad:
+                        _rest, v = mb.settle(meta["item"], meta["name"], was.get(k), held.get(k), got[k])
+                        ser[k] = _merge(held.get(k), got[k])
+                        via.update({k: v} if v else {})
+                    elif k in miss and k in was:
+                        via[k] = was[k]
+                ser = {k: v for k, v in ser.items() if v and k in keys}
                 now = round(time.time())
-                err = "沒有解析到資料：" + "、".join(empty) if empty else None      # 部分序列沒拿到：有的照用，沒拿到的標沿用
-                rec = {"at": now, "t": now, "err": err, "miss": empty, "series": ser,
-                       "got": {**(old.get("got") or {}), **{k: now for k in keys if k not in empty}}}
+                rec = {"at": now, "t": now, "err": err, "miss": miss, "series": ser, "via": via,
+                       "down": {"t": (old.get("down") or {}).get("t") or now, "err": down} if down else None,
+                       "got": {**(old.get("got") or {}), **{k: now for k in keys if k not in miss}}}
                 if not store.set_meta(_META + s, rec):
                     logger.warning(f"macro_official {s} 寫入資料庫失敗，先留在記憶體")
                 with _lock:
                     _put(s, rec)
-                out[s] = err or "ok"
-                _crawl(s, "empty" if err else "ok", err=err, as_of=max(v[-1][0] for v in ser.values()), ms=(time.time() - t0) * 1000)
+                used = "、".join(dict.fromkeys(mb.label(via[k])["name"] for k in fill if k in via))
+                out[s] = err or (f"備援（{used}）" if used else "備援確認沒有更新的一期" if fill else "ok")
+                if down:
+                    logger.warning(f"macro_official {s}：{down}" + (f"；改用{used}" if used else "；備援確認沒有更新的一期" if fill and not miss else ""))
+                _crawl(s, code if down else "ok", err=down, as_of=max(v[-1][0] for v in ser.values()) if not fill else None, ms=(time.time() - t0) * 1000)
             except Exception as e:
                 msg = f"{type(e).__name__}: {str(e)[:160]}"
                 with _lock:
@@ -447,7 +518,7 @@ def refresh(region: Optional[str] = None, max_age_h: float = 0) -> Dict[str, str
                     store.set_meta(_META + s, _mem[s])
                 out[s] = msg
                 logger.warning(f"macro_official {s} 失敗：{msg}")
-                _crawl(s, "blocked" if "HTTP 403" in msg or "HTTP 429" in msg else "error", err=msg)
+                _crawl(s, "blocked" if any(x in msg.split("（備援")[0] for x in ("HTTP 403", "HTTP 429")) else "error", err=msg)
         return out
     finally:
         _run_lock.release()
@@ -521,12 +592,34 @@ def _window(pts: List[list], since: str) -> List[list]:
     return ([[since, before[-1][1]]] if before else []) + [p for p in pts if p[0] >= since]
 
 
+def _via(key: str) -> Optional[Dict]:
+    """這個序列最新的數字若是備援給的：{"src", "since", "gap"}。"""
+    return ((_mem.get(SERIES[key][3]) or {}).get("via") or {}).get(key)
+
+
+def source_of(key: str) -> Dict:
+    """最新數字的實際出處：{"name", "title", "url"}。"""
+    v = _via(key)
+    if v:
+        import macro_backup as mb
+        return mb.label(v)
+    m = SOURCES[SERIES[key][3]]
+    return {"name": m["name"], "title": m["title"], "url": m["url"]}
+
+
+def backup_credits(keys) -> List[Dict]:
+    import macro_backup as mb
+    return mb.credits(_via(k) for k in keys)
+
+
 def _entry(key: str) -> Dict:
     name, unit, freq, src, dg, _r = SERIES[key]
-    pts, m = _have(src, key), SOURCES[src]
+    pts, m, via = _have(src, key), source_of(key), _via(key)
     e = {"name": name, "unit": unit, "freq": freq, "digits": dg, "period": None, "value": None, "prev": None, "prev_period": None,
          "spark": [], "hist_url": f"/api/macro/{key}", "source": m["name"], "source_title": m["title"], "source_url": m["url"],
          "fetched_at": _got(src, key) or None, "stale": stale(src, key)}
+    if via:
+        e["source_from"] = {"since": via["since"], "before": SOURCES[src]["name"]}
     if not pts:
         return e
     t = _today()
@@ -544,6 +637,8 @@ def _entry(key: str) -> Dict:
         yr = [p for p in pts if p[0] > (date.fromisoformat(pts[-1][0]) - timedelta(days=365)).isoformat()]
         lo, hi = min(yr, key=lambda p: p[1]), max(yr, key=lambda p: p[1])
         e.update(d20=pts[-21] if len(pts) > 20 else None, y1={"lo": lo, "hi": hi} if len(yr) > 200 else None)
+        if via and via.get("gap"):                    # 備援只有最近幾天、中間可能缺日：數筆數的比較先不寫
+            e.update(d20=None, y1=None)
     if key == "tw_signal":
         e["light"] = pts[-1][2]
     if key == "fed_target":
@@ -581,7 +676,7 @@ def attribution() -> List[Dict]:
     day = min(_got("bls", k) for k in _keys("bls"))
     day = datetime.fromtimestamp(day, _TPE).strftime("%Y-%m-%d") if day else "—"
     return [
-        {"t": "、".join(tw) + f"。此開放資料依{_OGDL}進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。",
+        {"t": "、".join(tw) + f"。此開放資料依{_OGDL}進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。台灣 CPI 年增率由本站依官方指數計算。",
          "u": "https://data.gov.tw/license", "l": _OGDL},
         {"t": "央行利率 2024 年 3 月以後的調整，依中央銀行理監事聯席會議新聞稿。", "u": CBC_DECISIONS[-1][2], "l": "央行新聞稿"},
         {"t": "美債殖利率：U.S. Department of the Treasury, Daily Treasury Par Yield Curve Rates。", "u": SOURCES["ust"]["url"], "l": "美國財政部"},
@@ -593,6 +688,7 @@ def attribution() -> List[Dict]:
               "newyorkfed.org. The New York Fed is not responsible for publication of the data by this site, does not sanction or "
               "endorse any particular republication, and has no liability for your use. This site is not affiliated with the New York Fed.",
          "u": "https://www.newyorkfed.org/privacy/termsofuse", "l": "紐約聯邦準備銀行使用條款"},
+        *backup_credits(SERIES),
     ]
 
 
@@ -632,6 +728,9 @@ def _more_entry(key: str, full: bool = False) -> Dict:
     m, r = cs._source_of(src), cs.rec(src)
     e = {"name": MORE[key], "unit": unit, "freq": freq, "digits": dg, "period": None, "value": None, "prev": None, "prev_period": None, "spark": [],
          "source": m.get("name"), "source_title": m.get("name"), "source_url": m.get("url"), "fetched_at": r.get("at"), "stale": cs.stale(src)}
+    bk = cm.backup_of(key)
+    if bk:                                            # 最新數字是備援給的：寫實際出處
+        e.update(source=bk["name"], source_title=bk["title"], source_url=bk["url"], source_from={"since": bk["since"], "before": m.get("name")})
     if pts:
         pv = pts[-2] if len(pts) > 1 and pts[-2][0] == _PREV_P[freq](pts[-1][0]) else None
         e.update(period=pts[-1][0], value=pts[-1][1], prev=pv[1] if pv else None, prev_period=pv[0] if pv else None, spark=[p[:2] for p in pts[-36:]])
@@ -710,6 +809,8 @@ def problems() -> List[str]:
             out.append(f"{m['name']}「{m['title']}」超過 36 小時沒有抓成功{why}")
         elif overdue(s):
             out.append(f"{m['name']}「{m['title']}」最新一期太舊，檔案網址可能換了")
+        elif ((_mem.get(s) or {}).get("down") or {}).get("t", time.time()) < time.time() - 36 * 3600:
+            out.append(f"{m['name']}「{m['title']}」超過 36 小時抓不到，目前用備援（{_mem[s]['down']['err']}）")
     p = cbc_pending()
     if p:
         out.append(f"中央銀行 {p} 理監事會的結果還沒登錄，利率暫時顯示「—」；請對過新聞稿後更新 macro_official.CBC_DECISIONS／CBC_CONFIRMED")

@@ -2164,6 +2164,17 @@ def fetch_all_news_rows_with_status() -> tuple:
     except Exception as e:
         logger.warning(f"fetch_all_news_rows: {e}")
         ok = False
+    if not rows:                    # 官方清單正常不會是空的：改讀公開資訊觀測站同一張表，也沒有就算沒讀到
+        try:
+            import backup_sources
+            from material_news import parse_row
+            rows = [{"code": x["code"], "name": x["name"], "subject": x["subject"], "time": x["time"].replace(":", ""),
+                     "date": f"{int(x['date'][:4]) - 1911}{x['date'][5:7]}{x['date'][8:]}",       # 維持證交所的民國寫法
+                     "negative": any(kw in x["subject"] for kw in MATERIAL_NEWS_NEGATIVE_KEYWORDS)}
+                    for x in (parse_row(d, "上市") for d in backup_sources.listed_news() or []) if x]
+        except Exception as e:
+            logger.warning(f"fetch_all_news_rows 備援：{type(e).__name__}")
+        ok = bool(rows)
     rows = _cache_set("all_news_rows", rows)
     _cache_set("all_news_rows_ok", ok)
     return rows, ok
