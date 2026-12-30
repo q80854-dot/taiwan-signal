@@ -139,6 +139,10 @@ def _no_shared_leftovers(request, monkeypatch):
         if m is not None:
             monkeypatch.setattr(m, "_sched_load", lambda: None)
             monkeypatch.setattr(m, "_sched_save", lambda: None)
+        c = sys.modules.get("engine.client")
+        if c is not None and request.node.fspath.basename != "test_fred_backup_1230.py":
+            monkeypatch.setattr(c, "_trip_load", lambda: None)
+            monkeypatch.setattr(c, "_trip_save", lambda h, wait: None)
         f = sys.modules.get("fundamentals")
         if f is not None:
             monkeypatch.setattr(f, "_otc_margin_current", lambda max_age=None: None)

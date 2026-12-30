@@ -44,6 +44,9 @@ _url_until: Dict[str, float] = {}
 _down_until: Dict[str, float] = {}
 _down_n: Dict[str, int] = {}
 _down_round: Dict[str, int] = {}      # 連續停了幾輪
+_TRIP_META = "host_down"          # 停手狀態留一份在資料庫（12/30）：重啟後接著停，不會每次重啟都重新等好幾個 12 秒
+_trip_read = False
+_trip_lock = threading.Lock()
 _shared: Dict[str, Tuple[float, requests.Response]] = {}
 _flight: Dict[str, threading.Lock] = {}
 
@@ -151,8 +154,53 @@ def _mark_page(url: str, r) -> None:
             _url_until[url] = time.monotonic() + REFUSED_WAIT
 
 
+def _trip_load() -> None:
+    """重啟後第一次要送給 HOST_TRIP 的主機時讀一次。只接續停手，不延長；讀不到就照沒有停手處理。"""
+    global _trip_read
+    if _trip_read:
+        return
+    with _trip_lock:                       # 同時進來的等第一個讀完，不會搶在讀到之前送出去
+        if not _trip_read:
+            _trip_read_db()
+            _trip_read = True
+
+
+def _trip_read_db() -> None:
+    try:
+        from state_store import store
+        kept = store.get_meta(_TRIP_META) or {}
+        with _lock:
+            for h, (until, rnd) in kept.items():
+                lim, left = HOST_TRIP.get(h), float(until) - time.time()
+                if not lim or left < -86400:                   # 停完超過一天的舊紀錄不用
+                    continue
+                _down_n[h], _down_round[h] = lim[0], int(rnd)
+                if left > 0:
+                    _down_until[h] = time.monotonic() + min(left, lim[2])
+    except Exception:
+        pass
+
+
+def _trip_save(h: str, wait: Optional[float]) -> None:
+    """停手或恢復時各寫一次（一輪最多一次）；寫不進去不影響這次請求。"""
+    try:
+        from state_store import store
+        kept = dict(store.get_meta(_TRIP_META) or {})
+        if wait is None:
+            if h not in kept:
+                return
+            kept.pop(h)
+        else:
+            kept[h] = [round(time.time() + wait), _down_round.get(h, 0)]
+        store.set_meta(_TRIP_META, kept)
+    except Exception:
+        pass
+
+
 def _gate(url: str) -> None:
     now, h = time.monotonic(), urlsplit(url).hostname or ""
+    if h in HOST_TRIP:
+        _trip_load()
     with _lock:
         for d in (_host_until, _url_until, _down_until):
             for key in [x for x, t in d.items() if t <= now]:
@@ -173,16 +221,24 @@ def note(url: str, ok: bool) -> None:
     lim = HOST_TRIP.get(h)
     if not lim:
         return
-    with _lock:
-        if ok:
+    if ok:
+        with _lock:
+            was = _down_round.get(h, 0)
             for d in (_down_n, _down_round, _down_until):
                 d.pop(h, None)
-            return
+        if was:
+            _trip_save(h, None)
+        return
+    wait = None
+    with _lock:
         _down_n[h] = _down_n.get(h, 0) + 1
         now = time.monotonic()
         if _down_n[h] >= lim[0] and _down_until.get(h, 0) - now <= PROBE_WAIT:      # 同時送出的幾個一起失敗只算一輪
-            _down_until[h] = now + min(lim[2], lim[1] * 2 ** min(_down_round.get(h, 0), 10))
+            wait = min(lim[2], lim[1] * 2 ** min(_down_round.get(h, 0), 10))
+            _down_until[h] = now + wait
             _down_round[h] = _down_round.get(h, 0) + 1
+    if wait is not None:
+        _trip_save(h, wait)
 
 
 def guarded(fn, url: str, **k):

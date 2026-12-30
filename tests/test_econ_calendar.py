@@ -21,7 +21,8 @@ class _Resp:
 
 
 @pytest.fixture(autouse=True)
-def _clear():
+def _clear(request, monkeypatch):
+    monkeypatch.setattr(ec, "_SNAP_META", f"t_{request.node.name}:")        # 測試共用一個資料庫：不拿別的測試存的快照來補
     ec._cache.clear()
     yield
     ec._cache.clear()
@@ -213,7 +214,7 @@ def test_failed_fetch_falls_back_to_last_good(monkeypatch):
 
 
 def test_long_outage_keeps_official_dates_only(monkeypatch):
-    """12/30：FRED 連續超過 12 小時連不上，日程不可變空白；3 天內沿用官方排定日期，還沒公布的項目不帶舊的前值。"""
+    """12/30：FRED 連續超過 12 小時連不上，日程不可變空白；21 天內沿用官方排定日期，還沒公布的項目不帶舊的前值。"""
     import time as _t
     from state_store import store
     monkeypatch.setenv("FRED_API_KEY", "k")
@@ -232,15 +233,17 @@ def test_long_outage_keeps_official_dates_only(monkeypatch):
     ec._cache.clear()
     out = ec.fetch_economic_calendar(force=True)
     assert out["status"] == "ok" and out["stale"] is True and out["at"] == at      # 取得時間是舊的那一次，不是現在
-    assert [(e["zh"], e["actual"], e["prev"]) for e in out["events"]] == [("已公布", 2.5, 2.4), ("未公布", None, None)]
-    assert all(e["stale_from"]["at"] == at for e in out["events"])
+    kept = [e for e in out["events"] if not e.get("official_date")]        # 官方年度日程補的日期另外測（test_fred_backup_1230）
+    assert [(e["zh"], e["actual"], e["prev"]) for e in kept] == [("已公布", 2.5, 2.4), ("未公布", None, None)]
+    assert all(e["stale_from"]["at"] == at for e in kept)
     import calendar_sources as cs
     from calendar_store import SourceError
     with pytest.raises(SourceError):                                   # 日曆頁不可把沿用的資料記成剛抓到
         cs._fetch_us_fred({})
-    good["at"] = _t.time() - 4 * 86400
+    good["at"] = _t.time() - 22 * 86400
     ec._cache.clear()
-    assert ec.fetch_economic_calendar(force=True)["status"] == "fetch_failed"      # 超過 3 天就照實說抓不到
+    monkeypatch.setattr(ec, "_add_official", lambda *a: 0)
+    assert ec.fetch_economic_calendar(force=True)["status"] == "fetch_failed"      # 超過 21 天又沒有官方日程：照實說抓不到
     ec._cache.clear()
 
 
