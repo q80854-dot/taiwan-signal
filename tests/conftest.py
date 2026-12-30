@@ -123,6 +123,9 @@ def _reset_engine_client():
     yield
 
 
+_LAST_SEQ = [0]
+
+
 @pytest.fixture(autouse=True)
 def _no_shared_leftovers(request, monkeypatch):
     """12/29：發布排程與上櫃融資券會在資料庫各留一份，測試共用同一個資料庫，不讓前一個測試的內容跑進下一個（專屬測試檔自己換掉存取）。"""
@@ -135,6 +138,15 @@ def _no_shared_leftovers(request, monkeypatch):
         if f is not None:
             monkeypatch.setattr(f, "_otc_margin_current", lambda max_age=None: None)
             monkeypatch.setattr(f, "_otc_margin_keep", lambda *a: None)
+    # 12/30：來源全掛時的「2 分鐘內不重抓」與存進資料庫的上一份，每個測試用自己的
+    _LAST_SEQ[0] += 1
+    f = sys.modules.get("fundamentals")
+    if f is not None:
+        f._cache.pop("valuation_map_fail", None)
+    for mod, key in (("data_fetcher", "_FOREIGN_LAST_KEY"), ("company_info", "_QFIIS_LAST"), ("fundamentals", "_REV_LAST_KEY")):
+        m = sys.modules.get(mod)
+        if m is not None and hasattr(m, key):
+            monkeypatch.setattr(m, key, f"t{_LAST_SEQ[0]}_{getattr(m, key)}")
     yield
 
 

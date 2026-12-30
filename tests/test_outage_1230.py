@@ -74,7 +74,7 @@ def test_foreign_holding_survives_restart_per_market(monkeypatch):
     monkeypatch.setattr(ci, "_PARTIAL", {})
     row = {"ratio": 70.0, "ceiling": 100.0, "held_shares": 9.0, "date": "20261229"}
     for mk in ("TSE", "OTC"):
-        store.set_meta(f"qfiis_last_{mk}", None)
+        store.set_meta(ci._QFIIS_LAST + mk, None)
     monkeypatch.setattr(ci, "_build_twse_foreign_map", lambda: {"9001": dict(row)})
     monkeypatch.setattr(ci, "_build_tpex_foreign_map", lambda: {"9002": dict(row, source="tpex_openapi")})
     assert ci.get_foreign_holding("9001")["ratio"] == 70.0
@@ -91,9 +91,9 @@ def test_foreign_holding_survives_restart_per_market(monkeypatch):
     ci._cache.clear()                                                 # 備援來源補的那份不存、不蓋掉官方的
     monkeypatch.setattr(ci, "_build_twse_foreign_map", lambda: {"9001": dict(row, ratio=1.0, source="finmind")})
     ci.get_foreign_holding("9001")
-    assert store.get_meta("qfiis_last_TSE")["9001"][0] == 70.0
+    assert store.get_meta(ci._QFIIS_LAST + "TSE")["9001"][0] == 70.0
     for mk in ("TSE", "OTC"):
-        store.set_meta(f"qfiis_last_{mk}", None)
+        store.set_meta(ci._QFIIS_LAST + mk, None)
 
 
 def test_empty_statement_response_never_wipes_the_last_good(monkeypatch):

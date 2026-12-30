@@ -471,6 +471,7 @@ def _build_foreign_holding_map() -> dict:
     return out
 
 
+_QFIIS_LAST = "qfiis_last_"
 _QFIIS_COLS = ("ratio", "ceiling", "held_shares", "date", "source")
 
 
@@ -485,9 +486,9 @@ def _build_foreign_holding_map_lg() -> dict:
         for mk in ("TSE", "OTC"):
             rows = {k: v for k, v in out.items() if v.get("market") == mk}
             if rows and not any(v.get("source") == "finmind" for v in rows.values()):
-                store.set_meta(f"qfiis_last_{mk}", {k: [v.get(c) for c in _QFIIS_COLS] for k, v in rows.items()})
+                store.set_meta(_QFIIS_LAST + mk, {k: [v.get(c) for c in _QFIIS_COLS] for k, v in rows.items()})
             elif not rows and not in_mem:
-                lg = store.get_meta(f"qfiis_last_{mk}") or {}
+                lg = store.get_meta(_QFIIS_LAST + mk) or {}
                 for k, v in (lg.items() if isinstance(lg, dict) else ()):
                     out.setdefault(k, dict(zip(_QFIIS_COLS, v), market=mk, stale=True))
                 if lg:
