@@ -5832,6 +5832,8 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-31（打開網站先看哪一頁）</b></p><p>「個人設定」可以選打開網址時先顯示總覽、自選股、市場總覽、基本面雷達、財經日曆，或公告與交易限制。登入後會同步到帳號；從連結或書籤進來，照連結指定的頁面。</p>
+          <p><b>2026-12-31（下單台：依你的金額下單）</b></p><p>下單台多了「可支配金額」：持股、買進中、累計虧損加上新的一筆，含手續費都不會超過。半自動和全自動各有自己的單筆、每日金額與筆數。正式訊號的股數改由你的金額和停損距離算出來，畫面寫明是哪一項決定的。訊號結案後會建立賣出。改設定和送單都分兩段：先核對內容，再輸入新的 6 位數。送出後和券商記錄逐項比對，不同就自動全部停止。策略沒有改動，仍只接模擬券商、預設關閉。</p>
           <p><b>2026-12-31（下單台改版與安全收緊）</b></p><p>下單台重新排版：最上面列出送單前的八個條件，寫明停在哪一關；委託表可以點開看每一步的時間；加上額度用量、送單前試算、持股與操作紀錄。安全部分：換網路、換裝置會自動上鎖並通知你；頁面自動更新不再延長登入時間；用備援碼重設驗證器後 24 小時內不能送單；每次解鎖的通知會寫明裝置，和上次不同時會特別註明。</p>
           <p><b>2026-12-31（下單台，只接模擬券商）</b></p><p>交易安全中心加了下單台，可以選「只提醒」「半自動」「全自動」。目前接的是模擬券商，用來練習流程，不會產生真的委託；預設關閉，要在 Render 設定後才看得到。半自動每一筆都要輸入新的 6 位數；全自動只在你設的上限與名單內送出，最長 7 天自動回到只提醒。「全部停止」隨時可按，不用先解鎖。送出後沒有收到回覆的委託不會重送，會先向券商查詢。</p>
           <p><b>2026-12-31（重啟後的加權指數）</b></p><p>官方加權收盤的最後兩天會存一份。網站剛重啟、官方檔還沒抓到時，會員首頁先顯示存下的收盤和它自己的日期，不會空著；超過 10 天就不用。</p>
@@ -13645,6 +13647,7 @@ const MyPrefs={_ok:false,_server:null,_loaded:false,_t:null,
   }catch(e){this._loaded=true;this.loadErr=true;try{if(window._curPage==='settings')stRender();}catch(e2){}}},
   apply(){const p=this._server||{};
     if(['dark','light','system'].includes(p.theme)){try{applyThemeMode(p.theme,true);}catch(e){}}
+    if(typeof p.home==='string'){try{homePut(p.home);}catch(e){}}
     if(['quote','trend','basic','chips'].includes(p.view))_mw.view=p.view;
     if(p.sort&&p.sort.k)_mw.sort={k:String(p.sort.k),d:p.sort.d===-1?-1:1};
     try{localStorage.setItem('mwPref',JSON.stringify({view:_mw.view,sort:_mw.sort}));}catch(e){}
@@ -14575,7 +14578,8 @@ async function instShare(name,code){
       else if(id!==window._curPage)window.go(id);
     }finally{fromHist=false;}};
   window.addEventListener('popstate',e=>{_hsY[_hsK]=hsNow();_hsK=(e.state&&e.state.k)||0;const y=_hsY[_hsK];fromHash();hsBack(y);});
-  document.addEventListener('DOMContentLoaded',()=>{if(location.hash.length>1)fromHash();});
+  document.addEventListener('DOMContentLoaded',()=>{if(location.hash.length>1){fromHash();return;}
+    const h=homeGet();if(h!=='overview'&&valid(h)){hsRep('#'+h,h);fromHash();}});      /* 沒有指定頁面時才照設定；取代目前這一格紀錄，按上一頁不會卡住 */
   document.addEventListener('keydown',e=>{
     if(e.key!=='Escape')return;
     const sd=document.getElementById('side');
@@ -14658,13 +14662,18 @@ function _themeApply(next){
 /* ★ 2026-12-02 個人設定（使用者：「參考大型金融網站，讓大家自行調整，先從簡單的做」；Codex 建議第一批 8 項，
    docs/research/codex/codex_20261202_personalization_answer.md）。全部只改「畫面怎麼顯示」，
    不會影響任何訊號、評分、風控、推播或掃描結果。未登入存在這台瀏覽器；登入後主題、漲跌配色、自選股樣式／排序同步到帳號。 */
+/* 12/31 打開網站先看哪一頁：只收會員看得到的頁；存在這台瀏覽器，登入後同步到帳號 */
+const HOME_PG=[['overview','總覽'],['watchlist','自選股'],['marketoverview','市場總覽'],['radar','基本面雷達'],['calendar','財經日曆'],['news','公告與交易限制']];
+function homeGet(){let v='';try{v=localStorage.getItem('dashHome')||'';}catch(e){}return HOME_PG.some(x=>x[0]===v)?v:'overview';}
+function homePut(v){try{HOME_PG.some(x=>x[0]===v)&&v!=='overview'?localStorage.setItem('dashHome',v):localStorage.removeItem('dashHome');}catch(e){}}
 const UiPrefs={
-  DEF:{theme:'light',view:'auto',density:'comfort',mp:'tw',qflash:'on',wlView:'quote',wlSort:'change_pct',wlDir:-1},
+  DEF:{theme:'light',view:'auto',density:'comfort',mp:'tw',qflash:'on',wlView:'quote',wlSort:'change_pct',wlDir:-1,home:'overview'},
   get(){const h=document.documentElement;let qf='on';try{qf=localStorage.getItem('dashQuoteFlash')==='off'?'off':'on';}catch(e){}
     let vm='auto';try{const v=localStorage.getItem('dashViewMode');if(v==='mobile'||v==='desktop')vm=v;}catch(e){}
-    return {theme:themeMode(),view:vm,density:h.classList.contains('density-compact')?'compact':'comfort',
+    return {home:homeGet(),theme:themeMode(),view:vm,density:h.classList.contains('density-compact')?'compact':'comfort',
       mp:['tw','intl','acc'].includes(h.getAttribute('data-mp'))?h.getAttribute('data-mp'):'tw',qflash:qf,
       wlView:(typeof _mw!=='undefined'&&_mw.view)||'quote',wlSort:(typeof _mw!=='undefined'&&_mw.sort&&_mw.sort.k)||'code',wlDir:(typeof _mw!=='undefined'&&_mw.sort&&_mw.sort.d)||1};},
+  setHome(v){homePut(v);try{MyPrefs.set({home:homeGet()});}catch(e){}},
   setTheme(v){applyThemeMode(v);uiRepaint();},
   setView(v){applyForcedMode(v==='mobile'||v==='desktop'?v:null);},
   setDensity(v){const on=v==='compact';document.documentElement.classList.toggle('density-compact',on);
@@ -14678,7 +14687,7 @@ const UiPrefs={
     try{localStorage.setItem('dashQuoteFlash',off?'off':'on');}catch(e){}},
   setWlView(v){if(!['quote','trend','basic','chips'].includes(v)||typeof _mw==='undefined')return;_mw.view=v;_mw.data=null;mwSavePref();},
   setWlSort(k,d){if(typeof _mw==='undefined'||!['code','name','price','change_pct','volume_lots'].includes(k))return;_mw.sort={k:k,d:d===-1?-1:1};mwSavePref();},
-  reset(){const D=UiPrefs.DEF;UiPrefs.setTheme(D.theme);UiPrefs.setView(D.view);UiPrefs.setDensity(D.density);UiPrefs.setMp(D.mp);
+  reset(){const D=UiPrefs.DEF;UiPrefs.setHome(D.home);UiPrefs.setTheme(D.theme);UiPrefs.setView(D.view);UiPrefs.setDensity(D.density);UiPrefs.setMp(D.mp);
     UiPrefs.setQflash(D.qflash);UiPrefs.setWlView(D.wlView);UiPrefs.setWlSort(D.wlSort,D.wlDir);}
 };
 /* 換配色／主題後重畫：SVG 與 CSS 會自動跟色；用 JS 算好顏色的區塊（市場結構儀表等）重畫一次 */
@@ -14707,7 +14716,8 @@ function setPgDraw(el){
   const prev=`<figure class="st-prev" aria-label="配色預覽，不是真實行情"><svg viewBox="0 0 474 218" aria-hidden="true"><path d="M0 217.5H474" stroke="var(--line)"/>${pvK}</svg><figcaption><b class="up">+12.50（+1.15%）</b><b class="down">−2.00（−0.95%）</b><span>配色預覽，不是真實行情</span></figcaption></figure>`;
   const K=KlPrefs.get(),mas=[...new Set([...KL_MA_ALL,...K.mas])].sort((a,b)=>a-b);
   pgSay('settings',`${escH(sync)}。只改變你自己的畫面與通知，不影響任何訊號、評分、風控或掃描結果。`);
-  el.innerHTML=sec('外觀',row('主題','淺色、深色，或跟著這台裝置的系統設定自動切換。',opt('主題',P.theme,[['light','淺色'],['dark','深色'],['system','跟隨系統']],'UiPrefs.setTheme'),sync)
+  el.innerHTML=sec('一般',row('打開網站先看哪一頁','直接打開網址時先顯示的頁面。從連結或書籤進來，照連結指定的頁面。',opt('打開網站先看哪一頁',P.home,HOME_PG,'UiPrefs.setHome'),sync))
+  +sec('外觀',row('主題','淺色、深色，或跟著這台裝置的系統設定自動切換。',opt('主題',P.theme,[['light','淺色'],['dark','深色'],['system','跟隨系統']],'UiPrefs.setTheme'),sync)
     +row('漲跌配色','K 線、報價、漲跌家數、熱力圖、成交量一起換色。',opt('漲跌配色',P.mp,[['tw','紅漲綠跌','台股慣例'],['intl','綠漲紅跌','海外慣例'],['acc','橘漲藍跌','色弱友善']],'UiPrefs.setMp')+prev,sync)
     +row('資訊密度','緊湊會縮小表格列距，一個畫面看到更多股票；字級不變。',opt('資訊密度',P.density,[['comfort','舒適'],['compact','緊湊']],'UiPrefs.setDensity'),local)
     +row('版型','自動會依螢幕大小、直放或橫放判斷；也可以固定成一種。',opt('版型',P.view,[['auto','自動'],['mobile','手機版'],['desktop','電腦版']],'UiPrefs.setView'),local)
@@ -14720,7 +14730,7 @@ function setPgDraw(el){
     +row('預設排序','自選清單預設的排列方式。',`<div class="st-sort"><select aria-label="自選股排序欄位" onchange="UiPrefs.setWlSort(this.value,UiPrefs.get().wlDir);stRender()">${[['code','代號'],['name','名稱'],['price','成交價'],['change_pct','漲跌幅'],['volume_lots','成交量']].map(([v,l])=>`<option value="${v}"${P.wlSort===v?' selected':''}>${l}</option>`).join('')}</select>${opt('排序方向',String(P.wlDir),[['1','由小到大'],['-1','由大到小']],'stDir')}</div>`,sync))
   +(_me.live?sec('盤中即時報價',row('富果行情帳戶','用你自己的帳戶看盤中報價，金鑰只存在這台裝置。','<button type="button" class="btn" onclick="lvSetup()">設定</button>')):'')
   +(login?`<section class="st-sec" aria-label="通知"><h2>通知</h2><div class="mf" id="mf-set"></div></section>`:'')
-  +sec('重設與帳號',`<div class="st-row"><div class="st-l"><h3 class="st-t">恢復全部預設</h3><p class="st-d">紅漲綠跌、淺色、自動版型、舒適密度、報價樣式、漲跌幅由大到小、均線 5／20／60 日加成交量。</p></div><div class="st-c"><button type="button" class="btn" onclick="UiPrefs.reset();KlPrefs.set(Object.assign({},KlPrefs.DEF,{mas:KlPrefs.DEF.mas.slice(),vo:Object.assign({},KlPrefs.DEF.vo)}));stRender();try{toast('已恢復預設')}catch(e){}">恢復預設</button></div></div>`
+  +sec('重設與帳號',`<div class="st-row"><div class="st-l"><h3 class="st-t">恢復全部預設</h3><p class="st-d">先看總覽、紅漲綠跌、淺色、自動版型、舒適密度、報價樣式、漲跌幅由大到小、均線 5／20／60 日加成交量。</p></div><div class="st-c"><button type="button" class="btn" onclick="UiPrefs.reset();KlPrefs.set(Object.assign({},KlPrefs.DEF,{mas:KlPrefs.DEF.mas.slice(),vo:Object.assign({},KlPrefs.DEF.vo)}));stRender();try{toast('已恢復預設')}catch(e){}">恢復預設</button></div></div>`
     +(login?`<div class="st-row"><div class="st-l"><h3 class="st-t">下載我的資料</h3><p class="st-d">自選股、持股與成本、個股筆記、到價提醒，一份 CSV，Excel 或手機試算表都能開。只有你自己填的內容，不含行情。</p></div><div class="st-c"><button type="button" class="btn" onclick="stExport()">下載 CSV</button><p id="st-ex-msg" class="rs-no" role="status" aria-live="polite"></p></div></div>`:'')
     +((typeof _me!=='undefined'&&_me&&_me.login_enabled&&_me.user&&!_me.user.owner)?`<div class="st-row"><div class="st-l"><h3 class="st-t">刪除我的帳號</h3><p class="st-d">永久刪除帳號，以及自選股、分組、到價提醒、個人設定、K 線畫線、圖表範本、個股筆記與持股成本、站內通知、通知設定與已讀紀錄、問題回報、登入與同意紀錄，刪除後無法復原。詳見<a href="/privacy" target="_blank" rel="noopener">隱私說明</a>。</p></div>
       <div class="st-c"><div class="st-del"><input id="st-del-in" aria-label="輸入「刪除」兩個字確認" placeholder="輸入「刪除」兩個字確認" autocomplete="off"><button type="button" class="btn" onclick="stDelAcct()">永久刪除帳號</button></div><p id="st-del-msg" class="rs-no" role="status" aria-live="polite"></p></div></div>`:''));

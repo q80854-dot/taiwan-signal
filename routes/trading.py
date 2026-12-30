@@ -234,14 +234,17 @@ def api_trading_desk():
 
 @_core.app.route("/api/trading/desk/<act>", methods=["POST"])
 def api_trading_desk_do(act):
-    """act：mode、limits、halt、resume、propose、confirm、decline、query、cancel。
+    """act：mode、preview、limits、halt、resume、propose、revise、prepare、confirm、decline、query、accept、verify、cancel。
+    兩段式：preview → limits、prepare → confirm；第一段只核對、回傳憑證，第二段要憑證加新的動態密碼。
     「全部停止」和「調回只提醒」不必先解鎖（出事時要能馬上停）；其餘都要解鎖，調高權限與每筆確認另要新的動態密碼。"""
     def run(ta, sub, mtok, asid):
         import order_desk as od
         b = request.get_json(silent=True)
         b = b if isinstance(b, dict) else {}
         s = {k: str(b.get(k, ""))[:2000 if k == "codes" else 80] for k in
-             ("mode", "id", "mac", "code", "ticker", "side", "qty", "price", "scene", "codes", *od.LIMIT_KEYS)}
+             ("mode", "id", "mac", "code", "ticker", "side", "qty", "price", "scene", "codes", *od.df.FIELDS)}
+        s["ticket"] = str(b.get("ticket", ""))[:120]
+        out = {}
         if not od.ensure():
             raise ta.Denied("db", "下單台暫時無法使用。", 503)
         if not (act == "halt" or (act == "mode" and s["mode"] == "notify")) and not _unlocked(ta, sub, mtok, asid):
@@ -249,13 +252,23 @@ def api_trading_desk_do(act):
         if act == "mode":
             od.set_mode(sub, s["mode"], s["code"])
         elif act == "limits":
-            od.set_limits(sub, s, s["code"])
+            od.set_limits(sub, s, s["code"], s["ticket"])
+        elif act == "preview":
+            out = od.preview_limits(s)
+        elif act == "prepare":
+            out = od.prepare(s["id"], s["mac"])
+        elif act == "revise":
+            out = {"id": od.revise(sub, s["id"], s["qty"], s["price"])["id"]}
+        elif act == "accept":
+            od.accept(sub, s["id"], s["code"])
+        elif act == "verify":
+            od.tend()
         elif act in ("halt", "resume"):
             od.halt(sub, act == "halt", s["code"])
         elif act == "propose":
-            od.propose(s["ticker"], s["side"], s["qty"], s["price"], "manual", s["scene"] or "fill")
+            out = {"id": od.propose(s["ticker"], s["side"], s["qty"], s["price"], "manual", s["scene"] or "fill")["id"]}
         elif act == "confirm":
-            od.confirm(sub, s["id"], s["mac"], s["code"])
+            od.confirm(sub, s["id"], s["mac"], s["code"], s["ticket"])
         elif act == "decline":
             od.decline(sub, s["id"])
         elif act == "query":
@@ -264,5 +277,7 @@ def api_trading_desk_do(act):
             od.cancel(sub, s["id"])
         else:
             return _nf()
-        return jsonify({"ok": True})
+        r = jsonify({**out, "ok": True})
+        r.headers["Cache-Control"] = "no-store"
+        return r
     return _guarded(run)
