@@ -24,7 +24,11 @@ YEST = (115, 8, 31)
     (_page(TODAY, [("臺北市", "今天停止上班、停止上課。")]), True, False),
     (_page(TODAY, [("新北市", "今天停止上班、停止上課。"), ("臺北市", "今天停止上班、停止上課。")]), True, False),
     (_page(TODAY, [("臺北市", "今天照常上班、照常上課。")]), False, False),
-    (_page(TODAY, [("臺北市", "今天上午停止上班、停止上課。")]), False, True),
+    (_page(TODAY, [("臺北市", "今天上午停止上班、停止上課。")]), True, True),       # 12/30 站主核准：上午停班＝全日休市（證交所規定）
+    (_page(TODAY, [("臺北市", "今天上午停止上班、下午照常上班。")]), True, True),
+    (_page(TODAY, [("臺北市", "今天下午停止上班、停止上課。")]), False, True),
+    (_page(TODAY, [("臺北市", "今天上午照常上班、下午停止上班。")]), None, True),
+    (_page(TODAY, [("臺北市", "今天上午文山區停止上班。")]), None, True),
     (_page(TODAY, [("臺北市", "今天下午停止上班、停止上課。")]), False, True),
     (_page(TODAY, [("花蓮縣", "今天停止上班、停止上課。")]), False, False),
     (_page(TODAY, [("無停班停課訊息。", "")]), False, False),
