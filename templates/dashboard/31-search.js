@@ -196,6 +196,10 @@ function goToInstrument(ticker){
 // 直接印出來使用者看不懂。這裡只在前端顯示時轉成西元 YYYY-MM，不動後端資料。
 // Codex #285 第 3 輪：個股研究資料同一網址並行時只送一次（不做快取，只合併同時發出的請求）
 const _rsInflight={};
+/* 後端回「讀取中」（人多或外部來源慢，背景照抓）時自動再查：間隔逐次拉長、最多 6 次（約 40 秒），
+   同時比較 4 檔也不會碰到每分鐘次數上限 */
+const RS_GAP=[3,4,5,7,9,12];
+async function rsWait(u,on){let d=await rsJson(u);for(let k=0;k<RS_GAP.length&&d&&d.pending;k++){if(on&&on(k+1)===false)break;await new Promise(r=>setTimeout(r,RS_GAP[k]*1000));if(on&&on(0)===false)break;d=await rsJson(u);}return d;}
 function rsJson(u){const p=_rsInflight[u]||(_rsInflight[u]=(()=>{const ac=new AbortController(),tm=setTimeout(()=>ac.abort(new DOMException('讀取逾時，請稍後重試','TimeoutError')),30000);   // 2026-12-20：後端研究端點已改成最多等約 8 秒（逾時回 pending），前端 30 秒保底即可（原本 125 秒）
     return fetch(u,{cache:'no-store',signal:ac.signal}).then(r=>r.json().then(j=>{if(r.status>=500&&j&&typeof j==='object'&&!Array.isArray(j))j._srv=1;return j;})).finally(()=>{clearTimeout(tm);delete _rsInflight[u];});})());
   return p.then(j=>typeof structuredClone==='function'?structuredClone(j):JSON.parse(JSON.stringify(j)));}   // 每個呼叫端各拿一份，彼此修改不互相影響

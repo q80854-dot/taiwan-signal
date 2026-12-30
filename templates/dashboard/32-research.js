@@ -39,15 +39,10 @@ async function fetchInstrument(){
   try{
     /* 剛看過的直接用；停在同一檔按重新讀取一定重抓。走勢圖同時先抓，不必等這一份畫完 */
     const url='/api/instruments/'+encodeURIComponent(ticker),cd=ticker.split('.')[0].toUpperCase();if(cd===was){_rsC.delete(url);_rsC.delete('/api/timeline/'+cd);}
-    let d=rsHave(url);if(!d){if(_codeLike)stPre(cd);d=await rsJson(url);}
-    /* ★ 2026-12-20 載入效能：後端最多等約 8 秒，外部來源慢時回 pending（背景繼續組裝）；自動再查最多 3 次（間隔 4 秒），
+    /* ★ 2026-12-20 載入效能：後端最多等約 8 秒，外部來源慢或人多時回 pending（背景繼續組裝）；rsWait 自動再查，
        仍無法讀取才顯示可重試的訊息（不顯示空白或假值） */
-    for(let k=0;k<3&&d&&d.pending&&my===_instSeq;k++){
-      const h=document.getElementById('ld-hint');if(h)h.textContent='外部資料來源回應較慢，背景繼續讀取中，稍後自動再試（第 '+(k+1)+' 次）…';
-      await new Promise(r=>setTimeout(r,4000));
-      if(my!==_instSeq)return;
-      d=await rsJson('/api/instruments/'+encodeURIComponent(ticker));
-    }
+    let d=rsHave(url);if(!d){if(_codeLike)stPre(cd);d=await rsWait(url,k=>{if(my!==_instSeq)return false;
+      const h=k&&document.getElementById('ld-hint');if(h)h.textContent='外部資料來源回應較慢，背景繼續讀取中，稍後自動再試（第 '+k+' 次）…';});}
     if(my!==_instSeq)return;            /* 使用者已改查別檔 */
     if(d.error){el.innerHTML=d.pending||d.load_failed||d._srv?failBox('這檔股票暫時無法讀取',esc2(d.error),'fetchInstrument()'):`<div class="empty">${esc2(d.error)}</div>`;return;}
     if(!d.stale&&!d.pending)rsKeep(url,d);

@@ -22,7 +22,7 @@ async function s8Load(){
 function s8Pick(d,i){if(d)_x8.sd=d;_x8.si=i||0;s8Draw();}
 async function s8Inst(code){
   if(_x8.inst[code])return;_x8.inst[code]='loading';
-  try{_x8.inst[code]=await rsJson('/api/instruments/'+encodeURIComponent(code));}catch(e){_x8.inst[code]={};}
+  try{_x8.inst[code]=await rsWait('/api/instruments/'+encodeURIComponent(code));}catch(e){_x8.inst[code]={};}
   s8Draw();
 }
 async function s8Explain(code,dir){

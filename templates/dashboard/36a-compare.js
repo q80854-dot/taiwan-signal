@@ -18,7 +18,7 @@ function cpDel(c){cpSet(_cp.codes.filter(x=>x!==c));}
 function cpFrom(c){cpRead();if(!_cp.codes.includes(c))cpSet([c,..._cp.codes].slice(0,CP_MAX));go('compare');}
 /* 讀一檔：後端回「背景讀取中」就再試，最多 3 次；換身分後才回來的結果丟掉 */
 function cpLoad(c,force){const o=_cp.s[c];if(o&&!force&&(o.st==='load'||(o.st==='ok'&&Date.now()-o.t<3e5)))return;const s=_cp.s[c]={st:'load',d:null,t:0},g=_sessGen;
-  (async()=>{let d=await rsJson('/api/instruments/'+c);for(let k=0;k<3&&d&&d.pending;k++){await new Promise(r=>setTimeout(r,4000));d=await rsJson('/api/instruments/'+c);}
+  (async()=>{const d=await rsWait('/api/instruments/'+c);
     if(!d||d.error){s.st='err';s.m=d&&!d.pending&&!d.load_failed&&!d._srv?d.error:'';return;}s.d=d;const b=v5Bars('d',d);s.raw=b.raw;s.bars=b.map(x=>({d:x.d,c:x.c}));s.t=Date.now();s.st='ok';})()
   .catch(()=>{s.st='err';}).then(()=>{if(g===_sessGen&&_cp.s[c]===s&&window._curPage==='compare')cpBody();});}
 /* 各檔都有收盤的日子，取所選區間；第一天當 0% */

@@ -63,6 +63,11 @@ _HEAVY = ("/api/screener", "/api/instruments/", "/api/fundamentals", "/api/news"
           "/api/market/inst-streak", "/api/market/inst-rank", "/api/analysis", "/api/finmind/stock/")
 # /api/stock_report/ 刻意不列入：產生 AI 財報可能要數分鐘，會佔住全站共用的重運算名額；它另有每 IP／全站產生上限（app._report_build_quota）
 
+# 12/31：個股資料的組裝在 req_budget 自己的 6 條背景執行緒，陪等的網頁請求也有上限（WAIT_SEATS），不再占全站共用的重運算名額。
+# 壓力測試：6 人在等冷門股的外部資料時占滿 6 個名額，新聞、雷達、法人連買各要再等 3 秒，把處理位置也一起占掉。
+# 每 IP 每分鐘的重端點次數上限（HEAVY_LIMIT）照舊計算。
+_SELF_LIMITED = ("/api/instruments/",)
+
 RATE_LIMIT = 240          # 每 IP 每分鐘（所有 /api、/auth）
 HEAVY_LIMIT = 40          # 每 IP 每分鐘（重端點）
 HEAVY_CONCURRENCY = 6     # 同時間最多幾個重運算
@@ -368,7 +373,7 @@ def after_auth_guard():
             return stale_headers(r, old[0] - ttl)
         STATS["cache_miss"] += 1
         g._pc_key, g._pc_ttl = key, ttl
-    if _is_heavy(p):
+    if _is_heavy(p) and not p.startswith(_SELF_LIMITED):
         if not _sem.acquire(timeout=3):
             STATS["busy"] += 1
             return _reject(503, "目前查詢人數較多，請 5 秒後再試", 5)

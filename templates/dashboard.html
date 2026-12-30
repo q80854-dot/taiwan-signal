@@ -5829,6 +5829,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-31（多人同時看冷門股時不拖慢別人）</b></p><p>壓力測試發現：15 人同一秒各開一檔還沒有人看過的個股時，個股資料占滿共用的背景抓取位置與重運算名額，其他人換頁要等 3～6 秒。現在個股資料有自己的 6 個抓取位置，不占共用名額；最多 6 個請求在線上等結果，超過的先回「讀取中」，背景照常抓，個股、股票比較、K 線疊加與訊號頁會自動再查，最多 6 次、約 40 秒。其他資料的等待方式不變。</p>
           <p><b>2026-12-31（操作更順手的八項）</b></p><p>手機個股頁「⋯」選單的「分享」原本被頁籤列蓋住，現在點得到。按瀏覽器返回會回到離開前的捲動位置，從選單進頁面仍從頂端開始。個股資料和走勢圖改成同時抓，非盤中時段 5 分鐘內看過的個股再看不用重等。自選股切換檢視時按鈕立刻換；讀取失敗會保留原本的表格並說明。移除自選股後有 6 秒可以復原。到價提醒儲存中會鎖住按鈕，連按不會送兩次。<br>「稍後重新整理」都換成「重新讀取」按鈕；個股比較頁讀不到清單時改為寫明原因。雷達條件和個股分頁寫進網址，重新整理後還在。雷達條件面板下方多了「看 N 檔」，按了就到名單。斷線當下就會提示。頁面讀取時頁尾不再先出現又被推走。資料內容、選股與評分都沒有改。</p>
           <p><b>2026-12-31（櫃買中心、網站錯誤率與會員名額）</b></p><p>櫃買中心：網站重啟後，各頁原本會同時把當天早就拿過的大檔整份重抓，容易逾時。現在先帶著上次的版本標記問「有沒有更新」，沒有更新就用手上那份；對方沒有回應時，一小時內確認過的那份可以先用，超過仍算失敗。<br>網站錯誤率：每次伺服器錯誤都記下是哪一類頁面、花多久、開機後幾秒，資料引擎卡片可看近 14 天的錯誤率（目標 0.03% 以下）和回應時間；滿 1 萬次請求才判定達標。讀取遇到網站重啟、資料準備中或斷線時，瀏覽器會自動再試一次；寫入、回測和 AI 報告不會自動重送。資料成績單加上「項目取得率」，目標改為 99.6%。<br>會員：名額改在資料庫交易內再數一次，部署交接時也不會多收；有新會員加入時通知站主，只寫人數。登入過期或換人時，一併清掉這台裝置記住的富果金鑰。自動部署的必過檢查加入金鑰掃描。</p>
           <p><b>2026-12-31（資料成績單與掃描輸入檢查）</b></p><p>系統工具的資料引擎區塊多了一張成績單，每個資料日一列：官方資料到齊率、收盤價和官方不符的檔數、官方事後更正筆數、請求成功率。每場掃描結束後，會把這一場用的日行情、月營收、估值、除權息名單和平常的檔數比對，少一大截就用 Telegram 通知你。這兩項只記錄和通知，掃描名單、評分、訊號都沒有改。另外，13:25 那一輪收盤集合競價不再向證交所即時報價要全市場，只抽樣幾批；13:30 以後照舊全市場都要。</p>
@@ -6946,6 +6947,10 @@ function goToInstrument(ticker){
 // 直接印出來使用者看不懂。這裡只在前端顯示時轉成西元 YYYY-MM，不動後端資料。
 // Codex #285 第 3 輪：個股研究資料同一網址並行時只送一次（不做快取，只合併同時發出的請求）
 const _rsInflight={};
+/* 後端回「讀取中」（人多或外部來源慢，背景照抓）時自動再查：間隔逐次拉長、最多 6 次（約 40 秒），
+   同時比較 4 檔也不會碰到每分鐘次數上限 */
+const RS_GAP=[3,4,5,7,9,12];
+async function rsWait(u,on){let d=await rsJson(u);for(let k=0;k<RS_GAP.length&&d&&d.pending;k++){if(on&&on(k+1)===false)break;await new Promise(r=>setTimeout(r,RS_GAP[k]*1000));if(on&&on(0)===false)break;d=await rsJson(u);}return d;}
 function rsJson(u){const p=_rsInflight[u]||(_rsInflight[u]=(()=>{const ac=new AbortController(),tm=setTimeout(()=>ac.abort(new DOMException('讀取逾時，請稍後重試','TimeoutError')),30000);   // 2026-12-20：後端研究端點已改成最多等約 8 秒（逾時回 pending），前端 30 秒保底即可（原本 125 秒）
     return fetch(u,{cache:'no-store',signal:ac.signal}).then(r=>r.json().then(j=>{if(r.status>=500&&j&&typeof j==='object'&&!Array.isArray(j))j._srv=1;return j;})).finally(()=>{clearTimeout(tm);delete _rsInflight[u];});})());
   return p.then(j=>typeof structuredClone==='function'?structuredClone(j):JSON.parse(JSON.stringify(j)));}   // 每個呼叫端各拿一份，彼此修改不互相影響
@@ -7017,15 +7022,10 @@ async function fetchInstrument(){
   try{
     /* 剛看過的直接用；停在同一檔按重新讀取一定重抓。走勢圖同時先抓，不必等這一份畫完 */
     const url='/api/instruments/'+encodeURIComponent(ticker),cd=ticker.split('.')[0].toUpperCase();if(cd===was){_rsC.delete(url);_rsC.delete('/api/timeline/'+cd);}
-    let d=rsHave(url);if(!d){if(_codeLike)stPre(cd);d=await rsJson(url);}
-    /* ★ 2026-12-20 載入效能：後端最多等約 8 秒，外部來源慢時回 pending（背景繼續組裝）；自動再查最多 3 次（間隔 4 秒），
+    /* ★ 2026-12-20 載入效能：後端最多等約 8 秒，外部來源慢或人多時回 pending（背景繼續組裝）；rsWait 自動再查，
        仍無法讀取才顯示可重試的訊息（不顯示空白或假值） */
-    for(let k=0;k<3&&d&&d.pending&&my===_instSeq;k++){
-      const h=document.getElementById('ld-hint');if(h)h.textContent='外部資料來源回應較慢，背景繼續讀取中，稍後自動再試（第 '+(k+1)+' 次）…';
-      await new Promise(r=>setTimeout(r,4000));
-      if(my!==_instSeq)return;
-      d=await rsJson('/api/instruments/'+encodeURIComponent(ticker));
-    }
+    let d=rsHave(url);if(!d){if(_codeLike)stPre(cd);d=await rsWait(url,k=>{if(my!==_instSeq)return false;
+      const h=k&&document.getElementById('ld-hint');if(h)h.textContent='外部資料來源回應較慢，背景繼續讀取中，稍後自動再試（第 '+k+' 次）…';});}
     if(my!==_instSeq)return;            /* 使用者已改查別檔 */
     if(d.error){el.innerHTML=d.pending||d.load_failed||d._srv?failBox('這檔股票暫時無法讀取',esc2(d.error),'fetchInstrument()'):`<div class="empty">${esc2(d.error)}</div>`;return;}
     if(!d.stale&&!d.pending)rsKeep(url,d);
@@ -7111,7 +7111,7 @@ async function s8Load(){
 function s8Pick(d,i){if(d)_x8.sd=d;_x8.si=i||0;s8Draw();}
 async function s8Inst(code){
   if(_x8.inst[code])return;_x8.inst[code]='loading';
-  try{_x8.inst[code]=await rsJson('/api/instruments/'+encodeURIComponent(code));}catch(e){_x8.inst[code]={};}
+  try{_x8.inst[code]=await rsWait('/api/instruments/'+encodeURIComponent(code));}catch(e){_x8.inst[code]={};}
   s8Draw();
 }
 async function s8Explain(code,dir){
@@ -11341,7 +11341,7 @@ function v5ZAt(n,A,fr,tot){return v5ZCl(n,Math.round(tot-n-(A-fr*(n+v5Mg(n)))),t
 const _cmpS={};
 function cmpLoad(id,force){const c=_cmpS[id];if(c&&!force&&(c.st!=='err'))return c;const s=_cmpS[id]={st:'load',m:null},g=_sessGen;
   const go_=id==='TAIEX'?v3LoadHist().then(h=>((h&&h.series)||[]).map(x=>({d:x.d,c:v5Num(x.c)})))
-    :fetch('/api/instruments/'+encodeURIComponent(id)).then(r=>{if(!r.ok)throw 0;return r.json();}).then(d=>v5Bars('d',d));
+    :rsWait('/api/instruments/'+encodeURIComponent(id)).then(d=>{if(!d||d.error)throw 0;return v5Bars('d',d);});
   go_.then(a=>{const m={};s.raw=a.raw;a.forEach(x=>{if(x.c>0)m[x.d]=x.c;});if(!Object.keys(m).length)throw 0;s.m=m;s.st='ok';}).catch(()=>{s.st='err';}).then(()=>{if(g===_sessGen&&_v5.cmp&&_v5.cmp.id===id&&_cmpS[id]===s)v5Chart();});
   return s;}
 function cmpLine(bars,m){const b=bars.findIndex(x=>m[x.d]>0);if(b<0)return null;const c0=bars[b].c,k0=m[bars[b].d];
@@ -12440,7 +12440,7 @@ function cpDel(c){cpSet(_cp.codes.filter(x=>x!==c));}
 function cpFrom(c){cpRead();if(!_cp.codes.includes(c))cpSet([c,..._cp.codes].slice(0,CP_MAX));go('compare');}
 /* 讀一檔：後端回「背景讀取中」就再試，最多 3 次；換身分後才回來的結果丟掉 */
 function cpLoad(c,force){const o=_cp.s[c];if(o&&!force&&(o.st==='load'||(o.st==='ok'&&Date.now()-o.t<3e5)))return;const s=_cp.s[c]={st:'load',d:null,t:0},g=_sessGen;
-  (async()=>{let d=await rsJson('/api/instruments/'+c);for(let k=0;k<3&&d&&d.pending;k++){await new Promise(r=>setTimeout(r,4000));d=await rsJson('/api/instruments/'+c);}
+  (async()=>{const d=await rsWait('/api/instruments/'+c);
     if(!d||d.error){s.st='err';s.m=d&&!d.pending&&!d.load_failed&&!d._srv?d.error:'';return;}s.d=d;const b=v5Bars('d',d);s.raw=b.raw;s.bars=b.map(x=>({d:x.d,c:x.c}));s.t=Date.now();s.st='ok';})()
   .catch(()=>{s.st='err';}).then(()=>{if(g===_sessGen&&_cp.s[c]===s&&window._curPage==='compare')cpBody();});}
 /* 各檔都有收盤的日子，取所選區間；第一天當 0% */
