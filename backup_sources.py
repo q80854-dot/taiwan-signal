@@ -2,7 +2,7 @@
 
 - 期交所「契約調整」：除權息。只涵蓋有股票期貨的標的，只能用來多擋，不能證明「沒有除權息」。
 - 行政院人事行政總處「政府行政機關辦公日曆表」：平日放假日。只用來多加休市日，不刪。
-- 公開資訊觀測站開放資料檔：上市公司每日重大訊息，和證交所 OpenAPI 同一張表、不同主機。
+- 公開資訊觀測站開放資料檔：上市、上櫃公司每日重大訊息，和證交所、櫃買中心 OpenAPI 同一張表、不同主機。
 
 三者都是政府資料開放授權。各來源成功後 RETRY_OK 內沿用、失敗後 RETRY_FAIL 內不再問；被拒絕或回驗證頁停 6 小時。
 """
@@ -13,16 +13,19 @@ import threading
 import time
 from datetime import date
 from typing import Callable, Dict, List, Optional, Set, Tuple
+from urllib.parse import urlsplit
 
 logger = logging.getLogger(__name__)
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)"}
 TAIFEX_ADJ = "https://openapi.taifex.com.tw/v1/ContractAdj"
 CALENDAR_META = "https://data.gov.tw/api/v2/rest/dataset/14718"
 MOPS_NEWS = "https://mopsfin.twse.com.tw/opendata/t187ap04_L.csv"
-RETRY_OK = {"exdiv": 3600, "calendar": 24 * 3600, "news": 900}
+MOPS_NEWS_OTC = "https://mopsfin.twse.com.tw/opendata/t187ap04_O.csv"
+RETRY_OK = {"exdiv": 3600, "calendar": 24 * 3600, "news": 900, "news_otc": 900}
 RETRY_FAIL, RETRY_REFUSED = 1800, 6 * 3600
 _locks = {k: threading.Lock() for k in RETRY_OK}      # 各來源分開鎖：一個慢，不拖住另外兩個
 _mem: Dict[str, Tuple[float, object]] = {}          # 名稱 → (到期, 資料；失敗是 None)
+_stop: Dict[str, float] = {}                         # 主機 → 停到何時：被拒絕後，同一台主機的其他檔案也不問
 
 
 class Refused(Exception):
@@ -30,9 +33,20 @@ class Refused(Exception):
 
 
 def _get(url: str, total: float = 12.0) -> bytes:
+    host = urlsplit(url).netloc
+    if time.time() < _stop.get(host, 0):
+        raise Refused(f"{host} 先前拒絕，停止期間不問")
+    try:
+        return _read(url, total)
+    except Refused:
+        _stop[host] = time.time() + RETRY_REFUSED
+        raise
+
+
+def _read(url: str, total: float) -> bytes:
     from engine import client
     r = client.get(url, headers=HEADERS, timeout=(6, 10), total=total)
-    if r.status_code in (403, 429):
+    if r.status_code in (403, 429) or (getattr(r, "headers", None) or {}).get("cf-mitigated") == "challenge":
         raise Refused(f"HTTP {r.status_code}")
     if r.status_code != 200:
         raise ValueError(f"HTTP {r.status_code}")
@@ -120,15 +134,24 @@ def office_holidays(year: int) -> Optional[Set[str]]:
     return v["days"] if v and v["year"] == year else None
 
 
+def news_rows(raw: bytes) -> List[Dict]:
+    """重大訊息 CSV → 逐列字典。官方同一張表的「主旨 」帶尾端空格，欄名一律去空白。"""
+    rows = [{str(k or "").strip(): v for k, v in r.items()} for r in csv.DictReader(io.StringIO(raw.decode("utf-8-sig")))]
+    if not rows or not all(k in rows[0] for k in ("發言日期", "公司代號", "主旨")):
+        raise ValueError(f"欄位對不上或沒有資料：{list(rows[0])[:9] if rows else '空檔'}")
+    return rows
+
+
 def listed_news() -> Optional[List[Dict]]:
     """上市公司每日重大訊息（公開資訊觀測站開放資料檔），欄位名稱同證交所 OpenAPI；抓不到回 None。"""
-    def fn():
-        rows = [dict(r) for r in csv.DictReader(io.StringIO(_get(MOPS_NEWS, 20).decode("utf-8-sig")))]
-        if not rows or not all(k in rows[0] for k in ("發言日期", "公司代號", "主旨")):
-            raise ValueError("欄位對不上或沒有資料")
-        return rows
-    return _ask("news", fn)
+    return _ask("news", lambda: news_rows(_get(MOPS_NEWS, 20)))
+
+
+def otc_news() -> Optional[List[Dict]]:
+    """上櫃公司每日重大訊息（同上，資料集 18418）；抓不到回 None。"""
+    return _ask("news_otc", lambda: news_rows(_get(MOPS_NEWS_OTC, 20)))
 
 
 def _reset_for_tests() -> None:
     _mem.clear()
+    _stop.clear()

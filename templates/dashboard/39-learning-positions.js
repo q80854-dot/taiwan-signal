@@ -501,7 +501,7 @@ function adRenderLearning(d){
 /*owner-only:end*/
 async function fetchNewsWatch(){
   const g=_sessGen;
-  try{const r=await fetch('/api/news/watch',{cache:'no-store'});if(!r.ok)throw 0;const d=await r.json();if(g!==_sessGen)return;_newsW={codes:d.codes||[],news:d.news||[],source_ok:d.source_ok};}
+  try{const r=await fetch('/api/news/watch',{cache:'no-store'});if(!r.ok)throw 0;const d=await r.json();if(g!==_sessGen)return;_newsW={codes:d.codes||[],news:d.news||[],source_ok:d.source_ok,down:d.down||[],days:d.days||7};}
   catch(e){if(g!==_sessGen)return;if(!_newsW||_newsW.err)_newsW={codes:[],news:[],err:true};}
   renderMaterialNewsPage();
 }

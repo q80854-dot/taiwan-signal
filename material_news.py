@@ -97,6 +97,9 @@ def _norm(row: Dict) -> Dict:
 
 def _roc_date(s) -> Optional[str]:
     s = str(s or "").strip()
+    if s.count("/") == 2:                       # 115/01/02、115/1/2
+        a, b, c = s.split("/")
+        s = a + b.zfill(2) + c.zfill(2)
     if not s.isdigit() or len(s) < 6:
         return None
     y, m, d = int(s[:-4]) + 1911, int(s[-4:-2]), int(s[-2:])
@@ -108,6 +111,7 @@ def _roc_date(s) -> Optional[str]:
 
 def _roc_time(s) -> str:
     s = str(s or "").strip()
+    s = s.replace(":", "")
     if not s.isdigit():
         return ""
     s = s.zfill(6)
@@ -170,17 +174,22 @@ def _challenge(r) -> bool:
 
 def fetch_feed(market: str) -> Tuple[List[Dict], bool]:
     """回傳 (rows, ok)。ok=False＝這次抓取失敗（與「今天沒有公告」區分）。
-    12/30（站主核准）：上市抓不到或回空清單時，改讀公開資訊觀測站的同一張開放資料表。"""
+    12/30（站主核准）：抓不到或回空清單時，改讀公開資訊觀測站的同一張開放資料表。
+    官方清單涵蓋最近一個以上的發言日，正常不會是空的；空清單又沒有備援時當成沒讀到。"""
     rows, ok = _fetch_official(market)
-    if market == "上市" and not rows:
-        t0 = time.time()
-        import backup_sources
-        back = [x for x in (parse_row(d, market) for d in backup_sources.listed_news() or []) if x]
-        if back:
-            logger.warning(f"重大訊息（上市）：證交所沒有資料，改用公開資訊觀測站開放資料 {len(back)} 筆")
-            _note(market, "ok", t0, src="mops_news_csv")
-            return back, True
-    return rows, ok
+    if rows:
+        return rows, ok
+    t0 = time.time()
+    import backup_sources
+    raw = (backup_sources.listed_news if market == "上市" else backup_sources.otc_news)() or []
+    back = [dict(x, backup=True) for x in (parse_row(d, market) for d in raw) if x]
+    if back:
+        logger.warning(f"重大訊息（{market}）：主要來源沒有資料，改用公開資訊觀測站開放資料 {len(back)} 筆")
+        _note(market, "ok", t0, src="mops_news_csv" if market == "上市" else "mops_news_otc_csv")
+        return back, True
+    if ok:
+        logger.warning(f"重大訊息（{market}）：官方回空清單，備援也沒有資料，當成這次沒讀到")
+    return [], False
 
 
 def latest_archived(market: str, max_days: int = 7) -> List[Dict]:
@@ -276,6 +285,9 @@ def archive(rows: List[Dict]) -> List[Dict]:
             uid = _uid(r)
             if conn.execute("SELECT 1 FROM material_news WHERE uid=?", (uid,)).fetchone():
                 continue
+            same = conn.execute("SELECT subject FROM material_news WHERE code=? AND date=? AND time=?", (r["code"], r["date"], r["time"])).fetchall()
+            if any("".join(str(dict(x)["subject"]).split()) == "".join(r["subject"].split()) for x in same):
+                continue                     # 兩個來源的主旨排版（空白、換行）可能不同：同一秒、同一主旨就是同一則，不重複存、不重複推播
             conn.execute("INSERT INTO material_news (uid,code,name,market,date,time,subject,clause,fact_date,detail,"
                          "category,level,first_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                          (uid, r["code"], r["name"], r["market"], r["date"], r["time"], r["subject"], r["clause"],
@@ -298,11 +310,38 @@ def poll() -> Dict:
                 out["ok"][mk] = False
     try:
         from state_store import store
-        store.set_meta("material_news_last_poll", {"at": datetime.now(timezone.utc).isoformat(),
-                                                   "ok": out["ok"], "n": out["n"], "new": len(out["new"])})
+        now = datetime.now(timezone.utc).isoformat()
+        good = _ok_at(store.get_meta("material_news_last_poll") or {})
+        store.set_meta("material_news_last_poll", {"at": now, "ok": out["ok"], "n": out["n"], "new": len(out["new"]),
+                                                   "ok_at": {**good, **{k: now for k, v in out["ok"].items() if v}}})
     except Exception:
         pass
     return out
+
+
+def _ok_at(last: Dict) -> Dict:
+    """各市場最近一次讀到的時間；舊格式沒有這個欄位，用當次巡檢的結果推。"""
+    return last.get("ok_at") or {k: last.get("at") for k, v in (last.get("ok") or {}).items() if v and last.get("at")}
+
+
+WATCH_DAYS, WATCH_STALE = 7, 3600           # 自選股公告看近 7 天；超過 1 小時沒讀到就說明
+
+
+def watch_rows(codes, days: int = WATCH_DAYS, limit: int = 300) -> Tuple[List[Dict], List[str]]:
+    """自選股的公告（上市＋上櫃，讀每 15 分鐘巡檢存下的官方公告），以及超過 1 小時沒讀到的市場。"""
+    from fundamentals import MATERIAL_NEWS_NEGATIVE_KEYWORDS as neg
+    from state_store import store
+    rows = [{**{k: r[k] for k in ("code", "name", "market", "date", "time", "subject")}, "negative": any(k in r["subject"] for k in neg)}
+            for r in query(codes, days - 1, limit=limit)]          # query 從「今天往前 N 天」算起，含今天共 days 天
+    good, down = _ok_at(store.get_meta("material_news_last_poll") or {}), []
+    for mk in ("上市", "上櫃"):
+        try:
+            late = (datetime.now(timezone.utc) - datetime.fromisoformat(good[mk])).total_seconds() > WATCH_STALE
+        except (KeyError, TypeError, ValueError):
+            late = True
+        if late:
+            down.append(mk)
+    return rows, down
 
 
 def prune(days: int = KEEP_DAYS) -> int:

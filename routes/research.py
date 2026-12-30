@@ -99,21 +99,12 @@ def api_news_watch():
     """我的持倉／觀察清單／今日訊號相關的最新公告（含非負面）。
     ★ 2026-12-03 自選股隱私：站主看自己的追蹤清單；其他會員只看自己的自選股＋公開的有效訊號，看不到站主加了哪些。"""
     try:
-        from fundamentals import fetch_all_news_rows_with_status
+        import material_news
         # 2026-12-03 使用者：「自選股的部分，你要去偵測看誰的自選股是什麼，而去公告什麼」——會員只看自己的自選股
         codes = _core._watched_codes() if _core._viewer_is_owner() else _core._member_own_codes()
-        # ★ 2026-12-20 載入效能：背景抓（同一時間只一份），最多等 5 秒；等不到這次照實回「來源讀不到」（source_ok=False、pending），
-        # 不把讀取中說成「今天沒有公告」
-        import req_budget as _rb
-        try:
-            all_rows, source_ok = _rb.run("all_news_rows", fetch_all_news_rows_with_status, _core._NEWS_WAIT)
-        except _rb.Pending:
-            _core._no_resp_cache()
-            return jsonify({"codes": sorted(codes), "news": [], "source_ok": False, "pending": True})
-        rows = [r for r in all_rows if r["code"] in codes]
-        rows.sort(key=lambda r: (r.get("date", ""), r.get("time", "")), reverse=True)
-        # ★ 2026-11-29 資料源備援總檢查 A8：回傳來源狀態，讓前端區分「來源讀不到」與「今天沒有公告」
-        return jsonify({"codes": sorted(codes), "news": rows[:40], "source_ok": bool(source_ok)})
+        # 12/30：改讀每 15 分鐘巡檢存下的公告（上市＋上櫃）。原本即時抓的那份只有上市，上櫃自選股一直看不到公告
+        rows, down = material_news.watch_rows(codes, limit=40)
+        return jsonify({"codes": sorted(codes), "news": rows, "source_ok": not down, "down": down, "days": material_news.WATCH_DAYS})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 

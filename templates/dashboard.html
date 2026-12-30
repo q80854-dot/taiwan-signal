@@ -5660,6 +5660,11 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-30（總經數字的第二個官方來源）</b></p><p>美債殖利率、聯準會利率、美元兌新台幣、台灣失業率、景氣燈號、外匯存底、進出口、外銷訂單、美國 PCE 與 GDP、歐洲央行利率，主要來源這次抓不到時改問第二個官方機關。備援的資料比手上舊、或最新一期和手上的數字不同時不採用；採用時出處寫實際機關，總經面板另寫從哪一期開始、之前取自哪裡。主要來源恢復後會核對用過的數字，不一致記在跨來源對帳。台灣 CPI 平常改抓主計總處資料庫的總指數（約 9 KB），年增率由本站換算，原本 16 MB 的檔案改當備援。</p>
+          <p><b>2026-12-30（期交所、集保、股東會的第二個官方入口）</b></p><p>期貨與選擇權法人、Put/Call 比、大額交易人未沖銷，期交所 OpenAPI 抓不到時改讀期交所登記在政府資料開放平臺的檔案；集保股權分散改問集保 OpenAPI；股東會、公司基本資料、董監持股改讀公開資訊觀測站開放資料檔。備援的資料日比手上舊、或家數明顯較少時不採用。上市與上櫃估值分開記，一邊失敗不用等 30 分鐘才再試。融券、借券賣出的 5 日變化改成對到正好 5 個交易日前，那天沒有資料就顯示「—」。</p>
+          <p><b>2026-12-30（自選股公告補上上櫃）</b></p><p>「我的自選」公告與通知中心原本只查上市公司，上櫃自選股的公告不會出現。改成讀每 15 分鐘存下的官方公告，上市、上櫃都有，列出近 7 天；某個市場超過 1 小時沒讀到時，畫面會寫明是哪一個。上櫃公告抓不到時，改讀公開資訊觀測站的同一張表。官方回空清單時當成沒讀到，不再說成「沒有公告」。</p>
+          <p><b>2026-12-30（美國經濟數據的抓取與備援）</b></p><p>FRED 從 12/29 16:45 起對本站主機沒有回應。這次先減少詢問：公布日程一天問一次，已確定的公布值不再重問，同時最多送 2 個請求；連不上時的暫停狀態存進資料庫，重啟後不會重新等一輪。FRED 沒有回應時，就業、CPI、PPI、PCE、GDP、零售、貿易、房市與工業生產的公布日期改用美國白宮管理預算局的 2027 年官方日程，前值與公佈值改用勞工統計局、經濟分析局、普查局與聯準會已抓到的數字，並寫出實際出處。初領失業金、JOLTS、ADP 不在官方年度日程裡，日期沿用上次取得的（最多 21 天）；初領失業金與 ADP 的數字沒有備援，抓不到時顯示「—」。</p>
+          <p><b>2026-12-30（類股漲跌收盤後空白）</b></p><p>證交所開放資料收盤後常停在前一天，總覽類股圖的漲跌因此空白到下一次重試。現在改成接著讀證交所網站同一張收盤報表；上市收盤行情已經是今天而類股指數還沒有時，14:40 起每 5 分鐘再抓。報表日期不是當天就不存。</p>
           <p><b>2026-12-30（五項掃描與評分資料的修正）</b></p><p>除權息當天如果還原日 K 還沒更新，不再把官方原始價格接在後面，避免配息被算成下跌；這檔股票那次掃描先略過，還原價更新後恢復。三大法人只拿到一部分（少於 1,000 檔），資料庫也沒有同一天的完整資料時，整批不用於加減分，並通知站主。估值和財報比率會存一份在資料庫，剛重啟又抓不到來源時讀回：估值最多 5 個交易日前，財報比率最多 14 天前抓到的。上櫃當沖比重改取日期最新的一筆。個股體檢遇到近四季有淨值為負的季度，ROE 不計分。來源正常時，掃描用的資料和以前相同。</p>
           <p><b>2026-12-30（來源斷線的固定測試）</b></p><p>每次改程式都會自動模擬來源斷線：逾時、伺服器錯誤、空白內容、驗證頁四種，各在執行中、剛重啟、完全沒有資料時跑一輪，確認顯示的是上一份並保留原本的資料日期，或是「—」。之後新增資料項目，沒有寫斷線測試就不能上線。這次測試找到並修正一個問題：央行利率來源回空白時，原本會記成抓取成功並更新取得時間，現在會記為失敗並保留上一份。</p>
           <p><b>2026-12-30（來源斷線時的備援）</b></p><p>主要來源正常時，掃描用的資料和以前相同。抓不到時改成：月營收用上一份官方資料並標月份；除權息加上期交所公告的股票期貨契約調整，只會多擋；上市重大訊息改讀公開資訊觀測站，再不行用本站存檔，並註明本次沒有查到最新公告；休市表用上一份，加上人事行政總處的辦公日曆；VIX 用本站存下的同一個收盤日，或 FinMind 的同一天收盤；三大法人讀資料庫同一天的完整資料，只拿到一部分時不覆蓋完整的。臺北市上午停止上班時判定為休市，下午停止上班照常交易。</p>
@@ -8760,7 +8765,7 @@ function macPanel(){const g=document.getElementById('mac-dlg'),k=_mac.key;if(!g|
     ${h&&h.points?`<div class="mac-rg" role="group" aria-label="圖表區間">${R.map(r=>`<button type="button" data-r="${r[0]}" aria-pressed="${r[0]===_mac.rng}" onclick="macRng(${r[0]})">${r[1]}</button>`).join('')}</div><p class="mac-hv" id="mac-hv" aria-hidden="true">在圖上滑動看每一期</p><div id="mac-big"></div>`:h&&h.bad?'<div class="x6-fail" role="status"><b>歷史資料這次沒有載入</b><span>關閉後再點一次重試。</span></div>':'<div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div>'}
     <dl class="mac-dl">${row(e.freq==='S'?'目前':'本期',e.value!=null?[e.freq==='S'?e.since:e.period,e.value]:null,macBig(k,e))}${row(e.freq==='S'?'上次':'前期',e.prev!=null?[e.prev_period,e.prev]:null)}${h&&h.points?row('一年前',ya&&e.freq==='S'?[(+e.period.slice(0,4)-1)+e.period.slice(4),ya[1]]:ya)+row((_mac.rng?nm:'區間')+'最高',hi)+row((_mac.rng?nm:'區間')+'最低',lo):''}</dl>
     ${h&&h.points?`<p class="mac-say">${v5E(macSay(k,e,cut,_mac.rng))}</p>`:''}<p class="mac-what">${c[3]}</p>${e.freq!=='D'?'<p class="mac-note">市場預測值沒有可公開使用的來源，這裡只和前值比較。</p>':''}
-    <dl class="mac-meta"><div><dt>來源</dt><dd>${e.source?`<a href="${escH(safeU(e.source_url))}" target="_blank" rel="noopener noreferrer">${v5E(e.source)}</a>`:'—'}</dd></div><div><dt>頻率</dt><dd>${{D:'每個交易日',M:'每月',Q:'每季',S:'會議調整時'}[e.freq]||'—'}</dd></div><div><dt>單位</dt><dd>${e.unit==='%'?'百分比':v5E(e.unit||'—')}</dd></div><div><dt>取得時間</dt><dd>${v5E(at)}（台北）</dd></div></dl></div>`;
+    <dl class="mac-meta"><div><dt>來源</dt><dd>${e.source?`<a href="${escH(safeU(e.source_url))}" target="_blank" rel="noopener noreferrer">${v5E(e.source)}</a>${e.source_from?`<br>${v5E(macP(e.source_from.since))} 起；之前取自${v5E(e.source_from.before)}`:''}`:'—'}</dd></div><div><dt>頻率</dt><dd>${{D:'每個交易日',M:'每月',Q:'每季',S:'會議調整時'}[e.freq]||'—'}</dd></div><div><dt>單位</dt><dd>${e.unit==='%'?'百分比':v5E(e.unit||'—')}</dd></div><div><dt>取得時間</dt><dd>${v5E(at)}（台北）</dd></div></dl></div>`;
   if(had){const x=g.querySelector('.kli-x');if(x)x.focus();}
   macBigDraw(k,e,cut);}
 function macBigDraw(k,e,cut,id='mac-big'){const el=document.getElementById(id);if(!el)return;if(cut.length<2&&e.freq!=='S'||!cut.length){el.innerHTML=v5Empty('這個區間的資料不足','');return;}
@@ -8947,7 +8952,7 @@ function cxMore(e){const D=e.detail||{},num=e.cat==='macro'||e.cat==='cb',S=e.so
   if(num&&!D.no_value||e.prev!=null){const A=cxAct(e);ad('資料期',v5E(e.period||''));ad('實際',A[0]+(D.light?`（${v5E(D.light)}）`:''));ad('前次',cxVal(cxBase(e),e,D.prev_low)+(e.prev_revised!=null&&e.prev!=null&&e.prev_revised!==e.prev?`，修正前 ${cxVal(e.prev,e)}`:''));
     if(D.latest)ad('最新一期',`${v5E(D.latest.period||'')} ${cxVal(D.latest.value,e)}，前一期還沒公布`);const x=cxDiff(e);if(x!=='—')ad('比前次',x+(x==='持平'?'':e.unit==='%'?' 個百分點':cxU(e)));}
   else ad('內容',v5E(cxFact(e)));
-  if(D.no_value)ad('數值',v5E(D.no_value));if(D.prev_close!=null)ad('除息前收盤',`${cxNum(D.prev_close,{digits:2})} 元${D.prev_close_date?`（${cxMd(D.prev_close_date)}）`:''}`);if(D.pay_date&&D.kind!=='pay')ad('發放日',cxMd(D.pay_date));if(D.ex_date)ad('除息日',cxMd(D.ex_date));
+  if(D.sched)ad('日期依據',v5E(D.sched));if(D.no_value)ad('數值',v5E(D.no_value));if(D.prev_close!=null)ad('除息前收盤',`${cxNum(D.prev_close,{digits:2})} 元${D.prev_close_date?`（${cxMd(D.prev_close_date)}）`:''}`);if(D.pay_date&&D.kind!=='pay')ad('發放日',cxMd(D.pay_date));if(D.ex_date)ad('除息日',cxMd(D.ex_date));
   if(e.cat==='conf'&&D.place&&D.online)ad('地點',v5E(D.place));if(D.changed)ad('異動','日期或時間改過，以最新公告為準');if(e.cat==='disp'&&D.reason)ad('原因',v5E(D.reason));if(D.moved_from)ad('原訂',`${cxMd(D.moved_from)}，遇休市順延`);
   if(D.next&&D.next.date)ad('下次',`${cxMd(D.next.date)}（${x7Wk(D.next.date)}）${D.next.time?' '+D.next.time:''}`);
   ad('核對',v5E([ck.label,ck.note].filter(Boolean).join('：')));if(D.note&&D.note!==ck.note&&e.cat!=='ipo')ad('備註',v5E(D.note));
@@ -15269,7 +15274,7 @@ function adRenderLearning(d){
 /*owner-only:end*/
 async function fetchNewsWatch(){
   const g=_sessGen;
-  try{const r=await fetch('/api/news/watch',{cache:'no-store'});if(!r.ok)throw 0;const d=await r.json();if(g!==_sessGen)return;_newsW={codes:d.codes||[],news:d.news||[],source_ok:d.source_ok};}
+  try{const r=await fetch('/api/news/watch',{cache:'no-store'});if(!r.ok)throw 0;const d=await r.json();if(g!==_sessGen)return;_newsW={codes:d.codes||[],news:d.news||[],source_ok:d.source_ok,down:d.down||[],days:d.days||7};}
   catch(e){if(g!==_sessGen)return;if(!_newsW||_newsW.err)_newsW={codes:[],news:[],err:true};}
   renderMaterialNewsPage();
 }
@@ -15751,18 +15756,18 @@ function newsRows(L){
 var _newsW=null;   /* 自選股公告（/api/news/watch）：null＝還沒讀到 */
 function renderMaterialNewsPage(){
   const box=document.getElementById('news-list'),wb=document.getElementById('news-watch');if(!box||!wb)return;
-  const W=_newsW,codes=new Set([...(getWatchlist()||[]).map(w=>String(w.code||w.ticker||'').split('.')[0]),...((W&&W.codes)||[])]),k=n=>n.code+'|'+newsIso(n.date)+'|'+n.subject,hit=_materialNews.filter(n=>codes.has(String(n.code))),hk=new Set(hit.map(k)),
+  const W=_newsW,codes=new Set([...(getWatchlist()||[]).map(w=>String(w.code||w.ticker||'').split('.')[0]),...((W&&W.codes)||[])]),k=n=>n.code+'|'+newsIso(n.date)+'|'+String(n.time||'').replace(/\D/g,'').padStart(6,'0')+'|'+String(n.subject||'').replace(/\s+/g,''),hit=_materialNews.filter(n=>codes.has(String(n.code))),hk=new Set(hit.map(k)),
     seen=new Set(),mine=[...((W&&W.news)||[]).map(n=>hk.has(k(n))?{...n,negative:true}:n),...hit.map(n=>({...n,negative:true}))].filter(n=>!seen.has(k(n))&&seen.add(k(n))),f=window._newsF||(mine.length||(codes.size&&(!W||W.err||W.source_ok===false))?'mine':'mkt');   /* 還沒讀到或讀不到時停在自選，照實說明；確定沒有公告才預設全市場 */
   setHtml('news-filter',[['mine','我的自選',W&&!W.err?mine.length:hit.length||(W?'—':'')],['mkt','全市場公告',''],['filed','新公布營收財報',''],['all','風險公告',_materialNewsOk==null?'':_materialNewsOk===false&&!_materialNews.length?'—':_materialNews.length],['limit','交易限制','']].map(([x,l,c])=>`<button type="button" class="tab${f===x?' on':''}" aria-pressed="${f===x}" onclick="_newsF='${x}';renderMaterialNewsPage()">${l} ${c}</button>`).join(''));
   const lb=document.getElementById('news-limit'),mb=document.getElementById('news-mkt');if(mb)mb.hidden=f!=='mkt';{const nf=document.getElementById('news-filed');if(nf)nf.hidden=f!=='filed';}wb.hidden=f!=='mine';box.hidden=f!=='all';if(lb)lb.hidden=f!=='limit';document.getElementById('news-source-note').hidden=f==='limit'||f==='mkt'||f==='filed';
   if(f==='limit'){lzDo('mkt',()=>tlLoad());return;}
   if(f==='mkt'){lzDo('mkt',()=>nmLoad());return;}
   if(f==='filed'){lzDo('mkt',()=>nfLoad());return;}
-  wb.innerHTML=mine.length?(W&&W.err?'<div class="x6-fail" role="status"><b>自選股公告這次沒有讀到</b><span>下面只有帶風險用語的公告，可能不完整。</span><button type="button" class="btn sm" onclick="fetchNewsWatch()">重新讀取</button></div>':'')+newsRows(mine):!W?'<div class="empty">載入中…</div>':W.err?failBox('自選股公告暫時讀不到','連線或伺服器這次沒有回應。','fetchNewsWatch()'):!codes.size?v5Empty('還沒有自選股','加入自選股後，這裡會列出它們的最新公告。'):W.source_ok===false?failBox('公告來源暫時讀不到',`無法確認追蹤的 ${codes.size} 檔今天有沒有新公告，恢復後會自動更新。`,'fetchNewsWatch()'):v5Empty('目前沒有新公告',`追蹤的 ${codes.size} 檔都沒有新公告。`);
+  wb.innerHTML=mine.length?(W&&W.err?'<div class="x6-fail" role="status"><b>自選股公告這次沒有讀到</b><span>下面只有帶風險用語的公告，可能不完整。</span><button type="button" class="btn sm" onclick="fetchNewsWatch()">重新讀取</button></div>':W&&W.down&&W.down.length?`<div class="x6-fail" role="status"><b>${W.down.join('、')}公告超過 1 小時沒有讀到</b><span>下面是先前讀到的，可能少了最新的公告。</span><button type="button" class="btn sm" onclick="fetchNewsWatch()">重新讀取</button></div>`:'')+newsRows(mine):!W?'<div class="empty">載入中…</div>':W.err?failBox('自選股公告暫時讀不到','連線或伺服器這次沒有回應。','fetchNewsWatch()'):!codes.size?v5Empty('還沒有自選股','加入自選股後，這裡會列出它們的最新公告。'):W.source_ok===false?failBox(`${(W.down||[]).join('、')}公告暫時讀不到`,`無法確認追蹤的 ${codes.size} 檔有沒有新公告，恢復後會自動更新。`,'fetchNewsWatch()'):v5Empty(`近 ${W.days||7} 天沒有公告`,`追蹤的 ${codes.size} 檔近 ${W.days||7} 天都沒有發布重大訊息。`);
   box.innerHTML=_materialNews.length?newsRows(_materialNews):_materialNewsOk===false?failBox('重大訊息暫時讀不到','來源這次沒有回應，不代表沒有公告。','fetchMaterialNews()'):_materialNewsOk===true?v5Empty('目前沒有風險公告','近期的上市公司重大訊息都沒有出現列管的風險用語。'):'<div class="empty">載入中…</div>';
   const ds=[...mine,..._materialNews].map(n=>newsIso(n.date)).filter(Boolean).sort(),d=ds[ds.length-1];
   pgSay('news',d?`最新公告 ${ovWd(d)}${[W&&!W.err?`你的自選股 <b>${mine.length}</b> 則`:'',_materialNewsOk==null?'':`全市場帶風險用語的 <b>${_materialNews.length}</b> 則`].filter(Boolean).map((x,i)=>(i?'，':'：')+x).join('')}。`:'');
-  setEl('news-source-note','「留意」是標題出現風險用語的公告，例如下市、重大虧損、起訴。全市場風險公告只涵蓋上市公司（證交所公開資料）；自選股另含上櫃公司（櫃買中心）。每 10 到 15 分鐘更新。'+(_materialNewsOk===false?'本次抓取失敗，以下可能不是最新。':''));
+  setEl('news-source-note','「留意」是標題出現風險用語的公告，例如下市、重大虧損、起訴。全市場風險公告只涵蓋上市公司（證交所公開資料）；自選股含上市與上櫃公司，列出近 7 天的公告。每 15 分鐘更新。'+(_materialNewsOk===false?'本次抓取失敗，以下可能不是最新。':''));
 }
 
 /*owner-only:start*/

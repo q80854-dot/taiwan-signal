@@ -125,7 +125,8 @@ def _fetch_us_fred(_old) -> Dict:
         if not m:
             continue
         key, mul = m
-        v = {f: (round(e[f] * mul, 6) if isinstance(e.get(f), (int, float)) else None) for f in ("prev", "actual")}
+        own = e.get("official_value")                       # 那邊已改用原始機關的數字：這頁自己有同一份，不標成 FRED 的值
+        v = {f: (round(e[f] * mul, 6) if isinstance(e.get(f), (int, float)) and not own else None) for f in ("prev", "actual")}
         rows.append({"k": key, "d": e["date"], "t": e.get("time") or None, "et": e.get("time_et"), "p": v["prev"], "a": v["actual"],
                      "s": bool(e.get("stale_from"))})
     return {"rows": rows}
@@ -155,8 +156,8 @@ def _macro_points(key: str) -> List[list]:
 
 def _macro_src(key: str) -> Dict:
     import macro_official as mo
-    s = mo.SERIES[key][3]
-    return {"name": mo.SOURCES[s]["name"], "url": mo.SOURCES[s]["url"], "as_of": iso(mo._got(s, key) or None)}
+    s = mo.source_of(key)
+    return {"name": s["name"], "url": s["url"], "as_of": iso(mo._got(mo.SERIES[key][3], key) or None)}
 
 
 def _before(pts: List[list], d: str) -> Optional[float]:

@@ -3,6 +3,8 @@
 來源：證交所 OpenAPI「每日收盤行情－大盤統計資訊」MI_INDEX（政府資料開放授權條款第 1 版，https://data.gov.tw/dataset/11555 ）。
 存檔時機：收盤後更新全市場清單的既有排程（16:00 與 15～21 時每小時 35 分）呼叫 ensure()，當天還沒存到才抓一次；
 另外 index_contrib 抓這一份取加權指數時也會順手存。不依賴有人打開頁面。
+12/30：OpenAPI 收盤後常停在前一個交易日（當天 16:00 仍是前一天，總覽的類股漲跌整片空白），改成取不到當天時接著問
+證交所網站同一張「每日收盤行情」報表；上市收盤行情已經是今天、類股指數還沒有時，catch_up() 每 5 分鐘補一次。
 過去的日子（12/28）：晚上回補官方日線時，同一份「每日收盤行情」報表就附有當天的類股指數，順手存下，不多送請求；
 還缺的由 gap_repair 用同一張報表（type=IND、指定日期）補，回應日期對不上就不存。
 名稱以回應為準、不寫死清單；「…類報酬指數」與其他指數不收。官方只有收盤，沒有開高低。只供顯示，不接策略。
@@ -17,6 +19,8 @@ from typing import Dict, List, Optional
 logger = logging.getLogger(__name__)
 META = "tse_sector_index"
 KEEP, HIST_MIN, HIST_MAX = 400, 20, 60
+REPORT = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={d}&type=IND&response=json"
+UA = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)", "Accept": "application/json"}
 MIN_NAMES = 10                                   # 少於這個數就當成格式變了，不存
 SOURCE = "臺灣證券交易所（政府資料開放授權條款第 1 版）"
 _NAME = re.compile(r"^([^\s\d]{1,12})類指數$")
@@ -140,7 +144,8 @@ def _store(p: Dict) -> bool:
 
 
 def ensure(day: str) -> bool:
-    """收盤後流程呼叫：day（應有的最新交易日）還沒存到，就向證交所 OpenAPI 取一次。回傳那一天是否已存。"""
+    """收盤後流程呼叫：day（應有的最新交易日）還沒存到，就向證交所 OpenAPI 取一次；OpenAPI 還停在前一天，再取網站的同一張報表。
+    回傳那一天是否已存。"""
     try:
         from state_store import store
 
@@ -151,10 +156,53 @@ def ensure(day: str) -> bool:
             return True
         import index_contrib
         index_contrib._fetch_index("openapi")            # 回應裡的類股指數由 record() 存下
-        return have()
+        return have() or _from_report(day)
     except Exception as e:
         logger.warning(f"sector_index.ensure: {type(e).__name__}: {str(e)[:120]}")
         return False
+
+
+def _from_report(day: str) -> bool:
+    """證交所網站「每日收盤行情－價格指數」（指定日期）。主機失敗時由 twse_http 換證交所另一台主機；日期對不上不存。"""
+    import twse_http
+    r = twse_http.get(REPORT.format(d=day.replace("-", "")), headers=UA, timeout=(5, 20))
+    j = r.json() if r.status_code == 200 else None
+    if not isinstance(j, dict) or j.get("stat") != "OK":
+        logger.info(f"類股指數：{day} 的證交所報表還沒有資料（HTTP {r.status_code}）")
+        return False
+    if not record_report(j, day):
+        return False
+    logger.info(f"類股指數已改用證交所網站報表存檔：{day}（開放資料還沒更新）")
+    try:
+        import crawler
+        crawler.note("sector_index", "twse_report", "ok", as_of=day)
+    except Exception:
+        pass
+    return True
+
+
+CATCH_FROM, CATCH_EVERY = (14, 40), 270
+_catch = {"at": 0.0}
+
+
+def catch_up(now) -> bool:
+    """freshness 輪詢（每 5 分鐘）順便呼叫：上市收盤行情已經是今天，類股指數還不是，就補抓。now：台北時間。回傳是否送過請求。"""
+    if (now.hour, now.minute) < CATCH_FROM or time.time() - _catch["at"] < CATCH_EVERY:
+        return False
+    import stock_universe as su
+    from state_store import store
+    day = now.strftime("%Y-%m-%d")
+    raw = su._raw_mem_cache or {}
+    if (raw.get("tse_quote_date") or "") != day:
+        return False
+    st, v = store.read_meta(META)
+    if st == "error" or (((v or {}).get("last") or {}).get("date") or "") >= day:
+        return False
+    _catch["at"] = time.time()
+    if not ensure(day):
+        import index_contrib
+        index_contrib.get()                              # 官方類股指數還沒有：先備好市值加權估算，畫面會標明是估算
+    return True
 
 
 SPANS = (5, 20, 60)
@@ -209,3 +257,4 @@ def _spans(d: Dict) -> Dict:
 
 def _reset_for_test() -> None:
     _mem.update(at=0.0, data=None)
+    _catch["at"] = 0.0

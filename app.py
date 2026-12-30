@@ -2309,7 +2309,7 @@ def _valuation_dates(val):
 
 def _news_row_ts(r) -> str:
     """官方重大訊息日期（民國 1151202）與時間（142320）→ UTC ISO，給通知中心排序與未讀判斷；格式不對回空字串。"""
-    a, t = str(r.get("date") or ""), str(r.get("time") or "").zfill(6)
+    a, t = str(r.get("date") or ""), str(r.get("time") or "").replace(":", "").zfill(6)
     try:
         if len(a) == 7 and a.isdigit():
             y, m, d = int(a[:3]) + 1911, int(a[3:5]), int(a[5:])
@@ -2328,22 +2328,16 @@ def _member_watch_news_events(limit: int = 20, codes=None) -> list:
         codes = _member_own_codes() if codes is None else codes
         if not codes:
             return []
-        from fundamentals import fetch_all_news_rows_with_status
-        import req_budget as _rb
-        try:                       # 12/27：背景抓（與 /api/news/watch 同一份），最多等 3 秒；原本同步抓，來源逾時整個通知中心跟著等
-            rows, _ok = _rb.run("all_news_rows", fetch_all_news_rows_with_status, 3.0)
-        except _rb.Pending:
-            _no_resp_cache()
-            rows, _ok = [], False
-        if not _ok:                # 這次沒讀到公告：回應要說得出來，不可看起來像「自選股沒有公告」
+        import material_news
+        rows, down = material_news.watch_rows(codes, limit=limit)      # 12/30：上市＋上櫃，讀存檔、不向外抓
+        if down:                   # 有市場沒讀到公告：回應要說得出來，不可看起來像「自選股沒有公告」
             _flask_g.watch_news_unread = True
         out = []
         for r in rows:
-            if r.get("code") in codes:
-                ts = _news_row_ts(r)
-                if ts:
-                    out.append({"ts": ts, "kind": "news", "title": f"{r.get('name') or ''}（{r['code']}）重大訊息",
-                                "body": str(r.get("subject") or "")[:120], "ticker": r["code"]})
+            ts = _news_row_ts(r)
+            if ts:
+                out.append({"ts": ts, "kind": "news", "title": f"{r.get('name') or ''}（{r['code']}）重大訊息",
+                            "body": str(r.get("subject") or "")[:120], "ticker": r["code"]})
         out.sort(key=lambda e: e["ts"], reverse=True)
         return out[:limit]
     except Exception as e:
