@@ -6433,16 +6433,29 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       const method=String(o.method||'GET').toUpperCase();
       if(method!=='GET'||o.signal||!/^\/api\//.test(path))return _f(input,init);
       const ms=LONG.test(path)?120000:20000;
+      /* 12/31 暫時性失敗自動再試一次：502／504（網站重啟的那幾秒）、伺服器說資料還在準備（503 附 Retry-After）、斷線。
+         只有讀取（GET）會重試，寫入一律不重送；再失敗就照原本的錯誤處理。第二次帶 X-Auto-Retry，伺服器據此統計「重試後仍失敗」。 */
+      const one=LONG.test(path)?1:0;                                   /* 回測、AI 報告等較重的不自動重送 */
+      const go=n=>{
       const ac=new AbortController();
       const tm=setTimeout(()=>{try{ac.abort(new DOMException('讀取逾時（伺服器超過 '+(ms/1000)+' 秒沒有回應），請稍後重試','TimeoutError'));}catch(e){ac.abort();}},ms);
-      return _f(input,Object.assign({},o,{signal:ac.signal})).then(r=>{
+      const h=n?new Headers(o.headers||{}):null;if(h)h.set('X-Auto-Retry','1');
+      const again=s=>new Promise(res=>setTimeout(res,s*1000)).then(()=>go(1));
+      return _f(input,Object.assign({},o,{signal:ac.signal},h?{headers:h}:{})).then(r=>{
         /* 回應標頭已到：讀內文最多再給 10 秒，之後中止（讀完就清掉計時，不影響已完成的請求） */
         clearTimeout(tm);
+        if(!n&&!one){const ra=+(r.headers&&r.headers.get('Retry-After'))||0;
+          if(r.status===502||r.status===504)return again(3);
+          if(r.status===503&&ra>0)return again(Math.min(ra,5));}
         const t2=setTimeout(()=>{try{ac.abort(new DOMException('讀取逾時，請稍後重試','TimeoutError'));}catch(e){ac.abort();}},10000);
         const done=()=>clearTimeout(t2);
         ['json','text','blob','arrayBuffer'].forEach(k=>{const fn=r[k];if(typeof fn==='function')r[k]=function(){return fn.apply(r,arguments).finally(done);};});
         return r;
-      },e=>{clearTimeout(tm);throw e;});
+      },e=>{clearTimeout(tm);
+        if(!n&&!one&&!ac.signal.aborted&&navigator.onLine!==false&&!document.hidden)return again(2);
+        throw e;});
+      };
+      return go(0);
     }catch(e){return _f(input,init);}
   };
 })();
@@ -16824,11 +16837,17 @@ function _engImpact(v){if(!v||v.error)return '<p class="crw-none">紀錄暫時�
   return `<p class="crw-help">官方更正某一檔的數字時，往後找同一檔、在更正之前就產生的正式訊號與影子紀錄。這些紀錄當時可能看過更正前的數字，不代表結果一定不同；只列出，不改歷史。回看天數為暫定值。更新到 ${escH(String(v.at).slice(0,16).replace('T',' '))}，累計看過 ${_engN(v.looked||0)} 筆更正${v.more?'，還有較舊的更正隔天接著看':''}。</p>`
     +(h.length?`<ul class="eng-ul">${h.map(x=>`<li><b>${escH(x.date)}　${escH(x.code)}</b>（${escH(x.name)}）：正式訊號 ${_engN(x.signals)} 筆、影子紀錄 ${_engN(x.shadow)} 筆</li>`).join('')}</ul>`:'<p class="crw-none">目前沒有對到任何紀錄。</p>');}
 /* 資料成績單與掃描輸入（12/31，只記錄） */
+function _engWeb(w){if(!w||w.error)return '<p class="crw-none">網站錯誤率暫時無法讀取。</p>';if(!w.n)return '<p class="crw-none">還沒有累積到請求。</p>';
+  const k=(lab,val,sub)=>`<div class="crw-qk"><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`,d=(w.days||[])[0]||{};
+  return `<div class="crw-qk-row">${k('網站錯誤率',_engP(w.pct),`${_engN(w.n)} 次請求錯 ${_engN(w.err)} 次，目標 ${w.target_pct}% 以下`)}${k('判定',w.enough?(w.ok?'達標':'未達標'):'累積中',w.enough?'近 14 天':`滿 ${_engN(w.min_n)} 次請求才判定`)}`
+    +`${k('自動再試後仍失敗',`${_engN(w.retry_err)} 次`,`瀏覽器再試過 ${_engN(w.retry)} 次`)}${k('回應時間',d.p95_ms==null?'—':`${_engN(d.p95_ms)} 毫秒`,`${escH(String(d.date||'').slice(5).replace('-','/'))} 95% 的請求在這之內`)}</div>`
+    +((w.top||[]).length?`<ul class="eng-ul">${w.top.map(([n,c])=>`<li><b>${escH(n.replace('|','　'))}</b>：${_engN(c)} 次</li>`).join('')}</ul>`:'<p class="crw-help">近 14 天沒有伺服器錯誤。</p>')
+    +'<p class="crw-help">不含健康檢查。網站重啟瞬間由平台回的 502 不會經過程式，這裡算不到。</p>';}
 const _engP=v=>v==null?'—':`${v.toFixed(2)}%`,_ENG_IN={quote:'日行情',revenue:'月營收',value:'估值',exdiv:'除權息預告'};
 function _engScore(s){if(!s||s.error)return '<p class="crw-none">成績單暫時無法讀取。</p>';const ds=s.days||[];if(!ds.length)return '<p class="crw-none">還沒有可以統計的資料日。</p>';
   const k=(lab,val,sub)=>`<div class="crw-qk"><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`;
   return `<div class="crw-qk-row">${k('資料到齊率',_engP(s.complete_pct),`${_engN(s.n_days)} 個資料日合計，目標 ${s.target_pct}%`)}${k('達標天數',`${_engN(s.days_ok)}／${_engN(s.n_days)}`,`看滿 ${_engN(s.need_days)} 個資料日才下結論`)}`
-    +`${k('收盤和官方不符',s.compared?`${_engN(s.diff)} 檔`:'—',s.compared?`核對 ${_engN(s.compared)} 檔次，除權息與還原價另計`:'還沒有核對紀錄')}</div>`
+    +`${k('項目取得率',_engP(s.items_pct),s.items?`${_engN(s.items)} 項次中拿到 ${_engN(s.items_ok)}`:'還沒有紀錄')}${k('收盤和官方不符',s.compared?`${_engN(s.diff)} 檔`:'—',s.compared?`核對 ${_engN(s.compared)} 檔次，除權息與還原價另計`:'還沒有核對紀錄')}</div>`
     +`<div class="crw-xs"><table class="eng-sc"><thead><tr><th>資料日</th><th>到齊</th><th>缺</th><th>沒拿齊</th><th>收盤不符</th><th>官方更正</th><th>請求成功</th><th>掃描輸入偏少</th></tr></thead><tbody>`
     +ds.map(d=>`<tr><th scope="row">${escH(d.date.slice(5).replace('-','/'))}</th><td>${_engP(d.complete_pct)}</td><td>${_engN(d.expected?d.missing:null)}</td><td>${_engN(d.sets_bad)} 份</td><td>${_engN(d.diff)}</td><td>${_engN(d.changed)}</td><td>${d.req?_engP(Math.floor(d.req_ok*10000/d.req)/100):'—'}</td><td>${d.scans?`${_engN(d.scans_short)}／${_engN(d.scans)} 場`:'—'}</td></tr>`).join('')
     +`</tbody></table></div><p class="crw-help">到齊只算有官方應有清單的資料，有官方原因的不算缺。請求成功＝拿到可讀的內容，重試會重複計算。「—」是當天沒有紀錄。${(s.failed||[]).length?`這次讀不到：${s.failed.map(escH).join('、')}。`:''}</p>`;}
@@ -16843,7 +16862,7 @@ async function fetchEngine(){const el=document.getElementById('eng-body'),n=docu
     if(!d.enabled&&!d.profile_enabled){if(n)n.textContent='未啟用';el.innerHTML='<p class="crw-none">還沒啟用。啟用後會從下一個排程時段開始記錄。</p>';return;}
     const ds=d.datasets||[],bad=ds.filter(x=>x.last&&['gaps','partial','error'].includes(x.last.status)).length,rec=ds.filter(x=>x.last).length;
     if(n)n.textContent=rec?`${ds.length} 份資料，${bad?bad+' 份要看':'目前沒有要看的'}`:'等第一次記錄';
-    el.innerHTML=`<h4 class="crw-h4">資料成績單</h4>${_engScore(d.score)}<details class="crw-more"><summary>掃描用的資料有沒有偏少</summary>${_engInputs(d.inputs)}</details><h4 class="crw-h4">每份資料</h4><ul class="eng-list">${ds.map(_engRow).join('')}</ul><p class="crw-help">原始檔用了 ${escH(String(d.raw_mb))} MB（上限 ${escH(String(d.raw_max_mb))} MB，到上限就停止新增，不刪舊檔）${d.raw_full_in!=null?`，照最近 14 天的用量約 ${_engN(d.raw_full_in)} 天後會滿`:''}。</p>`
+    el.innerHTML=`<h4 class="crw-h4">網站錯誤率與速度</h4>${_engWeb(d.web)}<h4 class="crw-h4">資料成績單</h4>${_engScore(d.score)}<details class="crw-more"><summary>掃描用的資料有沒有偏少</summary>${_engInputs(d.inputs)}</details><h4 class="crw-h4">每份資料</h4><ul class="eng-list">${ds.map(_engRow).join('')}</ul><p class="crw-help">原始檔用了 ${escH(String(d.raw_mb))} MB（上限 ${escH(String(d.raw_max_mb))} MB，到上限就停止新增，不刪舊檔）${d.raw_full_in!=null?`，照最近 14 天的用量約 ${_engN(d.raw_full_in)} 天後會滿`:''}。</p>`
       +`<details class="crw-more"><summary>資料庫盤點</summary>${_engAudit(d.audit)}</details>`
       +`<details class="crw-more"><summary>寫入時發現的不合理 K 棒${d.bar_watch&&d.bar_watch.total?`（${_engN(d.bar_watch.total)} 根）`:''}</summary>${_engBars(d.bar_watch)}</details>`
       +`<details class="crw-more"><summary>還原日 K 和官方對照</summary>${_engAdj(d.adj_compare)}</details>`

@@ -167,3 +167,98 @@ def test_page_shows_blank_not_zero():
     out = json.loads(out.stdout)
     assert "<td>—</td><td>—</td><td>1 份</td><td>—</td><td>0</td><td>—</td><td>—</td>" in out[0]
     assert "還沒有核對紀錄" in out[0] and "400 檔，平常 1,000 檔（偏少）" in out[1]
+
+
+# ---- 網站錯誤率（12/31：目標 0.03% 以下）----
+@pytest.fixture
+def http(monkeypatch):
+    import mem_watch as mw
+    monkeypatch.setattr(mw, "_http", {})
+    monkeypatch.setattr(mw, "_daily", {})
+    st, rows = store.list_meta_prefix(mw.PERSIST_PREFIX)
+    for k in rows:
+        store.set_meta(k, {"date": "2000-01-01"})
+    return mw
+
+
+def _flask(mw, monkeypatch):
+    from flask import Flask, jsonify
+    a = Flask("t")
+    a.before_request(mw.before_request)
+    a.after_request(mw.note_response)
+    a.teardown_request(lambda e: mw.after_request("x", e))
+    a.add_url_rule("/healthz", "h", lambda: "ok")
+    a.add_url_rule("/api/ok/<c>", "o", lambda c: "ok")
+    a.add_url_rule("/api/bad/<c>", "b", lambda c: 1 / 0)
+    a.add_url_rule("/api/wait", "w", lambda: (jsonify({"code": "load_pending"}), 503))
+    return a.test_client()
+
+
+def test_errors_are_counted_by_route_template_without_paths(http, monkeypatch, caplog):
+    c = _flask(http, monkeypatch)
+    with caplog.at_level("WARNING"):
+        [c.get("/healthz") for _ in range(5)]
+        [c.get("/api/ok/2330") for _ in range(3)]
+        c.get("/api/bad/2330?q=secret")
+        c.get("/api/wait")
+        c.get("/api/wait", headers={http.RETRY_HEADER: "1"})
+    d = list(http._http.values())[0]
+    assert (d["n"], d["err"], d["retry"], d["retry_err"]) == (6, 3, 1, 1)              # 健康檢查不算
+    assert d["by"] == {"/api/bad/<c>|500": 1, "/api/wait|503（資料準備中）": 2}
+    txt = " ".join(r.getMessage() for r in caplog.records if "伺服器錯誤" in r.getMessage())
+    assert "/api/bad/<c>" in txt and "2330" not in txt and "secret" not in txt and "自動再試後仍失敗" in txt
+
+
+def test_error_rate_survives_restart_and_needs_enough_requests(http, monkeypatch):
+    t = NOW.timestamp()
+    [http._http_add("/api/ok", "2xx", 200, 12, False, t) for _ in range(5)]
+    http._http_add("/api/x", "5xx", 500, 900, False, t)
+    assert http.flush_daily(store) == 1
+    monkeypatch.setattr(http, "_http", {})
+    monkeypatch.setattr(http, "_PROC_ID", "another-process")
+    http._http_add("/api/ok", "2xx", 200, 12, False, t)
+    w = score.web(NOW)
+    assert (w["n"], w["err"], w["pct"]) == (7, 1, 14.29) and not w["enough"] and not w["ok"]
+    monkeypatch.setattr(score, "ERR_MIN_N", 5)
+    assert not score.web(NOW)["ok"]
+    monkeypatch.setattr(http, "_http", {"2027-01-04": {**http._new_http(), "n": 9994, "err": 2}})
+    w = score.web(NOW)
+    assert w["n"] == 10000 and w["err"] == 3 and w["pct"] == 0.03 and w["ok"]           # 剛好 0.03% 算達標
+    monkeypatch.setattr(http, "_http", {"2027-01-04": {**http._new_http(), "n": 9994, "err": 3}})
+    assert score.web(NOW)["pct"] == 0.04 and not score.web(NOW)["ok"]
+
+
+def test_error_rate_unreadable_is_not_zero(http, monkeypatch):
+    from engine import report
+    monkeypatch.setattr(store, "list_meta_prefix", lambda p: ("error", {}))
+    assert report._safe(score.web) == {"error": True}
+
+
+def test_item_success_counts_backup_as_success(ledger, monkeypatch):
+    from crawler import speed
+    monkeypatch.setattr(speed, "table", lambda: {"2027-01-04": {"a|main": {"n": 3, "ok": 0, "bad": 3}, "a|backup": {"n": 1, "ok": 1, "bad": 0}, "b|main": {"n": 2, "ok": 0, "bad": 2}}})
+    _day("tse_quote", "2027-01-04", "complete", 1000, 0)
+    s = score.build(NOW + timedelta(days=1))
+    assert (s["items"], s["items_ok"], s["items_pct"]) == (2, 1, 50.0) and s["days"][0]["items_bad"] == ["b"]
+
+
+def test_browser_retries_reads_once_only():
+    """502、資料準備中、斷線：讀取自動再試一次；寫入、較重的端點、其他錯誤不重送。"""
+    from tests._appsrc import dashboard_part
+    from tests.test_ui_audit_1220_browser import _node
+    js = dashboard_part("30-core.js")
+    js = js[js.index("(function(){"):js.index("/* 12/28 載入速度")]
+    out = _node("""
+const log=[];let plan=[];globalThis.document={hidden:false};globalThis.window=globalThis;
+Object.defineProperty(globalThis,'navigator',{value:{onLine:true},configurable:true});
+const st=globalThis.setTimeout;globalThis.setTimeout=(f,ms)=>ms>=10000?0:st(f,1);
+globalThis.fetch=(u,o)=>{const p=plan.shift()||[200];log.push([(o&&o.method)||'GET',!!(o&&o.headers&&o.headers.get&&o.headers.get('X-Auto-Retry'))]);
+  return p[0]==='net'?Promise.reject(new TypeError('x')):Promise.resolve({status:p[0],headers:new Headers(p[1]||{}),json:()=>Promise.resolve({})});};
+""" + js + """
+(async()=>{const out={};const run=async(k,p,u,o)=>{log.length=0;plan=p;let s;try{s=(await fetch(u,o)).status}catch(e){s='throw'}out[k]=[s,log.map(x=>x[1])];};
+await run('gw',[[502],[200]],'/api/state');await run('wait',[[503,{'Retry-After':'2'}],[200]],'/api/market');await run('net',[['net'],[200]],'/api/state');
+await run('twice',[[502],[502],[200]],'/api/state');await run('plain503',[[503],[200]],'/api/state');await run('e500',[[500],[200]],'/api/state');
+await run('post',[[502],[200]],'/api/x',{method:'POST'});await run('heavy',[[502],[200]],'/api/backtest');console.log(JSON.stringify(out));process.exit(0);})();""")
+    r = json.loads(out.stdout.strip().splitlines()[-1])
+    assert r == {"gw": [200, [False, True]], "wait": [200, [False, True]], "net": [200, [False, True]], "twice": [502, [False, True]],
+                 "plain503": [503, [False]], "e500": [500, [False]], "post": [502, [False]], "heavy": [502, [False]]}

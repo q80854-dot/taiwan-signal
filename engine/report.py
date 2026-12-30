@@ -100,7 +100,7 @@ def summary() -> Dict:
     cap = float(os.environ.get("ENGINE_RAW_MAX_MB") or store.RAW_MAX_MB_DEFAULT)
     return {"enabled": observe.enabled(), "profile_enabled": prof.enabled(), "at": observe._now().isoformat(timespec="seconds"),
             "raw_mb": round(store.raw_usage_mb(), 1), "raw_max_mb": cap, "raw_full_in": store.raw_full_in(cap),
-            "score": _safe(score.build), "inputs": _safe(inputwatch.snapshot), "datasets": datasets(),
+            "score": _safe(score.build), "web": _safe(score.web), "inputs": _safe(inputwatch.snapshot), "datasets": datasets(),
             "changes": [{"name": names.get(c["dataset"], c["dataset"]), "date": c["data_date"], "item": c["item"], "kind": c["kind"],
                          "fields": c["fields"], "seen_at": c["seen_at"]} for c in ch],
             "bar_watch": barwatch.snapshot(st), "bar_diff": bardiff.snapshot(), "adj_compare": adjcmp.snapshot(), "impact": _impact(names), "checks": checks.snapshot(),

@@ -1045,7 +1045,7 @@ def _pending_response(what: str):
     錯誤代碼 load_pending 列在 protect 的可回傳代碼中，5xx 換成固定訊息時仍保留，前端據此顯示可重試狀態。"""
     _no_resp_cache()
     return jsonify({"error": f"{what}暫時無法讀取（外部來源回應慢，背景繼續讀取），請稍後重試",
-                    "load_failed": True, "pending": True, "code": "load_pending"}), 503
+                    "load_failed": True, "pending": True, "code": "load_pending"}), 503, {"Retry-After": "2"}      # 前端據此自動再試一次
 
 
 def _overview_for_state():

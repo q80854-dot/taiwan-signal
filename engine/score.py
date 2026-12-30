@@ -5,6 +5,8 @@
   更正    engine_change：官方事後改過的筆數
   連線    crawler.speed：當天各來源的請求數與成功數（拿到可讀的內容才算成功）
   偏少    inputwatch：當天幾場掃描的輸入比平常少
+  網站    mem_watch：全站請求中伺服器錯誤的比例（不含健康檢查；平台重啟瞬間回的 502 程式看不到）
+  取得    crawler.speed：當天問過的每一項資料，不論靠哪個來源，最後有沒有拿到一次可讀的內容
 """
 import logging
 import math
@@ -16,12 +18,19 @@ from . import store as es
 logger = logging.getLogger(__name__)
 _TPE = timezone(timedelta(hours=8))
 DAYS = 20
-TARGET_PCT = 99.5
+TARGET_PCT = 99.6                    # 站主 12/30：成功率 99.6% 以上
+TARGET_ERR_PCT = 0.03                # 站主 12/30：錯誤率 0.03% 以下
+ERR_MIN_N = 10000                    # 一次錯誤就佔 0.01%：累積到這麼多次請求才下結論
 
 
 def pct_floor(ok: int, n: int) -> Optional[float]:
     """無條件捨去到小數兩位：差一筆就不會顯示 100%。"""
     return math.floor(ok * 10000 / n) / 100 if n else None
+
+
+def pct_ceil(bad: int, n: int) -> Optional[float]:
+    """錯誤率無條件進位到小數兩位：有錯就不會顯示 0%。"""
+    return math.ceil(bad * 10000 / n) / 100 if n else None
 
 
 def _engine(lo: str, today: str) -> Dict[str, Dict]:
@@ -65,11 +74,15 @@ def _requests() -> Dict[str, Dict]:
     for d, pairs in speed.table().items():
         n, ok = sum(c.get("n") or 0 for c in pairs.values()), sum(c.get("ok") or 0 for c in pairs.values())
         by: Dict[str, List[int]] = {}
+        items: Dict[str, int] = {}
         for k, c in pairs.items():
             a = by.setdefault(k.split("|", 1)[-1], [0, 0])
             a[0] += c.get("n") or 0
             a[1] += c.get("bad") or 0
-        out[d] = {"req": n, "req_ok": ok, "worst": [{"source": s, "n": a, "bad": b} for s, (a, b) in sorted(by.items(), key=lambda x: -x[1][1])[:3] if b]}
+            it = k.split("|", 1)[0]
+            items[it] = items.get(it, 0) + (c.get("ok") or 0)
+        out[d] = {"req": n, "req_ok": ok, "items": len(items), "items_ok": sum(1 for v in items.values() if v),
+                  "items_bad": sorted(k for k, v in items.items() if not v)[:20], "worst": [{"source": s, "n": a, "bad": b} for s, (a, b) in sorted(by.items(), key=lambda x: -x[1][1])[:3] if b]}
     return out
 
 
@@ -85,6 +98,23 @@ def _short() -> Dict[str, Dict]:
         d["scans"] += 1
         d["scans_short"] += 1 if any(r.get("short") for r in x.get("rows") or []) else 0
     return out
+
+
+def web(now: Optional[datetime] = None, days: int = 14) -> Dict:
+    """網站錯誤率：近 days 天每天與合計。累積不到 ERR_MIN_N 次請求時 enough＝False，只顯示數字、不判定達標。"""
+    import mem_watch
+    h = mem_watch.http_history(days, now)
+    n, err = sum(x["n"] for x in h.values()), sum(x["err"] for x in h.values())
+    by: Dict[str, int] = {}
+    for x in h.values():
+        for k, c in x["by"].items():
+            by[k] = by.get(k, 0) + c
+    pct = pct_ceil(err, n)
+    return {"target_pct": TARGET_ERR_PCT, "n": n, "err": err, "pct": pct, "enough": n >= ERR_MIN_N, "min_n": ERR_MIN_N,
+            "ok": bool(n >= ERR_MIN_N and err * 100 <= TARGET_ERR_PCT * n),
+            "retry": sum(x["retry"] for x in h.values()), "retry_err": sum(x["retry_err"] for x in h.values()),
+            "top": sorted(by.items(), key=lambda x: -x[1])[:10],
+            "days": [{"date": d, "n": h[d]["n"], "err": h[d]["err"], "p95_ms": h[d]["p95_ms"]} for d in sorted(h, reverse=True)]}
 
 
 def build(now: Optional[datetime] = None) -> Dict:
@@ -106,10 +136,11 @@ def build(now: Optional[datetime] = None) -> Dict:
         days.append({"date": d, **r, "complete_pct": pct_floor(r["expected"] - r["missing"], r["expected"])})
     judged = [x for x in days if x["complete_pct"] is not None]
     e, m = sum(x["expected"] for x in judged), sum(x["missing"] for x in judged)
+    it, it_ok = sum(x.get("items") or 0 for x in days), sum(x.get("items_ok") or 0 for x in days)
     cmp_, dif = sum(x.get("compared") or 0 for x in days), sum(x.get("diff") or 0 for x in days)
     return {"target_pct": TARGET_PCT, "days": days, "failed": failed, "n_days": len(judged), "need_days": DAYS,
             "complete_pct": pct_floor(e - m, e), "days_ok": sum(1 for x in judged if x["complete_pct"] >= TARGET_PCT and not x["sets_bad"]),
-            "compared": cmp_, "diff": dif}
+            "items": it, "items_ok": it_ok, "items_pct": pct_floor(it_ok, it), "compared": cmp_, "diff": dif}
 
 
 def log_line(now: Optional[datetime] = None) -> Optional[str]:
@@ -119,6 +150,14 @@ def log_line(now: Optional[datetime] = None) -> Optional[str]:
         return None
     x, v = s["days"][0], lambda k: "—" if s["days"][0].get(k) is None else f"{s['days'][0][k]:,}"
     line = (f"資料成績單 {x['date']}：到齊 {v('complete_pct')}%（應有 {v('expected')}、缺 {v('missing')}，{x['sets']} 份資料中 {x['sets_bad']} 份沒拿齊）、"
-            f"收盤不符 {v('diff')}／{v('compared')} 檔、官方更正 {v('changed')} 筆、請求成功 {v('req_ok')}／{v('req')}、掃描輸入偏少 {v('scans_short')}／{v('scans')} 場")
+            f"收盤不符 {v('diff')}／{v('compared')} 檔、官方更正 {v('changed')} 筆、項目取得 {v('items_ok')}／{v('items')}{'（沒拿到：' + '、'.join(x['items_bad']) + '）' if x.get('items_bad') else ''}、請求成功 {v('req_ok')}／{v('req')}、掃描輸入偏少 {v('scans_short')}／{v('scans')} 場")
     logger.info(line)
+    try:
+        w = web(now)
+        y = next((q for q in w["days"] if q["date"] < (now or datetime.now(_TPE)).strftime("%Y-%m-%d")), None)
+        if y:
+            logger.info(f"網站 {y['date']}：請求 {y['n']:,}、伺服器錯誤 {y['err']}、95% 在 {y['p95_ms']} 毫秒內；近 14 天錯誤率 {w['pct']}%（{w['err']}／{w['n']:,}，"
+                        f"目標 {TARGET_ERR_PCT}%）" + ("" if not w["top"] else "；最多的是 " + "、".join(f"{k} {c} 次" for k, c in w["top"][:3])))
+    except Exception as e:
+        logger.warning(f"網站錯誤率：{type(e).__name__}")
     return line
