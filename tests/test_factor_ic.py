@@ -21,7 +21,8 @@ def test_norm_sf_basic():
 
 
 def test_strong_factor_detected(monkeypatch):
-    # good 因子與淨 R 完全正相關；noise 因子隨機 → good 的 |IC| 應遠大、且顯著
+    # good 因子與淨 R 完全正相關；noise 因子隨機 → good 的 |IC| 應遠大
+    # 12/31：合併樣本把同日同股當獨立，不再判定顯著；舊判定留在 significant_iid_legacy
     rng = random.Random(0)
     specs = []
     for i in range(80):
@@ -32,7 +33,8 @@ def test_strong_factor_detected(monkeypatch):
     assert rep["ok"] is True
     facs = {d["factor"]: d for d in rep["buy"]["factors"]}
     assert "good" in facs and "noise" in facs
-    assert abs(facs["good"]["ic"]) > 0.9 and facs["good"]["significant"] is True
+    assert abs(facs["good"]["ic"]) > 0.9 and facs["good"]["significant_iid_legacy"] is True
+    assert facs["good"]["significant"] is False and rep["buy"]["significance_note"]
     assert abs(facs["noise"]["ic"]) < abs(facs["good"]["ic"])
     # 排序：good 應排在 noise 前
     order = [d["factor"] for d in rep["buy"]["factors"]]

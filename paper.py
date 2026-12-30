@@ -165,7 +165,8 @@ def simulate_paper_portfolio(closed_signals: List[Dict], start_capital: float = 
         if r["exit_t"]:
             events.append((r["exit_t"], 0, "exit", r))
         events.append((r["entry_t"], 1, "entry", r))
-    events.sort(key=lambda e: (e[0], e[1]))
+    # 12/31：同一時刻再依代號、訊號 id 排，資金不夠時誰先進場不再取決於資料庫讀取順序（同資料每次結果相同）
+    events.sort(key=lambda e: (e[0], e[1], str(e[3]["code"] or ""), str(e[3]["id"] or "")))
 
     cash = start_capital
     open_pos: Dict = {}          # id -> pv

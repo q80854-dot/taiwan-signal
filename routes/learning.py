@@ -69,7 +69,18 @@ def api_learning_ablation():
         direction = (request.args.get("direction") or "buy").strip().lower()
         if direction not in ("buy", "sell"):
             direction = "buy"
-        return jsonify(learning_model.factor_ablation(direction=direction))
+        # 12/31：逐一移除因子重訓要數十秒，改在背景算（網頁最多等 5 秒，之後回 503 load_pending、前端再試）；結果留 1 小時
+        import req_budget as _rb
+        try:
+            out, lg = _core._bounded_payload(f"learning_ablation:{direction}",
+                                             lambda: learning_model.factor_ablation(direction=direction), 5.0,
+                                             fresh_ttl=3600.0, ok=lambda v: isinstance(v, dict) and not v.get("error"))
+        except _rb.Pending:
+            return _core._pending_response("因子移除測試")
+        if lg and isinstance(out, dict):
+            out = dict(out, stale=True)
+            _core._no_resp_cache()
+        return jsonify(out)
     except Exception as e:
         _core.logger.error(f"api_learning_ablation: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
 
@@ -159,8 +170,8 @@ def api_learning_compete():
     正則強度，產出排行榜。只評估比較，不改 champion、不自動晉升（維持暫停自動進化）。"""
     try:
         import learning_model
-        out = learning_model.run_competition()
-        return jsonify(out)
+        # 12/31：多了對照設定，資料多時要二、三十秒：背景跑、網頁最多等 20 秒，等不到再按一次就拿得到結果
+        return _core._owner_bounded("多模型競賽", "learning_compete", lambda: learning_model.run_competition())
     except Exception as e:
         _core.logger.error(f"api_learning_compete: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
 

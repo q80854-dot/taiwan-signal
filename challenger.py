@@ -51,6 +51,10 @@ def ensure_table():
     with store._conn() as conn:
         for stmt in [s.strip() for s in _ddl().split(";") if s.strip()]:
             conn.execute(stmt)
+    # 2026-12-31：expire_days＝上傳當時的到期天數（結算照當時的規則，之後改設定不影響進行中的列）；
+    # plan_fillable＝照正式規則能不能成交（見 shadow.plan_fillable）；code_commit＝收件時的程式版本。舊列為 NULL。
+    for col, typ in (("expire_days", "INTEGER"), ("plan_fillable", "INTEGER"), ("code_commit", "TEXT")):
+        store._migrate_add_column("challenger_signals", col, typ)
     _ready = True
 
 
@@ -203,10 +207,13 @@ def save(rows) -> dict:
     ensure_table()
     from state_store import store
     cols = ["strategy", "model_version", "bar_date", "ticker", "code", "name", "direction", "score", "entry",
-            "stop", "tp1", "tp2", "tp3", "reason", "features", "uploaded_at"]
+            "stop", "tp1", "tp2", "tp3", "reason", "features", "uploaded_at", "expire_days", "code_commit"]
+    import shadow
+    stamp = {"expire_days": shadow._current_expire_days(), "code_commit": shadow._code_commit()}
     ins = dup = 0
     with store._conn() as conn:
         for r in rows:
+            r = {**r, **stamp}
             # ★ 2026-12-02 Codex 審查 [29]：原本「先查再插」在同批併發重送時會撞唯一鍵 → 500。
             # 改由資料庫原子處理（SQLite ≥3.24／Postgres 都支援 ON CONFLICT DO NOTHING），以影響列數判斷是否重複。
             cur = conn.execute(f"INSERT INTO challenger_signals ({','.join(cols)}) VALUES ({','.join('?' * len(cols))}) "
@@ -234,7 +241,7 @@ def resolve_pending(max_rows=5000) -> dict:
     ensure_table()
     import shadow
     from state_store import store
-    exp_days = shadow._current_expire_days()
+    cur_days = shadow._current_expire_days()
     today = datetime.now(TPE).strftime("%Y-%m-%d")
     with store._conn() as conn:
         rows = [dict(x) for x in conn.execute(
@@ -249,6 +256,7 @@ def resolve_pending(max_rows=5000) -> dict:
     now = datetime.now(TPE).isoformat(timespec="seconds")
     with store._conn() as conn:
         for r in rows:
+            exp_days = int(r.get("expire_days") or cur_days)      # 沒記錄的舊列照原本用現行設定
             b = bars.get(r["ticker"]) or []
             age = (datetime.now(TPE).replace(tzinfo=None) - datetime.strptime(r["bar_date"], "%Y-%m-%d")).days
             if not b:
@@ -268,8 +276,11 @@ def resolve_pending(max_rows=5000) -> dict:
                 out["still_open"] += 1
                 continue
             if tr["status"] == "final":
+                first = next((x for x in b if x["bar_date"][:10] > r["bar_date"]), {})
+                ff = shadow._fill_flag(row, first.get("open") or row["entry"])
                 conn.execute("UPDATE challenger_signals SET status='closed', champion_r=?, champion_status='final', "
-                             "exit_date=?, settled_at=? WHERE id=?", (tr["r"], tr.get("exit_date"), now, r["id"]))
+                             "exit_date=?, settled_at=?, plan_fillable=? WHERE id=?",
+                             (tr["r"], tr.get("exit_date"), now, None if ff is None else int(ff), r["id"]))
                 out["final"] += 1
             elif tr["status"] == "no_fresh_price":
                 conn.execute("UPDATE challenger_signals SET status='unresolved', champion_status='no_fresh_price', "
@@ -281,10 +292,13 @@ def resolve_pending(max_rows=5000) -> dict:
 
 
 # ───────── 比較 ─────────
+MIN_CI_DAYS = 5      # 少於 5 個訊號日不給 95% 區間（2026-12-31；原本 2 日就給，區間窄到沒有意義）
+
+
 def _boot_ci(groups, n=2000, seed=11):
     import random
     keys = list(groups)
-    if len(keys) < 2:
+    if len(keys) < MIN_CI_DAYS:
         return None, None
     rnd = random.Random(seed)
     ms = []
@@ -303,11 +317,33 @@ def _paired_diff_ci(mine: dict, champ: dict, n=2000, seed=13):
     if len(days) < 2:
         return None
     diffs = [sum(mine[d]) / len(mine[d]) - sum(champ[d]) / len(champ[d]) for d in days]
+    if len(days) < MIN_CI_DAYS:
+        return {"days": len(days), "mean_diff_r": round(sum(diffs) / len(diffs), 3), "ci95": [None, None],
+                "estimand": "等權訊號日平均淨 R 差（挑戰者 − 現有策略）", "note": f"共同訊號日少於 {MIN_CI_DAYS} 日，不估區間"}
     rnd = random.Random(seed)
     ms = sorted(sum(rnd.choice(diffs) for _ in diffs) / len(diffs) for _ in range(n))
     return {"days": len(days), "mean_diff_r": round(sum(diffs) / len(diffs), 3),
             "ci95": [round(ms[int(0.025 * n)], 3), round(ms[int(0.975 * n)], 3)],
             "estimand": "等權訊號日平均淨 R 差（挑戰者 − 現有策略）"}
+
+
+def _by_dir(rows):
+    """{訊號日|方向: [淨R…]}（同方向比較用）。"""
+    g = {}
+    for r in rows:
+        g.setdefault(f"{r['bar_date']}|{r.get('direction')}", []).append(float(r["champion_r"]))
+    return g
+
+
+def _same_direction(fin, champ):
+    """★ 2026-12-31 同一天、同方向才比（原本的對照把現有策略的做多與放空混在一起；舊欄位照留）。"""
+    a, b = _by_dir(fin), _by_dir(champ)
+    keys = set(a) & set(b)
+    mine, ch = {}, {}
+    for k in keys:
+        mine.setdefault(k[:10], []).extend(a[k])
+        ch.setdefault(k[:10], []).extend(b[k])
+    return _paired_diff_ci(mine, ch)
 
 
 def _stats(rs, by_c):
@@ -330,11 +366,11 @@ def summary(strategy=None) -> dict:
     ensure_table()
     from state_store import store
     with store._conn() as conn:
-        q = "SELECT strategy, model_version, bar_date, direction, champion_r, status FROM challenger_signals"
+        q = "SELECT strategy, model_version, bar_date, direction, champion_r, status, plan_fillable FROM challenger_signals"
         rows = [dict(x) for x in conn.execute(q + (" WHERE strategy=?" if strategy else ""),
                                               ((strategy,) if strategy else ())).fetchall()]
         champ = [dict(x) for x in conn.execute(
-            "SELECT bar_date, champion_r FROM shadow_signals WHERE kind='candidate' AND champion_status='final' "
+            "SELECT bar_date, direction, champion_r FROM shadow_signals WHERE kind='candidate' AND champion_status='final' "
             "AND champion_r IS NOT NULL").fetchall()]
     by_c = {}
     for c in champ:
@@ -352,7 +388,9 @@ def summary(strategy=None) -> dict:
             by_version[v] = {"rows": len(vr), "closed": len(vfin), "signal_days": len({r["bar_date"] for r in vr}),
                              "first_day": min(r["bar_date"] for r in vr), "last_day": max(r["bar_date"] for r in vr),
                              "avg_r": round(sum(float(r["champion_r"]) for r in vfin) / len(vfin), 3) if vfin else None,
-                             "common_days": len(vcommon), "paired_diff": _paired_diff_ci(vg, by_c)}
+                             "common_days": len(vcommon), "paired_diff": _paired_diff_ci(vg, by_c),
+                             "paired_diff_same_direction": _same_direction(vfin, champ),
+                             "n_unfillable": sum(r.get("plan_fillable") == 0 for r in vfin)}
         latest_v = max(versions, key=lambda v: by_version[v]["last_day"]) if versions else None
         lv = by_version.get(latest_v) or {}
         sample_ready = (lv.get("common_days") or 0) >= 60 and (lv.get("closed") or 0) >= 300

@@ -14,7 +14,7 @@
 效能：資料庫每次 store._conn() 都是一條新連線，所以這裡一律「批次」查詢與寫入
 （結算時一次撈回所有股票的K棒，而不是一檔一次連線）。
 """
-import csv, io, json, logging, random, re, threading, time
+import csv, hashlib, io, json, logging, os, re, threading, time
 from datetime import datetime, timezone, timedelta
 
 logger = logging.getLogger(__name__)
@@ -84,7 +84,9 @@ REASONS = {
 
 # ★ 2026-11-08（P0-3 可重現）：特徵 schema 版本戳。每筆候選記錄「當時用哪一版特徵集合」，
 # 讓日後重算/訓練能辨識特徵演進、偵測 schema 漂移。特徵集合有增刪時務必 bump 此版本。
-FEATURE_SCHEMA_VERSION = "fs-v1-2026-11-08"
+# fs-v2（2026-12-31）：新增 turnover_mn（百萬元）；turnover_m 照寫但停用（單位其實是十億元，見 snapshot）；rs5／20／60 只在
+# 指數與個股同一資料日時才寫，另記 ix_asof；mkt_ 改固定欄位；ma5_slope 至少 8 根才算。舊列不回改。
+FEATURE_SCHEMA_VERSION = "fs-v2-2026-12-31"
 
 _COLS = ("bar_date,ticker,code,name,kind,direction,score,entry,stop,tp1,tp2,tp3,size_cat,sector,"
          "sent,features,status,created_at,model_prob,feat_schema_ver,config_ver,expire_days,sample_slot")
@@ -131,6 +133,44 @@ def _config_ver():
 # ───────────── 一次掃描的收集狀態 ─────────────
 _run = None
 _run_guard = threading.Lock()
+
+
+# ★ 2026-12-31 抽樣可重現：以 sha256(用途|資料日|代號) 排序取最小的 K 檔。原本用沒有種子的水庫抽樣，且依執行緒完成順序，
+# 同一天重跑會抽到不同股票；兩個執行緒還可能拿到同一格互相覆寫。雜湊與掃描順序無關，每檔被抽中的機率仍相同。
+SAMPLE_METHOD = "sha256-v1"
+
+
+def _sample_key(purpose, bar_date, ticker) -> str:
+    return hashlib.sha256(f"{purpose}|{str(bar_date)[:10]}|{ticker}".encode("utf-8")).hexdigest()
+
+
+def _sample_worst(sink):
+    """樣本已滿時，雜湊值最大（最先會被換掉）的那一格；還沒滿回 None。呼叫端要先拿鎖。"""
+    if len(sink) < CONTROL_CAP:
+        return None
+    return max((_sample_key("control", x["bar_date"], x["ticker"]), i) for i, x in enumerate(sink))
+
+
+def _sample_out(sink, bar_date, ticker) -> bool:
+    """這一檔已確定抽不到（省下後面算特徵的時間）。呼叫端要先拿鎖。"""
+    w = _sample_worst(sink)
+    return w is not None and _sample_key("control", bar_date, ticker) >= w[0]
+
+
+def _sample_put(sink, row):
+    """放進對照樣本；滿了就換掉雜湊值最大的那一檔。呼叫端要先拿鎖。"""
+    if any(x["ticker"] == row["ticker"] for x in sink):
+        return
+    w = _sample_worst(sink)
+    if w is None:
+        sink.append(row)
+    elif _sample_key("control", row["bar_date"], row["ticker"]) < w[0]:
+        sink[w[1]] = row
+
+
+def _code_commit():
+    """部署的程式版本（與正式訊號的 code_commit 同一來源）；本機沒有就是 None，不猜。"""
+    return (os.environ.get("RENDER_GIT_COMMIT") or "")[:12] or None
 
 
 def begin_run(note="", slot=None, bar_date=None):
@@ -316,6 +356,16 @@ def ensure_table():
                 store._migrate_add_column(tbl, "sample_slot", "TEXT")
             except Exception as e:
                 logger.debug(f"shadow migrate {tbl}.sample_slot: {e}")
+        # 2026-12-31：plan_fillable＝照正式規則這筆能不能成交（開盤已過目標 1／已破停損＝0，見 plan_fillable()）。
+        # 只在結案時寫，舊列為 NULL、由讀取端以 gap_pct 推算；不影響既有數字。
+        # shadow_runs 另記對照抽樣的母體數、抽樣方法與程式版本。
+        for tbl, col, typ in (("shadow_signals", "plan_fillable", "INTEGER"), ("shadow_runs", "ctrl_seen", "INTEGER"),
+                              ("shadow_runs", "ctrl_pre_seen", "INTEGER"), ("shadow_runs", "sample_method", "TEXT"),
+                              ("shadow_runs", "code_commit", "TEXT")):
+            try:
+                store._migrate_add_column(tbl, col, typ)
+            except Exception as e:
+                logger.debug(f"shadow migrate {tbl}.{col}: {e}")
         # 2026-12-21：rej_seen_by_reason＝這次掃描候選前引擎關卡逐原因計數（JSON；逐原因加總＝rej_seen）。
         # 可為空：此前的列沒有記錄（NULL＝未記錄，不回填）。PG 走 ADD COLUMN IF NOT EXISTS，SQLite 先查欄位。
         try:
@@ -406,15 +456,33 @@ def _index_rets():
         _ix["t"] = time.time()
         import yfinance as yf
         h = yf.Ticker("^TWII").history(period="6mo", interval="1d", auto_adjust=False)
-        cl = [float(x) for x in h["Close"].dropna()]
+        ser = h["Close"].dropna()
+        cl = [float(x) for x in ser]
         if len(cl) < 62:
             return None
         _ix["v"] = {k: round((cl[-1] / cl[-1 - k] - 1) * 100, 2) for k in (5, 20, 60)}
+        _ix["v"]["asof"] = str(ser.index[-1])[:10]      # 12/31：指數資料日，與個股不同天就不寫 rs 欄
         _ix["t"] = time.time()
         return _ix["v"]
     except Exception as e:
         logger.debug(f"_index_rets: {e}")
         return _ix["v"]
+
+
+_ix_lock = threading.Lock()
+
+
+def _index_for(bar_date):
+    """與個股同一資料日的指數報酬；資料日不同或不明回 None（不寫 rs 欄，不拿別天的指數來比）。
+    快取裡的指數比個股舊時重抓（最多 10 分鐘一次）：盤後先抓到昨天的，不能讓整輪掃描都缺 rs。"""
+    ix = _index_rets()
+    if ix and bar_date and (ix.get("asof") or "") < bar_date:
+        with _ix_lock:                      # 其他執行緒等這一次抓完再用，不各自拿舊的
+            ix = _index_rets()
+            if ix and (ix.get("asof") or "") < bar_date and time.time() - _ix["t"] >= 600:
+                _ix["t"] = 0
+                ix = _index_rets()
+    return ix if ix and bar_date and ix.get("asof") == bar_date else None
 
 
 def tally(stock_info, daily):
@@ -447,6 +515,11 @@ def _add_sector_rel(rows):
                 f["sec_rel20"] = round(f["ret20"] - avg, 2)
         except Exception:
             pass
+
+
+# 市場總覽裡要記進特徵的數值欄（固定清單）。12/31 前是「前 10 個數值欄」，某欄缺值時會換另一欄補進來，欄位意義不固定。
+# 市場總覽最上層目前就這兩個數值欄；要多記欄位就加在這裡並更新 FEATURE_SCHEMA_VERSION。
+MKT_KEYS = ("sentiment_score", "sentiment_floor")
 
 
 def snapshot(daily, ind=None, mtf=None, mkt=None, atr_val=None):
@@ -489,6 +562,7 @@ def snapshot(daily, ind=None, mtf=None, mkt=None, atr_val=None):
     # ── 2026-10-15 新增搜集特徵（只記錄、不影響訊號；全部由已有的日K陣列直接算，無外部相依）──
     if n >= 6:
         f["dist_ma5"] = _pct(px, sum(c[-5:]) / 5)       # 距 5 日線(%)
+    if n >= 8:                                          # 12/31：原本 6、7 根也算，前一段不足 5 根卻仍除以 5
         ma5_now, ma5_3 = sum(c[-5:]) / 5, sum(c[-8:-3]) / 5
         f["ma5_slope"] = _pct(ma5_now, ma5_3)           # 5 日線 3 日斜率(%)
     if n >= 2:
@@ -556,9 +630,13 @@ def snapshot(daily, ind=None, mtf=None, mkt=None, atr_val=None):
         if sd:
             f["vol_z20"] = round((v[-1] - mu) / sd, 2)
     if v and px:
-        f["turnover_m"] = round(px * v[-1] / 1e6, 1)            # 成交值（百萬元，流動性）
-    ix = _index_rets()
+        # ★ 2026-12-31：量的單位是「張」，turnover_m 除以 1e6 得到的其實是十億元（配對對照那邊是百萬元，兩邊不可比）。
+        # turnover_m 停用：照原算法續寫，讓既有模型與舊列一致；要用成交值一律看 turnover_mn（百萬元）。
+        f["turnover_m"] = round(px * v[-1] / 1e6, 1)
+        f["turnover_mn"] = round(px * v[-1] / 1e3, 2)
+    ix = _index_for(f["_bd"])
     if ix:
+        f["ix_asof"] = ix["asof"]
         for k in (5, 20, 60):
             if f.get(f"ret{k}") is not None and ix.get(k) is not None:
                 f[f"rs{k}"] = round(f[f"ret{k}"] - ix[k], 2)     # 相對加權指數的超額報酬(%)
@@ -590,13 +668,10 @@ def snapshot(daily, ind=None, mtf=None, mkt=None, atr_val=None):
         if reg.get("trend"):
             f["regime"] = str(reg["trend"])[:20]
         f["regime_bear"] = int(bool(reg.get("bearish_regime")))
-        i = 0
-        for k, val in mkt.items():
-            if i >= 10:
-                break
-            if isinstance(val, (int, float)) and not isinstance(val, bool) and val == val and "mkt_" + k not in f:
+        for k in MKT_KEYS:
+            val = mkt.get(k)
+            if isinstance(val, (int, float)) and not isinstance(val, bool) and val == val:
                 f["mkt_" + k] = val
-                i += 1
     # ★ 修正：2026-10-09——星期／月份改用「這根 K 棒的日期」而非 now()，否則掃描日≠資料日
     # （隔日補掃、資料落後）時會標錯，污染 learning 的「星期／月份」維度分析。
     bdt = None
@@ -859,14 +934,17 @@ def flush_rejects():
         # ★ 2026-11-12：被停發類別（與重挫日）的假想單全數保留、不受上限限制——它們就是「若沒停發會發出的
         # 訊號」，停發前本來是不設上限的候選；實驗 E03～E06 與特徵 prior_blocked 都需要完整紀錄。
         # ★ 2026-12-21：改用 ALWAYS_KEEP_REASONS（另含 E11 的 gate_bearish_long、gate_regime_missing_long）。
+        # ★ 2026-12-31：隨機改為雜湊排序（同一天重跑抽到同一批）。
+        def _rk(x):
+            return _sample_key("rejected", x.get("bar_date"), x.get("ticker"))
         always = []
         for reason, lst in by.items():
             if reason in ALWAYS_KEEP_REASONS:
                 always += lst
                 continue
-            random.shuffle(lst)
+            lst.sort(key=_rk)
             keep += lst[:REJ_PER_REASON]
-        random.shuffle(keep)
+        keep.sort(key=_rk)
         keep = always + keep[:REJ_TOTAL]
         for x in keep:
             x["features"].update(_fund_features(x["code"], r["fund"]))
@@ -942,8 +1020,7 @@ def _select_matched(cands, pool, k=MATCH_K):
 
 def maybe_control(ticker, stock_info, daily, pre, market_overview, sink, lock):
     """被預判跳過的股票，建立「假設做多」的對照單（同一套停損停利機制）。
-    ★ 2026-10-09：改用水庫抽樣（與 control_from_engine 一致），取代原本『先到先收前 N 檔』——
-    掃描順序固定，先到先收會偏向代號小的股票；水庫抽樣讓每一檔被選進對照組的機率完全相同。"""
+    抽樣方式與 control_from_engine 相同（見 SAMPLE_METHOD）：每一檔被選進對照組的機率相同，與掃描順序無關。"""
     try:
         r = _run
         if r is None:
@@ -957,14 +1034,8 @@ def maybe_control(ticker, stock_info, daily, pre, market_overview, sink, lock):
             pass
         with lock:
             r["ctrl_pre_seen"] = r.get("ctrl_pre_seen", 0) + 1
-            seen = r["ctrl_pre_seen"]
-            if len(sink) < CONTROL_CAP:
-                slot = len(sink)
-            else:
-                j = random.randrange(seen)
-                if j >= CONTROL_CAP:
-                    return
-                slot = j
+            if _sample_out(sink, daily["dates"][-1], ticker):
+                return
         from indicators import calc_atr
         from signal_engine import calc_stop_loss_tw, calc_take_profits_tw
         closes, highs, lows = daily["closes"], daily["highs"], daily["lows"]
@@ -984,10 +1055,7 @@ def maybe_control(ticker, stock_info, daily, pre, market_overview, sink, lock):
                "tp1": tp["tp1"], "tp2": tp["tp2"], "tp3": tp["tp3"], "size_cat": size, "sector": stock_info.get("sector"),
                "created_at": datetime.now(timezone.utc).isoformat(), "features": snap}
         with lock:
-            if slot < len(sink):
-                sink[slot] = row
-            else:
-                sink.append(row)
+            _sample_put(sink, row)
     except Exception as e:
         logger.debug(f"shadow control {ticker}: {e}")
 
@@ -999,18 +1067,11 @@ def control_from_engine(ticker, stock_info, daily, ind, mtf, mkt):
     if r is None:
         return
     _pool_add(ticker, stock_info, daily, ((ind or {}).get("atr") or {}).get("value"), ind)
-    # 水庫抽樣（Reservoir sampling）：掃描順序固定，若「先到先收」會偏向代號小的股票；
-    # 這樣每一檔沒訊號的股票被選進對照組的機率完全相同。
+    # 掃描順序固定，若「先到先收」會偏向代號小的股票；用雜湊抽樣，每一檔被選進對照組的機率相同，且與完成順序無關。
     with r["lock"]:
         r["ctrl_seen"] = r.get("ctrl_seen", 0) + 1
-        seen = r["ctrl_seen"]
-        if len(r["controls"]) < CONTROL_CAP:
-            slot = len(r["controls"])
-        else:
-            j = random.randrange(seen)
-            if j >= CONTROL_CAP:
-                return
-            slot = j
+        if _sample_out(r["controls"], ((daily or {}).get("dates") or [""])[-1], ticker):
+            return
     try:
         from signal_engine import calc_stop_loss_tw, calc_take_profits_tw
         closes = daily.get("closes") or []
@@ -1036,10 +1097,7 @@ def control_from_engine(ticker, stock_info, daily, ind, mtf, mkt):
                "sector": (stock_info or {}).get("sector"),
                "created_at": datetime.now(timezone.utc).isoformat(), "features": snap}
         with r["lock"]:
-            if slot < len(r["controls"]):
-                r["controls"][slot] = row
-            else:
-                r["controls"].append(row)
+            _sample_put(r["controls"], row)
     except Exception as e:
         _err(f"control_from_engine {ticker}: {e}")
 
@@ -1063,7 +1121,8 @@ def flush_controls(rows):
                 by_tk[tk]["features"].update(tag); n_tag += 1
             else:
                 row = {k: v for k, v in m["row"].items() if k != "turnover"}
-                row["features"] = dict(tag, turnover_m=round(m["row"]["turnover"] / 1e3, 1))
+                row["features"] = dict(tag, turnover_m=round(m["row"]["turnover"] / 1e3, 1),
+                                       turnover_mn=round(m["row"]["turnover"] / 1e3, 2))
                 rows.append(row)
         for x in rows:
             x["features"].update(_fund_features(x["code"], cache))
@@ -1277,6 +1336,26 @@ def _entry_unfillable(row, bars):
     return execution.entry_blocked_by_limit(row["direction"], after[0], _signal_close(row, bars))
 
 
+def plan_fillable(row):
+    """★ 2026-12-31 照正式規則（execution.entry_fill_check；STRAT-1203-UNFILLED）這筆假想單能不能成交。
+    開盤已過目標 1 或已破停損時正式訊號記「未成交」、不計績效，影子仍照算；這裡只加標記供報告並列，既有數字不變。
+    有 plan_fillable 欄就用；舊列以 gap_pct（開盤相對規劃進場價）推算。資料不足回 None。"""
+    v = row.get("plan_fillable")
+    if v is not None:
+        return bool(v)
+    try:
+        fill = float(row["entry"]) * (1 + float(row["gap_pct"]) / 100)
+    except (KeyError, TypeError, ValueError):
+        return None
+    return _fill_flag(row, fill)
+
+
+def _fill_flag(row, fill):
+    import execution
+    ok, why = execution.entry_fill_check(row.get("direction"), fill, row.get("stop"), row.get("tp1"))
+    return None if why == "invalid_price" else ok
+
+
 def _shadow_staged_pnl_factory(code=None):
     """回傳一個與 shadow 單次出場『同口徑』的 pnl_fn：滑價＋來回手續費＋證交稅＋（放空）借券費，
     唯張數相消、不套用每筆 20 元最低手續費（與既有 r_multiple 相同假設，兩軌才可直接比較）。"""
@@ -1374,19 +1453,26 @@ def _load_bars(tickers, since):
     """一條連線、分批 IN 查詢，撈回所有需要的日K（取代「一檔一條連線」）。"""
     from state_store import store
     import execution
-    out = {}
+    out, last_prov = {}, {}
     with store._conn() as conn:
         for i in range(0, len(tickers), 250):
             chunk = tickers[i:i + 250]
             ph = ",".join("?" * len(chunk))
             rs = conn.execute(
-                f"SELECT ticker,bar_date,open,high,low,close FROM ohlcv_bars WHERE tf_key='daily' "
+                f"SELECT ticker,bar_date,open,high,low,close,is_final FROM ohlcv_bars WHERE tf_key='daily' "
                 f"AND ticker IN ({ph}) AND bar_date>=? ORDER BY ticker,bar_date", tuple(chunk) + (since,)).fetchall()
             for x in rs:
                 b = dict(x)
+                prov = b.pop("is_final", None) == 0
                 # 無效（NaN／缺值／非正數）K 棒不進模擬：否則出場條件永不成立、哨兵值會寫進資料庫
                 if execution.bar_ok(b) and b.get("open") == b.get("open"):
                     out.setdefault(x["ticker"], []).append(b)
+                    last_prov[x["ticker"]] = last_prov.get(x["ticker"], 0) + 1 if prov else 0
+    # 12/31：最後面還沒定案的暫定棒（盤中抓的）不拿來結算，等定案後再算。中間的照用：跳過會漏掉那天是否觸價。
+    # NULL＝舊列沒有記錄，視為定案。
+    for t, k in last_prov.items():
+        if k:
+            out[t] = out[t][:-k]
     return out
 
 
@@ -1582,8 +1668,9 @@ def resolve_pending(max_rows=30000):
                 import costs
                 net_r = costs.net_r(fill, exitp, row["direction"], risk, 1, days_held,
                                     row.get("ticker"), mode=costs.MODE_RESEARCH)
-                fields += ["status='closed'", "result=?", "exit_price=?", "exit_date=?", "r_multiple=?"]
-                vals += [sim["result"], exitp, sim["exit_date"], round(net_r, 3)]
+                fields += ["status='closed'", "result=?", "exit_price=?", "exit_date=?", "r_multiple=?", "plan_fillable=?"]
+                _ff = _fill_flag(r2, fill)
+                vals += [sim["result"], exitp, sim["exit_date"], round(net_r, 3), None if _ff is None else int(_ff)]
                 # ★ 2026-11-09 Shadow 雙軌：另存 Champion Track（分批出場）淨 R，與單次出場 r_multiple 並列。
                 # ★ 2026-11-12（S-P0-01）：Research 結案不等於 Champion 結案。仍有未出場部位者只記
                 # 暫估（champion_r_prov / provisional），由 finalize_champion_tracks 於最後一腿
@@ -2132,8 +2219,9 @@ def finish_run(universe=None, pre_skipped=None, pre_passed=None):
         _by = json.dumps(s.get("rej_seen_by_reason") or {}, ensure_ascii=False, sort_keys=True)
         try:
             with store._conn() as conn:
-                conn.execute(f"INSERT INTO shadow_runs ({_cols},rej_seen_by_reason) VALUES ({','.join('?' * 20)})",
-                             _vals + (_by,))
+                conn.execute(f"INSERT INTO shadow_runs ({_cols},rej_seen_by_reason,ctrl_seen,ctrl_pre_seen,sample_method,"
+                             f"code_commit) VALUES ({','.join('?' * 24)})",
+                             _vals + (_by, r.get("ctrl_seen", 0), r.get("ctrl_pre_seen", 0), SAMPLE_METHOD, _code_commit()))
         except Exception as e:
             # 2026-12-21：新欄遷移若還沒成功，不可因此整筆收集紀錄寫不進去（06:00 會誤判沒跑而重複代寫）
             logger.warning(f"shadow.finish_run 逐原因計數寫入失敗，改寫不含該欄的紀錄: {e}")
@@ -2465,7 +2553,7 @@ def export_csv(kind=None, status=None, date_from=None, date_to=None):
     fkeys = [k for k, _ in sorted(keys.items(), key=lambda z: -z[1])][:500]   # 2026-10-16：上限 150→500，幾乎匯出全部特徵
     base = ["id", "bar_date", "ticker", "code", "name", "kind", "direction", "score", "entry", "stop", "tp1", "tp2",
             "tp3", "size_cat", "sector", "sent", "status", "result", "exit_price", "exit_date", "r_multiple", "champion_r", "champion_status", "champion_exit_date", "champion_r_prov", "champion_r_legacy",
-            "config_ver", "champion_sim_ver", "feat_schema_ver", "strategy_name", "sample_slot",
+            "config_ver", "champion_sim_ver", "feat_schema_ver", "strategy_name", "sample_slot", "plan_fillable",
             "mfe_r", "mae_r", "bars_held", "gap_pct", "r1", "r5", "r10", "r20", "mae_bars", "mfe_bars", "tp1_before_sl", "created_at"]
     # 2026-10-16：加上離線分析常用的衍生欄位，省得每次自己算
     WIN = ("tp1", "tp2", "tp3")

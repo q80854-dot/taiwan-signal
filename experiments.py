@@ -15,6 +15,8 @@ import logging
 import random
 from typing import Dict, List, Optional
 
+import quant_stats
+
 logger = logging.getLogger(__name__)
 
 FROZEN_AT = "2026-11-12"        # 登錄（凍結）日：此日（含）以前＝探索期
@@ -152,10 +154,21 @@ ALT_EXIT_REGISTRY: List[Dict] = [
 WINSOR_R = 3.0          # 縮尾檢查：每筆淨 R 截在 ±3R 再比一次，確認優勢不是只靠極端值
 
 
+def _overlap_block(rows: List[Dict], est, ci_fn) -> Dict:
+    """★ 2026-12-31 並列欄位（不參與 verdict）：考慮相鄰訊號日持有期重疊的 95% 區間，與約略獨立區段數。
+    既有區間把每個訊號日當成獨立，重疊時會太窄；判定規則是事前登錄的，改動要站主核准，所以只並列、不取代。"""
+    days = {r["bar_date"] for r in rows}
+    L = quant_stats.overlap_days(list(days), [quant_stats.hold_trading_days(r["bar_date"], r.get("champion_exit_date"))
+                                              for r in rows]) if days else None
+    return {"estimate": est, "ci95": ci_fn(L) if (days and est is not None) else [None, None],
+            "overlap_days": L, "segments": quant_stats.segments(len(days), L) if days else 0.0,
+            "stat_ver": quant_stats.STAT_VERSION, "used_in_verdict": False}
+
+
 def _alt_window(exp: Dict, rows: List[Dict], oos: bool) -> Dict:
     in_win = [r for r in rows if r.get("kind", "candidate") == "candidate" and r.get("direction") == exp["direction"]
               and ((r.get("bar_date") or "") >= OOS_START) == oos]
-    pairs, n_pending = [], 0
+    pairs, n_pending, used = [], 0, []
     for r in in_win:
         if r.get("champion_status") != "final" or r.get("champion_r") is None:
             continue
@@ -172,6 +185,7 @@ def _alt_window(exp: Dict, rows: List[Dict], oos: bool) -> Dict:
         if t.get("status") != "final" or t.get("r") is None:
             n_pending += 1                       # Champion 已定案、另一邊尚未出場（或無法計算）：不納入成對比較
             continue
+        used.append(r)
         pairs.append((r["bar_date"], float(pair[0]), float(pair[1]), r.get("ticker") or f"_row{len(pairs)}"))
     diff, wdiff = {}, {}
     clip = lambda x: max(-WINSOR_R, min(WINSOR_R, x))
@@ -192,6 +206,7 @@ def _alt_window(exp: Dict, rows: List[Dict], oos: bool) -> Dict:
            "diff": round(_mean(dv), 3) if dv else None, "diff_ci95": [lo, hi],
            "diff_winsorized": round(_mean([x for v in wdiff.values() for x in v]), 3) if dv else None,
            "diff_winsorized_ci95": [wlo, whi], "diff_ci95_twoway": [tlo, thi],
+           "overlap": _overlap_block(used, round(_mean(dv), 3) if dv else None, lambda L: quant_stats.block_mean_ci(diff, L)),
            "alt_median_r": round(alt[len(alt) // 2], 3) if alt else None,
            "alt_win_rate": round(sum(1 for a in alt if a > 0) / len(alt) * 100, 1) if alt else None}
     if not oos:
@@ -316,6 +331,8 @@ def _blocked_window(exp: Dict, rows: List[Dict], oos: bool) -> Dict:
            "not_final_share": round(1 - len(final) / len(in_win), 3) if in_win else None,
            "n_days": len(by_day), "avg_r": round(_mean(vals), 3) if vals else None, "avg_r_ci95": [lo, hi],
            "avg_r_ci95_twoway": [tlo, thi],
+           "overlap": _overlap_block(final, round(_mean(vals), 3) if vals else None,
+                                     lambda L: quant_stats.block_mean_ci(by_day, L)),
            "net_positive_rate": round(sum(1 for v in vals if v > 0) / len(vals) * 100, 1) if vals else None}
     # ★ 2026-12-21：score ≥ 75（＝現行做多門檻）子群，只加欄位供參考；verdict 仍只看上面的全體。
     # 分數缺漏的列不計入子群（不猜）。
@@ -370,7 +387,7 @@ def _load_rows() -> List[Dict]:
     import shadow
     rs = []
     for r in shadow.iter_rows("bar_date, ticker, kind, direction, status, score, champion_r, champion_status, features, "
-                              "alt_exits, expire_days", "kind IN ('candidate','rejected')"):
+                              "alt_exits, expire_days, champion_exit_date", "kind IN ('candidate','rejected')"):
         for src, dst in (("features", "f"), ("alt_exits", "alt")):
             try:
                 r[dst] = shadow.intern_keys(json.loads(r.get(src) or "{}"))
@@ -438,7 +455,9 @@ def _window(exp: Dict, rows: List[Dict], oos: bool) -> Dict:
            "n_days_baseline": len(base), "n_days_kept": len(kept),
            "baseline_avg_r": round(_mean(bv), 3) if bv else None,
            "kept_avg_r": round(_mean(kv), 3) if kv else None,
-           "diff_kept_minus_baseline": dv, "diff_ci95": [lo, hi], "diff_ci95_twoway": [tlo, thi]}
+           "diff_kept_minus_baseline": dv, "diff_ci95": [lo, hi], "diff_ci95_twoway": [tlo, thi],
+           "overlap": _overlap_block([r for r in final if r["bar_date"] in base], dv,
+                                     lambda L: quant_stats.block_diff_ci(kept, base, L))}
     if not oos:
         out["verdict"] = "exploratory_only"
         out["verdict_note"] = "探索期：假說由這段資料提出，不得用同一段資料作為採用依據。"
