@@ -110,16 +110,18 @@ def upgrades(n: int = SHOW) -> Dict:
     from state_store import store
     a, seen = store.list_meta_prefix("deploy_seen:")
     b, chk = store.list_meta_prefix(VER)
-    if a != "ok" or b != "ok":
+    d, src = store.list_meta_prefix("ver_src:")
+    if a != "ok" or b != "ok" or d != "ok":
         return {"ok": False, "list": [], "back": "", "now": commit()}
     rows = sorted(({"ver": k.split(":", 1)[1], "at": float(v["at"])} for k, v in seen.items() if isinstance(v, dict) and v.get("at")), key=lambda x: -x["at"])
     out = []
     for i, r in enumerate(rows[:n]):
         c = chk.get(VER + r["ver"]) or {}
+        o = src.get("ver_src:" + r["ver"]) or {}
         prev = chk.get(VER + rows[i + 1]["ver"]) if i + 1 < len(rows) else None
-        out.append({**r, "now": r["ver"] == commit(), "state": "none" if not c else "bad" if c["bad"] else "ok", "bad": c.get("bad") or [], "pass": c.get("ok"), "n": c.get("n"),
+        out.append({**r, "now": r["ver"] == commit(), "state": "none" if not c else "bad" if c["bad"] else "ok", "src": {"s": o.get("s") or "", "d": o.get("d") or "", "pr": o.get("pr") or 0}, "bad": c.get("bad") or [], "pass": c.get("ok"), "n": c.get("n"),
                     "cfg": "" if not c or not prev else "same" if c["cfg"] == prev["cfg"] else "diff"})
-    back = next((x["ver"][:7] for x in out if not x["now"] and x["state"] != "bad"), "")
+    back = next((x["ver"][:7] for x in out if not x["now"] and x["state"] != "bad" and x["src"]["s"] != "fail"), "")
     return {"ok": True, "list": out, "back": back, "now": commit()}
 
 
@@ -135,6 +137,11 @@ def release_block(made_on: str = "", check: bool = False) -> str:
         return "這一版的檢查結果無法讀取，全自動不送單。"
     if isinstance(v, dict) and v.get("bad"):
         return "這一版上線後的自我檢查有項目沒通過（" + "、".join(v["bad"]) + "），全自動不送單。"
+    st, v = store.read_meta("ver_src:" + commit())
+    if st == "error":
+        return "這一版的來源核對結果無法讀取，全自動不送單。"
+    if isinstance(v, dict) and v.get("s") == "fail":
+        return "這一版沒有通過來源核對，全自動不送單。"
     return ""
 
 

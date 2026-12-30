@@ -2,6 +2,7 @@
 /* ── 資安面板的「登入救援檢查」與「系統升級紀錄」（站主專用） ── */
 const _CTL_ST={ok:['on','已備妥'],todo:['off','要處理'],off:['on','不受影響'],unk:['unverified','無法確認']};
 const _CTL_UP={ok:['on','檢查通過'],bad:['off','有項目沒過'],none:['unverified','沒有紀錄']};
+const _CTL_SRC={ok:['on','來源正確'],fail:['off','來源有問題'],unk:['unverified','來源無法確認']};
 const _ctlTag=(M,k)=>{const x=M[k]||M.unk||M.none;return `<span class="sec-st" data-s="${x[0]}">${x[1]}</span>`;};
 function ctlRender(c){
   const ex=document.getElementById('sec-ex'),up=document.getElementById('sec-up');if(!ex||!up)return;
@@ -12,6 +13,6 @@ function ctlRender(c){
   up.innerHTML=!u.ok?'<p class="sec-none">無法讀取。</p>':!L.length?'<p class="sec-none">還沒有升級紀錄。</p>'
     :'<table><thead><tr><th>版本</th><th>升級後檢查</th></tr></thead><tbody>'+L.map(x=>`<tr><td>${escH(_secT(x.at))}　${escH(x.ver.slice(0,7))}${x.now?'（目前）':''}`
       +(x.cfg?`<small>${x.cfg==='same'?'策略設定和上一版相同':'策略設定和上一版不同'}</small>`:'')+(x.bad.length?`<small>沒通過：${escH(x.bad.join('、'))}</small>`:'')
-      +`</td><td>${_ctlTag(_CTL_UP,x.state)}</td></tr>`).join('')+'</tbody></table>'
+      +(x.src.d&&x.src.s!=='ok'?`<small>${escH(x.src.d)}</small>`:'')+`</td><td>${_ctlTag(_CTL_UP,x.state)}${x.src.s?_ctlTag(_CTL_SRC,x.src.s):''}</td></tr>`).join('')+'</tbody></table>'
       +(u.back?`<p class="sec-help">需要退回時，到 Render 的 Deploys 對 ${escH(u.back)} 按 Rollback。</p>`:'');}
 /*owner-only:end*/

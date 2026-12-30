@@ -3206,6 +3206,23 @@ def job_vuln_watch():
         _job_failed("job_vuln_watch", e, ttl_sec=86400)
 
 
+def job_release_origin():
+    """12/31：核對線上這一版是不是經過 PR、檢查全過、內容相同。每版只核對到有結論為止；沒通過才通知站主本人。"""
+    try:
+        import release_origin as ro
+        from state_store import store
+        r = ro.run()
+        if r:
+            logger.info(f"升級來源核對：{r['s']} {r['d']}")
+        key = ro.PREFIX + (os.environ.get("RENDER_GIT_COMMIT") or "")[:12]
+        r = r or store.get_meta(key, None)
+        if isinstance(r, dict) and r.get("s") == "fail" and store.claim_notice("alert:" + key, 90 * 86400) and not _notify_owner(ro.message(r), "error", private=True):
+            store.release_notice("alert:" + key)       # 沒有任何管道收下：下次再通知
+    except Exception as e:
+        logger.warning(f"job_release_origin: {type(e).__name__}")
+        _job_failed("job_release_origin", e, ttl_sec=86400)
+
+
 def job_security_boot():
     """上線後 10 分鐘檢查一次：這一版有沒有把防護弄壞；裝的套件和上次不同就重新比對弱點。"""
     job_security_check("boot")
