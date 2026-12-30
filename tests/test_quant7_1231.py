@@ -208,6 +208,7 @@ def test_b2_challenger_weekly_and_winrate(monkeypatch):
     w = W.build(rows)
     assert (w["groups"]["sent"]["n"], w["groups"]["sent"]["win_rate"]) == (30, 100.0)
     assert (w["fill_v1"]["sent"]["n"], w["fill_v1"]["sent"]["win_rate"], w["sent_detail"]["n_unfillable"]) == (60, 50.0, 30)
+    monkeypatch.setattr(challenger, "_ready", False); monkeypatch.setattr(shadow, "_ready", False)   # 別的測試在自己的暫存庫建過表
     challenger.ensure_table()
     shadow.ensure_table()
     with store._conn() as c:
@@ -224,9 +225,10 @@ def test_b2_challenger_weekly_and_winrate(monkeypatch):
             c.execute("DELETE FROM challenger_signals WHERE strategy='q7'")
 
 
-def test_b2_cohort_and_overview_do_not_rewrite_rows():
+def test_b2_cohort_and_overview_do_not_rewrite_rows(monkeypatch):
     import shadow
     from state_store import store
+    monkeypatch.setattr(shadow, "_ready", False)
     shadow.ensure_table()
     vals = [("Q7A.TW", 1.0, 0.0), ("Q7B.TW", -3.0, -6.0)]
     with store._conn() as c:
