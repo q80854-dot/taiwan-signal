@@ -29,7 +29,7 @@ addEventListener('storage',e=>{if(e.key==='tsIdent'&&_meKey!==null&&e.newValue&&
 addEventListener('pageshow',e=>{if(e.persisted&&_meKey!==null){clearPrivateState();location.reload();}});
 function clearPrivateState(){
   _sessGen++;try{mfClear();}catch(e){}
-  try{[localStorage,sessionStorage].forEach(s=>s.removeItem('ts_lv'));document.dispatchEvent(new Event('ts-out'));}catch(e){}   /* 盤中報價的金鑰只存在這台裝置，登出就刪 */
+  ['localStorage','sessionStorage'].forEach(n=>{try{window[n].removeItem('ts_lv');}catch(e){}});try{document.dispatchEvent(new Event('ts-out'));}catch(e){}   /* 盤中報價的金鑰只存在這台裝置，登出就刪 */
   try{_mw.data=null;_mw.ser=null;_mw.serG=null;_mw.serAt=0;}catch(e){}try{_cp.s={};_cp.hit=[];_insNav=null;setHtml('gs-dd','');document.getElementById('gs-dd').classList.remove('on');}catch(e){}try{if(typeof v5DrClear==='function')v5DrClear();if(typeof _lay!=='undefined')_lay={st:'',items:[],rev:0,local:false,msg:'',busy:false};}catch(e){}
   try{clearTimeout(MyPrefs._t);MyPrefs._ok=false;MyPrefs._server=null;MyPrefs._dirty=null;if(typeof f7SvDraw==='function')f7SvDraw();}catch(e){}
   try{recClear();}catch(e){}

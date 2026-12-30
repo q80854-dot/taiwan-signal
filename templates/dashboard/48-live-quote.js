@@ -11,10 +11,11 @@ const lvTp=ms=>_lvDf.format(new Date(ms)),lvMin=ms=>{const s=lvTp(ms);return +s.
 const lvIsIx=c=>/^IX/.test(c);
 
 /* ── 金鑰：綁這個登入帳號，換人登入就刪掉 ── */
-function lvLoad(){const me=((_me||{}).user||{}).email||'';for(const s of [sessionStorage,localStorage]){try{const o=JSON.parse(s.getItem(LV_ST)||'null');if(!o)continue;
-  if(o.u!==me||!o.k){s.removeItem(LV_ST);continue;}_lv.k=o.k;_lv.cap=[5,300,2000].includes(o.cap)?o.cap:5;_lv.keep=s===localStorage;return true;}catch(e){}}_lv.k=null;return false;}
-function lvSave(k,cap,keep){lvErase();const o=JSON.stringify({u:((_me||{}).user||{}).email||'',k,cap});try{(keep?localStorage:sessionStorage).setItem(LV_ST,o);}catch(e){}_lv.k=k;_lv.cap=cap;_lv.keep=keep;}
-function lvErase(){[sessionStorage,localStorage].forEach(s=>{try{s.removeItem(LV_ST);}catch(e){}});_lv.k=null;}
+const lvBx=()=>['sessionStorage','localStorage'].map(n=>{try{return window[n];}catch(e){return null;}}).filter(Boolean);   /* 瀏覽器禁止儲存時照樣能用，只是不記住 */
+function lvLoad(){const me=((_me||{}).user||{}).email||'';for(const s of lvBx()){try{const o=JSON.parse(s.getItem(LV_ST)||'null');if(!o)continue;
+  if(o.u!==me||!o.k){s.removeItem(LV_ST);continue;}_lv.k=o.k;_lv.cap=[5,300,2000].includes(o.cap)?o.cap:5;_lv.keep=s!==lvBx()[0];return true;}catch(e){}}_lv.k=null;return false;}
+function lvSave(k,cap,keep){lvErase();const o=JSON.stringify({u:((_me||{}).user||{}).email||'',k,cap});try{(keep?window.localStorage:window.sessionStorage).setItem(LV_ST,o);}catch(e){}_lv.k=k;_lv.cap=cap;_lv.keep=keep;}
+function lvErase(){lvBx().forEach(s=>{try{s.removeItem(LV_ST);}catch(e){}});_lv.k=null;}
 
 /* ── 連線 ── */
 function lvState(st,msg){_lv.st=st;_lv.msg=msg||'';lvDirty();}
@@ -49,10 +50,12 @@ function lvMsg(m){
   if(m.event==='unsubscribed'){(Array.isArray(d)?d:[d]).forEach(x=>{for(const k in _lv.subs)if(_lv.subs[k]===(x||{}).id)delete _lv.subs[k];});if(_lv.wait&&_lv.wait.off&&!_lv.subs[_lv.wait.k])_lv.wait=null;return lvPump();}
   if(m.event==='error'){
     const c=m.code,t=String(d.message||'');
-    if(c===1000||c===1004){_lv.st='bad';lvClose();lvState('bad','富果沒有接受這把金鑰，請到設定重新輸入');if(_lv.test)lvTested('富果沒有接受這把金鑰，請確認有沒有複製完整');return;}
+    if(c===1004)return _lv.test?lvTested('富果認證逾時，請再試一次'):lvRetry();
+    if(c===1000){_lv.st='bad';lvClose();lvState('bad','富果沒有接受這把金鑰，請到設定重新輸入');if(_lv.test)lvTested('富果沒有接受這把金鑰，請確認有沒有複製完整');return;}
     if(/connections/i.test(t))return lvBusy();
     const w=_lv.wait;_lv.wait=null;
-    if(w&&w.off)delete _lv.subs[w.k];else if(w)_lv.bad[w.k]=c===1001?'超過你的富果方案可以同時看的檔數':'富果沒有提供這一檔';
+    if(w&&w.off){if(!/not found/i.test(t))return lvRetry();delete _lv.subs[w.k];}   /* 沒取消成功就不知道富果那邊還剩幾筆，重新連線最乾淨 */
+    else if(w)_lv.bad[w.k]=c===1001?'超過你的富果方案可以同時看的檔數':'富果沒有提供這一檔';
     lvDirty();return lvPump();}
   if(m.event!=='snapshot'&&m.event!=='data')return;
   if(m.channel==='aggregates')lvAgg(d);else if(m.channel==='candles')lvBar(d,m.event==='snapshot');
@@ -67,7 +70,7 @@ function lvAgg(d){
   const p=px(r.closePrice),ref=px(r.referencePrice)||(ix?px(r.previousClose):null),T=r.total||{},side=a=>(Array.isArray(a)?a:[]).slice(0,5).map(x=>({p:lvN(x.price),v:lvN(x.size)}));
   const ms=ix?lvN(r.lastUpdated):lvN(r.closeTime)||lvN((r.lastTrade||{}).time);
   const q={raw:r,c,n:r.name||'',date:r.date||'',up:lvN(r.lastUpdated),p,ref,chg:p!=null&&ref!=null?p-ref:null,o:px(r.openPrice),h:px(r.highPrice),l:px(r.lowPrice),av:px(r.avgPrice),vol:lvN(T.tradeVolume),bids:side(r.bids),asks:side(r.asks),ms:ms?ms/1000:null};
-  q.pct=q.chg!=null?q.chg/ref*100:null;q.w=lvCheck(q,ix);_lv.q[c]=q;lvDirty();
+  q.pct=q.chg!=null?q.chg/ref*100:null;q.w=lvCheck(q,ix);_lv.q[c]=q;if(_lv.b[c]&&q.date&&_lv.b[c].date<q.date)delete _lv.b[c];lvDirty();   /* 換日：昨天的走勢不和今天的價格放在一起 */
 }
 function lvCheck(q,ix){const w=[];
   if(q.p!=null&&(q.h!=null&&q.p>q.h+1e-9||q.l!=null&&q.p<q.l-1e-9))w.push('成交價超出今天的最高最低價');
@@ -77,7 +80,9 @@ function lvCheck(q,ix){const w=[];
 function lvBar(d,snap){
   const c=d.symbol;if(!c||!_lv.want.includes('candles|'+c))return;
   const one=x=>{const ms=Date.parse(x.date),v=lvN(x.close);return isFinite(ms)&&v>0?{ms,m:lvMin(ms),o:lvN(x.open),h:lvN(x.high),l:lvN(x.low),c:v,v:lvN(x.volume)}:null;};
-  if(snap&&Array.isArray(d.data)){const L=d.data.map(one).filter(Boolean).sort((a,b)=>a.ms-b.ms),y=L.length?lvTp(L[L.length-1].ms).slice(0,10):d.date||'';_lv.b[c]={date:y,L:L.filter(x=>lvTp(x.ms).slice(0,10)===y)};return lvDirty();}
+  if(snap&&Array.isArray(d.data)){const L=d.data.map(one).filter(Boolean).sort((a,b)=>a.ms-b.ms),y=L.length?lvTp(L[L.length-1].ms).slice(0,10):d.date||'';const N=L.filter(x=>lvTp(x.ms).slice(0,10)===y),O=_lv.b[c],td=(_lv.q[c]||{}).date;if(O&&y<O.date||td&&y<td)return;
+    if(O&&O.date===y)O.L.forEach(x=>{const i=N.findIndex(z=>z.ms===x.ms);if(i<0)N.push(x);else if((x.v||0)>(N[i].v||0))N[i]=x;});   /* 已經收到的較新分鐘不被整份快照蓋掉 */
+    _lv.b[c]={date:y,L:N.sort((a,b)=>a.ms-b.ms)};return lvDirty();}
   const x=one(d);if(!x)return;const y=lvTp(x.ms).slice(0,10);let B=_lv.b[c];
   if(!B||y>B.date)B=_lv.b[c]={date:y,L:[]};if(y<B.date)return;
   const i=B.L.findIndex(z=>z.ms>=x.ms);if(i<0)B.L.push(x);else if(B.L[i].ms===x.ms)B.L[i]=x;else B.L.splice(i,0,x);lvDirty();
@@ -92,6 +97,7 @@ function lvPage(){
   else if(pg==='overview'||pg==='marketoverview')W=['aggregates|','candles|'].flatMap(p=>LV_IX.map(x=>p+x[0]));
   const s=W.map(k=>k.split('|')[1]);_lv.want=W;_lv.bad={};
   for(const c in _lv.q)if(!s.includes(c))delete _lv.q[c];for(const c in _lv.b)if(!s.includes(c))delete _lv.b[c];
+  if(!W.length&&!_lv.test){if(_lv.st!=='off'&&_lv.st!=='bad'){lvClose();_lv.st='off';}return;}   /* 沒有要看的就放掉連線，讓別的裝置可以用 */
   if(_lv.k&&W.length&&!_lv.ws&&!_lv.tm&&_lv.st!=='bad')lvOpen();else lvPump();
   lvDraw();
 }
@@ -99,9 +105,12 @@ function lvVis(){clearTimeout(_lv.hid);
   if(document.hidden)_lv.hid=setTimeout(()=>{if(document.hidden&&_lv.ws){lvClose();lvState('wait','連線中');}},20000);   /* 離開畫面 20 秒就放掉連線，免費方案同時只能有一條 */
   else if(!_lv.ws&&_lv.k&&_lv.st!=='bad'){_lv.tries=0;lvOpen();}}
 document.addEventListener('visibilitychange',lvVis);
+window.addEventListener('storage',e=>{if(e.key!==LV_ST&&e.key!==null||!_lv.k||!_lv.keep)return;   /* 別的分頁刪掉或換了金鑰，這一頁跟著 */
+  if(!lvLoad())lvStop();else{lvClose();_lv.tries=0;_lv.st='off';}lvPage();});
 document.addEventListener('ts-out',()=>{lvErase();lvStop();});
 window.addEventListener('online',()=>{if(_lv.k&&_lv.st==='retry'){_lv.tries=0;lvOpen();}});
-setInterval(()=>{if(_lv.ws&&Date.now()-_lv.at>(_lv.st==='on'?70000:15000))lvRetry();else if(_lv.wait&&Date.now()-_lv.wait.t>10000){_lv.wait=null;lvPump();}},5000);   /* 富果每 30 秒報一次平安；70 秒都沒有訊息就當成斷了 */
+setInterval(()=>{if(_lv.ws&&Date.now()-_lv.at>(_lv.st==='on'?70000:15000))lvRetry();else if(_lv.wait&&Date.now()-_lv.wait.t>10000)lvRetry();},5000);   /* 等不到回覆就重新連線，不在同一條線上重送，免得晚到的回覆算到別檔。富果每 30 秒報一次平安，70 秒都沒有訊息就當成斷了 */
+setInterval(()=>{if(_lv.ws&&!document.hidden)Promise.resolve(loadMe(true)).then(lvPage,()=>{});},300000);   /* 站主關掉之後，開著的分頁最慢 5 分鐘停止 */
 
 /* ── 畫面 ── */
 function lvDirty(){if(_lv.dt)return;_lv.dt=setTimeout(()=>{_lv.dt=0;lvDraw();},400);}
@@ -179,7 +188,7 @@ function lvTry(){const i=document.getElementById('lv-k');if(!i)return;const k=i.
   _lv.test={cap:+document.getElementById('lv-cap').value,keep:document.getElementById('lv-keep').checked};_lv.k=k;_lv.tries=0;_lv.st='wait';lvSay('連線測試中');lvOpen();
   clearTimeout(_lv.tt);_lv.tt=setTimeout(()=>{if(_lv.test)lvTested('連不上富果，請稍後再試');},12000);}
 function lvTested(err){const t=_lv.test;if(!t)return;clearTimeout(_lv.tt);
-  if(err){_lv.test=null;lvClose();lvLoad();lvState('off');lvSay(err);return;}
+  if(err){_lv.test=null;lvClose();lvLoad();lvState('off');lvPage();lvSay(err);return;}   /* 原本有能用的金鑰就接回去 */
   _lv.test=null;lvSave(_lv.k,t.cap,t.keep);lvPage();tsSheetClose();try{toast('已連接，盤中報價會直接顯示');}catch(e){}if(window._curPage==='settings')stRender();}
 function lvOff(){lvErase();lvStop();lvPage();tsSheetClose();try{toast('已刪除這台裝置上的金鑰');}catch(e){}if(window._curPage==='settings')stRender();}
 /*lazy:end*/

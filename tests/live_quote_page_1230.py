@@ -58,6 +58,18 @@ const { chromium } = require('playwright'); const readline = require('readline')
   await p.evaluate(() => { _wl = [{ code: '1111', name: '測試股X' }, { code: '9002', name: '測試股B' }]; window._curPage = 'watchlist'; lvPage(); });
   await p.waitForFunction(() => _lv.bad['aggregates|1111'] && _lv.q['9002']); await p.waitForTimeout(500);
   R.unk = await st(); R.unkText = await p.evaluate(() => document.getElementById('lv-wl').innerText);
+  // 換金鑰輸入錯：說明原因，原本能用的接回去
+  await p.evaluate(() => { _wl = [{ code: '9002', name: '測試股B' }]; lvPage(); lvSetup(); }); await p.fill('#lv-k', 'WRONG'); await p.click('#ts-dlg footer .primary');
+  await p.waitForFunction(() => /沒有接受/.test(document.getElementById('lv-m').textContent));
+  await p.waitForFunction(() => _lv.k === 'KEY5' && _lv.st === 'on' && _lv.subs['aggregates|9002'], null, { timeout: 15000 }); await p.evaluate(() => tsSheetClose());
+  // 換日：昨天的走勢不和今天的價格放在一起；較舊的整份快照不蓋掉較新的
+  R.day = await p.evaluate(() => { const q = _lv.q['9002']; _lv.b['9002'] = { date: q.date, L: [{ ms: 2, v: 5 }] };
+    _lv.b['9002'].date = '2026-12-29'; lvMsg({ event: 'data', channel: 'aggregates', data: { date: '2026-12-30', symbol: '9002', closePrice: q.p, lastUpdated: (q.up || 0) + 9e6 } }); return !_lv.b['9002']; });
+  // 沒有要看的頁面就放掉連線；站主關閉後立刻停止並清空
+  await p.evaluate(() => { window._curPage = 'settings'; lvPage(); }); R.idle = await p.evaluate(() => [_lv.ws, _lv.st]);
+  await p.evaluate(() => { window._curPage = 'watchlist'; lvPage(); }); await p.waitForFunction(() => _lv.st === 'on' && _lv.q['9002'], null, { timeout: 15000 });
+  me = { ...me, live: '' }; await p.evaluate(() => loadMe(true).then(lvPage)); R.revoked = await p.evaluate(() => [_lv.ws, _lv.st, Object.keys(_lv.q).length]);
+  me = { ...me, live: ws }; await p.evaluate(() => loadMe(true).then(lvPage)); await p.waitForFunction(() => _lv.st === 'on', null, { timeout: 15000 });
   // 登出：金鑰與連線都清掉
   await p.evaluate(() => clearPrivateState()); R.out = await p.evaluate(() => [localStorage.getItem('ts_lv'), sessionStorage.getItem('ts_lv'), _lv.k, _lv.ws, _lv.st]);
   R.leak = sent.filter(x => /KEY5|WRONG/.test(x)).length; R.errs = errs;
@@ -123,6 +135,7 @@ def test_live_quote_in_browser(server, monkeypatch, tmp_path):  # noqa: F811
     assert r["now"][0] == 200.0 and len(r["now"][1]) == 2 and "最高" in r["now"][2]      # 對不上的數字照顯示並標出來，不擅自改掉
     assert "重新連線" in r["retry"] and r["back"]["subs"] == ["aggregates|9001", "candles|9001"]
     assert r["unk"]["subs"] == ["aggregates|9002"] and r["unk"]["st"] == "on" and "富果沒有提供這一檔" in r["unkText"]
+    assert r["day"] and r["idle"] == [None, "off"] and r["revoked"] == [None, "off", 0]
     assert r["out"] == [None, None, None, None, "off"]
 
 
