@@ -65,7 +65,11 @@ def api_admin_stepup_enroll_start():
 @_core.members.owner_required
 @_core.admin_auth.admin_required
 def api_admin_stepup_enroll_confirm():
-    return _core.op_confirm.confirmed("綁定手機驗證器", _run(lambda su, idn, b: {"ok": True, "recovery_codes": su.enroll_confirm(idn[0], b.get("code", ""), b.get("eid", ""))}))
+    out = _core.op_confirm.confirmed("綁定手機驗證器", _run(lambda su, idn, b: {"ok": True, "recovery_codes": su.enroll_confirm(idn[0], b.get("code", ""), b.get("eid", ""))}))
+    r = _core.app.make_response(out)
+    if r.status_code == 200:
+        _core.members.mark_login(r)      # 剛用驗證器確認過：這次登入直接算通過第二關，不會在抄備援碼時被登出
+    return r
 
 
 @_core.app.route("/api/admin/stepup/reset", methods=["POST"])

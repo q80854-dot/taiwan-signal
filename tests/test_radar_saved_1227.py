@@ -106,3 +106,14 @@ def test_refuses_to_save_before_account_list_is_known():
     assert r == [False, [], 1, 1]
     clear = _block(MEMBERS, "function clearPrivateState()", "\n}")
     assert "MyPrefs._ok=false;MyPrefs._server=null;MyPrefs._dirty=null" in clear
+
+
+def test_home_page_choice_whitelist_matches_both_sides():
+    """打開網站先看哪一頁（12/31）：伺服器只收畫面上有的那幾頁，兩邊清單要相同。"""
+    import re
+    misc = dashboard_part("38-misc-fundamentals.js")
+    front = re.findall(r"\['(\w+)','[^']+'\]", misc.split("const HOME_PG=[", 1)[1].split("];", 1)[0])
+    assert tuple(front) == members._PREF_HOME
+    assert members._sanitize_prefs({"home": "watchlist"}) == {"home": "watchlist"}
+    for bad in ("diag", "x' onclick=", 1, None, True):
+        assert "home" not in members._sanitize_prefs({"home": bad})

@@ -3079,6 +3079,42 @@ def job_op_confirm_sweep():
         _job_failed_repeat("job_op_confirm_sweep", e, within=1800)
 
 
+def job_order_desk():
+    """12/31 下單台（只接模擬券商）：交易日正式名單定案後，依站主選的方式處理。沒開或只提醒時什麼都不做。"""
+    try:
+        import trading_auth
+        if not trading_auth.enabled():
+            return None
+        import freshness
+        import order_desk
+        if not freshness.is_trading_day(datetime.now(TZ_TAIPEI)):
+            return None
+        r = order_desk.run_signals()
+        if r["mode"] != "notify":
+            logger.info(f"[DESK] {r['mode']}：建議 {r['made']}、送出 {r['sent']}、停止 {r['stopped']}（模擬券商）")
+        return r
+    except Exception as e:
+        logger.warning(f"下單台排程沒有完成：{type(e).__name__}")
+        _job_failed("job_order_desk", e)
+
+
+def job_order_desk_close():
+    """12/31 下單台收盤後整理：沒成交的向券商查一次、當天有效的收掉，再逐筆核對。沒開或還沒有任何委託時什麼都不做。"""
+    try:
+        import trading_auth
+        if not trading_auth.enabled():
+            return None
+        import freshness
+        import order_desk
+        if not freshness.is_trading_day(datetime.now(TZ_TAIPEI)) or not order_desk.ensure() or not order_desk.any_sent():
+            return None
+        order_desk.tend()
+        return True
+    except Exception as e:
+        logger.warning(f"下單台收盤核對沒有完成：{type(e).__name__}")
+        _job_failed("job_order_desk_close", e)
+
+
 def job_security_check(why: str = "daily"):
     """12/27：每日資安自我檢查（只讀）。有項目不通過才通知站主本人；同一項目一天最多一次。"""
     try:

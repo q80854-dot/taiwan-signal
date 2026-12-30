@@ -118,6 +118,14 @@ def ua_kind(ua: str) -> str:
     return f"{br}／{os_}"
 
 
+def session_kind(ua: str) -> str:
+    """登入 cookie 綁定用的「裝置種類」短碼。只分大類，切換電腦版網頁、加到主畫面、瀏覽器更新都不會變：
+    iPhone／iPad／Mac 算同一類、Android／Linux 算同一類，加到主畫面後不帶 Safari 字樣的也算 Safari。"""
+    br, os_ = ua_kind(ua).split("／")
+    plat = {"iOS": "apple", "macOS": "apple", "Android": "linux", "Linux": "linux", "ChromeOS": "linux", "Windows": "win"}.get(os_, "other")
+    return f"{plat}:{'Safari' if plat == 'apple' and br == '其他瀏覽器' else br}"
+
+
 def _day(ts: float) -> str:
     return datetime.fromtimestamp(ts, TPE).strftime("%Y-%m-%d")
 

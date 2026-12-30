@@ -25,7 +25,7 @@ function cmpLine(bars,m){const b=bars.findIndex(x=>m[x.d]>0);if(b<0)return null;
   return {b,d:bars[b].d,a:bars.map((x,i)=>i>=b&&m[x.d]>0?c0*m[x.d]/k0:null),pc:i=>i>=b&&m[bars[i].d]>0?(m[bars[i].d]/k0-1)*100:null,own:i=>i>=b?(bars[i].c/c0-1)*100:null};}
 function v5CmpNow(bars){const q=_v5.cmp;if(!q||q.id===(_v5.d||{}).code)return {leg:()=>''};const s=cmpLoad(q.id),n=v5E(q.n);
   if(s.st==='load')return {leg:()=>`<span>比較 ${n}：讀取中…</span>`};
-  if(s.st==='err')return {leg:()=>`<span>比較 ${n}：暫時無法讀取 <button type="button" class="kl-re" onclick="cmpLoad('${v5E(q.id)}',1);v5Chart()">重試</button></span>`};
+  if(s.st==='err')return {leg:()=>`<span>比較 ${n}：暫時無法讀取 <button type="button" class="kl-re" onclick="cmpLoad('${jsA(q.id)}',1);v5Chart()">重試</button></span>`};
   const r=cmpLine(bars,s.m);if(!r)return {leg:()=>`<span>比較 ${n}：這段期間沒有共同的交易日</span>`};
   return {a:r.a,leg:i=>`<span title="${bars.raw||s.raw?'有一檔目前只有未還原股價，跨過除權息或分割時漲跌會失真':q.id==='TAIEX'?'本檔為還原價（含除權息），加權指數不含息':'兩檔都用還原價（含除權息）'}"><i style="background:var(--ink)"></i>${n} <b>${v5SP(r.pc(i),1)}</b>　本檔 <b>${v5SP(r.own(i),1)}</b>（自 ${r.d.slice(2).replace(/-/g,'/')}）</span>`};}
 function v5CmpOpts(){const me=(_v5.d||{}).code,seen=new Set([me]),L=[['','不比較'],['TAIEX','加權指數']];let rc=[];try{rc=JSON.parse(localStorage.getItem('v5-recent')||'[]').map(x=>({code:x.c,name:x.n}));}catch(e){}

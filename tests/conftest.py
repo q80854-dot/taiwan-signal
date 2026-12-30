@@ -159,7 +159,7 @@ def _no_shared_leftovers(request, monkeypatch):
     if d is not None and hasattr(d, "_holiday_back"):
         d._holiday_back.clear(); d._vix_kept.clear()
     for mod, key in (("data_fetcher", "_FOREIGN_LAST_KEY"), ("company_info", "_QFIIS_LAST"), ("fundamentals", "_REV_LAST_KEY"),
-                     ("data_fetcher", "_VIX_LAST_KEY"), ("data_fetcher", "_HOLIDAY_LAST_KEY")):
+                     ("data_fetcher", "_VIX_LAST_KEY"), ("data_fetcher", "_HOLIDAY_LAST_KEY"), ("last_good", "INDEX_KEY")):
         m = sys.modules.get(mod)
         if m is not None and hasattr(m, key):
             monkeypatch.setattr(m, key, f"t{_LAST_SEQ[0]}_{getattr(m, key)}")
@@ -433,6 +433,8 @@ def _req_budget_isolation():
         for a in attrs:
             if m is not None and isinstance(getattr(m, a, None), dict):
                 getattr(m, a).clear()
+    if "last_good" in sys.modules:
+        sys.modules["last_good"].clear()
     yield
     if req_budget is not None:
         req_budget.SCALE = 1000.0

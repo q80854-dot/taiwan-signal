@@ -201,5 +201,5 @@ def test_trading_unlock_notifies_owner():
     import inspect
     from routes import trading as RT
     src = inspect.getsource(RT)
-    i = src.index("ta.open_session(sub, mtok, asid)")
+    i = src.index("ta.open_session(sub, mtok, asid")
     assert "ta._notify(" in src[i:i + 400]
