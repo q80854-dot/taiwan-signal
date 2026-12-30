@@ -335,6 +335,37 @@ def _fetch_mops_period(period_roc: str) -> Dict[str, Dict]:
     return res
 
 
+_REV_LAST_KEY = "monthly_revenue_last"
+_REV_SIDE_SRC = {"上市": ("twse_openapi", "mops_sii"), "上櫃": ("tpex_openapi", "mops_otc")}
+
+
+def _revenue_keep(merged: Dict[str, Dict]) -> None:
+    """兩個市場都抓成功的那份存進資料庫（內容沒變就不重寫），重啟後來源剛好全掛時讀回。"""
+    sig = hash(frozenset((c, str(v.get("period")), v.get("yoy_pct"), v.get("revenue")) for c, v in merged.items()))
+    if (_cache.get("monthly_revenue_kept") or {}).get("data") == sig:
+        return
+    try:
+        from state_store import store
+        if store.set_meta(_REV_LAST_KEY, merged) is not False:
+            _cache_set("monthly_revenue_kept", sig)
+    except Exception as e:
+        logger.warning(f"月營收存檔失敗：{type(e).__name__}")
+
+
+def _revenue_last_good(sides, exp: str) -> Dict[str, Dict]:
+    """存檔裡 sides 這幾個市場的官方月營收；只用最新應公布的一期與前一期，更早的不用。所屬月份保留原值。"""
+    try:
+        from state_store import store
+        rows = store.get_meta(_REV_LAST_KEY) or {}
+    except Exception as e:
+        logger.warning(f"月營收讀回失敗：{type(e).__name__}")
+        return {}
+    srcs = {s for n in sides for s in _REV_SIDE_SRC[n]}
+    lo = _period_int(_prev_period(exp))
+    return {c: dict(v, stale=True) for c, v in (rows.items() if isinstance(rows, dict) else ())
+            if isinstance(v, dict) and v.get("source") in srcs and _period_int(v.get("period")) >= lo}
+
+
 def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
     """回傳 {公司代號: {yoy_pct, mom_pct, period, source...}}，涵蓋上市+上櫃。
     任一來源失敗只影響該來源涵蓋的個股，不會讓另一邊也連帶失效。
@@ -394,6 +425,14 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
                     merged[code] = row
         if merged:
             logger.warning(f"月營收：證交所／櫃買 OpenAPI 皆失敗，改由 MOPS 取得 {len(merged)} 檔")
+    # 12/30 斷線演練：剛重啟、官方與 MOPS 都抓不到時，讀回資料庫裡最近一次成功的官方月營收（同一期或前一期），
+    # 本業衰退檢查才不會整批失效。只補還是空的那個市場，不蓋掉這次抓到的。
+    lost = [n for n in failed_sides if not any(v.get("source") in _REV_SIDE_SRC[n] for v in merged.values())]
+    if lost:
+        back = _revenue_last_good(lost, exp)
+        merged.update({c: v for c, v in back.items() if c not in merged})
+        if back:
+            logger.warning(f"月營收：{'、'.join(lost)} 來源都抓不到，沿用資料庫上一份（{len(back)} 檔，標原所屬月份）")
     # ★ 2026-12-03 DATA-1203-SCANFRESH (c)（使用者核准）：期別不倒退。MOPS 先補到的新一期，下次重抓時
     # 若 OpenAPI 還是舊一期（或 MOPS 這次沒抓到／已過 15 日不再補），原本會被舊一期蓋回。同一期以新抓的為準（更正）。
     _kept = 0
@@ -423,7 +462,7 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
             logger.info(f"月營收：OpenAPI 尚缺 {exp} 期，由 MOPS 補上 {added} 檔")
     # ★ 2026-11-29 資料源備援總檢查 A9：只在真的取得資料時更新狀態；失敗時保留上次成功的狀態並記錄錯誤，
     # 否則健檢與狀態頁會顯示「剛剛取得、0 檔」，與實際沿用的舊資料不符。
-    if merged:
+    if merged and not all(v.get("stale") for v in merged.values()):      # 全部是資料庫沿用的，不算「剛剛取得」
         _rev_state.update({"fetched_at": time.time(), "expected": exp,
                            "n_expected": sum(1 for v in merged.values() if str(v.get("period")) == exp),
                            "n_total": len(merged), "mops_added": added, "last_error": None})
@@ -437,6 +476,8 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
         return {}
     out = _cache_set("monthly_revenue", merged)
     _history_save("save_revenue", merged)
+    if not failed_sides:
+        _revenue_keep(merged)
     if failed_sides:
         _cache["monthly_revenue"]["ts"] = time.time() - _rev_ttl() + 120     # 部分失敗：2 分鐘後就重試
         logger.warning(f"月營收：{'、'.join(failed_sides)} 來源本次失敗，沿用舊資料（2 分鐘後重試）")
@@ -2024,7 +2065,42 @@ MATERIAL_NEWS_NEGATIVE_KEYWORDS = [
     "信用評等調降",
 ]
 
+def _material_news_backup() -> tuple:
+    """12/30（站主核准）：證交所抓不到或回空清單時，依序用公開資訊觀測站的同一張表、本站存檔的最近一個發言日。
+    存檔的 ok 是 False：命中的照樣擋，但之後的新公告沒有查到，訊號仍標「本次無法取得」。"""
+    try:
+        import backup_sources
+        import material_news as mn
+        from data_fetcher import recent_open_days
+        raw = backup_sources.listed_news() or []
+        rows = [x for x in (mn.parse_row(d, "上市") for d in raw) if x]
+        # 檔案的出表日比前一個交易日還舊：命中的照擋，但不算查過最新公告
+        day = max((mn._roc_date(d.get("出表日期")) or "" for d in raw), default="").replace("-", "")
+        ok = day >= recent_open_days(2)[-1]
+        if not rows:
+            rows, ok = mn.latest_archived("上市"), False
+    except Exception as e:
+        logger.warning(f"重大訊息備援：{type(e).__name__} {str(e)[:100]}")
+        return {}, False
+    out: Dict[str, List[Dict]] = {}
+    for x in rows:
+        if any(kw in x["subject"] for kw in MATERIAL_NEWS_NEGATIVE_KEYWORDS):
+            y, m, d = x["date"].split("-")                          # 日期維持證交所的民國寫法，畫面與排序不變
+            out.setdefault(x["code"], []).append({"date": f"{int(y) - 1911}{m}{d}", "subject": x["subject"]})
+    if rows:
+        logger.warning(f"重大訊息：改用{'公開資訊觀測站' if ok else '本站存檔'} {rows[0]['date']} 的 {len(rows)} 筆，負面關鍵字命中 {len(out)} 檔")
+    return out, bool(rows) and ok
+
+
 def _fetch_material_news_map() -> tuple:
+    """證交所優先；抓不到或整份空白（平常每天都有上百筆）時用備援。"""
+    res, ok, n = _fetch_material_news_official()    # n＝官方回了幾筆
+    if ok and n:
+        return res, ok
+    return _material_news_backup()          # 整份空白不算查過：沒有備援時 ok 是 False
+
+
+def _fetch_material_news_official() -> tuple:
     """上市公司每日重大訊息，命中負面關鍵字的才保留。回傳 (result, ok)——
     ★ 新增：2026-09-28（三態資料品質，item 2）：ok=False 代表這次抓取本身
     失敗（HTTP錯誤／例外），這時 result 一定是空字典。呼叫端要能分辨
@@ -2035,7 +2111,7 @@ def _fetch_material_news_map() -> tuple:
         r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
         if r.status_code != 200:
             logger.warning(f"_fetch_material_news_map: HTTP {r.status_code}")
-            return {}, False
+            return {}, False, 0
         result: Dict[str, List[Dict]] = {}
         data = r.json() or []
         for row in data:
@@ -2053,12 +2129,12 @@ def _fetch_material_news_map() -> tuple:
                 })
         if data and not any((({str(k).strip(): v for k, v in (x or {}).items()}).get("主旨") or "").strip() for x in data):
             logger.error("_fetch_material_news_map: 有資料但沒有任何一筆讀得到主旨（欄位可能改名），視為抓取失敗")
-            return {}, False
+            return {}, False, 0
         logger.info(f"重大訊息（負面關鍵字命中）：{len(result)} 檔")
-        return result, True
+        return result, True, len(data)
     except Exception as e:
         logger.warning(f"_fetch_material_news_map: {e}")
-        return {}, False
+        return {}, False, 0
 
 
 def fetch_all_news_rows_with_status() -> tuple:
@@ -2111,12 +2187,12 @@ def fetch_material_news_risk_map() -> Dict[str, List[Dict]]:
     c = _cache_get("material_news_risk_map")
     if c is not None:
         return c
-    if _cache_get("material_news_recent_fail"):
-        return {}
+    if (f := _cache_get("material_news_recent_fail")) is not None:
+        return f["map"]                     # 12/30：這 2 分鐘內沿用存檔命中的名單，不回空
     result, ok = _fetch_material_news_map()
     _cache_set("material_news_fetch_ok", ok)
     if not ok:
-        _cache_set("material_news_recent_fail", True)
+        _cache_set("material_news_recent_fail", {"map": result})
         _TTL_OVERRIDE["material_news_recent_fail"] = 120
         return result
     return _cache_set("material_news_risk_map", result)
