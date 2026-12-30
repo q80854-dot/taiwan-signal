@@ -2722,17 +2722,19 @@ html:not(.is-owner) #v4o-attn-card{order:9}
   html[data-theme]:not(.force-desktop) .x6-fail .btn{min-height:44px}
 }
 /* 12/26 策略學習：數字對照 */
-#ad-weekly{font-size:13px;line-height:1.7;color:var(--t2)}#ad-weekly p{margin:4px 0;max-width:68em}#ad-weekly b{color:var(--t1)}
-#ad-weekly h4{margin:18px 0 2px;font-size:14px;color:var(--t1)}#ad-weekly .wk-n{font-size:12px;color:var(--t3)}
-#ad-weekly .wk-l{list-style:none;margin:12px 0 6px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
-#ad-weekly .wk-c{border:1px solid var(--line);border-radius:var(--rad-inset);padding:14px;display:flex;flex-direction:column;gap:2px}
-#ad-weekly .wk-c>small{font-size:12px;color:var(--t3)}#ad-weekly .wk-c>b{font-size:14px}#ad-weekly .wk-c[data-st]{background:var(--bg2,transparent)}
-#ad-weekly .wk-act{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:8px}#ad-weekly .wk-act .btn{min-height:44px}
-#ad-weekly .wk-ch{margin:4px 0;padding-left:18px}#ad-weekly details{margin-top:8px}#ad-weekly summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px;color:var(--t1)}
-#ad-weekly summary::before{content:"";width:6px;height:6px;border:solid var(--t3);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);flex:none}#ad-weekly details[open]>summary::before{transform:rotate(45deg)}
-#ad-weekly .wk-sc{overflow-x:auto}#ad-weekly .wk-tb{width:100%;max-width:760px;border-collapse:collapse;font-variant-numeric:tabular-nums}
-html[data-theme] body #ad-weekly .wk-tb :is(th,td){position:static;background:none!important;padding:8px 8px 8px 0!important;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;font-weight:400;font-size:13px;white-space:normal;color:var(--t2)}
-html[data-theme] body #ad-weekly .wk-tb thead th{color:var(--t3);font-size:12px;white-space:nowrap}html[data-theme] body #ad-weekly .wk-tb .r{text-align:right;white-space:nowrap;padding-right:0!important;padding-left:8px!important}
+:is(#ad-weekly,#ad-winrate){font-size:13px;line-height:1.7;color:var(--t2)}:is(#ad-weekly,#ad-winrate) p{margin:4px 0;max-width:68em}:is(#ad-weekly,#ad-winrate) b{color:var(--t1)}
+:is(#ad-weekly,#ad-winrate) h4{margin:18px 0 2px;font-size:14px;color:var(--t1)}:is(#ad-weekly,#ad-winrate) .wk-n{font-size:12px;color:var(--t3)}
+:is(#ad-weekly,#ad-winrate) .wk-l{list-style:none;margin:12px 0 6px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
+:is(#ad-weekly,#ad-winrate) .wk-c{border:1px solid var(--line);border-radius:var(--rad-inset);padding:14px;display:flex;flex-direction:column;gap:2px}
+:is(#ad-weekly,#ad-winrate) .wk-c>small{font-size:12px;color:var(--t3)}:is(#ad-weekly,#ad-winrate) .wk-c>b{font-size:14px}:is(#ad-weekly,#ad-winrate) .wk-c[data-st]{background:var(--bg2,transparent)}
+:is(#ad-weekly,#ad-winrate) .wk-act{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:8px}:is(#ad-weekly,#ad-winrate) .wk-act .btn{min-height:44px}
+:is(#ad-weekly,#ad-winrate) .wk-ch{margin:4px 0;padding-left:18px}:is(#ad-weekly,#ad-winrate) details{margin-top:8px}:is(#ad-weekly,#ad-winrate) summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px;color:var(--t1)}
+:is(#ad-weekly,#ad-winrate) summary::before{content:"";width:6px;height:6px;border:solid var(--t3);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);flex:none}:is(#ad-weekly,#ad-winrate) details[open]>summary::before{transform:rotate(45deg)}
+:is(#ad-weekly,#ad-winrate) .wk-sc{overflow-x:auto}:is(#ad-weekly,#ad-winrate) .wk-tb{width:100%;max-width:760px;border-collapse:collapse;font-variant-numeric:tabular-nums}
+html[data-theme] body :is(#ad-weekly,#ad-winrate) .wk-tb :is(th,td){position:static;background:none!important;padding:8px 8px 8px 0!important;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;font-weight:400;font-size:13px;white-space:normal;color:var(--t2)}
+html[data-theme] body :is(#ad-weekly,#ad-winrate) .wk-tb thead th{color:var(--t3);font-size:12px;white-space:nowrap}html[data-theme] body :is(#ad-weekly,#ad-winrate) .wk-tb .r{text-align:right;white-space:nowrap;padding-right:0!important;padding-left:8px!important}
+#ad-winrate small{display:block;font-size:12px;color:var(--t3)}#ad-winrate .wr-c li{margin:4px 0;color:var(--t1)}html[data-theme] body #ad-winrate h4{margin:24px 0 4px!important}#ad-winrate summary::before{display:none}
+html[data-theme] body #ad-winrate .wk-tb tbody th{border-bottom:1px solid var(--line)!important}
 #ad-recon{font-size:13px;line-height:1.7;color:var(--t2)}
 #ad-recon h4{margin:18px 0 6px;font-size:14px;color:var(--t1)}#ad-recon h5{margin:12px 0 4px;font-size:13px;color:var(--t1)}
 #ad-recon p{margin:4px 0 8px;max-width:68em}#ad-recon .rc-why{font-size:12px;color:var(--t3)}
@@ -5445,6 +5447,8 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <div id="ad-alerts"></div>
       <div class="sec-label"><div class="bar"></div><div class="tx">每週學習摘要</div></div>
       <div class="panel card" style="margin-bottom:14px"><div class="panel-body" id="ad-weekly"><div class="empty">讀取中…</div></div></div>
+      <div class="sec-label"><div class="bar"></div><div class="tx">勝率診斷</div></div>
+      <div class="panel card" style="margin-bottom:14px"><div class="panel-body" id="ad-winrate"><div class="empty">讀取中…</div></div></div>
       <details class="note-box" style="margin-bottom:14px"><summary style="cursor:pointer;font-weight:700;color:var(--t1)">學習機制說明</summary><div style="margin-top:8px">每次盤後掃描，同時記錄三種「假想單」並用和實盤<b>完全相同的停損停利規則</b>追蹤結果：<b>候選</b>（通過全部規則的標的，不論有沒有發出）、<b>被規則擋下的</b>（分數夠高卻被某條規則否決，用來檢驗規則是否誤擋）、<b>對照組</b>（沒有訊號、隨機抽樣）。累積足夠樣本後，用統計檢定列出哪些條件真的有效。樣本不足或交易日太少時只顯示、不下結論。</div></details>
       <!-- ★ 2026-11-11 P1-D：策略學習分組導覽（brief §4 策略學習）——健康摘要/三組比較/因子/
            模型與實驗/原始資料。只包版面與顯示分組，所有資料 id 與渲染函式不變；
@@ -5829,6 +5833,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-31（勝率診斷與學習報告修正）</b></p><p>策略學習頁新增「勝率診斷」：把發出的訊號和同一天沒選上的候選、隨機對照、被擋下的放在一起比，拆出結果來自大盤、策略篩選還是最後挑選，並列出打平需要的勝率、停損結構和因子檢定。訊號日不到 60 天時只列數字，不下結論。<br>學習報告同時修正：相鄰幾天的持有期會重疊，因子顯著與否改用考慮重疊的算法，數字會比以前保守；多模型競賽與因子移除測試改用不會看到未來的切分，舊數字保留對照；對照組抽樣改成同一天重跑會抽到同一批；相對強弱只在指數與個股同一天時記錄；成交值補上單位正確的欄位。正式訊號、評分、門檻、風控與會員看得到的數字都沒有改。</p>
           <p><b>2026-12-31（會員上限改為 30 位）</b></p><p>會員上限由 15 位改為 30 位。額滿後的處理不變：新的 Google 帳號不能加入，登入時會說明原因；停權的會員也算，你自己不算。登入頁的說明同步更新。</p>
           <p><b>2026-12-31（多人同時看冷門股時不拖慢別人）</b></p><p>壓力測試發現：15 人同一秒各開一檔還沒有人看過的個股時，個股資料占滿共用的背景抓取位置與重運算名額，其他人換頁要等 3～6 秒。現在個股資料有自己的 6 個抓取位置，不占共用名額；最多 6 個請求在線上等結果，超過的先回「讀取中」，背景照常抓，個股、股票比較、K 線疊加與訊號頁會自動再查，最多 6 次、約 40 秒。其他資料的等待方式不變。</p>
           <p><b>2026-12-31（操作更順手的八項）</b></p><p>手機個股頁「⋯」選單的「分享」原本被頁籤列蓋住，現在點得到。按瀏覽器返回會回到離開前的捲動位置，從選單進頁面仍從頂端開始。個股資料和走勢圖改成同時抓，非盤中時段 5 分鐘內看過的個股再看不用重等。自選股切換檢視時按鈕立刻換；讀取失敗會保留原本的表格並說明。移除自選股後有 6 秒可以復原。到價提醒儲存中會鎖住按鈕，連按不會送兩次。<br>「稍後重新整理」都換成「重新讀取」按鈕；個股比較頁讀不到清單時改為寫明原因。雷達條件和個股分頁寫進網址，重新整理後還在。雷達條件面板下方多了「看 N 檔」，按了就到名單。斷線當下就會提示。頁面讀取時頁尾不再先出現又被推走。資料內容、選股與評分都沒有改。</p>
@@ -15208,8 +15213,10 @@ async function lmCompete(){
   if(!d.ok){el.innerHTML='<div class="empty">資料不足</div>';return;}
   el.innerHTML='<div style="margin-bottom:6px">多模型競賽（樣本 '+d.n+'、評估 '+lmFmt(d.n_eval)+'、規則基準 AUC '+lmFmt(d.baseline_auc_rule_score)+'）</div>'
     +'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>#</th><th>模型</th><th>AUC</th><th>vs 基準</th><th>Brier</th><th>特徵數</th></tr></thead><tbody>'
-    +d.entries.map(e=>'<tr><td>'+e.rank+'</td><td>'+safe(e.label)+'</td><td><b>'+lmFmt(e.model_auc)+'</b></td><td>'+lmFmt(e.auc_lift)+'</td><td>'+lmFmt(e.brier)+'</td><td>'+lmFmt(e.n_features)+'</td></tr>').join('')
-    +'</tbody></table></div><div style="color:var(--t3);margin-top:6px">只比較、不自動晉升；是否採用由你決定。</div>';
+    +d.entries.concat(d.extra_entries||[]).map(e=>'<tr><td>'+(e.rank||'對照')+'</td><td>'+safe(e.label)+'</td><td><b>'+lmFmt(e.model_auc)+'</b></td><td>'+lmFmt(e.auc_lift)+'</td><td>'+lmFmt(e.brier)+'</td><td>'+lmFmt(e.n_features)+'</td></tr>').join('')
+    +'</tbody></table></div>'+((d.equivalent_configs||[]).length?'<div style="color:var(--t3);margin-top:6px">預測幾乎相同、實際上是同一個模型的設定：'+d.equivalent_configs.map(g=>safe(g.map(id=>(d.entries.concat(d.extra_entries||[]).find(e=>e.id===id)||{label:id}).label).join('、'))).join('；')+'</div>':'')
+    +(d.pbo&&d.pbo.pbo!=null?'<div style="color:var(--t3);margin-top:4px">過度配適機率 '+lmFmt(d.pbo.pbo)+'：'+safe(d.pbo.note||'')+'</div>':'')
+    +'<div style="color:var(--t3);margin-top:6px">只比較、不自動晉升；是否採用由你決定。</div>';
 }
 async function lmModels(){
   const d=await lmCall('/api/learning/models');if(!d)return;const el=document.getElementById('lm-out');
@@ -15223,6 +15230,12 @@ async function lmChallengers(){
   const d=await lmCall('/api/learning/challengers');if(!d)return;const el=document.getElementById('lm-out');
   if(!d.ok){el.innerHTML='<div class="empty">資料不足（'+lmFmt(d.n)+' 筆，需 '+lmFmt(d.min_samples)+' 筆）</div>';return;}
   const m=d.m03||{};
+  function lmSealed(m){   /* 12/31：AUC 差的區間與未結案比例，只報告，不影響建議 */
+    const a=m.auc_diff||{},t=m.sealed_maturity||{},one=(nm,x)=>x&&x.diff!=null?nm+' '+lmFmt(x.diff)+'（95% '+lmCI(x.ci95)+'）':'';
+    const s=[one('選中者減規則基準',a.vs_rule),one('選中者減現任',a.vs_champion)].filter(Boolean).join('；');
+    return (s?'<div style="margin-top:6px">AUC 差：'+s+'</div>':'')
+      +(t.ok?'<div style="margin-top:4px">封存段還有 '+lmFmt(t.pending)+' 筆沒結案（'+Math.round((t.pending_share||0)*100)+'%）。只看當天全部結案的 '+lmFmt(t.mature_days)+' 天：選中者 AUC '+lmFmt((t.auc_mature||{}).selected)+'，規則基準 '+lmFmt((t.auc_mature||{}).baseline_rule)+'</div>':'');
+  }
   const champ=d.champion?('現任 champion：'+safe(d.champion.label||'')+'（封存段 AUC '+lmFmt(d.champion.holdout_auc)+'）'):'目前尚無 champion';
   let html='';
   if(d.protocol_default==='m03_inner_dev_sealed_once'&&m.ok){
@@ -15238,7 +15251,7 @@ async function lmChallengers(){
       +'<div style="margin:8px 0 4px">封存段比較：本輪只比較入選者與對照（規則基準、現任同批重評），這段資料過去已查看，不是從未看過的資料</div>'
       +'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th></th><th>AUC</th><th>Brier</th><th>選中淨R</th><th>訓練數</th></tr></thead><tbody>'
       +srow('選中者',sl.selected)+srow('規則基準',sl.baseline_rule)+srow('現任 champion（同批）',sl.champion_same_batch)
-      +'</tbody></table></div>'
+      +'</tbody></table></div>'+lmSealed(m)
       +'<div style="color:var(--t3);margin-top:6px">'+safe(m.holdout_note||'')+'（累計查看 '+lmFmt(m.attempts)+' 次'+(m.disclosure&&m.disclosure.recorded?'、涵蓋 '+lmFmt(m.disclosure.n_versions)+' 個資料版本、本版本第 '+lmFmt(m.disclosure.this_version_views)+' 次':'；本次查看紀錄未寫入'+(m.disclosure&&m.disclosure.reason?'：'+safe(m.disclosure.reason):''))+'）</div>'
       +(d.legacy_holdout_ranked&&d.legacy_holdout_ranked.entries&&d.legacy_holdout_ranked.entries.length?'<div style="color:var(--t3);margin-top:4px">舊算法對照（holdout 排名＝選模與評估同批，審查 M03 指出的缺陷）：第一名 '+safe((d.legacy_holdout_ranked.entries[0]||{}).label||'')+'，holdout AUC '+lmFmt((d.legacy_holdout_ranked.entries[0]||{}).holdout_auc)+'</div>':'');
   }else{
@@ -15397,6 +15410,7 @@ async function fetchLearning(){
   lrnLoadLearning(0,g);
   lrnLoadShadow(g);
   try{loadWeekly();}catch(e2){}
+  try{loadWinrate();}catch(e2){}
   try{loadRecon();}catch(e2){}
   try{loadScoreCalib();}catch(e2){}
   try{loadFactorIC();}catch(e2){}
@@ -15460,8 +15474,8 @@ async function loadFactorIC(){
         (der.length?`<div style="font-size:11px;color:var(--t3);margin:8px 0 2px">識別／決策衍生欄（絕對價位，部位股數，成本，參考；由決策本身決定、非 alpha 預測因子，其相關多為機械關聯）</div>${tbl(der)}`:'');
     };
     // ── 主表：每日橫斷面 ICIR ──
-    const dRow=f=>`<tr><td>${esc2(f.factor)}</td><td style="color:${(f.icir||0)>=0?'var(--up)':'var(--down)'}">${f.icir==null?'—':f.icir}</td><td>${f.mean_ic==null?'—':f.mean_ic}</td><td>${f.n_days}</td><td>${f.pct_pos_days==null?'—':f.pct_pos_days+'%'}</td><td>${f.t_stat==null?'—':f.t_stat}</td><td>${f.significant?'顯著':''}</td></tr>`;
-    const dHead=`<th>因子</th><th>ICIR</th><th>平均日IC</th><th>有效天數</th><th>正IC天數</th><th>t</th><th>FDR</th>`;
+    const dRow=f=>`<tr><td>${esc2(f.factor)}</td><td style="color:${(f.icir||0)>=0?'var(--up)':'var(--down)'}">${f.icir==null?'—':f.icir}</td><td>${f.mean_ic==null?'—':f.mean_ic}</td><td>${f.n_days}</td><td>${f.pct_pos_days==null?'—':f.pct_pos_days+'%'}</td><td>${f.t_nw==null?'—':f.t_nw}</td><td>${f.significant?'顯著':''}</td></tr>`;
+    const dHead=`<th>因子</th><th>ICIR</th><th>平均日IC</th><th>有效天數</th><th>正IC天數</th><th title="Newey-West，已考慮相鄰幾天持有期重疊">t</th><th>FDR</th>`;
     const dSide=(s,track)=>(!s||!(s.factors&&s.factors.length))?'':`<div style="margin-bottom:12px"><div style="font-weight:700;margin-bottom:4px">${esc2(track)}　${esc2(s.side)}（最多 ${s.n_days_max} 交易日）</div>${splitTables(s.factors,dRow,dHead)}</div>`;
     const daily=d.daily||{}, span=daily.span||{};
     const spanTxt=span.first_day?`樣本期間 ${esc2(span.first_day)} ~ ${esc2(span.last_day)}，共 ${span.n_days} 個交易日`:'';
@@ -15477,13 +15491,13 @@ async function loadFactorIC(){
     html+=`<div style="font-size:11px;color:var(--t3);margin:2px 0 14px">${esc2(daily.disclaimer||'')}</div>`;
     // ── 參考：合併樣本 Rank IC（收進 details）──
     const pRow=f=>{const q=(f.quantiles&&f.quantiles.length)?f.quantiles.map(x=>x.avg_net_r==null?'—':x.avg_net_r).join('、'):'—';
-      return `<tr><td>${esc2(f.factor)}</td><td style="color:${f.ic>=0?'var(--up)':'var(--down)'}">${f.ic}</td><td>${f.n}</td><td>${f.significant?'顯著':''}</td><td style="font:400 11px/16px var(--mono);white-space:nowrap">${q}</td><td>${esc2(f.q_monotonic||'—')}</td></tr>`;};
-    const pHead=`<th>因子</th><th>Rank IC</th><th>n</th><th>FDR</th><th>分位淨 R（由低到高）</th><th>單調</th>`;
+      return `<tr><td>${esc2(f.factor)}</td><td style="color:${f.ic>=0?'var(--up)':'var(--down)'}">${f.ic}</td><td>${f.n}</td><td style="font:400 11px/16px var(--mono);white-space:nowrap">${q}</td><td>${esc2(f.q_monotonic||'—')}</td></tr>`;};
+    const pHead=`<th>因子</th><th>Rank IC</th><th>n</th><th>分位淨 R（由低到高）</th><th>單調</th>`;
     const pHtml=[d.buy,d.sell,d.overall].filter(Boolean).map(s=>{
       if(s.insufficient)return `<div style="margin-bottom:8px"><b>${esc2(s.side)}</b>：${esc2(s.note||'樣本不足')}（n=${s.n}）</div>`;
       return `<div style="margin-bottom:12px"><div style="font-weight:700;margin-bottom:4px">${esc2(s.side)}（n=${s.n}）</div>${(s.factors&&s.factors.length)?splitTables(s.factors,pRow,pHead):'<div class="empty">樣本不足以評估</div>'}</div>`;
     }).join('');
-    html+=`<details style="margin-top:4px"><summary style="cursor:pointer;color:var(--t2);font-size:13px">合併樣本 Rank IC（參考，受同日/同股群聚污染，不等於每日穩定度）</summary><div style="margin-top:8px"><div style="font-size:12px;color:var(--t3);margin-bottom:8px">${esc2(d.metric||'')}</div>${pHtml}<div style="font-size:11px;color:var(--t3)">${esc2(d.disclaimer||'')}</div></div></details>`;
+    html+=`<details style="margin-top:4px"><summary style="cursor:pointer;color:var(--t2);font-size:13px">合併樣本 Rank IC（參考，受同日/同股群聚污染，不等於每日穩定度，也不判定顯著）</summary><div style="margin-top:8px"><div style="font-size:12px;color:var(--t3);margin-bottom:8px">${esc2(d.metric||'')}</div>${pHtml}<div style="font-size:11px;color:var(--t3)">${esc2(d.disclaimer||'')}</div></div></details>`;
     el.innerHTML=html;
   }catch(e){el.innerHTML='<div class="empty">載入失敗</div>';}
 }
@@ -15861,6 +15875,55 @@ async function wkDecide(id,st,btn){
     c.status=j.status;c.decided_at=j.decided_at;_wkDraw();
   }catch(e){toast('沒有連上伺服器，請再按一次');}
   finally{btn.disabled=false;}}
+/*owner-only:end*/
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
+// 2026-12-31 勝率診斷（站主，/api/learning/winrate）。只讀影子紀錄；結論由後端依數字產生，這裡只負責顯示。
+var _wrTry=0,_wrTm=null;
+const _wrN=(v,d)=>v==null?'—':Number(v).toFixed(d);
+const _wrR=v=>v==null?'—':(v>0?'+':'')+Number(v).toFixed(2);
+const _wrP=v=>v==null?'—':Number(v).toFixed(1)+'%';
+const _wrCI=(c,f)=>c&&c[0]!=null?`<small>${f(c[0])}～${f(c[1])}</small>`:'<small>區間：天數不足</small>';
+async function loadWinrate(again){
+  const el=document.getElementById('ad-winrate');if(!el)return;
+  clearTimeout(_wrTm);if(!again)_wrTry=0;
+  const x=await lrnGet('/api/learning/winrate');
+  if(x.r&&x.r.status===401)return;   /* 登入逾時由學習頁主要請求處理 */
+  if(x.j&&x.j.code==='load_pending'&&_wrTry<LRN_RETRY_MAX){
+    _wrTry++;if(!el.querySelector('table'))el.innerHTML='<div class="empty">勝率診斷計算中，完成後自動顯示。</div>';
+    _wrTm=setTimeout(()=>{if(lrnOnPage())loadWinrate(1);},LRN_RETRY_MS);return;}
+  const e=lrnErrOf(x);
+  if(e){el.innerHTML=`<div class="empty">勝率診斷載入失敗：${esc2(e)} <button class="btn sm" type="button" onclick="loadWinrate()">重試</button></div>`;return;}
+  try{el.innerHTML=_wrHtml(x.j);}catch(ex){el.innerHTML=`<div class="empty">顯示失敗：${esc2(ex.message)}</div>`;}}
+function _wrTable(head,rows){
+  return `<div class="wk-sc"><table class="wk-tb"><thead><tr>${head.map((h,i)=>`<th${i?' class="r"':''}>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;}
+function _wrRow(name,cells){return `<tr><th scope="row">${name}</th>${cells.map(c=>`<td class="r">${c}</td>`).join('')}</tr>`;}
+function _wrHtml(d){
+  const rd=d.readiness,g=d.groups,a=d.attribution,b=d.breakeven,s=d.stops,f=d.factors,sd=d.sent_detail,sp=s.loss_split;
+  const grp=(k,t)=>{const v=g[k];return _wrRow(t,[`${v.n}<small>${v.days} 天</small>`,_wrP(v.win_rate)+_wrCI(v.win_rate_ci95,_wrP),_wrR(v.avg_r)+_wrCI(v.avg_r_ci95,_wrR),_wrR(v.median_r)]);};
+  const part=(k,t)=>_wrRow(t,[_wrR(a[k].avg_r)+_wrCI(a[k].ci95,_wrR)]);
+  const line=(t,v)=>_wrRow(t,[v]);
+  let h=`<p class="wk-t">資料到 ${escH(d.data_through||'—')}。已結算的發出訊號分布在 ${rd.signal_days} 個交易日，約 ${_wrN(rd.segments,1)} 段獨立行情${rd.enough?'，達到判斷門檻':''}。`
+    +(d.stale?'這是上一次算好的結果，新的正在背景計算。':'')+'</p>'
+    +`<ul class="wk-ch wr-c">${d.conclusions.map(c=>`<li>${escH(c.text)}</li>`).join('')}</ul>`;
+  if(!g.sent.n)return h;
+  h+='<h4>同一天的四組比較</h4>'+_wrTable(['組別','筆數','勝率','平均 R','中位 R'],
+      [grp('sent','真的發出的訊號'),grp('pool','通過門檻但沒選上'),grp('control','隨機對照'),grp('rejected','被規則擋下')])
+    +`<p class="wk-n">只看做多，四組都只取「有發出訊號」的那些天。勝是指扣成本後賺錢。小字是 95% 區間，已考慮相鄰幾天持有期重疊。發出的訊號還有 ${g.sent.pending} 筆沒結案。</p>`
+    +'<h4>每筆平均結果的來源</h4>'+(a.n?_wrTable(['來源','平均 R'],[part('market','大盤：同一天隨機買'),part('screening','策略篩選：候選減隨機'),part('selection','最後挑選：發出減候選'),part('total','合計')])
+      +`<p class="wk-n">${a.n} 筆可以拆解${a.n_missing?`，另有 ${a.n_missing} 筆當天缺候選或對照，沒有算進來`:''}。前三項相加等於合計。</p>`:'<p>沒有任何一天同時有候選與對照，無法拆解。</p>')
+    +'<h4>損平勝率</h4>'+_wrTable(['項目','數值'],[line('平均賺',_wrN(b.avg_win_r,2)+'R'),line('平均賠',_wrN(b.avg_loss_r,2)+'R'),line('打平需要的勝率',_wrP(b.need_win_rate)),line('實際勝率',_wrP(b.actual_win_rate)),
+      line('實際減需要',b.gap_pp==null?'—':(b.gap_pp>0?'+':'')+_wrN(b.gap_pp,1)+' 個百分點')]);
+  h+=`<details><summary>停損結構（${s.n} 筆停損）</summary>`+_wrTable(['項目','數值'],[line('停損占全部已結算',_wrP(s.share)),line('停損前曾到 +0.5R',_wrP(s.reached_half_r)),line('停損前曾到 +1R',_wrP(s.reached_one_r)),
+      line('停損天數中位',s.median_days==null?'—':s.median_days+' 天'),line('買進時跳空造成',_wrR(sp.entry_gap)+'R'),line('跳空跌破停損造成',_wrR(sp.through_stop)+'R'),line('手續費、稅與滑價',_wrR(sp.cost)+'R'),line('停損平均結果',_wrR(sp.total)+'R')])
+    +`<p class="wk-n">最高漲幅含停損當天，日 K 看不出當天先漲還是先跌。後四列用 ${sp.n} 筆計算${sp.n_price_basis_mismatch?`，${sp.n_price_basis_mismatch} 筆因除權息還原後價格對不上而排除`:''}${sp.n_missing_fields?`，${sp.n_missing_fields} 筆缺欄位`:''}。</p></details>`;
+  const fr=x=>_wrRow(escH(x.factor)+(x.passed?' <b>通過</b>':''),[x.days,_wrN(x.ic,3)+(x.ci95&&x.ci95[0]!=null?`<small>${_wrN(x.ci95[0],3)}～${_wrN(x.ci95[1],3)}</small>`:''),_wrN(x.p,3),`${_wrN(x.first_half,3)}<small>後半 ${_wrN(x.second_half,3)}</small>`]);
+  h+=`<details><summary>因子檢定（${f.n_tested} 個，${f.enough?`通過 ${f.n_passed} 個`:'天數不足，不判定'}）</summary>`+(f.items.length?_wrTable(['因子','天數','每日 IC','p 值','前後半期'],f.items.map(fr)):'<p>天數還不夠計算。</p>')
+    +`<p class="wk-n">用全部已結算的做多候選（${f.n} 筆、${f.days} 天，約 ${_wrN(f.segments,1)} 段獨立行情）。通過的條件是多重比較校正後仍顯著，而且前後半期方向相同。</p></details>`;
+  const c=sd.current_rule,m=sd.mature;
+  h+=`<details><summary>補充數字</summary>`+_wrTable(['範圍','筆數','勝率','平均 R'],[_wrRow('符合現行門檻的發出訊號',[c.n,_wrP(c.win_rate),_wrR(c.avg_r)]),_wrRow('當天全部結案的發出訊號',[m.n,_wrP(m.win_rate),_wrR(m.avg_r)]),
+      _wrRow('分批出場算法（發出訊號）',[g.sent.staged_n,_wrP(g.sent.staged_win_rate),_wrR(g.sent.staged_avg_r)])])
+    +`<p class="wk-n">${sd.n_old_rule} 筆是舊門檻時期發出的。${sd.n_unfillable} 筆開盤已超過第一目標或已跌破停損，照正式規則不會成交，這裡仍計入。計算時間 ${escH(d.computed_at)}。</p></details>`;
+  return h;}
 /*owner-only:end*/
 /*owner-only:start*/
 // ★ 新增：2026-09-29——使用者回報系統診斷頁「好幾個欄位顯示成[object Object]」。

@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402  由 app.py 後段匯入；app 已在 sys.modules（見 app.py 的 setdefault）
 from flask import jsonify, request
 
-__all__ = ['api_learning', 'api_learning_factor_ic', 'api_learning_ablation', 'api_learning_experiments', 'api_learning_backfill_champion_r', 'api_learning_score_calibration', 'api_learning_train', 'api_learning_backup_now', 'api_learning_compete', 'api_learning_models', 'api_learning_explain', 'api_learning_challengers', 'api_learning_promote', 'api_learning_weekly', 'api_learning_weekly_decide', 'api_performance_quarters']
+__all__ = ['api_learning', 'api_learning_factor_ic', 'api_learning_ablation', 'api_learning_experiments', 'api_learning_backfill_champion_r', 'api_learning_score_calibration', 'api_learning_train', 'api_learning_backup_now', 'api_learning_compete', 'api_learning_models', 'api_learning_explain', 'api_learning_challengers', 'api_learning_promote', 'api_learning_weekly', 'api_learning_winrate', 'api_learning_weekly_decide', 'api_performance_quarters']
 
 @_core.app.route("/api/learning")
 @_core.members.owner_required
@@ -83,6 +83,29 @@ def api_learning_ablation():
         return jsonify(out)
     except Exception as e:
         _core.logger.error(f"api_learning_ablation: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/learning/winrate")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_learning_winrate():
+    """站主：勝率診斷（12/31）——發出的訊號與同日候選、隨機對照、被擋下的比較，拆解虧損來自哪一段。
+    只讀影子紀錄、不改任何訊號。背景計算，網頁最多等 5 秒；結果留 10 分鐘。"""
+    try:
+        import req_budget as _rb
+        import winrate_diag
+        try:
+            out, lg = _core._bounded_payload("learning_winrate", winrate_diag.build, 5.0, fresh_ttl=600.0,
+                                             ok=lambda v: isinstance(v, dict) and v.get("ok"))
+        except _rb.Pending:
+            return _core._pending_response("勝率診斷")
+        if lg and isinstance(out, dict):
+            out = dict(out, stale=True)
+            _core._no_resp_cache()
+        return jsonify(out)
+    except Exception as e:
+        _core.logger.error(f"api_learning_winrate: {e}", exc_info=True)
+        return jsonify({"error": "勝率診斷計算失敗，請稍後再試"}), 500
 
 
 @_core.app.route("/api/learning/experiments")
