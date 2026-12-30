@@ -36,11 +36,16 @@ def test_dashboard_has_db_warning_banner():
 
 # ── A8：監看清單公告回傳來源狀態 ──
 def test_news_watch_returns_source_status(monkeypatch):
-    import app as app_module, fundamentals
+    import app as app_module
+    from state_store import store
     monkeypatch.setenv("REQUIRE_LOGIN", "0")
-    monkeypatch.setattr(fundamentals, "fetch_all_news_rows_with_status", lambda: ([], False))
-    j = app_module.app.test_client().get("/api/news/watch").get_json()
-    assert j["source_ok"] is False
+    old = store.get_meta("material_news_last_poll")
+    store.set_meta("material_news_last_poll", None)            # 還沒讀到任何一個市場
+    try:
+        j = app_module.app.test_client().get("/api/news/watch").get_json()
+    finally:
+        store.set_meta("material_news_last_poll", old)
+    assert j["source_ok"] is False and j["down"] == ["上市", "上櫃"]
 
 
 # ── A9：公司概況失敗時保留舊資料與原取得時間，並提早重試（不再被當成新的用 12 小時） ──

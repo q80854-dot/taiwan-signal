@@ -154,7 +154,7 @@ def _no_shared_leftovers(request, monkeypatch):
         f._cache.pop("valuation_map_fail", None)
     b = sys.modules.get("backup_sources")
     if b is not None:
-        b._mem.clear()
+        b._reset_for_tests()
     d = sys.modules.get("data_fetcher")
     if d is not None and hasattr(d, "_holiday_back"):
         d._holiday_back.clear(); d._vix_kept.clear()

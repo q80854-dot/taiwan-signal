@@ -23,6 +23,8 @@ from typing import Dict, List, Optional
 
 import requests
 
+import market_history
+
 logger = logging.getLogger(__name__)
 
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)", "Accept": "application/json"}
@@ -517,14 +519,18 @@ def short_summary(hist: Dict, code: str, volume_lots: Optional[float] = None) ->
     if not days:
         return None
     last = hist[days[-1]][code]
-    base = hist[days[-6]][code] if len(days) >= 6 else (hist[days[0]][code] if len(days) >= 2 else None)
+    # 變化要對到交易日曆上正好 5 個交易日前那天；那天沒有資料就不給（12/30：原本往前數 5 筆，中間缺一天會變成 6 日變化）。
+    # 剛開始累積、還不到 5 天時用最早那天，天數照實寫。
+    pv = market_history.prev_days(days[-1], 5)
+    n = 5 if len(days) >= 6 or (len(pv) == 5 and pv[4] in days) else pv.index(days[0]) + 1 if days[0] in pv else 0
+    base = hist[pv[n - 1]].get(code) if 0 < n <= len(pv) and pv[n - 1] in days else None
     s = {"date": days[-1],
          "margin_short_lots": round(last[0] / 1000, 1), "sbl_short_lots": round(last[1] / 1000, 1),
          "total_short_lots": round((last[0] + last[1]) / 1000, 1)}
     if base is not None:
         s["margin_short_chg_lots"] = round((last[0] - base[0]) / 1000, 1)
         s["sbl_short_chg_lots"] = round((last[1] - base[1]) / 1000, 1)
-        s["chg_days"] = len(days) - 1 if len(days) < 6 else 5
+        s["chg_days"] = n
     if volume_lots and volume_lots > 0:
         s["short_vs_volume_days"] = round(s["total_short_lots"] / volume_lots, 2)   # 空單餘額相當於幾天的成交量
     return s
