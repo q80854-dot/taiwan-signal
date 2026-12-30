@@ -88,6 +88,8 @@ def yahoo(monkeypatch):
     rec = []
     monkeypatch.setattr(source_health, "record", lambda url, ok, ms, code=None, err=None, hint=None: rec.append((ok, str(err or ""))))
     monkeypatch.delenv("YF_TRIP_ON_EMPTY", raising=False)
+    # yfinance 每個程序頭兩次查不到時區時會多問一次個股資料，那條路會直接丟例外；設成已用完，結果才不看這項測試排第幾個跑
+    monkeypatch.setattr("yfinance.base._tz_info_fetch_ctr", 2, raising=False)
     df._YF_CB.update(fails=0, until=0.0)
 
     def run(result, n=5):

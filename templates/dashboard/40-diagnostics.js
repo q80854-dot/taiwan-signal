@@ -253,25 +253,26 @@ async function runBacktest(){
     const d=await(await fetch('/api/backtest/'+ticker)).json();
     if(d.error){document.getElementById('bt-result').innerHTML=`<div class="empty">${esc2(d.error)}</div>`;return;}
     const bd=d.by_direction||{};
-    const dirRow=(label,s)=>s&&s.n_trades?`<div class="kv"><span>${label}（${s.n_trades} 筆）</span><span>勝率 ${s.win_rate}%　損益 ${(s.total_pnl_twd||0).toLocaleString()} TWD</span></div>`:'';
+    const wr=s=>(s.n_wins||0)+(s.n_losses||0)>0?s.win_rate+'%':'—',md=x=>x?String(x).slice(0,10).replace(/-/g,'/'):'—',RS={tp1:'目標 1',tp2:'目標 2',sl:'停損',expired:'到期出場',forced_close:'期末估值'};   /* 還沒有分出勝負就不列 0% */
+    const dirRow=(label,s)=>s&&s.n_trades?`<div class="kv"><span>${label}（${s.n_trades} 筆）</span><span>勝率 ${wr(s)}　損益 ${(s.total_pnl_twd||0).toLocaleString()} TWD</span></div>`:'';
     const trades=(d.trades||[]);
     const tradesRows=trades.length?trades.map(t=>`
       <tr><td><span class="tag ${t.direction==='buy'?'green':'red'}">${t.direction==='buy'?'多':'空'}</span></td>
-        <td>${safeN(t.entry,2)}</td><td>${safeN(t.close,2)}</td>
-        <td>${t.result==='tp1'?'<span class="tag green">目標 1</span>':t.result==='tp2'?'<span class="tag green">目標 2</span>':t.result==='sl'?'<span class="tag red">SL</span>':`<span class="tag blue">${safe(t.result)}</span>`}</td>
+        <td>${md(t.filled_at)}</td><td>${safeN(t.entry,2)}</td><td>${md(t.exit_date||t.last_price_date)}</td><td>${safeN(t.close,2)}</td>
+        <td><span class="tag ${/^tp/.test(t.result)?'green':t.result==='sl'?'red':'blue'}">${RS[t.result]||safe(t.result)}</span></td>
         <td>${safe(t.shares)}</td><td>${safe(t.hold_days,'—')}</td>
         <td style="color:${clr(t.pnl_twd)}">${(t.pnl_twd||0)>=0?'+':''}${(t.pnl_twd||0).toLocaleString()}</td></tr>`).join('')
-      :'<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--t3)">尚無交易記錄</td></tr>';
+      :'<tr><td colspan="9" style="text-align:center;padding:20px;color:var(--t3)">尚無交易記錄</td></tr>';
     document.getElementById('bt-result').innerHTML=`
       <div class="sec-label" style="margin-top:0"><div class="bar"></div><div class="tx">${ticker} 回測結果</div></div>
       <div class="hero-row" style="grid-template-columns:repeat(4,1fr)">
           <div class="kpi" style="border-left:none"><div class="kpi-label">總交易</div><div class="kpi-val">${d.n_trades}</div></div>
-          <div class="kpi"><div class="kpi-label">勝率</div><div class="kpi-val">${d.win_rate}%</div><div class="kpi-sub">${d.n_wins}勝/${d.n_losses}負</div></div>
+          <div class="kpi"><div class="kpi-label">勝率</div><div class="kpi-val">${wr(d)}</div><div class="kpi-sub">${d.n_wins} 勝 ${d.n_losses} 負</div></div>
           <div class="kpi"><div class="kpi-label">總損益</div><div class="kpi-val" style="color:${d.total_pnl_twd>=0?'var(--up)':'var(--down)'}">${(d.total_pnl_twd||0).toLocaleString()}</div><div class="kpi-sub">TWD</div></div>
           <div class="kpi"><div class="kpi-label">報酬率</div><div class="kpi-val" style="color:${d.return_pct>=0?'var(--up)':'var(--down)'}">${d.return_pct}%</div></div>
           <div class="kpi" style="border-left:none"><div class="kpi-label">年化報酬</div><div class="kpi-val">${(d.undefined_metrics||[]).includes('annual_return')?'—':safe(d.annual_return,'—')+'%'}</div></div>
           <div class="kpi"><div class="kpi-label">夏普值</div><div class="kpi-val">${(d.undefined_metrics||[]).includes('sharpe')?'—':safe(d.sharpe,'—')}<span style="font-size:11px;color:var(--t3);margin-left:4px">${safe(d.grade,'')}</span></div></div>
-          <div class="kpi"><div class="kpi-label">最大回撤</div><div class="kpi-val">${d.max_drawdown}%<span style="font-size:11px;color:var(--t3);margin-left:4px">${safe(d.dd_grade,'')}</span></div></div>
+          <div class="kpi"><div class="kpi-label">最大回撤</div><div class="kpi-val">${d.max_drawdown==null?'—':d.max_drawdown+'%'}<span style="font-size:11px;color:var(--t3);margin-left:4px">${safe(d.dd_grade,'')}</span></div></div>
           <div class="kpi"><div class="kpi-label">Calmar</div><div class="kpi-val">${(d.undefined_metrics||[]).includes('calmar')?'—':safe(d.calmar,'—')}</div></div>
       </div>
       <div class="grid2" style="margin-top:2px">
@@ -281,17 +282,17 @@ async function runBacktest(){
             <div class="kv"><span>最大連續虧損</span><span>${safe(d.max_consec_loss,'—')} 筆</span></div>
           </div>
         </div>
-        <div class="panel"><div class="panel-head"><div class="bar"></div><span class="panel-title">樣本外測試（Walk-Forward）</span></div>
+        <div class="panel"><div class="panel-head"><div class="bar"></div><span class="panel-title">分段滾動測試（Walk-Forward）</span></div>
           <div class="panel-body" id="wf-body">
-            <button class="btn" onclick="runWalkForward()">執行樣本外測試</button>
-            <div style="font-size:11px;color:var(--t3);margin-top:8px">用「訓練期找參數、測試期驗證」的方式重跑，避免用同一段資料既調參又評分（look-ahead 偏誤）。</div>
+            <button class="btn" onclick="runWalkForward()">執行分段測試</button>
+            <div style="font-size:11px;color:var(--t3);margin-top:8px">把歷史切成一段一段，每段只用之前的 K 棒算訊號，看成績是否集中在某一段。規則固定不調整；規則訂定時可能看過這段歷史，所以不等於對未知資料的驗證。</div>
           </div>
         </div>
       </div>
-      <div class="note-box" style="margin-top:2px">此回測已計入台股手續費、交易稅與部位規模；<b>但目前不含大盤基準比較、不追蹤每筆進出場日期</b>（下面交易明細只有進出場價與結果，沒有日期），這兩項是既有規劃書提到、但這個系統目前還沒做的部分。歷史回測不代表未來績效。<br>${esc2(typeof b7Basis==='function'?b7Basis(d.metrics_basis):'')}</div>
+      <div class="note-box" style="margin-top:2px">此回測已計入台股手續費、交易稅與部位規模，<b>沒有和大盤比較</b>。資料結束時還沒出場的部位，用最後有效收盤價估值，不算勝負。歷史回測不代表未來績效。<br>${esc2(typeof b7Basis==='function'?b7Basis(d.metrics_basis):'')}</div>
       <div class="sec-label"><div class="bar"></div><div class="tx">交易明細（最近 ${trades.length} 筆）</div></div>
       <div class="panel card"><div style="overflow-x:auto"><table class="tbl">
-        <thead><tr><th>方向</th><th>進場價</th><th>出場價</th><th>結果</th><th>股數</th><th>持有天數</th><th>損益(TWD)</th></tr></thead>
+        <thead><tr><th>方向</th><th>進場日</th><th>進場價</th><th>出場日</th><th>出場價</th><th>結果</th><th>股數</th><th>持有天數</th><th>損益（元）</th></tr></thead>
         <tbody>${tradesRows}</tbody>
       </table></div></div>`;
   }catch(e){document.getElementById('bt-result').innerHTML=`<div class="empty">${esc2(e.message)}</div>`;}
@@ -299,7 +300,7 @@ async function runBacktest(){
 async function runWalkForward(){
   if(!_btTicker)return;
   const el=document.getElementById('wf-body');if(!el)return;
-  el.innerHTML='<div class="empty">樣本外測試中…</div>';
+  el.innerHTML='<div class="empty">分段測試中…</div>';
   try{
     const d=await(await fetch('/api/backtest/'+_btTicker+'/walkforward')).json();
     if(d.error){el.innerHTML=`<div class="empty">${esc2(d.error)}</div>`;return;}
@@ -310,17 +311,17 @@ async function runWalkForward(){
       const nc=(w.n_closed!=null)?w.n_closed:w.n_trades;
       const wr=isNew?pct(w.closed_win_rate):pct(w.win_rate);
       const val=(w.n_valued>0)?`（另 ${w.n_valued} 筆期末估值）`:'';
-      return `<div class="kv"><span>第 ${w.window} 期（訓練後測試）</span><span>已平倉 ${nc} 筆${val}　勝率 ${wr}　${(w.total_pnl||0)>=0?'+':''}${(w.total_pnl||0).toLocaleString()} TWD</span></div>`;}).join('');
+      return `<div class="kv"><span>第 ${w.window} 期</span><span>已平倉 ${nc} 筆${val}　勝率 ${wr}　${(w.total_pnl||0)>=0?'+':''}${(w.total_pnl||0).toLocaleString()} TWD</span></div>`;}).join('');
     const nClosed=(d.n_filled_trades!=null)?d.n_filled_trades:d.total_trades;
     el.innerHTML=isNew?`
-      <div class="kv"><span>整體樣本外勝率</span><span>${pct(d.net_win_rate)}（已平倉 ${nClosed} 筆${d.n_terminal_valued?`，另 ${d.n_terminal_valued} 筆期末估值不計`:''}）</span></div>
+      <div class="kv"><span>各段合計勝率</span><span>${pct(d.net_win_rate)}（已平倉 ${nClosed} 筆${d.n_terminal_valued?`，另 ${d.n_terminal_valued} 筆期末估值不計`:''}）</span></div>
       <div class="kv"><span>活躍窗通過率</span><span>${pct(d.active_window_pass_rate)}（${d.n_active_windows||0}／${d.n_windows} 期有已平倉交易，其中勝率 ≥50% 的比例）</span></div>
       ${windows}
-      <div style="font-size:11px;color:var(--t3);margin-top:8px">訓練期 ${d.train_bars} 根K棒、測試期 ${d.test_bars} 根K棒，逐期往前滾動。勝率＝扣費後淨損益為正的已平倉交易占比。舊指標「穩定度」${pct(d.stability)}（全部視窗為分母、含期末估值）。</div>`:`
-      <div class="kv"><span>整體樣本外勝率</span><span>${pct(d.overall_win_rate)}（${d.total_trades} 筆）</span></div>
+      <div style="font-size:11px;color:var(--t3);margin-top:8px">每期用前 ${d.train_bars} 根 K 棒算訊號、測試接下來 ${d.test_bars} 根，資金每期重新起算。勝率＝扣費後淨損益為正的已平倉交易占比。舊指標「穩定度」${pct(d.stability)}（全部視窗為分母、含期末估值）。</div>`:`
+      <div class="kv"><span>各段合計勝率</span><span>${pct(d.overall_win_rate)}（${d.total_trades} 筆）</span></div>
       <div class="kv"><span>穩定度</span><span>${pct(d.stability)}（${d.n_windows} 期中勝率 ≥50% 的比例）</span></div>
       ${windows}
-      <div style="font-size:11px;color:var(--t3);margin-top:8px">訓練期 ${d.train_bars} 根K棒、測試期 ${d.test_bars} 根K棒，逐期往前滾動。舊版結果：勝率含期末估值。</div>`;
+      <div style="font-size:11px;color:var(--t3);margin-top:8px">每期用前 ${d.train_bars} 根 K 棒算訊號、測試接下來 ${d.test_bars} 根，資金每期重新起算。舊版結果：勝率含期末估值。</div>`;
   }catch(e){el.innerHTML=`<div class="empty">${esc2(e.message)}</div>`;}
 }
 /*owner-only:end*/

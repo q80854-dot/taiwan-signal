@@ -621,7 +621,8 @@ def api_admin_content_audit():
     """數字核對：哪些官方數字彼此對不上、會員端先不顯示哪些。只讀記憶體。"""
     import content_audit
     try:
-        return jsonify(content_audit.owner_view())
+        import cross_check
+        return jsonify({**content_audit.owner_view(), "cross": cross_check.view()})
     except Exception as e:
         _core.logger.warning(f"api_admin_content_audit: {e}")
         return jsonify({"error": "核對結果暫時無法讀取"}), 503

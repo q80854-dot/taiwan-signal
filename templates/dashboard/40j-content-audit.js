@@ -11,7 +11,10 @@ async function caLoad(){const el=document.getElementById('ca-out'),n=document.ge
   el.innerHTML=`<p class="ca-sum">已核對：${Object.keys(K).filter(k=>c[k]).map(k=>`${K[k]} ${Number(c[k]).toLocaleString()} 檔`).join('、')||'還沒有資料'}。${no.length?`還沒載入、未核對：${no.map(k=>K[k]).join('、')}。`:''}</p>`
     +(j.guard.length?`<p class="mi-bad">這些規則一次命中太多檔，可能是官方改了格式，先不擋：${j.guard.map(k=>escH((j.counts[k]||{}).name||k)).join('、')}。</p>`:'')
     +(H.length?tb(H):'<p class="crw-none">目前沒有需要先隱藏的數字。</p>')
-    +(N.length?`<details class="r-more"><summary>只提醒、照常顯示（${j.total>j.rows.length?'前 '+N.length:N.length} 項）</summary>${tb(N)}</details>`:'');}
+    +(N.length?`<details class="r-more"><summary>只提醒、照常顯示（${j.total>j.rows.length?'前 '+N.length:N.length} 項）</summary>${tb(N)}</details>`:'')+caCross(j.cross);}
+// 2026-12-30：同一個數字存在兩個地方，每天早上 07:27 對一次。
+function caCross(c){if(!c)return '<p class="ca-sum">兩處數字比對：還沒有紀錄，每天 07:27 比對一次。</p>';
+  return `<p class="ca-sum">兩處數字比對（${_crwTime(c.at)}）</p><ul class="ds-l ca">${c.rows.map(r=>`<li><b>${escH(r.name)}</b><span class="dq ${r.n_bad?'s-fail':r.skip||!r.checked?'s-wait':'s-ok'}">${r.n_bad?`${r.n_bad} 檔不一致`:r.skip?(r.checked?'沒有比完整':'不能比'):r.checked?'一致':'不能比'}</span><p>${r.basis?`${escH(r.basis)}，`:''}比了 ${Number(r.checked).toLocaleString()} 檔${r.skip?`；${escH(r.skip)}`:''}</p>${r.bad.length?`<small>${r.bad.map(b=>`${escH(b.code)}：${escH(b.why)}`).join('<br>')}${r.n_bad>r.bad.length?`<br>另有 ${r.n_bad-r.bad.length} 檔`:''}</small>`:''}</li>`).join('')}</ul>`;}
 async function caSet(code,field,id,on,b){if(b.disabled)return;b.disabled=true;
   try{const r=await fetch('/api/admin/content-audit/release',{method:'POST',headers:{'Content-Type':'application/json','X-TS':'1'},body:JSON.stringify({code,field,id,on})}),j=await r.json();if(!r.ok)throw new Error(j.error||'沒有存成功');toast(on?'已放行，會員端會顯示這個數字':'已收回');caLoad();}
   catch(e){b.disabled=false;toast(String(e.message||'沒有存成功'));}}

@@ -67,9 +67,9 @@ function hmSide(it,yi){
   const c=(t.closes||[]).map(v5Num),cv=c.filter(v=>v!=null),ds=S.dates||[];let sv='';
   if(cv.length>20&&ds.length===c.length){const mx=Math.max(...cv),mn=Math.min(...cv),y=v=>4+(mx-v)/((mx-mn)||1)*72;let p='',on=0;c.forEach((v,i)=>{if(v==null)return;p+=(on?'L':'M')+hmF(i/(c.length-1)*300)+' '+hmF(y(v));on=1;});
     const f=c.findIndex(v=>v!=null);sv=`<div class="ln"><svg viewBox="0 0 300 80" preserveAspectRatio="none" role="img" aria-label="${v5E(t.n)}類股指數，最高 ${v5F(mx,2)}，最低 ${v5F(mn,2)}"><path d="${p}"/></svg><span class="hi">${v5F(mx,2)}</span><span class="lo">${v5F(mn,2)}</span></div><p class="ax"><span>${ovSd(ds[f])}</span><span>類股指數收盤</span><span>${ovSd(ds[ds.length-1])}</span></p>`;}
-  const flat=v5Num(t.cnt)!=null&&v5Num(t.up)!=null?t.cnt-t.up-t.down:null,tp=(t.top||[]).slice(0,8);
+  const flat=v5Num(t.flat),nb=flat==null?0:t.cnt-t.up-t.down-flat,tp=(t.top||[]).slice(0,8);
   el.innerHTML=`<button type="button" class="bk" onclick="hmPick('')">全部類股</button><h3>${v5E(t.n)}<b class="${v5C(t.p)}">${v5SP(t.p,2)}</b></h3>
-    <dl><div><dt>${yi?'成交':'成交比重'}</dt><dd>${yi?v5F(t.m,0)+' 億':v5FP(t.m,1)}</dd></div>${flat!=null?`<div><dt>漲／平／跌</dt><dd>${t.up}／${flat}／${t.down}</dd></div>`:''}<div><dt>近 60 日</dt><dd class="${v5C(t.pct60)}">${v5SP(t.pct60,2)}</dd></div></dl>${sv}
+    <dl><div><dt>${yi?'成交':'成交比重'}</dt><dd>${yi?v5F(t.m,0)+' 億':v5FP(t.m,1)}</dd></div>${flat!=null?`<div><dt>漲／平／跌</dt><dd>${t.up}／${flat}／${t.down}${nb>0?`<small>另 ${nb} 檔無漲跌幅</small>`:''}</dd></div>`:''}<div><dt>近 60 日</dt><dd class="${v5C(t.pct60)}">${v5SP(t.pct60,2)}</dd></div></dl>${sv}
     ${tp.length?`<table><thead><tr><th>成交最多</th><th>漲跌</th><th>成交（億）</th></tr></thead><tbody>${tp.map(s=>`<tr><td><button type="button" onclick="goToInstrument('${jsA(s[0])}')">${v5E(s[1])}<small>${v5E(s[0])}</small></button></td><td class="${v5C(s[2])}">${v5SP(s[2],2)}</td><td>${v5F(s[3],1)}</td></tr>`).join('')}</tbody></table>`:''}
     <button type="button" class="mo" data-s="${v5E(t.k)}" onclick="moSec(this.dataset.s)">看${v5E(t.n)}完整資料</button>`;
 }

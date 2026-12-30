@@ -1868,7 +1868,7 @@ def api_settings():
     ], "risk_basis": _rb,
        "note": f"參數為唯讀（config_version {_rb.get('config_version') or '—'}，凍結日 {_rb.get('effective_at') or '—'}）。"
                "風控各上限（單筆預算／未平倉風險上限／單日虧損熔斷／組合風險警示門檻）語意不同、各頁一律引用同一來源、不各自硬編。"
-               "要調整請先和我討論依據（需有足夠的結案樣本），再改程式碼部署。"})
+               "調整前需有足夠的結案樣本，經站主核准並留下紀錄後才改程式部署。"})
 
 
 @app.route("/api/audit")

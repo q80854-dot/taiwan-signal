@@ -220,7 +220,7 @@ function b7Draw(){
   const tC=v5Card('o-c12','交易明細',b7Rec(tr.length,d.n_trades),tl.length?`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>進場（第幾根）</th><th>方向</th><th>股數</th><th>進場</th><th>出場</th><th>停損</th><th>損益（含成本）</th><th>報酬</th><th>天數</th><th>出場原因</th><th>評分</th></tr></thead><tbody>${tl.map(t=>`<tr><td class="o-mono">${t.bar_in}～${t.bar_out}</td><td><span class="o-tag solid-${t.direction==='buy'?'up':'dn'}">${t.direction==='buy'?'多':'空'}</span></td><td>${v5F(t.shares,0)}</td><td>${x9Px(t.entry)}</td><td>${v5F(t.close)}</td><td>${v5F(t.sl)}</td><td class="${v5C(t.pnl_twd)}" style="font-weight:500">${v5S(t.pnl_twd)}</td><td><span class="o-tag ${v5C(t.pnl_pct)}">${v5SP(t.pnl_pct,2)}</span></td><td>${v5E(t.hold_days)}</td><td>${v5E(res2[t.result]||t.result)}</td><td>${v5E(t.score)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="o-lbl">—</div>',`<div class="o-tabs">${[['all','全部'],['win','獲利'],['loss','虧損']].map(([k,n])=>`<button type="button" id="b7-f-${k}" class="tab${k===ft?' on':''}" aria-pressed="${k===ft}" onclick="_x7.btF='${k}';b7Draw()">${n}</button>`).join('')}</div>`);
   const pbd=(pr&&pr.by_direction)||{};
   const portC=v5Card('o-c8','組合級回測（單一共享帳戶）',
-    pr?`${prOld?'上次成功　':''}${pr.n_tickers} 檔　${pr.n_days} 交易日　${pr.n_trades} 筆　同時持倉上限 ${pr.max_positions}　${v5E(x8Date(pr.completed_at))}`
+    pr?`${prOld?'上次成功　':''}${pr.n_tickers} 檔　${pr.n_days} 交易日${pr.n_warmup_days==null?'（舊結果，含暖身期）':''}　${pr.n_trades} 筆　同時持倉上限 ${pr.max_positions}　${v5E(x8Date(pr.completed_at))}`
       :(pp.status==='running'?`執行中 ${pp.done||0}/${pp.total||'—'}（${v5E(pp.ticker||'')}）`:(pp.status==='error'?'上次執行失敗':'尚未執行')),
     b7Job(px)+(pr?`<div class="o-inset" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px">
         <div class="o-stat">總報酬<b class="${v5C(pr.return_pct)}">${v5SP(pr.return_pct,2)}</b></div>
@@ -345,10 +345,12 @@ function r7Draw(){
 const C9_FOMC=['2026-01-28','2026-03-18','2026-04-29','2026-06-17','2026-07-29','2026-09-16','2026-10-28','2026-12-09','2027-01-27','2027-03-17','2027-04-28','2027-06-09','2027-07-28','2027-09-15','2027-10-27','2027-11-17'];
 const C16_SEP=new Set(['2026-03-18','2026-06-17','2026-09-16','2026-12-09','2027-03-17','2027-06-09','2027-09-15','2027-11-17']);   // 同時公布經濟預測摘要（點陣圖）
 // FOMC 會議紀要：官網列出的公布日（美東 14:00）。尚未公告的場次不推算、不列。
-const C16_MIN=['2026-02-18','2026-04-08','2026-05-20','2026-07-08','2026-08-19','2026-10-07','2026-11-18'];
-// 美國調查類數據（不在 FRED 發布排程內）：只列發布機構官網寫明的「下一次」日期（2026-12-17 查證），之後的日期官網公布後再加，不推算。
+const C16_MIN=['2026-02-18','2026-04-08','2026-05-20','2026-07-08','2026-08-19','2026-10-07','2026-11-18','2026-12-30'];
+// 美國調查類數據（不在 FRED 發布排程內）：只列發布機構官網寫明的「下一次」日期（2026-12-17、12-30 查證），之後的日期官網公布後再加，不推算。
 const C16_USX=[['2026-12-18','密西根大學消費者信心（12 月終值）','密西根大學 Surveys of Consumers 官網：12/18 美東 10:00 公布 12 月終值'],
-  ['2026-12-22','美國消費者信心指數（世界大型企業研究會）','The Conference Board 官網：12/22 美東 10:00 公布']];
+  ['2026-12-22','美國消費者信心指數（世界大型企業研究會）','The Conference Board 官網：12/22 美東 10:00 公布'],
+  ['2027-01-08','密西根大學消費者信心（1 月初值）','密西根大學 Surveys of Consumers 官網：1/8 美東 10:00 公布 1 月初值'],
+  ['2027-01-26','美國消費者信心指數（世界大型企業研究會）','The Conference Board 官網：1/26 美東 10:00 公布']];
 // 台灣央行理監事聯席會議。2026 年：央行 2025/12/18 新聞稿（下午 2 時開會，會後發布決議並舉行記者會）。
 // 2027 年：央行 2026/12/17（115）新聞發布第 203 號，只寫日期與「會後舉行記者會」，沒寫開會時刻，所以不沿用 14:00。
 // https://www.cbc.gov.tw/tw/cp-302-197354-6795d-1.html
@@ -570,7 +572,7 @@ function m6Draw(){
   const M=(rk&&rk.markets)||{},tseVal=((M.TSE||{}).value||[]).slice(0,10).reduce((a,r)=>a+(r.value_yi||0),0),_tseSame=!!(tl.d&&(M.TSE||{}).date===tl.d&&(M.TSE||{}).phase==='close'),top10=tl.value&&_tseSame&&tseVal>0?tseVal*1e8/tl.value*100:null;   /* 只有確認為收盤階段才和官方成交額比；空榜留空 */
   const _miss=((hist||{}).missing_months||[]).some(m=>m>String(prev.d||'').slice(0,7)&&m<=String(last.d||'').slice(0,7)),amp=!_miss&&prev.c&&last.h!=null&&last.l!=null?(last.h-last.l)/prev.c*100:null,sd=(d,r)=>d&&r&&ovIso(d)!==ovIso(r)?`<small>${v5E(x6Md(d))}</small>`:'';
   const vc=v=>!_miss&&prev.c&&v!=null?v5C(v-prev.c):'';   /* 顏色一律和前一日收盤比，不是「最高就紅、最低就綠」 */
-  const tn=mpTurn(tdays,H),stat=(n,v,c)=>`<div class="o-stat">${n}<b${c?` class="${c}"`:''}>${v}</b></div>`;
+  const tn=mpTurn(tdays,H,(hist||{}).missing_months),stat=(n,v,c)=>`<div class="o-stat">${n}<b${c?` class="${c}"`:''}>${v}</b></div>`;
   const volC=v5Card('o-c12','成交金額',`上市，成交量含 ETF、權證${avg20?`，比 20 日均${tl.value>=avg20?'多':'少'} ${v5FP(Math.abs((tl.value/avg20-1)*100),1)}`:''}`,`<div class="mp-2"><div>${tn?`<p class="mp-tv" id="mp-tv">${mpTnTx(_x6.tnD[_x6.tnD.length-1])}</p>${tn}`:v5Empty('成交金額尚未取得',to&&to.pending?'證交所資料讀取中，稍後會再試。':'')}</div>
     <div class="mp-nums" role="group" aria-label="大盤數據">${intraC?'':stat('開盤'+sd(last.d,tl.d),v5F(last.o),vc(last.o))+stat('最高',v5F(last.h),vc(last.h))+stat('最低',v5F(last.l),vc(last.l))+stat('振幅',v5FP(amp,2))}${m6Wk52(hist,last)}
     ${stat('成交量',tl.shares?v5F(tl.shares/1e8,1)+' 億股':'—')}${stat('成交筆數（上市）',tl.trades?v5F(tl.trades/1e4,1)+' 萬':'—')}${stat('前 10 大成交占比',top10!=null&&top10<=100?v5FP(top10,1):'—')}${m6Margin(mo.margin)}</div></div>`,'',' id="mo-ix"');

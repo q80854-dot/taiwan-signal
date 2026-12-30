@@ -468,7 +468,7 @@ def card_data(c: Dict, ctx: Dict) -> None:
     gap_warn = gap_judged and (gp.get("missing_rate") or 0) > GAP_RATE_WARN_PCT
     # 可否使用（2026-12-24 第二批）：日期、來源、缺漏分開看之後的結論，列出受影響項目，不用「已更新」概括
     blockers = [f"{i.get('name')}落後" for i in late[:3]] + [f"{i.get('name')}日期異常" for i in abnormal[:3]] + \
-        [f"{x}中斷" for x in down[:3]]
+        [f"{x} 中斷" for x in down[:3]]
     if cal_unsure:
         usable = "無法判斷（交易日曆暫時無法確認）"
     elif blockers:

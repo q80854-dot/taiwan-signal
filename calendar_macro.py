@@ -798,6 +798,15 @@ def values(key: str, p: Optional[str], d: str, nd: Optional[str] = None, now: Op
     return out
 
 
+def _prior_estimate(key: str, p: str, d: str, now: Optional[str] = None) -> Optional[float]:
+    """同一期在 d 之前最後一次公布的值（GDP 二次估計、終值的「前次」）。分不出是公布前還是公布後的值就回 None。"""
+    pts, h = {x[0]: x[1] for x in points(key)}, _log(key).get(p) or []
+    if d > (now or _today()):
+        return h[-1][1] if h else pts.get(p)
+    before = [v for o, v in h if o < d]
+    return before[-1] if before and (h[0][0] or any(o >= d for o, _v in h)) else None      # 只有建檔時的一筆：可能已經是修正後的值
+
+
 def _rule_period(key: str, d_tpe: str, t: Optional[str]) -> Optional[str]:
     """勞工部等沒有附資料期的發布：依官方慣例推資料期，並和手上的序列核對；對不上（例如政府停擺改期）就不寫。"""
     lag = {"us_nfp": 1, "us_unemp": 1, "us_ahe": 1, "us_cpi": 1, "us_core_cpi": 1, "us_ppi": 1, "us_ip": 1, "us_adp": 1, "us_jolts": 2}.get(key)
@@ -931,6 +940,9 @@ def _events_of(rows: List[Dict], sched: str) -> List[Dict]:
         k, p, d = r["k"], r.get("p"), r["d"]
         nd = min((x for x in same[(k, p)] if x > d), default=None) if p else None
         v = values(k, p, d, nd)
+        again = k == "us_gdp" and p and r.get("s") in ("二次估計", "終值")       # 同一季再次估計：前次＝同一季上次估計，不是前一季（FRED 路徑相同）
+        if again:
+            v["prev"], v["prev_revised"] = _prior_estimate(k, p, d), None
         a, pv, other = v["actual"], v["prev"], None
         if r.get("fa") is not None or r.get("fp") is not None:           # FRED 當天的初值優先（econ_calendar 會取發布當天的版本）
             if a is not None and r.get("fa") is not None:                  # 兩邊都有這次的值：留下另一邊的，讓畫面寫得出核對結果
@@ -939,7 +951,9 @@ def _events_of(rows: List[Dict], sched: str) -> List[Dict]:
             v["prev_revised"] = None if pv == v["prev_revised"] else v["prev_revised"]
         lv = {x[0]: x[1] for x in (rec("tw_stat").get("series") or {}).get(k + ":lv") or []}
         vat = _value_stale(k) if d >= _today() else None     # 已公布的數字不會再變，只有還沒公布的要看數值來源新不新
-        det = {"stage": r.get("s"), "light": v["light"], "cross": other,
+        if again and max((x for x in same[(k, p)] if x < d), default=d) > _today():
+            pv = v["prev"] = None                                             # 上一次估計還沒公布：現在看到的是前一季的值，不能當前次
+        det = {"stage": r.get("s"), "prev_note": "同一季上次估計" if again and pv is not None else None, "light": v["light"], "cross": other,
                "carried": f"日程沿用 {_md_hm(rec(sched).get('at'))} 取得的內容" if old else f"前值沿用 {_md_hm(vat)} 取得的內容" if vat else None}
         if r.get("by"):
             det["date_note"] = f"官方預告寫「{cr.md(d)} 以前」，確切日期公布前才會定"
