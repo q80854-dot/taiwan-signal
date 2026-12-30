@@ -335,6 +335,22 @@ def test_scan_outage_reads_the_complete_same_day_batch(inst):
     assert df.fetch_institutional_flow(wait=-1) == {}
 
 
+def test_morning_scan_after_restart_uses_the_previous_trading_day(inst, monkeypatch):
+    box, today = inst
+    prev = df.recent_open_days(3)
+    prev = next(d for d in prev if d < df._tpe_today_str())
+    monkeypatch.setattr(df, "_inst_before_publish", lambda: True)
+    monkeypatch.setattr(df, "_open_in_last_weekdays", lambda n: [df._tpe_today_str(), prev])
+    asked = []
+    monkeypatch.setattr(df, "_inst_from_db", lambda ds: asked.append(ds) or (_inst(1350) if ds == prev else {}))
+    monkeypatch.setattr(df, "_inst_day_memo", {})
+    assert len(df.fetch_institutional_flow(wait=-1)) == 1350 and df._inst_used["inst_today"] == prev and asked == [prev]
+    monkeypatch.setattr(df, "_inst_before_publish", lambda: False)        # 15:00 後今天的資料應該有了：不拿前一天頂替
+    df._cache.clear()
+    df._inst_fail_until.clear()
+    assert df.fetch_institutional_flow(wait=-1) == {}
+
+
 def test_partial_batch_does_not_replace_a_fuller_one(monkeypatch):
     class S:
         rows, wrote, meta = _inst(1350), [], {}

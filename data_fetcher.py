@@ -2680,6 +2680,11 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
                 used, result, st, src = mem[0], mem[1], "ok", "twse_t86"
                 logger.warning(f"三大法人：今天 T86 尚未公布且證交所連線失敗，改用本程序已取得的 {used} T86 {len(result)} 檔")
                 break
+            db = _inst_db_full(prev) if prev and not allow_stale else {}
+            if db:       # 12/30（站主核准）：剛重啟、記憶是空的 → 讀資料庫裡同一個前一交易日的完整官方資料（和上面同一天、同一份）
+                used, result, st, src = prev, db, "ok", "db"
+                logger.warning(f"三大法人（掃描）：今天 T86 尚未公布且來源連線失敗，改用資料庫已存的 {used} {len(db)} 檔")
+                break
         if st == "error":
             err_day = ds
             break
