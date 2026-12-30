@@ -640,7 +640,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     var box = $("d-orders"), f = document.activeElement;
     if (!force && ((f && box.contains(f) && f.tagName === "INPUT") || box.querySelector(".rd"))) { return; }      /* 正在核對、修改或輸入密碼時不重畫 */
     clear(box); var list = pickList(tab);
-    if (!list.length) { put(box, el("p", "none", tab === "wait" ? "沒有待處理的委託。" : tab === "day" ? "今天還沒有委託。交易日 08:42 與 08:58 會讀定案的正式訊號，依你的金額建立；也可以用「練習下單」建立。" : "還沒有委託。")); return; }
+    if (!list.length) { put(box, el("p", "none", tab === "wait" ? "沒有待處理的委託。" : tab === "day" ? "今天還沒有委託。交易日 08:42 與 08:58 會讀定案的正式訊號，依你的金額建立；也可以從下單票建立。" : "還沒有委託。")); return; }
     list.forEach(function (o) {
       var w = el("div", "od"), wait = o.state === "proposed" || o.state === "unknown", on = open[o.id] == null ? wait : open[o.id], r = el("button", "ro"), c;
       r.type = "button"; r.setAttribute("aria-expanded", String(on)); if (on) { w.classList.add("open"); }
@@ -697,7 +697,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     c.inputMode = "numeric"; c.maxLength = 6; c.autocomplete = "one-time-code"; c.placeholder = "000000";
     put(b, el("p", "note", "先打開券商 App 或打電話給營業員，查清楚這一筆實際成交多少，再填在這裡。這裡只記帳，不會重送；之後券商的記錄回來，會自動改成券商的。"));
     put(r, f("實際成交股數（沒有填 0）", q), f("成交均價（元）", p), f("新的 6 位數", c), btn("確認結案", "", function (x) {
-      var v = c.value; c.value = ""; c.blur(); act("settle", {id: o.id, qty: q.value, price: p.value, code: v}, "已結案。", x); }));
+      var v = c.value; c.value = ""; c.blur(); act("settle", {id: o.id, qty: q.value, price: p.value, code: v}, "已結案。", x).then(function (z) { if (z && z.ok) { delete fix[o.id]; if (D) { orders(true); } } }); }));
     return put(b, r);
   }
   function wd(o) { return o.side === "buy" ? "買進" : "賣出"; }
