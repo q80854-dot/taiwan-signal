@@ -20,7 +20,7 @@ h1,h2,h3,p,dl,dd,ol,ul{margin:0;padding:0}
 .top .in{display:flex;align-items:center;gap:8px 16px;min-height:60px;padding-block:8px}
 h1{font-size:18px;font-weight:700;white-space:nowrap}
 .sim.real{color:var(--on);background:var(--red);border-color:var(--red)}
-.lad{display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;font-variant-numeric:tabular-nums}.lad button{display:flex;justify-content:space-between;min-height:44px;padding:0 8px;font-size:13px}
+.lad{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;margin-top:8px;font-variant-numeric:tabular-nums}.lad b{font-size:12px;font-weight:400;color:var(--mute);padding-bottom:4px}.lad button{display:flex;justify-content:space-between;align-items:center;min-height:44px;padding:0 8px;font-size:14px;border:0;border-top:1px solid var(--line);border-radius:0}.lad button span{color:var(--mute);font-weight:400}
 .sim{font-size:12px;font-weight:600;color:var(--gold);border:1px solid var(--gold);border-radius:4px;padding:2px 8px;white-space:nowrap}
 .clk{margin-left:auto;display:flex;gap:20px;font-size:12px;color:var(--bm);white-space:nowrap}.clk b{display:block;font-size:16px;line-height:1.25;color:var(--bt);font-weight:600}
 .top button{border-color:var(--bl);background:transparent;color:var(--bt)}.top button.stop{background:#c0282f;border-color:#c0282f;color:#fff}
@@ -443,7 +443,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     auto: [["days", "開啟一次授權幾天", upto(7, " 天")], ["from", "最早送單"], ["to", "最晚送單"], ["twice", "開啟時要連續兩組 6 位數", [["1", "要"], ["0", "一組就好"]]], ["bad", "連續幾筆被退回或結果不明就停止", upto(5, " 筆")], ["alert", "通知送不到就暫停送單", [["1", "暫停"], ["0", "照送"]]], ["route", "成交等結果怎麼通知", ROUTE]]
   };
   var FIX = ["進來要手機上的 6 位數，閒置 5 分鐘自動上鎖", "換網路或換裝置自動上鎖", "半自動每一筆都要新的 6 位數", "送出前重查金額、名單和持股", "券商記錄和指令有一項不同，就全部停止", "結果不明時不會自動重送", "「全部停止」不用解鎖，隨時可以按"];
-  var SRC = {signal: "正式訊號", exit: "訊號結案賣出", manual: "練習下單"};
+  var SRC = {signal: "正式訊號", exit: "訊號結案賣出", manual: "手動建立"};
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) { e.className = cls; } if (text != null) { e.textContent = text; } return e; }
   function put(p) { for (var i = 1; i < arguments.length; i++) { if (arguments[i]) { p.appendChild(arguments[i]); } } return p; }
   function clear(e) { while (e.firstChild) { e.removeChild(e.firstChild); } return e; }
@@ -781,7 +781,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
   function depth() {
     var c = val("p-ticker").toUpperCase(), q = X && X.quotes && X.quotes[c], box = clear($("p-live")); show("p-live", !!(q && q.last != null)); if (!q || q.last == null) { return; }
     var kv = el("dl", "kv"); pair(kv, "券商現價", num(q.last) + " 元"); pair(kv, "時間", hms(q.at) + (q.trial ? "，試撮" : "") + (q.stale ? "，延遲" : ""), q.stale ? "bad" : ""); put(box, kv);
-    var l = el("div", "lad"), row = function (x, t) { return x ? btn(t + " " + num(x[0]) + "　" + num(x[1]), "ghost", function () { $("p-price").value = String(x[0]); ask(); }) : el("span"); };
+    var l = put(el("div", "lad"), el("b", "", "買價、委買量"), el("b", "", "賣價、委賣量")), row = function (x, t) { if (!x || x[0] == null) { return el("span"); } var u = btn(num(x[0]), "ghost", function () { $("p-price").value = String(x[0]); ask(); }); u.setAttribute("aria-label", t + "價 " + num(x[0]) + "，帶入委託價"); return put(u, el("span", "", x[1] == null ? "—" : num(x[1]))); };
     for (var i = 0; i < Math.max((q.bids || []).length, (q.asks || []).length); i++) { put(l, row((q.bids || [])[i], "買"), row((q.asks || [])[i], "賣")); }
     put(box, l);
   }
