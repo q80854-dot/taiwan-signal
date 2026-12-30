@@ -179,6 +179,9 @@ def ensure_tables():
         CREATE TABLE IF NOT EXISTS member_status (
             sub TEXT PRIMARY KEY, disabled INTEGER DEFAULT 0, sess_ver INTEGER DEFAULT 0, login_count INTEGER DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS member_invites (
+            email TEXT PRIMARY KEY, at TEXT
+        );
         CREATE TABLE IF NOT EXISTS login_events (
             id TEXT PRIMARY KEY, at TEXT, sub TEXT, email TEXT, ok INTEGER, reason TEXT, ip_hash TEXT, ua TEXT
         );
@@ -1920,8 +1923,13 @@ def auth_callback():
         if _st0.get("disabled") or _suspended(_st0):
             record_login(sub, claims.get("email", ""), False, "disabled")
             return redirect("/?login=banned")
+        import invites
+        if invites.blocked(sub, claims.get("email", "")):   # 12/30 站主：封閉邀請制，最多 15 人
+            record_login(sub, claims.get("email", ""), False, "not_invited")
+            return redirect("/?login=invite")
         with _must():
             upsert_member(sub, claims.get("email", ""), (claims.get("name") or "")[:40])
+        invites.used(claims.get("email", ""))
     except Exception as e:
         logger.warning(f"auth_callback: {type(e).__name__}")
         return redirect("/?login=failed")
@@ -2144,7 +2152,8 @@ def admin_members():
     m = current_member()
     if not is_owner(m):
         return _forbid()
-    return jsonify(member_stats())
+    import invites
+    return jsonify({**member_stats(), "seats": invites.seats()})
 
 
 @bp.route("/api/admin/members/status", methods=["POST"])
@@ -2285,6 +2294,7 @@ def delete_member_data(sub: str):
                 conn.execute(f"DELETE FROM {tbl} WHERE sub=?", (sub,))
             conn.execute("DELETE FROM feedback WHERE sub=?", (sub,))
             if email:
+                conn.execute("DELETE FROM member_invites WHERE email=?", (email.lower(),))
                 conn.execute("DELETE FROM login_events WHERE email=? AND (sub='' OR sub IS NULL)", (email,))
     except Exception as e:
         logger.error(f"delete_member_data failed: {type(e).__name__}: {e}")

@@ -165,7 +165,7 @@ def verify() -> Dict:
     return {"ok": True, "rows": len(rows), "old_key": old, "broken_at": None}
 
 
-NAMES = {"admin_login": "登入後台", "admin_login_fail": "後台密碼輸錯", "admin_logout": "登出後台", "force_scan": "手動掃描",
+NAMES = {"member_invite": "變更邀請名單", "admin_login": "登入後台", "admin_login_fail": "後台密碼輸錯", "admin_logout": "登出後台", "force_scan": "手動掃描",
          "backfill_run": "回填歷史資料", "learning_train": "訓練勝率模型", "learning_backup": "備份學習資料", "learning_compete": "模型競賽", "health_watch_run": "立即健檢", "test_telegram": "測試通知", "revenue_refresh": "更新月營收", "report_rebuild": "重建報告",
          "delivery_resend": "補發通知", "manual_import": "匯入官方檔案", "manual_import_preview": "檢查官方檔案（未寫入）", "crawler_feedback": "抓取事件回饋", "content_audit_release": "數字核對放行", "crawler_decide": "抓取學習提議決定", "weekly_decide": "策略提案決定",
          "notify_prefs_update": "變更通知設定", "revoke_admin_sessions": "登出所有後台登入", "backfill_champion_r": "回填 R 值",

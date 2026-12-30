@@ -440,3 +440,15 @@ def _drop_watch_rows_of_this_file():
         with sys.modules["members"]._store()._conn() as conn:
             for k in extra:
                 conn.execute("DELETE FROM member_watch WHERE sub=? AND grp=? AND code=?", k)
+
+
+@pytest.fixture(autouse=True)
+def _open_invites(request, monkeypatch):
+    """邀請制（invites.py，12/30）：和名單無關的登入測試一律視為受邀；名單本身由 tests/test_invites_1230.py 測。"""
+    if request.module.__name__.split(".")[-1] != "test_invites_1230":
+        m = sys.modules.get("invites")
+        if m is None and "members" in sys.modules:
+            import invites as m
+        if m is not None:
+            monkeypatch.setattr(m, "blocked", lambda sub, email: False)
+    yield

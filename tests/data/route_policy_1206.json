@@ -185,6 +185,7 @@
  "POST /api/admin/logout": "owner",
  "POST /api/admin/manual_import": "owner",
  "POST /api/admin/members/delete": "owner",
+ "POST /api/admin/members/invite": "owner",
  "POST /api/admin/members/logout": "owner",
  "POST /api/admin/members/status": "owner",
  "POST /api/admin/members/suspend": "owner",

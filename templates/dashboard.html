@@ -4981,7 +4981,9 @@ html[data-theme] body #content .ow:not(#_) .ow-t{display:block;width:auto}html[d
 html[data-theme] body #content .ow:not(#_) .ow-t td{display:block;padding:0!important;border:0!important;white-space:normal!important;min-width:0!important;overflow-wrap:anywhere;color:var(--ink)}html[data-theme] body #content .ow:not(#_) .ow-t td[data-l]:not(:first-child)::before{content:attr(data-l) " ";color:var(--t2)}html[data-theme] body #content .ow:not(#_) .ow-t td:first-child{flex:1 0 100%;font-weight:600}html[data-theme] body #content .ow:not(#_) .ow-t td:has(.btn)::before{content:none!important}html[data-theme] body #content .ow:not(#_) .ow-t td:has(.btn){flex:1 0 100%;margin-top:4px}html[data-theme] body #content .ow:not(#_) .ow-t td:empty{display:none}
 }
 /* 12/28 找錯：欄位擠壓、被切掉、沒有內距 */
-html[data-theme] body #content .ow:not(#_) .mem-tbl td:nth-child(2){max-width:220px;overflow-wrap:anywhere}html[data-theme] body #content .ow:not(#_) .mem-acts{min-width:0}html[data-theme] body #content .ow:not(#_) .mem-acts .btn{white-space:nowrap}
+html[data-theme] body #content .ow:not(#_) .mem-tbl td:nth-child(2){max-width:220px;overflow-wrap:anywhere}html[data-theme] body #content .ow:not(#_) .mem-acts{min-width:0}
+html[data-theme] body #content .ow:not(#_) .mem-inv-f{display:flex;flex-wrap:wrap;gap:8px;max-width:560px;margin:8px 0}html[data-theme] body #content .ow:not(#_) .mem-inv-f input{flex:1 1 220px;min-width:0;min-height:44px;padding:0 12px;font:inherit;font-size:16px;background:var(--s1);color:var(--t1);border:1px solid var(--line2);border-radius:var(--rad-sm)}html[data-theme] body #content .ow:not(#_) .mem-inv-f .btn,html[data-theme] body #content .ow:not(#_) #mem-inv .btn{min-height:44px}html[data-theme] body #content .ow:not(#_) #mem-inv{max-width:560px}
+html[data-theme] body #content .ow:not(#_) .mem-acts .btn{white-space:nowrap}
 html[data-theme] body #content .ow:not(#_) .r-t td.up,html[data-theme] body #content .ow:not(#_) .r-t td .up{color:var(--up)}html[data-theme] body #content .ow:not(#_) .r-t td.down,html[data-theme] body #content .ow:not(#_) .r-t td .down{color:var(--down)}
 html[data-theme] body #content .ow:not(#_) :is(#fb-adm,.fb-adm-act) :is(select,input,textarea){padding:0 12px}html[data-theme] body #content .ow:not(#_) .crw-verdict{column-gap:24px}html[data-theme] body #content .ow:not(#_) .crw-introd{border:0;border-top:1px solid var(--line);border-radius:0;padding:0}
 /* 來源連線檢測：手機改成兩行一列，不留一大片空白 */
@@ -5748,6 +5750,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-30（邀請名單與 15 人上限）</b></p><p>原本任何 Google 帳號都能登入成為會員，現在改成邀請制：「會員管理」多了邀請名單，加入對方的 Google 帳號 email 後，對方才能第一次登入。名額最多 15 個，會員和還沒登入的邀請合計，停權的會員也算；你自己不佔名額。已經是會員的人不受影響，照常登入。變更名單屬於重大操作，兩步驟驗證開啟時要先驗證。</p>
           <p><b>2026-12-30（盤中即時報價少擠在一起）</b></p><p>今天盤中證交所即時報價中斷 37 次，前兩天是 39 和 48 次，昨晚改成少抓之後沒有明顯改善。其中至少 7 次在整分快照開始後 17～24 秒中斷，逐筆看過的 10:00 那次，是連續送出的 3 個請求全部逾時。推測和整分擠在一起有關，所以改兩處：五分鐘快照從每五分鐘的第 0 秒改到第 22 秒開始；盤中先等前一個請求回來再送下一個，最多等 3 秒，不會拖住到價檢查。請求數量沒有增加。收盤後日誌會多一行統計，分開列出每分鐘哪幾秒送出、有沒有重疊時的成功與失敗次數，用來判斷這個推測對不對。</p>
           <p><b>2026-12-30（會員端數字稽核與站主頁說明）</b></p><p>逐項核對會員看得到的數字，修正 7 處：總覽類股圖的平盤家數不再把除權息等沒有漲跌幅的股票算進去；類股「近 60 日」改成和 60 個交易日前比，和市場總覽、排行榜一致；收盤剛好等於均線時不再通知「跌破」；加權指數缺一整個月時，成交金額圖不再把跨月變動寫成單日漲跌；兩市場資料日不同時，多日排行只計算有參加排名的市場；證交所法人資料由 FinMind 補上的日子，會員端留空等官方資料；K 線下方的月營收年增率改從實際申報期限的隔天起畫，原本固定用次月 11 日，遇假日順延或公告延長時會早幾天。站主頁：因子分析的正負說明原本寫反，已改正；沒有分出勝負時不再當成 0% 比較。單檔回測頁：還沒分出勝負時勝率寫「—」，不再寫 0%；交易明細加上進場日與出場日；分段滾動測試的說明改成實際做法，它不會調整參數，原本寫「訓練期找參數」是錯的。使用說明的到價提醒次數改成和實際規則一致。財經日曆補上 3 個官網已公布的日期：FOMC 會議紀要（美國時間 12/30）、密西根大學消費者信心（1/8）、世界大型企業研究會消費者信心（1/26）；美國 GDP 二次估計與終值的「前次」一律寫同一季上次估計，並在明細標明，原本有時會寫成前一季。</p>
           <p><b>2026-12-30（回測統計）</b></p><p>依你的核准改兩處：組合回測的交易日數和平均同時持倉只算可以交易的期間，不再把前面 130 天的暖身期算進去；單檔回測最後一筆未平倉的報酬率，分母改用出場前的資金。進出場規則、選股都沒有動。之前存下來的組合回測會標「舊結果，含暖身期」，重跑一次就會更新。另外，每週 K 線對不上時多寫一行對照紀錄，用來查原因。</p>
@@ -6295,6 +6298,10 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
   <div class="page rs ow" id="page-members">
     <div class="pad">
     <div id="mem-kpi" class="mem-kpi"></div>
+    <h2 class="rs-h">邀請名單 <span id="mem-seat-n" class="mut"></span></h2>
+    <p class="rs-no">只有名單上的 Google 帳號可以第一次登入。停權的會員仍佔名額，刪除會員後名額會空出來。</p>
+    <form class="mem-inv-f" onsubmit="event.preventDefault();memInvite()"><input type="email" id="mem-inv-e" autocomplete="off" maxlength="254" placeholder="對方的 Google 帳號 email" aria-label="對方的 Google 帳號 email"><button type="submit" class="btn">加入名單</button></form>
+    <div id="mem-inv"></div>
     <h2 class="rs-h">會員名單</h2><div class="x-sc" id="mem-table"></div>
     <details class="ow-d"><summary><h2>最近登入紀錄</h2><span id="mem-ev-n"></span></summary><div class="x-sc" id="mem-events"></div>
       <p class="rs-no">登入紀錄只保留 90 天；IP 只存單向雜湊的前 8 碼，不保存原始 IP。</p></details>
@@ -12504,7 +12511,7 @@ async function _loadMeImpl(force){
   try{termsNews();}catch(e){}
   const q=new URLSearchParams(location.search).get('login');
   if(q){history.replaceState(null,'',location.pathname+location.hash);
-    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',retry:'登入沒有完成：網站暫時無法保存同意與登入紀錄，請稍後再登入一次',banned:'此帳號已被停用，如有疑問請聯絡站主',frozen:'這個帳號已凍結。確認安全後，到 Render 設定 OWNER_UNFREEZE 再登入',consent:'登入前請先確認並勾選同意服務條款與隱私說明'})[q]||'尚未啟用會員登入');
+    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',retry:'登入沒有完成：網站暫時無法保存同意與登入紀錄，請稍後再登入一次',invite:'這個網站採邀請制，這個 Google 帳號不在邀請名單。想使用請聯絡站主',banned:'此帳號已被停用，如有疑問請聯絡站主',frozen:'這個帳號已凍結。確認安全後，到 Render 設定 OWNER_UNFREEZE 再登入',consent:'登入前請先確認並勾選同意服務條款與隱私說明'})[q]||'尚未啟用會員登入');
     if(q==='consent'&&_me.login_enabled&&!_me.user){try{loginConsent();}catch(e){}}}   /* 12/26：直接開登入網址或條款改版後的舊連結會被送回這裡 */
   return _me;
 }
@@ -12917,7 +12924,7 @@ function loginWall(){
       <h1 id="lp-h1">台股波段研究<s>，</s><br>數據標明出處。</h1>
       <p class="lp-lede">整合個股走勢、三大法人、月營收與重大訊息。資料取自證交所與櫃買中心，逐項標示日期；尚未公布的欄位留空。</p>
       <div class="lp-cta">${gBtn('')}<a class="lp-tl" href="#lp-see">查看大盤走勢</a></div>
-      <p class="lp-note">免費使用，只用 Google 帳號登入，本站不保存你的密碼。登入前會先請你確認<a href="/terms">服務條款</a>與<a href="/privacy">隱私說明</a>（含 cookie 的使用）。</p>
+      <p class="lp-note">免費使用，採邀請制：受邀的 Google 帳號才能登入，本站不保存你的密碼。登入前會先請你確認<a href="/terms">服務條款</a>與<a href="/privacy">隱私說明</a>（含 cookie 的使用）。</p>
       <div class="lp-now"><span id="lp-ix-k">加權指數</span><div class="lp-ix-px num" id="lp-ix-px">${LD}</div><div class="lp-ix-ch num" id="lp-ix-ch"></div></div>
     </div>
     <div class="lp-hb"><div class="lp-wrap">
@@ -13052,7 +13059,7 @@ function loginWall(){
       </ul></div>
       <div class="lp-two"><h2 class="lp-h2" id="lp-h-faq">常見問題</h2>
       <div class="lp-faq" id="lp-faq" tabindex="-1">
-        <details><summary>需要付費嗎？</summary><p>目前免費使用，只要用 Google 帳號登入。</p></details>
+        <details><summary>需要付費嗎？誰可以使用？</summary><p>免費，不收取任何費用。本站採邀請制，不開放自由註冊，受邀的 Google 帳號才能登入。</p></details>
           <details><summary>正式訊號如何產生？</summary><p>16:30、18:30、22:00、06:00 四場預覽掃描產生候選；08:20 定案掃描綜合多場結果，發訊前再檢查風險上限並算出股數（未完成時 08:55 嘗試備援定案）。沒有符合條件的股票，當天就沒有訊號。正式訊號目前只供站主查看。</p></details>
           <details><summary>資料來源與更新時間</summary><p>以臺灣證券交易所、證券櫃檯買賣中心的公開資料為主，收盤資料於當天更新，三大法人與融資融券依官方公布時間更新。每個數字旁都標示資料日期。</p></details>
           <details><summary>未登入可使用哪些內容？</summary><p>可以看最近一次掃描前三關剩幾檔、大盤走勢、研究流程與風控規格。個股研究、自選股與到價提醒需要登入；初步候選與正式訊號的檔數不公開。本頁的試算器只示範公式。</p></details>
@@ -13337,6 +13344,7 @@ async function loadMembersPage(){
   document.getElementById('mem-kpi').innerHTML=k(d.new_7d,'近 7 天新增')+k(d.new_30d,'近 30 天新增')+k(d.active_today,'今日登入人數')+k(d.active_7d,'7 天內活躍')+k(d.active_30d,'30 天內活躍');
   {const st=(d.members||[]).filter(m=>m.disabled||m.suspended).length;pgSay('members',hdK('',[['會員',d.total,'','人'],['今日新增',d.new_today,'','人'],['近 24 小時登入失敗',d.fails_24h||0,'','次'],st&&['停權中',st,'','人']]));
     setEl('mem-ev-n',`${(d.events||[]).length} 筆，失敗 ${(d.events||[]).filter(e=>!e.ok).length} 筆`);setEl('mem-fail-n','近 60 天共 '+(d.fail_reasons||[]).reduce((a,x)=>a+x.n,0)+' 次');}
+  memSeats(d.seats);
   // 登入次數（堆疊）＋新增會員（折線）近 60 天
   const S=d.series,mx=Math.max(1,...S.map(x=>x.ok+x.fail)),nmx=Math.max(1,...S.map(x=>x.new||0)),W=Math.max(280,Math.min(720,document.getElementById('mem-chart').clientWidth||720)),H=140,bw=W/S.length;
   const nl=S.map((x,i)=>`${i?'L':'M'}${(i*bw+bw/2).toFixed(1)} ${(H-(x.new||0)/nmx*H).toFixed(1)}`).join(' ');
@@ -13363,6 +13371,18 @@ async function loadMembersPage(){
   document.getElementById('mem-table').innerHTML=`<table class="tbl mem-tbl"><thead><tr><th>會員</th><th>加入日</th><th>最後登入</th><th class="r">登入次數</th><th>狀態</th><th>管控</th></tr></thead><tbody>${d.members.map(m=>`<tr><td>${esc2(m.name||'—')}${m.owner?' <span class="pill">站主</span>':''}<small class="mem-em">${esc2(m.email).replace('@','<wbr>@')}</small></td><td class="nw">${esc2(m.created)}</td><td class="nw">${esc2(m.last_login)}</td><td class="num r">${m.logins}</td><td>${mStatus(m)}</td><td>${mActs(m)}</td></tr>`).join('')||'<tr><td colspan="6" class="mut" style="padding:14px">尚無會員</td></tr>'}</tbody></table>`;
   document.getElementById('mem-events').innerHTML=`<table class="tbl mem-tbl"><thead><tr><th>時間</th><th>結果</th><th>Email</th><th>原因</th><th>來源（雜湊）</th><th>瀏覽器</th></tr></thead><tbody>${d.events.map(e=>`<tr><td>${esc2(toTaipeiStr(e.at)||'—')}</td><td>${e.ok?'成功':'<span class="pill warn">失敗</span>'}</td><td>${esc2(e.email||'—')}</td><td>${esc2(e.reason)}</td><td>${esc2(e.ip)}</td><td>${esc2(e.ua)}</td></tr>`).join('')||'<tr><td colspan="6" class="mut" style="padding:14px">近 30 天沒有登入紀錄</td></tr>'}</tbody></table>`;
   owT('mem-table','mem-events');
+}
+function memSeats(s){
+  if(!s)return;
+  setEl('mem-seat-n',`已用 ${s.used} 個，共 ${s.cap} 個名額`);
+  document.getElementById('mem-inv').innerHTML=s.invites.length?s.invites.map(i=>`<div class="kv"><span>${esc2(i.email).replace('@','<wbr>@')}<small class="mem-em">${esc2((toTaipeiStr(i.at)||'').slice(0,10))} 邀請，尚未登入</small></span><button type="button" class="btn" data-e="${escA(i.email)}" onclick="memInvite(this.dataset.e,true)">取消邀請</button></div>`).join(''):'<div class="empty" style="padding:10px">沒有等待登入的邀請</div>';
+}
+async function memInvite(email,remove){
+  const inp=document.getElementById('mem-inv-e');email=(email||inp.value||'').trim();
+  if(!email){toast('請輸入對方的 Google 帳號 email');inp.focus();return;}
+  const r=await fetch('/api/admin/members/invite',{method:'POST',headers:TS_H,body:JSON.stringify({email,remove:!!remove})});
+  const x=await r.json().catch(()=>({}));if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){toast(x.error||'操作失敗');return;}
+  if(!remove)inp.value='';toast(remove?'已取消邀請':'已加入邀請名單，請對方用這個 Google 帳號登入');memSeats(x);
 }
 async function memberToggle(b){
   const dis=b.dataset.d==='1';

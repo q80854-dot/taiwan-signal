@@ -268,6 +268,10 @@
   <div class="page rs ow" id="page-members">
     <div class="pad">
     <div id="mem-kpi" class="mem-kpi"></div>
+    <h2 class="rs-h">邀請名單 <span id="mem-seat-n" class="mut"></span></h2>
+    <p class="rs-no">只有名單上的 Google 帳號可以第一次登入。停權的會員仍佔名額，刪除會員後名額會空出來。</p>
+    <form class="mem-inv-f" onsubmit="event.preventDefault();memInvite()"><input type="email" id="mem-inv-e" autocomplete="off" maxlength="254" placeholder="對方的 Google 帳號 email" aria-label="對方的 Google 帳號 email"><button type="submit" class="btn">加入名單</button></form>
+    <div id="mem-inv"></div>
     <h2 class="rs-h">會員名單</h2><div class="x-sc" id="mem-table"></div>
     <details class="ow-d"><summary><h2>最近登入紀錄</h2><span id="mem-ev-n"></span></summary><div class="x-sc" id="mem-events"></div>
       <p class="rs-no">登入紀錄只保留 90 天；IP 只存單向雜湊的前 8 碼，不保存原始 IP。</p></details>
