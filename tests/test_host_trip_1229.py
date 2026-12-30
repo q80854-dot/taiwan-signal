@@ -93,3 +93,65 @@ def test_calendar_macro_failures_count(monkeypatch):
         with pytest.raises(cm.SourceError):
             cm._get(U)
     assert len(calls) == 3
+
+
+def test_pause_doubles_until_the_cap_and_recovers(monkeypatch):
+    """12/30：一直沒恢復就停更久，最多 60 分鐘；一有回應就恢復正常。"""
+    calls, t = [], [1000.0]
+    monkeypatch.setattr(client.time, "monotonic", lambda: t[0])
+    monkeypatch.setattr(requests, "get", _down(calls))
+    for _ in range(3):
+        with pytest.raises(requests.ReadTimeout):
+            client.get(U, timeout=12)
+    waits = []
+    for _ in range(7):
+        t0, n = t[0], len(calls)
+        while len(calls) == n:
+            t[0] += 30
+            with pytest.raises(requests.RequestException):
+                client.get(U, timeout=12)
+        waits.append(t[0] - t0)
+    assert waits == [180, 360, 720, 1440, 2880, 3600, 3600]
+    ok = requests.Response()
+    ok.status_code, ok._content = 200, b"{}"
+    monkeypatch.setattr(requests, "get", lambda url, **k: calls.append(url) or ok)
+    t[0] += 3601
+    n = len(calls)
+    for _ in range(5):
+        client.get(U, timeout=12)
+    assert len(calls) == n + 5 and not client._down_round
+
+
+def test_only_one_probe_goes_out_and_parallel_failures_count_once(monkeypatch):
+    t = [1000.0]
+    monkeypatch.setattr(client.time, "monotonic", lambda: t[0])
+    for _ in range(8):                             # 同時送出的八個一起失敗：只停一輪的時間
+        client.note(U, False)
+    assert client._down_until["api.stlouisfed.org"] == 1180.0
+    t[0] += 181
+    sent = []
+
+    def slow(url, **k):
+        sent.append(url)
+        for _ in range(4):                         # 第一個還沒有結果，其他請求先不送
+            with pytest.raises(client.Stopped) as e:
+                client.guarded(slow, U)
+            assert e.value.kind == "down"
+        raise requests.ReadTimeout("x")
+    with pytest.raises(requests.ReadTimeout):
+        client.guarded(slow, U)
+    assert len(sent) == 1
+
+
+def test_panel_shows_a_readable_reason(monkeypatch):
+    """面板的失敗原因：站主與會員都看得懂，不會被外洩攔截換成「系統暫時無法取得資料」。"""
+    import app
+    import source_health as sh
+    app.app.config["TESTING"] = True
+    monkeypatch.setattr(sh, "_hosts", {})
+    sh.record(U, False, 12052, None, "HTTPSConnectionPool(host='api.stlouisfed.org', port=443): Read timed out. (read timeout=12)")
+    for owner in (True, False):
+        monkeypatch.setattr(app, "_viewer_is_owner", lambda o=owner: o)
+        with app.app.test_request_context("/api/source_health"):
+            row = app.app.process_response(app.api_source_health()).get_json()["sources"][0]
+        assert row["last_err"] == "讀取逾時（對方回應太慢，常見於限流）" and row["name"] == "聯準銀行 FRED 資料庫"

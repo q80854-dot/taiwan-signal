@@ -192,7 +192,7 @@ def _fin_map(key: str, table: str) -> Dict[str, Dict]:
     for mk in ("L", "O"):
         for kind in _KINDS:
             rows = _fin_rows(kind, table, mk)
-            if rows is None:
+            if rows is None or (kind == "ci" and not rows):   # 一般業一定有公司：空清單是來源異常，不可拿來清掉上一份（12/30）
                 failed.add((mk, kind))
                 continue
             for r in rows:
@@ -202,7 +202,7 @@ def _fin_map(key: str, table: str) -> Dict[str, Dict]:
     if key == "income":                      # 只記有哪些代號，給站主看哪張表、哪幾家沒到；不影響這裡的結果
         from engine import checks
         checks.note_statement(out, failed)
-    if len(failed) == 2 * len(_KINDS):
+    if len(failed) == 2 * len(_KINDS) or not out:
         raise _Failed("全部分區失敗")        # 快取層沿用整份舊資料並標過期（不刷新取得時間）
     try:                                      # 12/28：每季存一份（官方只給最新一季），只供畫面顯示；存檔失敗不影響這次的結果
         import fin_history
@@ -549,21 +549,23 @@ def _pos(v) -> Optional[float]:
     return v if v is not None and v > 0 else None
 
 
-def _valuation_map() -> Dict[str, Dict]:
+_VAL_SRC = {"TSE": (_TWSE_BWIBBU, "Code", "PEratio", "DividendYield", "PBratio", "證交所 OpenAPI BWIBBU_ALL"),
+            "OTC": (_TPEX_PER, "SecuritiesCompanyCode", "PriceEarningRatio", "YieldRatio", "PriceBookRatio", "櫃買中心 OpenAPI 本益比分析")}
+
+
+def _valuation_map(market: str) -> Dict[str, Dict]:
     out: Dict[str, Dict] = {}
-    for url, ck, pe, yl, pb, src in ((_TWSE_BWIBBU, "Code", "PEratio", "DividendYield", "PBratio", "證交所 OpenAPI BWIBBU_ALL"),
-                                     (_TPEX_PER, "SecuritiesCompanyCode", "PriceEarningRatio", "YieldRatio", "PriceBookRatio",
-                                      "櫃買中心 OpenAPI 本益比分析")):
-        try:
-            for r in _get_list(url, tries=1, timeout=_FAST_TIMEOUT):
-                c = str(r.get(ck) or "").strip()
-                d = _roc_iso(r.get("Date"))
-                if not c or not d:
-                    continue                      # 沒有日期的列不採用（無法標示資料日）
-                out.setdefault(c, {"date": d, "pe": _pos(_num(r.get(pe))), "pb": _pos(_num(r.get(pb))),
-                                   "yield": _num(r.get(yl)), "source": src})
-        except Exception as e:
-            logger.warning(f"official_pack valuation {src}: {e}")
+    url, ck, pe, yl, pb, src = _VAL_SRC[market]
+    try:
+        for r in _get_list(url, tries=1, timeout=_FAST_TIMEOUT):
+            c = str(r.get(ck) or "").strip()
+            d = _roc_iso(r.get("Date"))
+            if not c or not d:
+                continue                      # 沒有日期的列不採用（無法標示資料日）
+            out.setdefault(c, {"date": d, "pe": _pos(_num(r.get(pe))), "pb": _pos(_num(r.get(pb))),
+                               "yield": _num(r.get(yl)), "source": src})
+    except Exception as e:
+        logger.warning(f"official_pack valuation {src}: {e}")
     return out
 
 
@@ -571,33 +573,28 @@ _VAL_CACHE: Dict[str, Dict] = {}
 _VAL_LOCK = threading.Lock()
 
 
-def _valuation_latest() -> Dict[str, Dict]:
-    """估值最新一期：只用 30 分鐘內成功抓到的；抓取失敗不沿用舊資料（舊值不能標成「最新一期」，Codex PR #289 審查）。"""
-    c = _VAL_CACHE.get("v")
-    if c and time.time() - c["at"] < _LATEST_TTL:
-        return c["data"]
-    if time.time() - _VAL_CACHE.get("fail_at", 0) < _FAIL_TTL:
-        return {}                                    # 剛失敗過：不再等待
-    if not _VAL_LOCK.acquire(blocking=False):        # 已有請求在重抓：這次直接略過，不排隊等待（Codex 第 8 輪）
-        return {}
-    try:
-        c = _VAL_CACHE.get("v")
-        if c and time.time() - c["at"] < _LATEST_TTL:
-            return c["data"]
-        if time.time() - _VAL_CACHE.get("fail_at", 0) < _FAIL_TTL:
-            return {}
-        data = _valuation_map()
-        if data:
-            _VAL_CACHE["v"] = {"at": time.time(), "data": data}
-        else:
-            _VAL_CACHE["fail_at"] = time.time()
-        return data
-    finally:
-        _VAL_LOCK.release()
+def _valuation_latest() -> Dict[str, Dict[str, Dict]]:
+    """估值最新一期 {市場: {代號: …}}：只用 30 分鐘內成功抓到的；抓取失敗不沿用舊資料（舊值不能標成「最新一期」，Codex PR #289 審查）。
+    12/30 兩個市場分開記：原本只要一邊有資料就整份快取 30 分鐘，另一邊失敗也要等 30 分鐘才再試。"""
+    def fresh(mk):
+        c = _VAL_CACHE.get(mk)
+        return bool(c) and time.time() - c["at"] < _LATEST_TTL
+
+    def want():
+        return [mk for mk in _VAL_SRC if not fresh(mk) and time.time() - _VAL_CACHE.get("fail_" + mk, {}).get("at", 0) >= _FAIL_TTL]
+    # 剛失敗過的不再等待；已有請求在重抓：這次直接略過，不排隊等待（Codex 第 8 輪）
+    if want() and _VAL_LOCK.acquire(blocking=False):
+        try:
+            for mk in want():
+                data = _valuation_map(mk)
+                _VAL_CACHE[mk if data else "fail_" + mk] = {"at": time.time(), "data": data}
+        finally:
+            _VAL_LOCK.release()
+    return {mk: _VAL_CACHE[mk]["data"] for mk in _VAL_SRC if fresh(mk)}
 
 
 def valuation(code: str) -> Optional[Dict]:
-    x = _valuation_latest().get(code)
+    x = next((m[code] for m in _valuation_latest().values() if code in m), None)
     if not x or (x["pe"] is None and x["pb"] is None):
         return None
     return {"ok": True, "fallback": "official", "recent_only": True, "date": x["date"],

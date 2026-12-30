@@ -77,3 +77,17 @@ def test_old_days_are_dropped_by_date():
     st = _S()
     st.set_meta(bw.KEY, {"items": [], "days": {day(95): {"yahoo": 7}, day(5): {"yahoo": 2}}})
     assert bw.snapshot(st)["total"] == 2
+
+
+def test_future_date_is_recorded_and_today_is_not():
+    from datetime import datetime, timedelta
+    ok = {"open": 1, "high": 2, "low": 1, "close": 2, "volume": 3, "source": "測試"}
+    now = datetime.now(bw._TPE)
+    day = lambda n: (now + timedelta(days=n)).strftime("%Y-%m-%d")
+    bw._seen.clear()
+    assert bw.check("9001.TW", "daily", [dict(ok, date=day(0)), dict(ok, date=day(-1))]) == 0
+    assert bw.check("9001.TW", "daily", [dict(ok, date=day(1))]) == 1
+    assert bw._new[-1]["why"] == ["日期在未來"]
+    bw._seen.clear()
+    bw._new.clear()
+    bw._cnt.clear()

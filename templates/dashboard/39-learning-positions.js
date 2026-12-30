@@ -500,7 +500,7 @@ function adRenderLearning(d){
 /*owner-only:end*/
 async function fetchNewsWatch(){
   const g=_sessGen;
-  try{const r=await fetch('/api/news/watch',{cache:'no-store'});if(!r.ok)throw 0;const d=await r.json();if(g!==_sessGen)return;_newsW={codes:d.codes||[],news:d.news||[],source_ok:d.source_ok};}
+  try{const r=await fetch('/api/news/watch',{cache:'no-store'});if(!r.ok)throw 0;const d=await r.json();if(g!==_sessGen)return;_newsW={codes:d.codes||[],news:d.news||[],source_ok:d.source_ok,down:d.down||[],days:d.days||7};}
   catch(e){if(g!==_sessGen)return;if(!_newsW||_newsW.err)_newsW={codes:[],news:[],err:true};}
   renderMaterialNewsPage();
 }
@@ -624,7 +624,7 @@ async function fetchState(){
     _ui.okAt=Date.now();_ui.fails=0;netWarn(false);
     if(_ui.rendered&&userBusy()){const first=!_ui.pend;_ui.pend=d;if(first){_ui.pendSince=Date.now();setTimeout(_flushPending,1500);}}
     else{_ui.pend=null;_ui.pendSince=0;_applyState(d);_ui.rendered=true;}
-    dbWarn(d.db_ok===false);
+    dbWarn(d.db_ok===false||d.partial_numbers===true);
   }catch(e){
     if(my!==_ui.seq)return;
     _ui.fails++;

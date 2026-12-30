@@ -42,7 +42,10 @@ def _persist_current_period(rev_map: Dict) -> None:
             sig = _rows_sig(rows)
             n_old = int(store.get_meta(key, 0) or 0)
             if len(rows) > n_old or sig != store.get_meta(f"rev_hist_sig_{period}", None):
-                store.upsert_monthly_revenue_history(rows)
+                if store.upsert_monthly_revenue_history(rows) is False:
+                    # 12/30：沒寫成功就不記「已寫入」；原本照記，之後內容沒變就永遠不會補寫
+                    logger.warning(f"月營收歷史：{period} 寫入失敗，下次再寫")
+                    continue
                 store.set_meta(key, max(len(rows), n_old))
                 store.set_meta(f"rev_hist_sig_{period}", sig)
                 logger.info(f"月營收歷史：{period} 寫入 {len(rows)} 筆")
