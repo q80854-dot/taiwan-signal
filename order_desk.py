@@ -57,6 +57,7 @@ STUCK = 120                 # 停在「送出中」超過這麼久，才可以�
 _LOCK = threading.RLock()
 _wrong = {"n": 0}           # 半自動連續輸錯幾次
 _half: dict = {}            # 大額委託已通過第一組 6 位數的：委託 → 憑證；mode → 全自動第一組的期限
+_PASSED: dict = {}          # 請求編號 → 最後一次檢查通過時的設定版本
 _INFLIGHT: set = set()      # 這個程式正在等券商回覆的委託
 _ready = {"ok": False}
 NAMES: dict = {}             # 代號 → 名稱（讀過的留著，通知裡用；送單途中不為了名稱等外部資料）
@@ -65,7 +66,7 @@ _DDL = """
     CREATE TABLE IF NOT EXISTS trading_ctl (k TEXT PRIMARY KEY, ver BIGINT, body TEXT, mac TEXT);
     CREATE TABLE IF NOT EXISTS trading_orders (
         id TEXT PRIMARY KEY, req_key TEXT UNIQUE, tday TEXT, code TEXT, side TEXT, qty BIGINT, price_c BIGINT, src TEXT,
-        scene TEXT, state TEXT, created_at BIGINT, valid_until BIGINT, mac TEXT, broker TEXT, broker_no TEXT UNIQUE,
+        scene TEXT, state TEXT, created_at BIGINT, valid_until BIGINT, mac TEXT, broker TEXT, broker_no TEXT,
         filled BIGINT DEFAULT 0, note TEXT, updated_at BIGINT, seq BIGINT, done_at BIGINT,
         sid TEXT, memo TEXT, stop_c BIGINT, via TEXT, fill_amt BIGINT DEFAULT 0, echo TEXT, fee_c BIGINT, tax_c BIGINT, fee_by TEXT
     );
@@ -81,6 +82,9 @@ def ensure() -> bool:
             return False
         with _conn() as c:
             c.executescript(_DDL)
+            from state_store import USE_PG
+            if USE_PG:                   # 券商的單號隔天可能重複，不能當成唯一
+                c.execute("ALTER TABLE trading_orders DROP CONSTRAINT IF EXISTS trading_orders_broker_no_key")
             c.execute("INSERT INTO trading_ctl (k, ver, body, mac) VALUES ('gate', 0, '', '') ON CONFLICT (k) DO NOTHING")
         _bk().ensure()
         _ready["ok"] = True
@@ -99,6 +103,7 @@ def _bk():
         import trading_bridge
         if trading_bridge.enabled():
             trading_bridge.on_report(_on_report)
+            trading_bridge.on_hand(_still_ok)
             return trading_bridge
     return broker_sim
 
@@ -111,6 +116,19 @@ def _scenes() -> dict:
     return getattr(_bk(), "SCENES", None) or {"live": "送到券商"}
 
 
+def _bk_of(o: dict):
+    """這一筆當初送去的地方。查詢、撤單、作廢都只能問它；拿別家的「沒有這一筆」當答案，會把真的送出去的誤判成沒送。"""
+    if o["broker"] == broker_sim.NAME:
+        return broker_sim
+    if o["broker"] != _bk().NAME:
+        raise Stop("broker", "這筆是送到券商執行端的，要接回執行端才能查詢或處理。", 409)
+    return _bk()
+
+
+def _label(o: dict) -> str:
+    return broker_sim.LABEL if o["broker"] == broker_sim.NAME else "券商執行端"
+
+
 def _bk_why() -> str:
     """券商現在不能收單的原因；空字串＝可以。"""
     f = getattr(_bk(), "why_not", None)
@@ -119,14 +137,22 @@ def _bk_why() -> str:
 
 def _on_report(r: dict):
     """執行端主動回報的委託變化。還在送出中的先不處理（回 False，下次連線會再給一次），免得和送出的那條路搶著寫。"""
-    o = None if r.get("ext") else ta._one("SELECT id, state FROM trading_orders WHERE req_key=? AND broker=?", (r["req_key"], _bk().NAME))
+    o = None if r.get("ext") else ta._one("SELECT id, state, echo FROM trading_orders WHERE req_key=? AND broker=?", (r["req_key"], _bk().NAME))
     if not o:
         return None
     if o["id"] in _INFLIGHT or o["state"] in ("sending", "reserved", "confirmed"):
         return False
-    if o["state"] in ("accepted", "partial", "unknown", "blocked", "cancelled"):
+    if _js(o["echo"]).get("man"):        # 站主人工結案過，後來券商的記錄回來了：改以券商為準
+        _by_broker(o["id"], r, ta._t())
+    elif o["state"] in ("accepted", "partial", "unknown", "blocked", "cancelled"):
         _apply(o["id"], r, ta._t())
     return None
+
+
+def _still_ok(req_key: str) -> bool:
+    """執行端來拿送單指令的那一刻再看一次：檢查通過之後按了全部停止、改了下單方式或金額，就不交出去。"""
+    v = _PASSED.get(req_key)
+    return v is not None and not halted() and mode() != "notify" and v == _vers()
 
 
 @contextmanager
@@ -755,6 +781,7 @@ def _send(oid: str, now, auto: bool, ticket: str = "", pin: str = "") -> dict:
             if not _move(oid, "reserved", "sending", now, c):
                 raise Stop("state", "這筆剛被停止或作廢，沒有送出。", 409)
             _INFLIGHT.add(oid)
+            _PASSED[o["req_key"]] = _vers()
     except Exception as e:
         _move(oid, ("confirmed", "reserved"), "blocked", now, note=e.msg if isinstance(e, Stop) else "送出前檢查失敗")
         raise
@@ -773,6 +800,7 @@ def _send(oid: str, now, auto: bool, ticket: str = "", pin: str = "") -> dict:
         return order(oid)
     finally:
         _INFLIGHT.discard(oid)
+        _PASSED.pop(o["req_key"], None)
     return _apply(oid, r, now)
 
 
@@ -797,44 +825,54 @@ def _apply(oid: str, r: dict, now, force: bool = False, note: str = "") -> dict:
     """套用券商的說法。成交股數只會往上加到券商說的數字，同一筆回報重複來不會重複算。
     券商記錄的內容和指令不同：不當成正常成交，標成結果不明並全部停止，等站主查清楚（force＝站主確認以券商為準）。
     先前判定「券商沒收到」、後來卻有回報（回得很晚）：一樣以券商說的為準，不能漏帳。"""
+    with _exclusive() as c:            # 兩個回報同時進來也要一個一個比對、一個一個寫
+        out, o, bad, first = _apply_in(c, oid, r, now, force, note)
+    if out == "old":
+        return o
+    if out == "bad":
+        if first:
+            ta.audit("desk_result", "", result="mismatch", reason=oid)
+            halt("system", True)
+            ta._notify(f"{o['code']} 的券商記錄和指令不同，已自動全部停止。{'；'.join(bad)[:200]}。請到交易頁核對那一筆。（{_label(o)}）")
+        return order(oid)
+    al.kick()
+    if o["state"] == "blocked" and first:
+        ta._notify(f"{o['code']} 有一筆原本判定券商沒收到的委託，後來收到券商回報，已照回報更新。請到交易頁確認。（{_label(o)}）")
+    ta.audit("desk_result", "", result=out, reason=oid)
+    return order(oid)
+
+
+def _apply_in(c, oid: str, r: dict, now, force: bool, note: str) -> tuple:
+    """在同一筆交易裡讀、比、寫。回 (結果, 寫入前的委託, 不同的地方, 要不要通知)。"""
     st = r.get("status") if r.get("status") in ("accepted", "partial", "filled", "cancelled", "rejected") else "unknown"
     o = order(oid)
     if not force and r.get("v") and int(r["v"]) < int(_js(o["echo"]).get("v") or 0):
-        return o                                         # 比已經記下的還舊的回報：不理會
+        return "old", o, [], False                       # 比已經記下的還舊的回報：不理會
     bad = [] if force else _diff(o, r)
     if not force and int(o["filled"] or 0) and (int(r.get("filled") or 0), int(r.get("amt") or 0)) < (int(o["filled"]), int(o["fill_amt"] or 0)) or (
             not force and int(o["filled"] or 0) == int(r.get("filled") or 0) and int(r.get("amt") or 0) > int(o["fill_amt"] or 0)):
         bad.append(f"成交從 {int(o['filled'])} 股、{int(o['fill_amt'] or 0) / 100:,.0f} 元，變成 {int(r.get('filled') or 0)} 股、{int(r.get('amt') or 0) / 100:,.0f} 元")
-    echo = json.dumps({**{k: r.get(k) for k in ("code", "side", "qty", "price_c", "filled", "amt")}, **({"v": r["v"]} if r.get("v") else {}), **({"ok": 1} if force else {})}, ensure_ascii=False)
+    echo = json.dumps({**{k: r.get(k) for k in ("code", "side", "qty", "price_c", "filled", "amt")}, **({"v": r["v"]} if r.get("v") else {}), **({"ok": 1} if force else {}), **({"man": 1} if r.get("man") else {})}, ensure_ascii=False)
     if bad:
         seen = str(o["note"] or "").startswith(DIFF)
-        _move(oid, ("sending", "unknown", "accepted", "partial", "blocked"), "unknown", now, note=(DIFF + "：" + "；".join(bad))[:200], echo=echo,
+        _move(oid, ("sending", "unknown", "accepted", "partial", "blocked"), "unknown", now, c, note=(DIFF + "：" + "；".join(bad))[:200], echo=echo,
               broker_no=str(r.get("no") or "")[:40] or None)
-        if not seen:
-            ta.audit("desk_result", "", result="mismatch", reason=oid)
-            halt("system", True)
-            ta._notify(f"{o['code']} 的券商記錄和指令不同，已自動全部停止。{'；'.join(bad)[:200]}。請到交易頁核對那一筆。（{_bk().LABEL}）")
-        return order(oid)
-    with _exclusive() as c:
-        o = order(oid)
-        had = int(o["filled"] or 0)
-        n = max(had, int(r.get("filled") or 0)) if force else min(int(o["qty"]), max(had, int(r.get("filled") or 0)))
-        amt = int(r.get("amt") or 0) or n * int(o["price_c"])
-        side, code = (r["side"], r["code"]) if force and r.get("side") else (o["side"], o["code"])
-        real = r.get("fee") is not None                  # 券商有給實際手續費就用實際的
-        fee = int(r["fee"]) if real else df.fee(amt, max(n, int(o["qty"])), _fp()) if n else 0
-        due = 0 if side == "buy" else int(r["tax"]) if r.get("tax") is not None else df.tax(amt, code) if n else 0
-        if n and not (real or n > had or force):         # 沒有新成交，也沒有實際費用：照原本記的
-            fee, due, real = int(o["fee_c"] or 0), int(o["tax_c"] or 0), o["fee_by"] == "real"
-        ok = _move(oid, ("sending", "unknown", "accepted", "partial", "blocked", *(("cancelled",) if n > had else ())), st, now, c, broker_no=str(r.get("no") or "")[:40] or None,
-                   **({"fee_c": fee, "tax_c": due, "fee_by": "real" if real else "est"} if n else {}), filled=n, note="以券商記錄為準" if force else note, echo=echo, **({"fill_amt": amt, **({} if had else {"done_at": time.time_ns()})} if n > had else {}))      # 成交時間記第一次的：之後補成交，不會排到已經賣出的後面
-        if ok and (st != o["state"] or n != had) and not r.get("told"):      # 執行端已經直接通知過站主的不再重複
-            _tell(c, {**o, "side": side, "code": code, "broker_no": r.get("no") or o["broker_no"]}, st, n, amt, fee, due)
-    al.kick()
-    if o["state"] == "blocked" and ok:
-        ta._notify(f"{o['code']} 有一筆原本判定券商沒收到的委託，後來收到券商回報，已照回報更新。請到交易頁確認。（{_bk().LABEL}）")
-    ta.audit("desk_result", "", result=st, reason=oid)
-    return order(oid)
+        return "bad", o, bad, not seen
+    had, redo = int(o["filled"] or 0), force and bool(_js(o["echo"]).get("man"))      # redo：人工結案過的，整筆換成券商的記錄
+    n = int(r.get("filled") or 0) if redo else max(had, int(r.get("filled") or 0)) if force else min(int(o["qty"]), max(had, int(r.get("filled") or 0)))
+    amt = int(r.get("amt") or 0) or n * int(o["price_c"])
+    side, code = (r["side"], r["code"]) if force and r.get("side") else (o["side"], o["code"])
+    real = r.get("fee") is not None                  # 券商有給實際手續費就用實際的
+    fee = int(r["fee"]) if real else df.fee(amt, max(n, int(o["qty"])), _fp()) if n else 0
+    due = 0 if side == "buy" else int(r["tax"]) if r.get("tax") is not None else df.tax(amt, code) if n else 0
+    if n and not (real or n > had or force):         # 沒有新成交，也沒有實際費用：照原本記的
+        fee, due, real = int(o["fee_c"] or 0), int(o["tax_c"] or 0), o["fee_by"] == "real"
+    ok = _move(oid, ("sending", "unknown", "accepted", "partial", "blocked", *(("cancelled", "filled") if redo else ("cancelled",) if n > had else ())), st, now, c, broker_no=str(r.get("no") or "")[:40] or None,
+               **({"fee_c": fee, "tax_c": due, "fee_by": "real" if real else "est"} if n or redo else {}), filled=n, note="站主向券商查證後結案" if r.get("man") else "以券商記錄為準" if force else note, echo=echo,
+               **({"fill_amt": amt, **({} if had else {"done_at": time.time_ns()})} if n > had or redo else {}))      # 成交時間記第一次的：之後補成交，不會排到已經賣出的後面
+    if ok and (st != o["state"] or n != had) and not r.get("told"):      # 執行端已經直接通知過站主的不再重複
+        _tell(c, {**o, "side": side, "code": code, "broker_no": r.get("no") or o["broker_no"]}, st, n, amt, fee, due)
+    return st, o, [], ok
 
 
 def _fp() -> tuple:
@@ -869,7 +907,7 @@ def _tell(c, o: dict, st: str, n: int, amt: int, fee: int, due: int) -> None:
         rows.append("不確定券商有沒有收到，已停止新增委託，不會自動重送。請到交易頁按「向券商查詢」。")
     if buy and n and int(o["stop_c"] or 0):
         rows.append(f"停損價 {int(o['stop_c']) / 100:,.2f} 元")
-    rows.append(f"{'全自動' if o['via'] == 'auto' else '半自動'}送出，{_bk().LABEL}" + (f"，單號 {o['broker_no']}" if o.get("broker_no") else ""))
+    rows.append(f"{'全自動' if o['via'] == 'auto' else '半自動'}送出，{_label(o)}" + (f"，單號 {o['broker_no']}" if o.get("broker_no") else ""))
     al.put(c, f"{o['id']}:{st}:{n}:{amt}", f"{TELL.get(st, st)}：{what}", "\n".join(rows), major=st == "unknown" or _route(o["via"]) == "both")
 
 
@@ -880,7 +918,9 @@ def accept(sub: str, oid: str, code: str, now=None) -> dict:
     if o["state"] != "unknown" or not str(o["note"] or "").startswith(DIFF):
         raise Stop("state", "這筆不是內容不一致的委託。", 409)
     try:
-        r = _bk().query(o["req_key"])
+        r = _bk_of(o).query(o["req_key"])
+    except Stop:
+        raise
     except Exception:
         r = None
     if not r:
@@ -893,8 +933,57 @@ def accept(sub: str, oid: str, code: str, now=None) -> dict:
     return out
 
 
+def _by_broker(oid: str, r: dict, now) -> dict:
+    """人工結案過的那一筆，券商的記錄後來出現：整筆換成券商的，內容和當初填的不同就告訴站主。"""
+    was = order(oid)
+    o = _apply(oid, r, now, force=True)
+    if (int(was["filled"] or 0), int(was["fill_amt"] or 0)) != (int(o["filled"] or 0), int(o["fill_amt"] or 0)):
+        ta._notify(f"{o['code']} 有一筆人工結案的委託，券商的記錄回來了，已改成券商的：成交 {int(o['filled'] or 0):,} 股、{int(o['fill_amt'] or 0) / 100:,.0f} 元"
+                   f"（當初填 {int(was['filled'] or 0):,} 股、{int(was['fill_amt'] or 0) / 100:,.0f} 元）。")
+    return o
+
+
+def settle(sub: str, oid: str, filled: str, price: str, code: str, now=None) -> dict:
+    """結果不明、券商端又一直查不到的最後出口：站主自己向券商查證，填實際成交股數與均價，驗一組新的 6 位數後結案。
+    只記帳，不會重送。之後券商的記錄如果回來，會改成券商的（_by_broker）。"""
+    now = ta._t(now)
+    o = order(oid)
+    if o["state"] not in ("unknown", "sending") or str(o["note"] or "").startswith(DIFF):
+        raise Stop("state", "只有結果不明的委託才能人工結案。", 409)
+    try:
+        x = reconcile(oid, now)          # 能從券商查到就用查到的
+        if x["state"] != "unknown":
+            return x
+    except Stop as e:
+        if e.code == "busy":
+            raise
+    q, t = int(o["qty"]), str(filled or "").replace(",", "").strip()
+    if not re.fullmatch(r"[0-9]{1,9}", t) or not int(o["filled"] or 0) <= int(t) <= q:
+        raise Stop("bad_qty", f"實際成交股數要在 {int(o['filled'] or 0):,} 到 {q:,} 之間，沒有成交填 0。", 400)
+    n, amt = int(t), 0
+    if n:
+        try:
+            p = Decimal(str(price or "").replace(",", "").strip())
+            amt = int((p * 100 * n).to_integral_value()) if p.is_finite() and 0 < p < 100_000 else 0
+        except ArithmeticError:
+            amt = 0
+        if not amt:
+            raise Stop("bad_price", "請填券商顯示的成交均價。", 400)
+    r = {"code": o["code"], "side": o["side"], "qty": q, "price_c": int(o["price_c"]), "filled": n, "amt": amt, "status": "filled" if n == q else "cancelled", "no": o["broker_no"], "man": 1}
+    bad = _diff(o, r)
+    if bad:
+        raise Stop("bad_price", "填的內容和這筆委託對不起來：" + "；".join(bad) + "。", 400)
+    ta.verify_code(sub, code, "desk_order", now)
+    if not ta.audit("desk_settle", sub, result="ok", reason=f"{oid}:{n}:{amt}"):
+        raise Stop("audit_failed", "稽核紀錄寫不進去，沒有變更。", 503)
+    out = _apply(oid, r, now, force=True)
+    ta._notify(f"{o['code']} 結果不明的那一筆已由你人工結案：成交 {n:,} 股" + (f"、{amt / 100:,.0f} 元" if n else "") + "。不是你本人操作的話，請立刻按「全部停止」。")
+    return out
+
+
 # ───────── 逐筆核對：我方的每一筆 ↔ 券商的每一筆 ─────────
 
+_VLOCK = threading.Lock()       # 同時只做一次核對
 _checking = {"on": False}       # 核對進行中，或上一次沒有完整做完
 
 
@@ -908,21 +997,38 @@ def verified() -> dict:
 
 def verify(now=None) -> dict:
     """券商有、我們沒有；我們有、券商沒有；內容、狀態、成交股數或金額不同，都算不一致。不一致就全部停止並通知站主。
-    從開始到完整比完之前都不准送單；雙方任何一邊讀不到，就維持不准。"""
+    從開始到完整比完之前都不准送單；雙方任何一邊讀不到，就維持不准。
+    等券商回清單的那幾秒不拿 _LOCK：執行端的回報要靠它處理，拿著等會互相卡到逾時。"""
+    with _VLOCK:
+        return _verify(ta._t(now))
+
+
+def _sent(broker: str) -> dict:
+    with _conn() as c:
+        return {r["req_key"]: dict(r) for r in c.execute("SELECT * FROM trading_orders WHERE via IS NOT NULL AND broker=?", (broker,)).fetchall()}
+
+
+def _verify(now) -> dict:
     with _LOCK:
-        _checking["on"] = True
-        now = ta._t(now)
+        _checking["on"] = True          # 從這裡到比完，_gate 都不放行新的送單
+    bk, theirs = _bk(), None
+    try:
+        before = _sent(bk.NAME)          # 問券商之前就送出的：券商的清單裡一定要有
+        theirs = {r["req_key"]: r for r in bk.orders() if not r.get("ext")}      # 站主自己在券商 App 下的單不歸這裡管
+    except Exception as e:
+        logger.warning(f"[DESK] 逐筆核對讀不到資料：{type(e).__name__}")
+    with _LOCK:
         try:
             was = verified()
         except Stop:                     # 上次寫到一半：重新核對一次就能恢復
             was = {"ok": 0, "at": 0, "n": 0, "bad": [], "read": 1}
         try:
-            theirs = {r["req_key"]: r for r in _bk().orders() if not r.get("ext")}      # 站主自己在券商 App 下的單不歸這裡管
-            with _conn() as c:
-                ours = {r["req_key"]: dict(r) for r in c.execute("SELECT * FROM trading_orders WHERE via IS NOT NULL AND broker=?", (_bk().NAME,)).fetchall()}
+            ours = _sent(bk.NAME) if theirs is not None else None
         except Exception as e:
+            ours = None
             logger.warning(f"[DESK] 逐筆核對讀不到資料：{type(e).__name__}")
-            _ctl_write("verify", {"ok": 0, "at": was["at"], "n": was["n"], "bad": ["讀不到委託紀錄，這次沒有核對"], "read": 1, "bk": _bk().NAME}, "system")      # 不沿用上一次的「一致」
+        if ours is None:
+            _ctl_write("verify", {"ok": 0, "at": was["at"], "n": was["n"], "bad": ["讀不到委託紀錄，這次沒有核對"], "read": 1, "bk": bk.NAME}, "system")      # 不沿用上一次的「一致」
             raise Stop("no_reply", "讀不到委託紀錄，這次沒有核對。", 503)
         bad = []
         for k, r in theirs.items():
@@ -931,6 +1037,11 @@ def verify(now=None) -> dict:
                 bad.append(f"券商單號 {r['no']} 不是這裡送出的")
                 continue
             e = _js(o["echo"])
+            if r.get("v") and int(r["v"]) < int(e.get("v") or 0):
+                continue                         # 清單拿到之後又有更新的回報：以較新的為準，不當成不一致
+            if e.get("man"):
+                o = _by_broker(o["id"], r, now)
+                e = _js(o["echo"])
             if (o["state"] in ("blocked", "accepted", "partial") or o["state"] == "cancelled" and r["filled"] > int(o["filled"] or 0)) and not e.get("ok") and (o["state"], int(o["filled"] or 0), int(o["fill_amt"] or 0)) != (r["status"], r["filled"], r["amt"]):
                 o = _apply(o["id"], r, now)            # 券商那邊有新進展：先更新再比
             # 站主確認過以券商為準的，拿當時確認的內容當基準；之後再變動一樣會抓到
@@ -941,13 +1052,13 @@ def verify(now=None) -> dict:
             if not d and st not in ("sending", "unknown") and (n, int(o["fill_amt"] or 0), st) != (r["filled"], r["amt"], r["status"]):
                 d = [f"這裡是{STATES.get(st, st)} {n} 股，券商是{STATES.get(r['status'], r['status'])} {r['filled']} 股，或成交金額不同"]
             bad += [f"{o['code']}：{x}" for x in d]
-        bad += [f"{o['code']}：這裡有紀錄，券商沒有這一筆" for k, o in ours.items() if k not in theirs and (o["broker_no"] or int(o["filled"] or 0))]
-        v = {"ok": int(not bad), "at": now, "n": len(theirs), "bad": bad[:5], "bk": _bk().NAME}
+        bad += [f"{o['code']}：這裡有紀錄，券商沒有這一筆" for k, o in before.items() if k not in theirs and (o["broker_no"] or int(o["filled"] or 0)) and not _js(o["echo"]).get("man")]
+        v = {"ok": int(not bad), "at": now, "n": len(theirs), "bad": bad[:5], "bk": bk.NAME}
         _ctl_write("verify", v, "system")
         _checking["on"] = False
     if bad and (was["ok"] or was.get("read")):
         halt("system", True)
-        ta._notify(f"和券商逐筆核對不一致（{len(bad)} 處），已自動全部停止。{'；'.join(bad[:3])}。請到交易頁查看。（{_bk().LABEL}）")
+        ta._notify(f"和券商逐筆核對不一致（{len(bad)} 處），已自動全部停止。{'；'.join(bad[:3])}。請到交易頁查看。（{bk.LABEL}）")
     return v
 
 
@@ -969,7 +1080,7 @@ def tend(now=None) -> None:
             continue
         if o["state"] in ("accepted", "partial") and o["tday"] < _today(now):
             try:
-                _apply(o["id"], _bk().cancel(o["req_key"]) or {}, now, note="委託當天有效，收盤後失效")      # 券商確認撤掉才放掉額度和股數
+                _apply(o["id"], _bk_of(o).cancel(o["req_key"]) or {}, now, note="委託當天有效，收盤後失效")      # 券商確認撤掉才放掉額度和股數
             except Exception as e:
                 logger.warning(f"[DESK] 前一天的委託還沒撤掉：{type(e).__name__}")
     verify(now)
@@ -983,14 +1094,15 @@ def reconcile(oid: str, now=None) -> dict:
         return o
     if oid in _INFLIGHT or (o["state"] == "sending" and now - int(o["updated_at"] or 0) < STUCK):
         raise Stop("busy", "這筆還在等券商回覆，請稍等 2 分鐘再查。", 409)
+    bk = _bk_of(o)
     try:
-        r = _bk().query(o["req_key"])
+        r = bk.query(o["req_key"])
     except Exception as e:
         logger.warning(f"[DESK] 對帳查詢失敗：{type(e).__name__}")
         raise Stop("no_reply", "券商沒有回覆，仍是結果不明，稍後再查。", 503)
     if r is None:
         try:
-            gone = _bk().void(o["req_key"])      # 請券商把這個編號作廢：就算有一個很慢的請求晚到，也不會再成立
+            gone = bk.void(o["req_key"])      # 請券商把這個編號作廢：就算有一個很慢的請求晚到，也不會再成立
         except Exception:
             gone = False
         if not gone:
@@ -1006,9 +1118,10 @@ def cancel(sub: str, oid: str, now=None) -> dict:
     o = order(oid)
     if o["state"] not in ("accepted", "partial"):
         raise Stop("state", "這筆目前不能撤單。", 409)
+    bk = _bk_of(o)
     ta.audit("desk_cancel", sub, result="try", reason=oid)
     try:
-        r = _bk().cancel(o["req_key"])
+        r = bk.cancel(o["req_key"])
     except Exception:
         raise Stop("no_reply", "撤單後沒有收到回覆，請按「向券商查詢」確認。", 503)
     return _apply(oid, r or {}, now)
@@ -1215,7 +1328,7 @@ ACTS = {"unlock": "解鎖", "lock": "上鎖", "session_blocked": "換網路或�
         "enroll_start": "產生綁定金鑰", "enroll_confirm": "綁定驗證器", "lockout": "輸錯太多次，暫時鎖定", "hard_lock": "輸錯太多次，硬鎖",
         "desk_mode": "變更下單方式", "desk_limits": "變更資金設定", "desk_safe": "變更安全設定", "desk_halt": "全部停止開關", "desk_resume": "解除全部停止", "desk_order": "委託確認", "desk_code": "輸入 6 位數",
         "desk_confirm": "確認送出", "desk_decline": "取消建議", "desk_send": "送往券商", "desk_result": "券商回覆", "desk_cancel": "要求撤單",
-        "desk_revise": "改股數或價格", "desk_accept": "確認以券商記錄為準", "desk_verify": "和券商逐筆核對"}
+        "desk_revise": "改股數或價格", "desk_accept": "確認以券商記錄為準", "desk_settle": "結果不明，人工結案", "desk_verify": "和券商逐筆核對"}
 WHY = {"bad_code": "驗證碼不正確", "replay": "驗證碼重複使用"}
 
 

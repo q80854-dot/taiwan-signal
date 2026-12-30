@@ -31,20 +31,23 @@ def _env(k: str) -> str:
 
 
 def _keys() -> Dict[str, bytes]:
-    """{金鑰代號: 金鑰}，第一把是目前用來加密的。"""
+    """{金鑰代號: 金鑰}，有設定的都能拿來解開。加密只用 DATA_KEY（見 _main）。"""
     out = {}
     for n in ("DATA_KEY", "DATA_KEY_OLD"):
         v = _env(n)
         if len(v) >= 32:
             out[hmac.new(v.encode(), b"taiwan-signal-data|id", hashlib.sha256).hexdigest()[:8]] = v.encode()
-        elif n == "DATA_KEY":
-            return {}
     return out
+
+
+def _main() -> str:
+    """目前用來加密的金鑰代號；DATA_KEY 沒設好就是空字串。"""
+    return next(iter(_keys())) if len(_env("DATA_KEY")) >= 32 else ""
 
 
 def problems() -> List[str]:
     out = []
-    if not _keys():
+    if not _main():
         out.append("DATA_KEY 沒有設定，或不到 32 個字元")
     if not _env("OWNER_SUBS"):
         out.append("OWNER_SUBS（站主帳號編號）要先設定")
@@ -74,10 +77,14 @@ def _aad(col: str, who: str) -> bytes:
 
 
 def enc(col: str, who: str, text):
-    """空字串、空物件與已加密的內容原樣回傳；開關沒開也原樣。"""
-    if text in (None, "", "{}") or not on() or str(text).startswith(TAG):
+    """傳進來的一律是原文。空字串、空物件原樣回傳；開關沒開也原樣。
+    有人自己輸入密文開頭的字樣時，前面加一個空格再存，之後才不會被當成密文。"""
+    if text in (None, "", "{}"):
         return text
-    kid, k = next(iter(_keys().items()))
+    if not on():
+        return " " + text if str(text).startswith(TAG) else text
+    kid = _main()
+    k = _keys()[kid]
     n = secrets.token_bytes(12)
     return f"{TAG}{kid}:" + base64.b64encode(n + _aes(k, col).encrypt(n, str(text).encode(), _aad(col, who))).decode()
 
@@ -115,7 +122,7 @@ def _stale(v) -> bool:
         return False
     if not on():
         return str(v).startswith(TAG)
-    return not str(v).startswith(TAG + next(iter(_keys())) + ":")
+    return not str(v).startswith(TAG + _main() + ":")
 
 
 def sweep(limit: int = BATCH) -> Dict[str, int]:

@@ -683,8 +683,22 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
       put(row, put(el("label", "", "新的 6 位數"), ci), btn("以券商記錄為準", "", function (b) { var v = ci.value; ci.value = ""; ci.blur(); act("accept", {id: o.id, code: v}, "已照券商記錄更新。", b); })); row.className = "row end";
     }
     if (["unknown", "sending", "accepted", "partial"].indexOf(o.state) >= 0) { put(row, btn("向券商查詢", "", function (b) { act("query", {id: o.id}, "已更新。", b); })); }
+    if (o.state === "unknown" && !o.bad) { put(row, btn("人工結案", "ghost", function () { fix[o.id] = !fix[o.id]; orders(true); })); }
     if (["accepted", "partial"].indexOf(o.state) >= 0) { put(row, btn("撤單", "ghost", function (b) { act("cancel", {id: o.id}, "已送出撤單。", b); })); }
-    if (row.firstChild) { put(m, row); } return m;
+    if (row.firstChild) { put(m, row); }
+    if (o.state === "unknown" && !o.bad && fix[o.id]) { put(m, settle(o)); }
+    return m;
+  }
+  var fix = {};
+  /* 券商一直查不到結果時的出口：站主自己查證後填實際成交，只記帳、不重送 */
+  function settle(o) {
+    var f = function (n, i) { return put(el("label", "", n), i); }, inp = function (mode) { var i = el("input"); i.inputMode = mode; i.autocomplete = "off"; return i; };
+    var q = inp("numeric"), p = inp("decimal"), c = el("input", "code6"), b = el("div", "rd"), r = el("div", "row end");
+    c.inputMode = "numeric"; c.maxLength = 6; c.autocomplete = "one-time-code"; c.placeholder = "000000";
+    put(b, el("p", "note", "先打開券商 App 或打電話給營業員，查清楚這一筆實際成交多少，再填在這裡。這裡只記帳，不會重送；之後券商的記錄回來，會自動改成券商的。"));
+    put(r, f("實際成交股數（沒有填 0）", q), f("成交均價（元）", p), f("新的 6 位數", c), btn("確認結案", "", function (x) {
+      var v = c.value; c.value = ""; c.blur(); act("settle", {id: o.id, qty: q.value, price: p.value, code: v}, "已結案。", x); }));
+    return put(b, r);
   }
   function wd(o) { return o.side === "buy" ? "買進" : "賣出"; }
   /* 指令、券商記錄、實際成交並排 */

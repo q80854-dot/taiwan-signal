@@ -47,6 +47,7 @@ _watch: dict = {}            # 代號 -> 到期時間
 _fails: dict = {}
 _clean = {"at": 0.0}
 _cbs: list = []
+_hand = None                  # 交出送單指令前的最後一次檢查
 
 
 class NoReply(Exception):
@@ -63,7 +64,7 @@ class NotSent(NoReply):
 _DDL = """
     CREATE TABLE IF NOT EXISTS trading_bridge_cmd (
         id TEXT PRIMARY KEY, uniq TEXT UNIQUE, kind TEXT, req_key TEXT, body TEXT, state TEXT,
-        made BIGINT, until_at BIGINT, taken_at BIGINT, done_at BIGINT, answer TEXT
+        made BIGINT, until_at BIGINT, taken_at BIGINT, done_at BIGINT, answer TEXT, mac TEXT
     );
     CREATE INDEX IF NOT EXISTS trading_bridge_cmd_state ON trading_bridge_cmd (state, made);
     CREATE TABLE IF NOT EXISTS trading_bridge_orders (
@@ -109,6 +110,11 @@ def sign(way: str, ts, nonce: str, head: str, body: bytes) -> str:
     """way：req（執行端送來）或 resp（網站回覆）；head：請求是「方法 路徑」，回覆是狀態碼。"""
     msg = "\n".join(("ts-bridge-1", way, str(ts), nonce, head, hashlib.sha256(body).hexdigest()))
     return hmac.new(_key(), msg.encode(), hashlib.sha256).hexdigest()
+
+
+def _cmd_mac(*parts) -> str:
+    """佇列裡每個指令的簽章：只能改資料庫的人塞進來或改過內容的指令，不會交給執行端。"""
+    return hmac.new(ta._subkey("bridge-cmd"), json.dumps([str(x) for x in parts], ensure_ascii=False).encode(), hashlib.sha256).hexdigest()
 
 
 def throttled(src: str, now=None) -> bool:
@@ -223,6 +229,20 @@ def on_report(callback) -> None:
         _cbs.append(callback)
 
 
+def on_hand(check) -> None:
+    """執行端來拿送單指令時先問 check(req_key)：回 False 或出錯就作廢，不交出去。"""
+    global _hand
+    _hand = check
+
+
+def _hand_ok(req_key: str) -> bool:
+    try:
+        return _hand is None or bool(_hand(req_key))
+    except Exception as e:
+        logger.warning(f"[BRIDGE] 交出前檢查失敗，不交出：{type(e).__name__}")
+        return False
+
+
 def _tell() -> None:
     if not _cbs:
         return
@@ -276,6 +296,9 @@ def sync(d: dict, ts: int, now=None) -> dict:
     br = hb.get("broker") if isinstance(hb.get("broker"), dict) else {}
     rc = hb.get("recon") if isinstance(hb.get("recon"), dict) else {}
     acks, acct = [], _account(d.get("account"))
+    with _conn() as c:
+        keys = [r["req_key"] for r in c.execute("SELECT req_key FROM trading_bridge_cmd WHERE state='new' AND kind='submit' LIMIT 20").fetchall()]
+    ok = {k: _hand_ok(k) for k in keys}
     with _lock:
         _beat.clear()
         _beat.update(at=now, skew=round(now - ts, 1), ver=_txt(hb.get("ver"), 20), rtt=_num(hb.get("rtt")), halted=bool(hb.get("halted", True)), why=_txt(hb.get("why"), 120),
@@ -307,11 +330,23 @@ def sync(d: dict, ts: int, now=None) -> dict:
                       (json.dumps(acct, ensure_ascii=False), acct["at"]))
         c.execute("UPDATE trading_bridge_cmd SET state='expired', body='' WHERE state='new' AND until_at<=?", (int(now),))
         c.execute("DELETE FROM trading_bridge_cmd WHERE kind<>'submit' AND made<?", (int(now) - 86400,))
-        cmds = []
-        for r in c.execute("SELECT id, kind, req_key, body, made, until_at FROM trading_bridge_cmd WHERE state='new' ORDER BY made, id LIMIT 20").fetchall():
+        cmds, forged = [], 0
+        for r in c.execute("SELECT id, uniq, kind, req_key, body, made, until_at, mac FROM trading_bridge_cmd WHERE state='new' ORDER BY made, id LIMIT 20").fetchall():
+            if not hmac.compare_digest(str(r["mac"] or "").encode(), _cmd_mac(r["id"], r["uniq"], r["kind"], r["req_key"], r["body"], r["made"], r["until_at"]).encode()):
+                c.execute("UPDATE trading_bridge_cmd SET state='void', body='' WHERE id=?", (r["id"],))
+                forged += 1
+                continue
+            if r["kind"] == "submit" and r["req_key"] not in ok:
+                continue                         # 剛剛才排進來、還沒檢查過：下一次（1～2 秒後）再交
+            if r["kind"] == "submit" and not ok[r["req_key"]]:
+                c.execute("UPDATE trading_bridge_cmd SET state='void', body='' WHERE id=? AND state='new'", (r["id"],))
+                continue
             # 領取和交出在同一筆交易：領過的不會再交出第二次；6 位數交出後就從資料庫清掉
             if int(c.execute("UPDATE trading_bridge_cmd SET state='taken', taken_at=?, body='' WHERE id=? AND state='new'", (int(now), r["id"])).rowcount or 0) == 1:
                 cmds.append({"id": r["id"], "kind": r["kind"], "req_key": r["req_key"], "made": int(r["made"]), "until": int(r["until_at"]), **json.loads(r["body"] or "{}")})
+    if forged:
+        logger.error(f"[BRIDGE] {forged} 個指令的簽章不對，已作廢，沒有交給執行端")
+        ta._notify(f"佇列裡有 {forged} 個不是下單台產生的指令，已作廢，沒有交給執行端。資料庫可能被人改過，請先按「全部停止」並檢查。")
     _tell()
     return {"now": now, "cmds": cmds, "acks": acks, "watch": sorted(codes)}
 
@@ -358,8 +393,9 @@ def why_not(now=None) -> str:
 def _put(kind: str, req_key: str = "", body=None, ttl: float = WAIT) -> str:
     """排進佇列，回指令編號；同一個請求編號已經有送單指令就回 ''。"""
     cid, now = secrets.token_hex(12), int(time.time())
-    n = ta._exec("INSERT INTO trading_bridge_cmd (id, uniq, kind, req_key, body, state, made, until_at) VALUES (?,?,?,?,?,'new',?,?) ON CONFLICT (uniq) DO NOTHING",
-                 (cid, "submit:" + req_key if kind == "submit" else cid, kind, req_key, json.dumps(body or {}, ensure_ascii=False), now, now + max(1, int(ttl))))
+    row = (cid, "submit:" + req_key if kind == "submit" else cid, kind, req_key, json.dumps(body or {}, ensure_ascii=False), now, now + max(1, int(ttl)))
+    n = ta._exec("INSERT INTO trading_bridge_cmd (id, uniq, kind, req_key, body, state, made, until_at, mac) VALUES (?,?,?,?,?,'new',?,?,?) ON CONFLICT (uniq) DO NOTHING",
+                 (*row, _cmd_mac(*row)))
     return cid if n == 1 else ""
 
 
@@ -419,6 +455,8 @@ def submit(o: dict, wait: float = None) -> dict:
     a = _wait(cid, wait)
     if not a and ta._exec("UPDATE trading_bridge_cmd SET state='void', body='' WHERE id=? AND state IN ('new','expired')", (cid,)) == 1:
         raise NotSent("執行端沒有來拿這筆指令")        # 還沒交出去就作廢，之後也不會再交出
+    if not a and (ta._one("SELECT state FROM trading_bridge_cmd WHERE id=?", (cid,)) or {"state": ""})["state"] == "void":
+        raise NotSent("全部停止或設定有變動，執行端還沒拿走就作廢了")
     if not a or not a["ok"] or not a.get("row") or a["row"]["status"] == "unknown":
         raise NoReply((a or {}).get("why") or "送出後沒有收到結果")
     return _latest(a["row"])
@@ -502,6 +540,16 @@ def watch(codes) -> list:
         for k in [k for k in _quotes if k not in _watch]:
             _quotes.pop(k)
     return ok
+
+
+def keep() -> None:
+    """交易頁還開著（每 3 秒來拿一次即時資料）：訂閱不中斷，新的持股與委託也會加進來。每 30 秒整理一次。"""
+    now = time.time()
+    with _lock:
+        if not _watch or max(_watch.values()) - now > WATCH_TTL - 30:
+            return
+        codes = list(_watch)
+    watch(codes + held())
 
 
 def held() -> list:

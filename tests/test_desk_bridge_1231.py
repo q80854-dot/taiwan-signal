@@ -166,3 +166,133 @@ def test_order_made_on_the_simulator_never_goes_to_the_real_broker(desk, monkeyp
     _open()
     _stop("broker", _go, o)
     assert not x.got
+
+
+def test_unknown_real_order_is_never_judged_by_the_simulator(real, monkeypatch):
+    """真的送出去、結果不明的那一筆，換回模擬之後不能因為模擬券商「沒有這一筆」就改成沒送出。"""
+    _open()
+    real.fail = tb.NoReply("送出後沒有收到結果")
+    a = _go(_buy())
+    monkeypatch.setattr(od, "_bk", lambda: broker_sim)
+    _stop("broker", od.reconcile, a["id"], now=ta._t() + 999)
+    od.tend(ta._t() + 999)
+    assert od.order(a["id"])["state"] == "unknown"
+    _stop("unknown_open", _go_any, _buy(110))
+
+
+def _go_any(o):
+    od.set_mode(S, "semi", "ok")
+    return od._gate(o, ta._t(), auto=False)
+
+
+def test_simulator_order_can_still_be_settled_after_switching(desk, monkeypatch):      # noqa: F811
+    _ready("semi")
+    o = _buy(scene="silent") if "silent" in broker_sim.SCENES else _buy()
+    a = od.confirm(S, o["id"], o["mac"], "ok", od.prepare(o["id"], o["mac"])["ticket"])
+    monkeypatch.setattr(od, "_bk", lambda: _Exec())
+    assert od._bk_of(a) is broker_sim and od._label(a) == broker_sim.LABEL
+
+
+def test_last_look_when_the_executor_collects(real):
+    """檢查通過之後才按全部停止、改金額或改下單方式：執行端來拿的那一刻就不交。"""
+    _open()
+    seen, orig = {}, real.submit
+
+    def submit(o):
+        k = o["req_key"]
+        seen["ok"] = od._still_ok(k)
+        od.halt(S, True)
+        seen["halted"] = od._still_ok(k)
+        return orig(o)
+    real.submit = submit
+    a = _go(_buy())
+    assert seen == {"ok": True, "halted": False} and od._still_ok(a["req_key"]) is False, "送完就不再放行"
+
+
+def test_limits_changed_after_the_check_are_not_handed_out(real):
+    _open()
+    seen, orig = {}, real.submit
+
+    def submit(o):
+        _limits(max_pos="2")
+        seen["ok"] = od._still_ok(o["req_key"])
+        return orig(o)
+    real.submit = submit
+    _go(_buy())
+    assert seen["ok"] is False
+
+
+def test_check_does_not_hold_the_lock_while_waiting(real):
+    """等執行端回清單時，執行端帶來的成交回報要能照常寫入，不能互相卡住。"""
+    import threading
+    _open()
+    a = _go(_buy())
+    free, orig = [], real.orders
+
+    def orders():
+        def report():
+            free.append(od._LOCK.acquire(timeout=2))
+            if free[0]:
+                od._LOCK.release()
+                od._on_report({**real.rows[a["req_key"]], "v": 9, "status": "filled", "filled": 100, "amt": 500000})
+        out = [dict(r) for r in orig()]
+        t = threading.Thread(target=report)
+        t.start(), t.join(10)
+        return out
+    real.orders = orders
+    assert od.verify()["ok"] and free == [True] and not od.halted(), "清單比回報舊，不算不一致"
+    assert od.order(a["id"])["state"] == "filled"
+
+
+def _stuck(real):
+    """結果不明，執行端又一直查不到（例如它的帳本不見了）。"""
+    _open()
+    real.fail = tb.NoReply("送出後沒有收到結果")
+    a = _go(_buy())
+    real.void = lambda k: False
+    return a
+
+
+def test_unknown_order_has_a_way_out_without_resending(real):
+    a = _stuck(real)
+    later = ta._t() + 999
+    _stop("no_reply", od.reconcile, a["id"], now=later)
+    for q, p in (("101", "50"), ("-1", "50"), ("x", ""), ("50", ""), ("50", "0"), ("50", "51")):
+        assert _denied(q, p, a, later) in ("bad_qty", "bad_price")
+    o = od.settle(S, a["id"], "60", "49.95", "ok", now=later)
+    assert (o["state"], o["filled"], o["fill_amt"]) == ("cancelled", 60, 60 * 4995) and len(real.got) == 1, "只記帳，沒有重送"
+    assert od.verify()["ok"] and not od.halted()
+    real.fail = None
+    assert _go(_buy(110))["state"] == "accepted", "可以繼續下單"
+
+
+def _denied(q, p, a, now):
+    with pytest.raises(ta.Denied) as e:
+        od.settle(S, a["id"], q, p, "ok", now=now)
+    return e.value.code
+
+
+def test_settled_by_hand_gives_way_to_the_broker_record(real):
+    a = _stuck(real)
+    od.settle(S, a["id"], "0", "", "ok", now=ta._t() + 999)
+    assert od.order(a["id"])["state"] == "cancelled"
+    real.rows[a["req_key"]] = real.row(a, v=3, status="filled", filled=100, amt=100 * 4990)
+    assert od.verify()["ok"] and not od.halted()
+    o = od.order(a["id"])
+    assert (o["state"], o["filled"], o["fill_amt"]) == ("filled", 100, 499000)
+    assert od.verify()["ok"], "換成券商記錄後，之後照常逐筆比對"
+    real.rows[a["req_key"]].update(v=4, filled=90, amt=90 * 4990)
+    assert not od.verify()["ok"] and od.halted()
+
+
+def test_only_unknown_orders_can_be_settled_by_hand(real):
+    _open()
+    a = _go(_buy())
+    _stop("state", od.settle, S, a["id"], "0", "", "ok")
+
+
+def test_same_broker_number_on_another_day_is_fine(real):
+    _open()
+    orig = real.submit
+    real.submit = lambda o: {**orig(o), "no": "A0001"}
+    assert [_go(_buy(q))["state"] for q in (100, 110)] == ["accepted", "accepted"]

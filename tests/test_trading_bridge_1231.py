@@ -36,6 +36,7 @@ def site(env, monkeypatch):      # noqa: F811
     for x in (tb._beat, tb._quotes, tb._watch, tb._fails, tb._cbs):
         x.clear()
     monkeypatch.setattr(tb, "WAIT", 3.0)
+    monkeypatch.setattr(tb, "_hand", None)
     yield env
     for x in (tb._beat, tb._quotes, tb._watch, tb._fails, tb._cbs):
         x.clear()
@@ -121,6 +122,45 @@ class _Run:
 
 def O(k="s:1", **kw):       # noqa: E743
     return {"req_key": k, "code": "2330", "side": "buy", "qty": 1000, "price_c": 5000, "pin": "123456", **kw}
+
+
+def test_order_is_not_handed_out_when_the_site_says_no(ex):
+    """全部停止或設定改了：還在佇列裡的不交出去，而且明確是「沒送」。檢查出錯也不交。"""
+    def boom(k):
+        raise RuntimeError
+    for i, f in enumerate((lambda k: False, boom)):
+        tb.on_hand(f)
+        with _Run(ex), pytest.raises(tb.NotSent):
+            tb.submit(O(f"s:no{i}"))
+    assert not [m for m in ex.got if m["kind"] == "submit"]
+    tb.on_hand(lambda k: True)
+    with _Run(ex):
+        assert tb.submit(O("s:yes"))["status"] in ("accepted", "filled")
+
+
+def test_command_written_straight_into_the_database_is_not_handed_out(ex, monkeypatch):
+    said = []
+    monkeypatch.setattr(ta, "_notify", said.append)
+    now = int(time.time())
+    body = json.dumps({"code": "2330", "side": "buy", "qty": 499000, "price_c": 5000, "pin": ""})
+    with tb._conn() as c:
+        c.execute("INSERT INTO trading_bridge_cmd (id, uniq, kind, req_key, body, state, made, until_at, mac) VALUES ('f1','submit:f','submit','f',?,'new',?,?,'')", (body, now, now + 60))
+    assert ex.step()["cmds"] == [] and len(said) == 1
+    cid = tb._put("submit", "s:9", {"code": "2330", "side": "buy", "qty": 1000, "price_c": 5000, "pin": ""})
+    with tb._conn() as c:
+        c.execute("UPDATE trading_bridge_cmd SET body=? WHERE id=?", (body, cid))
+    assert ex.step()["cmds"] == [] and len(said) == 2, "改過內容的也不交"
+
+
+def test_open_page_keeps_its_quotes(ex, monkeypatch):
+    tb.watch(["2330"])
+    end = dict(tb._watch)
+    tb.keep()
+    assert tb._watch == end, "30 秒內不重做"
+    real = time.time
+    monkeypatch.setattr(tb.time, "time", lambda: real() + 400)
+    tb.keep()
+    assert tb._watch["2330"] > end["2330"]
 
 
 # ── 身分與防重放 ──

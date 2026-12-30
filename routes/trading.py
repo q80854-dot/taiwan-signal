@@ -245,7 +245,7 @@ def api_trading_desk():
 
 @_core.app.route("/api/trading/desk/<act>", methods=["POST"])
 def api_trading_desk_do(act):
-    """act：mode、preview、limits、halt、resume、propose、revise、prepare、confirm、decline、query、accept、verify、cancel、safe（安全設定）、trial（只試算）、ping（測試通知）。
+    """act：mode、preview、limits、halt、resume、propose、revise、prepare、confirm、decline、query、accept、settle（人工結案）、verify、cancel、safe（安全設定）、trial（只試算）、ping（測試通知）。
     兩段式：preview → limits、prepare → confirm；第一段只核對、回傳憑證，第二段要憑證加新的動態密碼。
     「全部停止」和「調回只提醒」不必先解鎖（出事時要能馬上停）；其餘都要解鎖，調高權限與每筆確認另要新的動態密碼。"""
     def run(ta, sub, mtok, asid):
@@ -275,6 +275,8 @@ def api_trading_desk_do(act):
             out = {"id": od.revise(sub, s["id"], s["qty"], s["price"])["id"]}
         elif act == "accept":
             od.accept(sub, s["id"], s["code"])
+        elif act == "settle":
+            od.settle(sub, s["id"], s["qty"], s["price"], s["code"])
         elif act == "verify":
             od.tend()
         elif act in ("halt", "resume"):

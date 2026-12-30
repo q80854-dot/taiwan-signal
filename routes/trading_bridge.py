@@ -60,6 +60,7 @@ def api_trading_live():
         r = jsonify({"error": "請先解鎖", "code": "locked_out"})
         r.status_code = 401
     else:
+        tb.keep()
         r = jsonify({"health": tb.health(), "account": tb.account(), "quotes": {k: tb.quote(k) for k in sorted(list(tb._watch))}, "pending": tb.pending()})
     r.headers["Cache-Control"] = "no-store"
     return r

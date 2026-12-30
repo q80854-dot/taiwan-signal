@@ -131,3 +131,24 @@ def test_login_events_by_email_are_still_deleted(me, monkeypatch):
     members.delete_member_data(me)
     with store._conn() as c:
         assert c.execute("SELECT id FROM login_events WHERE id=?", (i,)).fetchone() is None
+
+
+def test_old_key_alone_still_reads(me, monkeypatch):
+    """換金鑰換到一半、新金鑰不見或太短：舊金鑰還在就要讀得到，也不會拿舊的去加密。"""
+    _on(monkeypatch)
+    _write(me)
+    for new in ("", "short"):
+        _on(monkeypatch, new, K1)
+        assert members.get_member(me)["email"] == "person@example.com" and not vault.on() and vault.check()[0] == "fail"
+    monkeypatch.delenv("DATA_ENC")
+    _sweep()
+    assert _raw(me)[0] == "person@example.com", "只剩舊金鑰也能解回原樣"
+
+
+def test_text_that_looks_like_ciphertext_is_kept_as_text(me, monkeypatch):
+    t = "enc1:00000000:QUJD"
+    raw = vault.enc("feedback.message", me, t)
+    assert vault.dec("feedback.message", me, raw).strip() == t
+    _on(monkeypatch)
+    raw = vault.enc("feedback.message", me, t)
+    assert raw != t and vault.dec("feedback.message", me, raw) == t
