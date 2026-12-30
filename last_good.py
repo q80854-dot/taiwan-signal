@@ -16,6 +16,7 @@ import gzip
 import hashlib
 import json
 import logging
+import re
 import threading
 import time
 from collections import OrderedDict
@@ -30,6 +31,8 @@ KEEP = frozenset((
 MAX_AGE = 18 * 3600          # 超過就不用（跨過一個交易日的盤後更新，數字已經換過）
 MAX_ONE, MAX_ALL, MAX_N = 200_000, 1_500_000, 60
 CODES = ("load_pending",)
+# 沿用舊資料、抓取失敗、還在抓、缺一塊（partial 有內容）的回應都不算完整，不存
+INCOMPLETE = re.compile(rb'"(?:stale|load_failed|pending|partial)":\s*(?:true|\[\s*[^\]\s]|\{\s*[^}\s]|"[^"])')
 _lock = threading.Lock()
 _init = threading.Lock()      # 讀回只做一次（開機預熱和第一個請求可能同時來）
 _mem: "OrderedDict[str, list]" = OrderedDict()       # 鍵 -> [存下時間, 內容, 位元組數]
@@ -51,8 +54,7 @@ def note(resp) -> None:
     if resp.headers.get("X-Data-Stale") or not (resp.content_type or "").startswith("application/json"):
         return
     body = resp.get_data()
-    if not 2 < len(body) <= MAX_ONE or b'"stale": true' in body or b'"stale":true' in body or b'"load_failed":true' in body \
-            or b'"load_failed": true' in body or b'"pending":true' in body or b'"pending": true' in body:
+    if not 2 < len(body) <= MAX_ONE or INCOMPLETE.search(body):
         return
     k = _key(request)
     with _lock:
@@ -153,3 +155,31 @@ def clear() -> None:
     with _lock:
         _mem.clear()
         _st.update(loaded=False, sig="", served=0, next=0.0, wrote=0.0)
+
+
+# ── 加權指數官方收盤（首頁用）──
+INDEX_KEY = "last_good:index_close:v1"
+_ix: dict = {}
+
+
+def index_close(pts: list, old: bool = False):
+    """官方日線的最後兩天存一份在資料庫；重啟後官方檔還沒抓到時先用它。每一點都是當時抓到的官方值、帶自己的日期，
+    超過 10 天就不用（春節連假最長約 10 天）。回傳 (日線, 是不是存下的那份)。old=True：手上這份本來就是舊的，不存。"""
+    from datetime import date, datetime, timedelta, timezone
+    from state_store import store
+    try:
+        if pts:
+            last = [list(p) for p in pts[-2:]]
+            if not old and _ix.get("pts") != last:
+                have = (store.get_meta(INDEX_KEY) or {}).get("pts") or []
+                if have != last and (not have or str(have[-1][0]) <= str(last[-1][0])):
+                    store.set_meta(INDEX_KEY, {"pts": last})
+                _ix["pts"] = last
+            return pts, False
+        kept = (store.get_meta(INDEX_KEY) or {}).get("pts") or []
+        today = datetime.now(timezone(timedelta(hours=8))).date()
+        if kept and 0 <= (today - date.fromisoformat(str(kept[-1][0]))).days <= 10:
+            return kept, True
+    except Exception as e:
+        logger.warning(f"加權收盤備份讀寫失敗：{type(e).__name__}")
+    return pts, False
