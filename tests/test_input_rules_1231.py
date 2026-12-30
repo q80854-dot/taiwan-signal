@@ -42,7 +42,7 @@ def test_normal_values_pass():
     assert rs.plain_values({"名稱": "台積電😀\n第二行", "p": [["2026-12-01", 100.5, None, True, -3]], "t": 1798650000000})
 
 
-@pytest.mark.parametrize("q", ["limit=²", "limit=" + "9" * 5000, "limit=0", "limit=501", "kind=a%00b"])
+@pytest.mark.parametrize("q", ["limit=²", "limit=" + "9" * 5000, "limit=0", "limit=501", "kind=a%00b", "days=" + "9" * 5000])
 def test_query_values(q):
     assert appmod.app.test_client().get("/api/state?" + q).status_code == 400
 
