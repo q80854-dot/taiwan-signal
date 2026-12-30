@@ -21,3 +21,17 @@ def test_members_get_neither_the_log_nor_the_archive(two):
     for c in (two[0][1], A.app.test_client()):                 # 一般會員、沒有登入
         r = c.get("/api/admin/site-log")
         assert r.status_code in (401, 403) and b"2026-" not in r.data
+
+
+def test_log_stays_short():
+    """12/31 站主：更新紀錄只寫大概。每天一段、每則一行，不寫檔名、設定名稱與內部做法。"""
+    import re
+    from tests._appsrc import dashboard_part
+    log = "".join(dashboard_part(p) for p in ("20b-guide-log-1220-1206.html", "20c-guide-log-1205-1203.html", "20d-guide-log-1202-older.html"))
+    days = re.findall(r"<p><b>(20\d\d-\d\d-\d\d)</b></p>\s*<p>(.*?)</p>", log, re.S)
+    assert days and [d for d, _ in days] == sorted({d for d, _ in days}, reverse=True)      # 一天只有一段，新的在上面
+    for d, body in days:
+        items = body.split("<br>")
+        assert len(items) <= 10 and all(len(x) <= 60 for x in items), d
+        assert not re.search(r"[A-Z]{3,}_[A-Z_]+|/api/|\.py\b|Render|Telegram|config|密碼|金鑰|cookie|下單", body), d
+    assert len(log.encode()) < 20_000

@@ -12,9 +12,8 @@ import page_slim
 SRC = open(assets.SRC, encoding="utf-8").read()
 MEM = assets.strip_owner_only(SRC)
 TOP = re.compile(r"^(?:async\s+)?(?:function\s*\*?\s*|const |let |var |class )([A-Za-z_$][\w$]*)", re.M)
-# 會員版仍寫著名字、但只有站主頁或站主後台會走到的地方：換頁 go()、後台登入 adGate／adLock
-OWNER_ENTRY = {"_crwClear", "_secClear", "adminTool", "au9Load", "b7Load", "fetchAdminTools", "fetchDiag", "fetchLearning", "fetchOps", "h8Load", "hi9Draw",
-               "loadMembersPage", "loadNotifyPrefs", "p9Load", "renderPortfolioRisk", "rk9Load", "runBacktest", "s8Load"}
+# 會員版仍寫著名字、但只有站主頁會走到的地方：換頁 go()。STI 是新加坡指數的標示文字，不是程式
+OWNER_ENTRY = {"STI", "adminTool", "au9Load", "b7Load", "h8Load", "hi9Draw", "p9Load", "renderPortfolioRisk", "rk9Load", "runBacktest", "s8Load"}
 
 
 def test_member_script_does_not_call_removed_functions():
@@ -87,3 +86,21 @@ def test_sent_script_parses_and_has_no_notes(html, tmp_path):
     assert subprocess.run(["node", "--check", str(f)], capture_output=True).returncode == 0
     assert "\n//" not in js and "稽核" not in js[:2000]
     assert len(js) < len(html)
+
+
+def test_member_files_have_no_owner_wording():
+    """12/31：會員與沒登入的人拿到的首頁和程式、樣式檔，不含後台入口、設定名稱與維運說明，也不帶站主版檔名。"""
+    ms, mf = assets.split(MEM)
+    text = {k: (v[0] if isinstance(v[0], str) else v[0].decode()) for k, v in mf.items()}
+    text["首頁"] = ms
+    bad = re.compile(r"/api/admin/|ADMIN_PASSWORD|OWNER_[A-Z]+|\bRender\b|Telegram|Gemini|Groq|Claude|Codex|GitHub|管理密碼|後台登入|\b[a-z_]+\.py\b|<!--")
+    for k, t in text.items():
+        assert not bad.search(t), (k, bad.search(t).group(0))
+    only_owner = set(assets.split(SRC)[1]) - set(mf)
+    assert only_owner and not any(k in t for k in only_owner for t in text.values())
+
+
+def test_owner_marks_in_scripts_stand_alone():
+    """腳本裡的標記要自己一行，否則不會被拿掉。"""
+    for ln in re.findall(r"^.*/\*owner-only:(?:start|end)\*/.*$", SRC, re.M):
+        assert re.fullmatch(r"/\*owner-only:(?:start|end)\*/", ln), ln[:80]
