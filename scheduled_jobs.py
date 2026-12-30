@@ -1213,6 +1213,19 @@ def job_premarket_cache_refresh():
         logger.error(f"job_premarket_cache_refresh: {e}", exc_info=True)
         _job_failed("job_premarket_cache_refresh", e)
 
+def _warm_scan_events():
+    """掃描前先把除權息預告與重大訊息名單抓好（event_filter 快取 10 分鐘）。原本由第一檔需要的股票在掃描途中抓，
+    官方回應慢時最前面幾檔一起等到單檔 25 秒上限（2026-12-30 22:00 有 7 檔，掃描結束時補收）。名單內容與判斷不變。"""
+    t0 = _time.time()
+    try:
+        import event_filter
+        from config import EVENT_EXDIV_BLOCK_DAYS
+        event_filter.check("", within_days=EVENT_EXDIV_BLOCK_DAYS)
+        logger.info(f"掃描前事件名單：除權息 {event_filter.exdiv_status(EVENT_EXDIV_BLOCK_DAYS)}，{_time.time() - t0:.1f} 秒")
+    except Exception as e:
+        logger.warning(f"掃描前事件名單預先載入失敗（掃描時會再抓）：{e}")
+
+
 def job_daily_scan(force=False):
     # ★ 新增：2026-09-25——使用者反映「今天（中秋節）沒開盤」，稽核發現排程
     # 的 CronTrigger 只設 day_of_week="mon-fri"，平日國定假日一樣會照常觸發
@@ -1248,6 +1261,7 @@ def job_daily_scan(force=False):
         except Exception as _e:
             logger.warning(f"掃描前官方日 K 檢查失敗：{_e}")
         from scanner import scanner
+        _warm_scan_events()
         scanner.run_daily_scan(manual=bool(force))
         try:
             import data_fetcher as _df
@@ -1269,6 +1283,7 @@ def job_premarket_scan():
     logger.info("⏰ 盤前全市場掃描")
     try:
         from scanner import scanner
+        _warm_scan_events()
         scanner.run_daily_scan(mode="premarket")
     except Exception as e:
         logger.error(f"job_premarket_scan: {e}", exc_info=True)
@@ -1299,6 +1314,7 @@ def job_addon_scan(slot: str, attempt: int = 0, reason: str = "排程"):
                 _alert_once(f"addon_busy:{slot}", f"⚠️ {slot} 補發掃描連續 {_ADDON_RETRY_MAX} 次遇到其他掃描進行中，本次未執行", "warning")
             return
         logger.info(f"⏰ {slot} 補發掃描（{reason}）")
+        _warm_scan_events()
         scanner.run_daily_scan(mode="addon", slot=slot)
     except Exception as e:
         logger.error(f"job_addon_scan({slot}): {e}", exc_info=True)
