@@ -165,9 +165,9 @@ def _controls() -> List[Dict]:
     try:
         import trading_auth
         probs = trading_auth.config_problems()
-        out.append({"key": "trading", "name": "交易安全中心（四重驗證）",
+        out.append({"key": "trading", "name": "交易安全中心（四重驗證）", "href": "" if probs else "/trading",
                     "status": "on" if not probs else "off",
-                    "how": "未開放下單；需要時依交易安全中心說明在 Render 設定" if probs else "已設定齊全"})
+                    "how": "沒有開啟；要用下單台時，依交易安全中心說明在 Render 設定" if probs else "已設定齊全"})
     except Exception:
         out.append({"key": "trading", "name": "交易安全中心（四重驗證）", "status": "unverified", "how": "無法讀取設定"})
     try:

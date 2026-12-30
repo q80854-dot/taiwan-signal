@@ -1,5 +1,5 @@
-"""交易安全中心（S 階段，2026-12-24）：/trading 頁面與 /api/trading/*。目前只有綁定驗證器、解鎖、上鎖、備援碼重設，
-不下單、不連券商。規則與威脅對照見 trading_auth.py 開頭。
+"""交易安全中心（S 階段，2026-12-24）：/trading 頁面與 /api/trading/*：綁定驗證器、解鎖、上鎖、備援碼重設。
+12/31 加下單台（order_desk，只接模擬券商，不會產生真的委託）。規則與威脅對照見 trading_auth.py 開頭。
 
 · 身分不符（未設定、不是 TRADING_OWNER_SUB、沒有後台登入……）一律回 404，不透露這個功能存在或缺哪一項。
 · 寫入一律要 X-TS 標頭、Origin 與本站完全相同（沒有 Origin 也拒絕）、JSON 內容。
@@ -12,7 +12,7 @@ import app as _core  # noqa: E402
 from flask import jsonify, render_template, request  # noqa: E402
 
 __all__ = ['trading_page', 'api_trading_status', 'api_trading_enroll_start', 'api_trading_enroll_confirm',
-           'api_trading_unlock', 'api_trading_lock', 'api_trading_recover']
+           'api_trading_unlock', 'api_trading_lock', 'api_trading_recover', 'api_trading_desk', 'api_trading_desk_do']
 
 
 def _ta():
@@ -40,10 +40,16 @@ def _identity():
         if not r:
             return None
         ta.break_glass(str(m["sub"]))          # Render 設了 TRADING_RESET 才會動作（同一個值只執行一次）
-        return str(m["sub"]), request.cookies.get(members.COOKIE, ""), r[0]
+        # 12/31：交易登入另外綁「網路＋裝置種類」，cookie 被拿到別的地方用就無效
+        return str(m["sub"]), request.cookies.get(members.COOKIE, "") + "|" + _place(ta), r[0]
     except Exception as e:
         _core.logger.warning(f"trading identity: {type(e).__name__}")
         return None
+
+
+def _place(ta) -> str:
+    import request_safety
+    return ta.place(request_safety.client_ip(), request.headers.get("User-Agent", ""))
 
 
 def _nf():
@@ -117,13 +123,20 @@ def api_trading_status():
     row = ta.mfa_row(sub)
     ls = ta.lock_state(row)
     sess = ta.check_session(request.cookies.get(ta.COOKIE, ""), sub, mtok, asid, touch=False)
+    moved = not sess and ta.moved(request.cookies.get(ta.COOKIE, ""))
     enrolled = bool(row and row.get("state") == "active")
     return jsonify({"enrolled": enrolled, "pending": bool(row and row.get("state") == "pending"),
                     "enroll_open": ta.enroll_open(), "locked": ls["locked"], "hard_locked": ls["hard"],
                     "wait": ls["wait"], "unlocked": bool(sess),
-                    "expires_in": (sess or {}).get("expires_in", 0),
+                    "expires_in": (sess or {}).get("expires_in", 0), "abs_left": (sess or {}).get("abs_left", 0), "moved": moved,
+                    "device": _device(),
                     "recovery_left": ta.recovery_remaining(sub) if enrolled else 0,
                     "audit_ok": bool(ta.audit_verify(cached=True).get("ok")), "audit_head": ta.head()})
+
+
+def _device() -> str:
+    import login_watch
+    return login_watch.ua_kind(request.headers.get("User-Agent", ""))
 
 
 def _guarded(fn):
@@ -153,8 +166,9 @@ def api_trading_enroll_confirm():
 def api_trading_unlock():
     def run(ta, sub, mtok, asid):
         ta.verify_code(sub, _code(), "unlock")
-        sid = ta.open_session(sub, mtok, asid)
-        ta._notify(f"交易已解鎖（閒置 {ta.IDLE_TTL // 60} 分鐘、最長 {ta.ABS_TTL // 60} 分鐘自動上鎖）。"
+        here, last = _place(ta), ta.last_place()
+        sid = ta.open_session(sub, mtok, asid, place=here)
+        ta._notify(f"交易已解鎖，{_device()}" + ("，和上次解鎖的網路或裝置不同" if last and last != here else "") + f"（閒置 {ta.IDLE_TTL // 60} 分鐘、最長 {ta.ABS_TTL // 60} 分鐘自動上鎖）。"
                    "不是你本人操作的話，請立刻按交易頁的「上鎖」或更換後台密碼並登出所有裝置。")
         resp = jsonify({"ok": True, "expires_in": ta.IDLE_TTL})
         _set_cookie(resp, sid)
@@ -180,4 +194,75 @@ def api_trading_recover():
         resp = jsonify({"ok": True})
         _clear_cookie(resp)
         return resp
+    return _guarded(run)
+
+
+# ───────── 下單台（12/31，模擬券商）：規則在 order_desk.py ─────────
+
+def _unlocked(ta, sub, mtok, asid, touch=True) -> bool:
+    return bool(ta.check_session(request.cookies.get(ta.COOKIE, ""), sub, mtok, asid, touch=touch))
+
+
+def _names(codes) -> dict:
+    """公司名稱（既有的官方清單）；一秒內拿不到就只顯示代號。"""
+    import req_budget as _rb
+    from stock_universe import build_full_universe
+    try:
+        return {str(s.get("code")): s.get("name") or "" for s in _rb.run("full_universe_names", build_full_universe, 1) or [] if str(s.get("code")) in codes}
+    except Exception:
+        return {}
+
+
+@_core.app.route("/api/trading/desk")
+def api_trading_desk():
+    idn = _identity()
+    if not idn:
+        return _nf()
+    ta = _ta()
+    import order_desk as od
+    if not _unlocked(ta, *idn, touch=False):       # 頁面自動更新不算操作，不能讓閒置上鎖失效
+        return jsonify({"error": "請先解鎖", "code": "locked_out"}), 401
+    if not od.ensure():
+        return jsonify({"error": "下單台暫時無法使用", "code": "db"}), 503
+    d = od.view()
+    codes = {o["code"] for o in d["orders"]} | {p["code"] for p in d["pos"]}
+    d["names"] = _names(codes) if codes else {}
+    r = jsonify(d)
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+@_core.app.route("/api/trading/desk/<act>", methods=["POST"])
+def api_trading_desk_do(act):
+    """act：mode、limits、halt、resume、propose、confirm、decline、query、cancel。
+    「全部停止」和「調回只提醒」不必先解鎖（出事時要能馬上停）；其餘都要解鎖，調高權限與每筆確認另要新的動態密碼。"""
+    def run(ta, sub, mtok, asid):
+        import order_desk as od
+        b = request.get_json(silent=True)
+        b = b if isinstance(b, dict) else {}
+        s = {k: str(b.get(k, ""))[:2000 if k == "codes" else 80] for k in
+             ("mode", "id", "mac", "code", "ticker", "side", "qty", "price", "scene", "codes", *od.LIMIT_KEYS)}
+        if not od.ensure():
+            raise ta.Denied("db", "下單台暫時無法使用。", 503)
+        if not (act == "halt" or (act == "mode" and s["mode"] == "notify")) and not _unlocked(ta, sub, mtok, asid):
+            raise ta.Denied("locked_out", "請先解鎖。", 401)
+        if act == "mode":
+            od.set_mode(sub, s["mode"], s["code"])
+        elif act == "limits":
+            od.set_limits(sub, s, s["code"])
+        elif act in ("halt", "resume"):
+            od.halt(sub, act == "halt", s["code"])
+        elif act == "propose":
+            od.propose(s["ticker"], s["side"], s["qty"], s["price"], "manual", s["scene"] or "fill")
+        elif act == "confirm":
+            od.confirm(sub, s["id"], s["mac"], s["code"])
+        elif act == "decline":
+            od.decline(sub, s["id"])
+        elif act == "query":
+            od.reconcile(s["id"])
+        elif act == "cancel":
+            od.cancel(sub, s["id"])
+        else:
+            return _nf()
+        return jsonify({"ok": True})
     return _guarded(run)

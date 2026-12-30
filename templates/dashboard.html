@@ -5832,6 +5832,8 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-31（下單台改版與安全收緊）</b></p><p>下單台重新排版：最上面列出送單前的八個條件，寫明停在哪一關；委託表可以點開看每一步的時間；加上額度用量、送單前試算、持股與操作紀錄。安全部分：換網路、換裝置會自動上鎖並通知你；頁面自動更新不再延長登入時間；用備援碼重設驗證器後 24 小時內不能送單；每次解鎖的通知會寫明裝置，和上次不同時會特別註明。</p>
+          <p><b>2026-12-31（下單台，只接模擬券商）</b></p><p>交易安全中心加了下單台，可以選「只提醒」「半自動」「全自動」。目前接的是模擬券商，用來練習流程，不會產生真的委託；預設關閉，要在 Render 設定後才看得到。半自動每一筆都要輸入新的 6 位數；全自動只在你設的上限與名單內送出，最長 7 天自動回到只提醒。「全部停止」隨時可按，不用先解鎖。送出後沒有收到回覆的委託不會重送，會先向券商查詢。</p>
           <p><b>2026-12-31（重啟後的加權指數）</b></p><p>官方加權收盤的最後兩天會存一份。網站剛重啟、官方檔還沒抓到時，會員首頁先顯示存下的收盤和它自己的日期，不會空著；超過 10 天就不用。</p>
           <p><b>2026-12-31（登入安全與重啟後的資料）</b></p><p>站主登入可以加上第二關：通過 Google 之後，還要輸入手機驗證器每 30 秒換一次的 6 位數，才算登入。先在「系統工具」的「資安」綁好手機，再到 Render 設定 OWNER_LOGIN_TOTP=1 才會生效；手機不在身邊可以用備援碼。連錯 5 次鎖 15 分鐘。登入資料被複製到另一種裝置上使用時會失效，並通知站主；會員登入同樣適用。</p><p>網站重啟後，如果資料來源還沒回應，市場類的頁面會先用重啟前存下的那一份，頁面上方寫明是幾點存的；每個數字的資料日期照原樣。個人資料、正式訊號與盤中報價不存。</p>
           <p><b>2026-12-31（會員上限改為 30 位）</b></p><p>會員上限由 15 位改為 30 位。額滿後的處理不變：新的 Google 帳號不能加入，登入時會說明原因；停權的會員也算，你自己不算。登入頁的說明同步更新。</p>
@@ -16757,7 +16759,7 @@ function _secRender(d){
     +`<div class="sec-act"><b>登出所有後台登入</b><p>懷疑後台登入外洩、換裝置或遺失手機時用。包含這個瀏覽器，之後要重新輸入後台密碼。</p><div class="sec-ctl"><button type="button" class="sec-btn" data-sec="revoke_admin" data-danger="1">全部登出</button></div></div>`;
   const C=d.controls||[];
   document.getElementById('sec-ctl').innerHTML=C.length?'<table><thead><tr><th>項目</th><th>狀態</th></tr></thead><tbody>'
-    +C.map(c=>`<tr><td>${escH(c.name)}${c.status!=='on'&&c.how?'<small>'+escH(c.how)+'</small>':''}</td><td><span class="sec-st" data-s="${escH(c.status)}">${escH(c.zh||_SEC_ST[c.status]||'—')}</span></td></tr>`).join('')
+    +C.map(c=>`<tr><td>${escH(c.name)}${c.status!=='on'&&c.how?'<small>'+escH(c.how)+'</small>':''}${c.href==='/trading'?'<small><a href="/trading" target="_blank" rel="noopener">打開下單台</a></small>':''}</td><td><span class="sec-st" data-s="${escH(c.status)}">${escH(c.zh||_SEC_ST[c.status]||'—')}</span></td></tr>`).join('')
     +'</tbody></table>':'<p class="sec-none">—</p>';
   const L=d.log||[];
   document.getElementById('sec-log').innerHTML=L.length?L.map(x=>`<li><time>${escH(_secT(x.at))}</time><span><b>${escH(x.name||x.action||'')}</b>：${escH(x.note||'')}${x.ok===false?'（沒有完成）':''}</span></li>`).join('')

@@ -37,13 +37,20 @@ def env(monkeypatch):
     return sent
 
 
+def _unlock(conn, if_exists=""):
+    """拆掉稽核表的「只能新增」觸發器（測試清資料、模擬攻擊者用）；兩種資料庫都能跑。"""
+    from state_store import USE_PG
+    names = ("trading_audit_no_change", "trading_audit_no_truncate") if USE_PG else ("trading_audit_no_update", "trading_audit_no_delete")
+    for n in names:
+        conn.execute(f"DROP TRIGGER {if_exists} {n}" + (" ON trading_audit" if USE_PG else ""))
+
+
 def _wipe():
     ta._ready.update(ok=False, ro=False, ro_try=0.0)
     ta._VERIFY_CACHE.clear()
     assert ta.ensure_tables()
     with ta._store()._conn() as conn:
-        conn.execute("DROP TRIGGER IF EXISTS trading_audit_no_update")
-        conn.execute("DROP TRIGGER IF EXISTS trading_audit_no_delete")
+        _unlock(conn, "IF EXISTS")
         for t in ("trading_mfa", "trading_recovery", "trading_sessions", "trading_audit"):
             conn.execute(f"DELETE FROM {t}")
     ta._store().delete_meta(ta._HEAD_KEY)
@@ -382,8 +389,7 @@ def test_audit_chain_detects_tampering_and_holds_no_secrets(env):
             with ta._store()._conn() as conn:
                 conn.execute(sql)
     with ta._store()._conn() as conn:                  # 假設攻擊者能拆掉觸發器：竄改仍被雜湊鏈抓到
-        conn.execute("DROP TRIGGER trading_audit_no_update")
-        conn.execute("DROP TRIGGER trading_audit_no_delete")
+        _unlock(conn)
         conn.execute("UPDATE trading_audit SET detail=? WHERE n=2", ('{"result":"tampered"}',))
     assert ta.audit_verify() == {"ok": False, "rows": len(rows), "broken_at": 2}
     assert _get(c, "/api/trading/status").get_json()["audit_ok"] is False
@@ -395,7 +401,7 @@ def test_audit_tail_truncation_detected(env):
         assert ta.audit("lock", OWNER_SUB, result="ok")
     assert ta.audit_verify()["ok"]
     with ta._store()._conn() as conn:
-        conn.execute("DROP TRIGGER trading_audit_no_delete")
+        _unlock(conn)
         conn.execute("DELETE FROM trading_audit WHERE n >= 3")
     v = ta.audit_verify()
     assert not v["ok"] and v["broken_at"] == 3
