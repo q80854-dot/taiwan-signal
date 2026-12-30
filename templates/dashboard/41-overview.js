@@ -359,7 +359,7 @@ function _wlxRecent(code,days){return ((_wlx.news||{}).news||[]).filter(x=>x.cod
 function wlxBadge(code){
   const it=_wlxRecent(code,7);if(!it.length)return '';
   const lv=it.some(x=>x.level==='high')?'high':it.some(x=>x.level==='medium')?'medium':'low';
-  return `<span class="wlx-nb ${lv}" title="近 7 天 ${it.length} 則重大訊息" onclick="event.stopPropagation();wlxShowCode('${escA(code)}')">公告 ${it.length}</span>`;}
+  return `<span class="wlx-nb ${lv}" title="近 7 天 ${it.length} 則重大訊息" onclick="event.stopPropagation();wlxShowCode('${jsA(code)}')">公告 ${it.length}</span>`;}
 function wlxShowCode(code){_wlx.code=code;_wlx.days=Math.max(_wlx.days,30);wlxFeedTab('news');wlxTab('feed');wlxNewsDraw();
   const s=document.querySelector('.wlx-side');if(s)s.scrollIntoView({block:'start'});}
 function wlxSpark(r){const al=numGap(r.spark),sp=al.filter(v=>v!=null);if(sp.length<2)return '—';
@@ -376,18 +376,18 @@ function wlxSummary(items){
 function wlxDetail(r){
   const nw=_wlxRecent(r.code,30).slice(0,3);
   const nl=nw.length?nw.map(x=>`<div class="nw"><span class="dt">${escH(x.date.slice(5).replace('-','/'))}</span><span class="wlx-nb ${WLX_LV[x.level]?WLX_LV[x.level][1]:'low'}" style="margin:0">${escH(x.category)}</span><span>${escH(x.subject)}</span></div>`).join('')
-    +(_wlxRecent(r.code,90).length>nw.length?`<a href="#" onclick="event.stopPropagation();wlxShowCode('${escA(r.code)}');return false">看全部公告</a>`:'')
+    +(_wlxRecent(r.code,90).length>nw.length?`<a href="#" onclick="event.stopPropagation();wlxShowCode('${jsA(r.code)}');return false">看全部公告</a>`:'')
     :`<div class="mut">近 30 天沒有重大訊息公告${(_wlx.news||{})._err?'（公告來源暫時無法讀取，不代表沒有）':''}</div>`;
   const spark=(r.spark||[]).length>1?`<div style="display:flex;align-items:center;gap:10px"><span class="mut">近 20 日</span>${wlxSpark(r)}${r.ma20_gap!=null?`<span class="mut">距 20 日線 ${_sg(r.ma20_gap,1)}%</span>`:''}</div>`:'';
   const fd=(r.flag_details||[]);
   const fl=fd.length?`<div class="wlx-warn"><b>交易警示</b>${fd.map(f=>`<div class="wf ${f.level==='fail'?'fail':'warn'}"><div><span class="wlx-ft ${f.level==='fail'?'fail':'warn'}">${escH(f.label)}</span>${f.period?` <span class="mut">${escH(f.period)}</span>`:''}</div>${f.reason?`<div>原因：${escH(f.reason)}</div>`:''}${f.measures?`<div>措施：${escH(f.measures)}</div>`:''}${f.detail?`<details><summary>官方公告全文</summary><pre>${escH(f.detail)}</pre></details>`:''}</div>`).join('')}</div>`:'';
   return `<div class="wlx-d" onclick="event.stopPropagation()">${fl}${spark}<div><b style="font-size:13px">重大訊息</b>${nl}</div>
-    <div class="acts"><button class="btn sm" onclick="goToInstrument('${jsA(esc2(r.code))}')">個股研究</button><button class="btn sm" onclick="mwAlertOpen('${esc2(r.code)}','${escA(r.name||'')}',${r.price!=null?r.price:"''"})">到價提醒</button><button class="btn sm" onclick="mwRemove('${jsA(esc2(r.code))}')">從清單移除</button></div></div>`;}
+    <div class="acts"><button class="btn sm" onclick="goToInstrument('${jsA(esc2(r.code))}')">個股研究</button><button class="btn sm" onclick="mwAlertOpen('${jsA(r.code)}',${jsT(r.name||'')},${r.price!=null?r.price:"''"})">到價提醒</button><button class="btn sm" onclick="mwRemove('${jsA(esc2(r.code))}')">從清單移除</button></div></div>`;}
 function wlxFlagTags(r){const fd=r.flag_details||[];if(!fd.length)return '';
   return fd.map(f=>`<span class="wlx-ft ${f.level==='fail'?'fail':'warn'}" title="${escA((f.period?f.period+'　':'')+(f.reason||''))}">${escH(f.label)}</span>`).join('');}
 function wlxWarnBlock(){
   const it=((_mw.data||{}).items||[]).filter(r=>(r.flag_details||[]).length);if(!it.length)return '';
-  return `<div class="wlx-warnbox" role="alert"><b>警示中（${it.length} 檔）</b>${it.map(r=>(r.flag_details||[]).map(f=>`<div class="wf" style="cursor:pointer" onclick="wlxTab('list');wlxRowOpen('${escA(r.code)}')"><div><span class="wlx-ft ${f.level==='fail'?'fail':'warn'}">${escH(f.label)}</span> <b>${escH(r.name||r.code)}</b> <span class="mut">${escH(r.code)}${f.period?'　'+escH(f.period):''}</span></div>${f.reason?`<div class="mut" style="overflow-wrap:anywhere">原因：${escH(f.reason)}</div>`:''}</div>`).join('')).join('')}</div>`;}
+  return `<div class="wlx-warnbox" role="alert"><b>警示中（${it.length} 檔）</b>${it.map(r=>(r.flag_details||[]).map(f=>`<div class="wf" style="cursor:pointer" onclick="wlxTab('list');wlxRowOpen('${jsA(r.code)}')"><div><span class="wlx-ft ${f.level==='fail'?'fail':'warn'}">${escH(f.label)}</span> <b>${escH(r.name||r.code)}</b> <span class="mut">${escH(r.code)}${f.period?'　'+escH(f.period):''}</span></div>${f.reason?`<div class="mut" style="overflow-wrap:anywhere">原因：${escH(f.reason)}</div>`:''}</div>`).join('')).join('')}</div>`;}
 function wlxRowOpen(code){_wlx.row=code;try{mwDraw(true);}catch(e){}}
 function wlxSetLv(v){_wlx.lv=v;wlxNewsDraw();}
 function wlxSetDays(v){_wlx.days=v;wlxNewsDraw();}

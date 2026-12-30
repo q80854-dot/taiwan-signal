@@ -286,6 +286,49 @@ def verify(sub: str, bind: str, password: str, code: str = "", recovery: str = "
     return PASS_TTL
 
 
+def login(sub: str, code: str = "", recovery: str = "", now=None) -> None:
+    """站主登入第二關（owner_login）：6 位數或一組備援碼。和重大操作共用鎖定次數；通過不發重大操作的通行證。"""
+    now, rec, used = _t(now), bool(str(recovery or "").strip()), False
+    with _LOCK:
+        row = _row(sub)
+        if not row or row.get("state") != "active":
+            raise Denied("stepup_setup", "還沒綁定手機驗證器。", 409)
+        _check_lock(row, now)
+        step = 0 if rec else match_step(_dec(row["seed_enc"], sub), code, now)
+        ok = False
+        if rec or step:
+            try:
+                with _conn() as c:
+                    if rec:
+                        ok = _use_recovery(c, sub, recovery, now) and bool(_rows(c.execute(
+                            "UPDATE stepup_mfa SET fails=0 WHERE sub=? AND state='active' AND hard_locked=0 AND locked_until<=?", (sub, now))))
+                    else:
+                        ok = bool(_rows(c.execute(
+                            "UPDATE stepup_mfa SET last_step=?, fails=0 WHERE sub=? AND state='active' AND last_step<? "
+                            "AND hard_locked=0 AND locked_until<=?", (step, sub, step, now))))
+                    if not ok:
+                        raise _Undo
+            except _Undo:
+                r = _row(sub)
+                used = not rec and bool(r) and r.get("state") == "active" and int(r.get("last_step") or 0) >= step
+        if not ok and not used:
+            _fail(sub, now)
+    if used:
+        _audit("owner_login_fail", "used")
+        raise Denied("code_used", USED, 400)
+    if not ok:
+        _audit("owner_login_fail", "recovery" if rec else "code")
+        _notify("有人已經通過你的 Google 登入，但在第二關輸錯。不是你本人的話，請立刻到 Google 帳戶登出所有裝置並更換密碼。", "login_fail")
+        raise Denied("bad_code", "備援碼不正確（每一組只能用一次）" if rec else "驗證碼不正確，請等手機換下一組再試", 400)
+    if not _audit("owner_login", "recovery" if rec else "code"):
+        if rec:
+            with _conn() as c:
+                c.execute("UPDATE stepup_recovery SET used_at=NULL WHERE sub=? AND code_hash=? AND used_at=?", (sub, _rec_hash(recovery), now))
+        raise Denied("audit_failed", "登入紀錄寫不進去，請稍後再試。", 503)
+    if rec:
+        _notify(f"剛用一組備援碼登入（還剩 {recovery_left(sub)} 組）。不是你本人的話，請立刻到 Google 帳戶登出所有裝置並更換密碼。")
+
+
 def pass_left(sub: str, bind: str, now=None) -> int:
     """這次登入的通行證還剩幾秒；沒有、過期、簽章不對、驗證器被鎖或重設都是 0。"""
     now = _t(now)

@@ -1423,6 +1423,8 @@ def _scrub_member_watch_stats(resp):
 
 app.after_request(_scrub_member_watch_stats)
 app.after_request(lambda resp: _db_down_503(resp))     # 函式定義在後面，呼叫當下才查
+import last_good
+app.after_request(last_good.serve)     # 12/31：註冊在會員過濾與 protect 之後＝比它們先執行，頂替的內容照樣走過所有過濾
 
 
 # ★ 2026-11-04（第三方 brief §3 權限 / §4#4）：敏感「寫入」操作（掃描、回填、重跑回測、資料刷新、
@@ -4930,6 +4932,7 @@ def _warm_caches():
 # 最常用、與身分無關的快取（每一步都是原本端點會呼叫的同一個函式，失敗只記日誌）。
 # 不碰 MIS：盤中即時報價由既有排程負責（MIS 有節流與斷路器規則，見 CLAUDE.md），這裡只抓官方日資料。
 _WARM_STEPS = (
+    ("last_good", lambda: __import__("last_good").restore()),       # 12/31 上次存下的市場資料（只讀資料庫一次）
     ("security_strict", lambda: __import__("security_center").restore()),   # 12/26 重啟後還原未到期的嚴格防護（只讀資料庫一次）
     ("official_holidays", lambda: __import__("data_fetcher")._fetch_official_holiday_set()),   # 幾乎每個端點都會判斷交易日
     ("market_overview", lambda: __import__("data_fetcher").fetch_market_overview()),
