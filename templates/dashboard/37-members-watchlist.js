@@ -29,6 +29,7 @@ addEventListener('storage',e=>{if(e.key==='tsIdent'&&_meKey!==null&&e.newValue&&
 addEventListener('pageshow',e=>{if(e.persisted&&_meKey!==null){clearPrivateState();location.reload();}});
 function clearPrivateState(){
   _sessGen++;try{mfClear();}catch(e){}
+  ['localStorage','sessionStorage'].forEach(n=>{try{window[n].removeItem('ts_lv');}catch(e){}});try{document.dispatchEvent(new Event('ts-out'));}catch(e){}   /* 盤中報價的金鑰只存在這台裝置，登出就刪 */
   try{_mw.data=null;_mw.ser=null;_mw.serG=null;_mw.serAt=0;}catch(e){}try{_cp.s={};_cp.hit=[];_insNav=null;setHtml('gs-dd','');document.getElementById('gs-dd').classList.remove('on');}catch(e){}try{if(typeof v5DrClear==='function')v5DrClear();if(typeof _lay!=='undefined')_lay={st:'',items:[],rev:0,local:false,msg:'',busy:false};}catch(e){}
   try{clearTimeout(MyPrefs._t);MyPrefs._ok=false;MyPrefs._server=null;MyPrefs._dirty=null;if(typeof f7SvDraw==='function')f7SvDraw();}catch(e){}
   try{recClear();}catch(e){}
@@ -89,7 +90,7 @@ async function _loadMeImpl(force){
   try{termsNews();}catch(e){}
   const q=new URLSearchParams(location.search).get('login');
   if(q){history.replaceState(null,'',location.pathname+location.hash);
-    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',retry:'登入沒有完成：網站暫時無法保存同意與登入紀錄，請稍後再登入一次',banned:'此帳號已被停用，如有疑問請聯絡站主',frozen:'這個帳號已凍結。確認安全後，到 Render 設定 OWNER_UNFREEZE 再登入',consent:'登入前請先確認並勾選同意服務條款與隱私說明'})[q]||'尚未啟用會員登入');
+    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',retry:'登入沒有完成：網站暫時無法保存同意與登入紀錄，請稍後再登入一次',full:'會員名額已滿，目前不開放新帳號',banned:'此帳號已被停用，如有疑問請聯絡站主',frozen:'這個帳號已凍結。確認安全後，到 Render 設定 OWNER_UNFREEZE 再登入',consent:'登入前請先確認並勾選同意服務條款與隱私說明'})[q]||'尚未啟用會員登入');
     if(q==='consent'&&_me.login_enabled&&!_me.user){try{loginConsent();}catch(e){}}}   /* 12/26：直接開登入網址或條款改版後的舊連結會被送回這裡 */
   return _me;
 }
@@ -637,7 +638,7 @@ function loginWall(){
       </ul></div>
       <div class="lp-two"><h2 class="lp-h2" id="lp-h-faq">常見問題</h2>
       <div class="lp-faq" id="lp-faq" tabindex="-1">
-        <details><summary>需要付費嗎？</summary><p>目前免費使用，只要用 Google 帳號登入。</p></details>
+        <details><summary>需要付費嗎？誰可以使用？</summary><p>免費，不收取任何費用，用 Google 帳號登入。本站是私人研究用途，會員最多 15 位，額滿就不再開放新帳號。</p></details>
           <details><summary>正式訊號如何產生？</summary><p>16:30、18:30、22:00、06:00 四場預覽掃描產生候選；08:20 定案掃描綜合多場結果，發訊前再檢查風險上限並算出股數（未完成時 08:55 嘗試備援定案）。沒有符合條件的股票，當天就沒有訊號。正式訊號目前只供站主查看。</p></details>
           <details><summary>資料來源與更新時間</summary><p>以臺灣證券交易所、證券櫃檯買賣中心的公開資料為主，收盤資料於當天更新，三大法人與融資融券依官方公布時間更新。每個數字旁都標示資料日期。</p></details>
           <details><summary>未登入可使用哪些內容？</summary><p>可以看最近一次掃描前三關剩幾檔、大盤走勢、研究流程與風控規格。個股研究、自選股與到價提醒需要登入；初步候選與正式訊號的檔數不公開。本頁的試算器只示範公式。</p></details>
@@ -922,6 +923,7 @@ async function loadMembersPage(){
   document.getElementById('mem-kpi').innerHTML=k(d.new_7d,'近 7 天新增')+k(d.new_30d,'近 30 天新增')+k(d.active_today,'今日登入人數')+k(d.active_7d,'7 天內活躍')+k(d.active_30d,'30 天內活躍');
   {const st=(d.members||[]).filter(m=>m.disabled||m.suspended).length;pgSay('members',hdK('',[['會員',d.total,'','人'],['今日新增',d.new_today,'','人'],['近 24 小時登入失敗',d.fails_24h||0,'','次'],st&&['停權中',st,'','人']]));
     setEl('mem-ev-n',`${(d.events||[]).length} 筆，失敗 ${(d.events||[]).filter(e=>!e.ok).length} 筆`);setEl('mem-fail-n','近 60 天共 '+(d.fail_reasons||[]).reduce((a,x)=>a+x.n,0)+' 次');}
+  memLive(d.live_mode);
   // 登入次數（堆疊）＋新增會員（折線）近 60 天
   const S=d.series,mx=Math.max(1,...S.map(x=>x.ok+x.fail)),nmx=Math.max(1,...S.map(x=>x.new||0)),W=Math.max(280,Math.min(720,document.getElementById('mem-chart').clientWidth||720)),H=140,bw=W/S.length;
   const nl=S.map((x,i)=>`${i?'L':'M'}${(i*bw+bw/2).toFixed(1)} ${(H-(x.new||0)/nmx*H).toFixed(1)}`).join(' ');
@@ -945,9 +947,17 @@ async function loadMembersPage(){
       +`<button class="btn" onclick="memberLogout('${jsA(escA(m.sub))}')">強制登出</button>`
       +`<button class="btn danger" data-s="${escA(m.sub)}" data-l="${escA(m.name||m.email||m.sub)}" onclick="memberDelete(this.dataset.s,this.dataset.l)">刪除</button>`
       +`</div>`;};
+  if(d.seats)setEl('mem-seat-n',`已用 ${d.seats.used} 個名額，上限 ${d.seats.cap} 個`);
   document.getElementById('mem-table').innerHTML=`<table class="tbl mem-tbl"><thead><tr><th>會員</th><th>加入日</th><th>最後登入</th><th class="r">登入次數</th><th>狀態</th><th>管控</th></tr></thead><tbody>${d.members.map(m=>`<tr><td>${esc2(m.name||'—')}${m.owner?' <span class="pill">站主</span>':''}<small class="mem-em">${esc2(m.email).replace('@','<wbr>@')}</small></td><td class="nw">${esc2(m.created)}</td><td class="nw">${esc2(m.last_login)}</td><td class="num r">${m.logins}</td><td>${mStatus(m)}</td><td>${mActs(m)}</td></tr>`).join('')||'<tr><td colspan="6" class="mut" style="padding:14px">尚無會員</td></tr>'}</tbody></table>`;
   document.getElementById('mem-events').innerHTML=`<table class="tbl mem-tbl"><thead><tr><th>時間</th><th>結果</th><th>Email</th><th>原因</th><th>來源（雜湊）</th><th>瀏覽器</th></tr></thead><tbody>${d.events.map(e=>`<tr><td>${esc2(toTaipeiStr(e.at)||'—')}</td><td>${e.ok?'成功':'<span class="pill warn">失敗</span>'}</td><td>${esc2(e.email||'—')}</td><td>${esc2(e.reason)}</td><td>${esc2(e.ip)}</td><td>${esc2(e.ua)}</td></tr>`).join('')||'<tr><td colspan="6" class="mut" style="padding:14px">近 30 天沒有登入紀錄</td></tr>'}</tbody></table>`;
   owT('mem-table','mem-events');
+}
+function memLive(m){const e=document.getElementById('mem-live');if(!e||!m)return;
+  e.innerHTML=[['off','關閉'],['owner','只有站主'],['all','站主與會員']].map(x=>`<button type="button" class="st-opt${m===x[0]?' on':''}" role="radio" aria-checked="${m===x[0]}" onclick="memLiveSet('${x[0]}')">${x[1]}</button>`).join('');}
+async function memLiveSet(mode){
+  const r=await fetch('/api/admin/live_quote',{method:'POST',headers:TS_H,body:JSON.stringify({mode})});
+  const x=await r.json().catch(()=>({}));if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){toast(x.error||'操作失敗');return;}
+  memLive(x.mode);toast('已更新，重新整理網頁後生效');
 }
 async function memberToggle(b){
   const dis=b.dataset.d==='1';

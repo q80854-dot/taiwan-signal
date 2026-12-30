@@ -30,6 +30,9 @@ html[data-theme] body #content :is(.sg,#st-tl,#cx-say,#cx-bar,#cx-pick,#etf>sect
 html[data-theme] body #content #page-overview .ovk:not(#_){border-image:linear-gradient(transparent,#05080B 162px) fill 0//0 100vmax!important}   /* 上緣透出頁首的光，下緣跟著內容高度走，不寫死 */
 html[data-theme] body #content #page-overview .ovk{padding-bottom:20px;margin:-8px 0 0}
 html[data-theme] body #content #page-overview.on{background:linear-gradient(transparent 0 170px,var(--bg) 170px)}
+/* 12/30：指數上方多一行說明時，深色底跟著往下延伸；原本淺色主題會在指數上透出一條白帶 */
+html[data-theme] body #content #page-overview.on:has(.ia-note){background:linear-gradient(transparent 0 330px,var(--bg) 330px)}
+html[data-theme] body #content:has(#page-overview.on .ia-note){background-size:100% 700px!important}
 html[data-theme] body #content :is(#e6-tabs,.k6-rt,.m6-nav):not(#_){margin:0!important;padding:4px 0 8px!important}
 /* 分頁列可以橫捲時的邊緣淡出：不用遮罩（遮罩會把滿版黑底一起裁掉），改在兩端疊一段同色漸層 */
 html[data-theme] body #content :is(#e6-tabs,.k6-rt).x-rs:not(#_){-webkit-mask-image:none;mask-image:none}

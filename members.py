@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import secrets
+import threading
 import time
 import urllib.parse
 from datetime import datetime, timedelta, timezone
@@ -315,6 +316,22 @@ def upsert_member(sub: str, email: str, name: str):
                 (sub, email, name, _now(), _now()))
             _rest(conn)
     invalidate_member(sub)
+
+
+MEMBER_CAP = 15              # 站主 12/30：私人使用，最多 15 位會員（站主不算）
+_seat_lock = threading.Lock()
+
+
+def seats_used() -> int:
+    """會員數（停權的也算、站主不算）；資料庫讀不到就往上丟，不可當成還有名額。"""
+    ensure_tables()
+    with _store()._conn() as conn:
+        return sum(not is_owner(dict(r)) for r in conn.execute("SELECT sub, email FROM members").fetchall())
+
+
+def seats_full(sub: str, email: str) -> bool:
+    """新帳號還能不能加入。站主和既有會員不受名額限制。"""
+    return not (is_owner({"sub": sub, "email": email}) or get_member(sub)) and seats_used() >= MEMBER_CAP
 
 
 def get_member(sub: str):
@@ -1826,8 +1843,9 @@ def scrub_private(resp):
 # ───────── 路由：登入 ─────────
 @bp.route("/api/me")
 def api_me():
+    import live_quote
     if not enabled():
-        return jsonify({"login_enabled": False, "user": None})
+        return jsonify({"login_enabled": False, "user": None, "live": live_quote.url_for(viewer_is_owner(), False)})
     m = None
     try:
         m = current_member()
@@ -1840,7 +1858,8 @@ def api_me():
         u = {"name": m.get("name") or m.get("email"), "email": m.get("email"), "owner": is_owner(m)}
         if u["owner"]:
             u["sub"] = m.get("sub")      # 12/24：站主設定 TRADING_OWNER_SUB 用（自己的 Google 帳號編號，只回給站主本人）
-    return jsonify({"login_enabled": True, "user": u, "terms_version": TERMS_VERSION})
+    return jsonify({"login_enabled": True, "user": u, "terms_version": TERMS_VERSION,
+                    "live": live_quote.url_for(bool(u and u["owner"]), bool(u))})
 
 
 @bp.route("/auth/google")
@@ -1923,8 +1942,12 @@ def auth_callback():
         if _st0.get("disabled") or _suspended(_st0):
             record_login(sub, claims.get("email", ""), False, "disabled")
             return redirect("/?login=banned")
-        with _must():
-            upsert_member(sub, claims.get("email", ""), (claims.get("name") or "")[:40])
+        with _seat_lock:                                    # 查名額和寫入之間不讓別人插隊
+            if seats_full(sub, claims.get("email", "")):
+                record_login(sub, claims.get("email", ""), False, "full")
+                return redirect("/?login=full")
+            with _must():
+                upsert_member(sub, claims.get("email", ""), (claims.get("name") or "")[:40])
     except Exception as e:
         logger.warning(f"auth_callback: {type(e).__name__}")
         return redirect("/?login=failed")
@@ -2147,7 +2170,8 @@ def admin_members():
     m = current_member()
     if not is_owner(m):
         return _forbid()
-    return jsonify(member_stats())
+    import live_quote
+    return jsonify({**member_stats(), "seats": {"used": seats_used(), "cap": MEMBER_CAP}, "live_mode": live_quote.mode()})
 
 
 @bp.route("/api/admin/members/status", methods=["POST"])
