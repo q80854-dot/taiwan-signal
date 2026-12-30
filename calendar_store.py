@@ -213,7 +213,7 @@ def due(src: str, now: Optional[datetime] = None) -> bool:
         return True
     if 0 < (r.get("retry") or 0) <= PART_MAX and ts - at >= _BACKOFF[r["retry"] - 1]:
         return True                                          # 只抓到一部分：補抓幾次，還是缺就等下一個排定時刻
-    if r.get("down") and ts - t >= _BACKOFF[-1]:
+    if (r.get("down") or (r.get("extra") or {}).get("bk")) and ts - t >= _BACKOFF[-1]:
         return True                                          # 正在用備援：每 6 小時再問一次主要來源
     if m.get("extra_due") and m["extra_due"](r, now):
         return True

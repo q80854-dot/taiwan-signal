@@ -131,7 +131,7 @@ class _Bk:
         """主要來源沒抓到：把備援接到手上的資料後面。任何一個接不上就整組不用。"""
         import macro_backup as mb
         new = {k: mb.take(sid, held.get(k), v, self.was.get(k)) for k, v in got.items()}
-        self.bk.update({k: v for k, (_p, v) in new.items() if ":" not in k})
+        self.bk.update({k: v for k, (_p, v) in new.items() if v and ":" not in k})
         self.down.append(why)
         logger.warning(f"財經日曆 {self.item}：{why}；改用{mb.SRC[sid][0]}")
         return {k: p for k, (p, _v) in new.items()}
@@ -647,8 +647,8 @@ def _fetch_us_bea(old) -> Dict:
         try:
             new = fn()
             for k in ks:
-                if not new[k] or new[k][-1][0] < (b.older(k, held.get(k) or []) or ""):
-                    raise SourceError(f"{k} 資料日比上次舊")
+                if not new[k] or new[k][-1][0] < (b.older(k, held.get(k) or []) or "") or len(new[k]) < 0.5 * len(held.get(k) or []):
+                    raise SourceError(f"{k} 資料日比上次舊或期數變少")
             got.update({k: b.main_ok(k, held.get(k) or [], new[k]) for k in ks})
         except Exception as e:
             import macro_backup as mb
@@ -866,7 +866,8 @@ def _want(src: str, old) -> set:
     """這次只要抓哪些指標；空集合＝全部。在等數字的，加上從來沒抓到過的。"""
     w = {k for k, _p in awaiting(src)}
     have = (old or {}).get("series") or {}
-    return w | {k for k, s in _FROM.items() if s == src and not have.get(k)} if w else set()
+    bk = set(((old or {}).get("extra") or {}).get("bk") or {})          # 還在用備援的也一起再問主要來源
+    return w | bk | {k for k, s in _FROM.items() if s == src and not have.get(k)} if w else set()
 
 
 def _pending(src: str, gap: int = _PENDING_GAP):
@@ -875,12 +876,12 @@ def _pending(src: str, gap: int = _PENDING_GAP):
     return f
 
 
-def _vsrc(key: str, sched: str) -> Dict:
-    """事件的出處：有數值時寫數值的來源，還沒有時寫日程的來源。"""
+def _vsrc(key: str, sched: str, period: Optional[str] = None) -> Dict:
+    """事件的出處：有數值時寫數值的來源，還沒有時寫日程的來源。備援只算它給的那幾期。"""
     from calendar_sources import _macro_src, _src
     s = _FROM.get(key) or sched
     b = backup_of(key)
-    if b:
+    if b and (not period or period >= b["since"]):
         return _src(s, b["name"], b["url"])
     if s == "us_fred_more" and rec(s).get("at"):
         import us_direct as ud
@@ -917,7 +918,7 @@ def _events_of(rows: List[Dict], sched: str) -> List[Dict]:
         a, pv, other = v["actual"], v["prev"], None
         if r.get("fa") is not None or r.get("fp") is not None:           # FRED 當天的初值優先（econ_calendar 會取發布當天的版本）
             if a is not None and r.get("fa") is not None:                  # 兩邊都有這次的值：留下另一邊的，讓畫面寫得出核對結果
-                other = {"name": _vsrc(k, sched)["name"], "value": a}
+                other = {"name": _vsrc(k, sched, p)["name"], "value": a}
             a, pv = (r["fa"] if r.get("fa") is not None else a), (r["fp"] if r.get("fp") is not None else pv)
             v["prev_revised"] = None if pv == v["prev_revised"] else v["prev_revised"]
         lv = {x[0]: x[1] for x in (rec("tw_stat").get("series") or {}).get(k + ":lv") or []}
@@ -939,7 +940,7 @@ def _events_of(rows: List[Dict], sched: str) -> List[Dict]:
             det["no_value"] = "這次公布時的數字沒有留存，請看同一期後來公布的修正值"
         if k in _NO_VALUE:
             det["no_value"] = _NO_VALUE[k]
-        src = _src("us_fred") if r.get("fa") is not None or r.get("fp") is not None else _vsrc(k, sched)      # 用到 FRED 的值就寫 FRED（頁面要附聲明）
+        src = _src("us_fred") if r.get("fa") is not None or r.get("fp") is not None else _vsrc(k, sched, p)      # 用到 FRED 的值就寫 FRED（頁面要附聲明）
         out.append(ind_event(k, d, src, period=p, time=r.get("t"), tz_note=r.get("et"), actual=a, prev=pv, prev_revised=v["prev_revised"],
                              stale=old or bool(vat) or bool(r.get("fs")), detail={x: y for x, y in det.items() if y is not None}))
     return out
@@ -1055,8 +1056,9 @@ def _fetch_ecb(old) -> Dict:
             raise SourceError("資料日比上次舊")
         res = _rate(old, got, new)
         if b.was:                                            # 主要來源恢復：逐個調整日核對後，改回以它為準
-            b.main_ok("r", held, sorted(got))
-            b.bk.clear()
+            rest = b.main_ok("r", held, sorted(got))[len(got):]
+            if rest:                                         # 主要來源只追到一半：備援較新的調整先留著，繼續標備援
+                res["series"]["r"], res["extra"]["last"] = (res["series"]["r"] + rest)[-60:], max(new, last)
         return b.done(res)
     except Exception as e:
         return _ecb_backup(held, last, b, _why(e))
@@ -1140,12 +1142,16 @@ def cb_actual(key: str, d: str, now: Optional[str] = None) -> Tuple[Optional[flo
 def ev_cb(lo: str, hi: str) -> List[Dict]:
     out = []
     for key, c in CB_DATES.items():
-        src = {"name": c["name"], "url": c["url"], "as_of": iso(rec(c["src"]).get("at"))}
+        meet, bk = {"name": c["name"], "url": c["url"], "as_of": iso(rec(c["src"]).get("at"))}, ((rec(c["src"]).get("extra") or {}).get("bk") or {}).get("r")
         for d in c["days"]:
             if not lo <= d <= hi:
                 continue
             td, tt = cr.local_to_tpe(d, c["t"], c["tz"]) if c["t"] else (d, None)
             prev, act = cb_actual(key, d)
+            src = meet
+            if bk and act is not None and (date.fromisoformat(d) + timedelta(days=14)).isoformat() >= bk["since"]:      # 這次的實際值是備援給的（約一週後生效）
+                import macro_backup as mb
+                src = {**meet, "name": mb.label(bk)["name"], "url": mb.label(bk)["url"]}
             out.append(event(f"{c['hist']}:{td}", td, "cb", c["title"], src, country=c["cty"], time=tt, tz_note=c["tzn"], imp=c["imp"], unit="%", digits=2, prev=prev,
                              actual=act, hist_key=c["hist"], stale=stale(c["src"]),
                              detail={"kind": "decision", "what": c["what"], **({"after_meeting": True} if not c["t"] else {}),
@@ -1211,7 +1217,7 @@ def history(key: str) -> Optional[Dict]:
         if bk:
             import macro_backup as mb
             src = _src(s, mb.label(bk)["name"], mb.label(bk)["url"])
-        return {"key": key, "title": title, "unit": "%", "digits": 2, "freq": "S", "source": src, "as_of": src["as_of"], "stale": stale(s), "what": None,
+        return {"key": key, "title": title, "unit": "%", "digits": 2, "freq": "S", "source": src, **({"source_from": {"since": bk["since"], "before": _src(s)["name"]}} if bk else {}), "as_of": src["as_of"], "stale": stale(s), "what": None,
                 "points": [{"period": x[0], "value": x[1], "released_at": None} for x in (rec(s).get("series") or {}).get("r") or []]}
     s = _FROM.get(key)
     if not s or s.startswith("macro:"):
@@ -1220,7 +1226,7 @@ def history(key: str) -> Optional[Dict]:
     rel = {(r["k"], r["p"]): r["d"] for r in sorted(_sched({key}), key=lambda r: r["d"], reverse=True) if r.get("p")}      # 同一期取第一次公布日
     bk = backup_of(key)
     src = _src(s, bk["name"], bk["url"]) if bk else _src(s)
-    return {"key": key, "title": t, "unit": unit, "digits": dg, "freq": freq, "source": src, "as_of": src["as_of"], "stale": stale(s), "what": what,
+    return {"key": key, "title": t, "unit": unit, "digits": dg, "freq": freq, "source": src, **({"source_from": {"since": bk["since"], "before": _src(s)["name"]}} if bk else {}), "as_of": src["as_of"], "stale": stale(s), "what": what,
             "points": [{"period": p[0], "value": p[1], "released_at": rel.get((key, p[0]))} for p in points(key)]}
 
 

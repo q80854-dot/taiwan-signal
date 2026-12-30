@@ -393,7 +393,8 @@ def _fill(src: str, keys: List[str], old: Dict) -> tuple:
             continue
         sid, pts = got[k]
         try:
-            out[k], via[k] = mb.take(sid, held.get(k), _clean(k, {p[0]: tuple(p[1:]) for p in pts}), was.get(k))
+            out[k], v = mb.take(sid, held.get(k), _clean(k, {p[0]: tuple(p[1:]) for p in pts}), was.get(k))
+            via.update({k: v} if v else {})
         except mb.Unusable as e:
             why.append(str(e))
     return out, via, "備援：" + "；".join(dict.fromkeys(why)) if why else ""
@@ -469,8 +470,9 @@ def refresh(region: Optional[str] = None, max_age_h: float = 0) -> Dict[str, str
                         out[s] = "skip"
                         continue
                     empty = [k for k in keys if not got.get(k)]
-                    # 主要來源退回比手上還舊的內容也算這次沒抓到；手上最新一期若是備援給的，主要來源晚一點是正常的
-                    back = [k for k in keys if can and k not in empty and held.get(k) and k not in was and got[k][-1][0] < held[k][-1][0]]
+                    # 主要來源退回比它自己給過的還舊的內容也算這次沒抓到；手上最新一期若是備援給的，主要來源晚一點是正常的
+                    own = {k: [p[0] for p in held.get(k) or [] if k not in was or p[0] < was[k]["since"]] for k in keys}
+                    back = [k for k in keys if can and k not in empty and own[k] and got[k][-1][0] < own[k][-1]]
                     if empty or back:
                         down = "；".join(x for x in ("沒有解析到資料：" + "、".join(empty) if empty else "", "資料日比手上舊：" + "、".join(back) if back else "") if x)
                 except Exception as e:
@@ -501,10 +503,10 @@ def refresh(region: Optional[str] = None, max_age_h: float = 0) -> Dict[str, str
                     logger.warning(f"macro_official {s} 寫入資料庫失敗，先留在記憶體")
                 with _lock:
                     _put(s, rec)
-                used = "、".join(dict.fromkeys(mb.label(via[k])["name"] for k in fill))
-                out[s] = err or (f"備援（{used}）" if used else "ok")
+                used = "、".join(dict.fromkeys(mb.label(via[k])["name"] for k in fill if k in via))
+                out[s] = err or (f"備援（{used}）" if used else "備援確認沒有更新的一期" if fill else "ok")
                 if down:
-                    logger.warning(f"macro_official {s}：{down}" + (f"；改用{used}" if used else ""))
+                    logger.warning(f"macro_official {s}：{down}" + (f"；改用{used}" if used else "；備援確認沒有更新的一期" if fill and not miss else ""))
                 _crawl(s, code if down else "ok", err=down, as_of=max(v[-1][0] for v in ser.values()) if not fill else None, ms=(time.time() - t0) * 1000)
             except Exception as e:
                 msg = f"{type(e).__name__}: {str(e)[:160]}"

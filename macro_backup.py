@@ -198,10 +198,12 @@ def parse_ofr(raw: bytes) -> Dict[str, float]:
 
 
 def parse_omo(raw: bytes) -> Dict[str, Tuple[float, float]]:
-    """{生效日: (下緣, 上緣)}。只收區間格式的年度（2008/12 起）。"""
+    """{生效日: (下緣, 上緣)}。只收區間格式的年度（2008/12 起）。2009 年以後的列有一列讀不懂就整頁不用，免得漏掉最近一次調整。"""
     t, out = raw.decode("utf-8", "replace"), {}
-    for y, tb in re.findall(r"<h4>\s*(20\d\d)\s*</h4>.*?(<table.*?</table>)", t, re.S):
+    for y, tb in re.findall(r"<h4>\s*(20\d\d)\s*</h4>(?:(?!<h4>).)*?(<table.*?</table>)", t, re.S):
         if "Level (%)" not in tb:
+            if int(y) >= 2009:
+                raise Unusable(f"公開市場操作頁 {y} 年的表格式不符")
             continue
         for tr in re.findall(r"<tr>.*?</tr>", tb, re.S):
             c = [_text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
@@ -209,6 +211,8 @@ def parse_omo(raw: bytes) -> Dict[str, Tuple[float, float]]:
             lv = re.fullmatch(r"(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)", c[3]) if d else None
             if d and lv and d[1] in _MON and float(lv[1]) < float(lv[2]):
                 out[f"{y}-{_MON[d[1]]:02d}-{int(d[2]):02d}"] = (float(lv[1]), float(lv[2]))
+            elif int(y) >= 2009 and c and any(c):
+                raise Unusable(f"公開市場操作頁 {y} 年有一列讀不懂")
     if len(out) < 10:
         raise Unusable("公開市場操作頁格式不符")
     return out
@@ -278,6 +282,8 @@ def parse_ecb(raw: bytes) -> Dict[str, float]:
         v = _num(c[2].replace("−", "-")) if d else None
         if d and d[2] in _MON and v is not None:
             out[f"{c[0]}-{_MON[d[2]]:02d}-{int(d[1]):02d}"] = v
+        elif not out and c and any(c):                       # 最新的一列在最上面：它讀不懂就整頁不用
+            raise Unusable("歐洲央行利率表最新一列讀不懂")
     if len(out) < 10:
         raise Unusable("歐洲央行利率表格式不符")
     return out
@@ -382,8 +388,8 @@ def _values(held, pts) -> Tuple[Dict, List[tuple]]:
     return h, [(p[0], h[p[0]], p[1]) for p in pts if p[0] in h and h[p[0]] != p[1]]
 
 
-def take(sid: str, held: Optional[List[list]], pts: List[list], was: Optional[Dict] = None) -> Tuple[List[list], Dict]:
-    """→ (接好的序列, {"src", "since", "gap"})。since＝從哪一期起是備援的值；gap＝中間可能缺期。
+def take(sid: str, held: Optional[List[list]], pts: List[list], was: Optional[Dict] = None) -> Tuple[List[list], Optional[Dict]]:
+    """→ (接好的序列, {"src", "since", "gap"})。備援沒有更新的一期時只算「確認過手上就是最新」，出處不改（回原本的紀錄）。since＝從哪一期起是備援的值；gap＝中間可能缺期。
     備援比手上舊、或最新一期和手上的值不同，都不用；其他期別不同只記錄，手上的值不動。"""
     if not pts:
         raise Unusable("備援沒有數值")
@@ -395,8 +401,10 @@ def take(sid: str, held: Optional[List[list]], pts: List[list], was: Optional[Di
         if held and diff[-1][0] == held[-1][0]:
             raise Unusable(f"{diff[-1][0]} 和手上的值不同，先不採用")
     new = [p for p in pts if not held or p[0] > held[-1][0]]
+    if not new:
+        return held or [], was or None
     same = (was or {}).get("src") == sid
-    return (held or []) + new, {"src": sid, "since": was["since"] if same else new[0][0] if new else pts[-1][0],
+    return (held or []) + new, {"src": sid, "since": was["since"] if same else new[0][0],
                                 "gap": bool(held and pts[0][0] > held[-1][0]) or bool((was or {}).get("gap"))}
 
 

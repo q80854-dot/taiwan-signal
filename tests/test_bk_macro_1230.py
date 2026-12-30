@@ -381,3 +381,65 @@ def test_every_backup_is_registered():
     assert speed.classify(nst("A030101015")) == ("macro_tw_cpi", "nst_cpi") and speed.classify(nst("A040107010")) == ("macro_tw_unemp", "nst_unemp")
     assert speed.classify(nst("A050105010")) == ("cal_tw_stat", "nstatdb")
     assert json.dumps(mb.credits([{"src": s} for s in mb.SRC]), ensure_ascii=False).count("政府資料開放授權條款") == 7
+
+
+# ── 12/30 複查補上 ──
+def test_backup_without_a_newer_period_does_not_change_the_label(net, monkeypatch):
+    held = {"tw_unemp": [["2026-10", 3.35], ["2026-11", 3.31]]}
+    _seed("tw_unemp", held)
+    _only(monkeypatch, "tw_unemp", _boom())
+    assert mo.refresh()["tw_unemp"] == "備援確認沒有更新的一期"
+    e = mo._entry("tw_unemp")
+    assert mo._have("tw_unemp", "tw_unemp") == held["tw_unemp"] and e["source"] == "行政院主計總處" and "source_from" not in e and e["stale"] is False
+
+
+def test_primary_older_than_its_own_last_day_is_a_failure_even_on_backup(net, monkeypatch):
+    _seed("tw_unemp", {"tw_unemp": [["2026-10", 3.35]]})
+    _only(monkeypatch, "tw_unemp", _boom())
+    mo.refresh()
+    mo.FETCH["tw_unemp"] = lambda: {"tw_unemp": [["2026-08", 3.4]]}
+    mo.refresh()
+    assert "資料日比手上舊" in mo._mem["tw_unemp"]["down"]["err"] and mo._entry("tw_unemp")["period"] == "2026-11"
+
+
+def test_unreadable_latest_rate_row_drops_the_page():
+    omo, ecb = _raw("openmarket.html").decode(), _raw("ecb_rates.html").decode()
+    top = max(mb.parse_omo(omo.encode()).items())[1]
+    lv = next(x for x in (f"{top[0]:.2f}-{top[1]:.2f}", f"{top[0]:.2f} - {top[1]:.2f}") if x in omo)
+    with pytest.raises(mb.Unusable):
+        mb.parse_omo(omo.replace(lv, "see note", 1).encode())
+    with pytest.raises(mb.Unusable):
+        mb.parse_omo(omo.replace("Level (%)", "Range", 1).encode())
+    assert mb.parse_omo(b"<h4>2027</h4><p>No changes.</p>" + omo.encode()) == mb.parse_omo(omo.encode())      # 新年度還沒有表：不可拿下一年的表充數
+    with pytest.raises(mb.Unusable):
+        mb.parse_ecb(ecb.replace("<strong>2026</strong>", "<strong>2026*</strong>", 1).encode())
+
+
+def test_ecb_primary_catching_up_halfway_keeps_the_newer_step(net, monkeypatch):
+    monkeypatch.setattr(cm, "_get", _boom())
+    held = [["2023-01-01", 2.0], ["2026-06-17", 2.25]]
+    _cal(monkeypatch, "cb_ecb", {"series": {"r": held}, "extra": {"last": "2026-08-01"}})
+    r = cs.rec("cb_ecb")
+    steps = [p for p in r["series"]["r"] if p[0] > "2026-06-17"]
+    assert len(steps) >= 2
+    day = steps[0]
+    monkeypatch.setattr(cm, "_get", lambda *a, **k: f"TIME_PERIOD,OBS_VALUE\n2026-06-17,2.25\n{day[0]},{day[1]}\n".encode())
+    _cal(monkeypatch, "cb_ecb", r)
+    r2 = cs.rec("cb_ecb")
+    assert r2["series"]["r"][-1] == steps[-1] and r2["extra"]["bk"]["r"]["since"] == steps[1][0] and r2["extra"]["last"] == r["extra"]["last"]
+    e = next(x for x in cm.ev_cb("2026-12-17", "2026-12-18") if x["hist_key"] == "ecb_rate")
+    assert e["actual"] == steps[-1][1] and e["source"]["name"] == "歐洲央行網站"
+    old = [x for x in cm.ev_cb("2026-01-01", "2026-06-30") if x["hist_key"] == "ecb_rate" and x["actual"] is not None]
+    assert all(x["source"]["name"] != "歐洲央行網站" for x in old)
+
+
+def test_label_belongs_to_the_borrowed_period_only_and_primary_is_asked_again(net, monkeypatch):
+    want = _nst_fixture("orders")
+    monkeypatch.setattr(cm, "_TW_TAB", {"orders": cm._TW_TAB["orders"]})
+    monkeypatch.setattr(cm, "_nst", _boom())
+    _cal(monkeypatch, "tw_stat", {"series": {k: v[:-1] for k, v in want.items()}})
+    last, prev = want["tw_orders"][-1][0], want["tw_orders"][-2][0]
+    assert cm._vsrc("tw_orders", "tw_sched", last)["name"] == "經濟部" and cm._vsrc("tw_orders", "tw_sched", prev)["name"] != "經濟部"
+    assert cm.history("tw_orders")["source_from"]["since"] == last
+    monkeypatch.setattr(cm, "awaiting", lambda *a: [("tw_export", "x")])
+    assert "tw_orders" in cm._want("tw_stat", cs.rec("tw_stat"))
