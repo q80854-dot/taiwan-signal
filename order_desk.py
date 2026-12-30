@@ -236,9 +236,19 @@ def preview_limits(raw: dict, now=None) -> dict:
     day, sigs, err = _signals_safe(now)
     b = book(now)
     held = sum(v[1] for v in b["pos"].values()) / 100
+    _room(new, now)
     trial = {**new, "since": was.get("since", 0) if was.get("budget") == new["budget"] else time.time_ns()}
     return {"new": new, "was": was, "day": day, "err": err, "over": held if held > new["budget"] else 0, "ticket": _ticket("limits", new, _ctl_ver("limits"), now=now), "ttl": TICKET_TTL,
             "plan": {m: plan(now, trial, m, sigs) for m in df.MODES if new[m]["per_order"]}}
+
+
+def _room(new: dict, now) -> None:
+    """還有送出去沒結束的買進時，不能把可支配金額調到裝不下它們（它們成交後就會超過）。只剩持股的話可以調低：之後停止買進。"""
+    n = ta._one("SELECT COUNT(*) AS n FROM trading_orders WHERE side='buy' AND state IN ('sending','unknown','accepted','partial')")["n"]
+    if n:
+        mo = money(now, {**new, "since": time.time_ns()})
+        if mo["left"] < 0:
+            raise Stop("room", f"還有 {n} 筆買進沒有結束，成交後會超過新的可支配金額。請先撤單或查詢結果，或把金額設在 {-(-(mo['held'] + mo['going']) // 100):,} 元以上。", 409)
 
 
 def _ctl_ver(k: str) -> int:
@@ -260,6 +270,7 @@ def set_limits(sub: str, raw: dict, code: str, ticket: str, now=None) -> dict:
     ta.verify_code(sub, code, "desk_limits", now)
     with _LOCK:
         _ticket_ok(ticket, "limits", {k: v for k, v in out.items() if k != "since"}, _ctl_ver("limits"), now=_later(now, t0))      # 驗密碼的時候別處改過，這次就不算
+        _room(out, now)
         # 可支配金額改變＝從現在重新累計虧損；只改其他欄位不會把已經虧掉的加回來
         out["since"] = was["since"] if was.get("budget") == out["budget"] else time.time_ns()
         _ctl_write("limits", out, sub)
@@ -367,9 +378,9 @@ def _move(oid: str, frm, to: str, now, conn=None, **kv) -> bool:
 
 def book(now=None, since: int = 0) -> dict:
     """由實際成交金額算出持有股數、成本與已實現損益（分）：今天的，以及 since（奈秒）之後累計的。都含估計手續費與稅。"""
-    pos, day_pnl, sum_pnl, day, short = {}, 0, 0, _today(now), []
+    pos, day_pnl, sum_pnl, day, short, lots = {}, 0, 0, _today(now), [], {}
     with _conn() as c:
-        rows = [dict(r) for r in c.execute("SELECT code, side, qty, filled, price_c, fill_amt, echo, tday, done_at FROM trading_orders WHERE filled > 0 "
+        rows = [dict(r) for r in c.execute("SELECT code, side, qty, filled, price_c, fill_amt, echo, tday, done_at, sid FROM trading_orders WHERE filled > 0 "
                                            "AND broker=? ORDER BY done_at, id", (broker_sim.NAME,)).fetchall()]
     for r in rows:
         e = json.loads(r["echo"] or "{}")
@@ -379,6 +390,7 @@ def book(now=None, since: int = 0) -> dict:
         amt, lot = int(r["fill_amt"] or 0) or n * int(r["price_c"]), max(n, int(r["qty"]))      # 手續費低消看整筆委託的股數，分幾次成交都只算一次
         if side == "buy":
             pos[code] = (q + n, cost + amt + df.fee(amt, lot))
+            lots.setdefault(code, []).append([r["sid"] or "", n])
         else:
             if n > q:            # 賣出比持有的多：帳有問題，不能讓負的成本變成可以用的錢
                 short.append(code)
@@ -387,7 +399,11 @@ def book(now=None, since: int = 0) -> dict:
             day_pnl += p if r["tday"] == day else 0
             sum_pnl += p if int(r["done_at"] or 0) >= since else 0
             pos[code] = (max(0, q - n), cost - out)
-    return {"pos": {k: v for k, v in pos.items() if v[0]}, "day_pnl": day_pnl, "sum_pnl": sum_pnl, "short": short}
+            left = n                 # 沖掉哪一批：指名訊號的先沖那一批，其餘從最早買的開始（站主自己賣的也會沖到訊號買的）
+            for x in sorted(lots.get(code, []), key=lambda x: 0 if r["sid"] and x[0] == r["sid"] else 1):
+                cut = min(left, x[1])
+                x[1], left = x[1] - cut, left - cut
+    return {"pos": {k: v for k, v in pos.items() if v[0]}, "day_pnl": day_pnl, "sum_pnl": sum_pnl, "short": short, "lots": lots}
 
 
 def used(now=None, via: str = "", skip: str = "") -> dict:
@@ -452,7 +468,7 @@ def _gate(o: dict, now, auto: bool, look: bool = False) -> None:
     if ta._one("SELECT 1 AS x FROM trading_orders WHERE state IN ('sending','unknown') AND id<>? LIMIT 1", (o["id"],)):
         raise Stop("unknown_open", "有一筆委託還在等結果或結果不明，確認前不新增委託。", 409)
     v = verified()
-    if not v["ok"]:
+    if not v["ok"] or (_checking["on"] and not look):
         raise Stop("verify", "和券商核對不一致或讀不到券商資料，查清楚前不新增委託。", 409)
     if _today(v["at"]) != _today(now) and ta._one("SELECT 1 AS x FROM trading_orders WHERE via IS NOT NULL AND tday<? LIMIT 1", (_today(now),)):
         raise Stop("verify_old", "今天還沒和券商核對過，請先按「現在核對」。", 409)
@@ -617,6 +633,9 @@ def _apply(oid: str, r: dict, now, force: bool = False, note: str = "") -> dict:
     st = r.get("status") if r.get("status") in ("accepted", "partial", "filled", "cancelled", "rejected") else "unknown"
     o = order(oid)
     bad = [] if force else _diff(o, r)
+    if not force and int(o["filled"] or 0) and (int(r.get("filled") or 0), int(r.get("amt") or 0)) < (int(o["filled"]), int(o["fill_amt"] or 0)) or (
+            not force and int(o["filled"] or 0) == int(r.get("filled") or 0) and int(r.get("amt") or 0) > int(o["fill_amt"] or 0)):
+        bad.append(f"成交從 {int(o['filled'])} 股、{int(o['fill_amt'] or 0) / 100:,.0f} 元，變成 {int(r.get('filled') or 0)} 股、{int(r.get('amt') or 0) / 100:,.0f} 元")
     echo = json.dumps({**{k: r.get(k) for k in ("code", "side", "qty", "price_c", "filled", "amt")}, **({"ok": 1} if force else {})}, ensure_ascii=False)
     if bad:
         seen = str(o["note"] or "").startswith(DIFF)
@@ -633,7 +652,7 @@ def _apply(oid: str, r: dict, now, force: bool = False, note: str = "") -> dict:
         n = max(had, int(r.get("filled") or 0)) if force else min(int(o["qty"]), max(had, int(r.get("filled") or 0)))
         amt = int(r.get("amt") or 0) or n * int(o["price_c"])
         ok = _move(oid, ("sending", "unknown", "accepted", "partial", "blocked"), st, now, c, broker_no=str(r.get("no") or "")[:40] or None,
-                   filled=n, note="以券商記錄為準" if force else note, echo=echo, **({"done_at": time.time_ns(), "fill_amt": amt} if n > had else {}))
+                   filled=n, note="以券商記錄為準" if force else note, echo=echo, **({"fill_amt": amt, **({} if had else {"done_at": time.time_ns()})} if n > had else {}))      # 成交時間記第一次的：之後補成交，不會排到已經賣出的後面
     if o["state"] == "blocked" and ok:
         ta._notify("有一筆原本判定券商沒收到的委託，後來收到券商回報，已照回報更新。請到交易頁確認。（模擬券商）")
     ta.audit("desk_result", "", result=st, reason=oid)
@@ -662,42 +681,53 @@ def accept(sub: str, oid: str, code: str, now=None) -> dict:
 
 # ───────── 逐筆核對：我方的每一筆 ↔ 券商的每一筆 ─────────
 
+_checking = {"on": False}       # 核對進行中，或上一次沒有完整做完
+
+
 def verified() -> dict:
     """最近一次核對結果；從沒核對過視為一致（還沒有任何委託）。"""
     return _ctl_read("verify")[1] or {"ok": 1, "at": 0, "n": 0, "bad": []}
 
 
 def verify(now=None) -> dict:
-    """券商有、我們沒有；我們有、券商沒有；內容、成交股數或金額不同，都算不一致。不一致就全部停止並通知站主。"""
-    now, was = ta._t(now), verified()
-    try:
-        theirs = {r["req_key"]: r for r in broker_sim.orders()}
-    except Exception as e:
-        logger.warning(f"[DESK] 逐筆核對讀不到券商資料：{type(e).__name__}")
-        _ctl_write("verify", {"ok": 0, "at": was["at"], "n": was["n"], "bad": ["讀不到券商的委託紀錄"], "read": 1}, "system")      # 不沿用上一次的「一致」
-        raise Stop("no_reply", "讀不到券商的委託紀錄，這次沒有核對。", 503)
-    with _conn() as c:
-        ours = {r["req_key"]: dict(r) for r in c.execute("SELECT * FROM trading_orders WHERE via IS NOT NULL AND broker=?", (broker_sim.NAME,)).fetchall()}
-    bad = []
-    for k, r in theirs.items():
-        o = ours.get(k)
-        if not o:
-            bad.append(f"券商單號 {r['no']} 不是這裡送出的")
-        else:
-            if o["state"] == "blocked":            # 原本以為沒送到，券商其實有：先照券商的更新再比
-                o = _apply(o["id"], r, now)
+    """券商有、我們沒有；我們有、券商沒有；內容、狀態、成交股數或金額不同，都算不一致。不一致就全部停止並通知站主。
+    從開始到完整比完之前都不准送單；雙方任何一邊讀不到，就維持不准。"""
+    with _LOCK:
+        _checking["on"] = True
+        now = ta._t(now)
+        try:
+            was = verified()
+        except Stop:                     # 上次寫到一半：重新核對一次就能恢復
+            was = {"ok": 0, "at": 0, "n": 0, "bad": [], "read": 1}
+        try:
+            theirs = {r["req_key"]: r for r in broker_sim.orders()}
+            with _conn() as c:
+                ours = {r["req_key"]: dict(r) for r in c.execute("SELECT * FROM trading_orders WHERE via IS NOT NULL AND broker=?", (broker_sim.NAME,)).fetchall()}
+        except Exception as e:
+            logger.warning(f"[DESK] 逐筆核對讀不到資料：{type(e).__name__}")
+            _ctl_write("verify", {"ok": 0, "at": was["at"], "n": was["n"], "bad": ["讀不到委託紀錄，這次沒有核對"], "read": 1}, "system")      # 不沿用上一次的「一致」
+            raise Stop("no_reply", "讀不到委託紀錄，這次沒有核對。", 503)
+        bad = []
+        for k, r in theirs.items():
+            o = ours.get(k)
+            if not o:
+                bad.append(f"券商單號 {r['no']} 不是這裡送出的")
+                continue
             e = json.loads(o["echo"] or "{}")
+            if o["state"] in ("blocked", "accepted", "partial") and not e.get("ok") and (o["state"], int(o["filled"] or 0), int(o["fill_amt"] or 0)) != (r["status"], r["filled"], r["amt"]):
+                o = _apply(o["id"], r, now)            # 券商那邊有新進展：先更新再比
             # 站主確認過以券商為準的，拿當時確認的內容當基準；之後再變動一樣會抓到
             d = [f"{n}和確認時不同" for x, n in (("code", "股票"), ("side", "買賣別"), ("qty", "股數"), ("price_c", "委託價")) if r[x] != e.get(x)] if e.get("ok") else _diff(o, r)
-            st, n, amt = o["state"], int(o["filled"] or 0), int(o["fill_amt"] or 0)
-            if not d and st in ("filled", "cancelled", "rejected", "declined", "expired") and (n, amt, st) != (r["filled"], r["amt"], r["status"]):
-                d = [f"這裡是{STATES[st]} {n} 股，券商是{STATES.get(r['status'], r['status'])} {r['filled']} 股，或成交金額不同"]
-            elif not d and st in ("accepted", "partial") and (r["filled"], r["amt"]) < (n, amt):
-                d = [f"這裡成交 {n} 股、券商只有 {r['filled']} 股"]
+            st, n = o["state"], int(o["filled"] or 0)
+            if not d and st == "unknown" and str(o["note"] or "").startswith(DIFF):
+                d = [str(o["note"])]
+            if not d and st not in ("sending", "unknown") and (n, int(o["fill_amt"] or 0), st) != (r["filled"], r["amt"], r["status"]):
+                d = [f"這裡是{STATES.get(st, st)} {n} 股，券商是{STATES.get(r['status'], r['status'])} {r['filled']} 股，或成交金額不同"]
             bad += [f"{o['code']}：{x}" for x in d]
-    bad += [f"{o['code']}：這裡有紀錄，券商沒有這一筆" for k, o in ours.items() if k not in theirs and (o["broker_no"] or int(o["filled"] or 0))]
-    v = {"ok": int(not bad), "at": now, "n": len(theirs), "bad": bad[:5]}
-    _ctl_write("verify", v, "system")
+        bad += [f"{o['code']}：這裡有紀錄，券商沒有這一筆" for k, o in ours.items() if k not in theirs and (o["broker_no"] or int(o["filled"] or 0))]
+        v = {"ok": int(not bad), "at": now, "n": len(theirs), "bad": bad[:5]}
+        _ctl_write("verify", v, "system")
+        _checking["on"] = False
     if bad and (was["ok"] or was.get("read")):
         halt("system", True)
         ta._notify(f"和券商逐筆核對不一致（{len(bad)} 處），已自動全部停止。請到交易頁查看。（模擬券商）")
@@ -742,6 +772,12 @@ def reconcile(oid: str, now=None) -> dict:
         logger.warning(f"[DESK] 對帳查詢失敗：{type(e).__name__}")
         raise Stop("no_reply", "券商沒有回覆，仍是結果不明，稍後再查。", 503)
     if r is None:
+        try:
+            gone = broker_sim.void(o["req_key"])      # 請券商把這個編號作廢：就算有一個很慢的請求晚到，也不會再成立
+        except Exception:
+            gone = False
+        if not gone:
+            raise Stop("no_reply", "還不能確定券商不會再收到這筆，仍是結果不明，稍後再查。", 503)
         _move(oid, ("sending", "unknown"), "blocked", now, note="券商沒有收到這筆")
         ta.audit("desk_result", "", result="not_found", reason=oid)
         return order(oid)
@@ -849,10 +885,13 @@ def _prev_tday(now) -> str:
 def _exits(now, lim) -> tuple:
     """依訊號買進、而那個訊號已經結案的持股：[(訊號, 代號, 股數, 限價（分）, 原因)]，以及沒辦法處理、要請站主看的。
     限價＝前一個交易日收盤往下讓幾 %（站主設定）；找不到前一個交易日的收盤就不猜價格。"""
-    with _conn() as c:
-        held = [dict(r) for r in c.execute("SELECT sid, code, SUM(CASE WHEN side='buy' THEN filled ELSE -filled END) AS n FROM trading_orders "
-                                           "WHERE sid<>'' AND filled>0 GROUP BY sid, code").fetchall()]
-    have, out, ask, prev = {k: v[0] for k, v in book(now)["pos"].items()}, [], [], _prev_tday(now)
+    b, out, ask, prev = book(now), [], [], _prev_tday(now)
+    have, held = {k: v[0] for k, v in b["pos"].items()}, {}
+    for code, xs in b["lots"].items():
+        for sid, n in xs:
+            if sid and n > 0:
+                held[(sid, code)] = held.get((sid, code), 0) + n
+    held = [{"sid": k[0], "code": k[1], "n": n} for k, n in held.items()]
     for h in held:
         n = min(int(h["n"] or 0), have.get(h["code"], 0))
         if n <= 0:

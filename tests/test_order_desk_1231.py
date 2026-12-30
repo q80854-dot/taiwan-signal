@@ -16,7 +16,7 @@ LIM = {"budget": 1_000_000, "max_pos": 10, "risk": 20_000, "day_loss": 5_000, "s
 
 @pytest.fixture()
 def desk(env, monkeypatch):      # noqa: F811
-    od._ready["ok"] = False
+    od._ready["ok"] = od._checking["on"] = False
     assert od.ensure()
     with ta._store()._conn() as c:
         for t in ("trading_orders", "trading_ctl", "trading_sim"):
@@ -25,7 +25,7 @@ def desk(env, monkeypatch):      # noqa: F811
     assert od.ensure()
     monkeypatch.setattr(ta, "verify_code", _codes := _Codes())
     yield _codes
-    od._ready["ok"] = False
+    od._ready["ok"] = od._checking["on"] = False
 
 
 class _Codes:

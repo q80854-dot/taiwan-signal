@@ -427,3 +427,77 @@ def test_revising_is_one_step_and_a_signal_is_bought_once(desk):
         assert c.execute("SELECT COUNT(*) AS n FROM trading_orders WHERE sid='sx' AND state='proposed'").fetchone()["n"] == 1
     _ok(n)
     _stop("dup_signal", _ok, od.propose("1001", "buy", 100, 50, "signal", sid="sx", stop_c=4900))
+
+
+def test_budget_cannot_be_lowered_under_a_working_order(desk):
+    _ready(**OFF, semi_per_order=60_000)
+    o = _ok(_buy(qty=1000, scene="partial"))
+    _stop("room", _limits, **OFF, budget=30_000, risk=10_000, semi_per_order=30_000, semi_day_amount=30_000)
+    od.cancel(S, o["id"])
+    _limits(**OFF, budget=20_000, risk=10_000, semi_per_order=20_000, semi_day_amount=20_000)      # 只剩持股：可以調低，之後停止買進
+    assert od.money(int(time.time()), od.limits())["left"] < 0
+    with pytest.raises(ta.Denied):
+        _ok(_buy(code="1002", qty=100))
+
+
+def test_late_fill_is_not_sorted_after_the_sale(desk):
+    _ready()
+    o = _ok(_buy(qty=1000, scene="partial"))
+    _ok(od.propose("1001", "sell", 500, 50))
+    ta._exec("UPDATE trading_sim SET status='filled', filled=1000, amt=5000000 WHERE req_key=?", (o["req_key"],))
+    od.reconcile(o["id"])
+    b = od.book()
+    assert b["pos"]["1001"][0] == 500 and not b["short"] and od.verify()["ok"] == 1
+
+
+def test_slow_request_after_we_gave_up_cannot_become_an_order(desk):
+    _ready()
+    o = _ok(_buy(scene="lost_before"))
+    assert od.reconcile(o["id"])["state"] == "blocked"
+    with pytest.raises(bs.NoReply):
+        bs.submit({**dict(od.order(o["id"])), "scene": "fill"})
+    assert not bs.orders() and od.verify()["ok"] == 1
+
+
+def test_broker_without_void_keeps_it_unknown(desk, monkeypatch):
+    _ready()
+    o = _ok(_buy(scene="lost_before"))
+    monkeypatch.setattr(bs, "void", lambda k: False)
+    _stop("no_reply", od.reconcile, o["id"])
+    assert od.order(o["id"])["state"] == "unknown" and od.money(int(time.time()), od.limits())["going"] > 0
+
+
+def test_local_read_failure_during_check_blocks_orders(desk, monkeypatch):
+    _ready()
+    _ok(_buy())
+    real = od._conn
+    monkeypatch.setattr(od, "_conn", lambda: (_ for _ in ()).throw(RuntimeError("x")))
+    with pytest.raises(Exception):
+        od.verify()
+    monkeypatch.setattr(od, "_conn", real)
+    with pytest.raises(ta.Denied):
+        _ok(_buy())
+    assert od.verify()["ok"] == 1 and _ok(_buy())["state"] == "filled"
+
+
+def test_same_shares_with_another_amount_is_a_difference(desk):
+    _ready()
+    o = _ok(_buy(qty=1000, price=50, scene="partial"))
+    ta._exec("UPDATE trading_orders SET fill_amt=2490000 WHERE id=?", (o["id"],))
+    assert od.verify()["ok"] == 0 and od.order(o["id"])["state"] == "unknown" and od.halted()
+
+
+def test_shares_the_owner_already_sold_are_not_sold_again(desk, monkeypatch):
+    monkeypatch.setattr(od, "_signals", lambda now, today_only=True: (od._today(now), [_s(0)]))
+    _ready("auto", auto_day_count=1)
+    _signal_row()
+    try:
+        od.run_signals(_at(8, 42))
+        _ok(od.propose("1001", "sell", 1000, 50))
+        _ok(_buy(qty=1000, price=50))
+        _signal_row("closed", "stop", bar=od._prev_tday(_at(8)))
+        assert od.run_signals(_at(8, 58))["sell"] == 0 and od.book()["pos"]["1001"][0] == 1000
+    finally:
+        from state_store import store
+        with store._conn() as c:
+            c.execute("DELETE FROM signals WHERE id='x0'"); c.execute("DELETE FROM ohlcv_bars WHERE ticker='1001.TW'")
