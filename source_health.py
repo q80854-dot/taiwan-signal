@@ -34,6 +34,7 @@ _FRIENDLY = {
     "openapi.tpex.org.tw": "櫃買中心 OpenAPI",
     "www.taifex.com.tw": "期交所 TAIFEX",
     "openapi.taifex.com.tw": "期交所 OpenAPI",
+    "openapi.tdcc.com.tw": "集保結算所 OpenAPI（備援）",
     "query1.finance.yahoo.com": "Yahoo Finance",
     "query2.finance.yahoo.com": "Yahoo Finance",
     "api.coingecko.com": "CoinGecko（BTC／黃金）",
@@ -105,7 +106,8 @@ _BACKUP_HOSTS = {"wwwc.twse.com.tw"}
 # 主來源本身也中斷時照舊列為異常；資料真的沒更新另有「資料新鮮度」逾時告警把關。
 # 12/29：FRED 也比照——美國數據在 FRED 沒回應時改向普查局、聯準會原始檔取得；普查局剛成功過，代表已經換過去了。
 # 發布日期另由 source_watch 的 econ_us 看守，這裡不重複通知同一件事。
-_SECONDARY_OF = {"www.taifex.com.tw": "openapi.taifex.com.tw", "api.stlouisfed.org": "www.census.gov"}
+_SECONDARY_OF = {"www.taifex.com.tw": "openapi.taifex.com.tw", "openapi.tdcc.com.tw": "opendata.tdcc.com.tw",
+                 "api.stlouisfed.org": "www.census.gov"}
 
 
 def _secondary_covered(rows) -> set:
@@ -141,7 +143,7 @@ _PLAYBOOK = {
     "query2.finance.yahoo.com": ("日 K 歷史資料", "沿用資料庫快取並以官方收盤核對", "通常不用"),
     "api.finmindtrade.com": ("外資金額與融資的備援、期貨籌碼、個股財報頁", "改用快取；外資與融資以證交所為主",
                              "通常不用"),
-    "www.taifex.com.tw": ("期交所三大法人期貨（網站 CSV 備援）",
+    "www.taifex.com.tw": ("期交所期貨與選擇權籌碼（開放資料檔、網站 CSV 備援）",
                           "主來源是期交所 OpenAPI；網站自 2026-12-25 起以 Cloudflare 驗證擋程式，被擋時停 30 分鐘起、逐次加長，改用 OpenAPI／FinMind",
                           "通常不用；收盤後當天的期貨籌碼可能要等 OpenAPI 隔天早上更新（畫面標資料日期）"),
 }

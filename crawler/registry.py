@@ -15,6 +15,9 @@ def _s(sid: str, name: str, host: str, domain: str, tier: str = "official", note
     return {"id": sid, "name": name, "host": host, "domain": domain, "tier": tier, "note": note}
 
 
+_TX_FILE = _s("taifex_opendata", "期交所開放資料檔", "www.taifex.com.tw", TAIFEX,
+              note="OpenAPI 抓不到或回空資料時才問；和期交所網站同一台主機，網站驗證冷卻中不問")
+
 ITEMS: List[Dict] = [
     {"key": "tse_quote", "name": "上市日行情", "cadence": "daily", "publish": "18:00", "freshness": "tse_quote",
      "sources": [_s("twse_openapi", "證交所 OpenAPI", "openapi.twse.com.tw", TWSE),
@@ -51,18 +54,19 @@ ITEMS: List[Dict] = [
      "sources": [_s("tpex_openapi", "櫃買中心 OpenAPI", "www.tpex.org.tw", TPEX)], "on_fail": "沿用上次的值，2 分鐘後重試"},
     {"key": "taifex_futures", "name": "期貨三大法人", "cadence": "daily", "publish": "15:30", "freshness": "taifex",
      "sources": [_s("taifex_openapi", "期交所 OpenAPI", "openapi.taifex.com.tw", TAIFEX),
+                 _TX_FILE,
                  _s("taifex_web", "期交所網站 CSV", "www.taifex.com.tw", TAIFEX,
                     note="2026-12-25 起 Cloudflare 驗證擋程式，被擋時停 30 分鐘起、連續被擋逐次加長（最長 6 小時）、不繞過"),
                  _s("finmind_fut", "FinMind", "api.finmindtrade.com", FINMIND, "third")],
      "on_fail": "沿用前一天並標資料日期"},
     {"key": "taifex_options", "name": "選擇權三大法人", "cadence": "daily", "publish": "15:30",
-     "sources": [_s("taifex_openapi", "期交所 OpenAPI", "openapi.taifex.com.tw", TAIFEX)],
+     "sources": [_s("taifex_openapi", "期交所 OpenAPI", "openapi.taifex.com.tw", TAIFEX), _TX_FILE],
      "on_fail": "沿用前一天並標資料日期"},
     {"key": "taifex_pcr", "name": "Put/Call 比", "cadence": "daily", "publish": "15:30",
-     "sources": [_s("taifex_openapi", "期交所 OpenAPI", "openapi.taifex.com.tw", TAIFEX)],
+     "sources": [_s("taifex_openapi", "期交所 OpenAPI", "openapi.taifex.com.tw", TAIFEX), _TX_FILE],
      "on_fail": "沿用前一天並標資料日期"},
     {"key": "taifex_large", "name": "大額交易人未沖銷", "cadence": "daily", "publish": "15:30",
-     "sources": [_s("taifex_openapi", "期交所 OpenAPI", "openapi.taifex.com.tw", TAIFEX)],
+     "sources": [_s("taifex_openapi", "期交所 OpenAPI", "openapi.taifex.com.tw", TAIFEX), _TX_FILE],
      "on_fail": "沿用前一天並標資料日期"},
     {"key": "news_tse", "name": "重大訊息（上市）", "cadence": "intraday", "publish": "",
      "sources": [_s("twse_openapi_news", "證交所 OpenAPI t187ap04_L", "openapi.twse.com.tw", TWSE),
@@ -117,7 +121,8 @@ ITEMS: List[Dict] = [
                  _s("taifex_adj", "期交所契約調整（股票期貨標的）", "openapi.taifex.com.tw", TAIFEX, note="有市場抓不到時才問，只用來多擋")],
      "on_fail": "資料庫內 7 天內最後一份"},
     {"key": "tdcc", "name": "集保股權分散", "cadence": "weekly", "publish": "",
-     "sources": [_s("tdcc", "集保結算所", "opendata.tdcc.com.tw", "tdcc")],
+     "sources": [_s("tdcc", "集保結算所", "opendata.tdcc.com.tw", "tdcc"),
+                 _s("tdcc_api", "集保結算所 OpenAPI（同一份）", "openapi.tdcc.com.tw", "tdcc", note="開放資料檔抓不到時才問")],
      "on_fail": "資料庫內最後一份並標示過期"},
     # 2026-12-27 ETF 官方資料（etf_official.py）與上市類股指數（sector_index.py）；只供顯示，不進選股、評分、風控
     {"key": "etf_nav", "name": "ETF 每日淨值", "cadence": "daily", "publish": "",
@@ -176,7 +181,8 @@ ITEMS: List[Dict] = [
     {"key": "cal_lpr", "name": "中國 LPR", "cadence": "monthly", "publish": "",
      "sources": [_s("pboc", "中國人民銀行公告", "www.pbc.gov.cn", "pboc")], "on_fail": "沿用上次的內容並標資料時間"},
     {"key": "cal_agm", "name": "股東會日期", "cadence": "daily", "publish": "",
-     "sources": [_s("agm_openapi", "證交所、櫃買中心 OpenAPI", "openapi.twse.com.tw", TWSE)], "on_fail": "沿用上次的內容並標資料時間"},
+     "sources": [_s("agm_openapi", "證交所、櫃買中心 OpenAPI", "openapi.twse.com.tw", TWSE),
+                 _s("mops_agm_csv", "公開資訊觀測站開放資料檔（同一張表）", "mopsfin.twse.com.tw", MOPS, note="有市場抓不到時才問那一個市場")], "on_fail": "沿用上次的內容並標資料時間"},
     {"key": "cal_ipo", "name": "新股掛牌日期", "cadence": "daily", "publish": "",
      "sources": [_s("ipo_openapi", "證交所、櫃買中心 OpenAPI", "openapi.twse.com.tw", TWSE)], "on_fail": "沿用上次的內容並標資料時間"},
 ]
@@ -184,15 +190,14 @@ ITEMS: List[Dict] = [
 # 合法第二來源候選（2026-12-25 實測查證；尚未接上，接上要另開 PR 並寫進上面的 sources）。
 # 原則：官方開放資料或有公開 API 條款的第三方；data.gov.tw 只是目錄、下載連結指回原單位，不算第二故障域。
 CANDIDATES: Dict[str, List[str]] = {
-    "taifex_options": ["FinMind TaiwanOptionInstitutionalInvestors（12/24 實測有資料）"],
-    "taifex_large": ["FinMind TaiwanFuturesOpenInterestLargeTraders（12/24 實測有資料）"],
-    "taifex_pcr": ["FinMind TaiwanOptionDaily 自行計算（要對齊官方口徑、剔除夜盤，並標「推算」）"],
+    "taifex_options": ["FinMind TaiwanOptionInstitutionalInvestors（12/24 實測有資料；不同機構，但沒有對外授權，不能給會員）"],
+    "taifex_large": ["FinMind TaiwanFuturesOpenInterestLargeTraders（12/24 實測有資料；不同機構，但沒有對外授權，不能給會員）"],
+    "taifex_pcr": ["FinMind TaiwanOptionDaily 自行計算（要對齊官方口徑、剔除夜盤，並標「推算」；沒有對外授權，不能給會員）"],
     "news_tse": ["公開資訊觀測站開放資料 mopsfin t187ap04_L.csv（不同主機；會間歇回攔截頁，須當失敗）"],
     "financials": ["公開資訊觀測站開放資料 t187ap06_L_ci／_O_ci.csv", "FinMind 財報三表"],
     "dividend": ["證交所報表 TWT49U／TWT48U（不同主機）", "FinMind TaiwanStockDividendResult"],
-    "tdcc": ["集保 openapi.tdcc.com.tw 1-5（實測比 opendata 慢一週，日期要照實標）"],
     "otc_quote": ["FinMind TaiwanStockPrice（不同公司；櫃買 OpenAPI 與網頁同一台主機，防不了主機故障）"],
-    "typhoon": ["國家災防中心 CAP 示警（需會員登入，能否程式介接未驗證）"],
+    "typhoon": ["國家災防中心 CAP 示警（12/30 實測：公開訂閱網址回「請先登入會員」，要站主先申請帳號）"],
 }
 
 # 這份資料在網站上用在哪裡（給站主看，判斷缺了會影響什麼）
@@ -404,9 +409,13 @@ LICENCE: Dict[str, tuple] = {
     "twse_mi_index": ("B", "官方公開；網站報表，開放資料管道只有最新一天，指定日期的部分待向證交所詢問"),
     "tpex_otc_day": ("B", "官方公開；網站報表，自動抓取待站主確認，預設關閉"),
     "twse_t86": ("B", _ASK), "twse_bfi82u": ("B", _ASK), "twse_qfiis": ("B", _ASK),
-    "taifex_web": ("B", "網站下載；OpenAPI 與開放資料登記網址有同一份資料，待改用"),
+    "taifex_web": ("B", "網站下載；OpenAPI 與開放資料檔（taifex_opendata）都沒有新資料時才用"),
     "mops": ("B", "網頁；開放資料檔與 OpenAPI 有同一份資料，待改用"),
     "dgpa": ("B", "內容可用（註明出處）；官方的程式介接管道是民生示警平台，待申請"),
+    # 12/30 期交所、集保、股東會的第二個官方入口（backup_tw.py）
+    "taifex_opendata": ("A", _OPEN + "（資料集 11596、11600、11322、11337，要顯名）"),
+    "tdcc_api": ("A", _OPEN + "（資料集 11452 同一份，要標示集保結算所）"),
+    "mops_agm_csv": ("A", _OPEN + "（資料集 33460、163872）"),
     "finmind_inst": ("C", _NOLIC), "finmind_foreign": ("C", _NOLIC), "finmind_margin": ("C", _NOLIC),
     "finmind_qfiis": ("C", _NOLIC), "finmind_fut": ("C", _NOLIC),
     "twse_mis": ("C", "即時資訊對外顯示要和證交所簽約"), "mis": ("C", "即時資訊對外顯示要和證交所簽約"),
@@ -428,7 +437,7 @@ MEMBER_C: Dict[str, tuple] = {
     "foreign": ("fallback", "證交所報表失敗時改用 FinMind"),
     "margin": ("fallback", "證交所報表失敗時改用 FinMind"),
     "foreign_holding": ("fallback", "證交所報表失敗時改用 FinMind"),
-    "taifex_futures": ("fallback", "期交所兩個來源都失敗時改用 FinMind"),
+    "taifex_futures": ("fallback", "期交所三個來源都沒有新資料時改用 FinMind"),
     "taiex": ("guarded", "會員與訪客只拿到證交所官方收盤（intraday_access，12/22）；盤中來源只給站主"),
 }
 # 登錄表以外、會員也看得到的 C 級內容（沒有對應的抓取項目，列在這裡讓監控頁一起顯示）

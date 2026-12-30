@@ -57,9 +57,9 @@ def _json(url: str) -> List[Dict]:
     return d
 
 
-def _both(old, urls: Dict[str, str], parse) -> Dict:
-    """上市、上櫃各抓各的；一邊失敗沿用那一邊上一批，兩邊都失敗才算失敗。已經過去的留 75 天。"""
-    rows, bad, prev, now = [], [], (old or {}).get("rows") or [], _today().isoformat()
+def _both(old, urls: Dict[str, str], parse, second=None) -> Dict:
+    """上市、上櫃各抓各的；一邊失敗先問 second（有的話），再沿用那一邊上一批，兩邊都失敗才算失敗。已經過去的留 75 天。"""
+    rows, bad, part, prev, now = [], [], [], (old or {}).get("rows") or [], _today().isoformat()
     for mk, url in urls.items():
         try:
             data = _json(url)
@@ -67,6 +67,11 @@ def _both(old, urls: Dict[str, str], parse) -> Dict:
                 raise SourceError("回應是空的，上一批還有未到的日期")
             rows += parse(data, mk)
         except Exception as e:
+            got = second(mk) if second else None
+            if got and (any(x["d"] >= now for x in got) or not any(x["m"] == mk and x["d"] >= now for x in prev)):
+                rows += got
+                part.append(f"{'上市' if mk == 'TSE' else '上櫃'}改用公開資訊觀測站開放資料檔")
+                continue
             bad.append(f"{'上市' if mk == 'TSE' else '上櫃'}（{type(e).__name__}: {str(e)[:60]}）")
             rows += [x for x in prev if x["m"] == mk]
     if len(bad) == len(urls):
@@ -74,7 +79,7 @@ def _both(old, urls: Dict[str, str], parse) -> Dict:
     have, t = {(x["c"], x["d"]) for x in rows}, _today()
     lo = (t - timedelta(days=_KEEP)).isoformat()
     rows += [x for x in prev if (x["c"], x["d"]) not in have and lo <= x["d"] < t.isoformat()]
-    return {"rows": [x for x in rows if x["d"] >= lo], "part": "、".join(bad) or None}
+    return {"rows": [x for x in rows if x["d"] >= lo], "part": "、".join(bad + part) or None}
 
 
 # ── 股東會 ──────────────────────────────────────────────────────────────
@@ -91,8 +96,25 @@ def parse_agm(data: List[Dict], mk: str) -> List[Dict]:
     return out
 
 
+def _agm_second(mk: str) -> Optional[List[Dict]]:
+    """公開資訊觀測站開放資料檔裡的同一張股東會彙整表（12/30）：證交所或櫃買抓不到時才問。每筆標出處。"""
+    try:
+        import backup_tw
+        got = [dict(x, s="mops") for x in parse_agm(backup_tw.mops_table("t187ap41", mk, keep=True) or [], mk)]
+    except Exception as e:
+        logger.warning(f"股東會備援（{mk}）：{type(e).__name__}: {str(e)[:100]}")
+        return None
+    try:
+        import crawler
+        if got:
+            crawler.note("cal_agm", "mops_agm_csv", "ok")
+    except Exception:
+        pass
+    return got or None
+
+
 def _fetch_agm(old) -> Dict:
-    return _both(old, {"TSE": TWSE_AGM, "OTC": TPEX_AGM}, parse_agm)
+    return _both(old, {"TSE": TWSE_AGM, "OTC": TPEX_AGM}, parse_agm, _agm_second)
 
 
 def ev_agm(lo: str, hi: str) -> List[Dict]:
@@ -101,7 +123,8 @@ def ev_agm(lo: str, hi: str) -> List[Dict]:
     for x in rec("agm").get("rows") or []:
         seen.add((x["c"], x["d"]))
         topic = {True: "改選董事", False: "未改選董事"}.get(x.get("el"))
-        out.append(event(f"agm:{x['c']}:{x['d']}", x["d"], "agm", f"{x['n']} 股東{x['k'] if x['k'] == '臨時會' else '常會'}", _src("agm"), code=x["c"], name=x["n"],
+        out.append(event(f"agm:{x['c']}:{x['d']}", x["d"], "agm", f"{x['n']} 股東{x['k'] if x['k'] == '臨時會' else '常會'}",
+                         _src("agm", "公開資訊觀測站開放資料（股東會彙整表）" if x.get("s") == "mops" else ""), code=x["c"], name=x["n"],
                          stale=stale("agm"), detail={"kind": x["k"], "place": x.get("pl"), "topic": topic, "market": x["m"]}))
     for x in (rec("news").get("extra") or {}).get("egm") or []:          # 官方彙整表還沒列、公告已經出來的
         if (x["c"], x["d"]) not in seen:

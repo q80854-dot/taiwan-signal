@@ -46,7 +46,7 @@ def _get(url: str, total: float = 12.0) -> bytes:
 def _read(url: str, total: float) -> bytes:
     from engine import client
     r = client.get(url, headers=HEADERS, timeout=(6, 10), total=total)
-    if r.status_code in (403, 429):
+    if r.status_code in (403, 429) or (getattr(r, "headers", None) or {}).get("cf-mitigated") == "challenge":
         raise Refused(f"HTTP {r.status_code}")
     if r.status_code != 200:
         raise ValueError(f"HTTP {r.status_code}")

@@ -452,6 +452,8 @@ def _daily_cross(now: Optional[datetime] = None) -> Optional[str]:
         src_lbl = str((taifex._cache.get("v") or {}).get("futures_source") or "")
         if "OpenAPI" in src_lbl:
             off = "taifex_openapi"
+        elif "開放資料檔" in src_lbl:
+            off = "taifex_opendata"
         elif src_lbl:
             off = "taifex_web"
         else:

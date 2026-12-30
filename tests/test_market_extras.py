@@ -60,9 +60,10 @@ def test_failed_source_isolated_and_hard_exclude(monkeypatch):
 
 
 def test_short_summary():
-    h = {f"2026-10-0{i}": {"2330": [1000 * i, 100000 * i, 0, 0]} for i in range(1, 8)}
+    days = [f"2026-12-0{d}" for d in (1, 2, 3, 4, 7, 8, 9)]             # 連續 7 個交易日
+    h = {d: {"2330": [1000 * i, 100000 * i, 0, 0]} for i, d in enumerate(days, 1)}
     s = mx.short_summary(h, "2330", volume_lots=1000)
-    assert s["date"] == "2026-10-07" and s["margin_short_lots"] == 7.0 and s["sbl_short_lots"] == 700.0
+    assert s["date"] == "2026-12-09" and s["margin_short_lots"] == 7.0 and s["sbl_short_lots"] == 700.0
     assert s["chg_days"] == 5 and s["sbl_short_chg_lots"] == 500.0   # 第 7 天 vs 第 2 天
     assert s["short_vs_volume_days"] == 0.71 and mx.short_summary(h, "9999") is None
 
