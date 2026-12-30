@@ -225,7 +225,7 @@
 
 ## 上市類股指數（2026-12-27，`sector_index.py`）
 
-存在 meta `tse_sector_index`：`{d: [日期], t: [加權指數收盤], s: {名稱: [收盤]}, last: {date, taiex: [收盤, 漲跌%], items: {名稱: [收盤, 漲跌%]}}}`，最多 400 天、約 130 KB。取自 `index_contrib` 本來就會抓的 MI_INDEX OpenAPI（資料集 11555），交易日 20:14 的 `etf_official` 工作最後檢查，當天還沒存到就請 `index_contrib` 照原流程更新一次；仍沒有的日子不補。
+存在 meta `tse_sector_index`：`{d: [日期], t: [加權指數收盤], s: {名稱: [收盤]}, last: {date, taiex: [收盤, 漲跌%], items: {名稱: [收盤, 漲跌%]}}}`，最多 400 天、約 130 KB。取自 `index_contrib` 本來就會抓的 MI_INDEX OpenAPI（資料集 11555），交易日 20:14 的 `etf_official` 工作最後檢查，當天還沒存到就請 `index_contrib` 照原流程更新一次。2026-12-30 起：OpenAPI 還停在前一天時改取證交所網站同一張報表（指定日期、`type=IND`，日期對不上不存）；上市收盤行情已是今天而類股指數還沒有時，14:40 起每 5 分鐘補一次；過去缺的日子由 `gap_repair` 補。
 `GET /api/market/rankings` 的 `official_index`：`date`、`taiex`、`items[]`（`name`、`label`、`close`、`change_pct`、`vs_taiex` 比加權多幾個百分點）、`days` 已累積天數、`since`；滿 20 天才有 `history`（最近 60 天，缺值是 `null`）。
 
 ## 資安自我檢查與學習（2026-12-27，站主專用）

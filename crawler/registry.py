@@ -130,8 +130,9 @@ ITEMS: List[Dict] = [
      "sources": [_s("sitca_div", "投信投顧公會開放資料", "www.sitca.org.tw", "sitca", note="只給最新一個月，約落後一個月")],
      "on_fail": "沿用上次的值並標月份"},
     {"key": "sector_index", "name": "上市類股指數", "cadence": "daily", "publish": "",
-     "sources": [_s("twse_openapi", "證交所 OpenAPI MI_INDEX", "openapi.twse.com.tw", TWSE, note="和加權指數同一份回應；當天沒存到時 20:14 補更新一次")],
-     "on_fail": "沿用上次存的那一天並標日期；沒存到的日子不補"},
+     "sources": [_s("twse_openapi", "證交所 OpenAPI MI_INDEX", "openapi.twse.com.tw", TWSE, note="和加權指數同一份回應"),
+                 _s("twse_report", "證交所網站每日收盤行情（指定日期）", "www.twse.com.tw", TWSE, note="OpenAPI 還停在前一天時用")],
+     "on_fail": "收盤行情已更新而類股指數還沒有時每 5 分鐘再抓；這段時間改用市值加權估算並標明，過去缺的日子由補洞工作補"},
     # 2026-12-27 官方總經資料（macro_official.py；只供顯示，不進選股、評分、風控）
     {"key": "macro_ust", "name": "美債殖利率", "cadence": "daily", "publish": "",
      "sources": [_s("us_treasury", "美國財政部", "home.treasury.gov", "us_treasury")], "on_fail": "沿用上次的值並標資料日期"},

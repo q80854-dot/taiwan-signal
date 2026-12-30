@@ -64,6 +64,7 @@ _RULES = [(re.compile(h), re.compile(p), i, s) for h, p, i, s in (
     (r"opendata\.tdcc\.com\.tw", r"/getOD\.ashx\?id=5-4$", "etf_fnav", "tdcc_fnav"),
     (r"opendata\.tdcc\.com\.tw", r"/getOD\.ashx$", "tdcc", "tdcc"),
     (_OA, r"/MI_INDEX$", "sector_index", "twse_openapi"),
+    (_TW, r"/afterTrading/MI_INDEX\?date=\d{8}&type=IND(&|$)", "sector_index", "twse_report"),
     (r"www\.sitca\.org\.tw", r"/nav\.csv$", "etf_nav", "sitca_nav"),
     (r"www\.sitca\.org\.tw", r"/46443[^/]*\.csv$", "etf_fee", "sitca_fee"),
     (r"www\.sitca\.org\.tw", r"/160547[^/]*\.csv$", "etf_div", "sitca_div"),
