@@ -91,6 +91,14 @@ def test_backup_row_does_not_duplicate_archived_news():
     assert len(mn.archive([a])) == 1
     assert mn.archive([dict(a, subject="公告董事會", backup=True)]) == []           # 排版不同的同一則
     assert len(mn.archive([dict(a, time="10:16:00", backup=True)])) == 1
+    assert len(mn.archive([dict(a, subject="公告更換會計師", backup=True)])) == 1        # 同一秒、不同主旨是兩則，都要存
+    b = dict(a, code="9902", subject="公告 停工")
+    assert len(mn.archive([dict(b, subject="公告停工", backup=True)])) == 1 and mn.archive([b]) == []      # 備援先存、主來源後到
+
+
+def test_watch_window_is_seven_days_including_today():
+    _put("9902", "上櫃", "第七天", 6); _put("9902", "上櫃", "第八天", 7)
+    assert [r["subject"] for r in mn.watch_rows({"9902"})[0]] == ["第七天"]
 
 
 def test_poll_keeps_last_read_time_per_market(monkeypatch):

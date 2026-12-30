@@ -285,9 +285,9 @@ def archive(rows: List[Dict]) -> List[Dict]:
             uid = _uid(r)
             if conn.execute("SELECT 1 FROM material_news WHERE uid=?", (uid,)).fetchone():
                 continue
-            if r.get("backup") and conn.execute("SELECT 1 FROM material_news WHERE code=? AND date=? AND time=?",
-                                                (r["code"], r["date"], r["time"])).fetchone():
-                continue                     # 備援檔的主旨排版可能不同，同一秒的公告不重複存、不重複推播
+            same = conn.execute("SELECT subject FROM material_news WHERE code=? AND date=? AND time=?", (r["code"], r["date"], r["time"])).fetchall()
+            if any("".join(str(dict(x)["subject"]).split()) == "".join(r["subject"].split()) for x in same):
+                continue                     # 兩個來源的主旨排版（空白、換行）可能不同：同一秒、同一主旨就是同一則，不重複存、不重複推播
             conn.execute("INSERT INTO material_news (uid,code,name,market,date,time,subject,clause,fact_date,detail,"
                          "category,level,first_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                          (uid, r["code"], r["name"], r["market"], r["date"], r["time"], r["subject"], r["clause"],
@@ -332,7 +332,7 @@ def watch_rows(codes, days: int = WATCH_DAYS, limit: int = 300) -> Tuple[List[Di
     from fundamentals import MATERIAL_NEWS_NEGATIVE_KEYWORDS as neg
     from state_store import store
     rows = [{**{k: r[k] for k in ("code", "name", "market", "date", "time", "subject")}, "negative": any(k in r["subject"] for k in neg)}
-            for r in query(codes, days, limit=limit)]
+            for r in query(codes, days - 1, limit=limit)]          # query 從「今天往前 N 天」算起，含今天共 days 天
     good, down = _ok_at(store.get_meta("material_news_last_poll") or {}), []
     for mk in ("上市", "上櫃"):
         try:
