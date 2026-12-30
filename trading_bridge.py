@@ -218,7 +218,7 @@ def _save(c, r: dict) -> dict:
 
 def on_report(callback) -> None:
     """委託或成交有變化時立刻呼叫 callback(row)。row["told"]＝執行端已經自己通知過站主，不用再通知一次。
-    callback 失敗會在下一次連線（1～2 秒後）再呼叫一次，所以重複呼叫要沒有副作用。"""
+    callback 失敗、或回 False（例如那一筆還在送出中，先不處理）會在下一次連線（1～2 秒後）再呼叫一次，所以重複呼叫要沒有副作用。"""
     if callback not in _cbs:
         _cbs.append(callback)
 
@@ -233,8 +233,8 @@ def _tell() -> None:
         if ta._exec("UPDATE trading_bridge_orders SET said=? WHERE req_key=? AND said=?", (sig, r["req_key"], was)) != 1:
             continue
         try:
-            for cb in list(_cbs):
-                cb({**r, "told": r["told_v"] >= r["v"]})
+            if False in [cb({**r, "told": r["told_v"] >= r["v"]}) for cb in list(_cbs)]:
+                ta._exec("UPDATE trading_bridge_orders SET said=? WHERE req_key=? AND said=?", (was, r["req_key"], sig))
         except Exception as e:
             logger.warning(f"[BRIDGE] 回報處理失敗，稍後再試：{type(e).__name__}")
             ta._exec("UPDATE trading_bridge_orders SET said=? WHERE req_key=? AND said=?", (was, r["req_key"], sig))
@@ -385,6 +385,14 @@ def _ask(kind: str, req_key: str = "", wait: float = None) -> dict:
     return a
 
 
+def _latest(r: dict) -> dict:
+    """等結果的期間可能又有新的成交回報：交給呼叫端的一律是目前最新的合併狀態，不會比 on_report 給過的舊。"""
+    if r["ext"]:
+        return r
+    x = ta._one("SELECT * FROM trading_bridge_orders WHERE req_key=?", (r["req_key"],))
+    return _db_row(x) if x else r
+
+
 def _known(req_key: str) -> bool:
     if not _KEY.fullmatch(str(req_key or "")):
         raise NoReply("請求編號格式不對")
@@ -413,7 +421,7 @@ def submit(o: dict, wait: float = None) -> dict:
         raise NotSent("執行端沒有來拿這筆指令")        # 還沒交出去就作廢，之後也不會再交出
     if not a or not a["ok"] or not a.get("row") or a["row"]["status"] == "unknown":
         raise NoReply((a or {}).get("why") or "送出後沒有收到結果")
-    return a["row"]
+    return _latest(a["row"])
 
 
 def query(req_key: str):
@@ -422,7 +430,7 @@ def query(req_key: str):
     r = _ask("query", req_key).get("row")
     if r and r["status"] == "unknown":
         raise NoReply("券商還在處理")
-    return r
+    return _latest(r) if r else None
 
 
 def orders() -> list:
@@ -433,7 +441,7 @@ def orders() -> list:
     have = {r["req_key"] for r in rows}
     with _conn() as c:
         old = [_db_row(r) for r in c.execute("SELECT * FROM trading_bridge_orders WHERE day<? ORDER BY at, req_key", (_today(),)).fetchall()]
-    return [r for r in old if r["req_key"] not in have and r["status"] != "unknown"] + rows
+    return [r for r in old if r["req_key"] not in have and r["status"] != "unknown"] + [_latest(r) for r in rows]
 
 
 def cancel(req_key: str):
@@ -441,7 +449,7 @@ def cancel(req_key: str):
     r = _ask("cancel", req_key).get("row")
     if not r or r["status"] == "unknown":
         raise NoReply("撤單結果不明")
-    return r
+    return _latest(r)
 
 
 def void(req_key: str) -> bool:

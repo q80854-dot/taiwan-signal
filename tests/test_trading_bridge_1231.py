@@ -346,6 +346,28 @@ def test_callback_failure_is_retried_and_told_flag(ex):
     assert n["n"] == 2 and n["row"]["told"] is True
 
 
+def test_callback_can_ask_to_be_called_later(ex):
+    got = []
+    tb.on_report(lambda r: got.append(r["filled"]) or len(got) > 1)
+    ex.out["events"] = [{"eid": "e", "row": row("s:1", status="filled", filled=1000, amt=5_000_000)}]
+    for _ in range(4):
+        ex.step()
+    assert got == [1000, 1000]
+
+
+def test_answers_are_never_older_than_reports(ex):
+    """送單的回覆是「已收單」，但成交回報先到了：呼叫端拿到的要是成交後的狀態。"""
+    def act(m):
+        ex.out["events"].append({"eid": "f", "row": row("s:1", v=5, status="partial", filled=300, amt=1_500_000)})
+        return {"row": row("s:1", v=1)} if m["kind"] != "orders" else {"rows": [row("s:1", v=1)]}
+    ex.act = act
+    with _Run(ex):
+        tb.submit(O())
+        time.sleep(0.2)
+        for r in (tb.submit(O()), tb.query("s:1"), tb.cancel("s:1"), tb.orders()[0]):
+            assert (r["status"], r["filled"]) == ("partial", 300)
+
+
 def test_malformed_reports_are_dropped_not_stored(ex):
     bad = [row("s:1", qty="1000"), row("s:1", status="ok"), row("s:1", side="short"), row("s:1", filled=-1), row("bad key"), row("s:1", code="<b>"), None, "x"]
     ex.out["events"] = [{"eid": str(i), "row": b} for i, b in enumerate(bad)]
