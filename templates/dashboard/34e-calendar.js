@@ -166,7 +166,7 @@ function cxMain(){if(!_cx.M)return _cx.err?`<p class="cx-0">財經日曆本次�
 // ---------- 點開的內容 ----------
 function cxMore(e){const D=e.detail||{},num=e.cat==='macro'||e.cat==='cb',S=e.source||{},ck=e.check||{},t=cxToday(),R=[],ad=(k,v)=>{if(v!=null&&v!=='')R.push([k,v]);};
   ad('時間',`${cxMd(e.date)}（${x7Wk(e.date)}）${e.time?' '+e.time+' 台北時間':''}${e.tz_note?`，${v5E(/ET$/.test(e.tz_note)?'當地 '+e.tz_note.replace(' ET','')+' 美東時間':e.tz_note)}`:''}`);
-  if(num&&!D.no_value||e.prev!=null){const A=cxAct(e);ad('資料期',v5E(e.period||''));ad('實際',A[0]+(D.light?`（${v5E(D.light)}）`:''));ad('前次',cxVal(cxBase(e),e,D.prev_low)+(e.prev_revised!=null&&e.prev!=null&&e.prev_revised!==e.prev?`，修正前 ${cxVal(e.prev,e)}`:''));
+  if(num&&!D.no_value||e.prev!=null){const A=cxAct(e);ad('資料期',v5E(e.period||''));ad('實際',A[0]+(D.light?`（${v5E(D.light)}）`:''));ad('前次',cxVal(cxBase(e),e,D.prev_low)+(e.prev_revised!=null&&e.prev!=null&&e.prev_revised!==e.prev?`，修正前 ${cxVal(e.prev,e)}`:'')+(D.prev_note?`（${v5E(D.prev_note)}）`:''));
     if(D.latest)ad('最新一期',`${v5E(D.latest.period||'')} ${cxVal(D.latest.value,e)}，前一期還沒公布`);const x=cxDiff(e);if(x!=='—')ad('比前次',x+(x==='持平'?'':e.unit==='%'?' 個百分點':cxU(e)));}
   else ad('內容',v5E(cxFact(e)));
   if(D.no_value)ad('數值',v5E(D.no_value));if(D.prev_close!=null)ad('除息前收盤',`${cxNum(D.prev_close,{digits:2})} 元${D.prev_close_date?`（${cxMd(D.prev_close_date)}）`:''}`);if(D.pay_date&&D.kind!=='pay')ad('發放日',cxMd(D.pay_date));if(D.ex_date)ad('除息日',cxMd(D.ex_date));
