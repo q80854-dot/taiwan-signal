@@ -629,7 +629,7 @@ def _fred_release_values(series_id: str, units: str, rel_date: str, vin: dict = 
     return "pending", None, b[0][1]
 
 
-_SRC_SNAP_MAX_AGE = 12 * 3600      # 與整份 econ_last_good 相同：超過 12 小時的快照不再沿用
+_SRC_SNAP_MAX_AGE = 12 * 3600      # 超過 12 小時的快照不再補數值（日期另可沿用 3 天，見 _last_good）
 _SRC_LABEL = {"fmp": "FMP", "fred": "FRED"}
 
 
@@ -775,6 +775,23 @@ def _fred_mark(e: dict, fields) -> None:
     e.setdefault("_fred_set", set()).update(fields)
 
 
+def _last_good(good: dict, at: float, frm: str) -> dict:
+    """來源全部抓不到時沿用的那一份，每筆都註明是幾點取得的。12 小時內整份照用；
+    12 小時～3 天只沿用官方排定的公布日期與已經公布的數字，還沒公布的項目不帶前值（中間可能已有新數字）。
+    12/30：FRED 從 12/29 16:45 起連不上，滿 12 小時後整份日程變成空白。"""
+    old = time.time() - at >= _SRC_SNAP_MAX_AGE
+    evs = []
+    for e in good.get("events") or []:
+        if str(e.get("date") or "") < frm:
+            continue
+        c = dict(e)
+        if old and c.get("actual") is None:
+            c["prev"] = c["estimate"] = None
+        c.setdefault("stale_from", {"source": str(c.get("source") or ""), "at": at})
+        evs.append(c)
+    return dict(good, events=evs, stale=True)
+
+
 def _cache_age_ok():
     """回傳 (快取內容, 是否仍在有效期內)；沒有快取回 (None, False)。"""
     c = _cache.get("econ")
@@ -785,7 +802,7 @@ def _cache_age_ok():
     # 來源全部失敗（no_source）只快取 2 分鐘，避免一次逾時就整小時沒資料。
     ok = c[1].get("status") == "ok"
     ttl = (90 if _hot_window() else _TTL) if ok else _FAIL_TTL
-    if ok and c[1].get("stale_sources"):
+    if ok and (c[1].get("stale_sources") or c[1].get("stale")):
         ttl = min(ttl, 600)                      # 有來源沿用舊快照：10 分鐘後再試，不鎖一整小時
     return c, time.time() - c[0] < ttl
 
@@ -1087,9 +1104,9 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
                     good = (float(g["at"]), g)
             except Exception:
                 pass
-        if good and time.time() - good[0] < 12 * 3600:
+        if good and time.time() - good[0] < _RELDATES_GOOD_SEC:
             # 2026-10-29：已設金鑰但這次抓取失敗（逾時／限流）→ 沿用最近一次成功的資料，不讓頁面變空
-            stale = dict(good[1], stale=True)
+            stale = _last_good(good[1], good[0], frm)
             _cache["econ"] = (time.time(), stale)
             return stale
     _cache["econ"] = (time.time(), out)

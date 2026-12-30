@@ -5660,6 +5660,9 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-30（來源沒回應時的處理）</b></p><p>FRED（美國經濟數據）從 12/29 16:16 起，連得上但完全不回應本站主機。上一批已改向普查局、聯準會取得數值，日期沿用 3 天內的官方排程；這次再改成沒恢復就拉長間隔，最多停 60 分鐘，恢復時先送一個試通，不再每半小時連送十幾個。「資料來源連線檢測」的失敗原因改成看得懂的說明，不再顯示「系統暫時無法取得資料」。</p>
+          <p><b>2026-12-30（盤中即時報價少擠在一起）</b></p><p>今天盤中證交所即時報價中斷 37 次，前兩天是 39 和 48 次，昨晚改成少抓之後沒有明顯改善。其中至少 7 次在整分快照開始後 17～24 秒中斷，逐筆看過的 10:00 那次，是連續送出的 3 個請求全部逾時。推測和整分擠在一起有關，所以改兩處：五分鐘快照從每五分鐘的第 0 秒改到第 22 秒開始；盤中先等前一個請求回來再送下一個，最多等 3 秒，不會拖住到價檢查。請求數量沒有增加。收盤後日誌會多一行統計，分開列出每分鐘哪幾秒送出、有沒有重疊時的成功與失敗次數，用來判斷這個推測對不對。</p>
+          <p><b>2026-12-30（美國數據日程變空白）</b></p><p>FRED 從 12/29 16:45 起連不上，滿 12 小時後，每日報告「近期關注」和市場環境頁少了美國數據的公布日期。改成 3 天內沿用官方排定的日期，每日報告會註明是幾點取得的；超過 12 小時就不帶前值，因為中間可能已有新數字。財經日曆頁也修正：沿用舊資料時，不再把取得時間記成剛剛。</p>
           <p><b>2026-12-29（關注理由）</b></p><p>個股頁的「筆記」可以寫下為什麼關注這一檔，每檔最多 10 則。系統會記住寫的那天和最近一次官方收盤，之後在個股頁與自選股頁列出到最新收盤的漲跌幅；期間內有除權息、調整或缺日就只列兩個價格，不算漲跌幅。內容只有本人看得到，刪除帳號時一起刪除，也列入「下載我的資料」。</p>
           <p><b>2026-12-29（點數字看出處）</b></p><p>個股頁「行情與估值」的每一格都能點開，列出這個數字的資料日期、來源與算法；估算的數字會寫明是本站估算。原本的說明要用滑鼠停在上面才看得到，手機和平板看不到。</p>
           <p><b>2026-12-29（資料核對）</b></p><p>上櫃的除權息預告每天保存一份，還沒到期的預告如果突然消失會列出來。另外每天早上用官方收盤價與參考價自己算漲跌幅，和資料庫的還原日 K 逐日比對，結果在系統工具的「還原日 K 和官方對照」；只記錄，掃描與 K 線圖用的資料沒有換。</p>
@@ -7644,8 +7647,9 @@ function r7Draw(){
     const end=x7Add(today,10),up=evs.filter(e=>e.date>today&&e.date<=end&&(e.imp>=2||e.cat==='ex'||(e.cat==='conf'&&e.mine)));
     const exDays={};up.filter(e=>e.cat==='ex').forEach(e=>{(exDays[e.date]=exDays[e.date]||[]).push(e);});
     const rows=[...up.filter(e=>e.cat!=='ex'),...Object.entries(exDays).map(([d,a])=>({date:d,time:'',cat:'ex',cc:'TW',imp:a.some(x=>x.mine)?3:1,t:`除權息 ${a.length} 檔`,note:a.slice(0,4).map(x=>String(x.t).replace(/ (除權息|除息|除權)$/,'')).join('、')+(a.length>4?' 等':'')}))].sort((a,b)=>(a.date+(a.time||''))<(b.date+(b.time||''))?-1:1).slice(0,8);
+    const sa=Math.min(...rows.filter(e=>e.stale).map(e=>+e.stale)),old=isFinite(sa)?new Date(sa*1000).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
     const CL={cb:'央行',fut:'期權',ex:'除權息',rev:'營收',macro:'總經',hol:'休市'};
-    add('近期關注','未來 10 天，台北時間',(rows.length?`<div class="rs-ls d">${rows.map(e=>`<div><time>${+e.date.slice(5,7)}/${+e.date.slice(8)}<small>週${x7Wk(e.date)}${e.time?' '+v5E(e.time):''}</small></time><b>${v5E(e.t)}${e.note?`<small>${v5E(e.note)}</small>`:''}</b><span>${CL[e.cat]||'事件'}</span></div>`).join('')}</div>`:'<p class="rs-no">未來 10 天沒有重要日程。</p>')+`<button type="button" class="rs-lk" onclick="go('calendar')">完整財經日曆</button>`);
+    add('近期關注','未來 10 天，台北時間',(rows.length?`<div class="rs-ls d">${rows.map(e=>`<div><time>${+e.date.slice(5,7)}/${+e.date.slice(8)}<small>週${x7Wk(e.date)}${e.time?' '+v5E(e.time):''}</small></time><b>${v5E(e.t)}${e.note?`<small>${v5E(e.note)}</small>`:''}</b><span>${CL[e.cat]||'事件'}</span></div>`).join('')}</div>`:'<p class="rs-no">未來 10 天沒有重要日程。</p>')+(old?`<p class="rs-no">美國數據的公布日期沿用 ${old} 取得的官方排程，來源目前沒有回應。</p>`:'')+`<button type="button" class="rs-lk" onclick="go('calendar')">完整財經日曆</button>`);
   }
   const news=(F.news||[]).slice(0,8);
   if(news.length)add('重大訊息','',`<div class="rs-ls d">${news.map(x=>`<div><time>${v5E(newsMd(x.date))}<small>${v5E(x.time||'')}</small></time><b>${v5E(x.name)} <i>${v5E(x.code)}</i><small>${v5E(x.subject)}</small></b>${x.negative?'<span class="al">留意</span>':'<span></span>'}</div>`).join('')}</div>`);

@@ -2330,6 +2330,8 @@ def job_intraday_snapshot():
     try:
         _n = realtime.now_tpe()
         _snap = _take_snapshot(save_live=True, save_bars=(_n.hour * 60 + _n.minute >= 13 * 60 + 33))
+        if _n.hour * 60 + _n.minute >= 13 * 60 + 33 and realtime.mis_tally_text():     # 收盤後記一次當日統計，判斷中斷和送出時間、請求重疊的關係
+            logger.info(f"MIS 盤中請求統計：{realtime.mis_tally_text()}")
     except Exception as e:
         logger.error(f"job_intraday_snapshot: {e}", exc_info=True)
         _job_failed_repeat("job_intraday_snapshot", e, within=1500)
