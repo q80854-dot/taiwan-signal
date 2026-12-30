@@ -3150,7 +3150,8 @@ def job_security_check(why: str = "daily"):
         if new and not _notify_owner(st.message(new, res["fresh"]), "error", private=True):
             for i in new:                       # 沒有任何管道收下：放掉登記，下次檢查再通知
                 store.release_notice(f"alert:sec_check:{i['k']}:{day}")
-        logger.info(f"資安自我檢查（{why}）：{sum(i['s'] == 'ok' for i in res['items'])}／{len(res['items'])} 項通過")
+        logger.info(f"資安自我檢查（{why}）：{sum(i['s'] == 'ok' for i in res['items'])}／{len(res['items'])} 項通過"
+                    + "".join(f"；{i['name']}：{'沒通過' if i['s'] == 'fail' else '要留意' if i['s'] == 'warn' else '無法確認'}" for i in res["items"] if i["s"] != "ok"))
         return res
     except Exception as e:
         logger.warning(f"job_security_check: {type(e).__name__}")
@@ -3204,6 +3205,28 @@ def job_vuln_watch():
     except Exception as e:
         logger.warning(f"job_vuln_watch: {type(e).__name__}")
         _job_failed("job_vuln_watch", e, ttl_sec=86400)
+
+
+def job_release_origin():
+    """12/31：核對線上這一版是不是經過 PR、檢查全過、內容相同。每版只核對到有結論為止；沒通過才通知站主本人。"""
+    try:
+        import release_origin as ro
+        from state_store import store
+        r = ro.run()
+        if r:
+            logger.info(f"升級來源核對：{r['s']} {r['d']}")
+        key = ro.PREFIX + (os.environ.get("RENDER_GIT_COMMIT") or "")[:12]
+        r = r or store.get_meta(key, None)
+        if isinstance(r, dict) and r.get("s") == "fail" and store.claim_notice("alert:" + key, 90 * 86400):
+            sent = False
+            try:
+                sent = _notify_owner(ro.message(r), "error", private=True)
+            finally:
+                if not sent:                           # 沒有任何管道收下，或通知時出錯：下次再通知
+                    store.release_notice("alert:" + key)
+    except Exception as e:
+        logger.warning(f"job_release_origin: {type(e).__name__}")
+        _job_failed("job_release_origin", e, ttl_sec=86400)
 
 
 def job_security_boot():

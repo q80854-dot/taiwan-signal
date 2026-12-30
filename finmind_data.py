@@ -577,7 +577,7 @@ def price_bars(code: str, days: int = 20) -> Tuple[List[Dict], Dict]:
         if None in (o, h, l, c, v) or c <= 0 or v <= 0 or h < l:
             continue
         bars.append({"date": str(r["date"])[:10], "open": round(o, 2), "high": round(h, 2),
-                     "low": round(l, 2), "close": round(c, 2), "volume": int(v // 1000), "shares": v})
+                     "low": round(l, 2), "close": round(c, 2), "volume": int(v // 1000), "shares": v, "change": _f(r.get("spread"))})
     bars.sort(key=lambda b: b["date"])
     return bars, res
 

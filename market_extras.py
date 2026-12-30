@@ -80,6 +80,15 @@ def _get(url: str, timeout: int = 20):
     return r.json()
 
 
+def _get_list(url: str):
+    """平常一定有內容的限制名單（處置、變更交易）：回空清單當成這次沒讀到，照失敗處理（沿用上一份），
+    不當成「沒有任何股票受限制」。證交所真的沒有資料時會回一列空白，不是空清單。"""
+    rows = _get(url)
+    if not isinstance(rows, list) or not rows:
+        raise RuntimeError("官方回空清單")
+    return rows
+
+
 def _now_tpe() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=8)
 
@@ -129,7 +138,7 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
                 named(r, code, "TSE")
 
     def altered():
-        rows = [r for r in _get(OPENAPI + "exchangeReport/TWT85U") if r.get("Code")]
+        rows = [r for r in _get_list(OPENAPI + "exchangeReport/TWT85U") if r.get("Code")]
         out["altered"] = sorted({str(r.get("Code", "")).strip() for r in rows})
         for r in rows:
             named(r, str(r["Code"]).strip(), "TSE")
@@ -165,8 +174,17 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
     def _yes(v) -> bool:
         return str(v or "").strip() in ("Y", "y", "Ｙ")
 
+    def _rows_then_raise(url, bad):
+        """處置和注意是兩份名單：處置讀不到時注意照樣要讀，最後再把這個來源記為失敗。"""
+        try:
+            return _get_list(url)
+        except Exception as e:
+            bad.append(e)
+            return []
+
     def otc_watch():
-        for r in _get(TPEX + "tpex_disposal_information"):
+        bad = []
+        for r in _rows_then_raise(TPEX + "tpex_disposal_information", bad):
             c = str(r.get("SecuritiesCompanyCode", "")).strip()
             if c:
                 put_disposal("otc_disposal", c, {"name": str(r.get("CompanyName", "")).strip(),
@@ -180,12 +198,15 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
                 out["otc_attention"][c] = {"name": str(r.get("CompanyName", "")).strip(),
                                            "period": _roc(r.get("Date")) or "",
                                            "reason": str(r.get("TradingInformation", "")).strip()[:300]}
+        if bad:
+            raise bad[0]
 
     def twse_watch():
         # ★ 2026-11-30：上市處置／注意股的原因、期間、措施（證交所 OpenAPI announcement/punish、notice）。
         # 原本上市只存代號（stock_universe.BLACKLIST_CODES，用於掃描排除），畫面只能顯示「處置／注意」四個字。
         # 這裡只供顯示與自選股警示，不改變掃描排除名單。
-        for r in _get(OPENAPI + "announcement/punish"):
+        bad = []
+        for r in _rows_then_raise(OPENAPI + "announcement/punish", bad):
             c = str(r.get("Code", "")).strip()
             if c:
                 put_disposal("twse_disposal", c, {"name": str(r.get("Name", "")).strip(),
@@ -204,10 +225,12 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
                                         "period": _roc(r.get("Date")) or "",
                                         "reason": ((prev["reason"] + "；") if prev and prev.get("reason") else "") + info[:200],
                                         "count": str(r.get("NumberOfAnnouncement", "")).strip()}
+        if bad:
+            raise bad[0]
 
     def otc_cmode():
         alt = set(out["altered"])
-        for r in _get(TPEX + "tpex_cmode"):
+        for r in _get_list(TPEX + "tpex_cmode"):
             c = str(r.get("SecuritiesCompanyCode", "")).strip()
             if not c:
                 continue

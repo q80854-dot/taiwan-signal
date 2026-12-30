@@ -294,7 +294,7 @@ from scheduled_jobs import (  # noqa: F401
     _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, _job_failed_repeat, job_econ_warm, job_macro_official, job_calendar, job_etf_official, job_market_overview_warm,
-    job_llm_usage_flush, job_op_confirm_sweep, job_order_desk, job_order_desk_close, job_desk_alerts, job_security_check, job_security_learn, job_security_weekly, job_vuln_watch, job_security_boot, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
+    job_llm_usage_flush, job_op_confirm_sweep, job_order_desk, job_order_desk_close, job_desk_alerts, job_security_check, job_security_learn, job_security_weekly, job_vuln_watch, job_release_origin, job_security_boot, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
     job_refresh_universe_if_stale, _keep_sector_index, job_official_bars_backfill, job_revenue_backfill, job_gap_repair, job_price_ranks, job_typhoon_watch, job_freshness_poll, job_freshness_quick, _alert_overdue,
     _other_jobs_running, _drain_jobs,
     job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_member_events, job_member_close, job_member_notify, job_collect_inst, _BRIEF_KEY, _brief_hold, _brief_take, job_inst_recheck, job_inst_fix_once, job_refresh_universe,
@@ -419,6 +419,8 @@ def setup_scheduler():
     scheduler.add_job(job_security_check, CronTrigger(hour=5, minute=26, timezone=TZ_TAIPEI), id="security_check", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
     # 弱點比對：只送套件名稱與版本到 OSV.dev（免金鑰、有逾時），查不到就標「今天沒查到」
     scheduler.add_job(job_vuln_watch, CronTrigger(hour=5, minute=29, timezone=TZ_TAIPEI), id="vuln_watch", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
+    # 升級來源核對：只讀 GitHub 公開資料；這一版有結論後就不再連線
+    scheduler.add_job(job_release_origin, "interval", minutes=20, id="release_origin", replace_existing=True, max_instances=1, coalesce=True)
     # 資安觀察：計數寫入與平常值；週日 10:33 一頁週報（只給站主），之後 3 次只補送沒送成功的
     scheduler.add_job(job_security_learn, "interval", minutes=10, id="security_learn", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_security_weekly, CronTrigger(day_of_week="sun", hour="10,13,16,19", minute=33, timezone=TZ_TAIPEI), id="security_weekly", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)

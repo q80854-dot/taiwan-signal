@@ -162,6 +162,36 @@ def _blk_load(label: str, max_age_sec: float = 5 * 86400) -> set:
     return set()
 
 
+_NOTICE_KEY = "blacklist_notice_day"
+
+
+def _keep_notice(got: set, market: str = "上市", day: Optional[str] = None) -> set:
+    """注意股名單只在公布後的一段時間看得到：證交所約 17:50 公布、過了午夜就變成空的；櫃買約 14:10 清空、晚上才有新的
+    （12/29、12/30 日誌）。那段空窗裡的掃描（06:00、16:30）會讀到 0 檔。
+    讀到空名單時沿用最近一次公布的那份，直到公布新的一份；最多沿用到公布日的下一個交易日（含）。
+    只存有內容的名單，不讓空名單蓋掉。day＝名單自己的公布日（沒有就用今天）。"""
+    try:
+        import realtime
+        from state_store import store
+        key, today = f"{_NOTICE_KEY}:{market}", realtime.now_tpe().date()
+        if got:
+            store.set_meta(key, {"day": day or today.isoformat(), "codes": sorted(got)})
+            return got
+        d = store.get_meta(key, None) or {}
+        if not d.get("codes") or not d.get("day"):
+            return got
+        from data_fetcher import market_closed_cached
+        pub = datetime.strptime(d["day"], "%Y-%m-%d").date()
+        between = (pub + timedelta(days=i) for i in range(1, min((today - pub).days, 14)))
+        if pub > today or (today - pub).days > 14 or any(market_closed_cached(n) is False for n in between):
+            return got                              # 公布日和今天之間已經過完一個交易日＝太舊（休市表讀不到時不當成交易日，最多 14 天）
+        logger.info(f"{market}注意股：新的名單還沒公布，沿用 {d['day']} 公布的 {len(d['codes'])} 檔")
+        return set(d["codes"])
+    except Exception as e:
+        logger.warning(f"注意股名單沿用失敗：{type(e).__name__}: {e}")
+        return got
+
+
 def _fetch_watch_codes_openapi(url: str, label: str):
     """證交所 OpenAPI 版處置／注意名單 → 代號集合；失敗回 None（不是空集合）。
     OpenAPI 沒有資料時回一列全空白的占位列（Code=""），這種情況回空集合（代表官方目前沒有名單）。"""
@@ -221,6 +251,7 @@ def _fetch_disposal_and_attention_codes() -> set:
             logger.warning(f"_fetch_disposal_and_attention_codes ({label}): {e}")
         # ★ 2026-11-29 資料源備援 B12：每份名單各自保存最後一次成功結果（存資料庫，系統每天 16:15 會重啟）；
         # 這份抓取失敗時沿用 5 天內的上一份，而不是讓這一類處置／注意股整個消失、被放回掃描池。
+        fresh = got or set()
         if got is not None:
             _blk_save(label, got)
         else:
@@ -229,13 +260,16 @@ def _fetch_disposal_and_attention_codes() -> set:
             # 備援結果不寫回「上一份成功結果」，避免名單靠自己不斷續命、永遠不過期。
             alt_got = _fetch_watch_codes_openapi(alt, label)
             prev = _blk_load(label)
-            got = (alt_got or set()) | prev
+            fresh = alt_got or set()
+            got = fresh | prev
             if alt_got is not None:
                 logger.warning(f"{label}股票清單主來源失敗，改用證交所 OpenAPI {len(alt_got)} 檔"
                                f"＋上一份 {len(prev)} 檔（聯集 {len(got)} 檔）")
             elif got:
                 logger.warning(f"{label}股票清單本次失敗，沿用上一份 {len(got)} 檔")
             complete = complete and (alt_got is not None or bool(prev))
+        if label == "注意":                         # 只有這次真的讀到的名單才算「今天公布」；沿用的舊名單不重新計時
+            got = (got or set()) | _keep_notice(fresh)
         codes |= got or set()
     # 暫停交易中、分盤／變更交易的標的買不到或流動性極差，一併排除（market_extras；失敗不影響原清單）
     try:
@@ -245,6 +279,8 @@ def _fetch_disposal_and_attention_codes() -> set:
             logger.info(f"暫停交易／變更交易排除：{len(_hx)} 檔")
             other = set(_hx)
         _ow = market_extras.otc_watch_codes()
+        _att = market_extras.get_flags().get("otc_attention") or {}
+        _ow |= _keep_notice(set(_att), "上櫃", max((str(v.get("period") or "") for v in _att.values()), default="") or None)
         if _ow:
             logger.info(f"上櫃處置／注意股排除：{len(_ow)} 檔")
             codes |= _ow
@@ -1984,7 +2020,8 @@ def get_official_bar(code: str) -> Optional[Dict]:
         if st and st.get("quote_date") and not st.get("mis_base") and _is_final_row(st) and quote_phase(st) == "close" and _valid_bar(st.get("open"), st.get("high"), st.get("low"), st.get("close")) \
                 and st.get("volume_lots") is not None and not st.get("volume_unknown"):
             bar = {"date": st["quote_date"], "open": st["open"], "high": st["high"], "low": st["low"],
-                   "close": st["close"], "volume": int(st["volume_lots"]), "source": "OpenAPI"}
+                   "close": st["close"], "volume": int(st["volume_lots"]), "source": "OpenAPI",
+                   "change": st.get("change")}         # 官方漲跌（None＝不比價或沒給）；補接到還原日 K 前用來核對參考價
     except Exception as e:
         logger.warning(f"get_official_bar({code}) OpenAPI: {e}")
     try:

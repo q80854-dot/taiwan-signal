@@ -1632,11 +1632,20 @@ class TWScanEngine:
         # 就有一檔重抓 T86、在鎖內等逾時約 80 秒，同時其他 7 個執行緒卡在同一把鎖上，超過單檔 25 秒上限
         # → 12/01 08:20 掃描 92 檔逾時（日誌：inst_flow 失敗 5 次，間隔約 4.4 分鐘）。
         # 快照也讓同一次掃描所有股票用同一份法人資料（原本快取 15 分鐘到期時，可能前半用昨天、後半用今天）。
-        _inst = {}
+        _inst, _inst_dropped = {}, False
         try:
-            from data_fetcher import fetch_institutional_flow, inst_status
+            from data_fetcher import fetch_institutional_flow, inst_partial, inst_status
             _inst = fetch_institutional_flow(wait=-1) or {}
             logger.info(f"三大法人預載：{len(_inst)} 檔 {inst_status()}")
+            if inst_partial(_inst):
+                # 12/30（站主核准先準備）：只拿到一部分時，有的股票加減分、有的沒有，名次會因此改變。整批不用，等同取不到
+                _n, _inst, _inst_dropped = len(_inst), {}, True
+                logger.error(f"三大法人只拿到 {_n} 檔（平常 1,300 檔以上），本次掃描不使用法人加減分")
+                try:
+                    from telegram_bot import send_alert
+                    send_alert(f"⚠️ 三大法人資料不完整：只有 {_n} 檔，本次掃描沒有使用法人加減分", "warning")
+                except Exception as e:
+                    logger.warning(f"法人不完整通知推播失敗: {e}")
         except Exception as _e:
             logger.warning(f"三大法人預載失敗: {_e}")
 
@@ -1941,7 +1950,7 @@ class TWScanEngine:
         # ★ 2026-11-29：訊號帶上所用總經／籌碼資料的日期與掃描時段（16:30 用前一交易日法人／融資為設計如此）
         try:
             from data_fetcher import inst_status as _ist
-            _inst_d = (_ist() or {}).get("date")
+            _inst_d = None if _inst_dropped else (_ist() or {}).get("date")
         except Exception:
             _inst_d = None
         for _s in final_signals:
