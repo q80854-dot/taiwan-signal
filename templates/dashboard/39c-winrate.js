@@ -44,6 +44,6 @@ function _wrHtml(d){
   const c=sd.current_rule,m=sd.mature;
   h+=`<details><summary>補充數字</summary>`+_wrTable(['範圍','筆數','勝率','平均 R'],[_wrRow('符合現行門檻的發出訊號',[c.n,_wrP(c.win_rate),_wrR(c.avg_r)]),_wrRow('當天全部結案的發出訊號',[m.n,_wrP(m.win_rate),_wrR(m.avg_r)]),
       _wrRow('分批出場算法（發出訊號）',[g.sent.staged_n,_wrP(g.sent.staged_win_rate),_wrR(g.sent.staged_avg_r)])])
-    +`<p class="wk-n">${sd.n_old_rule} 筆是舊門檻時期發出的。${sd.n_unfillable} 筆開盤已超過第一目標或已跌破停損，照正式規則不會成交，這裡仍計入。計算時間 ${escH(d.computed_at)}。</p></details>`;
+    +`<p class="wk-n">${sd.n_old_rule} 筆是舊門檻時期發出的。${sd.n_unfillable} 筆開盤已超過第一目標或已跌破停損，照正式規則不會成交，已從本頁所有數字排除${d.fill_v1&&d.fill_v1.sent.n!==g.sent.n?`（算進去的話是 ${d.fill_v1.sent.n} 筆、勝率 ${_wrP(d.fill_v1.sent.win_rate)}、平均 ${_wrR(d.fill_v1.sent.avg_r)}R）`:''}。計算時間 ${escH(d.computed_at)}。</p></details>`;
   return h;}
 /*owner-only:end*/

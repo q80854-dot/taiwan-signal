@@ -3,7 +3,7 @@ signal_engine.py — 台股波段訊號引擎 v1.0
 波段策略：週線確認趨勢 + 日線找入場 + 三段止盈
 """
 import logging, math
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict
 from config import (
     SIGNAL_THRESHOLDS as THRESH, SWING_PARAMS,
@@ -37,11 +37,14 @@ def grade_fields(score):
 
 
 def calc_trade_cost(price, shares, direction, code=None):
-    """code：股票代號（決定證交稅率：ETF 0.1%、股票 0.3%）；未給時用股票稅率（保守）。"""
+    """code：股票代號（決定證交稅率：ETF 0.1%、股票 0.3%）；未給時用股票稅率（保守）。
+    ★ 2026-12-31 B5：債券 ETF 停徵期間為 0；賣出日還不知道，以今天（台北）判斷。只影響顯示的來回費稅與損益兩平百分比，
+    不進股數、分數與任何門檻。"""
     from config import sell_tax_rate
+    today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
     total_value = price * shares
     commission  = max(MIN_COMMISSION, total_value * COMMISSION_RATE)
-    tax         = total_value * sell_tax_rate(code) if direction == "sell" else 0
+    tax         = total_value * sell_tax_rate(code, today) if direction == "sell" else 0
     total_cost  = commission + tax
     return {"total_value": round(total_value,0), "commission": round(commission,0),
             "tax": round(tax,0), "total_cost": round(total_cost,0),

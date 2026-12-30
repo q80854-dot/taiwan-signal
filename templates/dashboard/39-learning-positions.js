@@ -48,7 +48,8 @@ function lmChampTarget(c){
 /* ★ 2026-12-22 預登錄實驗報告（/api/learning/experiments）：樣本外判定、Holm 校正、分數 ≥ 75 子群 */
 const LM_VERDICT={supported:['支持','var(--c-ok,var(--ok))'],not_supported:['不支持','var(--t2)'],inconclusive:['尚無法判定','var(--t2)'],
   insufficient:['樣本不足','var(--t3)'],exploratory_only:['探索期','var(--t3)'],fragile:['不穩健（二維拔靴不成立）','var(--c-warn,var(--warn))'],
-  tail_dependent:['靠少數極端值','var(--c-warn,var(--warn))'],not_significant_after_holm:['Holm 校正後不顯著','var(--c-warn,var(--warn))']};
+  tail_dependent:['靠少數極端值','var(--c-warn,var(--warn))'],not_significant_after_holm:['Holm 校正後不顯著','var(--c-warn,var(--warn))'],
+  overlap_unconfirmed:['考慮跨日重疊後證據不足','var(--c-warn,var(--warn))']};
 /* 不認得的判定值照字面顯示、不上色（不猜意義） */
 function lmVText(v){return v==null||v===''?'—':LM_VERDICT[v]?LM_VERDICT[v][0]:safe(v);}
 function lmVerdict(o){
@@ -61,6 +62,10 @@ function lmExpPrimary(ev,o){   /* 各類實驗樣本外的主要終點（與後�
   if(ev.type==='blocked_rule')return {est:o.avg_r,ci:o.avg_r_ci95,n:o.n_final,days:o.n_days};
   if(ev.type==='alt_exit')return {est:o.diff,ci:o.diff_ci95,n:o.n_pairs,days:o.n_days};
   return {est:o.diff_kept_minus_baseline,ci:o.diff_ci95,n:o.n_kept,days:o.n_days_baseline};
+}
+function lmFillV1(o){   /* 12/31 B2：主口徑排除開盤就不會成交的假想單；有排除時並列舊口徑 */
+  const v=o.fill_v1,x=(o.fill_rule||{}).n_excluded;if(!v||!x)return '';
+  return '<div style="font-size:12px;color:var(--t3)">排除 '+lmN(x)+' 筆不會成交；舊口徑 '+lmN(v.n)+' 筆、估計值 '+lmFmt(v.estimate)+'、判定 '+lmVText(v.verdict)+'</div>';
 }
 function lmHolm(h){
   if(!h)return ['—','—'];
@@ -79,7 +84,7 @@ function lmExpTable(d){
     const o=ev.oos||{},pr=lmExpPrimary(ev,o),hm=lmHolm(ev.holm_ref);
     return '<tr><td>'+safe(ev.id)+'</td><td style="white-space:normal;min-width:180px">'+safe(ev.name||'')
       +(o.verdict_note?'<div style="font-size:12px;color:var(--t3)">'+safe(o.verdict_note)+'</div>':'')+'</td>'
-      +'<td style="white-space:normal;min-width:120px">'+lmVerdict(o)+'</td><td>'+lmN(pr.n)+'（'+lmN(pr.days)+' 日）</td>'
+      +'<td style="white-space:normal;min-width:120px">'+lmVerdict(o)+'</td><td>'+lmN(pr.n)+'（'+lmN(pr.days)+' 日）'+lmFillV1(o)+'</td>'
       +'<td>'+lmFmt(pr.est)+'</td><td>'+lmCI(pr.ci)+'</td><td>'+hm[0]+'</td><td>'+hm[1]+'</td>'
       +'<td style="white-space:normal;min-width:150px">'+(ev.type==='blocked_rule'?lmS75(o.score75):'—')+'</td></tr>';
   }).join('');
@@ -117,10 +122,10 @@ async function lmChallengers(){
   const d=await lmCall('/api/learning/challengers');if(!d)return;const el=document.getElementById('lm-out');
   if(!d.ok){el.innerHTML='<div class="empty">資料不足（'+lmFmt(d.n)+' 筆，需 '+lmFmt(d.min_samples)+' 筆）</div>';return;}
   const m=d.m03||{};
-  function lmSealed(m){   /* 12/31：AUC 差的區間與未結案比例，只報告，不影響建議 */
+  function lmSealed(m){   /* 12/31：AUC 差的 95% 區間下緣要大於 0 才會建議晉升；未結案比例只報告 */
     const a=m.auc_diff||{},t=m.sealed_maturity||{},one=(nm,x)=>x&&x.diff!=null?nm+' '+lmFmt(x.diff)+'（95% '+lmCI(x.ci95)+'）':'';
     const s=[one('選中者減規則基準',a.vs_rule),one('選中者減現任',a.vs_champion)].filter(Boolean).join('；');
-    return (s?'<div style="margin-top:6px">AUC 差：'+s+'</div>':'')
+    return (s?'<div style="margin-top:6px">AUC 差：'+s+'。區間下緣要大於 0 才會建議晉升。</div>':'')
       +(t.ok?'<div style="margin-top:4px">封存段還有 '+lmFmt(t.pending)+' 筆沒結案（'+Math.round((t.pending_share||0)*100)+'%）。只看當天全部結案的 '+lmFmt(t.mature_days)+' 天：選中者 AUC '+lmFmt((t.auc_mature||{}).selected)+'，規則基準 '+lmFmt((t.auc_mature||{}).baseline_rule)+'</div>':'');
   }
   const champ=d.champion?('現任 champion：'+safe(d.champion.label||'')+'（封存段 AUC '+lmFmt(d.champion.holdout_auc)+'）'):'目前尚無 champion';
@@ -487,12 +492,17 @@ function adRenderShadow(o){
   setHtml('ad-recent',(o.recent||[]).length?o.recent.map(x=>`<tr><td>${x.bar_date}</td><td><b style="color:var(--t1)">${safe(x.name||'')}</b> ${safe(x.ticker)}</td><td>${AD_KIND[x.kind]||x.kind}${x.reject?`<br><small style="color:var(--t3)">${safe(x.reject)}</small>`:''}</td><td>${x.direction==='buy'?'多':'空'}</td><td>${f(x.score)}</td><td>${f(x.entry)}</td><td>${f(x.stop)}</td><td>${x.status==='closed'?`${({sl:'停損',tp1:'停利1',tp2:'停利2',tp3:'停利3',expired:'逾期'})[x.result]||x.result} ${f(x.r_multiple)}R`:x.status==='unresolved'?`無法結算<br><small style="color:var(--t3)">${({nodata:'沒有日線資料',unfilled_limit:'漲跌停鎖死，未成交',bad_risk:'停損距離太小'})[x.result]||safe(x.result||'')}</small>`:'追蹤中'}</td></tr>`).join(''):'<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--t3)">尚無資料</td></tr>');
 
 }
+/* 12/31 B2：主數字改用正式的未成交規則；舊口徑的四組數字並列，方便和以前的畫面對照 */
+function lrFillNote(d){
+  const r=d.fill_rule,o=d.fill_v1&&d.fill_v1.groups;if(!r||!o)return '';
+  const f=(v,u)=>v==null?'—':v+(u||'');
+  return `<details style="font-size:12px;color:var(--t3);margin-top:8px"><summary>排除 ${f(r.n_excluded)} 筆開盤就不會成交的假想單${r.n_unknown?`，另有 ${r.n_unknown} 筆無法判斷、照計`:''}（舊口徑對照）</summary>${escH(r.note||'')}<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>組別（舊口徑）</th><th>已結算</th><th>觸及停利率</th><th>平均 R</th></tr></thead><tbody>${Object.entries(o).map(([k,g])=>`<tr><td>${escH(k)}</td><td>${f(g.n)}</td><td>${f(g.win_rate,'%')}</td><td>${f(g.avg_r)}</td></tr>`).join('')}</tbody></table></div></details>`;}
 function adRenderLearning(d){
   const p=d.progress,f=(v,u='')=>v===null||v===undefined?'—':v+u;
   /* 12/21 E13：後端沿用上一份結果（背景重算中）時照實標出那一份的計算時間 */
   setEl('ad-stamp','資料更新 '+d.generated_at+'（台北）'+(d.stale?'，沿用 '+String(d.computed_at||d.generated_at||'').slice(5,16)+' 計算的結果，背景重算中':''));
   setHtml('lr-note',d.note?`<div class="note-box" style="margin-bottom:10px">${escH(d.note)}</div>`:'');
-  setHtml('lr-edge',`<div style="font-size:13.5px;line-height:1.8">${escH(d.edge.text||'')}</div>`);
+  setHtml('lr-edge',`<div style="font-size:13.5px;line-height:1.8">${escH(d.edge.text||'')}</div>${lrFillNote(d)}`);
   setHtml('lr-groups',Object.entries(d.groups).map(([k,g])=>g.n?`<tr><td><b style="color:var(--t1)">${k}</b></td><td>${g.n}${g.n_invalid?`<small style="color:var(--t3)">（其中 ${g.n_invalid} 筆無有效 R，不計入）</small>`:''}</td><td>${f(g.win_rate,'%')}</td><td>${f(g.net_positive_rate,'%')}</td><td>${f(g.avg_r)}${g.t_vs0!==null&&g.t_vs0!==undefined?`<small style="color:var(--t3)"> (t=${g.t_vs0})</small>`:''}</td><td>${f(g.profit_factor)}</td><td>${f(g.payoff)}</td><td>${f(g.sharpe)}</td><td>${g.max_consec_loss!=null?g.max_consec_loss:'—'}</td><td>${f(g.mfe)}</td><td>${f(g.mae)}</td><td>${f(g.avg_bars_held)}</td><td style="color:${(g.total_r||0)>=0?'var(--up)':'var(--down)'}">${f(g.total_r)}</td></tr>`:`<tr><td><b style="color:var(--t1)">${k}</b></td><td colspan="12" style="color:var(--t3)">尚無已結算樣本</td></tr>`).join(''));
   renderMonteCarlo(d);
   (function(){const EX={sl:'停損',tp1:'停利一',tp2:'停利二',tp3:'停利三',expired:'逾期平倉'};

@@ -1,6 +1,8 @@
 """勝率診斷（2026-12-31，站主專用）：用影子紀錄回答「正式訊號的勝率為什麼是這樣」。
 
 只讀 shadow_signals（經 learning._rows()），不改訊號、評分、門檻或任何正式績效數字。只看做多（放空已停發）。
+2026-12-31 B2（站主核准 OWNER-1231-QUANT7）：各組改用正式的未成交規則（開盤已過目標 1 或已破停損的假想單不計入），
+舊口徑的筆數、勝率、平均 R 列在 fill_v1。
   1. 比較：真的發出的訊號／同日通過門檻但沒選上的候選／同日隨機對照／同日被規則擋下的；
   2. 每筆平均 R 拆成三段：同日對照（大盤）＋（候選－對照）（策略篩選）＋（發出－候選）（最後挑選）；
   3. 損平勝率；4. 停損結構；5. 因子每日 IC；6. 依上面數字與固定規則產生的結論。
@@ -18,7 +20,7 @@ import quant_stats as qs
 
 logger = logging.getLogger("winrate_diag")
 
-SCHEMA = "winrate-v1-2026-12-31"
+SCHEMA = "winrate-v2-2026-12-31"
 MIN_SIGNAL_DAYS = 60            # 真的發出且已結算的訊號日至少要這麼多天
 MIN_SEGMENTS = 5                # 約略獨立區段至少要這麼多段
 WEEKLY_OK = "bullish"
@@ -226,9 +228,25 @@ def conclusions(d: Dict) -> List[Dict]:
     return out
 
 
+def _fill_v1(buy: List[Dict]) -> Dict:
+    """舊口徑（含照正式規則不會成交的假想單）的四組筆數、勝率、平均 R，只供對照。"""
+    sent = [r for r in buy if r["kind"] == "candidate" and r.get("sent") and _closed(r)]
+    days = {r["bar_date"] for r in sent}
+    same = [r for r in buy if r["bar_date"] in days and not r.get("sent") and _closed(r)]
+    sets = {"sent": sent, "pool": [r for r in same if r["kind"] == "candidate" and _current_rule(r)],
+            "control": [r for r in same if r["kind"] in ("control", "matched")], "rejected": [r for r in same if r["kind"] == "rejected"]}
+    out = {}
+    for k, xs in sets.items():
+        rs = [r["r_multiple"] for r in xs]
+        out[k] = {"n": len(rs), "win_rate": _r(100 * _mean([x > 0 for x in rs]), 1) if rs else None, "avg_r": _r(_mean(rs))}
+    return out
+
+
 def build(rows: Optional[List[Dict]] = None) -> Dict:
+    import shadow
     rows = learning._rows() if rows is None else rows
-    buy = [r for r in rows if r.get("direction") == "buy" and r.get("bar_date")]
+    every = [r for r in rows if r.get("direction") == "buy" and r.get("bar_date")]
+    buy = [r for r in every if shadow.counts_as_filled(r)]
     cand = [r for r in buy if r["kind"] == "candidate"]
     sent_all = [r for r in cand if r.get("sent")]
     sent = [r for r in sent_all if _closed(r)]
@@ -247,7 +265,7 @@ def build(rows: Optional[List[Dict]] = None) -> Dict:
         "rejected": _group(rej, L, pend(lambda r: r["kind"] == "rejected"))}
     rule = [r for r in sent if _current_rule(r)]
     by = lambda xs: _day_map(xs, lambda r: r["r_multiple"])
-    import shadow
+    old = _fill_v1(every)
     pend_days = {r["bar_date"] for r in sent_all if r.get("status") == "pending"}
     d = {"ok": True, "schema": SCHEMA, "stat_ver": qs.STAT_VERSION,
          "computed_at": datetime.now(TPE).strftime("%Y-%m-%d %H:%M"),
@@ -255,8 +273,9 @@ def build(rows: Optional[List[Dict]] = None) -> Dict:
          "sent_first": min(days, default=None), "sent_last": max(days, default=None),
          "readiness": _readiness(sent, {r["bar_date"] for r in buy}, L), "groups": groups,
          "sent_detail": {"current_rule": _group(rule, L), "n_old_rule": len(sent) - len(rule),
-                         "n_unfillable": sum(shadow.plan_fillable(r) is False for r in sent),
+                         "n_unfillable": old["sent"]["n"] - len(sent),
                          "mature": _group([r for r in sent if r["bar_date"] not in pend_days], L)},
+         "fill_rule": shadow.fill_rule_info([r for r in every if _closed(r)]), "fill_v1": old,
          "attribution": _attribution(sent, by(pool), by(ctrl), L),
          "breakeven": _breakeven(sent), "stops": _stops(sent),
          "factors": _factors([r for r in cand if _closed(r)])}

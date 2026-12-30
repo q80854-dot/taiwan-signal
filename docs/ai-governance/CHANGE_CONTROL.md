@@ -77,6 +77,7 @@
 
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
+| 2026-12-31 | OWNER-1231-QUANT7 | `scanner._filter_and_rank` 的同產業去重與最終排序補上代號作為最後一個次序鍵（分數與既有排序鍵不變；凍結快照不含排序，不需更新）；`costs.trade_cost` 依賣出日套用債券 ETF 稅率 0、分批部位的進場手續費只算一次最低額，成本版本 `2026-12-31`，新結算的正式訊號會寫入版本、舊紀錄不改寫。間接影響：新結算損益會計入每日虧損上限的累計（`risk_manager.record_signal_loss`），門檻不變；下單台的股數與虧損試算沒有傳日期，維持原稅率。實驗判定與學習模型晉升條件只加嚴。不改門檻、權重、選股公式、進出場規則，`_TRACKED` 不變，config_hash `f233cd85a876` 不變。 | 站主 12/31（DECISION_LOG） | revert 該 PR（資料表只多可為空的 `cost_ver`、`champion_cost_ver` 欄位，可留著） |
 | 2026-12-30 | OWNER-1230-BACKUP-SOURCES | 月營收、除權息、重大訊息、休市表、VIX、三大法人在主要來源抓不到時的備援（新檔 `backup_sources.py`）；臺北市上午停班判定為全日休市。來源正常時輸入相同（新舊版本以同一批輸入逐項比對一致）。不改門檻、權重、選股公式，config_hash `f233cd85a876` 不變。 | 站主 12/30（DECISION_LOG） | revert 該 PR（無資料表變更；meta `monthly_revenue_last`、`official_holidays_last`、`vix_last_close` 可留著） |
 | 2026-12-30 | OWNER-1230-BTSTAT | 回測顯示統計：組合回測天數與平均同時持倉不含暖身期、單檔期末估值報酬率分母改用出場前資金；`data_fetcher` 週線重抓多寫一行對照日誌（不改抓法與數值）。不改門檻、權重、選股公式、進出場規則，config_hash `f233cd85a876` 不變。 | 站主 12/30（DECISION_LOG） | revert 該 PR（無資料表變更） |
 | 2026-12-29 | DATA-1229-REGIME-GAP | 大盤中期趨勢：最近 65 個交易日裡缺整個月時，補問證交所一次，仍缺就改用備援來源；都不行視為資料不全（既有規則：不發新的做多）。不改門檻、權重、選股公式，config_hash `f233cd85a876` 不變。 | 站主 12/29（DECISION_LOG） | revert 該 PR（無資料表變更） |

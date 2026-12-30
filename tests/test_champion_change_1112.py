@@ -142,8 +142,9 @@ def test_blocked_classes_have_preregistered_restoration_watch():
         assert "正式訊號維持停發" in doc and "size = 10" in doc
 
     def row(day, r, reason, direction):
+        # 12/31 B3：supported 另須區塊區間，樣本要有出場日（當天出場）才算得出獨立區段
         return {"bar_date": day, "kind": "rejected", "direction": direction, "status": "closed", "champion_r": r,
-                "champion_status": "final", "f": {"reject": reason}}
+                "champion_status": "final", "champion_exit_date": day, "f": {"reject": reason}}
     days = [f"2027-{1 + i // 28:02d}-{i % 28 + 1:02d}" for i in range(45)]
     losing = [row(d, -0.3 + (0.05 if j % 2 else -0.05), "long_score", "buy") for d in days for j in range(6)]
     o = ex.evaluate_blocked("E06", losing)["oos"]

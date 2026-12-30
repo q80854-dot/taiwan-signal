@@ -154,9 +154,43 @@ ALT_EXIT_REGISTRY: List[Dict] = [
 WINSOR_R = 3.0          # 縮尾檢查：每筆淨 R 截在 ±3R 再比一次，確認優勢不是只靠極端值
 
 
+# ★ 2026-12-31 B3（站主核准 OWNER-1231-QUANT7）：原本會判 supported 的，還要「考慮相鄰訊號日持有期重疊」的區塊 95% 區間
+# 下界 > 0（與二維拔靴的條件相同）才維持；下界 ≤ 0、或獨立區段太少算不出區間，都改判下列判定。只會降級、不會升級。
+BLOCK_FAIL_VERDICT = "overlap_unconfirmed"
+
+
+def _block_gate(out: Dict) -> Dict:
+    ov = out["overlap"]
+    ov["used_in_verdict"] = out["window"] == "oos"
+    if out["verdict"] != "supported":
+        return out
+    lo, hi = ov["ci95"]
+    if lo is not None and lo > 0:
+        return out
+    out.update(verdict=BLOCK_FAIL_VERDICT, verdict_before_block="supported", verdict_before_block_note=out["verdict_note"])
+    out["verdict_note"] = ("考慮相鄰訊號日的持有期互相重疊後，證據還不夠：" + (
+        f"約 {ov['segments']} 段獨立行情，太少，算不出區間" if lo is None else f"區塊 95% 區間 {lo}～{hi} 含 0") + "。繼續累積，不提案。")
+    return out
+
+
+def _by_fill_rule(window, exp: Dict, rows: List[Dict], oos: bool) -> Dict:
+    """★ 2026-12-31 B2（站主核准 OWNER-1231-QUANT7）：主要終點改用正式的未成交規則（shadow.counts_as_filled），
+    舊口徑的估計值、區間與當時規則的判定（未經區塊與 Holm 條件）並列在 fill_v1，不參與判定。"""
+    import shadow
+    kept = [r for r in rows if shadow.counts_as_filled(r)]
+    out = window(exp, kept, oos)
+    old = out if len(kept) == len(rows) else window(exp, rows, oos)
+    est, lo, hi = _primary_oos({"type": {_blocked_window: "blocked_rule", _alt_window: "alt_exit"}.get(window), "oos": old})
+    n = lambda w: w.get("n_final", w.get("n_pairs"))
+    out["fill_rule"] = {"version": shadow.FILL_RULE_VERSION, "n_excluded": n(old) - n(out)}
+    out["fill_v1"] = {"version": shadow.FILL_RULE_LEGACY, "n": n(old), "estimate": est, "ci95": [lo, hi],
+                      "verdict": old.get("verdict_before_block", old["verdict"])}
+    return out
+
+
 def _overlap_block(rows: List[Dict], est, ci_fn) -> Dict:
-    """★ 2026-12-31 並列欄位（不參與 verdict）：考慮相鄰訊號日持有期重疊的 95% 區間，與約略獨立區段數。
-    既有區間把每個訊號日當成獨立，重疊時會太窄；判定規則是事前登錄的，改動要站主核准，所以只並列、不取代。"""
+    """★ 2026-12-31：考慮相鄰訊號日持有期重疊的 95% 區間，與約略獨立區段數。既有區間把每個訊號日當成獨立，重疊時會太窄。
+    同日站主核准 B3：樣本外的 supported 另須這個區間下界 > 0（見 _block_gate）。"""
     days = {r["bar_date"] for r in rows}
     L = quant_stats.overlap_days(list(days), [quant_stats.hold_trading_days(r["bar_date"], r.get("champion_exit_date"))
                                               for r in rows]) if days else None
@@ -237,7 +271,7 @@ def _alt_window(exp: Dict, rows: List[Dict], oos: bool) -> Dict:
     else:
         out["verdict"] = "inconclusive"
         out["verdict_note"] = "95% 區間跨越最低經濟重要差異：尚無法判定，繼續累積。"
-    return out
+    return _block_gate(out)
 
 
 def evaluate_alt_exit(exp_id: str, rows: Optional[List[Dict]] = None) -> Dict:
@@ -246,7 +280,7 @@ def evaluate_alt_exit(exp_id: str, rows: Optional[List[Dict]] = None) -> Dict:
         return {"ok": False, "reason": "unknown_experiment", "id": exp_id}
     rows = _load_rows() if rows is None else rows
     return {"ok": True, "type": "alt_exit", **exp,
-            "exploratory": _alt_window(exp, rows, oos=False), "oos": _alt_window(exp, rows, oos=True)}
+            "exploratory": _by_fill_rule(_alt_window, exp, rows, oos=False), "oos": _by_fill_rule(_alt_window, exp, rows, oos=True)}
 
 
 def _twoway_ci(obs: List[tuple], kept_mask: Optional[List[bool]] = None, n_boot=N_BOOT, seed=BOOT_SEED):
@@ -371,7 +405,7 @@ def _blocked_window(exp: Dict, rows: List[Dict], oos: bool) -> Dict:
     else:
         out["verdict"] = "inconclusive"
         out["verdict_note"] = "95% 區間跨越最低經濟重要差異：尚無法判定，繼續累積。"
-    return out
+    return _block_gate(out)
 
 
 def evaluate_blocked(exp_id: str, rows: Optional[List[Dict]] = None) -> Dict:
@@ -380,14 +414,15 @@ def evaluate_blocked(exp_id: str, rows: Optional[List[Dict]] = None) -> Dict:
         return {"ok": False, "reason": "unknown_experiment", "id": exp_id}
     rows = _load_rows() if rows is None else rows
     return {"ok": True, "type": "blocked_rule", **exp,
-            "exploratory": _blocked_window(exp, rows, oos=False), "oos": _blocked_window(exp, rows, oos=True)}
+            "exploratory": _by_fill_rule(_blocked_window, exp, rows, oos=False),
+            "oos": _by_fill_rule(_blocked_window, exp, rows, oos=True)}
 
 
 def _load_rows() -> List[Dict]:
     import shadow
     rs = []
     for r in shadow.iter_rows("bar_date, ticker, kind, direction, status, score, champion_r, champion_status, features, "
-                              "alt_exits, expire_days, champion_exit_date", "kind IN ('candidate','rejected')"):
+                              "alt_exits, expire_days, champion_exit_date, entry, stop, tp1, gap_pct, plan_fillable", "kind IN ('candidate','rejected')"):
         for src, dst in (("features", "f"), ("alt_exits", "alt")):
             try:
                 r[dst] = shadow.intern_keys(json.loads(r.get(src) or "{}"))
@@ -478,7 +513,7 @@ def _window(exp: Dict, rows: List[Dict], oos: bool) -> Dict:
     else:
         out["verdict"] = "inconclusive"
         out["verdict_note"] = "樣本外差異的 95% 區間跨越最低經濟重要差異：尚無法判定，繼續累積。"
-    return out
+    return _block_gate(out)
 
 
 def evaluate(exp_id: str, rows: Optional[List[Dict]] = None) -> Dict:
@@ -487,7 +522,8 @@ def evaluate(exp_id: str, rows: Optional[List[Dict]] = None) -> Dict:
         return {"ok": False, "reason": "unknown_experiment", "id": exp_id}
     rows = _load_rows() if rows is None else rows
     meta = {k: v for k, v in exp.items() if k != "keep"}
-    return {"ok": True, **meta, "exploratory": _window(exp, rows, oos=False), "oos": _window(exp, rows, oos=True)}
+    return {"ok": True, **meta, "exploratory": _by_fill_rule(_window, exp, rows, oos=False),
+            "oos": _by_fill_rule(_window, exp, rows, oos=True)}
 
 
 def _holm_reference(estimates: List[Dict], alpha: float = HOLM_ALPHA) -> Dict[str, Dict]:
@@ -535,7 +571,7 @@ def _holm_reference(estimates: List[Dict], alpha: float = HOLM_ALPHA) -> Dict[st
 HOLM_RULE_NOTE = ("判定規則（2026-12-22 站主核准，決策項 9）：樣本外原始判定為 supported 者，須在同一 family 內"
                   "經 Holm 逐步校正後仍拒絕 H0（效果＝0，reject＝true）才維持 supported；未拒絕者改判 "
                   f"{HOLM_FAIL_VERDICT}（未通過多重比較校正），原始判定保留在 oos.verdict_raw、原說明在 oos.verdict_raw_note。"
-                  "其他判定（exploratory_only、insufficient、inconclusive、not_supported、fragile、tail_dependent）"
+                  "其他判定（exploratory_only、insufficient、inconclusive、not_supported、fragile、tail_dependent、overlap_unconfirmed）"
                   "本來就不算通過，不受影響；校正只會降級、不會升級。校正後區間 ci_adj 仍供參考。"
                   "只影響研究報告，不影響正式訊號，也不自動採用任何實驗。")
 
@@ -577,6 +613,7 @@ def _primary_oos(ev: Dict):
 
 
 def report() -> Dict:
+    import shadow
     rows = _load_rows()
     exps = ([evaluate(e["id"], rows) for e in REGISTRY]
             + [evaluate_blocked(e["id"], rows) for e in BLOCKED_REGISTRY]
@@ -595,12 +632,15 @@ def report() -> Dict:
                                "rule_since": "2026-12-22", "fail_verdict": HOLM_FAIL_VERDICT,
                                "note": HOLM_RULE_NOTE},
             "primary_endpoint": "Champion 分批淨 R（僅已定案樣本）：留下組平均 − 基準平均，訊號日叢集拔靴 95% CI",
+            "fill_rule": {"version": shadow.FILL_RULE_VERSION, "legacy_version": shadow.FILL_RULE_LEGACY, "note": shadow.FILL_RULE_NOTE},
             "decision_rule": {"min_oos_days": MIN_OOS_DAYS, "min_oos_trades_kept": MIN_OOS_TRADES,
                               "min_effect_r": MIN_EFFECT_R,
                               "supported": "OOS 差異 CI 下界 > min_effect_r",
                               "not_supported": "OOS 差異 CI 上界 < min_effect_r",
                               "fragile": "日叢集 CI 下界 > min_effect_r，但二維拔靴（訊號日 × 股票）CI 下界 ≤ 0",
                               "robustness": "supported 須同時通過二維拔靴（2026-11-12 加入，早於任何樣本外資料）",
+                              BLOCK_FAIL_VERDICT: ("其餘條件都達到 supported，但考慮相鄰訊號日持有期重疊的區塊 95% 區間下界 ≤ 0，"
+                                                   "或獨立區段太少算不出區間：不視為通過（2026-12-31 站主核准，只會更嚴）"),
                               HOLM_FAIL_VERDICT: ("原始判定 supported，但同一 family 內 Holm 校正後未拒絕 H0（效果＝0）："
                                                   "未通過多重比較校正，不視為通過（2026-12-22 站主核准）"),
                               "family_size": len(REGISTRY) + len(BLOCKED_REGISTRY) + len(ALT_EXIT_REGISTRY)},

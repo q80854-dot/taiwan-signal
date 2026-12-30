@@ -356,6 +356,13 @@ def ensure_table():
                 store._migrate_add_column(tbl, "sample_slot", "TEXT")
             except Exception as e:
                 logger.debug(f"shadow migrate {tbl}.sample_slot: {e}")
+        # 2026-12-31 B5：cost_ver／champion_cost_ver＝算出 r_multiple／champion_r 時的成本版本（costs.COST_VERSION）。
+        # 只在新結算時寫；既有列不回填（NULL＝12/31 以前的算法），數字也不重算。
+        for col in ("cost_ver", "champion_cost_ver"):
+            try:
+                store._migrate_add_column("shadow_signals", col, "TEXT")
+            except Exception as e:
+                logger.debug(f"shadow migrate {col}: {e}")
         # 2026-12-31：plan_fillable＝照正式規則這筆能不能成交（開盤已過目標 1／已破停損＝0，見 plan_fillable()）。
         # 只在結案時寫，舊列為 NULL、由讀取端以 gap_pct 推算；不影響既有數字。
         # shadow_runs 另記對照抽樣的母體數、抽樣方法與程式版本。
@@ -1350,6 +1357,27 @@ def plan_fillable(row):
     return _fill_flag(row, fill)
 
 
+# ★ 2026-12-31 B2（站主核准 OWNER-1231-QUANT7）：影子「主口徑」的成交規則版本。
+#   fill-v1（舊）＝只排除一價鎖死；fill-v2＝再排除開盤已過目標 1、或已破停損的假想單，與正式訊號的未成交規則相同。
+#   只在讀取時套用：資料庫的紀錄與 R 值不改寫，各報告另列舊口徑數字。
+FILL_RULE_VERSION = "fill-v2-2026-12-31"
+FILL_RULE_LEGACY = "fill-v1"
+FILL_RULE_NOTE = ("2026-12-31 起不計入開盤已過目標 1 或已破停損的假想單（正式訊號不會成交），舊口徑另外列出；"
+                  "缺開盤價或停損、無法判斷的照計並列出筆數。")
+
+
+def counts_as_filled(row) -> bool:
+    """主口徑是否計入這一筆：確定不會成交的排除；無法判斷的照計（不猜），筆數由各報告揭露。"""
+    return plan_fillable(row) is not False
+
+
+def fill_rule_info(rows) -> dict:
+    """報告用的口徑說明：排除幾筆、幾筆無法判斷。"""
+    flags = [plan_fillable(r) for r in rows]
+    return {"version": FILL_RULE_VERSION, "legacy_version": FILL_RULE_LEGACY, "n_total": len(flags),
+            "n_excluded": sum(f is False for f in flags), "n_unknown": sum(f is None for f in flags), "note": FILL_RULE_NOTE}
+
+
 def _fill_flag(row, fill):
     import execution
     ok, why = execution.entry_fill_check(row.get("direction"), fill, row.get("stop"), row.get("tp1"))
@@ -1362,8 +1390,11 @@ def _shadow_staged_pnl_factory(code=None):
     # ★ 2026-11-27（週報 P1-2）：改由共用成本引擎（MODE_RESEARCH＝cost-prop-v1）計算，數值與原手寫版相同。
     import costs
 
-    def _pnl(entry, exit_price, direction, shares, days_held=0):
-        return costs.trade_cost(entry, exit_price, direction, shares, days_held, code, mode=costs.MODE_RESEARCH)["net"]
+    def _pnl(entry, exit_price, direction, shares, days_held=0, open_date=None, exit_date=None, order_shares=None):
+        # order_shares 不用：研究口徑沒有最低手續費，分批與否金額相同。日期只用來判斷債券 ETF 的證交稅率（12/31 B5）
+        return costs.trade_cost(entry, exit_price, direction, shares, days_held, code, mode=costs.MODE_RESEARCH,
+                                open_date=open_date, exit_date=exit_date)["net"]
+    _pnl.order_aware = True
     return _pnl
 
 
@@ -1440,10 +1471,11 @@ def _champion_fields(track):
         return [], []
     st = track["status"]
     if st == "final":
+        import costs
         import execution
         return (["champion_r=?", "champion_r_prov=NULL", "champion_status='final'", "champion_exit_date=?",
-                 "champion_sim_ver=?"],
-                [track["r"], track.get("exit_date"), execution.STAGED_SIM_VERSION])
+                 "champion_cost_ver=?", "champion_sim_ver=?"],
+                [track["r"], track.get("exit_date"), costs.COST_VERSION, execution.STAGED_SIM_VERSION])
     if st == "provisional":
         return ["champion_r=NULL", "champion_r_prov=?", "champion_status='provisional'"], [track["r"]]
     return ["champion_r=NULL", "champion_r_prov=NULL", "champion_status='no_fresh_price'"], []
@@ -1667,10 +1699,13 @@ def resolve_pending(max_rows=30000):
                 # 初始規劃風險；口徑與原手寫版相同（滑價＋來回手續費＋賣出腳證交稅＋放空借券費，無最低費）。
                 import costs
                 net_r = costs.net_r(fill, exitp, row["direction"], risk, 1, days_held,
-                                    row.get("ticker"), mode=costs.MODE_RESEARCH)
-                fields += ["status='closed'", "result=?", "exit_price=?", "exit_date=?", "r_multiple=?", "plan_fillable=?"]
+                                    row.get("ticker"), mode=costs.MODE_RESEARCH,
+                                    open_date=row["bar_date"], exit_date=sim["exit_date"])
+                fields += ["status='closed'", "result=?", "exit_price=?", "exit_date=?", "r_multiple=?", "plan_fillable=?",
+                           "cost_ver=?"]
                 _ff = _fill_flag(r2, fill)
-                vals += [sim["result"], exitp, sim["exit_date"], round(net_r, 3), None if _ff is None else int(_ff)]
+                vals += [sim["result"], exitp, sim["exit_date"], round(net_r, 3), None if _ff is None else int(_ff),
+                         costs.COST_VERSION]
                 # ★ 2026-11-09 Shadow 雙軌：另存 Champion Track（分批出場）淨 R，與單次出場 r_multiple 並列。
                 # ★ 2026-11-12（S-P0-01）：Research 結案不等於 Champion 結案。仍有未出場部位者只記
                 # 暫估（champion_r_prov / provisional），由 finalize_champion_tracks 於最後一腿
@@ -1769,12 +1804,13 @@ def backfill_champion_r(max_rows=20000) -> dict:
             continue
         updates.append((track["r"], track.get("exit_date"), row["id"]))
     if updates:
+        import costs as _costs
         import execution as _exec
         with store._conn() as conn:
             for champ, _xd, _id in updates:
                 conn.execute("UPDATE shadow_signals SET champion_r=?, champion_status='final', "
-                             "champion_exit_date=?, champion_sim_ver=? WHERE id=?",
-                             (champ, _xd, _exec.STAGED_SIM_VERSION, _id))
+                             "champion_exit_date=?, champion_sim_ver=?, champion_cost_ver=? WHERE id=?",
+                             (champ, _xd, _exec.STAGED_SIM_VERSION, _costs.COST_VERSION, _id))
     logger.info(f"champion_r 回填：掃 {len(rows)} 筆、填 {len(updates)} 筆、缺真實資料略過 {skipped} 筆")
     return {"scanned": len(rows), "filled": len(updates), "skipped_nodata": skipped}
 
@@ -2138,8 +2174,10 @@ def cohort_report() -> dict:
     from state_store import store
     with store._conn() as conn:
         rows = [dict(x) for x in conn.execute(
-            "SELECT bar_date, direction, status, sent, delivered, r_multiple, champion_r, champion_status, config_ver "
-            "FROM shadow_signals WHERE kind='candidate'").fetchall()]
+            "SELECT bar_date, direction, status, sent, delivered, r_multiple, champion_r, champion_status, config_ver, "
+            "entry, stop, tp1, gap_pct, plan_fillable FROM shadow_signals WHERE kind='candidate'").fetchall()]
+    for r in rows:
+        r["_fill"] = counts_as_filled(r)        # 12/31 B2：平均值用正式未成交規則；漏斗與成熟度的筆數不變
     out = {}
     # ★ 2026-11-12（S-P0-04）依策略版本分組：規則一改，候選的母體就不同（例如 3bdbd319e626 起不再有放空、
     # 做多只剩週線偏多且 ≥75 分者），不同版本的平均不可直接合併解讀。NULL＝該列產生時尚未記錄版本。
@@ -2147,18 +2185,23 @@ def cohort_report() -> dict:
     for r in rows:
         _cv = r.get("config_ver") or "未記錄"
         v = by_ver.setdefault((CONFIG_VER_ALIASES.get(_cv, _cv), r.get("direction")),
-                              {"n": 0, "rs": [], "days": set(), "raw": set()})
+                              {"n": 0, "rs": [], "old": [], "days": set(), "raw": set()})
         v["raw"].add(_cv)
         v["n"] += 1
         v["days"].add(r.get("bar_date"))
         if r.get("champion_status") == "final" and r.get("champion_r") is not None:
-            v["rs"].append(r["champion_r"])
+            v["old"].append(r["champion_r"])
+            if r["_fill"]:
+                v["rs"].append(r["champion_r"])
+    out["fill_rule"] = fill_rule_info([r for r in rows if r.get("status") == "closed"])
     out["by_config_ver"] = [
         {"config_ver": k[0], "direction": k[1], "candidates": v["n"], "signal_days": len(v["days"]),
          "raw_config_vers": sorted(v["raw"]),
          "first_day": min(v["days"]) if v["days"] else None, "last_day": max(v["days"]) if v["days"] else None,
          "champion_final": len(v["rs"]),
-         "champion_avg_r": round(sum(v["rs"]) / len(v["rs"]), 3) if v["rs"] else None}
+         "champion_avg_r": round(sum(v["rs"]) / len(v["rs"]), 3) if v["rs"] else None,
+         "champion_final_fill_v1": len(v["old"]),
+         "champion_avg_r_fill_v1": round(sum(v["old"]) / len(v["old"]), 3) if v["old"] else None}
         for k, v in sorted(by_ver.items(), key=lambda kv: (min(kv[1]["days"]) if kv[1]["days"] else "", kv[0][1] or ""))]
     for d in ("buy", "sell"):
         rs = [r for r in rows if r.get("direction") == d]
@@ -2180,9 +2223,12 @@ def cohort_report() -> dict:
                          "pending": sum(1 for r in rs if r.get("status") == "pending"),
                          "pending_share": round(sum(1 for r in rs if r.get("status") == "pending") / len(rs), 3) if rs else None,
                          "unresolved": sum(1 for r in rs if r.get("status") == "unresolved"),
-                         "all_closed_avg_r": avg([r["r_multiple"] for r in closed]),
-                         "mature_days_avg_r": avg([r["r_multiple"] for r in mature]),
-                         "n_mature": len(mature)}}
+                         "all_closed_avg_r": avg([r["r_multiple"] for r in closed if r["_fill"]]),
+                         "mature_days_avg_r": avg([r["r_multiple"] for r in mature if r["_fill"]]),
+                         "n_mature": sum(r["_fill"] for r in mature),
+                         "n_unfillable": sum(not r["_fill"] for r in closed),
+                         "fill_v1": {"all_closed_avg_r": avg([r["r_multiple"] for r in closed]),
+                                     "mature_days_avg_r": avg([r["r_multiple"] for r in mature]), "n_mature": len(mature)}}}
     try:
         out["selection_edge"] = matched_control_report()
     except Exception as e:
@@ -2402,10 +2448,8 @@ def overview():
             "FROM shadow_signals WHERE kind='candidate' GROUP BY feat_schema_ver ORDER BY n DESC").fetchall()]
         # ★ 2026-11-09 Shadow 雙軌：Champion（分批）vs Research（單次）淨 R 對照，依方向分開（不混多空）。
         _champ = [dict(x) for x in conn.execute(
-            "SELECT direction, COUNT(*) AS n, "
-            "AVG(r_multiple) AS research_avg_r, AVG(champion_r) AS champion_avg_r "
-            "FROM shadow_signals WHERE kind='candidate' AND status='closed' AND champion_r IS NOT NULL "
-            "GROUP BY direction").fetchall()]
+            "SELECT direction, r_multiple, champion_r, entry, stop, tp1, gap_pct, plan_fillable "
+            "FROM shadow_signals WHERE kind='candidate' AND status='closed' AND champion_r IS NOT NULL").fetchall()]
         # ★ 2026-11-12（S-P0-01）：Champion 軌尚未定案／無法定案的筆數，與定案值分開揭露。
         _champ_state = [dict(x) for x in conn.execute(
             "SELECT COALESCE(champion_status,'(舊值待重驗)') AS st, COUNT(*) AS n FROM shadow_signals "
@@ -2484,10 +2528,13 @@ def overview():
     _al = _delivery_alert(_unconf, _breakdown, _nofield)
     if _al:
         alerts.append(_al)
-    champion_edge = [{"direction": c.get("direction"), "n": int(c.get("n") or 0),
-                      "research_avg_r": round(c["research_avg_r"], 3) if c.get("research_avg_r") is not None else None,
-                      "champion_avg_r": round(c["champion_avg_r"], 3) if c.get("champion_avg_r") is not None else None}
-                     for c in _champ]
+    def _edge(xs):
+        a = lambda k: (lambda v: round(sum(v) / len(v), 3) if v else None)([x[k] for x in xs if x.get(k) is not None])
+        return {"n": len(xs), "research_avg_r": a("r_multiple"), "champion_avg_r": a("champion_r")}
+    champion_edge = []
+    for d in sorted({c.get("direction") for c in _champ}, key=str):
+        xs = [c for c in _champ if c.get("direction") == d]       # 12/31 B2：主數字用正式未成交規則，舊口徑並列
+        champion_edge.append({"direction": d, **_edge([c for c in xs if counts_as_filled(c)]), "fill_v1": _edge(xs)})
     return {"summary": summary, "per_day": per_day, "runs": runs, "meta": meta, "oldest_pending": oldest,
             "coverage": coverage[:60], "coverage_n": cnt, "recent": recent, "alerts": alerts,
             "delivery": delivery, "feature_schema": {"current": FEATURE_SCHEMA_VERSION, "dist": _fsv},
@@ -2554,6 +2601,7 @@ def export_csv(kind=None, status=None, date_from=None, date_to=None):
     base = ["id", "bar_date", "ticker", "code", "name", "kind", "direction", "score", "entry", "stop", "tp1", "tp2",
             "tp3", "size_cat", "sector", "sent", "status", "result", "exit_price", "exit_date", "r_multiple", "champion_r", "champion_status", "champion_exit_date", "champion_r_prov", "champion_r_legacy",
             "config_ver", "champion_sim_ver", "feat_schema_ver", "strategy_name", "sample_slot", "plan_fillable",
+            "cost_ver", "champion_cost_ver",
             "mfe_r", "mae_r", "bars_held", "gap_pct", "r1", "r5", "r10", "r20", "mae_bars", "mfe_bars", "tp1_before_sl", "created_at"]
     # 2026-10-16：加上離線分析常用的衍生欄位，省得每次自己算
     WIN = ("tp1", "tp2", "tp3")

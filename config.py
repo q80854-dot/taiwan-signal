@@ -2,6 +2,7 @@
 config.py — 台股波段智慧交易系統 v1.0
 """
 import os
+import re
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
 load_dotenv()
@@ -93,11 +94,27 @@ SHARES_PER_LOT   = 1000
 MIN_COMMISSION   = 1
 
 
-def sell_tax_rate(code=None) -> float:
+# ★ 2026-12-31 B5（站主核准 OWNER-1231-QUANT7）：債券 ETF 停徵證券交易稅的適用期間（起、訖日都含），依代號字尾。
+#   依據：證券交易稅條例第 2 條之 1。B（債券 ETF）自 2017-01-01 停徵、2026-12 修法延長到 2036-12-31；
+#   D（主動式債券 ETF）自 2027-01-01 起到 2036-12-31（中央社 2026-12-22 三讀、12-30 公布）。
+#   原條文排除槓桿及反向的債券 ETF（字尾 L、R），新條文是否仍排除無法確認，維持 0.1%，不當成免稅。
+BOND_ETF_TAX_FREE = {"B": ("2017-01-01", "2036-12-31"), "D": ("2027-01-01", "2036-12-31")}
+
+
+def sell_tax_rate(code=None, on=None) -> float:
     """賣出證交稅率：ETF／ETN／受益憑證（代號 00 開頭）0.1%，其餘 0.3%。code 可帶 .TW／.TWO 後綴；
-    未知（None）時用股票稅率（較保守，不會低估成本）。"""
+    未知（None）時用股票稅率（較保守，不會低估成本）。
+    on＝賣出成交日（YYYY-MM-DD 或日期物件）。債券 ETF（代號 00＋三碼＋B／D，分類沿用 etf_info.category）在停徵期間內
+    為 0；沒有給日期、日期看不懂、或代號認不出是債券 ETF 時一律維持 0.1%，不當成免稅。"""
     c = str(code or "").split(".")[0]
-    return TAX_RATE_SELL_ETF if c.startswith("00") else TAX_RATE_SELL
+    if not c.startswith("00"):
+        return TAX_RATE_SELL
+    if on is not None and re.fullmatch(r"00[0-9]{3}[BD]", c):
+        from etf_info import category
+        lo, hi = BOND_ETF_TAX_FREE[c[-1]]
+        if category(c) == "bond" and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(on)[:10]) and lo <= str(on)[:10] <= hi:
+            return 0.0
+    return TAX_RATE_SELL_ETF
 # ★ 2026-10-09：以「真實交易」為目標，把成交現實納入損益模擬。
 # SLIPPAGE_RATE：每一邊的滑價估計（買進成交略高、賣出略低、停損更差）。台股多數流動性股票
 #   一兩個 tick，取 0.1% 為保守估計；可日後依實際成交回報校準。

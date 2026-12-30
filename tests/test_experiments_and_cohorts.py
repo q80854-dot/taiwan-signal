@@ -11,8 +11,9 @@ _TK = "EXPCOH.TW"
 
 
 def _row(day, r, sentiment=60, chase="low", status="final", direction="buy"):
+    # 12/31 B3：supported 另須區塊區間，樣本要有出場日（當天出場）才算得出獨立區段
     return {"bar_date": day, "direction": direction, "status": "closed", "champion_r": r,
-            "champion_status": status, "f": {"sentiment": sentiment, "chase_level": chase}}
+            "champion_status": status, "champion_exit_date": day, "f": {"sentiment": sentiment, "chase_level": chase}}
 
 
 def test_registry_is_frozen_and_documented():

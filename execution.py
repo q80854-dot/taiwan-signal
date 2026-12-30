@@ -288,8 +288,12 @@ class StagedPosition:
             return 0
 
     def _leg(self, stage, price, shares, bd):
+        # ★ 2026-12-31 B5／B6：標了 order_aware 的損益函式另外收到成交日（判斷證交稅率）與進場委託總股數
+        #   （進場最低手續費只收一次）；沒標的照原簽名呼叫。
+        kw = {"open_date": self.borrow_start or self.gen_date, "exit_date": bd[:10], "order_shares": self.shares} \
+            if getattr(self.pnl_fn, "order_aware", False) else {}
         leg = {"stage": stage, "price": price, "shares": shares,
-               "pnl": self.pnl_fn(self.entry, price, self.direction, shares, days_held=self.borrow_days(bd))}
+               "pnl": self.pnl_fn(self.entry, price, self.direction, shares, days_held=self.borrow_days(bd), **kw)}
         self.legs.append(leg)
         self.remaining -= shares
         self.exit_date = bd[:10]
@@ -429,7 +433,8 @@ def simulate_staged_exit(bars, entry, sl, tp1, tp2, tp3, direction, shares, gen_
 
     本模組不綁定特定成本模型：每段損益由呼叫端傳入的 pnl_fn 計算，簽名需為
     pnl_fn(entry, exit_price, direction, shares, days_held=int) -> number（含滑價/費稅/借券）。
-    這樣 backtester 可沿用自己的 calc_tw_pnl、數字完全不變，仍收斂到單一出場實作。
+    這樣 backtester 可沿用自己的 calc_tw_pnl，仍收斂到單一出場實作。pnl_fn 若有屬性 order_aware=True，
+    會另外收到 open_date／exit_date／order_shares（見 StagedPosition._leg）。
 
     bars：訊號日之後、時間升冪的日K清單，每筆含 bar_date/open/high/low/close。
     回傳 {result, exit_price, pnl, pnl_pct, legs, exit_date, sim_version}；result 取「觸及的最高

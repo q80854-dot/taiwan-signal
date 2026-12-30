@@ -148,15 +148,15 @@ def test_a2_day_cluster_interval_misses_far_more_often_than_block():
     assert day_miss / M > 0.35 and blk_miss / M < 0.25
 
 
-def test_a2_experiments_add_block_interval_without_touching_verdict():
+def test_a2_experiments_block_interval_joins_verdict_since_b3():
     d = [x for x in _days(300) if x >= ex.OOS_START][:60] or _days(60, dt.date(2026, 11, 16))
     rows = [{"bar_date": x, "ticker": f"T{i}{j}", "kind": "rejected", "direction": "sell", "champion_r": 0.4,
              "champion_status": "final", "champion_exit_date": None, "f": {"reject": "short_off"}}
             for i, x in enumerate(d) for j in range(5)]
     o = ex.evaluate_blocked("E04", rows)["oos"]
-    assert o["overlap"]["used_in_verdict"] is False and o["overlap"]["overlap_days"] == qs.DEFAULT_HOLD_DAYS
+    assert o["overlap"]["used_in_verdict"] is True and o["overlap"]["overlap_days"] == qs.DEFAULT_HOLD_DAYS
     assert o["overlap"]["segments"] == 4.0 and o["avg_r_ci95"][0] == 0.4
-    assert o["verdict"] == "supported"                                                  # 判定規則照舊
+    assert o["verdict"] == "supported"                                                  # 同日 B3 核准：另須區塊區間下界 > 0，這裡成立
 
 
 def _lrow(day, r, status="closed", kind="candidate", sent=0, hold=5, **kw):
@@ -207,7 +207,7 @@ def test_a4_a5_sealed_segment_discloses_pending_and_auc_interval():
     assert t["n_mature"] == out["protocol"]["n_holdout"] - 24 and t["used_in_gate"] is False
     s = out["sealed_once"]
     assert abs(a["vs_rule"]["diff"] - (s["selected"]["auc"] - s["baseline_rule"]["auc"])) < 2e-4
-    assert a["used_in_gate"] is False and "vs_champion" not in a
+    assert a["used_in_gate"] is True and "vs_champion" not in a                         # 同日 B4 核准：進晉升條件
 
 
 def test_a5_interval_available_when_enough_segments():
@@ -232,7 +232,8 @@ def test_a4_a7_report_lists_mature_days_and_fillable_subset(monkeypatch):
     monkeypatch.setattr(G, "_rows", lambda: rows)
     out = G.build_report()
     m = out["maturity"]["候選（全部，含沒發出的）"]
-    assert out["groups"]["候選（全部，含沒發出的）"]["avg_r"] == 0 and m["mature"]["avg_r"] == 1.0
+    assert out["groups"]["候選（全部，含沒發出的）"]["avg_r"] == round(-1 / 11, 3) and m["mature"]["avg_r"] == 1.0   # B2：不計那 1 筆
+    assert out["fill_v1"]["groups"]["候選（全部，含沒發出的）"]["avg_r"] == 0 and (m["mature"]["n"], m["mature_fill_v1"]["n"]) == (5, 6)
     assert (m["pending"], m["mature_days"], m["signal_days"]) == (6, 6, 12)
     assert m["n_unfillable"] == 1 and m["fillable"]["n"] == 11
     assert "avg_r_ci95_block" in out["groups"]["候選（全部，含沒發出的）"]

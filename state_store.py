@@ -1203,6 +1203,9 @@ class StateStore:
                         raw = None                           # 格式異常：保留原文，不整欄覆寫
                     if isinstance(raw, dict):
                         raw["exit_date"] = str(exit_date)[:10]
+                        # ★ 2026-12-31 B5／B6：記下這次結算用的成本版本；沒有這個欄位＝12/31 以前的算法。已結案的不回填
+                        import costs
+                        raw["cost_version"] = costs.COST_VERSION
                         if exit_estimated:
                             # 估算結算的原因："stale"＝資料停更、"locked"＝有行情但一價鎖死無法成交（舊呼叫傳 True＝stale）
                             raw["exit_estimated"] = exit_estimated if isinstance(exit_estimated, str) else "stale"

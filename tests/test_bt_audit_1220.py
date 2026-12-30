@@ -673,6 +673,6 @@ def test_coverage_portfolio(env):
 def test_version_constants():
     import backtester as bt, execution as ex, costs
     import strategy_version as sv
-    for v in (bt.RESULT_SCHEMA, ex.EXECUTION_VERSION, costs.COST_VERSION):
-        assert v == "2026-12-20"
+    assert bt.RESULT_SCHEMA == ex.EXECUTION_VERSION == "2026-12-20"
+    assert costs.COST_VERSION == "2026-12-31"          # 12/31 B5／B6：債券 ETF 稅率與分批最低手續費
     assert "RESULT_SCHEMA" not in str(getattr(sv, "_TRACKED", ""))

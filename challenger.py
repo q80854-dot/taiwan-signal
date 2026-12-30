@@ -370,27 +370,41 @@ def summary(strategy=None) -> dict:
         rows = [dict(x) for x in conn.execute(q + (" WHERE strategy=?" if strategy else ""),
                                               ((strategy,) if strategy else ())).fetchall()]
         champ = [dict(x) for x in conn.execute(
-            "SELECT bar_date, direction, champion_r FROM shadow_signals WHERE kind='candidate' AND champion_status='final' "
-            "AND champion_r IS NOT NULL").fetchall()]
-    by_c = {}
-    for c in champ:
-        by_c.setdefault(c["bar_date"], []).append(float(c["champion_r"]))
+            "SELECT bar_date, direction, champion_r, entry, stop, tp1, gap_pct, plan_fillable FROM shadow_signals "
+            "WHERE kind='candidate' AND champion_status='final' AND champion_r IS NOT NULL").fetchall()]
+    # ★ 2026-12-31 B2（站主核准 OWNER-1231-QUANT7）：兩邊的平均與配對差都不計入開盤已過目標 1 或已破停損的假想單
+    # （正式訊號不會成交）；舊口徑另列在 fill_v1。筆數（rows／pending／unfilled／unresolved）是原始紀錄，不變。
+    import shadow
+    filled = lambda xs: [x for x in xs if shadow.counts_as_filled(x)]
+
+    def by_day(xs):
+        g = {}
+        for c in xs:
+            g.setdefault(c["bar_date"], []).append(float(c["champion_r"]))
+        return g
+    avg = lambda xs: round(sum(float(r["champion_r"]) for r in xs) / len(xs), 3) if xs else None
+    by_c_old, champ = by_day(champ), filled(champ)
+    by_c = by_day(champ)
     out = {}
     for s in sorted({r["strategy"] for r in rows}):
         rs = [r for r in rows if r["strategy"] == s]
-        fin, g, common, gc, ch_n, my_c = _stats(rs, by_c)
+        fin, g, common, gc, ch_n, my_c = _stats(filled(rs), by_c)
+        old_fin, old_g, old_common, *_ = _stats(rs, by_c_old)
         days = sorted({r["bar_date"] for r in rs})
         versions = sorted({r.get("model_version") or "" for r in rs})
         by_version = {}
         for v in versions:
             vr = [r for r in rs if (r.get("model_version") or "") == v]
-            vfin, vg, vcommon, _gc, _n, _my = _stats(vr, by_c)
+            vfin, vg, vcommon, _gc, _n, _my = _stats(filled(vr), by_c)
+            ofin, og, ocommon, *_ = _stats(vr, by_c_old)
             by_version[v] = {"rows": len(vr), "closed": len(vfin), "signal_days": len({r["bar_date"] for r in vr}),
                              "first_day": min(r["bar_date"] for r in vr), "last_day": max(r["bar_date"] for r in vr),
-                             "avg_r": round(sum(float(r["champion_r"]) for r in vfin) / len(vfin), 3) if vfin else None,
+                             "avg_r": avg(vfin),
                              "common_days": len(vcommon), "paired_diff": _paired_diff_ci(vg, by_c),
                              "paired_diff_same_direction": _same_direction(vfin, champ),
-                             "n_unfillable": sum(r.get("plan_fillable") == 0 for r in vfin)}
+                             "n_unfillable": len(ofin) - len(vfin),
+                             "fill_v1": {"closed": len(ofin), "avg_r": avg(ofin), "common_days": len(ocommon),
+                                         "paired_diff": _paired_diff_ci(og, by_c_old)}}
         latest_v = max(versions, key=lambda v: by_version[v]["last_day"]) if versions else None
         lv = by_version.get(latest_v) or {}
         sample_ready = (lv.get("common_days") or 0) >= 60 and (lv.get("closed") or 0) >= 300
@@ -399,8 +413,10 @@ def summary(strategy=None) -> dict:
             "pending": sum(r["status"] == "pending" for r in rs),
             "unfilled": sum(r["status"] == "unfilled" for r in rs),
             "unresolved": sum(r["status"] == "unresolved" for r in rs),
-            "avg_r": round(sum(float(r["champion_r"]) for r in fin) / len(fin), 3) if fin else None,
+            "avg_r": avg(fin),
             "avg_r_ci95": _boot_ci(g),
+            "fill_rule": {"version": shadow.FILL_RULE_VERSION, "n_excluded": len(old_fin) - len(fin), "note": shadow.FILL_RULE_NOTE},
+            "fill_v1": {"closed": len(old_fin), "avg_r": avg(old_fin), "avg_r_ci95": _boot_ci(old_g), "common_days": len(old_common)},
             "same_days": {"days": len(common),
                           "challenger_avg_r": round(sum(my_c) / len(my_c), 3) if my_c else None,
                           "champion_avg_r": round(sum(x for v in gc.values() for x in v) / ch_n, 3) if ch_n else None,

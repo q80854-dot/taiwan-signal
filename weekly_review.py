@@ -21,7 +21,8 @@ DAY_DONE = 0.9              # 當天做多候選至少 9 成定案才算完整�
 MIN_N = 30
 VERDICT_ZH = {"supported": "支持", "not_supported": "不支持", "inconclusive": "尚無法判定", "insufficient": "樣本不足",
               "exploratory_only": "探索期", "fragile": "不穩健", "tail_dependent": "靠少數極端值",
-              "not_significant_after_holm": "多重比較校正後不顯著"}
+              "not_significant_after_holm": "多重比較校正後不顯著",
+              "overlap_unconfirmed": "考慮跨日重疊後證據不足"}
 STATUS_ZH = {"approved": "同意研究", "rejected": "不採用", "pending": "待決定"}
 
 
@@ -62,9 +63,12 @@ def _experiments() -> List[Dict]:
 def performance(rows: List[Dict]) -> Dict:
     """做多候選、和正式訊號相同的分批出場淨 R：最近 20 個結算完整的訊號日，和更早的比。"""
     import learning
+    import shadow
     days: Dict[str, List] = {}
     for r in rows:
-        if r.get("kind") == "candidate" and r.get("direction") == "buy" and r.get("status") != "unresolved":
+        # 12/31 B2：與正式訊號相同，開盤已過目標 1 或已破停損的假想單不算成交
+        if r.get("kind") == "candidate" and r.get("direction") == "buy" and r.get("status") != "unresolved" \
+                and shadow.counts_as_filled(r):
             days.setdefault(r.get("bar_date") or "", []).append(r.get("champion_r"))
     done = sorted(d for d, xs in days.items() if d and sum(x is not None for x in xs) >= DAY_DONE * len(xs))
     pack = lambda ds: [{"bar_date": d, "r_multiple": float(x)} for d in ds for x in days[d] if x is not None]

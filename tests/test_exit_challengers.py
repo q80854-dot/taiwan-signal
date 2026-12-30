@@ -77,8 +77,9 @@ def test_hold60_and_trail3_differ_from_each_other_on_a_runner():
 
 
 def _er(day, alt_r, champ_r, track="trail3", status="final", kind="candidate", direction="buy"):
+    # 12/31 B3：supported 另須區塊區間，樣本要有出場日（當天出場）才算得出獨立區段
     return {"bar_date": day, "kind": kind, "direction": direction, "status": "closed", "champion_r": champ_r,
-            "champion_status": "final", "f": {}, "alt": {track: {"status": status, "r": alt_r}}}
+            "champion_status": "final", "champion_exit_date": day, "f": {}, "alt": {track: {"status": status, "r": alt_r}}}
 
 
 def _days(n):
