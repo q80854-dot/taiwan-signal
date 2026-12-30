@@ -30,6 +30,7 @@ from flask import Blueprint, g, jsonify, redirect, request, Response
 
 import owner_audit
 import stepup
+import owner_login
 from request_safety import client_ip, json_body, rate_key, same_text
 
 logger = logging.getLogger(__name__)
@@ -1118,11 +1119,46 @@ def current_member():
     # 且要和現在這個帳號的世代完全相同（字串比對，不受時區、秒數精度影響）；沒有 g 的舊格式 cookie 一律作廢、請重新登入。
     if not hmac.compare_digest(str(p.get("g") or ""), _gen(m)):
         return None
+    # 12/31 防冒用：登入時記下裝置種類（只分大類），被複製到另一種裝置使用的 cookie 不算登入；沒有 k 的是改版前發的，照舊
+    if p.get("k") and p["k"] != _session_kind():
+        _cookie_moved(tok)
+        return None
     # C3：站主的 7 天用簽發時間判斷，不只看 cookie 自己寫的到期日——改規則前簽出的 30 天 cookie 也一起適用
     # （沒有 iat 的 cookie 是 12/06 以前簽的，當時也沒有 g，上面已經擋掉）
     if p.get("iat") and is_owner(m) and time.time() - int(p["iat"]) > OWNER_SESSION_TTL:
         return None
+    # 12/31 站主登入動態密碼：開關打開後，沒通過 6 位數的站主登入一律不算（含打開前就發出去的 cookie）
+    if owner_login.on() and is_owner(m) and not owner_login.allows(p, str(p["sub"])):
+        return None
     return {k: v for k, v in m.items() if k not in ("created_at", "gen")}
+
+
+def _session_kind() -> str:
+    import login_watch
+    return login_watch.session_kind(request.headers.get("User-Agent", ""))
+
+
+_MOVED: dict = {}
+
+
+def _cookie_moved(tok: str) -> None:
+    """登入 cookie 出現在另一種裝置：同一張一小時只處理一次；記日誌並通知站主（不寫是哪個帳號）。"""
+    k, now = hashlib.sha256(tok.encode()).hexdigest()[:16], time.time()
+    if now - _MOVED.get(k, 0) < 3600:
+        return
+    if len(_MOVED) > 500:
+        _MOVED.clear()
+    _MOVED[k] = now
+    logger.warning("[AUTH] 登入憑證出現在另一種裝置，已拒絕")
+
+    def run():
+        try:
+            import scheduled_jobs
+            scheduled_jobs._alert_once("cookie_moved", "🔐 有一張登入憑證被拿到另一種裝置使用，已經擋下，對方需要重新用 Google 登入。"
+                                       "可能是有人複製了登入資料，也可能是本人改了瀏覽器的識別方式。", "warning", ttl_sec=86400, private=True)
+        except Exception as e:
+            logger.warning(f"cookie_moved: {type(e).__name__}")
+    __import__("threading").Thread(target=run, daemon=True, name="cookie-moved").start()
 
 
 _MCACHE: dict = {}      # sub -> (到期時間, 會員, 狀態)；單一 worker，所以停權／登出全部裝置時直接清掉即可立刻生效
@@ -2000,20 +2036,41 @@ def auth_callback():
         if st.get("disabled") or _suspended(st):
             record_login(sub, claims.get("email", ""), False, "disabled")
             return redirect("/?login=banned")
-        ttl = OWNER_SESSION_TTL if is_owner({"email": claims.get("email", ""), "sub": sub}) else SESSION_TTL
-        tok = sign({"sub": sub, "exp": int(time.time()) + ttl, "iat": int(time.time()),
-                    "v": int(st.get("sess_ver") or 0), "g": _gen(m),
-                    "j": secrets.token_hex(8)}) if m else None     # 12/24 PR-B：每次登入的 cookie 都不同（單次登出作廢不會誤傷新登入）
+        if m and is_owner({"email": claims.get("email", ""), "sub": sub}):
+            step = owner_login.need(sub)            # 12/31：站主還要輸入手機驗證器的 6 位數；這時只發等待憑證，還不算登入
+            if step:
+                owner_login.waited(request, step)
+                resp = redirect("/auth/owner-code" if step == "code" else "/?login=code_setup")
+                resp.delete_cookie(OAUTH_COOKIE, path="/")
+                if step == "code":
+                    _set_cookie(resp, owner_login.COOKIE, owner_login.wait_token(sub, int(st.get("sess_ver") or 0), _gen(m)), owner_login.WAIT_TTL)
+                return resp
+        tok, ttl = _login_token(sub, claims.get("email", ""), m, st)
     except Exception as e:
         logger.warning(f"auth_callback sign: {type(e).__name__}")
         tok = None
+    return _finish_login(sub, claims.get("email", ""), tok, ttl)
+
+
+def _login_token(sub: str, email: str, m, st, mark: bool = False):
+    """(登入 cookie 內容, 有效秒數)；讀不到會員列就回 (None, …)，由 _finish_login 走登入失敗。"""
+    ttl = OWNER_SESSION_TTL if is_owner({"email": email, "sub": sub}) else SESSION_TTL
+    if not m:
+        return None, ttl
+    now = int(time.time())
+    return sign({"sub": sub, "exp": now + ttl, "iat": now, "v": int(st.get("sess_ver") or 0), "g": _gen(m), "k": _session_kind(),
+                 "j": secrets.token_hex(8), **({owner_login.MARK: 1} if mark else {})}), ttl     # 12/24 PR-B：每次登入的 cookie 都不同
+
+
+def _finish_login(sub: str, email: str, tok, ttl: int):
+    """身分都確認完：寫紀錄、發登入 cookie、比對裝置。"""
     try:
         if not tok:   # 稽核紀錄要和使用者看到的結果一致（Codex 第 3 輪）
-            record_login(sub, claims.get("email", ""), False, "sign_failed")
+            record_login(sub, email, False, "sign_failed")
             return redirect("/?login=failed")
         # 12/27：同意紀錄與登入紀錄都寫成了才發 cookie；任一沒寫成就請本人重試（12/27 審查）
-        if not (record_consent(sub) and record_login(sub, claims.get("email", ""), True, "ok")):
-            record_login(sub, claims.get("email", ""), False, "record_failed")
+        if not (record_consent(sub) and record_login(sub, email, True, "ok")):
+            record_login(sub, email, False, "record_failed")
             return redirect("/?login=retry")
     except Exception as e:
         logger.warning(f"auth_callback record: {type(e).__name__}")
@@ -2025,11 +2082,59 @@ def auth_callback():
     resp.delete_cookie(OAUTH_COOKIE, path="/")
     try:   # 12/26 登入偵測：比對這個帳號的常用裝置／網段，新環境或可疑就寄信提醒本人（失敗不影響登入）
         import login_watch
-        _em = claims.get("email", "")
-        login_watch.on_login("google", resp, request, owner=is_owner({"email": _em, "sub": sub}), sub=sub, email=_em)
+        login_watch.on_login("google", resp, request, owner=is_owner({"email": email, "sub": sub}), sub=sub, email=email)
     except Exception as e:
         logger.debug(f"login_watch: {type(e).__name__}")
     return resp
+
+
+def mark_login(resp) -> None:
+    """站主剛完成驗證器綁定：把目前這次登入換成「已通過第二關」的 cookie（到期時間不變）。開關沒開就不動。"""
+    p = unsign(request.cookies.get(COOKIE, ""))
+    if owner_login.on() and p and p.get("sub"):
+        _set_cookie(resp, COOKIE, sign(dict(p, **{owner_login.MARK: 1})), max(1, int(p["exp"] - time.time())))
+
+
+@bp.route("/auth/owner-code", methods=["GET", "POST"])
+def auth_owner_code():
+    """站主登入第二關：輸入手機驗證器的 6 位數（或一組備援碼）。只有剛通過 Google 登入的站主有等待憑證，其他人一律送回首頁。"""
+    from flask import make_response, render_template
+    p = owner_login.waiting(request.cookies.get(owner_login.COOKIE, "")) if enabled() else None
+    if not p:
+        return redirect("/?login=code_expired" if request.cookies.get(owner_login.COOKIE) else "/")
+    msg, status = "", 200
+    if request.method == "POST":
+        if urllib.parse.urlparse(request.headers.get("Origin") or "").netloc != request.host:
+            return _forbid()
+        if not auth_rate_ok():
+            return redirect("/?login=busy")
+        import stepup
+        sub = str(p["w2"])
+        try:
+            # 等待的這幾分鐘內被停權、登出全部裝置、刪帳重建或凍結，都不能靠舊的等待憑證登入
+            m, st = get_member(sub), status_of(sub)
+            import op_confirm
+            if (not m or not is_owner(m) or st.get("disabled") or _suspended(st) or int(p.get("v") or 0) != int(st.get("sess_ver") or 0)
+                    or not hmac.compare_digest(str(p.get("wg") or ""), _gen(m)) or op_confirm.try_unfreeze(sub) == "frozen"):
+                record_login(sub, "", False, "code_stale")
+                resp = redirect("/?login=code_expired")
+                resp.delete_cookie(owner_login.COOKIE, path="/")
+                return resp
+            stepup.login(sub, (request.form.get("code") or "")[:12], (request.form.get("recovery") or "")[:40])
+            tok, ttl = _login_token(sub, m.get("email", ""), m, st, mark=True)
+            resp = _finish_login(sub, m.get("email", ""), tok, ttl)
+            resp.delete_cookie(owner_login.COOKIE, path="/")
+            return resp
+        except stepup.Denied as e:
+            record_login(sub, "", False, "code_" + e.code[:20])
+            msg, status = e.msg, e.status
+        except Exception as e:
+            logger.error(f"auth_owner_code: {type(e).__name__}")
+            msg, status = "暫時無法驗證，請稍後再試。", 503
+    r = make_response(render_template("owner_code.html", msg=msg, rec=request.args.get("by") == "recovery"), status)
+    r.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "same-origin", "X-Robots-Tag": "noindex, nofollow, noarchive",
+                      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"})
+    return r
 
 
 def _end_admin_login(resp, everywhere: bool = False):

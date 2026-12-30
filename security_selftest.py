@@ -178,13 +178,15 @@ def owner() -> Result:
     """站主帳號的加強保護（12/31）：重大操作的動態密碼、站主帳號編號、備用信箱，以及用完該刪掉的綁定開關。
     只回報「有沒有設定」，不讀出任何值。"""
     import members
+    import owner_login
     import stepup
     if not members._in_production():
         return "unk", "不是正式環境，不檢查設定"
     env = lambda k: (os.environ.get(k) or "").strip()
     if stepup.enroll_open():
         return "warn", "Render 還留著 STEPUP_ENROLL，綁定驗證器後請刪掉"
-    off = [n for n, ok in (("重大操作的六位數動態密碼", stepup.on()), ("站主帳號編號（OWNER_SUBS）", bool(env("OWNER_SUBS"))),
+    off = [n for n, ok in (("登入的六位數動態密碼", owner_login.on()), ("重大操作的六位數動態密碼", stepup.on()),
+                           ("站主帳號編號（OWNER_SUBS）", bool(env("OWNER_SUBS"))),
                            ("備用信箱（OWNER_SAFE_EMAIL）", "@" in env("OWNER_SAFE_EMAIL"))) if not ok]
     return ("warn", "還沒設定：" + "、".join(off)) if off else ("ok", "動態密碼、站主帳號編號、備用信箱都已設定")
 

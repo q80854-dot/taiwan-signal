@@ -171,6 +171,12 @@ def _controls() -> List[Dict]:
     except Exception:
         out.append({"key": "trading", "name": "交易安全中心（四重驗證）", "status": "unverified", "how": "無法讀取設定"})
     try:
+        import owner_login
+        out.append(owner_login.control())
+    except Exception as e:
+        logger.warning(f"security_center owner_login: {type(e).__name__}")
+        out.append({"key": "owner_login", "name": "站主登入動態密碼", "status": "unverified", "how": "無法讀取設定"})
+    try:
         import stepup
         out.append(stepup.control())
     except Exception as e:
