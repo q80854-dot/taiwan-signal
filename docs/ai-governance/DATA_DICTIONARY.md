@@ -312,7 +312,7 @@
 | `tw_sched` | 主計總處「預告統計資料發布時間表」 | 台灣各機關統計的公布日、時刻、資料期（未來 12 個月） |
 | `tw_stat` | 主計總處總體統計資料庫 | 核心 CPI、PPI、經常性薪資、出口、進口、外銷訂單、工業生產、GDP、M1B、M2；年增率由官方水準值自算（GDP 為官方值）；M1B、M2 最新一月取官方「重要經社指標」頁 |
 | `tw_fxr`、`tw_pmi` | 央行資料集 6025、國發會資料集 6100 | 外匯存底（億美元）、製造業 PMI |
-| `us_fred` | `econ_calendar`（FRED） | 勞工部等發布日與當次公布值 |
+| `us_fred` | `econ_calendar`（FRED）；沒有回應時日期用 `us_schedule`（OMB 年度日程） | 勞工部等發布日與當次公布值 |
 | `us_sched`、`fed_cal`、`us_umich` | BEA、普查局、聯準會、密西根大學 | 公布日程；密大只有日期 |
 | `us_bls`、`us_bea` | BLS API、BEA NIPA 檔 | 核心 CPI、時薪、非農、PPI、JOLTS；PCE、核心 PCE、GDP |
 | `cb_ecb`、`cb_boj`、`cb_boe`、`cb_lpr` | 各央行官網 | 利率；會議日期登錄在 `calendar_macro.CB_DATES`，剩 90 天時提醒站主補登 |

@@ -695,7 +695,8 @@ def _et_day(d: str, t: Optional[str]) -> str:
 
 
 def _us_rows() -> List[Dict]:
-    """美國的日程：BEA、普查局官方日程優先；其餘用 econ_calendar 的 FRED 發布排程（含數值）。"""
+    """美國的日程：BEA、普查局官方日程優先；其餘用 econ_calendar 的 FRED 發布排程（含數值）；
+    FRED 沒有列到的日期（12/30：FRED 連不上）用官方年度日程 us_schedule 接著補。"""
     rows = {(r["k"], r["d"]): dict(r) for r in rec("us_sched").get("rows") or []}
     span: Dict[str, List[str]] = {}
     for k, d in rows:
@@ -712,6 +713,15 @@ def _us_rows() -> List[Dict]:
             hit = rows.setdefault((k, r["d"]), {"k": k, "d": r["d"], "t": r["t"], "et": r.get("et"), "p": None, "s": None})
             if k == r["k"]:
                 hit.update(fp=r["p"], fa=r["a"], fs=r.get("s"))
+    import us_schedule as us
+    last: Dict[str, str] = {}
+    for k, d in rows:
+        last[k] = max(last.get(k, ""), d)
+    for k, (rel, t) in us.CALENDAR.items():
+        for d in us.dates(rel):
+            r = _et_row(k, d, t, None)
+            if r["d"] > last.get(k, ""):
+                rows[(k, r["d"])] = {**r, "off": True}
     for r in rows.values():
         if not r.get("p"):
             r["p"] = _rule_period(r["k"], r["d"], r.get("t"))
@@ -797,6 +807,9 @@ def _events_of(rows: List[Dict], sched: str) -> List[Dict]:
                "carried": f"日程沿用 {_md_hm(rec(sched).get('at'))} 取得的內容" if old else f"前值沿用 {_md_hm(vat)} 取得的內容" if vat else None}
         if r.get("by"):
             det["date_note"] = f"官方預告寫「{cr.md(d)} 以前」，確切日期公布前才會定"
+        if r.get("off"):
+            import us_schedule
+            det["sched"] = us_schedule.NAME
         if lv.get(p) is not None and a is not None:
             det["level"], det["level_unit"] = _LV[k][1](lv[p]), _LV[k][0]
         if a is None and k in _FROM and d >= _today() and v["prev"] is None:
