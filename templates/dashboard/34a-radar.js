@@ -59,7 +59,14 @@ const f7Tie=(a,b)=>(b.score||0)-(a.score||0)||(b.yoy||0)-(a.yoy||0);
 function f7Sort(L){const k=_f7.sk||'score',d=_f7.sd||-1,col=F7_COLS.find(c=>c[0]===k),g=k==='code'?(r=>String(r.code)):col?col[2]:(r=>r.score);
   return L.map(r=>[g(r),r]).sort((a,b)=>{const x=a[0],y=b[0],xn=x==null||(typeof x==='number'&&!isFinite(x)),yn=y==null||(typeof y==='number'&&!isFinite(y));
     if(xn||yn)return xn&&yn?f7Tie(a[1],b[1]):xn?1:-1;const c=typeof x==='string'?x.localeCompare(y,'zh-Hant'):x-y;return c?c*d:f7Tie(a[1],b[1]);}).map(p=>p[1]);}
-function f7Refresh(){f7AdvN();const A=_x7.f||[],P=F7_P.find(p=>p[0]===_x7.fp)||F7_P[0],L=f7Sort(f7Filt());_f7.L=L;f7Rules(A,L,P);f7SvDraw();f7List(L,A);f7MapDraw();}
+/* 條件寫進網址（12/31）：重新整理、分享都回到同一組條件；不認得的內容一律忽略 */
+function f7Hash(){const o=f7SvNow('');delete o.n;if(o.p==='all')delete o.p;if(o.k==='score'&&o.o===-1){delete o.k;delete o.o;}const s=new URLSearchParams(o).toString();return '#radar'+(s?'/'+s:'');}
+function f7FromHash(){const h=window._f7Hash;if(h==null)return;window._f7Hash=null;const u=new URLSearchParams(h),x={p:F7_P.some(p=>p[0]===u.get('p'))?u.get('p'):'all'};
+  if((_x7.f||[]).some(r=>r.sector===u.get('s')))x.s=u.get('s');if(['TSE','OTC'].includes(u.get('m')))x.m=u.get('m');
+  F7_C.forEach(k=>{const v=u.get(k[5]);if(v&&isFinite(+v))x[k[5]]=+v;});const s=f7SvSt(x),k=u.get('k');
+  _x7.fp=x.p;Object.assign(_f7,{sec:s.sec,mk:s.mk,c:s.c,sk:k==='code'||F7_COLS.some(c=>c[0]===k)?k:'score',sd:u.get('o')==='1'?1:-1,toolsA:null});}
+function f7Refresh(){if(window._curPage==='radar'&&location.hash!==f7Hash())try{hsRep(f7Hash(),'radar');}catch(e){}f7AdvN();const A=_x7.f||[],P=F7_P.find(p=>p[0]===_x7.fp)||F7_P[0],L=f7Sort(f7Filt());_f7.L=L;f7Rules(A,L,P);f7SvDraw();f7List(L,A);f7MapDraw();const g=document.querySelector('#f7-tools .rd-go');if(g)g.textContent=f7GoT();}
+function f7GoT(){const A=_x7.f||[];return !A.length||f7NA(_x7.fp,A)?'看結果':`看 ${f7Filt().length} 檔`;}      /* 條件面板會蓋住名單標題，檔數寫在按鈕上 */
 // ---------- 我存的條件（12/27）：預設條件＋產業＋市場＋數值條件＋排序存成一組，最多 8 組；會員跟帳號同步，沒登入會員存在這台瀏覽器 ----------
 const F7_SV=8;
 /* 數值條件：[欄位鍵（同 F7_COLS）, 名稱, 1＝下限 0＝上限, 單位, 分組, 儲存代號（members._RADAR_NUM 白名單）, 命名用短稱] */
@@ -103,7 +110,7 @@ function f7Tools(A){const el=document.getElementById('f7-tools');if(!el)return;i
   el.innerHTML=`<label class="rd-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="f7-q" type="search" placeholder="搜尋代號或名稱" aria-label="在名單中搜尋代號或名稱" autocomplete="off" spellcheck="false" value="${v5E(_f7.q)}"></label>
     <details class="rd-adv"><summary>條件${n+(_f7.sec?1:0)+(_f7.mk?1:0)?`<b>${n+(_f7.sec?1:0)+(_f7.mk?1:0)}</b>`:''}</summary><div class="rd-advb"><select id="f7-sec" class="rd-selx" aria-label="產業"><option value="">全部產業</option>${secs.map(s=>`<option value="${v5E(s)}"${s===_f7.sec?' selected':''}>${v5E(s)}（${sc[s]}）</option>`).join('')}</select>
     <div class="rd-seg" role="group" aria-label="市場">${[['','全部'],['TSE','上市'],['OTC','上櫃']].map(m=>`<button type="button" data-mk="${m[0]}" aria-pressed="${_f7.mk===m[0]}">${m[1]}</button>`).join('')}</div>
-    ${grp}<button type="button" class="rd-btn" data-act="clear">清除條件</button></div></details>`;}
+    ${grp}<div class="rd-af"><button type="button" class="rd-btn" data-act="clear">清除條件</button><button type="button" class="rd-btn rd-go" data-act="go">${f7GoT()}</button></div></div></details>`;}
 // ---------- 名單 ----------
 function f7List(L,A){const box=document.getElementById('f7-listc');if(!box)return;
   if(!_f7.lim)_f7.lim=f7Pg();const na=f7NA(_x7.fp,A),n=Math.min(_f7.lim,L.length),cols=f7Cols(),sk=_f7.sk||'score',sd=_f7.sd||-1,cust=f7Custom().length;
@@ -115,7 +122,7 @@ function f7List(L,A){const box=document.getElementById('f7-listc');if(!box)retur
   let body;
   if(L.length){const th=(k,t,tt)=>`<th scope="col" aria-sort="${k===sk?(sd<0?'descending':'ascending'):'none'}"><button type="button" class="rd-th" data-k="${k}"${tt?` title="${v5E(tt)}"`:''}>${t}<i aria-hidden="true">${k===sk?(sd<0?'↓':'↑'):''}</i></button></th>`;
     body=`<div class="rd-tw"><table class="rd-t"><caption class="sr">基本面篩選結果（點欄位標題可排序，點公司看右側摘要）</caption><thead><tr>${th('code','股票','依代號排序')}${cols.map(c=>th(c[0],c[1],c[5])).join('')}<th class="own-only" scope="col"><span class="sr">訊號</span></th></tr></thead><tbody>${L.slice(0,n).map(r=>{const me=r.code===_x7.sel;return `<tr class="${me?'sel':''}" data-c="${jsA(r.code)}" tabindex="0"${me?' aria-current="true"':''}><td class="rd-stk"><b>${v5E(r.name)}</b><small>${v5E(r.code)}　${v5E(secS(r.sector||'')||'產業 —')}${r.mk?'　'+f7MkName(r.mk):''}</small></td>${cols.map(c=>`<td data-l="${c[1]}"${c[0]==='score'?' class="rd-tsc"':''}>${c[3](r)}</td>`).join('')}<td class="own-only">${r.has_signal?'<span class="o-tag solid-up">訊號</span>':''}</td></tr>`;}).join('')}</tbody></table></div>${L.length>n?`<button type="button" class="rd-more" data-act="more">再顯示 ${Math.min(f7Pg(),L.length-n)} 檔（共 ${L.length} 檔）</button>`:''}`;}
-  else body=_x7.fErr&&!A.length?v5Empty('基本面資料讀取失敗','稍後重新整理再試一次；這不代表沒有符合條件的股票。'):na?v5Empty('估值資料暫時無法讀取','本益比、殖利率本次無法讀取，這個條件無法判斷；不代表沒有符合條件的股票。'):v5Empty('沒有符合條件的股票',cust?'自訂條件可能太嚴，試著放寬或清除。':'');
+  else body=_x7.fErr&&!A.length?v5Empty('基本面資料讀取失敗','這不代表沒有符合條件的股票。'+reBtn):na?v5Empty('估值資料暫時無法讀取','本益比、殖利率本次無法讀取，這個條件無法判斷；不代表沒有符合條件的股票。'):v5Empty('沒有符合條件的股票',cust?'自訂條件可能太嚴，試著放寬或清除。':'');
   box.innerHTML=head+`<div class="o-cb">${body}</div>`;}
 function f7MarkSel(){const c=jsA(_x7.sel);document.querySelectorAll('#f7-listc tr[data-c]').forEach(t=>{const on=t.dataset.c===c;t.classList.toggle('sel',on);if(on)t.setAttribute('aria-current','true');else t.removeAttribute('aria-current');});f7MapDraw();}
 /* 手機／平板：摘要是底部面板（點公司才開、才載入個股財報；疊在側欄 z-index 300 之上）；桌機是右側固定欄 */
@@ -139,6 +146,7 @@ function f7Wire(el){if(el._f7w)return;el._f7w=1;
       else if(t.dataset.cf)later(()=>{const v=String(t.value).trim(),n=v===''?null:Number(v);_f7.c[t.dataset.cf]=n==null||!isFinite(n)?null:n;_f7.lim=f7Pg();f7Refresh();f7AdvN();});});
     tools.addEventListener('change',e=>{if(e.target.id==='f7-sec'){_f7.sec=e.target.value;_f7.lim=f7Pg();f7Refresh();}});
     tools.addEventListener('click',e=>{const b=e.target.closest('[data-mk]');if(b){_f7.mk=b.dataset.mk;tools.querySelectorAll('[data-mk]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));_f7.lim=f7Pg();f7Refresh();return;}
+      if(e.target.closest('[data-act="go"]')){const d=tools.querySelector('.rd-adv'),l=document.getElementById('f7-listc');if(d)d.open=false;if(l)l.scrollIntoView({block:'start'});return;}
       if(e.target.closest('[data-act="clear"]')){_f7.c={};_f7.sec=_f7.mk='';const s=document.getElementById('f7-sec');if(s)s.value='';tools.querySelectorAll('[data-mk]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.mk==='')));tools.querySelectorAll('[data-cf]').forEach(i=>i.value='');f7AdvN();f7Refresh();}});}
   const ru=document.getElementById('f7-rules');if(ru)ru.addEventListener('click',e=>{const b=e.target.closest('[data-act="unf"]');if(!b)return;const f=b.dataset.f,T=document.getElementById('f7-tools');
     if(f==='q'){_f7.q='';const i=document.getElementById('f7-q');if(i)i.value='';}else if(f==='sec'){_f7.sec='';const s=document.getElementById('f7-sec');if(s)s.value='';}

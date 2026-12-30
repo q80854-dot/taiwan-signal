@@ -18,7 +18,7 @@ function v5ZAt(n,A,fr,tot){return v5ZCl(n,Math.round(tot-n-(A-fr*(n+v5Mg(n)))),t
 const _cmpS={};
 function cmpLoad(id,force){const c=_cmpS[id];if(c&&!force&&(c.st!=='err'))return c;const s=_cmpS[id]={st:'load',m:null},g=_sessGen;
   const go_=id==='TAIEX'?v3LoadHist().then(h=>((h&&h.series)||[]).map(x=>({d:x.d,c:v5Num(x.c)})))
-    :fetch('/api/instruments/'+encodeURIComponent(id)).then(r=>{if(!r.ok)throw 0;return r.json();}).then(d=>v5Bars('d',d));
+    :rsWait('/api/instruments/'+encodeURIComponent(id)).then(d=>{if(!d||d.error)throw 0;return v5Bars('d',d);});
   go_.then(a=>{const m={};s.raw=a.raw;a.forEach(x=>{if(x.c>0)m[x.d]=x.c;});if(!Object.keys(m).length)throw 0;s.m=m;s.st='ok';}).catch(()=>{s.st='err';}).then(()=>{if(g===_sessGen&&_v5.cmp&&_v5.cmp.id===id&&_cmpS[id]===s)v5Chart();});
   return s;}
 function cmpLine(bars,m){const b=bars.findIndex(x=>m[x.d]>0);if(b<0)return null;const c0=bars[b].c,k0=m[bars[b].d];

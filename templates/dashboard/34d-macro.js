@@ -70,7 +70,7 @@ function macCards(){const d=_mac.d,ld=d===void 0,bad=!ld&&(!d||!d.series),old=!l
   const src=((d||{}).attribution||[]).map(a=>`<p>${v5E(a.t)} <a href="${escH(safeU(a.u))}" target="_blank" rel="noopener noreferrer">${v5E(a.l)}</a></p>`).join('');
   /* 沒有取得的不排一整排「—」，合成一行講清楚 */
   const has=k=>{const e=((d||{}).series||{})[k];return !!e&&(e.value!=null||!!e.pending);},no=MAC_G.flatMap(g=>g[1]).filter(k=>!has(k)).map(k=>macC(k)[1]);
-  return v5Card('o-c12 mac-card','官方經濟數字',`點一下看走勢與歷史數字${old?'　標「沿用」的這次沒有更新到':''}`,`${ld?'<div class="mac-note" role="status">資料讀取中</div>':bad?'<div class="x6-fail" role="status"><b>總經資料這次沒有載入</b><span>不代表沒有公布，稍後重新整理。</span></div>':''}${MAC_G.map(([n,K])=>{const h=K.filter(has);return h.length?`<h3 class="mac-h3">${n}</h3><div class="mac-g8">${h.map(macCard).join('')}</div>`:'';}).join('')}${!ld&&!bad&&no.length?`<p class="mp-no">${v5E(no.join('、'))}：尚未取得，不代表沒有公布。</p>`:''}${src?`<details class="mac-src"><summary>資料來源與授權</summary>${src}</details>`:''}`,'',' id="mac-cards"');}
+  return v5Card('o-c12 mac-card','官方經濟數字',`點一下看走勢與歷史數字${old?'　標「沿用」的這次沒有更新到':''}`,`${ld?'<div class="mac-note" role="status">資料讀取中</div>':bad?'<div class="x6-fail" role="status"><b>總經資料這次沒有載入</b><span>不代表沒有公布。</span>'+reBtn+'</div>':''}${MAC_G.map(([n,K])=>{const h=K.filter(has);return h.length?`<h3 class="mac-h3">${n}</h3><div class="mac-g8">${h.map(macCard).join('')}</div>`:'';}).join('')}${!ld&&!bad&&no.length?`<p class="mp-no">${v5E(no.join('、'))}：尚未取得，不代表沒有公布。</p>`:''}${src?`<details class="mac-src"><summary>資料來源與授權</summary>${src}</details>`:''}`,'',' id="mac-cards"');}
 
 // ---------- 殖利率曲線 ----------
 const MAC_L=[['now','現在','mac-l0'],['m1','約 1 個月前','mac-l1'],['y1','約 1 年前','mac-l2']];
@@ -146,7 +146,7 @@ function macRe(){if(!document.getElementById('mac-env'))return;const a=document.
 const MAC_OV=['fed_target','ust_10y','us_cpi_yoy','cbc_rate','tw_cpi_yoy','tw_signal','usdtwd'];
 function macOv(){const el=document.getElementById('v4o-mac');if(!el)return;
   const draw=()=>{const d=_mac.d;if(d===void 0)return;const S=(d||{}).series||{},L=MAC_OV.filter(k=>S[k]&&(S[k].value!=null||S[k].pending));
-    if(!L.length){el.innerHTML='<p class="ovk-no" role="status">總經數字這次沒有載入，稍後重新整理。</p>';return;}
+    if(!L.length){el.innerHTML='<p class="ovk-no" role="status">總經數字這次沒有載入。'+reBtn+'</p>';return;}
     el.innerHTML=`<table class="ov-mac"><thead><tr><th>指標</th><th>最新</th><th>變動</th><th class="x">下次公布</th></tr></thead><tbody>${L.map(k=>{const e=S[k],lt=k==='tw_signal'&&e.light&&e.value!=null?e.light:'',c=macChg(k,e),nx=macNext(k).replace(/^下次 /,'');
       return `<tr><td><button type="button" data-k="${k}" onclick="macOpen('${k}')" aria-haspopup="dialog">${macC(k)[1]}</button><small>${macPer(k,e)}${e.stale?'（沿用）':''}</small></td><td class="v">${macBig(k,e)}${lt?`<small><i style="background:${MAC_LT[lt]}"></i>${lt}燈</small>`:''}</td><td>${c?c.replace(/^(較.*?) ([^ ]+(?: 百分點| 元| 分)?)$/,(m,a,b)=>`${b}<small>${a}</small>`):'—'}</td><td class="x">${nx||'—'}</td></tr>`;}).join('')}</tbody></table>`;};
   draw();x6Get('/api/macro',600e3).then(v=>{_mac.d=v||null;}).catch(()=>{if(_mac.d===void 0)_mac.d=null;}).then(draw);x6Get('/api/econ-calendar',600e3).then(v=>{_mac.ec=v||null;draw();}).catch(()=>{});}

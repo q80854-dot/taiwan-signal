@@ -184,6 +184,7 @@ def mw(monkeypatch):
     import mem_watch
     monkeypatch.setattr(mem_watch, "_daily", {})
     monkeypatch.setattr(mem_watch, "_perf", {})
+    monkeypatch.setattr(mem_watch, "_http", {})          # 12/31：每日請求數也會一起存，別的測試留下的要清掉
     return mem_watch
 
 

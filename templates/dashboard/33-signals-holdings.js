@@ -22,7 +22,7 @@ async function s8Load(){
 function s8Pick(d,i){if(d)_x8.sd=d;_x8.si=i||0;s8Draw();}
 async function s8Inst(code){
   if(_x8.inst[code])return;_x8.inst[code]='loading';
-  try{_x8.inst[code]=await rsJson('/api/instruments/'+encodeURIComponent(code));}catch(e){_x8.inst[code]={};}
+  try{_x8.inst[code]=await rsWait('/api/instruments/'+encodeURIComponent(code));}catch(e){_x8.inst[code]={};}
   s8Draw();
 }
 async function s8Explain(code,dir){
@@ -62,7 +62,7 @@ async function s8FunnelOps(){let j=null;try{j=await x6Get('/api/admin/scan_funne
   if(!o){box.innerHTML='<span>站主檢查：掃描品質資料暫時無法讀取</span>';return;}
   /* 審查 12/08：站主資料有 60 秒快取、失敗沿用舊值——和上方漏斗不是同一批就不顯示數字 */
   /* Codex 第 3 輪：兩邊都有批次代號且相同才顯示數字（稽核時間只到分鐘，不能用時間判斷同一批） */
-  const cur=window._s8FDate,cr=window._s8FRid;if(!(cr&&o.run_id&&String(o.run_id)===String(cr))||(cur!==undefined&&String(f.date||'')!==String(cur||''))){box.innerHTML='<span>站主檢查：無法確認與上方漏斗是同一批（可能新掃描剛完成），稍後重新整理</span>';return;}
+  const cur=window._s8FDate,cr=window._s8FRid;if(!(cr&&o.run_id&&String(o.run_id)===String(cr))||(cur!==undefined&&String(f.date||'')!==String(cur||''))){box.innerHTML='<span>站主檢查：無法確認與上方漏斗是同一批（可能新掃描剛完成）'+reBtn+'</span>';return;}
   const n=v=>v==null?'—':v5F(v,0),dr=(f.drops||[]).find(d=>d.key==='db_unsaved');
   box.innerHTML=`<b>站主檢查</b><span>批次 ${v5E(o.run_id||'—')}（${v5E(o.slot||'—')}）</span><span>未取得最新日線 ${n(o.not_examined)} 檔（日 K 過期 ${n(o.stale_skipped)}、盤中未收盤 ${n(o.unfinal_skipped)}，其餘為查無股票資料、抓不到日線或逾時）</span><span>掃描錯誤 ${n(o.scan_failed)}</span><span>日線初判抽驗 ${n(o.audited)} 檔、不一致 ${n(o.mismatch)}</span>${dr?`<span>未入帳或未推 ${n(dr.n)} 檔</span>`:''}${f.breakdown_ok?'':`<span>明細未顯示：${v5E(f.breakdown_note||'—')}</span>`}`;}
 function s8K(s,d){
@@ -169,11 +169,11 @@ function s8Draw(){
     const _fp=(F&&F.role==='final'&&F.breakdown_ok&&String(a.date||'').slice(0,10)===t)?'各關卡的檔數見上方篩選漏斗。':'';
     const [ttl,why]=_x8.sd!==t?['這一天沒有訊號紀錄','這一天沒有發出訊號的紀錄；可以看看下方近期訊號的追蹤結果。']
       :_tf.state==='closed'?['今天休市','今天休市，不發新訊號；'+_trk]
-      :(_tf.state==='unknown'||!_tf.state)?['今日訊號暫時無法確認','今日定案狀態暫時無法讀取，請稍後重新整理；'+_trk]
+      :(_tf.state==='unknown'||!_tf.state)?['今日訊號暫時無法確認','今日定案狀態暫時無法讀取；'+_trk+reBtn]
       :!scannedToday?['今日沒有新訊號','今日尚未定案（每交易日 08:20 綜合定案；前一晚的掃描只是觀察名單，不是正式訊號）；'+_trk]
       :_sn===0?['今日沒有新訊號','今日已定案，沒有發出新訊號；'+_fp+_trk]
-      :_sn>0?['訊號清單暫時無法讀取',`今日已定案、發出 ${v5F(_sn,0)} 檔正式訊號，但訊號清單暫時無法讀取，請稍後重新整理。`]
-      :['今日訊號暫時無法確認','今日已定案，但訊號檔數與清單暫時無法讀取，請稍後重新整理；'+_trk];
+      :_sn>0?['訊號清單暫時無法讀取',`今日已定案、發出 ${v5F(_sn,0)} 檔正式訊號，但訊號清單暫時無法讀取。`+reBtn]
+      :['今日訊號暫時無法確認','今日已定案，但訊號檔數與清單暫時無法讀取；'+_trk+reBtn];
     main=`<section class="o-card o-c8"><div class="o-cb">${v5Empty(ttl,why)}</div></section>`;calc=`<section class="o-card o-dark o-c4"><div class="o-ch"><div><h2>部位計算</h2><span class="o-mt">有訊號時依風險設定自動計算</span></div></div><div class="o-cb"><div class="o-lbl">—</div></div></section>`;}
   else{const code=s.code||String(s.ticker||'').split('.')[0],buy=s.direction==='buy';if(!_x8.inst[code])s8Inst(code);
     const tabs=dayList.length>1?`<div class="o-tabs" style="flex-wrap:wrap">${dayList.map((x,i)=>`<button class="tab${i===_x8.si?' on':''}" onclick="s8Pick(null,${i})" title="${v5E(x.name)}"><span>${v5E(x.name)}</span></button>`).join('')}</div>`:'';
@@ -225,7 +225,7 @@ async function h8Load(){
 }
 function h8Draw(){
   const el=document.getElementById('h8-body');if(!el||!_x8.h)return;
-  if(_x8.h.psErr){el.innerHTML='<section class="o-card o-c12"><div class="o-lbl">持倉資料暫時無法讀取，請稍後重新整理頁面</div></section>';return;}   /* 12/05：讀取失敗不顯示成沒有持倉 */
+  if(_x8.h.psErr){el.innerHTML='<section class="o-card o-c12"><div class="o-lbl">持倉資料暫時無法讀取。'+reBtn+'</div></section>';return;}   /* 12/05：讀取失敗不顯示成沒有持倉 */
   const {ps,pf,hist,st,rk}=_x8.h,op=ps.open||[],cl=ps.closed||[],bal=ps.account_balance||x8Bal([...op,...cl,...(((st||{}).active_signals)||[])]),cap=(rk.portfolio_hard_cap_pct||15)/100;/* ★ LIVE03：組合風險比對 15% 組合風險警示門檻（OD-D05：只警示、不擋單；實際硬閘是未平倉風險上限） */
   const own=document.documentElement.classList.contains('is-owner'),sh=p=>{const v=x8Sh(p);return v==null&&own?0:v;},dir=p=>p.direction==='buy'?1:-1,hid=op.some(p=>sh(p)==null),sum=f=>hid?null:op.reduce(f,0),isL=p=>p.direction==='buy',sumW=(pr,f)=>{const o=op.filter(pr);return o.some(p=>sh(p)==null)?null:o.reduce(f,0);};
   // ★ 2026-11-11 LIVE02：帳戶口徑以後端 account 聚合為準（多單資產/空單名目/現金分開，不混為淨權益）。
@@ -292,7 +292,7 @@ function x9Pnl(t){return +(t.pnl_twd!=null?t.pnl_twd:(t.pnl||0))||0;}
 function x9Sgn(t){const v=t.pnl_twd!=null?t.pnl_twd:(t.pnl_pct!=null?t.pnl_pct:t.pnl);return +v||0;}
 function x9HasTwd(a){return (a||[]).some(t=>t&&t.pnl_twd!=null);}
 function x9Eq(pf,hist){
-  if(pf&&pf.equity_curve_basis==='unavailable')return v5Empty('資金曲線暫時無法讀取','已平倉紀錄讀取失敗，稍後重新整理再看。');
+  if(pf&&pf.equity_curve_basis==='unavailable')return v5Empty('資金曲線暫時無法讀取','已平倉紀錄讀取失敗。'+reBtn);
   const eq=(pf.equity_curve||[]).filter(x=>x&&x.date&&x.balance&&/^\d{4}-/.test(x.date));
   if(eq.length<2)return v5Empty('資金曲線累積中','已平倉訊號累積到兩筆以上後，這裡會畫出系統追蹤資金與加權指數的對照。');
   const H=(hist&&hist.series)||[],d0=eq[0].date,ix=H.filter(p=>p.d>=d0),b0=ix[0]&&ix[0].c,W=760,e0=(((pf.equity_curve||[]).find(x=>x&&typeof x.balance==='number'&&x.balance>0))||eq[0]).balance;
@@ -321,7 +321,7 @@ const rsSec=(t,mt,body,right)=>body?`<section class="rs-sec"><header><h2>${t}</h
 /* 12/29 每季成績單（只給站主）：已結案訊號的淨報酬，對照同一段期間持有 0050 的含息報酬；只是報告，不影響策略 */
 function p9Qc(){
   const d=_x9.qc;if(d===undefined)return'';
-  if(!d)return rsSec('每季成績單','','<p class="rs-no">每季成績單暫時無法讀取，稍後重新整理再看。</p>');
+  if(!d)return rsSec('每季成績單','','<p class="rs-no">每季成績單暫時無法讀取。'+reBtn+'</p>');
   const t=d.total,Q=[...(d.quarters||[])].reverse();if(!t||!Q.length)return'';
   const md=x=>`${+x.slice(5,7)}/${+x.slice(8)}`,df=(a,b)=>a==null||b==null?null:a-b,c=(v,n)=>`<td class="r ${v5C(v)}">${v==null?'—':v5SP(v,n)}</td>`,bn=(b,to)=>b.pct==null?'<td class="r">—</td>':`<td class="r ${v5C(b.pct)}">${v5SP(b.pct,2)}${b.to&&b.to<to?`<small style="white-space:nowrap">到 ${md(b.to)}</small>`:''}</td>`,pt=v=>`<td class="r ${v5C(v)}">${v==null?'—':v5S(v,2)}</td>`;
   const row=(nm,sub,n,r,ret,b,to)=>`<tr><td>${nm}<small>${sub}</small></td><td class="r">${n}</td><td class="r ${v5C(r)}">${r==null?'—':(r>0?'+':r<0?'–':'')+Math.abs(r).toFixed(2)}</td>${c(ret,2)}${bn(b,to)}${pt(df(ret,b.pct))}</tr>`;
@@ -375,7 +375,7 @@ function x9Tbl(rows,short){
 function hi9Draw(){
   const el=document.getElementById('hi9-body');if(!el)return;
   if(!_x9.pf){p9Load();return;}
-  if(_x9.pf._loadFailed){el.innerHTML=v5Empty('交易紀錄讀取失敗','網路、伺服器或資料庫暫時沒有回應，請稍後重新整理。這不代表沒有交易紀錄。');_x9.pf=null;return;}   /* 清掉失敗狀態，下次進頁或切換篩選會重抓 */
+  if(_x9.pf._loadFailed){el.innerHTML=v5Empty('交易紀錄讀取失敗','網路、伺服器或資料庫暫時沒有回應。這不代表沒有交易紀錄。'+reBtn);_x9.pf=null;return;}   /* 清掉失敗狀態，下次進頁或切換篩選會重抓 */
   const all=[...(_x9.pf.recent_trades||[])].sort((a,b)=>String(b.generated_at||'').localeCompare(String(a.generated_at||''))),f=_x9.hf,q=_x9.hq.trim().toLowerCase();
   {const c=all.filter(t=>t.result),w=c.filter(t=>x9Sgn(t)>0).length,l=c.filter(t=>x9Sgn(t)<0).length;pgSay('history',all.length?hdK(`最近 ${all.length} 筆`,[['已結案',c.length,'','筆'],c.length&&['獲利',w,'','筆'],c.length&&['虧損',l,'','筆'],['最新一筆',v5E(all[0].name||all[0].code||''),'',ovWd(x8Date(all[0].generated_at))]]):'');}
   const fl={all:t=>true,win:t=>x9Sgn(t)>0,loss:t=>x9Sgn(t)<0,buy:t=>t.direction==='buy',sell:t=>t.direction!=='buy'};
@@ -391,7 +391,7 @@ function hi9Draw(){
 async function rk9Load(){
   const [ps,sm,st]=await Promise.all([x6Get('/api/positions',60e3),x6Get('/api/public/summary',600e3),x6Get('/api/state',30e3)]);
   const el=document.getElementById('rk9-body');if(!el)return;
-  if(!ps){el.innerHTML='<section class="o-card o-c12"><div class="o-lbl">持倉資料暫時無法讀取，請稍後重新整理頁面</div></section>';return;}   /* 12/05：讀取失敗不顯示成 0 風險 */
+  if(!ps){el.innerHTML='<section class="o-card o-c12"><div class="o-lbl">持倉資料暫時無法讀取。'+reBtn+'</div></section>';return;}   /* 12/05：讀取失敗不顯示成 0 風險 */
   const op=(ps&&ps.open)||[],rk=(sm&&sm.risk)||{},bal=(ps&&ps.account_balance)||x8Bal([...op,...((ps&&ps.closed)||[]),...(((st||{}).active_signals)||[])]);
   const own=document.documentElement.classList.contains('is-owner'),dir=p=>p.direction==='buy'?1:-1,sh=p=>{const v=x8Sh(p);return v==null&&own?0:v;};
   /* 12/05 會員審查：會員看不到股數與風險金額時，金額顯示 —（不當 0）；產業集中度改依持倉檔數 */

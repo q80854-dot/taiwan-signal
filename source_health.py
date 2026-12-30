@@ -518,11 +518,13 @@ def install():
                 r = _bounded(orig, url, a, k)       # 12/27：共用抓取入口設了上限時邊收邊檢查，沒設就是原本的呼叫
                 code = getattr(r, "status_code", None)
                 ok = bool(getattr(r, "ok", code and code < 400))
-                if code and 300 <= code < 400:
+                if code == 304:
+                    ok = True              # 12/31：帶版本標記問「有沒有更新」，對方回沒有更新＝有正常回應
+                elif code and 300 <= code < 400:
                     # 12/08（Codex 審查 #5）：requests 預設會跟著轉址，最後還停在 3xx＝沒有轉址目標的回應
                     # （例如證交所 wwwc 的 307 安全阻擋頁），不算連線成功
                     ok = False
-                if ok and not k.get("stream"):
+                if ok and code != 304 and not k.get("stream"):
                     blk = block_page(r)
                     if blk:
                         ok, err = False, blk

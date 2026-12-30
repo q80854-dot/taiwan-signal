@@ -159,6 +159,7 @@ async function pollFreshness(render){
     const prev={};(_frLast.items||[]).forEach(i=>prev[i.key]=i.date);
     const changed=d.items.filter(i=>i.date&&i.date!==prev[i.key]);
     if(changed.length){
+      try{_rsC.clear();}catch(e){}
       try{fetchState();if(window._curPage==='overview')ovdLoad(1);}catch(e){}
       if(window._curPage==='marketoverview'){try{M6_SRC.forEach(x=>{_x6.t[x[1]]=0;});m6Load();}catch(e){}}
       if(window._curPage==='instrument'){try{const c=(document.getElementById('inst-ticker')||{}).value;if(c&&document.getElementById('inst-result')&&document.getElementById('inst-result').innerHTML)fetchInstrument();}catch(e){}}
@@ -253,16 +254,17 @@ async function fbLoadAdmin(){
     const c=d.counts||{};setEl('fb-open-badge',c.open?String(c.open):'');
     setHtml('fb-adm-tabs',[['','全部'],...Object.entries(d.statuses||{})].map(([k,v])=>`<button type="button" class="tab${k===_fbFilter?' on':''}" aria-pressed="${k===_fbFilter}" onclick="_fbFilter='${k}';fbLoadAdmin()">${v}${k&&c[k]!=null?' '+c[k]:''}</button>`).join(''));
     el.innerHTML=(d.items||[]).length?d.items.map(x=>fbItemHtml(x,true)).join(''):v5Empty('沒有回報','目前沒有符合條件的回報。');pgSay('fbadmin',c.open?hdK('',[['待處理',c.open,'','則'],c.doing&&['處理中',c.doing,'','則']]):'沒有待處理的回報');
-  }catch(e){el.innerHTML='<div class="empty">暫時無法讀取回報，請稍後重新整理</div>';}
+  }catch(e){el.innerHTML='<div class="empty">暫時無法讀取回報。'+reBtn+'</div>';}
 }
 async function fbSave(id){
   const sel=document.querySelector(`.fb-sel[data-id="${id}"]`),note=document.querySelector(`.fb-note[data-id="${id}"]`);
   const r=await fetch('/api/admin/feedback/status',{method:'POST',headers:TS_H,body:JSON.stringify({id,status:sel.value,note:note.value})});
   const j=await r.json().catch(()=>({}));toast(r.ok?'已更新':(j.error||'更新失敗'));if(r.ok)fbLoadAdmin();
 }
-function toast(msg){
+function toast(msg,act){      /* act＝{t:按鈕文字,fn:按下要做的事}：有按鈕的多留幾秒 */
   const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.setAttribute('aria-live','polite');t.textContent=msg;
-  document.body.appendChild(t);setTimeout(()=>t.remove(),3000);
+  if(act){document.querySelectorAll('.toast.has-act').forEach(x=>x.remove());t.classList.add('has-act');const b=document.createElement('button');b.type='button';b.textContent=act.t;b.onclick=()=>{t.remove();act.fn();};t.appendChild(b);}
+  document.body.appendChild(t);setTimeout(()=>t.remove(),act?6000:3000);
 }
 
 document.addEventListener('DOMContentLoaded',()=>{

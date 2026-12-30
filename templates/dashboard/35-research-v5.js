@@ -154,7 +154,7 @@ function v5Tl(group,opts,cur){return `<div class="r-tl">${opts.map(([k,n])=>`<bu
 let _v5Io=null;
 function v5Stick(){if(_v5Io)_v5Io.disconnect();const t=document.getElementById('v5-stk0'),b=document.querySelector('.r-stick');if(!t||!b||!window.IntersectionObserver)return;
   _v5Io=new IntersectionObserver(es=>{const e=es[es.length-1],r=e.rootBounds;b.classList.toggle('stuck',!e.isIntersecting&&!!r&&e.boundingClientRect.top<=r.top);},{root:document.getElementById('content')});_v5Io.observe(t);}
-function v5Set(g,k){_v5[g]=k;if(g==='per'){_v5.ys=null;v5Keep();}if(g==='ov'||g==='sub')v5KlSave();if(g==='tab'){v5Draw();try{if(document.querySelector('.r-stick.stuck'))document.getElementById('v5-stk0').scrollIntoView({block:'start'});}catch(e){}}else if(g==='cflow')v5Draw();else v5Chart();}
+function v5Set(g,k){_v5[g]=k;if(g==='per'){_v5.ys=null;v5Keep();}if(g==='ov'||g==='sub')v5KlSave();if(g==='tab'){v5Draw();try{instSetHash((_v5.d||{}).code);}catch(e){}try{if(document.querySelector('.r-stick.stuck'))document.getElementById('v5-stk0').scrollIntoView({block:'start'});}catch(e){}}else if(g==='cflow')v5Draw();else v5Chart();}
 // 日線 → 週／月 K
 function v5Bars(per,dd){
   /* 2026-12-03：日 K 也改用較長的那份（5 年還原日線，約 1,200 根），才能拉長區間、算 120／240 日均線；沒有長資料就用 1 年 */

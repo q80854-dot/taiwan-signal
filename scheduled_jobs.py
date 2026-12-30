@@ -1083,6 +1083,12 @@ def job_fallback_recon():
     except Exception as e:
         logger.error(f"job_fallback_recon impact: {e}", exc_info=True)
         _job_failed("job_revision_impact", e)
+    try:                                                      # 12/31 資料成績單：把上面幾項合成一行，只讀
+        from engine import score
+        score.log_line()
+    except Exception as e:
+        logger.error(f"job_fallback_recon score: {e}", exc_info=True)
+        _job_failed("job_data_score", e)
     try:                                                      # 12/28 顯示前核對：每天早上核一次全市場，有新的不符才通知站主
         import content_audit
         t = content_audit.daily()
@@ -1240,6 +1246,17 @@ def _warm_scan_events():
         logger.warning(f"掃描前事件名單預先載入失敗（掃描時會再抓）：{e}")
 
 
+def _check_scan_inputs(slot: str):
+    """掃描結束後：這一場用的行情、月營收、估值、除權息名單有沒有比平常少一大截。只記錄、只通知站主，不影響這一場的結果（12/31）。"""
+    try:
+        from engine import inputwatch
+        msg = inputwatch.run(slot)
+        if msg:
+            _alert_once("scan_input_short", msg, "warning", ttl_sec=12 * 3600, private=True)
+    except Exception as e:
+        logger.warning(f"掃描輸入檢查沒有完成：{type(e).__name__}: {e}")
+
+
 def job_daily_scan(force=False):
     # ★ 新增：2026-09-25——使用者反映「今天（中秋節）沒開盤」，稽核發現排程
     # 的 CronTrigger 只設 day_of_week="mon-fri"，平日國定假日一樣會照常觸發
@@ -1277,6 +1294,7 @@ def job_daily_scan(force=False):
         from scanner import scanner
         _warm_scan_events()
         scanner.run_daily_scan(manual=bool(force))
+        _check_scan_inputs("16:30")
         try:
             import data_fetcher as _df
             logger.info(f"掃描完成｜官方日 K 套用統計：{_df._obar_stats}")
@@ -1299,6 +1317,7 @@ def job_premarket_scan():
         from scanner import scanner
         _warm_scan_events()
         scanner.run_daily_scan(mode="premarket")
+        _check_scan_inputs("08:20")
     except Exception as e:
         logger.error(f"job_premarket_scan: {e}", exc_info=True)
         _job_failed("job_premarket_scan", e)
@@ -1330,6 +1349,7 @@ def job_addon_scan(slot: str, attempt: int = 0, reason: str = "排程"):
         logger.info(f"⏰ {slot} 補發掃描（{reason}）")
         _warm_scan_events()
         scanner.run_daily_scan(mode="addon", slot=slot)
+        _check_scan_inputs(slot)
     except Exception as e:
         logger.error(f"job_addon_scan({slot}): {e}", exc_info=True)
         _job_failed("job_addon_scan", e)

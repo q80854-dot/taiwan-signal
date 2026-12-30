@@ -256,10 +256,11 @@ def test_s21_auto_deploy_requires_browser_job():
     spec = importlib.util.spec_from_file_location("auto_deploy_s21", p)
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
-    assert m.checks_ok(_runs(pytest="success", pip_audit="success", browser="success"))[0] is True
-    assert m.checks_ok(_runs(pytest="success", pip_audit="success"))[0] is False                       # 缺少
-    assert m.checks_ok(_runs(pytest="success", pip_audit="success", browser="skipped"))[0] is False    # 略過
-    assert m.checks_ok(_runs(pytest="success", pip_audit="success", browser="failure"))[0] is False    # 失敗
+    assert m.checks_ok(_runs(pytest="success", pip_audit="success", browser="success", gitleaks="success"))[0] is True
+    assert m.checks_ok(_runs(pytest="success", pip_audit="success", browser="success"))[0] is False    # 12/31：缺金鑰掃描
+    assert m.checks_ok(_runs(pytest="success", pip_audit="success", gitleaks="success"))[0] is False                       # 缺少
+    assert m.checks_ok(_runs(pytest="success", pip_audit="success", browser="skipped", gitleaks="success"))[0] is False    # 略過
+    assert m.checks_ok(_runs(pytest="success", pip_audit="success", browser="failure", gitleaks="success"))[0] is False    # 失敗
 
 
 # ───────── S24 ─────────

@@ -1,4 +1,4 @@
-"""會員最多 15 位（站主 12/30）：額滿後新帳號不能加入，既有會員與站主不受影響。"""
+"""會員最多 30 位（站主 12/31；12/30 原訂 15 位）：額滿後新帳號不能加入，既有會員與站主不受影響。"""
 import pathlib
 import re
 import threading
@@ -45,8 +45,8 @@ def _callback():
     return r.headers["Location"], any(h.startswith(members.COOKIE + "=") for h in r.headers.getlist("Set-Cookie"))
 
 
-def test_cap_is_fifteen():
-    assert re.search(r"^MEMBER_CAP = 15\b", SRC, re.M)
+def test_cap_is_thirty():
+    assert re.search(r"^MEMBER_CAP = 30\b", SRC, re.M)
 
 
 def test_last_seat_then_full_then_freed(monkeypatch):
@@ -80,6 +80,30 @@ def test_database_error_never_lets_a_new_account_in(monkeypatch):
     assert _login(monkeypatch, *s) == ("/?login=failed", False) and members.get_member(s[0]) is None
 
 
+def test_database_check_holds_without_the_process_lock(monkeypatch):
+    """部署交接時有兩個實例，程序內的鎖管不到對方：寫入那筆交易自己也要數一次。"""
+    a, b = _new(), _new()
+    monkeypatch.setattr(members, "MEMBER_CAP", members.seats_used() + 1)
+    monkeypatch.setattr(members, "seats_full", lambda *x: False)
+    assert _login(monkeypatch, *a)[0] == "/?login=ok"
+    assert _login(monkeypatch, *b) == ("/?login=full", False) and members.get_member(b[0]) is None
+    assert _login(monkeypatch, *a)[0] == "/?login=ok"
+    members.delete_member_data(a[0])
+
+
+def test_owner_is_told_only_the_count_when_someone_joins(monkeypatch):
+    import scheduled_jobs
+    seen, done = [], threading.Event()
+    monkeypatch.setattr(scheduled_jobs, "_notify_owner", lambda m, *a, **k: (seen.append((m, k.get("private"))), done.set()))
+    a = _new()
+    monkeypatch.setattr(members, "MEMBER_CAP", members.seats_used() + 1)
+    assert _login(monkeypatch, *a)[0] == "/?login=ok" and done.wait(5)
+    assert _login(monkeypatch, *a)[0] == "/?login=ok"
+    time.sleep(0.2)
+    assert len(seen) == 1 and seen[0][1] is True and a[1] not in seen[0][0] and a[0] not in seen[0][0]
+    members.delete_member_data(a[0])
+
+
 def test_two_new_accounts_at_once_share_one_seat(monkeypatch):
     who = threading.local()
     monkeypatch.setattr(members, "verify_id_token", lambda *a, **k: {"sub": who.s[0], "email": who.s[1], "name": "u"})
@@ -100,4 +124,4 @@ def test_two_new_accounts_at_once_share_one_seat(monkeypatch):
 def test_wording():
     from tests._appsrc import dashboard_part
     js = dashboard_part("37-members-watchlist.js")
-    assert "full:'會員名額已滿" in js and "會員最多 15 位" in js and "邀請名單" not in js
+    assert "full:'會員名額已滿" in js and "會員最多 30 位" in js and "邀請名單" not in js

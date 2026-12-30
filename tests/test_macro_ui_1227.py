@@ -23,7 +23,7 @@ def _js(expr, d=None, setup="", now="2026-12-27T04:00:00Z"):
     m = "\n".join(x for x in MKT.splitlines()[:12] if x.startswith(("const x7Wk", "const x7Today", "const x7Add")))
     m += "\n" + "\n".join(x for x in MKT.splitlines() if x.startswith(("const C9_FOMC=", "const C16_CBC=", "const c16Md=", "const c16Dst=")))
     js = (f"Date.now=()=>Date.parse('{now}');" "const window={addEventListener(){}},document={documentElement:{classList:{contains:()=>globalThis.OWN||false}}};"
-          "const escH=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\"/g,'&quot;'),safeU=u=>/^https?:/.test(u)?u:'#';"
+          "const escH=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\"/g,'&quot;'),safeU=u=>/^https?:/.test(u)?u:'#',reBtn='';"
           + v5 + "\n" + m + "\n" + MAC + f"\n_mac.d={json.dumps(d)};{setup}\nconsole.log(JSON.stringify({expr}));")
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr[-1500:]

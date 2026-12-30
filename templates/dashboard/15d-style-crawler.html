@@ -201,6 +201,7 @@ html[data-theme] body #mi-box .mi-go{background:var(--ink)!important;color:var(-
 #crw-panel .crw-qbar,#crw-drawer .crw-qbar{display:block;height:3px;background:var(--s2);border-radius:2px;margin-top:3px}
 #crw-panel .crw-qbar i,#crw-drawer .crw-qbar i{display:block;height:100%;background:var(--t3);border-radius:2px}
 @media(max-width:1100px){#crw-panel .crw-qk-row{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:641px){#crw-panel .crw-qk-row.q4{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:640px){#crw-panel .crw-qk-row{grid-template-columns:repeat(2,minmax(0,1fr))}#crw-panel .crw-qk b{font-size:18px}}
 #crw-panel .crw-tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:4px;border:1px solid var(--line2);color:var(--t2);white-space:nowrap;margin:2px 4px 0 0;line-height:1.7}
 #crw-panel .crw-tag[data-k="single"]{border-color:var(--warn);color:var(--warn)}
@@ -387,6 +388,12 @@ html[data-theme] body #mi-box .mi-go{background:var(--ink)!important;color:var(-
 #crw-panel .eng-hist{display:inline-flex;gap:3px}
 #crw-panel .eng-more{padding-top:6px;font-size:13px;line-height:1.7;color:var(--t2);overflow-wrap:anywhere}
 #crw-panel .eng-more p{margin:0 0 4px}
+#crw-panel .crw-xs{overflow-x:auto;margin:0 0 8px}
+#crw-panel .eng-sc{border-collapse:collapse;min-width:640px;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+#crw-panel .eng-sc th,#crw-panel .eng-sc td{padding:7px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line);color:var(--t1)}
+#crw-panel .eng-sc thead th{color:var(--t2);font-weight:500}
+#crw-panel .eng-sc th:first-child{text-align:left;position:sticky;left:0}
+html body #crw-panel .eng-sc tbody th:first-child{background:var(--s1)!important;border-radius:0!important;color:var(--t1);font-weight:500;border-bottom:1px solid var(--line)}
 #crw-panel .eng-ul{margin:4px 0 10px;padding-left:1.2em;font-size:13px;line-height:1.8;color:var(--t2);overflow-wrap:anywhere}
 /* 12/26 抓取速度：一列一個來源（手機、桌機同一種排法） */
 .crw-spd{list-style:none;margin:0;padding:0}

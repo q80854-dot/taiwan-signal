@@ -17,9 +17,10 @@ def test_hamburger_is_native_button_with_state():
 
 def test_hash_routing_and_history():
     # 12/26：個股頁的網址多帶股票代號（12/27 個股比較頁帶 2～4 檔），其餘頁面照舊；上一頁／下一頁觸發的切換不再推一筆紀錄
-    assert "const h=id==='instrument'?instHashOf(instShown()):id==='compare'?cpHash():'#'+id;" in SRC
-    assert "if(!fromHist&&location.hash!==h)history.pushState({p:id},'',h);" in SRC
-    assert "window.addEventListener('popstate',fromHash)" in SRC
+    # 12/31：直接帶要去的那一檔與分頁，雷達帶條件；每格紀錄有編號，返回時還原捲動位置（行為見 flow_page_1231.py）
+    assert "id==='compare'?cpHash():id==='radar'&&typeof f7Hash==='function'?f7Hash():'#'+id;" in SRC
+    assert "if(!fromHist&&location.hash!==h)hsPush(h,id);" in SRC
+    assert "window.addEventListener('popstate',e=>{" in SRC and "fromHash();hsBack(y);" in SRC
     assert "/^[a-z0-9]+$/.test(id)&&document.getElementById('page-'+id)" in SRC     # 只接受存在的頁面 id
     assert "location.pathname+location.hash" in SRC                                    # 登入回跳不吃掉頁面
 

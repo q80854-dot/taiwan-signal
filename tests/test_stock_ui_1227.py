@@ -13,7 +13,7 @@ const el=()=>({style:{},dataset:{},appendChild(){},querySelectorAll:()=>[],class
 globalThis.window=globalThis;globalThis.document={getElementById:()=>null,querySelector:()=>null,querySelectorAll:()=>[],createElement:el,head:el(),documentElement:el(),addEventListener(){}};
 globalThis.localStorage={getItem:()=>null,setItem(){}};
 globalThis.addEventListener=()=>{};
-const escH=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),jsA=s=>String(s),escA=s=>String(s),safeU=s=>s;
+const escH=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),jsA=s=>String(s),escA=s=>String(s),safeU=s=>s,reBtn='';
 const wlStar=()=>'',fmtMinguoYM=v=>v,rocP=v=>v,x6Md=v=>v,x6Pct=v=>v,x8Date=v=>String(v||'').slice(0,10),x8ResL=v=>v,v4oAv=()=>'',v3Arr=()=>'',v3MonthsBack=(d,m)=>{const t=new Date(d+'T00:00:00Z');t.setUTCMonth(t.getUTCMonth()-m);return t.toISOString().slice(0,10);};
 const todayISO=()=>'2026-12-24';var _me=null,_v3Hist=null,_wl=[];const v3LoadHist=()=>Promise.resolve();
 const text=h=>h.replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ');

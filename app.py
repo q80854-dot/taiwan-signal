@@ -286,7 +286,7 @@ from scheduled_jobs import (  # noqa: F401
     BackgroundScheduler, CronTrigger, EVENT_JOB_ERROR, EVENT_JOB_MISSED, pytz, TZ_TAIPEI, scheduler, SCHEDULER_OK,
     job_morning_brief, _REPORT_AI_RETRY_MIN, _REPORT_LABEL, _REPORT_PART_LIMIT, _tg_len, _clusters, _split_report, _push_report_tg, _schedule_report_ai_retry, _schedule_report_ai_retry_inner,
     _report_ai_retry, _report_ai_gave_up, _tw_market_closed_today, job_premarket_report, job_postmarket_report, job_report_boot_catchup, job_prune_ohlcv_hourly,
-    job_weekly_review, job_fallback_recon, job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, _warm_scan_events, job_premarket_scan,
+    job_weekly_review, job_fallback_recon, job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, _warm_scan_events, _check_scan_inputs, job_premarket_scan,
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
     job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _autoretry_verify, _mem_hold, _reclaim_loaded, _mem_relief_failed, wire_memory_relief, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
     job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _auction_keeps_old, _MIS_LOW, _mis_low_check, _snapshot_users_ok, _hot_alerts_kick,
@@ -1045,7 +1045,7 @@ def _pending_response(what: str):
     錯誤代碼 load_pending 列在 protect 的可回傳代碼中，5xx 換成固定訊息時仍保留，前端據此顯示可重試狀態。"""
     _no_resp_cache()
     return jsonify({"error": f"{what}暫時無法讀取（外部來源回應慢，背景繼續讀取），請稍後重試",
-                    "load_failed": True, "pending": True, "code": "load_pending"}), 503
+                    "load_failed": True, "pending": True, "code": "load_pending"}), 503, {"Retry-After": "2"}      # 前端據此自動再試一次
 
 
 def _overview_for_state():

@@ -184,8 +184,8 @@ function insNavHtml(code){const w=(_wl||[]).map(x=>x.code),v=_insNav&&_insNav.a.
 function goToInstrument(ticker){
   if(!ticker)return;
   try{insNavFrom(String(ticker).split('.')[0].toUpperCase());}catch(e){}
-  window._noQuick=true;
-  go('instrument');
+  window._noQuick=true;window._instNext=String(ticker).split('.')[0].toUpperCase();      /* 網址直接換成這一檔，返回時才會回到原本的清單 */
+  try{go('instrument');}finally{window._instNext='';}
   const input=document.getElementById('inst-ticker');
   if(input)input.value=ticker.split('.')[0];
   fetchInstrument();
@@ -196,9 +196,21 @@ function goToInstrument(ticker){
 // 直接印出來使用者看不懂。這裡只在前端顯示時轉成西元 YYYY-MM，不動後端資料。
 // Codex #285 第 3 輪：個股研究資料同一網址並行時只送一次（不做快取，只合併同時發出的請求）
 const _rsInflight={};
+/* 後端回「讀取中」（人多或外部來源慢，背景照抓）時自動再查：間隔逐次拉長、最多 6 次（約 40 秒），
+   同時比較 4 檔也不會碰到每分鐘次數上限 */
+const RS_GAP=[3,4,5,7,9,12];
+async function rsWait(u,on){let d=await rsJson(u);for(let k=0;k<RS_GAP.length&&d&&d.pending;k++){if(on&&on(k+1)===false)break;await new Promise(r=>setTimeout(r,RS_GAP[k]*1000));if(on&&on(0)===false)break;d=await rsJson(u);}return d;}
 function rsJson(u){const p=_rsInflight[u]||(_rsInflight[u]=(()=>{const ac=new AbortController(),tm=setTimeout(()=>ac.abort(new DOMException('讀取逾時，請稍後重試','TimeoutError')),30000);   // 2026-12-20：後端研究端點已改成最多等約 8 秒（逾時回 pending），前端 30 秒保底即可（原本 125 秒）
     return fetch(u,{cache:'no-store',signal:ac.signal}).then(r=>r.json().then(j=>{if(r.status>=500&&j&&typeof j==='object'&&!Array.isArray(j))j._srv=1;return j;})).finally(()=>{clearTimeout(tm);delete _rsInflight[u];});})());
   return p.then(j=>typeof structuredClone==='function'?structuredClone(j):JSON.parse(JSON.stringify(j)));}   // 每個呼叫端各拿一份，彼此修改不互相影響
+/* 12/31：看過的個股 5 分鐘內再看不用重等（最多 24 份）。只收完整的內容；平日 08:30–14:40 不留，免得把盤中的報價當成現在的；換帳號、登出就清掉 */
+const _rsC=new Map();
+const rsHot=()=>{try{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Taipei',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()),g=t=>p.find(x=>x.type===t).value,m=g('hour')*60+ +g('minute');return !['Sat','Sun'].includes(g('weekday'))&&m>=510&&m<=880;}catch(e){return true;}};
+function rsKeep(u,j){if(!j||rsHot())return;_rsC.delete(u);_rsC.set(u,{t:Date.now(),s:JSON.stringify(j)});if(_rsC.size>24)_rsC.delete(_rsC.keys().next().value);}
+function rsHave(u){const x=_rsC.get(u);if(!x||rsHot())return null;if(Date.now()-x.t>3e5){_rsC.delete(u);return null;}return JSON.parse(x.s);}
+/* 讀取失敗時的「重新讀取」：個股頁只重讀這一檔，其他頁重新載入（網址記得頁面與條件） */
+function reNow(){if(window._curPage==='instrument'&&instShown())fetchInstrument();else location.reload();}
+const reBtn='<button type="button" class="btn sm re-b" onclick="reNow()">重新讀取</button>';
 /* 2026-12-03 外行人首測 #19：全站一律用西元年。官方／FinMind 的民國年期別（115Q3、115年第2季、115年、1151202、115/12/02）在顯示時換成西元 */
 function rocP(v){
   if(v===undefined||v===null)return v;let s=String(v).trim(),m;

@@ -472,7 +472,7 @@ def _drop_watch_rows_of_this_file():
 
 @pytest.fixture(autouse=True)
 def _many_seats(monkeypatch):
-    """會員上限 15 位（12/30）：整套測試共用資料庫會累積很多測試帳號，這裡放寬；上限本身由 tests/test_member_cap_1230.py 測。"""
+    """會員上限 30 位（12/31）：整套測試共用資料庫會累積很多測試帳號，這裡放寬；上限本身由 tests/test_member_cap_1230.py 測。"""
     m = sys.modules.get("members")
     if m is not None:
         monkeypatch.setattr(m, "MEMBER_CAP", 10 ** 6)

@@ -15,16 +15,29 @@
       const method=String(o.method||'GET').toUpperCase();
       if(method!=='GET'||o.signal||!/^\/api\//.test(path))return _f(input,init);
       const ms=LONG.test(path)?120000:20000;
+      /* 12/31 暫時性失敗自動再試一次：502／504（網站重啟的那幾秒）、伺服器說資料還在準備（503 附 Retry-After）、斷線。
+         只有讀取（GET）會重試，寫入一律不重送；再失敗就照原本的錯誤處理。第二次帶 X-Auto-Retry，伺服器據此統計「重試後仍失敗」。 */
+      const one=LONG.test(path)?1:0;                                   /* 回測、AI 報告等較重的不自動重送 */
+      const go=n=>{
       const ac=new AbortController();
       const tm=setTimeout(()=>{try{ac.abort(new DOMException('讀取逾時（伺服器超過 '+(ms/1000)+' 秒沒有回應），請稍後重試','TimeoutError'));}catch(e){ac.abort();}},ms);
-      return _f(input,Object.assign({},o,{signal:ac.signal})).then(r=>{
+      const h=n?new Headers(o.headers||{}):null;if(h)h.set('X-Auto-Retry','1');
+      const again=s=>new Promise(res=>setTimeout(res,s*1000)).then(()=>go(1));
+      return _f(input,Object.assign({},o,{signal:ac.signal},h?{headers:h}:{})).then(r=>{
         /* 回應標頭已到：讀內文最多再給 10 秒，之後中止（讀完就清掉計時，不影響已完成的請求） */
         clearTimeout(tm);
+        if(!n&&!one){const ra=+(r.headers&&r.headers.get('Retry-After'))||0;
+          if(r.status===502||r.status===504)return again(3);
+          if(r.status===503&&ra>0)return again(Math.min(ra,5));}
         const t2=setTimeout(()=>{try{ac.abort(new DOMException('讀取逾時，請稍後重試','TimeoutError'));}catch(e){ac.abort();}},10000);
         const done=()=>clearTimeout(t2);
         ['json','text','blob','arrayBuffer'].forEach(k=>{const fn=r[k];if(typeof fn==='function')r[k]=function(){return fn.apply(r,arguments).finally(done);};});
         return r;
-      },e=>{clearTimeout(tm);throw e;});
+      },e=>{clearTimeout(tm);
+        if(!n&&!one&&!ac.signal.aborted&&navigator.onLine!==false&&!document.hidden)return again(2);
+        throw e;});
+      };
+      return go(0);
     }catch(e){return _f(input,init);}
   };
 })();

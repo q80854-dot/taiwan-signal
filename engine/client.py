@@ -8,6 +8,7 @@
 · 被限流（429，或 503 帶 Retry-After）：依對方指定的時間等，整台主機在那之前都不送出（沒寫就 60 秒，最多 15 分鐘）。
 · 指定的主機（HOST_TRIP）連續幾次都連不上或逾時：先停幾分鐘，不再一項一項各等一次；時間到只放一個去試，還是不行就停更久（有上限）。
 · 同一份大檔 60 秒內共用（share），不重複抓；失敗的結果不共用。
+· 櫃買中心開放資料帶版本標記問「有沒有更新」，沒更新就用手上那份，不再整份重抓（lastfile，12/31）。
 停手與逾時都丟 Stopped（requests.RequestException 的子類別），原本接住連線錯誤的地方照樣接得住。
 紀錄（耗時、成功失敗、是哪一份資料）由 source_health 包裝統一處理，這裡不另外記。
 """
@@ -20,6 +21,8 @@ from urllib.parse import urlsplit
 
 import requests
 from urllib3 import exceptions as _u3
+
+from engine import lastfile
 
 TOTAL = 90.0                      # 整次最多幾秒（目前最慢的官方大檔約 40 秒）
 MAX_BYTES = 40_000_000            # 目前最大的官方大檔約 6 MB
@@ -307,6 +310,7 @@ def get(url: str, *, total: float = TOTAL, max_bytes: int = MAX_BYTES, tries: in
 
 def _get(url, total, max_bytes, tries, k):
     end = time.monotonic() + total
+    kept = lastfile.covers(url, k)                 # 櫃買開放資料：帶版本標記問有沒有更新（見 lastfile）
     for i in range(max(1, tries)):
         _gate(url)
         left = end - time.monotonic()
@@ -319,13 +323,17 @@ def _get(url, total, max_bytes, tries, k):
         left = max(0.5, end - time.monotonic())
         tok = _limits.set((left, max_bytes))
         try:
-            r = _send(url, _patient(h, k, left))
+            r = _send(url, _patient(h, lastfile.ask(url, k) if kept else k, left))
             note(url, True)
         except requests.ReadTimeout:
             note(url, False)
+            if kept and (r := lastfile.recent(url)) is not None:
+                return r
             raise
         except requests.ConnectionError:           # 含 ConnectTimeout；ReadTimeout 不在內
             note(url, False)
+            if kept and (r := lastfile.recent(url)) is not None:
+                return r
             if i + 1 >= tries or end - time.monotonic() <= 2 ** i:
                 raise
             r = None
@@ -336,7 +344,15 @@ def _get(url, total, max_bytes, tries, k):
         if r is None:                              # 先讓出空位再等，不占著位子睡
             time.sleep(2 ** i)
             continue
+        if kept and getattr(r, "status_code", 0) == 304:
+            same = lastfile.unchanged(url)
+            if same is not None:
+                return same
+            lastfile.forget(url)                   # 手上那份壞了：不帶條件重抓一次
+            return _get(url, end - time.monotonic(), max_bytes, 1, k)
         _mark_page(url, r)
+        if kept and url not in _url_until:         # 200 但內容是驗證頁的不留
+            lastfile.keep(url, r)
         return r
 
 
@@ -360,5 +376,6 @@ def _patient(host: str, k: dict, left: float) -> dict:
 
 def reset() -> None:
     """測試用：清掉停手與共用狀態。"""
+    lastfile.reset()
     with _lock:
         _host_until.clear(); _url_until.clear(); _shared.clear(); _down_until.clear(); _down_n.clear(); _down_round.clear()

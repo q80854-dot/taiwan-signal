@@ -291,7 +291,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def upsert_member(sub: str, email: str, name: str):
+def upsert_member(sub: str, email: str, name: str, check_seat: bool = False):
     ensure_tables()
 
     def _rest(conn):   # 會員列、預設群組、狀態列在同一筆交易（Codex 第 4 輪：不留下不完整帳號）
@@ -301,6 +301,8 @@ def upsert_member(sub: str, email: str, name: str):
                      "ON CONFLICT (sub) DO UPDATE SET login_count=member_status.login_count+1", (sub,))
     if _gen_col():
         with _store()._conn() as conn:
+            if check_seat:
+                _seat_check(conn, sub, email)
             conn.execute(
                 "INSERT INTO members (sub, email, name, created_at, last_login, gen) VALUES (?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (sub) DO UPDATE SET email=EXCLUDED.email, name=EXCLUDED.name, last_login=EXCLUDED.last_login, "
@@ -310,6 +312,8 @@ def upsert_member(sub: str, email: str, name: str):
     else:
         # gen 欄位確認不在（遷移失敗）：照舊寫入，世代退回用建立時間（Codex 第 3 輪：遷移失敗不能讓登入整個壞掉）
         with _store()._conn() as conn:
+            if check_seat:
+                _seat_check(conn, sub, email)
             conn.execute(
                 "INSERT INTO members (sub, email, name, created_at, last_login) VALUES (?, ?, ?, ?, ?) "
                 "ON CONFLICT (sub) DO UPDATE SET email=EXCLUDED.email, name=EXCLUDED.name, last_login=EXCLUDED.last_login",
@@ -318,8 +322,36 @@ def upsert_member(sub: str, email: str, name: str):
     invalidate_member(sub)
 
 
-MEMBER_CAP = 15              # 站主 12/30：私人使用，最多 15 位會員（站主不算）
+MEMBER_CAP = 30              # 站主 12/31：私人使用，最多 30 位會員（站主不算；12/30 原訂 15 位）
 _seat_lock = threading.Lock()
+_SEAT_DB_LOCK = 7272026123101          # Postgres 鎖編號（只給加入會員用）
+
+
+class SeatsFull(Exception):
+    """名額已滿。"""
+
+
+def _seat_check(conn, sub: str, email: str) -> None:
+    """和寫入同一筆交易：先取得資料庫鎖再數，部署交接時新舊兩個實例也不會各收一位（12/31）。"""
+    from state_store import USE_PG
+    if is_owner({"sub": sub, "email": email}):
+        return
+    if USE_PG:
+        conn.execute("SELECT pg_advisory_xact_lock(?)", (_SEAT_DB_LOCK,))
+    rows = [dict(r) for r in conn.execute("SELECT sub, email FROM members").fetchall()]
+    if not any(r["sub"] == sub for r in rows) and sum(not is_owner(r) for r in rows) >= MEMBER_CAP:
+        raise SeatsFull()
+
+
+def _joined_notice() -> None:
+    """有新會員加入時通知站主：只寫人數，不寫是誰。背景送，不拖慢登入。"""
+    def go():
+        try:
+            import scheduled_jobs
+            scheduled_jobs._notify_owner(f"有新會員加入，目前 {seats_used()}／{MEMBER_CAP} 位。不認得的話，到「會員」頁停權。", private=True)
+        except Exception as e:
+            logger.warning(f"新會員通知：{type(e).__name__}")
+    threading.Thread(target=go, daemon=True, name="joined-notice").start()
 
 
 def seats_used() -> int:
@@ -1946,8 +1978,15 @@ def auth_callback():
             if seats_full(sub, claims.get("email", "")):
                 record_login(sub, claims.get("email", ""), False, "full")
                 return redirect("/?login=full")
-            with _must():
-                upsert_member(sub, claims.get("email", ""), (claims.get("name") or "")[:40])
+            is_new = not is_owner({"sub": sub, "email": claims.get("email", "")}) and get_member(sub) is None
+            try:
+                with _must():
+                    upsert_member(sub, claims.get("email", ""), (claims.get("name") or "")[:40], check_seat=True)
+            except SeatsFull:
+                record_login(sub, claims.get("email", ""), False, "full")
+                return redirect("/?login=full")
+        if is_new:
+            _joined_notice()
     except Exception as e:
         logger.warning(f"auth_callback: {type(e).__name__}")
         return redirect("/?login=failed")
@@ -2106,11 +2145,6 @@ def member_stats() -> dict:
         st = {r["sub"]: dict(r) for r in conn.execute("SELECT sub, disabled, login_count, disabled_until FROM member_status").fetchall()}
         wc = {r["sub"]: r["n"] for r in conn.execute("SELECT sub, COUNT(*) AS n FROM member_watch GROUP BY sub").fetchall()}
         gc = {r["sub"]: r["n"] for r in conn.execute("SELECT sub, COUNT(*) AS n FROM member_groups GROUP BY sub").fetchall()}
-        # 熱門自選股：被最多「不同會員」加入的代號前 20（名稱取任一筆既有名稱）
-        pop = [{"code": r["code"], "name": r["name"] or "", "members": r["n"]}
-               for r in conn.execute(
-                   "SELECT code, MAX(name) AS name, COUNT(DISTINCT sub) AS n FROM member_watch "
-                   "GROUP BY code ORDER BY n DESC, code LIMIT 20").fetchall()]
         cut = (datetime.now(timezone.utc) - timedelta(days=N_SERIES)).isoformat()
         ev = [dict(r) for r in conn.execute("SELECT at, sub, email, ok, reason, ip_hash, ua FROM login_events WHERE at >= ? ORDER BY at DESC", (cut,)).fetchall()]
     for m in ms:
@@ -2155,7 +2189,6 @@ def member_stats() -> dict:
         "watch_users": n_watchers, "watch_none": len(ms) - n_watchers,
         "watch_avg": round(sum(wc.values()) / n_watchers, 1) if n_watchers else 0,
         "watch_max": max(wc.values()) if wc else 0, "groups_total": sum(gc.values()),
-        "popular_watch": pop,
         "login_hours": hours,                                  # 24 格：各時段（台北）成功登入次數
         "fail_reasons": sorted(({"reason": k, "n": v} for k, v in fail_reasons.items()), key=lambda x: -x["n"]),
         "devices": dev,                                        # 近 60 天成功登入的裝置分佈（粗分手機／桌機）
