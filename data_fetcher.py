@@ -1834,6 +1834,33 @@ def _apply_official_bar(ticker: str):
         logger.warning(f"_apply_official_bar {ticker}: {e}")
 
 
+_WK_DIAG = {"day": "", "n": 0}
+
+
+def _weekly_diag(ticker, cached, inc, full) -> None:
+    """只寫日誌（站主 12/30 核准的診斷）：週線對不上時，把快取、指定起始日、整段三份的日期與收盤並排，
+    用來查 Yahoo 兩種問法的一週起算日是否不同。不多抓、不改任何數值；一天最多 20 筆，出錯不影響抓取。"""
+    try:
+        day = _now_tpe_iso()[:10]
+        if _WK_DIAG["day"] != day:
+            _WK_DIAG.update(day=day, n=0)
+        if _WK_DIAG["n"] >= 20:
+            return
+        _WK_DIAG["n"] += 1
+        inc, full = (_yf_rows_to_bars(x, "weekly") if x is not None and not x.empty else [] for x in (inc, full))
+
+        def tail(rows):
+            out = []
+            for b in (rows or [])[-4:]:
+                d = str(b.get("bar_date") or b.get("date") or "")[:10]
+                out.append(f"{d}（{'一二三四五六日'[datetime.strptime(d, '%Y-%m-%d').weekday()]}）{b.get('close')}")
+            return "、".join(out) or "無"
+        logger.info(f"週K對照 {ticker}：快取 {tail(cached)}｜指定起始日 {tail(inc)}｜整段 {tail(full)}，整段共 {len(full)} 根，"
+                    f"首根 {(full or [{}])[0].get('date', '—')}")
+    except Exception as e:
+        logger.info(f"週K對照 {ticker}：{type(e).__name__}")
+
+
 def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
     from state_store import store
     tf = TIMEFRAMES.get(tf_key, TIMEFRAMES["daily"])
@@ -1887,6 +1914,7 @@ def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
                 #     接在舊基準的歷史後面（混合序列會造成假跳空、ATR／停損偏差）。快取維持一致的舊序列。
                 #   ② 新資料裡找不到重疊那根（無法驗證）或檢查本身出錯 → 照舊整段重抓（等同修正前的行為）。
                 _need_redo = _drift = False
+                ov = None
                 try:
                     if h is not None and not h.empty:
                         ov = store.get_cached_ohlcv_bars(ticker, tf_key, limit=2)
@@ -1905,6 +1933,8 @@ def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
                 if _need_redo:
                     _OHLCV_MODE["redo"] += 1
                     _h2 = _yf_history(ticker, period=tf["period"], interval=tf["interval"], auto_adjust=True)
+                    if tf_key == "weekly":
+                        _weekly_diag(ticker, ov, h, _h2)
                     if _h2 is not None and not _h2.empty:
                         h = _h2
                     else:

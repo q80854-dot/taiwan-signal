@@ -18,8 +18,10 @@ import logging
 import os
 import re
 import secrets
+import threading
 import time
 import urllib.parse
+import zlib
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from typing import Dict, List, Optional
@@ -29,6 +31,8 @@ from flask import Blueprint, g, jsonify, redirect, request, Response
 
 import owner_audit
 import stepup
+import owner_login
+import vault
 from request_safety import client_ip, json_body, rate_key, same_text
 
 logger = logging.getLogger(__name__)
@@ -157,10 +161,11 @@ def _store():
 
 def _my_ddl() -> str:
     """個人事件與通知的資料表（12/28）：定義放在各自的模組，跟著會員資料表一起建立。"""
+    import member_devices
     import my_events
     import my_feed
     import webpush
-    return my_events.DDL + my_feed.DDL + webpush.DDL
+    return my_events.DDL + my_feed.DDL + webpush.DDL + member_devices.DDL
 
 
 def ensure_tables():
@@ -290,7 +295,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def upsert_member(sub: str, email: str, name: str):
+def upsert_member(sub: str, email: str, name: str, check_seat: bool = False):
     ensure_tables()
 
     def _rest(conn):   # 會員列、預設群組、狀態列在同一筆交易（Codex 第 4 輪：不留下不完整帳號）
@@ -300,21 +305,69 @@ def upsert_member(sub: str, email: str, name: str):
                      "ON CONFLICT (sub) DO UPDATE SET login_count=member_status.login_count+1", (sub,))
     if _gen_col():
         with _store()._conn() as conn:
+            if check_seat:
+                _seat_check(conn, sub, email)
             conn.execute(
                 "INSERT INTO members (sub, email, name, created_at, last_login, gen) VALUES (?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (sub) DO UPDATE SET email=EXCLUDED.email, name=EXCLUDED.name, last_login=EXCLUDED.last_login, "
                 "gen=COALESCE(members.gen, EXCLUDED.gen)",
-                (sub, email, name, _now(), _now(), secrets.token_hex(16)))
+                (sub, vault.enc("members.email", sub, email), vault.enc("members.name", sub, name), _now(), _now(), secrets.token_hex(16)))
             _rest(conn)
     else:
         # gen 欄位確認不在（遷移失敗）：照舊寫入，世代退回用建立時間（Codex 第 3 輪：遷移失敗不能讓登入整個壞掉）
         with _store()._conn() as conn:
+            if check_seat:
+                _seat_check(conn, sub, email)
             conn.execute(
                 "INSERT INTO members (sub, email, name, created_at, last_login) VALUES (?, ?, ?, ?, ?) "
                 "ON CONFLICT (sub) DO UPDATE SET email=EXCLUDED.email, name=EXCLUDED.name, last_login=EXCLUDED.last_login",
-                (sub, email, name, _now(), _now()))
+                (sub, vault.enc("members.email", sub, email), vault.enc("members.name", sub, name), _now(), _now()))
             _rest(conn)
     invalidate_member(sub)
+
+
+MEMBER_CAP = 30              # 站主 12/31：私人使用，最多 30 位會員（站主不算；12/30 原訂 15 位）
+_seat_lock = threading.Lock()
+_SEAT_DB_LOCK = 7272026123101          # Postgres 鎖編號（只給加入會員用）
+
+
+class SeatsFull(Exception):
+    """名額已滿。"""
+
+
+def _seat_check(conn, sub: str, email: str) -> None:
+    """和寫入同一筆交易：先取得資料庫鎖再數，部署交接時新舊兩個實例也不會各收一位（12/31）。"""
+    from state_store import USE_PG
+    if is_owner({"sub": sub, "email": email}):
+        return
+    if USE_PG:
+        conn.execute("SELECT pg_advisory_xact_lock(?)", (_SEAT_DB_LOCK,))
+    rows = [vault.person(r) for r in conn.execute("SELECT sub, email FROM members").fetchall()]
+    if not any(r["sub"] == sub for r in rows) and sum(not is_owner(r) for r in rows) >= MEMBER_CAP:
+        raise SeatsFull()
+
+
+def _joined_notice() -> None:
+    """有新會員加入時通知站主：只寫人數，不寫是誰。背景送，不拖慢登入。"""
+    def go():
+        try:
+            import scheduled_jobs
+            scheduled_jobs._notify_owner(f"有新會員加入，目前 {seats_used()}／{MEMBER_CAP} 位。不認得的話，到「會員」頁停權。", private=True)
+        except Exception as e:
+            logger.warning(f"新會員通知：{type(e).__name__}")
+    threading.Thread(target=go, daemon=True, name="joined-notice").start()
+
+
+def seats_used() -> int:
+    """會員數（停權的也算、站主不算）；資料庫讀不到就往上丟，不可當成還有名額。"""
+    ensure_tables()
+    with _store()._conn() as conn:
+        return sum(not is_owner(vault.person(r)) for r in conn.execute("SELECT sub, email FROM members").fetchall())
+
+
+def seats_full(sub: str, email: str) -> bool:
+    """新帳號還能不能加入。站主和既有會員不受名額限制。"""
+    return not (is_owner({"sub": sub, "email": email}) or get_member(sub)) and seats_used() >= MEMBER_CAP
 
 
 def get_member(sub: str):
@@ -324,7 +377,7 @@ def get_member(sub: str):
         "SELECT sub, email, name, created_at FROM members WHERE sub=?"
     with _store()._conn() as conn:
         r = conn.execute(q, (sub,)).fetchone()
-    return dict(r) if r else None
+    return vault.person(r) if r else None
 
 
 def groups_of(sub: str):
@@ -425,7 +478,8 @@ def remove_group(sub: str, name: str) -> str:
 # 字元多收 "+"（副圖／疊圖分隔；之前會被濾掉，多選的副圖同步到帳號後會整串失效）與 "."（倍數、加速因子的小數）；
 # 長度上限 40 → 400（前端 KL_STR_MAX＝400，全部指標都改參數、疊圖全開、4 個副圖、6 條均線約 300 字）。
 # 2026-12-26 K 線第 1 階段：多了第 6 段（同一指標第 2、3 組的參數）與第 7 段（線的顏色、粗細），上限 400 → 1600；12/27 加 6 個指標，放寬到 1900（仍受 _PREF_MAX_BYTES 限制）。
-_PREF_KEYS = {"view", "sort", "sort_dir", "theme", "default_grp", "mobile", "density", "marketPalette", "kline", "radar", "events"}
+_PREF_HOME = ("overview", "watchlist", "marketoverview", "radar", "calendar", "news")      # 打開網站先看哪一頁（12/31），和前端 HOME_PG 相同
+_PREF_KEYS = {"home", "view", "sort", "sort_dir", "theme", "default_grp", "mobile", "density", "marketPalette", "kline", "radar", "events"}
 _PREF_MAX_BYTES = 6000         # 12/29：雷達條件由 3 個數值加到 10 個，最多 8 組
 _KLINE_MAX = 1900
 _RADAR_MAX = 8            # 基本面雷達存下的篩選條件（12/27）：最多 8 組，加上最長的 kline 仍小於 _PREF_MAX_BYTES
@@ -476,6 +530,9 @@ def _sanitize_prefs(raw: dict) -> dict:
                 out["kline"] = kv
         elif k == "radar":
             out["radar"] = _clean_radar(v)               # 空清單要保留：代表使用者全部刪掉了
+        elif k == "home":
+            if v in _PREF_HOME:
+                out["home"] = v
         elif k == "events":
             out["events"] = v is not False and v != "off"  # 自選股事件提醒；沒設定過＝開啟
         elif k == "marketPalette":
@@ -516,7 +573,7 @@ def set_prefs(sub: str, patch: dict) -> dict:
 
 # ───────── 會員到價提醒 ＋ 站內通知 ─────────
 # 使用者要求「提升會員的功能」。會員替自選股設定目標價／停損價，盤中到價時自動寫一則
-# 站內通知（會員收不到 Telegram，那是站主專用）。同方向每天最多提醒一次（fired 記當天日期）。
+# 站內通知（會員收不到 Telegram，那是站主專用）。每個價位每天最多提醒一次（fired 記當天日期）。
 def _f(v):
     """把價格字串/數字轉成正數 float；空值或非正數回 None（不猜、不接受 0 或負數）。"""
     if v is None or v == "":
@@ -843,7 +900,7 @@ def _alert_mark(conn, r: dict, raw: str) -> bool:
 
 
 def check_member_alerts(snap=None, network=True) -> int:
-    """盤中檢查所有會員到價提醒，到價就寫站內通知（同方向每天最多一次，而且只在穿越那天）。回傳發出的通知數。
+    """盤中檢查所有會員到價提醒，到價就寫站內通知（每個價位每天最多一次，而且只在穿越那天）。回傳發出的通知數。
     排程：每 30 秒熱報價之後（network=False，只用已取得的報價，不多打外部來源）、以及每 5 分鐘全市場快照之後（帶 snap）。
     來源全部沒有回應時沒有價格可比，不會發；恢復後以同一來源的當日高低補判斷中間有沒有碰到。"""
     import price_alerts
@@ -973,7 +1030,7 @@ def _is_revoked(tok: str) -> bool:
             if now - _REVOKED["try"] >= 30:            # 每 30 秒最多記一行
                 _REVOKED["try"] = now
                 logger.warning(f"member_revoked 載入失敗，暫時無法確認身分: {type(e).__name__}")
-            raise AuthUnavailable("登出作廢名單讀不到") from e
+            raise AuthUnavailable("登出作廢名單無法讀取") from e
     return _cookie_h(tok) in _REVOKED["h"]
 
 
@@ -1031,7 +1088,10 @@ def revoke_cookie(tok: str) -> bool:
     p = unsign(tok)
     if not p:
         return True                      # 本來就無效，不用記
-    h, exp = _cookie_h(tok), int(p.get("exp") or 0)
+    return revoke_hash(_cookie_h(tok), int(p.get("exp") or 0))
+
+
+def revoke_hash(h: str, exp: int) -> bool:
     _REVOKED["h"][h] = exp
     now = int(time.time())
     for k in [k for k, e in list(_REVOKED["h"].items()) if e <= now]:
@@ -1069,11 +1129,46 @@ def current_member():
     # 且要和現在這個帳號的世代完全相同（字串比對，不受時區、秒數精度影響）；沒有 g 的舊格式 cookie 一律作廢、請重新登入。
     if not hmac.compare_digest(str(p.get("g") or ""), _gen(m)):
         return None
+    # 12/31 防冒用：登入時記下裝置種類（只分大類），被複製到另一種裝置使用的 cookie 不算登入；沒有 k 的是改版前發的，照舊
+    if p.get("k") and p["k"] != _session_kind():
+        _cookie_moved(tok)
+        return None
     # C3：站主的 7 天用簽發時間判斷，不只看 cookie 自己寫的到期日——改規則前簽出的 30 天 cookie 也一起適用
     # （沒有 iat 的 cookie 是 12/06 以前簽的，當時也沒有 g，上面已經擋掉）
     if p.get("iat") and is_owner(m) and time.time() - int(p["iat"]) > OWNER_SESSION_TTL:
         return None
+    # 12/31 站主登入動態密碼：開關打開後，沒通過 6 位數的站主登入一律不算（含打開前就發出去的 cookie）
+    if owner_login.on() and is_owner(m) and not owner_login.allows(p, str(p["sub"])):
+        return None
     return {k: v for k, v in m.items() if k not in ("created_at", "gen")}
+
+
+def _session_kind() -> str:
+    import login_watch
+    return login_watch.session_kind(request.headers.get("User-Agent", ""))
+
+
+_MOVED: dict = {}
+
+
+def _cookie_moved(tok: str) -> None:
+    """登入 cookie 出現在另一種裝置：同一張一小時只處理一次；記日誌並通知站主（不寫是哪個帳號）。"""
+    k, now = hashlib.sha256(tok.encode()).hexdigest()[:16], time.time()
+    if now - _MOVED.get(k, 0) < 3600:
+        return
+    if len(_MOVED) > 500:
+        _MOVED.clear()
+    _MOVED[k] = now
+    logger.warning("[AUTH] 登入憑證出現在另一種裝置，已拒絕")
+
+    def run():
+        try:
+            import scheduled_jobs
+            scheduled_jobs._alert_once("cookie_moved", "🔐 有一張登入憑證被拿到另一種裝置使用，已經擋下，對方需要重新用 Google 登入。"
+                                       "可能是有人複製了登入資料，也可能是本人改了瀏覽器的識別方式。", "warning", ttl_sec=86400, private=True)
+        except Exception as e:
+            logger.warning(f"cookie_moved: {type(e).__name__}")
+    __import__("threading").Thread(target=run, daemon=True, name="cookie-moved").start()
 
 
 _MCACHE: dict = {}      # sub -> (到期時間, 會員, 狀態)；單一 worker，所以停權／登出全部裝置時直接清掉即可立刻生效
@@ -1168,7 +1263,7 @@ def record_login(sub: str,email: str, ok: bool, reason: str = "") -> bool:
           "ON CONFLICT (id) DO NOTHING"          # 補寫時上一次其實已寫成（只是沒收到回覆）→ 不重複、不卡住後面的
     wrote = False
     try:
-        row = (secrets.token_hex(8), _now(), sub or "", email or "", 1 if ok else 0, reason[:40],
+        row = (secrets.token_hex(8), _now(), sub or "", vault.enc("login_events.email", sub or "", email or ""), 1 if ok else 0, reason[:40],
                _ip_hash(), (request.headers.get("User-Agent") or "")[:120])
         try:
             _sec_write(sql, row)
@@ -1216,6 +1311,13 @@ def purge_expired(force: bool = False) -> bool:
         return False
 
 
+_write_locks = [threading.Lock() for _ in range(64)]
+
+
+def _write_lock(sub: str) -> threading.Lock:
+    return _write_locks[zlib.crc32(str(sub).encode()) % len(_write_locks)]
+
+
 def login_required(f):
     @wraps(f)
     def w(*a, **k):
@@ -1231,7 +1333,15 @@ def login_required(f):
         if request.method in ("POST", "PUT", "DELETE") and request.headers.get("X-TS") != "1":
             return jsonify({"error": "請求來源不正確"}), 403
         request.member = m
-        return f(*a, **k)
+        if request.method in ("GET", "HEAD", "OPTIONS"):
+            return f(*a, **k)
+        lk = _write_lock(m["sub"])           # 同一個帳號的寫入一次一個，數量上限才算得準；不同帳號各走各的
+        if not lk.acquire(timeout=8):
+            return jsonify({"error": "上一個動作還沒完成，請稍後再試"}), 429
+        try:
+            return f(*a, **k)
+        finally:
+            lk.release()
     return w
 
 
@@ -1310,11 +1420,9 @@ def owner_watch_codes() -> set:
         emails = [e for e in owner_emails() if e]
         if not emails:
             return set()
-        ph = ",".join(["?"] * len(emails))
         with store._conn() as conn:
-            rows = conn.execute(
-                f"SELECT DISTINCT w.code AS code FROM member_watch w JOIN members m ON w.sub=m.sub "
-                f"WHERE LOWER(m.email) IN ({ph})", tuple(emails)).fetchall()
+            subs = [r["sub"] for r in map(vault.person, conn.execute("SELECT sub, email FROM members").fetchall()) if (r["email"] or "").lower() in emails]
+            rows = [r for s in subs for r in conn.execute("SELECT DISTINCT code FROM member_watch WHERE sub=?", (s,)).fetchall()]
         return {str(dict(r)["code"]) for r in rows if dict(r).get("code")}
     except Exception as e:
         logger.warning(f"owner_watch_codes: {e}")
@@ -1738,7 +1846,7 @@ def _planb_member_view(o):
 _ERR_KEY = re.compile(r"(?:^|_)errors?$")
 _CODE = re.compile(r"[a-z0-9_:.\-]{1,60}\Z")          # 狀態代碼（如 login_required）
 _RAW_HINTS = ("ConnectionPool", "Max retries exceeded", "timed out", "[Errno ", "Error:", "Exception:",
-              "NoneType", "has no attribute", "index out of range", "invalid literal for", "unsupported operand")
+              "exception:", "NoneType", "has no attribute", "index out of range", "invalid literal for", "unsupported operand")
 _CJK = re.compile(r"[\u4e00-\u9fff]")
 
 
@@ -1794,6 +1902,8 @@ def scrub_private(resp):
                 data = _strip(data)
             if planb:
                 data = _planb_member_view(data)
+                if p == "/api/state" and isinstance(data, dict):
+                    data.pop("win_rate", None)       # 績效只給站主（OWNER-1228-OK 第 16 項）
             if internal:
                 data = _strip_internal(data, errs=resp.status_code == 200)
             resp.set_data(json.dumps(data, ensure_ascii=False))
@@ -1826,8 +1936,9 @@ def scrub_private(resp):
 # ───────── 路由：登入 ─────────
 @bp.route("/api/me")
 def api_me():
+    import live_quote
     if not enabled():
-        return jsonify({"login_enabled": False, "user": None})
+        return jsonify({"login_enabled": False, "user": None, "live": live_quote.url_for(viewer_is_owner(), False)})
     m = None
     try:
         m = current_member()
@@ -1838,9 +1949,12 @@ def api_me():
     u = None
     if m:
         u = {"name": m.get("name") or m.get("email"), "email": m.get("email"), "owner": is_owner(m)}
+        import member_devices
+        member_devices.note(request.cookies.get(COOKIE, ""), request)
         if u["owner"]:
             u["sub"] = m.get("sub")      # 12/24：站主設定 TRADING_OWNER_SUB 用（自己的 Google 帳號編號，只回給站主本人）
-    return jsonify({"login_enabled": True, "user": u, "terms_version": TERMS_VERSION})
+    return jsonify({"login_enabled": True, "user": u, "terms_version": TERMS_VERSION,
+                    "live": live_quote.url_for(bool(u and u["owner"]), bool(u))})
 
 
 @bp.route("/auth/google")
@@ -1923,8 +2037,19 @@ def auth_callback():
         if _st0.get("disabled") or _suspended(_st0):
             record_login(sub, claims.get("email", ""), False, "disabled")
             return redirect("/?login=banned")
-        with _must():
-            upsert_member(sub, claims.get("email", ""), (claims.get("name") or "")[:40])
+        with _seat_lock:                                    # 查名額和寫入之間不讓別人插隊
+            if seats_full(sub, claims.get("email", "")):
+                record_login(sub, claims.get("email", ""), False, "full")
+                return redirect("/?login=full")
+            is_new = not is_owner({"sub": sub, "email": claims.get("email", "")}) and get_member(sub) is None
+            try:
+                with _must():
+                    upsert_member(sub, claims.get("email", ""), (claims.get("name") or "")[:40], check_seat=True)
+            except SeatsFull:
+                record_login(sub, claims.get("email", ""), False, "full")
+                return redirect("/?login=full")
+        if is_new:
+            _joined_notice()
     except Exception as e:
         logger.warning(f"auth_callback: {type(e).__name__}")
         return redirect("/?login=failed")
@@ -1938,36 +2063,107 @@ def auth_callback():
         if st.get("disabled") or _suspended(st):
             record_login(sub, claims.get("email", ""), False, "disabled")
             return redirect("/?login=banned")
-        ttl = OWNER_SESSION_TTL if is_owner({"email": claims.get("email", ""), "sub": sub}) else SESSION_TTL
-        tok = sign({"sub": sub, "exp": int(time.time()) + ttl, "iat": int(time.time()),
-                    "v": int(st.get("sess_ver") or 0), "g": _gen(m),
-                    "j": secrets.token_hex(8)}) if m else None     # 12/24 PR-B：每次登入的 cookie 都不同（單次登出作廢不會誤傷新登入）
+        if m and is_owner({"email": claims.get("email", ""), "sub": sub}):
+            step = owner_login.need(sub)            # 12/31：站主還要輸入手機驗證器的 6 位數；這時只發等待憑證，還不算登入
+            if step:
+                owner_login.waited(request, step)
+                resp = redirect("/auth/owner-code" if step == "code" else "/?login=code_setup")
+                resp.delete_cookie(OAUTH_COOKIE, path="/")
+                if step == "code":
+                    _set_cookie(resp, owner_login.COOKIE, owner_login.wait_token(sub, int(st.get("sess_ver") or 0), _gen(m)), owner_login.WAIT_TTL)
+                return resp
+        tok, ttl = _login_token(sub, claims.get("email", ""), m, st)
     except Exception as e:
         logger.warning(f"auth_callback sign: {type(e).__name__}")
         tok = None
+    return _finish_login(sub, claims.get("email", ""), tok, ttl)
+
+
+def _login_token(sub: str, email: str, m, st, mark: bool = False):
+    """(登入 cookie 內容, 有效秒數)；讀不到會員列就回 (None, …)，由 _finish_login 走登入失敗。"""
+    ttl = OWNER_SESSION_TTL if is_owner({"email": email, "sub": sub}) else SESSION_TTL
+    if not m:
+        return None, ttl
+    now = int(time.time())
+    return sign({"sub": sub, "exp": now + ttl, "iat": now, "v": int(st.get("sess_ver") or 0), "g": _gen(m), "k": _session_kind(),
+                 "j": secrets.token_hex(8), **({owner_login.MARK: 1} if mark else {})}), ttl     # 12/24 PR-B：每次登入的 cookie 都不同
+
+
+def _finish_login(sub: str, email: str, tok, ttl: int):
+    """身分都確認完：寫紀錄、發登入 cookie、比對裝置。"""
     try:
         if not tok:   # 稽核紀錄要和使用者看到的結果一致（Codex 第 3 輪）
-            record_login(sub, claims.get("email", ""), False, "sign_failed")
+            record_login(sub, email, False, "sign_failed")
             return redirect("/?login=failed")
         # 12/27：同意紀錄與登入紀錄都寫成了才發 cookie；任一沒寫成就請本人重試（12/27 審查）
-        if not (record_consent(sub) and record_login(sub, claims.get("email", ""), True, "ok")):
-            record_login(sub, claims.get("email", ""), False, "record_failed")
+        if not (record_consent(sub) and record_login(sub, email, True, "ok")):
+            record_login(sub, email, False, "record_failed")
             return redirect("/?login=retry")
     except Exception as e:
         logger.warning(f"auth_callback record: {type(e).__name__}")
         return redirect("/?login=failed")
     resp = redirect("/?login=ok")
     _set_cookie(resp, COOKIE, tok, ttl)
+    import member_devices
+    member_devices.note(tok, request)
     import webpush
     webpush.on_login(sub, request)              # 12/28：這台裝置之前若開過別的帳號的手機通知，立刻失效
     resp.delete_cookie(OAUTH_COOKIE, path="/")
     try:   # 12/26 登入偵測：比對這個帳號的常用裝置／網段，新環境或可疑就寄信提醒本人（失敗不影響登入）
         import login_watch
-        _em = claims.get("email", "")
-        login_watch.on_login("google", resp, request, owner=is_owner({"email": _em, "sub": sub}), sub=sub, email=_em)
+        login_watch.on_login("google", resp, request, owner=is_owner({"email": email, "sub": sub}), sub=sub, email=email)
     except Exception as e:
         logger.debug(f"login_watch: {type(e).__name__}")
     return resp
+
+
+def mark_login(resp) -> None:
+    """站主剛完成驗證器綁定：把目前這次登入換成「已通過第二關」的 cookie（到期時間不變）。開關沒開就不動。"""
+    p = unsign(request.cookies.get(COOKIE, ""))
+    if owner_login.on() and p and p.get("sub"):
+        _set_cookie(resp, COOKIE, sign(dict(p, **{owner_login.MARK: 1})), max(1, int(p["exp"] - time.time())))
+
+
+@bp.route("/auth/owner-code", methods=["GET", "POST"])
+def auth_owner_code():
+    """站主登入第二關：輸入手機驗證器的 6 位數（或一組備援碼）。只有剛通過 Google 登入的站主有等待憑證，其他人一律送回首頁。"""
+    from flask import make_response, render_template
+    p = owner_login.waiting(request.cookies.get(owner_login.COOKIE, "")) if enabled() else None
+    if not p:
+        return redirect("/?login=code_expired" if request.cookies.get(owner_login.COOKIE) else "/")
+    msg, status = "", 200
+    if request.method == "POST":
+        if urllib.parse.urlparse(request.headers.get("Origin") or "").netloc != request.host:
+            return _forbid()
+        if not auth_rate_ok():
+            return redirect("/?login=busy")
+        import stepup
+        sub = str(p["w2"])
+        try:
+            # 等待的這幾分鐘內被停權、登出全部裝置、刪帳重建或凍結，都不能靠舊的等待憑證登入
+            m, st = get_member(sub), status_of(sub)
+            import op_confirm
+            if (not m or not is_owner(m) or st.get("disabled") or _suspended(st) or int(p.get("v") or 0) != int(st.get("sess_ver") or 0)
+                    or not hmac.compare_digest(str(p.get("wg") or ""), _gen(m)) or op_confirm.try_unfreeze(sub) == "frozen"):
+                record_login(sub, "", False, "code_stale")
+                resp = redirect("/?login=code_expired")
+                resp.delete_cookie(owner_login.COOKIE, path="/")
+                return resp
+            stepup.login(sub, (request.form.get("code") or "")[:12], (request.form.get("recovery") or "")[:40])
+            tok, ttl = _login_token(sub, m.get("email", ""), m, st, mark=True)
+            resp = _finish_login(sub, m.get("email", ""), tok, ttl)
+            resp.delete_cookie(owner_login.COOKIE, path="/")
+            return resp
+        except stepup.Denied as e:
+            record_login(sub, "", False, "code_" + e.code[:20])
+            msg, status = e.msg, e.status
+        except Exception as e:
+            logger.error(f"auth_owner_code: {type(e).__name__}")
+            msg, status = "暫時無法驗證，請稍後再試。", 503
+    r = make_response(render_template("owner_code.html", msg=msg, rec=request.args.get("by") == "recovery"), status)
+    r.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "same-origin", "X-Robots-Tag": "noindex, nofollow, noarchive",
+                      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"})
+    return r
 
 
 def _end_admin_login(resp, everywhere: bool = False):
@@ -2055,6 +2251,40 @@ def auth_logout_all():
     return resp
 
 
+@bp.route("/api/my/devices", methods=["GET"])
+@login_required
+def my_devices_get():
+    """登入中的裝置（12/31）：只回登入者自己的。"""
+    import member_devices
+    tok = request.cookies.get(COOKIE, "")
+    try:
+        member_devices.note(tok, request)
+        return jsonify({"items": member_devices.listing(request.member["sub"], tok)})
+    except Exception as e:
+        logger.warning(f"my_devices_get: {type(e).__name__}")
+        return jsonify({"error": "裝置清單暫時無法讀取"}), 503
+
+
+@bp.route("/api/my/devices/logout", methods=["POST"])
+@login_required
+def my_devices_logout():
+    """登出其中一台：那台的登入憑證立即作廢。"""
+    import member_devices
+    did = json_body().get("id")
+    try:
+        r = member_devices.end(request.member["sub"], did if isinstance(did, str) else "", request.cookies.get(COOKIE, ""))
+    except Exception as e:
+        logger.error(f"my_devices_logout: {type(e).__name__}")
+        return jsonify({"error": "登出沒有完成，請稍後再按一次。"}), 503
+    if r == "me":
+        return jsonify({"error": "這是你現在用的裝置，請用帳號選單的「登出」。"}), 400
+    if r == "gone":
+        return jsonify({"error": "這台已經登出，或登入已到期。"}), 404
+    if r == "late":
+        return jsonify({"error": "那台已經擋下，但紀錄還沒寫成，系統會自動補寫。幾分鐘後請再看一次清單。"}), 503
+    return jsonify({"ok": True})
+
+
 # ───────── 路由：站主後台（會員統計） ─────────
 def _tw_date(iso: str) -> str:
     try:
@@ -2079,17 +2309,10 @@ def member_stats() -> dict:
     d7 = (now - timedelta(days=6)).strftime("%Y-%m-%d")       # 近 7 天（含今天）
     d30 = (now - timedelta(days=29)).strftime("%Y-%m-%d")     # 近 30 天（含今天）
     with _store()._conn() as conn:
-        ms = [dict(r) for r in conn.execute("SELECT sub, email, name, created_at, last_login FROM members").fetchall()]
+        ms = [vault.person(r) for r in conn.execute("SELECT sub, email, name, created_at, last_login FROM members").fetchall()]
         st = {r["sub"]: dict(r) for r in conn.execute("SELECT sub, disabled, login_count, disabled_until FROM member_status").fetchall()}
-        wc = {r["sub"]: r["n"] for r in conn.execute("SELECT sub, COUNT(*) AS n FROM member_watch GROUP BY sub").fetchall()}
-        gc = {r["sub"]: r["n"] for r in conn.execute("SELECT sub, COUNT(*) AS n FROM member_groups GROUP BY sub").fetchall()}
-        # 熱門自選股：被最多「不同會員」加入的代號前 20（名稱取任一筆既有名稱）
-        pop = [{"code": r["code"], "name": r["name"] or "", "members": r["n"]}
-               for r in conn.execute(
-                   "SELECT code, MAX(name) AS name, COUNT(DISTINCT sub) AS n FROM member_watch "
-                   "GROUP BY code ORDER BY n DESC, code LIMIT 20").fetchall()]
         cut = (datetime.now(timezone.utc) - timedelta(days=N_SERIES)).isoformat()
-        ev = [dict(r) for r in conn.execute("SELECT at, sub, email, ok, reason, ip_hash, ua FROM login_events WHERE at >= ? ORDER BY at DESC", (cut,)).fetchall()]
+        ev = [vault.person(r, "login_events") for r in conn.execute("SELECT at, sub, email, ok, reason, ip_hash, ua FROM login_events WHERE at >= ? ORDER BY at DESC", (cut,)).fetchall()]
     for m in ms:
         m["created_day"], m["last_day"] = _tw_date(m.get("created_at") or ""), _tw_date(m.get("last_login") or "")
     ok_by_day, fail_by_day = {d: 0 for d in days}, {d: 0 for d in days}
@@ -2114,25 +2337,19 @@ def member_stats() -> dict:
             fail_reasons[r] = fail_reasons.get(r, 0) + 1
     fails24 = sum(1 for e in ev if not e["ok"] and e["at"] >= (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat())
     rows = [{"name": m.get("name") or "", "email": m.get("email") or "", "created": m["created_day"], "last_login": m["last_day"],
-             "logins": (st.get(m["sub"]) or {}).get("login_count", 0), "watch": wc.get(m["sub"], 0), "groups": gc.get(m["sub"], 0),
+             "logins": (st.get(m["sub"]) or {}).get("login_count", 0),      # 12/31：會員的自選股連檔數都不查（站主也不看）
              "disabled": bool((st.get(m["sub"]) or {}).get("disabled")),
              "suspended": _suspended(st.get(m["sub"]) or {}),
              "suspended_until": _tw_date((st.get(m["sub"]) or {}).get("disabled_until") or "") if _suspended(st.get(m["sub"]) or {}) else None,
              "sub": m["sub"], "owner": is_owner(m)}
             for m in sorted(ms, key=lambda x: x.get("last_login") or "", reverse=True)]
-    n_watchers = len(wc)
     return {
         "total": len(ms), "disabled": sum(1 for r in rows if r["disabled"]),
         "new_today": sum(1 for m in ms if m["created_day"] == today), "new_7d": sum(1 for m in ms if m["created_day"] >= d7),
         "new_30d": sum(1 for m in ms if m["created_day"] >= d30),
         "active_today": sum(1 for m in ms if m["last_day"] == today), "active_7d": sum(1 for m in ms if m["last_day"] >= d7),
         "active_30d": sum(1 for m in ms if m["last_day"] >= d30),
-        "watch_total": sum(wc.values()), "fails_24h": fails24,
-        # 自選股使用分佈
-        "watch_users": n_watchers, "watch_none": len(ms) - n_watchers,
-        "watch_avg": round(sum(wc.values()) / n_watchers, 1) if n_watchers else 0,
-        "watch_max": max(wc.values()) if wc else 0, "groups_total": sum(gc.values()),
-        "popular_watch": pop,
+        "fails_24h": fails24,
         "login_hours": hours,                                  # 24 格：各時段（台北）成功登入次數
         "fail_reasons": sorted(({"reason": k, "n": v} for k, v in fail_reasons.items()), key=lambda x: -x["n"]),
         "devices": dev,                                        # 近 60 天成功登入的裝置分佈（粗分手機／桌機）
@@ -2147,7 +2364,8 @@ def admin_members():
     m = current_member()
     if not is_owner(m):
         return _forbid()
-    return jsonify(member_stats())
+    import live_quote
+    return jsonify({**member_stats(), "seats": {"used": seats_used(), "cap": MEMBER_CAP}, "live_mode": live_quote.mode()})
 
 
 @bp.route("/api/admin/members/status", methods=["POST"])
@@ -2258,7 +2476,7 @@ def admin_member_delete():
 # ★ 2026-12-03（全站檢視：使用者不能自己刪帳號；站主刪除時漏掉意見回饋）：一個函式刪完這個人的所有資料，
 # 站主刪除與本人刪除共用，之後新增個人資料表只要加進這份清單。
 MEMBER_TABLES = ("member_watch", "member_groups", "member_status", "member_prefs", "member_alerts", "member_alert_levels",
-                 "member_drawings", "member_records", "member_notes", "member_note_meta", "member_sent", "member_notify", "member_feed_read", "member_radar_seen", "member_push",
+                 "member_drawings", "member_records", "member_notes", "member_note_meta", "member_sent", "member_notify", "member_feed_read", "member_radar_seen", "member_push", "member_sessions",
                  "member_consent", "login_events", "members")
 
 
@@ -2288,7 +2506,9 @@ def delete_member_data(sub: str):
                 conn.execute(f"DELETE FROM {tbl} WHERE sub=?", (sub,))
             conn.execute("DELETE FROM feedback WHERE sub=?", (sub,))
             if email:
-                conn.execute("DELETE FROM login_events WHERE email=? AND (sub='' OR sub IS NULL)", (email,))
+                for r in conn.execute("SELECT id, sub, email FROM login_events WHERE sub='' OR sub IS NULL").fetchall():
+                    if vault.person(r, "login_events")["email"] == email:
+                        conn.execute("DELETE FROM login_events WHERE id=?", (r["id"],))
     except Exception as e:
         logger.error(f"delete_member_data failed: {type(e).__name__}: {e}")
         raise
@@ -2324,7 +2544,7 @@ def my_account_delete():
 
 
 # ★ 2026-12-03：服務條款與隱私說明的同意紀錄。登入頁寫明「登入即表示同意」並附連結；每次登入記下目前版本（同版本只記一次）。
-TERMS_VERSION = "2026-12-29"      # 12/29：補上各頁使用次數（只有總數）。12/27：補上個股筆記、持股成本、圖表範本，並更正「畫面偏好存在哪裡」；legal.html 內容有改就要換版本（有測試）。12/26：隱私說明補上登入安全資料與 cookie 清單、條款補上禁止 AI 訓練與轉售；登入前要先勾選同意
+TERMS_VERSION = "2026-12-31"      # 12/31：補上登入中的裝置清單。12/29：補上各頁使用次數（只有總數）。12/27：補上個股筆記、持股成本、圖表範本，並更正「畫面偏好存在哪裡」；legal.html 內容有改就要換版本（有測試）。12/26：隱私說明補上登入安全資料與 cookie 清單、條款補上禁止 AI 訓練與轉售；登入前要先勾選同意
 
 
 def record_consent(sub: str) -> bool:
@@ -2528,7 +2748,7 @@ def build_rows(items, view="quote", info=None):
             import content_audit
             from fundamentals import yield_shown
             v = vm.get(c) or {}
-            row.update({"pe": v.get("pe"), "yield_pct": yield_shown(v),
+            row.update({"val_date": v.get("date"), "pe": v.get("pe"), "yield_pct": yield_shown(v),
                         "pb": None if "pb" in content_audit.held_fields(c) else v.get("pb"), **(fund.get(c) or {})})
         elif view in ("chips", "cards"):
             q = inst.get(c) or {}
@@ -3040,7 +3260,7 @@ def my_drawings_get():
             return jsonify(drawings.load(conn, request.member["sub"], code))
     except Exception as e:
         logger.warning(f"my_drawings_get: {type(e).__name__}")       # 不印內容
-        return jsonify({"error": "畫線暫時讀不到"}), 503
+        return jsonify({"error": "畫線暫時無法讀取"}), 503
 
 
 @bp.route("/api/my/drawings", methods=["PUT"])
@@ -3081,7 +3301,7 @@ def my_layouts_get():
             return jsonify(drawings.load(conn, request.member["sub"], drawings.LAYOUTS))
     except Exception as e:
         logger.warning(f"my_layouts_get: {type(e).__name__}")
-        return jsonify({"error": "範本暫時讀不到"}), 503
+        return jsonify({"error": "範本暫時無法讀取"}), 503
 
 
 @bp.route("/api/my/layouts", methods=["PUT"])
@@ -3120,7 +3340,7 @@ def my_records_get():
             items = records.load_all(conn, request.member["sub"])
     except Exception as e:
         logger.warning(f"my_records_get: {type(e).__name__}")       # 不印內容
-        return jsonify({"error": "紀錄暫時讀不到"}), 503
+        return jsonify({"error": "紀錄暫時無法讀取"}), 503
     quotes, held, bad = {}, [r for r in items if r.get("q") or r.get("why")], False
     if held:
         try:
@@ -3151,7 +3371,7 @@ def my_export():
             rows = records.export_rows(conn, request.member["sub"])
     except Exception as e:
         logger.warning(f"my_export: {type(e).__name__}")            # 不印內容
-        return jsonify({"error": "資料暫時讀不到，請稍後再試"}), 503
+        return jsonify({"error": "資料暫時無法讀取，請稍後再試"}), 503
     r = Response(records.to_csv(rows), content_type="text/csv; charset=utf-8")
     r.headers["Content-Disposition"] = f'attachment; filename="taiwan-signal-my-data-{_now()[:10]}.csv"'
     r.headers["Cache-Control"] = "private, no-store"

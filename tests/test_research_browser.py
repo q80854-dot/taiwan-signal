@@ -11,6 +11,8 @@ import pytest
 
 pytest.register_assert_rewrite("tests.stock_timeline_1228")   # 個股頁走勢與各段的瀏覽器測試放在另一檔，由這裡收進瀏覽器工作（不必改 CI 設定）
 from tests.stock_timeline_1228 import *  # noqa: E402,F401,F403
+pytest.register_assert_rewrite("tests.live_quote_page_1230")   # 盤中即時報價，同樣做法
+from tests.live_quote_page_1230 import *  # noqa: E402,F401,F403
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

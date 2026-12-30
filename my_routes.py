@@ -34,7 +34,7 @@ def my_feed_get():
     try:
         return _private(my_feed.feed(request.member, int(days)))
     except Exception as e:
-        return _fail("my_feed_get", e, "與你相關的事件暫時讀不到")
+        return _fail("my_feed_get", e, "與你相關的事件暫時無法讀取")
 
 
 @bp.route("/api/my/feed/read", methods=["POST"])
@@ -62,7 +62,7 @@ def my_notify_get():
         p = my_feed.prefs_of(request.member["sub"])
         return _private({"prefs": {k: v for k, v in p.items() if k != "on"}, "kinds": my_feed.kind_list(p), "move_choices": my_feed.MOVE_CHOICES, "day_cap": my_feed.DAY_CAP})
     except Exception as e:
-        return _fail("my_notify_get", e, "通知設定暫時讀不到")
+        return _fail("my_notify_get", e, "通知設定暫時無法讀取")
 
 
 @bp.route("/api/my/notify", methods=["PUT"])
@@ -106,7 +106,7 @@ def my_push_get():
     try:
         return _private({"enabled": True, "public_key": webpush.key()["pub"], "max": webpush.MAX_DEVICES, "devices": webpush.devices(request.member["sub"], request)})
     except Exception as e:
-        return _fail("my_push_get", e, "已開啟通知的裝置暫時讀不到")
+        return _fail("my_push_get", e, "已開啟通知的裝置暫時無法讀取")
 
 
 @bp.route("/api/my/push", methods=["POST"])

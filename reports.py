@@ -486,7 +486,7 @@ def _rule_narrative(kind: str, facts: dict) -> str:
     # 後市觀察：由規則推出的提醒
     watch = []
     if vix and vix.get("raw") is not None and vix["raw"] >= 25:
-        watch.append(f"VIX {vix['value']} 偏高，市場波動加大、追高宜謹慎")
+        watch.append(f"VIX {vix['value']} 偏高，市場預期波動較大")
     if foreign and foreign.get("raw") is not None and foreign["raw"] < 0:
         watch.append("外資呈賣超，資金面偏空，留意權值股賣壓")
     if sent and sent.get("raw") is not None and sent["raw"] < 40:
@@ -766,7 +766,7 @@ def _collect_stock_facts(code: str) -> dict:
     if "pb" in _held:
         val["pb"] = None
     if val:
-        f["fields"]["估值面"] = {k: val.get(k) for k in ("pe", "pb", "yield_pct") if val.get(k) is not None}
+        f["fields"]["估值面"] = {k: val.get(k) for k in ("date", "pe", "pb", "yield_pct") if val.get(k) is not None}
     rev = dict(g(lambda: fd.fetch_monthly_revenue_map().get(code)) or {})
     for _f, _k in (("yoy", "yoy_pct"), ("mom", "mom_pct"), ("cum_yoy", "cum_yoy_pct")):
         if _f in _held:
@@ -880,7 +880,7 @@ def build_stock_report(code: str, store=None) -> dict:
                          f"營業利益率 {_pct_plain(q.get('operating_margin_pct'))}。")
         if "估值面" in kv:
             val = kv["估值面"]
-            parts.append(f"【評價水位】本益比 {_num(val.get('pe'))}、股價淨值比 {_num(val.get('pb'))}、殖利率 {_pct_plain(val.get('yield_pct'))}。")
+            parts.append(f"【評價水位{'　' + str(val['date']) if val.get('date') else ''}】本益比 {_num(val.get('pe'))}、股價淨值比 {_num(val.get('pb'))}、殖利率 {_pct_plain(val.get('yield_pct'))}。")
         if "股利政策" in kv:
             dvk = kv["股利政策"]
             seg = [f"最近配發年度 {dvk['最近配發年度']}" if dvk.get("最近配發年度") else ""]

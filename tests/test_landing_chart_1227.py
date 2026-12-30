@@ -37,8 +37,8 @@ def test_chart_only_draws_real_bars():
     r = subprocess.run(["node", "-e", _RUN, str(JS)], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr[-1500:]
     o = json.loads(r.stdout)
-    assert "暫時讀不到" in o["none"] and "<svg" not in o["none"]            # 沒資料不畫示意圖
-    assert "暫時讀不到" in o["few"]
+    assert "暫時無法讀取" in o["none"] and "<svg" not in o["none"]            # 沒資料不畫示意圖
+    assert "暫時無法讀取" in o["few"]
     assert o["svg"].count("<rect") == 24 and "<img" not in o["svg"]         # 缺值、日期不合格的不畫
     assert "125.00" in o["read"] and "2026/11/24" in o["read"] and "▲ 1.00（+0.81%）" in o["read"]
     assert "資料到 2026/11/24" in o["src"] and "臺灣證券交易所" in o["src"]
@@ -51,7 +51,7 @@ def test_landing_sections_wired():
     w = dashboard_part("37-members-watchlist.js")
     assert 'id="lp-see"' in w and "seeDraw(s)" in w and "seeDraw(null)" in w
     assert 'aria-controls="lp-chk"' in w
-    for t in ("ETF 與財經日曆", "前一個交易日先提醒你", "只有你自己看得到", "正式訊號、持倉與績效限站主查看"):   # 12/28：功能清單改成「資料、內容、更新時間」對照表
+    for t in ("ETF 與財經日曆", "自選股的事件於前一個交易日提醒", "僅本人可見", "正式訊號、持倉與績效限站主查看"):   # 12/28：功能清單改成「資料、內容、更新時間」對照表
         assert t in w
     assert "勝率" not in w[w.index("function loginWall"):w.index("async function loadMembersPage")]
 

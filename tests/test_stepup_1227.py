@@ -99,7 +99,7 @@ def test_on_but_not_ready_blocks_instead_of_letting_through(env, monkeypatch):
     monkeypatch.setenv("STEPUP_SECRET_KEY", "x" * 40)
     monkeypatch.setattr(su, "_conn", lambda: (_ for _ in ()).throw(RuntimeError("db down")))
     r = _post(c, ACT, {"action": "clear_bans"})
-    assert r.status_code == 503 and r.get_json()["code"] == "stepup_unavailable", "資料庫讀不到也不放行"
+    assert r.status_code == 503 and r.get_json()["code"] == "stepup_unavailable", "資料庫無法讀取也不放行"
 
 
 def test_password_and_code_then_ten_minutes(env, monkeypatch):
@@ -171,8 +171,9 @@ def test_locks_after_five_doubles_and_hard_lock(env, monkeypatch):
     _fresh()
     r = _post(c, P + "verify", {"password": PW, "code": ta.totp_now(seed)})
     assert r.status_code == 429 and r.get_json()["wait"] > 14 * 60
-    assert _post(c, P + "verify", {"password": PW, "recovery": rec[0]}).status_code == 429, "備援碼也套用同一個鎖"
     assert _post(c, ACT, {"action": "clear_bans"}).status_code == 403, "鎖定時已通過的也作廢"
+    assert _post(c, P + "verify", {"password": PW, "recovery": "AAAAA-AAAAA"}).status_code == 400, "亂填的備援碼不放行，也不會讓鎖定變久"
+    assert su.lock_state(su._row(SUB))["locked"]
     now = int(time.time())
     for lvl in (1, 2, 3):
         with su._conn() as x:
@@ -269,14 +270,35 @@ def test_used_code_is_explained_not_punished(env):
 
 
 def test_recovery_code_survives_when_locked_midway(env, monkeypatch):
-    """初次檢查之後才被另一個請求鎖住：整筆回復，備援碼不會白白用掉。"""
+    """初次檢查之後才被另一個請求鎖住：6 位數不放行。"""
     c = _client()
-    _, rec = _enroll(c)
+    seed, _ = _enroll(c)
     with su._conn() as x:
         x.execute("UPDATE stepup_mfa SET locked_until=?", (int(time.time()) + 900,))
     monkeypatch.setattr(su, "_check_lock", lambda row, now: None)
-    assert _post(c, P + "verify", {"password": PW, "recovery": rec[0]}).status_code == 400
-    assert su.recovery_left(SUB) == 10 and _post(c, ACT, {"action": "clear_bans"}).status_code == 403
+    assert _post(c, P + "verify", {"password": PW, "code": ta.totp_now(seed)}).status_code == 400
+    assert _post(c, ACT, {"action": "clear_bans"}).status_code == 403
+
+
+@pytest.mark.parametrize("hard", [0, 1])
+def test_owner_is_never_locked_out_by_someone_guessing(env, hard):
+    """12/31 站主要求：別人把 6 位數猜到鎖住（含完全鎖住），站主本人用一組備援碼就進得來，並且一起解鎖。"""
+    c = _client()
+    seed, rec = _enroll(c)
+    with su._conn() as x:
+        x.execute("UPDATE stepup_mfa SET locked_until=?, hard_locked=?, fails_day=20, lock_level=4", (int(time.time()) + 86000, hard))
+    with app_module.app.test_request_context(base_url="https://localhost"):
+        with pytest.raises(su.Denied) as e:
+            su.login(SUB, ta.totp_now(seed))
+        assert e.value.status == (423 if hard else 429) and "備援碼" in e.value.msg
+        for _ in range(30):                        # 亂填備援碼不會多鎖，也不會放行
+            with pytest.raises(su.Denied):
+                su.login(SUB, recovery="AAAAA-AAAAA")
+        su.login(SUB, recovery=rec[0])
+        with pytest.raises(su.Denied):
+            su.login(SUB, recovery=rec[0])          # 每一組只能用一次
+        assert not su.lock_state(su._row(SUB))["locked"]
+        su.login(SUB, ta.totp_now(seed))            # 之後 6 位數恢復可用
 
 
 def test_only_one_pass_at_a_time(env):

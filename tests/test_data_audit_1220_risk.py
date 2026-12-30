@@ -82,7 +82,7 @@ def test_d04_calendar_uncertain_is_shown(env, monkeypatch):
     import health
 
     def boom(d):
-        raise RuntimeError("休市表讀不到")
+        raise RuntimeError("休市表無法讀取")
     monkeypatch.setattr(rm, "_strict_holiday", boom)
     st = health.risk_daily_loss_status(datetime(2026, 12, 18, 19, 0, tzinfo=TPE))
     assert st["state"] == "calendar_uncertain" and st["unavailable"] is True and env[1] == []

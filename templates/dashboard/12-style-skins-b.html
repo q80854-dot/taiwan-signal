@@ -45,7 +45,7 @@ body{font-family:'IBM Plex Sans','Noto Sans TC','PingFang TC','Microsoft JhengHe
 .rp-narr p:first-child{color:var(--t1)}
 /* 首段（通常是重點摘要）稍微放大、加一條左側色帶，當作報告的導言 */
 .rp-narr>.rp-lead{font-size:15px;line-height:1.85;color:var(--t1);background:var(--s1);
-  border-left:3px solid var(--accent);border-radius:0 var(--r,4px) var(--r,4px) 0;padding:12px 15px;margin:0 0 16px}
+  border-radius:0 var(--r,4px) var(--r,4px) 0;padding:12px 15px;margin:0 0 16px}
 /* 【小標】→ 帶項目符號的區段標題，上方有細分隔線，層次清楚 */
 .rp-narr .rp-h{display:flex;align-items:center;gap:8px;font-weight:700;color:var(--t1);
   margin:22px 0 9px;padding-top:14px;border-top:1px solid var(--line);font-size:13.5px;letter-spacing:.03em}
@@ -59,7 +59,7 @@ body{font-family:'IBM Plex Sans','Noto Sans TC','PingFang TC','Microsoft JhengHe
 .btn.primary{background:var(--accent)!important;border-color:var(--accent)!important;color:var(--s1)!important}
 .btn.primary:hover{filter:brightness(1.08)}
 .gs input{border-radius:6px!important;height:36px!important;background-color:var(--s2)!important;border:1px solid var(--line)!important}
-.mkt-pill{border-radius:999px!important}
+.mkt-pill{border-radius:var(--rad-sm)!important}
 /* 指數報價帶 */
 .ticker{background:#0b1426!important;border-bottom:1px solid #1b2740!important}
 /* ── 側邊欄 ── */

@@ -28,7 +28,8 @@ addEventListener('storage',e=>{if(e.key==='tsIdent'&&_meKey!==null&&e.newValue&&
 /* 從瀏覽器往返快取（上一頁／下一頁）回來時：舊畫面可能屬於上一位，先清空再整頁重新載入（不等身分確認） */
 addEventListener('pageshow',e=>{if(e.persisted&&_meKey!==null){clearPrivateState();location.reload();}});
 function clearPrivateState(){
-  _sessGen++;try{mfClear();}catch(e){}
+  _sessGen++;try{_rsC.clear();}catch(e){}try{mfClear();}catch(e){}
+  ['localStorage','sessionStorage'].forEach(n=>{try{window[n].removeItem('ts_lv');}catch(e){}});try{document.dispatchEvent(new Event('ts-out'));}catch(e){}   /* 盤中報價的金鑰只存在這台裝置，登出就刪 */
   try{_mw.data=null;_mw.ser=null;_mw.serG=null;_mw.serAt=0;}catch(e){}try{_cp.s={};_cp.hit=[];_insNav=null;setHtml('gs-dd','');document.getElementById('gs-dd').classList.remove('on');}catch(e){}try{if(typeof v5DrClear==='function')v5DrClear();if(typeof _lay!=='undefined')_lay={st:'',items:[],rev:0,local:false,msg:'',busy:false};}catch(e){}
   try{clearTimeout(MyPrefs._t);MyPrefs._ok=false;MyPrefs._server=null;MyPrefs._dirty=null;if(typeof f7SvDraw==='function')f7SvDraw();}catch(e){}
   try{recClear();}catch(e){}
@@ -43,7 +44,7 @@ function clearPrivateState(){
 }
 const TS_H={'X-TS':'1','Content-Type':'application/json'};
 /* 12/27：伺服器暫時不能確認身分（資料庫不通等）≠ 登出。這一頁確認過的身分記在 _meOk，查不到時沿用它的外觀與畫面，
-   背景重試；權限一律由伺服器判斷（讀不到身分時 API 全部回 503），畫面沿用不會多給任何資料。真的換了人才清畫面。 */
+   背景重試；權限一律由伺服器判斷（無法讀取身分時 API 全部回 503），畫面沿用不會多給任何資料。真的換了人才清畫面。 */
 var _meOk=null;
 function meBack(first){   /* 恢復後自動回來：這一頁從沒確認過身分（內容都沒載到）→ 重新載入一次；否則只補讀目前畫面 */
   if(first){let t=0;try{t=+sessionStorage.getItem('tsMeBack')||0;}catch(e){}
@@ -76,7 +77,7 @@ async function _loadMeImpl(force){
   /* 身分鍵含登入模式：單人模式↔登入模式、登出、換帳號都算改變。改變時先清畫面，再整頁重新載入——
      所有記憶體狀態、畫面與上一個身分尚未回來的請求一併作廢，不靠逐一清理（避免漏網）。 */
   if(!_me._err){const k=_idHash(JSON.stringify([!!_me.login_enabled,_me.user||null]));
-    try{const pk=localStorage.getItem('tsIdent');if(pk!==k){if(pk)['v5-recent','is9-recent','tsCompare'].forEach(x=>localStorage.removeItem(x));localStorage.setItem('tsIdent',k);}}catch(e){}   /* 確認登出或換了人：查過的股票、比較清單不留給下一位（暫時查不到身分時不清）；同時通知同一瀏覽器的其他分頁 */
+    try{const pk=localStorage.getItem('tsIdent');if(pk!==k){if(pk)['v5-recent','is9-recent','tsCompare','ts_lv'].forEach(x=>localStorage.removeItem(x));localStorage.setItem('tsIdent',k);}}catch(e){}   /* 確認登出或換了人：查過的股票、比較清單不留給下一位（暫時查不到身分時不清）；同時通知同一瀏覽器的其他分頁 */
     try{if(_me.login_enabled&&!_me.user)localStorage.setItem('tsOut','1');else localStorage.removeItem('tsOut');}catch(e){}   /* 首測 #29：下次載入時先等身分再決定要不要打會員 API */
     if(_meKey!==null&&k!==_meKey){clearPrivateState();_meKey=k;location.reload();return _me;}_meKey=k;
     if(wasErr&&_me.user)meBack(first);}
@@ -89,7 +90,7 @@ async function _loadMeImpl(force){
   try{termsNews();}catch(e){}
   const q=new URLSearchParams(location.search).get('login');
   if(q){history.replaceState(null,'',location.pathname+location.hash);
-    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',retry:'登入沒有完成：網站暫時無法保存同意與登入紀錄，請稍後再登入一次',banned:'此帳號已被停用，如有疑問請聯絡站主',frozen:'這個帳號已凍結。確認安全後，到 Render 設定 OWNER_UNFREEZE 再登入',consent:'登入前請先確認並勾選同意服務條款與隱私說明'})[q]||'尚未啟用會員登入');
+    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',retry:'登入沒有完成：網站暫時無法保存同意與登入紀錄，請稍後再登入一次',full:'會員名額已滿，目前不開放新帳號',banned:'此帳號已被停用，如有疑問請聯絡站主',frozen:'這個帳號已凍結，暫時不能登入，請依安全通知信的說明處理',consent:'登入前請先確認並勾選同意服務條款與隱私說明',code_expired:'已超過 5 分鐘，請重新登入',code_setup:'登入設定還沒完成，請稍後再試'})[q]||'尚未啟用會員登入');
     if(q==='consent'&&_me.login_enabled&&!_me.user){try{loginConsent();}catch(e){}}}   /* 12/26：直接開登入網址或條款改版後的舊連結會被送回這裡 */
   return _me;
 }
@@ -233,7 +234,7 @@ function loginWall(){
   #login-wall .lp-hb{position:absolute;z-index:2;left:0;right:0;bottom:22px;font:400 12px/1.65 var(--sans);color:#98a4ab}
   #login-wall .lp-hb .lp-wrap{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:40px;align-items:end}
   #login-wall .lp-hb p{margin:0}
-  #login-wall .lp-safe{padding-left:14px;border-left:2px solid var(--gold);color:#c3ccd1}
+  #login-wall .lp-safe{color:#c3ccd1}
   #login-wall .lp-safe b{font-weight:600;color:#fff;margin-right:8px}
   @media (prefers-reduced-motion:no-preference){
     #login-wall .lp-mt img{transition:opacity .5s ease-out}
@@ -351,7 +352,7 @@ function loginWall(){
   #login-wall .lp-cal-out small{display:block;margin-top:4px;font:400 13px/1.5 var(--sans);color:var(--dm)}
   #login-wall .lp-cal-out small:empty{display:none}
   #login-wall .lp-cal-out2{margin-top:0}
-  #login-wall .lp-cal>p.lp-cal-warn{margin:12px 0;padding:2px 0 2px 14px;color:#ffdf8f;font:500 14px/1.7 var(--sans);border-left:3px solid var(--gold)}
+  #login-wall .lp-cal>p.lp-cal-warn{margin:12px 0;padding:0;color:#ffdf8f;font:500 14px/1.7 var(--sans)}
   #login-wall .lp-cal-warn[hidden]{display:none}
   #login-wall .lp-cal>p.lp-cal-err{margin:0;font:500 13px/1.5 var(--sans);color:#ffc98a;text-align:right}
   #login-wall .lp-cal-err:empty{display:none}
@@ -492,30 +493,30 @@ function loginWall(){
       <div class="lp-mt" id="lp-mt"><picture>
         <source media="(max-aspect-ratio:1/1)" type="image/avif" srcset="/hero/ridge-m.avif?v=${LP_IMG_V}"><source media="(max-aspect-ratio:1/1)" type="image/webp" srcset="/hero/ridge-m.webp?v=${LP_IMG_V}">
         <source type="image/avif" srcset="/hero/ridge-d.avif?v=${LP_IMG_V}">
-        <img src="/hero/ridge-d.webp?v=${LP_IMG_V}" width="2880" height="1800" decoding="async" fetchpriority="high" alt="用加權指數 1999 年到 2026 年 12 月 24 日每日收盤畫成的一片山脊，最前緣是每日收盤，越往後是越長期的平均"></picture></div>
+        <img src="/hero/ridge-d.webp?v=${LP_IMG_V}" width="2880" height="1800" decoding="async" fetchpriority="high" alt="用加權指數 1999 年到 2026 年 12 月 24 日每日收盤畫成的一片山脊，最前緣為每日收盤，越往後為越長天期的平均"></picture></div>
       <div class="lp-mk k1" style="left:calc(var(--X) + var(--W)*.2646);top:calc(var(--Y) + var(--W)*.5174);--dy:38px"><p><b>4,089.93</b>2008/11/20 收盤</p></div>
       <div class="lp-mk k2" style="left:calc(var(--X) + var(--W)*.6438);top:calc(var(--Y) + var(--W)*.4366);--dy:88px"><p><b>8,681.34</b>2020/3/19 收盤</p></div>
       <div class="lp-mk k3" style="left:calc(var(--X) + var(--W)*.8105);top:calc(var(--Y) + var(--W)*.3497);--dy:132px"><p><b>17,391.76</b>2025/4/9 收盤</p></div>
       <div class="lp-yr" aria-hidden="true">${LP_YR.map((x,i)=>`<i${i%5?'':' class="b"'} style="left:${x}%">${i%5?'':`<span>${2000+i}</span>`}</i>`).join('')}</div>
     </div>
     <div class="lp-wrap lp-hc">
-      <h1 id="lp-h1">每一段波段<s>，</s><br>都有來處。</h1>
-      <p class="lp-lede">一檔股票的走勢、法人、營收與公告，放在一起看。資料來自證交所與櫃買中心，標明日期；沒有公布的就留空。</p>
-      <div class="lp-cta">${gBtn('')}<a class="lp-tl" href="#lp-see">先看大盤走勢</a></div>
+      <h1 id="lp-h1">台股波段研究<s>，</s><br>數據標明出處。</h1>
+      <p class="lp-lede">整合個股走勢、三大法人、月營收與重大訊息。資料取自證交所與櫃買中心，逐項標示日期；尚未公布的欄位留空。</p>
+      <div class="lp-cta">${gBtn('')}<a class="lp-tl" href="#lp-see">查看大盤走勢</a></div>
       <p class="lp-note">免費使用，只用 Google 帳號登入，本站不保存你的密碼。登入前會先請你確認<a href="/terms">服務條款</a>與<a href="/privacy">隱私說明</a>（含 cookie 的使用）。</p>
       <div class="lp-now"><span id="lp-ix-k">加權指數</span><div class="lp-ix-px num" id="lp-ix-px">${LD}</div><div class="lp-ix-ch num" id="lp-ix-ch"></div></div>
     </div>
     <div class="lp-hb"><div class="lp-wrap">
-      <p>這片山是加權指數 1999 年到 2026/12/24 的走勢：最前緣是每日收盤，越往後是越長期的平均。</p>
-      <p class="lp-safe" role="note"><b>防詐提醒</b>本站只用 Google 登入，不會用電話、簡訊、LINE 或電子郵件索取密碼、驗證碼或券商帳號，也不會邀你加群組或匯款。有疑慮請撥 165 查證。</p>
+      <p>背景圖為加權指數 1999 年到 2026/12/24 的走勢：最前緣為每日收盤，越往後為越長天期的平均。</p>
+      <p class="lp-safe" role="note"><b>防詐提醒</b>本站只用 Google 登入，不會用電話、簡訊、LINE 或電子郵件索取密碼、驗證碼或券商帳號，也不會邀請加入群組或要求匯款。有疑慮請撥 165 查證。</p>
     </div></div></section>
 
     <div class="lp-edge" id="lp-ix-svg" aria-hidden="true"></div>
     <section class="lp-sec" style="padding-top:0" id="lp-see" tabindex="-1" aria-labelledby="lp-h-see"><div class="lp-wrap">
       <div class="lp-ax" id="lp-ix-ax"></div>
-      <h2 class="lp-h2" id="lp-h-see" style="margin-top:72px">先從大盤看起</h2>
+      <h2 class="lp-h2" id="lp-h-see" style="margin-top:72px">大盤走勢</h2>
       <div class="lp-see-g">
-        <div class="lp-see-hd"><b>加權指數日 K</b><small>點一根 K 棒看當天價格</small><span class="lp-see-t" role="group" aria-label="均線"><button type="button" data-ma="5" aria-pressed="true">5 日均線</button><button type="button" data-ma="20" aria-pressed="true">20 日均線</button></span></div>
+        <div class="lp-see-hd"><b>加權指數日 K</b><small>點選 K 棒查看當日價格</small><span class="lp-see-t" role="group" aria-label="均線"><button type="button" data-ma="5" aria-pressed="true">5 日均線</button><button type="button" data-ma="20" aria-pressed="true">20 日均線</button></span></div>
         <div class="lp-q"><div id="lp-see-c" tabindex="0" role="group" aria-label="加權指數日 K 圖，可用左右方向鍵逐日查看"><p class="lp-see-e">${LD}</p></div></div>
         <div class="lp-see-s"><div id="lp-see-r" aria-live="polite"></div></div>
         <div class="lp-see-f"><span id="lp-see-d"></span><span class="lp-ud"><span role="radiogroup" aria-label="漲跌配色"><button type="button" role="radio" aria-checked="true" data-ud="tw">紅漲綠跌</button><button type="button" role="radio" aria-checked="false" data-ud="intl">綠漲紅跌</button><button type="button" role="radio" aria-checked="false" data-ud="acc">橘漲藍跌</button></span></span></div>
@@ -523,30 +524,30 @@ function loginWall(){
     </div></section>
 
     <section class="lp-sec lp-s0" id="lp-feat" tabindex="-1" aria-labelledby="lp-h-feat"><div class="lp-wrap">
-      <h2 class="lp-h2" id="lp-h-feat">一檔股票看得到什麼，<br>什麼時候更新</h2>
+      <h2 class="lp-h2" id="lp-h-feat">個股資料項目<br>與更新時間</h2>
       <table class="lp-tb"><thead><tr><th scope="col">資料</th><th scope="col">內容</th><th scope="col">更新</th></tr></thead><tbody>
-        <tr><th scope="row">K 線與成交量</th><td>日、週、月、季線；指標自己加，畫的線會留著</td><td>交易日收盤後</td></tr>
-        <tr><th scope="row">三大法人</th><td>外資、投信、自營商每天買賣超，也看多日累計</td><td>交易日傍晚</td></tr>
+        <tr><th scope="row">K 線與成交量</th><td>日、週、月、季線；可自訂技術指標，並保存畫線</td><td>交易日收盤後</td></tr>
+        <tr><th scope="row">三大法人</th><td>外資、投信、自營商每天買賣超，並提供多日累計</td><td>交易日傍晚</td></tr>
         <tr><th scope="row">融資融券</th><td>餘額與每天增減</td><td>交易日晚上</td></tr>
         <tr><th scope="row">大戶持股</th><td>集保公布的持股分級，每週變化</td><td>每週一次</td></tr>
         <tr><th scope="row">月營收</th><td>單月、累計與年增率</td><td>次月 10 日前</td></tr>
         <tr><th scope="row">財報</th><td>每月營收、逐季毛利率、營業利益率與每股盈餘</td><td>季後 45 天內</td></tr>
-        <tr><th scope="row">除權息與法說會</th><td>自選股有事，前一個交易日先提醒你</td><td>公司公告後</td></tr>
-        <tr><th scope="row">重大訊息</th><td>公司自己發的公告</td><td>公告當天</td></tr>
+        <tr><th scope="row">除權息與法說會</th><td>自選股的事件於前一個交易日提醒</td><td>公司公告後</td></tr>
+        <tr><th scope="row">重大訊息</th><td>公司發布的公告</td><td>公告當天</td></tr>
       </tbody></table>
-      <p class="lp-run">市場總覽、排行榜、ETF 與財經日曆也在裡面。自選股在手機和電腦之間同步，只有你自己看得到；到了你設的價位，站內會通知你。</p>
+      <p class="lp-run">另提供市場總覽、排行榜、ETF 與財經日曆。自選股在各裝置間同步，僅本人可見；到達設定價位時由站內通知。</p>
     </div></section>
 
     <section class="lp-sec lp-dark" id="lp-method" tabindex="-1" aria-labelledby="lp-h-method"><div class="lp-wrap">
-      <h2 class="lp-h2" id="lp-h-method">每個交易日，掃描五次</h2>
+      <h2 class="lp-h2" id="lp-h-method">每個交易日五次掃描</h2>
       <ol class="lp-tl5">
-        <li><time datetime="16:30">16:30</time><h3>盤後初掃</h3><p>收盤資料到齊就掃，每一檔用同一套規則。</p></li>
-        <li><time datetime="18:30">18:30</time><h3>晚間複掃</h3><p>加進三大法人。</p></li>
-        <li><time datetime="22:00">22:00</time><h3>夜間複掃</h3><p>加進融資融券，先列觀察名單。</p></li>
-        <li><time datetime="06:00">06:00</time><h3>清晨複掃</h3><p>再核對一次資料與候選。</p></li>
+        <li><time datetime="16:30">16:30</time><h3>盤後初篩</h3><p>收盤資料到齊後，以同一套規則掃描。</p></li>
+        <li><time datetime="18:30">18:30</time><h3>晚間複核</h3><p>納入三大法人資料。</p></li>
+        <li><time datetime="22:00">22:00</time><h3>夜間複核</h3><p>納入融資融券資料，列出觀察名單。</p></li>
+        <li><time datetime="06:00">06:00</time><h3>清晨複核</h3><p>再次核對資料與候選名單。</p></li>
         <li class="key"><time datetime="08:20">08:20</time><h3>開盤前定案</h3><p>排除處置股與暫停交易，檢查風險上限後定案。</p></li>
       </ol>
-      <p class="lp-kick">例行定案時間：每個交易日 08:20（台北時間）。18:30、22:00、06:00 的複掃不提前發出正式訊號；08:20 未完成時，08:55 會依已存的候選資料嘗試備援定案。盤中不臨時追加。正式訊號、持倉與績效限站主查看。</p>
+      <p class="lp-kick">例行定案時間：每個交易日 08:20（台北時間）。18:30、22:00、06:00 的複核不提前發出正式訊號；08:20 未完成時，08:55 會依已存的候選資料嘗試備援定案。盤中不臨時追加。正式訊號、持倉與績效限站主查看。</p>
       <div class="lp-brief" id="lp-brief" tabindex="-1" role="region" aria-labelledby="lp-brief-h">
         <div class="lp-bar"><b id="lp-next">下一次掃描：載入中…</b><span>每批掃描完成後更新</span></div>
         <div class="lp-brief-hd"><div><h2 id="lp-brief-h"><span id="lp-brief-t">最近一次掃描</span><span class="lp-batch" id="lp-batch" hidden></span></h2><p id="lp-scan-date">${LD}</p></div><div class="lp-brief-sig"><span id="lp-sig-k">正式訊號</span><b class="num" id="lp-sig-n">—</b><span id="lp-sig-u">檔</span><small id="lp-sig-st"></small></div></div>
@@ -567,28 +568,28 @@ function loginWall(){
       <div><h2 class="lp-h2" id="lp-h-checks">盤前定案的 8 項檢查</h2>
       <p class="lp-more"><a class="lp-tl" href="#lp-brief" id="lp-mini">查看掃描摘要</a></p></div>
       <div><ul class="lp-chk" id="lp-chk">
-        <li><b>流動性門檻</b><span>成交量太小、容易被少數人影響價格的股票，不進掃描。</span></li>
-        <li><b>最新日線</b><span>最後一根日 K 要是最新交易日，過期或還沒收盤就略過。</span></li>
-        <li><b>多週期技術面</b><span>日線與週線的趨勢、均線排列、動能一起看。</span></li>
+        <li><b>流動性門檻</b><span>成交量過低、價格易受少數交易影響的股票不納入掃描。</span></li>
+        <li><b>最新日線</b><span>最後一筆日 K 須為最新交易日，過期或未收盤者略過。</span></li>
+        <li><b>多週期技術面</b><span>日線與週線的趨勢、均線排列、動能綜合判斷。</span></li>
         <li><b>三大法人與融資融券</b><span>外資、投信、自營商買賣超，加上融資融券增減。</span></li>
         <li><b>月營收與財報</b><span>營收年增、獲利品質與營業利益率趨勢列入評分；部分基本面條件不符時直接排除，缺資料的項目不計分並標示。</span></li>
-        <li><b>重大訊息與除權息</b><span>命中風險關鍵字會扣分；快除權息的股票不發新單。</span></li>
-        <li><b>多場次一致性</b><span>前一晚到清晨的幾場結果要說得通，不靠單一場。</span></li>
-        <li><b>風險上限</b><span>單筆與整體的停損風險都在上限內，才算出股數發出。</span></li>
+        <li><b>重大訊息與除權息</b><span>符合風險關鍵字者扣分；即將除權息的股票不發新訊號。</span></li>
+        <li><b>多場次一致性</b><span>比對前一晚至清晨各場次結果，不以單一場次為準。</span></li>
+        <li><b>風險上限</b><span>單筆與整體的停損風險皆在上限內，才計算股數並發出訊號。</span></li>
       </ul>
-      <button type="button" class="lp-chk-b" id="lp-chk-b" aria-expanded="false" aria-controls="lp-chk">看每一項怎麼檢查</button></div>
+      <button type="button" class="lp-chk-b" id="lp-chk-b" aria-expanded="false" aria-controls="lp-chk">查看各項檢查方式</button></div>
     </div></section>
 
     <section class="lp-sec lp-s0" id="lp-rspec" tabindex="-1" aria-labelledby="lp-h-rspec"><div class="lp-wrap">
-      <h2 class="lp-h2" id="lp-h-rspec">風控寫在規則裡，不靠感覺</h2>
+      <h2 class="lp-h2" id="lp-h-rspec">風險控管規則</h2>
       <p class="lp-sub">表上的數字直接讀系統目前的設定，試算器用同一套公式。</p>
       <div class="lp-rk">
         <table class="lp-spec" aria-label="風控規格"><tbody id="lp-spec">
           <tr><th scope="row">單筆風險預算</th><td><span class="v num" id="lp-sp-pt">—</span>每一筆訊號以帳戶資金的這個比例作為估算停損風險，股數由停損距離回推；跳空或滑價時實際虧損可能較大。</td></tr>
           <tr><th scope="row">發訊前未平倉風險上限</th><td><span class="v num" id="lp-sp-dn">—</span>既有未平倉部位與本次新增訊號的估算停損風險合計，超過時縮減股數或不發訊號。</td></tr>
           <tr><th scope="row">組合風險警示門檻</th><td><span class="v num" id="lp-sp-cap">—</span>假設各部位都在設定的停損價出場時，估算風險合計達到這個比例，會在組合風險面板提示；發訊時以上一列的上限為準。</td></tr>
-          <tr><th scope="row">同時持有檔數</th><td><span class="v num" id="lp-sp-mp">—</span>分散風險，不把資金集中在少數幾檔。</td></tr>
-          <tr><th scope="row">除權息前不發新單</th><td><span class="v num" id="lp-sp-ex">—</span>今天起往後這幾個交易日內除權息的股票，不發新的訊號。</td></tr>
+          <tr><th scope="row">同時持有檔數</th><td><span class="v num" id="lp-sp-mp">—</span>分散風險，避免資金集中於少數股票。</td></tr>
+          <tr><th scope="row">除權息前不發新訊號</th><td><span class="v num" id="lp-sp-ex">—</span>今天起往後這幾個交易日內除權息的股票，不發新的訊號。</td></tr>
         </tbody></table>
         <form class="lp-cal" id="lp-cal" aria-labelledby="lp-cal-h" onsubmit="return false">
           <h3 id="lp-cal-h">部位試算器</h3>
@@ -616,10 +617,10 @@ function loginWall(){
     <section class="lp-sec" id="lp-trust" tabindex="-1" aria-labelledby="lp-h-trust"><div class="lp-wrap">
       <div class="lp-two"><h2 class="lp-h2" id="lp-h-trust">帳號、隱私與 cookie</h2>
       <div><dl class="lp-trust">
-        <div><dt>只用 Google 登入</dt><dd>沒有另外的帳號密碼，也沒有其他登入方式。本站只取得 Google 提供的帳號識別碼、名稱與電子郵件，拿不到、也不保存你的 Google 密碼。</dd></div>
-        <div><dt>cookie 只有三種</dt><dd>登入用（30 天，登出即刪除）、裝置代號（約 13 個月，用來發現有人冒用你的帳號）、登入過程的暫時 cookie。沒有廣告或追蹤用的 cookie。</dd></div>
-        <div><dt>自選股只有你看得到</dt><dd>每個人的自選股彼此不可見，站主在管理頁面也看不到你加了哪些股票。本站不出售個人資料，也不提供給廣告業者。</dd></div>
-        <div><dt>內容不提供 AI 訓練</dt><dd>本站內容不得用於訓練 AI 模型，也不得轉載或轉售；自己報上名字的 AI 爬蟲在伺服器端直接擋下。登入後可在「設定」頁自行刪除帳號與站內資料。</dd></div>
+        <div><dt>只用 Google 登入</dt><dd>沒有另外的帳號密碼，也沒有其他登入方式。本站只取得 Google 提供的帳號識別碼、名稱與電子郵件，不會取得或保存你的 Google 密碼。</dd></div>
+        <div><dt>cookie 只有三種</dt><dd>登入用（30 天，登出即刪除）、裝置代號（約 13 個月，用於偵測帳號遭冒用）、登入過程的暫時 cookie。沒有廣告或追蹤用的 cookie。</dd></div>
+        <div><dt>自選股僅本人可見</dt><dd>每個人的自選股彼此不可見，站主在管理頁面也看不到你加了哪些股票。本站不出售個人資料，也不提供給廣告業者。</dd></div>
+        <div><dt>內容不提供 AI 訓練</dt><dd>本站內容不得用於訓練 AI 模型，也不得轉載或轉售；已表明身分的 AI 爬蟲由伺服器拒絕存取。登入後可在「設定」頁自行刪除帳號與站內資料。</dd></div>
       </dl>
       <p class="lp-trust-more">按下登入會再請你確認一次，勾選同意才會前往 Google。完整內容看<a href="/privacy">隱私說明</a>與<a href="/terms">服務條款</a>。</p></div></div>
 
@@ -630,23 +631,23 @@ function loginWall(){
       </div></div>
       <div class="lp-two"><h2 class="lp-h2">我們不做的事</h2>
       <ul class="lp-no" aria-label="我們不做的事">
-        <li><b>不代客操作</b><span>不經手你的資金或帳戶，所有交易由你自己決定、自己下單。</span></li>
+        <li><b>不代客操作</b><span>不經手你的資金或帳戶，所有交易決策與下單由你自行負責。</span></li>
         <li><b>不保證獲利</b><span>研究與規則篩選都可能出錯，任何訊號都可能虧損。</span></li>
-        <li><b>不報明牌</b><span>不經營私訊群組，不推銷付費「飆股」，也不收取個股推薦費。</span></li>
-        <li><b>缺資料就留空</b><span>資料缺漏不估算、不補假數字；查不到會照實寫查不到。</span></li>
+        <li><b>不推薦個股</b><span>不經營私訊群組，不推銷付費「飆股」，也不收取個股推薦費。</span></li>
+        <li><b>缺漏資料留空</b><span>資料缺漏不估算、不以其他數字替代；查無資料時如實標示。</span></li>
       </ul></div>
       <div class="lp-two"><h2 class="lp-h2" id="lp-h-faq">常見問題</h2>
       <div class="lp-faq" id="lp-faq" tabindex="-1">
-        <details><summary>需要付費嗎？</summary><p>目前免費使用，只要用 Google 帳號登入。</p></details>
-          <details><summary>正式訊號是怎麼產生的？</summary><p>16:30、18:30、22:00、06:00 四場預覽掃描產生候選；08:20 定案掃描綜合多場結果，發訊前再檢查風險上限並算出股數（未完成時 08:55 嘗試備援定案）。沒有符合條件的股票，當天就沒有訊號。正式訊號目前只供站主查看。</p></details>
-          <details><summary>資料從哪裡來？多久更新？</summary><p>以臺灣證券交易所、證券櫃檯買賣中心的公開資料為主，收盤資料於當天更新，三大法人與融資融券依官方公布時間更新。每個數字旁都標示資料日期。</p></details>
-          <details><summary>沒有登入可以看到什麼？</summary><p>可以看最近一次掃描前三關剩幾檔、大盤走勢、研究流程與風控規格。個股研究、自選股與到價提醒需要登入；初步候選與正式訊號的檔數不公開。本頁的試算器只示範公式。</p></details>
-          <details><summary>我的帳號資料怎麼處理？</summary><p>只用 Google 驗證身分，本站不保存你的密碼；登入前會先請你確認隱私說明與 cookie 的使用。重點整理在上面的<a href="#lp-trust">帳號、隱私與 cookie</a>，完整內容請看<a href="/privacy">隱私說明</a>。</p></details>
+        <details><summary>需要付費嗎？誰可以使用？</summary><p>免費，不收取任何費用，用 Google 帳號登入。本站是私人研究用途，會員最多 30 位，額滿就不再開放新帳號。</p></details>
+          <details><summary>正式訊號如何產生？</summary><p>16:30、18:30、22:00、06:00 四場預覽掃描產生候選；08:20 定案掃描綜合多場結果，發訊前再檢查風險上限並算出股數（未完成時 08:55 嘗試備援定案）。沒有符合條件的股票，當天就沒有訊號。正式訊號目前只供站主查看。</p></details>
+          <details><summary>資料來源與更新時間</summary><p>以臺灣證券交易所、證券櫃檯買賣中心的公開資料為主，收盤資料於當天更新，三大法人與融資融券依官方公布時間更新。每個數字旁都標示資料日期。</p></details>
+          <details><summary>未登入可使用哪些內容？</summary><p>可以看最近一次掃描前三關剩幾檔、大盤走勢、研究流程與風控規格。個股研究、自選股與到價提醒需要登入；初步候選與正式訊號的檔數不公開。本頁的試算器只示範公式。</p></details>
+          <details><summary>帳號資料如何處理？</summary><p>只用 Google 驗證身分，本站不保存你的密碼；登入前會先請你確認隱私說明與 cookie 的使用。重點整理在上面的<a href="#lp-trust">帳號、隱私與 cookie</a>，完整內容請看<a href="/privacy">隱私說明</a>。</p></details>
       </div></div>
     </div></section>
 
     <section class="lp-end" aria-labelledby="lp-h-end"><div class="lp-wrap">
-      <h2 id="lp-h-end">下一段波段，<br>從收盤後開始看。</h2>
+      <h2 id="lp-h-end">登入後查看<br>完整研究內容</h2>
       ${gBtn('')}<p class="lp-note">登入前會先請你確認<a href="/terms">服務條款</a>與<a href="/privacy">隱私說明</a>，勾選同意才會前往 Google。</p>
     </div></section>
   </main>
@@ -712,7 +713,7 @@ function loginWall(){
       const ax=$('lp-ix-ax');if(ax)ax.innerHTML=`<span>${md(k[0].d)}</span><span>上面這條線是加權指數近 ${k.length} 個交易日的收盤，最高 ${fmt(hi)}，最低 ${fmt(lo)}</span><span>${md(k[k.length-1].d)}</span>`;
       const l=k[k.length-1],p=k[k.length-2];ixShow(l.c,p?l.c-p.c:null,p?(l.c/p.c-1)*100:null,l.d,'收盤',true);   // 證交所官方日線收盤
     }
-    // 掃描漏斗：同一批掃描的五個階段；0 就是 0，缺值留「—」。盤後初掃與複掃不發正式訊號（08:20 才定案），不把 0 說成「正式訊號 0 檔」
+    // 掃描漏斗：同一批掃描的五個階段；0 就是 0，缺值留「—」。盤後初篩與複核不發正式訊號（08:20 才定案），不把 0 說成「正式訊號 0 檔」
     const sc=s.scan||{},keys=['universe','examined','passed','found','sent'];
     const head=['universe','examined','passed'].every(x=>num(sc[x])!=null)&&sc.universe>0;
     const bk=sc.batch&&typeof sc.batch==='object'?sc.batch:null,finSlot=!!(bk&&bk.final);
@@ -725,20 +726,20 @@ function loginWall(){
     const fbKnown=finSlot&&fc!==true&&!!(fl&&flN!=null&&fl.mode==='fallback'&&fl.session===scDay);
     const finPend=finSlot&&!fbKnown&&(fc===false||fc===null||fc==='fallback'),fin=finSlot&&!finPend;
     const pre=!!(bk&&!bk.final&&!bk.inferred);   // pre＝明確的預覽場次
-    const scStale=!!s._scanStale;                // 掃描這次讀取失敗、沿用上一次讀到的漏斗
-    const bkLbl=bk&&bk.name?(finPend?`${bk.name.replace('盤前定案','08:20 掃描')}（${fc===false?'定案尚未完成':fc==='fallback'?'未完成定案；備援結果暫時讀不到':'定案狀態未確認'}）`
+    const scStale=!!s._scanStale;                // 掃描這次讀取失敗、沿用上次取得的漏斗
+    const bkLbl=bk&&bk.name?(finPend?`${bk.name.replace('盤前定案','08:20 掃描')}（${fc===false?'定案尚未完成':fc==='fallback'?'未完成定案；備援結果暫時無法讀取':'定案狀態未確認'}）`
       :bk.name+(bk.inferred?'（推定）':'')):'定案狀態未確認的掃描';   // 頁首、說明共用同一個場次標籤
-    // 12/26 S19：公開摘要依權限不給檔數時，狀態仍要分清楚：未定案／尚未完成／讀不到／備援定案／已定案
+    // 12/26 S19：公開摘要依權限不給檔數時，狀態仍要分清楚：未定案／尚未完成／無法讀取／備援定案／已定案
     const hid=Array.isArray(sc.withheld)&&sc.withheld.includes('sent')&&num(sc.sent)==null;
-    const hidSt=!finSlot?(pre?'未定案':'未確認'):fc===false?'尚未完成':fc===null?'讀不到':fc==='fallback'?'備援定案':'已定案';
+    const hidSt=!finSlot?(pre?'未定案':'未確認'):fc===false?'尚未完成':fc===null?'無法讀取':fc==='fallback'?'備援定案':'已定案';
     const fnSess=fin&&/^\d{4}-\d{2}-\d{2}/.test(String(sc.date||''))?String(sc.date).slice(0,10):null;    // 漏斗這批若是定案，它的場次日
-    const flStale=!!s._finalStale,flErr=!!s._finalErr;   // 定案摘要這次讀取失敗：沿用上一次讀到的／完全沒有可沿用的
+    const flStale=!!s._finalStale,flErr=!!s._finalErr;   // 定案摘要這次讀取失敗：沿用上次取得的／完全沒有可沿用的
     // 定案結果比漏斗那批新（同日 08:55 備援＝08:20 綜合定案未完成）就以它為準。這次讀取失敗而沿用上一次確認的結果時，
     // 判斷照舊（不倒退成漏斗數字），但所有文字都標「上一次讀到」，不替本次下結論
     const flNew=!!(fl&&flN!=null&&(!fnSess||fl.session>fnSess||(fl.session===fnSess&&fl.mode==='fallback')));
     const sameDayFb=!!(flNew&&fnSess&&fl.session===fnSess);   // 漏斗這批是 08:20 掃描，但它的綜合定案沒有完成
     const fnLbl=(flNew||scStale)&&fnSess?(sameDayFb?`${md(fnSess)} 08:20 掃描`:`${md(fnSess)} 盤前定案`):'本次盤前定案';   // 沿用的舊漏斗不稱「本次」
-    const flTxt=flNew?`${flStale?'上一次讀到的':'最近一次'}盤前定案（${md(fl.session)}${fl.mode==='fallback'?'，08:55 備援定案':''}）：正式訊號 ${fmt(flN,0)} 檔`+(flStale?'（定案摘要暫時讀不到，這是上一次讀到的結果）。':'。'):(flErr?'最近一次盤前定案的摘要暫時讀不到。':'');
+    const flTxt=flNew?`${flStale?'上次取得的':'最近一次'}盤前定案（${md(fl.session)}${fl.mode==='fallback'?'，08:55 備援定案':''}）：正式訊號 ${fmt(flN,0)} 檔`+(flStale?'（定案摘要暫時無法讀取，這是上次取得的結果）。':'。'):(flErr?'最近一次盤前定案的摘要暫時無法讀取。':'');
     // 每次重畫先清回初始狀態（避免新舊批次混在一起）
     const bb=$('lp-batch'),fsn=$('lp-fn-sent'),sr=w.querySelector('.lp-fn-row[data-k="sent"] .lp-fn-l span'),mini=$('lp-mini');
     if(bb){bb.hidden=true;bb.textContent='';bb.classList.remove('final');}
@@ -747,12 +748,12 @@ function loginWall(){
     keys.forEach(x=>{setT('lp-fn-'+x,'—');const bar=w.querySelector(`.lp-fn-row[data-k="${x}"] .lp-fn-bar i`);if(bar)bar.style.width='0%';});
     setT('lp-sig-k','正式訊號');setT('lp-sig-n','—');setT('lp-sig-u','檔');setT('lp-sig-st','');
     if(mini)mini.textContent='查看掃描摘要';
-    // ★ 2026-12-20 外部審查 U02：主標題先給資料交易日；首屏一行實際取得的日線數；數字讀不到時直接在數字旁標「本批數量尚未確認」
+    // ★ 2026-12-20 外部審查 U02：主標題先給資料交易日；首屏一行實際取得的日線數；數字無法讀取時直接在數字旁標「本批數量尚未確認」
     const fdE=w.querySelector('.lp-fn-row[data-k="found"] .lp-fn-l span'),dq=$('lp-dq');
     if(fdE)fdE.textContent='通過篩選條件，尚未排名';
     setT('lp-brief-t',head&&isoD(sc.data_date)?`資料交易日 ${md(sc.data_date)} 的掃描`:'最近一次掃描');
     if(dq){const ok=head&&num(sc.examined)!=null;dq.hidden=!ok;
-      dq.textContent=ok?`最近一批掃描${isoD(sc.data_date)?`（資料交易日 ${md(sc.data_date)}）`:''}：已取得日線 ${fmt(sc.examined,0)}/${fmt(sc.universe,0)} 檔`+(scStale?'（上一次讀到）':''):'';}
+      dq.textContent=ok?`最近一批掃描${isoD(sc.data_date)?`（資料交易日 ${md(sc.data_date)}）`:''}：已取得日線 ${fmt(sc.examined,0)}/${fmt(sc.universe,0)} 檔`+(scStale?'（上次取得）':''):'';}
     if(head){
       const dm=String(sc.date||'').match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/);
       setT('lp-scan-date',(dm?`完成 ${dm[1]}/${+dm[2]}/${+dm[3]} ${dm[4]}（台北時間）`:'完成時間未提供')+(bk&&bk.inferred?'；場次依完成時間判斷':''));
@@ -766,33 +767,33 @@ function loginWall(){
         setT('lp-fn-sent',pre?'未定案':finPend&&fc===false?'尚未完成':finPend&&fc==='fallback'?'未完成':'未確認');}
       const sent=num(sc.sent),found=num(sc.found);
       setT('lp-sig-k',fin?'正式訊號':'本批初步候選');setT('lp-sig-n',(fin?sent:found)==null?'—':fmt(fin?sent:found,0));
-      setT('lp-sig-st',fin?'':(pre?'正式訊號待盤前定案':finPend&&fc===false?'綜合定案尚未完成':finPend&&fc==='fallback'?'備援定案結果暫時讀不到':'定案狀態未確認'));
-      if(hid){                                     // 12/26 S19：依權限不公開，不說成「讀不到」或「未確認」
+      setT('lp-sig-st',fin?'':(pre?'正式訊號待盤前定案':finPend&&fc===false?'綜合定案尚未完成':finPend&&fc==='fallback'?'備援定案結果暫時無法讀取':'定案狀態未確認'));
+      if(hid){                                     // 12/26 S19：依權限不公開，不說成「無法讀取」或「未確認」
         if(fdE)fdE.textContent='檔數限站主查看';if(sr)sr.textContent='檔數限站主查看';if(fsn)fsn.classList.add('txt');
         setT('lp-fn-found','不公開');setT('lp-fn-sent','不公開');const fdn=$('lp-fn-found');if(fdn)fdn.classList.add('txt');
         setT('lp-sig-k','定案狀態');setT('lp-sig-n',hidSt);setT('lp-sig-u','');setT('lp-sig-st',pre?'08:20 盤前定案後更新':'');}
       if(sameDayFb){if(sr)sr.textContent='這一批的綜合定案沒有完成';if(fsn)fsn.classList.add('txt');setT('lp-fn-sent','未完成');
         const _b=w.querySelector('.lp-fn-row[data-k="sent"] .lp-fn-bar i');if(_b)_b.style.width='0%';}   // 不把這批的 0 說成正式定案結果
-      if(fin&&flNew){setT('lp-sig-n',fmt(flN,0));setT('lp-sig-st',`${md(fl.session)} ${fl.mode==='fallback'?'08:55 備援定案':'盤前定案'}`+(flStale?'（上一次讀到）':''));}   // 頁首以較新的定案為準
+      if(fin&&flNew){setT('lp-sig-n',fmt(flN,0));setT('lp-sig-st',`${md(fl.session)} ${fl.mode==='fallback'?'08:55 備援定案':'盤前定案'}`+(flStale?'（上次取得）':''));}   // 頁首以較新的定案為準
       if(!hid){const sn=$('lp-sig-n'),ss=$('lp-sig-st');if(sn&&ss&&sn.textContent==='—')ss.textContent='本批數量尚未確認'+(ss.textContent?'；'+ss.textContent:'');}
       setT('lp-fn-note',hid?`這是${bk&&bk.name?bk.name:'定案狀態未確認的掃描'}（${hidSt}）。初步候選與正式訊號的檔數限站主查看，這裡不公開。`:found==null||(fin&&sent==null)?'本批初步候選及正式訊號數暫未確認，先不顯示，避免和另一批掃描混用。'+flTxt
         :!fin?`這是${bkLbl}：初步候選 ${fmt(found,0)} 檔（尚未排名與檢查風險上限）。正式訊號在盤前定案時，綜合多場掃描產生。`+flTxt
-        :(sameDayFb?(flStale?`依上一次讀到的定案摘要，${md(fnSess)} 08:20 掃描的綜合定案沒有完成、當時改以 08:55 備援定案。`
+        :(sameDayFb?(flStale?`依上次取得的定案摘要，${md(fnSess)} 08:20 掃描的綜合定案沒有完成、當時改以 08:55 備援定案。`
                              :`${md(fnSess)} 08:20 掃描的綜合定案沒有完成，正式訊號以 08:55 備援定案為準。`)
         :sent>0?`${fnLbl}有 ${fmt(sent,0)} 檔通過全部條件，成為正式訊號；個股、價位與部位試算請登入後查看。`
         :found>0?`${fnLbl}有 ${fmt(found,0)} 檔初步候選，最後沒有成為正式訊號。`
         :`${fnLbl}無符合全部條件的正式訊號。`)+flTxt);
       if(mini){
-        if(flNew)mini.innerHTML=`<span class="lp-mini-x">${flStale?'上一次讀到的':'最近一次'}盤前定案（${md(fl.session)}${fl.mode==='fallback'?'，備援':''}）：正式訊號 <b>${fmt(flN,0)}</b> 檔，</span>查看掃描摘要`;
-        else if(fin&&sent!=null)mini.innerHTML=`<span class="lp-mini-x">${scStale&&fnSess?`上一次讀到的盤前定案（${md(fnSess)}）`:'最近一次盤前定案'}：正式訊號 <b>${fmt(sent,0)}</b> 檔，</span>查看掃描摘要`;
-        else if(!fin&&found!=null)mini.innerHTML=`<span class="lp-mini-x">${scStale?'上一次讀到的掃描':'最近一次掃描'}（${bkLbl}）：初步候選 <b>${fmt(found,0)}</b> 檔，</span>查看掃描摘要`;}
+        if(flNew)mini.innerHTML=`<span class="lp-mini-x">${flStale?'上次取得的':'最近一次'}盤前定案（${md(fl.session)}${fl.mode==='fallback'?'，備援':''}）：正式訊號 <b>${fmt(flN,0)}</b> 檔，</span>查看掃描摘要`;
+        else if(fin&&sent!=null)mini.innerHTML=`<span class="lp-mini-x">${scStale&&fnSess?`上次取得的盤前定案（${md(fnSess)}）`:'最近一次盤前定案'}：正式訊號 <b>${fmt(sent,0)}</b> 檔，</span>查看掃描摘要`;
+        else if(!fin&&found!=null)mini.innerHTML=`<span class="lp-mini-x">${scStale?'上次取得的掃描':'最近一次掃描'}（${bkLbl}）：初步候選 <b>${fmt(found,0)}</b> 檔，</span>查看掃描摘要`;}
     }else if(num(sc.universe)===0){
       setT('lp-scan-date','本批掃描池為 0 檔');
       setT('lp-fn-note','這一批的掃描池為 0 檔（當天資料不足），沒有進行篩選。'+flTxt);
     }else{
       const none=!!sc.none;
-      setT('lp-scan-date',none?'尚無掃描紀錄':'掃描摘要暫時讀不到');
-      setT('lp-fn-note',(none?'第一次掃描完成後，這裡會顯示每個階段的檔數。':'掃描摘要暫時讀不到，稍後會自動再試。')+flTxt);
+      setT('lp-scan-date',none?'尚無掃描紀錄':'掃描摘要暫時無法讀取');
+      setT('lp-fn-note',(none?'第一次掃描完成後，這裡會顯示每個階段的檔數。':'掃描摘要暫時無法讀取，稍後會自動再試。')+flTxt);
     }
     // 漏斗長條：資料到了才依序展開（只播一次；減少動態時直接顯示）
     try{const fnl=$('lp-fn');if(fnl)setTimeout(()=>fnl.classList.add('go'),30);}catch(e){}
@@ -815,7 +816,7 @@ function loginWall(){
         if(!w.isConnected)return;                  // 頁面已移除：不再更新、也不再排下一次
         if(!s||typeof s!=='object')throw new Error('bad');
         s=Object.assign({},s);                     // 回應與其他區塊共用：只改自己的淺拷貝
-        // 後端單一區塊讀取失敗（HTTP 200）：已有畫面時沿用上一次讀到的該區塊，並在卡片上標示
+        // 後端單一區塊讀取失敗（HTTP 200）：已有畫面時沿用上次取得的該區塊，並在卡片上標示
         let stale=false;
         if(s.final&&s.final.error){s.final=_goodFinal;s._finalStale=_goodFinal!=null;s._finalErr=_goodFinal==null;}   // 定案摘要讀取失敗≠沒有定案：沿用上一次並標示
         else _goodFinal=s.final==null?null:s.final;                                   // 成功讀到（含 null＝確實沒有）就以這次為準
@@ -825,17 +826,17 @@ function loginWall(){
           if((!Array.isArray(s.index)||!s.index.length)&&_good.index){s.index=_good.index;s.index_stale=true;}   // 沿用上一份就標示
         }
         renderSum(s);_good=s;w.dataset.rv=String((+w.dataset.rv||0)+1);
-        if(stale){const d=$('lp-scan-date');if(d)d.textContent+='（最新摘要暫時讀不到，這是上一次讀到的結果）';}
+        if(stale){const d=$('lp-scan-date');if(d)d.textContent+='（最新摘要暫時無法讀取，這是上次取得的結果）';}
       })
       .catch(()=>{if(!w.isConnected)return;
         if(_good){   // 整筆更新失敗：用上一份重畫，但所有文字改標「上一次讀到」（不稱本次／最近一次）
           const sOk=!!(_good.scan&&!_good.scan.error&&!_good.scan.none);
-          // 上一份是「尚無紀錄」時不能沿用（之後可能已掃描過）：改成「讀不到掃描摘要」
+          // 上一份是「尚無紀錄」時不能沿用（之後可能已掃描過）：改成「無法讀取掃描摘要」
           const g=Object.assign({},_good,{scan:sOk?_good.scan:{error:true},_scanStale:sOk,_finalStale:_good.final!=null,_finalErr:false,index_stale:true});
           renderSum(g);const d=$('lp-scan-date');
-          if(d&&sOk)d.textContent+='（最新摘要暫時讀不到，這是上一次讀到的結果）';
+          if(d&&sOk)d.textContent+='（最新摘要暫時無法讀取，這是上次取得的結果）';
           w.dataset.rv=String((+w.dataset.rv||0)+1);return;}
-        setT('lp-scan-date','掃描摘要暫時讀不到');setT('lp-fn-note','最近一次掃描的資料暫時讀不到，稍後會自動再試。');seeDraw(null);})
+        setT('lp-scan-date','掃描摘要暫時無法讀取');setT('lp-fn-note','最近一次掃描的資料暫時無法讀取，稍後會自動再試。');seeDraw(null);})
       .finally(()=>{_inflight=null;});
     return _inflight;
   };
@@ -881,7 +882,7 @@ function loginWall(){
   }
   ['lp-c-cap','lp-c-in','lp-c-sl'].forEach(id=>{const e=$(id);if(e)e.addEventListener('input',calc);});
   // 手機：8 項檢查先列名稱，要看說明再展開
-  {const b=$('lp-chk-b'),l=$('lp-chk');if(b&&l)b.addEventListener('click',()=>{const o=l.classList.toggle('open');b.setAttribute('aria-expanded',String(o));b.textContent=o?'收起說明':'看每一項怎麼檢查';});}
+  {const b=$('lp-chk-b'),l=$('lp-chk');if(b&&l)b.addEventListener('click',()=>{const o=l.classList.toggle('open');b.setAttribute('aria-expanded',String(o));b.textContent=o?'收起說明':'查看各項檢查方式';});}
   // 漲跌配色即時切換（只影響這一頁的預覽；登入後在「個人設定」可保存）
   w.querySelectorAll('.lp-ud button').forEach(b=>b.addEventListener('click',()=>{
     w.setAttribute('data-ud',b.dataset.ud);w.querySelectorAll('.lp-ud button').forEach(x=>x.setAttribute('aria-checked',String(x===b)));}));
@@ -913,15 +914,16 @@ async function loadMembersPage(){
   if(!(await adGuard(loadMembersPage)))return;
   let d,r;
   try{r=await fetch('/api/admin/members',{cache:'no-store'});}
-  catch(e){kpi.innerHTML='<div class="empty">會員統計暫時讀不到（網路連線失敗），請稍後重新整理</div>';return;}
+  catch(e){kpi.innerHTML='<div class="empty">會員統計暫時無法讀取（網路連線失敗）。'+reBtn+'</div>';return;}
   if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}
   if(r.status===403){kpi.innerHTML='<div class="empty">這個 Google 帳號不是站主帳號（請確認 Render 的 OWNER_EMAILS）</div>';return;}
   try{if(!r.ok)throw 0;d=await r.json();}
-  catch(e){kpi.innerHTML='<div class="empty">會員統計暫時讀不到（伺服器錯誤 '+r.status+'），請稍後重新整理</div>';return;}
+  catch(e){kpi.innerHTML='<div class="empty">會員統計暫時無法讀取（伺服器錯誤 '+r.status+'）。'+reBtn+'</div>';return;}
   const k=(v,l,w)=>`<div class="mem-k${w?' warn':''}"><b>${v}</b><span>${l}</span></div>`;
-  document.getElementById('mem-kpi').innerHTML=k(d.total,'會員總數')+k(d.new_today,'今日新增')+k(d.new_7d,'近 7 天新增')+k(d.new_30d,'近 30 天新增')+k(d.active_today,'今日登入人數')+k(d.active_7d,'7 天內活躍')+k(d.active_30d,'30 天內活躍')+k(d.fails_24h,'24 小時登入失敗',d.fails_24h>0)+k(d.disabled,'已停權');
-  {const st=(d.members||[]).filter(m=>m.disabled||m.suspended).length;pgSay('members',`會員 ${d.total} 人，今天新增 ${d.new_today} 人；近 24 小時登入失敗 ${d.fails_24h?`<b>${d.fails_24h} 次</b>`:'0 次'}${st?`，${st} 人停權中`:''}`);
+  document.getElementById('mem-kpi').innerHTML=k(d.new_7d,'近 7 天新增')+k(d.new_30d,'近 30 天新增')+k(d.active_today,'今日登入人數')+k(d.active_7d,'7 天內活躍')+k(d.active_30d,'30 天內活躍');
+  {const st=(d.members||[]).filter(m=>m.disabled||m.suspended).length;pgSay('members',hdK('',[['會員',d.total,'','人'],['今日新增',d.new_today,'','人'],['近 24 小時登入失敗',d.fails_24h||0,'','次'],st&&['停權中',st,'','人']]));
     setEl('mem-ev-n',`${(d.events||[]).length} 筆，失敗 ${(d.events||[]).filter(e=>!e.ok).length} 筆`);setEl('mem-fail-n','近 60 天共 '+(d.fail_reasons||[]).reduce((a,x)=>a+x.n,0)+' 次');}
+  memLive(d.live_mode);
   // 登入次數（堆疊）＋新增會員（折線）近 60 天
   const S=d.series,mx=Math.max(1,...S.map(x=>x.ok+x.fail)),nmx=Math.max(1,...S.map(x=>x.new||0)),W=Math.max(280,Math.min(720,document.getElementById('mem-chart').clientWidth||720)),H=140,bw=W/S.length;
   const nl=S.map((x,i)=>`${i?'L':'M'}${(i*bw+bw/2).toFixed(1)} ${(H-(x.new||0)/nmx*H).toFixed(1)}`).join(' ');
@@ -936,7 +938,7 @@ async function loadMembersPage(){
   document.getElementById('mem-fails').innerHTML=FR.length?FR.map(x=>`<div class="kv"><span>${esc2(x.reason)}</span><span style="color:var(--alert);font-weight:600">${x.n}</span></div>`).join(''):'<div class="empty" style="padding:10px">近 60 天沒有登入失敗</div>';
   // 裝置分佈（2026-12-03 自選股隱私：不列自選股人數／檔數／分組統計，會員少時可由前後差異推回個人清單）
   const dv=d.devices||{mobile:0,desktop:0},dt=dv.mobile+dv.desktop||1;
-  document.getElementById('mem-usage').innerHTML=`<div class="kv"><span>登入裝置（近 60 天）</span><span>手機 ${dv.mobile}（${Math.round(dv.mobile/dt*100)}%）・桌機 ${dv.desktop}（${Math.round(dv.desktop/dt*100)}%）</span></div>`;
+  document.getElementById('mem-usage').innerHTML=`<div class="kv"><span>登入裝置（近 60 天）</span><span>手機 ${dv.mobile}（${Math.round(dv.mobile/dt*100)}%），桌機 ${dv.desktop}（${Math.round(dv.desktop/dt*100)}%）</span></div>`;
   const mStatus=m=>m.disabled?'<span class="pill warn">已停權</span>':m.suspended?`<span class="pill warn">暫停至 ${esc2(m.suspended_until||'')}</span>`:'正常';
   const mActs=m=>{if(m.owner)return '';const blocked=m.disabled||m.suspended;
     return `<div class="mem-acts">`
@@ -945,9 +947,17 @@ async function loadMembersPage(){
       +`<button class="btn" onclick="memberLogout('${jsA(escA(m.sub))}')">強制登出</button>`
       +`<button class="btn danger" data-s="${escA(m.sub)}" data-l="${escA(m.name||m.email||m.sub)}" onclick="memberDelete(this.dataset.s,this.dataset.l)">刪除</button>`
       +`</div>`;};
-  document.getElementById('mem-table').innerHTML=`<table class="tbl mem-tbl"><thead><tr><th>名稱</th><th>Email</th><th>加入日</th><th>最後登入</th><th class="r">登入次數</th><th>狀態</th><th>管控</th></tr></thead><tbody>${d.members.map(m=>`<tr><td>${esc2(m.name||'—')}${m.owner?' <span class="pill">站主</span>':''}</td><td>${esc2(m.email)}</td><td class="nw">${esc2(m.created)}</td><td class="nw">${esc2(m.last_login)}</td><td class="num r">${m.logins}</td><td>${mStatus(m)}</td><td>${mActs(m)}</td></tr>`).join('')||'<tr><td colspan="9" class="mut" style="padding:14px">尚無會員</td></tr>'}</tbody></table>`;
+  if(d.seats)setEl('mem-seat-n',`已用 ${d.seats.used} 個名額，上限 ${d.seats.cap} 個`);
+  document.getElementById('mem-table').innerHTML=`<table class="tbl mem-tbl"><thead><tr><th>會員</th><th>加入日</th><th>最後登入</th><th class="r">登入次數</th><th>狀態</th><th>管控</th></tr></thead><tbody>${d.members.map(m=>`<tr><td>${esc2(m.name||'—')}${m.owner?' <span class="pill">站主</span>':''}<small class="mem-em">${esc2(m.email).replace('@','<wbr>@')}</small></td><td class="nw">${esc2(m.created)}</td><td class="nw">${esc2(m.last_login)}</td><td class="num r">${m.logins}</td><td>${mStatus(m)}</td><td>${mActs(m)}</td></tr>`).join('')||'<tr><td colspan="6" class="mut" style="padding:14px">尚無會員</td></tr>'}</tbody></table>`;
   document.getElementById('mem-events').innerHTML=`<table class="tbl mem-tbl"><thead><tr><th>時間</th><th>結果</th><th>Email</th><th>原因</th><th>來源（雜湊）</th><th>瀏覽器</th></tr></thead><tbody>${d.events.map(e=>`<tr><td>${esc2(toTaipeiStr(e.at)||'—')}</td><td>${e.ok?'成功':'<span class="pill warn">失敗</span>'}</td><td>${esc2(e.email||'—')}</td><td>${esc2(e.reason)}</td><td>${esc2(e.ip)}</td><td>${esc2(e.ua)}</td></tr>`).join('')||'<tr><td colspan="6" class="mut" style="padding:14px">近 30 天沒有登入紀錄</td></tr>'}</tbody></table>`;
   owT('mem-table','mem-events');
+}
+function memLive(m){const e=document.getElementById('mem-live');if(!e||!m)return;
+  e.innerHTML=[['off','關閉'],['owner','只有站主'],['all','站主與會員']].map(x=>`<button type="button" class="st-opt${m===x[0]?' on':''}" role="radio" aria-checked="${m===x[0]}" onclick="memLiveSet('${x[0]}')">${x[1]}</button>`).join('');}
+async function memLiveSet(mode){
+  const r=await fetch('/api/admin/live_quote',{method:'POST',headers:TS_H,body:JSON.stringify({mode})});
+  const x=await r.json().catch(()=>({}));if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){toast(x.error||'操作失敗');return;}
+  memLive(x.mode);toast('已更新，重新整理網頁後生效');
 }
 async function memberToggle(b){
   const dis=b.dataset.d==='1';
@@ -1000,9 +1010,11 @@ function applyRoleUI(){
   window._ownerOnly=owner?[]:_OWN_PAGES;
   if(!owner&&_OWN_PAGES.includes(window._curPage))go('overview');
   ownShell(owner);
+/*owner-only:start*/
   if(owner&&_me.login_enabled)fetch('/api/admin/feedback?status=open',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.counts)setEl('fb-open-badge',d.counts.open?String(d.counts.open):'');}).catch(()=>{});
+/*owner-only:end*/
 }
-/* 站主頁由伺服器決定要不要送。開頁當下讀不到身分時會拿到會員版：確認是站主後重新載入一次；5 分鐘內不重複，避免一直重載 */
+/* 站主頁由伺服器決定要不要送。開頁當下無法讀取身分時會拿到會員版：確認是站主後重新載入一次；5 分鐘內不重複，避免一直重載 */
 function ownShell(owner){
   if(!owner||document.getElementById('page-diag'))return;
   window._ownerOnly=_OWN_PAGES;
@@ -1058,6 +1070,7 @@ const MyPrefs={_ok:false,_server:null,_loaded:false,_t:null,
   }catch(e){this._loaded=true;this.loadErr=true;try{if(window._curPage==='settings')stRender();}catch(e2){}}},
   apply(){const p=this._server||{};
     if(['dark','light','system'].includes(p.theme)){try{applyThemeMode(p.theme,true);}catch(e){}}
+    if(typeof p.home==='string'){try{homePut(p.home);}catch(e){}}
     if(['quote','trend','basic','chips'].includes(p.view))_mw.view=p.view;
     if(p.sort&&p.sort.k)_mw.sort={k:String(p.sort.k),d:p.sort.d===-1?-1:1};
     try{localStorage.setItem('mwPref',JSON.stringify({view:_mw.view,sort:_mw.sort}));}catch(e){}
@@ -1108,12 +1121,12 @@ async function mwAlertOpen(code,name,price){
   tI.placeholder=_p?`例如 ${_r(_p*1.05)}`:'';sI.placeholder=_p?`例如 ${_r(_p*0.95)}`:'';   // 依目前股價 ±5% 示範，沒有股價就不放範例
   tI.value='';sI.value='';['t','s'].forEach(k=>{setHtml('am-m'+k,'');document.getElementById('am-a'+k).hidden=true;});el._was=null;el.dataset.code=code;el.dataset.price=_p||'';amShow(el);
   /* 12/27 快捷：依目前股價換算，取到升降單位 */
-  [['am-qt','am-target',[3,5,10]],['am-qs','am-stop',[-3,-5,-10]]].forEach(([q,i,L])=>setHtml(q,_p?L.map(k=>{const v=pxTick(_p*(1+k/100),code,k>0);return `<button type="button" onclick="document.getElementById('${i}').value='${v}'">${k>0?'+':'−'}${Math.abs(k)}%<small>${v}</small></button>`;}).join(''):''));
+  [['am-qt','am-target',[3,5,10]],['am-qs','am-stop',[-3,-5,-10]]].forEach(([q,i,L])=>setHtml(q,_p?L.map(k=>{const v=pxTick(_p*(1+k/100),code,k>0);return `<button type="button" onclick="document.getElementById('${i}').value='${v}'">${k>0?'+':'−'}${Math.abs(k)}%<small>${Number(v).toLocaleString('en-US',{maximumFractionDigits:2,minimumFractionDigits:(String(v).split('.')[1]||'').length})}</small></button>`;}).join(''):''));
   document.getElementById('am-del').style.display='none';
   try{const r=await fetch('/api/my/alerts',{cache:'no-store'});   // 帶出已設定過的值（如果有）
     if(r.ok){const cur=((await r.json()).alerts||[]).find(a=>a.code===code);if(el.dataset.code!==code)return;
       ['t','s'].forEach(k=>{document.getElementById('am-a'+k).hidden=false;});
-      el._was=[cur&&cur.target,cur&&cur.stop,...((cur&&cur.more)||[]).map(x=>x.price)].filter(x=>x!=null);   // 讀到了才送出其他價位；沒讀到就不動它們
+      el._was=[cur&&cur.target,cur&&cur.stop,...((cur&&cur.more)||[]).map(x=>x.price)].filter(x=>x!=null);   // 讀到了才送出其他價位；未取得就不動它們
       ((cur&&cur.more)||[]).forEach(x=>amAdd(x.side==='target'?'t':'s',x.price));
       if(cur){tI.value=cur.target!=null?cur.target:'';sI.value=cur.stop!=null?cur.stop:'';document.getElementById('am-del').style.display='';}}
   }catch(e){}
@@ -1122,7 +1135,7 @@ async function mwAlertOpen(code,name,price){
 function mwAlertClose(){const el=document.getElementById('alert-modal');if(el)amHide(el);}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const el=document.getElementById('alert-modal');if(el&&!el.hidden)mwAlertClose();}});
 async function mwAlertSave(){
-  const el=document.getElementById('alert-modal'),code=el.dataset.code;
+  const el=document.getElementById('alert-modal'),code=el.dataset.code,sb=document.getElementById('am-save');if(sb.disabled)return;
   const t=document.getElementById('am-target').value.trim(),s=document.getElementById('am-stop').value.trim();
   const num=k=>amMore(k).map(x=>x.value.trim()).filter(Boolean).map(Number),mt=num('t'),ms=num('s'),was=el._was||[];
   const T=[...(t?[+t]:[]),...mt],D=[...(s?[+s]:[]),...ms],px=+el.dataset.price||null;
@@ -1132,9 +1145,11 @@ async function mwAlertSave(){
   if(px&&T.some(v=>v<=px&&!was.includes(v))){toast(`上漲提醒價要高於目前股價（${_fmtN(px,2)}）`);return;}      // 沒有改的價位可能已經到過，不擋
   if(px&&D.some(v=>v>=px&&!was.includes(v))){toast(`下跌提醒價要低於目前股價（${_fmtN(px,2)}）`);return;}
   if(px&&(T.some(v=>v>px*3)||D.some(v=>v<px/3))){toast(`提醒價離目前股價（${_fmtN(px,2)}）太遠，請確認是否輸入錯誤`);return;}
+  sb.disabled=true;sb.textContent='儲存中';      /* 等伺服器回應，連按不會送兩次 */
   try{const r=await fetch('/api/my/alerts',{method:'PUT',headers:TS_H,body:JSON.stringify({code,target:t||null,stop:s||null,...(el._was?{more:{target:mt,stop:ms}}:{})})});
     const j=await r.json().catch(()=>({}));if(!r.ok){toast(j.error||'設定失敗');return;}
     toast('已設定到價提醒');mwAlertClose();try{renderMyAlerts();}catch(e){}}catch(e){toast('設定失敗，請稍後再試');}
+  finally{sb.disabled=false;sb.textContent='儲存';}
 }
 async function mwAlertDelete(){
   const el=document.getElementById('alert-modal'),code=el.dataset.code;
@@ -1154,7 +1169,7 @@ async function renderMyAlerts(){
       return `<div class="ma-row">
         <button type="button" class="ma-nm" onclick="goToInstrument('${jsA(escA(x.code))}')">${escH(x.name||x.code)}<small>${escH(x.code)}</small></button>
         <div class="ma-px">${[['target',x.target,f.target],...(x.more||[]).map(m=>[m.side,m.price,m.fired]),['stop',x.stop,f.stop]].filter(m=>m[1]!=null).sort((a,b)=>b[1]-a[1]).map(([k,v,d])=>`<span style="white-space:nowrap">${k==='target'?'漲':'跌'}到 ${_fmtN(v,2)}${d===today?` <span style="color:var(--${k==='target'?'up':'down'})">（今日已${k==='target'?'到':'破'}）</span>`:''}</span>`).join('　')}</div>
-        <div class="ma-act"><button type="button" class="tx-b" onclick="mwAlertOpen('${escA(x.code)}','${escA(x.name||'')}')">編輯</button><button type="button" class="tx-b" onclick="myAlertDel('${jsA(escA(x.code))}')">刪除</button></div>
+        <div class="ma-act"><button type="button" class="tx-b" onclick="mwAlertOpen('${jsA(x.code)}',${jsT(x.name||'')})">編輯</button><button type="button" class="tx-b" onclick="myAlertDel('${jsA(escA(x.code))}')">刪除</button></div>
       </div>`;};
     el.innerHTML=a.map(row).join('');
   }catch(e){el.innerHTML='';}
@@ -1192,7 +1207,7 @@ async function renderMyWatch(){
   if(!_mw.data)el.innerHTML='<div class="skel-wrap" role="status" aria-label="載入中"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div>';
   const _ok=await mwFetch();
   if(_ok===null)return;                 /* 有更新的請求在路上，由它負責畫面 */
-  if(!_ok&&!_mw.data){el.innerHTML=failBox('自選股暫時讀不到','清單還在，只是這次沒有讀到。','renderMyWatch()');return;}   /* 有上一份就照舊畫（頁尾標更新時間），一分鐘後自動再讀 */
+  if(!_ok&&!_mw.data){el.innerHTML=failBox('自選股暫時無法讀取','清單還在，只是本次未取得。','renderMyWatch()');return;}   /* 有上一份就照舊畫（頁尾標更新時間），一分鐘後自動再讀 */
   if(!_mw.data.items.length)_mw.open=true;
   mwDraw();
   clearInterval(_mw.t);
@@ -1211,19 +1226,30 @@ async function renderMyWatch(){
 }
 const mwCol=n=>n==null?'var(--t3)':n>0?'var(--up)':n<0?'var(--down)':'var(--t2)';
 const mwArrow=n=>n==null?'':n>0?'▲':n<0?'▼':'';
-/* 12/27：交易限制名單（暫停交易、變更交易、處置、注意）還沒讀到時要講明，不可讓沒有標示看起來像沒有限制 */
+/* 12/27：交易限制名單（暫停交易、變更交易、處置、注意）還未取得時要講明，不可讓沒有標示看起來像沒有限制 */
 function mwNote(d){
   const s=d.flags_status||{},p=d.pending||[],t=[];
   if(s.state==='pending'||s.state==='unavailable')t.push('交易限制名單讀取中：暫停交易、變更交易、處置與注意的標示還沒有取得，沒有標示不代表沒有限制。');
   else if(s.state==='stale')t.push(`交易限制名單暫時更新不到，目前是 ${esc2(s.date||'—')} 的名單。`);
-  else if(s.state==='partial')t.push('部分交易限制名單暫時讀不到，標示可能不完整。');
+  else if(s.state==='partial')t.push('部分交易限制名單暫時無法讀取，標示可能不完整。');
   if(p.length)t.push(`${esc2(p.join('、'))}讀取中，先顯示「—」或上一份，稍後自動更新。`);
   return t.length?`<div class="mut" role="status" id="mw-note" style="font-size:13px;line-height:20px;margin:10px 0">${t.join('<br>')}</div>`:'';}
 /* 表格本體 mwDraw 在 37d */
 function mwSort(c){_mw.sort=_mw.sort.k===c?{k:c,d:-_mw.sort.d}:{k:c,d:(c==='code'||c==='name')?1:-1};mwSavePref();mwDraw(true);}
 function mwSortSel(c){_mw.sort={k:c,d:(c==='code'||c==='name')?1:-1};mwSavePref();mwDraw(true);}
 function mwSortDir(){_mw.sort={k:_mw.sort.k,d:-_mw.sort.d};mwSavePref();mwDraw(true);}
-async function mwView(v){if(_mw.view===v)return;_mw.view=v;mwSavePref();_mw.data=null;if(await mwFetch())mwDraw();}
+/* 12/31：按下去馬上換選中的按鈕，表格先變淡等新欄位；沒拿到就回到原本的檢視並說明 */
+function mwViewOn(v,busy){const c=document.getElementById('watchlist-container');if(!c)return;c.classList.toggle('mw-wait',!!busy);
+  c.querySelectorAll('.mw-segs .mw-seg').forEach(b=>{const on=(b.getAttribute('onclick')||'')===`mwView('${v}')`;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));});}
+async function mwView(v){
+  if(_mw.view===v)return;
+  const was=_mw.data?(_mw.was={v:_mw.view,d:_mw.data,g:_mw.grp}):_mw.was;      /* 連按時記住最後一份有畫出來的 */
+  _mw.view=v;_mw.data=null;mwViewOn(v,true);
+  const ok=await mwFetch();if(ok===null)return;                                  /* 有更新的請求在路上，由它收尾 */
+  if(ok){mwSavePref();mwViewOn(v,false);mwDraw();return;}
+  if(was&&!_mw.data&&_mw.grp===was.g&&_me&&_me.user){_mw.view=was.v;_mw.data=was.d;mwViewOn(was.v,false);mwDraw();toast('這個檢視暫時無法讀取，先保留原本的內容');}
+  else{mwViewOn(v,false);renderMyWatch();}
+}
 function mwEdit(){_mw.edit=!_mw.edit;mwDraw(true);}
 function mwOpen(v){_mw.open=v;mwRenderRes();}
 function mwClear(){const i=document.getElementById('mw-in');if(i){i.value='';i.focus();}_mw.q='';_mw.res=null;_mw.resQ=null;_mw.bk=null;document.querySelector('.wl-search')?.classList.remove('has');mwRenderRes();}
@@ -1260,9 +1286,17 @@ async function mwDelGroup(){
   _mw.grp=null;_mw.data=null;try{_v4o.wlDirty=true;}catch(e){}await loadMyStarList();renderMyWatch();
 }
 async function mwRemove(code){
-  try{const r=await fetch('/api/my/watchlist',{method:'DELETE',headers:TS_H,body:JSON.stringify({code,grp:_mw.grp})});if(!r.ok)toast('移除失敗，請稍後再試');}catch(e){toast('移除失敗，請檢查網路後再試');}
+  const grp=_mw.grp,it=((_mw.data||{}).items||[]).find(x=>x.code===code);let ok=false;
+  if(it){_mw.data.items=_mw.data.items.filter(x=>x!==it);mwDraw(true);}      /* 先從畫面拿掉；沒刪成功時下面重讀會放回來 */
+  try{const r=await fetch('/api/my/watchlist',{method:'DELETE',headers:TS_H,body:JSON.stringify({code,grp})});ok=r.ok;if(!ok)toast('移除失敗，請稍後再試');}catch(e){toast('移除失敗，請檢查網路後再試');}
+  if(ok)toast(`已移除 ${(it&&it.name)||code}`,{t:'復原',fn:()=>mwUndo(code,(it&&it.name)||code,grp)});
   try{_v4o.wlDirty=true;}catch(e){}
   await mwFetch();mwDraw(true);loadMyStarList();
+}
+async function mwUndo(code,name,grp){
+  let ok=false;try{ok=(await fetch('/api/my/watchlist',{method:'POST',headers:TS_H,body:JSON.stringify({code,grp})})).ok;}catch(e){}
+  toast(ok?`已放回 ${name}`:'復原失敗，請重新加入');if(!ok)return;_mw.serX=true;try{_v4o.wlDirty=true;}catch(e){}
+  if(await mwFetch())mwDraw(true);loadMyStarList();
 }
 var _mwT=null;
 function mwSearch(){
@@ -1294,7 +1328,7 @@ function mwRenderRes(){
     const seen=new Set(),sug=[];
     (_signals||[]).slice(0,8).forEach(x=>{const c=x.code||String(x.ticker||'').split('.')[0];if(c&&!seen.has(c)){seen.add(c);sug.push([c,x.name||c,true]);}});
     WL_HOT.forEach(([c,n])=>{if(!seen.has(c)){seen.add(c);sug.push([c,n,false]);}});
-    const chip=s=>`<button class="wl-chip${have.has(s[0])?' on':''}" ${have.has(s[0])?'disabled':`onclick="mwAdd('${esc2(s[0])}','${esc2(s[1])}')"`}><i>${have.has(s[0])?'✓':'＋'}</i>${esc2(s[1])}<span class="mut"> ${esc2(s[0])}</span></button>`;
+    const chip=s=>`<button class="wl-chip${have.has(s[0])?' on':''}" ${have.has(s[0])?'disabled':`onclick="mwAdd('${jsA(s[0])}',${jsT(s[1])})"`}><i>${have.has(s[0])?TS_IC.ck:TS_IC.pl}</i>${esc2(s[1])}<span class="mut"> ${esc2(s[0])}</span></button>`;
     const a=sug.filter(s=>s[2]),b=sug.filter(s=>!s[2]);
     box.innerHTML=`<div class="wl-res"><div class="wl-res-h"><span>點一下即可加入；也可以一次貼上多個代號</span><button onclick="mwOpen(false)">收起</button></div>
       ${a.length?`<div class="wl-sec">今日訊號</div><div class="wl-sug">${a.map(chip).join('')}</div>`:''}
@@ -1306,7 +1340,7 @@ function mwRenderRes(){
     const on=have.has(x.code),cp=x.change_pct,pr=x.close!=null?x.close:x.price;
     return `<div class="wl-r"><div class="nm"><b>${esc2(x.name)}</b><span>${esc2(x.code)}${x.sector?'　'+esc2(x.sector):''}</span></div>
       <div class="qt">${pr!=null?`<b style="color:${mwCol(cp)}">${_fmtN(pr,2)}</b><span style="color:${mwCol(cp)}">${cp!=null?_sg(cp,2)+'%':''}</span>`:''}</div>
-      <button class="wl-add${on?' on':''}" ${on?'disabled':`onclick="mwAdd('${esc2(x.code)}','${esc2(x.name)}')"`}>${on?'已加入':'＋ 加入'}</button></div>`;}).join('');
+      <button class="wl-add${on?' on':''}" ${on?'disabled':`onclick="mwAdd('${jsA(x.code)}',${jsT(x.name)})"`}>${on?'已加入':'＋ 加入'}</button></div>`;}).join('');
   box.innerHTML=`<div class="wl-res"><div class="wl-res-h"><span>${_mw.res.length?'找到 '+_mw.res.length+' 檔':'沒有符合的股票'}</span><button onclick="mwOpen(false)">收起</button></div>${rows||'<div class="gs-empty">找不到符合的股票，請確認代號或名稱</div>'}</div>`;
 }
 async function mwAdd(code,name){

@@ -291,7 +291,7 @@ def before_request():
     except Exception:
         _tls.v = None
     _tls.t0 = time.perf_counter()
-    _tls.cls = None
+    _tls.cls = _tls.st = None
 
 
 def after_request(path: str, exc=None):
@@ -305,14 +305,16 @@ def after_request(path: str, exc=None):
         pass
     try:
         t0 = getattr(_tls, "t0", None)
-        cls = getattr(_tls, "cls", None)
-        _tls.t0 = _tls.cls = None
+        cls, st = getattr(_tls, "cls", None), getattr(_tls, "st", None)
+        _tls.t0 = _tls.cls = _tls.st = None
         if t0 is not None:
             rule = _route_rule()
             if rule != "<no_request>":
                 # 未處理的例外＝伺服器錯誤；沒經過 note_response 又沒有例外＝不知道狀態，照實記 unknown
                 cls = "5xx" if exc is not None else (cls or "unknown")
-                _perf_add(rule, (time.perf_counter() - t0) * 1000, cls)
+                ms = (time.perf_counter() - t0) * 1000
+                _perf_add(rule, ms, cls)
+                _http_add(rule, cls, 500 if exc is not None else st, ms, _is_retry())
     except Exception:
         pass
 
@@ -383,6 +385,7 @@ def note_response(resp):
     """after_request：只記這個回應的狀態類別（給 teardown 一起累計）。一定原樣回傳 resp。"""
     try:
         _tls.cls = _classify(resp)
+        _tls.st = int(getattr(resp, "status_code", 0) or 0)
     except Exception:
         pass
     return resp
@@ -430,6 +433,84 @@ def _daily_add(rule: str, i: int, ms: float, now: Optional[float], cls: str = "u
         h["max"] = ms
 
 
+# ── 2026-12-31：全站每日請求與伺服器錯誤（站主：錯誤率降到 0.03% 以下）──
+# 平台只給得出每天幾次 5xx，看不到是哪一頁、為什麼。這裡每次伺服器錯誤都寫一行日誌（程序馬上結束也留得住），
+# 並按日累計：總請求、錯誤、瀏覽器自動再試後仍然失敗的、每個路由模板各幾次。不記實際路徑、查詢字串與使用者。
+# 健康檢查不算進分母（一天約 600 次，算進去錯誤率會被稀釋）。平台自己回的 502（重啟瞬間）程式看不到，要另外看平台統計。
+HTTP_SKIP = ("/healthz", "/health")
+HTTP_KEYS_MAX = 60
+RETRY_HEADER = "X-Auto-Retry"
+_http: Dict[str, Dict] = {}
+
+
+def _is_retry() -> bool:
+    try:
+        from flask import request
+        return request.headers.get(RETRY_HEADER) == "1"
+    except Exception:
+        return False
+
+
+def _new_http() -> Dict:
+    return {"n": 0, "err": 0, "retry": 0, "retry_err": 0, "by": {}, "b": [0] * (len(PERF_BOUNDS_MS) + 1), "max": 0.0}
+
+
+def _http_add(rule: str, cls: str, st: Optional[int], ms: float, retry: bool, now: Optional[float] = None) -> None:
+    if rule in HTTP_SKIP:
+        return
+    t = now if now is not None else time.time()
+    err = cls in ("5xx", "503_load_pending")
+    with _perf_lock:
+        d = _http.setdefault(datetime.fromtimestamp(t, _TPE).strftime("%Y-%m-%d"), _new_http())
+        for old in sorted(_http)[:-2]:
+            _http.pop(old, None)
+        d["n"] += 1
+        d["b"][_bucket(ms)] += 1
+        d["max"] = max(d["max"], ms)
+        if retry:
+            d["retry"] += 1
+        if err:
+            d["err"] += 1
+            if retry:
+                d["retry_err"] += 1
+            k = f"{rule}|{st or 0}{'（資料準備中）' if cls == '503_load_pending' else ''}"
+            if k not in d["by"] and len(d["by"]) >= HTTP_KEYS_MAX:
+                k = "其他"
+            d["by"][k] = d["by"].get(k, 0) + 1
+    if err:
+        logger.warning(f"伺服器錯誤 {st or 0} {rule}：{'資料準備中' if cls == '503_load_pending' else '處理失敗'}，"
+                       f"花 {ms:.0f} 毫秒，開機後 {max(0, t - _perf_t0['proc']):.0f} 秒{'，自動再試後仍失敗' if retry else ''}")
+
+
+def http_history(days: int = 30, now: Optional[datetime] = None, store=None) -> Dict[str, Dict]:
+    """近 days 天每天的全站請求與錯誤，跨部署相加。資料庫讀不到時丟例外（呼叫端顯示讀取失敗，不顯示 0）。"""
+    if store is None:
+        from state_store import store
+    cutoff = ((now or datetime.now(_TPE)).date() - timedelta(days=days - 1)).isoformat()
+    st, rows = store.list_meta_prefix(PERSIST_PREFIX)
+    if st != "ok":
+        raise RuntimeError("perf_day 無法讀取")
+    with _perf_lock:
+        parts = [(d, {**h, "by": dict(h["by"]), "b": list(h["b"])}) for d, h in _http.items()]
+    parts += [(str(v.get("date") or ""), v["http"]) for v in rows.values()
+              if isinstance(v, dict) and v.get("proc") != _PROC_ID and isinstance(v.get("http"), dict)
+              and list(v.get("bounds_ms") or []) == list(PERF_BOUNDS_MS)]
+    out: Dict[str, Dict] = {}
+    for d, h in parts:
+        if d < cutoff:
+            continue
+        t = out.setdefault(d, _new_http())
+        for k in ("n", "err", "retry", "retry_err"):
+            t[k] += int(h.get(k) or 0)
+        t["b"] = [a + int(c) for a, c in zip(t["b"], h.get("b") or t["b"])]
+        t["max"] = max(t["max"], float(h.get("max") or 0))
+        for k, n in (h.get("by") or {}).items():
+            t["by"][k] = t["by"].get(k, 0) + int(n)
+    for t in out.values():
+        t["p95_ms"] = _pct(t.pop("b"), t["n"], t.pop("max"), 0.95)
+    return out
+
+
 def flush_daily(store=None) -> int:
     """排程呼叫：把這個程序的每日分布寫進 meta；回傳寫入份數。失敗只記日誌。"""
     if store is None:                                   # 12/27：順便寫入「不合理 K 棒」的暫存（barwatch 自己不丟例外）
@@ -446,10 +527,13 @@ def flush_daily(store=None) -> int:
         with _perf_lock:
             snap = {d: {r: {**h, "b": list(h["b"]), "cls": dict(h.get("cls") or {})} for r, h in day.items()}
                     for d, day in _daily.items()}
+            web = {d: {**h, "by": dict(h["by"]), "b": list(h["b"])} for d, h in _http.items()}
         n = 0
-        for d, routes in snap.items():
-            if routes and store.set_meta(f"{PERSIST_PREFIX}{d}:{_PROC_ID}",
-                                         {"date": d, "proc": _PROC_ID, "bounds_ms": list(PERF_BOUNDS_MS), "routes": routes}):
+        for d in sorted(set(snap) | set(web)):
+            routes = snap.get(d) or {}
+            if (routes or d in web) and store.set_meta(f"{PERSIST_PREFIX}{d}:{_PROC_ID}",
+                                                       {"date": d, "proc": _PROC_ID, "bounds_ms": list(PERF_BOUNDS_MS), "routes": routes,
+                                                        "http": web.get(d)}):
                 n += 1
         try:
             store.prune_meta_prefix(PERSIST_PREFIX, PERSIST_KEEP_DAYS)
@@ -470,7 +554,7 @@ def perf_history(days: int = 30, now: Optional[datetime] = None, store=None) -> 
     cutoff = (now.date() - timedelta(days=days - 1)).isoformat()
     st, rows = store.list_meta_prefix(PERSIST_PREFIX)
     if st != "ok":
-        raise RuntimeError("perf_day 讀不到")
+        raise RuntimeError("perf_day 無法讀取")
     with _perf_lock:
         mine = {d: {r: {**h, "b": list(h["b"]), "cls": dict(h.get("cls") or {})} for r, h in day.items()}
                 for d, day in _daily.items()}

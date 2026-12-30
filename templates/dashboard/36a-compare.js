@@ -10,7 +10,7 @@ function cpRead(){if(_cp.codes)return;let a=[];try{a=JSON.parse(localStorage.get
 const cpClean=a=>[...new Set((Array.isArray(a)?a:[]).map(x=>String(x).toUpperCase()).filter(x=>CP_CODE.test(x)))].slice(0,CP_MAX);
 const cpHash=()=>{cpRead();return '#compare'+(_cp.codes.length?'/'+_cp.codes.join(','):'');};
 function cpSet(a){_cp.codes=cpClean(a);_cp.ix=null;try{localStorage.setItem('tsCompare',JSON.stringify(_cp.codes));}catch(e){}
-  if(window._curPage==='compare'){try{history.replaceState({p:'compare'},'',cpHash());}catch(e){}if(typeof cpDraw==='function')cpDraw();}}
+  if(window._curPage==='compare'){try{hsRep(cpHash(),'compare');}catch(e){}if(typeof cpDraw==='function')cpDraw();}}
 /*lazy:start stk*/
 function cpAdd(c){cpRead();if(_cp.codes.includes(c)){toast('已經在比較清單裡');return;}if(_cp.codes.length>=CP_MAX){toast(`最多比較 ${CP_MAX} 檔，請先移除一檔`);return;}
   _cp.hit=[];_cp.q='';const i=document.getElementById('cp-in');if(i)i.value='';cpSet([..._cp.codes,c]);}
@@ -18,7 +18,7 @@ function cpDel(c){cpSet(_cp.codes.filter(x=>x!==c));}
 function cpFrom(c){cpRead();if(!_cp.codes.includes(c))cpSet([c,..._cp.codes].slice(0,CP_MAX));go('compare');}
 /* 讀一檔：後端回「背景讀取中」就再試，最多 3 次；換身分後才回來的結果丟掉 */
 function cpLoad(c,force){const o=_cp.s[c];if(o&&!force&&(o.st==='load'||(o.st==='ok'&&Date.now()-o.t<3e5)))return;const s=_cp.s[c]={st:'load',d:null,t:0},g=_sessGen;
-  (async()=>{let d=await rsJson('/api/instruments/'+c);for(let k=0;k<3&&d&&d.pending;k++){await new Promise(r=>setTimeout(r,4000));d=await rsJson('/api/instruments/'+c);}
+  (async()=>{const d=await rsWait('/api/instruments/'+c);
     if(!d||d.error){s.st='err';s.m=d&&!d.pending&&!d.load_failed&&!d._srv?d.error:'';return;}s.d=d;const b=v5Bars('d',d);s.raw=b.raw;s.bars=b.map(x=>({d:x.d,c:x.c}));s.t=Date.now();s.st='ok';})()
   .catch(()=>{s.st='err';}).then(()=>{if(g===_sessGen&&_cp.s[c]===s&&window._curPage==='compare')cpBody();});}
 /* 各檔都有收盤的日子，取所選區間；第一天當 0% */
@@ -54,6 +54,7 @@ async function stkList(id,fn,skip){
     _sq.wl=r.ok?((await r.json()).items||[]):[];_sq.t=Date.now();}catch(e){_sq.wl=_sq.wl||[];}}
   const rk=await x6Get('/api/market/rankings'),M=(rk&&rk.markets)||{},mis=!!(rk&&rk.dates_mismatch),out=new Set(skip||[]),e=document.getElementById(id);if(!e)return;
   const W=_sq.wl.filter(x=>x.code&&!out.has(x.code)).slice(0,10),T=[...((M.TSE||{}).value||[]),...(mis?[]:(M.OTC||{}).value||[])].filter(x=>x.code&&!out.has(x.code)).sort((a,b)=>(b.value_yi||0)-(a.value_yi||0)).slice(0,10);
+  if(!W.length&&!T.length){e.innerHTML=rk?'<p class="cp-none">輸入代號或名稱就能開始。</p>':`<p class="cp-none" role="status">自選股與成交排行暫時無法讀取，可以直接輸入代號或名稱。${reBtn}</p>`;return;}
   const row=(c,n,mid,p,g)=>`<li><button type="button" onclick="${fn}('${jsA(v5E(c))}')"><span class="n">${v5E(n||c)}<small>${v5E(c)}</small></span>${mid}<b>${p==null?'—':v5F(p)}</b><i class="${v5C(g)}">${x6Pct(g)}</i></button></li>`;
   const sp=x=>{const d=v4oLine(x.spark,88,28,3);return `<span class="g">${d?`<svg viewBox="0 0 88 28" aria-hidden="true"><path d="${d}"/></svg>`:''}</span>`;},qd=[...new Set(W.map(x=>x.quote_date).filter(Boolean))].sort(),d1=qd.length?x6Md(qd[qd.length-1]):'';
   e.innerHTML=(W.length?`<section><h2>自選股<small>${d1?v5E(d1)+'，':''}線是近 20 日</small></h2><ul>${W.map(x=>row(x.code,x.name,sp(x),x.price,x.change_pct)).join('')}</ul></section>`:'')
@@ -63,10 +64,10 @@ function cpBody(){const b=document.getElementById('cp-body'),ch=document.getElem
   ch.innerHTML=C.length?`<div class="cp-chips">${C.map((c,i)=>`<span class="cp-chip">${cpKey(i)}<button type="button" class="cp-go" onclick="goToInstrument('${jsA(c)}')">${v5E(cpNm(c)||c)} <small>${c}</small></button><button type="button" class="cp-x" onclick="cpDel('${jsA(c)}')" aria-label="移除 ${v5E(cpNm(c))} ${c}">×</button></span>`).join('')}</div>`:'';
   if(C.length<2){b.innerHTML=(C.length?'<p class="cp-none">再加入一檔就能開始比較。</p>':'')+'<div class="sq" id="sq-c"></div>'+(C.length?mcHtml(C):'');stkList('sq-c','cpAdd',C);if(C.length)mcDraw(C);return;}
   const st=C.map(c=>_cp.s[c]||{st:'load'}),bad=C.filter((c,i)=>st[i].st==='err'),ok=C.filter((c,i)=>st[i].st==='ok');
-  b.innerHTML=(bad.length?`<div class="cp-err" role="status">${bad.map(c=>`${c} ${v5E(_cp.s[c].m||'暫時讀不到')}`).join('；')} <button type="button" class="btn sm" onclick="_cp.codes.forEach(c=>{if((_cp.s[c]||{}).st==='err')cpLoad(c,1)});cpBody()">重新讀取</button></div>`:'')
+  b.innerHTML=(bad.length?`<div class="cp-err" role="status">${bad.map(c=>`${c} ${v5E(_cp.s[c].m||'暫時無法讀取')}`).join('；')} <button type="button" class="btn sm" onclick="_cp.codes.forEach(c=>{if((_cp.s[c]||{}).st==='err')cpLoad(c,1)});cpBody()">重新讀取</button></div>`:'')
     +`<section class="o-card"><div class="o-ch"><div><h2>同期漲跌</h2><span class="o-mt" id="cp-mt"></span></div><div class="o-tabs" role="group" aria-label="比較區間">${CP_RNG.map(([k,n])=>`<button type="button" class="tab${k===_cp.rng?' on':''}" aria-pressed="${k===_cp.rng}" onclick="_cp.rng=${k};_cp.ix=null;cpBody()">${n}</button>`).join('')}</div></div><div class="o-cb"><div id="cp-leg" class="cp-leg"></div><div id="cp-ch"></div></div></section>
     ${mcHtml(C)}
-    <section class="o-card"><div class="o-ch"><div><h2>數字並排</h2><span class="o-mt">沒有資料的欄位顯示「—」</span></div></div><div class="o-cb"><div class="cp-sc" tabindex="0" role="region" aria-label="個股數字比較表，可左右捲動">${cpTable(C,st)}</div></div></section>`;
+    <section class="o-card"><div class="o-ch"><div><h2>數據比較</h2><span class="o-mt">沒有資料的欄位顯示「—」</span></div></div><div class="o-cb"><div class="cp-sc" tabindex="0" role="region" aria-label="個股數字比較表，可左右捲動">${cpTable(C,st)}</div></div></section>`;
   cpChart(C,st,ok);mcDraw(C);}
 const cpKey=i=>`<svg class="cp-key" width="22" height="8" aria-hidden="true"><line x1="1" x2="21" y1="4" y2="4" stroke="${CP_COL[i]}" stroke-width="2.5" stroke-dasharray="${CP_DASH[i]}"/></svg>`;
 function cpNow(C,st){const ix=C.map((c,i)=>i).filter(i=>st[i].st==='ok'&&st[i].bars.length>1);return ix.length<2?null:{ix,r:cpSeries(ix.map(i=>st[i]),_cp.rng)};}

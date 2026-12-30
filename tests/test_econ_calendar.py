@@ -62,7 +62,7 @@ def test_fmp_parse_filter_tz_and_translate(monkeypatch):
 def _route(release_dates=None, obs=None):
     """建立 fake requests.get：依 URL 路由 FRED 三端點（series/observations、series/release、
     releases/dates）。series/release 回傳每個數列所屬 release_id（權威對應）。"""
-    sid2rid = {"PAYEMS": 50, "CPIAUCSL": 10, "ICSA": 180, "PCEPI": 54, "RSAFS": 25}
+    sid2rid = {"PAYEMS": 50, "CPIAUCNS": 10, "ICSA": 180, "PCEPI": 54, "RSAFS": 25}
 
     def fake_get(url, **k):
         p = k.get("params") or {}
@@ -121,7 +121,7 @@ def test_fred_free_enrichment_prev_actual(monkeypatch):
             return {"observations": [{"date": o0, "value": "150"}, {"date": o1, "value": "180"}]}
         return {"observations": [{"date": o1, "value": "175"}]}
     obs = {
-        "CPIAUCSL": {"observations": [{"date": "2026-09-01", "value": "3.2"}, {"date": "2026-08-01", "value": "3.0"}]},
+        "CPIAUCNS": {"observations": [{"date": "2026-09-01", "value": "3.2"}, {"date": "2026-08-01", "value": "3.0"}]},
         "PAYEMS": payems,
     }
     monkeypatch.setattr(ec.requests, "get", _route(release_dates=releases, obs=obs))

@@ -23,7 +23,7 @@ def _js(expr, d=None, setup="", now="2026-12-27T04:00:00Z"):
     m = "\n".join(x for x in MKT.splitlines()[:12] if x.startswith(("const x7Wk", "const x7Today", "const x7Add")))
     m += "\n" + "\n".join(x for x in MKT.splitlines() if x.startswith(("const C9_FOMC=", "const C16_CBC=", "const c16Md=", "const c16Dst=")))
     js = (f"Date.now=()=>Date.parse('{now}');" "const window={addEventListener(){}},document={documentElement:{classList:{contains:()=>globalThis.OWN||false}}};"
-          "const escH=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\"/g,'&quot;'),safeU=u=>/^https?:/.test(u)?u:'#';"
+          "const escH=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\"/g,'&quot;'),safeU=u=>/^https?:/.test(u)?u:'#',reBtn='';"
           + v5 + "\n" + m + "\n" + MAC + f"\n_mac.d={json.dumps(d)};{setup}\nconsole.log(JSON.stringify({expr}));")
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr[-1500:]
@@ -187,7 +187,7 @@ def test_env_refuses_stale_numbers():
 def test_stale_curve_and_fx_are_marked():
     c = {"stale": True, "tenors": ["3 個月", "10 年"], "now": {"date": "2026-12-10", "v": [4.4, 5.0]}, "m1": None, "y1": None, "spread": ["2026-12-10", 0.6], "spread_y1": []}
     h = _js("[macCurve(),macFx()]", {"curve": c, "series": {"usdtwd": _e(unit="元", digits=3, freq="D", period="2026-12-10", value=32.1, stale=True)}})
-    assert "12/10 · 沿用" in h[0] and "最近一筆（12/10）" in h[0] and "現在（" not in h[0] and "12/10 · 沿用" in h[1]
+    assert "12/10　沿用" in h[0] and "最近一筆（12/10）" in h[0] and "現在（" not in h[0] and "12/10　沿用" in h[1]
 
 
 def test_threshold_uses_unrounded_change():
@@ -264,7 +264,7 @@ def test_ma_sentence():
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr[-800:]
     a = json.loads(r.stdout)
-    assert a == ["加權指數 349，站上 6／6 條均線", "加權指數日線暫時讀不到", "加權指數 129，站上 3／3 條均線"]
+    assert a == ["加權指數 349，站上 6／6 條均線", "加權指數日線暫時無法讀取", "加權指數 129，站上 3／3 條均線"]
 
 
 def test_sector_link_works_without_target():

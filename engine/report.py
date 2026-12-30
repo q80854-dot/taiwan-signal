@@ -2,10 +2,11 @@
 
 完整明細（逐檔清單）在 /api/admin/engine?full=1。
 """
+import logging
 import os
 from typing import Dict, List, Optional
 
-from . import adjcmp, audit as _audit, bardiff, barwatch, catalog, checks, observe, prof, rules, store
+from . import adjcmp, audit as _audit, bardiff, barwatch, catalog, checks, impact, inputwatch, observe, prof, rules, score, store
 
 RECENT = 10
 
@@ -78,14 +79,29 @@ def profile(rows: Optional[List[Dict]]) -> Optional[Dict]:
             "top": (r.get("own_functions") or [])[:8]}
 
 
+def _impact(names: Dict) -> Dict:
+    v = impact.snapshot()
+    return {**v, "hits": [{**h, "name": names.get(h["dataset"], h["dataset"])} for h in (v.get("hits") or [])[:30]]}
+
+
+def _safe(fn) -> Dict:
+    """成績單、掃描輸入讀不到時只有那一格顯示讀取失敗，其他照常。"""
+    try:
+        return fn()
+    except Exception as e:
+        logging.getLogger(__name__).warning(f"engine report {getattr(fn, '__module__', '')}：{type(e).__name__}")
+        return {"error": True}
+
+
 def summary() -> Dict:
     from state_store import store as st
     names = {d.key: d.name for d in catalog.DATASETS.values()}
     ch = store.changes(30)
+    cap = float(os.environ.get("ENGINE_RAW_MAX_MB") or store.RAW_MAX_MB_DEFAULT)
     return {"enabled": observe.enabled(), "profile_enabled": prof.enabled(), "at": observe._now().isoformat(timespec="seconds"),
-            "raw_mb": round(store.raw_usage_mb(), 1), "raw_max_mb": float(os.environ.get("ENGINE_RAW_MAX_MB") or store.RAW_MAX_MB_DEFAULT),
-            "datasets": datasets(),
+            "raw_mb": round(store.raw_usage_mb(), 1), "raw_max_mb": cap, "raw_full_in": store.raw_full_in(cap),
+            "score": _safe(score.build), "web": _safe(score.web), "inputs": _safe(inputwatch.snapshot), "datasets": datasets(),
             "changes": [{"name": names.get(c["dataset"], c["dataset"]), "date": c["data_date"], "item": c["item"], "kind": c["kind"],
                          "fields": c["fields"], "seen_at": c["seen_at"]} for c in ch],
-            "bar_watch": barwatch.snapshot(st), "bar_diff": bardiff.snapshot(), "adj_compare": adjcmp.snapshot(), "checks": checks.snapshot(),
+            "bar_watch": barwatch.snapshot(st), "bar_diff": bardiff.snapshot(), "adj_compare": adjcmp.snapshot(), "impact": _impact(names), "checks": checks.snapshot(),
             "audit": audit(st.get_meta("engine_audit", None)), "profile": profile(st.get_meta("engine_scan_profile", None))}

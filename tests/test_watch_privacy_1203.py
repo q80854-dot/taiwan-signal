@@ -260,9 +260,11 @@ def test_frontend_reloads_on_logout_and_identity_change():
     assert "Date.now()-_idChkAt" not in src                                       # 回到前景每次都確認身分
     assert "if(_meKey!==null&&k!==_meKey){clearPrivateState();_meKey=k;location.reload();return _me;}" in src
     i = src.index("function clearPrivateState()")
+    body = src[i:src.index("\n}\n", i)]                                       # 整個函式，不限字數
+    assert "_rsC.clear()" in body                                               # 12/31：看過的個股暫存
     for el in ("ev9-body", "v4o-wl", "v4o-nt", "wlx-p-news", "news-watch", "wlx-p-sig", "wlx-swn",
                "_v4o.wl=null", "_x6.k6=null"):
-        assert el in src[i:i + 1500], el
+        assert el in body, el
 
 
 def test_private_alert_goes_only_to_owner_chat(monkeypatch):

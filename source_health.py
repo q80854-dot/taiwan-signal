@@ -122,25 +122,25 @@ def _secondary_covered(rows) -> set:
 _PLAYBOOK = {
     "mis.twse.com.tw": ("盤中即時報價、持倉到價檢查、盤中快照與市場廣度",
                         "已暫停 MIS（5→10→20→30 分鐘漸進），現價改用富果備援；兩者都無則不判斷、不以舊價替代",
-                        "通常不用：多為證交所限流，數分鐘至半小時恢復；超過 1 小時未恢復請告訴我"),
+                        "通常不用：多為證交所限流，數分鐘至半小時恢復；超過 1 小時未恢復，請到抓取監控查看原因"),
     "www.twse.com.tw": ("三大法人、外資金額、融資、處置／注意名單、外資持股、加權指數、日行情報表",
                         "已自動改用證交所備用主機 wwwc（同一份報表），兩台都失敗才走 OpenAPI／FinMind／上一份",
-                        "通常不用；若同時出現「備用主機」異常請告訴我"),
+                        "通常不用；若「備用主機」也同時異常，請到抓取監控查看原因"),
     "openapi.twse.com.tw": ("上市日行情、重大訊息（上市）、處置／注意名單備援",
                             "日行情改用證交所報表（含 CSV）與 MIS 補價；重大訊息下一輪重試",
-                            "通常不用；超過 1 小時未恢復請告訴我"),
+                            "通常不用；超過 1 小時未恢復，請到抓取監控查看原因"),
     "api.stlouisfed.org": ("財經日曆的美國發布日期與數值",
                            "數值改向普查局、聯準會原始檔取得（初領、續領失業金沒有備援，沿用上次）；發布日期沿用 3 天內取得的官方排程",
                            "通常不用"),
     "www.tpex.org.tw": ("上櫃日行情、上櫃重大訊息、上櫃處置／注意名單、上櫃融資融券",
                         "沿用前一份上櫃清單（標示過期）、下一輪重試；融資融券用已取得的同一期資料；不把舊資料當今天",
-                        "通常不用；收盤後仍未恢復會影響當晚上櫃訊號，請告訴我"),
+                        "通常不用；收盤後仍未恢復會影響當晚上櫃訊號，需要處理"),
     "api.fugle.tw": ("盤中報價備援（MIS 失效時才用到）、加權指數第一來源",
                      "加權指數改用證交所指數報表與 yfinance；MIS 正常時不受影響",
-                     "MIS 也同時異常時，盤中持倉檢查會暫停，請告訴我"),
+                     "MIS 也同時異常時，盤中持倉檢查會暫停，需要處理"),
     "query1.finance.yahoo.com": ("日 K 歷史資料、VIX 第一來源",
                                  "VIX 改用 CBOE 官方；日 K 沿用資料庫快取並以官方收盤核對",
-                                 "通常不用；掃描前仍未恢復會影響訊號產生，請告訴我"),
+                                 "通常不用；掃描前仍未恢復會影響訊號產生，需要處理"),
     "query2.finance.yahoo.com": ("日 K 歷史資料", "沿用資料庫快取並以官方收盤核對", "通常不用"),
     "api.finmindtrade.com": ("外資金額與融資的備援、期貨籌碼、個股財報頁", "改用快取；外資與融資以證交所為主",
                              "通常不用"),
@@ -187,7 +187,7 @@ def brief_error(err) -> str:
         return "額度／頻率達上限（已改用快取降級，非連線中斷）"
     if "read timed out" in low:
         return "讀取逾時（對方回應太慢，常見於限流）"
-    if "connecttimeout" in low or "connect timeout" in low or ("connection to" in low and "timed out" in low):
+    if "connecttimeout" in low or "connect timeout" in low or ("connection to" in low and "timed out" in low) or "operation timed out" in low:
         return "連線逾時"
     if "reset by peer" in low or "connection aborted" in low or "remotedisconnected" in low:
         return "連線被對方中斷（常見於限流）"
@@ -201,7 +201,7 @@ def brief_error(err) -> str:
          or _re.search(r"(?<![\d.])\b([45]\d\d) (?:Client|Server) Error\b", e))
     if m:
         return f"對方回應錯誤（HTTP {m.group(1)}）"
-    if "name or service not known" in low or "nodename" in low or "getaddrinfo" in low:
+    if any(k in low for k in ("name or service not known", "nodename", "getaddrinfo", "could not resolve", "nameresolution", "failed to resolve")):
         return "網域解析失敗"
     if "ssl" in low or "certificate" in low:
         return "加密連線錯誤"
@@ -518,11 +518,13 @@ def install():
                 r = _bounded(orig, url, a, k)       # 12/27：共用抓取入口設了上限時邊收邊檢查，沒設就是原本的呼叫
                 code = getattr(r, "status_code", None)
                 ok = bool(getattr(r, "ok", code and code < 400))
-                if code and 300 <= code < 400:
+                if code == 304:
+                    ok = True              # 12/31：帶版本標記問「有沒有更新」，對方回沒有更新＝有正常回應
+                elif code and 300 <= code < 400:
                     # 12/08（Codex 審查 #5）：requests 預設會跟著轉址，最後還停在 3xx＝沒有轉址目標的回應
                     # （例如證交所 wwwc 的 307 安全阻擋頁），不算連線成功
                     ok = False
-                if ok and not k.get("stream"):
+                if ok and code != 304 and not k.get("stream"):
                     blk = block_page(r)
                     if blk:
                         ok, err = False, blk

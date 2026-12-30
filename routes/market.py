@@ -122,7 +122,7 @@ def api_market_daily():
         return _core._pending_response("盤後資料")
     except Exception as e:
         _core.logger.warning(f"api_market_daily: {type(e).__name__}: {str(e)[:120]}")
-        return jsonify({"ok": False, "error": "盤後資料暫時讀不到"}), 500
+        return jsonify({"ok": False, "error": "盤後資料暫時無法讀取"}), 500
 
 
 @_core.app.route("/api/market/turnover")
@@ -301,7 +301,7 @@ def api_market_price_ranks():
         return jsonify(price_ranks.ranking(kind, mk, sec))
     except Exception as e:
         _core.logger.warning(f"price-ranks: {type(e).__name__}")
-        return jsonify({"error": "排行暫時讀不到", "load_failed": True}), 503
+        return jsonify({"error": "排行暫時無法讀取", "load_failed": True}), 503
 
 
 @_core.app.route("/api/market/trade-limits")
@@ -319,7 +319,7 @@ def api_market_trade_limits():
         return jsonify({"date": st["date"], "stale": st["state"] == "stale", "groups": trade_limits.view(f, now_tpe().strftime("%Y-%m-%d"))})
     except Exception as e:
         _core.logger.warning(f"trade-limits: {type(e).__name__}: {str(e)[:120]}")
-        return jsonify({"error": "交易限制名單暫時讀不到", "load_failed": True}), 503
+        return jsonify({"error": "交易限制名單暫時無法讀取", "load_failed": True}), 503
 
 
 @_core.app.route("/api/market/chip-ranks")
@@ -333,7 +333,7 @@ def api_market_chip_ranks():
         return jsonify(chip_ranks.ranking(kind, mk, sec))
     except Exception as e:
         _core.logger.warning(f"chip-ranks: {type(e).__name__}")
-        return jsonify({"error": "排行暫時讀不到", "load_failed": True}), 503
+        return jsonify({"error": "排行暫時無法讀取", "load_failed": True}), 503
 
 
 @_core.app.route("/api/market/breadth-trend")
@@ -344,7 +344,7 @@ def api_market_breadth_trend():
         return jsonify(price_ranks.trend("TSE"))
     except Exception as e:
         _core.logger.warning(f"breadth-trend: {type(e).__name__}")
-        return jsonify({"error": "市場廣度暫時讀不到", "load_failed": True}), 503
+        return jsonify({"error": "市場廣度暫時無法讀取", "load_failed": True}), 503
 
 
 @_core.app.route("/api/market/inst-rank")
@@ -385,10 +385,10 @@ def api_market_inst_rank():
         _core.logger.warning(f"api_market_inst_rank: {e}")
         flow = {}
     if not flow:
-        return jsonify({"error": "法人資料暫時讀不到", "load_failed": True}), 503
+        return jsonify({"error": "法人資料暫時無法讀取", "load_failed": True}), 503
     if info.get("source") == "finmind" and not _core.research_access.allowed():      # 12/27：轉載備援只供站主，會員等官方資料
         _core.protect.skip_shared_cache()
-        return jsonify({"error": "官方法人資料暫時讀不到", "load_failed": True}), 503
+        return jsonify({"error": "官方法人資料暫時無法讀取", "load_failed": True}), 503
     c = _core._INST_RANK_CACHE
     mk = (info.get("date"), info.get("source"), bool(info.get("stale")),     # 同一份資料、同一組標示才算命中（UI5 合併審查 12/06）
           _core.intraday_access.role_tag())          # 12/22：價格欄是否含盤中即時值依看的人不同，分開存
@@ -412,6 +412,27 @@ def api_market_inst_rank():
         return jsonify(resp)
 
 
+def _inst_flow_headline(days):
+    return {k: {"d1": days[0][k] if days else None, "sum5": _core._inst_window_sum(days, 5, k), "sum20": _core._inst_window_sum(days, 20, k)}
+            for k in ("foreign", "trust", "dealer", "total")}
+
+
+def _inst_flow_view(resp):
+    """依看的人整理：FinMind 轉載補的日子只給站主，會員那天留空等官方資料（和總覽、法人排行同一規則，12/27）；
+    來源讀不到時不當成官方資料給會員。"""
+    if _core.research_access.allowed():
+        return jsonify(resp)
+    if not resp.get("source_ok"):
+        _core.protect.skip_shared_cache()
+        return jsonify({"error": "官方法人資料暫時無法讀取", "load_failed": True}), 503
+    if (resp.get("foreign_amount") or {}).get("relay"):
+        resp = dict(resp, foreign_amount=None)
+    if not any(d.get("relay") for d in resp["days"]):
+        return jsonify(resp)
+    days = [dict(d, foreign=None, trust=None, dealer=None, total=None) if d.get("relay") else d for d in resp["days"]]
+    return jsonify(dict(resp, days=days, headline=_inst_flow_headline(days)))
+
+
 @_core.app.route("/api/market/inst-flow")
 def api_market_inst_flow():
     """全體法人資金流向（像股市同學會）：全市場（上市）三大法人逐日淨買賣超加總。
@@ -421,19 +442,21 @@ def api_market_inst_flow():
     import time as _t
     _c = _core._INST_FLOW_CACHE
     if _c["v"] is not None and _t.time() - _c["t"] < 300:
-        return jsonify(_c["v"])
+        return _inst_flow_view(_c["v"])
     with _c["lock"]:
         if _c["v"] is not None and _t.time() - _c["t"] < 300:
-            return jsonify(_c["v"])
+            return _inst_flow_view(_c["v"])
         try:
             from state_store import store
             days = _core._inst_flow_mark_partial(store.get_market_inst_flow(limit=60))   # 新到舊
+            st, src = store.read_metas(["inst_partial"] + [f"inst_source:{d['date']}" for d in days])       # 哪幾天不齊、哪幾天是 FinMind 轉載補的
+            if st == "ok":
+                part = src.get("inst_partial") or {}
+                days = [dict(d, foreign=None, trust=None, dealer=None, total=None, partial=True) if d["date"] in part else d for d in days]
+                days = [dict(d, relay=True) if (src.get(f"inst_source:{d['date']}") or {}).get("source") == "finmind" else d for d in days]
             # 2026-12-03（第三方複測 M1）：累積不足 n 個交易日、或中間缺一天時，「n 日合計」留空，
             # 不把 2 天的加總標成 5 日；沒有資料時單日也留空，不寫成 0 張（與研究頁同一規則）
-            def _sum(key, n):
-                return _core._inst_window_sum(days, n, key)
-            headline = {k: {"d1": days[0][k] if days else None, "sum5": _sum(k, 5), "sum20": _sum(k, 20)}
-                        for k in ("foreign", "trust", "dealer", "total")}
+            headline = _inst_flow_headline(days)
             # 官方 BFI82U 三大法人買賣金額（最新一日，金額口徑；與上方張數並列顯示，供規模對照）
             foreign_amt = None
             _ft_pending = False
@@ -447,10 +470,12 @@ def api_market_inst_flow():
                                    "amounts": ft.get("amounts")}   # {foreign,trust,dealer,total} 元，官方非估算
                     if ft.get("stale"):
                         foreign_amt["stale"] = True
+                    if ft.get("source") == "finmind":
+                        foreign_amt["relay"] = True
             except Exception:
                 pass
             resp = {"days": days, "headline": headline, "latest_date": days[0]["date"] if days else None,
-                    "n_days": len(days), "foreign_amount": foreign_amt,
+                    "n_days": len(days), "foreign_amount": foreign_amt, "source_ok": st == "ok",
                     "source": "證交所 T86 全市場（上市）三大法人買賣超，依交易日加總（單位：張）。自營商含外資自營商（＝合計−外資−投信）"}
             try:                                             # 12/29：上櫃另列（櫃買中心存檔），不和上市相加；讀不到標 failed
                 import market_history
@@ -460,8 +485,8 @@ def api_market_inst_flow():
                 _core.logger.warning(f"inst-flow otc: {type(e).__name__}")
                 resp["otc"] = {"failed": True}
             # 外資金額還在背景抓：只快取 30 秒（不讓留空的對照欄位沿用 5 分鐘）
-            _c["v"] = resp; _c["t"] = _t.time() - (270 if _ft_pending else 0)
-            return jsonify(resp)
+            _c["v"] = resp; _c["t"] = _t.time() - (270 if _ft_pending or st != "ok" else 0)
+            return _inst_flow_view(resp)
         except Exception as e:
             return jsonify({"error": str(e)}), 500
 
@@ -500,10 +525,10 @@ def api_market_inst_flow_sectors():
                 # 12/06 UI5：資料庫讀取失敗時 get_inst_dates 也回空，分不出來，所以不快取、文字不說死
                 _core.protect.skip_shared_cache()     # 共用快取也不留：資料庫恢復後下一個請求就讀得到（p2sec 合併審查 MEDIUM）
                 return jsonify({"days": days, "market": key[0], "dates": [], "latest_date": None, "unit": "張", "sectors": [],
-                                "note": f"尚未累積足夠的{mk}三大法人資料，或資料暫時讀不到"})
+                                "note": f"尚未累積足夠的{mk}三大法人資料，或資料暫時無法讀取"})
             rows = mh.otc_inst_sums(dates) if otc else store.get_inst_sums(dates)     # 只加總列出的這幾天
             if not rows:        # 有日期卻讀不到明細＝讀取失敗，不回空榜
-                return jsonify({"error": "法人板塊資料暫時讀不到", "load_failed": True}), 503
+                return jsonify({"error": "法人板塊資料暫時無法讀取", "load_failed": True}), 503
             srcs, part = {}, {}
             if not otc:
                 for d in dates:     # 各日入庫來源（證交所 T86／FinMind 備援）；沒記錄的不猜
@@ -629,7 +654,7 @@ def api_quote(code):
         finally:
             _core._QUOTE_SEM.release()
         if not q:
-            _b = {"ok": False, "code": c, "error": "即時報價暫時抓不到"}
+            _b = {"ok": False, "code": c, "error": "即時報價暫時無法取得"}
             if _core._viewer_is_owner():
                 _b["status"] = realtime.status()      # 來源健康與斷路器狀態只給站主
             return jsonify(_b), 200
@@ -640,7 +665,7 @@ def api_quote(code):
         return _core._pending_response("報價")
     except Exception as e:
         _core.logger.warning(f"api_quote: {type(e).__name__}")
-        return jsonify({"ok": False, "error": "即時報價暫時抓不到"}), 500
+        return jsonify({"ok": False, "error": "即時報價暫時無法取得"}), 500
 
 
 @_core.app.route("/api/intraday/overview")
@@ -716,7 +741,7 @@ def api_intraday_series():
         # 12/06 系統檢查：資料庫讀取失敗要回 503，不能當成「今天還沒有走勢」回空序列
         st, cur = store.read_meta("index_intraday")
         if st == "error":
-            return jsonify({"ok": False, "error": "盤中走勢暫時讀不到，請稍後再試"}), 503
+            return jsonify({"ok": False, "error": "盤中走勢暫時無法讀取，請稍後再試"}), 503
         cur = cur if isinstance(cur, dict) else {}
         today = realtime.now_tpe().strftime("%Y-%m-%d")
         # trading_day：今天是否開市（官方休市表與颱風判定）；prev_td：前一個交易日（跳過週末與國定假日），
@@ -774,7 +799,7 @@ def api_intraday_kline():
             ymd, prev = now.strftime("%Y%m%d"), prev_td
         else:
             if not prev_td:
-                return jsonify({"ok": False, "error": "交易日曆暫時讀不到，請稍後再試"}), 503
+                return jsonify({"ok": False, "error": "交易日曆暫時無法讀取，請稍後再試"}), 503
             ymd = prev_td.replace("-", "")
             prev = _dfm.prev_trading_day(_core.datetime.strptime(prev_td, "%Y-%m-%d").replace(tzinfo=realtime.TZ))
         want = f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}"
@@ -811,7 +836,7 @@ def api_intraday_kline():
         return jsonify(d)
     except Exception as e:
         _core.logger.warning(f"api_intraday_kline: {e}")
-        return jsonify({"ok": False, "error": "當日 K 線暫時讀不到，請稍後再試"}), 500
+        return jsonify({"ok": False, "error": "當日 K 線暫時無法讀取，請稍後再試"}), 500
 
 
 @_core.app.route("/api/taifex")
@@ -1015,7 +1040,7 @@ def api_calendar_feed():
         d = cs.feed(a.strftime("%Y-%m-%d"), b.strftime("%Y-%m-%d"), codes or set(), now, owner=_cal_owner())
         _core._no_resp_cache()
         if d is None:
-            return jsonify({"error": "財經日曆暫時讀不到，請稍後再試", "load_failed": True}), 503
+            return jsonify({"error": "財經日曆暫時無法讀取，請稍後再試", "load_failed": True}), 503
         if codes is None:                       # 自選股讀不到：事件照給，但不可讓畫面以為「沒有相關」
             d["mine_unavailable"] = True
         r = jsonify(d)
@@ -1023,7 +1048,7 @@ def api_calendar_feed():
         return r
     except Exception as e:
         _core.logger.warning(f"api_calendar_feed: {type(e).__name__}: {str(e)[:150]}")
-        return jsonify({"error": "財經日曆暫時讀不到，請稍後再試", "load_failed": True}), 500
+        return jsonify({"error": "財經日曆暫時無法讀取，請稍後再試", "load_failed": True}), 500
 
 
 @_core.app.route("/api/calendar/history")
@@ -1033,13 +1058,13 @@ def api_calendar_history():
         import calendar_store as cs
         d = cs.history(str(request.args.get("key") or "")[:40], owner=_cal_owner())
         if d is None or (d and not d["points"]):
-            return jsonify({"error": "歷史數值暫時讀不到，請稍後再試", "load_failed": True}), 503
+            return jsonify({"error": "歷史數值暫時無法讀取，請稍後再試", "load_failed": True}), 503
         if not d:
             return jsonify({"error": "沒有這個指標"}), 404
         return jsonify(d)
     except Exception as e:
         _core.logger.warning(f"api_calendar_history: {type(e).__name__}: {str(e)[:150]}")
-        return jsonify({"error": "歷史數值暫時讀不到，請稍後再試", "load_failed": True}), 500
+        return jsonify({"error": "歷史數值暫時無法讀取，請稍後再試", "load_failed": True}), 500
 
 
 @_core.app.route("/api/macro")
@@ -1051,11 +1076,11 @@ def api_macro():
         d = macro_official.payload()
         if d is None:
             _core._no_resp_cache()
-            return jsonify({"error": "總經資料暫時讀不到，請稍後再試", "load_failed": True}), 503
+            return jsonify({"error": "總經資料暫時無法讀取，請稍後再試", "load_failed": True}), 503
         return jsonify(d)
     except Exception as e:
         _core.logger.warning(f"api_macro: {type(e).__name__}: {str(e)[:150]}")
-        return jsonify({"error": "總經資料暫時讀不到，請稍後再試", "load_failed": True}), 500
+        return jsonify({"error": "總經資料暫時無法讀取，請稍後再試", "load_failed": True}), 500
 
 
 @_core.app.route("/api/macro/<key>")
@@ -1065,13 +1090,13 @@ def api_macro_history(key):
         import macro_official
         d = macro_official.history(key)
         if d is None:
-            return jsonify({"error": "總經資料暫時讀不到，請稍後再試", "load_failed": True}), 503
+            return jsonify({"error": "總經資料暫時無法讀取，請稍後再試", "load_failed": True}), 503
         if not d:
             return jsonify({"error": "沒有這個指標"}), 404
         return jsonify(d)
     except Exception as e:
         _core.logger.warning(f"api_macro_history: {type(e).__name__}: {str(e)[:150]}")
-        return jsonify({"error": "總經資料暫時讀不到，請稍後再試", "load_failed": True}), 500
+        return jsonify({"error": "總經資料暫時無法讀取，請稍後再試", "load_failed": True}), 500
 
 
 @_core.app.route("/api/etf")
@@ -1106,16 +1131,28 @@ def api_etf():
                 etf_official.attach(rows)
         except Exception as e:
             _core.logger.warning(f"api_etf official: {type(e).__name__}: {str(e)[:150]}")
+        ret = None
+        try:                                     # 12/29 含息報酬：排程算好的，這裡只讀；資料日和這一列的價格不同天就不附
+            import price_ranks
+            p = price_ranks.etf_returns()
+            for r in rows:
+                z = (p["items"].get(r["market"]) or {}).get(r["code"])
+                if z and p["dates"].get(r["market"]) == r["quote_date"]:
+                    r.update(zip(("tr5", "tr20", "tr60"), z))
+            ret = {"dates": p["dates"], "days": p["days"]} if any(p["items"].values()) else None
+        except Exception as e:
+            _core.logger.warning(f"api_etf returns: {type(e).__name__}: {str(e)[:150]}")
+            _core._no_resp_cache()
         if official is None:
             _core._no_resp_cache()
-        return jsonify({"items": rows, "cats": etf_info.CATS, "official": official,
+        return jsonify({"items": rows, "returns": ret, "cats": etf_info.CATS, "official": official,
                         "info_date": info.get("date"), "info_stale": bool(info.get("stale")), "info_pending": bool(info.get("pending")),
                         "ex_missing": ["上市", "上櫃"] if ex is None else ex.get("unavailable_markets") or []})
     except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
         return _core._pending_response("ETF 資料")
     except Exception as e:
         _core.logger.warning(f"api_etf: {type(e).__name__}: {str(e)[:150]}")
-        return jsonify({"error": "ETF 資料暫時讀不到，請稍後再試", "load_failed": True}), 500
+        return jsonify({"error": "ETF 資料暫時無法讀取，請稍後再試", "load_failed": True}), 500
 
 
 @_core.app.route("/api/screener")

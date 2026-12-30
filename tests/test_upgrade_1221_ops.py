@@ -193,7 +193,7 @@ def test_deploy_card_db_error_and_freshness_error_marked_unreadable(monkeypatch)
     c = ops_center._card("deploy", "部署管理", "x")
     ops_center.card_deploy(c, {"commit": "abc"})
     f = dict(c["facts"])
-    assert f["此版首次上線"] == "讀不到" and f["資料版本"] == "讀不到"
+    assert f["此版首次上線"] == "無法讀取" and f["資料版本"] == "無法讀取"
 
 
 def test_freshness_computed_once_per_build(monkeypatch):

@@ -48,7 +48,7 @@ def build(now: Optional[float] = None) -> Dict:
     if vul is not None and not vul["ok"]:
         todo.append("弱點比對最近沒有成功")
     elif vul and vul["part"]:
-        todo.append("弱點比對只完成一部分，讀不到：" + "、".join(vul["part"]))
+        todo.append("弱點比對只完成一部分，無法讀取：" + "、".join(vul["part"]))
     todo += adv
     return {"week": (end - timedelta(days=7)).strftime("%Y-%m-%d"), "to": (end - timedelta(days=1)).strftime("%Y-%m-%d"), "at": now,
             "todo": todo, "check": chk, "events": cnt, "prev": prev, "fixed": fixed,
@@ -91,7 +91,7 @@ def run(now: Optional[float] = None) -> Dict:
     w = build(now)
     st, rows = store.read_meta(META)
     if st == "error":
-        raise RuntimeError("讀不到既有週報")
+        raise RuntimeError("無法讀取既有週報")
     rows = rows if isinstance(rows, list) else []
     old = next((r for r in rows if r.get("week") == w["week"]), None)
     if old:

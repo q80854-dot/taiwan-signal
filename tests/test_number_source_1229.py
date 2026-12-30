@@ -16,7 +16,7 @@ def test_sheet_lists_value_date_source_and_method():
     a = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30).stdout)
     assert len(a) == 2 and a[0][0] == "成交值"
     assert "2026/12/24" in a[0][1] and "本站估算" in a[0][1] and "收盤價 × 張數" in a[0][1]
-    assert "沒有標示日期" in a[1][1] and "怎麼算" not in a[1][1] and "每股一年獲利" in a[1][1]
+    assert "沒有標示日期" in a[1][1] and "計算方式" not in a[1][1] and "每股一年獲利" in a[1][1]
 
 
 def test_every_tile_has_a_source():

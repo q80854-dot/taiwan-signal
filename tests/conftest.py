@@ -160,8 +160,8 @@ def _no_shared_leftovers(request, monkeypatch):
     if d is not None and hasattr(d, "_holiday_back"):
         d._holiday_back.clear(); d._vix_kept.clear()
     for mod, key in (("data_fetcher", "_FOREIGN_LAST_KEY"), ("company_info", "_QFIIS_LAST"), ("fundamentals", "_REV_LAST_KEY"),
-                     ("fundamentals", "_VAL_LAST_KEY"), ("fundamentals", "_PQ_LAST_KEY"),
-                     ("data_fetcher", "_VIX_LAST_KEY"), ("data_fetcher", "_HOLIDAY_LAST_KEY")):
+                     ("fundamentals", "_VAL_LAST_KEY"), ("fundamentals", "_PQ_LAST_KEY"), ("data_fetcher", "_VIX_LAST_KEY"),
+                     ("data_fetcher", "_HOLIDAY_LAST_KEY"), ("last_good", "INDEX_KEY")):
         m = sys.modules.get(mod)
         if m is not None and hasattr(m, key):
             monkeypatch.setattr(m, key, f"t{_LAST_SEQ[0]}_{getattr(m, key)}")
@@ -435,6 +435,8 @@ def _req_budget_isolation():
         for a in attrs:
             if m is not None and isinstance(getattr(m, a, None), dict):
                 getattr(m, a).clear()
+    if "last_good" in sys.modules:
+        sys.modules["last_good"].clear()
     yield
     if req_budget is not None:
         req_budget.SCALE = 1000.0
@@ -470,3 +472,12 @@ def _drop_watch_rows_of_this_file():
         with sys.modules["members"]._store()._conn() as conn:
             for k in extra:
                 conn.execute("DELETE FROM member_watch WHERE sub=? AND grp=? AND code=?", k)
+
+
+@pytest.fixture(autouse=True)
+def _many_seats(monkeypatch):
+    """會員上限 30 位（12/31）：整套測試共用資料庫會累積很多測試帳號，這裡放寬；上限本身由 tests/test_member_cap_1230.py 測。"""
+    m = sys.modules.get("members")
+    if m is not None:
+        monkeypatch.setattr(m, "MEMBER_CAP", 10 ** 6)
+    yield

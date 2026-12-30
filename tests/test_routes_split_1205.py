@@ -12,9 +12,13 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics", "market", "research", "public", "trading", "stepup")
+ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics", "market", "research", "public", "trading", "trading_bridge", "stepup")
 # 拆分之後才新增的路由（明確列出，其餘必須與拆分前快照完全相同）
 ADDED_AFTER_SPLIT = [
+    ["/api/my/devices", ["GET", "HEAD", "OPTIONS"], "members.my_devices_get"], ["/api/my/devices/logout", ["OPTIONS", "POST"], "members.my_devices_logout"],   # 12/31 登入中的裝置（只有本人）
+    ["/api/learning/winrate", ["GET", "HEAD", "OPTIONS"], "api_learning_winrate"],   # 12/31 勝率診斷（站主）
+    ["/api/admin/live_quote", ["OPTIONS", "POST"], "live_quote.admin_live_quote"],   # 12/30 盤中即時報價開關（站主）
+    ["/api/performance/quarters", ["GET", "HEAD", "OPTIONS"], "api_performance_quarters"],   # 12/29 每季成績單（站主）
     ["/api/my/page_use", ["OPTIONS", "POST"], "page_use.hit"], ["/api/admin/page_use", ["GET", "HEAD", "OPTIONS"], "page_use.report"],   # 12/29 各頁使用次數（只有總數）
     ["/api/news/filed", ["GET", "HEAD", "OPTIONS"], "api_news_filed"],   # 12/29 新公布的月營收與季報
     ["/api/news/market", ["GET", "HEAD", "OPTIONS"], "api_news_market"], ["/api/news/detail", ["GET", "HEAD", "OPTIONS"], "api_news_detail"],   # 12/29 全市場公告清單
@@ -66,7 +70,13 @@ ADDED_AFTER_SPLIT = [
     ["/api/trading/unlock", ["OPTIONS", "POST"], "api_trading_unlock"],
     ["/api/trading/lock", ["OPTIONS", "POST"], "api_trading_lock"],
     ["/api/trading/recover", ["OPTIONS", "POST"], "api_trading_recover"],
+    ["/api/trading/desk", ["GET", "HEAD", "OPTIONS"], "api_trading_desk"],              # 12/31 下單台（模擬券商）
+    ["/api/trading/desk/<act>", ["OPTIONS", "POST"], "api_trading_desk_do"],
+    ["/api/trading/live", ["GET", "HEAD", "OPTIONS"], "api_trading_live"],              # 12/31 券商執行端：站主看的狀態、帳務、報價
+    ["/api/trading/watch", ["OPTIONS", "POST"], "api_trading_watch"],
+    ["/bridge/sync", ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"], "bridge_sync"],   # 執行端專用，只認簽章
     # 12/27 重大操作兩步驟驗證
+    ["/auth/owner-code", ["GET", "HEAD", "OPTIONS", "POST"], "members.auth_owner_code"],   # 12/31 站主登入第二關
     ["/op/<tok>", ["GET", "HEAD", "OPTIONS", "POST"], "op_confirm_page"],   # 12/27 重大操作本人確認（信裡的專用連結）
     ["/api/admin/stepup/status", ["GET", "HEAD", "OPTIONS"], "api_admin_stepup_status"],
     ["/api/admin/stepup/verify", ["OPTIONS", "POST"], "api_admin_stepup_verify"],

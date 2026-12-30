@@ -246,7 +246,7 @@ def _fetch_ex(_old) -> Dict:
     try:
         px = _closes()
     except Exception as e:
-        logger.warning(f"calendar ex 收盤價讀不到：{type(e).__name__}")
+        logger.warning(f"calendar ex 收盤價無法讀取：{type(e).__name__}")
         px = {}
     old = {(x["c"], x["d"]): x for x in (_old or {}).get("rows") or []}
     today = datetime.now(_TPE).strftime("%Y-%m-%d")
@@ -278,7 +278,8 @@ def parse_ex(data, mk: str) -> List[Dict]:
         cash, stock = _num(r.get(ce._pick(ks, "CashDividend") or "")), _num(r.get("StockDividendRatio"))
         out.append({"c": c, "n": str(r.get(ce._pick(ks, "Name", "名稱") or "") or "").strip(), "d": d.isoformat(), "m": mk,
                     "ty": ty if ty in ("息", "權", "權息") else None,
-                    "cash": cash if cash else None, "stock": round(stock * 10, 6) if stock else None})
+                    "cash": cash if cash else None, "stock": round(stock * 10, 6) if stock else None,
+                    "sub": _num(r.get("SubscriptionRatio")) or None, "sub_px": _num(r.get("SubscriptionPricePerShare")) or None})   # 現金增資（上市才有這兩欄）
     if data and not out:
         raise SourceError(f"欄位對不上：{list(data[0])[:8]}")
     return out
@@ -295,7 +296,7 @@ def _ev_ex(lo: str, hi: str) -> List[Dict]:
             src["as_of"] = iso(r["st"])
         out.append(event(f"ex:{r['c']}:{r['d']}", r["d"], "ex", f"{r['n']} 除{ty or '權息'}",
                          src, code=r["c"], name=r["n"], unit="元", stale=old or bool(r.get("st")),
-                         detail={"type": ty, "cash": cash, "stock": r.get("stock"), "prev_close": pc, "prev_close_date": r.get("pd"), "market": r["m"],
+                         detail={"type": ty, "cash": cash, "stock": r.get("stock"), "sub": r.get("sub"), "sub_px": r.get("sub_px"), "prev_close": pc, "prev_close_date": r.get("pd"), "market": r["m"],
                                  "yield_pct": round(cash / pc * 100, 2) if cash and pc else None, "pay_date": pay.get(f"{r['c']}:{r['d']}")}))
         pd_ = pay.get(f"{r['c']}:{r['d']}")
         if pd_:                                              # 發放日取自公司公告；另外列一筆，領息那天看得到

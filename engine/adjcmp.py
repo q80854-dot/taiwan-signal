@@ -141,7 +141,7 @@ def run(now: Optional[datetime] = None) -> Dict:
            "secs": round(time.monotonic() - t0, 1)}
     st, old = store.read_meta(KEY)
     if st == "error":
-        raise RuntimeError("讀不到先前的比對紀錄")
+        raise RuntimeError("無法讀取先前的比對紀錄")
     runs = [x for x in (old or {}).get("runs", []) if x["at"][:10] != today]
     if not store.set_meta(KEY, {"runs": (runs + [out])[-KEEP_RUNS:], "top": top}):
         raise RuntimeError("比對結果寫入失敗")

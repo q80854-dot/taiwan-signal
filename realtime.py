@@ -396,7 +396,10 @@ def mis_sample(pairs: List[tuple], n: datetime, known: Iterable[str] = ()) -> Li
     少數沒有官方昨收的，加上上一輪備援核對不過的，只有 MIS 能給價，每輪都問。"""
     k = mis_sample_batches() * BATCH
     known = set(known)
-    if not k or len(pairs) <= k or not hot_window(n) or sum(1 for c, _m in pairs if c in known) * 5 < len(pairs) * 4:
+    # 12/31：收盤集合競價（13:24:30～13:30:00）開始的那一輪也只抽樣。這時沒有新成交，畫面沿用前一輪；
+    # 12/24～12/30 四個交易日這一輪都向 MIS 要全市場約 2,380 檔、幾乎全數沒有回應，只會增加被中斷的機會。13:30 後照舊全市場都要
+    live = hot_window(n) or 13 * 3600 + 24 * 60 + 30 <= _dsec(n) < 13 * 3600 + 30 * 60
+    if not k or len(pairs) <= k or not live or sum(1 for c, _m in pairs if c in known) * 5 < len(pairs) * 4:
         return pairs
     day = n.strftime("%Y-%m-%d")
     if _mis_rot["day"] != day:

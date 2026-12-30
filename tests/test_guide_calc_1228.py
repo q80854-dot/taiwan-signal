@@ -34,6 +34,6 @@ def test_statement_formulas_match_the_code():
 
 def test_two_volume_ratios_are_not_labelled_the_same():
     w, o = dashboard_part("37d-watchlist-table.js"), dashboard_part("41-overview.js")
-    assert "['vol_ratio','量比 5 日'," in w and "'前一日量比 5 日':'量比 5 日'" in o
+    assert "['vol_ratio','量比 5 日'," in w and o.count("'前一日量比 5 日':'量比 5 日'") >= 2
     assert len(ROWS) == SEC.count("<dt>") >= 30 and not re.search(r"容易拉回|勝率|必漲|建議買", SEC)
     assert "越容易拉回" not in HTML

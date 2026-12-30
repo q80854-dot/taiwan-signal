@@ -1,10 +1,10 @@
 /*lazy:start stk*/
 /* ===== 2026-12-24 K1：K 線技術指標庫與「指標」選單（站主：「像 TradingView 一樣可以選擇很多技術分析」） =====
-   · 全部用畫面上那一份 K 棒（v5Bars）在瀏覽器計算，不增加任何伺服器請求。
-   · 資料不可造假：計算期不足、分母為 0、視窗內有缺值（例如缺量）的那一根一律 null，圖上不畫、圖例顯示「—」，不補中性值。
-   · 既有指標（MA、EMA、布林、SAR、MACD、KD、RSI、DMI、威廉、乖離、CCI、PSY、ATR、OBV）的遞推方式與 v5Calc 相同，
+  　全部用畫面上那一份 K 棒（v5Bars）在瀏覽器計算，不增加任何伺服器請求。
+  　資料不可造假：計算期不足、分母為 0、視窗內有缺值（例如缺量）的那一根一律 null，圖上不畫、圖例顯示「—」，不補中性值。
+  　既有指標（MA、EMA、布林、SAR、MACD、KD、RSI、DMI、威廉、乖離、CCI、PSY、ATR、OBV）的遞推方式與 v5Calc 相同，
      預設參數下數值逐根一致（tests/test_kline_indicators_1224.py 比對）；差別只在計算期不足的前幾根改顯示「—」。
-   · 這裡的指標只用來畫圖，不進 v5Score（評分照舊讀 indicator_reading 與 v5Calc）。 */
+  　這裡的指標只用來畫圖，不進 v5Score（評分照舊讀 indicator_reading 與 v5Calc）。 */
 const KLI={
   ok:v=>v!=null&&isFinite(v),
   /* 視窗最高／最低（含當根，共 n 根）；計算期不足或視窗內有缺值 → null */
@@ -188,11 +188,11 @@ function klSubMaxNow(){return _v5._subMax||KL_SUB_MAX;}
 function v5KliList(){const box=document.getElementById('kli-list');if(!box)return;const L=klSearch(_kli.q,_kli.cat),subs=_v5.subs||[],mx=klSubMaxNow(),full=subs.length>=mx;
   /* 同一指標的第 2、3 組各自一列，接在第 1 組下面 */
   const rows=L.flatMap(o=>[o,...[2,3].map(n=>o.k+'.'+n).filter(id=>klIsOn({k:id,w:o.w})).map(id=>Object.assign({},o,{k:id,n:`${o.n} 第 ${klN(id)} 組`,x:1}))]);
-  const nOv=(_v5.ovs||[]).length,cnt=document.getElementById('kli-cnt');if(cnt)cnt.textContent=`主圖 ${nOv} 個 · 副圖 ${Math.min(subs.length,mx)}／${mx}`;
+  const nOv=(_v5.ovs||[]).length,cnt=document.getElementById('kli-cnt');if(cnt)cnt.textContent=`主圖 ${nOv} 個　副圖 ${Math.min(subs.length,mx)}／${mx}`;
   box.innerHTML=rows.length?rows.map(o=>{const on=klIsOn(o),dis=!on&&o.w==='sub'&&full,hasP=!!KL_LN[klB(o.k)]&&(on||o.k==='ma'||!!KL_PRM[klB(o.k)]),op=_kli.open===o.k;
     return `<div class="kli-row${on?' on':''}${dis?' dis':''}" role="listitem" data-k="${o.k}">
       <button type="button" class="kli-tg" aria-pressed="${on}"${dis?' aria-disabled="true"':''} onclick="v5KliTg('${o.k}')" aria-label="${v5E(o.n)}（${v5E(o.ab)}）：${on?'已加入，按一下移除':dis?`副圖已滿 ${mx} 個，請先移除一個`:'按一下加入'}${o.w==='ov'?'主圖':'副圖'}">
-        <span class="kli-ck" aria-hidden="true">${on?'✓':'＋'}</span><span class="kli-tx"><b>${v5E(o.n)}</b><em>${v5E(o.ab)}</em><small>${o.x?`參數 ${v5E(klP(o.k).join('、'))}`:v5E(o.d)}</small></span>
+        <span class="kli-ck" aria-hidden="true">${on?TS_IC.ck:TS_IC.pl}</span><span class="kli-tx"><b>${v5E(o.n)}</b><em>${v5E(o.ab)}</em><small>${o.x?`參數 ${v5E(klP(o.k).join('、'))}`:v5E(o.d)}</small></span>
         <span class="kli-wh">${o.w==='ov'?'主圖':'副圖'}${on?'<i>已加入</i>':''}</span></button>
       ${hasP?`<button type="button" class="kli-gear${op?' on':''}" aria-expanded="${op}" aria-controls="kli-pf-${o.k}" onclick="v5KliGear('${o.k}')" aria-label="${v5E(o.n)} 參數、顏色與粗細" title="參數、顏色與粗細">${KL_TUNE}</button>`:'<span class="kli-gap" aria-hidden="true"></span>'}
       ${op?v5KliForm(o):''}</div>`;}).join(''):`<p class="kli-none">找不到「${v5E(_kli.q)}」。試試中文名稱（布林、威廉）或縮寫（BB、KD、RSI）。</p>`;

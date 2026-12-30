@@ -287,6 +287,17 @@ def head() -> str:
     return "#?"
 
 
+def audit_point(seen=None) -> dict:
+    """給執行端保存的稽核位置：最後一列的序號與雜湊；seen 是執行端上次存的，回報那一列還在不在。
+    資料庫裡的紀錄和錨點可能被一起刪掉，另一台電腦存著一份才比得出來。"""
+    last = _one("SELECT n, h FROM trading_audit ORDER BY n DESC LIMIT 1")
+    out = {"n": int(last["n"]) if last else 0, "h": last["h"] if last else "", "kept": True}
+    if isinstance(seen, dict) and type(seen.get("n")) is int and 0 < seen["n"] < 2 ** 53:
+        r = _one("SELECT h FROM trading_audit WHERE n=?", (seen["n"],))
+        out["kept"] = bool(r) and hmac.compare_digest(str(r["h"]).encode(), str(seen.get("h") or "").encode())
+    return out
+
+
 def audit_verify(cached: bool = False) -> dict:
     """逐列重算簽章與鏈結，並和錨點比對最後一列。回傳 {ok, rows, broken_at}；broken_at 是第一個出問題的序號
     （尾巴被刪時是錨點記的序號）。cached=True（狀態頁輪詢用）時 60 秒內重用上次結果，本程序寫入稽核就重算。"""
@@ -327,14 +338,9 @@ def _audit_verify() -> dict:
 
 
 def _notify(msg: str):
-    """通知站主（Telegram，只送站主本人）。背景送出，不拖慢請求；失敗只記日誌。"""
-    def run():
-        try:
-            import scheduled_jobs
-            scheduled_jobs._notify_owner(f"🔐 交易安全：{msg}\n（稽核紀錄 {head()}）", "warning", private=True)
-        except Exception as e:
-            logger.warning(f"trading notify: {type(e).__name__}")
-    threading.Thread(target=run, daemon=True).start()
+    """安全與重大事件：Telegram 和 Gmail 同時通知站主，沒送到會重送（trading_alert）。只送站主本人，不寫入網站的通知中心。"""
+    import trading_alert
+    trading_alert.send("下單台安全通知", f"{msg}\n\n稽核紀錄 {head()}", major=True)
 
 
 # ───────── TOTP（RFC 6238：HMAC-SHA1、6 位、30 秒） ─────────
@@ -595,9 +601,64 @@ def recover(sub: str, code: str, now=None):
 
 # ───────── 交易登入（伺服器端、可撤銷、綁定本次會員與後台登入） ─────────
 
-def open_session(sub: str, member_tok: str, admin_sid: str, now=None) -> str:
+def place(ip: str, ua: str) -> str:
+    """這次連線的「網路＋裝置種類」短碼（不可逆）：IPv4 取前三段、IPv6 取 /48，瀏覽器只取大類。交易登入綁這個。"""
+    import login_watch
+    net = login_watch.net_of(ip)
+    return hmac.new(_subkey("place"), f"{net}|{login_watch.session_kind(ua)}".encode(), hashlib.sha256).hexdigest()[:16]
+
+
+def last_place() -> str:
+    """上一次解鎖的網路＋裝置短碼；沒有回空字串。"""
+    r = _one("SELECT detail FROM trading_audit WHERE action='unlock' AND detail LIKE ? ORDER BY n DESC LIMIT 1", ('%"result":"ok"%',))
+    try:
+        return str(json.loads(r["detail"]).get("reason") or "") if r else ""
+    except Exception:
+        return ""
+
+
+HOLD_SEC = 24 * 3600
+
+
+def hold_left(now=None) -> int:
+    """用備援碼或緊急重設換過驗證器之後的冷卻秒數（24 小時）：這段期間可以看、可以停，不能調高權限或送單。
+    備援碼被偷走時，站主有一天的時間發現。讀不到就丟例外（呼叫端當成不能送）。"""
+    now, left = _t(now), 0
+    with _store()._conn() as conn:
+        rows = conn.execute("SELECT at, detail FROM trading_audit WHERE action IN ('recover','break_glass') AND at >= ? ORDER BY n DESC",
+                            (datetime.fromtimestamp(now - HOLD_SEC, _TPE).isoformat(timespec="seconds"),)).fetchall()
+    failed = False
+    for r in rows:                                  # 新到舊：「嘗試」後面沒有「失敗」也算（重設成功、但成功那一列沒寫進去）
+        res = json.loads(r["detail"]).get("result")
+        if res == "ok" or (res == "attempt" and not failed):
+            left = max(left, int(datetime.fromisoformat(r["at"]).timestamp()) + HOLD_SEC - now)
+        failed = res == "fail"
+    return max(0, left)
+
+
+def moved(tok: str) -> bool:
+    """這個交易登入還沒過期，卻和開啟時的網路、裝置或登入不同：立刻關掉、留紀錄、通知站主。回傳有沒有這種情形。
+    （check_session 已經判定無效時才呼叫；關掉之後同一個 cookie 不會再觸發第二次。）"""
+    now = _t(None)
+    r = _one("SELECT sub, last_at, abs_exp FROM trading_sessions WHERE sid_hash=?", (_h(tok),)) if tok and len(tok) <= 100 else None
+    if not r or now - int(r["last_at"] or 0) >= IDLE_TTL or now >= int(r["abs_exp"] or 0):
+        return False
+    if not close_session(tok):
+        return False
+    audit("session_blocked", str(r["sub"]), result="ok", reason="place_changed")
+    _notify("交易登入換了網路、裝置或登入身分，已自動上鎖。是你自己換網路的話，重新輸入 6 位數即可；不是的話，請按「全部停止」並登出所有後台登入。")
+    return True
+
+
+def _bind(member_tok: str) -> str:
+    """會員登入憑證的雜湊；帶了「|網路裝置短碼」時接在後面（登出時只比對前面的憑證雜湊，換到哪裡登出都關得掉）。"""
+    tok, sep, pl = str(member_tok or "").rpartition("|")
+    return _h(tok) + ":" + pl if sep else _h(pl)
+
+
+def open_session(sub: str, member_tok: str, admin_sid: str, now=None, place: str = "") -> str:
     now = _t(now)
-    if not audit("unlock", sub, result="ok"):
+    if not audit("unlock", sub, result="ok", **({"reason": place} if place else {})):
         raise Denied("audit_failed", "稽核紀錄寫不進去，暫停交易登入。", 503)
     sid = secrets.token_urlsafe(32)
     # 同時只允許一個交易登入（資料庫唯一索引＋同一筆交易）；寫入當下再確認驗證器仍是啟用、沒被鎖
@@ -611,7 +672,7 @@ def open_session(sub: str, member_tok: str, admin_sid: str, now=None) -> str:
             "ON CONFLICT (sub) DO UPDATE SET sid_hash=excluded.sid_hash, member_bind=excluded.member_bind, "
             "admin_bind=excluded.admin_bind, created_at=excluded.created_at, last_at=excluded.last_at, "
             "abs_exp=excluded.abs_exp",
-            (_h(sid), sub, _h(member_tok), _h(admin_sid), now, now, now + ABS_TTL, sub, now))
+            (_h(sid), sub, _bind(member_tok), _h(admin_sid), now, now, now + ABS_TTL, sub, now))
         if not int(getattr(cur, "rowcount", 0) or 0):
             raise Denied("state_changed", "驗證器狀態剛改變（鎖定或重設），請重新整理。", 409)
     return sid
@@ -631,7 +692,7 @@ def check_session(tok: str, sub: str, member_tok: str, admin_sid: str, touch: bo
             or int(row.get("mfa_locked") or 0) > now:
         return None
     if not (hmac.compare_digest(str(row.get("sub") or ""), sub)
-            and hmac.compare_digest(str(row.get("member_bind") or ""), _h(member_tok))
+            and hmac.compare_digest(str(row.get("member_bind") or ""), _bind(member_tok))
             and hmac.compare_digest(str(row.get("admin_bind") or ""), _h(admin_sid))):
         return None
     idle = now - int(row.get("last_at") or 0)
@@ -661,7 +722,7 @@ def revoke_member_bind(member_tok: str):
     try:
         if not ensure_tables():
             return False
-        _exec("DELETE FROM trading_sessions WHERE member_bind=?", (_h(member_tok),))
+        _exec("DELETE FROM trading_sessions WHERE substr(member_bind, 1, 64)=?", (_h(member_tok),))
         return True
     except Exception as e:
         logger.error(f"trading revoke_member_bind: {type(e).__name__}")

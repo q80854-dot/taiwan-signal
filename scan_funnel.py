@@ -109,7 +109,7 @@ def build(audit: Optional[Dict], history: Optional[List[Dict]], owner: bool,
     if h is None:
         note = "找不到同一次掃描的候選紀錄"
     elif counts is None:
-        note = "各關卡明細暫時讀不到"
+        note = "各關卡明細暫時無法讀取"
     elif not counts and (found or sent):
         # 有候選或有發出、明細卻是 {}：是沒有紀錄，不拿來和候選數、最終數對帳（Codex 第 6 輪）；
         # 候選與發出都是 0 時，{} 與紀錄一致（本來就沒有東西可拆）

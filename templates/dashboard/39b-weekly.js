@@ -30,11 +30,11 @@ function _wkDraw(){
   el.innerHTML=`<p class="wk-t">${escH(d.week)}，${escH(d.at.slice(5).replace('-','/'))} 產生。${C.length?(wait?`<b>${wait} 張提案等你決定。</b>`:'提案都決定了。'):'<b>這週沒有需要你決定的提案。</b>'}</p>`
     +(C.length?`<ul class="wk-l">${C.map(_wkCard).join('')}</ul><p class="wk-n">按鈕只記下決定，不會改門檻、評分或風控。</p>`:'')
     +`<h4>近期表現</h4><p>${cmp}</p>`
-    +`<h4>分數有沒有用</h4><p>${s&&s.spearman!=null?`做多 ${s.n} 筆：${escH(s.verdict||'')}`:s?escH(s.note||'樣本還不夠判定'):'這週沒算出來。'}</p>`
+    +`<h4>評分有效性</h4><p>${s&&s.spearman!=null?`做多 ${s.n} 筆：${escH(s.verdict||'')}`:s?escH(s.note||'樣本還不夠判定'):'本週未完成計算。'}</p>`
     +(d.prev_week?`<h4>和 ${escH(d.prev_week)} 不同的地方</h4>`+((d.changes||[]).length?`<ul class="wk-ch">${d.changes.map(x=>`<li>${escH(x)}</li>`).join('')}</ul>`:'<p>沒有變化。</p>'):'')
     +(E&&E.length?`<details><summary>${E.length} 個實驗的進度</summary><div class="wk-sc"><table class="wk-tb"><thead><tr><th>實驗</th><th>判定</th><th class="r">樣本</th><th class="r">訊號日</th></tr></thead><tbody>${E.map(row).join('')}</tbody></table></div></details>`:'')
     +(d.factors&&d.factors.length?`<details><summary>${d.factors.length} 個穩定的因子</summary><p>${d.factors.map(f=>`${escH(f.factor)}（ICIR ${f.icir==null?'—':Number(f.icir).toFixed(2)}，${f.days} 天）`).join('、')}</p></details>`:'')
-    +((d.failed||[]).length?`<p class="wk-n">這週沒算出來：${d.failed.map(escH).join('、')}。週日會再算一次。</p>`:'')
+    +((d.failed||[]).length?`<p class="wk-n">本週未完成計算：${d.failed.map(escH).join('、')}。週日會再算一次。</p>`:'')
     +((j.history||[]).length?`<details><summary>前 ${j.history.length} 週</summary><ul class="wk-ch">${j.history.map(h=>`<li>${escH(h.week)}：提案 ${h.cards} 張，變化 ${(h.changes||[]).length} 項</li>`).join('')}</ul></details>`:'');}
 async function wkDecide(id,st,btn){
   const c=((_wkLast&&_wkLast.latest||{}).cards||[]).find(x=>x.id===id);if(!c)return;

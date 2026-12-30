@@ -25,7 +25,7 @@ import ast, datetime as dt, json, os, sys, urllib.error, urllib.request
 
 LABEL = "auto-deploy"
 HOLD = "hold"
-REQUIRED = ("pytest", "pip-audit", "browser")   # 12/26 S21：瀏覽器測試缺少或被略過時也不可放行
+REQUIRED = ("pytest", "pip-audit", "browser", "gitleaks")   # 12/26 S21：缺少或被略過時也不可放行；12/31 加入金鑰掃描
 ADVISORY = ("bandit",)
 SELF = ("gate",)
 TPE = dt.timezone(dt.timedelta(hours=8))

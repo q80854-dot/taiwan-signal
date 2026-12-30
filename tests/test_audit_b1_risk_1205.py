@@ -116,9 +116,9 @@ def test_risk_api_unreadable_positions_is_not_empty(monkeypatch):
         fn = fn.__wrapped__
     with app_module.app.test_request_context("/api/risk/portfolio"):
         resp, code = fn()
-    assert code == 503 and "讀不到" in resp.get_json()["error"] and resp.get_json()["code"] == "positions_unreadable"
+    assert code == 503 and "無法讀取" in resp.get_json()["error"] and resp.get_json()["code"] == "positions_unreadable"
     src = open(app_module.app.root_path + "/templates/dashboard.html", encoding="utf-8").read()
-    assert "_e.code==='positions_unreadable'" in src and "持倉資料暫時讀不到" in src
+    assert "_e.code==='positions_unreadable'" in src and "持倉資料暫時無法讀取" in src
 
 
 def test_all_unpriced_message_lists_missing_stops_and_count_flag_uses_all():

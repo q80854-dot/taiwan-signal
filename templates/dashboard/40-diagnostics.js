@@ -18,12 +18,12 @@ function diagValueHtml(v){
   return safe(v);
 }
 /* 12/20 工程審查 D04：風控每日虧損兩個來源的狀態（只有站主的診斷端點有這個欄位） */
-const _RK_ST={ok:['兩個來源都可讀','var(--ok)'],partial:['只有一個來源可讀（降級判斷）','var(--warn)'],unavailable:['兩個來源都讀不到：暫停新增訊號','var(--alert)'],calendar_uncertain:['交易日曆無法確認：暫停新增訊號','var(--alert)'],unknown:['讀不到','var(--t3)']};
+const _RK_ST={ok:['兩個來源都可讀','var(--ok)'],partial:['只有一個來源可讀（降級判斷）','var(--warn)'],unavailable:['兩個來源都無法讀取：暫停新增訊號','var(--alert)'],calendar_uncertain:['交易日曆無法確認：暫停新增訊號','var(--alert)'],unknown:['無法讀取','var(--t3)']};
 function diagRiskHtml(r){if(!r)return '';const st=_RK_ST[r.state]||_RK_ST.unknown;
-  const src=(r.sources||[]).map(x=>`<div style="font-size:11px;color:var(--t3)">${safe(x.name)}：${x.state==='ok'?'可讀':'讀不到'}${x.updated_at?'（'+safe(x.updated_at)+'）':''}</div>`).join('');
+  const src=(r.sources||[]).map(x=>`<div style="font-size:11px;color:var(--t3)">${safe(x.name)}：${x.state==='ok'?'可讀':'無法讀取'}${x.updated_at?'（'+safe(x.updated_at)+'）':''}</div>`).join('');
   const SZ={meta:'meta 紀錄',signals:'signals 表',both:'兩邊相同',memory:'本程序記憶體'};
   const days=Object.entries(r.by_day||{}).map(([d,v])=>`<div style="font-size:11px;color:var(--t3)">${safe(d)}：TWD ${Number(v).toLocaleString()}（採用 ${safe(SZ[(r.decision_source||{})[d]]||'—')}）</div>`).join('');
-  return `<div class="kv"><span>風控每日虧損來源</span><span style="color:${st[1]}"><div style="text-align:left">${st[0]}${r.exceeded?'・已熔斷'+(r.blocking_day?'（'+safe(r.blocking_day)+'）':''):''}`
+  return `<div class="kv"><span>風控每日虧損來源</span><span style="color:${st[1]}"><div style="text-align:left">${st[0]}${r.exceeded?'，已熔斷'+(r.blocking_day?'（'+safe(r.blocking_day)+'）':''):''}`
     +`<div style="font-size:11px;color:var(--t3)">檢查時間 ${safe(r.checked_at||'—')}（台北）；${safe(r.rule||'')}</div>${src}${days}</div></span></div>`;}
 async function fetchDiag(){
   if(!await adGuard(fetchDiag))return;
@@ -45,7 +45,7 @@ async function fetchDiag(){
 }
 // 站主系統工具：狀態readout＋一鍵維運動作
 // 2026-12-04 站主維運中心第一階段：只讀，資料來自 /api/admin/ops（不打外部來源）
-const _OPS_ST={ok:'正常',warn:'注意',fail:'異常',part:'部分接上',na:'尚未接上',unk:'讀不到'};
+const _OPS_ST={ok:'正常',warn:'注意',fail:'異常',part:'部分接上',na:'尚未接上',unk:'無法讀取'};
 // 資料年齡＝伺服器給的 age_s＋這頁收到後經過的時間（不看使用者電腦時鐘，避免時鐘不準把舊資料算成「0 秒前」）
 let _opsBusy=false,_opsAgain=false,_opsAt=null,_opsStale='',_opsTick=null,_opsFailed=false,_opsRetry=0;
 const _OPS_OLD_SEC=300;
@@ -73,7 +73,7 @@ function _opsFact(f){
 /* 各頁使用次數：只有每頁每天的總數；會員和站主分開算 */
 async function puLoad(){const el=document.getElementById('pu-box');if(!el)return;let d=null;
   try{const r=await fetch('/api/admin/page_use',{cache:'no-store'});if(r.ok)d=await r.json();}catch(e){}
-  if(!d){el.innerHTML='<p class="rs-no">使用次數暫時讀不到，請稍後按「重新整理」。</p>';return;}
+  if(!d){el.innerHTML='<p class="rs-no">使用次數暫時無法讀取，請稍後按「重新整理」。</p>';return;}
   const D=d.days||[];if(!D.length){el.innerHTML='<p class="rs-no">還沒有紀錄。從這個功能上線後開始累計。</p>';return;}
   const sum=n=>{const o={};D.slice(-n).forEach(x=>Object.entries(x.pages||{}).forEach(([k,v])=>{const a=o[k]=o[k]||[0,0];a[0]+=v[0];a[1]+=v[1];}));return o;};
   const T=(D.find(x=>x.date===d.today)||{pages:{}}).pages,A=sum(30),R=Object.entries(A).sort((a,b)=>(b[1][0]-a[1][0])||(b[1][1]-a[1][1])),f=v=>v5F(v||0,0);
@@ -93,12 +93,12 @@ async function fetchOps(){puLoad();
     if(d.stale&&_opsRetry<3){_opsRetry++;_opsStale='（新的結果還在計算，先顯示上一份；10 秒後自動再試）';setTimeout(()=>{if(document.getElementById('ops-grid'))fetchOps();},10000);}
     else if(d.stale){_opsStale='（新的結果一直沒算完，下方是上一份；請稍後按重新整理）';}
     else{_opsRetry=0;_opsStale='';}
-    sum.dataset.counts=`正常 ${c.ok||0}、注意 ${c.warn||0}、異常 ${c.fail||0}、部分接上 ${c.part||0}、尚未接上 ${c.na||0}`+(c.unk?`、讀不到 ${c.unk}`:'');
+    sum.dataset.counts=`正常 ${c.ok||0}、注意 ${c.warn||0}、異常 ${c.fail||0}、部分接上 ${c.part||0}、尚未接上 ${c.na||0}`+(c.unk?`、無法讀取 ${c.unk}`:'');
     grid.innerHTML=(d.cards||[]).map(k=>{
       const st=String(k.state||'unk').replace(/[^a-z]/g,'');
       const facts=(k.facts||[]).map(_opsFact).join('');
       const fold=(k.title in _opsFoldUser)?_opsFoldUser[k.title]:!(st==='warn'||st==='fail');   // 有事的攤開，其餘只留標題與狀態
-      return `<section class="ops-card" data-st="${st}" data-fold="${fold?1:0}" data-t="${escH(k.title||'')}"><h4 role="button" tabindex="0" aria-expanded="${!fold}"><span>${escH(k.title||'')}</span><span class="ops-st" data-st="${st}">${_OPS_ST[st]||'讀不到'}</span></h4>`
+      return `<section class="ops-card" data-st="${st}" data-fold="${fold?1:0}" data-t="${escH(k.title||'')}"><h4 role="button" tabindex="0" aria-expanded="${!fold}"><span>${escH(k.title||'')}</span><span class="ops-st" data-st="${st}">${_OPS_ST[st]||'無法讀取'}</span></h4>`
         +`<div class="ops-scope">${escH(k.scope||'')}</div><dl>${facts}</dl>`
         +(k.note?`<div class="ops-note">${escH(k.note)}</div>`:'')+`</section>`;
     }).join('')+c16OpsCard();
@@ -107,7 +107,7 @@ async function fetchOps(){puLoad();
     if(!_opsTick)_opsTick=setInterval(()=>{if(!document.getElementById('ops-sum')){clearInterval(_opsTick);_opsTick=null;return;}_opsAgeText();},15000);
   }catch(e){
     if(grid.children.length&&_opsAt){_opsFailed=true;_opsStale='重新整理失敗，下方是舊資料：';_opsAgeText();}
-    else sum.textContent='維運中心暫時讀不到，稍後再試。';
+    else sum.textContent='維運中心暫時無法讀取，稍後再試。';
     dgTodo('ops',null);
   }
   finally{_opsBusy=false;if(_opsAgain){_opsAgain=false;fetchOps();}}
@@ -120,7 +120,7 @@ async function fetchAdminTools(){
     const d=await r.json();
     const m=d.market||{},jobs=(d.jobs||[]).slice().sort((a,b)=>String(a.next||'').localeCompare(String(b.next||''))).slice(0,6);
     el.innerHTML=
-      `市場狀態：<b>${escH(m.session_zh||'—')}</b> · 記憶體：<b>${d.memory_mb!=null?d.memory_mb+' MB':'—'}</b> · 記憶體快取：<b>${d.cache_entries!=null?d.cache_entries+' 筆':'—'}</b><br>`
+      `市場狀態：<b>${escH(m.session_zh||'—')}</b>　記憶體：<b>${d.memory_mb!=null?d.memory_mb+' MB':'—'}</b>　記憶體快取：<b>${d.cache_entries!=null?d.cache_entries+' 筆':'—'}</b><br>`
       +`最後掃描：<b>${d.last_scan?escH(toTaipeiStr(d.last_scan)||d.last_scan):'尚無'}</b>${d.scanning?'　<span style="color:var(--warn)">（掃描進行中）</span>':''}<br>`
       +`接下來的排程：${jobs.length?jobs.map(j=>`${escH(j.id)}＠${escH(j.next||'—')}`).join('、'):'—'}`
       +_memDetail(d);
@@ -129,7 +129,7 @@ async function fetchAdminTools(){
 // 12/09 記憶體明細（改善規劃第 0 步）：占容器上限比例、開機後最高、增加較多的工作／請求、前幾大快取
 function _memDetail(d){
   const m=d.memory||{};if(m.rss_mb==null)return '';
-  const pct=m.pct!=null?`，占上限 ${m.limit_mb} MB 的 ${m.pct}%`:'（讀不到容器上限）';
+  const pct=m.pct!=null?`，占上限 ${m.limit_mb} MB 的 ${m.pct}%`:'（無法讀取容器上限）';
   const rec=(d.memory_recent||[]).slice(0,5).map(r=>`${escH(r.at)} ${r.kind==='job'?'排程':'請求'} ${escH(r.name)} +${r.delta_mb} MB`).join('<br>')||'目前沒有單次增加 20 MB 以上的紀錄';
   const cs=(d.memory_caches||[]).slice(0,6).map(c=>`${escH(c.name)}：${c.n} 筆，約 ${c.mb} MB${c.estimated?'（推估）':''}`).join('<br>')||'—';
   return `<details style="margin-top:6px"><summary>記憶體明細：目前 ${m.rss_mb} MB${pct}；開機後最高 ${m.peak_mb!=null?m.peak_mb+' MB（'+escH(m.peak_at||'')+'）':'—'}</summary>`
@@ -157,8 +157,8 @@ async function opsBackupVerify(btn){
     if(d.recorded===false)toast('這次驗證結果沒有存進資料庫，維運中心看不到這次結果');
     if(!d.ok){if(el)el.innerHTML='<span style="color:var(--down)">備份還原驗證失敗：'+escH(d.error||'')+'</span>';return;}
     const ok=d.match;
-    if(el)el.innerHTML='<b>備份還原驗證</b>：'+(ok?'<span style="color:var(--up)">✓ 可還原、筆數一致</span>':'<span style="color:var(--down)">筆數不一致，請檢查</span>')
-      +`　資料庫 ${d.rows_db} 筆／CSV ${d.rows_csv} 筆／還原 ${d.rows_restored} 筆・${d.columns} 欄・${(d.size_bytes/1024).toFixed(0)} KB`;
+    if(el)el.innerHTML='<b>備份還原驗證</b>：'+(ok?'<span style="color:var(--up)">可還原，筆數一致</span>':'<span style="color:var(--down)">筆數不一致，請檢查</span>')
+      +`　資料庫 ${d.rows_db} 筆／CSV ${d.rows_csv} 筆／還原 ${d.rows_restored} 筆，${d.columns} 欄，${(d.size_bytes/1024).toFixed(0)} KB`;
   }catch(e){if(el)el.textContent='備份還原驗證失敗，請稍後再試。';}
   finally{if(btn){btn.disabled=false;btn.textContent=_t;}}
 }
@@ -176,7 +176,7 @@ async function saveNotifyPrefs(btn){
   try{
     const r=await fetch('/api/admin/notify_prefs',{method:'POST',headers:TS_H,body:JSON.stringify({min_grade:g.value,direction:dr.value,watchlist_only:wl.checked})});
     const d=await r.json().catch(()=>({}));
-    if(msg)msg.textContent=r.ok&&d.ok?'✓ 已儲存':('儲存失敗：'+esc2(d.error||''));
+    if(msg)msg.textContent=r.ok&&d.ok?'已儲存':('儲存失敗：'+esc2(d.error||''));
     if(msg)msg.style.color=r.ok&&d.ok?'var(--up)':'var(--down)';
   }catch(e){if(msg){msg.textContent='儲存失敗，請稍後再試';msg.style.color='var(--down)';}}
   finally{if(btn){btn.disabled=false;btn.textContent=_t;}}
@@ -224,20 +224,20 @@ function newsRows(L){
   G.sort((a,b)=>a.d<b.d?1:-1);G.forEach(g=>g.a=g.a.map((n,i)=>[n,i]).sort((x,y)=>newsHm(y[0].time).localeCompare(newsHm(x[0].time))||x[1]-y[1]).map(x=>x[0]));   /* 同一天由新到舊；沒有時間的排最後 */
   return G.map(g=>`<section class="rs-day"><h2>${g.d?`${+g.d.slice(5,7)}/${+g.d.slice(8)}<small>週${x7Wk(g.d)}</small>`:'—'}</h2><div>${g.a.map(n=>`<button type="button" class="nw-it" onclick="goToInstrument('${jsA(escH(n.code||''))}')"><b>${escH(n.name||'')} <small>${escH(n.code||'')}</small></b><em>${n.negative?'<i>留意</i>':''}${escH(n.subject||'')}</em><time>${escH(newsHm(n.time))}</time></button>`).join('')}</div></section>`).join('');
 }
-var _newsW=null;   /* 自選股公告（/api/news/watch）：null＝還沒讀到 */
+var _newsW=null;   /* 自選股公告（/api/news/watch）：null＝還未取得 */
 function renderMaterialNewsPage(){
   const box=document.getElementById('news-list'),wb=document.getElementById('news-watch');if(!box||!wb)return;
   const W=_newsW,codes=new Set([...(getWatchlist()||[]).map(w=>String(w.code||w.ticker||'').split('.')[0]),...((W&&W.codes)||[])]),k=n=>n.code+'|'+newsIso(n.date)+'|'+String(n.time||'').replace(/\D/g,'').padStart(6,'0')+'|'+String(n.subject||'').replace(/\s+/g,''),hit=_materialNews.filter(n=>codes.has(String(n.code))),hk=new Set(hit.map(k)),
-    seen=new Set(),mine=[...((W&&W.news)||[]).map(n=>hk.has(k(n))?{...n,negative:true}:n),...hit.map(n=>({...n,negative:true}))].filter(n=>!seen.has(k(n))&&seen.add(k(n))),f=window._newsF||(mine.length||(codes.size&&(!W||W.err||W.source_ok===false))?'mine':'mkt');   /* 還沒讀到或讀不到時停在自選，照實說明；確定沒有公告才預設全市場 */
+    seen=new Set(),mine=[...((W&&W.news)||[]).map(n=>hk.has(k(n))?{...n,negative:true}:n),...hit.map(n=>({...n,negative:true}))].filter(n=>!seen.has(k(n))&&seen.add(k(n))),f=window._newsF||(mine.length||(codes.size&&(!W||W.err||W.source_ok===false))?'mine':'mkt');   /* 還未取得或無法讀取時停在自選，照實說明；確定沒有公告才預設全市場 */
   setHtml('news-filter',[['mine','我的自選',W&&!W.err?mine.length:hit.length||(W?'—':'')],['mkt','全市場公告',''],['filed','新公布營收財報',''],['all','風險公告',_materialNewsOk==null?'':_materialNewsOk===false&&!_materialNews.length?'—':_materialNews.length],['limit','交易限制','']].map(([x,l,c])=>`<button type="button" class="tab${f===x?' on':''}" aria-pressed="${f===x}" onclick="_newsF='${x}';renderMaterialNewsPage()">${l} ${c}</button>`).join(''));
   const lb=document.getElementById('news-limit'),mb=document.getElementById('news-mkt');if(mb)mb.hidden=f!=='mkt';{const nf=document.getElementById('news-filed');if(nf)nf.hidden=f!=='filed';}wb.hidden=f!=='mine';box.hidden=f!=='all';if(lb)lb.hidden=f!=='limit';document.getElementById('news-source-note').hidden=f==='limit'||f==='mkt'||f==='filed';
   if(f==='limit'){lzDo('mkt',()=>tlLoad());return;}
   if(f==='mkt'){lzDo('mkt',()=>nmLoad());return;}
   if(f==='filed'){lzDo('mkt',()=>nfLoad());return;}
-  wb.innerHTML=mine.length?(W&&W.err?'<div class="x6-fail" role="status"><b>自選股公告這次沒有讀到</b><span>下面只有帶風險用語的公告，可能不完整。</span><button type="button" class="btn sm" onclick="fetchNewsWatch()">重新讀取</button></div>':W&&W.down&&W.down.length?`<div class="x6-fail" role="status"><b>${W.down.join('、')}公告超過 1 小時沒有讀到</b><span>下面是先前讀到的，可能少了最新的公告。</span><button type="button" class="btn sm" onclick="fetchNewsWatch()">重新讀取</button></div>`:'')+newsRows(mine):!W?'<div class="empty">載入中…</div>':W.err?failBox('自選股公告暫時讀不到','連線或伺服器這次沒有回應。','fetchNewsWatch()'):!codes.size?v5Empty('還沒有自選股','加入自選股後，這裡會列出它們的最新公告。'):W.source_ok===false?failBox(`${(W.down||[]).join('、')}公告暫時讀不到`,`無法確認追蹤的 ${codes.size} 檔有沒有新公告，恢復後會自動更新。`,'fetchNewsWatch()'):v5Empty(`近 ${W.days||7} 天沒有公告`,`追蹤的 ${codes.size} 檔近 ${W.days||7} 天都沒有發布重大訊息。`);
-  box.innerHTML=_materialNews.length?newsRows(_materialNews):_materialNewsOk===false?failBox('重大訊息暫時讀不到','來源這次沒有回應，不代表沒有公告。','fetchMaterialNews()'):_materialNewsOk===true?v5Empty('目前沒有風險公告','近期的上市公司重大訊息都沒有出現列管的風險用語。'):'<div class="empty">載入中…</div>';
+  wb.innerHTML=mine.length?(W&&W.err?'<div class="x6-fail" role="status"><b>自選股公告本次未取得</b><span>下面只有帶風險用語的公告，可能不完整。</span><button type="button" class="btn sm" onclick="fetchNewsWatch()">重新讀取</button></div>':W&&W.down&&W.down.length?`<div class="x6-fail" role="status"><b>${W.down.join('、')}公告超過 1 小時未更新</b><span>下面是先前取得的，可能少了最新的公告。</span><button type="button" class="btn sm" onclick="fetchNewsWatch()">重新讀取</button></div>`:'')+newsRows(mine):!W?'<div class="empty">載入中…</div>':W.err?failBox('自選股公告暫時無法讀取','連線或伺服器這次沒有回應。','fetchNewsWatch()'):!codes.size?v5Empty('還沒有自選股','加入自選股後，這裡會列出它們的最新公告。'):W.source_ok===false?failBox(`${(W.down||[]).join('、')}公告暫時無法讀取`,`無法確認追蹤的 ${codes.size} 檔有沒有新公告，恢復後會自動更新。`,'fetchNewsWatch()'):v5Empty(`近 ${W.days||7} 天沒有公告`,`追蹤的 ${codes.size} 檔近 ${W.days||7} 天都沒有發布重大訊息。`);
+  box.innerHTML=_materialNews.length?newsRows(_materialNews):_materialNewsOk===false?failBox('重大訊息暫時無法讀取','來源這次沒有回應，不代表沒有公告。','fetchMaterialNews()'):_materialNewsOk===true?v5Empty('目前沒有風險公告','近期的上市公司重大訊息都沒有出現列管的風險用語。'):'<div class="empty">載入中…</div>';
   const ds=[...mine,..._materialNews].map(n=>newsIso(n.date)).filter(Boolean).sort(),d=ds[ds.length-1];
-  pgSay('news',d?`最新公告 ${ovWd(d)}${[W&&!W.err?`你的自選股 <b>${mine.length}</b> 則`:'',_materialNewsOk==null?'':`全市場帶風險用語的 <b>${_materialNews.length}</b> 則`].filter(Boolean).map((x,i)=>(i?'，':'：')+x).join('')}。`:'');
+  pgSay('news',d?hdK(`最新公告 ${ovWd(d)}`,[W&&!W.err&&['你的自選股',mine.length,'','則'],_materialNewsOk!=null&&['全市場帶風險用語',_materialNews.length,'','則']]):'');
   setEl('news-source-note','「留意」是標題出現風險用語的公告，例如下市、重大虧損、起訴。全市場風險公告只涵蓋上市公司（證交所公開資料）；自選股含上市與上櫃公司，列出近 7 天的公告。每 15 分鐘更新。'+(_materialNewsOk===false?'本次抓取失敗，以下可能不是最新。':''));
 }
 
@@ -253,25 +253,26 @@ async function runBacktest(){
     const d=await(await fetch('/api/backtest/'+ticker)).json();
     if(d.error){document.getElementById('bt-result').innerHTML=`<div class="empty">${esc2(d.error)}</div>`;return;}
     const bd=d.by_direction||{};
-    const dirRow=(label,s)=>s&&s.n_trades?`<div class="kv"><span>${label}（${s.n_trades} 筆）</span><span>勝率 ${s.win_rate}%　損益 ${(s.total_pnl_twd||0).toLocaleString()} TWD</span></div>`:'';
+    const wr=s=>(s.n_wins||0)+(s.n_losses||0)>0?s.win_rate+'%':'—',md=x=>x?String(x).slice(0,10).replace(/-/g,'/'):'—',RS={tp1:'目標 1',tp2:'目標 2',sl:'停損',expired:'到期出場',forced_close:'期末估值'};   /* 還沒有分出勝負就不列 0% */
+    const dirRow=(label,s)=>s&&s.n_trades?`<div class="kv"><span>${label}（${s.n_trades} 筆）</span><span>勝率 ${wr(s)}　損益 ${(s.total_pnl_twd||0).toLocaleString()} TWD</span></div>`:'';
     const trades=(d.trades||[]);
     const tradesRows=trades.length?trades.map(t=>`
       <tr><td><span class="tag ${t.direction==='buy'?'green':'red'}">${t.direction==='buy'?'多':'空'}</span></td>
-        <td>${safeN(t.entry,2)}</td><td>${safeN(t.close,2)}</td>
-        <td>${t.result==='tp1'?'<span class="tag green">目標 1</span>':t.result==='tp2'?'<span class="tag green">目標 2</span>':t.result==='sl'?'<span class="tag red">SL</span>':`<span class="tag blue">${safe(t.result)}</span>`}</td>
+        <td>${md(t.filled_at)}</td><td>${safeN(t.entry,2)}</td><td>${md(t.exit_date||t.last_price_date)}</td><td>${safeN(t.close,2)}</td>
+        <td><span class="tag ${/^tp/.test(t.result)?'green':t.result==='sl'?'red':'blue'}">${RS[t.result]||safe(t.result)}</span></td>
         <td>${safe(t.shares)}</td><td>${safe(t.hold_days,'—')}</td>
         <td style="color:${clr(t.pnl_twd)}">${(t.pnl_twd||0)>=0?'+':''}${(t.pnl_twd||0).toLocaleString()}</td></tr>`).join('')
-      :'<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--t3)">尚無交易記錄</td></tr>';
+      :'<tr><td colspan="9" style="text-align:center;padding:20px;color:var(--t3)">尚無交易記錄</td></tr>';
     document.getElementById('bt-result').innerHTML=`
       <div class="sec-label" style="margin-top:0"><div class="bar"></div><div class="tx">${ticker} 回測結果</div></div>
       <div class="hero-row" style="grid-template-columns:repeat(4,1fr)">
           <div class="kpi" style="border-left:none"><div class="kpi-label">總交易</div><div class="kpi-val">${d.n_trades}</div></div>
-          <div class="kpi"><div class="kpi-label">勝率</div><div class="kpi-val">${d.win_rate}%</div><div class="kpi-sub">${d.n_wins}勝/${d.n_losses}負</div></div>
+          <div class="kpi"><div class="kpi-label">勝率</div><div class="kpi-val">${wr(d)}</div><div class="kpi-sub">${d.n_wins} 勝 ${d.n_losses} 負</div></div>
           <div class="kpi"><div class="kpi-label">總損益</div><div class="kpi-val" style="color:${d.total_pnl_twd>=0?'var(--up)':'var(--down)'}">${(d.total_pnl_twd||0).toLocaleString()}</div><div class="kpi-sub">TWD</div></div>
           <div class="kpi"><div class="kpi-label">報酬率</div><div class="kpi-val" style="color:${d.return_pct>=0?'var(--up)':'var(--down)'}">${d.return_pct}%</div></div>
           <div class="kpi" style="border-left:none"><div class="kpi-label">年化報酬</div><div class="kpi-val">${(d.undefined_metrics||[]).includes('annual_return')?'—':safe(d.annual_return,'—')+'%'}</div></div>
           <div class="kpi"><div class="kpi-label">夏普值</div><div class="kpi-val">${(d.undefined_metrics||[]).includes('sharpe')?'—':safe(d.sharpe,'—')}<span style="font-size:11px;color:var(--t3);margin-left:4px">${safe(d.grade,'')}</span></div></div>
-          <div class="kpi"><div class="kpi-label">最大回撤</div><div class="kpi-val">${d.max_drawdown}%<span style="font-size:11px;color:var(--t3);margin-left:4px">${safe(d.dd_grade,'')}</span></div></div>
+          <div class="kpi"><div class="kpi-label">最大回撤</div><div class="kpi-val">${d.max_drawdown==null?'—':d.max_drawdown+'%'}<span style="font-size:11px;color:var(--t3);margin-left:4px">${safe(d.dd_grade,'')}</span></div></div>
           <div class="kpi"><div class="kpi-label">Calmar</div><div class="kpi-val">${(d.undefined_metrics||[]).includes('calmar')?'—':safe(d.calmar,'—')}</div></div>
       </div>
       <div class="grid2" style="margin-top:2px">
@@ -281,17 +282,17 @@ async function runBacktest(){
             <div class="kv"><span>最大連續虧損</span><span>${safe(d.max_consec_loss,'—')} 筆</span></div>
           </div>
         </div>
-        <div class="panel"><div class="panel-head"><div class="bar"></div><span class="panel-title">樣本外測試（Walk-Forward）</span></div>
+        <div class="panel"><div class="panel-head"><div class="bar"></div><span class="panel-title">分段滾動測試（Walk-Forward）</span></div>
           <div class="panel-body" id="wf-body">
-            <button class="btn" onclick="runWalkForward()">執行樣本外測試</button>
-            <div style="font-size:10.5px;color:var(--t3);margin-top:8px">用「訓練期找參數、測試期驗證」的方式重跑，避免用同一段資料既調參又評分（look-ahead 偏誤）。</div>
+            <button class="btn" onclick="runWalkForward()">執行分段測試</button>
+            <div style="font-size:11px;color:var(--t3);margin-top:8px">把歷史切成一段一段，每段只用之前的 K 棒算訊號，看成績是否集中在某一段。規則固定不調整；規則訂定時可能看過這段歷史，所以不等於對未知資料的驗證。</div>
           </div>
         </div>
       </div>
-      <div class="note-box" style="margin-top:2px">此回測已計入台股手續費、交易稅與部位規模；<b>但目前不含大盤基準比較、不追蹤每筆進出場日期</b>（下面交易明細只有進出場價與結果，沒有日期），這兩項是既有規劃書提到、但這個系統目前還沒做的部分。歷史回測不代表未來績效。<br>${esc2(typeof b7Basis==='function'?b7Basis(d.metrics_basis):'')}</div>
+      <div class="note-box" style="margin-top:2px">此回測已計入台股手續費、交易稅與部位規模，<b>沒有和大盤比較</b>。資料結束時還沒出場的部位，用最後有效收盤價估值，不算勝負。歷史回測不代表未來績效。<br>${esc2(typeof b7Basis==='function'?b7Basis(d.metrics_basis):'')}</div>
       <div class="sec-label"><div class="bar"></div><div class="tx">交易明細（最近 ${trades.length} 筆）</div></div>
       <div class="panel card"><div style="overflow-x:auto"><table class="tbl">
-        <thead><tr><th>方向</th><th>進場價</th><th>出場價</th><th>結果</th><th>股數</th><th>持有天數</th><th>損益(TWD)</th></tr></thead>
+        <thead><tr><th>方向</th><th>進場日</th><th>進場價</th><th>出場日</th><th>出場價</th><th>結果</th><th>股數</th><th>持有天數</th><th>損益（元）</th></tr></thead>
         <tbody>${tradesRows}</tbody>
       </table></div></div>`;
   }catch(e){document.getElementById('bt-result').innerHTML=`<div class="empty">${esc2(e.message)}</div>`;}
@@ -299,7 +300,7 @@ async function runBacktest(){
 async function runWalkForward(){
   if(!_btTicker)return;
   const el=document.getElementById('wf-body');if(!el)return;
-  el.innerHTML='<div class="empty">樣本外測試中…</div>';
+  el.innerHTML='<div class="empty">分段測試中…</div>';
   try{
     const d=await(await fetch('/api/backtest/'+_btTicker+'/walkforward')).json();
     if(d.error){el.innerHTML=`<div class="empty">${esc2(d.error)}</div>`;return;}
@@ -310,17 +311,17 @@ async function runWalkForward(){
       const nc=(w.n_closed!=null)?w.n_closed:w.n_trades;
       const wr=isNew?pct(w.closed_win_rate):pct(w.win_rate);
       const val=(w.n_valued>0)?`（另 ${w.n_valued} 筆期末估值）`:'';
-      return `<div class="kv"><span>第 ${w.window} 期（訓練後測試）</span><span>已平倉 ${nc} 筆${val}　勝率 ${wr}　${(w.total_pnl||0)>=0?'+':''}${(w.total_pnl||0).toLocaleString()} TWD</span></div>`;}).join('');
+      return `<div class="kv"><span>第 ${w.window} 期</span><span>已平倉 ${nc} 筆${val}　勝率 ${wr}　${(w.total_pnl||0)>=0?'+':''}${(w.total_pnl||0).toLocaleString()} TWD</span></div>`;}).join('');
     const nClosed=(d.n_filled_trades!=null)?d.n_filled_trades:d.total_trades;
     el.innerHTML=isNew?`
-      <div class="kv"><span>整體樣本外勝率</span><span>${pct(d.net_win_rate)}（已平倉 ${nClosed} 筆${d.n_terminal_valued?`，另 ${d.n_terminal_valued} 筆期末估值不計`:''}）</span></div>
+      <div class="kv"><span>各段合計勝率</span><span>${pct(d.net_win_rate)}（已平倉 ${nClosed} 筆${d.n_terminal_valued?`，另 ${d.n_terminal_valued} 筆期末估值不計`:''}）</span></div>
       <div class="kv"><span>活躍窗通過率</span><span>${pct(d.active_window_pass_rate)}（${d.n_active_windows||0}／${d.n_windows} 期有已平倉交易，其中勝率 ≥50% 的比例）</span></div>
       ${windows}
-      <div style="font-size:10.5px;color:var(--t3);margin-top:8px">訓練期 ${d.train_bars} 根K棒、測試期 ${d.test_bars} 根K棒，逐期往前滾動。勝率＝扣費後淨損益為正的已平倉交易占比。舊指標「穩定度」${pct(d.stability)}（全部視窗為分母、含期末估值）。</div>`:`
-      <div class="kv"><span>整體樣本外勝率</span><span>${pct(d.overall_win_rate)}（${d.total_trades} 筆）</span></div>
+      <div style="font-size:11px;color:var(--t3);margin-top:8px">每期用前 ${d.train_bars} 根 K 棒算訊號、測試接下來 ${d.test_bars} 根，資金每期重新起算。勝率＝扣費後淨損益為正的已平倉交易占比。舊指標「穩定度」${pct(d.stability)}（全部視窗為分母、含期末估值）。</div>`:`
+      <div class="kv"><span>各段合計勝率</span><span>${pct(d.overall_win_rate)}（${d.total_trades} 筆）</span></div>
       <div class="kv"><span>穩定度</span><span>${pct(d.stability)}（${d.n_windows} 期中勝率 ≥50% 的比例）</span></div>
       ${windows}
-      <div style="font-size:10.5px;color:var(--t3);margin-top:8px">訓練期 ${d.train_bars} 根K棒、測試期 ${d.test_bars} 根K棒，逐期往前滾動。舊版結果：勝率含期末估值。</div>`;
+      <div style="font-size:11px;color:var(--t3);margin-top:8px">每期用前 ${d.train_bars} 根 K 棒算訊號、測試接下來 ${d.test_bars} 根，資金每期重新起算。舊版結果：勝率含期末估值。</div>`;
   }catch(e){el.innerHTML=`<div class="empty">${esc2(e.message)}</div>`;}
 }
 /*owner-only:end*/
@@ -332,23 +333,22 @@ function renderAll(d){
   renderSidebar(d);document.getElementById('version').textContent='v'+(d.version||'1.0.0');
   updateFreshBadge(d.market_overview?.fetched_at,d);
   try{mkbDraw(d);}catch(e){console.warn(e)}
-  const sh=(d.scan_history||[])[0];if(sh)setEl('scan-dur-side','上次掃描 '+(sh.scan_date||'')+'　耗時 '+(sh.duration_min!=null?Number(sh.duration_min).toFixed(1)+' 分':'—'));
 }
 
 
 
 /*owner-only:start*/
-// 系統工具頁：最上面先列「需要處理的事」（維運、資安、抓取三處合併），下面分區切換（一次只看一區）、
+// 系統工具頁：最上面先列「待處理事項」（維運、資安、抓取三處合併），下面分區切換（一次只看一區）、
 // 區塊可收合、長說明收到「說明」按鈕裡。2026-12-26 先做手機版，12/28 起各種寬度都一樣。
-const _dgT={ops:0,sec:0,crw:0},_DG_N={ops:'維運',sec:'資安',crw:'抓取'};   // 0＝讀取中，null＝讀不到，陣列＝要處理的事
+const _dgT={ops:0,sec:0,crw:0},_DG_N={ops:'維運',sec:'資安',crw:'抓取'};   // 0＝讀取中，null＝無法讀取，陣列＝要處理的事
 const _opsWhy=k=>{const f=(k.facts||[]).find(x=>/異常|需要處理|落後|中斷|未啟用|停了|失敗/.test(String(x[1])));return f?`${f[0]}：${String(f[1]).split('｜')[0]}`:'';};
 function dgTodo(k,L){_dgT[k]=L;const el=document.getElementById('dg-todo');if(!el)return;
   const K=Object.keys(_dgT),O={alert:0,fail:1,warn:2,info:3},A=K.flatMap(x=>(_dgT[x]||[]).map(i=>({...i,k:x}))).sort((a,b)=>O[a.lv]-O[b.lv]);
   const wait=K.filter(x=>_dgT[x]===0).map(x=>_DG_N[x]),bad=K.filter(x=>_dgT[x]===null).map(x=>_DG_N[x]),n=l=>A.filter(i=>l.includes(i.lv)).length,hot=n(['alert','fail']);
   const row=i=>`<li data-lv="${i.lv}"><b>${{alert:'緊急',fail:'異常',warn:'注意',info:'待決定'}[i.lv]}</b><div><strong>${escH(i.b||_DG_N[i.k])}</strong>${i.t?`<p>${escH(i.t)}</p>`:''}</div><button type="button" class="rs-lk" data-dgo="${escH(i.k)}" data-to="${escH(i.go||'')}">查看</button></li>`;
-  el.innerHTML='<h2 class="rs-h">需要處理的事</h2>'+(A.length?`<ul class="ow-td">${A.slice(0,6).map(row).join('')}</ul>${A.length>6?`<details class="ow-more"><summary>其餘 ${A.length-6} 項</summary><ul class="ow-td">${A.slice(6).map(row).join('')}</ul></details>`:''}`:wait.length?'':bad.length===K.length?'':'<p class="ow-ok">目前沒有。</p>')
-    +(wait.length||bad.length?`<p class="rs-no" role="status">${wait.length?wait.join('、')+'讀取中。':''}${bad.length?bad.join('、')+'這次讀不到，不代表沒有事，請到該分區按「重新整理」。':''}</p>`:'');
-  pgSay('diag',wait.length===K.length?'':A.length?`${A.length} 件要看：<b>${hot} 件異常</b>、${n(['warn'])} 件注意${n(['info'])?`、${n(['info'])} 件待決定`:''}`:wait.length||bad.length?'':'維運、資安、抓取都沒有要處理的事');}
+  el.innerHTML='<h2 class="rs-h">待處理事項</h2>'+(A.length?`<ul class="ow-td">${A.slice(0,6).map(row).join('')}</ul>${A.length>6?`<details class="ow-more"><summary>其餘 ${A.length-6} 項</summary><ul class="ow-td">${A.slice(6).map(row).join('')}</ul></details>`:''}`:wait.length?'':bad.length===K.length?'':'<p class="ow-ok">目前沒有。</p>')
+    +(wait.length||bad.length?`<p class="rs-no" role="status">${wait.length?wait.join('、')+'讀取中。':''}${bad.length?bad.join('、')+'本次無法讀取，不代表沒有事，請到該分區按「重新整理」。':''}</p>`:'');
+  pgSay('diag',wait.length===K.length?'':A.length?hdK('',[['異常',`<span${hot?' style="color:var(--alert)"':''}>${hot}</span>`,'','件'],['注意',n(['warn']),'','件'],['待決定',n(['info']),'','件']]):wait.length||bad.length?'':'維運、資安、抓取皆無待處理事項');}
 const _DG_KEY='ts_dg_view';
 function dgNavInit(){const nav=document.getElementById('dg-nav'),pg=document.getElementById('page-diag');if(!nav||!pg||nav.dataset.ready)return;
   const secs=[];pg.querySelectorAll('[data-dg]').forEach(e=>{if(!secs.some(x=>x.k===e.dataset.dg))secs.push({k:e.dataset.dg,n:e.dataset.dgn||e.dataset.dg});});

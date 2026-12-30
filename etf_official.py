@@ -235,13 +235,13 @@ def _closes() -> Dict[str, Dict[str, float]]:
     from state_store import store
     st, old = store.read_meta(_CLOSES)
     if st == "error":
-        raise SourceError("資料庫讀不到已存的收盤價")
+        raise SourceError("資料庫無法讀取已存的收盤價")
     days = dict(old or {})
     try:
         for d, m in official_closes(_universe()).items():
             days[d] = {**(days.get(d) or {}), **m}
     except Exception as e:
-        logger.warning(f"etf_official 收盤價這次讀不到：{type(e).__name__}")
+        logger.warning(f"etf_official 收盤價本次無法讀取：{type(e).__name__}")
     days = {d: days[d] for d in sorted(days)[-CLOSE_KEEP:]}
     if days != (old or {}):
         store.set_meta(_CLOSES, days)
@@ -257,7 +257,7 @@ def _merge(kind: str, new: Dict[str, List[list]], keep, each=None) -> None:
         part = codes[i:i + 60]
         st, got = store.read_metas([_HIST + c for c in part])
         if st != "ok":
-            raise SourceError("資料庫讀不到已存的歷史，這次先不寫")
+            raise SourceError("資料庫無法讀取已存的歷史，這次先不寫")
         put = {}
         for c in part:
             rec = got.get(_HIST + c) or {}
@@ -389,7 +389,7 @@ def refresh(only=None, max_age_h: float = 0) -> Dict[str, str]:
         return {}
     try:
         if not _load(force=not _state["loaded"]):
-            raise SourceError("資料庫讀不到上次的資料，這一輪先不抓（避免用部分資料蓋掉歷史）")
+            raise SourceError("資料庫無法讀取上次的資料，這一輪先不抓（避免用部分資料蓋掉歷史）")
         from state_store import store
         out: Dict[str, str] = {}
         n, blocked = 0, set()

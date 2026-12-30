@@ -65,12 +65,12 @@ function macAxis(k,e){const ty=macC(k)[2],a0=((e&&e.spark)||[]).filter(p=>p[1]!=
 function macCard(k){const e=((_mac.d||{}).series||{})[k]||null,c=macC(k),big=macBig(k,e),lt=k==='tw_signal'&&e&&e.light&&e.value!=null?e.light:'',nx=macNext(k),per=macPer(k,e),chg=e?macChg(k,e):'';
   return `<button type="button" class="mac-c" data-k="${k}" onclick="macOpen('${k}')" aria-haspopup="dialog" aria-label="${v5E(`${c[1]} ${big}${e&&e.value!=null&&e.unit==='億美元'?' 億美元':''}${lt?' 分，'+lt+'燈':''}，${per}${chg?'，'+chg:''}${nx?'，'+nx:''}。看走勢`)}">
     <span class="mac-n">${c[1]}</span><span class="mac-v"><b>${big}</b>${e&&e.value!=null&&e.unit==='億美元'?'<small>億美元</small>':''}${lt?`<em style="--lt:${MAC_LT[lt]}">${lt}燈</em>`:''}</span><span class="mac-g">${chg||(e&&e.pending?`上次 ${macN(e,e.last_known)}%`:'—')}</span>
-    <span class="mac-sp">${macSpark(k,e)}</span>${macAxis(k,e)}<span class="mac-f"><span>${e&&e.period?per:''}${e&&e.stale?' · 沿用':''}</span>${nx?`<span>${nx}</span>`:''}</span></button>`;}
+    <span class="mac-sp">${macSpark(k,e)}</span>${macAxis(k,e)}<span class="mac-f"><span>${e&&e.period?per:''}${e&&e.stale?'　沿用':''}</span>${nx?`<span>${nx}</span>`:''}</span></button>`;}
 function macCards(){const d=_mac.d,ld=d===void 0,bad=!ld&&(!d||!d.series),old=!ld&&!bad&&MAC_C.some(c=>(d.series[c[0]]||{}).stale);
   const src=((d||{}).attribution||[]).map(a=>`<p>${v5E(a.t)} <a href="${escH(safeU(a.u))}" target="_blank" rel="noopener noreferrer">${v5E(a.l)}</a></p>`).join('');
   /* 沒有取得的不排一整排「—」，合成一行講清楚 */
   const has=k=>{const e=((d||{}).series||{})[k];return !!e&&(e.value!=null||!!e.pending);},no=MAC_G.flatMap(g=>g[1]).filter(k=>!has(k)).map(k=>macC(k)[1]);
-  return v5Card('o-c12 mac-card','官方經濟數字',`點一下看走勢與歷史數字${old?' · 標「沿用」的這次沒有更新到':''}`,`${ld?'<div class="mac-note" role="status">資料讀取中</div>':bad?'<div class="x6-fail" role="status"><b>總經資料這次沒有載入</b><span>不代表沒有公布，稍後重新整理。</span></div>':''}${MAC_G.map(([n,K])=>{const h=K.filter(has);return h.length?`<h3 class="mac-h3">${n}</h3><div class="mac-g8">${h.map(macCard).join('')}</div>`:'';}).join('')}${!ld&&!bad&&no.length?`<p class="mp-no">${v5E(no.join('、'))}：尚未取得，不代表沒有公布。</p>`:''}${src?`<details class="mac-src"><summary>資料來源與授權</summary>${src}</details>`:''}`,'',' id="mac-cards"');}
+  return v5Card('o-c12 mac-card','官方經濟數字',`點一下看走勢與歷史數字${old?'　標「沿用」的這次沒有更新到':''}`,`${ld?'<div class="mac-note" role="status">資料讀取中</div>':bad?'<div class="x6-fail" role="status"><b>總經資料這次沒有載入</b><span>不代表沒有公布。</span>'+reBtn+'</div>':''}${MAC_G.map(([n,K])=>{const h=K.filter(has);return h.length?`<h3 class="mac-h3">${n}</h3><div class="mac-g8">${h.map(macCard).join('')}</div>`:'';}).join('')}${!ld&&!bad&&no.length?`<p class="mp-no">${v5E(no.join('、'))}：尚未取得，不代表沒有公布。</p>`:''}${src?`<details class="mac-src"><summary>資料來源與授權</summary>${src}</details>`:''}`,'',' id="mac-cards"');}
 
 // ---------- 殖利率曲線 ----------
 const MAC_L=[['now','現在','mac-l0'],['m1','約 1 個月前','mac-l1'],['y1','約 1 年前','mac-l2']];
@@ -80,7 +80,7 @@ function macCurve(){const c=(_mac.d||{}).curve,mt='美國政府借 3 個月到 3
   const L=MAC_L.filter(l=>c[l[0]]).map(l=>c.stale&&l[0]==='now'?['now','最近一筆',l[2]]:l),sp=c.spread,f=v=>v==null?'—':v5F(v,2);
   const tb=`<div class="mac-tw"><table class="mac-t"><thead><tr><th scope="col">日期</th>${c.tenors.map((n,i)=>`<th scope="col" data-i="${i}">${v5E(n)}</th>`).join('')}</tr></thead><tbody>${L.map(l=>`<tr><th scope="row"><i class="mac-k ${l[2]}"></i>${v5E(macP(c[l[0]].date))}</th>${c[l[0]].v.map((v,i)=>`<td data-i="${i}">${f(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   const s=(c.spread_y1||[]),lo=c.spread_min||null;
-  return v5Card('o-c8 mac-card','美債殖利率曲線',`${mt} · ${v5E(macP(c.now.date))}${c.stale?' · 沿用':''}`,`<div class="mac-cv"><div class="mac-cl"><p class="mac-say">10 年減 3 個月 <b>${sp?v5S(sp[1],2)+' 個百分點':'—'}</b>，${sp?macShape(sp[1]):'資料未取得'}</p>
+  return v5Card('o-c8 mac-card','美債殖利率曲線',`${mt}　${v5E(macP(c.now.date))}${c.stale?'　沿用':''}`,`<div class="mac-cv"><div class="mac-cl"><p class="mac-say">10 年減 3 個月 <b>${sp?v5S(sp[1],2)+' 個百分點':'—'}</b>，${sp?macShape(sp[1]):'資料未取得'}</p>
     <div class="mac-lg">${L.map(l=>`<span><i class="mac-k ${l[2]}"></i>${l[1]}（${v5E(macP(c[l[0]].date))}）</span>`).join('')}${L.length<3?'<span>較早日期的資料尚未取得</span>':''}</div><div id="mac-csvg" class="mac-csvg"></div>
     <div class="mac-ten" role="group" aria-label="選一個年期看三個日期的殖利率">${c.tenors.map((n,i)=>`<button type="button" aria-pressed="${i===_mac.ten}" onclick="macTen(${i})" onmouseenter="macTen(${i})">${v5E(n)}</button>`).join('')}</div><p class="mac-rd" id="mac-rd" role="status"></p></div>
     <div class="mac-cr">${tb}${s.length>1?`<div class="mac-sprd"><span class="o-lbl">近一年「10 年減 3 個月」，圖上每週一點，虛線是 0${lo?`；每日資料最低 ${v5S(lo[1],2)}（${v5E(macP(lo[0]))}）`:''}</span><div id="mac-ssvg"></div></div>`:''}
@@ -105,11 +105,11 @@ const macPct20=e=>e&&e.value!=null&&e.d20&&e.d20[1]?(e.value/e.d20[1]-1)*100:nul
 const macGe=(v,m)=>Math.abs(v)>=m-1e-9;
 const macDg=(v,m,dg)=>!macGe(v,m)&&Number(Math.abs(v).toFixed(dg))>=m?dg+1:dg;
 function macFx(){const e=((_mac.d||{}).series||{}).usdtwd,ok=e&&e.value!=null,c=macPct20(e),p=macPos(e);
-  return v5Card('o-c4 mac-card','美元兌新台幣',`數字上升＝台幣貶值${ok?' · '+v5E(macP(e.period))+(e.stale?' · 沿用':''):''}`,ok?`<div class="mac-cl"><div class="mac-top"><b>${macBig('usdtwd',e)}</b><span>20 個交易日 ${c==null?'—':v5SP(c,macDg(c,1,2))}</span></div><p class="mac-hv" id="mac-fxg-hv" aria-hidden="true">近一年，每週一點</p><div id="mac-fxg"></div>
+  return v5Card('o-c4 mac-card','美元兌新台幣',`數字上升＝台幣貶值${ok?'　'+v5E(macP(e.period))+(e.stale?'　沿用':''):''}`,ok?`<div class="mac-cl"><div class="mac-top"><b>${macBig('usdtwd',e)}</b><span>20 個交易日 ${c==null?'—':v5SP(c,macDg(c,1,2))}</span></div><p class="mac-hv" id="mac-fxg-hv" aria-hidden="true">近一年，每週一點</p><div id="mac-fxg"></div>
     ${p==null?'':`<div><div class="o-pos"><i style="${oDot(p)}"></i></div><div class="mac-f" style="margin-top:8px"><span>一年最低 ${macN(e,e.y1.lo[1])}（${macP(e.y1.lo[0])}）</span><span>最高 ${macN(e,e.y1.hi[1])}（${macP(e.y1.hi[0])}）</span></div></div>`}<button type="button" class="mac-more" data-k="usdtwd" onclick="macOpen('usdtwd')" aria-haspopup="dialog">看完整走勢</button></div>`:v5Empty(_mac.d===void 0?'資料讀取中':'匯率資料尚未取得',''),'',' id="mac-fx"');}
 function macDraw(){macCurveDraw();const e=((_mac.d||{}).series||{}).usdtwd;if(e&&e.value!=null&&document.getElementById('mac-fxg'))macBigDraw('usdtwd',e,(e.spark||[]).filter(p=>p[1]!=null),'mac-fxg');}
 
-// ---------- 現在的環境：全部由數字算出；門檻只影響這裡的文字，不接訊號、風控與大盤判斷 ----------
+// ---------- 目前市場環境：全部由數字算出；門檻只影響這裡的文字，不接訊號、風控與大盤判斷 ----------
 /* 通膨：最新年增率減「前 3 個月」平均；前 3 個月缺任何一個月就不判斷升降溫 */
 function macInf(e){if(!e||e.value==null||!e.period)return null;const m=new Map(e.spark||[]),y=+e.period.slice(0,4),n=+e.period.slice(5),v=[1,2,3].map(i=>{const t=y*12+n-1-i;return m.get(`${Math.floor(t/12)}-${String(t%12+1).padStart(2,'0')}`);});
   const d=v.some(x=>x==null)?null:e.value-v.reduce((a,b)=>a+b,0)/3;return {d,t:d==null?'':!macGe(d,.2)?'持平':d>0?'升溫':'降溫',lv:e.value>2?'高於 2%':e.value<2?'低於 2%':'正好 2%'};}
@@ -130,8 +130,8 @@ function macEnvSay(r){const ok=r.filter(x=>x.tag&&x.s),no=r.filter(x=>!x.tag&&!x
 function macEnvCard(){const own=document.documentElement.classList.contains('is-owner'),mo=((_x6.e||{}).st||{}).market_overview||{},ld=_mac.d===void 0||_mac.rg===void 0,r=macEnv(_mac.d,_mac.rg,own?(mo.index||{}).vix||null:void 0);
   const S=(_mac.d||{}).series||{},K={'資金成本':'ust_10y','美國通膨':'us_cpi_yoy','台灣通膨':'tw_cpi_yoy','新台幣':'usdtwd'},cv=((_mac.d||{}).curve||{}).spread_y1||[],vs=((((_mac.rg||{}).components||{}).volatility||{}).spark)||[],
     sp=x=>K[x.n]?macSpark(K[x.n],S[K[x.n]]):x.n==='殖利率曲線'&&cv.length>1?macSpark('ust_10y',{spark:cv}):x.n==='台股波動'&&vs.length>1?macSpark('ust_10y',{spark:vs}):'',W=r.filter(x=>x.tag||x.old),no=r.filter(x=>!x.tag&&!x.old).map(x=>x.n);
-  return v5Card('o-c12 mac-card','現在的環境','由官方數字照固定規則算出，不是預測；點一列看那個數字的走勢',`${ld||W.length>2?`<p class="mac-say mac-lead" role="status">${ld?'資料讀取中':v5E(macEnvSay(W))}</p>`:''}${W.length?`<div class="mac-env">${W.map(x=>`<button type="button" class="mac-er" onclick="macGo('${x.go}')"><span class="mac-en">${x.n}</span><span class="mac-tg">${x.tag?v5E(x.tag):'—'}</span><span class="mac-es">${sp(x)}</span><span class="mac-ew">${v5E(x.why)}</span><span class="mac-ea">${x.at?v5E(macP(x.at)):''}</span></button>`).join('')}</div>`:''}${!ld&&no.length?`<p class="mp-no" role="status">${v5E(no.join('、'))}：資料未取得，這次不判斷。</p>`:''}
-    <details class="mac-src"><summary>怎麼算的</summary><p>資金成本：美國 10 年期殖利率和 20 個交易日前相比，差 0.15 個百分點以上才算上升或下降。</p><p>殖利率曲線：10 年減 3 個月，小於 0 是倒掛，0 到 0.5 是平坦，超過 0.5 是正斜率。</p><p>通膨：最新年增率和前 3 個月平均相比，差 0.2 個百分點以上才算升溫或降溫。</p><p>新台幣：美元兌台幣 20 個交易日變動 1% 以上才算走貶或走升。</p><p>台股波動：加權指數近 20 日報酬換算成一年的波動，低於 12% 是低，超過 22% 是高。</p></details>`,'',' id="mac-env"');}
+  return v5Card('o-c12 mac-card','目前市場環境','依官方數字與固定規則判讀，不作預測',`${ld?'<p class="mac-say mac-lead" role="status">資料讀取中</p>':''}${W.length?`<div class="mac-env">${W.map(x=>`<button type="button" class="mac-er" onclick="macGo('${x.go}')"><span class="mac-en">${x.n}</span><span class="mac-tg">${x.tag?v5E(x.tag):'—'}</span><span class="mac-es">${sp(x)}</span><span class="mac-ew">${v5E(x.why)}</span><span class="mac-ea">${x.at?v5E(macP(x.at)):''}</span></button>`).join('')}</div>`:''}${!ld&&no.length?`<p class="mp-no" role="status">${v5E(no.join('、'))}：資料未取得，這次不判斷。</p>`:''}
+    <details class="mac-src"><summary>計算方式</summary><p>資金成本：美國 10 年期殖利率和 20 個交易日前相比，差 0.15 個百分點以上才算上升或下降。</p><p>殖利率曲線：10 年減 3 個月，小於 0 是倒掛，0 到 0.5 是平坦，超過 0.5 是正斜率。</p><p>通膨：最新年增率和前 3 個月平均相比，差 0.2 個百分點以上才算升溫或降溫。</p><p>新台幣：美元兌台幣 20 個交易日變動 1% 以上才算走貶或走升。</p><p>台股波動：加權指數近 20 日報酬換算成一年的波動，低於 12% 是低，超過 22% 是高。</p></details>`,'',' id="mac-env"');}
 /* 點一列：數字在「總經」分頁，切過去再捲到那一張 */
 function macGo(q){const f=()=>document.querySelector('#e6-body '+q);let x=f();if(!x&&typeof e6Tab==='function'){e6Tab('mac');x=f();}if(!x)return;
   x.scrollIntoView({block:'center',behavior:window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});if(x.tagName!=='BUTTON')x.setAttribute('tabindex','-1');x.focus({preventScroll:true});}
@@ -141,6 +141,15 @@ function macLoad(){const set=(k,u)=>x6Get(u,600e3).then(v=>{_mac[k]=v||null;macR
 function macRe(){if(!document.getElementById('mac-env'))return;const a=document.activeElement,k=a&&a.closest&&a.closest('#e6-body')?a.dataset.k:null,op=[...document.querySelectorAll('#e6-body details[open]')].map(d=>d.closest('.o-card').id);
   [['mac-env',macEnvCard],['mac-cards',macCards],['mac-curve',macCurve],['mac-fx',macFx]].forEach(([id,f])=>{const o=document.getElementById(id);if(!o)return;const h=o.style.display;o.outerHTML=f();const n=document.getElementById(id);if(n){n.style.display=h;if(op.includes(id)){const d=n.querySelector('details');if(d)d.open=true;}}});
   macDraw();if(k){const n=document.querySelector(`#e6-body [data-k="${k}"]`);if(n)n.focus({preventScroll:true});}}
+
+// ---------- 總覽的「利率、物價與景氣」表（12/30）：同一份官方資料，點一列開走勢面板 ----------
+const MAC_OV=['fed_target','ust_10y','us_cpi_yoy','cbc_rate','tw_cpi_yoy','tw_signal','usdtwd'];
+function macOv(){const el=document.getElementById('v4o-mac');if(!el)return;
+  const draw=()=>{const d=_mac.d;if(d===void 0)return;const S=(d||{}).series||{},L=MAC_OV.filter(k=>S[k]&&(S[k].value!=null||S[k].pending));
+    if(!L.length){el.innerHTML='<p class="ovk-no" role="status">總經數字這次沒有載入。'+reBtn+'</p>';return;}
+    el.innerHTML=`<table class="ov-mac"><thead><tr><th>指標</th><th>最新</th><th>變動</th><th class="x">下次公布</th></tr></thead><tbody>${L.map(k=>{const e=S[k],lt=k==='tw_signal'&&e.light&&e.value!=null?e.light:'',c=macChg(k,e),nx=macNext(k).replace(/^下次 /,'');
+      return `<tr><td><button type="button" data-k="${k}" onclick="macOpen('${k}')" aria-haspopup="dialog">${macC(k)[1]}</button><small>${macPer(k,e)}${e.stale?'（沿用）':''}</small></td><td class="v">${macBig(k,e)}${lt?`<small><i style="background:${MAC_LT[lt]}"></i>${lt}燈</small>`:''}</td><td>${c?c.replace(/^(較.*?) ([^ ]+(?: 百分點| 元| 分)?)$/,(m,a,b)=>`${b}<small>${a}</small>`):'—'}</td><td class="x">${nx||'—'}</td></tr>`;}).join('')}</tbody></table>`;};
+  draw();x6Get('/api/macro',600e3).then(v=>{_mac.d=v||null;}).catch(()=>{if(_mac.d===void 0)_mac.d=null;}).then(draw);x6Get('/api/econ-calendar',600e3).then(v=>{_mac.ec=v||null;draw();}).catch(()=>{});}
 
 // ---------- 詳細面板（手機底部、桌機右側；一次一個） ----------
 /* 可選區間：歷史夠長才給 1 年、5 年；資料比最長的固定區間更長（或都不夠）才給「全部」 */
@@ -166,9 +175,9 @@ function macShell(sel){let g=document.getElementById('mac-dlg');_mac.sel=sel;if(
     g=document.createElement('div');g.id='mac-dlg';g.className='mac-dlg';g.setAttribute('role','dialog');g.setAttribute('aria-modal','true');g.setAttribute('aria-labelledby','mac-h');g.addEventListener('keydown',macKey);document.body.appendChild(b);document.body.appendChild(g);document.body.classList.add('kli-on');}return g;}
 /* 小卡已經是新的一期、面板的歷史還是舊的：丟掉重抓，兩邊數字才會一致 */
 const macOld=(h,e)=>!!(h&&e&&['period','value','fetched_at','pending','stale'].some(f=>(h[f]==null?null:h[f])!==(e[f]==null?null:e[f])));
-function macOpen(k){const old=macOld(_mac.h[k],((_mac.d||{}).series||{})[k]);if(old)delete _mac.h[k];const g=macShell(`#e6-body [data-k="${k}"]`);
+function macOpen(k){const old=macOld(_mac.h[k],((_mac.d||{}).series||{})[k]);if(old)delete _mac.h[k];const g=macShell(`#page-${window._curPage} [data-k="${k}"]`);
   _mac.key=k;const e=((_mac.d||{}).series||{})[k];_mac.rng=e&&e.freq==='D'?1:5;macPanel();const x=g.querySelector('.kli-x');if(x)x.focus();
-  if(!_mac.h[k])x6Get('/api/macro/'+k,old?0:600e3).then(h=>{if(h&&h.points)_mac.h[k]=h;else _mac.h[k]={bad:1};if(_mac.key===k)macPanel();if(_mac.h[k].bad)delete _mac.h[k];});}
+  if(!_mac.h[k])x6Get('/api/macro/'+k,old?0:600e3).then(h=>{if(h&&h.points&&h.points.length&&h.period)_mac.h[k]=h;else _mac.h[k]={bad:1};if(_mac.key===k)macPanel();if(_mac.h[k].bad)delete _mac.h[k];});}
 function macClose(){['mac-dlg','mac-back'].forEach(i=>{const x=document.getElementById(i);if(x)x.remove();});document.body.classList.remove('kli-on');const s=_mac.sel,r=_mac.ret;_mac.key=null;_mac.ret=null;
   try{(r&&r!==document.body&&r.isConnected?r:document.querySelector(s)).focus();}catch(e){}}
 function macKey(e){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();macClose();return;}if(e.key!=='Tab')return;
@@ -177,9 +186,9 @@ function macKey(e){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();m
 function macRng(r){_mac.rng=r;macPanel();const b=document.querySelector(`#mac-dlg [data-r="${r}"]`);if(b)b.focus();}
 function macPanel(){const g=document.getElementById('mac-dlg'),k=_mac.key;if(!g||!k)return;const c=macC(k),e0=((_mac.d||{}).series||{})[k]||{},h=_mac.h[k],e=h&&h.points?h:e0,R=macRngs(e),had=g.contains(document.activeElement);if(e.points&&R.length&&!R.some(r=>r[0]===_mac.rng))_mac.rng=R[R.length-1][0];
   const cut=macCut(e,_mac.rng),ya=macYa(e),v=cut,hi=v.length?v.reduce((a,b)=>b[1]>a[1]?b:a):null,lo=v.length?v.reduce((a,b)=>b[1]<a[1]?b:a):null,u=e.unit==='%'?'%':'',row=(n,p,x)=>`<div><dt>${n}</dt><dd><b>${x!=null?x:p?macN(e,p[1])+u:'—'}</b><small>${p?v5E(macP(p[0])):''}</small></dd></div>`;
-  const nm=h&&h.points?macSpan(e,_mac.rng):'',at=e.fetched_at?new Date(e.fetched_at*1e3+8*3600e3).toISOString().slice(0,16).replace('T',' '):'—';
+  const nm=h&&h.points?macSpan(e,_mac.rng):'',at=e.fetched_at>0?new Date(e.fetched_at*1e3+8*3600e3).toISOString().slice(0,16).replace('T',' '):'—';
   g.innerHTML=`<div class="kli-hd"><h3 id="mac-h">${c[1]}</h3><button type="button" class="kli-x" onclick="macClose()" aria-label="關閉">×</button></div><div class="mac-bd">
-    <div class="mac-top"><b>${macBig(k,e)}</b>${k==='tw_signal'&&e.light&&e.value!=null?`<em style="--lt:${MAC_LT[e.light]}">${v5E(e.light)}燈</em>`:''}<span>${[macChg(k,e),macPer(k,e),macNext(k)].filter(Boolean).join(' · ')}${e.stale?' · 這次沒有更新到，沿用上次的數字':''}</span></div>
+    <div class="mac-top"><b>${macBig(k,e)}</b>${k==='tw_signal'&&e.light&&e.value!=null?`<em style="--lt:${MAC_LT[e.light]}">${v5E(e.light)}燈</em>`:''}<span>${[macChg(k,e),macPer(k,e),macNext(k)].filter(Boolean).join('　')}${e.stale?'　這次沒有更新到，沿用上次的數字':''}</span></div>
     ${h&&h.points?`<div class="mac-rg" role="group" aria-label="圖表區間">${R.map(r=>`<button type="button" data-r="${r[0]}" aria-pressed="${r[0]===_mac.rng}" onclick="macRng(${r[0]})">${r[1]}</button>`).join('')}</div><p class="mac-hv" id="mac-hv" aria-hidden="true">在圖上滑動看每一期</p><div id="mac-big"></div>`:h&&h.bad?'<div class="x6-fail" role="status"><b>歷史資料這次沒有載入</b><span>關閉後再點一次重試。</span></div>':'<div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div>'}
     <dl class="mac-dl">${row(e.freq==='S'?'目前':'本期',e.value!=null?[e.freq==='S'?e.since:e.period,e.value]:null,macBig(k,e))}${row(e.freq==='S'?'上次':'前期',e.prev!=null?[e.prev_period,e.prev]:null)}${h&&h.points?row('一年前',ya&&e.freq==='S'?[(+e.period.slice(0,4)-1)+e.period.slice(4),ya[1]]:ya)+row((_mac.rng?nm:'區間')+'最高',hi)+row((_mac.rng?nm:'區間')+'最低',lo):''}</dl>
     ${h&&h.points?`<p class="mac-say">${v5E(macSay(k,e,cut,_mac.rng))}</p>`:''}<p class="mac-what">${c[3]}</p>${e.freq!=='D'?'<p class="mac-note">市場預測值沒有可公開使用的來源，這裡只和前值比較。</p>':''}

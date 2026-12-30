@@ -114,7 +114,7 @@ def check_fundamentals():
     # 估值表與失敗市場一次取得（同一個快取項目），空表時也照列失敗的市場。
     val, vfail = fetch_valuation_map_status()
     if vfail:
-        out.append(_c("本益比／淨值比／殖利率", "warn", f"{len(val)} 檔；{'、'.join(vfail)}這次抓不到有效本益比，沿用較早的資料或缺漏，約 2 分鐘後重試"))
+        out.append(_c("本益比／淨值比／殖利率", "warn", f"{len(val)} 檔；{'、'.join(vfail)}本次未取得有效本益比，沿用較早的資料或缺漏，約 2 分鐘後重試"))
     else:
         out.append(_c("本益比／淨值比／殖利率", "ok" if len(val) > 1500 else "warn", f"{len(val)} 檔"))
     # ★ 2026-11-11 LIVE14 補漏：重大訊息來源取得失敗＝檢查無法完成（外部來源暫時無法連線），
@@ -550,7 +550,7 @@ def check_infra():
                 msg = (f"本進程 RSS 約 {d['rss_mb']} MB，占容器上限 {d['limit_mb']} MB 的 {d['pct']}%"
                        f"（≥{mem_watch.WARN_PCT}% 警告、≥{mem_watch.FAIL_PCT}% 嚴重）")
             else:
-                msg = f"本進程 RSS 約 {d['rss_mb']} MB（讀不到容器上限，無法判斷占比）"
+                msg = f"本進程 RSS 約 {d['rss_mb']} MB（無法讀取容器上限，無法判斷占比）"
             out.append(_c("記憶體用量", d["level"], msg))
     except Exception:
         pass
@@ -774,7 +774,7 @@ def risk_daily_loss_status(now=None) -> dict:
     checked = n.strftime("%Y-%m-%d %H:%M")
     max_daily = rm.ACCOUNT_BALANCE_TWD * rm.MAX_DAILY_RISK
     base = {"checked_at": checked, "max_loss": round(max_daily, 0),
-            "rule": "每天取兩個來源的最大值（不相加）；只有一邊可讀時以可讀的那邊判斷；兩邊都讀不到就暫停新增訊號"}
+            "rule": "每天取兩個來源的最大值（不相加）；只有一邊可讀時以可讀的那邊判斷；兩邊都無法讀取就暫停新增訊號"}
     try:
         days = rm.breaker_window_days(n)
         target = rm.risk_target_session(n)

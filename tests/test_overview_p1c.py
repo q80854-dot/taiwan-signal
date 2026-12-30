@@ -18,7 +18,7 @@ def test_overview_answers_first_then_attention_then_lists():
     v4o = s[s.index('<div class="v4o" id="v4o">'):s.index('id="positioning-note"')]
     # 12/28 改版：先大盤（數字＋走勢圖）、類股熱力圖、法人，再來是與自己有關的（通知、待辦、訊號、持倉、自選股），最後帶盤個股與日曆
     order = [v4o.index(f'aria-label="{x}"') for x in
-             ("加權指數", "類股", "三大法人與外資期貨", "與你有關", "通知", "今日狀態", "今日訊號", "持倉追蹤", "自選股", "誰在帶盤", "本週財經日曆")]
+             ("加權指數", "類股", "三大法人與外資期貨", "自選與通知", "通知", "今日狀態", "今日訊號", "持倉追蹤", "自選股", "指數貢獻", "本週財經日曆")]
     assert order == sorted(order)
     assert v4o.count('id="v4o-sig"') == 1 and v4o.count('id="v4o-pos"') == 1   # 卡片只搬家、不重複
 

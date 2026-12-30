@@ -15,24 +15,54 @@
       const method=String(o.method||'GET').toUpperCase();
       if(method!=='GET'||o.signal||!/^\/api\//.test(path))return _f(input,init);
       const ms=LONG.test(path)?120000:20000;
+      /* 12/31 暫時性失敗自動再試一次：502／504（網站重啟的那幾秒）、伺服器說資料還在準備（503 附 Retry-After）、斷線。
+         只有讀取（GET）會重試，寫入一律不重送；再失敗就照原本的錯誤處理。第二次帶 X-Auto-Retry，伺服器據此統計「重試後仍失敗」。 */
+      const one=LONG.test(path)?1:0;                                   /* 回測、AI 報告等較重的不自動重送 */
+      const go=n=>{
       const ac=new AbortController();
       const tm=setTimeout(()=>{try{ac.abort(new DOMException('讀取逾時（伺服器超過 '+(ms/1000)+' 秒沒有回應），請稍後重試','TimeoutError'));}catch(e){ac.abort();}},ms);
-      return _f(input,Object.assign({},o,{signal:ac.signal})).then(r=>{
+      const h=n?new Headers(o.headers||{}):null;if(h)h.set('X-Auto-Retry','1');
+      const again=s=>new Promise(res=>setTimeout(res,s*1000)).then(()=>go(1));
+      return _f(input,Object.assign({},o,{signal:ac.signal},h?{headers:h}:{})).then(r=>{
         /* 回應標頭已到：讀內文最多再給 10 秒，之後中止（讀完就清掉計時，不影響已完成的請求） */
         clearTimeout(tm);
+        if(!n&&!one){const ra=+(r.headers&&r.headers.get('Retry-After'))||0;
+          if(r.status===502||r.status===504)return again(3);
+          if(r.status===503&&ra>0)return again(Math.min(ra,5));}
+        const sv=r.status===200&&r.headers&&r.headers.get('X-Data-Saved');if(sv)svShow(sv);
+        const pv=r.status===200&&r.headers&&r.headers.get('X-Page');if(pv)pgVer(pv);
         const t2=setTimeout(()=>{try{ac.abort(new DOMException('讀取逾時，請稍後重試','TimeoutError'));}catch(e){ac.abort();}},10000);
         const done=()=>clearTimeout(t2);
         ['json','text','blob','arrayBuffer'].forEach(k=>{const fn=r[k];if(typeof fn==='function')r[k]=function(){return fn.apply(r,arguments).finally(done);};});
         return r;
-      },e=>{clearTimeout(tm);throw e;});
+      },e=>{clearTimeout(tm);
+        if(!n&&!one&&!ac.signal.aborted&&navigator.onLine!==false&&!document.hidden)return again(2);
+        throw e;});
+      };
+      return go(0);
     }catch(e){return _f(input,init);}
   };
 })();
+/* 12/31 網站剛重啟、來源還沒回應時，伺服器先給上次存下的市場資料（last_good.py）：在頁面上方說清楚是什麼時候的，兩分鐘後自動收起 */
+var _svT=0;
+function svShow(t){const h=document.getElementById('content');if(!h)return;let e=document.getElementById('sv-note');
+  if(!e){e=document.createElement('div');e.id='sv-note';e.className='sv-note';e.setAttribute('role','status');h.prepend(e);}
+  e.innerHTML=`<span>來源還沒回應，部分資料是 <b>${String(t).slice(5).replace('-','/').replace(/[^0-9/: ]/g,'')}</b> 存下的，各項標示的資料日期不變。</span><button type="button" class="btn sm" onclick="location.reload()">重新載入</button>`;
+  clearTimeout(_svT);_svT=setTimeout(()=>e.remove(),120000);}
+/* 12/31 網站更新後，開著的舊分頁顯示一條提示；不自動重新載入，以免打斷正在看或正在輸入的內容。
+   第一個字是身分（站主 o、其他人 m）：身分不同頁面本來就不同，不當成更新。換回原版時收起。 */
+var _webV='',_webNo='';
+function pgVer(v){let e=document.getElementById('pv-note');if(!_webV||_webV[0]!==v[0]){_webV=v;if(e)e.remove();return;}
+  if(v===_webV||v===_webNo){if(e)e.remove();return;}
+  const h=document.getElementById('content');if(!h||e)return;
+  e=document.createElement('div');e.id='pv-note';e.className='sv-note';e.setAttribute('role','status');h.prepend(e);
+  e.innerHTML='<span>網站已更新</span><button type="button" class="btn sm" onclick="location.reload()">重新載入</button><button type="button" class="btn sm" onclick="_webNo=\''+jsA(v)+'\';this.parentNode.remove()">稍後</button>';}
 /* 12/28 載入速度：個股、市場、日曆的程式到第一次用到時才載入（assets.py 依 lazy 標記拆成獨立檔）。
    entry 列的是會從別頁直接呼叫的函式：還沒載入時先由同名的接頭等檔案到齊再執行。沒有拆檔時 LZ_SRC 是空的，照原本直接執行。 */
 /*lazy:entry stk fetchInstrument stkList cpLoadPage*/
-/*lazy:entry mkt tlLoad nmLoad nfLoad r7Load k6Load m6Load e6Load f7Load b7Load etfLoad moSec moGo e6Tab m6Nav*/
+/*lazy:entry mkt tlLoad nmLoad nfLoad r7Load k6Load m6Load e6Load f7Load b7Load etfLoad moSec moGo e6Tab m6Nav macOv*/
 /*lazy:entry cal c7Load cxOv*/
+/*lazy:entry lv lvPage lvSetup*/
 const LZ_SRC={};
 const _lz={};
 function lzLoad(k){const u=LZ_SRC[k],o=_lz[k]||(_lz[k]={});if(!u||o.ok)return null;
@@ -45,11 +75,15 @@ function lzStub(k,n,a){if(n==='fetchInstrument')setHtml('inst-result','<div clas
 /* 載入失敗：在那一頁最上面說明，給重新載入的按鈕，不讓畫面一直停在讀取中 */
 function lzFail(id){const g=document.getElementById('page-'+(id||'overview'));if(!g||g.querySelector('.lz-fail'))return;if(id==='instrument')setHtml('inst-result','');
   g.insertAdjacentHTML('afterbegin','<div class="x6-fail lz-fail" role="alert"><b>這一頁沒有載入完成</b><span>請確認網路連線後再試一次。</span><button type="button" class="btn" onclick="location.reload()">重新載入</button></div>');}
+/* 盤中即時報價（48-live-quote.js）：有開放給這個人才載入；載不到就不顯示，不影響這一頁 */
+function lvOn(){if(!(typeof _me!=='undefined'&&_me&&_me.live)){if((_lz.lv||{}).ok)lvPage();return;}const p=lzLoad('lv');if(p)p.then(()=>lvPage(),()=>{});else lvPage();}
 /* 登入後閒下來時先把檔案抓進瀏覽器快取（不執行），之後點個股就不用等。省流量模式不抓 */
 function lzWarm(){const c=navigator.connection||{},m=typeof _me!=='undefined'&&_me;if(!m||m.login_enabled&&!m.user||c.saveData||/2g/.test(c.effectiveType||''))return;
   const L=['stk','mkt','cal'].map(k=>_lz[k]&&_lz[k].ok?'':LZ_SRC[k]).filter(Boolean),nx=()=>{const u=L.shift();if(u&&!document.hidden)fetch(u,{priority:'low'}).then(r=>r.blob()).then(nx).catch(()=>{});};nx();}
 /* 2026-12-03 資安稽核：行內 onclick 只放代號字元（防字串跳脫）；外部連結只接受 http/https */
 const jsA=v=>String(v==null?'':v).replace(/[^0-9A-Za-z._\-]/g,'');
+/* 按鈕事件裡放文字（例如股名）：做成字串常值再跳脫，外面不要再加引號 */
+const jsT=v=>escH(JSON.stringify(String(v==null?'':v)));
 const safeU=u=>/^https?:\/\//i.test(String(u||'').trim())?String(u).trim():'#';
 let _state=null,_signals=[];
 // 2026-10-08 安全性：safe() 會被插進 innerHTML，外部資料（公告標題、股名、來源說明）一律做 HTML 跳脫，避免 XSS
@@ -96,7 +130,8 @@ function _mktOpenNow(){
 /* ★ 2026-12-22 OWNER-1222-MIS-OWNER-ONLY：取得證交所授權前，盤中即時資料只給站主；會員與訪客看到這段說明與官方連結 */
 const IA_MIS='https://mis.twse.com.tw/stock/index.jsp';
 function iaRestricted(j){return !!(j&&j.restricted);}
-function iaNoteHTML(sm){return `<div class="ia-note" style="font-size:${sm?11:12}px;color:var(--t3);margin-bottom:8px;line-height:1.6">盤中即時行情目前僅站主可見，請至 <a href="${IA_MIS}" target="_blank" rel="noopener noreferrer" style="color:var(--acc)">證交所基本市況報導</a> 查看；本站顯示官方盤後資料，日期以標示為準。</div>`;}
+function iaNoteHTML(sm){if(typeof _me!=='undefined'&&_me&&_me.live)return `<div class="ia-note" style="font-size:12px;color:var(--t3);margin-bottom:8px;line-height:1.6">本站這裡的資料收盤後更新；盤中即時報價由你自己的富果帳戶提供 <button type="button" class="lnk" style="min-height:44px;padding:0 4px;border:0;background:none;color:inherit;text-decoration:underline;font:inherit;cursor:pointer" onclick="lvSetup()">設定</button></div>`;
+  return `<div class="ia-note" style="font-size:${sm?11:12}px;color:var(--t3);margin-bottom:8px;line-height:1.6">盤中即時行情目前僅站主可見，請至 <a href="${IA_MIS}" target="_blank" rel="noopener noreferrer" style="color:var(--acc)">證交所基本市況報導</a> 查看；本站顯示官方盤後資料，日期以標示為準。</div>`;}
 /* ★ 2026-12-26 OWNER-1226-DATA-SCOPE：研究級來源（國際行情、VIX、分析師共識）只供站主研究；會員與訪客拿到的回應帶 research_only，
    畫面據此改顯示官方資料或這段說明，不顯示成「暫無」或缺值 */
 function roOnly(j){return !!(j&&j.research_only===true);}
@@ -202,8 +237,12 @@ refreshMktStatus();setInterval(()=>{if(!document.hidden&&!document.getElementByI
 
 // Nav
 /* 2026-12-04 設計觀察員 #30：麵包屑分組與左側選單一致（報告、市場、站主工具） */
-const PAGE_META={"etf":["市場","依類型、成交金額、規模找 ETF，附追蹤指數與近期除息"],"compare":["市場","2 到 4 檔股票並排，看同期漲跌、估值、營收與法人買賣"],"settings": ["關於", "調整畫面顯示方式與通知；只影響你自己的畫面與通知，不影響訊號"],"feedback":["關於","回報錯誤、資料問題或功能建議，處理進度會顯示在這裡"],"fbadmin":["站主工具","會員回報的問題與處理狀態（站主）"],"signals": ["交易", "每日盤後掃描產生的多空訊號，附進場、停損、停利與追高風險"], "positions": ["交易", "追蹤中的訊號部位：R 倍數、離停損距離、持有天數與移動停損建議"], "watchlist": ["交易", "你的自選股清單、報價、交易警示與到價提醒"], "events": ["關於", "和你的股票有關的重大訊息、處置、除權息、法說會、月營收與到價結果"], "marketoverview": ["市場", "大盤走勢、類股強弱、成交排行、法人與期權，都是官方盤後資料"], "rank": ["市場", "漲跌幅、成交金額、三大法人買賣超排行，也能自己設條件篩選"], "market": ["市場", "利率、通膨、匯率與台股現況，一頁看完"], "instrument": ["市場", "個股 K 線、技術指標、籌碼、基本面與同產業比較"], "report": ["報告", "每日盤後重點整理"], "news": ["報告", "重大訊息公告，以及處置、注意、變更交易、暫停交易與停資停券名單"], "freshness": ["報告", "每一項資料目前的日期、應有日期與來源"], "risk": ["風控與績效", "持倉風險、產業集中度與總風險金額"], "autopsy": ["風控與績效", "逐筆檢討停損出場的原因，找出可改善的條件"], "history": ["風控與績效", "所有已發出訊號的完整紀錄與結果"], "perf": ["風控與績效", "勝率、損益、最大回撤與資金曲線"], "radar": ["市場", "用月營收與估值找出基本面轉強的公司"], "calendar": ["市場", "總經數據、除權息、法說會、月營收與處置注意股，台北時間"], "learning": ["站主工具", "策略參數學習與影子追蹤（站主）"], "audit": ["站主工具", "資料來源稽核與品質檢查（站主）"], "backtest": ["站主工具", "單檔與全市場歷史回測（站主）"], "health": ["站主工具", "系統健康狀態與設定（站主）"], "diag": ["站主工具", "系統診斷資訊（站主）"], "members": ["站主工具", "會員數、登入紀錄與帳號管理（站主）"], "guide": ["關於", ""], "method": ["關於", ""]};
-const TITLES={settings:'個人設定',feedback:'問題回報',fbadmin:'回報管理',freshness:'資料更新狀態',learning:'策略學習',health:'系統檢查與設定',audit:'資料稽核',radar:'基本面雷達',compare:'個股比較',etf:'ETF 專區',calendar:'財經日曆',positions:'持倉追蹤',autopsy:'停損解剖',events:'通知',overview:'總覽',signals:'今日訊號',watchlist:'自選股',history:'交易歷史',perf:'績效分析',market:'市場環境',news:'公告與交易限制',instrument:'個股研究',marketoverview:'市場總覽',rank:'排行榜',method:'方法論與風險聲明',guide:'使用說明',risk:'風險管理',report:'每日報告',backtest:'績效回測',diag:'系統診斷',members:'會員統計'};
+const PAGE_META={"etf":["市場","依類型、成交金額、規模找 ETF，附追蹤指數與近期除息"],"compare":["研究","2 到 4 檔股票並排，看同期漲跌、估值、營收與法人買賣"],"settings": ["我的", "調整畫面顯示方式與通知；只影響你自己的畫面與通知，不影響訊號"],"feedback":["說明","回報錯誤、資料問題或功能建議，處理進度會顯示在這裡"],"signals": ["交易", "每日盤後掃描產生的多空訊號，附進場、停損、停利與追高風險"], "positions": ["交易", "追蹤中的訊號部位：R 倍數、離停損距離、持有天數與移動停損建議"], "watchlist": ["我的", "你的自選股清單、報價、交易警示與到價提醒"], "events": ["我的", "和你的股票有關的重大訊息、處置、除權息、法說會、月營收與到價結果"], "marketoverview": ["市場", "大盤走勢、類股強弱、成交排行、法人與期權，都是官方盤後資料"], "rank": ["市場", "漲跌幅、成交金額、三大法人買賣超排行，也能自己設條件篩選"], "market": ["市場", "利率、通膨、匯率與台股現況，一頁看完"], "instrument": ["研究", "個股 K 線、技術指標、籌碼、基本面與同產業比較"], "report": ["研究", "每日盤後重點整理"], "news": ["研究", "重大訊息公告，以及處置、注意、變更交易、暫停交易與停資停券名單"], "freshness": ["說明", "每一項資料目前的日期、應有日期與來源"], "risk": ["交易", "持倉風險、產業集中度與總風險金額"], "autopsy": ["交易", "逐筆檢討停損出場的原因，找出可改善的條件"], "history": ["交易", "所有已發出訊號的完整紀錄與結果"], "perf": ["交易", "勝率、損益、最大回撤與資金曲線"], "radar": ["市場", "用月營收與估值找出基本面轉強的公司"], "calendar": ["市場", "總經數據、除權息、法說會、月營收與處置注意股，台北時間"], "guide": ["說明", ""], "method": ["說明", ""]};
+const TITLES={settings:'個人設定',feedback:'問題回報',freshness:'資料更新狀態',radar:'基本面雷達',compare:'個股比較',etf:'ETF 專區',calendar:'財經日曆',positions:'持倉追蹤',autopsy:'停損分析',events:'通知',overview:'總覽',signals:'今日訊號',watchlist:'自選股',history:'交易歷史',perf:'績效分析',market:'市場環境',news:'公告與交易限制',instrument:'個股研究',marketoverview:'市場總覽',rank:'排行榜',method:'方法論與風險聲明',guide:'使用說明',risk:'風險管理',report:'每日報告'};
+/*owner-only:start*/
+Object.assign(PAGE_META,{"learning": ["站主工具", "策略參數學習與影子追蹤（站主）"],"audit": ["站主工具", "資料來源稽核與品質檢查（站主）"],"backtest": ["站主工具", "單檔與全市場歷史回測（站主）"],"health": ["站主工具", "系統健康狀態與設定（站主）"],"diag": ["站主工具", "系統診斷資訊（站主）"],"members": ["站主工具", "會員數、登入紀錄與帳號管理（站主）"],"fbadmin":["站主工具","會員回報的問題與處理狀態（站主）"]});
+Object.assign(TITLES,{learning:'策略學習',audit:'資料稽核',backtest:'績效回測',health:'系統檢查與設定',diag:'系統診斷',members:'會員統計',fbadmin:'回報管理'});
+/*owner-only:end*/
 /* 12/06 Codex 審查：新版報告頁的按鈕要重建「目前這一區」的場次（傳入 kind），並依回應告知成功或失敗 */
 /* 12/20 UI 稽核：重建會呼叫 AI，連點會送出多個重建請求 → 產生中再按只提示 */
 async function rpRebuild(kind){

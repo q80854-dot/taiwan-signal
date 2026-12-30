@@ -21,7 +21,7 @@ def _lw():
 
 def test_headline_and_schedule_factual():
     w = _lw()
-    assert '<h1 id="lp-h1">每一段波段<s>，</s><br>都有來處。</h1>' in w
+    assert '<h1 id="lp-h1">台股波段研究<s>，</s><br>數據標明出處。</h1>' in w
     assert "收盤後 30 分鐘" not in w and "收盤後三小時" not in w
     assert "例行定案時間：每個交易日 08:20（台北時間）" in w and "18:30、22:00、06:00" in w
 
@@ -100,7 +100,7 @@ def test_page_title_matches_positioning():
 def test_scan_batch_kind_and_perf_fields():
     import app as app_module
     k = app_module._scan_batch_kind({"date": "2026-12-02 16:46"})
-    assert k["name"] == "盤後初掃" and k["final"] is False and k["inferred"] is True
+    assert k["name"] == "盤後初篩" and k["final"] is False and k["inferred"] is True
     assert app_module._scan_batch_kind({"slot": "0820"})["final"] is True
     w = _lw()
     assert "d===_ixDate&&_ixOff&&!official" in w                           # 同日官方收盤不被快照覆蓋

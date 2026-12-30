@@ -317,6 +317,26 @@ def test_bea_schedule_and_gdp_stage():
         cm.parse_bea(b"{}")
 
 
+def test_gdp_reestimate_previous_is_same_quarter(monkeypatch):
+    """二次估計、終值的「前次」＝同一季上次估計；上一次還沒公布或分不出是哪個版本時留空，不拿前一季頂替。"""
+    rows = [cm._et_row("us_gdp", d, "08:30", "2026Q4", s) for d, s in (("2027-01-28", "初值"), ("2027-02-25", "二次估計"), ("2027-03-25", "終值"))]
+    src = cm._FROM["us_gdp"]
+    pts = [["2026Q3", 3.0], ["2026Q4", 2.1]]
+
+    def run(today, log, fp=None):
+        monkeypatch.setattr(cm, "_today", lambda: today)
+        cs._mem[src] = {"at": 1, "series": {"us_gdp": pts if today >= "2027-01-28" else pts[:1]}, "extra": {"log": {"us_gdp": log}}}
+        rs = [dict(r, **({"fp": fp} if fp is not None and r["d"] >= today else {})) for r in rows]
+        return [(e["prev"], (e["detail"] or {}).get("prev_note")) for e in cm._events_of(rs, "us_sched")]
+    same = "同一季上次估計"
+    log = {"2026Q3": [["", 3.0]], "2026Q4": [["2027-01-28", 2.0], ["2027-02-25", 2.1]]}
+    assert run("2027-03-01", log) == [(3.0, None), (2.0, same), (2.1, same)]
+    # 初值還沒公布：FRED 給的前次是前一季，只有初值可以用
+    assert run("2027-01-10", {"2026Q3": [["", 3.0]]}, fp=3.0) == [(3.0, None), (None, None), (None, None)]
+    # 建檔時已經公布過：分不出 2.1 是二次估計前還是後的值
+    assert run("2027-03-01", {"2026Q3": [["", 3.0]], "2026Q4": [["", 2.1]]})[1:] == [(None, None), (2.1, same)]
+
+
 def test_census_schedule():
     row = lambda *c: "<tr>" + "".join(f"<td>{x}</td>" for x in c) + "</tr>"
     t = row("Advance Monthly Sales for Retail and Food Services", "January 15, 2027", "8:30 AM", "December 2026") + row(

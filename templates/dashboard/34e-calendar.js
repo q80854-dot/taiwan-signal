@@ -1,10 +1,10 @@
 /*lazy:start cal*/
 // ===== 2026-12-28 財經日曆（重做）：只讀 /api/calendar/feed、/api/calendar/history；樣式在 15m，class 用 cx- =====
-/* 版面：一句話重點 → 控制列 → 七天日期列（每格一條 0–24 時刻度）或月曆 → 選到那天的時間線；桌機右側「與你有關」。
+/* 版面：一句話重點 → 控制列 → 七天日期列（每格一條 0–24 時刻度）或月曆 → 選到那天的時間線；桌機右側「自選與通知」。
    「現在」用伺服器時間推算，不看裝置時鐘。沒有值就寫「—」或「尚未公布」，沒有市場預估來源所以不列預估。 */
 const CX_CTY={TW:'台灣',US:'美國',EU:'歐元區',JP:'日本',CN:'中國',GB:'英國'};
 const CX_CAT={macro:'總體經濟',cb:'央行',ex:'除權息',conf:'法說會',agm:'股東會',rev:'月營收期限',report:'財報期限',disp:'處置',ipo:'上市櫃掛牌',cap:'減資換發',fut:'期權結算',index:'指數調整',hol:'休市'};
-const CX_GRP=new Set(['ex','conf','agm','ipo','cap','disp']),CX_V=[['week','週'],['month','月'],['list','清單']],CX_K=[['all','全部'],['hi','重要'],['mine','與你有關']];
+const CX_GRP=new Set(['ex','conf','agm','ipo','cap','disp']),CX_V=[['week','週'],['month','月'],['list','清單']],CX_K=[['all','全部'],['hi','重要'],['mine','自選與通知']];
 const CX_LIST=14;
 var _cx={D:{},M:null,v:'week',sel:null,k:'all',c:[],t:[],o:null,g:{},n:CX_LIST,h:{},q:0,err:null,busy:0};
 try{const s=JSON.parse(localStorage.getItem('cxV')||'{}')||{},ok=(a,m)=>Array.isArray(a)?a.filter(x=>Object.prototype.hasOwnProperty.call(m,x)):[];
@@ -40,14 +40,14 @@ const cxFetch=(lo,hi)=>_cxP[lo+hi]||(_cxP[lo+hi]=_cxFetch(lo,hi).finally(()=>{de
 async function _cxFetch(lo,hi){const r=await fetch(`/api/calendar/feed?from=${lo}&to=${hi}`,{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const d=await r.json();if(!Array.isArray(d.events))throw new Error('格式');cxPut(d);}
 /* force：0 只補沒有的、1 這個範圍全部重抓 */
 async function cxGet(force){const [a,b]=cxClamp(...cxSpan()),wk=cxMon(cxToday());
-  /* 第一次連下一週一起拿：重點那一句與「與你有關」不必再多一個請求 */
+  /* 第一次連下一週一起拿：重點那一句與「自選與通知」不必再多一個請求 */
   const need=cxGap(a,b,force?Date.now()+1:0);if(!need)return cxDraw();
   let [lo,hi]=need;if(!_cx.M&&_cx.v==='week'&&lo===wk)hi=x7Add(lo,13);if(_cx.M&&!_cx.D[wk]&&lo>wk&&cxDn(wk,hi)<69)lo=wk;
   const q=++_cx.q;_cx.busy=1;clearTimeout(_cx.rt);cxDraw();
   try{await cxFetch(lo,hi);if(q!==_cx.q)return;_cx.err=null;_cx.fail=0;
     /* 第一次先用裝置日期挑天；拿到伺服器時間後不同就改過來（裝置時鐘不準、剛跨日） */
     if(_cx.au){const s=cxFirst(),k=_cx.au===_cx.sel&&s!==_cx.sel;_cx.au=null;if(k){_cx.sel=s;_cx.busy=0;return cxGet(0);}}
-    /* 篩成「與你有關」卻沒有自選股：另外確認清單是不是空的，才不會把「沒加股票」寫成「沒有事件」 */
+    /* 篩成「自選與通知」卻沒有自選股：另外確認清單是不是空的，才不會把「沒加股票」寫成「沒有事件」 */
     if(!_cx.M.mine.length&&_cx.wl==null&&!_cx.M.noMine)k6Watch().then(w=>{_cx.wl=(w||[]).length;cxDraw();}).catch(()=>{});
   }catch(e){if(q!==_cx.q)return;_cx.err=1;_cx.fail=(_cx.fail||0)+1;if(_cx.fail<5)_cx.rt=setTimeout(()=>{if(window._curPage==='calendar')cxGet(1);},[4e3,15e3,60e3,180e3][_cx.fail-1]);}
   _cx.busy=0;cxDraw();}
@@ -73,37 +73,38 @@ const cxNum=(v,e)=>{const n=v5Num(v);return n==null?'—':(n<0?'−':'')+Math.ab
 const cxU=e=>e.unit==='%'?'%':e.unit?' '+e.unit:'';
 const cxVal=(v,e,lo)=>v==null?'—':(lo!=null?cxNum(lo,Object.assign({},e,{digits:2}))+'–'+cxNum(v,Object.assign({},e,{digits:2})):cxNum(v,e))+cxU(e);
 const cxBase=e=>e.prev_revised!=null?e.prev_revised:e.prev;
-const cxDiff=e=>{const b=cxBase(e);if(cxSt(e)!=='released'||e.actual==null||b==null)return '—';const k=10**(e.digits||0),x=Math.round((e.actual-b)*k)/k;return x===0?'持平':(x>0?'高 ':'低 ')+cxNum(Math.abs(x),e);};
+const cxPl=(v,e)=>Number(v).toLocaleString('en-US',{maximumFractionDigits:e.digits||0,useGrouping:false});
+const cxDiff=e=>{const b=cxBase(e);if(cxSt(e)!=='released'||e.actual==null||b==null)return '—';const k=10**(e.digits||0),x=Math.round((cxPl(e.actual,e)-cxPl(b,e))*k)/k;   /* 用畫面上那兩個數字相減，才不會「2.6 → 2.5 持平」 */return x===0?'持平':(x>0?'高 ':'低 ')+cxNum(Math.abs(x),e);};
 const cxIsNum=e=>(e.cat==='macro'||e.cat==='cb')&&!((e.detail||{}).no_value&&e.prev==null&&e.actual==null);
 function cxAct(e){const s=cxSt(e),D=e.detail||{};if(s==='released'&&e.actual!=null)return [cxVal(e.actual,e,D.low),'k'];
   if(D.no_value)return ['不列數值','n'];return s==='awaiting'?['等待數字','w']:s==='released'?['—','n']:['尚未公布','n'];}
 function cxFact(e){const D=e.detail||{},n=v=>{const x=v5Num(v);return x==null?null:String(+x.toFixed(4));},a=[];
-  if(e.cat==='ex'){if(n(D.cash)!=null)a.push(D.kind==='pay'?`每股發放 ${n(D.cash)} 元`:`現金 ${n(D.cash)} 元`);if(n(D.stock)!=null)a.push(`股票 ${n(D.stock)} 元`);if(D.yield_pct!=null)a.push(`殖利率 ${cxNum(D.yield_pct,{digits:2})}%`);if(!a.length)a.push('金額尚未公告');}
+  if(e.cat==='ex'){if(n(D.cash)!=null)a.push(D.kind==='pay'?`每股發放 ${n(D.cash)} 元`:`現金 ${n(D.cash)} 元`);if(n(D.stock)!=null)a.push(`股票 ${n(D.stock)} 元`);if(D.yield_pct!=null)a.push(`殖利率 ${cxNum(D.yield_pct,{digits:2})}%`);if(n(D.sub)!=null&&D.sub>0)a.push(`現金增資每千股可認購 ${cxNum(D.sub*1000,{digits:2})} 股`+(n(D.sub_px)!=null?`，認購價 ${Number(D.sub_px).toLocaleString('en-US',{maximumFractionDigits:2})} 元`:''));if(!a.length)a.push(D.type==='權'?'預告表未列條件':'金額尚未公告');}
   else if(e.cat==='conf')a.push(D.online?'線上':D.place||'地點未填');
-  else if(e.cat==='agm')a.push([D.topic,D.place].filter(Boolean).join(' · ')||'地點未填');
+  else if(e.cat==='agm')a.push([D.topic,D.place].filter(Boolean).join('　')||'地點未填');
   else if(e.cat==='ipo')a.push(n(D.price)!=null?`承銷價 ${n(D.price)} 元`:D.note||'承銷價尚未公告');
   else if(e.cat==='rev')a.push(D.total?`已公布 ${cxNum(D.done,{})}／${cxNum(D.total,{})} 家`:'上市、上櫃公司');
   else if(e.cat==='disp')a.push(D.from&&D.to?`${cxMd(D.from)}–${cxMd(D.to)}`:'');
   else if(e.cat==='fut')a.push(D.product||'');else if(e.cat==='index')a.push(D.index_name||'');else if(e.cat==='report')a.push(D.who||'');
-  else if(D.no_value)a.push(D.no_value);else if(e.cat==='hol'&&D.kind==='closed')a.push(e.country==='TW'?'不交易，也不交割':'');
-  return a.filter(Boolean).join(' · ');}
+  else if(D.no_value)a.push(D.no_value);else if(e.cat==='hol'&&D.kind==='closed')a.push(e.country==='TW'?(D.settle?'不交易，但照常辦理交割':'不交易，也不交割'):'');
+  return a.filter(Boolean).join('　');}
 const cxTm=e=>e.time||(/後公布|收盤後/.test(e.tz_note||'')?'收盤後':(e.detail||{}).date_note||e.cat==='conf'?'時間未定':'全天');
 const cxFull=e=>(['macro','cb'].includes(e.cat)&&!/^(聯準會|台灣|歐洲|日本|英國)/.test(e.title)?(CX_CTY[e.country]||'')+' ':'')+e.title;
 
-// ---------- 一句話重點 ----------
+// ---------- 頁首：這週重要的公布與自選股事件（一件一欄，點了跳到那天） ----------
 function cxSay(){const t=cxToday(),wd=(new Date(t+'T00:00:00Z').getUTCDay()+6)%7,mon=x7Add(cxMon(t),wd>=5?7:0),a=wd>=5?mon:t,b=x7Add(mon,6),w=wd>=5?'下週':'這週';
   let E=[];for(let d=a;d<=b;d=x7Add(d,1)){if(!_cx.D[d])return '';E.push(..._cx.D[d].ev);}
   const up=E.filter(e=>!cxPast(e)),seen=new Set(),pk=(f,n)=>{const o=[];for(const e of up.filter(f)){const k=e.date+e.time+e.country;if(seen.has(k))continue;seen.add(k);o.push([e,up.filter(x=>f(x)&&x.date+x.time+x.country===k).length]);if(o.length>=n)break;}return o;};
   const hol=up.find(e=>e.cat==='hol'&&e.country==='TW'&&(e.detail||{}).kind==='closed');
   let A=pk(e=>e.imp===3&&e.cat!=='hol',hol?1:2);if(!A.length)A=pk(e=>e.imp===2&&['macro','cb','fut','index','rev'].includes(e.cat),1);
   if(hol)A.push([hol,1]);A.sort((x,y)=>(x[0].date+(x[0].time||'99')).localeCompare(y[0].date+(y[0].time||'99')));
-  const lk=(e,s,n)=>`<a href="#calendar" data-cx="go" data-d="${e.date}" data-id="${v5E(e.id)}"${n>1?' data-n="1"':''}>${s}</a>`;
-  const m=up.filter(e=>e.mine),one=([e,n])=>lk(e,`${cxDay(e.date,t)}${e.time?' '+e.time:''} ${v5E(cxFull(e).replace(/（.*?）$/,x=>e.cat==='hol'?x:''))}${n>1?` 等 ${n} 項`:''}`,n);
+  const lk=(e,k,s,n)=>`<a class="hk" href="#calendar" data-cx="go" data-d="${e.date}" data-id="${v5E(e.id)}"${n>1?' data-n="1"':''}><i>${k}${cxDay(e.date,t)}${e.time?' '+e.time:''} </i><b>${s}</b></a>`,nt=s=>`<span class="cx-n">${s}</span>`;
+  const m=up.filter(e=>e.mine),one=([e,n])=>lk(e,'',`${v5E(cxFull(e).replace(/（.*?）$/,x=>e.cat==='hol'?x:''))}${n>1?` 等 ${n} 項`:''}`,n);
   /* 來源還沒取得過（剛上線、清單空的）：不可以說成「沒有事件」 */
   const mi=c=>(_cx.M.src||[]).some(s=>s.status==='missing'&&(s.cats||[]).some(x=>c.includes(x)));
   const mc=(_cx.M.src||[]).filter(s=>s.key!=='est'&&s.status!=='not_configured'&&(s.cats||[]).includes('macro')),mm=mi(['macro'])&&(!A.length||mc.filter(s=>s.status==='missing').length*2>=mc.length);
-  const s1=(A.length?`${w}先看${A.map(one).join('，和')}。`:mm?'':`${w}沒有重要的公布。`)+(mm?'經濟數據的公布日程還沒有取得齊全，取得後自動補上。':'');
-  return s1+(_cx.M.noMine?'你的自選股這次讀不到。':m.length?`你的自選股有&nbsp;${m.length}&nbsp;件，最近是${lk(m[0],`${cxDay(m[0].date,t)}${m[0].time?' '+m[0].time:''} ${v5E(m[0].title)}`)}。`:_cx.wl===0?'還沒有加自選股，所以沒有標出和你有關的事件。':mi(['ex','conf','agm'])?'自選股的除權息、法說會名單也還沒取得齊全。':`你的自選股${w}沒有排定的事件。`);}
+  const s1=`<span class="hk-d">${w}重要公布</span>`+(A.length?A.map(one).join(''):mm?'':nt(`${w}沒有重要的公布`))+(mm?nt('經濟數據的公布日程還沒有取得齊全，取得後自動補上'):'');
+  return s1+(_cx.M.noMine?nt('自選股本次無法讀取'):m.length?lk(m[0],`自選股 ${m.length} 件，最近 `,v5E(m[0].title)):_cx.wl===0?nt('還沒有加自選股，因此沒有標出相關事件'):mi(['ex','conf','agm'])?nt('自選股的除權息、法說會名單還沒取得齊全'):nt(`自選股${w}沒有排定的事件`));}
 
 // ---------- 日期列與月曆 ----------
 /* 一天的刻度：0–24 時一條線，同一時刻只畫最重要的一根 */
@@ -126,17 +127,17 @@ function cxPick(){if(_cx.v==='list')return '';const [a,b]=cxSpan(),mo=_cx.v==='m
 // ---------- 時間線 ----------
 function cxRow(e,same){const D=e.detail||{},op=_cx.o===e.id,past=cxPast(e),m=stM(),num=cxIsNum(e),ct=CX_CTY[e.country]||e.country,t=cxTm(e),id=v5E(e.id);
   const old=e.stale?`<em class="cx-old">沿用${e.source&&e.source.as_of?' '+cxMd(e.source.as_of.slice(0,10)):'上次'}</em>`:'',tag=(D.date_note?'<em class="cx-old">日期未定案</em>':'')+(e.check&&e.check.state==='differs'?'<em class="cx-old">兩個來源不同</em>':'');
-  const sub=[m&&!e.code?ct:'',m&&e.code?e.code:'',e.period?e.period+(D.stage?'（'+D.stage+'）':''):'',m&&!num?cxFact(e):'',!num||m||!D.what?'':D.what].filter(Boolean).map(v5E).join(' · ');
+  const sub=[m&&!e.code?ct:'',m&&e.code?e.code:'',e.period?e.period+(D.stage?'（'+D.stage+'）':''):'',m&&!num?cxFact(e):'',!num||m||!D.what?'':D.what].filter(Boolean).map(v5E).join('　');
   const A=num?cxAct(e):null,rv=e.prev_revised!=null&&e.prev!=null&&e.prev_revised!==e.prev,pv=cxVal(cxBase(e),e,D.prev_low);
   const vs=!num?`<span class="cx-f">${v5E(m?'':cxFact(e))}</span>`:m?`<span class="cx-v"><b class="${A[1]}"><span class="nv-sr">實際 </span>${A[0]}</b><small>前次 ${pv}</small></span>`:
     `<span class="cx-v"><b class="p"><span class="nv-sr">前次 </span>${pv}</b>${rv?`<small>修正前 ${cxVal(e.prev,e)}</small>`:''}</span><span class="cx-v"><b class="${A[1]}"><span class="nv-sr">實際 </span>${A[0]}</b></span><span class="cx-v"><b class="p"><span class="nv-sr">比前次 </span>${cxDiff(e)}</b></span>`;
   return `<li class="cx-e i${e.imp||1}${e.mine?' me':''}${past?' past':''}${op?' op':''}"><button type="button" class="cx-b" data-cx="ev" data-id="${id}" aria-expanded="${op}"><span class="cx-t">${same.t?`<span class="nv-sr">${t}</span>`:t}</span><span class="cx-y">${same.c||e.code?`<span class="nv-sr">${ct}</span>`:ct}</span><i class="cx-d" aria-hidden="true"></i><span class="cx-m"><b>${e.mine?'<span class="nv-sr">你的自選股：</span>':''}${v5E(e.title)}${e.code&&!m?` <i>${v5E(e.code)}</i>`:''}</b>${sub||tag||m&&old?`<small>${sub}${tag}${m?old:''}</small>`:''}</span>${vs}<span class="cx-s">${v5E((e.source||{}).name||'—')}${old}</span></button>${op?`<div class="cx-x" id="cx-x">${cxMore(e)}</div>`:''}</li>`;}
 function cxGrpRow(k,a,d){const id=d+k,op=!!_cx.g[id],nm=k==='disp'?'處置起訖':CX_CAT[k],u=k==='ex'||k==='disp'?'檔':'家',f=a.slice(0,3).map(e=>e.name||e.title);
   return `<li class="cx-e i1 gp${op?' op':''}"><button type="button" class="cx-b" data-cx="grp" data-id="${v5E(id)}" aria-expanded="${op}"><span class="cx-t">${k==='conf'?'各場次':'全天'}</span><span class="cx-y"></span><i class="cx-d" aria-hidden="true"></i><span class="cx-m"><b>${nm} ${a.length} ${u}</b><small>${v5E(f.join('、'))}${a.length>3?' 等':''}</small></span><span class="cx-f"></span><span class="cx-s"></span></button>
-    ${op?`<ul class="cx-gl">${a.map(e=>`<li><button type="button" data-stk="${v5E(e.code)}"><b>${v5E(k==='ex'||k==='disp'?e.title:e.name||e.title)}</b><small>${v5E([e.code,e.time,cxFact(e)].filter(Boolean).join(' · '))}</small></button></li>`).join('')}</ul>`:''}</li>`;}
+    ${op?`<ul class="cx-gl">${a.map(e=>`<li><button type="button" data-stk="${v5E(e.code)}"><b>${v5E(k==='ex'||k==='disp'?e.title:e.name||e.title)}</b><small>${v5E([e.code,e.time,cxFact(e)].filter(Boolean).join('　'))}</small></button></li>`).join('')}</ul>`:''}</li>`;}
 const CX_TH='<div class="cx-e cx-th" aria-hidden="true"><div class="cx-b"><span class="cx-t">時間</span><span class="cx-y">國家</span><i></i><span class="cx-m">事件</span><span class="cx-v">前次</span><span class="cx-v">實際</span><span class="cx-v">比前次</span><span class="cx-s">來源</span></div></div>';
 function cxDayH(d,o){const t=cxToday(),r=_cx.D[d],ev=cxEv(d),h=((r||{}).ev||[]).find(e=>e.cat==='hol'&&e.country==='TW'&&(e.detail||{}).kind==='closed'),wk=[0,6].includes(new Date(d+'T00:00:00Z').getUTCDay());
-  const hd=`<header class="cx-h"><h2>${cxMd(d)}<span>週${x7Wk(d)}</span></h2><p>${[cxRel(d,t),h?h.title:wk?'週末不交易':'',r?`${ev.length} 件`:''].filter(Boolean).map(v5E).join(' · ')}</p></header>`;
+  const hd=`<header class="cx-h"><h2>${cxMd(d)}<span>週${x7Wk(d)}</span></h2><p>${[cxRel(d,t),h?h.title:wk?'週末不交易':'',r?`${ev.length} 件`:''].filter(Boolean).map(v5E).join('　')}</p></header>`;
   if(!r)return `<section class="cx-day">${hd}<div class="cx-sk"><i class="skel"></i><i class="skel"></i><i class="skel"></i></div></section>`;
   if(!ev.length)return o&&o.skip?'':`<section class="cx-day">${hd}<p class="cx-0">${cxOn()&&r.ev.length?`這天有 ${r.ev.length} 件，都不符合目前的篩選。<button type="button" data-cx="clear">看全部</button>`:cxMiss()?'還有名單沒取得，目前沒有找到這天的事件。':'這天沒有排定的事件。'}</p></section>`;
   /* 有時刻的依時間排；公司事件同一天太多就收成一列，自己的自選股一定單獨列出 */
@@ -157,7 +158,7 @@ function cxRows(ds,f,ov){let lw='';const R=[];
 const cxDays=(a,b)=>{const o=[];for(let d=a;d<=b;d=x7Add(d,1))o.push(d);return o;};
 function cxRest(){if(!stM()||_cx.v!=='week'||_cx.k==='mine')return '';const t=cxToday(),h=cxRows(cxDays(...cxSpan()).filter(d=>d!==_cx.sel&&d>=t),d=>cxEv(d).filter(e=>!e.mine));
   return h?`<section class="cx-day"><header class="cx-h"><h2>${cxMon(_cx.sel)===cxMon(t)?'這週':'同一週'}其他天</h2><p>重要的</p></header>${h}</section>`:'';}
-function cxMain(){if(!_cx.M)return _cx.err?`<p class="cx-0">財經日曆這次讀不到，稍後會自動再試。<button type="button" data-cx="retry">現在重試</button></p>`:'<div class="cx-sk"><i class="skel"></i><i class="skel"></i><i class="skel"></i><i class="skel"></i></div>';
+function cxMain(){if(!_cx.M)return _cx.err?`<p class="cx-0">財經日曆本次無法讀取，稍後會自動再試。<button type="button" data-cx="retry">現在重試</button></p>`:'<div class="cx-sk"><i class="skel"></i><i class="skel"></i><i class="skel"></i><i class="skel"></i></div>';
   if(_cx.v!=='list')return cxDayH(_cx.sel)+cxRest();
   const [a,b]=cxClamp(...cxSpan());let H='',n=0;for(let d=a;d<=b;d=x7Add(d,1)){const h=cxDayH(d,{skip:1,th:n?0:1});if(h){H+=h;n++;}}
   return `<div class="cx-ls">${H}</div>`+(H?'':`<p class="cx-0">${cxMd(a)} 到 ${cxMd(b)} 沒有符合的事件。${cxOn()?'<button type="button" data-cx="clear">看全部</button>':''}</p>`)+(b<_cx.M.hi&&_cx.n<56?`<button type="button" class="btn cx-mo" data-cx="more">再看 14 天</button>`:'');}
@@ -165,7 +166,7 @@ function cxMain(){if(!_cx.M)return _cx.err?`<p class="cx-0">財經日曆這次�
 // ---------- 點開的內容 ----------
 function cxMore(e){const D=e.detail||{},num=e.cat==='macro'||e.cat==='cb',S=e.source||{},ck=e.check||{},t=cxToday(),R=[],ad=(k,v)=>{if(v!=null&&v!=='')R.push([k,v]);};
   ad('時間',`${cxMd(e.date)}（${x7Wk(e.date)}）${e.time?' '+e.time+' 台北時間':''}${e.tz_note?`，${v5E(/ET$/.test(e.tz_note)?'當地 '+e.tz_note.replace(' ET','')+' 美東時間':e.tz_note)}`:''}`);
-  if(num&&!D.no_value||e.prev!=null){const A=cxAct(e);ad('資料期',v5E(e.period||''));ad('實際',A[0]+(D.light?`（${v5E(D.light)}）`:''));ad('前次',cxVal(cxBase(e),e,D.prev_low)+(e.prev_revised!=null&&e.prev!=null&&e.prev_revised!==e.prev?`，修正前 ${cxVal(e.prev,e)}`:''));
+  if(num&&!D.no_value||e.prev!=null){const A=cxAct(e);ad('資料期',v5E(e.period||''));ad('實際',A[0]+(D.light?`（${v5E(D.light)}）`:''));ad('前次',cxVal(cxBase(e),e,D.prev_low)+(e.prev_revised!=null&&e.prev!=null&&e.prev_revised!==e.prev?`，修正前 ${cxVal(e.prev,e)}`:'')+(D.prev_note?`（${v5E(D.prev_note)}）`:''));
     if(D.latest)ad('最新一期',`${v5E(D.latest.period||'')} ${cxVal(D.latest.value,e)}，前一期還沒公布`);const x=cxDiff(e);if(x!=='—')ad('比前次',x+(x==='持平'?'':e.unit==='%'?' 個百分點':cxU(e)));}
   else ad('內容',v5E(cxFact(e)));
   if(D.sched)ad('日期依據',v5E(D.sched));if(D.no_value)ad('數值',v5E(D.no_value));if(D.prev_close!=null)ad('除息前收盤',`${cxNum(D.prev_close,{digits:2})} 元${D.prev_close_date?`（${cxMd(D.prev_close_date)}）`:''}`);if(D.pay_date&&D.kind!=='pay')ad('發放日',cxMd(D.pay_date));if(D.ex_date)ad('除息日',cxMd(D.ex_date));
@@ -175,7 +176,7 @@ function cxMore(e){const D=e.detail||{},num=e.cat==='macro'||e.cat==='cb',S=e.so
   const u=/^https:\/\//.test(S.url||'')?S.url:'',mu=/^https:\/\//.test(D.url||'')?D.url:'';ad('來源',`${u?`<a href="${v5E(safeU(u))}" target="_blank" rel="noopener noreferrer">${v5E(S.name)}</a>`:v5E(S.name||'—')}${S.as_of?`，${cxAt(S.as_of)} 取得`:''}`);
   return `${e.hist_key?`<div class="cx-hi" data-h="${v5E(e.hist_key)}">${cxHist(e.hist_key)}</div>`:''}<div class="cx-i">${D.what?`<p>${v5E(D.what)}</p>`:''}<dl>${R.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${e.code||mu?`<p class="cx-go">${e.code?`<button type="button" class="btn" data-stk="${v5E(e.code)}">看${v5E(e.name||e.code)}</button>`:''}${mu?`<a class="btn" href="${v5E(safeU(mu))}" target="_blank" rel="noopener noreferrer">公告原文</a>`:''}</p>`:''}</div>`;}
 const cxPer=p=>{const s=String(p||'');return /^\d{4}Q\d$/.test(s)?`${s.slice(2,4)}Q${s[5]}`:/^\d{4}-\d\d$/.test(s)?`${s.slice(2,4)}/${+s.slice(5)}`:/^\d{4}-\d\d-\d\d$/.test(s)?cxMd(s):s;};
-function cxHist(k){const h=_cx.h[k];if(!h)return '<h3>歷史走勢</h3><div class="cx-sk"><i class="skel"></i></div>';if(h.err)return `<h3>歷史走勢</h3><p class="cx-0">${h.err===404?'還沒有存到歷史數值。':'歷史數值這次讀不到。<button type="button" data-cx="hist" data-k="'+v5E(k)+'">重試</button>'}</p>`;
+function cxHist(k){const h=_cx.h[k];if(!h)return '<h3>歷史走勢</h3><div class="cx-sk"><i class="skel"></i></div>';if(h.err)return `<h3>歷史走勢</h3><p class="cx-0">${h.err===404?'還沒有存到歷史數值。':'歷史數值本次無法讀取。<button type="button" data-cx="hist" data-k="'+v5E(k)+'">重試</button>'}</p>`;
   const P=h.points,n=P.length,E={digits:h.digits,unit:h.unit};
   return `<h3>近 ${n} 期${h.stale?`<em class="cx-old">沿用 ${cxAt(h.as_of)}</em>`:''}</h3>${n>1?rmLine({n,xl:i=>cxPer(P[i].period),rd:i=>`<b>${cxVal(P[i].value,E)}</b><small>${cxPer(P[i].period)}${P[i].light?' '+v5E(P[i].light):''}</small>`,aria:`${h.title||''} 近 ${n} 期`,lines:[{v:P.map(p=>p.value),c:'var(--chart-line)'}],fy:v=>cxNum(v,E)},132):`<p class="cx-0">目前只有 ${n} 期，還畫不出走勢。</p>`}`;}
 async function cxHGet(k){if(_cx.h[k]&&!_cx.h[k].err)return;delete _cx.h[k];const ks=Object.keys(_cx.h);if(ks.length>12)delete _cx.h[ks[0]];
@@ -185,12 +186,12 @@ async function cxHGet(k){if(_cx.h[k]&&!_cx.h[k].err)return;delete _cx.h[k];const
 /* 小圖沿用個股頁的 rm：第二個參數不中斷其他頁面還掛著的尺寸監看 */
 const cxRm=b=>{if(b.querySelector('.rm'))rmMount(b,1);};
 
-// ---------- 與你有關 ----------
-function cxMine(){const M=_cx.M;if(!M)return '';const t=cxToday(),u=typeof _me!=='undefined'&&_me&&_me.user,who=u&&u.name?`${String(u.name).slice(0,12)} 的自選股`:'你的自選股',hd=`<header class="cx-h"><h2>與你有關</h2><p>${v5E(who)}，未來 45 天</p></header>`;
-  if(M.noMine)return hd+'<p class="cx-0">自選股這次讀不到，稍後會自動再試。</p>';
+// ---------- 自選與通知 ----------
+function cxMine(){const M=_cx.M;if(!M)return '';const t=cxToday(),u=typeof _me!=='undefined'&&_me&&_me.user,who=u&&u.name?`${String(u.name).slice(0,12)} 的自選股`:'你的自選股',hd=`<header class="cx-h"><h2>自選與通知</h2><p>${v5E(who)}，未來 45 天</p></header>`;
+  if(M.noMine)return hd+'<p class="cx-0">自選股本次無法讀取，稍後會自動再試。</p>';
   const a=M.mine.filter(e=>e.date>=t);if(!a.length)return hd+`<p class="cx-0">${_cx.wl===0?'還沒有加自選股。加了之後，除權息、法說會、股東會、處置和掛牌會列在這裡。<button type="button" onclick="go(\'watchlist\')">去加自選股</button>':M.src.some(s=>s.status==='missing'&&(s.cats||[]).some(x=>['ex','conf','agm','disp'].includes(x)))?'除權息、法說會等名單還沒取得齊全，目前沒有找到自選股的事件。':'自選股在這段期間沒有排定的事件。'}</p>`;
   const nr=Object.values(_cx.D).flatMap(r=>r.ev).filter(e=>e.cat==='rev'&&e.date>=t).sort((x,y)=>x.date.localeCompare(y.date))[0];
-  return hd+`<ul class="cx-ml">${a.map(e=>`<li><button type="button" data-cx="go" data-d="${e.date}" data-id="${v5E(e.id)}"><span>${cxMd(e.date)}<small>${cxRel(e.date,t)}</small></span><b>${v5E(e.title)}<small>${v5E([e.time,cxFact(e)].filter(Boolean).join(' · '))}</small></b></button></li>`).join('')}</ul>${M.mine.length>=8?'<p class="cx-nt">先列最近 8 件，其他的把篩選切到「與你有關」看。</p>':''}${nr?`<p class="cx-nt">${v5E(nr.period||'')}營收最晚 ${cxMd(nr.date)} 公布，每家公司的日子不同。</p>`:''}`;}
+  return hd+`<ul class="cx-ml">${a.map(e=>`<li><button type="button" data-cx="go" data-d="${e.date}" data-id="${v5E(e.id)}"><span>${cxMd(e.date)}<small>${cxRel(e.date,t)}</small></span><b>${v5E(e.title)}<small>${v5E([e.time,cxFact(e)].filter(Boolean).join('　'))}</small></b></button></li>`).join('')}</ul>${M.mine.length>=8?'<p class="cx-nt">先列最近 8 件，其他的把篩選切到「自選與通知」看。</p>':''}${nr?`<p class="cx-nt">${v5E(nr.period||'')}營收最晚 ${cxMd(nr.date)} 公布，每家公司的日子不同。</p>`:''}`;}
 
 // ---------- 來源 ----------
 function cxSrc(){const M=_cx.M;if(!M)return '';const S=M.src.filter(s=>s.key!=='est'),N=S.filter(s=>s.status!=='not_configured').length,mi=S.filter(s=>s.status==='missing'),many=mi.length>3,bad=S.filter(s=>s.status==='stale'||s.status==='missing'&&!many),ok=S.filter(s=>s.status==='ok').length,fr=S.some(s=>s.key==='us_fred'&&(s.status==='ok'||s.status==='stale'));
@@ -207,7 +208,7 @@ function cxBar(){const [a,b]=cxSpan(),M=_cx.M||{},t=cxToday(),mo=_cx.v==='month'
 function cxSet(id,h){const e=document.getElementById(id);if(!e||e._h===h)return false;e._h=h;e.innerHTML=h;return true;}
 const cxKey=h=>h.replace(/<li class="cx-now".*?<\/li>/,'~');   /* 「現在」那條線的時間不算內容 */
 function cxDraw(){if(window._curPage!=='calendar')return;const el=document.getElementById('c7');if(!el)return;if(!_cx.sel)_cx.sel=cxFirst();
-  if(!document.getElementById('cx-main'))el.innerHTML='<h1 id="cx-say"><span class="nv-sr">財經日曆</span></h1><div id="cx-bar"></div><div id="cx-pick"></div><p id="cx-er" role="status"></p><div class="cx-w2"><div id="cx-main"></div><aside id="cx-my" aria-label="與你有關"></aside></div><footer id="cx-src"></footer>';
+  if(!document.getElementById('cx-main'))el.innerHTML='<h1 id="cx-say"><span class="nv-sr">財經日曆</span></h1><div id="cx-bar"></div><div id="cx-pick"></div><p id="cx-er" role="status"></p><div class="cx-w2"><div id="cx-main"></div><aside id="cx-my" aria-label="自選與通知"></aside></div><footer id="cx-src"></footer>';
   const f=document.activeElement,fk=f&&el.contains(f)&&f.dataset.cx?[f.dataset.cx,f.dataset.d,f.dataset.id,f.dataset.v]:null;
   cxSet('cx-say','<span class="nv-sr">財經日曆：</span>'+(_cx.M?cxSay():''));cxSet('cx-bar',cxBar());cxSet('cx-pick',cxPick());
   cxSet('cx-er',_cx.err&&_cx.M?`這次沒有更新成功，畫面是 ${new Date(_cx.M.t0).toISOString().slice(11,16)} 取得的內容。<button type="button" data-cx="retry">重試</button>`:'');
@@ -247,7 +248,7 @@ function cxBind(){const el=document.getElementById('c7');if(!el)return;
 const cxOvW=()=>{const t=cxToday(),w=(new Date(t+'T00:00:00Z').getUTCDay()+6)%7;return x7Add(cxMon(t),w>=5?7:0);};
 async function cxOv(){const a=cxOvW(),b=x7Add(a,6);_cx.oe=0;if(cxGap(a,b,Date.now()-300e3)){try{await cxFetch(a,x7Add(a,13));_cx.of=0;}catch(e){_cx.oe=1;_cx.of=(_cx.of||0)+1;if(_cx.of<4)setTimeout(()=>{if(window._curPage==='overview')cxOv();},[5e3,20e3,60e3][_cx.of-1]);}}v4oCal();}
 function v4oCal(){const el=document.getElementById('v4o-cal'),mt=document.getElementById('v4o-cal-mt');if(!el)return;const a=cxOvW(),b=x7Add(a,6),ds=cxDays(a,b),ok=ds.every(d=>_cx.D[d]);
-  if(!ok){el.innerHTML=_cx.oe?'<p class="cx-0">財經日曆這次讀不到，稍後會自動再試。<button type="button" onclick="cxOv()">現在重試</button></p>':'';if(mt)mt.textContent='';return;}
+  if(!ok){el.innerHTML=_cx.oe?'<p class="cx-0">財經日曆本次無法讀取，稍後會自動再試。<button type="button" onclick="cxOv()">現在重試</button></p>':'';if(mt)mt.textContent='';return;}
   const E=ds.flatMap(d=>_cx.D[d].ev),hi=E.filter(e=>e.imp===3).length,me=E.filter(e=>e.mine).length,t=cxToday();
   if(mt)mt.textContent=`${a>t?'下週 ':''}${cxMd(a)} – ${cxMd(b)}，台北時間${hi?`，重要 ${hi} 件`:''}${me?`，你的自選股 ${me} 件`:''}${_cx.oe?`，沿用 ${new Date(_cx.M.t0).toISOString().slice(11,16)} 取得的內容`:''}`;
   el.innerHTML=stM()?cxRows(ds.filter(d=>d>=t),d=>_cx.D[d].ev,1)||`<p class="cx-0">${cxMiss()?'還有名單沒取得，目前沒有找到這週重要的事件。':'這週沒有重要的事件。'}</p>`:`<div class="cx-g" role="group" aria-label="這一週，選一天到財經日曆看細節">${ds.map(d=>cxCell(d,1,0,1)).join('')}</div>`;}

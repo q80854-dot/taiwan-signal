@@ -286,7 +286,7 @@ from scheduled_jobs import (  # noqa: F401
     BackgroundScheduler, CronTrigger, EVENT_JOB_ERROR, EVENT_JOB_MISSED, pytz, TZ_TAIPEI, scheduler, SCHEDULER_OK,
     job_morning_brief, _REPORT_AI_RETRY_MIN, _REPORT_LABEL, _REPORT_PART_LIMIT, _tg_len, _clusters, _split_report, _push_report_tg, _schedule_report_ai_retry, _schedule_report_ai_retry_inner,
     _report_ai_retry, _report_ai_gave_up, _tw_market_closed_today, job_premarket_report, job_postmarket_report, job_report_boot_catchup, job_prune_ohlcv_hourly,
-    job_weekly_review, job_fallback_recon, job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, _warm_scan_events, job_premarket_scan,
+    job_weekly_review, job_fallback_recon, job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, _warm_scan_events, _check_scan_inputs, job_premarket_scan,
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
     job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _autoretry_verify, _mem_hold, _reclaim_loaded, _mem_relief_failed, wire_memory_relief, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
     job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _auction_keeps_old, _MIS_LOW, _mis_low_check, _snapshot_users_ok, _hot_alerts_kick,
@@ -294,7 +294,7 @@ from scheduled_jobs import (  # noqa: F401
     _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, _job_failed_repeat, job_econ_warm, job_macro_official, job_calendar, job_etf_official, job_market_overview_warm,
-    job_llm_usage_flush, job_op_confirm_sweep, job_security_check, job_security_learn, job_security_weekly, job_vuln_watch, job_security_boot, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
+    job_llm_usage_flush, job_op_confirm_sweep, job_order_desk, job_order_desk_close, job_desk_alerts, job_security_check, job_security_learn, job_security_weekly, job_vuln_watch, job_release_origin, job_security_boot, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
     job_refresh_universe_if_stale, _keep_sector_index, job_official_bars_backfill, job_revenue_backfill, job_gap_repair, job_price_ranks, job_typhoon_watch, job_freshness_poll, job_freshness_quick, _alert_overdue,
     _other_jobs_running, _drain_jobs,
     job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_member_events, job_member_close, job_member_notify, job_collect_inst, _BRIEF_KEY, _brief_hold, _brief_take, job_inst_recheck, job_inst_fix_once, job_refresh_universe,
@@ -411,10 +411,16 @@ def setup_scheduler():
     # ★ 12/05 稽核 F-06：AI 用量暫存（資料庫暫時讀寫失敗時留在記憶體）每 5 分鐘補寫；沒有暫存時不碰資料庫
     scheduler.add_job(job_llm_usage_flush, "interval", minutes=5, id="llm_usage_flush", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_op_confirm_sweep, "interval", minutes=5, id="op_confirm_sweep", replace_existing=True, max_instances=1, coalesce=True)
+    # 12/31 下單台（模擬券商，預設關閉）：08:20 定案與 08:55 備援各看一次；同一個訊號只處理一次
+    scheduler.add_job(job_order_desk, CronTrigger(hour=8, minute="42,58", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="order_desk", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=600)
+    scheduler.add_job(job_desk_alerts, "interval", seconds=60, id="desk_alerts", replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(job_order_desk_close, CronTrigger(hour=14, minute=37, second=20, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="order_desk_close", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
     # 12/27 資安自我檢查（站主）：每天清晨一次，上線後 10 分鐘再一次；只讀、不連外
     scheduler.add_job(job_security_check, CronTrigger(hour=5, minute=26, timezone=TZ_TAIPEI), id="security_check", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
     # 弱點比對：只送套件名稱與版本到 OSV.dev（免金鑰、有逾時），查不到就標「今天沒查到」
     scheduler.add_job(job_vuln_watch, CronTrigger(hour=5, minute=29, timezone=TZ_TAIPEI), id="vuln_watch", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
+    # 升級來源核對：只讀 GitHub 公開資料；這一版有結論後就不再連線
+    scheduler.add_job(job_release_origin, "interval", minutes=20, id="release_origin", replace_existing=True, max_instances=1, coalesce=True)
     # 資安觀察：計數寫入與平常值；週日 10:33 一頁週報（只給站主），之後 3 次只補送沒送成功的
     scheduler.add_job(job_security_learn, "interval", minutes=10, id="security_learn", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_security_weekly, CronTrigger(day_of_week="sun", hour="10,13,16,19", minute=33, timezone=TZ_TAIPEI), id="security_weekly", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
@@ -1044,8 +1050,8 @@ def _pending_response(what: str):
     """背景還在抓、手上也沒有可沿用的資料：503＋load_failed＋pending（前端顯示「讀取中，稍後重試」）。
     錯誤代碼 load_pending 列在 protect 的可回傳代碼中，5xx 換成固定訊息時仍保留，前端據此顯示可重試狀態。"""
     _no_resp_cache()
-    return jsonify({"error": f"{what}暫時讀不到（外部來源回應慢，背景繼續讀取），請稍後重試",
-                    "load_failed": True, "pending": True, "code": "load_pending"}), 503
+    return jsonify({"error": f"{what}暫時無法讀取（外部來源回應慢，背景繼續讀取），請稍後重試",
+                    "load_failed": True, "pending": True, "code": "load_pending"}), 503, {"Retry-After": "2"}      # 前端據此自動再試一次
 
 
 def _overview_for_state():
@@ -1366,6 +1372,8 @@ except Exception as _e:
     logger.warning(f"record_deploy_seen at startup: {type(_e).__name__}")
 import feedback
 app.register_blueprint(feedback.bp)   # 問題回報（會員送出、站主管理）
+import live_quote
+app.register_blueprint(live_quote.bp)    # 盤中即時報價開關（12/30）
 import page_use
 app.register_blueprint(page_use.bp)   # 各頁每天使用次數（只有總數）
 app.before_request(members.gate)   # 登入牆：登入功能啟用後，/api/* 需登入（沒設 GOOGLE_CLIENT_ID／SECRET 時整個功能關閉）
@@ -1421,6 +1429,8 @@ def _scrub_member_watch_stats(resp):
 
 app.after_request(_scrub_member_watch_stats)
 app.after_request(lambda resp: _db_down_503(resp))     # 函式定義在後面，呼叫當下才查
+import last_good
+app.after_request(last_good.serve)     # 12/31：註冊在會員過濾與 protect 之後＝比它們先執行，頂替的內容照樣走過所有過濾
 
 
 # ★ 2026-11-04（第三方 brief §3 權限 / §4#4）：敏感「寫入」操作（掃描、回填、重跑回測、資料刷新、
@@ -1530,10 +1540,18 @@ def _security_headers(resp):
         h.setdefault("X-Robots-Tag", "noindex, nofollow, noarchive, noai, noimageai")
         h["Cache-Control"] = "no-store"          # 帶登入狀態的回應不讓瀏覽器或中間代理快取
         h.pop("Server", None)
+        if request.path == "/api/state" and resp.status_code == 200:      # 12/31：開著的舊分頁靠這個知道網站已更新（前端 pgVer）
+            try:
+                import assets
+                owner = _viewer_is_owner()
+                h["X-Page"] = ("o" if owner else "m") + assets.page(owner=owner)[1][:12]
+            except Exception as e:
+                logger.debug(f"頁面版本標頭略過：{type(e).__name__}")
     else:
         h.setdefault("X-Robots-Tag", "noai, noimageai")
     if "text/html" in (resp.content_type or ""):
-        h.setdefault("Content-Security-Policy", _page_csp())
+        csp, live = _page_csp(), live_quote.csp_source() if request.path == "/" else ""     # 12/30：有開放盤中報價的人，首頁才允許連到富果
+        h.setdefault("Content-Security-Policy", csp.replace("connect-src 'self'", f"connect-src 'self' {live}") if live else csp)
         # 應用殼（dashboard.html）每次都重新驗證，避免瀏覽器用 12 小時舊快取、部署後看不到新版
         # 12/20：首頁依身分不同（站主專屬段落只給站主），保留 index() 設的 private
         # 12/24 交易安全中心：本身設 no-store 的頁面（/trading）維持不快取
@@ -1686,15 +1704,15 @@ def _unhandled(e):
     if db_down:
         logger.error(f"資料庫暫時不能用 {request.method} {request.url_rule.rule if request.url_rule else request.path}: {type(e).__name__}")
     else:
-        logger.exception(f"未處理的錯誤 {request.method} {request.path}: {e}")
+        logger.exception(f"未處理的錯誤 {request.method} {request_safety.printable(request.path)}: {request_safety.printable(e)}")
     try:
         # 12/16 系統審查：原本以實際路徑去重，帶參數的端點（/api/x/<code>）換一個代號就是新鍵，告警會洗版、字典只增不減，
         # 而且在請求執行緒內同步送出（Telegram 重試＋SMTP 可佔住執行緒數十秒）。
         # 改以路由樣板＋例外類型去重、加鎖、過期即清、每小時最多 _ERR_ALERT_HOURLY 則，送出改到背景執行緒。
         now = _time.time()
-        rule = getattr(request.url_rule, "rule", None) or request.path
+        rule = getattr(request.url_rule, "rule", None) or "（沒有對應的端點）"      # 通知只寫端點樣板，不寫請求帶來的字
         key = "資料庫暫時不能用" if db_down else f"{request.method} {rule} {type(e).__name__}"    # 資料庫斷線時每個端點都會出錯，只通知一次
-        msg = f"網站發生未預期錯誤\n{request.method} {request.path}\n{type(e).__name__}: {_redact(str(e))[:160]}"
+        msg = f"網站發生未預期錯誤\n{request.method} {rule}\n{type(e).__name__}: {_redact(str(e))[:160]}"
         send = False
         with _ERR_ALERT_LOCK:
             for k in [k for k, t in _ERR_ALERT.items() if now - t > 3600]:
@@ -1723,7 +1741,7 @@ def _unhandled(e):
 def _db_down_response():
     """★ 2026-12-27：資料庫暫時不能用 → 503＋Retry-After（可重試），不回 500，也不回看起來正常的空資料。"""
     if request.path.startswith("/api/"):
-        r = jsonify({"error": "資料庫暫時讀不到，請稍後再試", "code": "db_unavailable"})
+        r = jsonify({"error": "資料庫暫時無法讀取，請稍後再試", "code": "db_unavailable"})
     else:
         r = Response("網站暫時忙碌，請稍後重新整理", mimetype="text/plain; charset=utf-8")
     r.status_code = 503
@@ -1855,7 +1873,7 @@ def api_settings():
             g("未平倉風險上限（實際硬閘）", f"{_rb.get('open_risk_cap_pct', MAX_DAILY_RISK*100):.1f}%",
               "發訊號前：既有未平倉部位的停損風險＋新訊號風險合計不得超過；超過時縮小建議股數或不發"),
             g("單日虧損熔斷", f"{MAX_DAILY_RISK*100:.1f}%", "單日（台北時間午夜起算）已實現虧損達此比例即暫停新訊號，"
-              "延續到下一個交易日的盤前場次（遇週末、休市日順延）；虧損紀錄讀不到時同樣暫停"),
+              "延續到下一個交易日的盤前場次（遇週末、休市日順延）；虧損紀錄無法讀取時同樣暫停"),
             g("組合風險警示門檻", f"{MAX_PORTFOLIO_RISK*100:.0f}%", "所有進行中部位『最壞同時停損』總和超過時在組合風險面板警示，不擋新訊號（正式發訊以未平倉風險上限控管）"),
             g("同時持倉上限", MAX_SIMULTANEOUS_POSITIONS, "達上限即暫停發新訊號"),
             g("單日最多訊號", CIRCUIT_BREAKER.get("max_daily_signals"), "避免一天塞太多單"),
@@ -1868,7 +1886,7 @@ def api_settings():
     ], "risk_basis": _rb,
        "note": f"參數為唯讀（config_version {_rb.get('config_version') or '—'}，凍結日 {_rb.get('effective_at') or '—'}）。"
                "風控各上限（單筆預算／未平倉風險上限／單日虧損熔斷／組合風險警示門檻）語意不同、各頁一律引用同一來源、不各自硬編。"
-               "要調整請先和我討論依據（需有足夠的結案樣本），再改程式碼部署。"})
+               "調整前需有足夠的結案樣本，經站主核准並留下紀錄後才改程式部署。"})
 
 
 @app.route("/api/audit")
@@ -2059,7 +2077,7 @@ def api_positions():
             # ★ 12/05 Codex 審查：資料庫讀不到時原本回空清單（200）且快取 30 秒 → 會員看到「目前沒有進行中的訊號」。
             # 改回 503、不快取，前端顯示「載入失敗」
             logger.error(f"api_positions: 持倉資料讀取失敗: {e}")
-            return jsonify({"error": "持倉資料暫時讀不到", "code": "positions_unreadable"}), 503
+            return jsonify({"error": "持倉資料暫時無法讀取", "code": "positions_unreadable"}), 503
         _POS_CACHE.update(at=_time.time(), data=data)
     return jsonify(data)
 
@@ -2094,7 +2112,7 @@ def api_risk_portfolio():
         try:
             open_rows = store.get_open_signals(strict=True)      # ★ 2026-12-03：未平倉不設日期窗
         except Exception:
-            return jsonify({"error": "持倉資料暫時讀不到", "code": "positions_unreadable"}), 503   # 12/05：不可當成沒有持倉
+            return jsonify({"error": "持倉資料暫時無法讀取", "code": "positions_unreadable"}), 503   # 12/05：不可當成沒有持倉
         return jsonify(risk_manager.portfolio_risk(open_rows))
     except Exception as e:
         logger.error(f"api_risk_portfolio: {e}", exc_info=True)
@@ -3061,7 +3079,7 @@ def _rank_surge(L, date, phase):
         return rows[:SURGE_RULE["top"]], info
     except Exception as e:
         logger.warning(f"_rank_surge: {type(e).__name__}")
-        return None, {"date": date, "base": None, "reason": "成交量歷史暫時讀不到"}
+        return None, {"date": date, "base": None, "reason": "成交量歷史暫時無法讀取"}
 
 
 def _rank_val_yi(u):
@@ -3189,7 +3207,7 @@ def _inst_cum_compute(n: int):
     raw = store.get_inst_dates(limit=n + 1)
     st_, meta = store.read_metas(["inst_partial"] + [f"inst_source:{d}" for d in raw])
     if not raw or st_ != "ok":
-        return {"error": "法人資料暫時讀不到", "load_failed": True}
+        return {"error": "法人資料暫時無法讀取", "load_failed": True}
     # 只抓到一部分的日子不算完整；轉載來源（FinMind）寫進來的日子只有站主可以用——兩種都當成缺那一天，不湊合計
     bad = set(meta.get("inst_partial") or {})
     if not research_access.allowed():
@@ -3203,7 +3221,7 @@ def _inst_cum_compute(n: int):
     chain = chain[:n]
     tot = store.get_inst_sums(chain)
     if not tot:
-        return {"error": "法人資料暫時讀不到", "load_failed": True}
+        return {"error": "法人資料暫時無法讀取", "load_failed": True}
     px = {s.get("code"): s for s in build_live_universe(include_backup=True)}
     pe, pe_dates = _pe_cached()
     rows = []
@@ -3385,7 +3403,7 @@ _QUOTE_WAIT_SEC = 3.0
 def _scan_batch_kind(a: dict):
     """公開首頁用：這批掃描屬於哪一場（盤後初掃／晚間複掃／夜間複掃／清晨複掃／盤前定案）。
     掃描稽核有記 slot 就用；舊紀錄依完成時間推定（各場掃描約 15–20 分鐘完成），推定時標 inferred。"""
-    names = {"1630": "盤後初掃", "1830": "晚間複掃", "2200": "夜間複掃", "0600": "清晨複掃", "0820": "盤前定案"}
+    names = {"1630": "盤後初篩", "1830": "晚間複核", "2200": "夜間複核", "0600": "清晨複核", "0820": "盤前定案"}
     slot = str(a.get("slot") or "")
     if slot in names:
         return {"slot": slot, "name": names[slot], "final": slot == "0820", "inferred": False}
@@ -3409,7 +3427,7 @@ def _next_scan_info(now=None):
     from datetime import timedelta as _td
     import freshness
     now = now or freshness.now_tpe()
-    names = {"0600": "清晨複掃", "0820": "盤前定案", "1630": "盤後初掃", "1830": "晚間複掃", "2200": "夜間複掃"}
+    names = {"0600": "清晨複核", "0820": "盤前定案", "1630": "盤後初篩", "1830": "晚間複核", "2200": "夜間複核"}
     for dd in range(0, 10):
         day = (now + _td(days=dd)).replace(hour=0, minute=0, second=0, microsecond=0)
         if not freshness.is_trading_day(day):
@@ -4802,10 +4820,11 @@ import routes.market as _routes_market  # noqa: E402
 import routes.research as _routes_research  # noqa: E402
 import routes.public as _routes_public  # noqa: E402
 import routes.trading as _routes_trading  # noqa: E402  （12/24 交易安全中心 S 階段）
+import routes.trading_bridge as _routes_trading_bridge  # noqa: E402  （12/31 券商執行端連線）
 import routes.stepup as _routes_stepup  # noqa: E402  （12/27 重大操作兩步驟驗證）
 import importlib as _importlib
 for _rm in (_routes_admin, _routes_learning, _routes_backtest, _routes_diagnostics,
-            _routes_market, _routes_research, _routes_public, _routes_trading, _routes_stepup):   # 同名重新匯出，`app.api_xxx` 照舊可用
+            _routes_market, _routes_research, _routes_public, _routes_trading, _routes_trading_bridge, _routes_stepup):   # 同名重新匯出，`app.api_xxx` 照舊可用
     if not all(_rn in app.view_functions for _rn in _rm.__all__):
         # importlib.reload(app) 會建立新的 Flask app，但已快取的路由模組不會重跑裝飾器 → 重新載入讓路由掛到新 app 上（Codex 12/05）
         _importlib.reload(_rm)
@@ -4927,6 +4946,7 @@ def _warm_caches():
 # 最常用、與身分無關的快取（每一步都是原本端點會呼叫的同一個函式，失敗只記日誌）。
 # 不碰 MIS：盤中即時報價由既有排程負責（MIS 有節流與斷路器規則，見 CLAUDE.md），這裡只抓官方日資料。
 _WARM_STEPS = (
+    ("last_good", lambda: __import__("last_good").restore()),       # 12/31 上次存下的市場資料（只讀資料庫一次）
     ("security_strict", lambda: __import__("security_center").restore()),   # 12/26 重啟後還原未到期的嚴格防護（只讀資料庫一次）
     ("official_holidays", lambda: __import__("data_fetcher")._fetch_official_holiday_set()),   # 幾乎每個端點都會判斷交易日
     ("market_overview", lambda: __import__("data_fetcher").fetch_market_overview()),

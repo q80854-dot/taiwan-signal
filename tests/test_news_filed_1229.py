@@ -62,7 +62,7 @@ def test_route_survives_without_names_and_reports_failure(seen, monkeypatch):
     monkeypatch.setattr(filed_list, "listing", boom)
     with appmod.app.test_request_context("/api/news/filed"):
         res, code = rr.api_news_filed()
-    assert code == 503 and "暫時讀不到" in res.get_json()["error"]
+    assert code == 503 and "暫時無法讀取" in res.get_json()["error"]
 
 
 def test_strategy_code_does_not_read_it():

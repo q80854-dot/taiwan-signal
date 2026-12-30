@@ -79,7 +79,7 @@ const { chromium } = require('playwright');
       out.menu = await p.evaluate(() => { const L = [...document.querySelectorAll('#mnotif-list .mf-m')]; return { n: L.length, btn: L.every(e => e.tagName === 'BUTTON'), text: document.getElementById('mnotif-menu').innerText }; });
       out.clear = await p.evaluate(() => { const a = !!_newsW; clearPrivateState(); return [a, !!_newsW, document.getElementById('news-watch').innerText.includes('測試股A')]; }); }
     if (w === 820) { p.down = /news\/watch/; await p.evaluate(() => { _newsW = null; go('news'); }); await p.waitForTimeout(500);
-      out.part = await p.evaluate(() => { const t = document.getElementById('news-watch').innerText; return [t.includes('自選股公告這次沒有讀到'), t.includes('測試股B')]; });
+      out.part = await p.evaluate(() => { const t = document.getElementById('news-watch').innerText; return [t.includes('自選股公告本次未取得'), t.includes('測試股B')]; });
       p.down = /report|news|feedback|freshness/; await p.evaluate(() => { _x7.rep = null; _x6.c = {}; _x6.t = {}; _newsW = null; _materialNews = []; _frLast = null; }); out.fail = {};
       for (const [id, box] of [['report', 'r7-body'], ['news', 'news-watch'], ['freshness', 'fr-tbody']]) { await p.evaluate(id => go(id), id); await p.waitForTimeout(500); out.fail[id] = await p.evaluate(b => document.getElementById(b).innerText, box); } }
     await p.context().close(); }
@@ -105,7 +105,7 @@ def test_rest_pages_text_never_overlaps_or_leaves_the_screen(rs):
 
 def test_rest_pages_open_with_the_point_of_the_day(rs):
     assert "38,040.02" in rs["say"]["report"] and "中性偏多" in rs["say"]["report"]
-    assert "自選股 2 則" in rs["say"]["news"] and "風險用語的 1 則" in rs["say"]["news"]          # 民國日期、六位數時間也認得；自選股裡帶風險用語的那則算在兩邊
+    assert "自選股 2 則" in " ".join(rs["say"]["news"].split()) and "風險用語 1 則" in " ".join(rs["say"]["news"].split())          # 民國日期、六位數時間也認得；自選股裡帶風險用語的那則算在兩邊
     assert "3 件和你的股票有關" in rs["say"]["events"] and "1 件要留意" in rs["say"]["events"] and "上市日行情" in rs["say"]["freshness"]
 
 
@@ -148,7 +148,7 @@ def test_switching_account_clears_watchlist_news(rs):
 def test_failed_pages_say_so_and_never_stay_loading(rs):
     f = rs["fail"]
     assert rs["part"] == [True, True]                                        # 只有一半讀到：照列讀到的，並說明不完整
-    assert "重新讀取" in f["report"] and "暫時讀不到" in f["news"] and "暫時讀不到" in f["freshness"], f
+    assert "重新讀取" in f["report"] and "暫時無法讀取" in f["news"] and "暫時無法讀取" in f["freshness"], f
     assert not any("載入中" in v for v in f.values()), f
 
 

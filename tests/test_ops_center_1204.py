@@ -80,7 +80,7 @@ def test_one_broken_card_does_not_break_others(monkeypatch):
     monkeypatch.setattr(ops_center, "CARDS", [(k, t, s, boom if k == "db" else fn) for k, t, s, fn in ops_center.CARDS])
     j = ops_center.build({})
     by = _by(j)
-    assert len(j["cards"]) == len(KEYS) and by["db"]["state"] == "unk" and "讀不到" in by["db"]["note"]
+    assert len(j["cards"]) == len(KEYS) and by["db"]["state"] == "unk" and "無法讀取" in by["db"]["note"]
     assert by["db"]["title"] == "資料庫" and by["tests"]["state"] == "na"
 
 

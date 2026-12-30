@@ -50,7 +50,7 @@ def robots_txt():
     import protect as _p
     ai = "".join(f"User-agent: {n}\n" for n in (*_p.AI_BOTS, *_p.AI_ROBOTS_ONLY)) + "Disallow: /\n\n"
     body = (ai + "User-agent: *\nDisallow: /api/\nDisallow: /auth/\nAllow: /\n"
-            + "Sitemap: " + request.url_root.rstrip("/") + "/sitemap.xml\n")
+            + "Sitemap: " + _core.members._base_url() + "/sitemap.xml\n")
     return (body, 200, {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400"})
 
 
@@ -80,7 +80,7 @@ def legal_page():
 
 @_core.app.route("/sitemap.xml")
 def sitemap_xml():
-    base = request.url_root.rstrip("/")
+    base = _core.members._base_url()
     urls = "".join(f"<url><loc>{base}{p}</loc></url>" for p in ("/", "/terms", "/privacy"))
     body = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
     return (body, 200, {"Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=86400"})
@@ -283,6 +283,7 @@ def api_public_pulse():
         vdate = v.get("date") or v.get("data_date")   # 日線備援只帶 data_date：照實回傳資料日期（Claude 審查第 9 輪）
         # ★ 2026-10-28：收盤後以證交所官方當日收盤為準（盤中快照可能停在最後一次輪詢，例如 10:30），
         # 避免側欄／首頁顯示的加權指數與總覽 K 線的官方收盤不一致。
+        kept = False
         price_type = "snapshot"                                   # 盤中或備援快照；官方收盤取到才改 official_close
         if (not realtime.market_open() or not _live_ok) and name == "TAIEX":
             try:
@@ -290,9 +291,13 @@ def api_public_pulse():
                 import req_budget as _rb
                 from data_fetcher import twse_index_history_web
                 try:
-                    pts = twse_index_history_web(1)[0] or []
-                except _rb.Pending:
-                    pts = []
+                    got = twse_index_history_web(1)
+                except Exception as e:       # 還在抓（Pending）或這次抓失敗：都改用存下的那份
+                    if not isinstance(e, _rb.Pending):
+                        _core.logger.warning(f"首頁加權收盤這次沒有取得：{type(e).__name__}")
+                    got = ()
+                import last_good             # 12/31：重啟後官方檔還沒抓到時，用上次存下的官方收盤（日期照實、stale）
+                pts, kept = last_good.index_close((got[0] if got else None) or [], len(got) > 1 and bool(got[1]))
                 # 比較基準含日線備援的資料日期（data_date）：昨天的官方收盤不可蓋掉今天的值（Codex 12/08 第 8 輪）
                 if pts and pts[-1][0] >= (vdate or v.get("data_date") or ""):
                     vdate, price = pts[-1][0], pts[-1][4]
@@ -309,7 +314,7 @@ def api_public_pulse():
                         "date": vdate, "price_type": price_type, "source": src,
                         # 不是今天的即時值（官方日線備援、或最後成功值是前幾天的）：照實標示，畫面不可當成今天盤中
                         # 同日但成交時間落後 10 分鐘以上的盤中值也不算即時（Codex 12/08 第 12 輪）
-                        "stale": price_type == "snapshot" and bool(v) and (bool(v.get("stale")) or (vdate or "") != today
+                        "stale": (kept and price_type == "official_close") or price_type == "snapshot" and bool(v) and (bool(v.get("stale")) or (vdate or "") != today
                                                                          or not realtime.index_fresh(v)),
                         "feed": v.get("source") if price_type == "snapshot" else None,
                         "as_of": (v.get("time") or snap_time) if price_type == "snapshot" else None,

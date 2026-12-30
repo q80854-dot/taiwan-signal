@@ -66,7 +66,7 @@ html.force-desktop .hero-row{grid-template-columns:1.3fr 2fr!important}
    position:fixed 永遠停在視窗右下角、z-index 極高，就算在手機上誤切成電腦版（整頁變寬、需橫向捲動、
    原切換鈕被擠出畫面）也點得到，一鍵還原成「照螢幕自動判斷」。 */
 #view-auto-btn{position:fixed;right:14px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:9999;
-  display:none;align-items:center;gap:6px;padding:11px 16px;border-radius:999px;cursor:pointer;
+  display:none;align-items:center;gap:6px;padding:11px 16px;border-radius:var(--rad-sm);cursor:pointer;
   font-size:13px;font-weight:600;line-height:1;border:1px solid var(--line);
   background:var(--ink);color:var(--s1);box-shadow:0 6px 24px rgba(10,10,12,.28)}
 html.force-mobile #view-auto-btn,html.force-desktop #view-auto-btn{display:inline-flex!important}
@@ -89,13 +89,13 @@ html.force-mobile #view-auto-btn,html.force-desktop #view-auto-btn{display:inlin
 /* Section label：細色塊＋粗體大寫，取代整條邊框的card header */
 .sec-label{display:flex;align-items:center;gap:9px;margin:26px 0 12px}
 .sec-label .bar{width:3px;height:14px;background:var(--accent)}
-.sec-label .tx{font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:var(--t1)}
+.sec-label .tx{font-size:11px;font-weight:800;letter-spacing:1px;color:var(--t1)}
 
 /* Hero stat row */
 .hero-row{display:grid;grid-template-columns:1.3fr 2fr;gap:1px;background:var(--line);border:1px solid var(--line);margin-bottom:2px}
 .kpi{background:var(--s1);padding:22px 20px;border-left:1px solid var(--line)}
 .kpi:first-child{border-left:none}
-.kpi-label{font-size:10px;color:var(--t3);margin-bottom:8px;text-transform:uppercase;letter-spacing:.8px;font-weight:700}
+.kpi-label{font-size:10px;color:var(--t3);margin-bottom:8px;letter-spacing:.8px;font-weight:700}
 .kpi-val{font-size:24px;font-weight:800;color:var(--t1);line-height:1}
 .kpi-sub{font-size:10.5px;color:var(--t3);margin-top:6px}
 @media(max-width:900px){.hero-row{grid-template-columns:1fr}}
@@ -106,7 +106,7 @@ html.force-mobile #view-auto-btn,html.force-desktop #view-auto-btn{display:inlin
 .panel{background:var(--s1)}
 .panel-head{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px}
 .panel-head .bar{width:3px;height:12px;background:var(--accent);flex-shrink:0}
-.panel-title{font-size:10.5px;font-weight:800;color:var(--t1);text-transform:uppercase;letter-spacing:1px}
+.panel-title{font-size:10.5px;font-weight:800;color:var(--t1);letter-spacing:1px}
 .panel-body{padding:18px 20px}
 .card{border:1px solid var(--line)}
 /* Signal */
@@ -114,17 +114,17 @@ html.force-mobile #view-auto-btn,html.force-desktop #view-auto-btn{display:inlin
 .sig-card.sell{border-left-color:var(--down)}
 .sig-head{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px}
 .sig-name{font-weight:800;font-size:13.5px;color:var(--t1)}
-.sig-badge{display:inline-block;padding:3px 8px;font-size:9.5px;font-weight:700;letter-spacing:.6px;margin-left:9px;color:#fff;text-transform:uppercase}
+.sig-badge{display:inline-block;padding:3px 8px;font-size:9.5px;font-weight:700;letter-spacing:.6px;margin-left:9px;color:#fff}
 .sig-badge.buy{background:var(--up)}
 .sig-badge.sell{background:var(--down)}
 .sig-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;font-size:11px;margin-bottom:12px}
-.sig-item label{display:block;color:var(--t3);margin-bottom:3px;font-size:9.5px;letter-spacing:.5px;text-transform:uppercase}
+.sig-item label{display:block;color:var(--t3);margin-bottom:3px;font-size:9.5px;letter-spacing:.5px}
 .sig-item span{font-weight:700;color:var(--t1);font-size:12.5px}
 .sig-footer{font-size:10.5px;color:var(--t3);display:flex;gap:16px;flex-wrap:wrap}
 .sig-score{font-size:26px;font-weight:800}
 /* Table */
 .tbl{width:100%;border-collapse:collapse;font-size:11.5px}
-.tbl th{padding:10px 14px;text-align:left;color:var(--t3);border-bottom:1px solid var(--line2);font-weight:800;text-transform:uppercase;letter-spacing:.5px;font-size:9.5px;white-space:nowrap}
+.tbl th{padding:10px 14px;text-align:left;color:var(--t3);border-bottom:1px solid var(--line2);font-weight:800;letter-spacing:.5px;font-size:9.5px;white-space:nowrap}
 .tbl td{padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
 .tbl tr:last-child td{border-bottom:none}
 .tbl tr:hover td{background:var(--s2)}

@@ -1077,6 +1077,18 @@ def job_fallback_recon():
     except Exception as e:
         logger.error(f"job_fallback_recon adjcmp: {e}", exc_info=True)
         _job_failed("job_adj_compare", e)
+    try:                                                      # 12/30 官方事後更正對到哪些已產生的訊號與影子紀錄：只列出
+        from engine import impact
+        impact.run()
+    except Exception as e:
+        logger.error(f"job_fallback_recon impact: {e}", exc_info=True)
+        _job_failed("job_revision_impact", e)
+    try:                                                      # 12/31 資料成績單：把上面幾項合成一行，只讀
+        from engine import score
+        score.log_line()
+    except Exception as e:
+        logger.error(f"job_fallback_recon score: {e}", exc_info=True)
+        _job_failed("job_data_score", e)
     try:                                                      # 12/28 顯示前核對：每天早上核一次全市場，有新的不符才通知站主
         import content_audit
         t = content_audit.daily()
@@ -1085,6 +1097,14 @@ def job_fallback_recon():
     except Exception as e:
         logger.error(f"job_fallback_recon content_audit: {e}", exc_info=True)
         _job_failed("job_content_audit", e)
+    try:                                                      # 12/30 同一個數字在兩個地方是否一致：只讀存檔、只通知站主
+        import cross_check
+        t = cross_check.daily()
+        if t:
+            _notify_owner(t, "warning", private=True)
+    except Exception as e:
+        logger.error(f"job_fallback_recon cross_check: {e}", exc_info=True)
+        _job_failed("job_cross_check", e)
 
 
 def job_revenue_backfill():
@@ -1226,6 +1246,17 @@ def _warm_scan_events():
         logger.warning(f"掃描前事件名單預先載入失敗（掃描時會再抓）：{e}")
 
 
+def _check_scan_inputs(slot: str):
+    """掃描結束後：這一場用的行情、月營收、估值、除權息名單有沒有比平常少一大截。只記錄、只通知站主，不影響這一場的結果（12/31）。"""
+    try:
+        from engine import inputwatch
+        msg = inputwatch.run(slot)
+        if msg:
+            _alert_once("scan_input_short", msg, "warning", ttl_sec=12 * 3600, private=True)
+    except Exception as e:
+        logger.warning(f"掃描輸入檢查沒有完成：{type(e).__name__}: {e}")
+
+
 def job_daily_scan(force=False):
     # ★ 新增：2026-09-25——使用者反映「今天（中秋節）沒開盤」，稽核發現排程
     # 的 CronTrigger 只設 day_of_week="mon-fri"，平日國定假日一樣會照常觸發
@@ -1263,6 +1294,7 @@ def job_daily_scan(force=False):
         from scanner import scanner
         _warm_scan_events()
         scanner.run_daily_scan(manual=bool(force))
+        _check_scan_inputs("16:30")
         try:
             import data_fetcher as _df
             logger.info(f"掃描完成｜官方日 K 套用統計：{_df._obar_stats}")
@@ -1285,6 +1317,7 @@ def job_premarket_scan():
         from scanner import scanner
         _warm_scan_events()
         scanner.run_daily_scan(mode="premarket")
+        _check_scan_inputs("08:20")
     except Exception as e:
         logger.error(f"job_premarket_scan: {e}", exc_info=True)
         _job_failed("job_premarket_scan", e)
@@ -1316,6 +1349,7 @@ def job_addon_scan(slot: str, attempt: int = 0, reason: str = "排程"):
         logger.info(f"⏰ {slot} 補發掃描（{reason}）")
         _warm_scan_events()
         scanner.run_daily_scan(mode="addon", slot=slot)
+        _check_scan_inputs(slot)
     except Exception as e:
         logger.error(f"job_addon_scan({slot}): {e}", exc_info=True)
         _job_failed("job_addon_scan", e)
@@ -1468,7 +1502,7 @@ def job_notice_retry(target: str, attempt: int = 1):
     if attempt < _NOTICE_POST_RETRIES:
         _schedule_notice_retry(target, attempt + 1)
         return
-    _msg = (f"⚠️ {target} 的 08:20 定案「訊號未送達」通知補送 {attempt} 次，最後一次讀不到定案完成狀態（資料庫故障），"
+    _msg = (f"⚠️ {target} 的 08:20 定案「訊號未送達」通知補送 {attempt} 次，最後一次無法讀取定案完成狀態（資料庫故障），"
             "無法確認是否已送達；請到網站「站主 → 投遞紀錄」確認各檔送達狀態") if read_err else \
            (f"⚠️ {target} 的 08:20 定案已完成，但有幾則「訊號未送達」通知重送 {attempt} 次仍送不出去；"
             "請到網站「站主 → 投遞紀錄」確認各檔送達狀態") if _consensus_enabled() else \
@@ -1495,12 +1529,12 @@ def job_consensus_done_reread(target: str, left: int = _DONE_READ_RETRIES):
         rs, dv = "error", None
     if rs == "error":
         if left > 0:
-            logger.warning(f"job_consensus_done_reread: {target} 仍讀不到定案完成標記，{_DONE_READ_RETRY_SEC} 秒後重讀（剩 {left} 次）")
+            logger.warning(f"job_consensus_done_reread: {target} 仍無法讀取定案完成標記，{_DONE_READ_RETRY_SEC} 秒後重讀（剩 {left} 次）")
             _schedule_done_reread(target, left - 1)
             return
         _alert_once(f"consensus_fallback_busy:{target}",
                     f"⚠️ 08:55 定案備援：{target} 的 08:20 綜合定案在 {_FINAL_WINDOW_END[0]:02d}:{_FINAL_WINDOW_END[1]:02d} 之後"
-                    "一直讀不到定案完成狀態（資料庫故障），無法確認；該場次可能沒有（或只有部分）正式訊號，請到維運中心確認",
+                    "一直無法讀取定案完成狀態（資料庫故障），無法確認；該場次可能沒有（或只有部分）正式訊號，請到維運中心確認",
                     "warning", ttl_sec=12 * 3600, private=True)
         return
     if dv:
@@ -1559,7 +1593,7 @@ def job_consensus_fallback(recheck: int = 0):
             if _rs == "error" and _tg:
                 # 讀不到完成標記（資料庫短暫故障）：交給帶原場次的專用重讀，不放棄、也永不定案（第 12 輪 MEDIUM、第 14 輪 HIGH：
                 # 不可重排 job_consensus_fallback 本身——延後到隔天時窗內執行會替新交易日提前定案）
-                logger.warning(f"job_consensus_fallback: 時窗後讀不到定案完成標記，{_DONE_READ_RETRY_SEC} 秒後重讀")
+                logger.warning(f"job_consensus_fallback: 時窗後無法讀取定案完成標記，{_DONE_READ_RETRY_SEC} 秒後重讀")
                 _schedule_done_reread(_tg, _DONE_READ_RETRIES - 1)
                 return
             if _rs != "error" and _dv:
@@ -1572,7 +1606,7 @@ def job_consensus_fallback(recheck: int = 0):
                     _schedule_notice_retry(_tg, 1)
                 return
             # 排程延遲到時窗截止後才執行的複查：不再開始定案（避免開盤後才入帳推播），通知站主
-            _why = "讀不到定案完成狀態（資料庫故障），無法確認" if _rs == "error" else "不再開始定案"
+            _why = "無法讀取定案完成狀態（資料庫故障），無法確認" if _rs == "error" else "不再開始定案"
             _alert_once(f"consensus_fallback_busy:{_tg or 'unknown'}",
                         f"⚠️ 08:55 定案備援：複查延遲到 {_FINAL_WINDOW_END[0]:02d}:{_FINAL_WINDOW_END[1]:02d} 之後，"
                         f"{_why}；今天可能沒有（或只有部分）正式訊號，請到維運中心確認", "warning",
@@ -1610,9 +1644,9 @@ def job_consensus_fallback(recheck: int = 0):
                               id="consensus_fallback_recheck", replace_existing=True, misfire_grace_time=120)
             return
         why = {"busy": "一直有其他掃描在進行", "lease_error": "資料庫故障、取不到執行權",
-               "lease_lost": "執行權中途失去", "resume_read_error": "讀不到資料庫確認入帳狀態",
-               "state_read_error": "讀不到定案狀態", "state_write_error": "定案結果寫不進資料庫",
-               "cands_read_error": "讀不到已存候選", "consensus_calc_error": "綜合定案計算失敗",
+               "lease_lost": "執行權中途失去", "resume_read_error": "無法讀取資料庫確認入帳狀態",
+               "state_read_error": "無法讀取定案狀態", "state_write_error": "定案結果寫不進資料庫",
+               "cands_read_error": "無法讀取已存候選", "consensus_calc_error": "綜合定案計算失敗",
                "session_error": "查不到市場時段",
                "notice_pending": "定案已完成，但未送達通知一直送不出去"}.get(
             r.get("reason"), f"定案狀態停在「{r.get('final_state')}」（入帳或推播未完成）")
@@ -2777,7 +2811,7 @@ def job_learning_backup(send: bool = True, force: bool = False) -> str:
         states = {k: store.read_meta(k) for k in ("learning_backup_gmail_month", "learning_backup_done_month",
                                                   f"learning_backup_tries:{month}")}
         if any(st == "error" for st, _ in states.values()) and not force:
-            logger.warning("策略學習資料備份：讀不到備份狀態（資料庫錯誤），這次不自動寄送以免重複")
+            logger.warning("策略學習資料備份：無法讀取備份狀態（資料庫錯誤），這次不自動寄送以免重複")
             return "state_error"
         gmail_done = states["learning_backup_gmail_month"][1] == month
         done = states["learning_backup_done_month"][1] == month
@@ -3045,8 +3079,68 @@ def job_op_confirm_sweep():
         _job_failed_repeat("job_op_confirm_sweep", e, within=1800)
 
 
+def job_order_desk():
+    """12/31 下單台（只接模擬券商）：交易日正式名單定案後，依站主選的方式處理。沒開或只提醒時什麼都不做。"""
+    try:
+        import trading_auth
+        if not trading_auth.enabled():
+            return None
+        import freshness
+        import order_desk
+        if not freshness.is_trading_day(datetime.now(TZ_TAIPEI)):
+            return None
+        r = order_desk.run_signals()
+        if r["mode"] != "notify":
+            logger.info(f"[DESK] {r['mode']}：建議 {r['made']}、送出 {r['sent']}、停止 {r['stopped']}（模擬券商）")
+        return r
+    except Exception as e:
+        logger.warning(f"下單台排程沒有完成：{type(e).__name__}")
+        _job_failed("job_order_desk", e)
+
+
+def job_desk_alerts():
+    """12/31 下單台通知補送：剛才沒送到的（連線中斷、程式重啟）依間隔再送。沒開下單台時什麼都不做。"""
+    try:
+        import trading_auth
+        if not trading_auth.enabled():
+            return None
+        import trading_alert
+        return trading_alert.flush()
+    except Exception as e:
+        logger.warning(f"下單台通知補送沒有完成：{type(e).__name__}")
+        _job_failed_repeat("job_desk_alerts", e, within=1800)
+
+
+def job_order_desk_close():
+    """12/31 下單台收盤後整理：沒成交的向券商查一次、當天有效的收掉，再逐筆核對。沒開或還沒有任何委託時什麼都不做。"""
+    try:
+        import trading_auth
+        if not trading_auth.enabled():
+            return None
+        import freshness
+        import order_desk
+        if not freshness.is_trading_day(datetime.now(TZ_TAIPEI)) or not order_desk.ensure() or not order_desk.any_sent():
+            return None
+        order_desk.tend()
+        return True
+    except Exception as e:
+        logger.warning(f"下單台收盤核對沒有完成：{type(e).__name__}")
+        _job_failed("job_order_desk_close", e)
+
+
 def job_security_check(why: str = "daily"):
     """12/27：每日資安自我檢查（只讀）。有項目不通過才通知站主本人；同一項目一天最多一次。"""
+    try:      # 欄位加密開關變動後，把舊資料分批換成目前設定的樣子（沒設定金鑰就不做事）
+        import vault
+        for _ in range(60):
+            n = vault.sweep()
+            if n["done"]:
+                logger.info(f"欄位加密：處理 {n['done']} 格，剩 {n['left']} 格，解不開 {n['bad']} 格")
+            if not n["left"] or not n["done"]:
+                break
+    except Exception as e:
+        logger.warning(f"欄位加密：{type(e).__name__}")
+        _job_failed("job_security_check", e, ttl_sec=86400)
     try:
         import security_selftest as st
         from state_store import store
@@ -3056,7 +3150,8 @@ def job_security_check(why: str = "daily"):
         if new and not _notify_owner(st.message(new, res["fresh"]), "error", private=True):
             for i in new:                       # 沒有任何管道收下：放掉登記，下次檢查再通知
                 store.release_notice(f"alert:sec_check:{i['k']}:{day}")
-        logger.info(f"資安自我檢查（{why}）：{sum(i['s'] == 'ok' for i in res['items'])}／{len(res['items'])} 項通過")
+        logger.info(f"資安自我檢查（{why}）：{sum(i['s'] == 'ok' for i in res['items'])}／{len(res['items'])} 項通過"
+                    + "".join(f"；{i['name']}：{'沒通過' if i['s'] == 'fail' else '要留意' if i['s'] == 'warn' else '無法確認'}" for i in res["items"] if i["s"] != "ok"))
         return res
     except Exception as e:
         logger.warning(f"job_security_check: {type(e).__name__}")
@@ -3110,6 +3205,28 @@ def job_vuln_watch():
     except Exception as e:
         logger.warning(f"job_vuln_watch: {type(e).__name__}")
         _job_failed("job_vuln_watch", e, ttl_sec=86400)
+
+
+def job_release_origin():
+    """12/31：核對線上這一版是不是經過 PR、檢查全過、內容相同。每版只核對到有結論為止；沒通過才通知站主本人。"""
+    try:
+        import release_origin as ro
+        from state_store import store
+        r = ro.run()
+        if r:
+            logger.info(f"升級來源核對：{r['s']} {r['d']}")
+        key = ro.PREFIX + (os.environ.get("RENDER_GIT_COMMIT") or "")[:12]
+        r = r or store.get_meta(key, None)
+        if isinstance(r, dict) and r.get("s") == "fail" and store.claim_notice("alert:" + key, 90 * 86400):
+            sent = False
+            try:
+                sent = _notify_owner(ro.message(r), "error", private=True)
+            finally:
+                if not sent:                           # 沒有任何管道收下，或通知時出錯：下次再通知
+                    store.release_notice("alert:" + key)
+    except Exception as e:
+        logger.warning(f"job_release_origin: {type(e).__name__}")
+        _job_failed("job_release_origin", e, ttl_sec=86400)
 
 
 def job_security_boot():
@@ -3208,7 +3325,8 @@ def job_data_engine(slot):
         from engine import store as _es
         used, cap = _es.raw_usage_mb(), float(os.environ.get("ENGINE_RAW_MAX_MB") or _es.RAW_MAX_MB_DEFAULT)
         if used >= cap * 0.8:          # 到上限會停止保存原始檔（不自動刪舊檔），先提醒站主決定保留多久；30 天一次
-            _alert_once("engine_raw_80", f"資料引擎的原始檔已用 {used:.0f} MB，上限 {cap:.0f} MB。到上限後會停止保存新的原始檔，舊檔不會自動刪除。",
+            left = _es.raw_full_in(cap)
+            _alert_once("engine_raw_80", f"資料引擎的原始檔已用 {used:.0f} MB，上限 {cap:.0f} MB{f'，照最近的用量約 {left} 天後會滿' if left else ''}。到上限後會停止保存新的原始檔，舊檔不會自動刪除。",
                         "warning", ttl_sec=30 * 86400)
     except Exception as e:
         logger.error(f"job_data_engine {slot}: {e}", exc_info=True)
@@ -3484,7 +3602,7 @@ def job_member_events(last: bool = False):
     try:
         import my_notify
         n = my_notify.send_morning(last)
-        logger.info("job_member_events: 官方資料暫時讀不到，稍後再試" if n is None else f"job_member_events: {n} 位會員有早上彙整")
+        logger.info("job_member_events: 官方資料暫時無法讀取，稍後再試" if n is None else f"job_member_events: {n} 位會員有早上彙整")
     except Exception as e:
         logger.warning(f"job_member_events: {type(e).__name__}")
         _job_failed("job_member_events", e)
@@ -3800,6 +3918,13 @@ def job_shadow_resolve(reason: str = "排程"):
                         logger.warning(f"影子資料品質通知推播失敗: {e}")
         except Exception as e:
             logger.warning(f"job_shadow_resolve slo_report: {e}")
+        try:     # 12/31：勝率診斷彙總（只有數字的一行 [WINRATE] log；每日盤後一次，記憶體吃緊時略過）
+            import mem_watch
+            if reason == "盤後獨立結算" and not mem_watch.hold_low_priority():
+                import winrate_diag
+                winrate_diag.build()
+        except Exception as e:
+            logger.warning(f"job_shadow_resolve winrate_diag: {e}")
         try:
             from strategies import store as _ss
             logger.info(f"⏰ 策略假想訊號結算（{reason}）完成：{_ss.resolve_pending()}")
