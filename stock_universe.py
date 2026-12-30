@@ -182,9 +182,9 @@ def _keep_notice(got: set, market: str = "上市", day: Optional[str] = None) ->
             return got
         from data_fetcher import market_closed_cached
         pub = datetime.strptime(d["day"], "%Y-%m-%d").date()
-        between = (pub + timedelta(days=i) for i in range(1, min((today - pub).days, 30)))
-        if pub > today or (today - pub).days > 30 or any(market_closed_cached(n) is not True for n in between):
-            return got                              # 公布日和今天之間已經過完一個交易日＝太舊
+        between = (pub + timedelta(days=i) for i in range(1, min((today - pub).days, 14)))
+        if pub > today or (today - pub).days > 14 or any(market_closed_cached(n) is False for n in between):
+            return got                              # 公布日和今天之間已經過完一個交易日＝太舊（休市表讀不到時不當成交易日，最多 14 天）
         logger.info(f"{market}注意股：新的名單還沒公布，沿用 {d['day']} 公布的 {len(d['codes'])} 檔")
         return set(d["codes"])
     except Exception as e:
@@ -251,6 +251,7 @@ def _fetch_disposal_and_attention_codes() -> set:
             logger.warning(f"_fetch_disposal_and_attention_codes ({label}): {e}")
         # ★ 2026-11-29 資料源備援 B12：每份名單各自保存最後一次成功結果（存資料庫，系統每天 16:15 會重啟）；
         # 這份抓取失敗時沿用 5 天內的上一份，而不是讓這一類處置／注意股整個消失、被放回掃描池。
+        fresh = got or set()
         if got is not None:
             _blk_save(label, got)
         else:
@@ -259,15 +260,16 @@ def _fetch_disposal_and_attention_codes() -> set:
             # 備援結果不寫回「上一份成功結果」，避免名單靠自己不斷續命、永遠不過期。
             alt_got = _fetch_watch_codes_openapi(alt, label)
             prev = _blk_load(label)
-            got = (alt_got or set()) | prev
+            fresh = alt_got or set()
+            got = fresh | prev
             if alt_got is not None:
                 logger.warning(f"{label}股票清單主來源失敗，改用證交所 OpenAPI {len(alt_got)} 檔"
                                f"＋上一份 {len(prev)} 檔（聯集 {len(got)} 檔）")
             elif got:
                 logger.warning(f"{label}股票清單本次失敗，沿用上一份 {len(got)} 檔")
             complete = complete and (alt_got is not None or bool(prev))
-        if label == "注意":
-            got = _keep_notice(got or set())
+        if label == "注意":                         # 只有這次真的讀到的名單才算「今天公布」；沿用的舊名單不重新計時
+            got = (got or set()) | _keep_notice(fresh)
         codes |= got or set()
     # 暫停交易中、分盤／變更交易的標的買不到或流動性極差，一併排除（market_extras；失敗不影響原清單）
     try:

@@ -85,3 +85,35 @@ def test_empty_restriction_list_is_a_failed_read_and_keeps_previous(monkeypatch,
     v = mx.build_flags()
     assert [e.split(":")[0] for e in v["errors"]] == [name]
     assert set(mx._merge_prev(v, prev)[key]) == set(prev[key])
+
+
+def test_old_copy_is_not_restamped_as_todays_list(at, monkeypatch):
+    """主來源和備援都抓不到時沿用 5 天內的舊名單，但不能把它當成今天公布的而一直續下去。"""
+    import twse_http
+    monkeypatch.setattr(twse_http, "get", lambda u, **k: (_ for _ in ()).throw(OSError("down")))
+    monkeypatch.setattr(su, "_fetch_watch_codes_openapi", lambda *a: None)
+    monkeypatch.setattr(su, "_blk_load", lambda label, *a: {"9901"} if label == "注意" else set())
+    monkeypatch.setattr(mx, "get_flags", lambda force=False: {"errors": []})
+    at("2026-12-29 18:30")
+    assert su._fetch_disposal_and_attention_codes() == {"9901"}
+    at("2026-12-30 06:00")
+    assert su._keep_notice(set()) == set()
+
+
+def test_unknown_calendar_keeps_list_for_limited_days(at, monkeypatch):
+    at("2026-12-29 17:55")
+    su._keep_notice({"9901"})
+    monkeypatch.setattr(df, "market_closed_cached", lambda d: None)
+    at("2027-01-04 06:00")
+    assert su._keep_notice(set()) == {"9901"}
+    at("2027-01-20 06:00")
+    assert su._keep_notice(set()) == set()
+
+
+@pytest.mark.parametrize("path,row,key", [
+    ("announcement/punish", {"Code": "9902", "TradingInfoForAttention": "x", "Date": "1151230"}, "twse_attention"),
+    ("tpex_disposal_information", {"SecuritiesCompanyCode": "9902", "TradingInformation": "x", "Date": "1151230"}, "otc_attention")])
+def test_attention_list_is_still_read_when_disposal_is_empty(monkeypatch, path, row, key):
+    monkeypatch.setattr(mx, "_get", lambda url, timeout=20: [] if path in url else [row])
+    v = mx.build_flags()
+    assert set(v[key]) == {"9902"} and len(v["errors"]) == 1
