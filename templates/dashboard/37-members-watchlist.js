@@ -638,7 +638,7 @@ function loginWall(){
       </ul></div>
       <div class="lp-two"><h2 class="lp-h2" id="lp-h-faq">常見問題</h2>
       <div class="lp-faq" id="lp-faq" tabindex="-1">
-        <details><summary>需要付費嗎？誰可以使用？</summary><p>免費，不收取任何費用，用 Google 帳號登入。本站是私人研究用途，會員最多 15 位，額滿就不再開放新帳號。</p></details>
+        <details><summary>需要付費嗎？誰可以使用？</summary><p>免費，不收取任何費用，用 Google 帳號登入。本站是私人研究用途，會員最多 30 位，額滿就不再開放新帳號。</p></details>
           <details><summary>正式訊號如何產生？</summary><p>16:30、18:30、22:00、06:00 四場預覽掃描產生候選；08:20 定案掃描綜合多場結果，發訊前再檢查風險上限並算出股數（未完成時 08:55 嘗試備援定案）。沒有符合條件的股票，當天就沒有訊號。正式訊號目前只供站主查看。</p></details>
           <details><summary>資料來源與更新時間</summary><p>以臺灣證券交易所、證券櫃檯買賣中心的公開資料為主，收盤資料於當天更新，三大法人與融資融券依官方公布時間更新。每個數字旁都標示資料日期。</p></details>
           <details><summary>未登入可使用哪些內容？</summary><p>可以看最近一次掃描前三關剩幾檔、大盤走勢、研究流程與風控規格。個股研究、自選股與到價提醒需要登入；初步候選與正式訊號的檔數不公開。本頁的試算器只示範公式。</p></details>

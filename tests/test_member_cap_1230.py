@@ -1,4 +1,4 @@
-"""會員最多 15 位（站主 12/30）：額滿後新帳號不能加入，既有會員與站主不受影響。"""
+"""會員最多 30 位（站主 12/31；12/30 原訂 15 位）：額滿後新帳號不能加入，既有會員與站主不受影響。"""
 import pathlib
 import re
 import threading
@@ -45,8 +45,8 @@ def _callback():
     return r.headers["Location"], any(h.startswith(members.COOKIE + "=") for h in r.headers.getlist("Set-Cookie"))
 
 
-def test_cap_is_fifteen():
-    assert re.search(r"^MEMBER_CAP = 15\b", SRC, re.M)
+def test_cap_is_thirty():
+    assert re.search(r"^MEMBER_CAP = 30\b", SRC, re.M)
 
 
 def test_last_seat_then_full_then_freed(monkeypatch):
@@ -124,4 +124,4 @@ def test_two_new_accounts_at_once_share_one_seat(monkeypatch):
 def test_wording():
     from tests._appsrc import dashboard_part
     js = dashboard_part("37-members-watchlist.js")
-    assert "full:'會員名額已滿" in js and "會員最多 15 位" in js and "邀請名單" not in js
+    assert "full:'會員名額已滿" in js and "會員最多 30 位" in js and "邀請名單" not in js

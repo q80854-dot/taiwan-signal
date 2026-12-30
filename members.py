@@ -322,7 +322,7 @@ def upsert_member(sub: str, email: str, name: str, check_seat: bool = False):
     invalidate_member(sub)
 
 
-MEMBER_CAP = 15              # 站主 12/30：私人使用，最多 15 位會員（站主不算）
+MEMBER_CAP = 30              # 站主 12/31：私人使用，最多 30 位會員（站主不算；12/30 原訂 15 位）
 _seat_lock = threading.Lock()
 _SEAT_DB_LOCK = 7272026123101          # Postgres 鎖編號（只給加入會員用）
 
