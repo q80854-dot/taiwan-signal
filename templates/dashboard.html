@@ -5825,6 +5825,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-31（櫃買中心、網站錯誤率與會員名額）</b></p><p>櫃買中心：網站重啟後，各頁原本會同時把當天早就拿過的大檔整份重抓，容易逾時。現在先帶著上次的版本標記問「有沒有更新」，沒有更新就用手上那份；對方沒有回應時，一小時內確認過的那份可以先用，超過仍算失敗。<br>網站錯誤率：每次伺服器錯誤都記下是哪一類頁面、花多久、開機後幾秒，資料引擎卡片可看近 14 天的錯誤率（目標 0.03% 以下）和回應時間；滿 1 萬次請求才判定達標。讀取遇到網站重啟、資料準備中或斷線時，瀏覽器會自動再試一次；寫入、回測和 AI 報告不會自動重送。資料成績單加上「項目取得率」，目標改為 99.6%。<br>會員：名額改在資料庫交易內再數一次，部署交接時也不會多收；有新會員加入時通知站主，只寫人數。登入過期或換人時，一併清掉這台裝置記住的富果金鑰。自動部署的必過檢查加入金鑰掃描。</p>
           <p><b>2026-12-31（資料成績單與掃描輸入檢查）</b></p><p>系統工具的資料引擎區塊多了一張成績單，每個資料日一列：官方資料到齊率、收盤價和官方不符的檔數、官方事後更正筆數、請求成功率。每場掃描結束後，會把這一場用的日行情、月營收、估值、除權息名單和平常的檔數比對，少一大截就用 Telegram 通知你。這兩項只記錄和通知，掃描名單、評分、訊號都沒有改。另外，13:25 那一輪收盤集合競價不再向證交所即時報價要全市場，只抽樣幾批；13:30 以後照舊全市場都要。</p>
           <p><b>2026-12-30（掃描前先抓好除權息名單）</b></p><p>除權息預告與重大訊息名單改在每場掃描開始前抓好，掃描時沿用同一份。原本由掃描途中的股票去抓，22:00 官方回應慢，最前面 7 檔等到 25 秒上限，掃描結束時才補收。名單內容與判斷標準不變。</p>
           <p><b>2026-12-30（總經數字的第二個官方來源）</b></p><p>美債殖利率、聯準會利率、美元兌新台幣、台灣失業率、景氣燈號、外匯存底、進出口、外銷訂單、美國 PCE 與 GDP、歐洲央行利率，主要來源這次抓不到時改問第二個官方機關。備援的資料比手上舊、或最新一期和手上的數字不同時不採用；採用時出處寫實際機關，總經面板另寫從哪一期開始、之前取自哪裡。主要來源恢復後會核對用過的數字，不一致記在跨來源對帳。台灣 CPI 平常改抓主計總處資料庫的總指數（約 9 KB），年增率由本站換算，原本 16 MB 的檔案改當備援。</p>
@@ -12607,7 +12608,7 @@ async function _loadMeImpl(force){
   /* 身分鍵含登入模式：單人模式↔登入模式、登出、換帳號都算改變。改變時先清畫面，再整頁重新載入——
      所有記憶體狀態、畫面與上一個身分尚未回來的請求一併作廢，不靠逐一清理（避免漏網）。 */
   if(!_me._err){const k=_idHash(JSON.stringify([!!_me.login_enabled,_me.user||null]));
-    try{const pk=localStorage.getItem('tsIdent');if(pk!==k){if(pk)['v5-recent','is9-recent','tsCompare'].forEach(x=>localStorage.removeItem(x));localStorage.setItem('tsIdent',k);}}catch(e){}   /* 確認登出或換了人：查過的股票、比較清單不留給下一位（暫時查不到身分時不清）；同時通知同一瀏覽器的其他分頁 */
+    try{const pk=localStorage.getItem('tsIdent');if(pk!==k){if(pk)['v5-recent','is9-recent','tsCompare','ts_lv'].forEach(x=>localStorage.removeItem(x));localStorage.setItem('tsIdent',k);}}catch(e){}   /* 確認登出或換了人：查過的股票、比較清單不留給下一位（暫時查不到身分時不清）；同時通知同一瀏覽器的其他分頁 */
     try{if(_me.login_enabled&&!_me.user)localStorage.setItem('tsOut','1');else localStorage.removeItem('tsOut');}catch(e){}   /* 首測 #29：下次載入時先等身分再決定要不要打會員 API */
     if(_meKey!==null&&k!==_meKey){clearPrivateState();_meKey=k;location.reload();return _me;}_meKey=k;
     if(wasErr&&_me.user)meBack(first);}

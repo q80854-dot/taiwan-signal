@@ -80,6 +80,30 @@ def test_database_error_never_lets_a_new_account_in(monkeypatch):
     assert _login(monkeypatch, *s) == ("/?login=failed", False) and members.get_member(s[0]) is None
 
 
+def test_database_check_holds_without_the_process_lock(monkeypatch):
+    """部署交接時有兩個實例，程序內的鎖管不到對方：寫入那筆交易自己也要數一次。"""
+    a, b = _new(), _new()
+    monkeypatch.setattr(members, "MEMBER_CAP", members.seats_used() + 1)
+    monkeypatch.setattr(members, "seats_full", lambda *x: False)
+    assert _login(monkeypatch, *a)[0] == "/?login=ok"
+    assert _login(monkeypatch, *b) == ("/?login=full", False) and members.get_member(b[0]) is None
+    assert _login(monkeypatch, *a)[0] == "/?login=ok"
+    members.delete_member_data(a[0])
+
+
+def test_owner_is_told_only_the_count_when_someone_joins(monkeypatch):
+    import scheduled_jobs
+    seen, done = [], threading.Event()
+    monkeypatch.setattr(scheduled_jobs, "_notify_owner", lambda m, *a, **k: (seen.append((m, k.get("private"))), done.set()))
+    a = _new()
+    monkeypatch.setattr(members, "MEMBER_CAP", members.seats_used() + 1)
+    assert _login(monkeypatch, *a)[0] == "/?login=ok" and done.wait(5)
+    assert _login(monkeypatch, *a)[0] == "/?login=ok"
+    time.sleep(0.2)
+    assert len(seen) == 1 and seen[0][1] is True and a[1] not in seen[0][0] and a[0] not in seen[0][0]
+    members.delete_member_data(a[0])
+
+
 def test_two_new_accounts_at_once_share_one_seat(monkeypatch):
     who = threading.local()
     monkeypatch.setattr(members, "verify_id_token", lambda *a, **k: {"sub": who.s[0], "email": who.s[1], "name": "u"})
