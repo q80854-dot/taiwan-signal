@@ -3098,6 +3098,23 @@ def job_order_desk():
         _job_failed("job_order_desk", e)
 
 
+def job_order_desk_close():
+    """12/31 下單台收盤後整理：沒成交的向券商查一次、當天有效的收掉，再逐筆核對。沒開或還沒有任何委託時什麼都不做。"""
+    try:
+        import trading_auth
+        if not trading_auth.enabled():
+            return None
+        import freshness
+        import order_desk
+        if not freshness.is_trading_day(datetime.now(TZ_TAIPEI)) or not order_desk.ensure() or not order_desk.any_sent():
+            return None
+        order_desk.tend()
+        return True
+    except Exception as e:
+        logger.warning(f"下單台收盤核對沒有完成：{type(e).__name__}")
+        _job_failed("job_order_desk_close", e)
+
+
 def job_security_check(why: str = "daily"):
     """12/27：每日資安自我檢查（只讀）。有項目不通過才通知站主本人；同一項目一天最多一次。"""
     try:

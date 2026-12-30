@@ -10,7 +10,8 @@ import trading_auth as ta
 from tests.test_trading_auth_1224 import OWNER_SUB, _client, _enroll, _get, _post, env  # noqa: F401
 
 S = OWNER_SUB
-LIM = {"per_order": 100_000, "day_count": 5, "day_amount": 300_000, "day_loss": 5_000, "codes": "1001 1002"}
+LIM = {"budget": 1_000_000, "max_pos": 10, "risk": 20_000, "day_loss": 5_000, "slip": 3, "lot": "odd", "scope": "list", "codes": "1001 1002",
+       "semi_per_order": 100_000, "semi_day_amount": 300_000, "semi_day_count": 5, "auto_per_order": 100_000, "auto_day_amount": 300_000, "auto_day_count": 5}
 
 
 @pytest.fixture()
@@ -39,8 +40,13 @@ class _Codes:
         return 1
 
 
-def _ready(m="semi"):
-    od.set_limits(S, LIM, "ok")
+def _limits(raw=None, code="ok", **k):
+    raw = {**(raw or LIM), **k}
+    return od.set_limits(S, raw, code, od.preview_limits(raw)["ticket"])
+
+
+def _ready(m="semi", **k):
+    _limits(**k)
     od.set_mode(S, m, "ok")
 
 
@@ -55,7 +61,12 @@ def _buy(qty=100, price=50, code="1001", **k):
 
 
 def _ok(o):
-    return od.confirm(S, o["id"], o["mac"], "ok")
+    return od.confirm(S, o["id"], o["mac"], "ok", od.prepare(o["id"], o["mac"])["ticket"])
+
+
+def _at(h, m=0):
+    import datetime as dt
+    return int(dt.datetime.now(ta._TPE).replace(hour=h, minute=m, second=0).timestamp())
 
 
 # ── 模式 ──
@@ -68,7 +79,7 @@ def test_default_is_notify_and_nothing_can_be_sent(desk):
 
 def test_raising_needs_code_and_limits_lowering_does_not(desk):
     _stop("no_limits", od.set_mode, S, "semi", "ok")
-    od.set_limits(S, LIM, "ok")
+    _limits()
     _stop("bad_code", od.set_mode, S, "semi", "000000")
     od.set_mode(S, "semi", "ok")
     _stop("bad_code", od.set_mode, S, "auto", "")
@@ -102,8 +113,10 @@ def test_db_writer_cannot_raise_mode_or_replay_old_settings(desk):
 def test_semi_every_order_needs_its_own_code_and_exact_content(desk):
     _ready()
     o = _buy()
-    _stop("bad_code", od.confirm, S, o["id"], o["mac"], "")
-    _stop("changed", od.confirm, S, o["id"], "x" * 64, "ok")
+    t = od.prepare(o["id"], o["mac"])["ticket"]
+    _stop("prepare", od.confirm, S, o["id"], o["mac"], "ok", "")
+    _stop("bad_code", od.confirm, S, o["id"], o["mac"], "", t)
+    _stop("changed", od.confirm, S, o["id"], "x" * 64, "ok", t)
     assert _ok(o)["state"] == "filled" and desk.used[-1] == "desk_order"
     _stop("state", _ok, o)                          # 同一筆不能再確認一次
 
@@ -119,17 +132,17 @@ def test_changed_content_voids_the_order(desk):
 def test_expired_suggestion_is_not_sent(desk):
     _ready()
     o = _buy()
-    _stop("expired", od.confirm, S, o["id"], o["mac"], "ok", now=time.time() + od.MANUAL_TTL)
+    _stop("expired", od.prepare, o["id"], o["mac"], now=time.time() + od.MANUAL_TTL)
     assert od.expire(time.time() + od.MANUAL_TTL) == 1 and od.order(o["id"])["state"] == "expired"
 
 
 def test_limits(desk):
     _ready()
     _stop("not_listed", _ok, _buy(code="1003"))
-    _stop("per_order", _ok, _buy(qty=2001, price=50))
+    _stop("per_order", _ok, _buy(qty=2000, price=50))
     for _ in range(3):
-        assert _ok(_buy(qty=1900, price=50))["state"] == "filled"
-    _stop("day_amount", _ok, _buy(qty=1900, price=50))
+        assert _ok(_buy(qty=1000, price="96.5"))["state"] == "filled"
+    _stop("day_amount", _ok, _buy(qty=1000, price="96.5"))
     _ok(_buy()); _ok(_buy())
     _stop("day_count", _ok, _buy())
 
@@ -137,13 +150,15 @@ def test_limits(desk):
 def test_cannot_sell_more_than_held_and_loss_limit(desk):
     _ready()
     _ok(_buy(qty=1000, price=50))
-    _stop("no_stock", _ok, od.propose("1001", "sell", 1001, 50))
-    assert _ok(od.propose("1001", "sell", 1000, "44.99"))["state"] == "filled"
-    assert od.book()["day_pnl"] == -501_000
+    _stop("no_stock", _ok, od.propose("1001", "sell", 2000, 50))
+    assert _ok(od.propose("1001", "sell", 500, "40"))["state"] == "filled"
+    # 買 50,000＋手續費 72；賣 20,000－手續費 29－稅 60；賣掉一半的成本 25,036
+    assert od.book()["day_pnl"] == (20_000 - 29 - 60 - 25_036) * 100
     _stop("day_loss", _ok, _buy())
+    assert _ok(od.propose("1001", "sell", 500, "39"))["state"] == "filled", "虧損達到上限仍然要能賣出"
 
 
-@pytest.mark.parametrize("bad", [dict(qty=0), dict(qty="1e3"), dict(price="abc"), dict(price="10.001"), dict(price="NaN"), dict(price=-1),
+@pytest.mark.parametrize("bad", [dict(qty=0), dict(qty="1e3"), dict(price="abc"), dict(price="10.001"), dict(price="50.03"), dict(qty=1001), dict(qty=500_000), dict(price="NaN"), dict(price=-1),
                                  dict(code="1001;"), dict(scene="x")])
 def test_bad_input(desk, bad):
     with pytest.raises(ta.Denied):
@@ -178,7 +193,7 @@ def test_same_order_100_times_sends_once(desk):
 
 def test_12_threads_never_exceed_limits(desk):
     _ready()
-    os_ = [_buy(qty=1900, price=50) for _ in range(12)]
+    os_ = [_buy(qty=1000, price="96.5") for _ in range(12)]
     out = []
 
     def go(o):
@@ -191,7 +206,7 @@ def test_12_threads_never_exceed_limits(desk):
     ts = [threading.Thread(target=go, args=(o,)) for o in os_]
     [t.start() for t in ts]; [t.join() for t in ts]
     n = ta._one("SELECT COUNT(*) AS n FROM trading_sim")["n"]
-    assert 1 <= n <= 3 and out.count("filled") == n and od.used()["amount"] <= LIM["day_amount"] * 100
+    assert 1 <= n <= 3 and out.count("filled") == n and od.used()["amount"] <= LIM["semi_day_amount"] * 100
 
 
 @pytest.mark.parametrize("scene,after", [("lost_after", "filled"), ("lost_before", "blocked")])
@@ -227,11 +242,11 @@ def test_crash_while_sending_only_reconciles(desk, monkeypatch):
 def test_repeated_reports_count_once_and_cancel_releases_the_rest(desk):
     _ready()
     o = _ok(_buy(qty=1000, price=50, scene="partial"))
-    assert o["state"] == "partial" and o["filled"] == 500 and od.used()["amount"] == 5_000_000
+    assert o["state"] == "partial" and o["filled"] == 500 and od.used()["amount"] == 5_007_200
     for _ in range(5):
         od.reconcile(o["id"])
     assert od.book()["pos"]["1001"][0] == 500
-    assert od.cancel(S, o["id"])["state"] == "cancelled" and od.used()["amount"] == 2_500_000
+    assert od.cancel(S, o["id"])["state"] == "cancelled" and od.used()["amount"] == 2_503_600
 
 
 def test_broken_audit_or_database_stops_new_orders(desk, monkeypatch):
@@ -263,8 +278,12 @@ def test_unreadable_halt_state_counts_as_halted(desk, monkeypatch):
 
 # ── 排程：正式訊號 ──
 
+def _s(i, code="1001", price=50.0, stop=45.0):
+    return {"id": f"x{i}", "code": code, "name": "測試股", "day": od._today(), "price_c": round(price * 100), "stop_c": round(stop * 100), "score": 80 - i, "ref": 100}
+
+
 def _sig(monkeypatch, n=2):
-    monkeypatch.setattr(od, "_signal_orders", lambda now: [{"id": f"x{i}", "code": "1001", "qty": 100, "price": 50.0} for i in range(n)])
+    monkeypatch.setattr(od, "_signals", lambda now, today_only=True: (od._today(now), [_s(i) for i in range(n)]))
 
 
 def _nine():
@@ -279,7 +298,7 @@ def test_signals_follow_the_mode(desk, monkeypatch):
     assert od.run_signals(_nine())["made"] == 2 and ta._one("SELECT COUNT(*) AS n FROM trading_sim")["n"] == 0
     od.set_mode(S, "auto", "ok")
     r = od.run_signals(_nine())
-    assert r["sent"] == 2 and od.run_signals(_nine())["sent"] == 0, "同一個訊號只處理一次"
+    assert r["sent"] == 2 and ta._one("SELECT COUNT(*) AS n FROM trading_orders")["n"] == 2 and od.run_signals(_nine())["sent"] == 0, "同一個訊號只處理一次"
 
 
 def test_auto_stops_at_first_unknown(desk, monkeypatch):
@@ -287,17 +306,20 @@ def test_auto_stops_at_first_unknown(desk, monkeypatch):
     _ready("auto")
     monkeypatch.setattr(bs, "submit", lambda o: (_ for _ in ()).throw(bs.NoReply()))
     r = od.run_signals(_nine())
-    assert r["sent"] == 1 and r["stopped"] == 2 and od.order(ta._one("SELECT id FROM trading_orders WHERE state='unknown'")["id"])
+    assert r["sent"] == 1 and r["stopped"] == 2 and r["made"] == 3 and od.order(ta._one("SELECT id FROM trading_orders WHERE state='unknown'")["id"])
 
 
 def test_signal_filter_reads_only_todays_final_buys(desk, monkeypatch):
     from state_store import store
     t = od._today()
-    base = {"id": "a", "ticker": "1001.TW", "direction": "BUY", "status": "active", "target_session": t, "suggested_shares": 100, "entry_price": 50.0}
+    base = {"id": "a", "ticker": "1001.TW", "direction": "BUY", "status": "active", "target_session": t, "entry_price": 50.03, "stop_loss": 45, "score": 1}
     rows = [base, dict(base, id="b", target_session="2020-01-02"), dict(base, id="c", status="closed"), dict(base, id="d", direction="SELL"),
-            dict(base, id="e", suggested_shares=None)]
+            dict(base, id="e", entry_price=None), dict(base, id="f", score=9), dict(base, id="g", target_session="2999-01-01")]
     monkeypatch.setattr(store, "get_recent_signals", lambda **k: rows)
-    assert [x["id"] for x in od._signal_orders(time.time())] == ["a"]
+    day, got = od._signals(time.time())
+    assert day == t and [x["id"] for x in got] == ["f", "a"] and got[0]["price_c"] == 5000, "分數高的在前；進場價往下對齊升降單位"
+    monkeypatch.setattr(store, "get_recent_signals", lambda **k: rows[1:2])
+    assert od._signals(time.time()) == (t, []) and od._signals(time.time(), False)[0] == "2020-01-02", "舊訊號只能拿來試算，不會下單"
 
 
 # ── 端點：真的動態密碼、解鎖、只有站主 ──
@@ -384,7 +406,7 @@ def test_late_report_is_not_lost(desk):
     _ready()
     o = _ok(_buy(scene="lost_before"))
     assert od.reconcile(o["id"])["state"] == "blocked" and od.used()["count"] == 0
-    assert od._apply(o["id"], {"no": "X1", "status": "filled", "filled": 100}, int(time.time()))["state"] == "filled"
+    assert od._apply(o["id"], {"no": "X1", "status": "filled", "filled": 100, "amt": 500_000}, int(time.time()))["state"] == "filled"
     assert od.used()["count"] == 1 and od.book()["pos"]["1001"][0] == 100
 
 
@@ -410,11 +432,20 @@ def test_auto_cannot_be_extended_without_a_code(desk):
 
 
 def test_cost_is_rounded_once(desk):
-    _ready()
-    _ok(_buy(qty=1, price="0.01")); _ok(_buy(qty=1, price="0.02"))
-    _ok(od.propose("1001", "sell", 1, "0.03"))
-    b = od.book()
-    assert b["day_pnl"] == b["pos"]["1001"][1], "總成本 3 分、賣得 3 分：損益要等於剩下那股的成本，兩邊用同一個取整"
+    """分三次賣完：各次損益加起來，等於總收入減總成本，不會因為取整差一分。"""
+    _ready(day_loss=50_000)
+    _ok(_buy(qty=100, price="50")); _ok(_buy(qty=1, price="33.35"))
+    for q in (33, 33, 35):
+        _ok(od.propose("1001", "sell", q, "40"))
+    rows = [dict(r) for r in _rows()]
+    paid = sum(r["fill_amt"] + od.df.fee(r["fill_amt"], r["filled"]) for r in rows if r["side"] == "buy")
+    got = sum(r["fill_amt"] - od.df.fee(r["fill_amt"], r["filled"]) - od.df.tax(r["fill_amt"], "1001") for r in rows if r["side"] == "sell")
+    assert od.book()["pos"] == {} and od.book()["day_pnl"] == got - paid
+
+
+def _rows():
+    with ta._store()._conn() as c:
+        return c.execute("SELECT * FROM trading_orders").fetchall()
 
 
 # ── 12/31 站主要求：進入券商那一段的安全要嚴格控管 ──
@@ -425,7 +456,7 @@ def test_after_reset_only_view_and_stop_for_24_hours(desk):
     assert ta.audit("recover", S, result="ok")
     _stop("hold", _ok, o)
     _stop("hold", od.set_mode, S, "auto", "ok")
-    _stop("hold", od.set_limits, S, LIM, "ok")
+    _stop("hold", od.set_limits, S, LIM, "ok", "")
     c = {x["k"]: x for x in od.view()["checks"]}
     assert c["who"]["ok"] is False and "24" in c["who"]["note"]
     assert od.view()["orders"][0]["why"]
@@ -451,7 +482,7 @@ def test_view_lists_checks_trail_and_log(desk):
     d = od.view()
     assert all(x["ok"] for x in d["checks"])
     assert [t["act"] for t in d["orders"][0]["trail"]] == ["確認送出", "送往券商", "券商回覆"] and d["orders"][0]["trail"][-1]["said"] == "全部成交"
-    assert d["log"][0]["oid"] == o["id"] and d["pos"][0]["cost"] == 5000
+    assert d["log"][0]["oid"] == o["id"] and d["pos"][0]["cost"] == 5008
     assert not any("v1:" in str(x) for x in d["log"])              # 內部版本字串不外露
 
 

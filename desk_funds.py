@@ -1,0 +1,119 @@
+"""下單金額的計算（2026-12-31 站主要求：依可支配金額量身計算，實際下單不超過設定）。只有計算，不碰資料庫、不送單。
+
+金額一律用「分」的整數算，不用小數，避免進位誤差。買進成本含估計手續費，所以「不超過可支配金額」是連手續費一起算的。
+手續費 0.1425% 無條件進位，整張最低 20 元、零股最低 1 元（多數券商牌告；實際折扣只會更低）。
+"""
+import re
+
+from config import COMMISSION_RATE, sell_tax_rate
+from trading_auth import Denied
+
+LOT = 1000
+MAX_QTY = 499 * LOT                          # 一筆委託最多 499 張
+MODES = ("semi", "auto")
+_BP = round(COMMISSION_RATE * 1_000_000)          # 每百萬分之幾：整數運算用
+# 共用設定：（鍵, 名稱, 最小, 最大）。金額單位是元
+SHARED = (("budget", "可支配金額", 1_000, 200_000_000), ("max_pos", "最多同時持有檔數", 1, 50), ("risk", "每筆最多虧損", 1, 50_000_000),
+          ("day_loss", "每日虧損上限", 1, 50_000_000), ("slip", "賣出讓價百分比", 0, 9))
+# 半自動、全自動各自的上限；0 代表不開放這種方式
+EACH = (("per_order", "單筆金額", 0, 200_000_000), ("day_amount", "每日金額", 0, 200_000_000), ("day_count", "每日筆數", 0, 100))
+FIELDS = tuple(k for k, *_ in SHARED) + tuple(f"{m}_{k}" for m in MODES for k, *_ in EACH) + ("lot", "scope")
+MODE_NAME = {"semi": "半自動", "auto": "全自動"}
+
+
+def fee(amt_c: int, qty: int) -> int:
+    """估計手續費（分）：無條件進位到元，整張最低 20 元、零股最低 1 元。"""
+    if amt_c <= 0:
+        return 0
+    return max(20 if qty >= LOT else 1, -(-amt_c * _BP // 100_000_000)) * 100
+
+
+def tax(amt_c: int, code: str) -> int:
+    """賣出證交稅（分），無條件進位到元。"""
+    return -(-amt_c * round(sell_tax_rate(code) * 10_000) // 1_000_000) * 100
+
+
+def cost(qty: int, price_c: int) -> int:
+    """買進要準備的錢（分），含估計手續費。"""
+    return qty * price_c + fee(qty * price_c, qty)
+
+
+def tick(price_c: int, code: str) -> int:
+    """升降單位（分）。ETF、ETN、受益證券（代號 00～02 開頭）50 元以下 0.01、以上 0.05；股票六級距。"""
+    if re.match(r"0[0-2]", code):
+        return 1 if price_c < 5_000 else 5
+    for top, t in ((1_000, 1), (5_000, 5), (10_000, 10), (50_000, 50), (100_000, 100)):
+        if price_c < top:
+            return t
+    return 500
+
+
+def align(price_c: int, code: str, up: bool = False) -> int:
+    """對齊升降單位：買進往下（不會比原價貴），賣出讓價也往下。"""
+    t = tick(price_c, code)
+    return -(-price_c // t) * t if up else price_c // t * t
+
+
+def loss_at(qty: int, price_c: int, stop_c: int, code: str) -> int:
+    """在停損價賣出時的虧損（分），含買賣手續費與證交稅。"""
+    out = qty * stop_c
+    return cost(qty, price_c) - (out - fee(out, qty) - tax(out, code))
+
+
+def _top(ok, lot: str) -> int:
+    """符合條件的最大股數（條件隨股數只會越來越緊）。先看能買幾張；一張都不行、又允許零股，才看 1～999 股。整張和零股不能合成一筆。"""
+    def most(unit, hi):
+        lo = 0
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            lo, hi = (mid, hi) if ok(mid * unit) else (lo, mid - 1)
+        return lo * unit
+    return most(LOT, MAX_QTY // LOT) or (most(1, LOT - 1) if lot == "odd" else 0)
+
+
+def size(code: str, price_c: int, stop_c: int, caps, risk_c: int, lot: str) -> dict:
+    """依金額算股數。caps：[(名稱, 可用金額（分）)]，取最緊的一項；另外碰到停損時的虧損（含費用）不超過 risk_c。
+    回 {qty, cost, loss, by（哪一項決定的）, why（算出 0 股的原因）}。"""
+    if not 0 < stop_c < price_c:
+        return {"qty": 0, "cost": 0, "loss": 0, "by": "", "why": "這筆訊號沒有可用的停損價，不計算股數"}
+    by, cash = min(caps, key=lambda x: x[1])
+    q = _top(lambda n: cost(n, price_c) <= cash, lot)
+    r = _top(lambda n: loss_at(n, price_c, stop_c, code) <= risk_c, lot)
+    if r < q:
+        q, by = r, "每筆最多虧損"
+    if not q:
+        n, name = (1, "一股") if lot == "odd" else (LOT, "一張")
+        need = f"含費用的停損虧損要 {-(-loss_at(n, price_c, stop_c, code) // 100):,} 元" if by == "每筆最多虧損" else f"含手續費要 {-(-cost(n, price_c) // 100):,} 元"
+        return {"qty": 0, "cost": 0, "loss": 0, "by": by, "why": f"受「{by}」限制，不夠買{name}（{need}）"}
+    return {"qty": q, "cost": cost(q, price_c), "loss": loss_at(q, price_c, stop_c, code), "by": by, "why": ""}
+
+
+def parse(raw: dict) -> dict:
+    """把畫面填的內容變成設定；任何一格不對就丟 Denied，不猜、不補預設。"""
+    def num(key, name, lo, hi):
+        s = str(raw.get(key, "")).replace(",", "").strip()
+        if not re.fullmatch(r"[0-9]{1,12}", s) or not lo <= int(s) <= hi:
+            raise Denied("bad_limit", f"「{name}」要填 {lo:,} 到 {hi:,} 的整數。", 400)
+        return int(s)
+    out = {k: num(k, n, lo, hi) for k, n, lo, hi in SHARED}
+    for m in MODES:
+        v = {k: num(f"{m}_{k}", MODE_NAME[m] + n, lo, hi) for k, n, lo, hi in EACH}
+        if any(v.values()) and not all(v.values()):
+            raise Denied("bad_limit", f"{MODE_NAME[m]}的三個數字要全部填；不開放就全部填 0。", 400)
+        if v["per_order"] > v["day_amount"]:
+            raise Denied("bad_limit", f"{MODE_NAME[m]}的單筆金額不能大於每日金額。", 400)
+        if v["day_amount"] > out["budget"]:
+            raise Denied("bad_limit", f"{MODE_NAME[m]}的每日金額不能大於可支配金額。", 400)
+        out[m] = v
+    if out["risk"] > out["budget"] or out["day_loss"] > out["budget"]:
+        raise Denied("bad_limit", "虧損上限不能大於可支配金額。", 400)
+    out["lot"], out["scope"] = str(raw.get("lot") or ""), str(raw.get("scope") or "")
+    if out["lot"] not in ("whole", "odd") or out["scope"] not in ("list", "signals"):
+        raise Denied("bad_limit", "請選擇要不要買零股，以及哪些股票可以買。", 400)
+    codes = sorted({c.upper() for c in re.split(r"[\s,，、]+", str(raw.get("codes") or "")) if c})
+    if len(codes) > 200 or any(not re.fullmatch(r"[0-9]{4,6}[A-Z]?", c) for c in codes):
+        raise Denied("bad_codes", "可交易名單要填股票代號，用空白或逗號分開，最多 200 檔。", 400)
+    if out["scope"] == "list" and not codes:
+        raise Denied("bad_codes", "選「只買名單內」時，名單至少要有一檔。", 400)
+    out["codes"] = codes
+    return out
