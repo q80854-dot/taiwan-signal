@@ -24,7 +24,7 @@ def test_curl_errors_have_a_plain_reason(raw, want):
     assert source_health.brief_error(raw) == want
 
 
-def test_owner_gets_reason_and_raw(monkeypatch):
+def test_owner_and_member_get_the_reason_only(monkeypatch):
     import app
     raw = "Failed to perform, curl: (6) Could not resolve host: x.invalid"
     monkeypatch.setattr(source_health, "snapshot", lambda *a, **k: {"sources": [
@@ -32,12 +32,11 @@ def test_owner_gets_reason_and_raw(monkeypatch):
     monkeypatch.setattr(app, "_viewer_is_owner", lambda *a, **k: True)
     with app.app.test_request_context("/api/source_health"):
         d = app.api_source_health().get_json()
-    assert d["sources"][0]["last_err_brief"] == "網域解析失敗" and d["sources"][0]["last_err"] == raw
-    assert "last_err_brief" not in d["sources"][1]
+    assert d["sources"][0]["last_err"] == "網域解析失敗" and d["sources"][1]["last_err"] is None      # 原文只在日誌：帶主機名稱會被外洩攔截整段換掉
     monkeypatch.setattr(app, "_viewer_is_owner", lambda *a, **k: False)
     with app.app.test_request_context("/api/source_health"):
         m = app.api_source_health().get_json()
-    assert m["sources"][0]["last_err"] == "網域解析失敗" and "last_err_brief" not in m["sources"][0]
+    assert m["sources"][0]["last_err"] == "網域解析失敗"
 
 
 def test_pages_without_data_have_no_empty_blocks():
@@ -46,7 +45,7 @@ def test_pages_without_data_have_no_empty_blocks():
     assert "pgSay('history',all.length?" in s and "尚無交易紀錄。'" not in s      # 同一句話不講兩次
     r = dashboard_part("34-radar-market.js")
     assert "(ok?distC+dirC+senC+tC:'')" in r
-    assert "last_err_brief||r.last_err" in dashboard_part("42-today-history.js")
+    assert "safe(r.last_err||'')" in dashboard_part("42-today-history.js")
 
 
 def test_short_page_covers_the_header_stage():
