@@ -107,6 +107,7 @@ def test_relay_day_hidden_from_member(who, request, monkeypatch):
     c = request.getfixturevalue(who)["c"]
     days = [{"date": d, "foreign": 10, "trust": 1, "dealer": 1, "total": 12, "n": 1000} for d in reversed(DS[-6:])]
     monkeypatch.setattr(store, "get_market_inst_flow", lambda limit=60: [dict(d) for d in days])
+    request.addfinalizer(lambda: [store.delete_meta(k) for k in (f"inst_source:{DS[-1]}", "inst_partial")])     # 不留給後面的測試
     store.set_meta(f"inst_source:{DS[-1]}", {"source": "finmind"})
     store.set_meta("inst_partial", {DS[-2]: 5})
     ft = {"date": DS[-1], "net_buy_twd": 1e9, "amounts": {"foreign": 1e9}, "source": "finmind"}
