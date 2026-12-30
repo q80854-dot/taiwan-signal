@@ -143,6 +143,7 @@ function go(id){
   if(id==='news'){renderMaterialNewsPage();fetchNewsWatch();}
   if(id==='watchlist'){renderWatchlistPage();try{recWatch();}catch(e){}try{wlnLoad();}catch(e){console.error(e);}try{wlxFeedTab(_wlx.tab||'news');}catch(e){}}
   if(id==='instrument')instQuick();
+  lvOn();
   if(id==='settings'){try{stRender();}catch(e){console.error(e);}}
   if(id==='rank'){try{k6Load();}catch(e){console.error(e);}}   /* 12/28：舊版榜單區塊早已隱藏，不再多抓一份 */
   if(id==='marketoverview'){try{m6Load();icLoad();}catch(e){console.error(e);}}

@@ -1826,8 +1826,9 @@ def scrub_private(resp):
 # ───────── 路由：登入 ─────────
 @bp.route("/api/me")
 def api_me():
+    import live_quote
     if not enabled():
-        return jsonify({"login_enabled": False, "user": None})
+        return jsonify({"login_enabled": False, "user": None, "live": live_quote.url_for(viewer_is_owner(), False)})
     m = None
     try:
         m = current_member()
@@ -1840,7 +1841,8 @@ def api_me():
         u = {"name": m.get("name") or m.get("email"), "email": m.get("email"), "owner": is_owner(m)}
         if u["owner"]:
             u["sub"] = m.get("sub")      # 12/24：站主設定 TRADING_OWNER_SUB 用（自己的 Google 帳號編號，只回給站主本人）
-    return jsonify({"login_enabled": True, "user": u, "terms_version": TERMS_VERSION})
+    return jsonify({"login_enabled": True, "user": u, "terms_version": TERMS_VERSION,
+                    "live": live_quote.url_for(bool(u and u["owner"]), bool(u))})
 
 
 @bp.route("/auth/google")
@@ -2153,7 +2155,8 @@ def admin_members():
     if not is_owner(m):
         return _forbid()
     import invites
-    return jsonify({**member_stats(), "seats": invites.seats()})
+    import live_quote
+    return jsonify({**member_stats(), "seats": invites.seats(), "live_mode": live_quote.mode()})
 
 
 @bp.route("/api/admin/members/status", methods=["POST"])

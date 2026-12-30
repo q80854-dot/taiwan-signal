@@ -29,6 +29,7 @@ addEventListener('storage',e=>{if(e.key==='tsIdent'&&_meKey!==null&&e.newValue&&
 addEventListener('pageshow',e=>{if(e.persisted&&_meKey!==null){clearPrivateState();location.reload();}});
 function clearPrivateState(){
   _sessGen++;try{mfClear();}catch(e){}
+  try{[localStorage,sessionStorage].forEach(s=>s.removeItem('ts_lv'));document.dispatchEvent(new Event('ts-out'));}catch(e){}   /* 盤中報價的金鑰只存在這台裝置，登出就刪 */
   try{_mw.data=null;_mw.ser=null;_mw.serG=null;_mw.serAt=0;}catch(e){}try{_cp.s={};_cp.hit=[];_insNav=null;setHtml('gs-dd','');document.getElementById('gs-dd').classList.remove('on');}catch(e){}try{if(typeof v5DrClear==='function')v5DrClear();if(typeof _lay!=='undefined')_lay={st:'',items:[],rev:0,local:false,msg:'',busy:false};}catch(e){}
   try{clearTimeout(MyPrefs._t);MyPrefs._ok=false;MyPrefs._server=null;MyPrefs._dirty=null;if(typeof f7SvDraw==='function')f7SvDraw();}catch(e){}
   try{recClear();}catch(e){}
@@ -922,7 +923,7 @@ async function loadMembersPage(){
   document.getElementById('mem-kpi').innerHTML=k(d.new_7d,'近 7 天新增')+k(d.new_30d,'近 30 天新增')+k(d.active_today,'今日登入人數')+k(d.active_7d,'7 天內活躍')+k(d.active_30d,'30 天內活躍');
   {const st=(d.members||[]).filter(m=>m.disabled||m.suspended).length;pgSay('members',hdK('',[['會員',d.total,'','人'],['今日新增',d.new_today,'','人'],['近 24 小時登入失敗',d.fails_24h||0,'','次'],st&&['停權中',st,'','人']]));
     setEl('mem-ev-n',`${(d.events||[]).length} 筆，失敗 ${(d.events||[]).filter(e=>!e.ok).length} 筆`);setEl('mem-fail-n','近 60 天共 '+(d.fail_reasons||[]).reduce((a,x)=>a+x.n,0)+' 次');}
-  memSeats(d.seats);
+  memSeats(d.seats);memLive(d.live_mode);
   // 登入次數（堆疊）＋新增會員（折線）近 60 天
   const S=d.series,mx=Math.max(1,...S.map(x=>x.ok+x.fail)),nmx=Math.max(1,...S.map(x=>x.new||0)),W=Math.max(280,Math.min(720,document.getElementById('mem-chart').clientWidth||720)),H=140,bw=W/S.length;
   const nl=S.map((x,i)=>`${i?'L':'M'}${(i*bw+bw/2).toFixed(1)} ${(H-(x.new||0)/nmx*H).toFixed(1)}`).join(' ');
@@ -954,6 +955,13 @@ function memSeats(s){
   if(!s)return;
   setEl('mem-seat-n',`已用 ${s.used} 個，共 ${s.cap} 個名額`);
   document.getElementById('mem-inv').innerHTML=s.invites.length?s.invites.map(i=>`<div class="kv"><span>${esc2(i.email).replace('@','<wbr>@')}<small class="mem-em">${esc2((toTaipeiStr(i.at)||'').slice(0,10))} 邀請，尚未登入</small></span><button type="button" class="btn" data-e="${escA(i.email)}" onclick="memInvite(this.dataset.e,true)">取消邀請</button></div>`).join(''):'<div class="empty" style="padding:10px">沒有等待登入的邀請</div>';
+}
+function memLive(m){const e=document.getElementById('mem-live');if(!e||!m)return;
+  e.innerHTML=[['off','關閉'],['owner','只有站主'],['all','站主與會員']].map(x=>`<button type="button" class="st-opt${m===x[0]?' on':''}" role="radio" aria-checked="${m===x[0]}" onclick="memLiveSet('${x[0]}')">${x[1]}</button>`).join('');}
+async function memLiveSet(mode){
+  const r=await fetch('/api/admin/live_quote',{method:'POST',headers:TS_H,body:JSON.stringify({mode})});
+  const x=await r.json().catch(()=>({}));if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){toast(x.error||'操作失敗');return;}
+  memLive(x.mode);toast('已更新，重新整理網頁後生效');
 }
 async function memInvite(email,remove){
   const inp=document.getElementById('mem-inv-e');email=(email||inp.value||'').trim();

@@ -33,6 +33,7 @@
 /*lazy:entry stk fetchInstrument stkList cpLoadPage*/
 /*lazy:entry mkt tlLoad nmLoad nfLoad r7Load k6Load m6Load e6Load f7Load b7Load etfLoad moSec moGo e6Tab m6Nav macOv*/
 /*lazy:entry cal c7Load cxOv*/
+/*lazy:entry lv lvPage lvSetup*/
 const LZ_SRC={};
 const _lz={};
 function lzLoad(k){const u=LZ_SRC[k],o=_lz[k]||(_lz[k]={});if(!u||o.ok)return null;
@@ -45,6 +46,8 @@ function lzStub(k,n,a){if(n==='fetchInstrument')setHtml('inst-result','<div clas
 /* 載入失敗：在那一頁最上面說明，給重新載入的按鈕，不讓畫面一直停在讀取中 */
 function lzFail(id){const g=document.getElementById('page-'+(id||'overview'));if(!g||g.querySelector('.lz-fail'))return;if(id==='instrument')setHtml('inst-result','');
   g.insertAdjacentHTML('afterbegin','<div class="x6-fail lz-fail" role="alert"><b>這一頁沒有載入完成</b><span>請確認網路連線後再試一次。</span><button type="button" class="btn" onclick="location.reload()">重新載入</button></div>');}
+/* 盤中即時報價（48-live-quote.js）：有開放給這個人才載入；載不到就不顯示，不影響這一頁 */
+function lvOn(){if(!(typeof _me!=='undefined'&&_me&&_me.live))return;const p=lzLoad('lv');if(p)p.then(()=>lvPage(),()=>{});else lvPage();}
 /* 登入後閒下來時先把檔案抓進瀏覽器快取（不執行），之後點個股就不用等。省流量模式不抓 */
 function lzWarm(){const c=navigator.connection||{},m=typeof _me!=='undefined'&&_me;if(!m||m.login_enabled&&!m.user||c.saveData||/2g/.test(c.effectiveType||''))return;
   const L=['stk','mkt','cal'].map(k=>_lz[k]&&_lz[k].ok?'':LZ_SRC[k]).filter(Boolean),nx=()=>{const u=L.shift();if(u&&!document.hidden)fetch(u,{priority:'low'}).then(r=>r.blob()).then(nx).catch(()=>{});};nx();}

@@ -1365,6 +1365,8 @@ import feedback
 app.register_blueprint(feedback.bp)   # 問題回報（會員送出、站主管理）
 import invites
 app.register_blueprint(invites.bp)    # 邀請名單（12/30）
+import live_quote
+app.register_blueprint(live_quote.bp)    # 盤中即時報價開關（12/30）
 import page_use
 app.register_blueprint(page_use.bp)   # 各頁每天使用次數（只有總數）
 app.before_request(members.gate)   # 登入牆：登入功能啟用後，/api/* 需登入（沒設 GOOGLE_CLIENT_ID／SECRET 時整個功能關閉）
@@ -1532,7 +1534,8 @@ def _security_headers(resp):
     else:
         h.setdefault("X-Robots-Tag", "noai, noimageai")
     if "text/html" in (resp.content_type or ""):
-        h.setdefault("Content-Security-Policy", _page_csp())
+        csp, live = _page_csp(), live_quote.csp_source() if request.path == "/" else ""     # 12/30：有開放盤中報價的人，首頁才允許連到富果
+        h.setdefault("Content-Security-Policy", csp.replace("connect-src 'self'", f"connect-src 'self' {live}") if live else csp)
         # 應用殼（dashboard.html）每次都重新驗證，避免瀏覽器用 12 小時舊快取、部署後看不到新版
         # 12/20：首頁依身分不同（站主專屬段落只給站主），保留 index() 設的 private
         # 12/24 交易安全中心：本身設 no-store 的頁面（/trading）維持不快取
