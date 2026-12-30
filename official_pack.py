@@ -192,7 +192,7 @@ def _fin_map(key: str, table: str) -> Dict[str, Dict]:
     for mk in ("L", "O"):
         for kind in _KINDS:
             rows = _fin_rows(kind, table, mk)
-            if rows is None:
+            if rows is None or (kind == "ci" and not rows):   # 一般業一定有公司：空清單是來源異常，不可拿來清掉上一份（12/30）
                 failed.add((mk, kind))
                 continue
             for r in rows:
@@ -202,7 +202,7 @@ def _fin_map(key: str, table: str) -> Dict[str, Dict]:
     if key == "income":                      # 只記有哪些代號，給站主看哪張表、哪幾家沒到；不影響這裡的結果
         from engine import checks
         checks.note_statement(out, failed)
-    if len(failed) == 2 * len(_KINDS):
+    if len(failed) == 2 * len(_KINDS) or not out:
         raise _Failed("全部分區失敗")        # 快取層沿用整份舊資料並標過期（不刷新取得時間）
     try:                                      # 12/28：每季存一份（官方只給最新一季），只供畫面顯示；存檔失敗不影響這次的結果
         import fin_history

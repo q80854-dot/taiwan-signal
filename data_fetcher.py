@@ -2860,16 +2860,50 @@ def fetch_foreign_total_flow_web(budget: Optional[float] = None) -> Dict:
         return fetch_foreign_total_flow()
     exp = _foreign_expected_date()
     if (c := _cache_get("foreign_total", 3600)) and str(c.get("date", "")) == exp:
-        return fetch_foreign_total_flow()            # 快取還新鮮：原函式第一步就回同一份快取
+        return _foreign_keep(fetch_foreign_total_flow())     # 快取還新鮮：原函式第一步就回同一份快取
     wait = _FOREIGN_WEB_WAIT if budget is None else budget
     try:
-        return _rb.run("foreign_total_flow", fetch_foreign_total_flow, wait)
+        got = _rb.run("foreign_total_flow", fetch_foreign_total_flow, wait)
     except _rb.Pending:
-        e = _cache.get("foreign_total")
-        old = e.get("data") if isinstance(e, dict) else None
-        if isinstance(old, dict) and old.get("date") and old.get("net_buy_twd") is not None:
-            return dict(old, stale=True, _pending=True)
-        return {"_pending": True}
+        old = _foreign_last()
+        return dict(old, stale=True, _pending=True) if old else {"_pending": True}
+    if got:
+        return _foreign_keep(got)
+    old = _foreign_last()                    # 12/30 斷線演練：來源直接回失敗時原本整格變空，手上明明還有上一份
+    return dict(old, stale=True) if old else {}
+
+
+_FOREIGN_LAST_KEY = "foreign_total_last"     # 只供網頁顯示；掃描走 fetch_foreign_total_flow()，不讀這份
+
+
+def _foreign_ok(d) -> bool:
+    return isinstance(d, dict) and bool(d.get("date")) and d.get("net_buy_twd") is not None
+
+
+def _foreign_keep(d: Dict) -> Dict:
+    """證交所官方的那份每個資料日存一次進資料庫，重啟後來源剛好掛掉時還有上一份可看。備援來源的不存。"""
+    if _foreign_ok(d) and d.get("source") == "twse_bfi82u" and (_cache.get("foreign_total_kept") or {}).get("data") != d["date"]:
+        try:
+            from state_store import store
+            if store.set_meta(_FOREIGN_LAST_KEY, d) is not False:
+                _cache["foreign_total_kept"] = {"data": d["date"], "ts": time.time()}
+        except Exception as e:
+            logger.warning(f"外資金額存檔失敗：{type(e).__name__}")
+    return d
+
+
+def _foreign_last() -> Optional[Dict]:
+    """最近一次成功的那份（帶它自己的 date）：先看記憶體，沒有再讀資料庫。"""
+    e = _cache.get("foreign_total")
+    if isinstance(e, dict) and _foreign_ok(e.get("data")):
+        return e["data"]
+    try:
+        from state_store import store
+        d = store.get_meta(_FOREIGN_LAST_KEY)
+    except Exception as e:
+        logger.warning(f"外資金額讀回失敗：{type(e).__name__}")
+        return None
+    return d if _foreign_ok(d) and str(d["date"]) <= _foreign_expected_date() else None
 
 
 def parse_bfi82u_amounts(rows: List[list]) -> Dict:

@@ -1025,6 +1025,11 @@ def _valuation_entry() -> Dict:
     e = _cache.get("valuation_map")
     if e and time.time() - e["ts"] < ttl and e.get("data"):
         return e
+    # 12/30 斷線演練：兩個市場都抓不到時原本沒有記下失敗，掃描會對每檔候選各重抓一次（40 檔 122 次請求）。
+    # 沒有任何資料可用時，2 分鐘內直接回同一個失敗結果；時間到了照常重抓。
+    bad = _cache.get("valuation_map_fail")
+    if bad and 0 <= time.time() - bad["ts"] < _PARTIAL_RETRY_SEC and not (e or {}).get("data"):
+        return {"data": {}, "failed": list(bad["failed"])}
     # ★ 2026-12-03 DATA-1203-SCANFRESH (b)（使用者核准）：上市先用網站版當天資料，沒有才用 OpenAPI；
     # 快取 1 小時。單一市場失敗時，那個市場沿用上次的值（本益比一天內變動小），2 分鐘後重試，不再把缺一邊的表快取 12 小時。
     old = (e or {}).get("data") or {}
@@ -1042,7 +1047,10 @@ def _valuation_entry() -> Dict:
             failed.append(name)
             merged.update({k: v for k, v in old.items() if v.get("source") in srcs})
     if not merged:
+        _cache["valuation_map_fail"] = {"ts": time.time(), "failed": failed}
+        logger.warning("估值：上市、上櫃都抓取失敗，手上也沒有上一份（2 分鐘後重試）")
         return {"data": {}, "failed": failed}
+    _cache.pop("valuation_map_fail", None)
     ts = time.time()
     if failed:
         ts = ts - _TTL_OVERRIDE["valuation_map"] + _PARTIAL_RETRY_SEC
