@@ -600,7 +600,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
   function strip() {
     var box = clear($("now")), un = 0, day = "", miss = 0; D.pos.forEach(function (p) { if (p.pnl == null) { miss++; } else { un += p.pnl; if (!day || p.day < day) { day = p.day; } } });
     var on = Object.keys(HOW).filter(function (k) { return D.alert_on[k]; }), v = D.verify;
-    [["下單方式", D.halted ? "全部停止" : D.modes[D.mode], D.mode === "auto" ? "授權到 " + dhm(D.until) : D.broker, D.halted ? "bad" : ""],
+    [["下單方式", D.halted ? "全部停止" : D.modes[D.mode], D.paused || (D.mode === "auto" ? "授權到 " + dhm(D.until) : D.broker), D.halted || D.paused ? "bad" : ""],
      ["還能用（元）", D.funds ? num(Math.max(0, Math.floor(D.funds.left))) : "—", D.funds ? "總額 " + num(D.funds.budget) : "還沒設定金額", ""],
      ["今天已實現（元）", money(D.used.pnl), "含手續費與稅", sign(D.used.pnl)],
      ["持股未實現（元）", D.pos.length && miss < D.pos.length ? money(un) : "—", D.pos.length ? (day ? "依 " + day.slice(5).replace("-", "/") + " 收盤" : "沒有收盤價") + (miss && day ? "，" + miss + " 檔沒有價格" : "") : "沒有持股", miss === D.pos.length ? "" : sign(un)],

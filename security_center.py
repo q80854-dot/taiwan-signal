@@ -330,8 +330,14 @@ def snapshot() -> Dict:
         confirm = op_confirm.panel()
     except Exception as e:
         logger.warning(f"security_center op_confirm: {type(e).__name__}")
+    control = None
+    try:
+        import control_room
+        control = control_room.view()
+    except Exception as e:
+        logger.warning(f"security_center control_room: {type(e).__name__}")
     return {
-        "at": now, "level": lv, "issues": issues, "confirm": confirm, "learn": learn,
+        "at": now, "level": lv, "issues": issues, "confirm": confirm, "learn": learn, "control": control,
         "controls": ctrls,
         "admin": fs, "member_fail_24h": mfail, "member_fail_warn": warn_n,
         "guard": {"limits": lim, "strict_until": protect.STRICT.get("until") if lim["strict"] else None,

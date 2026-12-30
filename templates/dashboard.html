@@ -6185,6 +6185,18 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
             只有超過門檻的帳號才會出現在這裡，而且只有數量，看不到它查了哪些股票。</p>
           <div id="sec-pr"></div>
         </section>
+        <div class="sec-split sec-room">
+          <section class="sec-box" data-fold0 aria-labelledby="sec-ex-h">
+            <h3 id="sec-ex-h">登入救援檢查</h3>
+            <p class="sec-help">確認任何一種狀況下，你本人都有路可以進來。</p>
+            <div class="sec-tw" id="sec-ex"></div>
+          </section>
+          <section class="sec-box" data-fold0 aria-labelledby="sec-up-h">
+            <h3 id="sec-up-h">系統升級紀錄</h3>
+            <p class="sec-help">每次升級後 10 分鐘自動檢查一次，沒通過會馬上通知你。升級後全自動下單先暫停，等你重新開啟。</p>
+            <div class="sec-tw" id="sec-up"></div>
+          </section>
+        </div>
         <div class="sec-split">
           <section class="sec-box" aria-labelledby="sec-act-h">
             <h3 id="sec-act-h">處置</h3>
@@ -16827,6 +16839,7 @@ function _secRender(d){
   {const pr=document.getElementById('sec-pr');if(pr)pr.innerHTML=_secPr(d);}
   if(typeof dgBadge==='function')dgBadge('sec',d.level==='alert'||d.level==='warn'?is.length:0,d.level==='alert'?'alert':'warn');
   if(typeof dgTodo==='function')dgTodo('sec',is.map(x=>({lv:x.lv==='alert'?'alert':'warn',b:x.text,go:'#sec-verdict'})));
+  if(typeof ctlRender==='function')ctlRender(d.control);
   if(typeof slRender==='function')slRender(d.learn);
   suPanel();
   if(typeof dgFoldInit==='function'){dgFoldInit();if((d.logins||{}).pending_trust&&typeof dgOpen==='function')dgOpen(document.querySelector('#sec-panel .sec-lw'));}   // 有待確認的可疑登入：手機上直接攤開
@@ -17141,7 +17154,7 @@ function _suView(s){
   if(!s.on)return `<p class="su-now">目前沒有開啟，重大操作只要後台密碼。</p><p>要開啟，請到 Render 的 Environment 新增三項，存檔後約 2 分鐘生效：</p>`
     +`<ul class="su-env"><li><code>STEPUP_ENABLED</code><span>填 1</span></li><li><code>STEPUP_SECRET_KEY</code><span>32 個字以上的隨機字串 <button type="button" class="sec-btn" onclick="suKey(this)">幫我產生一組</button></span></li><li><code>STEPUP_ENROLL</code><span>填 1（綁好手機後刪掉）</span></li></ul><div id="su-key"></div>`;
   if((s.problems||[]).length)return `<p class="su-now" data-lv="warn">開關已開，但設定還不全，重大操作暫停：</p><ul class="su-list">${s.problems.map(x=>_suLi(false,escH(x))).join('')}</ul>`;
-  if(s.hard_locked)return '<p class="su-now" data-lv="warn">24 小時內輸錯 20 次，已完全鎖住。</p><p>請到 Render 設定 <code>STEPUP_RESET</code>（填任意新的字）與 <code>STEPUP_ENROLL</code>（填 1），重新啟動後回到這裡重新綁定。</p>';
+  if(s.hard_locked)return '<p class="su-now" data-lv="warn">24 小時內輸錯 20 次，6 位數已完全鎖住。</p><p>你本人用一組備援碼完成任何一項重大操作的驗證，就會一起解鎖。備援碼也沒有了，才到 Render 設定 <code>STEPUP_RESET</code>（填任意新的字）與 <code>STEPUP_ENROLL</code>（填 1），重新啟動後回到這裡重新綁定。</p>';
   if(!s.enrolled)return s.enroll_open?`<p class="su-now" data-lv="warn">還沒綁定手機，重大操作暫停。</p><p>先在手機裝好 Google Authenticator（或 Microsoft Authenticator、1Password），再輸入後台密碼開始綁定。</p>`
       +`<form class="su-f" onsubmit="suStart(this);return false"><label>後台密碼<input type="password" name="pw" autocomplete="current-password" required></label><button class="sec-btn">開始綁定</button></form><p class="su-err" role="alert"></p>`
     :'<p class="su-now" data-lv="warn">還沒綁定手機，重大操作暫停。</p><p>請到 Render 的 Environment 新增 <code>STEPUP_ENROLL</code>（填 1），存檔後約 2 分鐘回到這裡開始綁定。</p>';
@@ -17299,6 +17312,23 @@ async function dsLoad(){const el=document.getElementById('ds-out'),n=document.ge
   const row=x=>`<li><b>${escH(x.name)}</b><span class="dq s-${escH(x.state)}">${escH(x.state_zh)}</span><span class="dq s-${escH(x.check)}">核對${x.check==='none'?'：還沒做':'：'+escH(x.check_zh)}</span>
     <small>${escH(at(x))}；表列 ${escH(x.plan)}${x.usual?`，平常 ${escH(x.usual)}（近 ${x.days} 天）`:''}</small>${x.check_note?`<small class="bad">${escH(x.check_note)}</small>`:''}${x.next?`<p>${escH(x.next)}</p>`:''}</li>`;
   el.innerHTML=(j.error.length?`<p class="mi-bad">這幾組無法讀取，不代表沒有問題：${j.error.map(escH).join('、')}。</p>`:'')+(j.rows.length?`<ul class="ds-l">${j.rows.map(row).join('')}</ul>`:'');}
+/*owner-only:end*/
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
+/* ── 資安面板的「登入救援檢查」與「系統升級紀錄」（站主專用） ── */
+const _CTL_ST={ok:['on','已備妥'],todo:['off','要處理'],off:['on','不受影響'],unk:['unverified','無法確認']};
+const _CTL_UP={ok:['on','檢查通過'],bad:['off','有項目沒過'],none:['unverified','沒有紀錄']};
+const _ctlTag=(M,k)=>{const x=M[k]||M.unk||M.none;return `<span class="sec-st" data-s="${x[0]}">${x[1]}</span>`;};
+function ctlRender(c){
+  const ex=document.getElementById('sec-ex'),up=document.getElementById('sec-up');if(!ex||!up)return;
+  if(!c){ex.innerHTML=up.innerHTML='<p class="sec-none">無法讀取。</p>';return;}
+  ex.innerHTML='<table><thead><tr><th>狀況與做法</th><th>狀態</th></tr></thead><tbody>'
+    +c.exits.map(x=>`<tr><td>${escH(x.name)}<small>${escH(x.how)}</small>${x.note?`<small>${escH(x.note)}</small>`:''}</td><td>${_ctlTag(_CTL_ST,x.s)}</td></tr>`).join('')+'</tbody></table>';
+  const u=c.up||{},L=u.list||[];
+  up.innerHTML=!u.ok?'<p class="sec-none">無法讀取。</p>':!L.length?'<p class="sec-none">還沒有升級紀錄。</p>'
+    :'<table><thead><tr><th>版本</th><th>升級後檢查</th></tr></thead><tbody>'+L.map(x=>`<tr><td>${escH(_secT(x.at))}　${escH(x.ver.slice(0,7))}${x.now?'（目前）':''}`
+      +(x.cfg?`<small>${x.cfg==='same'?'策略設定和上一版相同':'策略設定和上一版不同'}</small>`:'')+(x.bad.length?`<small>沒通過：${escH(x.bad.join('、'))}</small>`:'')
+      +`</td><td>${_ctlTag(_CTL_UP,x.state)}</td></tr>`).join('')+'</tbody></table>'
+      +(u.back?`<p class="sec-help">需要退回時，到 Render 的 Deploys 對 ${escH(u.back)} 按 Rollback。</p>`:'');}
 /*owner-only:end*/
 // ===== v3 總覽頁（2026-10-23）：加權指數走勢圖（TWSE 官方每日收盤）＋焦點卡＋自選股＋快速前往＋最新訊號卡 =====
 let _v3Hist=null,_v3HistT=0,_v3Rng=12,_v3State=null;

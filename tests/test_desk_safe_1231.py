@@ -111,6 +111,18 @@ def test_auto_stops_after_bad_results_until_reopened(desk):
     assert _auto_send()["state"] == "filled"
 
 
+def test_auto_pauses_after_an_upgrade_until_reopened(desk, monkeypatch):
+    """系統升級到新版本：全自動先停、畫面寫出原因，站主重新開啟才繼續；半自動每筆本來就要本人輸入，不受影響。"""
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "a" * 40)
+    _ready("auto")
+    assert _auto_send()["state"] == "filled" and od.view()["paused"] == ""
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "b" * 40)
+    _stop("release", _auto_send)
+    assert "升級" in od.view()["paused"]
+    od.set_mode(S, "auto", "ok")
+    assert od.view()["paused"] == "" and _auto_send()["state"] == "filled"
+
+
 def test_auto_pauses_when_the_owner_cannot_be_told(desk, monkeypatch):
     od.set_safe(S, _raw(auto_alert="1"), "ok")
     _ready("auto")

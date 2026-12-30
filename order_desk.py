@@ -34,6 +34,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 import broker_sim
+import control_room
 import desk_funds as df
 import desk_safe as ds
 import trading_alert as al
@@ -200,6 +201,9 @@ def _hours(now, via: str) -> None:
 def _auto_ok() -> None:
     """全自動多兩道：最近連續幾筆異常就不再送；通知送不到（站主不會知道發生什麼事）也不送。"""
     v = safe()["auto"]
+    why = control_room.release_block(str((_ctl_read("mode")[1] or {}).get("ver") or ""))
+    if why:
+        raise Stop("release", why, 409)
     last = _conn_rows("SELECT state FROM trading_orders WHERE via='auto' AND state IN ('filled','partial','accepted','cancelled','rejected','unknown') AND created_at>=? "
                       "ORDER BY seq DESC LIMIT ?", (int((_ctl_read("mode")[1] or {}).get("at") or 0), v["bad"]))
     if len(last) == v["bad"] and all(r["state"] in ("rejected", "unknown") for r in last):
@@ -248,6 +252,9 @@ def set_mode(sub: str, m: str, code: str = "", now=None) -> str:
             if not lim[m]["per_order"]:
                 raise Stop("no_limits", f"「{MODES[m]}」的金額還是 0，請先到資金設定填寫。", 409)
             sf = safe()
+            why = control_room.release_block(check=True) if m == "auto" else ""
+            if why:
+                raise Stop("release", why, 409)
             ta.verify_code(sub, code, "desk_code", now)
             if m == "auto" and sf["auto"]["twice"] and "mode" not in _half:
                 _half["mode"] = ta._t(now) + 180
@@ -255,7 +262,7 @@ def set_mode(sub: str, m: str, code: str = "", now=None) -> str:
             if m == "auto" and sf["auto"]["twice"] and ta._t(now) >= _half.pop("mode"):
                 raise Stop("late", "兩組 6 位數相隔超過 3 分鐘，請重新開始。", 409)
             _wrong["n"] = 0
-        _ctl_write("mode", {"m": m, "at": ta._t(now), **({"until": ta._t(now) + min(AUTO_DAYS, safe()["auto"]["days"]) * 86400} if m == "auto" else {})}, sub)
+        _ctl_write("mode", {"m": m, "at": ta._t(now), **({"until": ta._t(now) + min(AUTO_DAYS, safe()["auto"]["days"]) * 86400, "ver": control_room.commit()} if m == "auto" else {})}, sub)
         ta._notify(f"下單方式已改成「{MODES[m]}」（目前接的是{_bk().LABEL}）。不是你本人操作的話，請立刻到交易頁按「全部停止」。")
         return m
 
@@ -1338,6 +1345,12 @@ def view(now=None) -> dict:
         safe()
     except Stop as e:
         out["problem"] = e.msg
+    out["paused"] = ""
+    if out["mode"] == "auto" and not out["problem"]:
+        try:
+            _auto_ok()
+        except Stop as e:
+            out["paused"] = e.msg            # 全自動現在為什麼不送單，直接寫在最上面
     lim = out["limits"]
     us, b = {k: used(now, k, fp=df.plan_of(lim)) for k in df.MODES}, book(now)
     mo = money(now, lim) if lim else None
