@@ -178,4 +178,70 @@ def test_strategy_code_never_reads_price_ranks():
             if f.endswith(".py") and re.search(r"\bprice_ranks\b", open(os.path.join(base, f), encoding="utf-8").read()):
                 seen.add(os.path.relpath(os.path.join(base, f), ROOT))
     assert seen == {"price_ranks.py", "app.py", "scheduled_jobs.py", os.path.join("routes", "market.py"),
+                    "quarter_card.py",                     # 12/29：站主的每季成績單（只算 0050 含息對照）
                     "my_notify.py"}                        # 12/29：會員收盤後彙整的文字（只通知，不進選股）
+
+
+# ───────── ETF 含息報酬（12/29）─────────
+def _brute(c, base, n, k):
+    p = 1.0
+    for i in range(n - k + 1, n + 1):
+        if c[i] is not None:
+            p *= c[i] / base[i]
+    return round((p - 1) * 100, 2)
+
+
+def test_etf_total_return(world, monkeypatch):
+    import calendar_events
+    import etf_official as eo
+    n, rnd = len(DAYS) - 1, random.Random(3)
+    ex = {"0056": 110, "00878": 100, "00900": 105, "00901": 108, "00902": 112}       # 除息那一天在第幾格
+    cash = {"0056": 1.2, "00878": 0.55, "00900": 0.4, "00901": 0.3, "00902": 0.5}
+    px, base, ref, vol = {}, {}, {}, {}
+    for c in [*ex, "0050"]:
+        last, px[c], base[c], ref[c], vol[c] = 4000, [], [], [], []
+        for i in range(n + 1):
+            x = i == ex.get(c)
+            b = last - cash[c] * 100 if x else last
+            p = round(b * (1 + rnd.uniform(-.02, .021)))
+            if c == "0050" and i == 120:                                              # 沒成交的一天：不影響
+                px[c].append(None), base[c].append(None), ref[c].append(None), vol[c].append(0)
+                continue
+            px[c].append(p), base[c].append(b), ref[c].append("x" if x else last), vol[c].append(10 ** 6)
+            last = p
+    with store._conn() as cx:
+        cx.execute("DELETE FROM official_daily_bars")
+    for i, d in enumerate(DAYS):
+        _put("TSE", d, {c: (px[c][i],) * 4 + (ref[c][i], vol[c][i]) for c in px})
+    # 0056 只有公會、00878 只有交易所預告、00900 兩份對不上、00901 外幣、00902 沒有任何金額
+    for c, row in {"0056": [DAYS[110], 1.2, "TWD", None], "00900": [DAYS[105], 0.4, "TWD", None], "00901": [DAYS[108], 0.3, "USD", None]}.items():
+        store.set_meta(eo._HIST + c, {"div": [row]})
+    items = [{"code": "00878", "date": DAYS[100], "cash": "0.55"}, {"code": "00900", "date": DAYS[105], "cash": "0.6"}, {"code": "2330", "date": DAYS[100], "cash": "5"}]
+    monkeypatch.setattr(calendar_events, "get_ex_dividend", lambda *a, **k: {"items": items})
+    monkeypatch.setattr(pr, "EX_KEEP", 9999)
+    try:
+        assert pr.refresh()["state"] == "ok"
+        r = pr.etf_returns()
+        got = r["items"]["TSE"]
+        assert r["dates"]["TSE"] == DAYS[-1]
+        for c in ("0050", "0056", "00878"):
+            assert got[c] == [_brute(px[c], base[c], n, k) for k in pr.RET], c
+        for c in ("00900", "00901", "00902"):                                         # 沒有可用金額：不猜；除息不在期間內的照算
+            assert got[c][0] == _brute(px[c], base[c], n, 5) and got[c][2] == "div", c
+        assert not any(k.startswith("00") for k in [x[0] for x in pr._get()["markets"]["TSE"]["rows"]])
+        # 預告過了除息日就不再列出：上一次看到的要留著
+        monkeypatch.setattr(calendar_events, "get_ex_dividend", lambda *a, **k: {"items": []})
+        pr.refresh(force=True)
+        assert pr.etf_returns()["items"]["TSE"]["00878"] == got["00878"]
+    finally:
+        with store._conn() as cx:
+            cx.execute("DELETE FROM meta WHERE key LIKE ?", (eo._HIST + "%",))
+
+
+def test_etf_return_needs_every_day():
+    c, ref = [100] * 11, [100] * 11
+    ok = lambda have, c=c, ref=ref: pr._etf_ret(c, [1] * 11, ref, have, [None] * 11)
+    assert ok([True] * 11) == [0.0, None, None]
+    assert ok([True] * 8 + [False] + [True] * 2)[0] is None                            # 中間缺一天就不算
+    assert ok([True] * 11, ref=[100] * 8 + ["x"] + [100] * 2)[0] == "div"
+    assert pr._etf_ret([100] * 8 + [25] * 3, [1] * 11, [100] * 8 + ["x", 25, 25], [True] * 11, [None] * 8 + [0.05] + [None] * 2)[0] == "div"   # 像分割

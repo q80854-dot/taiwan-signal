@@ -125,6 +125,7 @@
  "GET /api/news/watch": "member",
  "GET /api/paper": "owner",
  "GET /api/performance": "owner",
+ "GET /api/performance/quarters": "owner",
  "GET /api/positions": "owner",
  "GET /api/public/heartbeat": "public",
  "GET /api/public/pulse": "public",

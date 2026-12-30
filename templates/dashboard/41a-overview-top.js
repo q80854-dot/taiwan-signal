@@ -35,7 +35,7 @@ function v4oSumWl(){
   if(st==='login')return row('登入後看你的自選股','memberBtn()');
   if(st==='err')return row('自選股暫時讀不到，點這裡再試一次','v4oWatch()');
   if(st!=='ok')return '<div class="ov-wl mut">自選股讀取中</div>';
-  if(!L.length)return row('還沒有自選股，加入自選股',"go('watchlist')");
+  if(!L.length)return row('加入自選股，這裡會列出它們的漲跌、公告與除權息',"go('watchlist')");
   /* 只算同一個資料日、有漲跌的檔數；盤中蓋上去的報價不混進來（用原本的收盤資料） */
   const V=L.map(s=>({n:s.name||s.code,c:v5Num(s.lq_base?s.lq_base.change_pct:s.change_pct),d:ovIso(s.quote_date)})),ok=V.filter(v=>v.c!=null),cnt={};
   ok.forEach(v=>{cnt[v.d]=(cnt[v.d]||0)+1;});const D=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]||(a<b?1:-1))[0]||'',S=ok.filter(v=>v.d===D);

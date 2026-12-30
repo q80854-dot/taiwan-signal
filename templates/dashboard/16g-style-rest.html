@@ -31,6 +31,10 @@ html[data-theme] body #content :is(.o-empty b,.empty-label):not(#_){display:bloc
 /* 數字：名稱、數值、說明；放幾欄由寬度決定 */
 .rs-ns{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:32px 40px;margin:0}.rs-ns dt{font:400 13px/20px var(--sans);color:var(--t2)}.rs-ns dd{margin:2px 0 0;font:600 20px/28px var(--sans);color:var(--ink);font-variant-numeric:tabular-nums}
 .rs-ns dd.up{color:var(--up)}.rs-ns dd.down{color:var(--down)}.rs-ns small{display:block;font:400 12px/18px var(--sans);color:var(--t2)}
+/* 12/29 每季成績單 */
+.p9-vd{margin:0 0 16px;font:400 14px/22px var(--sans);color:var(--t2);max-width:72ch}.p9-vd b{display:block;font:600 20px/28px var(--sans);color:var(--t1);margin-bottom:4px}
+.p9-qw{overflow-x:auto}.p9-qt{width:100%;table-layout:fixed}.p9-qt th:first-child{width:24%}.p9-qt th small{display:block;font:400 11px/14px var(--sans)}.p9-qt td,.p9-qt th{white-space:normal!important}.p9-qt td{vertical-align:top;font-variant-numeric:tabular-nums}.p9-qt td small{display:block;font:400 12px/18px var(--sans);color:var(--t3)}.p9-qt+p{margin-top:12px}
+@media(max-width:700px){.p9-qt th:nth-child(2){width:12%}.p9-qt th:nth-child(3){width:14%}.p9-qt th,.p9-qt td{padding-left:4px!important;padding-right:4px!important;font-size:13px}.p9-qt th:first-child,.p9-qt td:first-child{padding-left:0!important}}
 .rs-wl{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:16px;align-items:center;margin-bottom:32px;font:400 13px/20px var(--sans);color:var(--t2)}.rs-wl b{font:600 20px/28px var(--sans)}.rs-wl b.up,.rs-bh b.up{color:var(--up)}.rs-wl b.down,.rs-bh b.down{color:var(--down)}.rs-wl .b{display:flex;gap:2px;height:8px}
 .rs-bh>div{display:grid;grid-template-columns:96px minmax(0,1fr) 64px 120px;gap:16px;align-items:center;min-height:36px;font:400 13px/20px var(--sans);font-variant-numeric:tabular-nums}.rs-bh .b{height:8px}.rs-bh .b i{display:block;height:100%}.rs-bh b{text-align:right;font-weight:500}
 /* 表 */

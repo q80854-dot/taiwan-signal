@@ -135,6 +135,11 @@ def build(now: Optional[datetime] = None, prev: Optional[Dict] = None) -> Dict:
     b = c.get("buy") or {}
     out["score"] = {k: b.get(k) for k in ("n", "spearman", "verdict", "note")} if b else None
     out["factors"] = part("因子", lambda: _factors(ok(learning.factor_ic_report())))
+    import quarter_card
+    qc = part("每季成績單", quarter_card.build) or {}
+    done = [x["q"] for x in qc.get("quarters") or [] if not x["open"]]
+    out["quarter"] = done[-1] if done else (prev or {}).get("quarter")
+    out["quarter_line"] = quarter_card.line(qc, (prev or {}).get("quarter")) if qc else None
     # 和上週比（只比兩週都有的部分；上週沒有就不寫變化）
     prev = prev or {}
     ch = []
@@ -165,6 +170,8 @@ def message(r: Dict) -> str:
     if p.get("recent_avg_r") is not None:
         L.append(f"最近 {RECENT_DAYS} 個結算完整的訊號日：平均 {p['recent_avg_r']:+.3f} R（{p['recent_n']} 筆）"
                  + (f"，更早 {p['older_avg_r']:+.3f} R" if p.get("older_avg_r") is not None else ""))
+    if r.get("quarter_line"):
+        L.append(r["quarter_line"])
     if r["changes"]:
         L.append("和上週不同：" + "；".join(r["changes"][:4]))
     if r["failed"]:
@@ -181,8 +188,8 @@ def run(now: Optional[datetime] = None, force: bool = False) -> Optional[Dict]:
         return None
     older = [w for w in weeks if w.get("week") != week_id(now)]
     r = build(now, older[0] if older else None)
-    if len(r["failed"]) == 4:
-        raise RuntimeError("四個部分都沒算出來")
+    if len(r["failed"]) == 5:
+        raise RuntimeError("五個部分都沒算出來")
     if not _store().set_meta(KEY, ([r] + older)[:KEEP_WEEKS]):
         raise RuntimeError("每週學習摘要沒有存成功")
     r["again"] = cur is not None

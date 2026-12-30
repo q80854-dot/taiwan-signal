@@ -3208,7 +3208,8 @@ def job_data_engine(slot):
         from engine import store as _es
         used, cap = _es.raw_usage_mb(), float(os.environ.get("ENGINE_RAW_MAX_MB") or _es.RAW_MAX_MB_DEFAULT)
         if used >= cap * 0.8:          # 到上限會停止保存原始檔（不自動刪舊檔），先提醒站主決定保留多久；30 天一次
-            _alert_once("engine_raw_80", f"資料引擎的原始檔已用 {used:.0f} MB，上限 {cap:.0f} MB。到上限後會停止保存新的原始檔，舊檔不會自動刪除。",
+            left = _es.raw_full_in(cap)
+            _alert_once("engine_raw_80", f"資料引擎的原始檔已用 {used:.0f} MB，上限 {cap:.0f} MB{f'，照最近的用量約 {left} 天後會滿' if left else ''}。到上限後會停止保存新的原始檔，舊檔不會自動刪除。",
                         "warning", ttl_sec=30 * 86400)
     except Exception as e:
         logger.error(f"job_data_engine {slot}: {e}", exc_info=True)

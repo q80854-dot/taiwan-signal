@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402  由 app.py 後段匯入；app 已在 sys.modules（見 app.py 的 setdefault）
 from flask import jsonify, request
 
-__all__ = ['api_learning', 'api_learning_factor_ic', 'api_learning_ablation', 'api_learning_experiments', 'api_learning_backfill_champion_r', 'api_learning_score_calibration', 'api_learning_train', 'api_learning_backup_now', 'api_learning_compete', 'api_learning_models', 'api_learning_explain', 'api_learning_challengers', 'api_learning_promote', 'api_learning_weekly', 'api_learning_weekly_decide']
+__all__ = ['api_learning', 'api_learning_factor_ic', 'api_learning_ablation', 'api_learning_experiments', 'api_learning_backfill_champion_r', 'api_learning_score_calibration', 'api_learning_train', 'api_learning_backup_now', 'api_learning_compete', 'api_learning_models', 'api_learning_explain', 'api_learning_challengers', 'api_learning_promote', 'api_learning_weekly', 'api_learning_weekly_decide', 'api_performance_quarters']
 
 @_core.app.route("/api/learning")
 @_core.members.owner_required
@@ -213,6 +213,19 @@ def api_learning_weekly():
     except Exception as e:
         _core.logger.warning(f"api_learning_weekly: {e}")
         return jsonify({"error": "每週學習摘要暫時讀不到"}), 503
+
+
+@_core.app.route("/api/performance/quarters")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_performance_quarters():
+    """站主：每季成績單（已結案訊號的淨報酬對照 0050 含息報酬；只讀，不影響策略）。"""
+    try:
+        import quarter_card
+        return jsonify(quarter_card.snapshot())
+    except Exception as e:
+        _core.logger.warning(f"api_performance_quarters: {type(e).__name__}: {e}")
+        return jsonify({"error": "每季成績單暫時讀不到", "load_failed": True}), 503
 
 
 @_core.app.route("/api/learning/weekly/decide", methods=["POST"])

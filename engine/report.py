@@ -82,8 +82,9 @@ def summary() -> Dict:
     from state_store import store as st
     names = {d.key: d.name for d in catalog.DATASETS.values()}
     ch = store.changes(30)
+    cap = float(os.environ.get("ENGINE_RAW_MAX_MB") or store.RAW_MAX_MB_DEFAULT)
     return {"enabled": observe.enabled(), "profile_enabled": prof.enabled(), "at": observe._now().isoformat(timespec="seconds"),
-            "raw_mb": round(store.raw_usage_mb(), 1), "raw_max_mb": float(os.environ.get("ENGINE_RAW_MAX_MB") or store.RAW_MAX_MB_DEFAULT),
+            "raw_mb": round(store.raw_usage_mb(), 1), "raw_max_mb": cap, "raw_full_in": store.raw_full_in(cap),
             "datasets": datasets(),
             "changes": [{"name": names.get(c["dataset"], c["dataset"]), "date": c["data_date"], "item": c["item"], "kind": c["kind"],
                          "fields": c["fields"], "seen_at": c["seen_at"]} for c in ch],
