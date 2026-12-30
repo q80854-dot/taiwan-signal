@@ -66,10 +66,16 @@ def _slow():
     return _R()
 
 
+def _sum(busy=None):
+    """當日合計 (成功, 失敗)；測試可能剛好跨過 10 秒的分格，要加總再比。busy＝只看重疊或不重疊的。"""
+    v = [c for (_, b), c in rt._mis_tally["n"].items() if busy is None or b == busy]
+    return sum(x[0] for x in v), sum(x[1] for x in v)
+
+
 def test_one_request_at_a_time_only_in_session(monkeypatch):
     assert _run(monkeypatch, True, _slow) == 1
     assert rt._mis_fly == 0 and rt._mis_slot.acquire(blocking=False)
-    assert "成功 3 失敗 0" in rt.mis_tally_text() and "重疊" not in rt.mis_tally_text()
+    assert _sum() == (3, 0) and "成功" in rt.mis_tally_text() and "重疊" not in rt.mis_tally_text()
     monkeypatch.setattr(rt, "_mis_slot", threading.Semaphore(1))
     assert _run(monkeypatch, False, _slow) > 1                    # 收盤後要全市場，照舊並行
 
@@ -99,7 +105,7 @@ def test_deadline_caps_the_wait(monkeypatch):
 def test_failures_release_and_are_logged(monkeypatch, caplog):
     assert _run(monkeypatch, True, lambda: _R("abc"), 1) == 1
     assert rt._mis_fly == 0 and rt._mis_slot.acquire(blocking=False)
-    assert "內容 3 字" in caplog.text and "失敗 2" in rt.mis_tally_text()
+    assert "內容 3 字" in caplog.text and _sum()[1] == 2
 
 
 def test_snapshot_starts_off_the_minute():
@@ -116,4 +122,4 @@ def test_index_request_is_counted(monkeypatch):
     monkeypatch.setattr(rt, "hot_window", lambda n=None: True)
     monkeypatch.setattr(rt, "_get_session", lambda: S())
     rt._fetch_indices_inner(fallback=False)
-    assert "成功 1 失敗 0" in rt.mis_tally_text() and rt._mis_fly == 0
+    assert _sum() == (1, 0) and rt._mis_fly == 0
