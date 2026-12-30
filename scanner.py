@@ -3266,6 +3266,13 @@ class TWScanEngine:
             pass
         return "ok"
 
+    @staticmethod
+    def _rank_key(sig: Dict):
+        """★ 2026-12-31 B1（站主核准 OWNER-1231-QUANT7）：排序鍵＝分數扣追高（高的在前），同分再依代號（小的在前）。
+        原本同分時誰先掃完誰在前，同一批資料重跑可能留下不同的股票。分數與其他規則不變；
+        代號順序與 consensus.decide 的最後次序鍵相同。"""
+        return -(sig["score"] - sig.get("chase_pen", 0)), str(sig.get("ticker") or "")
+
     def _filter_and_rank(self, signals: List[Dict], market_overview: Dict, active_tickers: Optional[set] = None,
                           active_positions: Optional[List[Dict]] = None) -> List[Dict]:
         # 分數在本函式會再被籌碼／獲利品質／基本面調整；重新過濾時做多須用正式發訊門檻（75），
@@ -3698,10 +3705,10 @@ class TWScanEngine:
             for sig in signals:
                 raw_sec = sig.get("sector", "其他")
                 key = raw_sec if raw_sec and raw_sec != "其他" else f"__unknown_sector__:{sig.get('ticker','')}"
-                if key not in sector_best or (sig["score"] - sig.get("chase_pen", 0)) > (sector_best[key]["score"] - sector_best[key].get("chase_pen", 0)):
+                if key not in sector_best or self._rank_key(sig) < self._rank_key(sector_best[key]):
                     sector_best[key] = sig
             combined = list(sector_best.values())
-        combined.sort(key=lambda x: x["score"] - x.get("chase_pen", 0), reverse=True)
+        combined.sort(key=self._rank_key)
         # ★ 2026-11-12 策略檢查：分數在本函式被籌碼／獲利品質／基本面調整過，評級須依最終分數重算，
         # 否則推播的評級與分數不一致（見 signal_engine.grade_fields）。
         try:
