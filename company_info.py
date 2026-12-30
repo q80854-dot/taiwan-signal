@@ -197,8 +197,34 @@ def _num(v):
 
 
 # ───────────────────────── 公司概況 ─────────────────────────
+def _mops_rows(table: str, market: str, enough) -> list:
+    """公開資訊觀測站開放資料檔裡的同一張表（12/30）：主來源這次失敗才問。抓不到或不合用丟例外。
+    enough(列) 由呼叫端檢查內容，例如不可以比手上的少太多或期別比較舊。"""
+    import backup_tw
+    rows = backup_tw.mops_table(table, market)
+    if not rows:
+        raise RuntimeError("備援也沒有資料")
+    enough(rows)
+    return rows
+
+
+def _held(name: str, market: str) -> list:
+    """手上這個市場的上一份。"""
+    m = (_cache.get(name) or {}).get("data")
+    return [v for v in m.values() if isinstance(v, dict) and v.get("market") == market] if isinstance(m, dict) else []
+
+
 def _build_profile_map() -> Dict[str, dict]:
     out: Dict[str, dict] = {}
+
+    def enough(mk):
+        def check(rows):
+            n, old = len({r["公司代號"] for r in rows if r["公司代號"].isdigit()}), len(_held("profile", mk))
+            if n < 0.9 * old:
+                raise RuntimeError(f"備援只有 {n} 家，手上有 {old} 家")
+            if not all(r["產業別"].isdigit() for r in rows if r["產業別"]):      # 全站用產業代碼對照名稱
+                raise RuntimeError("備援的產業別不是代碼")
+        return check
 
     def ingest(rows, market):
         if not isinstance(rows, list) or not rows:
@@ -241,7 +267,14 @@ def _build_profile_map() -> Dict[str, dict]:
         try:
             ingest(_get_json(url), mk)
         except Exception as e:
-            _mark_partial("profile", f"{mk}: {e}", mk)
+            try:
+                ingest(_mops_rows("t187ap03", mk, enough(mk)), mk)
+                logger.warning(f"公司基本資料（{mk}）：{e}，改用公開資訊觀測站開放資料檔")
+                for v in out.values():
+                    if v["market"] == mk:
+                        v["source"] = "公開資訊觀測站開放資料檔"
+            except Exception as e2:
+                _mark_partial("profile", f"{mk}: {e}；{e2}", mk)
     return out
 
 
@@ -521,7 +554,11 @@ def _build_dispersion_map() -> dict:
 
 def _parse_dispersion(text: str) -> dict:
     """集保週表（CSV 文字）→ {date, map}。現抓的與研究快照留存的原始檔都走這裡，算法才會一致。"""
-    reader = csv.DictReader(io.StringIO(text))
+    return sum_dispersion(csv.DictReader(io.StringIO(text)))
+
+
+def sum_dispersion(reader) -> dict:
+    """逐列字典（CSV 或備援的 JSON）→ {date, map}。"""
     agg: Dict[str, dict] = {}
     data_date = None
     kd = kc = kl = kp = kh = None
@@ -562,23 +599,41 @@ def _parse_dispersion(text: str) -> dict:
     return {"date": data_date, "map": agg}
 
 
+def _dispersion_backup(have) -> Optional[dict]:
+    """集保 OpenAPI 的同一份資料（12/30）。資料日比手上舊、或同一天但檔數比較少的，不採用。"""
+    try:
+        import backup_tw
+        d = backup_tw.tdcc_dispersion()
+    except Exception as e:
+        logger.warning(f"集保股權分散備援：{type(e).__name__}")
+        return None
+    rank = lambda x: (str((x or {}).get("date") or ""), sum(isinstance(v, dict) for v in ((x or {}).get("map") or {}).values()))
+    return d if d and d.get("date") and rank(d) >= rank(have) else None
+
+
 def _build_dispersion_map_lg() -> dict:
     """★ 12/05 Codex 稽核 #15：成功就把整週的表存進資料庫；失敗時記憶體若沒有上一份（例如剛重啟），
     改用資料庫裡最近一次成功的週表（保留它原本的資料日期、標 stale），不讓大戶／散戶區塊整塊消失。"""
     try:
         d = _build_dispersion_map()
-    except Exception:
-        if (_cache.get("tdcc") or {}).get("data"):
-            raise                                    # 記憶體有上一份：交給 _cached 沿用並退避
-        try:
-            from state_store import store
-            lg = store.get_meta("tdcc_last_good") or {}
-        except Exception:
-            lg = {}
-        if isinstance(lg.get("map"), dict) and lg["map"]:
-            logger.warning(f"集保股權分散：來源失敗，改用資料庫上一份（資料日 {lg.get('date')}）")
-            return dict(lg, stale=True)
-        raise
+    except Exception as e:
+        mem = (_cache.get("tdcc") or {}).get("data")
+        lg = mem
+        if not mem:
+            try:
+                from state_store import store
+                lg = store.get_meta("tdcc_last_good") or {}
+            except Exception:
+                lg = {}
+        d = _dispersion_backup(lg)
+        if not d:
+            if mem:
+                raise                                # 記憶體有上一份：交給 _cached 沿用並退避
+            if isinstance(lg.get("map"), dict) and lg["map"]:
+                logger.warning(f"集保股權分散：來源失敗，改用資料庫上一份（資料日 {lg.get('date')}）")
+                return dict(lg, stale=True)
+            raise
+        logger.warning(f"集保股權分散：開放資料檔失敗（{type(e).__name__}），改用集保 OpenAPI（資料日 {d['date']}）")
     try:
         from state_store import store
         store.set_meta("tdcc_last_good", d)        # 每次成功都覆寫（同一週後來抓到較完整的表也能更新備份；約 12 小時一次）
@@ -687,6 +742,7 @@ def get_dispersion(code: str) -> Optional[dict]:
     # 沿用舊快取時 _cached 把標記寫在 map 裡（map["stale"]）；資料庫備援寫在最上層
     res = {"date": d.get("date"), "stale": d.get("stale") is True or (d.get("map") or {}).get("stale") is True, "big_pct": row.get("big"), "k1000_pct": row.get("k1000"),
             "small_pct": row.get("small"), "holders": row.get("holders"),
+            **({"source": d["source"]} if d.get("source") else {}),
             "levels": "大戶＝400 張以上（集保分級 12–15）；千張大戶＝1,000 張以上（分級 15）；散戶＝10 張以下（分級 1–3）"}
     try:
         res["weeks"] = dispersion_weeks(code, res, n=_HIST_WEEKS)
@@ -760,12 +816,27 @@ def _build_board_holding_map() -> Dict[str, dict]:
                 continue
             rows_by.setdefault((code, ym), []).append(
                 (title, nm, _num(r.get(k_now)), _num(r.get(k_pl)) if k_pl else None))
+    def enough(mk):
+        def check(rows):
+            old = _held("board", mk)
+            ym = max((_roc_ym(r["資料年月"]) or "" for r in rows), default="")
+            if ym < max((v.get("period") or "" for v in old), default="") or not ym:
+                raise RuntimeError(f"備援只到 {ym or '不明年月'}，比手上舊")
+            if len({r["公司代號"] for r in rows}) < 0.9 * len(old):
+                raise RuntimeError("備援的公司數比手上少")
+        return check
+    second = set()
     for url, label, mk in ((TWSE_BOARD_URL, "TWSE", "TSE"), (TPEX_BOARD_URL, "TPEx", "OTC")):
         try:
             rows = _get_json(url)
             ingest(rows, mk)
         except Exception as e:
-            _mark_partial("board", f"{label}: {e}", mk)
+            try:
+                ingest(_mops_rows("t187ap11", mk, enough(mk)), mk)
+                second.add(mk)
+                logger.warning(f"董監持股（{label}）：{e}，改用公開資訊觀測站開放資料檔")
+            except Exception as e2:
+                _mark_partial("board", f"{label}: {e}；{e2}", mk)
     if not periods:
         return {}
     prof = _cached("profile", _build_profile_map) or {}
@@ -800,6 +871,9 @@ def _build_board_holding_map() -> Dict[str, dict]:
                      "directors": len(sh_by), "period": _roc_ym(ym), "market": market_of.get(code),
                      "method": "董事＋獨立董事＋監察人本人目前持股加總 ÷ 已發行普通股數（公司基本資料最新值）",
                      "people": _insider_people(all_by.get((code, ym), []), issued)}
+    for v in out.values():
+        if v.get("market") in second:
+            v["source"] = "公開資訊觀測站開放資料檔"
     return out
 
 
