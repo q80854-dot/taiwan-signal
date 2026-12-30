@@ -374,7 +374,8 @@ def setup_scheduler():
     # 掃描全市場找新訊號——為什麼不能在盤中重新掃描找新訊號，見 scanner.py
     # check_intraday_price_alerts() 開頭的說明。
     scheduler.add_job(job_intraday_check,   CronTrigger(hour="9-13", minute="*", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_check", replace_existing=True, max_instances=1, coalesce=True)
-    scheduler.add_job(job_intraday_snapshot, CronTrigger(hour="9-13", minute="*/5", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_snapshot", replace_existing=True, max_instances=1, coalesce=True)
+    # 2026-12-30：由整分第 0 秒改到第 22 秒（12/30 日誌：整分送出的 MIS 請求常整批逾時；也避開 :00 到價檢查、:07 指數、:15 熱報價）
+    scheduler.add_job(job_intraday_snapshot, CronTrigger(hour="9-13", minute="*/5", second=22, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_snapshot", replace_existing=True, max_instances=1, coalesce=True)
     # 2026-12-09 站主核准「盤中即時報價 30 秒內」：重點清單（畫面要求的代號最多 100 檔＋進行中訊號與站主自選股最多 50 檔，每輪最多 150 檔）
     # 每 30 秒更新（:15、:45 秒，錯開每分鐘 :00 的到價檢查與 :07、:37 的指數取點；工作內只在 09:00～13:24:30 交易日執行）
     scheduler.add_job(job_hot_quotes, CronTrigger(hour="9-13", minute="*", second="15,45", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="hot_quotes", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=10)

@@ -73,6 +73,66 @@ def _mis_throttle():
         _mis_last_req = time.time()
 
 
+# ★ 2026-12-30 盤中一次只送一個（正式環境 12/30 日誌：跳閘 37 次；5 分鐘快照在整分第 0 秒連送 3 個，前一個還沒回就送下一個；
+# 其中 7 次在快照開始後 17～24 秒跳閘，10:00 逐筆核對為 3 個都逾時）。推測、尚待驗證：連續交易時段先等前一個請求回來再送，最多等 _MIS_WAIT_PREV 秒，
+# 有請求卡住時不拖住到價檢查。只會讓請求更少重疊，不增加請求。
+_MIS_WAIT_PREV = 3.0
+_mis_slot = threading.Semaphore(1)
+_mis_fly_lock = threading.Lock()
+_mis_fly = 0                                         # 現在有幾個 MIS 請求還沒回來
+_mis_tally = {"day": None, "n": {}}                  # 當日連續交易時段：(送出秒數區間, 送出時有沒有別的請求) → [成功, 失敗]
+
+
+class _MisFlight:
+    """一個 MIS 請求從排隊到讀完內容。用法：fl = _MisFlight(期限)；送出前 fl.sent()；最後一定要 fl.close()。"""
+
+    def __init__(self, deadline: Optional[float] = None):
+        self.held = self.flying = False
+        self.others, self.key = 0, None
+        if hot_window():
+            w = min(_MIS_WAIT_PREV, deadline - time.time()) if deadline else _MIS_WAIT_PREV
+            self.held = _mis_slot.acquire(timeout=max(0.0, w))
+
+    def sent(self):
+        global _mis_fly
+        n = now_tpe()
+        with _mis_fly_lock:
+            self.others, _mis_fly = _mis_fly, _mis_fly + 1
+        self.flying = True
+        if hot_window(n):
+            self.key = (n.strftime("%Y-%m-%d"), n.second // 10 * 10, self.others > 0)
+
+    def result(self, ok: bool):
+        """記一次成功或失敗（只供日誌統計，不影響任何判斷）。"""
+        if not self.key:
+            return
+        day, sec, busy = self.key
+        self.key = None
+        with _mis_fly_lock:
+            if _mis_tally["day"] != day:
+                _mis_tally.update(day=day, n={})
+            _mis_tally["n"].setdefault((sec, busy), [0, 0])[0 if ok else 1] += 1
+
+    def close(self):
+        global _mis_fly
+        with _mis_fly_lock:
+            if self.flying:
+                self.flying = False
+                _mis_fly -= 1
+        if self.held:
+            self.held = False
+            _mis_slot.release()
+
+
+def mis_tally_text() -> Optional[str]:
+    """當日盤中 MIS 請求依「送出時是每分鐘的第幾秒、有沒有別的請求還沒回來」的成功／失敗數；沒有就回 None。"""
+    with _mis_fly_lock:
+        if _mis_tally["day"] != now_tpe().strftime("%Y-%m-%d") or not _mis_tally["n"]:
+            return None
+        rows = sorted((k, tuple(v)) for k, v in _mis_tally["n"].items())
+    return "；".join(f"{s:02d}～{s + 9:02d} 秒{'（重疊）' if b else ''} 成功 {o} 失敗 {f}" for (s, b), (o, f) in rows)
+
+
 def now_tpe() -> datetime:
     return datetime.now(TZ)
 
@@ -461,9 +521,11 @@ def _fetch_batch_inner(part: List[str], deadline: Optional[float] = None, raw: O
             _stats["mis_deadline_skip"] = _stats.get("mis_deadline_skip", 0) + 1
             break                                # 期限到：不再送；是否計入失敗由迴圈後依 tried／real_fail 判斷（Claude 審查第 9 輪）
         _t0 = time.time(); _rec = False
+        fl = None
         try:
             if _mis_breaker_open():
                 return out                           # 等節流時別的執行緒已跳閘：不再敲門
+            fl = _MisFlight(deadline)                # 盤中先等前一個請求回來（最多 3 秒）
             _mis_throttle()
             if _mis_breaker_open():                  # ★ 2026-12-04（Codex）：排隊等節流的期間別的執行緒剛跳閘 → 不送出
                 _stats["mis_skipped"] += 1
@@ -479,6 +541,7 @@ def _fetch_batch_inner(part: List[str], deadline: Optional[float] = None, raw: O
             _left = (deadline - time.time()) if deadline else None
             _to = (min(4.0, _left), min(10.0, _left)) if _left else (4, 10)
             cut = bool(_left is not None and _left < 10.0)
+            fl.sent()
             r = _sess.get(MIS_URL, params={"ex_ch": "|".join(part), "json": "1", "delay": "0",
                                                     "_": int(time.time() * 1000)}, timeout=_to,
                                    **({"stream": True} if deadline else {}))
@@ -498,7 +561,7 @@ def _fetch_batch_inner(part: List[str], deadline: Optional[float] = None, raw: O
                 _ct = str(r.headers.get("Content-Type", ""))[:40] if getattr(r, "headers", None) else ""
                 _tm = re.search(r"<title[^>]*>([^<]{0,60})", r.text or "", re.I) if isinstance(getattr(r, "text", None), str) else None
                 _tt = re.sub(r"\s+", " ", _tm.group(1)).strip() if _tm else "—"
-                raise RuntimeError(f"HTTP 200 但內容不是 JSON（可能被限流）：{type(_je).__name__}；類型 {_ct or '—'}；標題 {_tt}") from None
+                raise RuntimeError(f"HTTP 200 但內容不是 JSON（可能被限流）：{type(_je).__name__}；類型 {_ct or '—'}；標題 {_tt}；內容 {len(getattr(r, 'text', None) or '')} 字") from None
             if not isinstance(_js, dict):
                 raise RuntimeError(f"HTTP 200 但格式異常：{type(_js).__name__}")
             _rows = _js.get("msgArray") or []
@@ -512,6 +575,7 @@ def _fetch_batch_inner(part: List[str], deadline: Optional[float] = None, raw: O
                 if len(part) >= _MIS_EMPTY_MIN:
                     _stats["mis_empty"] = _stats.get("mis_empty", 0) + 1
                     _mis_health(False, _t0, r.status_code, f"HTTP 200 但 msgArray 是空的（要求 {len(part)} 檔）"); _rec = True
+                    fl.result(False)
                     logger.warning(f"realtime.fetch_mis：要求 {len(part)} 檔回空陣列（累計 {_stats['mis_empty']} 次，可能 session 失效或限流）")
                 return out
             for row in _rows:
@@ -525,8 +589,10 @@ def _fetch_batch_inner(part: List[str], deadline: Optional[float] = None, raw: O
                 _stats["mis_nodata"] = _stats.get("mis_nodata", 0) + 1
                 if len(part) >= _MIS_EMPTY_MIN:
                     _mis_health(False, _t0, r.status_code, f"HTTP 200 但 {len(_rows)} 列都無法解析（要求 {len(part)} 檔）"); _rec = True
+                    fl.result(False)
                 return out
             _mis_health(True, _t0, r.status_code); _rec = True
+            fl.result(True)
             _stats["mis_ok"] += 1
             _stats["last_ok_at"] = time.time()
             _stats["mis_consec_fail"] = 0             # 成功即復原
@@ -543,7 +609,12 @@ def _fetch_batch_inner(part: List[str], deadline: Optional[float] = None, raw: O
                 _mis_health(False, _t0, None, e)          # 連線類例外（逾時、DNS）；HTTP 回應已在上面記過
             _stats["mis_fail"] += 1
             _stats["last_error"] = f"MIS: {_redact(e)}"
-            logger.warning(f"realtime.fetch_mis 批次失敗（第 {attempt} 次）: {_redact(e)}")
+            _oth = fl.others if fl else 0
+            if fl:
+                if not (cut and (_is_timeout(e) or "讀取超過期限" in str(e))):
+                    fl.result(False)                      # 被期限壓短的逾時不算（不能證明 MIS 有問題）
+                fl.close()                                # 重試前的停頓不佔位置
+            logger.warning(f"realtime.fetch_mis 批次失敗（第 {attempt} 次{f'，送出時另有 {_oth} 個未回' if _oth else ''}）: {_redact(e)}")
             # 下次重建 session（可能是 cookie 失效）。★ 2026-12-04（Codex）：限流時每次失敗都重建會多打一次 MIS 首頁、
             # 不經節流；改為同一個 session 用了 5 分鐘以上才重建
             if time.time() - _session_at > _SESSION_REBUILD_MIN_AGE:
@@ -552,6 +623,9 @@ def _fetch_batch_inner(part: List[str], deadline: Optional[float] = None, raw: O
                 break                                # 試探只送一次：失敗就直接重新冷卻（2026-12-23）
             if attempt == 1 and not _past(deadline, 2.0):
                 time.sleep(0.5)
+        finally:
+            if fl:
+                fl.close()
     if tried == 0 or not real_fail:
         # 沒送出、或每次失敗都是「逾時被期限壓短」：不計入連續失敗（不知道 MIS 是否正常；Claude 審查 12/08 第 8 輪）。
         # 只送一次但那次是完整逾時或其他錯誤（期限不夠重試）仍算實際失敗，讓斷路器看得到（Codex 12/08 第 8 輪）
@@ -915,14 +989,21 @@ def _fetch_indices_inner(fallback: bool = True, deadline: Optional[float] = None
             aborted = True                           # 快照整輪期限快到：沒做完，不記成失敗
             break
         _cut = False
+        fl = None
         try:
+            fl = _MisFlight(deadline)
             _mis_throttle()                          # ★ 2026-12-04（Codex）：指數也走全域節流，不在快照批次之間插隊
             if _mis_breaker_open() or _past(deadline, 2.0):
                 aborted = True                       # 別的執行緒剛跳閘或期限快到：這一輪沒做完，不記成失敗
                 break
+            _ses = _get_session()                    # 可能要先暖機：暖機後再算剩餘時間
+            if _past(deadline, 1.0):
+                aborted = True
+                break
             _left = (deadline - time.time()) if deadline else None
             _cut = _left is not None and _left < 10.0
-            r = _get_session().get(MIS_URL, params={"ex_ch": "tse_t00.tw|otc_o00.tw", "json": "1", "delay": "0",
+            fl.sent()
+            r = _ses.get(MIS_URL, params={"ex_ch": "tse_t00.tw|otc_o00.tw", "json": "1", "delay": "0",
                                                     "_": int(time.time() * 1000)},
                                    timeout=(min(8.0, _left), min(10.0, _left)) if _left else (8, 10),
                                    **({"stream": True} if deadline else {}))
@@ -932,9 +1013,11 @@ def _fetch_indices_inner(fallback: bool = True, deadline: Optional[float] = None
                 r.close()                            # stream 模式非 200：釋放連線（Claude 審查第 9 輪）
             if r.status_code != 200:
                 n_bad += 1
+                fl.result(False)
             else:
                 rows = r.json().get("msgArray") or []
                 saw_ok = True
+                fl.result(True)
                 for row in rows:
                     q = parse_mis_row(row)
                     if q and q.get("price") and q.get("code") in want:
@@ -946,6 +1029,11 @@ def _fetch_indices_inner(fallback: bool = True, deadline: Optional[float] = None
                 aborted = True                       # 逾時是被快照期限壓短的：不能證明 MIS 有問題，不計失敗
             else:
                 n_bad += 1
+                if fl:
+                    fl.result(False)
+        finally:
+            if fl:
+                fl.close()
         if attempt == 0 and not _past(deadline, 3.0):
             time.sleep(0.5)
     for code, q in got.items():
