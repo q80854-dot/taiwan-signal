@@ -9,9 +9,11 @@ const GS_PAGES=[
   ['news','公告與交易限制','重大訊息公告 處置 注意 變更交易 暫停交易 停資停券'],['freshness','資料更新狀態','新鮮度 資料'],['risk','風險管理','風控',1],
   ['perf','績效分析','績效 performance'],['history','交易歷史','歷史',1],['autopsy','停損分析','停損',1],
   ['method','方法論與風險聲明','方法 聲明'],['guide','使用說明','新手 help'],['feedback','問題回報','回報 bug'],
+/*owner-only:start*/
   // 站主專屬（is-owner 才顯示）
   ['learning','策略學習','研究 shadow',1],['audit','資料稽核','稽核',1],['backtest','回測','backtest',1],
   ['health','系統檢查','健檢',1],['diag','系統診斷','診斷',1],['members','會員統計','會員',1],['fbadmin','回報管理','',1],
+/*owner-only:end*/
 ];
 function gsPages(q){
   const isOwner=document.documentElement.classList.contains('is-owner'),lq=q.toLowerCase();
@@ -130,10 +132,13 @@ function go(id){
   try{if(id!==window._curPage&&window.v5FitRelease)window.v5FitRelease();}catch(e){}   /* 離開個股研究頁：釋放文字防遮擋的監看（重新進入時 v5Render 會再掛上） */
   nvFindClose();
   try{document.getElementById('content').scrollTop=0;}catch(e){}try{document.body.scrollTop=0;document.documentElement.scrollTop=0;window.scrollTo(0,0);}catch(e){}
+/*owner-only:start*/
   {const P=['learning','health','audit','diag'],prev=window._curPage;
    if(typeof adAuthed!=='undefined'&&adAuthed&&(!P.includes(id)||(id==='learning'&&prev!=='learning')))adLogoutQuiet();
    window._curPage=id;
    if(!P.includes(id)){const g=document.getElementById('ad-gate');if(g)g.style.display='none';}}
+/*owner-only:end*/
+  window._curPage=id;
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('on'));
   const pg=document.getElementById('page-'+id);if(pg)pg.classList.add('on');
   /* 首測 #26：手機頂列寬度有限，七個字的標題會被截成「方法論與風險…」；窄螢幕改用短標題 */
@@ -156,20 +161,26 @@ function go(id){
   if(id==='etf'){try{etfLoad();}catch(e){console.error(e);}}
   if(id==='compare'){try{cpLoadPage();}catch(e){console.error(e);}}
   if(id==='calendar'){try{c7Load();}catch(e){console.error(e);}}
+/*owner-only:start*/
   if(id==='audit')fetchAudit();
   if(id==='health'){fetchHealth();loadJobs();loadDeliveries();}
   if(id==='learning')fetchLearning();
+/*owner-only:end*/
   if(id==='positions')try{h8Load();}catch(e){console.error(e);}
   if(id==='risk')try{rk9Load();renderPortfolioRisk();}catch(e){console.error(e);}
   if(id==='perf')try{p9Load();}catch(e){console.error(e);}
   if(id==='history')try{hi9Draw();}catch(e){console.error(e);}
   if(id==='autopsy')try{au9Load();}catch(e){console.error(e);}
   if(id==='events')try{mfDraw();mfLoad();ev9Load();}catch(e){console.error(e);}
+/*owner-only:start*/
   if(id==='diag'){fetchOps();fetchDiag();fetchAdminTools();loadNotifyPrefs();}
+/*owner-only:end*/
   if(id==='freshness')pollFreshness(true);
   if(id==='feedback')fbLoadMine();
+/*owner-only:start*/
   if(id==='fbadmin')fbLoadAdmin();
   if(id==='members')loadMembersPage();
+/*owner-only:end*/
   syncTabbar(id);
   closeSide();
 }

@@ -293,6 +293,9 @@ def first_guard():
     if request.method == "GET" and _is_heavy(p) and not _hit(_heavy_rate, ip, lim["heavy"]):
         STATS["limited"] += 1
         return _reject(429, "查詢過於頻繁，請稍後再試", 30)
+    if "\x00" in p or any("\x00" in k or "\x00" in v or (len(v) > 20 and v.isdigit()) for k, v in request.args.items(multi=True)):
+        STATS["bad_param"] += 1
+        return _reject(400, "參數格式不正確")
     for pre in _TICKER_PATHS:
         if p.startswith(pre):
             t = p[len(pre):]
@@ -300,7 +303,7 @@ def first_guard():
                 STATS["bad_param"] += 1
                 return _reject(400, "代號格式不正確")
     lim = request.args.get("limit")
-    if lim is not None and not (lim.isdigit() and 0 < int(lim) <= 500):
+    if lim is not None and not (re.fullmatch(r"[0-9]{1,4}", lim) and 0 < int(lim) <= 500):
         STATS["bad_param"] += 1
         return _reject(400, "limit 需為 1～500 的整數")
     return None

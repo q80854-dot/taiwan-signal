@@ -90,7 +90,7 @@ async function _loadMeImpl(force){
   try{termsNews();}catch(e){}
   const q=new URLSearchParams(location.search).get('login');
   if(q){history.replaceState(null,'',location.pathname+location.hash);
-    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',retry:'登入沒有完成：網站暫時無法保存同意與登入紀錄，請稍後再登入一次',full:'會員名額已滿，目前不開放新帳號',banned:'此帳號已被停用，如有疑問請聯絡站主',frozen:'這個帳號已凍結。確認安全後，到 Render 設定 OWNER_UNFREEZE 再登入',consent:'登入前請先確認並勾選同意服務條款與隱私說明',code_expired:'已超過 5 分鐘，請重新登入',code_setup:'登入動態密碼的設定不完整，請到 Render 檢查'})[q]||'尚未啟用會員登入');
+    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',retry:'登入沒有完成：網站暫時無法保存同意與登入紀錄，請稍後再登入一次',full:'會員名額已滿，目前不開放新帳號',banned:'此帳號已被停用，如有疑問請聯絡站主',frozen:'這個帳號已凍結，暫時不能登入，請依安全通知信的說明處理',consent:'登入前請先確認並勾選同意服務條款與隱私說明',code_expired:'已超過 5 分鐘，請重新登入',code_setup:'登入設定還沒完成，請稍後再試'})[q]||'尚未啟用會員登入');
     if(q==='consent'&&_me.login_enabled&&!_me.user){try{loginConsent();}catch(e){}}}   /* 12/26：直接開登入網址或條款改版後的舊連結會被送回這裡 */
   return _me;
 }
@@ -1010,7 +1010,9 @@ function applyRoleUI(){
   window._ownerOnly=owner?[]:_OWN_PAGES;
   if(!owner&&_OWN_PAGES.includes(window._curPage))go('overview');
   ownShell(owner);
+/*owner-only:start*/
   if(owner&&_me.login_enabled)fetch('/api/admin/feedback?status=open',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.counts)setEl('fb-open-badge',d.counts.open?String(d.counts.open):'');}).catch(()=>{});
+/*owner-only:end*/
 }
 /* 站主頁由伺服器決定要不要送。開頁當下無法讀取身分時會拿到會員版：確認是站主後重新載入一次；5 分鐘內不重複，避免一直重載 */
 function ownShell(owner){

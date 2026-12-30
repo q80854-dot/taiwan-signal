@@ -118,6 +118,9 @@ def note(resp):
             return resp
         import op_confirm
         s, now = op_confirm._source(), time.time()
+        if resp.status_code < 400 and not request.path.startswith("/auth/"):
+            import login_watch
+            login_watch.on_owner_use(s, sess_code(tok), str(m["sub"]))
         key = (str(m["sub"]), sess_code(tok), s["dev"], s["net"], s["ip"], s["ua"], request.method,
                (request.url_rule.rule if request.url_rule else "（沒有這個網址）")[:80], int(resp.status_code), int(now // BUCKET))
         with _lock:

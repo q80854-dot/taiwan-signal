@@ -294,7 +294,7 @@ from scheduled_jobs import (  # noqa: F401
     _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, _job_failed_repeat, job_econ_warm, job_macro_official, job_calendar, job_etf_official, job_market_overview_warm,
-    job_llm_usage_flush, job_op_confirm_sweep, job_order_desk, job_order_desk_close, job_security_check, job_security_learn, job_security_weekly, job_vuln_watch, job_security_boot, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
+    job_llm_usage_flush, job_op_confirm_sweep, job_order_desk, job_order_desk_close, job_desk_alerts, job_security_check, job_security_learn, job_security_weekly, job_vuln_watch, job_security_boot, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
     job_refresh_universe_if_stale, _keep_sector_index, job_official_bars_backfill, job_revenue_backfill, job_gap_repair, job_price_ranks, job_typhoon_watch, job_freshness_poll, job_freshness_quick, _alert_overdue,
     _other_jobs_running, _drain_jobs,
     job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_member_events, job_member_close, job_member_notify, job_collect_inst, _BRIEF_KEY, _brief_hold, _brief_take, job_inst_recheck, job_inst_fix_once, job_refresh_universe,
@@ -413,6 +413,7 @@ def setup_scheduler():
     scheduler.add_job(job_op_confirm_sweep, "interval", minutes=5, id="op_confirm_sweep", replace_existing=True, max_instances=1, coalesce=True)
     # 12/31 下單台（模擬券商，預設關閉）：08:20 定案與 08:55 備援各看一次；同一個訊號只處理一次
     scheduler.add_job(job_order_desk, CronTrigger(hour=8, minute="42,58", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="order_desk", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=600)
+    scheduler.add_job(job_desk_alerts, "interval", seconds=60, id="desk_alerts", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_order_desk_close, CronTrigger(hour=14, minute=37, second=20, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="order_desk_close", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
     # 12/27 資安自我檢查（站主）：每天清晨一次，上線後 10 分鐘再一次；只讀、不連外
     scheduler.add_job(job_security_check, CronTrigger(hour=5, minute=26, timezone=TZ_TAIPEI), id="security_check", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
@@ -1701,15 +1702,15 @@ def _unhandled(e):
     if db_down:
         logger.error(f"資料庫暫時不能用 {request.method} {request.url_rule.rule if request.url_rule else request.path}: {type(e).__name__}")
     else:
-        logger.exception(f"未處理的錯誤 {request.method} {request.path}: {e}")
+        logger.exception(f"未處理的錯誤 {request.method} {request_safety.printable(request.path)}: {request_safety.printable(e)}")
     try:
         # 12/16 系統審查：原本以實際路徑去重，帶參數的端點（/api/x/<code>）換一個代號就是新鍵，告警會洗版、字典只增不減，
         # 而且在請求執行緒內同步送出（Telegram 重試＋SMTP 可佔住執行緒數十秒）。
         # 改以路由樣板＋例外類型去重、加鎖、過期即清、每小時最多 _ERR_ALERT_HOURLY 則，送出改到背景執行緒。
         now = _time.time()
-        rule = getattr(request.url_rule, "rule", None) or request.path
+        rule = getattr(request.url_rule, "rule", None) or "（沒有對應的端點）"      # 通知只寫端點樣板，不寫請求帶來的字
         key = "資料庫暫時不能用" if db_down else f"{request.method} {rule} {type(e).__name__}"    # 資料庫斷線時每個端點都會出錯，只通知一次
-        msg = f"網站發生未預期錯誤\n{request.method} {request.path}\n{type(e).__name__}: {_redact(str(e))[:160]}"
+        msg = f"網站發生未預期錯誤\n{request.method} {rule}\n{type(e).__name__}: {_redact(str(e))[:160]}"
         send = False
         with _ERR_ALERT_LOCK:
             for k in [k for k, t in _ERR_ALERT.items() if now - t > 3600]:
@@ -4817,10 +4818,11 @@ import routes.market as _routes_market  # noqa: E402
 import routes.research as _routes_research  # noqa: E402
 import routes.public as _routes_public  # noqa: E402
 import routes.trading as _routes_trading  # noqa: E402  （12/24 交易安全中心 S 階段）
+import routes.trading_bridge as _routes_trading_bridge  # noqa: E402  （12/31 券商執行端連線）
 import routes.stepup as _routes_stepup  # noqa: E402  （12/27 重大操作兩步驟驗證）
 import importlib as _importlib
 for _rm in (_routes_admin, _routes_learning, _routes_backtest, _routes_diagnostics,
-            _routes_market, _routes_research, _routes_public, _routes_trading, _routes_stepup):   # 同名重新匯出，`app.api_xxx` 照舊可用
+            _routes_market, _routes_research, _routes_public, _routes_trading, _routes_trading_bridge, _routes_stepup):   # 同名重新匯出，`app.api_xxx` 照舊可用
     if not all(_rn in app.view_functions for _rn in _rm.__all__):
         # importlib.reload(app) 會建立新的 Flask app，但已快取的路由模組不會重跑裝飾器 → 重新載入讓路由掛到新 app 上（Codex 12/05）
         _importlib.reload(_rm)

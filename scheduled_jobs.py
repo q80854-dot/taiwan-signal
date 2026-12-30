@@ -3098,6 +3098,19 @@ def job_order_desk():
         _job_failed("job_order_desk", e)
 
 
+def job_desk_alerts():
+    """12/31 下單台通知補送：剛才沒送到的（連線中斷、程式重啟）依間隔再送。沒開下單台時什麼都不做。"""
+    try:
+        import trading_auth
+        if not trading_auth.enabled():
+            return None
+        import trading_alert
+        return trading_alert.flush()
+    except Exception as e:
+        logger.warning(f"下單台通知補送沒有完成：{type(e).__name__}")
+        _job_failed_repeat("job_desk_alerts", e, within=1800)
+
+
 def job_order_desk_close():
     """12/31 下單台收盤後整理：沒成交的向券商查一次、當天有效的收掉，再逐筆核對。沒開或還沒有任何委託時什麼都不做。"""
     try:
@@ -3117,6 +3130,17 @@ def job_order_desk_close():
 
 def job_security_check(why: str = "daily"):
     """12/27：每日資安自我檢查（只讀）。有項目不通過才通知站主本人；同一項目一天最多一次。"""
+    try:      # 欄位加密開關變動後，把舊資料分批換成目前設定的樣子（沒設定金鑰就不做事）
+        import vault
+        for _ in range(60):
+            n = vault.sweep()
+            if n["done"]:
+                logger.info(f"欄位加密：處理 {n['done']} 格，剩 {n['left']} 格，解不開 {n['bad']} 格")
+            if not n["left"] or not n["done"]:
+                break
+    except Exception as e:
+        logger.warning(f"欄位加密：{type(e).__name__}")
+        _job_failed("job_security_check", e, ttl_sec=86400)
     try:
         import security_selftest as st
         from state_store import store

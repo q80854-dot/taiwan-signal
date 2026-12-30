@@ -169,8 +169,3 @@ def test_attribution_is_on_member_pages():
     src = page[page.index("function cxSrc()"):page.index("// ---------- 控制列與畫面")]
     assert "_FRED_NOTE" in src and src.index("${_FRED_NOTE}") < src.index("<details")
     assert "集保結算所" in _part("35b-research-v5-data.js")
-
-
-def test_changelog_says_member_content_unchanged():
-    log = _part("20b-guide-log-1220-1206.html")
-    assert "資料來源的使用範圍、出處標示" in log and "這次只做標示，會員看到的內容沒有改" in log

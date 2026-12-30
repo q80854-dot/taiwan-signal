@@ -50,7 +50,7 @@ def robots_txt():
     import protect as _p
     ai = "".join(f"User-agent: {n}\n" for n in (*_p.AI_BOTS, *_p.AI_ROBOTS_ONLY)) + "Disallow: /\n\n"
     body = (ai + "User-agent: *\nDisallow: /api/\nDisallow: /auth/\nAllow: /\n"
-            + "Sitemap: " + request.url_root.rstrip("/") + "/sitemap.xml\n")
+            + "Sitemap: " + _core.members._base_url() + "/sitemap.xml\n")
     return (body, 200, {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400"})
 
 
@@ -80,7 +80,7 @@ def legal_page():
 
 @_core.app.route("/sitemap.xml")
 def sitemap_xml():
-    base = request.url_root.rstrip("/")
+    base = _core.members._base_url()
     urls = "".join(f"<url><loc>{base}{p}</loc></url>" for p in ("/", "/terms", "/privacy"))
     body = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
     return (body, 200, {"Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=86400"})

@@ -5225,14 +5225,16 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
     <section><h2>市場</h2><a class="nv-i" href="#marketoverview" data-go="marketoverview"><span>市場總覽</span><small>指數貢獻、類股與法人細項</small></a><a class="nv-i" href="#market" data-go="market"><span>市場環境</span><small>利率、物價、匯率與景氣</small></a><a class="nv-i" href="#rank" data-go="rank"><span>排行榜</span><small>漲跌、成交與籌碼排名</small></a><a class="nv-i" href="#etf" data-go="etf"><span>ETF 專區</span><small>折溢價、費用與配息</small></a><a class="nv-i" href="#radar" data-go="radar"><span>基本面雷達</span><small>依營收、獲利與估值篩選</small></a><a class="nv-i" href="#calendar" data-go="calendar"><span>財經日曆</span><small>總經數據、除權息與法說會</small></a></section>
     <section><h2>研究</h2><a class="nv-i" href="#instrument" data-go="instrument"><span>個股研究</span><small>K 線、財報、籌碼與估值</small></a><a class="nv-i" href="#compare" data-go="compare"><span>個股比較</span><small>最多 4 檔並排</small></a><a class="nv-i" href="#report" data-go="report"><span>每日報告</span><small>盤前與盤後整理</small></a><a class="nv-i" href="#news" data-go="news"><span>公告與交易限制</span><span class="nbadge" id="news-count-badge" title="則公告"></span><small>重大訊息、處置與停資券</small></a></section>
     <section class="own-only"><h2>交易</h2><a class="nv-i own-only" href="#signals" data-go="signals"><span>今日訊號</span><span class="nbadge" id="sig-count-badge" title="檔"></span></a><a class="nv-i own-only" href="#positions" data-go="positions"><span>持倉追蹤</span><span class="nbadge" id="pos-count-badge" title="檔"></span></a><a class="nv-i own-only" href="#risk" data-go="risk"><span>風險管理</span></a><a class="nv-i own-only" href="#history" data-go="history"><span>交易歷史</span></a><a class="nv-i own-only" href="#perf" data-go="perf"><span>績效分析</span></a><a class="nv-i own-only" href="#autopsy" data-go="autopsy"><span>停損分析</span></a></section>
+<!--owner-only:start-->
     <section class="own-only"><h2>站主工具</h2><a class="nv-i own-only" href="#learning" data-go="learning"><span>策略學習</span></a><a class="nv-i own-only" href="#backtest" data-go="backtest"><span>回測</span></a><a class="nv-i own-only" href="#audit" data-go="audit"><span>資料稽核</span></a><a class="nv-i own-only" href="#health" data-go="health"><span>系統檢查</span></a><a class="nv-i own-only" href="#diag" data-go="diag"><span>系統診斷</span></a><a class="nv-i own-only" href="#members" data-go="members"><span>會員統計</span></a><a class="nv-i own-only" href="#fbadmin" data-go="fbadmin"><span>回報管理</span><span class="nbadge" id="fb-open-badge" title="則待處理"></span></a></section>
+<!--owner-only:end-->
     <section><h2>說明</h2><a class="nv-i" href="#guide" data-go="guide"><span>使用說明</span></a><a class="nv-i" href="#method" data-go="method"><span>方法論與風險聲明</span></a><a class="nv-i" href="#freshness" data-go="freshness"><span>資料更新狀態</span><span class="nbadge" id="fr-late-badge" title="項延遲"></span></a><a class="nv-i" href="#feedback" data-go="feedback"><span>問題回報</span></a></section>
   </div>
   <div class="nvs-f">
     <button type="button" class="nvs-st" data-go="freshness"><span class="fresh-badge" id="fresh-badge"><span class="fresh-dot" id="fresh-dot"></span><span id="fresh-text">資料載入中…</span></span></button>
     <span><span class="mkt-pill" id="mkt-pill"><span id="mkt-txt">—</span></span>　<span id="tw-time"></span></span>
     <span class="own-only"><span id="last-scan-side">—</span></span><span id="sb9-ago" hidden></span><span id="market-session-side" hidden></span><span id="version" hidden>v1.0.0</span>
-    <span class="nvs-b"><button type="button" class="btn" onclick="fetchState()">重新整理</button><button type="button" class="btn primary own-only" onclick="forceScan()">立即掃描</button></span>
+    <span class="nvs-b"><button type="button" class="btn" onclick="fetchState()">重新整理</button><!--owner-only:start--><button type="button" class="btn primary own-only" onclick="forceScan()">立即掃描</button><!--owner-only:end--></span>
   </div>
 </div></div>
 <nav class="nvb" id="tabbar" aria-label="主要分頁"><button type="button" class="tab" data-p="overview" data-go="overview" aria-label="總覽"><svg viewBox="0 0 24 24" width="24" height="24" class="nv-ic" aria-hidden="true"><rect x="3.5" y="4" width="10" height="16" rx="1.5"/><rect x="15.5" y="4" width="5" height="7.5" rx="1.5"/><rect x="15.5" y="13.5" width="5" height="6.5" rx="1.5"/></svg><span>總覽</span></button><button type="button" class="tab" data-p="watchlist" data-go="watchlist" aria-label="自選股"><svg viewBox="0 0 24 24" width="24" height="24" class="nv-ic" aria-hidden="true"><path d="M12 4l2.4 5.1 5.6.7-4.1 3.8 1.1 5.5L12 16.4l-5 2.7 1.1-5.5L4 9.8l5.6-.7z"/></svg><span>自選股</span></button><button type="button" class="tab" data-p="instrument" data-go="instrument" aria-label="個股"><svg viewBox="0 0 24 24" width="24" height="24" class="nv-ic" aria-hidden="true"><path d="M7 4v3M7 15v4M17 5v4M17 16v3"/><rect x="4.5" y="7" width="5" height="8" rx="1"/><rect x="14.5" y="9" width="5" height="7" rx="1"/></svg><span>個股</span></button><button type="button" class="tab" data-p="marketoverview" data-go="marketoverview" aria-label="市場"><svg viewBox="0 0 24 24" width="24" height="24" class="nv-ic" aria-hidden="true"><path d="M4 19h16M6.5 19v-6M11 19V6M15.5 19v-9M20 19"/></svg><span>市場</span></button><button type="button" class="tab" data-p="more" onclick="toggleSide()" aria-label="更多" aria-expanded="false" aria-controls="side"><svg viewBox="0 0 24 24" width="24" height="24" class="nv-ic" aria-hidden="true"><circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/></svg><span>更多</span></button></nav>
@@ -5304,7 +5306,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <section class="o-card o-c12" id="v4o-cal-card" aria-label="本週財經日曆"><div class="o-ch"><div><h2>本週財經日曆</h2><span class="o-mt" id="v4o-cal-mt"></span></div><button type="button" class="ov-lk" onclick="go('calendar')">完整日曆</button></div><div class="o-cb" style="overflow-x:auto" id="v4o-cal"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section>
     </div>
     <p class="ovk-src" id="v9p-mt"></p>
-    <div class="o-foot"><b>i</b><span id="positioning-note"><span class="own-only">訊號為技術面統計結果，</span>資料來自證交所、櫃買中心與期交所，僅供研究參考，不構成投資建議。<a href="#" onclick="go('guide');return false">使用說明</a></span></div>
+    <div class="o-foot"><b>i</b><span id="positioning-note"><!--owner-only:start--><span class="own-only">訊號為技術面統計結果，</span><!--owner-only:end-->資料來自證交所、櫃買中心與期交所，僅供研究參考，不構成投資建議。<a href="#" onclick="go('guide');return false">使用說明</a></span></div>
 
     </div>
   </div>
@@ -5345,7 +5347,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <div class="wlx-main"><div id="watchlist-container"></div></div>
       <aside class="wlx-side" aria-label="自選股動態"><section class="o-card wlx-fc">
         <div class="o-ch"><div><h2>自選股動態</h2><span class="o-mt" id="wlx-fmt">只列你自選股的官方公告與到價提醒</span></div></div>
-        <div class="o-tabs wlx-ftabs" id="wlx-ft"><button class="tab on" data-f="news" onclick="wlxFeedTab('news')">公告</button><button class="tab own-only" data-f="sig" onclick="wlxFeedTab('sig')">訊號</button><button class="tab" data-f="alert" onclick="wlxFeedTab('alert')">提醒</button></div>
+        <div class="o-tabs wlx-ftabs" id="wlx-ft"><button class="tab on" data-f="news" onclick="wlxFeedTab('news')">公告</button><!--owner-only:start--><button class="tab own-only" data-f="sig" onclick="wlxFeedTab('sig')">訊號</button><!--owner-only:end--><button class="tab" data-f="alert" onclick="wlxFeedTab('alert')">提醒</button></div>
         <div id="wlx-p-news"></div>
         <div id="wlx-p-sig" class="own-only" hidden></div>
         <div id="wlx-p-alert" hidden><div id="my-alerts-card"></div><div class="o-lbl" id="wlx-alert-hint" style="padding:8px 0">在清單任一檔按「到價提醒」就能設定上漲／下跌提醒價，盤中到價時站內通知。</div></div>
@@ -5606,7 +5608,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
     <div class="pad">
     <!-- 2026-10-28 v6：市場總覽依 Design 定稿（Markets.dc.html）；12/27 看不到的舊區塊已移除 -->
     <div class="x6" id="m6">
-      <nav class="m6-nav" id="m6-nav" aria-label="市場總覽段落"><button type="button" class="on" aria-current="true" data-to="mo-sector" onclick="m6Nav('mo-sector')">類股</button><button type="button" class="own-only" data-to="m6-kcard" onclick="m6Nav('m6-kcard')">盤中</button><button type="button" data-to="mo-ix" onclick="m6Nav('mo-ix')">成交</button><button type="button" data-to="mo-rank" onclick="m6Nav('mo-rank')">排行</button><button type="button" data-to="mo-inst" onclick="m6Nav('mo-inst')">法人</button><button type="button" data-to="mo-tx" onclick="m6Nav('mo-tx')">期權</button><button type="button" class="own-only" data-to="mo-world" onclick="m6Nav('mo-world')">國際</button></nav>
+      <nav class="m6-nav" id="m6-nav" aria-label="市場總覽段落"><button type="button" class="on" aria-current="true" data-to="mo-sector" onclick="m6Nav('mo-sector')">類股</button><!--owner-only:start--><button type="button" class="own-only" data-to="m6-kcard" onclick="m6Nav('m6-kcard')">盤中</button><!--owner-only:end--><button type="button" data-to="mo-ix" onclick="m6Nav('mo-ix')">成交</button><button type="button" data-to="mo-rank" onclick="m6Nav('mo-rank')">排行</button><button type="button" data-to="mo-inst" onclick="m6Nav('mo-inst')">法人</button><button type="button" data-to="mo-tx" onclick="m6Nav('mo-tx')">期權</button><!--owner-only:start--><button type="button" class="own-only" data-to="mo-world" onclick="m6Nav('mo-world')">國際</button><!--owner-only:end--></nav>
       <div class="r-g" id="m6-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div></div>
       <!-- 2026-12-06 站主：權值股監控（個股對加權指數的貢獻點數；證交所官方資料計算、逐筆檢核並與官方指數漲跌點數對帳）。12/27 從總覽移來 -->
       <div class="r-g" id="m6-ic-home"><section class="o-card o-c12" id="ic-card" aria-label="權值股貢獻點數"><div class="o-ch"><div><h2>權值股貢獻點數</h2><span class="o-mt" id="ic-mt">每檔上市股票讓加權指數漲跌了幾點</span></div><span class="o-lk" onclick="icLoad(true)" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();icLoad(true);}">重新整理</span></div><div class="o-cb ic-wrap" id="ic-b"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></section></div>
@@ -5659,7 +5661,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <p class="rs-lead"><b>本站僅為研究與教育用途，不構成任何投資建議或邀約。本站非證券投資顧問事業，未經主管機關許可，不提供個別有價證券之分析意見或推介建議。</b>所有訊號皆為量化規則的機械輸出，過去績效不代表未來結果；實際交易請自行評估並承擔風險。</p>
       <section class="rs-sec"><header><h2>訊號如何產生</h2></header><ol class="b">
         <li><b>股票池</b><p>全部上市櫃普通股，先以成交量與流動性門檻過濾，排除處置股與全額交割股。</p></li>
-        <li><b>多週期技術面</b><p>日線 12 項條件（趨勢、動能、量能、型態等）計分，再加上小時線共振；<b>做多</b>總分須達 75 分且週線偏多，並通過趨勢強度（ADX）、量比、風險報酬比（≥1.5）才成為正式訊號；65～74 分只記成觀察對照，不發訊號。<b>做空</b>目前不發正式訊號，只做研究追蹤。<span style="color:var(--t3)">以上門檻為現行部署值，歷史訊號依其產生當時的參數判讀<span class="own-only">（實際參數與版本以「系統檢查與設定」頁為準）</span>。</span></p></li>
+        <li><b>多週期技術面</b><p>日線 12 項條件（趨勢、動能、量能、型態等）計分，再加上小時線共振；<b>做多</b>總分須達 75 分且週線偏多，並通過趨勢強度（ADX）、量比、風險報酬比（≥1.5）才成為正式訊號；65～74 分只記成觀察對照，不發訊號。<b>做空</b>目前不發正式訊號，只做研究追蹤。<span style="color:var(--t3)">以上門檻為現行部署值，歷史訊號依其產生當時的參數判讀<!--owner-only:start--><span class="own-only">（實際參數與版本以「系統檢查與設定」頁為準）</span><!--owner-only:end-->。</span></p></li>
         <li><b>追高防護</b><p>漲停附近、股價高於 20 日均線超過 3 倍 ATR、停損距離過大者一律不發出。</p></li>
         <li><b>籌碼與基本面</b><p>三大法人買賣超、融資券、月營收、估值與重大訊息作為加減分或風險提示。</p></li>
         <li><b>大盤環境</b><p>大盤中期趨勢偏空、或趨勢資料不全時，不發新的做多訊號；外資大額賣超、融資急縮時扣分，極端情況停發新的做多。做空僅供研究，不計入實際績效。</p></li>
@@ -5667,11 +5669,11 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       </ol></section>
       <section class="rs-sec"><header><h2>績效如何計算</h2></header><div class="b">
         <p>每筆訊號自發出當日起持續追蹤，以 <b>R</b>（進場價到停損價的距離）為單位；+1R 代表賺一個風險單位。結果為「假想成交」，已估列<b>滑價、手續費、證交稅與放空借券費</b>（估計值，實際成交仍會有落差）。</p>
-        <p class="own-only">績效頁的夏普值是「逐筆」計算（每筆已平倉損益占當時資金的平均÷標準差），未年化、未扣除無風險利率，少於 10 筆不計算。回測頁的年化報酬與夏普值依實際日期跨度年化，並扣除年無風險利率（預設臺灣銀行一年期定期存款固定利率，數值與查核日期標示在回測結果旁）；樣本期間少於 20 個交易日不計算，顯示「—」。</p>
+        <!--owner-only:start--><p class="own-only">績效頁的夏普值是「逐筆」計算（每筆已平倉損益占當時資金的平均÷標準差），未年化、未扣除無風險利率，少於 10 筆不計算。回測頁的年化報酬與夏普值依實際日期跨度年化，並扣除年無風險利率（預設臺灣銀行一年期定期存款固定利率，數值與查核日期標示在回測結果旁）；樣本期間少於 20 個交易日不計算，顯示「—」。</p><!--owner-only:end-->
         <p>另設「影子追蹤」：把被規則擋下的候選與隨機對照組一併追蹤，用來檢驗規則是否真的有效，並作為日後調整的依據，而非事後挑選好看的結果。</p>
       </div></section>
       <section class="rs-sec"><header><h2>資料來源與更新頻率</h2></header><div class="b x-sc"><table class="tbl"><thead><tr><th>資料</th><th>來源</th><th>更新</th></tr></thead><tbody>
-        <tr class="own-only"><td>盤中現價</td><td>證交所 MIS 盤中即時成交（備援：富果 Fugle）</td><td>盤中每 5 分鐘全市場快照；個股頁即時查詢</td></tr>
+        <!--owner-only:start--><tr class="own-only"><td>盤中現價</td><td>證交所 MIS 盤中即時成交（備援：富果 Fugle）</td><td>盤中每 5 分鐘全市場快照；個股頁即時查詢</td></tr><!--owner-only:end-->
         <tr><td>個股走勢與收盤價</td><td>證交所、櫃買中心每日收盤行情（當時的成交價，不還原除權息）</td><td>每日收盤後</td></tr>
         <tr><td>K 線與期間報酬</td><td>Yahoo Finance（還原價）；成交量以官方數字覆蓋</td><td>每日收盤後</td></tr>
         <tr><td>行情、漲跌家數、產業</td><td>證交所／櫃買中心 OpenAPI</td><td>每日收盤後</td></tr>
@@ -5679,28 +5681,28 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
         <tr><td>月營收、重大訊息</td><td>公開資訊觀測站、TWSE OpenAPI</td><td>每日</td></tr>
         <tr><td>財報、股利</td><td>證交所、櫃買中心 OpenAPI（公司申報的損益表、資產負債表、股利分派）；單季數字由相鄰兩季的累計相減</td><td>公司申報後</td></tr>
         <tr><td>本益比、淨值比、殖利率</td><td>證交所、櫃買中心每日公布值</td><td>每日收盤後</td></tr>
-        <tr class="own-only"><td>個股補充指標、新聞</td><td>FinMind（彙整官方資料；額度不足時改用官方資料）；新聞已排除論壇貼文</td><td>依官方公布時程</td></tr>
-        <tr class="own-only"><td>國際市場（VIX、S&amp;P 500、黃金、比特幣）</td><td>Yahoo Finance；VIX 另用 Cboe，黃金、比特幣另用 CoinGecko</td><td>約 15 分鐘延遲</td></tr>
+        <!--owner-only:start--><tr class="own-only"><td>個股補充指標、新聞</td><td>FinMind（彙整官方資料；額度不足時改用官方資料）；新聞已排除論壇貼文</td><td>依官方公布時程</td></tr><!--owner-only:end-->
+        <!--owner-only:start--><tr class="own-only"><td>國際市場（VIX、S&amp;P 500、黃金、比特幣）</td><td>Yahoo Finance；VIX 另用 Cboe，黃金、比特幣另用 CoinGecko</td><td>約 15 分鐘延遲</td></tr><!--owner-only:end-->
       </tbody></table></div></section>
       <section class="rs-sec"><header><h2>已知限制</h2></header><div class="b">
         <p>官方資料也可能延遲、缺漏或事後修正。每次更新後會用官方自己的其他數字重算一次，對不上的欄位先顯示「核對中」；無法讀取就顯示「—」，不補數字。</p>
         <p>還原價在除權息日的漲跌幅可能與官方參考價略有差異。</p>
         <p>樣本期間有限，勝率與報酬可能因市場風格轉換而改變。</p>
       </div></section>
-      <div class="rs-go"><button type="button" class="rs-lk own-only" onclick="go('perf')">績效分析</button><button type="button" class="rs-lk" onclick="go('freshness')">資料更新狀態</button><button type="button" class="rs-lk" onclick="go('guide')">使用說明</button></div>
+      <div class="rs-go"><!--owner-only:start--><button type="button" class="rs-lk own-only" onclick="go('perf')">績效分析</button><!--owner-only:end--><button type="button" class="rs-lk" onclick="go('freshness')">資料更新狀態</button><button type="button" class="rs-lk" onclick="go('guide')">使用說明</button></div>
     </div>
   </div>
 
   <div class="page rs rs-tx" id="page-settings"><div class="pad"><div id="st-root"></div></div></div>
   <div class="page rs rs-tx" id="page-guide">
     <div class="pad">
-      <p class="rs-lead"><b>這是研究輔助工具，不是下單建議。</b><span class="own-only">所有訊號都是量化規則的機械輸出，</span>請自行判斷並控管風險。完整規則見「方法論與風險聲明」。</p>
+      <p class="rs-lead"><b>這是研究輔助工具，不是下單建議。</b><!--owner-only:start--><span class="own-only">所有訊號都是量化規則的機械輸出，</span><!--owner-only:end-->請自行判斷並控管風險。完整規則見「方法論與風險聲明」。</p>
       <div class="o-tabs rs-bar" id="guide-tabs">
         <button class="on" onclick="guideTab('start')">快速上手</button>
         <button onclick="guideTab('terms')">名詞說明</button>
         <button onclick="guideTab('calc')">計算方式</button>
         <button onclick="guideTab('faq')">常見問題</button>
-        <button class="own-only" onclick="guideTab('log')">更新紀錄</button><!-- ★ 2026-12-03（第一眼觀察員）：內部開發紀錄只給站主看 -->
+        <!--owner-only:start--><button class="own-only" onclick="guideTab('log')">更新紀錄</button><!--owner-only:end--><!-- ★ 2026-12-03（第一眼觀察員）：內部開發紀錄只給站主看 -->
         <button onclick="guideTab('device');devInfoRender()">裝置資訊</button>
       </div>
 
@@ -5713,7 +5715,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
           <li><b>追蹤事件</b><p>右上角鈴鐺與「通知」頁列出你的股票今天與接下來的事件，要收哪幾類在「個人設定」的「通知」調整。「財經日曆」列出除權息、法說會、營收截止與美國重要數據；「每日報告」整理當天市場重點。</p></li>
           <li class="n"><p>深色／淺色、漲跌配色與資訊密度在「設定」調整；每張資料卡都標有資料日期，無法取得的數字顯示「—」。</p></li>
         </ol>
-        <ol class="b own-only">
+        <!--owner-only:start--><ol class="b own-only">
           <li><b>總覽</b><p>由上到下是加權指數、類股圖、三大法人；其後為總體經濟數字、通知、最新一批訊號、持倉與自選股。利率、物價與景氣的完整資料在「市場環境」。</p></li>
           <li><b>今日訊號</b><p>每個交易日從前一晚到當天早上掃描全市場 5 次（16:30、18:30、22:00、06:00、08:20），08:20 開盤前綜合定案，篩選出符合條件的股票；前一晚的掃描結果僅為觀察名單。每筆訊號列明進場區間、停損、目標價與依據。</p></li>
           <li><b>訊號卡說明</b><p>左上是股票與評級（甲／乙／丙）；右上大數字是總分。中間依序是現價、進場區、停損、目標 1、目標 2。下方的「追高風險」與「基本面」是兩道額外提醒。</p></li>
@@ -5723,27 +5725,27 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
           <li><b>排行榜</b><p>提供漲跌幅、成交值、成交量、法人買賣超與條件篩選。</p></li>
           <li><b>資料與規則檢核</b><p>「資料更新狀態」看每項資料的日期與來源<span class="own-only">；「績效分析」看實際追蹤的勝率與資金曲線；「回測」可以用歷史資料檢驗規則；「資料稽核」核對本站數字與官方數字是否一致</span>。</p></li>
           <li class="n"><p>深色／淺色在「設定」或右上角的帳號選單切換；按 <b>?</b> 看全部快捷鍵；所有可點的項目都能用鍵盤 Tab 選取、按 Enter 開啟。</p></li>
-        </ol>
+        </ol><!--owner-only:end-->
       </div>
 
       <div class="guide-sec" id="guide-terms">
         <div class="b x-sc"><table class="tbl"><thead><tr><th>名詞</th><th>意思</th></tr></thead><tbody>
-          <tr class="own-only"><td>評級 甲／乙／丙</td><td>依總分分級：85 分以上為「甲」，75–84 為「乙」，其餘為「丙」（規則強度較弱，待觀察）。評級是規則強度，不是獲利保證。</td></tr>
-          <tr class="own-only"><td>進場區</td><td>建議的進場價格範圍。價格已明顯脫離進場區時，不建議追價。</td></tr>
-          <tr class="own-only"><td>停損</td><td>預先設定的認賠價位，以 ATR（近期平均波動）的倍數計算；大型股倍數較小、小型股較大。觸價即視為這筆訊號結束。</td></tr>
-          <tr class="own-only"><td>目標 1／目標 2</td><td>第一、第二停利目標，依「風險報酬比」從進場價往上推算。目標 1 達成後，系統會把停損上移保護獲利。</td></tr>
-          <tr class="own-only"><td>R</td><td>風險單位：進場價到停損價的距離。+1R 代表賺到一倍的風險金額，−1R 代表虧掉一倍。績效統一用 R 衡量，方便跨股票比較。</td></tr>
+          <!--owner-only:start--><tr class="own-only"><td>評級 甲／乙／丙</td><td>依總分分級：85 分以上為「甲」，75–84 為「乙」，其餘為「丙」（規則強度較弱，待觀察）。評級是規則強度，不是獲利保證。</td></tr><!--owner-only:end-->
+          <!--owner-only:start--><tr class="own-only"><td>進場區</td><td>建議的進場價格範圍。價格已明顯脫離進場區時，不建議追價。</td></tr><!--owner-only:end-->
+          <!--owner-only:start--><tr class="own-only"><td>停損</td><td>預先設定的認賠價位，以 ATR（近期平均波動）的倍數計算；大型股倍數較小、小型股較大。觸價即視為這筆訊號結束。</td></tr><!--owner-only:end-->
+          <!--owner-only:start--><tr class="own-only"><td>目標 1／目標 2</td><td>第一、第二停利目標，依「風險報酬比」從進場價往上推算。目標 1 達成後，系統會把停損上移保護獲利。</td></tr><!--owner-only:end-->
+          <!--owner-only:start--><tr class="own-only"><td>R</td><td>風險單位：進場價到停損價的距離。+1R 代表賺到一倍的風險金額，−1R 代表虧掉一倍。績效統一用 R 衡量，方便跨股票比較。</td></tr><!--owner-only:end-->
           <tr><td>ATR</td><td>平均真實波幅，衡量這檔股票一天通常波動多少，用來設定停損與判斷是否追高。</td></tr>
           <tr><td>ADX</td><td>趨勢強度（不分漲跌）。數字越高代表趨勢越明確；偏低代表盤整。</td></tr>
           <tr><td>RSI</td><td>相對強弱指標，範圍 0–100。過高可能短線過熱，過低可能超賣。</td></tr>
           <tr><td>量比</td><td>今天成交量和前幾天平均量的比值。1.5 代表今天量是平常的 1.5 倍。用幾天平均，各處不同，見「計算方式」。</td></tr>
-          <tr class="own-only"><td>追高風險（低／中／高）</td><td>股價離 20 日均線越遠、越接近漲停，風險越高。系統會擋掉明顯追高的標的，並對仍通過者標示風險程度。</td></tr>
+          <!--owner-only:start--><tr class="own-only"><td>追高風險（低／中／高）</td><td>股價離 20 日均線越遠、越接近漲停，風險越高。系統會擋掉明顯追高的標的，並對仍通過者標示風險程度。</td></tr><!--owner-only:end-->
           <tr><td>基本面（強／中…）</td><td>依月營收年增、累計營收、營業利益率、本益比等綜合給的提示，只作為加減分與提醒。</td></tr>
           <tr><td>三大法人</td><td>外資、投信、自營商。買賣超單位為「張」（1 張＝1,000 股）。外資與投信連續買超，常被視為籌碼偏多的參考。</td></tr>
           <tr><td>連買／連賣</td><td>某法人連續幾個交易日淨買超（或淨賣超）。排行榜的連買資料從 2026-10-06 起每天累積。</td></tr>
           <tr><td>融資餘額</td><td>投資人借錢買股的總額。急速下降通常代表市場恐慌或斷頭賣壓。</td></tr>
-          <tr class="own-only"><td>影子追蹤</td><td>把被規則擋下的候選與隨機對照組一起追蹤，用來檢驗規則是否真的有效。</td></tr>
-          <tr class="own-only"><td>有效期</td><td>訊號發出後最多追蹤 15 個交易日，期間沒觸價就以到期結算。</td></tr>
+          <!--owner-only:start--><tr class="own-only"><td>影子追蹤</td><td>把被規則擋下的候選與隨機對照組一起追蹤，用來檢驗規則是否真的有效。</td></tr><!--owner-only:end-->
+          <!--owner-only:start--><tr class="own-only"><td>有效期</td><td>訊號發出後最多追蹤 15 個交易日，期間沒觸價就以到期結算。</td></tr><!--owner-only:end-->
           <tr><td>處置股／注意股</td><td>交易所列管的高波動股票，限制較多、波動極端，系統預設不發出訊號。</td></tr>
           <tr><td>還原價</td><td>把除權息造成的價格落差調整回去的歷史股價，適合看長期走勢與算報酬；和當時實際成交價不同。</td></tr>
           <tr><td>KD</td><td>隨機指標，範圍 0–100，看收盤價落在近期高低區間的位置。K 往上穿過 D 稱黃金交叉，往下稱死亡交叉。</td></tr>
@@ -5816,12 +5818,12 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
 
       <div class="guide-sec" id="guide-faq">
         <div class="b">
-          <details class="own-only"><summary><b>為什麼今天沒有訊號？</b></summary><p>系統只在條件同時成立時才發出訊號，市場偏空或整體量能不足時，沒有訊號是正常結果，不會為了湊數而放寬標準。</p></details>
-          <details class="own-only"><summary><b>訊號什麼時候更新？</b></summary><p>每個交易日 08:20（開盤前）定案正式訊號：綜合前一晚 16:30、18:30、22:00 與當天 06:00、08:20 共 5 次掃描，只採用多次都合格、分數穩定的股票；08:20 若沒完成，08:55 會用已存的資料備援定案。盤中（09:00–13:30）只檢查已追蹤訊號是否到價，不會產生新訊號。</p></details>
+          <!--owner-only:start--><details class="own-only"><summary><b>為什麼今天沒有訊號？</b></summary><p>系統只在條件同時成立時才發出訊號，市場偏空或整體量能不足時，沒有訊號是正常結果，不會為了湊數而放寬標準。</p></details><!--owner-only:end-->
+          <!--owner-only:start--><details class="own-only"><summary><b>訊號什麼時候更新？</b></summary><p>每個交易日 08:20（開盤前）定案正式訊號：綜合前一晚 16:30、18:30、22:00 與當天 06:00、08:20 共 5 次掃描，只採用多次都合格、分數穩定的股票；08:20 若沒完成，08:55 會用已存的資料備援定案。盤中（09:00–13:30）只檢查已追蹤訊號是否到價，不會產生新訊號。</p></details><!--owner-only:end-->
           <details><summary><b>勝率與報酬如何計算？</b></summary><p>每筆訊號從發出日起全程追蹤，以停損、停利或到期結算。結果是「假想成交」，已估列手續費、證交稅、滑價與放空借券費（估計值）；實際成交仍可能有落差。細節見「方法論與風險聲明」。</p></details>
-          <details><summary><b>數字和券商 App 不一樣？</b></summary><p>可能是資料延遲或來源不同。日線用還原價，除權息日的漲跌幅可能與官方參考價有差；成交量已改用官方數字。<span class="own-only">「資料稽核」頁會列出差異。</span></p></details>
-          <details class="own-only"><summary><b>可以照著訊號直接下單嗎？</b></summary><p>不建議。訊號僅供研究參考，不構成投資建議。請搭配自己的資金規劃，每筆風險建議不超過資金的 2%。</p></details>
-          <details class="own-only"><summary><b>做空訊號算績效嗎？</b></summary><p>不算。做空訊號僅供研究，不計入實際績效。</p></details>
+          <details><summary><b>數字和券商 App 不一樣？</b></summary><p>可能是資料延遲或來源不同。日線用還原價，除權息日的漲跌幅可能與官方參考價有差；成交量已改用官方數字。<!--owner-only:start--><span class="own-only">「資料稽核」頁會列出差異。</span><!--owner-only:end--></p></details>
+          <!--owner-only:start--><details class="own-only"><summary><b>可以照著訊號直接下單嗎？</b></summary><p>不建議。訊號僅供研究參考，不構成投資建議。請搭配自己的資金規劃，每筆風險建議不超過資金的 2%。</p></details><!--owner-only:end-->
+          <!--owner-only:start--><details class="own-only"><summary><b>做空訊號算績效嗎？</b></summary><p>不算。做空訊號僅供研究，不計入實際績效。</p></details><!--owner-only:end-->
           <details><summary><b>資料顯示過期或缺漏時如何處理？</b></summary><p>系統會標示資料日期與來源狀態，並在頂端顯示最後更新時間；資料抓取失敗時不會用假資料補洞。可到「資料更新狀態」查看各項資料的日期與來源。</p></details>
           <details><summary><b>手機版操作方式</b></summary><p>網頁會依螢幕寬度自動切換版面。下方是常用頁面，其他頁面點「更多」。</p></details>
           <details><summary><b>如何切換深色模式？</b></summary><p>到「設定」選「深色」。第一次進站會跟隨你裝置的系統設定，之後記住你的選擇。</p></details>
@@ -5833,9 +5835,21 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
         <div id="dev-info"></div>
         <button type="button" class="btn" onclick="devInfoCopy(this)">複製這段資訊</button>
       </div>
-      <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
+      <!--owner-only:start（更新紀錄：伺服器只送給站主，見 assets.strip_owner_only；每天一段、每則一行，只寫看得到的改變）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-31</b></p>
+          <p>加強安全性，改善穩定度與多人同時使用的速度。<br>系統工具新增登入救援檢查與系統升級紀錄。<br>網站更新後，開著的舊分頁會出現「網站已更新」提示。<br>個人設定可以選打開網站先看哪一頁，登入後同步到帳號。<br>返回上一頁會回到離開前的位置；移除自選股後 6 秒內可以復原。<br>策略學習頁新增勝率診斷，訊號日不足時只列數字。<br>會員上限改為 30 位。<br>更新紀錄改成重點版，每天一段。</p>
+          <p><b>2026-12-30</b></p>
+          <p>總覽重新排版，全站版面、用語與字級統一。<br>自選股公告與通知補上上櫃公司，列出近 7 天。<br>會員可以用自己的行情帳戶看盤中即時報價。<br>收盤後類股漲跌、美國數據日程空白的問題已修正。<br>資料抓不到時改善備援與說明，照實標示日期與出處。<br>數字再核對一輪，修正不一致的地方。</p>
+          <p><b>2026-12-29</b></p>
+          <p>ETF 專區加上近 5、20、60 日含息報酬，並可找追蹤同一指數的 ETF。<br>一檔可以設多個到價提醒，新增均線與 60 日新高新低提醒。<br>基本面雷達的條件由 3 個加到 10 個，存好的條件可以通知。<br>法人買賣超排行、連買與類股法人加入上櫃。<br>新增全市場公告、新公布營收財報、每季成績單與關注理由。<br>點數字可以看出處；圖表小字放大，深淺色看不清的字已修正。</p>
+          <p><b>2026-12-28</b></p>
+          <p>網站換成新設計：首頁、總覽、個股、市場、自選股、日曆與其他頁面。<br>第一次打開的下載量少一半。<br>排行榜加上多日漲跌、新高新低與量比；市場總覽加上籌碼走勢。<br>市場環境加上台灣景氣與出口。<br>ETF 補上淨值、費用、配息與說明；個股加上股利年度表。<br>公告頁加上交易限制清單；使用說明加上「數字怎麼算」。<br>圖表只畫當天真的公布的數字，漏抓的日子自動補回。</p>
+          <p><b>2026-12-27</b></p>
+          <p>新增 ETF 專區、法說會行事曆、個股筆記與持股損益。<br>K 線圖重新整理，可以同畫面看多張圖。<br>新增大戶持股每週變化、法人多日累計，可以一次匯入多檔自選股。<br>新增自選股事件提醒，到價提醒更即時。<br>休市日不再重複抓資料，修正部分舊資料與比率。<br>加強安全性，改善穩定度。</p>
+          <p><b>2026-12-26</b></p>
+          <p>K 線可以比較多檔、儲存圖表範本與畫線，畫線會跟著帳號。<br>改善手機操作與版面。<br>更新登入前的同意說明，標示各項資料的出處。<br>修正資料正確性，加強安全性，改善穩定度。</p>
           <p><b>2026-12-31（量化七項）</b></p><p>選股條件、評分、門檻、停損停利都沒有改。<br>掃描名單：同分的股票固定依代號排序，同一批資料重跑結果相同。<br>影子與學習報告：開盤就超過目標或跌破停損的單，正式訊號本來就不算成交，影子現在也一樣；舊算法的數字並列在旁邊，已存的紀錄不改。<br>實驗要判定「成立」、學習模型要建議採用，都多一道條件：把運氣的範圍算進去之後仍然大於 0。短期內會更不容易通過。<br>成本：債券 ETF（代號結尾 B）賣出不扣證交稅；主動式債券 ETF（結尾 D）從 2027-01-01 起不扣；槓桿、反向與認不出的照原本 0.1%。分批出場的進場最低手續費只收一次，每筆最多差約 2 元。兩項只用在之後的結算與重新執行的回測，已結案的損益不變。<br>回測：多了同一段期間持有 0050 的報酬（註明含息或不含息），以及總報酬的 95% 區間。抓不到或樣本太少顯示「—」和原因；舊的回測結果要重新執行才有。</p>
           <p><b>2026-12-31（網站更新提示）</b></p><p>網站更新後，開著的舊分頁最上方會出現「網站已更新」。不會自動重新載入，按「稍後」就先收起。</p>
           <p><b>2026-12-31（打開網站先看哪一頁）</b></p><p>「個人設定」可以選打開網址時先顯示總覽、自選股、市場總覽、基本面雷達、財經日曆，或公告與交易限制。登入後會同步到帳號；從連結或書籤進來，照連結指定的頁面。</p>
@@ -6186,6 +6200,18 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
             只有超過門檻的帳號才會出現在這裡，而且只有數量，看不到它查了哪些股票。</p>
           <div id="sec-pr"></div>
         </section>
+        <div class="sec-split sec-room">
+          <section class="sec-box" data-fold0 aria-labelledby="sec-ex-h">
+            <h3 id="sec-ex-h">登入救援檢查</h3>
+            <p class="sec-help">確認任何一種狀況下，你本人都有路可以進來。</p>
+            <div class="sec-tw" id="sec-ex"></div>
+          </section>
+          <section class="sec-box" data-fold0 aria-labelledby="sec-up-h">
+            <h3 id="sec-up-h">系統升級紀錄</h3>
+            <p class="sec-help">每次升級後 10 分鐘自動檢查一次，沒通過會馬上通知你。升級後全自動下單先暫停，等你重新開啟。</p>
+            <div class="sec-tw" id="sec-up"></div>
+          </section>
+        </div>
         <div class="sec-split">
           <section class="sec-box" aria-labelledby="sec-act-h">
             <h3 id="sec-act-h">處置</h3>
@@ -6431,7 +6457,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
   <span id="sb-time">—</span>
   <button type="button" class="sb-link" data-go="freshness">資料：<b id="sb-fresh">—</b></button>
   <span>最後掃描：<b id="sb-scan">—</b></span>
-  <span class="sb-r own-only" title="台股資料來源：證交所、櫃買中心、期交所（部分經 FinMind）；國際行情、匯率、VIX 為 Yahoo Finance 延遲報價。僅供研究參考，不構成投資建議">台股資料來源：證交所、櫃買中心、期交所（部分經 FinMind）；國際行情、匯率、VIX 為 Yahoo Finance 延遲報價　僅供研究參考，不構成投資建議</span>
+  <!--owner-only:start--><span class="sb-r own-only" title="台股資料來源：證交所、櫃買中心、期交所（部分經 FinMind）；國際行情、匯率、VIX 為 Yahoo Finance 延遲報價。僅供研究參考，不構成投資建議">台股資料來源：證交所、櫃買中心、期交所（部分經 FinMind）；國際行情、匯率、VIX 為 Yahoo Finance 延遲報價　僅供研究參考，不構成投資建議</span><!--owner-only:end-->
   <span class="sb-r mem-only" title="資料來源：證交所、櫃買中心、期交所、公開資訊觀測站；個股 K 線歷史為 Yahoo Finance 還原價。僅供研究參考，不構成投資建議">資料來源：證交所、櫃買中心、期交所、公開資訊觀測站；個股 K 線歷史為 Yahoo Finance 還原價　僅供研究參考，不構成投資建議</span>
 </footer>
   </div><!-- content -->
@@ -6679,8 +6705,12 @@ refreshMktStatus();setInterval(()=>{if(!document.hidden&&!document.getElementByI
 
 // Nav
 /* 2026-12-04 設計觀察員 #30：麵包屑分組與左側選單一致（報告、市場、站主工具） */
-const PAGE_META={"etf":["市場","依類型、成交金額、規模找 ETF，附追蹤指數與近期除息"],"compare":["研究","2 到 4 檔股票並排，看同期漲跌、估值、營收與法人買賣"],"settings": ["我的", "調整畫面顯示方式與通知；只影響你自己的畫面與通知，不影響訊號"],"feedback":["說明","回報錯誤、資料問題或功能建議，處理進度會顯示在這裡"],"fbadmin":["站主工具","會員回報的問題與處理狀態（站主）"],"signals": ["交易", "每日盤後掃描產生的多空訊號，附進場、停損、停利與追高風險"], "positions": ["交易", "追蹤中的訊號部位：R 倍數、離停損距離、持有天數與移動停損建議"], "watchlist": ["我的", "你的自選股清單、報價、交易警示與到價提醒"], "events": ["我的", "和你的股票有關的重大訊息、處置、除權息、法說會、月營收與到價結果"], "marketoverview": ["市場", "大盤走勢、類股強弱、成交排行、法人與期權，都是官方盤後資料"], "rank": ["市場", "漲跌幅、成交金額、三大法人買賣超排行，也能自己設條件篩選"], "market": ["市場", "利率、通膨、匯率與台股現況，一頁看完"], "instrument": ["研究", "個股 K 線、技術指標、籌碼、基本面與同產業比較"], "report": ["研究", "每日盤後重點整理"], "news": ["研究", "重大訊息公告，以及處置、注意、變更交易、暫停交易與停資停券名單"], "freshness": ["說明", "每一項資料目前的日期、應有日期與來源"], "risk": ["交易", "持倉風險、產業集中度與總風險金額"], "autopsy": ["交易", "逐筆檢討停損出場的原因，找出可改善的條件"], "history": ["交易", "所有已發出訊號的完整紀錄與結果"], "perf": ["交易", "勝率、損益、最大回撤與資金曲線"], "radar": ["市場", "用月營收與估值找出基本面轉強的公司"], "calendar": ["市場", "總經數據、除權息、法說會、月營收與處置注意股，台北時間"], "learning": ["站主工具", "策略參數學習與影子追蹤（站主）"], "audit": ["站主工具", "資料來源稽核與品質檢查（站主）"], "backtest": ["站主工具", "單檔與全市場歷史回測（站主）"], "health": ["站主工具", "系統健康狀態與設定（站主）"], "diag": ["站主工具", "系統診斷資訊（站主）"], "members": ["站主工具", "會員數、登入紀錄與帳號管理（站主）"], "guide": ["說明", ""], "method": ["說明", ""]};
-const TITLES={settings:'個人設定',feedback:'問題回報',fbadmin:'回報管理',freshness:'資料更新狀態',learning:'策略學習',health:'系統檢查與設定',audit:'資料稽核',radar:'基本面雷達',compare:'個股比較',etf:'ETF 專區',calendar:'財經日曆',positions:'持倉追蹤',autopsy:'停損分析',events:'通知',overview:'總覽',signals:'今日訊號',watchlist:'自選股',history:'交易歷史',perf:'績效分析',market:'市場環境',news:'公告與交易限制',instrument:'個股研究',marketoverview:'市場總覽',rank:'排行榜',method:'方法論與風險聲明',guide:'使用說明',risk:'風險管理',report:'每日報告',backtest:'績效回測',diag:'系統診斷',members:'會員統計'};
+const PAGE_META={"etf":["市場","依類型、成交金額、規模找 ETF，附追蹤指數與近期除息"],"compare":["研究","2 到 4 檔股票並排，看同期漲跌、估值、營收與法人買賣"],"settings": ["我的", "調整畫面顯示方式與通知；只影響你自己的畫面與通知，不影響訊號"],"feedback":["說明","回報錯誤、資料問題或功能建議，處理進度會顯示在這裡"],"signals": ["交易", "每日盤後掃描產生的多空訊號，附進場、停損、停利與追高風險"], "positions": ["交易", "追蹤中的訊號部位：R 倍數、離停損距離、持有天數與移動停損建議"], "watchlist": ["我的", "你的自選股清單、報價、交易警示與到價提醒"], "events": ["我的", "和你的股票有關的重大訊息、處置、除權息、法說會、月營收與到價結果"], "marketoverview": ["市場", "大盤走勢、類股強弱、成交排行、法人與期權，都是官方盤後資料"], "rank": ["市場", "漲跌幅、成交金額、三大法人買賣超排行，也能自己設條件篩選"], "market": ["市場", "利率、通膨、匯率與台股現況，一頁看完"], "instrument": ["研究", "個股 K 線、技術指標、籌碼、基本面與同產業比較"], "report": ["研究", "每日盤後重點整理"], "news": ["研究", "重大訊息公告，以及處置、注意、變更交易、暫停交易與停資停券名單"], "freshness": ["說明", "每一項資料目前的日期、應有日期與來源"], "risk": ["交易", "持倉風險、產業集中度與總風險金額"], "autopsy": ["交易", "逐筆檢討停損出場的原因，找出可改善的條件"], "history": ["交易", "所有已發出訊號的完整紀錄與結果"], "perf": ["交易", "勝率、損益、最大回撤與資金曲線"], "radar": ["市場", "用月營收與估值找出基本面轉強的公司"], "calendar": ["市場", "總經數據、除權息、法說會、月營收與處置注意股，台北時間"], "guide": ["說明", ""], "method": ["說明", ""]};
+const TITLES={settings:'個人設定',feedback:'問題回報',freshness:'資料更新狀態',radar:'基本面雷達',compare:'個股比較',etf:'ETF 專區',calendar:'財經日曆',positions:'持倉追蹤',autopsy:'停損分析',events:'通知',overview:'總覽',signals:'今日訊號',watchlist:'自選股',history:'交易歷史',perf:'績效分析',market:'市場環境',news:'公告與交易限制',instrument:'個股研究',marketoverview:'市場總覽',rank:'排行榜',method:'方法論與風險聲明',guide:'使用說明',risk:'風險管理',report:'每日報告'};
+/*owner-only:start*/
+Object.assign(PAGE_META,{"learning": ["站主工具", "策略參數學習與影子追蹤（站主）"],"audit": ["站主工具", "資料來源稽核與品質檢查（站主）"],"backtest": ["站主工具", "單檔與全市場歷史回測（站主）"],"health": ["站主工具", "系統健康狀態與設定（站主）"],"diag": ["站主工具", "系統診斷資訊（站主）"],"members": ["站主工具", "會員數、登入紀錄與帳號管理（站主）"],"fbadmin":["站主工具","會員回報的問題與處理狀態（站主）"]});
+Object.assign(TITLES,{learning:'策略學習',audit:'資料稽核',backtest:'績效回測',health:'系統檢查與設定',diag:'系統診斷',members:'會員統計',fbadmin:'回報管理'});
+/*owner-only:end*/
 /* 12/06 Codex 審查：新版報告頁的按鈕要重建「目前這一區」的場次（傳入 kind），並依回應告知成功或失敗 */
 /* 12/20 UI 稽核：重建會呼叫 AI，連點會送出多個重建請求 → 產生中再按只提示 */
 async function rpRebuild(kind){
@@ -6795,9 +6825,11 @@ const GS_PAGES=[
   ['news','公告與交易限制','重大訊息公告 處置 注意 變更交易 暫停交易 停資停券'],['freshness','資料更新狀態','新鮮度 資料'],['risk','風險管理','風控',1],
   ['perf','績效分析','績效 performance'],['history','交易歷史','歷史',1],['autopsy','停損分析','停損',1],
   ['method','方法論與風險聲明','方法 聲明'],['guide','使用說明','新手 help'],['feedback','問題回報','回報 bug'],
+/*owner-only:start*/
   // 站主專屬（is-owner 才顯示）
   ['learning','策略學習','研究 shadow',1],['audit','資料稽核','稽核',1],['backtest','回測','backtest',1],
   ['health','系統檢查','健檢',1],['diag','系統診斷','診斷',1],['members','會員統計','會員',1],['fbadmin','回報管理','',1],
+/*owner-only:end*/
 ];
 function gsPages(q){
   const isOwner=document.documentElement.classList.contains('is-owner'),lq=q.toLowerCase();
@@ -6916,10 +6948,13 @@ function go(id){
   try{if(id!==window._curPage&&window.v5FitRelease)window.v5FitRelease();}catch(e){}   /* 離開個股研究頁：釋放文字防遮擋的監看（重新進入時 v5Render 會再掛上） */
   nvFindClose();
   try{document.getElementById('content').scrollTop=0;}catch(e){}try{document.body.scrollTop=0;document.documentElement.scrollTop=0;window.scrollTo(0,0);}catch(e){}
+/*owner-only:start*/
   {const P=['learning','health','audit','diag'],prev=window._curPage;
    if(typeof adAuthed!=='undefined'&&adAuthed&&(!P.includes(id)||(id==='learning'&&prev!=='learning')))adLogoutQuiet();
    window._curPage=id;
    if(!P.includes(id)){const g=document.getElementById('ad-gate');if(g)g.style.display='none';}}
+/*owner-only:end*/
+  window._curPage=id;
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('on'));
   const pg=document.getElementById('page-'+id);if(pg)pg.classList.add('on');
   /* 首測 #26：手機頂列寬度有限，七個字的標題會被截成「方法論與風險…」；窄螢幕改用短標題 */
@@ -6942,20 +6977,26 @@ function go(id){
   if(id==='etf'){try{etfLoad();}catch(e){console.error(e);}}
   if(id==='compare'){try{cpLoadPage();}catch(e){console.error(e);}}
   if(id==='calendar'){try{c7Load();}catch(e){console.error(e);}}
+/*owner-only:start*/
   if(id==='audit')fetchAudit();
   if(id==='health'){fetchHealth();loadJobs();loadDeliveries();}
   if(id==='learning')fetchLearning();
+/*owner-only:end*/
   if(id==='positions')try{h8Load();}catch(e){console.error(e);}
   if(id==='risk')try{rk9Load();renderPortfolioRisk();}catch(e){console.error(e);}
   if(id==='perf')try{p9Load();}catch(e){console.error(e);}
   if(id==='history')try{hi9Draw();}catch(e){console.error(e);}
   if(id==='autopsy')try{au9Load();}catch(e){console.error(e);}
   if(id==='events')try{mfDraw();mfLoad();ev9Load();}catch(e){console.error(e);}
+/*owner-only:start*/
   if(id==='diag'){fetchOps();fetchDiag();fetchAdminTools();loadNotifyPrefs();}
+/*owner-only:end*/
   if(id==='freshness')pollFreshness(true);
   if(id==='feedback')fbLoadMine();
+/*owner-only:start*/
   if(id==='fbadmin')fbLoadAdmin();
   if(id==='members')loadMembersPage();
+/*owner-only:end*/
   syncTabbar(id);
   closeSide();
 }
@@ -7568,6 +7609,7 @@ function ev9Draw(){
       return `<article class="ev-it${e.ts>seen?' new':''}"><span class="k${/news|risk|market/.test(e.kind)?' al':''}">${v5E(kn(e.kind||'system'))}</span><div><b>${evTx(e.title)}${e.ts>seen?'<span class="sr-only">（未讀）</span>':''}</b>${e.body?`<p>${evTx(e.body)}</p>`:''}${c?`<button type="button" class="rs-lk" onclick="goToInstrument('${jsA(v5E(c))}')">看 ${v5E(c)}</button>`:''}</div><time>${toTaipeiHM(e.ts)||''}</time></article>`;}).join('')}</div></section>`).join('')
       :v5Empty(f==='unread'?'沒有未讀通知':'目前沒有通知',own?'訊號、結算、重大訊息與系統狀態會依時間排在這裡，換裝置也不會消失。':'全球市場重大波動公告，以及你的自選股重大訊息、收盤大漲大跌，會依時間排在這裡。'));
 }
+/*owner-only:start*/
 // 2026-12-26 漏斗逐檔（站主唯讀）：每一關刷掉哪些股票、一檔股票最近停在哪一關。
 // 訊號頁會定時重畫；這一塊用同一個節點掛回去，輸入到一半的代號與查詢結果不會被洗掉。
 var _s8Why=null;
@@ -7609,6 +7651,7 @@ async function s8WhyRun(){
   const g=x.j.groups||[];
   o.innerHTML=g.length?g.map(k=>`<details><summary>${v5E(k.label)}：${v5F(k.rows.length,0)} 檔</summary><p>${v5E(k.note)}</p><ul>${k.rows.map(r=>`<li><b>${v5E(r.name||'')} ${v5E(r.code)}</b>　${v5E(r.side)}方　${_s8Sc(r.raw,r.final)}</li>`).join('')}</ul></details>`).join(''):'<p>這批沒有候選。</p>';
 }
+/*owner-only:end*/
 /*lazy:start mkt*/
 // ===== 2026-10-28 v7：基本面雷達／績效回測／每日報告／財經日曆依 Design 定稿（Fundamentals／Backtest／Report／Calendar.dc.html，手機 MFund／MBacktest／MReport） =====
 /*lazy:end*/
@@ -12693,7 +12736,7 @@ async function _loadMeImpl(force){
   try{termsNews();}catch(e){}
   const q=new URLSearchParams(location.search).get('login');
   if(q){history.replaceState(null,'',location.pathname+location.hash);
-    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',retry:'登入沒有完成：網站暫時無法保存同意與登入紀錄，請稍後再登入一次',full:'會員名額已滿，目前不開放新帳號',banned:'此帳號已被停用，如有疑問請聯絡站主',frozen:'這個帳號已凍結。確認安全後，到 Render 設定 OWNER_UNFREEZE 再登入',consent:'登入前請先確認並勾選同意服務條款與隱私說明',code_expired:'已超過 5 分鐘，請重新登入',code_setup:'登入動態密碼的設定不完整，請到 Render 檢查'})[q]||'尚未啟用會員登入');
+    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',retry:'登入沒有完成：網站暫時無法保存同意與登入紀錄，請稍後再登入一次',full:'會員名額已滿，目前不開放新帳號',banned:'此帳號已被停用，如有疑問請聯絡站主',frozen:'這個帳號已凍結，暫時不能登入，請依安全通知信的說明處理',consent:'登入前請先確認並勾選同意服務條款與隱私說明',code_expired:'已超過 5 分鐘，請重新登入',code_setup:'登入設定還沒完成，請稍後再試'})[q]||'尚未啟用會員登入');
     if(q==='consent'&&_me.login_enabled&&!_me.user){try{loginConsent();}catch(e){}}}   /* 12/26：直接開登入網址或條款改版後的舊連結會被送回這裡 */
   return _me;
 }
@@ -13613,7 +13656,9 @@ function applyRoleUI(){
   window._ownerOnly=owner?[]:_OWN_PAGES;
   if(!owner&&_OWN_PAGES.includes(window._curPage))go('overview');
   ownShell(owner);
+/*owner-only:start*/
   if(owner&&_me.login_enabled)fetch('/api/admin/feedback?status=open',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.counts)setEl('fb-open-badge',d.counts.open?String(d.counts.open):'');}).catch(()=>{});
+/*owner-only:end*/
 }
 /* 站主頁由伺服器決定要不要送。開頁當下無法讀取身分時會拿到會員版：確認是站主後重新載入一次；5 分鐘內不重複，避免一直重載 */
 function ownShell(owner){
@@ -14824,6 +14869,7 @@ window.addEventListener('resize',()=>{
 // Fetch
 
 
+/*owner-only:start*/
 let _auditTimer=null;
 async function fetchAudit(refresh){
   clearTimeout(_auditTimer);
@@ -14960,9 +15006,11 @@ async function loadUsagePanel(){
     +`<div class="panel card" style="margin-top:10px"><div class="panel-body">${fmHtml}</div></div>`
     +`<div class="mut" style="margin-top:6px">AI token 用量自 2026-10-20 起累積（存於資料庫、不隨部署清空；2026-12-20 起每次呼叫記一筆，部署時新舊實例同時記帳也不會互相覆蓋），只記 token 數與呼叫次數、不存內容。免費供應商（Gemini／Groq）token 不計費，此處供你掌握用量；FinMind 額度每小時自動回補。</div>`;
 }
+/*owner-only:end*/
 function qcClose(){document.getElementById('qc-modal').classList.remove('on');}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const m=document.getElementById('qc-modal');if(m&&m.classList.contains('on'))qcClose();}});
 
+/*owner-only:start*/
 const AD_KIND={candidate:'候選',rejected:'被擋下',control:'對照',matched:'配對對照'};
 function adGate(state,msg){
   document.getElementById('ad-main').style.display='none';
@@ -15040,6 +15088,7 @@ async function adSettleLogout(){
 }
 addEventListener('pagehide',()=>{if(adAuthed){try{fetch('/api/admin/logout',{method:'POST',keepalive:true,cache:'no-store',headers:{'X-TS':'1'}}).catch(()=>{});}catch(e){}}});
 async function adLogout(){adAuthed=false;if(!(await adDoLogout(false))){adAuthed=true;alert('鎖定後台未完成（伺服器暫時無法寫入），後台目前仍是登入狀態，請稍後再按一次「鎖定後台」。');return;}fetchLearning();}
+/*owner-only:end*/
 // ===== 12/28 新外框的行為：導覽標示、「更多」面板、搜尋視窗、快捷鍵、頂列捲動狀態（版面在 17，樣式在 16b）=====
 /* 新增頁面：登記到 NV_GRP（同組切換列）或 NV_MAIN（掛在哪個主選單項），並在 17 的「更多」面板放入口；站主專用頁的入口要加 own-only */
 /* 主選單只有六項，其餘頁面掛在所屬的那一項底下；同一組的頁面在內容上方有一列可以直接切換 */
@@ -16846,6 +16895,7 @@ function _secRender(d){
   {const pr=document.getElementById('sec-pr');if(pr)pr.innerHTML=_secPr(d);}
   if(typeof dgBadge==='function')dgBadge('sec',d.level==='alert'||d.level==='warn'?is.length:0,d.level==='alert'?'alert':'warn');
   if(typeof dgTodo==='function')dgTodo('sec',is.map(x=>({lv:x.lv==='alert'?'alert':'warn',b:x.text,go:'#sec-verdict'})));
+  if(typeof ctlRender==='function')ctlRender(d.control);
   if(typeof slRender==='function')slRender(d.learn);
   suPanel();
   if(typeof dgFoldInit==='function'){dgFoldInit();if((d.logins||{}).pending_trust&&typeof dgOpen==='function')dgOpen(document.querySelector('#sec-panel .sec-lw'));}   // 有待確認的可疑登入：手機上直接攤開
@@ -17160,7 +17210,7 @@ function _suView(s){
   if(!s.on)return `<p class="su-now">目前沒有開啟，重大操作只要後台密碼。</p><p>要開啟，請到 Render 的 Environment 新增三項，存檔後約 2 分鐘生效：</p>`
     +`<ul class="su-env"><li><code>STEPUP_ENABLED</code><span>填 1</span></li><li><code>STEPUP_SECRET_KEY</code><span>32 個字以上的隨機字串 <button type="button" class="sec-btn" onclick="suKey(this)">幫我產生一組</button></span></li><li><code>STEPUP_ENROLL</code><span>填 1（綁好手機後刪掉）</span></li></ul><div id="su-key"></div>`;
   if((s.problems||[]).length)return `<p class="su-now" data-lv="warn">開關已開，但設定還不全，重大操作暫停：</p><ul class="su-list">${s.problems.map(x=>_suLi(false,escH(x))).join('')}</ul>`;
-  if(s.hard_locked)return '<p class="su-now" data-lv="warn">24 小時內輸錯 20 次，已完全鎖住。</p><p>請到 Render 設定 <code>STEPUP_RESET</code>（填任意新的字）與 <code>STEPUP_ENROLL</code>（填 1），重新啟動後回到這裡重新綁定。</p>';
+  if(s.hard_locked)return '<p class="su-now" data-lv="warn">24 小時內輸錯 20 次，6 位數已完全鎖住。</p><p>你本人用一組備援碼完成任何一項重大操作的驗證，就會一起解鎖。備援碼也沒有了，才到 Render 設定 <code>STEPUP_RESET</code>（填任意新的字）與 <code>STEPUP_ENROLL</code>（填 1），重新啟動後回到這裡重新綁定。</p>';
   if(!s.enrolled)return s.enroll_open?`<p class="su-now" data-lv="warn">還沒綁定手機，重大操作暫停。</p><p>先在手機裝好 Google Authenticator（或 Microsoft Authenticator、1Password），再輸入後台密碼開始綁定。</p>`
       +`<form class="su-f" onsubmit="suStart(this);return false"><label>後台密碼<input type="password" name="pw" autocomplete="current-password" required></label><button class="sec-btn">開始綁定</button></form><p class="su-err" role="alert"></p>`
     :'<p class="su-now" data-lv="warn">還沒綁定手機，重大操作暫停。</p><p>請到 Render 的 Environment 新增 <code>STEPUP_ENROLL</code>（填 1），存檔後約 2 分鐘回到這裡開始綁定。</p>';
@@ -17318,6 +17368,23 @@ async function dsLoad(){const el=document.getElementById('ds-out'),n=document.ge
   const row=x=>`<li><b>${escH(x.name)}</b><span class="dq s-${escH(x.state)}">${escH(x.state_zh)}</span><span class="dq s-${escH(x.check)}">核對${x.check==='none'?'：還沒做':'：'+escH(x.check_zh)}</span>
     <small>${escH(at(x))}；表列 ${escH(x.plan)}${x.usual?`，平常 ${escH(x.usual)}（近 ${x.days} 天）`:''}</small>${x.check_note?`<small class="bad">${escH(x.check_note)}</small>`:''}${x.next?`<p>${escH(x.next)}</p>`:''}</li>`;
   el.innerHTML=(j.error.length?`<p class="mi-bad">這幾組無法讀取，不代表沒有問題：${j.error.map(escH).join('、')}。</p>`:'')+(j.rows.length?`<ul class="ds-l">${j.rows.map(row).join('')}</ul>`:'');}
+/*owner-only:end*/
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
+/* ── 資安面板的「登入救援檢查」與「系統升級紀錄」（站主專用） ── */
+const _CTL_ST={ok:['on','已備妥'],todo:['off','要處理'],off:['on','不受影響'],unk:['unverified','無法確認']};
+const _CTL_UP={ok:['on','檢查通過'],bad:['off','有項目沒過'],none:['unverified','沒有紀錄']};
+const _ctlTag=(M,k)=>{const x=M[k]||M.unk||M.none;return `<span class="sec-st" data-s="${x[0]}">${x[1]}</span>`;};
+function ctlRender(c){
+  const ex=document.getElementById('sec-ex'),up=document.getElementById('sec-up');if(!ex||!up)return;
+  if(!c){ex.innerHTML=up.innerHTML='<p class="sec-none">無法讀取。</p>';return;}
+  ex.innerHTML='<table><thead><tr><th>狀況與做法</th><th>狀態</th></tr></thead><tbody>'
+    +c.exits.map(x=>`<tr><td>${escH(x.name)}<small>${escH(x.how)}</small>${x.note?`<small>${escH(x.note)}</small>`:''}</td><td>${_ctlTag(_CTL_ST,x.s)}</td></tr>`).join('')+'</tbody></table>';
+  const u=c.up||{},L=u.list||[];
+  up.innerHTML=!u.ok?'<p class="sec-none">無法讀取。</p>':!L.length?'<p class="sec-none">還沒有升級紀錄。</p>'
+    :'<table><thead><tr><th>版本</th><th>升級後檢查</th></tr></thead><tbody>'+L.map(x=>`<tr><td>${escH(_secT(x.at))}　${escH(x.ver.slice(0,7))}${x.now?'（目前）':''}`
+      +(x.cfg?`<small>${x.cfg==='same'?'策略設定和上一版相同':'策略設定和上一版不同'}</small>`:'')+(x.bad.length?`<small>沒通過：${escH(x.bad.join('、'))}</small>`:'')
+      +`</td><td>${_ctlTag(_CTL_UP,x.state)}</td></tr>`).join('')+'</tbody></table>'
+      +(u.back?`<p class="sec-help">需要退回時，到 Render 的 Deploys 對 ${escH(u.back)} 按 Rollback。</p>`:'');}
 /*owner-only:end*/
 // ===== v3 總覽頁（2026-10-23）：加權指數走勢圖（TWSE 官方每日收盤）＋焦點卡＋自選股＋快速前往＋最新訊號卡 =====
 let _v3Hist=null,_v3HistT=0,_v3Rng=12,_v3State=null;
@@ -18307,6 +18374,7 @@ async function fbSubmit(ev){
   }catch(e){toast('送出失敗，請稍後再試');}
   finally{btn.disabled=false;btn.textContent='送出回報';}
 }
+/*owner-only:start*/
 let _fbFilter='';
 async function fbLoadAdmin(){
   const el=document.getElementById('fb-adm');if(!el)return;
@@ -18326,6 +18394,7 @@ async function fbSave(id){
   const r=await fetch('/api/admin/feedback/status',{method:'POST',headers:TS_H,body:JSON.stringify({id,status:sel.value,note:note.value})});
   const j=await r.json().catch(()=>({}));toast(r.ok?'已更新':(j.error||'更新失敗'));if(r.ok)fbLoadAdmin();
 }
+/*owner-only:end*/
 function toast(msg,act){      /* act＝{t:按鈕文字,fn:按下要做的事}：有按鈕的多留幾秒 */
   const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.setAttribute('aria-live','polite');t.textContent=msg;
   if(act){document.querySelectorAll('.toast.has-act').forEach(x=>x.remove());t.classList.add('has-act');const b=document.createElement('button');b.type='button';b.textContent=act.t;b.onclick=()=>{t.remove();act.fn();};t.appendChild(b);}
@@ -19234,6 +19303,7 @@ function lvTested(err){const t=_lv.test;if(!t)return;clearTimeout(_lv.tt);
 function lvOff(){lvErase();lvStop();lvPage();tsSheetClose();try{toast('已刪除這台裝置上的金鑰');}catch(e){}if(window._curPage==='settings')stRender();}
 /*lazy:end*/
 </script>
+<!--owner-only:start-->
 <div id="ad-gate" style="display:none;position:fixed;inset:0;z-index:9999;background:var(--paper,#fff);overflow:auto;padding:16px">
   <div class="panel card" style="max-width:420px;margin:12vh auto 0">
     <div class="panel-head"><span id="ad-gate-title">管理後台需要登入</span></div>
@@ -19241,6 +19311,7 @@ function lvOff(){lvErase();lvStop();lvPage();tsSheetClose();try{toast('已刪除
     <div style="padding:0 16px 14px"><button class="btn" type="button" onclick="adGateCancel()">返回總覽</button></div>
   </div>
 </div>
+<!--owner-only:end-->
 <script>
 // 2026-10-28 v4：側欄徽章數量為 0（或空）時不顯示；各徽章由既有 JS 寫入數字，這裡只切換 class。
 (function(){function z(){document.querySelectorAll('.nbadge').forEach(function(b){var t=b.textContent.trim();b.classList.toggle('v4-zero',t===''||t==='0');});}
