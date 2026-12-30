@@ -125,3 +125,11 @@ def test_public_files_use_site_address(monkeypatch):
     for u in ("/robots.txt", "/sitemap.xml"):
         t = appmod.app.test_client().get(u, headers={"Host": "other.example"}).get_data(as_text=True)
         assert "https://site.example/" in t and "other.example" not in t
+
+
+def test_member_state_has_no_performance_or_raw_error(two, monkeypatch):
+    monkeypatch.setenv("REQUIRE_LOGIN", "1")
+    r = two[0][1].get("/api/state")
+    assert r.status_code == 200 and "win_rate" not in r.get_json() and "exception:" not in r.get_data(as_text=True)
+    monkeypatch.setattr(members, "viewer_is_owner", lambda: True)
+    assert "win_rate" in two[0][1].get("/api/state").get_json()

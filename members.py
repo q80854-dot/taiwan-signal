@@ -1843,7 +1843,7 @@ def _planb_member_view(o):
 _ERR_KEY = re.compile(r"(?:^|_)errors?$")
 _CODE = re.compile(r"[a-z0-9_:.\-]{1,60}\Z")          # 狀態代碼（如 login_required）
 _RAW_HINTS = ("ConnectionPool", "Max retries exceeded", "timed out", "[Errno ", "Error:", "Exception:",
-              "NoneType", "has no attribute", "index out of range", "invalid literal for", "unsupported operand")
+              "exception:", "NoneType", "has no attribute", "index out of range", "invalid literal for", "unsupported operand")
 _CJK = re.compile(r"[\u4e00-\u9fff]")
 
 
@@ -1899,6 +1899,8 @@ def scrub_private(resp):
                 data = _strip(data)
             if planb:
                 data = _planb_member_view(data)
+                if p == "/api/state" and isinstance(data, dict):
+                    data.pop("win_rate", None)       # 績效只給站主（OWNER-1228-OK 第 16 項）
             if internal:
                 data = _strip_internal(data, errs=resp.status_code == 200)
             resp.set_data(json.dumps(data, ensure_ascii=False))
