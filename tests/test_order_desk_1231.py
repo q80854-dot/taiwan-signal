@@ -492,3 +492,17 @@ def test_auto_refresh_does_not_keep_the_session_alive(env):          # noqa: F81
         conn.execute("UPDATE trading_sessions SET last_at=last_at-200")
     assert get("/api/trading/desk").status_code == 200
     assert get("/api/trading/status").get_json()["expires_in"] <= ta.IDLE_TTL - 200
+
+
+def test_hold_survives_many_failed_attempts_and_open_orders_never_drop_out(desk):
+    _ready()
+    o = _ok(_buy(scene="lost_after"))
+    assert o["state"] == "unknown"
+    ta._exec("UPDATE trading_orders SET seq=0 WHERE id=?", (o["id"],))
+    for _ in range(61):
+        od.decline(S, _buy()["id"])
+    assert o["id"] in [x["id"] for x in od.view()["orders"]]          # 還沒結案的不會被擠掉
+    ta.audit("recover", S, result="ok")
+    for _ in range(12):
+        ta.audit("recover", S, result="attempt"); ta.audit("recover", S, result="fail")
+    assert ta.hold_left() > ta.HOLD_SEC - 120

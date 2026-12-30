@@ -578,7 +578,8 @@ def view(now=None) -> dict:
             trail.setdefault(e["oid"], []).append({"t": e["t"], "act": e["act"], "said": e["said"]})
     out["log"] = log[:60]
     with _conn() as c:
-        rows = [dict(r) for r in c.execute("SELECT * FROM trading_orders ORDER BY seq DESC LIMIT 60").fetchall()]
+        rows = [dict(r) for r in c.execute("SELECT * FROM trading_orders WHERE state IN ('proposed','confirmed','reserved','sending','unknown','accepted','partial') "
+                                           "OR id IN (SELECT id FROM trading_orders ORDER BY seq DESC LIMIT 60) ORDER BY seq DESC").fetchall()]
     out["orders"] = []
     for r in rows:
         ok, why = hmac.compare_digest(str(r["mac"] or ""), _doc_mac(r)), ""

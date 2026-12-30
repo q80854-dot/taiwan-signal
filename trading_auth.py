@@ -619,7 +619,8 @@ def hold_left(now=None) -> int:
     備援碼被偷走時，站主有一天的時間發現。讀不到就丟例外（呼叫端當成不能送）。"""
     now, left = _t(now), 0
     with _store()._conn() as conn:
-        rows = conn.execute("SELECT at, action, detail FROM trading_audit WHERE action IN ('recover','break_glass') ORDER BY n DESC LIMIT 20").fetchall()
+        rows = conn.execute("SELECT at, detail FROM trading_audit WHERE action IN ('recover','break_glass') AND at >= ? ORDER BY n DESC",
+                            (datetime.fromtimestamp(now - HOLD_SEC, _TPE).isoformat(timespec="seconds"),)).fetchall()
     failed = False
     for r in rows:                                  # 新到舊：「嘗試」後面沒有「失敗」也算（重設成功、但成功那一列沒寫進去）
         res = json.loads(r["detail"]).get("result")

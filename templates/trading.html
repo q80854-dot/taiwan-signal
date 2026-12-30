@@ -254,13 +254,20 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{white-space:nowrap;f
   function busy(btn, on) { $(btn).disabled = on; }
   var S0 = null, endAt = 0;
   function head(title, sub) { $("state").textContent = title; $("detail").textContent = sub || ""; }
+  /* 上鎖或失效：清掉畫面上的交易資料；gen 加一，還沒回來的舊回應一律丟掉 */
+  var gen = 0, codeT = null;
+  function wipe() {
+    gen++; D = null; endAt = 0; show("desk", false); show("rail", false);
+    ["d-orders", "d-pos", "d-log", "d-sess", "d-used", "p-sum", "rail"].forEach(function (id) { $(id).textContent = ""; });
+  }
+  function dropCodes() { clearTimeout(codeT); $("code-list").textContent = ""; $("secret").textContent = ""; show("codes", false); }
   function render(s) {
     S0 = s; endAt = s.unlocked ? Date.now() + s.expires_in * 1000 : 0;
     ["enroll", "unlock", "recover"].forEach(function (id) { show(id, false); });
     ["btn-lock", "t-left-w"].forEach(function (id) { show(id, !!s.unlocked); });
     show("gatebox", !s.unlocked || !$("codes").hidden);
     show("d-halt", !!s.enrolled);
-    if (!s.unlocked) { D = null; show("desk", false); show("rail", false); }
+    if (!s.unlocked) { wipe(); }
     if (!s.audit_ok) { say("稽核紀錄驗證不通過，可能被改動，請先不要使用。", "bad"); }
     if (s.moved) { say("網路、裝置或登入和解鎖時不同，已自動上鎖。", "bad"); }
     if (s.hard_locked) { head("已硬鎖", "輸錯次數過多，請用備援碼重設。"); show("recover", true); return; }
@@ -274,10 +281,11 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{white-space:nowrap;f
     head("已上鎖", "看委託、改設定、送單都要先解鎖。「全部停止」隨時可以按，不用解鎖。"); show("unlock", true);
   }
   function refresh() {
+    var g = gen;
     return fetch("/api/trading/status", {credentials: "same-origin", cache: "no-store"})
       .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
-      .then(render)
-      .catch(function () { D = null; endAt = 0; show("desk", false); show("rail", false); head("身分驗證已失效", "請重新整理或重新登入。"); });
+      .then(function (s) { if (g === gen) { return render(s); } })
+      .catch(function () { if (g !== gen) { return; } wipe(); head("身分驗證已失效", "請重新整理或重新登入。"); });
   }
   function onResult(res, okText) {
     var hint = {seed_unreadable: "驗證器資料無法解密（金鑰可能更換過）。請在 Render 設定 TRADING_RESET 緊急重設後重新綁定。",
@@ -306,20 +314,20 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{white-space:nowrap;f
       $("secret").textContent = ""; show("enroll-key", false);
       var ol = $("code-list"); while (ol.firstChild) { ol.removeChild(ol.firstChild); }
       (res.j.recovery_codes || []).forEach(function (c) { var li = document.createElement("li"); li.textContent = c; ol.appendChild(li); });
-      show("codes", true); say("綁定完成。", "ok"); refresh();
+      codeT = setTimeout(dropCodes, 600000); show("codes", true); say("綁定完成。", "ok"); refresh();
     });
   });
   $("btn-codes-done").addEventListener("click", function () {
-    var ol = $("code-list"); while (ol.firstChild) { ol.removeChild(ol.firstChild); }
-    show("codes", false);
+    dropCodes();
   });
   $("btn-unlock").addEventListener("click", function () {
     busy("btn-unlock", true);
     post("/api/trading/unlock", {code: $("unlock-code").value}).then(function (res) {
-      busy("btn-unlock", false); $("unlock-code").value = ""; onResult(res, "已解鎖。");
+      busy("btn-unlock", false); $("unlock-code").value = ""; if (res.ok) { dropCodes(); } onResult(res, "已解鎖。");
     });
   });
   $("btn-lock").addEventListener("click", function () {
+    wipe(); dropCodes();
     post("/api/trading/lock").then(function (res) { onResult(res, "已上鎖。"); });
   });
   $("btn-recover").addEventListener("click", function () {
@@ -343,9 +351,10 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{white-space:nowrap;f
   function btn(text, cls, fn) { var b = el("button", cls, text); b.type = "button"; b.addEventListener("click", function () { fn(b); }); return b; }
   function pair(dl, k, v, cls) { put(dl, put(el("div"), el("dt", "", k), el("dd", cls, v))); }
   function desk() {
+    var g = gen;
     return fetch("/api/trading/desk", {credentials: "same-origin", cache: "no-store"}).then(function (r) {
       if (!r.ok) { throw new Error(String(r.status)); } return r.json();
-    }).then(paint).catch(function () { D = null; show("desk", false); show("rail", false); head("下單台暫時無法讀取", "沒有新增任何委託。30 秒後自動再試。"); });
+    }).then(function (d) { if (g === gen) { paint(d); } }).catch(function () { if (g !== gen) { return; } wipe(); head("下單台暫時無法讀取", "沒有新增任何委託。30 秒後自動再試。"); });
   }
   function act(path, body, okText, b) {
     if (b) { b.disabled = true; }
@@ -503,7 +512,8 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{white-space:nowrap;f
   tick(); var tk = setInterval(tick, 1000);
   refresh();
   timer = setInterval(refresh, 30000);
-  window.addEventListener("pagehide", function () { clearInterval(timer); clearInterval(tk); });
+  window.addEventListener("pagehide", function () { clearInterval(timer); clearInterval(tk); wipe(); dropCodes(); });
+  window.addEventListener("pageshow", function (e) { if (e.persisted) { location.reload(); } });      /* 按上一頁回來：重新確認身分 */
 })();
 </script>
 </body>
