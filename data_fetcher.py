@@ -1710,7 +1710,76 @@ def _yf_rows_to_bars(h, tf_key: str = "daily") -> List[Dict]:
                       "source": "yfinance", "source_time": _now_tpe_iso()})
     return rows
 
-_obar_stats = {"checked": 0, "replaced": 0, "appended": 0, "mismatch": 0, "by_source": {}, "samples": [], "at": None}
+_obar_stats = {"checked": 0, "replaced": 0, "appended": 0, "held": 0, "mismatch": 0, "by_source": {}, "samples": [], "at": None}
+
+
+_exdiv_day = {"day": None, "codes": frozenset(), "at": 0.0}
+
+
+def _exdiv_on(day: str) -> frozenset:
+    """官方除權息名單裡 day 這天的代號；名單讀不到就是空集合。同一天 10 分鐘內不重讀（掃描會逐檔問）。"""
+    c = _exdiv_day
+    if c["day"] == day and time.time() - c["at"] < 600:
+        return c["codes"]
+    try:
+        import calendar_events
+        codes = frozenset(str(x.get("code") or "").strip() for x in (calendar_events.get_ex_dividend(days=60) or {}).get("items") or []
+                          if x.get("date") == day)
+    except Exception as e:
+        logger.warning(f"除權息名單讀取失敗（{type(e).__name__}），官方日 K 照原本規則補接")
+        codes = frozenset()
+    c.update(day=day, codes=codes, at=time.time())
+    return codes
+
+
+_OBAR_HELD_KEY = "obar_held"
+_obar_held = {"load": True, "days": {}}                # {ticker: 因價格基準不同而沒補接的那天}；重啟後讀回，隔天才不會把新基準直接接在舊價後面
+_obar_held_lock = threading.Lock()
+
+
+def _obar_held_day(ticker: str, last_day: str) -> Optional[str]:
+    """這檔是不是還有沒補到的除權息日（還原價更新到那天之後就自動解除）。"""
+    from state_store import store
+    with _obar_held_lock:
+        if _obar_held["load"]:
+            v = store.get_meta(_OBAR_HELD_KEY)
+            _obar_held.update(load=False, days=dict(v) if isinstance(v, dict) else {})
+        d = _obar_held["days"].get(ticker)
+        return d if d and d > last_day else None
+
+
+def _obar_hold(ticker: str, day: str) -> None:
+    from state_store import store
+    with _obar_held_lock:
+        if _obar_held["days"].get(ticker) == day:
+            return
+        old = (datetime.strptime(day, "%Y-%m-%d") - timedelta(days=40)).strftime("%Y-%m-%d")      # 超過快取最大缺口的不用留
+        _obar_held["days"] = {**{t: d for t, d in _obar_held["days"].items() if d >= old}, ticker: day}
+        store.set_meta(_OBAR_HELD_KEY, _obar_held["days"])
+
+
+def _bar_basis_break(code: str, last: Optional[Dict], bar: Dict) -> Optional[str]:
+    """要補接的官方 K 棒和快取最後一根是不是同一個價格基準（12/30 站主核准先準備）。
+    快取是還原價；除權息、減資當天官方價是新基準，直接接上去會變成一根假的大跌。回傳不能接的原因，可以接回 None。
+    ① 官方除權息名單有這檔；② 官方漲跌推回的參考價和前一個交易日的收盤差超過 0.3%；③ 官方標示不比價、而價差超過 11%。
+    bar 有 "change" 這一欄（官方日行情、FinMind）才做 ②③；只有盤後即時報價時只看 ①。"""
+    try:
+        day, close = str(bar["date"])[:10], float(bar["close"])
+        lc, ld = float((last or {}).get("close") or 0), str((last or {}).get("bar_date") or (last or {}).get("date") or "")[:10]
+        if lc <= 0 or not ld or ld >= day:
+            return None
+        if code in _exdiv_on(day):
+            return "除權息日"
+        if "change" not in bar:
+            return None
+        chg = bar["change"]
+        if chg is None:
+            return "官方標示不比價" if abs(close / lc - 1) > 0.11 else None
+        if ld == prev_trading_day(datetime.strptime(day, "%Y-%m-%d")) and abs((close - float(chg)) / lc - 1) > 0.003:
+            return "參考價和前一日收盤不同"
+    except Exception as e:
+        logger.warning(f"_bar_basis_break {code}: {type(e).__name__}")
+    return None
 
 
 def _apply_official_bar(ticker: str):
@@ -1749,11 +1818,47 @@ def _apply_official_bar(ticker: str):
                 return                                  # 數字相同但還標暫定的要改成定案（12/28 找錯，日 K 審查 6）
             st["replaced"] += 1
         else:
+            held = _obar_held_day(ticker, ld) if ld else None
+            held = held if held and held < ob["date"] else None        # 同一天的重新核對（官方漲跌欄可能晚一點才補上）
+            why = f"{held} 的除權息還沒更新到" if held else _bar_basis_break(code, last, ob)
+            if why:                                     # 先不接：這檔維持上一個交易日，掃描照「日 K 不是最新」略過，等還原價一起更新
+                st["held"] = st.get("held", 0) + 1
+                if not held:
+                    _obar_hold(ticker, ob["date"])
+                logger.warning(f"{ticker} {ob['date']} {why}，還原日 K 還沒更新：先不補接官方 K 棒（{last['close']}→{new['close']}）")
+                return
             st["appended"] += 1
         st["by_source"][ob["source"]] = st["by_source"].get(ob["source"], 0) + 1
         store.upsert_ohlcv_bars(ticker, "daily", [new])
     except Exception as e:
         logger.warning(f"_apply_official_bar {ticker}: {e}")
+
+
+_WK_DIAG = {"day": "", "n": 0}
+
+
+def _weekly_diag(ticker, cached, inc, full) -> None:
+    """只寫日誌（站主 12/30 核准的診斷）：週線對不上時，把快取、指定起始日、整段三份的日期與收盤並排，
+    用來查 Yahoo 兩種問法的一週起算日是否不同。不多抓、不改任何數值；一天最多 20 筆，出錯不影響抓取。"""
+    try:
+        day = _now_tpe_iso()[:10]
+        if _WK_DIAG["day"] != day:
+            _WK_DIAG.update(day=day, n=0)
+        if _WK_DIAG["n"] >= 20:
+            return
+        _WK_DIAG["n"] += 1
+        inc, full = (_yf_rows_to_bars(x, "weekly") if x is not None and not x.empty else [] for x in (inc, full))
+
+        def tail(rows):
+            out = []
+            for b in (rows or [])[-4:]:
+                d = str(b.get("bar_date") or b.get("date") or "")[:10]
+                out.append(f"{d}（{'一二三四五六日'[datetime.strptime(d, '%Y-%m-%d').weekday()]}）{b.get('close')}")
+            return "、".join(out) or "無"
+        logger.info(f"週K對照 {ticker}：快取 {tail(cached)}｜指定起始日 {tail(inc)}｜整段 {tail(full)}，整段共 {len(full)} 根，"
+                    f"首根 {(full or [{}])[0].get('date', '—')}")
+    except Exception as e:
+        logger.info(f"週K對照 {ticker}：{type(e).__name__}")
 
 
 def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
@@ -1809,6 +1914,7 @@ def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
                 #     接在舊基準的歷史後面（混合序列會造成假跳空、ATR／停損偏差）。快取維持一致的舊序列。
                 #   ② 新資料裡找不到重疊那根（無法驗證）或檢查本身出錯 → 照舊整段重抓（等同修正前的行為）。
                 _need_redo = _drift = False
+                ov = None
                 try:
                     if h is not None and not h.empty:
                         ov = store.get_cached_ohlcv_bars(ticker, tf_key, limit=2)
@@ -1827,6 +1933,8 @@ def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
                 if _need_redo:
                     _OHLCV_MODE["redo"] += 1
                     _h2 = _yf_history(ticker, period=tf["period"], interval=tf["interval"], auto_adjust=True)
+                    if tf_key == "weekly":
+                        _weekly_diag(ticker, ov, h, _h2)
                     if _h2 is not None and not _h2.empty:
                         h = _h2
                     else:
@@ -1886,6 +1994,11 @@ def fill_from_finmind(ticker: str) -> int:
             return 0
         new = finmind.newer_bars(code, last)
         if not new:
+            return 0
+        # 12/30：FinMind 是未還原價；一根接一根核對，跨過除權息日就整段不寫進還原序列（前一根用快取最後一根開始）
+        _pb = (store.get_cached_ohlcv_bars(ticker, "daily", limit=1) or [None])[-1]
+        if _obar_held_day(ticker, str(last)[:10]) or any(_bar_basis_break(code, p, b) for p, b in zip([_pb] + new, new)):
+            logger.warning(f"{ticker} FinMind 補 K 線：區間內有除權息或不比價的日子，不寫入（等還原價更新）")
             return 0
         # ★ 2026-11-12 逐棒資料契約階段 1：FinMind 只給已收盤交易日 → 定案
         for _b in new:
@@ -2063,6 +2176,11 @@ _inst_meta: Dict = {"date": None, "n": 0, "ok": None, "err": None, "secs": None,
 def inst_status() -> Dict:
     """給系統檢查／掃描紀錄用：最近一次三大法人資料的取得狀況。"""
     return dict(_inst_meta)
+
+
+def inst_partial(rows: Dict) -> bool:
+    """有資料但檔數明顯少於平常（上市平常約 1,320～1,350 檔）：只拿到一部分。"""
+    return 0 < len(rows or {}) < _INST_MEMO_MIN
 
 
 def _lots(shares: int) -> int:

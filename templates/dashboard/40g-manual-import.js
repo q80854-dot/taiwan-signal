@@ -15,8 +15,8 @@ function _miView(j){const day=escH(j.date);
   const rows=(j.sample||[]).map(s=>`<tr><th scope="row">${escH((s.code?s.code+' ':'')+(s.name||''))}</th><td>${_miN(s.old)}</td><td>${_miN(s.new)}</td></tr>`).join('');
   _miSay(`<div class="mi-card"><p class="mi-ttl"><b>${escH(j.kind_zh)}</b><span>${day}</span></p>`
     +`<p>檔案有 ${_miN(j.rows)} ${j.kind==='inst'?'檔股票':'類法人'}。${j.todo?`和目前資料比，會補上 <b>${_miN(j.added)}</b>、更正 <b>${_miN(j.changed)}</b>。`:'內容和目前的資料完全相同，不用匯入。'}</p>`
-    +(rows&&j.todo?`<div class="mi-tw"><table><caption>${j.kind==='inst'?'差最多的幾檔（三大法人合計，張）':'未平倉淨額，'+escH(j.unit)}</caption><thead><tr><th scope="col"></th><th scope="col">目前</th><th scope="col">檔案</th></tr></thead><tbody>${rows}</tbody></table></div>`:'')
-    +(j.todo?`<div class="mi-act"><button type="button" class="btn mi-go" onclick="miApply('${v5E(j.sha)}',this)">確認匯入 ${day}</button><button type="button" class="btn" onclick="miCancel()">取消</button></div>`:'')+'</div>');}
+    +(rows&&j.todo?`<div class="mi-tw"><table><caption>${j.kind==='inst'?'差異最大項目幾檔（三大法人合計，張）':'未平倉淨額，'+escH(j.unit)}</caption><thead><tr><th scope="col"></th><th scope="col">目前</th><th scope="col">檔案</th></tr></thead><tbody>${rows}</tbody></table></div>`:'')
+    +(j.todo?`<div class="mi-act"><button type="button" class="btn mi-go" onclick="miApply('${jsA(j.sha)}',this)">確認匯入 ${day}</button><button type="button" class="btn" onclick="miCancel()">取消</button></div>`:'')+'</div>');}
 function miCancel(){_miBuf=null;_miSay('');}
 async function miApply(sha,b){if(!_miBuf||b.disabled)return;b.disabled=true;b.textContent='匯入中…';
   try{const j=await _miSend('?sha='+encodeURIComponent(sha));_miBuf=null;_miSay(`<p class="mi-ok">已匯入 ${escH(j.date)} ${escH(j.kind_zh)}：補上 ${_miN(j.added)}、更正 ${_miN(j.changed)}。${j.note?escH(j.note)+'。':''}</p>`);}

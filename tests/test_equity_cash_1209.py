@@ -132,7 +132,7 @@ def test_all_rows_unreadable_marks_curve_unavailable(real_store, monkeypatch):
 
 def test_frontend_shows_unavailable_and_undated_note():
     src = open("templates/dashboard.html", encoding="utf-8").read()
-    assert src.count("equity_curve_basis==='unavailable'") >= 2 and "資金曲線暫時讀不到" in src
+    assert src.count("equity_curve_basis==='unavailable'") >= 2 and "資金曲線暫時無法讀取" in src
     assert "筆平倉缺日期" in src
 
 

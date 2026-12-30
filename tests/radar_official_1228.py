@@ -105,7 +105,7 @@ def test_member_side_panel_uses_official_history(ro):
         assert o["hex"] == 0 and "六面向" not in t and "FinMind" not in t
         for frag in ("財報重點", "2026 Q3 累計", "2026 Q3 季末", "單季獲利", "月營收趨勢", "估值區間", "已累積 40 天", "滿 120 天才算百分位", "1,235 億"):
             assert frag in t, (w, frag)
-        assert "年增 +25.0%・近四季 8.80 元" in t                                    # 2.5 ÷ 去年同季 2.0
+        assert "年增 +25.0%，近四季 8.80 元" in t                                    # 2.5 ÷ 去年同季 2.0
         assert o["path"] == 2 and o["bars"] == 23                                    # 中間缺一個月：線斷開、不補柱子
         assert o["scan"]["over"] <= 0 and not o["scan"]["bad"], (w, o["scan"])
         assert o["ax"][:3] == ["最高 1.2 億", "+28%", "0%"]                                 # 兩種單位各有刻度

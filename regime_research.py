@@ -113,8 +113,9 @@ def stats(rows: List[Dict]) -> Dict:
             continue
         if prev is not None and c != prev:
             trans += 1
+        e = per.setdefault(c, {"n": 0, "f5": [], "f20": [], "dd20": [], "spells": 0})
+        e["spells"] += c != prev          # 12/31：連續幾段（同一段裡的日子高度相關，日數多不等於獨立樣本多）
         prev = c
-        e = per.setdefault(c, {"n": 0, "f5": [], "f20": [], "dd20": []})
         e["n"] += 1
         if i + FWD_SHORT < len(closes):
             e["f5"].append(closes[i + FWD_SHORT] / closes[i] - 1)
@@ -131,8 +132,9 @@ def stats(rows: List[Dict]) -> Dict:
         return round(sum(v) / len(v) * 100, 2) if v else None
     classes = {}
     for k in ("bull", "bear", "range"):
-        e = per.get(k, {"n": 0, "f5": [], "f20": [], "dd20": []})
+        e = per.get(k, {"n": 0, "f5": [], "f20": [], "dd20": [], "spells": 0})
         classes[k] = {"label": LABELS[k], "valid_days": e["n"], "display_only": e["n"] < MIN_VALID_DAYS,
+                      "spells": e["spells"],
                       "fwd5_avg_pct": avg(e["f5"]), "n_fwd5": len(e["f5"]),
                       "fwd20_avg_pct": avg(e["f20"]), "n_fwd20": len(e["f20"]),
                       "fwd20_maxdd_avg_pct": avg(e["dd20"])}
@@ -177,7 +179,7 @@ def compute(index_points=None, breadth=None, store=None) -> Dict:
         from data_fetcher import twse_index_history
         index_points = [(p[0], p[4]) for p in (twse_index_history(24) or []) if p and p[4]]
     if not index_points:
-        return {"ok": False, "reason": "加權指數日線讀不到", "version": VERSION}
+        return {"ok": False, "reason": "加權指數日線無法讀取", "version": VERSION}
     if breadth is None:
         breadth = _breadth_series([d for d, _ in index_points], store=store)
     rows = classify(index_points, breadth)

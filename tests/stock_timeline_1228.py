@@ -190,7 +190,7 @@ def test_missing_rows_say_why_instead_of_looking_broken(st_m):
     assert "官方收盤價自" in t["few 1280"] and "起有資料" in t["few 1280"] and "只有最新一期 27,570 張" in t["few 1280"]
     for w in ("這段期間沒有官方收盤價可畫", "目前沒有官方逐日資料", "目前沒有官方融資資料"):
         assert w in t["none 1280"]
-    assert "上櫃股目前只有最新一日的官方資料" in t["otc 1280"] and "暫時讀不到" in t["err 1280"]
+    assert "上櫃股目前只有最新一日的官方資料" in t["otc 1280"] and "暫時無法讀取" in t["err 1280"]
     assert "未還原除權息" in t["full 1280"] and "未公布" in t["full 1280"]
     assert "2026 第 3 季" in t["full 1280 fin"] and "23.00 元" in t["full 1280 fin"] and "法定期限 2027/3/31" in t["full 1280 fin"]
     assert "除息" in t["full 1280 news"] and "沒有股利公告或除權息紀錄" in t["none 1280 news"]

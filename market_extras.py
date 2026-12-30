@@ -543,7 +543,7 @@ def stock_flags(code: str, volume_lots: Optional[float] = None, store=None) -> D
     if _fst["state"] in ("pending", "unavailable"):
         # 名單還沒拿到：明說不知道，不讓畫面看起來像「沒有任何限制」
         out["flags"].append({"key": "flags_pending", "level": "warn",
-                             "text": "交易限制名單讀取中（暫停交易、變更交易、處置、注意），這次還不能確認有沒有限制"})
+                             "text": "交易限制名單讀取中（暫停交易、變更交易、處置、注意），本次尚無法確認是否受限"})
     if code in f.get("halt", {}):
         h = f["halt"][code]
         out["flags"].append({"key": "halt", "level": "fail", "text": f"暫停交易中（{h['from']} 起，預計恢復 {h['to'] or '未定'}）"})

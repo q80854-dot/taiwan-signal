@@ -36,10 +36,10 @@ def test_cbc_2027_dates_without_invented_time():
 
 
 def test_manual_date_lists_flag_when_all_passed():
-    names = [x["n"] for x in _run("c16Exp('2026-12-27')")]
+    names = [x["n"] for x in _run("c16Exp('2027-01-27')")]
     assert "密西根大學消費者信心" in names and "FOMC 會議紀要公布日" in names
     assert "台灣央行理監事會" not in names and "FOMC 會議日程" not in names
-    assert _run("c16Exp('2026-11-01')") == []
+    assert _run("c16Exp('2026-12-29')") == []
     assert len(_run("c16Exp('2028-01-01')")) == 5
 
 

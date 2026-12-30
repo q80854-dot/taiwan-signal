@@ -190,7 +190,7 @@ def test_hooks_are_wired():
     src = inspect.getsource(admin_auth.login)
     assert "login_watch.on_login(\"admin\"" in src and "admin_fails_before" in src and "on_admin_fail" in src
     assert src.index("admin_fails_before") < src.index("_fails.pop(ip, None)")   # 先記失敗次數再清
-    assert "login_watch.on_login(\"google\"" in inspect.getsource(members.auth_callback)
+    assert "login_watch.on_login(\"google\"" in inspect.getsource(members._finish_login)
     assert "forget_member" in inspect.getsource(members.auth_logout_all)
 
 

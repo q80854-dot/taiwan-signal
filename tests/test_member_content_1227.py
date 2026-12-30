@@ -113,7 +113,7 @@ def test_lock_record_not_overwritten_before_loaded(monkeypatch):
 
 
 # 條款或隱私說明的文字有改，就要換 members.TERMS_VERSION（會員下次登入重新確認、已登入的會員看到一次提示），再更新這裡。
-LEGAL = ("2026-12-29", "a294499e5d15b0c3")
+LEGAL = ("2026-12-31", "bc18f78d3ce8a9e1")
 
 
 def test_legal_text_and_version_move_together():
@@ -128,7 +128,7 @@ def test_privacy_matches_what_we_store(cl):
     st = (d / "38-misc-fundamentals.js").read_text(encoding="utf-8")
     assert "圖表範本、個股筆記與持股成本、站內通知" in st
     ms = (d / "37-members-watchlist.js").read_text(encoding="utf-8")
-    assert re.search(r"if\(pk\)\['v5-recent','is9-recent','tsCompare'\]", ms)
+    assert re.search(r"if\(pk\)\['v5-recent','is9-recent','tsCompare','ts_lv'\]", ms)
     assert "tsCompare" not in ms.split("function clearPrivateState")[1].split("\n}")[0]      # 暫時查不到身分時不清
 
 

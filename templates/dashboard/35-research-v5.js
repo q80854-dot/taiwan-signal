@@ -65,7 +65,7 @@ const v5Empty=(t,m)=>`<div class="o-empty" style="min-height:120px"><b>${t}</b><
 const staleAt=t=>{const n=Number(t);return isFinite(n)&&n>1e9?new Date((n+8*3600)*1000).toISOString().slice(5,16).replace('-','/').replace('T',' '):String(t||'');};
 const failBox=(t,m,act)=>`<div class="o-empty fail-box" role="alert"><b>${t}</b><p>${m}</p><button type="button" class="btn" onclick="${act}">重新讀取</button></div>`;
 /* 官方補位這次重抓失敗、沿用前次資料時的標示（含原本取得時間，台北時間；Codex 第 7 輪 #5） */
-const v5Stale=o=>{if(!o||!o.stale)return '';const t=v5Num(o.fetched_at);let w='';if(t!=null&&t>0){try{w=new Date(t*1000).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});}catch(e){w='';}}return ' · 沿用前次取得'+(w?'（'+v5E(w)+'）':'');};
+const v5Stale=o=>{if(!o||!o.stale)return '';const t=v5Num(o.fetched_at);let w='';if(t!=null&&t>0){try{w=new Date(t*1000).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});}catch(e){w='';}}return '　沿用前次取得'+(w?'（'+v5E(w)+'）':'');};
 /* 走勢線（依區間高低點縮放）：缺值斷開不畫、不當 0；全部相同時畫在中線；前後都缺的單點畫成一個點。
    回傳折線、面積路徑（viewBox 寬 W、上緣 t、下緣 b）與高低值；沒有任何有效值回傳 null */
 function v5Spark(vals,W,t,b){const ok=vals.map(v5Num),f=ok.filter(v=>v!=null);if(!f.length)return null;const lo=Math.min(...f),hi=Math.max(...f),n=vals.length;
@@ -154,7 +154,7 @@ function v5Tl(group,opts,cur){return `<div class="r-tl">${opts.map(([k,n])=>`<bu
 let _v5Io=null;
 function v5Stick(){if(_v5Io)_v5Io.disconnect();const t=document.getElementById('v5-stk0'),b=document.querySelector('.r-stick');if(!t||!b||!window.IntersectionObserver)return;
   _v5Io=new IntersectionObserver(es=>{const e=es[es.length-1],r=e.rootBounds;b.classList.toggle('stuck',!e.isIntersecting&&!!r&&e.boundingClientRect.top<=r.top);},{root:document.getElementById('content')});_v5Io.observe(t);}
-function v5Set(g,k){_v5[g]=k;if(g==='per'){_v5.ys=null;v5Keep();}if(g==='ov'||g==='sub')v5KlSave();if(g==='tab'){v5Draw();try{if(document.querySelector('.r-stick.stuck'))document.getElementById('v5-stk0').scrollIntoView({block:'start'});}catch(e){}}else if(g==='cflow')v5Draw();else v5Chart();}
+function v5Set(g,k){_v5[g]=k;if(g==='per'){_v5.ys=null;v5Keep();}if(g==='ov'||g==='sub')v5KlSave();if(g==='tab'){v5Draw();try{instSetHash((_v5.d||{}).code);}catch(e){}try{if(document.querySelector('.r-stick.stuck'))document.getElementById('v5-stk0').scrollIntoView({block:'start'});}catch(e){}}else if(g==='cflow')v5Draw();else v5Chart();}
 // 日線 → 週／月 K
 function v5Bars(per,dd){
   /* 2026-12-03：日 K 也改用較長的那份（5 年還原日線，約 1,200 根），才能拉長區間、算 120／240 日均線；沒有長資料就用 1 年 */
@@ -213,9 +213,9 @@ const KL_SUBS=[['macd','MACD'],['kd','KD'],['rsi','RSI'],['dmi','DMI'],['wr','�
    → 主圖疊圖可複選（均線／EMA／布林／SAR），副圖最多 3 個、可新增／移除／上下移動（操作參考 TradingView 的 pane buttons，外觀自己的）。
    設定字串：均線|副圖(+分隔)|疊圖(+分隔)|對數；舊格式（單一副圖、單一疊圖、none）照樣讀得懂
    2026-12-24 K1（站主：「像 TradingView 一樣可以選擇很多技術分析」）：
-   · 疊圖加一目均衡表、唐奇安、肯特納、包絡線；副圖加 StochRSI、MFI、ROC、TRIX、Aroon、布林 %B、布林帶寬。
-   · 副圖上限：手機 3 個（KL_SUB_MAX）、桌機 4 個（KL_SUB_MAX_D）；設定最多存 4 個，手機只畫前 3 個。
-   · 均線週期改成任意 2～400（最多 6 條）；每個指標的參數可調，存在第 5 段「參數」（只存跟預設不同的）：
+  　疊圖加一目均衡表、唐奇安、肯特納、包絡線；副圖加 StochRSI、MFI、ROC、TRIX、Aroon、布林 %B、布林帶寬。
+  　副圖上限：手機 3 個（KL_SUB_MAX）、桌機 4 個（KL_SUB_MAX_D）；設定最多存 4 個，手機只畫前 3 個。
+  　均線週期改成任意 2～400（最多 6 條）；每個指標的參數可調，存在第 5 段「參數」（只存跟預設不同的）：
      均線|副圖|疊圖|對數|參數，參數＝「代號＋數值（逗號分隔）」以 + 串接，例如 5,20,60|vol+macd|ma|0|boll20,2.5+kd9,3,3。
      沒改參數就沒有第 5 段，字串和舊格式一模一樣；舊版程式讀到第 5 段會略過（只拆前 4 段），互相相容。
    2026-12-26 K 線第 1 階段：同一個指標可放最多 3 組，第 2、3 組的代號是 rsi.2、rsi.3（和第 1 組一樣寫在副圖／疊圖段）；

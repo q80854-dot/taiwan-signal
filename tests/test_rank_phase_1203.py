@@ -94,7 +94,7 @@ const same={date:'2026-12-03',dates_mismatch:false,markets:{TSE:{date:'2026-12-0
 const mix={date:null,dates_mismatch:true,markets:{TSE:{date:'2026-12-03',phase:'intraday',live_time:'10:31:05'},OTC:{date:'2026-12-03',phase:'close'}}};
 console.log(JSON.stringify([x6RkLbl(same,'ALL'),x6RkLbl(mix,'ALL'),x6RkLbl(mix,'TSE'),x6RkLbl(null,'ALL')]));"""
     out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
-    assert out == ["12/03", "上市 12/03 盤中 10:31・上櫃 12/03 收盤", "12/03 盤中 10:31", ""]
+    assert out == ["12/03", "上市 12/03 盤中 10:31，上櫃 12/03 收盤", "12/03 盤中 10:31", ""]
 
 
 def test_sector_share_unknown_volume_not_zero(monkeypatch):

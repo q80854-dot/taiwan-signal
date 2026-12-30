@@ -58,6 +58,8 @@ html[data-theme] body #content .st-wrap2 .r-g{gap:0 56px}html[data-theme] body #
 html[data-theme] body #content .st-wrap2 .r-g>.o-card:not(.kl-fs){padding-top:20px;border-top:1px solid var(--line)}
 html[data-theme] body #content .st-wrap2 .o-card:not(.kl-fs)>.o-ch{padding:0}html[data-theme] body #content .st-wrap2 .o-card:not(.kl-fs)>.o-cb{padding:12px 0 0}
 html[data-theme] body #content .st-wrap2 .o-card>.o-ch h2,html[data-theme] body #content .st-nil h2{margin:0;font:600 20px/28px var(--sans);color:var(--ink)}
+html[data-theme][data-layout=mobile] body #content #ins-nav .btn:not(#_){border:0;background:none;font-size:20px;color:var(--t2)}
+html[data-theme] body #content .st-wrap2 .st-nil .o-lk{padding:0;border:0;background:none;color:var(--ink);font:500 13px/20px var(--sans);cursor:pointer}html[data-layout=mobile] #content .st-nil .o-lk{min-height:44px}
 html[data-theme] body #content .st-wrap2 .st-nil{display:flex;flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:4px 20px;padding-bottom:0}.st-nil p{flex:1 1 320px;margin:0;font:400 14px/22px var(--sans);color:var(--t2)}.st-nil p b{font-weight:600;color:var(--ink)}.st-nil p b.up{color:var(--up)}.st-nil p b.down{color:var(--down)}
 .st-q{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:16px 24px}.st-q .o-stat:last-child{grid-column:span 2}.st-q small{font:400 12px/16px var(--sans);color:var(--t2)}
 html[data-theme] body #content .st-q .st-src:not(#_){display:block;width:100%;min-height:44px!important;height:auto!important;padding:0!important;border:0!important;border-radius:0!important;background:none!important;text-align:left;white-space:normal;cursor:pointer;color:var(--t2)}.st-q .st-src>span{text-decoration:underline dotted;text-decoration-color:var(--t3);text-underline-offset:4px}.st-q .st-src b{display:block}html[data-theme] body .ts-db:is(:focus,:focus-visible):not(#_){outline:none!important;box-shadow:none!important}.ts-db .st-sv{font:500 20px/28px var(--sans);color:var(--ink);font-variant-numeric:tabular-nums}.ts-db .st-sv small{font:400 13px/20px var(--sans);color:var(--t2)}.ts-db .st-sv .o-pos{display:none}
@@ -91,4 +93,6 @@ html[data-theme] body #content .r-tabs button{white-space:nowrap}
 @media(max-width:350px){.st-in>.st-rr b{font-size:12px;letter-spacing:-.03em}}
 #content .st-ep small{display:block;margin-top:2px;font:400 12px/18px var(--sans);color:var(--t2)}
 @media(min-width:641px){#content .st-ep{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}}
+/* 12/30 手機「更多」選單：外框一層就好，項目不再各自加框 */
+html[data-layout=mobile][data-theme] body #content .page .r-act .r-mn .btn:not(#_):not(#_){border:0!important;box-shadow:none!important;border-radius:var(--rad-sm)!important;justify-content:flex-start}
 </style>

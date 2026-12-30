@@ -52,7 +52,7 @@ const { chromium, devices } = require('playwright');
         const cv = document.createElement('canvas'); cv.width = cv.height = 1; const cx = cv.getContext('2d', { willReadFrequently: true });
         const rgba = c => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = '#000'; cx.fillStyle = c; cx.fillRect(0, 0, 1, 1); return [...cx.getImageData(0, 0, 1, 1).data]; };
         const lum = ([r, g, b]) => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); };
-        // 12/28：頁首到 480px 是 #content 用背景圖畫的黑段（帶一點光），computed backgroundColor 讀不到；確認背景圖真的有這個黑，再當成底色
+        // 12/28：頁首到 480px 是 #content 用背景圖畫的黑段（帶一點光），computed backgroundColor 無法讀取；確認背景圖真的有這個黑，再當成底色
         const ct = document.getElementById('content'), dark = getComputedStyle(ct).backgroundImage.includes('rgb(5, 8, 11)'), band = dark ? ct.getBoundingClientRect().top - ct.scrollTop + 480 : -1e9;
         const bgOf = e => { const st = []; for (let n = e; n; n = n.parentElement) { if (n.contains(ct) && e.getBoundingClientRect().bottom <= band) { st.push([5, 8, 11, 255]); break; } const c = rgba(getComputedStyle(n).backgroundColor); if (c[3] > 0) { st.push(c); if (c[3] === 255) break; } }
           let acc = rgba(getComputedStyle(document.body).backgroundColor); if (acc[3] < 255) acc = [255, 255, 255, 255];

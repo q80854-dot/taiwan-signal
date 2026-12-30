@@ -1267,11 +1267,11 @@ def test_dashboard_shows_report_read_errors():
         assert "報告投遞紀錄讀取失敗" in fn and "報告未完成段落讀取失敗" in fn
         return
     core = open(os.path.join(root, "templates", "dashboard", "30-core.js"), encoding="utf-8").read()
-    js = (re.search(r"const escH=.*?;\n", core).group(0) + re.search(r"const DL_ZH=.*?;\n", src).group(0) + fn +
-          "console.log(JSON.stringify([dlReportIncomplete([], {}, {reports:{counts:{},rows:[],error:'報告投遞紀錄暫時讀不到'},"
-          "report_incomplete:[],report_incomplete_unavailable:'報告未完成段落暫時讀不到'}), dlReportIncomplete([], {}, {})]));")
+    js = ("const reBtn='';" + re.search(r"const escH=.*?;\n", core).group(0) + re.search(r"const DL_ZH=.*?;\n", src).group(0) + fn +
+          "console.log(JSON.stringify([dlReportIncomplete([], {}, {reports:{counts:{},rows:[],error:'報告投遞紀錄暫時無法讀取'},"
+          "report_incomplete:[],report_incomplete_unavailable:'報告未完成段落暫時無法讀取'}), dlReportIncomplete([], {}, {})]));")
     out = _json.loads(subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=60).stdout)
-    assert "報告投遞紀錄讀取失敗：報告投遞紀錄暫時讀不到" in out[0] and "報告未完成段落讀取失敗：報告未完成段落暫時讀不到" in out[0]
+    assert "報告投遞紀錄讀取失敗：報告投遞紀錄暫時無法讀取" in out[0] and "報告未完成段落讀取失敗：報告未完成段落暫時無法讀取" in out[0]
     assert out[1] == ""
 
 

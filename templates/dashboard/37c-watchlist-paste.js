@@ -16,7 +16,7 @@ function mwBkTog(c){const x=((_mw.bk||{}).items||[]).find(x=>x.code===c);if(!x||
 function mwBkDraw(box){
   const k=_mw.bk,L=k.items,n=(L||[]).filter(x=>x.on).length;
   const hd=k.err?'讀取失敗，請稍後再試':!L?'核對代號中…':L.length?`找到 ${L.length} 檔，按一下可取消`:'沒有找到可以加入的股票';
-  box.innerHTML=`<div class="wl-res"><div class="wl-res-h"><span>${hd}</span><button onclick="mwOpen(false)">收起</button></div>${L&&L.length?`<div class="wl-sug bk">${L.map(x=>`<button type="button" id="bk-${escA(x.code)}" class="wl-chip${x.on||x.have?' on':''}" aria-pressed="${x.on||x.have}" ${x.have?'disabled':`onclick="mwBkTog('${jsA(esc2(x.code))}')"`}><i>${x.on||x.have?'✓':'＋'}</i>${esc2(x.name)}<span class="mut"> ${esc2(x.code)}${x.have?' 已在清單':''}</span></button>`).join('')}</div>`:''}
+  box.innerHTML=`<div class="wl-res"><div class="wl-res-h"><span>${hd}</span><button onclick="mwOpen(false)">收起</button></div>${L&&L.length?`<div class="wl-sug bk">${L.map(x=>`<button type="button" id="bk-${escA(x.code)}" class="wl-chip${x.on||x.have?' on':''}" aria-pressed="${x.on||x.have}" ${x.have?'disabled':`onclick="mwBkTog('${jsA(esc2(x.code))}')"`}><i>${x.on||x.have?TS_IC.ck:TS_IC.pl}</i>${esc2(x.name)}<span class="mut"> ${esc2(x.code)}${x.have?' 已在清單':''}</span></button>`).join('')}</div>`:''}
     ${k.unknown?`<p class="mut bk-un">另有 ${k.unknown} 個數字不是目前上市櫃的股票代號，沒有列出。</p>`:''}
     ${L&&L.length?`<div class="bk-ft"><button type="button" class="btn primary" ${n?'':'disabled'} onclick="mwBkAdd()">加入 ${n} 檔</button></div>`:''}</div>`;
 }

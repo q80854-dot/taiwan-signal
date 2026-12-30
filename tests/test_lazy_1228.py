@@ -13,7 +13,7 @@ HTML = {"站主": SRC, "會員": assets.strip_owner_only(SRC)}
 TOP = re.compile(r"^(?:async\s+)?(?:function\s*\*?\s*|const |let |var |class )([A-Za-z_$][\w$]*)", re.M)
 # 別頁寫著名字、但已確認那一刻檔案一定在（或先用 typeof 確認過）：
 #   v5Draw／v5Chart／v5Keep／klvRpStop 只由個股頁上的按鈕走到，或先判斷 typeof；其餘同理
-KNOWN = {"stk": {"v5Keep", "v5Draw", "v5Chart", "klvRpStop", "cpDraw", "v5DrClear", "_lay"}, "mkt": {"f7SvDraw", "M6_SRC"}, "cal": set()}
+KNOWN = {"stk": {"v5Keep", "v5Draw", "v5Chart", "klvRpStop", "cpDraw", "v5DrClear", "_lay"}, "mkt": {"f7SvDraw", "M6_SRC", "f7Hash"}, "cal": set(), "lv": set()}
 
 
 def main_js(html):
@@ -33,7 +33,7 @@ def names(js):
 def test_nothing_reaches_into_a_file_that_may_not_be_loaded(who):
     js = main_js(HTML[who])
     core, parts = assets.lazy_parts(js)
-    assert set(parts) == {"stk", "mkt", "cal"}
+    assert set(parts) == {"stk", "mkt", "cal", "lv"}
     entry = {k: set(n.split()) for k, n in assets._ENTRY_RX.findall(core)}
     page = re.sub(r"<script.*?</script>|<style.*?</style>", "", HTML[who], flags=re.S)
     slim = {"core": re.sub(r"^function \w+\(\)\{return lzStub.*$", "", page_slim.js(core), flags=re.M) + page, **{k: page_slim.js(v) for k, v in parts.items()}}
@@ -64,8 +64,8 @@ def test_map_points_to_files_of_the_same_version(who):
     shell, files = assets.split(HTML[who])
     js = files[re.search(r'<script src="/assets/(dash\.[0-9a-f]{12}\.js)">', shell)[1]][0].decode()
     m = json.loads(re.search(r"const LZ_SRC=(\{.*?\});", js)[1])
-    assert set(m) == {"stk", "mkt", "cal"} and all(u[8:] in files and re.fullmatch(r"/assets/dash\.[0-9a-f]{12}\.js", u) for u in m.values())
-    assert len(files) == 5 and "lazy:" not in js
+    assert set(m) == {"stk", "mkt", "cal", "lv"} and all(u[8:] in files and re.fullmatch(r"/assets/dash\.[0-9a-f]{12}\.js", u) for u in m.values())
+    assert len(files) == 6 and "lazy:" not in js
 
 
 def test_first_visit_weight():

@@ -2,7 +2,7 @@
 
 由 `python scripts/schedule_table.py` 從程式產生，不要手改。時間都是台北時間；國定假日由各工作自己判斷跳過。
 
-共 103 個。交易日同一秒最多同時啟動 3 個。
+共 107 個。交易日同一秒最多同時啟動 3 個。
 
 ## 固定時刻
 
@@ -49,6 +49,8 @@
 | `morning_brief` | 週一至五 08:45 | `job_morning_brief` |
 | `news_watch` | 每天 * 時，分 8,23,38,53 | 每 15 分鐘巡一次重大訊息（上市＋上櫃官方，見 material_news.py）：全部存檔 |
 | `official_bars_backfill` | 每天 2,3 時，分 1-6,13-15,25-35,43-46,48-51,55-58，第 50 秒 | 會員看的官方日線：每晚小量補過去的交易日，每次最多一個請求（official_bars.py） |
+| `order_desk` | 週一至五 8 時，分 42,58 | 下單台（只接模擬券商）：交易日正式名單定案後，依站主選的方式處理 |
+| `order_desk_close` | 週一至五 14:37，第 20 秒 | 下單台收盤後整理：沒成交的向券商查一次、當天有效的收掉，再逐筆核對 |
 | `positions_warm` | 週一至五 9-13 時，分 */4 | 速度：盤中每 4 分鐘先算一次部位頁、再讀一次會員自選股的日 K（讓這些日 K 快取保持在 5 分鐘有效期內） |
 | `postmarket_report` | 週一至五 21:35 | `job_postmarket_report` |
 | `pre_scan_restart` | 週一至五 16:15 | `job_pre_scan_restart` |
@@ -79,12 +81,14 @@
 
 | 工作 | 時間 | 內容 |
 |---|---|---|
+| `desk_alerts` | 每 60 秒 | 下單台通知補送：剛才沒送到的（連線中斷、程式重啟）依間隔再送 |
 | `econ_warm` | 每 30 分鐘 | 預熱首頁美國財經日曆（FMP＋FRED），讓訪客開首頁直接命中快取 |
 | `llm_usage_flush` | 每 5 分鐘 | `job_llm_usage_flush` |
 | `market_overview_warm` | 每 4 分鐘 | （載入加速）：背景預熱大盤總覽快取 |
 | `mem_summary` | 每 30 分鐘 | 排程每 30 分鐘呼叫：記一行記憶體概況＋前五大快取，供事後比對記憶體曲線 |
 | `op_confirm_sweep` | 每 5 分鐘 | 重大操作本人確認：補寄失敗的信、接著做沒做完的證據包、清掉到期的來源資料 |
 | `perf_daily_flush` | 每 10 分鐘 | 排程呼叫：把這個程序的每日分布寫進 meta |
+| `release_origin` | 每 20 分鐘 | 核對線上這一版是不是經過 PR、檢查全過、內容相同 |
 | `scheduler_tick` | 每 1 分鐘 | `_scheduler_tick` |
 | `security_learn` | 每 10 分鐘 | 每 10 分鐘把資安觀察的計數寫進資料庫 |
 | `warm_instrument` | 每 20 分鐘 | 預熱個股研究頁會用到的資料（估值、月營收、重大訊息、掃描池），避免部署或重啟後第一位使用者等一兩分鐘 |

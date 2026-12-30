@@ -85,8 +85,8 @@ def _s(k):
 
 def test_all_pass_on_current_version(env):
     r = {i["k"]: i for i in T.run("test")["items"]}
-    assert {k: v["s"] for k, v in r.items() if k != "settings"} == {k: "ok" for k in T.NAMES if k != "settings"}, r
-    assert r["settings"]["s"] == "unk"
+    assert {k: v["s"] for k, v in r.items() if k not in ("settings", "owner")} == {k: "ok" for k in T.NAMES if k not in ("settings", "owner")}, r
+    assert r["settings"]["s"] == "unk" and r["owner"]["s"] == "unk"
 
 
 def test_missing_header_fails(env):

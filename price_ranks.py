@@ -11,6 +11,8 @@
 - 期間內有除權息、減資等價格調整的股票，價格不能直接比，不列入；檔數另外寫出來。
 - 期間內有任何一天沒有全市場存檔就不算，不拿較少天數代替；某檔那天沒有成交價也不算那一檔。
 - 榜單排除 ETF 與當天成交未滿 500 張的股票（和漲跌幅榜同一條件）；家數統計排除 ETF，不看成交量。
+- ETF 含息報酬（12/29）＝期間內每個成交日「收盤 ÷ 官方參考價」連乘 − 1。除息日官方檔不給參考價，改用前一次成交收盤減每單位配息；
+  配息只用官方公布的金額（公會配息資料、交易所除權息預告），沒有金額、兩份對不上、外幣配息，或跳動太大像是分割，就不算，不猜。
 """
 import json
 import logging
@@ -28,6 +30,8 @@ MA = (20, 60)
 TREND = 60                     # 家數走勢最多幾個交易日
 MIN_LOTS = 500
 TOP = 20
+ETF_JUMP = 0.25                 # 除息日扣掉配息後仍差這麼多，多半同時有分割；不算
+EX_KEEP = 130                   # 除息預告的金額保留幾天（日曆日）
 KINDS = {f"r{n}_{d}": n for n in RET for d in ("up", "dn")}
 KINDS.update({"hi": HL, "lo": HL, "vr": VOL})
 _lock = threading.Lock()
@@ -99,7 +103,92 @@ def _one(c: List[Optional[int]], v: List[Optional[int]], ref: List, have: List[b
     return out, ([] if etf else days)
 
 
-def _market(market: str, names: Dict[str, Dict]) -> Optional[Dict]:
+def _etf_fac(c: List[Optional[int]], v: List[Optional[int]], ref: List, have: List[bool], cash: List[Optional[float]]) -> List:
+    """一檔 ETF 每天相對前一次成交的含息倍數；沒成交是 1。"div"＝那天除息或分割但沒有可用的官方金額；None＝缺資料或無法判斷。"""
+    n, last, fac = len(c) - 1, None, []
+    for i in range(n + 1):
+        if not have[i]:
+            fac.append(None)
+            last = None
+        elif c[i] is None:
+            fac.append(1.0 if v[i] == 0 else None)
+            last = last if v[i] == 0 else None
+        else:
+            f = None
+            if isinstance(ref[i], int) and ref[i] > 0:
+                f = c[i] / ref[i]
+            elif ref[i] == "x" and last:
+                base = last - cash[i] * 100 if cash[i] else 0
+                f = c[i] / base if base > 0 and abs(c[i] / base - 1) < ETF_JUMP else "div"
+            fac.append(f)
+            last = c[i]
+    return fac
+
+
+def _etf_ret(c: List[Optional[int]], v: List[Optional[int]], ref: List, have: List[bool], cash: List[Optional[float]]) -> List:
+    """一檔 ETF 近 5／20／60 日含息報酬（%）。"div"＝期間有除息或分割但沒有可用的官方金額；None＝資料天數不夠或無法判斷。"""
+    n, fac, out = len(c) - 1, _etf_fac(c, v, ref, have, cash), []
+    for k in RET:
+        w = fac[n - k + 1:] if n >= k and have[n - k] and c[n] is not None else [None]
+        if None in w:
+            out.append(None)
+        elif "div" in w:
+            out.append("div")
+        else:
+            p = 1.0
+            for f in w:
+                p *= f
+            out.append(round((p - 1) * 100, 2))
+    return out
+
+
+def _ex_seen(old: Optional[Dict]) -> Dict[str, Dict[str, float]]:
+    """交易所除權息預告裡 ETF 的每單位現金：{代號: {除息日: 元}}。預告只列今天以後的，所以每次把看到的併進上一次存的。"""
+    out = {c: dict(d) for c, d in ((old or {}).get("ex") or {}).items()}
+    try:
+        import calendar_events
+        for x in (calendar_events.get_ex_dividend() or {}).get("items") or []:
+            c = str(x.get("code") or "")
+            try:
+                cash = float(x.get("cash") or 0)
+            except (TypeError, ValueError):
+                continue
+            if c.startswith("00") and cash > 0:
+                out.setdefault(c, {})[str(x["date"])] = cash
+    except Exception as e:
+        logger.warning(f"price_ranks 除息預告：{type(e).__name__}")
+    from datetime import timedelta
+    from realtime import now_tpe
+    low = (now_tpe() - timedelta(days=EX_KEEP)).strftime("%Y-%m-%d")
+    out = {c: {d: x for d, x in v.items() if d >= low} for c, v in out.items()}
+    return {c: v for c, v in out.items() if v}
+
+
+def ex_kept() -> Dict[str, Dict[str, float]]:
+    """上次排行更新時存下的交易所除息預告（{代號: {除息日: 元}}）。"""
+    return dict((_get() or {}).get("ex") or {})
+
+
+def _cash(need: Dict[str, List[str]], ex: Dict[str, Dict[str, float]]) -> Dict[Tuple[str, str], float]:
+    """{(代號, 除息日): 元}。公會的配息資料為主，還沒公布的用交易所預告；兩份都有但差 0.01 元以上就不用。"""
+    from etf_official import _HIST
+    from state_store import store
+    out, codes = {}, sorted(need)
+    for i in range(0, len(codes), 60):
+        st, got = store.read_metas([_HIST + c for c in codes[i:i + 60]])
+        for c in codes[i:i + 60]:
+            pub = {r[0]: r for r in ((got or {}).get(_HIST + c) or {}).get("div") or []} if st == "ok" else {}
+            for d in need[c]:
+                a, b = pub.get(d), (ex.get(c) or {}).get(d)
+                if a and (a[2] != "TWD" or (b and abs(a[1] - b) >= 0.01)):
+                    continue
+                x = a[1] if a else b
+                if x and c[-1:] not in ("K", "C"):
+                    out[(c, d)] = float(x)
+    return out
+
+
+def _market(market: str, names: Dict[str, Dict], ex: Optional[Dict] = None) -> Optional[Dict]:
     """一個市場的結果；沒有存檔回 None。一次只解開八分之一的股票，記憶體用量固定。"""
     import market_history as mh
     import official_bars as ob
@@ -121,7 +210,7 @@ def _market(market: str, names: Dict[str, Dict]) -> Optional[Dict]:
         if not h:
             break
         run += 1
-    rows, trend = [], [[0] * 7 for _ in axis]
+    rows, trend, etfs = [], [[0] * 7 for _ in axis], {}
     for col in ob._COLS:
         with store._conn() as cx:
             got = cx.execute(f"SELECT bar_date, {col} AS b FROM official_daily_bars WHERE market=? AND bar_date>=?", (market, axis[0])).fetchall()
@@ -137,6 +226,12 @@ def _market(market: str, names: Dict[str, Dict]) -> Optional[Dict]:
                     if s is None:
                         s = S[code] = [[None] * len(axis), [None] * len(axis), [None] * len(axis), [False] * len(axis)]
                     s[0][i], s[1][i], s[2][i], s[3][i] = c, vol, ref, True
+        fund = {k: s for k, s in S.items() if k.startswith("00") and s[3][-1]}
+        cash = _cash({k: ds for k, s in fund.items() for ds in [[axis[i] for i in range(len(axis) - RET[-1], len(axis)) if s[2][i] == "x"]] if ds}, ex or {})
+        for code, (c, v, ref, hv) in fund.items():
+            z = _etf_ret(c, v, ref, hv, [cash.get((code, d)) for d in axis])
+            if any(x is not None for x in z):
+                etfs[code] = z
         for code, (c, v, ref, hv) in S.items():
             if not hv[-1]:
                 continue
@@ -169,7 +264,7 @@ def _market(market: str, names: Dict[str, Dict]) -> Optional[Dict]:
             tr.append([d, *(t[j] if t[k] else None for j, k in ((0, 1), (1, 1), (2, 3), (3, 3), (4, 6), (5, 6), (6, 6)))])
         elif tr:
             tr.append([d] + [None] * 7)            # 這一天沒有存檔：留空，不補
-    return {"date": day, "run": run, "rows": rows, "trend": tr[-TREND:]}
+    return {"date": day, "run": run, "rows": rows, "trend": tr[-TREND:], "etf": etfs}
 
 
 def watch(codes_by_market: Dict[str, List[str]], day: str) -> Dict[str, Dict]:
@@ -177,7 +272,7 @@ def watch(codes_by_market: Dict[str, List[str]], day: str) -> Dict[str, Dict]:
     {代號: {"ma": [(20|60, 1 站上|-1 跌破, 均線價)], "hl": (1 新高|-1 新低, 之前的最高|最低價)}}；資料不足或期間內有價格調整的不列。"""
     import market_history as mh
     import official_bars as ob
-    axis = ([day] + mh.prev_days(day, HL + 1))[::-1]
+    axis = ([day] + mh.prev_days(day, HL + 10))[::-1]          # 多取幾天：連續幾天剛好等於均線時，還找得到之前在哪一邊
     if len(axis) < max(MA) + 1 or not any(codes_by_market.values()):
         return {}
     got, stored = ob.load(codes_by_market, axis[0])
@@ -194,9 +289,14 @@ def watch(codes_by_market: Dict[str, List[str]], day: str) -> Dict[str, Dict]:
             o, days = _one(c, [x.volume if x else None for x in b], [cents(x.ref) if x else None for x in b], [x is not None for x in b], False)
             if len(days) < 2:
                 continue
-            prev, now = days[-2], days[-1]
-            ma = [(k, 1 if now[i] else -1, round(sum(c[-k:]) / k) / 100) for i, k in enumerate(MA)
-                  if None not in (prev[i], now[i]) and prev[i] != now[i]]
+            ma = []
+            for i, k in enumerate(MA):
+                # 高於 1、低於 −1、剛好等於 0（不算站上也不算跌破）、無法判斷 None；由新到舊
+                s = [None if days[-j][i] is None else (lambda x: (x > 0) - (x < 0))(c[-j] * k - sum(c[len(c) - j + 1 - k:len(c) - j + 1]))
+                     for j in range(1, len(days) + 1)]
+                before = next((x for x in s[1:] if x != 0), None)      # 前一天剛好等於均線時，往前找最近一次分得出高低的那天
+                if s[0] and before and before != s[0]:
+                    ma.append((k, s[0], round(sum(c[-k:]) / k) / 100))
             hl = o.get("hl")
             r = {**({"ma": ma} if ma else {}), **({"hl": (hl[0], hl[2])} if isinstance(hl, list) else {})}
             if r:
@@ -210,7 +310,7 @@ def _signature() -> Optional[str]:
     ob._ensure()
     with store._conn() as c:
         r = [dict(x) for x in c.execute("SELECT market, MAX(bar_date) AS d, COUNT(*) AS n FROM official_daily_bars GROUP BY market ORDER BY market").fetchall()]
-    return json.dumps([[x["market"], str(x["d"])[:10], int(x["n"])] for x in r]) if r else None
+    return json.dumps([[x["market"], str(x["d"])[:10], int(x["n"])] for x in r] + ["etf1"]) if r else None
 
 
 def refresh(force: bool = False) -> Dict:
@@ -233,7 +333,8 @@ def refresh(force: bool = False) -> Dict:
     if not names:
         return {"state": "names"}                  # 沒有名稱與類股就先不更新，留著上一份（有標日期）
     t0 = time.time()
-    v = {"sig": sig, "at": int(t0), "markets": {m: x for m in ("TSE", "OTC") for x in [_market(m, names)] if x}}
+    ex = _ex_seen(old if isinstance(old, dict) else None)
+    v = {"sig": sig, "at": int(t0), "ex": ex, "markets": {m: x for m in ("TSE", "OTC") for x in [_market(m, names, ex)] if x}}
     if not store.set_meta(META, v):
         return {"state": "db"}
     with _lock:
@@ -266,7 +367,7 @@ def ranking(kind: str, market: str = "ALL", sector: str = "") -> Dict:
     M = (_get() or {}).get("markets") or {}
     want = [m for m in ("TSE", "OTC") if market in ("ALL", m)]
     out = {"kind": kind, "days": KINDS[kind], "markets": {}, "items": [], "adjusted": 0, "total": 0, "min_lots": MIN_LOTS}
-    dates = set()
+    dates, adj = set(), {}
     for m in want:
         x = M.get(m)
         have = min((x or {}).get("run") or 0, _need(kind))
@@ -279,7 +380,7 @@ def ranking(kind: str, market: str = "ALL", sector: str = "") -> Dict:
                 continue
             val = r[6 + RET.index(KINDS[kind])] if kind[0] == "r" else r[9] if kind in ("hi", "lo") else r[10]
             if val == "adj":
-                out["adjusted"] += 1
+                adj[m] = adj.get(m, 0) + 1
                 continue
             if val is None or (kind in ("hi", "lo") and val[0] != (1 if kind == "hi" else -1)):
                 continue
@@ -295,12 +396,20 @@ def ranking(kind: str, market: str = "ALL", sector: str = "") -> Dict:
     out["date"] = max(dates) if dates else None
     if out["dates_mismatch"]:                      # 兩市場資料日不同：只排較新的那一個，不混在一起
         out["items"] = [i for i in out["items"] if M[i["market"]]["date"] == out["date"]]
+    out["adjusted"] = sum(n for m, n in adj.items() if M[m]["date"] == out["date"])     # 沒參加排名的市場不算進來
     key = "over" if kind in ("hi", "lo") else "v"
     out["items"].sort(key=lambda i: (i[key] if kind.endswith("dn") or kind == "lo" else -i[key], i["code"]))
     out["total"] = len(out["items"])
     out["items"] = out["items"][:TOP]
     out["source"] = "official"
     return out
+
+
+def etf_returns() -> Dict:
+    """ETF 專區用：{"dates": {市場: 資料日}, "days": {市場: 連續存檔天數}, "items": {市場: {代號: [5 日, 20 日, 60 日]}}}。"""
+    M = (_get() or {}).get("markets") or {}
+    return {"dates": {m: x.get("date") for m, x in M.items()}, "days": {m: x.get("run") or 0 for m, x in M.items()},
+            "items": {m: x.get("etf") or {} for m, x in M.items()}}
 
 
 def trend(market: str = "TSE") -> Dict:

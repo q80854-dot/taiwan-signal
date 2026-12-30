@@ -275,7 +275,7 @@ def run(day: str, now: Optional[datetime] = None) -> Dict:
     today, t0 = now.date(), time.monotonic()
     st, old = store.read_meta(KEY)
     if st == "error":
-        raise RuntimeError("讀不到先前的檢查結果")
+        raise RuntimeError("無法讀取先前的檢查結果")
     old = old if isinstance(old, dict) else {}
     items: Dict[str, Dict] = {}
     for name, fn in (("events", lambda: events(today.isoformat())), ("tdcc", lambda: tdcc(today.isoformat(), (old.get("items") or {}).get("tdcc"))),

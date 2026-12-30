@@ -20,7 +20,7 @@ const { chromium } = require('playwright');
     const u = new URL(r.request().url()).pathname; n[u] = (n[u] || 0) + 1;
     if (u === '/api/me') return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ login_enabled: true, user: null }) });
     if (u === '/api/public/summary') return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true,
-      next_scan: { at: new Date(Date.now() + 23 * 3600e3 + 14e3).toISOString(), name: '清晨複掃' }, index: [], risk: { per_trade_pct: 2 }, final: null, scan: { none: true } }) });
+      next_scan: { at: new Date(Date.now() + 23 * 3600e3 + 14e3).toISOString(), name: '清晨複核' }, index: [], risk: { per_trade_pct: 2 }, final: null, scan: { none: true } }) });
     if (u === '/api/public/pulse') return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, session: 'weekend' }) });
     return r.continue();
   });

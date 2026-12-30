@@ -94,6 +94,22 @@ def test_single_bad_series_only_switches_that_one(fred):
     assert m["extra"]["via"]["us_retail"] == "美國普查局" and m["extra"]["via"]["us_ip"] == ""
 
 
+def test_monitor_shows_fred_failure_even_when_backup_worked(fred, monkeypatch):
+    """12/29：FRED 補登記到抓取監控；備援成功時，FRED 那一次失敗仍要看得到，不記成 FRED 成功。"""
+    import crawler
+    from crawler import registry
+    seen = []
+    monkeypatch.setattr(crawler, "note", lambda item, sid, st, **k: seen.append((item, sid, st, k.get("err"))))
+    fred(lambda sid: _raise("連線失敗 ReadTimeout"))
+    cm._fetch_us_fred_more(None)
+    assert [x[:3] for x in seen] == [("cal_us_fred", "fred", "error"), ("cal_us_fred", "us_direct", "ok")] and "ReadTimeout" in seen[0][3]
+    seen.clear()
+    fred(lambda sid: [["2026-10", 1.0], ["2026-11", 2.0]])
+    cm._fetch_us_fred_more(None)
+    assert [x[:3] for x in seen] == [("cal_us_fred", "fred", "ok")]
+    assert [x["id"] for x in registry.get("cal_us_fred")["sources"]] == ["fred", "us_direct"]
+
+
 def test_old_file_is_not_used_as_backup(fred, monkeypatch):
     fred(lambda sid: _raise("連線失敗 ReadTimeout"))
     monkeypatch.setattr(ud, "levels", lambda sid, files: {"2026-06": 1.0, "2026-07": 2.0})

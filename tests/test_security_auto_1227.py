@@ -451,6 +451,6 @@ def test_members_never_get_the_panel_html(env):
     mine = _owner(A.app.test_client()).get("/").get_data(as_text=True)
     other = _login(A.app.test_client(), "m-secauto3", "m-secauto3@example.com").get("/").get_data(as_text=True)
     guest = A.app.test_client().get("/").get_data(as_text=True)
-    assert 'id="sec-lr"' in mine and "資安自我檢查與學習" in mine
+    assert 'id="sec-lr"' in mine and "自我檢查與學習" in mine
     for page in (other, guest):
-        assert 'id="sec-lr"' not in page and "資安自我檢查與學習" not in page and ".sec-dt" not in page
+        assert 'id="sec-lr"' not in page and "自我檢查與學習" not in page and ".sec-dt" not in page

@@ -184,6 +184,7 @@ def mw(monkeypatch):
     import mem_watch
     monkeypatch.setattr(mem_watch, "_daily", {})
     monkeypatch.setattr(mem_watch, "_perf", {})
+    monkeypatch.setattr(mem_watch, "_http", {})          # 12/31：每日請求數也會一起存，別的測試留下的要清掉
     return mem_watch
 
 
@@ -349,4 +350,4 @@ def test_data_usable_summary(monkeypatch):
     c, f = _data_card(monkeypatch, packs=0, missing=0, items=late)
     assert f["可否使用"] == "部分受影響：上市日行情落後"
     c, f = _data_card(monkeypatch, packs=0, missing=0, down=True)
-    assert "證交所中斷" in f["可否使用"] and c["state"] == "fail"
+    assert "證交所 中斷" in f["可否使用"] and c["state"] == "fail"

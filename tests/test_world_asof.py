@@ -62,4 +62,4 @@ def test_dashboard_shows_per_item_asof():
                      "templates", "dashboard.html")
     s = open(p, encoding="utf-8").read()
     # 12/27：國際行情移到市場總覽——小卡逐格標日期，表格寫共同資料日、不同天的逐列標
-    assert "x.asof?x6Md(x.asof)+' · 延遲':null" in s and "x.asof&&x.asof!==wMode" in s
+    assert "x.asof?x6Md(x.asof)+'　延遲':null" in s and "x.asof&&x.asof!==wMode" in s

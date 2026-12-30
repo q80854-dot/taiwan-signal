@@ -70,7 +70,7 @@ def _vol_phrase(vr: Optional[float]) -> Optional[str]:
     if vr is None:
         return None
     if vr >= 2.0:
-        return f"量比 {vr:.1f}x：爆量，資金明顯進駐"
+        return f"量比 {vr:.1f}x：成交量明顯放大"
     if vr >= 1.5:
         return f"量比 {vr:.1f}x：量能放大、有量有價"
     if vr >= 1.0:
@@ -285,8 +285,8 @@ def daily_summary_text(signals: List[Dict], market_overview: Dict, scan_stats: D
         "points": points,
         # ★ 2026-12-02 外行人檢查（Codex 視覺審查）：原本沒有訊號時仍寫「明日方向：選強勢股分批進場」，像在叫人自行找股進場。
         # 改稱「市場觀察」，沒有正式訊號時明講不建議另找標的。
-        "posture": (f"市場觀察：{pos['direction']} — {pos['strategy']}" if signals else
-                    f"市場觀察：{pos['direction']} — 今天沒有正式訊號，系統不建議另外找股票進場"),
+        "posture": (f"市場觀察：{pos['direction']}，{pos['strategy']}" if signals else
+                    f"市場觀察：{pos['direction']}，今天沒有正式訊號，系統不建議另外找股票進場"),
         "caveats": caveats,
         "counts": {"signals": len(signals), "buy": len(buy), "sell": len(sell),
                    "scanned": scanned},

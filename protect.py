@@ -63,6 +63,11 @@ _HEAVY = ("/api/screener", "/api/instruments/", "/api/fundamentals", "/api/news"
           "/api/market/inst-streak", "/api/market/inst-rank", "/api/analysis", "/api/finmind/stock/")
 # /api/stock_report/ 刻意不列入：產生 AI 財報可能要數分鐘，會佔住全站共用的重運算名額；它另有每 IP／全站產生上限（app._report_build_quota）
 
+# 12/31：個股資料的組裝在 req_budget 自己的 6 條背景執行緒，陪等的網頁請求也有上限（WAIT_SEATS），不再占全站共用的重運算名額。
+# 壓力測試：6 人在等冷門股的外部資料時占滿 6 個名額，新聞、雷達、法人連買各要再等 3 秒，把處理位置也一起占掉。
+# 每 IP 每分鐘的重端點次數上限（HEAVY_LIMIT）照舊計算。
+_SELF_LIMITED = ("/api/instruments/",)
+
 RATE_LIMIT = 240          # 每 IP 每分鐘（所有 /api、/auth）
 HEAVY_LIMIT = 40          # 每 IP 每分鐘（重端點）
 HEAVY_CONCURRENCY = 6     # 同時間最多幾個重運算
@@ -233,7 +238,7 @@ MEMBER_GET_RULES = frozenset({
     "/api/instruments/<ticker>", "/api/intraday/kline", "/api/intraday/overview", "/api/intraday/series", "/api/macro", "/api/macro/<key>", "/api/market",
     "/api/market/breadth", "/api/market/daily", "/api/market/index-contrib", "/api/market/inst-flow", "/api/market/inst-flow-sectors",
     "/api/market/breadth-trend", "/api/market/chip-ranks", "/api/market/inst-rank", "/api/market/inst-streak", "/api/market/price-ranks", "/api/market/rankings", "/api/market/sectors", "/api/market/trade-limits",
-    "/api/market/turnover", "/api/market_extras", "/api/material_news", "/api/me", "/api/my/alerts",
+    "/api/market/turnover", "/api/market_extras", "/api/material_news", "/api/me", "/api/my/alerts", "/api/my/devices",
     "/api/my/drawings", "/api/my/export", "/api/my/feed", "/api/my/feedback", "/api/my/layouts", "/api/my/notifications", "/api/my/notify", "/api/my/prefs", "/api/my/push", "/api/my/records", "/api/my/watchlist", "/api/my/watchlist/news",
     "/api/news/detail", "/api/news/filed", "/api/news/market", "/api/news/watch", "/api/public/heartbeat", "/api/public/pulse",
     "/api/public/summary",
@@ -288,6 +293,9 @@ def first_guard():
     if request.method == "GET" and _is_heavy(p) and not _hit(_heavy_rate, ip, lim["heavy"]):
         STATS["limited"] += 1
         return _reject(429, "查詢過於頻繁，請稍後再試", 30)
+    if "\x00" in p or any("\x00" in k or "\x00" in v or (len(v) > 20 and v.isdigit()) for k, v in request.args.items(multi=True)):
+        STATS["bad_param"] += 1
+        return _reject(400, "參數格式不正確")
     for pre in _TICKER_PATHS:
         if p.startswith(pre):
             t = p[len(pre):]
@@ -295,7 +303,7 @@ def first_guard():
                 STATS["bad_param"] += 1
                 return _reject(400, "代號格式不正確")
     lim = request.args.get("limit")
-    if lim is not None and not (lim.isdigit() and 0 < int(lim) <= 500):
+    if lim is not None and not (re.fullmatch(r"[0-9]{1,4}", lim) and 0 < int(lim) <= 500):
         STATS["bad_param"] += 1
         return _reject(400, "limit 需為 1～500 的整數")
     return None
@@ -368,7 +376,7 @@ def after_auth_guard():
             return stale_headers(r, old[0] - ttl)
         STATS["cache_miss"] += 1
         g._pc_key, g._pc_ttl = key, ttl
-    if _is_heavy(p):
+    if _is_heavy(p) and not p.startswith(_SELF_LIMITED):
         if not _sem.acquire(timeout=3):
             STATS["busy"] += 1
             return _reject(503, "目前查詢人數較多，請 5 秒後再試", 5)
@@ -547,6 +555,9 @@ def after(resp):
             resp.headers["Content-Length"] = str(len(resp.get_data()))
         else:
             _scrub_internal(resp)      # 淨化須在寫入快取之前，否則會把帶細節的內容也快取起來
+        if not getattr(g, "_data_stale", False):
+            import last_good
+            last_good.note(resp)       # 12/31：全站共用的日資料另存一份，重啟後來源慢時頂著用
         key = getattr(g, "_pc_key", None)
         if key and resp.status_code == 200 and not resp.direct_passthrough and len(resp.get_data()) < 600_000:
             with _cache_lock:

@@ -179,7 +179,7 @@ def test_market_daily_sector_index_and_estimate(member):
     by = {x["name"]: x for x in s["items"]}
     assert s["pct_basis"] == "official_index" and s["closes_since"] == ds[0]
     assert by["觀光事業"]["label"] == "觀光餐旅" and by["觀光事業"]["pct"] == 2.17                # 改名的類股對得起來
-    assert by["半導體業"]["closes"] == [101.0 + k for k in range(60)] and by["半導體業"]["pct60"] == round((160 / 101 - 1) * 100, 2)
+    assert by["半導體業"]["closes"] == [101.0 + k for k in range(60)] and by["半導體業"]["pct60"] == 60.0       # 往前第 60 個交易日是 100
     assert by["金融保險"]["closes"][4] is None and by["電子零組件業"]["closes"] is None
     m["last"]["date"] = DS[-2]                         # 指數檔落後一天：不拿昨天的漲跌幅當今天，改用估算
     store.set_meta("tse_sector_index", m)

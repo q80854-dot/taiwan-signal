@@ -37,7 +37,7 @@ async function k8Load(force){
       _k8.d=j;_k8.err=null;_k8.t=Date.now();
       /* 伺服器那邊別的請求正在抓這個來源（不排隊等它，先回上一份或「讀取中」）：6 秒後再讀一次 */
       const s0=(j.sources||{})[j.source];if(s0&&s0.busy&&!_k8.bt)_k8.bt=setTimeout(()=>{_k8.bt=0;k8Load(true);},6e3);}
-    else{_k8.err=(j&&j.error)||'暫時讀不到';}}
+    else{_k8.err=(j&&j.error)||'暫時無法讀取';}}
   finally{_k8.busy=0;}
   k8Paint();
   if(_k8.rs)return;
@@ -76,17 +76,17 @@ function k8Html(pv){
     <div class="k8-seg" role="group" aria-label="副圖指標">${[['macd','MACD'],['kd','KD'],['rsi','RSI']].map(([k,n])=>`<button type="button" class="${_k8.ind===k?'on':''}" onclick="k8Set('ind','${k}')" aria-pressed="${_k8.ind===k}">${n}</button>`).join('')}</div></div>`;
   if(_k8.rs){const N=_k8.rs.notices||[];
     return iaNoteHTML()+`<div class="k8-info"><div><h4>市場公告</h4>${N.length?`<ul class="k8-nt">${N.map(n=>`<li><time>${v5E(n.time)}</time><span title="${v5E(n.body||'')}">${v5E(n.title)}</span></li>`).join('')}</ul>`:`<div class="k8-iv" style="font-size:13px;font-weight:400;color:var(--t2)">${_k8.rs.date?v5E(x6Md(_k8.rs.date))+' ':''}沒有重大市場公告</div>`}</div></div>`;}
-  if(!d){return bar+(_k8.err?`<div class="o-empty" style="min-height:220px"><b>當日 K 線暫時讀不到</b><p>${v5E(_k8.err)}；稍後會自動再試。</p></div>`:'<div class="o-empty" style="min-height:220px"><b>當日 K 線載入中…</b></div>');}
+  if(!d){return bar+(_k8.err?`<div class="o-empty" style="min-height:220px"><b>當日 K 線暫時無法讀取</b><p>${v5E(_k8.err)}；稍後會自動再試。</p></div>`:'<div class="o-empty" style="min-height:220px"><b>當日 K 線載入中…</b></div>');}
   const B=k8Agg(d.bars,tf);
   const S=d.sources||{},cs=S[d.source]||{},chk=d.check||{},today=k8Today(d);
-  /* 12/08 審查 M4：最新一次讀取失敗、或盤中超過 3 分鐘沒有讀到新資料，就不再標「即時」，並寫出這份資料是幾點載入的 */
+  /* 12/08 審查 M4：最新一次讀取失敗、或盤中超過 3 分鐘未取得新資料，就不再標「即時」，並寫出這份資料是幾點載入的 */
   const age=Date.now()-_k8.t,late=today&&_mktOpenNow()&&age>180e3,hmL=_k8.t?new Date(_k8.t+8*3600e3).toISOString().slice(11,16):'';
   const switching=!!(d.requested&&d.requested!==_k8.src);   /* L7：切換來源、新資料還沒回來 */
-  const src=`${v5E(d.label||'')} · ${v5E(x6Md(d.date))}${today?'':'（最近一個交易日，非今日）'}${cs.last?' · 最新一根 '+v5E(cs.last):''} · ${d.fresh&&!_k8.err&&!late?(today&&_mktOpenNow()?'即時':'完整'):'<span style="color:var(--warn)">非即時</span>'}${chk.status==='fail'?' · <span style="color:var(--warn)">與'+(chk.against==='official'?'證交所官方':'證交所盤中快照')+'比對不一致</span>':chk.status==='pass'&&chk.against!=='self'?' · 已與'+(chk.against==='official'?'證交所官方 K 棒':'證交所盤中快照')+'比對':''}`;
+  const src=`${v5E(d.label||'')}　${v5E(x6Md(d.date))}${today?'':'（最近一個交易日，非今日）'}${cs.last?'　最新一根 '+v5E(cs.last):''}　${d.fresh&&!_k8.err&&!late?(today&&_mktOpenNow()?'即時':'完整'):'<span style="color:var(--warn)">非即時</span>'}${chk.status==='fail'?'　<span style="color:var(--warn)">與'+(chk.against==='official'?'證交所官方':'證交所盤中快照')+'比對不一致</span>':chk.status==='pass'&&chk.against!=='self'?'　已與'+(chk.against==='official'?'證交所官方 K 棒':'證交所盤中快照')+'比對':''}`;
   const stl=switching&&!_k8.err?`<div class="o-lbl">正在讀取${v5E(K8_NM[_k8.src]||'自動選擇')}的資料…（下方暫時仍是${v5E(K8_NM[d.source]||'')}）</div>`
-    :_k8.err||late?`<div class="o-lbl" style="color:var(--warn)">${_k8.err?'最新一次讀取失敗（'+v5E(_k8.err)+'）':'已超過 3 分鐘沒有讀到新資料'}，以下是 ${v5E(hmL)} 載入的資料；稍後會自動再試。</div>`:'';
-  const why=!switching&&_k8.src==='auto'&&d.source!=='official'?`<div class="o-lbl" style="color:var(--warn)">證交所官方${S.official&&S.official.pending?'盤中尚未提供今天的資料':S.official&&S.official.error?'暫時讀不到':'資料不夠新'}，自動改用${v5E(K8_NM[d.source]||'')}；可切換來源比較。</div>`:'';
-  if(!switching&&_k8.src!=='auto'&&_k8.src!=='official'&&cs.error&&!B.length)return bar+`<div class="o-lbl k8-src">${src}</div>${stl}<div class="o-empty" style="min-height:220px"><b>${v5E(K8_NM[_k8.src]||'')} 這次讀不到</b><p>${v5E(cs.error)}；可改用其他來源。</p></div>`;
+    :_k8.err||late?`<div class="o-lbl" style="color:var(--warn)">${_k8.err?'最新一次讀取失敗（'+v5E(_k8.err)+'）':'已超過 3 分鐘未取得新資料'}，以下是 ${v5E(hmL)} 載入的資料；稍後會自動再試。</div>`:'';
+  const why=!switching&&_k8.src==='auto'&&d.source!=='official'?`<div class="o-lbl" style="color:var(--warn)">證交所官方${S.official&&S.official.pending?'盤中尚未提供今天的資料':S.official&&S.official.error?'暫時無法讀取':'資料不夠新'}，自動改用${v5E(K8_NM[d.source]||'')}；可切換來源比較。</div>`:'';
+  if(!switching&&_k8.src!=='auto'&&_k8.src!=='official'&&cs.error&&!B.length)return bar+`<div class="o-lbl k8-src">${src}</div>${stl}<div class="o-empty" style="min-height:220px"><b>${v5E(K8_NM[_k8.src]||'')} 本次無法讀取</b><p>${v5E(cs.error)}；可改用其他來源。</p></div>`;
   if(!B.length){const pend=d.source==='official'&&S.official&&S.official.pending;
     return bar+`<div class="o-lbl k8-src">${src}</div>${stl}${why}<div class="o-empty" style="min-height:220px"><b>${pend?'證交所尚未公布這天的分鐘資料':'這個來源目前沒有 K 棒'}</b><p>${pend?'可切換到鉅亨或 Yahoo 看盤中 K 線；官方資料公布後會自動換回。':'可切換其他來源，或稍後再看。'}${today?'下方先顯示證交所盤中快照每分鐘取點的走勢線。':''}</p></div>`;}
   const C=B.map(b=>b.c),N=Math.floor(270/tf)+1,W=760,slot=W/N,xc=s=>((Math.floor(s/tf)+.5)*slot),cw=Math.max(1,slot*.62);
@@ -138,7 +138,7 @@ function k8Html(pv){
     <div class="o-lbl" style="margin-top:6px">${v5E(d.note||'')}${B.length&&(B[B.length-1].s-B[0].s)/tf+1>B.length?'；圖上空白處是該時段這個來源沒有資料（不補值）':''}</div>
     ${k8Flow(B)}<div id="k8-info">${k8Info()}</div>`;
 }
-/* 量能比較＋委買委賣力道（委託統計只有證交所官方提供） */
+/* 量能比較＋委買委賣比（委託統計只有證交所官方提供） */
 /* 委買／委賣比走勢的刻度：上緣、下緣與 1，位置用和折線同一條換算（36 − 比例 × 32，滿高 40） */
 function k8Tk(lo,hi,one){const y=v=>36-(v-lo)/(hi-lo)*32,o=one?+one:null,r=[[hi,y(hi)],[lo,y(lo)]].filter(([,p])=>o==null||Math.abs(p-o)>8);if(o!=null)r.push([1,o]);
   return `<span class="k8-tk" aria-hidden="true">${r.map(([v,p])=>`<i style="top:${(p/40*100).toFixed(1)}%">${v5F(v,2)}</i>`).join('')}</span>`;}
@@ -159,9 +159,9 @@ function k8Flow(B){const d=_k8.d||{},O=d.orders||[],o=O[O.length-1],cmp=d.compar
       <div class="o-inset" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:10px"><div class="o-stat">委買／委賣張數比<b class="${r?v5C(r-1):''}">${r==null?'—':v5F(r,2)}</b></div><div class="o-stat">每筆委買<b>${bn&&bq!=null?v5F(bq/bn,2)+' 張':'—'}</b></div><div class="o-stat">每筆委賣<b>${sn&&sq!=null?v5F(sq/sn,2)+' 張':'—'}</b></div><div class="o-stat">委買筆數<b>${v5F(bn,0)}</b></div><div class="o-stat">委賣筆數<b>${v5F(sn,0)}</b></div><div class="o-stat">每筆成交<b>${dn&&dq!=null?v5F(dq/dn,2)+' 張':'—'}</b></div></div></div>
       <div><div style="font-size:12px;color:var(--t3);margin-bottom:4px">委買／委賣張數比走勢（${v5E(at||'')} 止）</div>${sp?`<div class="k8-sp"><svg viewBox="0 0 300 40" preserveAspectRatio="none" role="img" aria-label="委買委賣張數比從 ${v5F(rv[0],2)} 到 ${v5F(rv[rv.length-1],2)}，最高 ${v5F(Math.max(...rv),2)}、最低 ${v5F(Math.min(...rv),2)}">${one?`<path d="M0 ${one}H300" stroke="var(--t3)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>`:''}<path d="${sp}" fill="none" stroke="var(--ink)" stroke-width="1.4" vector-effect="non-scaling-stroke"/></svg>${k8Tk(rmn,rmx,one)}</div><div style="display:flex;justify-content:space-between;padding-right:40px;font:400 11px var(--mono);color:var(--t3)"><span>09:00</span><span>${one?'虛線＝1（買賣相當）':''}</span><span>13:30</span></div>`:'<div class="o-lbl">—</div>'}</div></div>
       <div class="o-lbl">證交所「每 5 秒委託成交統計」整體市場累積值（股票、ETF、權證等合計，不含零股、鉅額、盤後定價）；委託張數撤單、改量後會減少。比值大於 1 表示掛買的張數多於掛賣，不代表一定上漲。</div>`;}
-  else od=`<div class="o-lbl">委買委賣力道只有證交所官方「每 5 秒委託成交統計」提供；${(_k8.d||{}).source==='official'?'這天的委託統計暫時讀不到（—）':'目前顯示的來源沒有這項資料'}。${(_k8.d||{}).source!=='official'?`<button type="button" class="k8-lnk" onclick="k8Set('src','official')">改看證交所官方</button>`:''}</div>`;
+  else od=`<div class="o-lbl">委買委賣比只有證交所官方「每 5 秒委託成交統計」提供；${(_k8.d||{}).source==='official'?'這天的委託統計暫時無法讀取（—）':'目前顯示的來源沒有這項資料'}。${(_k8.d||{}).source!=='official'?`<button type="button" class="k8-lnk" onclick="k8Set('src','official')">改看證交所官方</button>`:''}</div>`;
   return `<div class="k8-blk"><h3>量能</h3><div class="o-inset" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px">${vc}</div><div class="o-lbl" style="margin-top:6px">前一交易日為證交所官方每 5 秒統計；${o?'今日為證交所官方':'今日為目前來源的逐分鐘成交金額加總'}${!o&&cum==null?(vN?'（這個來源有部分分鐘缺 K 棒或成交金額，加總會偏低，所以不加總，顯示「—」）':'（這個來源沒有成交金額，顯示「—」）'):''}。</div></div>
-    <div class="k8-blk"><h3>委買委賣力道</h3>${od}</div>`;}
+    <div class="k8-blk"><h3>委買委賣比</h3>${od}</div>`;}
 /* 盤中快照的品質說明（12/27 從已移除的隱藏區塊搬到看得到的漲跌家數下方）：報價涵蓋不到 9 成標「部分資料」、
    備援補了幾檔、快照不是今天、昨收核對結果。沒抓到任何股票時只留說明，不顯示 0／0 */
 function k8Cov(ov){if(!ov)return '';const b=ov.breadth||{},n=(b.up||0)+(b.down||0)+(b.flat||0),cv=ov.coverage,w=[],i=[];
@@ -173,13 +173,13 @@ function k8Cov(ov){if(!ov)return '';const b=ov.breadth||{},n=(b.up||0)+(b.down||
 function k8Info(){const d=_k8.d||{},ov=_k8.ov,ic=_k8.ic,tx=(_x6.m||{}).tx;
   const b=ov&&ov.breadth,bt=b&&(b.up||0)+(b.down||0)+(b.flat||0),lm=b&&(b.limit_known==null?b.limit_up!=null:b.limit_known*10>=bt*9);   /* 漲跌停價缺太多時家數未知，顯示「—」 */
   const tm=ov&&ov.snap_time?'報價取樣 '+v5E(ov.snap_time)+(ov.snap_today===false?'（非今日）':''):'';
-  const br=bt?`<div class="k8-iv"><b class="up">上漲 ${v5F(b.up,0)}</b><b class="down">下跌 ${v5F(b.down,0)}</b><b>平盤 ${v5F(b.flat,0)}</b><small>漲停 ${lm?v5F(b.limit_up,0):'—'}／跌停 ${lm?v5F(b.limit_down,0):'—'}</small></div><div class="o-lbl">${v5E(b.scope||'')}${tm?' · '+tm:''}${ov.breadth_fresh?'':' · 非即時'}</div>${k8Cov(ov)}`:'<div class="k8-iv">—</div><div class="o-lbl">'+(_bkAny(ov)?'這一輪能判定漲跌的股票不足':'盤中快照暫無漲跌家數')+(tm?' · '+tm:'')+'</div>'+k8Cov(ov);
+  const br=bt?`<div class="k8-iv"><b class="up">上漲 ${v5F(b.up,0)}</b><b class="down">下跌 ${v5F(b.down,0)}</b><b>平盤 ${v5F(b.flat,0)}</b><small>漲停 ${lm?v5F(b.limit_up,0):'—'}／跌停 ${lm?v5F(b.limit_down,0):'—'}</small></div><div class="o-lbl">${v5E(b.scope||'')}${tm?'　'+tm:''}${ov.breadth_fresh?'':'　非即時'}</div>${k8Cov(ov)}`:'<div class="k8-iv">—</div><div class="o-lbl">'+(_bkAny(ov)?'這一輪能判定漲跌的股票不足':'盤中快照暫無漲跌家數')+(tm?'　'+tm:'')+'</div>'+k8Cov(ov);
   const F=tx&&tx.items&&tx.items['外資及陸資'];
-  const fx=F&&F.tx_net_oi!=null?`<div class="k8-iv"><b class="${v5C(F.tx_net_oi)}">${v5S(F.tx_net_oi)} 口</b>${F.equiv_net_oi!=null?`<small>等效大台 ${v5S(F.equiv_net_oi)} 口</small>`:''}</div><div class="o-lbl">期交所三大法人 · ${v5E(x6Md(tx.date))}${tx.date&&String(tx.date).slice(0,10)!==x7Today()?'（非今日；期交所盤後公布）':''}</div>`:'<div class="k8-iv">—</div><div class="o-lbl">期交所資料暫時讀不到</div>';
+  const fx=F&&F.tx_net_oi!=null?`<div class="k8-iv"><b class="${v5C(F.tx_net_oi)}">${v5S(F.tx_net_oi)} 口</b>${F.equiv_net_oi!=null?`<small>等效大台 ${v5S(F.equiv_net_oi)} 口</small>`:''}</div><div class="o-lbl">期交所三大法人　${v5E(x6Md(tx.date))}${tx.date&&String(tx.date).slice(0,10)!==x7Today()?'（非今日；期交所盤後公布）':''}</div>`:'<div class="k8-iv">—</div><div class="o-lbl">期交所資料暫時無法讀取</div>';
   let ct;if(ic&&ic.ok){const ok=icPtsOk(ic),g=(ic.gainers||[]).slice(0,3),l=(ic.losers||[]).slice(0,3);
-    ct=ok?`<div class="k8-ct">${g.map(r=>`<span onclick="goToInstrument('${jsA(v5E(r.code))}')"><i title="${v5E(r.name)}">${v5E(r.name)}</i><b class="up">${v5S(r.points,2)}</b></span>`).join('')}${l.map(r=>`<span onclick="goToInstrument('${jsA(v5E(r.code))}')"><i title="${v5E(r.name)}">${v5E(r.name)}</i><b class="down">${v5S(r.points,2)}</b></span>`).join('')}</div><div class="o-lbl">點數 · 證交所官方日資料 ${v5E(x6Md(ic.date))}${ic.date&&String(ic.date).slice(0,10)!==x7Today()?'（非今日，收盤後更新）':''} · 估算值，已與官方漲跌點數對帳</div>`
+    ct=ok?`<div class="k8-ct">${g.map(r=>`<span onclick="goToInstrument('${jsA(v5E(r.code))}')"><i title="${v5E(r.name)}">${v5E(r.name)}</i><b class="up">${v5S(r.points,2)}</b></span>`).join('')}${l.map(r=>`<span onclick="goToInstrument('${jsA(v5E(r.code))}')"><i title="${v5E(r.name)}">${v5E(r.name)}</i><b class="down">${v5S(r.points,2)}</b></span>`).join('')}</div><div class="o-lbl">點數　證交所官方日資料 ${v5E(x6Md(ic.date))}${ic.date&&String(ic.date).slice(0,10)!==x7Today()?'（非今日，收盤後更新）':''}　估算值，已與官方漲跌點數對帳</div>`
       :`<div class="k8-iv">—</div><div class="o-lbl">${v5E(x6Md(ic.date))} 個股加總與官方指數漲跌對帳未通過，不顯示點數</div>`;}
-  else ct=`<div class="k8-iv">—</div><div class="o-lbl">${ic&&ic.computing?'計算中':'暫時讀不到'}</div>`;
+  else ct=`<div class="k8-iv">—</div><div class="o-lbl">${ic&&ic.computing?'計算中':'暫時無法讀取'}</div>`;
   const N=d.notices||[];
   const nt=N.length?`<ul class="k8-nt">${N.map(n=>`<li><time>${v5E(n.time)}</time><span title="${v5E(n.body||'')}">${v5E(n.title)}</span></li>`).join('')}</ul>`:`<div class="k8-iv" style="font-size:13px;font-weight:400;color:var(--t2)">${d.date?v5E(x6Md(d.date))+' ':''}沒有重大市場公告</div><div class="o-lbl">大盤或國際市場急漲急跌時，系統會在這裡與通知中心發布</div>`;
   return `<div class="k8-info"><div><h4>漲跌家數</h4>${br}</div><div><h4>外資台指期淨部位</h4>${fx}</div><div><h4>權值股貢獻點數</h4>${ct}</div><div><h4>市場公告</h4>${nt}</div></div>`;}
@@ -200,7 +200,7 @@ function k8Bind(){const ch=document.getElementById('k8-chart');if(!ch||ch._k8b)r
     if(e.key==='ArrowLeft')i=Math.max(0,i-1);else if(e.key==='ArrowRight')i=Math.min(v.B.length-1,i+1);else if(e.key==='Escape'){k8Tip(null);return;}else return;e.preventDefault();k8Tip(i);});
   ch.addEventListener('blur',()=>k8Tip(null));}
 function k8Paint(){const el=document.getElementById('k8-box');if(!el)return;const hi=_k8.hi;_k8.vw=null;el.innerHTML=k8Html(_k8.pv);k8Bind();if(hi!=null&&_k8.vw&&_k8.vw.B[hi])k8Tip(hi);
-  /* K 線有 K 棒：藏起舊的走勢線；K 線讀不到：顯示走勢線當備援（證交所即時行情每分鐘取點） */
+  /* K 線有 K 棒：藏起舊的走勢線；K 線無法讀取：顯示走勢線當備援（證交所即時行情每分鐘取點） */
   const st=_k8.err||(k8Today(_k8.d)&&_mktOpenNow()&&Date.now()-_k8.t>180e3);   /* 12/08 審查 M4：K 線讀取失敗或過期時，走勢線也顯示 */
   const cd=document.getElementById('m6-kcard');if(cd)cd.classList.toggle('k8-on',!!(_k8.vw&&_k8.vw.B.length)&&!st);}
 /* 分時卡呼叫：放一個容器，第一次進來才載入；之後由計時器更新 */

@@ -30,7 +30,7 @@ function _crwDrawerFill(k){const i=_crwItem(k),body=document.getElementById('crw
   title.textContent=i.name;
   const part=(lab,p)=>`<div><small>${lab}</small>${_crwSt(p&&p.st==='fail'?'fail':p&&p.st==='warn'?'warn':p&&p.st==='ok'?'ok':'unknown',_CRW_H[(p||{}).st]||'未評估')}<p>${escH((p||{}).why||'—')}</p></div>`;
   const rows=(rk.rows||[]).map((r,n)=>{const s=r.stats||{},src=(i.sources||[]).find(x=>x.id===r.id)||{};
-    return `<tr><td>${n+1}</td><td>${escH(r.name)}<br><span class="mut">${r.tier==='official'?'官方':r.tier==='third'?'第三方':escH(r.tier)}${src.note?'・'+escH(src.note):''}</span></td>`
+    return `<tr><td>${n+1}</td><td>${escH(r.name)}<br><span class="mut">${r.tier==='official'?'官方':r.tier==='third'?'第三方':escH(r.tier)}${src.note?'，'+escH(src.note):''}</span></td>`
       +`<td class="crw-r">${s.n==null?'—':escH(String(s.n))}</td><td class="crw-r">${s.success==null?'—':Math.round(s.success*100)+'%'}</td>`
       +`<td class="crw-r">${s.fresh==null?'—':Math.round(s.fresh*100)+'%'}</td><td class="crw-r">${escH(_crwMs(s.p50_ms))}</td><td class="crw-r">${s.score==null?'—':escH(String(s.score))}</td>`
       +`<td>${_crwSt(src.host_state==='ok'?'ok':src.host_state==='warn'?'warn':src.host_state&&src.host_state!=='unknown'?'fail':'unknown',_CRW_HOST[src.host_state]||'還沒連過')}${src.host_rate!=null?'<br><span class="mut">'+escH(String(src.host_rate))+'%</span>':''}</td></tr>`;}).join('');
@@ -41,8 +41,8 @@ function _crwDrawerFill(k){const i=_crwItem(k),body=document.getElementById('crw
   body.innerHTML=
     `<section><p>${escH(i.use||'')}</p><dl class="crw-kv"><dt>更新頻率</dt><dd>${escH(_CRW_CAD[i.cadence]||'—')}${i.publish?'，程式設定約 '+escH(i.publish)+' 公布':''}</dd>`
       +`<dt>資料日期</dt><dd>${escH(i.date||'—')}${i.expected?'（應有 '+escH(i.expected)+'）':''}</dd>`
-      +`<dt>最後成功</dt><dd>${lok.at?escH(_crwTime(lok.at))+'・'+escH(lok.source||'')+(lok.as_of?'・資料 '+escH(lok.as_of):''):'—'}</dd>`
-      +`<dt>最近一次</dt><dd>${last.at?escH(_crwTime(last.at))+'・'+escH(last.source||'')+'・'+escH(_CRW_ST[last.status]||last.status||'')+(last.err?'：'+escH(last.err):''):'—'}</dd>`
+      +`<dt>最後成功</dt><dd>${lok.at?escH(_crwTime(lok.at))+'，'+escH(lok.source||'')+(lok.as_of?'，資料 '+escH(lok.as_of):''):'—'}</dd>`
+      +`<dt>最近一次</dt><dd>${last.at?escH(_crwTime(last.at))+'，'+escH(last.source||'')+'，'+escH(_CRW_ST[last.status]||last.status||'')+(last.err?'：'+escH(last.err):''):'—'}</dd>`
       +`<dt>備援</dt><dd>${i.independent_backup?'有不同主機或不同公司的備援':(i.sources||[]).length>1?'有 '+i.sources.length+' 個來源，但都屬於同一個機構（主機壞掉時會一起受影響）':'只有一個來源'}${i.using_backup?'；最近一次成功的抓取來自備援（正式頁面採用哪一份，以資料日期較新的為準）':''}</dd>`
       +`<dt>抓不到時</dt><dd>${escH(i.on_fail||'—')}</dd><dt>重要性</dt><dd>${i.importance==='critical'?'關鍵（健康分數權重 3 倍）':'一般'}</dd></dl></section>`
     +`<section><h4>誰看得到</h4>${typeof _crwAudDetail==='function'?_crwAudDetail(i):''}</section>`
@@ -66,12 +66,12 @@ function _crwDrawerClose(){const dr=document.getElementById('crw-drawer');if(!dr
 async function _crwDiag(id,from){const body=document.getElementById('crw-d-body'),title=document.getElementById('crw-d-title');if(!body)return;
   _crwDrawerKey=null;title.textContent='診斷包';body.innerHTML='<p class="mut">讀取中…</p>';_crwDrawerShow(from);
   try{const r=await fetch('/api/admin/crawler/diag/'+encodeURIComponent(id),{cache:'no-store'});const j=await r.json().catch(()=>({}));
-    if(!r.ok){body.innerHTML='<p class="mut">'+escH(j.error||'讀不到')+'</p>';return;}
+    if(!r.ok){body.innerHTML='<p class="mut">'+escH(j.error||'無法讀取')+'</p>';return;}
     title.textContent='診斷包：'+(j.item||'');
     body.innerHTML=`<dl class="crw-kv"><dt>時間</dt><dd>${escH(_crwTime(j.at))}</dd><dt>來源</dt><dd>${escH(j.source||'—')}</dd><dt>原因</dt><dd>${escH(_CRW_KIND[j.kind]||j.kind||'—')}</dd>`
       +`<dt>HTTP</dt><dd>${escH(j.code==null?'—':String(j.code))}</dd><dt>內容類型</dt><dd>${escH(j.ctype||'—')}</dd><dt>說明</dt><dd>${escH(j.detail||'—')}</dd></dl>`
       +`<section><h4>失敗樣本（已去除金鑰、信箱、權杖等字樣，最多 2 KB）</h4><pre>${escH(j.sample||'（沒有樣本）')}</pre></section>`;
-  }catch(e){body.innerHTML='<p class="mut">讀不到（網路或伺服器忙）。</p>';}}
+  }catch(e){body.innerHTML='<p class="mut">無法讀取（網路或伺服器忙）。</p>';}}
 document.addEventListener('click',e=>{if(e.target.closest('#crw-drawer [data-close]'))_crwDrawerClose();});
 document.addEventListener('keydown',e=>{const dr=document.getElementById('crw-drawer');if(!dr||dr.hidden)return;
   if(e.key==='Escape'){e.preventDefault();_crwDrawerClose();return;}

@@ -108,7 +108,7 @@ def apply_audit_fix(store) -> Optional[Dict]:
         rec["done"] = _now()
         store.set_meta(FIX_KEY, rec)
     logger.info(f"法人舊資料補正：{out['days']} 天，更正 {out['changed']} 筆、補上 {out['added']} 筆；沒寫成功的日子 {failed or '無'}"
-                + (f"；{unread} 筆的官方原始檔讀不到，下次開機再試" if unread else ""))
+                + (f"；{unread} 筆的官方原始檔無法讀取，下次開機再試" if unread else ""))
     return out
 
 

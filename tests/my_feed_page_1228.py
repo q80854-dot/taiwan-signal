@@ -60,7 +60,7 @@ const { chromium } = require('playwright');
     await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
     await p.route('**/api/**', async r => { const u = new URL(r.request().url()).pathname, S = p.S, J = (x, s = 200) => r.fulfill({ status: s, contentType: 'application/json', body: JSON.stringify(x) }).catch(() => {}); S.calls.push(r.request().method() + ' ' + u);
       if (u === '/api/me') return J(S.solo ? { login_enabled: false, user: null } : S.me ? user(S.who) : { login_enabled: true, user: null });
-      if (u === '/api/my/feed') { const f = S.feed; if (S.wait) await new Promise(k => setTimeout(k, S.wait)); return f === 'fail' ? J({ error: '與你相關的事件暫時讀不到' }, 503) : J(M[f]); }
+      if (u === '/api/my/feed') { const f = S.feed; if (S.wait) await new Promise(k => setTimeout(k, S.wait)); return f === 'fail' ? J({ error: '與你相關的事件暫時無法讀取' }, 503) : J(M[f]); }
       if (u === '/api/my/feed/read') { const q = JSON.parse(r.request().postData()); S.posts.push(q); const F = JSON.parse(JSON.stringify(M[S.feed])); for (const k of ['today', 'upcoming']) F[k] = F[k].filter(x => { const hit = !q.ids || q.ids.includes(x.id); if (hit && x.unread) F.unread--; if (hit) { x.read = true; x.unread = false; F.read.unshift(x); } return !hit; }); return J(F); }
       if (u === '/api/my/notifications') return J({ unread: 3, notes: [{ id: 'n' }] });
       if (u === '/api/my/notify') { if (r.request().method() === 'PUT') { S.posts.push(JSON.parse(r.request().postData())); return J({ ok: true, prefs: M.notify.prefs, kinds: M.notify.kinds }); } return J(M.notify); }
@@ -132,7 +132,7 @@ def test_my_feed_sorts_by_importance_and_says_where_data_came_from(mf):
     t = mf["text"]
     assert mf["order"] == ["要留意", "一般", "其他"] and mf["up"] == [["12/30（三）", "12/29（二）"], ["12/29（二）", "12/30（三）"]]
     assert "目前有 5 件和你的股票有關，其中 2 件要留意" in t["say"] and "12/29（二）名稱很長的測試公司股份有限公司-KY法說會" in t["say"]
-    for w in ("測試會員甲 a***@example.invalid", "持有 123,456,789 股", "還有 3 天", "沿用 12/26 的資料", "資料時間 12/28 13:10", "這次讀不到：季報還沒有取得", "沿用較早的資料：除權息預告表最近一次成功是 12/26", "你關閉的類別：重要經濟數據"):
+    for w in ("測試會員甲 a***@example.invalid", "持有 123,456,789 股", "還有 3 天", "沿用 12/26 的資料", "資料時間 12/28 13:10", "本次無法讀取：季報還沒有取得", "沿用較早的資料：除權息預告表最近一次成功是 12/26", "你關閉的類別：重要經濟數據"):
         assert w in t["today"], w
     assert mf["html"] == [0, []]                                                   # 標題不當成 HTML；不是 https 的連結不放
     assert "測試股E 9905 收盤資料還沒有取得 — —" in mf["lines"] and "+6.25" in mf["lines"]
@@ -141,9 +141,9 @@ def test_my_feed_sorts_by_importance_and_says_where_data_came_from(mf):
 
 def test_my_feed_tells_empty_missing_and_failed_apart(mf):
     t = mf["text"]
-    assert "今天沒有和你的股票有關的事件" in t["empty"] and "讀不到" not in t["empty"]
-    assert "有部分資料這次讀不到" in t["gap"] and "今天沒有相關事件。" not in t["gap"]
-    assert "加入自選股" in t["none"] and "與你相關的事件暫時讀不到。重新讀取" in t["fail"]
+    assert "今天沒有和你的股票有關的事件" in t["empty"] and "無法讀取" not in t["empty"]
+    assert "有部分資料本次無法讀取" in t["gap"] and "今天沒有相關事件。" not in t["gap"]
+    assert "加入自選股" in t["none"] and "與你相關的事件暫時無法讀取。重新讀取" in t["fail"]
     assert mf["solo"] == [[True, False, True], []]                                 # 單人模式：只有系統紀錄，不問個人端點
 
 

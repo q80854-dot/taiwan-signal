@@ -48,8 +48,8 @@ def _pick(width, items):
 def test_watch_card_shows_biggest_movers_even_if_added_last():
     items = [{"code": f"90{i:02d}", "change_pct": 0.1 * i} for i in range(1, 12)] + [{"code": "9012", "change_pct": -9.0}]
     m, d = _pick(390, items), _pick(1360, items)
-    assert m[0] == "9012" and len(m) == 5
-    assert d[0] == "9012" and len(d) == 8
+    assert m[0] == "9012" and len(m) == 6
+    assert d[0] == "9012" and len(d) == 12
 
 
 def test_watch_card_missing_change_goes_last_not_zero():
@@ -145,7 +145,7 @@ def test_overview_sentence_survives_any_missing_source():
         r[k] = None
         _sum(r, _IX)
     assert "35,662.48" not in _sum([_MK, _BR, None, None], {})
-    assert "暫時讀不到" in _sum([None] * 4, {})
+    assert "暫時無法讀取" in _sum([None] * 4, {})
 
 
 def test_overview_sentence_member_open_hours_note_once_and_owner_none():
@@ -178,9 +178,10 @@ def _daily(d, fn="ovdDay", ixd="2026-12-24", st="ok"):
     ln = [x for x in s.split("\n") if x.startswith(("const ovBrd=", "const ovIso=", "const ovMd="))]
     pre = ("var window={innerWidth:1280,addEventListener(){}},E={innerHTML:'',textContent:'',classList:{toggle(){}}};"
            "var document={hidden:false,documentElement:{classList:{contains:()=>false}},getElementById:()=>E};"
-           "const _v4o={ixv:{d:%s}},jsA=x=>x;var _v3Hist=null,_v3Md='line',_v9p={};" % json.dumps(ixd))
+           "E.clientWidth=1300;E.clientHeight=404;document.documentElement.dataset={};document.querySelector=()=>null;"
+           "E.scrollIntoView=null;const _v4o={ixv:{d:%s}},jsA=x=>x;var _v3Hist=null,_v3Md='line',_v9p={};const tmFit=(n,v)=>({f:12,h:`<b>${n}</b><small>${v}</small>`});" % json.dumps(ixd))
     d = {"partial": [], **d}
-    return _node(pre + _v5_helpers().replace("escH", "String") + "\n" + "\n".join(ln) + "\n" + _seg("41b-overview-daily.js")
+    return _node(pre + _v5_helpers().replace("escH", "String") + "\n" + "\n".join(ln) + "\n" + _seg("41b-overview-daily.js") + _seg("41c-overview-map.js")
                  + f"\n_ovd.on=true;_ovd.st={json.dumps(st)};_ovd.d={json.dumps(d)};{fn}();console.log(JSON.stringify(E.innerHTML));")
 
 
@@ -197,28 +198,49 @@ def test_pulse_does_not_call_listed_only_numbers_both_markets():
     assert "漲跌家數讀取中" in _daily({}, st="load")
 
 
-def test_pulse_foreign_bars_say_unit_gap_and_date():
-    """法人：大字和小圖各寫單位與天數；缺日寫缺幾日，資料日和指數不同就標日期；沒有金額時寫張、不拿張數當億。"""
-    one = lambda lots, amt, streak, date="2026-12-24": {"lots": lots, "amt": [], "streak": streak, "last": {"date": date, "lots": lots[-1], "amt": amt}}
-    inst = lambda f: {"inst": {"dates": [], "foreign": f, "trust": None, "dealer": None}}
-    h = _daily(inst(one([100, 200, 300, 400, 500], 253.04, 5)), "ovdFlow")
-    assert "+253.0<small>億</small>" in h and "連 5 天買超" in h and "近 5 日買賣超（張）" in h and "近 20 日" not in h.split("近 5 日")[0]
-    assert "近 5 日買賣超（張），缺 1 日" in _daily(inst(one([100, None, 300, 400, 500], None, 1)), "ovdFlow")
-    h = _daily(inst(one([-100, 500], None, 1, "2026-12-23")), "ovdFlow")
-    assert "<small>12/23</small>" in h and "+500<small>張</small>" in h and "前一天賣超 100 張" in h
+def _who(lots, amt, streak=0, date="2026-12-24"):
+    return {"lots": lots, "amt": amt, "streak": streak, "last": {"date": date, "lots": lots[-1], "amt": amt[-1] if amt else None}}
+
+
+def _rows(h):
+    return [[re.sub(r"<[^>]+>", "", c) for c in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", r, re.S)] for r in re.findall(r"<tr[^>]*>(.*?)</tr>", h, re.S)]
+
+
+def test_flow_table_never_mixes_units_and_leaves_gaps_empty():
+    """12/30 法人表：金額和張數是切換，不在同一張表混用；近 5／20 日缺一天就寫「—」，長條那天留空；日期不同就標出來。"""
+    dates = [f"2026-12-{d:02d}" for d in range(5, 25)]
+    f = _who([100] * 20, [1.0] * 18 + [2.5, 253.04], 7)
+    t = _who([10] * 20, [1.0] * 17 + [None, -1.0, -49.9])
+    d = _who([-5] * 20, [None] * 19 + [20.7], -20, "2026-12-23")
+    h = _daily({"inst": {"dates": dates, "foreign": f, "trust": t, "dealer": d, "total": _who([105] * 20, [1.0] * 20)}}, "ovdFlow")
+    r = {x[0][:2]: x for x in _rows(h)}
+    assert "單位張" in h and 'data-u="lots" aria-pressed="true"' in h            # 金額不滿 5 天：先給張數
+    assert r["外資"][1:5] == ["+100", "+500", "+2,000", "連 20 天以上買超"] and r["自營"][0] == "自營商12/23" and r["自營"][1] == "−5"
+    h = _daily({"inst": {"dates": dates, "foreign": f, "trust": t, "dealer": d, "total": _who([105] * 20, [1.0] * 20)}}, "_fl.u='amt';ovdFlow")
+    r = {x[0][:2]: x for x in _rows(h)}
+    assert "單位億元" in h and "那幾天的長條留空" in h
+    assert r["外資"][1:4] == ["+253.0", "+258.5", "+273.5"] and r["投信"][1:5] == ["−49.9", "—", "—", "連 2 天以上賣超"] and r["自營"][2] == "—"
+    assert not re.search(r"undefined|NaN|null", h)
     tx = {"tx": {"dates": [], "foreign": [None] * 57 + [-1, -2, -3], "date": "2026-12-24", "last": -99484, "change": None}}
     h = _daily(tx, "ovdFlow")
-    assert "−99,484<small>口</small>" in h and "滿 5 天開始畫線" in h and "比前一日" not in h     # 沒有前一日就不寫，不補 0
+    assert "−99,484</em> 口" in h and "滿 5 天開始畫線" in h and "比前一日" not in h     # 沒有前一日就不寫，不補 0
+    h = _daily({"tx": {**tx["tx"], "foreign": [None, -9, -8, None, -6, -5, -4, -3], "change": 1}}, "ovdFlow")
+    assert "近 7 日 −9～−3，缺 1 日" in h and h.count("M", h.index('<path d="')) >= 2     # 中間缺日：線斷開，不連過去
 
 
-def test_heatmap_sector_click_keeps_chinese_and_says_basis():
-    items = [{"name": "半導體業", "label": "半導體", "pct": 2.17, "amt": 1512, "n": 90, "closes": None, "pct60": None},
+def test_sector_map_sector_and_stock_links_and_basis():
+    top = [["9001", "測試A", 3.2, 700.0], ["9002", "測試B", None, 300.0], ["9003", "測試C", -1.0, 200.0]]
+    items = [{"name": "半導體業", "label": "半導體", "pct": 2.17, "amt": 1512, "n": 90, "up": 60, "down": 20, "flat": 8, "closes": None, "pct60": None, "top": top},
              {"name": "航運業", "label": "航運", "pct": None, "amt": 800, "n": 20, "closes": None, "pct60": None}]
     body = {"sectors": {"date": "2026-12-24", "scope": "上市", "pct_basis": "official_index", "items": items}}
-    h = _daily(body, "E.clientWidth=1300;E.clientHeight=404;ovdHeat")
-    assert 'data-s="半導體業"' in h and "moSec(this.dataset.s)" in h and "+2.17%" in h and "成交 1,512 億" in h
-    assert "近 60 日" not in h and "<svg" not in h                       # 沒有歷史就不畫線、不寫報酬
-    assert re.search(r'class="t x [^"]*"[^>]*data-s="航運業"', h) and ">—</em>" in h      # 缺漲跌：中性底色、寫「—」
+    h = _daily(body, "ovdHeat(1);hmSide=()=>{};ovdHeat")
+    assert 'data-s="半導體業"' in h and "hmPick(this.dataset.s)" in h and "+2.17%" in h and "成交 1,512 億" in h
+    assert "goToInstrument('9001')" in h and re.search(r'class="c x"[^>]*title="測試B 9002　—', h)      # 沒有漲跌幅：中性底色、寫「—」
+    assert "其他 87 檔" in h                                             # 沒列出的股票併成一格，面積不丟
+    assert re.search(r'class="g o x"[^>]*data-s="航運業"[^>]*title="航運 —，成交 800 億"', h)      # 沒有個股資料的類股：整塊一格
+    s = _daily(body, "hmPick('半導體業');ovdHeat")
+    assert "60／8／20" in s and "moSec(this.dataset.s)" in s and "<svg" not in s and "全部類股" in s     # 沒有歷史就不畫線
+    assert "另 2 檔無漲跌幅" in s
 
 
 def test_heatmap_tiles_are_always_big_enough_to_tap():
@@ -228,6 +250,6 @@ def test_heatmap_tiles_are_always_big_enough_to_tap():
         for n in (1, 2, 3, 5, 12, 28):
             for q in (1.0, .97, .8, .5):
                 it = [{"name": f"{names[i % 12]}業", "label": names[i % 12], "pct": 1.0, "amt": 1000 * q ** i} for i in range(n)]
-                h_ = _daily({"sectors": {"date": "2026-12-24", "items": it}}, f"E.clientWidth={w};E.clientHeight={h};ovdHeat")
-                box = [tuple(map(float, b)) for b in re.findall(r"width:([\d.]+)px;height:([\d.]+)px\"", h_)]
+                h_ = _daily({"sectors": {"date": "2026-12-24", "items": it}}, f"hmSide=()=>{{}};E.clientWidth={w};E.clientHeight={h};ovdHeat")
+                box = [tuple(map(float, b)) for b in re.findall(r"class=\"g[^>]*width:([\d.]+)px;height:([\d.]+)px\"", h_)]
                 assert box and min(b[1] for b in box) >= 44 and min(b[0] for b in box) >= 44, (w, n, q, sorted(box)[:3])

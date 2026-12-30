@@ -182,6 +182,26 @@ def test_capacity_cap_stops_raw_but_keeps_record_and_deletes_nothing(monkeypatch
     assert "上限" in es.day("inst_tse", "2026-12-24")["detail"]["raw_skipped"]
 
 
+def test_raw_full_in_uses_recent_growth_only(monkeypatch):
+    from datetime import timedelta
+    import realtime
+    now = datetime(2026, 12, 28, 22, 0, tzinfo=observe._TPE)
+    monkeypatch.setattr(realtime, "now_tpe", lambda: now)
+    observe.capture(DS, D, "1750", NIGHT, resp(t86(A)))
+    observe.capture(DS, D, "2250", NIGHT, resp(t86(B)))
+    with es._db() as c:
+        c.execute("UPDATE engine_raw SET stored=20000000, created_at=?", ((now - timedelta(days=4)).isoformat(),))
+    used = es.raw_usage_mb()
+    assert es.raw_full_in(used + 100) is None                                        # 紀錄不滿 5 天：不推估
+    with es._db() as c:
+        c.execute("UPDATE engine_raw SET created_at=?", ((now - timedelta(days=10)).isoformat(),))
+    assert es.raw_full_in(used + 100) == round(100 / (used / 10))
+    assert es.raw_full_in(used) is None                                              # 已滿
+    with es._db() as c:
+        c.execute("UPDATE engine_raw SET created_at=?", ((now - timedelta(days=30)).isoformat(),))
+    assert es.raw_full_in(used + 100) is None                                        # 最近沒有新增
+
+
 def test_run_slot_stops_host_after_block_and_skips_holiday(monkeypatch):
     seen = []
 

@@ -19,8 +19,8 @@ def test_b05_equity_curve_labels():
     s = _dash()
     i = s.index("const eqC=v5Card")
     blk = s[i - 400:i + 600]
-    assert "基準同期間" in blk and "起點=100" in blk.replace("起始日為 100", "起點=100") or "以起始日為 100" in blk
-    assert "費後（估列滑價/手續費/證交稅" in blk and "借券費" in blk
+    assert "起始日為 100，和加權指數同期比較" in blk and "'—')} 起" not in blk      # 還沒有起始日就不寫「— 起」
+    assert "已扣估列的滑價、手續費、證交稅" in blk and "借券費" in blk
     assert "pf.max_drawdown" in blk and "未取得" in blk          # 回撤取績效彙總、缺就說未取得
     assert "不前端重算指標" in s[i - 400:i]
 
@@ -41,4 +41,4 @@ def test_b06_event_markers_real_data_only():
     assert "<title>" in blk                                       # tooltip
     # 事件層在 hit 層之後（才能 hover 出 title）
     assert 'id="v5-hit"/><g id="v5-ov">${evSvg}' in s           # 事件層在 hit 層之上（2026-12-03 改為獨立圖層，重畫時只換內容）
-    assert "▲▼ 訊號日 · ◆ 結案日" in s                            # 圖例
+    assert "三角形為訊號日，菱形為結案日" in s                            # 圖例

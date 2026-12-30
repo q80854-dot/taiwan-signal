@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402  由 app.py 後段匯入；app 已在 sys.modules（見 app.py 的 setdefault）
 from flask import jsonify, request
 
-__all__ = ['api_learning', 'api_learning_factor_ic', 'api_learning_ablation', 'api_learning_experiments', 'api_learning_backfill_champion_r', 'api_learning_score_calibration', 'api_learning_train', 'api_learning_backup_now', 'api_learning_compete', 'api_learning_models', 'api_learning_explain', 'api_learning_challengers', 'api_learning_promote', 'api_learning_weekly', 'api_learning_weekly_decide']
+__all__ = ['api_learning', 'api_learning_factor_ic', 'api_learning_ablation', 'api_learning_experiments', 'api_learning_backfill_champion_r', 'api_learning_score_calibration', 'api_learning_train', 'api_learning_backup_now', 'api_learning_compete', 'api_learning_models', 'api_learning_explain', 'api_learning_challengers', 'api_learning_promote', 'api_learning_weekly', 'api_learning_winrate', 'api_learning_weekly_decide', 'api_performance_quarters']
 
 @_core.app.route("/api/learning")
 @_core.members.owner_required
@@ -69,9 +69,43 @@ def api_learning_ablation():
         direction = (request.args.get("direction") or "buy").strip().lower()
         if direction not in ("buy", "sell"):
             direction = "buy"
-        return jsonify(learning_model.factor_ablation(direction=direction))
+        # 12/31：逐一移除因子重訓要數十秒，改在背景算（網頁最多等 5 秒，之後回 503 load_pending、前端再試）；結果留 1 小時
+        import req_budget as _rb
+        try:
+            out, lg = _core._bounded_payload(f"learning_ablation:{direction}",
+                                             lambda: learning_model.factor_ablation(direction=direction), 5.0,
+                                             fresh_ttl=3600.0, ok=lambda v: isinstance(v, dict) and not v.get("error"))
+        except _rb.Pending:
+            return _core._pending_response("因子移除測試")
+        if lg and isinstance(out, dict):
+            out = dict(out, stale=True)
+            _core._no_resp_cache()
+        return jsonify(out)
     except Exception as e:
         _core.logger.error(f"api_learning_ablation: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/learning/winrate")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_learning_winrate():
+    """站主：勝率診斷（12/31）——發出的訊號與同日候選、隨機對照、被擋下的比較，拆解虧損來自哪一段。
+    只讀影子紀錄、不改任何訊號。背景計算，網頁最多等 5 秒；結果留 10 分鐘。"""
+    try:
+        import req_budget as _rb
+        import winrate_diag
+        try:
+            out, lg = _core._bounded_payload("learning_winrate", winrate_diag.build, 5.0, fresh_ttl=600.0,
+                                             ok=lambda v: isinstance(v, dict) and v.get("ok"))
+        except _rb.Pending:
+            return _core._pending_response("勝率診斷")
+        if lg and isinstance(out, dict):
+            out = dict(out, stale=True)
+            _core._no_resp_cache()
+        return jsonify(out)
+    except Exception as e:
+        _core.logger.error(f"api_learning_winrate: {e}", exc_info=True)
+        return jsonify({"error": "勝率診斷計算失敗，請稍後再試"}), 500
 
 
 @_core.app.route("/api/learning/experiments")
@@ -159,8 +193,8 @@ def api_learning_compete():
     正則強度，產出排行榜。只評估比較，不改 champion、不自動晉升（維持暫停自動進化）。"""
     try:
         import learning_model
-        out = learning_model.run_competition()
-        return jsonify(out)
+        # 12/31：多了對照設定，資料多時要二、三十秒：背景跑、網頁最多等 20 秒，等不到再按一次就拿得到結果
+        return _core._owner_bounded("多模型競賽", "learning_compete", lambda: learning_model.run_competition())
     except Exception as e:
         _core.logger.error(f"api_learning_compete: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
 
@@ -212,7 +246,20 @@ def api_learning_weekly():
         return jsonify(weekly_review.snapshot())
     except Exception as e:
         _core.logger.warning(f"api_learning_weekly: {e}")
-        return jsonify({"error": "每週學習摘要暫時讀不到"}), 503
+        return jsonify({"error": "每週學習摘要暫時無法讀取"}), 503
+
+
+@_core.app.route("/api/performance/quarters")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_performance_quarters():
+    """站主：每季成績單（已結案訊號的淨報酬對照 0050 含息報酬；只讀，不影響策略）。"""
+    try:
+        import quarter_card
+        return jsonify(quarter_card.snapshot())
+    except Exception as e:
+        _core.logger.warning(f"api_performance_quarters: {type(e).__name__}: {e}")
+        return jsonify({"error": "每季成績單暫時無法讀取", "load_failed": True}), 503
 
 
 @_core.app.route("/api/learning/weekly/decide", methods=["POST"])

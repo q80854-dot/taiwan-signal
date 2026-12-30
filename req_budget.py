@@ -25,13 +25,25 @@ _POOL = _cf.ThreadPoolExecutor(max_workers=6, thread_name_prefix="rb")
 # 12/27：背景組裝（web_job）裡面再去等的來源，改用另一組執行緒。原本共用同一組：6 份組裝同時卡住時，
 # 它們自己要等的來源永遠排不進去，其他端點的來源也跟著排隊。
 _SRC_POOL = _cf.ThreadPoolExecutor(max_workers=6, thread_name_prefix="rb-src")
+# 12/31：每檔股票各一份的資料（份數沒有上限）用自己的一組執行緒。壓力測試：15 人同一秒各開一檔沒看過的個股，
+# 就把共用的 6 條占滿，自選股、ETF、雷達、成交金額都排在後面，其他人換頁要多等 3～6 秒。
+_STOCK_POOL = _cf.ThreadPoolExecutor(max_workers=6, thread_name_prefix="rb-stk")
+STOCK_QUEUE_MAX = 60           # 排隊超過這麼多檔就先不收（回「讀取中」，前端稍後再查），不讓佇列無限增長
+STOCK_KEYS = ("instrument:", "fund:", "fmstock:", "company_info:", "quote:")
 _INFLIGHT: dict = {}          # key -> Future（進行中）
 _BEGAN: dict = {}             # key -> 開始時間（單調時鐘）
 # 12/27：同一份資料已經抓了超過這次願意等的時間（來源多半卡住了）→ 後到的請求最多再等這麼久。
 # 原本每個人都從頭等滿 budget 秒，來源一卡住，人一多就把網頁執行緒占滿。
 JOIN_LATE_S = 1.0
+# 12/31：同時陪等「個股資料」的網頁請求最多 6 個（gunicorn 12 條的一半），留一半處理其他頁面。
+# 超過的只等 CROWD_S 秒就先回應，背景照抓，前端自動再查。
+# 只管個股資料：每檔各一份、份數沒有上限，而且畫面會自動再查；其他資料是大家共用的少數幾份，照舊。
+CROWD_KEYS = ("instrument:",)
+WAIT_SEATS = 6
+CROWD_S = 0.3
+_WAITING = 0
 _LOCK = threading.Lock()
-STATS = {"started": 0, "joined": 0, "pending": 0, "last_pending": None}
+STATS = {"started": 0, "joined": 0, "pending": 0, "crowded": 0, "last_pending": None}
 # 等待上限的倍數。正式環境 1；測試夾具（tests/conftest.py）把既有功能測試設成很大，讓它們照舊拿到完整結果
 # （測試環境的外部來源全部立即失敗，但重試與逾時累加起來仍可能超過網頁上限）；載入效能測試自己設回 1。
 SCALE = 1.0
@@ -86,7 +98,7 @@ def _start(key: str, fn):
         if f is not None and not f.done():
             STATS["joined"] += 1
             return f, False
-        f = (_SRC_POOL if _WEB.get() else _POOL).submit(fn)
+        f = (_SRC_POOL if _WEB.get() else _STOCK_POOL if key.startswith(STOCK_KEYS) else _POOL).submit(fn)
         _INFLIGHT[key] = f
         _BEGAN[key] = time.monotonic()
         STATS["started"] += 1
@@ -108,10 +120,21 @@ def run(key: str, fn, budget: float, join_budget: float = None):
     """在背景抓（單一航班），最多等 budget 秒。抓完回傳結果（fn 丟的例外照樣丟出）；等不到丟 Pending。
     join_budget：已經有別人排的同一份工作在跑時最多等幾秒（手上有舊資料可先回時傳 0：不重複陪等）。"""
     t0 = time.time()
+    if key.startswith(STOCK_KEYS) and not _WEB.get() and _STOCK_POOL._work_queue.qsize() >= STOCK_QUEUE_MAX and not running(key):
+        STATS["crowded"] += 1
+        raise Pending(key, 0.0)
     f, new = _start(key, fn)
     wait = (budget if (new or join_budget is None) else join_budget) * SCALE
     if not new and time.monotonic() - _BEGAN.get(key, time.monotonic()) > budget * SCALE:
         wait = min(wait, JOIN_LATE_S * SCALE)
+    seat = key.startswith(CROWD_KEYS) and not _WEB.get() and in_request()   # 背景組裝裡的等待不占網頁執行緒，不算
+    global _WAITING
+    if seat:
+        with _LOCK:
+            _WAITING += 1
+            if _WAITING > WAIT_SEATS and wait > CROWD_S * SCALE and not f.done():
+                wait = CROWD_S * SCALE
+                STATS["crowded"] += 1
     try:
         return f.result(timeout=max(0.0, wait))
     except _cf.TimeoutError:
@@ -120,6 +143,10 @@ def run(key: str, fn, budget: float, join_budget: float = None):
         STATS["last_pending"] = {"key": key, "at": int(time.time()), "waited": round(waited, 1)}
         logger.info(f"req_budget：{key} 超過 {budget:.0f} 秒未完成，本次請求先回應，背景繼續抓")
         raise Pending(key, waited)
+    finally:
+        if seat:
+            with _LOCK:
+                _WAITING -= 1
 
 
 def kick(key: str, fn) -> bool:

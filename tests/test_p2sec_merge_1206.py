@@ -95,7 +95,7 @@ def test_api_report_dates_partial_failure_flagged(monkeypatch):
 
 def test_report_history_label_partial(monkeypatch):
     src = _src("templates/dashboard/34-radar-market.js")
-    assert "dates.length?'部分日期這次讀不到':'日期清單這次讀不到'" in src
+    assert "dates.length?'部分日期本次無法讀取':'日期清單本次無法讀取'" in src
 
 
 def test_radar_negative_pe_pb_shown_as_missing(monkeypatch):
@@ -135,7 +135,7 @@ def test_stale_note_skips_markets_already_missing():
 
 def test_report_missing_but_partial_dates_note_shown():
     html = _src("templates/dashboard.html")
-    assert "+(lt?(rep&&rep.dates_load_failed?'其他日期的報告有幾天這次讀不到，稍後再試。':'')" in html
+    assert "+(lt?(rep&&rep.dates_load_failed?'其他日期的報告有幾天本次無法讀取，稍後再試。':'')" in html
 
 
 def test_universe_db_save_false_is_logged(monkeypatch, caplog):

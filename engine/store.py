@@ -83,6 +83,22 @@ def raw_usage_mb() -> float:
     return float(r["s"] or 0) / 1e6
 
 
+def raw_full_in(cap: float, days: int = 14) -> Optional[int]:
+    """照最近幾天的用量，再幾天會到上限；紀錄不滿 5 天、沒有新增或已滿回 None。只供顯示。"""
+    from datetime import datetime, timedelta
+    from realtime import now_tpe
+    now = now_tpe()
+    with _db() as c:
+        r = c.execute("SELECT COALESCE(SUM(stored),0) AS s, MIN(created_at) AS a FROM engine_raw WHERE created_at>=?",
+                      ((now - timedelta(days=days)).isoformat(),)).fetchone()
+    if not r["a"]:
+        return None
+    a = datetime.fromisoformat(str(r["a"]))
+    span = (now - (a if a.tzinfo else a.replace(tzinfo=now.tzinfo))).total_seconds() / 86400
+    left = cap - raw_usage_mb()
+    return round(left / (float(r["s"]) / 1e6 / span)) if span >= 5 and r["s"] and left > 0 else None
+
+
 def room_for_raw() -> Optional[str]:
     """還能不能保存原始檔；可以回 None，不行回原因。"""
     cap = float(os.environ.get("ENGINE_RAW_MAX_MB", RAW_MAX_MB_DEFAULT))

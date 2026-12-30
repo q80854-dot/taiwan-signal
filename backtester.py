@@ -1175,7 +1175,7 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
         _locked_end=_bt_bar_ok(dates,opens,highs,lows,closes,n-1) and _bt_exit_locked(d,dates,opens,highs,lows,closes,n-1)
         _miss=(n-1-last_px_i) if last_px_i is not None else None
         trades.append({"ticker":ticker,"direction":d,"entry":open_trade["fill_price"],"close":cp,
-                        "result":"forced_close","pnl_twd":pnl,"shares":shares,"pnl_pct":round(pnl/balance*100,2),
+                        "result":"forced_close","pnl_twd":pnl,"shares":shares,"pnl_pct":_ret_pct(pnl,pre_bal),   # 分母＝出場前資金，和其他出場一致（站主 12/30 核准）
                         "score":open_trade["score"],"bar_in":open_trade["bar"],"bar_out":n-1,"hold_days":n-1-open_trade["bar"],
                         "terminal_valued":True,"estimated":"locked" if _locked_end else "data_end",
                         "valuation_price":cp,"valuation_date":dates[n-1] if n-1<len(dates) else None,
@@ -1288,6 +1288,12 @@ def _agg_by_direction(results):
         agg[d]["win_rate"] = round(agg[d]["n_wins"] / max(wl, 1) * 100, 1)
         agg[d]["avg_pnl_twd"] = round(agg[d]["total_pnl_twd"] / max(agg[d]["n_trades"], 1), 0)
     return agg
+
+
+def _decided_wr(r):
+    """整體勝率；沒有任何一筆分出勝負時是 None，不是 0%（0% 會被拿去相減，變成假的差異）。"""
+    r = r or {}
+    return None if r.get("n_decided_total") == 0 else r.get("overall_win_rate")
 
 
 def _common_sample(before, after, order=None):
@@ -1798,6 +1804,8 @@ def portfolio_backtest_tw(tickers=None, min_score=None, max_positions=None,
     else:
         _base_eq = equity[_s - 1] if _s > 0 else round(float(ACCOUNT_BALANCE_TWD), 0)
         metrics = calc_performance_metrics([_base_eq] + equity[_s:], trades, dates=_with_base_day(axis[_s:]))
+    # 站主 12/30 核准：天數與平均同時持倉只算可交易期間，和上面的年化、夏普同一段；暖身期天數另列
+    _live = concur[_s:] if _s is not None else []
     wins = len([x for x in trades if x["pnl_twd"] > 0]); losses = len([x for x in trades if x["pnl_twd"] <= 0])
     _traded = {x["ticker"] for x in trades}
     cov = _cov_new(len(targets))
@@ -1814,7 +1822,7 @@ def portfolio_backtest_tw(tickers=None, min_score=None, max_positions=None,
         return {"n_trades": len(ts), "n_wins": w, "n_losses": len(ts) - w,
                 "win_rate": round(w / max(len(ts), 1) * 100, 1),
                 "total_pnl_twd": round(sum(x["pnl_twd"] for x in ts), 0)}
-    return {"method": "portfolio", "n_tickers": len(data), "n_days": len(axis),
+    return {"method": "portfolio", "n_tickers": len(data), "n_days": len(_live), "n_warmup_days": len(axis) - len(_live),
             "coverage": cov, "metrics_version": METRICS_VERSION, "result_schema": RESULT_SCHEMA,
             **_net_outcome_stats(trades), **_target_hit_stats(trades, _hit_by_legs),
             "win_rate_basis": "舊口徑：淨損益>0 為勝、≤0 為負，含期末估值；扣費淨勝（不含期末估值）見 net_win_rate",
@@ -1831,7 +1839,7 @@ def portfolio_backtest_tw(tickers=None, min_score=None, max_positions=None,
             "metrics_valid": bool(metrics.get("valid")), "undefined_metrics": _undefined_metrics(metrics),
             "metrics_basis": metrics.get("basis"),
             "max_concurrent": max(concur) if concur else 0,
-            "avg_concurrent": round(sum(concur) / max(len(concur), 1), 2),
+            "avg_concurrent": round(sum(_live) / len(_live), 2) if _live else None,
             "max_positions": max_pos, "max_portfolio_risk_pct": round(port_risk * 100, 1),
             "min_score_used": min_score, "by_direction": {"buy": _dir("buy"), "sell": _dir("sell")},
             "equity_curve": equity, "dates": axis, "trades": trades[-50:],
@@ -1881,9 +1889,9 @@ def run_comparison_backtest_tw(tickers=None, min_score=65.0, progress_cb=None) -
                                    use_macro_overlay=True, use_fundamentals_filter=True)
     def _delta(a,b): return round(b-a,2) if a is not None and b is not None else None   # F-09②：平均夏普可能無法定義
     comparison={
-        "win_rate_before":baseline.get("overall_win_rate",0),
-        "win_rate_after":overlay.get("overall_win_rate",0),
-        "win_rate_delta":_delta(baseline.get("overall_win_rate",0),overlay.get("overall_win_rate",0)),
+        "win_rate_before":_decided_wr(baseline),
+        "win_rate_after":_decided_wr(overlay),
+        "win_rate_delta":_delta(_decided_wr(baseline),_decided_wr(overlay)),
         "n_trades_before":baseline.get("n_trades_total",0),
         "n_trades_after":overlay.get("n_trades_total",0),
         "avg_sharpe_before":baseline.get("avg_sharpe",0),
@@ -1963,11 +1971,11 @@ def run_factor_ablation_tw(tickers=None, min_score=65.0, progress_cb=None) -> Di
     factor_zh={"ema":"EMA排列","trend200":"半年線突破","rsi":"RSI區間","macd":"MACD動能",
                "volume":"成交量確認","adx":"ADX趨勢強度加成","weekly":"週線逆勢懲罰"}
     ablation_table=[]
-    base_wr=baseline.get("overall_win_rate",0); base_sharpe=baseline.get("avg_sharpe",0)
+    base_wr=_decided_wr(baseline); base_sharpe=baseline.get("avg_sharpe",0)
     base_ret=baseline.get("avg_return_pct",0); base_n=baseline.get("n_trades_total",0)
     for factor in FACTOR_KEYS:
         r=factor_results[factor]
-        wr=r.get("overall_win_rate",0); sharpe=r.get("avg_sharpe",0); ret=r.get("avg_return_pct",0)
+        wr=_decided_wr(r); sharpe=r.get("avg_sharpe",0); ret=r.get("avg_return_pct",0)
         _cs=_common_sample(baseline,r,list(targets))
         ablation_table.append({
             "factor":factor,"factor_zh":factor_zh.get(factor,factor),
@@ -1978,18 +1986,19 @@ def run_factor_ablation_tw(tickers=None, min_score=65.0, progress_cb=None) -> Di
             "avg_sharpe_without":sharpe,"avg_sharpe_delta_if_removed":_delta(base_sharpe,sharpe),
             "avg_return_pct_without":ret,"avg_return_pct_delta_if_removed":_delta(base_ret,ret),
             "n_trades_without":r.get("n_trades_total",0),
-            "interpretation":("移除後表現變差，此因子有正貢獻" if wr<base_wr
-                               else "移除後表現變好或持平，此因子目前的加分規則可能沒有實際預測力，建議重新檢視"),
+            "interpretation":("沒有分出勝負的交易，無法比較" if wr is None or base_wr is None else
+                              "移除後表現變差，此因子有正貢獻（只比勝率差，未檢定）" if wr<base_wr
+                               else "移除後表現變好或持平，此因子目前的加分規則可能沒有實際預測力，建議重新檢視（只比勝率差，未檢定）"),
         })
-    ablation_table.sort(key=lambda x:x["win_rate_delta_if_removed"])
+    ablation_table.sort(key=lambda x:(x["win_rate_delta_if_removed"] is None,x["win_rate_delta_if_removed"] or 0))
     return {"completed_at":datetime.now(timezone.utc).isoformat(),"min_score":min_score,"n_tickers":len(targets),
             "baseline":{"win_rate":base_wr,"avg_sharpe":base_sharpe,"avg_return_pct":base_ret,"n_trades_total":base_n},
             "baseline_coverage":baseline.get("coverage"),
             "ablation_table":ablation_table,
             "note":("每一列代表「把這個因子關掉之後」重跑全市場回測的結果，win_rate_delta_if_removed 等"
-                    "欄位＝baseline減去關閉後的數值，正值代表關掉後表現變差（該因子有貢獻），負值或接近0"
-                    "代表關掉後表現持平甚至變好（該因子目前可能沒有實際預測力）。此分析只消融評分因子本身，"
-                    "不涉及總經加權/基本面過濾（那兩項見 run_comparison_backtest_tw）。")}
+                    "欄位＝關閉後減去 baseline 的數值，負值代表關掉後表現變差（該因子有貢獻），正值或接近0"
+                    "代表關掉後表現持平甚至變好（該因子目前可能沒有實際預測力）；任一側沒有分出勝負的交易時為空值，不比較。此分析只消融評分因子本身，"
+                    "不涉及總經加權/基本面過濾（那兩項見 run_comparison_backtest_tw）。差值沒有信賴區間，也沒有做顯著性檢定，幾個百分點的差可能只是運氣。")}
 
 
 # ★ 新增：2026-09-26——稽核報告中長期項目「真正的分批出場回測邏輯」。系統
@@ -2292,8 +2301,8 @@ def run_short_gate_validation_tw(tickers=None, min_score=65.0, progress_cb=None)
         ),
         "scope_note":(
             "只套用 Layer1(大盤regime)/Layer2(週線+ADX方向)兩層硬性閘門，Layer1次要保護"
-            "(SHORT_MAX_SENTIMENT單日情緒)因為沒有歷史逐日情緒分數可回填，這裡誠實跳過未套用"
-            "（不是假裝一直通過），理由跟 run_comparison_backtest_tw() 對外資買賣超的處理原則一致。"
+            "(SHORT_MAX_SENTIMENT單日情緒)因為沒有歷史逐日情緒分數可回填，這裡未套用"
+            "（不當成通過），理由跟 run_comparison_backtest_tw() 對外資買賣超的處理原則一致。"
         ),
         # ★ 2026-12-20（外部審查 S09）：上面 sell_* 是兩輪各自的全樣本（一邊失敗的標的只少在那一邊）；
         # 共同樣本只用兩側都有效的標的，另列兩側可用集合、缺失原因與原始覆蓋率

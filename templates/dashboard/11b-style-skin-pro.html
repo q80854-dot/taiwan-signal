@@ -21,7 +21,7 @@ html[data-theme=dark] *{scrollbar-color:#33466a #0d1420}
 <style id="skin-market">
 /* ═══ 2026-10-07 市場報價帶／籌碼帳／骨架載入（參考 TradingView 的走勢小圖、Bloomberg 的細線與深色頂線、Project Syndicate 的外框標籤） ═══ */
 .mut{color:var(--t3);font-size:12px}
-.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:999px;padding:2px 11px;font-size:12px;font-weight:500;color:var(--ink);letter-spacing:.03em;background:transparent;margin-left:8px}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:var(--rad-sm);padding:2px 11px;font-size:12px;font-weight:500;color:var(--ink);letter-spacing:.03em;background:transparent;margin-left:8px}
 .pill::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--t3)}
 .pill.live{border-color:var(--ok);color:var(--ok)}.pill.live::before{background:var(--ok);animation:pulse 2s ease-in-out infinite}
 .pill.late,.pill.warn{border-color:var(--warn);color:var(--warn)}.pill.late::before,.pill.warn::before{background:var(--warn)}
@@ -44,14 +44,14 @@ html[data-theme=dark] *{scrollbar-color:#33466a #0d1420}
 /* 自選股（三竹式報價表）與登入按鈕 */
 .btn[hidden]{display:none}
 .mw-tabs{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
-.mw-tab{border:1px solid var(--line2);background:transparent;color:var(--ink);border-radius:999px;padding:5px 15px;font:inherit;font-size:13px;cursor:pointer}
+.mw-tab{border:1px solid var(--line2);background:transparent;color:var(--ink);border-radius:var(--rad-sm);padding:5px 15px;font:inherit;font-size:13px;cursor:pointer}
 .mw-tab small{margin-left:7px;color:var(--t3)}
 .mw-tab.on{background:var(--navy);border-color:var(--navy);color:var(--s1)}.mw-tab.on small{color:#c9d3e3}
 .mw-tab.add{border-style:dashed;color:var(--t2)}
 html[data-theme=dark] .mw-tab.on{background:var(--navy2);border-color:var(--navy2)}
 /* 看盤樣式切換 + 排序工具列 */
 .mw-toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0 2px}
-.mw-segs{display:inline-flex;border:1px solid var(--line2);border-radius:999px;overflow:hidden;background:var(--s1)}
+.mw-segs{display:inline-flex;border:1px solid var(--line2);border-radius:var(--rad-sm);overflow:hidden;background:var(--s1)}
 .mw-seg{border:0;background:transparent;color:var(--t2);font:inherit;font-size:13px;font-weight:600;padding:7px 16px;cursor:pointer}
 .mw-seg+.mw-seg{border-left:1px solid var(--line2)}
 .mw-seg.on{background:var(--accent);color:var(--s1)}
@@ -80,7 +80,7 @@ body{font-family:var(--sans)}
 .fresh-badge{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:1500px){#tw-time{display:none}}
 @media(max-width:1380px){#view-toggle-btn{display:none}.fresh-badge{display:none}}
-.mkt-pill{border-radius:999px;padding:4px 11px;font-size:13px;font-weight:600;letter-spacing:0}
+.mkt-pill{border-radius:var(--rad-sm);padding:4px 11px;font-size:13px;font-weight:600;letter-spacing:0}
 .btn{border-radius:8px;height:34px;padding:0 14px;font-size:13px;font-weight:600;letter-spacing:0;background:var(--s1);border:1px solid var(--line2);color:var(--t2)}
 .btn:hover{border-color:var(--accent);color:var(--accent);background:var(--s1)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--s1)}
@@ -120,13 +120,13 @@ html .ticker,html.force-desktop .ticker,html.force-mobile .ticker{overflow-x:aut
 .sig-badge{border-radius:4px;letter-spacing:0;text-transform:none;font-size:12px;padding:2px 8px}
 .tbl th{font-size:13px;text-transform:none;letter-spacing:0;font-weight:600;color:var(--t3);background:var(--s2)}
 .tbl td{font-size:14px}
-.pill{border-radius:999px}
+.pill{border-radius:var(--rad-sm)}
 .up{color:var(--up)}.dn{color:var(--down)}
 /* 自選股（三竹式：搜尋→一鍵加入→報價卡） */
 .wl-bar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
 .mw-tabs{flex:1;min-width:0;display:flex;gap:8px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0;padding:2px 0}
 .mw-tabs::-webkit-scrollbar{display:none}
-.mw-tab{flex:0 0 auto;border:1px solid var(--line2);background:var(--s1);color:var(--t2);border-radius:999px;padding:7px 16px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
+.mw-tab{flex:0 0 auto;border:1px solid var(--line2);background:var(--s1);color:var(--t2);border-radius:var(--rad-sm);padding:7px 16px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
 .mw-tab small{margin-left:6px;color:var(--t3);font-weight:500}
 .mw-tab.on{background:var(--accent);border-color:var(--accent);color:var(--s1)}.mw-tab.on small{color:rgba(255,255,255,.8)}
 .mw-tab.add{border-style:dashed;color:var(--accent)}
@@ -148,10 +148,10 @@ html .ticker,html.force-desktop .ticker,html.force-mobile .ticker{overflow-x:aut
 .wl-r .nm{flex:1;min-width:0}.wl-r .nm b{display:block;font-size:16px;color:var(--t1);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wl-r .nm span{font-size:13px;color:var(--t3)}
 .wl-r .qt{text-align:right;font-variant-numeric:tabular-nums;font-size:13px}.wl-r .qt b{display:block;font-size:16px;font-weight:600}
-.wl-add{flex:0 0 auto;min-width:68px;height:36px;border-radius:999px;border:1.5px solid var(--accent);background:var(--accent);color:var(--s1);font:inherit;font-size:14px;font-weight:600;cursor:pointer;padding:0 14px}
+.wl-add{flex:0 0 auto;min-width:68px;height:36px;border-radius:var(--rad-sm);border:1.5px solid var(--accent);background:var(--accent);color:var(--s1);font:inherit;font-size:14px;font-weight:600;cursor:pointer;padding:0 14px}
 .wl-add.on{background:var(--s2);border-color:var(--line2);color:var(--t3);cursor:default}
 .wl-sug{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px 14px}
-.wl-chip{border:1px solid var(--line2);background:var(--s1);color:var(--t1);border-radius:999px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer}
+.wl-chip{border:1px solid var(--line2);background:var(--s1);color:var(--t1);border-radius:var(--rad-sm);padding:7px 14px;font:inherit;font-size:14px;cursor:pointer}
 .wl-chip:active{background:var(--accent-soft)}
 .wl-chip.on{color:var(--t3);background:var(--s2);border-style:dashed}
 .wl-chip i{font-style:normal;color:var(--accent);margin-right:4px;font-weight:700}
@@ -183,7 +183,7 @@ html .ticker,html.force-desktop .ticker,html.force-mobile .ticker{overflow-x:aut
 .wlx-sum{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--t2);margin:10px 0 0}
 .wlx-sum b{color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
 .wlx-sum .up{color:var(--up)}.wlx-sum .dn{color:var(--down)}
-.wlx-nb{display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:999px;font-size:11px;font-weight:600;margin-left:6px;vertical-align:1px;white-space:nowrap;cursor:pointer}
+.wlx-nb{display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:var(--rad-sm);font-size:11px;font-weight:600;margin-left:6px;vertical-align:1px;white-space:nowrap;cursor:pointer}
 .wlx-nb.high{color:var(--alert);background:var(--alert-soft)}.wlx-nb.medium{color:var(--warn);background:var(--warn-soft)}.wlx-nb.low{color:var(--t3);background:var(--s2)}
 .wlx-d{display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:20px;white-space:normal}
 .wlx-d .acts{display:flex;gap:8px;flex-wrap:wrap}
@@ -201,7 +201,7 @@ html .ticker,html.force-desktop .ticker,html.force-mobile .ticker{overflow-x:aut
 .wlx-it .wlx-ib .hd{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:2px}
 .wlx-it .sj{font-size:13px;line-height:20px;overflow-wrap:anywhere}
 .wlx-chips{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 6px}
-.wlx-chip{border:1px solid var(--line2);background:transparent;color:var(--t2);border-radius:999px;padding:3px 11px;font:inherit;font-size:12px;cursor:pointer}
+.wlx-chip{border:1px solid var(--line2);background:transparent;color:var(--t2);border-radius:var(--rad-sm);padding:3px 11px;font:inherit;font-size:12px;cursor:pointer}
 .wlx-chip.on{background:var(--ink);border-color:var(--ink);color:var(--s1)}
 .wlx-ft{display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:4px;font-size:11px;font-weight:700;margin-left:6px;vertical-align:1px;white-space:nowrap}
 .wlx-ft.fail{color:var(--s1);background:var(--alert)}.wlx-ft.warn{color:var(--warn);background:var(--warn-soft);border:1px solid var(--warn)}

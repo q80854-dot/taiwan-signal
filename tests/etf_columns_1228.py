@@ -93,7 +93,7 @@ def test_etf_first_day_without_history_says_so(etf_m):
     e, f, d = etf_m["empty"], etf_m["first"], etf_m["down"]
     assert len(e["head"]) == len(d["head"]) and not [h for h in e["head"] if "淨值" in h or "費用率" in h or "配息" in h]
     assert "淨值與折溢價、費用率、配息的官方資料還沒有取得" in e["foot"]
-    assert "這次讀不到，稍後會自動再試" in d["foot"]                                   # 讀不到和還沒取得，說法不同
+    assert "本次無法讀取，稍後會自動再試" in d["foot"]                                   # 無法讀取和還沒取得，說法不同
     assert [h for h in f["head"] if "淨值" in h] == ["淨值 折溢價 12/28"] and [h for h in f["head"] if "費用率" in h] == ["費用率 2026/11 單月"]
     assert "配息的官方資料還沒有取得" in f["foot"] and not [h for h in f["head"] if "配息" in h]
 

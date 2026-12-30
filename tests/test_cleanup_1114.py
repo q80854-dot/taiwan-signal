@@ -75,7 +75,7 @@ def test_offhours_skip_official_holiday_1226(monkeypatch):
     app_module._OFFHOURS_LAST.clear()
     assert app_module._offhours_skip("h", 1800) is False and app_module._offhours_skip("h", 1800) is True
     def _boom(now):
-        raise RuntimeError("休市表讀不到")
+        raise RuntimeError("休市表無法讀取")
     monkeypatch.setattr(data_fetcher, "market_closed_strict", _boom)
     app_module._OFFHOURS_LAST.clear()
     assert app_module._offhours_skip("h", 1800) is False and app_module._offhours_skip("h", 1800) is False

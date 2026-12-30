@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>輸入動態密碼</title>
+<style>
+:root{--bg:#f3f5f9;--card:#fff;--ink:#16243a;--mut:#52617a;--line:#c3cddc;--pri:#1d4f9e;--bad:#b3261e;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1626;--card:#17223a;--ink:#e8eef8;--mut:#a9b7cf;--line:#40527a;--pri:#2f66bd;--bad:#ff9c93;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 system-ui,-apple-system,"PingFang TC","Noto Sans TC",sans-serif;padding:max(24px,9vh) 16px calc(24px + env(safe-area-inset-bottom))}
+main{max-width:440px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:28px 24px}
+.site{margin:0 0 12px;font-size:14px;color:var(--mut)}
+h1{margin:0 0 8px;font-size:24px;line-height:1.35}
+p{margin:0 0 20px}
+label{display:block;margin-bottom:8px;font-weight:600}
+input{width:100%;height:60px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--ink);font:600 28px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.28em;text-align:center;padding:0 8px}
+input.rec{font-size:18px;letter-spacing:.06em}
+button{width:100%;min-height:52px;margin-top:16px;border-radius:10px;border:0;background:var(--pri);color:#fff;font-family:inherit;font-size:17px;font-weight:600;cursor:pointer}
+input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--pri);outline-offset:2px}
+.err{margin:0 0 16px;color:var(--bad);font-weight:600}
+.alt{display:flex;flex-wrap:wrap;gap:4px 20px;margin:20px 0 0;font-size:14px}
+a{color:inherit;display:inline-flex;align-items:center;min-height:44px}
+</style>
+</head>
+<body><main>
+<p class="site">Taiwan Signal 站主登入</p>
+<h1>{{ '輸入備援碼' if rec else '輸入動態密碼' }}</h1>
+<p>{{ '綁定手機時抄下的其中一組，每組只能用一次。' if rec else '打開手機驗證器，輸入目前顯示的 6 位數，每 30 秒換一次。' }}</p>
+<form method="post" autocomplete="off">
+{% if msg %}<p class="err" role="alert">{{ msg }}</p>{% endif %}
+{% if rec %}<label for="v">備援碼</label>
+<input class="rec" id="v" name="recovery" maxlength="40" autocapitalize="characters" autocomplete="off" spellcheck="false" required autofocus>
+{% else %}<label for="v">6 位數動態密碼</label>
+<input id="v" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" title="6 位數字" required autofocus>
+{% endif %}<button>登入</button>
+</form>
+<div class="alt"><a href="/auth/owner-code{{ '' if rec else '?by=recovery' }}">{{ '改用動態密碼' if rec else '手機不在身邊，改用備援碼' }}</a><a href="/">回首頁</a></div>
+</main></body>
+</html>

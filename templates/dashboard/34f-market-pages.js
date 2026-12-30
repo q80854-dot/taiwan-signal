@@ -4,6 +4,8 @@
    這一段的函式只讀各頁已經抓好的資料，不另外發請求。 */
 /*lazy:end*/
 var _pgSay={};
+/* 12/30 頁首數據列：at 資料日期（純文字），L 每一格 [名稱, 數值 HTML, 漲跌 class, 補充 HTML]；沒有數值的格子不畫 */
+const hdK=(at,L)=>(at?`<span class="hk-d">${at}</span>`:'')+L.filter(x=>x&&x[1]!=null&&x[1]!=='').map(x=>`<span class="hk"><i>${x[0]} </i><b${x[2]?` class="${x[2]}"`:''}>${x[1]}</b>${x[3]?`<em> ${x[3]}</em>`:''}</span>`).join('');
 /* 頁首那一句：h 是組好的 HTML（外部文字要先過 v5E）；空字串＝回到原本的頁面說明 */
 function pgSay(id,h){if(h)_pgSay[id]=h;else delete _pgSay[id];if(window._curPage===id)pgSayDraw(id);}
 function pgSayDraw(id){const p=document.getElementById('phd'),m=PAGE_META[id];if(!p||!m)return;const h=_pgSay[id];p.classList.toggle('say',!!h);if(h)setHtml('phd-d',h);else setEl('phd-d',m[1]);}
@@ -27,12 +29,12 @@ const mpDay=(d,live,t)=>`${ovWd(d)}${live?`盤中${t?' '+v5E(t):''}`:'收盤'}`;
 /* 頁首的一句話：漲跌類數、最強、成交集中在哪 */
 function mpSecSay(X){
   const P=X.items.filter(x=>x.p!=null);if(!P.length||!X.date)return '';const u=P.filter(x=>x.p>.004).length,d=P.filter(x=>x.p<-.004).length,top=P.slice().sort((a,b)=>b.p-a.p),A=X.items.filter(x=>x.sh!=null).sort((a,b)=>b.sh-a.sh)[0],a=u>=d?top[0]:top[top.length-1];
-  return `${mpDay(X.date,X.live,X.time)}，${X.scope} ${P.length} 類股裡 <b class="up">${u}</b> 類漲、<b class="down">${d}</b> 類跌，${u>=d?'漲':'跌'}最多的是<b>${v5E(a.n)}</b> <b class="${v5C(a.p)}">${v5SP(a.p,2)}</b>${A?`；成交最集中在<b>${v5E(A.n)}</b>，占 <b>${v5FP(A.sh,0)}</b>`:''}。`;
+  return hdK(mpDay(X.date,X.live,X.time),[[X.scope+'上漲類股',u,'up','/ '+P.length],['下跌類股',d,'down','/ '+P.length],[u>=d?'漲幅最大':'跌幅最大',v5E(a.n),'',`<b class="${v5C(a.p)}">${v5SP(a.p,2)}</b>`],A&&['成交比重最高',v5E(A.n),'',v5FP(A.sh,0)]]);
 }
 const MP_SN=6;   /* 一欄時先列最強與最弱各幾類 */
 function mpSecHtml(X,mode){
   const P=X.items.filter(x=>mode==='amt'?x.sh!=null||x.amt!=null:x.p!=null).sort((a,b)=>mode==='amt'?(b.amt??b.sh)-(a.amt??a.sh):b.p-a.p),no=X.items.length-P.length;
-  if(!P.length)return v5Empty(mode==='amt'?'類股成交金額尚未取得':'類股漲跌尚未取得',X.date?v5E(ovWd(X.date))+'的資料還沒有公布。':'稍後重新整理會再讀一次。');
+  if(!P.length)return v5Empty(mode==='amt'?'類股成交金額尚未取得':'類股漲跌尚未取得',X.date?v5E(ovWd(X.date))+'的資料還沒有公布。':reBtn);
   const two=innerWidth>1100&&!sb9Mobile(),all=two||_x6.secAll||P.length<=MP_SN*2,mxA=Math.max(...P.map(x=>x.amt??x.sh??0)),b=v5Num((_x6.twB||{}).v);
   const M=Math.max(5,...P.flatMap(x=>[x.p,x.up&&x.up.chg,x.dn&&x.dn.chg]).filter(v=>v!=null).map(Math.abs)),R=M>5?10:5,at=v=>(50+Math.max(-R,Math.min(R,v))/R*50).toFixed(2)+'%';
   const row=x=>{const lo=Math.min(x.p??0,x.dn?+x.dn.chg:x.p??0),hi=Math.max(x.p??0,x.up?+x.up.chg:x.p??0),s=x.s,q=(s.up||0)+(s.down||0),on=_x6.secSel===x.k,am=x.amt!=null?v5F(x.amt,x.amt<10?1:0)+' 億':v5FP(x.sh,1);
@@ -57,10 +59,10 @@ function mpSpan(el,mt,t){
 }
 const mpSecOpen=(X,x)=>m6SecInfo({sectors:[{...x.s,sector:x.k,n:x.s.n??null,avg_change_pct:x.p,share:x.sh}],heat:x.h?[x.h]:[]});
 
-/* ---------- 上市成交金額：近 30 個交易日的柱子，顏色跟當天加權指數漲跌 ---------- */
-function mpTurn(days,hist){
+/* ---------- 上市成交金額：近 30 個交易日的柱子，顏色跟當天加權指數漲跌；中間缺整個月的指數就不算那天的漲跌 ---------- */
+function mpTurn(days,hist,miss){
   const D=(days||[]).filter(x=>x&&x.d).slice(-30),V=D.map(x=>v5Num(x.value)),ok=V.filter(v=>v!=null);if(ok.length<2)return '';
-  const H=(hist||[]),C={};H.forEach((p,i)=>{const q=H[i-1];if(q&&p.c!=null&&q.c)C[String(p.d).slice(0,10)]=p.c-q.c;});
+  const H=(hist||[]),C={};H.forEach((p,i)=>{const q=H[i-1],a=q&&String(q.d).slice(0,7),b=String(p.d).slice(0,7);if(q&&p.c!=null&&q.c&&!(miss||[]).some(m=>m>a&&m<=b))C[String(p.d).slice(0,10)]=p.c-q.c;});
   const L=(days||[]).slice(-21,-1).map(x=>v5Num(x.value)),av=L.length===20&&L.every(v=>v!=null)?L.reduce((a,b)=>a+b,0)/20:null,mx=Math.max(...ok,av||0)*1.04,n=D.length;_x6.tnA=av;_x6.tnD=D.map((x,i)=>[x.d,V[i],C[String(x.d).slice(0,10)]]);
   const cols=D.map((x,i)=>{const c=C[String(x.d).slice(0,10)];return `<i class="${c>0?'u':c<0?'d':''}${i===n-1?' on':''}" style="height:${V[i]==null?0:(V[i]/mx*100).toFixed(1)}%"></i>`;}).join('');
   const tk=[];D.forEach((x,i)=>{const m=ovIso(x.d).slice(5,7);if(i&&m!==ovIso(D[i-1].d).slice(5,7)&&i>2&&i<n-4)tk.push([i,+m+' 月']);});

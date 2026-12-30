@@ -50,7 +50,7 @@ process.stdout.write('\n'+JSON.stringify(out));})().catch(e=>{console.error(e&&e
 
 
 # 42 段用到其他分段定義的小工具（30-core 的 _state、34 的 x7Today、41 的 v4oE 等），這裡給最小替身
-_PRE_42 = ("let _state=null;const x7Today=()=>new Date(Date.now()+8*3600e3).toISOString().slice(0,10);"
+_PRE_42 = ("let _state=null;const TS_IC={ck:'[ok]'};const x7Today=()=>new Date(Date.now()+8*3600e3).toISOString().slice(0,10);"
            "const v4oE=v=>String(v==null?'':v);const v3Fmt=(v,d)=>v==null?'—':Number(v).toFixed(d||0);")
 
 
@@ -108,7 +108,7 @@ def test_attention_card_data_status_collapses_to_one_line_when_nothing_late():
     h = out["ok"]
     t = _strip(h)
     # 內容與文字意義都在：未定案／定案狀態、待辦、資料狀態
-    for w in ("今日正式訊號已定案：2 檔", "查看訊號", "你的待辦", "目前沒有需要處理的事", "資料可信狀態",
+    for w in ("今日正式訊號已定案：2 檔", "查看訊號", "待處理", "目前沒有待處理事項", "資料更新",
               "14/14 項資料已是最新", "最後掃描 08:20", "檢查時間 12/22 14:30"):
         assert w in t, (w, t)
     # 沒有延遲項：最新筆數與最後掃描、檢查時間在同一行（同一個 flex 列）
@@ -158,7 +158,7 @@ def test_learning_kpi_grid_4_cols_desktop_2_cols_narrow_and_note():
 
 
 _KPI_BODY = r"""
-ctx.pgSay=(id,h)=>{out.say=h};
+ctx.pgSay=(id,h)=>{out.say=h};ctx.hdK=(at,L)=>[at,...L.filter(x=>x&&x[1]!=null).map(x=>`${x[0]} ${x[1]} ${x[3]||''}`)].join('|');
 const cards=()=>{const h=H('lr-progress');return [...h.matchAll(/<div class="kpi-label">(.*?)<\/div><div class="kpi-val">(.*?)<\/div><div class="kpi-sub">([\s\S]*?)<\/div><\/div>/g)].map(m=>[m[1],m[2],m[3]]);};
 const p={days:42,first:'2026-11-01',candidates:12345,closed_candidates:9876,rejected:1234567,closed_rejected:12000,
   controls:5432,closed_controls:5000,pending:321,unresolved:12,unresolved_breakdown:{nodata:12}};
@@ -177,7 +177,7 @@ def test_learning_kpi_thousands_separator_and_missing_is_dash_not_zero():
     out = _run("39-learning-positions.js", _KPI_BODY)
     full = {a: (b, c) for a, b, c in out["full"]}
     assert len(out["full"]) == 8
-    assert out["say"] == "已累積 <b>1 個資料日</b>，候選 1 筆裡已結算 0 筆，0 筆還在追蹤。"
+    assert "say" not in out                                          # 12/30：頁首不再重複下方 8 張卡片已有的數字
     assert full["候選"] == ("12,345", "已結算 9,876")
     assert full["被擋下"][0] == "1,234,567" and full["被擋下"][1].startswith("已結算 12,000")
     assert full["對照組"] == ("5,432", "已結算 5,000")
@@ -230,12 +230,12 @@ def test_experiments_render_holm_score75_and_raw_verdict():
     # E03：原判定與判定相同 → 不標；Holm 無估計值不補區間；score75 n 很小照實顯示、區間「—」、不判定
     assert "樣本不足" in e03 and "原判定" not in e03
     assert "未檢定（無估計值）" in e03
-    assert "n 4（2 日）・平均 R 0.9・95% —" in e03
+    assert "n 4（2 日），平均 R 0.9，95% —" in e03
     for bad in ("支持", "不支持", "通過"):
         assert bad not in e03.replace("未通過", "").replace("未檢定", "")
     # E05：Holm 通過、score75 有區間
     assert "支持" in e05 and "原判定" not in e05 and "通過" in e05 and "[0.05, 0.35]" in e05
-    assert "n 300（30 日）・平均 R 0.25・95% [0.05, 0.4]" in e05
+    assert "n 300（30 日），平均 R 0.25，95% [0.05, 0.4]" in e05
     # E07：不認得的判定照字面顯示（不上色）；沒有 holm_ref → 「—」；非被擋下型沒有 score75 → 「—」
     assert "brand_new_verdict" in e07
     assert re.search(r"<b>brand_new_verdict</b>", rows[3])
@@ -275,10 +275,10 @@ def _train_body(payload):
 @needs_node
 def test_model_lab_shows_log_loss_and_pr_auc_against_baseline():
     h = _strip(_run("39-learning-positions.js", _train_body(_TRAIN))["h"])
-    assert "Log loss 0.6312・PR-AUC 0.4123（基準 0.3331）・規則分數 PR-AUC 0.3811" in h
+    assert "Log loss 0.6312，PR-AUC 0.4123（基準 0.3331），規則分數 PR-AUC 0.3811" in h
     assert "PR-AUC 高於基準才代表比隨機猜好" in h
     assert "Champion 目標對照" in h and "樣本 800（評估 500）" in h
-    assert "Champion 目標：Log loss 0.66・PR-AUC 0.45（基準 0.401）" in h
+    assert "Champion 目標：Log loss 0.66，PR-AUC 0.45（基準 0.401）" in h
     # 缺值 → 「—」；champion_target 資料不足照實寫
     p = dict(_TRAIN, pr_auc=None, champion_target={"ok": False, "reason": "insufficient", "n": 12, "min_samples": 150})
     h = _strip(_run("39-learning-positions.js", _train_body(p))["h"])

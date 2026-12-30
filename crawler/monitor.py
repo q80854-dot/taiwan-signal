@@ -251,10 +251,11 @@ def _snapshot() -> Dict:
             "speed": speed.rows(it["key"], sp),
             "_daily": daily,
         }
-        ok_days = [c for c, d in zip(row["history"], days) if d["kind"] == "trade" and c["st"] != "none"]
+        ok_days = [c for c, d in zip(row["history"], days) if d["kind"] == "trade" and c["st"] != "none"
+                   and (c["st"] in ("ok", "warn") or not scoring.not_due(d["d"], it))]
         row["ok_rate14"] = (round(100.0 * sum(1 for c in ok_days if c["st"] in ("ok", "warn")) / len(ok_days))
                             if ok_days else None)
-        row["quality"] = quality.item(daily, days)
+        row["quality"] = quality.item(daily, days, it)
         row["audience"] = registry.audience(it["key"])
         row["member_c"] = registry.member_c(it["key"])
         row["verify"] = _verify(it["key"], recon, cross_now)

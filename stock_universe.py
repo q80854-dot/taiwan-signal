@@ -2020,7 +2020,8 @@ def get_official_bar(code: str) -> Optional[Dict]:
         if st and st.get("quote_date") and not st.get("mis_base") and _is_final_row(st) and quote_phase(st) == "close" and _valid_bar(st.get("open"), st.get("high"), st.get("low"), st.get("close")) \
                 and st.get("volume_lots") is not None and not st.get("volume_unknown"):
             bar = {"date": st["quote_date"], "open": st["open"], "high": st["high"], "low": st["low"],
-                   "close": st["close"], "volume": int(st["volume_lots"]), "source": "OpenAPI"}
+                   "close": st["close"], "volume": int(st["volume_lots"]), "source": "OpenAPI",
+                   "change": st.get("change")}         # 官方漲跌（None＝不比價或沒給）；補接到還原日 K 前用來核對參考價
     except Exception as e:
         logger.warning(f"get_official_bar({code}) OpenAPI: {e}")
     try:

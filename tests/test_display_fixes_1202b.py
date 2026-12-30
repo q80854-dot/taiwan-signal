@@ -37,7 +37,7 @@ def test_no_raw_percent_suffix_on_helpers():
 
 
 def test_no_trade_header_and_limit_date():
-    assert "今日尚無成交 · 參考價（昨收）" in SRC and "當日無成交" in SRC
+    assert "今日尚無成交　參考價（昨收）" in SRC and "當日無成交" in SRC
     assert "const ch=info.no_trade_today||info.no_trade_date||info.close==null?null:" in SRC
     assert "交易所即時報價沒有提供漲跌停價" in SRC and " 盤）</small>" in SRC
 

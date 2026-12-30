@@ -15,11 +15,11 @@ import pytest
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODES = ("timeout", "503", "empty", "html")
 LIVE_ONLY = {"margin", "taiex", "foreign"}      # 來源斷了就是沒有（加權指數：不開新倉；foreign 是掃描用的，只收當天；網頁看 foreign_web）
-LOST = {"valuation", "valuation_otc", "financials"} | LIVE_ONLY          # 上一份只在記憶體，重啟就沒有
+LOST = set(LIVE_ONLY)          # 上一份只在記憶體、重啟就沒有的項目：12/30 估值與財報比率改存資料庫後已經沒有
 STALE_FLAG = {"tse_quote", "otc_quote"}                                  # 內容相同，但要標過期
 OTHER = {                                                                # 不走這兩個檔案的項目：寫明由哪個測試負責
     "intraday": "test_twse_mis_fallback.py", "ohlcv": "test_yahoo_fallback_1208.py", "official_hist": "test_official_bars_1228.py",
-    "typhoon": "test_outage_b_1230.py", "sector_index": "test_ui_data_1228.py"}
+    "typhoon": "test_outage_b_1230.py", "sector_index": "test_ui_data_1228.py", "cal_us_fred": "test_failover_1229.py"}
 
 
 def _run(d, mode, phase):

@@ -17,6 +17,7 @@ from typing import Dict, List, Optional
 import my_events
 import my_feed
 import my_radar
+import vault
 from my_events import KINDS, md
 
 logger = logging.getLogger(__name__)
@@ -99,8 +100,8 @@ def everyone() -> Dict[str, Dict]:
             return out.setdefault(s, {"names": {}, "holdings": {}, "since": {}})
         for r in conn.execute("SELECT sub, code, data FROM member_records").fetchall():
             try:
-                q = json.loads(r["data"]).get("q")
-            except ValueError:
+                q = json.loads(vault.dec("member_records.data", r["sub"], r["data"])).get("q")
+            except (ValueError, vault.Unreadable):
                 q = None
             if q:
                 x = me(r["sub"])
@@ -285,7 +286,7 @@ def send_morning(last: bool = False) -> Optional[int]:
         both = sorted(mine + ann, key=lambda e: (-e["importance"], e["date"], e["time"] or "99"))
         if not both:
             return 0
-        notes = [f"{_WAIT[k]}暫時讀不到，這次沒有列入" for k in _WAIT if k in gone and p["on"][k]] + [n for k, n in old.items() if p["on"][k]]
+        notes = [f"{_WAIT[k]}暫時無法讀取，這次沒有列入" for k in _WAIT if k in gone and p["on"][k]] + [n for k, n in old.items() if p["on"][k]]
         only = {e["code"] for e in both}
         ids = [my_feed.item_id(sub, e["dkey"]) for e in both]
         texts = [_say(e, today) for e in both]

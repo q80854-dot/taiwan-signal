@@ -89,6 +89,19 @@ def lazy_parts(js: str) -> Tuple[str, Dict[str, str]]:
     return core.rstrip() + "\n" + "".join(stubs), parts
 
 
+def _slim_shell(shell: str) -> str:
+    """首頁殼也不送註解：版面的 <!-- -->、留在頁面裡的小段樣式與腳本。這些註解只給維護者看。"""
+    if os.environ.get("DASH_SLIM", "1").strip() == "0":
+        return shell
+    out, pos = [], 0
+    drop = lambda t: re.sub(r"[ \t]*<!--.*?-->[ \t]*\n?", "", t, flags=re.S)
+    for tag, a, cs, ce, end, attrs in _blocks(shell):
+        body = shell[cs:ce]
+        out += [drop(shell[pos:a]), shell[a:cs], body if "src=" in attrs or not body.strip() else _slim("css" if tag == "style" else "js", body), shell[ce:end]]
+        pos = end
+    return "".join(out) + drop(shell[pos:])
+
+
 def split(html: str) -> Tuple[str, Dict[str, Tuple[bytes, str]]]:
     """回傳 (首頁殼 HTML, {檔名: (內容 bytes, content-type)})。無法安全拆分時回傳原文與空資產。"""
     head_end = html.find("</head>")
@@ -126,6 +139,7 @@ def split(html: str) -> Tuple[str, Dict[str, Tuple[bytes, str]]]:
     shell = html
     for a, z, rep in sorted(edits, key=lambda e: -e[0]):
         shell = shell[:a] + rep + shell[z:]
+    shell = _slim_shell(shell)
     return shell, {css_name: (css_b, CTYPES["css"]), js_name: (js_b, CTYPES["js"]), **lazy}
 
 

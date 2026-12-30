@@ -2,7 +2,7 @@
 /* 新增頁面：登記到 NV_GRP（同組切換列）或 NV_MAIN（掛在哪個主選單項），並在 17 的「更多」面板放入口；站主專用頁的入口要加 own-only */
 /* 主選單只有六項，其餘頁面掛在所屬的那一項底下；同一組的頁面在內容上方有一列可以直接切換 */
 const NV_MAIN={compare:'instrument',market:'marketoverview',rank:'marketoverview',etf:'marketoverview',radar:'marketoverview'};
-const NV_GRP=[['marketoverview','market','rank','etf','radar'],['instrument','compare'],['signals','positions','risk','history','autopsy'],['report','news','perf','freshness'],['learning','audit','backtest','health','diag','fbadmin','members']];
+const NV_GRP=[['marketoverview','market','rank','etf','radar'],['instrument','compare'],['signals','positions','risk','history','perf','autopsy'],['report','news'],['learning','audit','backtest','health','diag','fbadmin','members']];
 function syncTabbar(id){
   const mark=(e,v)=>{e.classList.toggle('on',v);if(v)e.setAttribute('aria-current','page');else e.removeAttribute('aria-current');};
   const main=NV_MAIN[id]||id;
@@ -35,6 +35,14 @@ function closeSide(focus){
   if(focus===true){const b=[...document.querySelectorAll('[data-p="more"]')].find(x=>x.offsetParent);if(b)b.focus({preventScroll:true});}
 }
 function nvMenusOff(){document.querySelectorAll('.acct-menu.on').forEach(m=>{m.classList.remove('on');const b=m.parentNode.querySelector('[aria-expanded]');if(b)b.setAttribute('aria-expanded','false');});}
+
+/* 選單裡用方向鍵移動：上下走同一欄，左右換欄；Home、End 到頭尾 */
+document.addEventListener('keydown',e=>{
+  const s=document.getElementById('side'),a=document.activeElement;if(!s||!s.classList.contains('open')||!a||!a.classList.contains('nv-i')||e.ctrlKey||e.metaKey||e.altKey)return;
+  const C=[...s.querySelectorAll('.nvs-g>section')].map(g=>[...g.querySelectorAll('.nv-i')].filter(x=>x.offsetParent)).filter(g=>g.length),c=C.findIndex(g=>g.includes(a)),r=C[c]?C[c].indexOf(a):-1;if(c<0)return;
+  const A=C.flat(),i=A.indexOf(a),t={ArrowDown:A[i+1],ArrowUp:A[i-1],ArrowRight:C[c+1]&&C[c+1][Math.min(r,C[c+1].length-1)],ArrowLeft:C[c-1]&&C[c-1][Math.min(r,C[c-1].length-1)],Home:A[0],End:A[A.length-1]};
+  if(!(e.key in t))return;e.preventDefault();if(t[e.key])t[e.key].focus();
+});
 
 /* ── 搜尋視窗 ── */
 function nvFind(){

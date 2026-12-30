@@ -109,10 +109,17 @@ def test_yield_spread_low_comes_from_daily_data():
 
 
 def test_revenue_pane_never_shows_a_month_before_its_filing_deadline():
-    """月營收年增率副圖：次月 11 日起才畫那個月；沒有那個月的資料就留空，不拿前一個月頂替。"""
-    out = _node(_fn("klRevPer", "35g-kline-indicators2.js").split("KL_DEF.push(")[0] + """
-console.log(JSON.stringify(['2026-12-10','2026-12-11','2026-01-05','2026-01-31','2026-02-11'].map(klRevPer)))""")
-    assert out == ["2026-10", "2026-11", "2025-11", "2025-12", "2026-01"]
+    """月營收年增率副圖：申報期限（次月 10 日，遇假日順延）的隔天起才畫那個月；沒有資料就留空，不拿前一個月頂替。"""
+    src = ALL_JS["35g-kline-indicators2.js"]
+    fn = src[src.index("const KL_REVX="):src.index("KL_DEF.push(")]
+    out = _node(fn + """
+const dl=klRevDl(['2026-10-08','2026-10-12','2026-10-13','2026-12-10','2026-12-11'].map(d=>({d})));
+console.log(JSON.stringify(['2026-10-12','2026-10-13','2026-12-10','2026-12-11','2026-01-05','2026-01-31','2027-02-15','2027-02-16'].map(d=>klRevPer(d,dl))))""")
+    assert out == ["2026-08", "2026-09", "2026-10", "2026-11", "2025-11", "2025-12", "2026-12", "2027-01"]
+    # 公告延長的月份和財經日曆同一份
+    import calendar_rules
+    ext = dict(re.findall(r"'(\d{4}-\d{2})':'(\d{4}-\d{2}-\d{2})'", src[src.index("const KL_REVX="):].split(";")[0]))
+    assert ext == {k: v[0] for k, v in calendar_rules.REV_EXT.items()}
     s = ALL_JS["35g-kline-indicators2.js"]
     pane = s[s.index("if(sub==='rev')"):s.index("function klRevPer")]
     assert "k in m?m[k]:null" in pane and "Math.min(0," in pane and "Math.max(0," in pane      # 刻度含 0

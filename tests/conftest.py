@@ -68,6 +68,7 @@ def _reset_protect():
     _app = sys.modules.get("app")              # 公開 API 共用結果（2026-12-03 稽核）：測試間不共用
     if _app is not None and hasattr(_app, "_RESP_CACHE"):
         _app._RESP_CACHE.clear()
+        _app._RESP_LOCKS.clear()               # 12/30：瀏覽器測試的伺服器還在算同一頁時，下一個測試會等到逾時；舊的那個釋放時會認出不是自己的
     if _app is not None and hasattr(_app, "_PERF_CACHE"):   # 12/09：/api/state 勝率統計 60 秒快取，測試間不共用
         _app._PERF_CACHE.update(t=0.0, v=None)
     _rt = sys.modules.get("realtime")          # 富果每分鐘共用額度、盤中備援降級狀態與官方昨收快取：測試間不共用（12/08）
@@ -159,7 +160,8 @@ def _no_shared_leftovers(request, monkeypatch):
     if d is not None and hasattr(d, "_holiday_back"):
         d._holiday_back.clear(); d._vix_kept.clear()
     for mod, key in (("data_fetcher", "_FOREIGN_LAST_KEY"), ("company_info", "_QFIIS_LAST"), ("fundamentals", "_REV_LAST_KEY"),
-                     ("data_fetcher", "_VIX_LAST_KEY"), ("data_fetcher", "_HOLIDAY_LAST_KEY"), ("stock_universe", "_NOTICE_KEY")):
+                     ("data_fetcher", "_VIX_LAST_KEY"), ("data_fetcher", "_HOLIDAY_LAST_KEY"), ("stock_universe", "_NOTICE_KEY"),
+                     ("fundamentals", "_VAL_LAST_KEY"), ("fundamentals", "_PQ_LAST_KEY"), ("last_good", "INDEX_KEY")):
         m = sys.modules.get(mod)
         if m is not None and hasattr(m, key):
             monkeypatch.setattr(m, key, f"t{_LAST_SEQ[0]}_{getattr(m, key)}")
@@ -433,6 +435,8 @@ def _req_budget_isolation():
         for a in attrs:
             if m is not None and isinstance(getattr(m, a, None), dict):
                 getattr(m, a).clear()
+    if "last_good" in sys.modules:
+        sys.modules["last_good"].clear()
     yield
     if req_budget is not None:
         req_budget.SCALE = 1000.0
@@ -468,3 +472,12 @@ def _drop_watch_rows_of_this_file():
         with sys.modules["members"]._store()._conn() as conn:
             for k in extra:
                 conn.execute("DELETE FROM member_watch WHERE sub=? AND grp=? AND code=?", k)
+
+
+@pytest.fixture(autouse=True)
+def _many_seats(monkeypatch):
+    """會員上限 30 位（12/31）：整套測試共用資料庫會累積很多測試帳號，這裡放寬；上限本身由 tests/test_member_cap_1230.py 測。"""
+    m = sys.modules.get("members")
+    if m is not None:
+        monkeypatch.setattr(m, "MEMBER_CAP", 10 ** 6)
+    yield

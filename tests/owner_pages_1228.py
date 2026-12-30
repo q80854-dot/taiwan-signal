@@ -43,7 +43,7 @@ def test_owner_pages_fit_phone_and_tablet(server):
     assert r.returncode == 0, r.stderr[-3000:]
     o = json.loads(r.stdout.strip().splitlines()[-1])
     assert o["over"] == {}
-    assert len(o["kpi"]) == 9 and all(o["kpi"])                       # 數字在上、說明在下
+    assert len(o["kpi"]) == 5 and all(o["kpi"])                       # 數字在上、說明在下
     assert "12/24 08:21" in o["dl"] and "00:21" not in o["dl"]        # 帳本存 UTC，畫面是台北時間
 
 

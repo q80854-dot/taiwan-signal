@@ -1,5 +1,5 @@
 /*lazy:start mkt*/
-/* 2026-12-28 市場體質主圖（站主：不要像印出來的報表，要跟未登入頁同一種質感）：一把 0～100 的刻度尺，分數停在它自己的位置上；
+/* 2026-12-28 市場結構主圖（站主：不要像印出來的報表，要跟未登入頁同一種質感）：一把 0～100 的刻度尺，分數停在它自己的位置上；
    下面每一項都附上算出那個分數的實際走勢。圖一律照數值比例畫，缺資料的項目不畫、不補。 */
 const HS_Z=[[0,30,'空頭'],[30,45,'偏空'],[45,55,'盤整'],[55,70,'偏多'],[70,100,'多頭']];   /* 分界與 e6Draw 的 lab 相同 */
 function hsRuler(score){let d='',l='';for(let i=0;i<=100;i++){const y=i%10?i%5?44:36:24,s=`M${i} 60V${y}`;if(score!=null&&i<=score)l+=s;else d+=s;}
@@ -20,10 +20,10 @@ function hsWhy(n,e){const H=((e.hist||{}).series||[]),c=H.map(p=>v5Num(p.c)),L=c
   if(n==='資金'){const D=((e.inf||{}).days||[]).filter(x=>x&&x.foreign!=null).slice(0,5).reverse();if(D.length<2)return null;return [hsBars(D.map(x=>+x.foreign)),'外資每日買賣超',`${v5E(x6Md(D[0].date))}～${v5E(x6Md(D[D.length-1].date))}`];}
   return null;}
 /* o={score,lab,say,fac,miss,ro,tone,reg,col,foot} */
-function hsStage(o){const s=o.score,at=s==null?0:s;
-  return `<section class="o-c12 e9 hs sg" tabindex="-1"><h2>市場體質</h2>
-    <div class="hs-top${s==null?' nil':''}"><div class="hs-no" style="left:${at}%;transform:translateX(${-at}%)"><b>${s??'—'}</b><span>${o.lab}</span></div></div>${hsRuler(s)}
+function hsStage(o){const s=o.score;
+  return `<section class="o-c12 e9 hs sg" tabindex="-1"><h2>市場結構</h2>
+    <div class="hs-hd${s==null?' nil':''}"><div class="hs-no"><b>${s??'—'}</b><span>${o.lab}</span></div><div>${hsRuler(s)}</div></div>
     <p class="hs-say">${o.say}。</p>
-    <div class="hs-g n${o.fac.length}">${o.fac.map(([n,v,m])=>{const w=hsWhy(n,_x6.e);return `<div class="hs-f"><h3>${n}</h3><b style="color:${o.tone(v)}">${v}</b><span class="hs-m" aria-hidden="true"><i style="left:${v}%"></i></span>${w?`<div class="hs-w">${w[0]}</div><div class="hs-lg"><span>${w[1]}</span><span>${w[2]}</span></div>`:''}<p>${v5E(m)}</p></div>`;}).join('')||'<p class="mp-no">資料不足</p>'}</div>
+    <div class="hs-g n${o.fac.length}">${o.fac.map(([n,v,m])=>{const w=hsWhy(n,_x6.e);return `<div class="hs-f"><h3>${n}</h3><b style="color:${o.tone(v)}">${v}</b>${w?`<div class="hs-w">${w[0]}</div><div class="hs-lg"><span>${w[1]}</span><span>${w[2]}</span></div>`:''}<p>${v5E(m)}</p></div>`;}).join('')||'<p class="mp-no">資料不足</p>'}</div>
     ${o.miss.length?`<p class="hs-ms">這次沒有取得：${v5E(o.miss.join('、'))}，分數只用取得的項目平均。</p>`:''}${o.reg}<div class="e9-ds">${o.foot}</div></section>`;}
 /*lazy:end*/

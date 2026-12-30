@@ -5,7 +5,7 @@
 > 由 `learning.factor_ic_report()` 以已結算 shadow 樣本算 IC / 分位數 / 單調性 / BH-FDR 驗證。
 > 相關：`DATA_DICTIONARY.md`、`SYSTEM_BASELINE.md §2.3`、`learning.py`、`shadow.py`。
 
-最後更新：2026-11-08　特徵 schema：`fs-v1-2026-11-08`（`shadow.FEATURE_SCHEMA_VERSION`）
+最後更新：2026-12-31　特徵 schema：`fs-v2-2026-12-31`（`shadow.FEATURE_SCHEMA_VERSION`；`fs-v1-2026-11-08` 的舊列不回改）
 
 ---
 
@@ -28,7 +28,7 @@
 | `chg_pct` | 當日漲跌幅(%) | ＋ |
 | `gap_today` | 今日開盤相對昨收跳空(%) | ＋/情境 |
 | `up_days` | 連續上漲天數（轉負記負連跌） | ＋（適度）、過高過熱 |
-| `rs5/rs20/rs60` | 相對加權指數的超額報酬(%) | ＋（相對強度） |
+| `rs5/rs20/rs60` | 相對加權指數的超額報酬(%)；fs-v2 起只在指數與個股同一資料日時記錄（`ix_asof`） | ＋（相對強度） |
 
 ## 2. 位置 / 乖離（Position / Distance）
 
@@ -50,7 +50,8 @@
 | `vol_x20/vol_ratio` | 今日量 ÷ 近 20 日均量 | ＋需配合方向（量增確認趨勢） |
 | `vol_trend5` | 近 5 日均量 ÷ 前 5 日均量 | ＋ |
 | `vol_z20` | 今日量相對近 20 日 z 分數 | ＋（異常放量） |
-| `turnover_m` | 成交值(百萬元) | 流動性門檻（非 alpha） |
+| `turnover_mn` | 成交值(百萬元)＝價 × 張數 ÷ 1000（fs-v2 起） | 流動性門檻（非 alpha） |
+| `turnover_m` | **停用**：候選列的單位其實是十億元、配對對照列是百萬元，不可混用；續寫只為與舊列一致 | — |
 | `vol_last` | 今日成交量 | 流動性 |
 
 ## 4. 波動 / K 棒結構（Volatility / Structure）
