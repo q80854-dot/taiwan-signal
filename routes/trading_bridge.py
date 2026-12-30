@@ -76,7 +76,7 @@ def api_trading_watch():
             return _no()
         if not rt._unlocked(ta, sub, mtok, asid):
             raise ta.Denied("locked_out", "請先解鎖。", 401)
-        b = request.get_json(silent=True)
+        b = rt._json()
         codes = b.get("codes") if isinstance(b, dict) else None
         r = jsonify({"ok": True, "codes": tb.watch((codes[:200] if isinstance(codes, list) else []) + tb.held())})
         r.headers["Cache-Control"] = "no-store"
