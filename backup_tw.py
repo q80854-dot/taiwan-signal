@@ -86,6 +86,8 @@ def json_rows(b: bytes) -> Iterator[Dict]:
     """[{…},{…}] 逐列解析：整份約 10 MB、七萬列，不一次全部轉成物件（12/30 實測尖峰 +15 MB，整份轉要 +58 MB）。欄名去掉 BOM 與空白。"""
     if not (b[:16].lstrip(b"\xef\xbb\xbf \r\n\t")[:1] == b"[" and b[-16:].rstrip()[-1:] == b"]"):
         raise ValueError("不是完整的資料陣列")
+    if len(re.findall(rb"\{[^{}]*\}", b)) != b.count(b"{"):          # 有列抓不出來（壞掉或內容帶大括號）：整份不用，不給少掉幾列的加總
+        raise ValueError("有資料列讀不出來")
     for m in re.finditer(rb"\{[^{}]*\}", b):
         yield {k.strip("\ufeff \t"): v for k, v in json.loads(m.group()).items()}
 
@@ -127,8 +129,8 @@ def parse_mops(b: bytes, table: str) -> List[Dict]:
     if not out or len(out) < 0.95 * (len(rows) - 1):             # 欄數不符的列會錯位，不採用；太多就整份不用
         raise ValueError(f"{table} 沒有資料列，或欄數不符的列太多")
     made = _iso(out[0].get("出表日期") or "")
-    if made and made < datetime.now(timezone(timedelta(hours=8))).date() - timedelta(days=MOPS_OLD_DAYS):
-        raise ValueError(f"{table} 出表日期停在 {made}")
+    if not made or made < datetime.now(timezone(timedelta(hours=8))).date() - timedelta(days=MOPS_OLD_DAYS):
+        raise ValueError(f"{table} 出表日期{f"停在 {made}" if made else "缺漏或讀不懂"}")
     return out
 
 

@@ -325,3 +325,34 @@ def test_sources_are_registered():
                     (tw.MOPS_FILE + "t187ap41_O.csv", ("cal_agm", "mops_agm_csv"))):
         assert speed.classify(u) == want and registry.licence(want[1])["grade"] == "A"
     assert "tdcc" not in registry.CANDIDATES
+
+
+# ── 12/30 複查補上 ──
+def test_tdcc_backup_newer_but_much_smaller_is_not_used(monkeypatch, net):
+    n = len(json.loads(raw("tdcc.json").decode("utf-8-sig")))
+    store.set_meta("tdcc_last_good", {"date": "20261218", "map": {str(1000 + i): {"big": 1.0} for i in range(n)}})      # 檔案裡的檔數一定比列數少
+    _tdcc(monkeypatch, R(b"", 503))
+    net["body"][tw.TDCC_API] = raw("tdcc.json")
+    assert ci.get_dispersion("1000")["date"] == "20261218"
+    store.set_meta("tdcc_last_good", None)
+
+
+def test_json_rows_never_drops_a_row_silently():
+    assert [r["a"] for r in tw.json_rows(b'[{"a":"1"},{"a":"2"}]')] == ["1", "2"]
+    for bad in (b'[{"a":"1"},{"a":"2"]', b'[{"a":"x{y"},{"a":"2"}]'):
+        with pytest.raises(ValueError):
+            list(tw.json_rows(bad))
+
+
+@pytest.mark.parametrize("made", ["", "不明"])
+def test_mops_file_without_a_readable_date_is_not_used(net, made):
+    net["body"]["t187ap03_O.csv"] = _csv(PROF, (made, "9002", "乙公司", "乙", "24", "C", "2020/1/2", "20,000", "2,000"))
+    assert tw.mops_table("t187ap03", "OTC") is None
+
+
+def test_half_broken_primary_does_not_mix_with_backup(monkeypatch, net):
+    _ci(monkeypatch)
+    ok = ci._get_json
+    monkeypatch.setattr(ci, "_get_json", lambda url, *a, **k: O11 + ["壞列"] if url == ci.TPEX_BOARD_URL else ok(url))
+    net["body"]["t187ap11_O.csv"] = _csv(BOARD, (day(0), "115/11", "9002", "乙", "董事本人", "B2", "700", "0"))
+    assert ci.get_board_holding("9002")["shares"] == 700.0                    # 只算備援那一份，不是 500＋700

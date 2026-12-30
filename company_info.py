@@ -229,6 +229,8 @@ def _build_profile_map() -> Dict[str, dict]:
     def ingest(rows, market):
         if not isinstance(rows, list) or not rows:
             raise RuntimeError("公司基本資料空清單")
+        if not all(isinstance(r, dict) for r in rows):       # 先整份確認再寫入，失敗時才不會留下半份和備援混在一起
+            raise RuntimeError("公司基本資料有格式不符的列")
         sample = rows[0]
         k_code = _find_key(sample, "公司代號", "SecuritiesCompanyCode", "Code", "代號")
         if not k_code:
@@ -600,7 +602,7 @@ def sum_dispersion(reader) -> dict:
 
 
 def _dispersion_backup(have) -> Optional[dict]:
-    """集保 OpenAPI 的同一份資料（12/30）。資料日比手上舊、或同一天但檔數比較少的，不採用。"""
+    """集保 OpenAPI 的同一份資料（12/30）。資料日比手上舊、同一天但檔數比較少、或新一週檔數不到手上九成的，不採用。"""
     try:
         import backup_tw
         d = backup_tw.tdcc_dispersion()
@@ -608,7 +610,7 @@ def _dispersion_backup(have) -> Optional[dict]:
         logger.warning(f"集保股權分散備援：{type(e).__name__}")
         return None
     rank = lambda x: (str((x or {}).get("date") or ""), sum(isinstance(v, dict) for v in ((x or {}).get("map") or {}).values()))
-    return d if d and d.get("date") and rank(d) >= rank(have) else None
+    return d if d and d.get("date") and rank(d) >= rank(have) and rank(d)[1] >= 0.9 * rank(have)[1] else None
 
 
 def _build_dispersion_map_lg() -> dict:
@@ -792,6 +794,8 @@ def _build_board_holding_map() -> Dict[str, dict]:
     def ingest(rows, mk):
         if not isinstance(rows, list) or not rows:
             raise RuntimeError("董監明細空清單")
+        if not all(isinstance(r, dict) for r in rows):       # 同上：不讓兩個來源的列混在一起加總
+            raise RuntimeError("董監明細有格式不符的列")
         s0 = rows[0]
         k_code = _find_key(s0, "公司代號", "證券代號", "代號", "Code")
         k_title = _find_key(s0, "職稱")

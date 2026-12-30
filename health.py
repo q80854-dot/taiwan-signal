@@ -708,7 +708,7 @@ def check_signal(key, owner: bool = True):
             _d = _sh.get("sbl_short_chg_lots")               # 缺交易日時沒有變化值（12/30）：照實寫「—」，不判斷增減
             _hot = _sh["short_vs_volume_days"] >= 3 and (_d or 0) > 0
             out.append(_c("借券賣出餘額", "warn" if _hot else "info",
-                          f"借券賣出 {_sh['sbl_short_lots']} 張（{_sh.get('chg_days') or 5} 日 {'—' if _d is None else format(_d, '+')} 張），空單餘額約為成交量 {_sh['short_vs_volume_days']} 天"))
+                          f"借券賣出 {_sh['sbl_short_lots']} 張（{_sh.get('chg_days') or 5} 日變化 {'—' if _d is None else format(_d, '+') + ' 張'}），空單餘額約為成交量 {_sh['short_vs_volume_days']} 天"))
     except Exception as e:
         out.append(_c("交易限制／借券", "unknown", _err_detail("交易限制／借券", e)))
     # 8 重大訊息
