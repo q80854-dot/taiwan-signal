@@ -117,6 +117,8 @@ def _fetch_us_fred(_old) -> Dict:
     d = ec.fetch_economic_calendar()
     if d.get("status") != "ok":
         raise SourceError(f"econ_calendar 狀態 {d.get('status')}")
+    if d.get("stale"):                                     # 12/30：那邊沿用舊資料時，這裡不可當成剛抓到；保留上一批和它的取得時間
+        raise SourceError("FRED 沒有回應，沿用上一批")
     rows = []
     for e in d.get("events") or []:
         m = _ECON.get(e.get("zh"))
