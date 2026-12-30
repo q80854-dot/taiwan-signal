@@ -30,6 +30,7 @@
           if(r.status===502||r.status===504)return again(3);
           if(r.status===503&&ra>0)return again(Math.min(ra,5));}
         const sv=r.status===200&&r.headers&&r.headers.get('X-Data-Saved');if(sv)svShow(sv);
+        const pv=r.status===200&&r.headers&&r.headers.get('X-Page');if(pv)pgVer(pv);
         const t2=setTimeout(()=>{try{ac.abort(new DOMException('讀取逾時，請稍後重試','TimeoutError'));}catch(e){ac.abort();}},10000);
         const done=()=>clearTimeout(t2);
         ['json','text','blob','arrayBuffer'].forEach(k=>{const fn=r[k];if(typeof fn==='function')r[k]=function(){return fn.apply(r,arguments).finally(done);};});
@@ -48,6 +49,14 @@ function svShow(t){const h=document.getElementById('content');if(!h)return;let e
   if(!e){e=document.createElement('div');e.id='sv-note';e.className='sv-note';e.setAttribute('role','status');h.prepend(e);}
   e.innerHTML=`<span>來源還沒回應，部分資料是 <b>${String(t).slice(5).replace('-','/').replace(/[^0-9/: ]/g,'')}</b> 存下的，各項標示的資料日期不變。</span><button type="button" class="btn sm" onclick="location.reload()">重新載入</button>`;
   clearTimeout(_svT);_svT=setTimeout(()=>e.remove(),120000);}
+/* 12/31 網站更新後，開著的舊分頁顯示一條提示；不自動重新載入，以免打斷正在看或正在輸入的內容。
+   第一個字是身分（站主 o、其他人 m）：身分不同頁面本來就不同，不當成更新。換回原版時收起。 */
+var _webV='',_webNo='';
+function pgVer(v){let e=document.getElementById('pv-note');if(!_webV||_webV[0]!==v[0]){_webV=v;if(e)e.remove();return;}
+  if(v===_webV||v===_webNo){if(e)e.remove();return;}
+  const h=document.getElementById('content');if(!h||e)return;
+  e=document.createElement('div');e.id='pv-note';e.className='sv-note';e.setAttribute('role','status');h.prepend(e);
+  e.innerHTML='<span>網站已更新</span><button type="button" class="btn sm" onclick="location.reload()">重新載入</button><button type="button" class="btn sm" onclick="_webNo=\''+jsA(v)+'\';this.parentNode.remove()">稍後</button>';}
 /* 12/28 載入速度：個股、市場、日曆的程式到第一次用到時才載入（assets.py 依 lazy 標記拆成獨立檔）。
    entry 列的是會從別頁直接呼叫的函式：還沒載入時先由同名的接頭等檔案到齊再執行。沒有拆檔時 LZ_SRC 是空的，照原本直接執行。 */
 /*lazy:entry stk fetchInstrument stkList cpLoadPage*/
