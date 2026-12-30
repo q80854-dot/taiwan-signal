@@ -17,6 +17,8 @@
 import json, math, random, logging
 from datetime import datetime, timezone, timedelta
 
+import quant_stats
+
 logger = logging.getLogger(__name__)
 
 MIN_N = 30
@@ -44,6 +46,8 @@ _rows_cache = {}          # "all" -> (讀取時間, rows)
 # 新增分組或統計要用到其他欄位時加在這裡；tests/test_engine_s1_1226.py 會檢查「讀了沒列在這裡的欄位」。
 _LOAD_COLS = ("id, ticker, bar_date, kind, status, direction, score, r_multiple, result, r10, champion_r, sent, "
               "size_cat, bars_held, mae_r, mfe_r, tp1_before_sl, "
+              # 12/31：重疊長度、可成交判斷、勝率診斷（停損結構）用
+              "champion_status, champion_exit_date, entry, stop, tp1, gap_pct, exit_price, plan_fillable, "
               # features 只有「已結算的候選」會完整用到、「已結算的被擋樣本」只用 reject；其他列不從資料庫搬
               "CASE WHEN status='closed' AND kind IN ('candidate','rejected') THEN features END AS features")
 
@@ -53,7 +57,8 @@ def _load():
     from sys import intern
     rs = []
     for r in shadow.iter_rows(_LOAD_COLS):
-        for k in ("ticker", "bar_date", "kind", "status", "direction", "result", "size_cat"):
+        for k in ("ticker", "bar_date", "kind", "status", "direction", "result", "size_cat", "champion_status",
+                  "champion_exit_date"):
             if type(r.get(k)) is str:       # 這幾欄只有少數幾種值，資料庫驅動卻每列各給一份字串：共用同一份
                 r[k] = intern(r[k])
         try:
@@ -434,6 +439,7 @@ def score_calibration():
 # 作法：對每個數值特徵，算它與實際淨 R 的 Rank IC（Spearman），附樣本數、近似 p 值與 BH-FDR
 # 顯著性，依 |IC| 排序。純研究、不改評分；誠實揭露：此為「合併樣本」Rank IC（非每日橫斷面），
 # 樣本期間短、同日/同股相關，僅供觀察。
+_POOLED_NOTE = "合併樣本把同一天、同一檔的多筆當成獨立，p 值會太小，所以不判定顯著；要看顯著請看每日 IC。"
 _IC_MIN_N = 30              # 少於此樣本數的因子不給 IC（避免雜訊充當訊號）
 _IC_SKIP = {"score", "month", "dow"}   # score 已有專屬校準；month/dow 為日曆特徵，非 alpha
 
@@ -524,6 +530,7 @@ def _ic_one(rows, label):
         p = 2 * _norm_sf(z)
         q_buckets, q_mono = _quantile_returns(xs, ys)
         rec = {"factor": k, "ic": round(ic, 3), "n": n, "p": round(p, 4),
+               "significant": False,                 # 12/31：合併樣本把同日同股當獨立，不再判定顯著（見 _POOLED_NOTE）
                "quantiles": q_buckets, "q_monotonic": q_mono,
                "derived": _is_derived(k)}            # ★ SH09：識別／決策衍生欄另類別
         out.append(rec); pvals.append(p); idx.append(len(out) - 1)
@@ -531,10 +538,10 @@ def _ic_one(rows, label):
     if pvals:
         flags = _bh_reject(pvals, FDR_Q)
         for j, f in zip(idx, flags):
-            out[j]["significant"] = bool(f)
+            out[j]["significant_iid_legacy"] = bool(f)      # 舊算法，只供對照
     # alpha 因子優先（derived 排後），各自再依 |IC| 排序；上限 40 不讓衍生欄擠掉技術因子
     out.sort(key=lambda d: (d["derived"], -abs(d["ic"])))
-    return {"side": label, "n": n0, "factors": out[:40]}
+    return {"side": label, "n": n0, "factors": out[:40], "significance_note": _POOLED_NOTE}
 
 
 def _num_or_none(v):
@@ -555,8 +562,23 @@ _ICIR_MIN_DAYS = 5          # 少於此天數不給 ICIR（序列太短、std �
 _IC_DAY_MIN_BREADTH = 4     # 單日橫斷面至少 N 檔才算當日 IC（1~3 檔的 Spearman 無鑑別力）
 
 
-def _daily_ic_one(rows, factor_key, ret_key):
-    """單一因子的每日橫斷面 IC 序列與 ICIR。ret_key 可為 r_multiple（Research）或 champion_r（Champion）。"""
+def _hold_days(r, ret_key):
+    """這一筆的持有交易日數（估標籤重疊用）：單次出場用 bars_held，分批出場用最後一腿出場日。"""
+    if ret_key == "champion_r":
+        return quant_stats.hold_trading_days(r.get("bar_date"), r.get("champion_exit_date"))
+    return _num_or_none(r.get("bars_held"))
+
+
+def _overlap(rows, ret_key="r_multiple"):
+    """相鄰訊號日的重疊長度（見 quant_stats.overlap_days）。"""
+    rs = [r for r in rows if r.get("bar_date") and _num_or_none(r.get(ret_key)) is not None]
+    return quant_stats.overlap_days([r["bar_date"] for r in rs], [_hold_days(r, ret_key) for r in rs])
+
+
+def _daily_ic_one(rows, factor_key, ret_key, overlap=None):
+    """單一因子的每日橫斷面 IC 序列與 ICIR。ret_key 可為 r_multiple（Research）或 champion_r（Champion）。
+    ★ 2026-12-31：t_stat／p 把每天當成獨立（舊算法，保留對照）；t_nw／p_nw／ci95 用 Newey-West 處理標籤重疊。
+    first_half_ic／second_half_ic／consistent＝前後兩段日期的平均 IC 與是否同號。"""
     by_day = {}
     for r in rows:
         fv = _num_or_none((r.get("f") or {}).get(factor_key))
@@ -565,7 +587,7 @@ def _daily_ic_one(rows, factor_key, ret_key):
             continue
         by_day.setdefault(r.get("bar_date"), []).append((fv, rv))
     day_ics = []
-    for _d, pairs in by_day.items():
+    for _d, pairs in sorted(by_day.items(), key=lambda kv: kv[0] or ""):
         if len(pairs) < _IC_DAY_MIN_BREADTH:
             continue
         ic = _spearman([p[0] for p in pairs], [p[1] for p in pairs])
@@ -578,7 +600,13 @@ def _daily_ic_one(rows, factor_key, ret_key):
     icir = mean_ic / sd_ic if sd_ic > 1e-9 else None
     t = mean_ic / (sd_ic / math.sqrt(nd)) if sd_ic > 1e-9 else None   # 檢定 mean(日IC) 是否顯著 ≠ 0
     p = 2 * _norm_sf(abs(t)) if t is not None else None
+    nw = quant_stats.nw_test(day_ics, overlap or _overlap(rows, ret_key))
+    a, b = _mean_sd(day_ics[:nd // 2])[0], _mean_sd(day_ics[nd // 2:])[0]
     return {"factor": factor_key, "n_days": nd,
+            "t_nw": nw["t"], "p_nw": None if nw["p"] is None else round(nw["p"], 4),
+            "ci95": [None, None] if nw["lo"] is None else [round(nw["lo"], 3), round(nw["hi"], 3)],
+            "overlap_days": nw["lag"], "segments": nw["segments"], "stat_ver": quant_stats.STAT_VERSION,
+            "first_half_ic": round(a, 3), "second_half_ic": round(b, 3), "consistent": a * b > 0,
             "mean_ic": round(mean_ic, 3), "ic_std": round(sd_ic, 3),
             "icir": round(icir, 3) if icir is not None else None,
             "t_stat": round(t, 2) if t is not None else None,
@@ -594,21 +622,26 @@ def _daily_ic_side(rows, ret_key, label):
             if k not in _IC_SKIP and _num_or_none(v) is not None:
                 keys.add(k)
     recs, pvals, idx = [], [], []
-    for k in keys:
-        rec = _daily_ic_one(rows, k, ret_key)
+    old_p, old_idx = [], []
+    L = _overlap(rows, ret_key)
+    for k in sorted(keys):
+        rec = _daily_ic_one(rows, k, ret_key, L)
         if rec is None:
             continue
         rec["derived"] = _is_derived(k)              # ★ SH09：識別／決策衍生欄另類別
+        rec["significant"] = False                   # ★ 2026-12-31：BH-FDR 建在 p_nw 上（舊判定另存 significant_iid_legacy）
         recs.append(rec)
         if rec.get("p") is not None:
-            pvals.append(rec["p"]); idx.append(len(recs) - 1)
-    if pvals:
-        flags = _bh_reject(pvals, FDR_Q)
-        for j, fl in zip(idx, flags):
-            recs[j]["significant"] = bool(fl)
+            old_p.append(rec["p"]); old_idx.append(len(recs) - 1)
+        if rec.get("p_nw") is not None:
+            pvals.append(rec["p_nw"]); idx.append(len(recs) - 1)
+    for ps, ix, key in ((pvals, idx, "significant"), (old_p, old_idx, "significant_iid_legacy")):
+        for j, fl in zip(ix, _bh_reject(ps, FDR_Q)):
+            recs[j][key] = bool(fl)
     # alpha 因子優先（derived 排後），各自再依 |ICIR| 排序
     recs.sort(key=lambda d: (d["derived"], -(abs(d["icir"]) if d.get("icir") is not None else 0)))
     return {"side": label, "n_days_max": max((r["n_days"] for r in recs), default=0),
+            "overlap_days": L, "n_tested": len(recs), "stat_ver": quant_stats.STAT_VERSION,
             "factors": recs[:40]}
 
 
@@ -627,7 +660,8 @@ def _daily_ic_block(buy, sell):
              "disclaimer": "每日橫斷面 IC：每個交易日在當日多檔間算因子 vs 淨 R 的 Rank IC，再取序列 "
                            "mean/std 得 ICIR（穩定度）。樣本期間短、單日檔數少時 ICIR 不穩，僅供觀察；"
                            "多空分開、不混用。Research=單次出場 r_multiple；Champion=分批出場 champion_r。"
-                           "識別／決策衍生欄（絕對價位、部位股數、成本）另列、非 alpha 證據。"}
+                           "識別／決策衍生欄（絕對價位、部位股數、成本）另列、非 alpha 證據。"
+                           "2026-12-31 起顯著與否依 Newey-West p 值（相鄰訊號日的持有期重疊，把每天當獨立會高估）。"}
     has_champ = any(_num_or_none(r.get("champion_r")) is not None for r in buy) \
         or any(_num_or_none(r.get("champion_r")) is not None for r in sell)
     if has_champ:
@@ -779,6 +813,43 @@ def _unresolved_breakdown(rows):
     return ub
 
 
+def _overlap_ci(rows):
+    """平均 R 的移動區塊 95% 區間（考慮相鄰訊號日持有期重疊），附重疊長度與約略獨立區段數。"""
+    by, L = _by_day(rows), _overlap(rows)
+    return {"avg_r_ci95_block": quant_stats.block_mean_ci(by, L), "overlap_days": L if by else None,
+            "segments": quant_stats.segments(len(by), L) if by else 0.0, "stat_ver": quant_stats.STAT_VERSION}
+
+
+def _diff_ci_block(a_rows, b_rows):
+    return quant_stats.block_diff_ci(_by_day(a_rows), _by_day(b_rows), _overlap(a_rows))
+
+
+def _brief(rows):
+    st = _stats(rows)
+    return {k: st.get(k) for k in ("n", "win_rate", "net_positive_rate", "stop_rate", "avg_r")}
+
+
+def _maturity_and_fill(rows):
+    """★ 2026-12-31 只加欄位、不改既有數字：
+    mature＝只看「該組當天全部離開 pending」的訊號日（停損通常先結案，只看已結案會偏向虧損）；
+    fillable＝排除開盤已過目標 1 或已破停損的（正式訊號不成交，見 shadow.plan_fillable）。"""
+    import shadow
+    days = {}
+    for r in rows:
+        d = days.setdefault(r["bar_date"], [0, 0])
+        d[0] += 1
+        d[1] += r.get("status") == "pending"
+    closed = [r for r in rows if r.get("status") == "closed"]
+    fill = [(r, shadow.plan_fillable(r)) for r in closed]
+    pend = sum(v[1] for v in days.values())
+    return {"pending": pend, "pending_share": round(pend / len(rows), 3) if rows else None,
+            "signal_days": len(days), "mature_days": sum(1 for v in days.values() if not v[1]),
+            "mature": _brief([r for r in closed if not days[r["bar_date"]][1]]),
+            "n_unfillable": sum(1 for _, ok in fill if ok is False),
+            "n_fill_unknown": sum(1 for _, ok in fill if ok is None),
+            "fillable": _brief([r for r, ok in fill if ok])}
+
+
 def build_report():
     rows = _rows()
     cand = [r for r in rows if r["kind"] == "candidate"]
@@ -829,7 +900,10 @@ def build_report():
     # 各主要群組的平均 R 以拔靴附上 95% 信賴區間
     for gname, grows in (("候選（全部，含沒發出的）", cc), ("實際發出", sent), ("對照組（隨機做多）", kc), ("被規則擋下（假想）", rc)):
         m, lo, hi = _boot_ci(grows)
-        out["groups"][gname].update(avg_r_lo=lo, avg_r_hi=hi)
+        out["groups"][gname].update(avg_r_lo=lo, avg_r_hi=hi, **_overlap_ci(grows))
+    out["maturity"] = {g: _maturity_and_fill(xs) for g, xs in (
+        ("候選（全部，含沒發出的）", cand), ("實際發出", [r for r in cand if r.get("sent")]),
+        ("對照組（隨機做多）", ctrl), ("被規則擋下（假想）", rej))}
     pending_tests = []   # (dim_name, item_dict, xs, rest) 蒐集所有『樣本足夠』的分組，之後統一做 FDR
     for name, fn in _dims():
         buckets = {}
@@ -872,12 +946,17 @@ def build_report():
             level = "strong" if (sig and consistent) else ("tent" if st["p"] < 0.05 else "")
             st.update(level=level, halves=halves, consistent=consistent)
             if level:
+                blk = _diff_ci_block(xs, rest)
+                holds = None if blk[0] is None else (blk[0] > 0 or blk[1] < 0)
                 out["findings"].append({
+                    "diff_ci95_block": blk, "holds_with_overlap": holds,
                     "dim": name, "label": st["label"], "n": st["n"], "win_rate": st["win_rate"], "avg_r": st["avg_r"],
                     "avg_r_lo": st["avg_r_lo"], "avg_r_hi": st["avg_r_hi"], "p": st["p"], "z": z,
                     "level": level, "halves": halves, "consistent": consistent,
                     "text": f"【{name}】{st['label']}：平均 R {st['avg_r']}（95% CI {st['avg_r_lo']}~{st['avg_r_hi']}）、"
-                            f"勝率 {st['win_rate']}%（n={st['n']}，p={st['p']}），{'明顯優於' if z > 0 else '明顯劣於'}其餘樣本"})
+                            f"勝率 {st['win_rate']}%（n={st['n']}，p={st['p']}），{'明顯優於' if z > 0 else '明顯劣於'}其餘樣本"
+                            + ("；訊號日還不夠多，無法檢查跨日重疊的影響" if holds is None else
+                               f"；考慮跨日重疊後差距的 95% 區間 {blk[0]}~{blk[1]}" + ("" if holds else "，含 0，證據不足"))})
     # ★ 2026-11-08（TS-SHORT-001 修正）：對照組是「隨機做多」(long-only)，故與它比較的候選也必須
     # 只取「做多」，否則候選含放空樣本時，這條「訊號是否優於隨機」的結論會是方向組成混淆
     # （mixed-direction 候選 對 long-only 對照）。放空沒有對應的隨機空單對照組，故放空不納入這條
@@ -888,6 +967,7 @@ def build_report():
         diff, p, z = _boot_diff(cc_buy, kc)
         sig = p is not None and p < 0.05
         out["edge"] = {"z": z, "p": p, "diff_r": diff, "significant": sig, "direction": "buy",
+                       "diff_ci95_block": _diff_ci_block(cc_buy, kc),
                        "text": ("做多訊號平均 R " + ("顯著優於" if (sig and diff > 0) else "顯著劣於" if (sig and diff < 0) else "與")
                                 + "隨機做多對照組" + ("" if sig else "沒有顯著差異")
                                 + f"（{a['avg_r']} vs {b['avg_r']}；差 {diff}，p={p}；勝率 {a['win_rate']}% vs {b['win_rate']}%）"

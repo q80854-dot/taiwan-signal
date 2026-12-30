@@ -15,6 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics", "market", "research", "public", "trading", "stepup")
 # 拆分之後才新增的路由（明確列出，其餘必須與拆分前快照完全相同）
 ADDED_AFTER_SPLIT = [
+    ["/api/learning/winrate", ["GET", "HEAD", "OPTIONS"], "api_learning_winrate"],   # 12/31 勝率診斷（站主）
     ["/api/admin/live_quote", ["OPTIONS", "POST"], "live_quote.admin_live_quote"],   # 12/30 盤中即時報價開關（站主）
     ["/api/performance/quarters", ["GET", "HEAD", "OPTIONS"], "api_performance_quarters"],   # 12/29 每季成績單（站主）
     ["/api/my/page_use", ["OPTIONS", "POST"], "page_use.hit"], ["/api/admin/page_use", ["GET", "HEAD", "OPTIONS"], "page_use.report"],   # 12/29 各頁使用次數（只有總數）

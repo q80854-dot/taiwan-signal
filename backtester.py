@@ -1987,8 +1987,8 @@ def run_factor_ablation_tw(tickers=None, min_score=65.0, progress_cb=None) -> Di
             "avg_return_pct_without":ret,"avg_return_pct_delta_if_removed":_delta(base_ret,ret),
             "n_trades_without":r.get("n_trades_total",0),
             "interpretation":("沒有分出勝負的交易，無法比較" if wr is None or base_wr is None else
-                              "移除後表現變差，此因子有正貢獻" if wr<base_wr
-                               else "移除後表現變好或持平，此因子目前的加分規則可能沒有實際預測力，建議重新檢視"),
+                              "移除後表現變差，此因子有正貢獻（只比勝率差，未檢定）" if wr<base_wr
+                               else "移除後表現變好或持平，此因子目前的加分規則可能沒有實際預測力，建議重新檢視（只比勝率差，未檢定）"),
         })
     ablation_table.sort(key=lambda x:(x["win_rate_delta_if_removed"] is None,x["win_rate_delta_if_removed"] or 0))
     return {"completed_at":datetime.now(timezone.utc).isoformat(),"min_score":min_score,"n_tickers":len(targets),
@@ -1998,7 +1998,7 @@ def run_factor_ablation_tw(tickers=None, min_score=65.0, progress_cb=None) -> Di
             "note":("每一列代表「把這個因子關掉之後」重跑全市場回測的結果，win_rate_delta_if_removed 等"
                     "欄位＝關閉後減去 baseline 的數值，負值代表關掉後表現變差（該因子有貢獻），正值或接近0"
                     "代表關掉後表現持平甚至變好（該因子目前可能沒有實際預測力）；任一側沒有分出勝負的交易時為空值，不比較。此分析只消融評分因子本身，"
-                    "不涉及總經加權/基本面過濾（那兩項見 run_comparison_backtest_tw）。")}
+                    "不涉及總經加權/基本面過濾（那兩項見 run_comparison_backtest_tw）。差值沒有信賴區間，也沒有做顯著性檢定，幾個百分點的差可能只是運氣。")}
 
 
 # ★ 新增：2026-09-26——稽核報告中長期項目「真正的分批出場回測邏輯」。系統

@@ -114,7 +114,9 @@ def test_challenger_paired_diff_and_versions():
     champ = {"2026-12-01": [0.0], "2026-12-02": [0.5, 0.5], "2026-12-04": [2.0]}
     d = challenger._paired_diff_ci(mine, champ)
     assert d["days"] == 2 and d["mean_diff_r"] == 0.25                  # (0.5-0 + 0.5-0.5)/2
-    assert d["ci95"][0] <= 0.25 <= d["ci95"][1]
+    assert d["ci95"] == [None, None]                                    # 12/31：少於 5 個共同日不給區間
+    d5 = challenger._paired_diff_ci({f"d{i}": [1.0 + i % 2] for i in range(6)}, {f"d{i}": [0.5] for i in range(6)})
+    assert d5["days"] == 6 and d5["ci95"][0] <= d5["mean_diff_r"] <= d5["ci95"][1]
     assert challenger._paired_diff_ci({"a": [1]}, {"a": [0]}) is None
 
 

@@ -42,17 +42,19 @@ html:not(.is-owner) #v4o-attn-card{order:9}
   html[data-theme]:not(.force-desktop) .x6-fail .btn{min-height:44px}
 }
 /* 12/26 策略學習：數字對照 */
-#ad-weekly{font-size:13px;line-height:1.7;color:var(--t2)}#ad-weekly p{margin:4px 0;max-width:68em}#ad-weekly b{color:var(--t1)}
-#ad-weekly h4{margin:18px 0 2px;font-size:14px;color:var(--t1)}#ad-weekly .wk-n{font-size:12px;color:var(--t3)}
-#ad-weekly .wk-l{list-style:none;margin:12px 0 6px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
-#ad-weekly .wk-c{border:1px solid var(--line);border-radius:var(--rad-inset);padding:14px;display:flex;flex-direction:column;gap:2px}
-#ad-weekly .wk-c>small{font-size:12px;color:var(--t3)}#ad-weekly .wk-c>b{font-size:14px}#ad-weekly .wk-c[data-st]{background:var(--bg2,transparent)}
-#ad-weekly .wk-act{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:8px}#ad-weekly .wk-act .btn{min-height:44px}
-#ad-weekly .wk-ch{margin:4px 0;padding-left:18px}#ad-weekly details{margin-top:8px}#ad-weekly summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px;color:var(--t1)}
-#ad-weekly summary::before{content:"";width:6px;height:6px;border:solid var(--t3);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);flex:none}#ad-weekly details[open]>summary::before{transform:rotate(45deg)}
-#ad-weekly .wk-sc{overflow-x:auto}#ad-weekly .wk-tb{width:100%;max-width:760px;border-collapse:collapse;font-variant-numeric:tabular-nums}
-html[data-theme] body #ad-weekly .wk-tb :is(th,td){position:static;background:none!important;padding:8px 8px 8px 0!important;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;font-weight:400;font-size:13px;white-space:normal;color:var(--t2)}
-html[data-theme] body #ad-weekly .wk-tb thead th{color:var(--t3);font-size:12px;white-space:nowrap}html[data-theme] body #ad-weekly .wk-tb .r{text-align:right;white-space:nowrap;padding-right:0!important;padding-left:8px!important}
+:is(#ad-weekly,#ad-winrate){font-size:13px;line-height:1.7;color:var(--t2)}:is(#ad-weekly,#ad-winrate) p{margin:4px 0;max-width:68em}:is(#ad-weekly,#ad-winrate) b{color:var(--t1)}
+:is(#ad-weekly,#ad-winrate) h4{margin:18px 0 2px;font-size:14px;color:var(--t1)}:is(#ad-weekly,#ad-winrate) .wk-n{font-size:12px;color:var(--t3)}
+:is(#ad-weekly,#ad-winrate) .wk-l{list-style:none;margin:12px 0 6px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
+:is(#ad-weekly,#ad-winrate) .wk-c{border:1px solid var(--line);border-radius:var(--rad-inset);padding:14px;display:flex;flex-direction:column;gap:2px}
+:is(#ad-weekly,#ad-winrate) .wk-c>small{font-size:12px;color:var(--t3)}:is(#ad-weekly,#ad-winrate) .wk-c>b{font-size:14px}:is(#ad-weekly,#ad-winrate) .wk-c[data-st]{background:var(--bg2,transparent)}
+:is(#ad-weekly,#ad-winrate) .wk-act{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:8px}:is(#ad-weekly,#ad-winrate) .wk-act .btn{min-height:44px}
+:is(#ad-weekly,#ad-winrate) .wk-ch{margin:4px 0;padding-left:18px}:is(#ad-weekly,#ad-winrate) details{margin-top:8px}:is(#ad-weekly,#ad-winrate) summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px;color:var(--t1)}
+:is(#ad-weekly,#ad-winrate) summary::before{content:"";width:6px;height:6px;border:solid var(--t3);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);flex:none}:is(#ad-weekly,#ad-winrate) details[open]>summary::before{transform:rotate(45deg)}
+:is(#ad-weekly,#ad-winrate) .wk-sc{overflow-x:auto}:is(#ad-weekly,#ad-winrate) .wk-tb{width:100%;max-width:760px;border-collapse:collapse;font-variant-numeric:tabular-nums}
+html[data-theme] body :is(#ad-weekly,#ad-winrate) .wk-tb :is(th,td){position:static;background:none!important;padding:8px 8px 8px 0!important;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;font-weight:400;font-size:13px;white-space:normal;color:var(--t2)}
+html[data-theme] body :is(#ad-weekly,#ad-winrate) .wk-tb thead th{color:var(--t3);font-size:12px;white-space:nowrap}html[data-theme] body :is(#ad-weekly,#ad-winrate) .wk-tb .r{text-align:right;white-space:nowrap;padding-right:0!important;padding-left:8px!important}
+#ad-winrate small{display:block;font-size:12px;color:var(--t3)}#ad-winrate .wr-c li{margin:4px 0;color:var(--t1)}html[data-theme] body #ad-winrate h4{margin:24px 0 4px!important}#ad-winrate summary::before{display:none}
+html[data-theme] body #ad-winrate .wk-tb tbody th{border-bottom:1px solid var(--line)!important}
 #ad-recon{font-size:13px;line-height:1.7;color:var(--t2)}
 #ad-recon h4{margin:18px 0 6px;font-size:14px;color:var(--t1)}#ad-recon h5{margin:12px 0 4px;font-size:13px;color:var(--t1)}
 #ad-recon p{margin:4px 0 8px;max-width:68em}#ad-recon .rc-why{font-size:12px;color:var(--t3)}
