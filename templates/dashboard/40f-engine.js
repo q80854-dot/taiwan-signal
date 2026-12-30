@@ -67,14 +67,14 @@ function _engImpact(v){if(!v||v.error)return '<p class="crw-none">紀錄暫時�
 /* 資料成績單與掃描輸入（12/31，只記錄） */
 function _engWeb(w){if(!w||w.error)return '<p class="crw-none">網站錯誤率暫時無法讀取。</p>';if(!w.n)return '<p class="crw-none">還沒有累積到請求。</p>';
   const k=(lab,val,sub)=>`<div class="crw-qk"><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`,d=(w.days||[])[0]||{};
-  return `<div class="crw-qk-row">${k('網站錯誤率',_engP(w.pct),`${_engN(w.n)} 次請求錯 ${_engN(w.err)} 次，目標 ${w.target_pct}% 以下`)}${k('判定',w.enough?(w.ok?'達標':'未達標'):'累積中',w.enough?'近 14 天':`滿 ${_engN(w.min_n)} 次請求才判定`)}`
+  return `<div class="crw-qk-row q4">${k('網站錯誤率',w.pct==null?'—':w.pct.toFixed(3)+'%',`${_engN(w.n)} 次請求錯 ${_engN(w.err)} 次，目標 ${w.target_pct}% 以下`)}${k('判定',w.enough?(w.ok?'達標':'未達標'):'累積中',w.enough?'近 14 天':`滿 ${_engN(w.min_n)} 次請求才判定`)}`
     +`${k('自動再試後仍失敗',`${_engN(w.retry_err)} 次`,`瀏覽器再試過 ${_engN(w.retry)} 次`)}${k('回應時間',d.p95_ms==null?'—':`${_engN(d.p95_ms)} 毫秒`,`${escH(String(d.date||'').slice(5).replace('-','/'))} 95% 的請求在這之內`)}</div>`
     +((w.top||[]).length?`<ul class="eng-ul">${w.top.map(([n,c])=>`<li><b>${escH(n.replace('|','　'))}</b>：${_engN(c)} 次</li>`).join('')}</ul>`:'<p class="crw-help">近 14 天沒有伺服器錯誤。</p>')
     +'<p class="crw-help">不含健康檢查。網站重啟瞬間由平台回的 502 不會經過程式，這裡算不到。</p>';}
 const _engP=v=>v==null?'—':`${v.toFixed(2)}%`,_ENG_IN={quote:'日行情',revenue:'月營收',value:'估值',exdiv:'除權息預告'};
 function _engScore(s){if(!s||s.error)return '<p class="crw-none">成績單暫時無法讀取。</p>';const ds=s.days||[];if(!ds.length)return '<p class="crw-none">還沒有可以統計的資料日。</p>';
   const k=(lab,val,sub)=>`<div class="crw-qk"><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`;
-  return `<div class="crw-qk-row">${k('資料到齊率',_engP(s.complete_pct),`${_engN(s.n_days)} 個資料日合計，目標 ${s.target_pct}%`)}${k('達標天數',`${_engN(s.days_ok)}／${_engN(s.n_days)}`,`看滿 ${_engN(s.need_days)} 個資料日才下結論`)}`
+  return `<div class="crw-qk-row q4">${k('資料到齊率',_engP(s.complete_pct),`${_engN(s.n_days)} 個資料日合計，目標 ${s.target_pct}%`)}${k('達標天數',`${_engN(s.days_ok)}／${_engN(s.n_days)}`,`看滿 ${_engN(s.need_days)} 個資料日才下結論`)}`
     +`${k('項目取得率',_engP(s.items_pct),s.items?`${_engN(s.items)} 項次中拿到 ${_engN(s.items_ok)}`:'還沒有紀錄')}${k('收盤和官方不符',s.compared?`${_engN(s.diff)} 檔`:'—',s.compared?`核對 ${_engN(s.compared)} 檔次，除權息與還原價另計`:'還沒有核對紀錄')}</div>`
     +`<div class="crw-xs"><table class="eng-sc"><thead><tr><th>資料日</th><th>到齊</th><th>缺</th><th>沒拿齊</th><th>收盤不符</th><th>官方更正</th><th>請求成功</th><th>掃描輸入偏少</th></tr></thead><tbody>`
     +ds.map(d=>`<tr><th scope="row">${escH(d.date.slice(5).replace('-','/'))}</th><td>${_engP(d.complete_pct)}</td><td>${_engN(d.expected?d.missing:null)}</td><td>${_engN(d.sets_bad)} 份</td><td>${_engN(d.diff)}</td><td>${_engN(d.changed)}</td><td>${d.req?_engP(Math.floor(d.req_ok*10000/d.req)/100):'—'}</td><td>${d.scans?`${_engN(d.scans_short)}／${_engN(d.scans)} 場`:'—'}</td></tr>`).join('')
