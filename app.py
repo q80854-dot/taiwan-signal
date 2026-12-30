@@ -983,21 +983,23 @@ _VIEW_STALE_MAX = 6 * 3600
 
 
 def _bounded_payload(key: str, build, budget: float, fresh_ttl: float = 60.0, stale_max: float = _VIEW_STALE_MAX,
-                     ok=None):
+                     ok=None, weak=None):
     """回傳 (payload, 沿用資訊或 None)。build() 在背景執行（帶網頁情境與 contextvars）；ok(payload) 為 False 的結果
-    照樣回給這一次請求，但不記住（例如帶 error 的回應）。"""
+    照樣回給這一次請求，但不記住（例如帶 error 的回應）。weak(payload) 為 True＝主要內容這次沒讀到（12/30）：
+    只當 15 秒新的，也不蓋掉還能用的上一份，來源恢復後很快就會換成完整的。"""
     import req_budget as _rb
     now = _time.time()
     with _VIEW_LAST_LOCK:
         lg = _VIEW_LAST.get(key)
-    if lg and now - lg[0] < fresh_ttl:
+    if lg and now - lg[0] < (min(fresh_ttl, 15.0) if weak and weak(lg[1]) else fresh_ttl):
         return lg[1], None
     lg = lg if (lg and now - lg[0] < stale_max) else None
     inner = _rb.web_job(build)
 
     def _job():
         v = inner()
-        if ok is None or ok(v):
+        keep = lg and weak and weak(v) and not weak(lg[1])       # 手上那份是完整的：這次沒讀到主要內容就不換
+        if (ok is None or ok(v)) and not keep:
             with _VIEW_LAST_LOCK:
                 _VIEW_LAST[key] = (_time.time(), v)
                 while len(_VIEW_LAST) > _VIEW_LAST_MAX:
@@ -1321,6 +1323,7 @@ def api_state():
             "today_final":         today_final,
             # ★ 2026-11-29 資料源備援總檢查 A7：本次回應期間資料庫有讀取失敗 → 勝率、訊號清單等可能是「讀不到」的假空值
             "db_ok":               store.last_read_error_at < _t_req,
+            "partial_numbers":     store.last_read_error_at >= _t_req,     # 12/30：會員看得到的中性旗標（db_ok 只給站主）
         })
         _lap("serialize")
         _state_timing_note(seg, (_pc() - t0) * 1000)
@@ -2306,7 +2309,7 @@ def _valuation_dates(val):
 
 def _news_row_ts(r) -> str:
     """官方重大訊息日期（民國 1151202）與時間（142320）→ UTC ISO，給通知中心排序與未讀判斷；格式不對回空字串。"""
-    a, t = str(r.get("date") or ""), str(r.get("time") or "").zfill(6)
+    a, t = str(r.get("date") or ""), str(r.get("time") or "").replace(":", "").zfill(6)
     try:
         if len(a) == 7 and a.isdigit():
             y, m, d = int(a[:3]) + 1911, int(a[3:5]), int(a[5:])
@@ -2325,22 +2328,16 @@ def _member_watch_news_events(limit: int = 20, codes=None) -> list:
         codes = _member_own_codes() if codes is None else codes
         if not codes:
             return []
-        from fundamentals import fetch_all_news_rows_with_status
-        import req_budget as _rb
-        try:                       # 12/27：背景抓（與 /api/news/watch 同一份），最多等 3 秒；原本同步抓，來源逾時整個通知中心跟著等
-            rows, _ok = _rb.run("all_news_rows", fetch_all_news_rows_with_status, 3.0)
-        except _rb.Pending:
-            _no_resp_cache()
-            rows, _ok = [], False
-        if not _ok:                # 這次沒讀到公告：回應要說得出來，不可看起來像「自選股沒有公告」
+        import material_news
+        rows, down = material_news.watch_rows(codes, limit=limit)      # 12/30：上市＋上櫃，讀存檔、不向外抓
+        if down:                   # 有市場沒讀到公告：回應要說得出來，不可看起來像「自選股沒有公告」
             _flask_g.watch_news_unread = True
         out = []
         for r in rows:
-            if r.get("code") in codes:
-                ts = _news_row_ts(r)
-                if ts:
-                    out.append({"ts": ts, "kind": "news", "title": f"{r.get('name') or ''}（{r['code']}）重大訊息",
-                                "body": str(r.get("subject") or "")[:120], "ticker": r["code"]})
+            ts = _news_row_ts(r)
+            if ts:
+                out.append({"ts": ts, "kind": "news", "title": f"{r.get('name') or ''}（{r['code']}）重大訊息",
+                            "body": str(r.get("subject") or "")[:120], "ticker": r["code"]})
         out.sort(key=lambda e: e["ts"], reverse=True)
         return out[:limit]
     except Exception as e:

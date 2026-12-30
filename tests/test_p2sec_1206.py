@@ -285,7 +285,7 @@ def test_privacy_notice_lists_what_site_cannot_delete(cl):
 
 
 # ═══════════════ SEC-10 CI 資安掃描 ═══════════════
-def test_ci_security_scans_pinned_and_non_blocking():
+def test_ci_security_scans_pinned_gitleaks_blocks():
     wf = os.path.join(ROOT, ".github", "workflows")
     texts = {n: open(os.path.join(wf, n), encoding="utf-8").read() for n in os.listdir(wf) if n.endswith(".yml")}
     for n, t in texts.items():
@@ -297,7 +297,13 @@ def test_ci_security_scans_pinned_and_non_blocking():
     assert re.search(r"pip install bandit==\d+\.\d+\.\d+", sec)
     assert re.search(r'GITLEAKS_VERSION: "\d+\.\d+\.\d+"', sec) and re.search(r'GITLEAKS_SHA256: "[0-9a-f]{64}"', sec)
     assert "sha256sum -c" in sec and "--redact" in sec
-    assert sec.count("continue-on-error: true") >= 2 and "--exit-zero" in sec and "--exit-code 0" in sec
+    ban, leak = sec[sec.index("\n  bandit:"):sec.index("\n  gitleaks:")], sec[sec.index("\n  gitleaks:"):]
+    assert "continue-on-error: true" in ban and "--exit-zero" in ban            # bandit 只產報告
+    assert "continue-on-error" not in leak and 'test "$n" = 0' in leak          # 12/27 D6：找到疑似金鑰就擋合併
+    toml = open(os.path.join(ROOT, ".gitleaks.toml"), encoding="utf-8").read()
+    assert "useDefault = true" in toml and "paths" not in toml and "commits" not in toml and "stopwords" not in toml
+    allow = re.findall(r"\'\'\'(.+?)\'\'\'", toml)
+    assert allow and all(re.fullmatch(r"\^[A-Za-z0-9_-]+\$", x) for x in allow), "只能放行逐字相同的假值"
     assert "--diff-merges=first-parent" in sec                                # 只在合併提交引入的祕密也掃得到
     assert "-f json" in sec and "-f txt" not in sec and "cat bandit-report" not in sec   # 日誌只列規則／檔名／行號，不印原始碼片段
 

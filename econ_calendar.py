@@ -302,17 +302,41 @@ def _fmp_events(frm: str, to: str):
 def _fred_get(url, **k):
     """FRED 一律走這裡：連續 3 次沒有回應就先停 3 分鐘，不再一個數列一個數列各等 12 秒（12/29 日誌）；停的時候和抓取失敗走同一條路。"""
     from engine import client
-    return client.guarded(requests.get, url, **k)
+    try:
+        res = client.guarded(requests.get, url, **k)
+    except Exception:
+        _tally(False)
+        raise
+    _tally(getattr(res, "status_code", 200) == 200)
+    return res
 
 
-_RELDATES_GOOD_SEC = 3 * 86400      # 單一發布的排程抓不到時，沿用最近一次成功結果的期限（排程是官方預排，3 天內不會變）
+_TALLY = [0, 0]                         # [有正常回應, 沒有]：一輪的差額用來判斷 FRED 這輪通不通（告警用）
+_TALLY_LOCK = threading.Lock()
+
+
+def _tally(ok: bool) -> None:
+    with _TALLY_LOCK:
+        _TALLY[0 if ok else 1] += 1
+
+
+def _fail_log(what: str, e: Exception) -> None:
+    """停手中不逐項寫警告（12/30：一次停手寫了十幾行一樣的）；真的送出去才失敗的照寫。"""
+    from engine import client
+    (logger.debug if isinstance(e, client.Stopped) else logger.warning)(f"econ_calendar {what}: {type(e).__name__}: {e}")
+
+
+_RELDATES_GOOD_SEC = 21 * 86400     # 單一發布的排程抓不到時，沿用最近一次成功結果的期限（官方預排的日期；畫面標出是哪天取得的）。12/30 由 3 天放寬
+_RELDATES_FRESH_SEC = 20 * 3600     # 12/30：排程一天問一次就夠（原本每 30 分鐘把十幾個發布全部重問）
+_RELDATES_MARGIN = 2                # 多問兩天，隔天時間窗往後移時不缺最後一天
+_FRED_WORKERS = 2                   # 同時最多送幾個請求給 FRED
 
 
 _SCHED_META = "econ_fred_sched"     # 發布排程與「數列屬於哪個發布」留一份在資料庫：重啟時剛好 FRED 沒回應，日期不會整批消失
 
 
 def _sched_load() -> None:
-    """重啟後第一次用到時讀回（只讀一次）；仍受 3 天期限限制，數值不在這裡。"""
+    """重啟後第一次用到時讀回（只讀一次）；仍受沿用期限限制，數值不在這裡。"""
     if _cache.get("sched_read"):
         return
     _cache["sched_read"] = True
@@ -368,7 +392,8 @@ def _fred_future_releases(frm: str, to: str, rids=None):
     （12/06：分開「來源回空」與「來源失敗」，部分成功時才知道要沿用哪個來源的上一份成功快照）。
     ★ 2026-12-17：改成「只問白名單內的每個發布」（fred/release/dates，每個幾十筆、並行），不再一次抓全部發布。
     12/16 時間窗加寬到 63 天後，全部發布的 releases/dates 每次都超過 12 秒逾時（12/16 20:32 起整個美國日曆空白，
-    站主 12/17 發現初領失業金沒列出）。單一發布抓不到時，沿用它 3 天內最近一次成功的排程（官方預排、不是數值）。"""
+    站主 12/17 發現初領失業金沒列出）。單一發布抓不到時，沿用它最近一次成功的排程（官方預排、不是數值）。
+    ★ 2026-12-30：每個發布 20 小時內問過就不再問。"""
     key = _fred_key()
     if not key:
         return []
@@ -379,21 +404,34 @@ def _fred_future_releases(frm: str, to: str, rids=None):
     good = _cache.setdefault("reldates", {})       # rid -> (抓取時間, frm, to, rows)
     from concurrent.futures import ThreadPoolExecutor
 
+    ask_to = (datetime.strptime(to, "%Y-%m-%d") + timedelta(days=_RELDATES_MARGIN)).strftime("%Y-%m-%d")
+
     def one(rid):
         try:
-            return rid, _fred_release_dates_one(key, rid, frm, to)
+            return rid, _fred_release_dates_one(key, rid, frm, ask_to)
         except Exception as e:
-            logger.warning(f"econ_calendar FRED release/dates {rid}: {type(e).__name__}: {e}")
+            _fail_log(f"FRED release/dates {rid}", e)
             return rid, None
 
-    out, ok, stale = [], 0, []
-    with ThreadPoolExecutor(max_workers=min(6, len(rids))) as ex:
-        results = list(ex.map(one, rids))
+    out, ok, stale, ask = [], 0, [], []
+    for rid in rids:
+        hit = good.get(rid)
+        if hit and time.time() - hit[0] < _RELDATES_FRESH_SEC and hit[1] <= frm and to <= hit[2]:
+            ok += 1
+            out.extend(x for x in hit[3] if frm <= x[0] <= to)
+        else:
+            ask.append(rid)
+    results = []
+    if ask:
+        with ThreadPoolExecutor(max_workers=min(_FRED_WORKERS, len(ask))) as ex:
+            results = list(ex.map(one, ask))
+    new = 0
     for rid, rows in results:
         if rows is not None:
             ok += 1
-            good[rid] = (time.time(), frm, to, rows)
-            out.extend(rows)
+            new += 1
+            good[rid] = (time.time(), frm, ask_to, rows)
+            out.extend(x for x in rows if x[0] <= to)
             continue
         hit = good.get(rid)
         if hit and time.time() - hit[0] <= _RELDATES_GOOD_SEC:
@@ -401,8 +439,8 @@ def _fred_future_releases(frm: str, to: str, rids=None):
             out.extend(x for x in hit[3] if frm <= x[0] <= to)
     _cache["reldates_stale_at"] = min(good[r][0] for r in stale) if stale else None   # 畫面註明沿用幾點取得的排程
     if stale:
-        logger.warning(f"econ_calendar FRED 發布排程 {stale} 本輪抓取失敗，沿用 3 天內最近一次成功的官方排程")
-    if ok:
+        logger.warning(f"econ_calendar FRED 發布排程 {stale} 本輪抓取失敗，沿用最近一次成功的官方排程")
+    if new:
         _sched_save()
     if not ok and not stale:
         return None
@@ -424,7 +462,7 @@ def _fred_series_release(series_id: str):
         rels = r.json().get("releases") or []
         return rels[0].get("id") if rels else None
     except Exception as e:
-        logger.warning(f"econ_calendar FRED series/release {series_id}: {e}")
+        _fail_log(f"FRED series/release {series_id}", e)
         return None
 
 
@@ -459,7 +497,7 @@ def _fred_obs_latest(series_id: str, units: str = "lin", n: int = 4):
                 out.append((o.get("date"), v))
         return out
     except Exception as e:
-        logger.warning(f"econ_calendar FRED obs {series_id}: {e}")
+        _fail_log(f"FRED obs {series_id}", e)
         _obs_fail_note(series_id)
         return []
 
@@ -494,20 +532,35 @@ def _is_released(e: dict, today: str) -> bool:
     return str(e.get("date") or "") < today
 
 
-_RID_TTL = 24 * 3600
-
-
 def _release_id_cached(series_id: str):
-    """數列所屬 release_id（一天內沿用，不必每次刷新都問 FRED）；問不到不快取。"""
+    """數列所屬 release_id：問到一次就一直沿用（數列屬於哪個發布不會變，12/30 起不再每天重問）；問不到不快取。"""
     _sched_load()
     hit = (_cache.get("rid") or {}).get(series_id)
-    if hit and time.time() - hit[0] < _RID_TTL:
+    if hit:
         return hit[1]
     rid = _fred_series_release(series_id)
     if rid:
         _cache.setdefault("rid", {})[series_id] = (time.time(), rid)
-        return rid
-    return hit[1] if hit else None                    # 這次問不到：沿用上次問到的（數列所屬發布不會變），不讓整項消失
+    return rid
+
+
+def _recent_ttl(asof: str) -> int:
+    """近兩天的版本還可能變，記住多久：今天（美東）的在公布時段 1 分鐘、其他時間 15 分鐘；昨天的 1 小時。"""
+    if asof >= datetime.now(_ET).strftime("%Y-%m-%d"):
+        return 60 if _hot_window() else 900
+    return 3600
+
+
+def _recent_get(ck):
+    h = _cache.setdefault("recent", {}).get(ck)
+    return h[1:] if h and time.time() - h[0] < _recent_ttl(ck[2]) else None
+
+
+def _recent_put(ck, v) -> None:
+    c = _cache.setdefault("recent", {})
+    for k in [k for k, h in list(c.items()) if time.time() - h[0] > 3 * 86400]:
+        c.pop(k, None)
+    c[ck] = (time.time(), v)
 
 
 # 已過去日期的歷史版本不會再變：記在 _cache["vintage"]，不重抓（上限 2000 筆，超過就清空重來）
@@ -521,6 +574,9 @@ def _fred_obs_asof(series_id: str, units: str, asof: str, n: int = 3):
     vc = _cache.setdefault("vintage", {})
     if ck in vc:
         return vc[ck]
+    hit = _recent_get(ck)
+    if hit:
+        return hit[0]
     key = _fred_key()
     if not key:
         return []
@@ -539,12 +595,14 @@ def _fred_obs_asof(series_id: str, units: str, asof: str, n: int = 3):
             if v is not None and o.get("date"):
                 out.append((str(o.get("date"))[:10], v))
     except Exception as e:
-        logger.warning(f"econ_calendar FRED obs {series_id}@{asof}: {e}")
+        _fail_log(f"FRED obs {series_id}@{asof}", e)
         return None
     if _vintage_settled(asof):
         if len(vc) >= _VINTAGE_MAX:
             vc.clear()
         vc[ck] = out
+    else:
+        _recent_put(ck, out)
     return out
 
 
@@ -562,6 +620,9 @@ def _fred_has_vintage(series_id: str, day: str):
     vc = _cache.setdefault("vintage", {})
     if ck in vc:
         return vc[ck]
+    hit = _recent_get(ck)
+    if hit:
+        return hit[0]
     key = _fred_key()
     if not key:
         return None
@@ -574,11 +635,29 @@ def _fred_has_vintage(series_id: str, day: str):
             return None
         got = day in [str(x)[:10] for x in (r.json().get("vintage_dates") or [])]
     except Exception as e:
-        logger.warning(f"econ_calendar FRED vintagedates {series_id}@{day}: {e}")
+        _fail_log(f"FRED vintagedates {series_id}@{day}", e)
         return None
     if _vintage_settled(day):
         vc[ck] = got
+    else:
+        _recent_put(ck, got)
     return got
+
+
+_LATEST_TTL = 12 * 3600
+
+
+def _obs_latest_cached(series_id: str, units: str, last_release: float):
+    """最近一筆（給未來事件的前值）。12 小時問一次；這個數列剛公布過的一天內改 30 分鐘，免得記住公布前的舊值。"""
+    c = _cache.setdefault("latest", {})
+    h = c.get((series_id, units))
+    ttl = 1800 if last_release and time.time() - last_release < 86400 else _LATEST_TTL
+    if h and time.time() - h[0] < ttl and h[0] >= last_release:
+        return h[1]
+    obs = _fred_obs_latest(series_id, units)
+    if obs:
+        c[(series_id, units)] = (time.time(), obs)
+    return obs
 
 
 def _us_release_date(e: dict) -> str:
@@ -629,7 +708,7 @@ def _fred_release_values(series_id: str, units: str, rel_date: str, vin: dict = 
     return "pending", None, b[0][1]
 
 
-_SRC_SNAP_MAX_AGE = 12 * 3600      # 超過 12 小時的快照不再補數值（日期另可沿用 3 天，見 _last_good）
+_SRC_SNAP_MAX_AGE = 12 * 3600      # 超過 12 小時的快照只補「當時就已公布」的數字（日期另可沿用，見 _last_good）
 _SRC_LABEL = {"fmp": "FMP", "fred": "FRED"}
 
 
@@ -740,8 +819,9 @@ def _merge_source_snapshots(events: list, failed: set, frm: str, to: str) -> dic
     for src in sorted(failed):
         sn = _snapshot_for(src)
         at = _snap_at(sn)
-        if not at or time.time() - at > _SRC_SNAP_MAX_AGE:
+        if not at or time.time() - at > _RELDATES_GOOD_SEC:
             continue
+        old = time.time() - at > _SRC_SNAP_MAX_AGE
         tag = {"source": _SRC_LABEL.get(src, src), "at": at}
         used = False
         for ev in sn.get("events") or []:
@@ -750,6 +830,8 @@ def _merge_source_snapshots(events: list, failed: set, frm: str, to: str) -> dic
             ds = str(ev.get("date") or "")
             if not (frm <= ds <= to):
                 continue                              # 已不在本次時間窗內的舊事件不補回
+            if old and ev.get("actual") is None:
+                continue                              # 12/30：超過 12 小時只補已經公布的數字（公布過就不會變），前值可能已有新的
             key = (ds, str(ev.get("zh") or "").lower())
             cur = by_key.get(key)
             if cur is not None:
@@ -777,7 +859,7 @@ def _fred_mark(e: dict, fields) -> None:
 
 def _last_good(good: dict, at: float, frm: str) -> dict:
     """來源全部抓不到時沿用的那一份，每筆都註明是幾點取得的。12 小時內整份照用；
-    12 小時～3 天只沿用官方排定的公布日期與已經公布的數字，還沒公布的項目不帶前值（中間可能已有新數字）。
+    12 小時～21 天只沿用官方排定的公布日期與已經公布的數字，還沒公布的項目不帶前值（中間可能已有新數字）。
     12/30：FRED 從 12/29 16:45 起連不上，滿 12 小時後整份日程變成空白。"""
     old = time.time() - at >= _SRC_SNAP_MAX_AGE
     evs = []
@@ -790,6 +872,93 @@ def _last_good(good: dict, at: float, frm: str) -> dict:
         c.setdefault("stale_from", {"source": str(c.get("source") or ""), "at": at})
         evs.append(c)
     return dict(good, events=evs, stale=True)
+
+
+def _kept_values():
+    """上次成功時已經公布的數字：{(日期, 事件名): 事件}, 取得時間。"""
+    sn = (_load_source_snapshots() or {}).get("fred") or {}
+    return {(str(e.get("date")), e.get("zh")): e for e in sn.get("events") or [] if isinstance(e, dict) and e.get("actual") is not None}, _snap_at(sn)
+
+
+def _kept_until(at: float) -> str:
+    """公布日早於這一天的，在 at 那次抓取時版本已經確定（和 _vintage_settled 同一個標準）。"""
+    return (datetime.fromtimestamp(at, _ET) - timedelta(days=2)).strftime("%Y-%m-%d")
+
+
+def _sched_cover() -> dict:
+    """手上 FRED 排程（含沿用的）逐項涵蓋到哪一天：{事件名: 日期}。沒有問到排程的項目不在裡面。"""
+    zh_of = {rid: {v[0]} | {z for z, _i in _FRED_RELEASE_EXTRA.get(rid, [])} for rid, v in _FRED_RELEASE_WL.items()}
+    for zh, (sid, _u, _ul) in _FRED_SERIES.items():
+        hit = (_cache.get("rid") or {}).get(sid)
+        if hit:
+            zh_of.setdefault(hit[1], set()).add(zh)
+    return {zh: h[2] for rid, h in (_cache.get("reldates") or {}).items() if time.time() - h[0] <= _RELDATES_GOOD_SEC for zh in zh_of.get(rid, ())}
+
+
+def _covered(events: list, good_to: str) -> dict:
+    """FRED 有列出日期的事件，涵蓋到 good_to；完全沒列到的不算涵蓋。"""
+    return {e["zh"]: good_to for e in events if e.get("zh") and str(e.get("source") or "").startswith("FRED")}
+
+
+def _add_official(events: list, frm: str, to: str, covered: dict) -> int:
+    """FRED 沒給的日期，用官方年度日程補（us_schedule：勞工部、商務部、聯準會；沒有初領失業金、JOLTS、ADP）。
+    covered：{事件名: FRED 的日期涵蓋到哪一天}，涵蓋期間內以 FRED 為準，不重複加。"""
+    import us_schedule as us
+    have, n = {(str(e.get("date")), e.get("zh")) for e in events}, 0
+    imp = {**{zh: i for zh, i in _FRED_RELEASE_WL.values()}, **{zh: i for v in _FRED_RELEASE_EXTRA.values() for zh, i in v}}
+    for zh, rel in us.ECON.items():
+        for ds in us.dates(rel):
+            u, t = _et_release(ds, *_RELEASE_TIME_ET[zh])
+            day = t.strftime("%Y-%m-%d")
+            if not (frm <= day <= to) or day <= covered.get(zh, "") or (day, zh) in have:
+                continue
+            hh, mm = _RELEASE_TIME_ET[zh]
+            events.append({"dt": u.isoformat(), "date": day, "time": t.strftime("%H:%M"), "weekday": "一二三四五六日"[t.weekday()],
+                           "event": zh, "zh": zh, "importance": imp.get(zh) or _FRED_SERIES_IMP.get(zh, "高"), "prev": None, "estimate": None,
+                           "actual": None, "unit": "", "source": us.NAME, "time_et": f"{hh:02d}:{mm:02d} ET", "official_date": True})
+            n += 1
+    return n
+
+
+def _official_values(events: list) -> int:
+    """FRED 沒有回應時，前值與公佈值改用原始發布機關的數字（勞工統計局、經濟分析局、普查局、聯準會；財經日曆的排程已經抓好，
+    這裡不另外送請求）。單位換回本頁的口徑；來源寫實際的機關。初領失業金與 ADP 沒有機關備援，照實留空。"""
+    try:
+        import calendar_macro as cm
+        import calendar_store
+        from calendar_sources import _ECON
+        calendar_store.load()
+        rows = {(r["k"], r["d"]): r for r in cm._us_rows()}
+    except Exception as e:
+        logger.warning(f"econ_calendar 讀取原始機關數值失敗：{type(e).__name__}")
+        return 0
+    n, today, ahead = 0, datetime.now(_TPE).strftime("%Y-%m-%d"), set()
+    for e in sorted(events, key=lambda x: str(x.get("date"))):
+        spec, m = _FRED_SERIES.get(e.get("zh")), _ECON.get(e.get("zh"))
+        if not spec or not m or e.get("actual") is not None or str(e.get("source") or "").startswith("FMP"):
+            continue                                     # FMP 的同名事件口徑可能不同，不混填
+        released = _is_released(e, today)
+        if not released:
+            if m[0] in ahead:
+                continue                                 # 前值只補最近一次還沒公布的
+            ahead.add(m[0])
+            if e.get("prev") is not None:
+                continue
+        r = rows.get((m[0], e["date"]))
+        if not r or not r.get("p") or not cm.points(m[0]):
+            continue
+        nd = min((d for (k, d), x in rows.items() if k == m[0] and x.get("p") == r["p"] and d > e["date"]), default=None)
+        v = cm.values(m[0], r["p"], e["date"], nd)
+        got = {"prev": v["prev"], "actual": v["actual"] if released else None}
+        if got["actual"] is None and (got["prev"] is None or e.get("prev") is not None):
+            continue
+        for f, x in got.items():
+            if x is not None:
+                e[f] = round(x / m[1], 4)
+        e["unit"], e["source"], e["official_value"] = spec[2], cm._vsrc(m[0], "us_sched")["name"], True
+        e.pop("stale_fields", None)
+        n += 1
+    return n
 
 
 def _cache_age_ok():
@@ -859,6 +1028,7 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
     frm = (now_utc - timedelta(days=days_back)).strftime("%Y-%m-%d")
     to = (now_utc + timedelta(days=days_ahead)).strftime("%Y-%m-%d")
     sources = {"fmp": False, "fred": False}
+    tally0 = tuple(_TALLY)
     events = []
     seen = set()
 
@@ -925,12 +1095,6 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
     _cache["reldates_stale_at"] = None
     fred_rows = _fred_future_releases(frm, to, list(wl))
     _sched_stale_at = _cache.get("reldates_stale_at") if fred_rows is not None else None
-    if _fred_key():
-        try:                                             # 2026-12-17：連續抓不到通知站主（source_watch）
-            import source_watch
-            source_watch.outcome("econ_us", fred_rows is not None, "FRED 發布排程查詢失敗" if fred_rows is None else "")
-        except Exception:
-            pass
     if fred_rows is not None and _fred_key():           # 查詢成功但期間內沒有發布＝有來源、只是沒事件（不算抓取失敗）
         sources["fred"] = True
         for ds, rid, nm in fred_rows:
@@ -996,7 +1160,7 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
         elif e.get("source") == "Fed" and e.get("time"):
             e["time_et"] = "14:00 ET"      # FOMC 決議：美東 14:00（已換算台北，另標美東時間）
 
-    events.sort(key=lambda e: (e["date"], e["time"] or "99:99"))
+    events.sort(key=lambda e: (e["date"], e.get("time") or "99:99"))
 
     # 3) 免費補「前值／公佈值」：對照明確的指標用 FRED 官方資料庫（series/observations），
     #    單位換算由 FRED 負責＝市場公佈口徑；「預測值」免費拿不到留 None。
@@ -1006,12 +1170,23 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
     _OBS_FAIL.s = _obs_failed
     if _fred_key():
         today = datetime.now(_TPE).strftime("%Y-%m-%d")
-        todo, need = [], set()
+        todo, need, rel_at = [], set(), {}
+        kept, kept_at = _kept_values()
         for e in events:
             spec = _FRED_SERIES.get(e["zh"])
             if not spec or (e["zh"] in _FRED_FILL_FRED_ONLY and e.get("_src") != "fred"):
                 continue                                 # FMP 的同名事件可能是月增率／十億美元等不同口徑，不拿 FRED 值混填
             released = _is_released(e, today)
+            if released:
+                try:
+                    rel_at[spec[0]] = max(rel_at.get(spec[0], 0), datetime.fromisoformat(str(e["dt"])).timestamp())
+                except (ValueError, TypeError):
+                    pass
+                k0 = kept.get((e["date"], e["zh"])) if e.get("_src") == "fred" else None
+                if k0 and k0.get("unit") == spec[2] and _us_release_date(e) < _kept_until(kept_at):
+                    e.update(actual=k0["actual"], prev=k0.get("prev"), unit=spec[2], source="FRED")
+                    _fred_mark(e, ("actual", "prev"))
+                    continue                             # 12/30：上次成功時就已確定的公布值不會再變，不重問（重啟後原本要重問四十幾次）
             todo.append((e, spec, released))
             if released:
                 try:
@@ -1023,7 +1198,7 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
         if need:                                         # 歷史版本平行抓（已過去的日期會記住，不重抓）
             from concurrent.futures import ThreadPoolExecutor
             keys = sorted(need)
-            with ThreadPoolExecutor(max_workers=4) as ex:
+            with ThreadPoolExecutor(max_workers=_FRED_WORKERS) as ex:
                 for k, res in zip(keys, ex.map(lambda k: _fred_obs_asof(*k), keys)):
                     vin[k] = res
         obs_cache, future_taken = {}, set()
@@ -1033,7 +1208,7 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
                 if e["prev"] is not None or e["actual"] is not None or series_id in future_taken:
                     continue
                 if series_id not in obs_cache:
-                    obs_cache[series_id] = _fred_obs_latest(series_id, units)
+                    obs_cache[series_id] = _obs_latest_cached(series_id, units, rel_at.get(series_id, 0))
                 obs = obs_cache[series_id]
                 if not obs:
                     continue
@@ -1070,21 +1245,32 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
     _failed = {k for k, bad in (("fmp", bool(_fmp_key()) and fmp_rows is None),
                                 ("fred", bool(_fred_key()) and fred_rows is None)) if bad}
     _snap_now = _build_source_snapshots(events, sources)
-    if _obs_failed and _fred_key():
+    up, down = _TALLY[0] - tally0[0], _TALLY[1] - tally0[1]
+    if (_obs_failed or _sched_stale_at or down) and _fred_key():         # 任何一項沒問到（含某個發布的排程）都算不完整
         # FRED 觀測值查詢失敗（不論發布日曆成功、回空或失敗）：這輪 FRED 不完整 → 不更新 FRED 快照
         # （不讓缺值蓋掉上一份），並用上一份補回同一事件這輪缺的欄位
         _snap_now.pop("fred", None)
         _failed.add("fred")
-    for e in events:
-        for _k in ("_src", "_fred_set", "_fmp_vals"):
-            e.pop(_k, None)
     stale_sources = {}
     if _failed and (sources["fmp"] or sources["fred"]):
         stale_sources = _merge_source_snapshots(events, _failed, frm, to)
         if stale_sources:
-            events.sort(key=lambda e: (e["date"], e["time"] or "99:99"))
+            events.sort(key=lambda e: (e["date"], e.get("time") or "99:99"))
     if _sched_stale_at:
         stale_sources.setdefault("fred", _sched_stale_at)   # 部分發布排程沿用較早取得的官方排程：畫面註明時間
+    if _fred_key() and (up or down):
+        try:                                                 # 2026-12-17：連續抓不到通知站主（source_watch）；這輪沒有送請求就不算
+            import source_watch
+            source_watch.outcome("econ_us", up > 0, "" if up else "FRED 沒有回應")
+        except Exception:
+            pass
+    if "fred" in _failed and (sources["fmp"] or sources["fred"]):      # 12/30：FRED 沒回應 → 缺的日期用官方年度日程、缺的數字用原始機關
+        _add_official(events, frm, to, _sched_cover())
+        _official_values(events)
+        events.sort(key=lambda e: (e["date"], e.get("time") or "99:99"))
+    for e in events:
+        for _k in ("_src", "_fred_set", "_fmp_vals"):
+            e.pop(_k, None)
     if _snap_now:
         _save_source_snapshots(_snap_now)
 
@@ -1092,6 +1278,8 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
     status = "ok" if (sources["fmp"] or sources["fred"]) else ("fetch_failed" if (_fmp_key() or _fred_key()) else "no_source")
     out = {"events": events, "status": status, "sources": sources,
            "window": {"from": frm, "to": to}, "tz": "Asia/Taipei", "at": time.time()}
+    if _sched_stale_at and not up:
+        out.update(stale=True, at=_sched_stale_at)        # 這輪 FRED 完全沒回應：取得時間寫排程真正取得的那一次
     if stale_sources:
         out["stale_sources"] = stale_sources          # {來源: 沿用的快照時間}；畫面註明「沿用 X 時的資料」
     if status != "ok" and (_fmp_key() or _fred_key()):
@@ -1106,11 +1294,20 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
                 pass
         if good and time.time() - good[0] < _RELDATES_GOOD_SEC:
             # 2026-10-29：已設金鑰但這次抓取失敗（逾時／限流）→ 沿用最近一次成功的資料，不讓頁面變空
-            stale = _last_good(good[1], good[0], frm)
-            _cache["econ"] = (time.time(), stale)
-            return stale
+            out = _last_good(good[1], good[0], frm)
+        if _fred_key():
+            # 12/30：上次那一份涵蓋不到的日期，用官方年度日程接著補；缺的數字用原始發布機關
+            evs = out["events"]
+            end = str((out.get("window") or {}).get("to") or "") if out.get("stale") else ""
+            if _add_official(evs, frm, to, _covered(evs, good_to=end)) and not out.get("stale"):
+                out.update(status="ok", stale=True)         # 沒有上一份，只有官方日程
+            _official_values(evs)
+            evs.sort(key=lambda e: (e["date"], e.get("time") or "99:99"))
+        if out.get("stale"):
+            _cache["econ"] = (time.time(), out)
+            return out
     _cache["econ"] = (time.time(), out)
-    if status == "ok":
+    if status == "ok" and not out.get("stale") and not (_fred_key() and down and _cache.get("econ_good")):
         _cache["econ_good"] = (time.time(), out)
         try:
             from state_store import store

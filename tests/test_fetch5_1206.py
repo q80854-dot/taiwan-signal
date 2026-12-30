@@ -600,7 +600,7 @@ def test_econ_fred_filled_actual_survives_fred_failure(econ_env, monkeypatch):
     first = ec.fetch_economic_calendar(force=True)
     c1 = next(e for e in first["events"] if "CPI" in e["zh"])
     assert c1["actual"] == 3.3
-    ec._cache.pop("vintage", None)                     # 已抓過的歷史版本會記住；清掉才是「這輪 FRED 失敗」
+    ec._cache.pop("vintage", None); ec._cache.pop("recent", None)   # 抓過的版本會記住；兩份都清掉才是「這輪 FRED 失敗」
     monkeypatch.setattr(ec.requests, "get", route(False))
     out = ec.fetch_economic_calendar(force=True)
     c2 = next(e for e in out["events"] if "CPI" in e["zh"])
@@ -633,7 +633,7 @@ def test_econ_fred_obs_failure_keeps_previous_fred_snapshot(econ_env, monkeypatc
     monkeypatch.setattr(ec.requests, "get", route(True))
     ec.fetch_economic_calendar(force=True)
     at0 = ec._cache["src_good"]["fred"]["at"]
-    ec._cache.pop("vintage", None)                     # 已抓過的歷史版本會記住；清掉才是「這輪查詢失敗」
+    ec._cache.pop("vintage", None); ec._cache.pop("recent", None)   # 抓過的版本會記住；兩份都清掉才是「這輪查詢失敗」
     monkeypatch.setattr(ec.requests, "get", route(False))
     out = ec.fetch_economic_calendar(force=True)
     cpi = next(e for e in out["events"] if "CPI" in e["zh"])

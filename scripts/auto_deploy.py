@@ -5,7 +5,7 @@
 
 1. 站主批准：PR 有 `auto-deploy` 標籤，而且最後一次加上這個標籤的人是 repo 管理員（站主）。
 2. CI 審核：PR 最新提交上，必過檢查（pytest、pip-audit、browser）全部存在且成功（缺少、略過都不算）；其他檢查都已跑完、沒有失敗
-   （bandit、gitleaks 目前只產報告、不擋合併，與 security.yml 的設定一致）。
+   （bandit 只產報告、不擋合併；gitleaks 找到疑似金鑰會擋，與 security.yml 的設定一致）。
 3. 已跟上 main：PR 不能落後 main（落後時測試跑的不是合併後的程式）。落後時只留言提醒、不合併；
    Dependabot 的 PR 會請它自己 rebase。
 4. 部署時段（依 CLAUDE.md 第 6 條）：交易日只在 14:20–15:45（台北）開始合併；
@@ -26,7 +26,7 @@ import ast, datetime as dt, json, os, sys, urllib.error, urllib.request
 LABEL = "auto-deploy"
 HOLD = "hold"
 REQUIRED = ("pytest", "pip-audit", "browser")   # 12/26 S21：瀏覽器測試缺少或被略過時也不可放行
-ADVISORY = ("bandit", "gitleaks")
+ADVISORY = ("bandit",)
 SELF = ("gate",)
 TPE = dt.timezone(dt.timedelta(hours=8))
 WINDOW = ((14, 20), (15, 45))

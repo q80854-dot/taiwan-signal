@@ -210,6 +210,7 @@ def test_partial_inst_day_is_refetched(monkeypatch):
         def set_meta(self, k, v): self.m[k] = v; return True
         def get_meta(self, k, d=None): return self.m.get(k, d)
         def get_inst_dates(self, limit=60): return list(self.days)
+        def get_inst_day(self, iso): return {str(i): {} for i in range(self.days.get(iso, 0))}
     s, size = S(), {"n": 200}
     calls = []
 

@@ -138,14 +138,19 @@ def test_schedule_survives_restart(monkeypatch):
     monkeypatch.setattr(ec, "_fred_release_dates_one", lambda key, rid, f, t: [("2027-01-08", rid, "Employment")])
     assert ec._fred_future_releases("2026-12-01", "2027-01-31", [50]) == [("2027-01-08", 50, "Employment")]
 
-    monkeypatch.setattr(ec, "_cache", {})                      # 重啟
+    monkeypatch.setattr(ec, "_cache", {})                      # 重啟：20 小時內的直接用，不送請求
+    monkeypatch.setattr(ec, "_fred_release_dates_one", lambda *a: pytest.fail("不該再問"))
+    assert ec._fred_future_releases("2026-12-01", "2027-01-31", [50]) and not ec._cache["reldates_stale_at"]
+
+    kept[ec._SCHED_META]["rel"]["50"][0] -= 86400
+    monkeypatch.setattr(ec, "_cache", {})
     monkeypatch.setattr(ec, "_fred_release_dates_one", lambda *a: None)
     monkeypatch.setattr(ec, "_fred_series_release", lambda s: None)
     assert ec._release_id_cached("ICSA") == 180
     assert ec._fred_future_releases("2026-12-01", "2027-01-31", [50]) == [("2027-01-08", 50, "Employment")]
     assert ec._cache["reldates_stale_at"]                      # 畫面會標「沿用幾點的排程」
 
-    kept[ec._SCHED_META]["rel"]["50"][0] -= 4 * 86400          # 超過 3 天就不用
+    kept[ec._SCHED_META]["rel"]["50"][0] -= 21 * 86400         # 超過 21 天就不用
     monkeypatch.setattr(ec, "_cache", {})
     assert ec._fred_future_releases("2026-12-01", "2027-01-31", [50]) is None
 

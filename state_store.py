@@ -23,6 +23,7 @@ from typing import List, Dict, Optional, Any
 import inst_dealer
 from config import SYSTEM
 import db_guard
+import source_watch
 
 logger = logging.getLogger(__name__)
 
@@ -2433,7 +2434,7 @@ class StateStore:
             logger.warning(f"get_daily_closes_recent: {e}")
             return {}
 
-    def upsert_ohlcv_bars(self, ticker: str, tf_key: str, bars: List[Dict]):
+    def upsert_ohlcv_bars(self, ticker: str, tf_key: str, bars: List[Dict]) -> bool:
         """bars: [{date,open,high,low,close,volume[,is_final,session,source,source_time]}, ...]。
         用 UPSERT，同一天重複寫入（例如盤中抓到的當日殘缺K棒，收盤後再抓一次拿到定案數字）
         會直接覆蓋掉舊值，不會產生重複列。
@@ -2441,9 +2442,10 @@ class StateStore:
         未帶＝NULL（誠實「無紀錄」）。覆蓋語意＝整列以最後寫入者為準（官方棒覆蓋 Yahoo
         同日棒時血緣欄位一併更新），設計取捨已記於 DECISION_LOG。
         ★ 2026-12-26 S03：唯一例外——已定案（is_final=1）的棒不被暫定棒（is_final=0）蓋掉。盤中先抓、收盤後才寫入的
-        慢執行緒，原本會把定案收盤換回盤中價。定案換定案（官方更正、還原價重抓）與沒有標記的寫入維持原行為。"""
+        慢執行緒，原本會把定案收盤換回盤中價。定案換定案（官方更正、還原價重抓）與沒有標記的寫入維持原行為。
+        ★ 12/30：回傳是否寫入成功（沒有要寫的也算成功）；連續寫不進去由 source_watch 通知站主。"""
         if not bars:
-            return
+            return True
         from engine import barwatch                     # 12/27：不合理的棒當下記一筆（只記錄，照常寫入）
         barwatch.check(ticker, tf_key, bars)
         try:
@@ -2462,6 +2464,10 @@ class StateStore:
                                         b.get("source"), b.get("source_time")) for b in bars])
         except Exception as e:
             logger.warning(f"upsert_ohlcv_bars {ticker}/{tf_key}: {e}")
+            source_watch.outcome("db_bars", False, type(e).__name__)
+            return False
+        source_watch.outcome("db_bars", True)
+        return True
 
     def get_cached_ohlcv_bars(self, ticker: str, tf_key: str, limit: int = 300) -> List[Dict]:
         """回傳依日期由舊到新排序的K棒清單，最多取最新 limit 根。"""
@@ -2481,9 +2487,23 @@ class StateStore:
 
     def get_ohlcv_cache_stats(self) -> Dict:
         """給 /api/diagnostics 用：目前快取涵蓋幾檔股票、最舊/最新更新時間，
-        讓「快取到底有沒有在運作」這件事可以直接從網站看到，不用查資料庫。"""
+        讓「快取到底有沒有在運作」這件事可以直接從網站看到，不用查資料庫。
+        12/30 正式環境資料庫日誌：整表統計每小時跑一次、每次 6～10 秒，盤中也照跑。Postgres 改成只走主鍵索引：
+        每檔各查一筆（最新一根日 K 的更新時間），總根數用資料庫自己的估計值（approx=True，畫面標「約」）。"""
         try:
             with self._conn() as conn:
+                if USE_PG:
+                    row = conn.execute("""WITH RECURSIVE t AS (
+                        (SELECT ticker FROM ohlcv_bars ORDER BY ticker LIMIT 1)
+                        UNION ALL
+                        SELECT (SELECT b.ticker FROM ohlcv_bars b WHERE b.ticker > t.ticker ORDER BY b.ticker LIMIT 1)
+                        FROM t WHERE t.ticker IS NOT NULL)
+                        SELECT COUNT(t.ticker) AS tickers,
+                               (SELECT GREATEST(reltuples, 0)::bigint FROM pg_class WHERE oid = 'ohlcv_bars'::regclass) AS bars,
+                               MAX((SELECT b.updated_at FROM ohlcv_bars b WHERE b.ticker = t.ticker AND b.tf_key = 'daily'
+                                    ORDER BY b.bar_date DESC LIMIT 1)) AS last_updated
+                        FROM t WHERE t.ticker IS NOT NULL""").fetchone()
+                    return {**dict(row), "approx": True}
                 row = conn.execute(
                     "SELECT COUNT(DISTINCT ticker) as tickers, COUNT(*) as bars, "
                     "MAX(updated_at) as last_updated FROM ohlcv_bars"
@@ -2501,10 +2521,10 @@ class StateStore:
     # MOPS歷史月營收頁面（t21sc03，見 fundamentals.py 說明）回填抓到的資料，
     # 之後回測時可以用「當下那天，已經公告過的最新一期月營收」做真正的
     # 事後（point-in-time）查詢，不是用未來才會公告的資料回頭作弊。
-    def upsert_monthly_revenue_history(self, rows: List[Dict]):
-        """rows: [{ticker,period,yoy_pct,mom_pct,market}, ...]，period 格式 'YYYY-MM'。"""
+    def upsert_monthly_revenue_history(self, rows: List[Dict]) -> bool:
+        """rows: [{ticker,period,yoy_pct,mom_pct,market}, ...]，period 格式 'YYYY-MM'。回傳是否寫入成功（12/30）。"""
         if not rows:
-            return
+            return True
         try:
             now = datetime.now(timezone.utc).isoformat()
             if USE_PG:
@@ -2521,6 +2541,8 @@ class StateStore:
                                         r.get("mom_pct"), r.get("market",""), now))
         except Exception as e:
             logger.warning(f"upsert_monthly_revenue_history: {e}")
+            return False
+        return True
 
     def get_monthly_revenue_periods_covered(self) -> List[str]:
         """回傳已經回填過的期別清單（'YYYY-MM'），讓回填程式可以跳過已經抓過的
