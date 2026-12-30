@@ -501,3 +501,9 @@ def test_shares_the_owner_already_sold_are_not_sold_again(desk, monkeypatch):
         from state_store import store
         with store._conn() as c:
             c.execute("DELETE FROM signals WHERE id='x0'"); c.execute("DELETE FROM ohlcv_bars WHERE ticker='1001.TW'")
+
+
+def test_bond_etf_sells_without_tax():
+    import desk_funds as df
+    assert df.tax(3_000_000, "00679B", "2026-12-31") == 0 and df.tax(3_000_000, "00679B") == 0
+    assert df.tax(3_000_000, "0050", "2026-12-31") == 3000 and df.tax(3_000_000, "2330", "2026-12-31") == 9000

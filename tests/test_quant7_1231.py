@@ -230,7 +230,7 @@ def test_b2_cohort_and_overview_do_not_rewrite_rows():
     shadow.ensure_table()
     vals = [("Q7A.TW", 1.0, 0.0), ("Q7B.TW", -3.0, -6.0)]
     with store._conn() as c:
-        c.execute("DELETE FROM shadow_signals WHERE ticker LIKE 'Q7%'")
+        c.execute("DELETE FROM shadow_signals WHERE ticker LIKE ?", ("Q7%",))
         for t, r, g in vals:
             c.execute("INSERT INTO shadow_signals (bar_date,ticker,code,kind,direction,status,entry,stop,tp1,gap_pct,r_multiple,champion_r,"
                       "champion_status,config_ver) VALUES ('2031-02-03',?,?,'candidate','buy','closed',100,95,107.5,?,?,?,'final','q7ver')",
@@ -246,7 +246,7 @@ def test_b2_cohort_and_overview_do_not_rewrite_rows():
         assert before == after
     finally:
         with store._conn() as c:
-            c.execute("DELETE FROM shadow_signals WHERE ticker LIKE 'Q7%'")
+            c.execute("DELETE FROM shadow_signals WHERE ticker LIKE ?", ("Q7%",))
 
 
 def test_b5_shadow_settlement_records_cost_version():

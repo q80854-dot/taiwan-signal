@@ -540,7 +540,7 @@ def book(now=None, since: int = 0) -> dict:
             if n > q:            # 賣出比持有的多：帳有問題，不能讓負的成本變成可以用的錢
                 short.append(code)
             out = round(cost * min(n, q) / q) if q else 0          # 賣掉的部分攤到多少成本：只取整一次，損益和剩餘成本用同一個數
-            due = int(r["tax_c"]) if r["tax_c"] is not None else df.tax(amt, code)
+            due = int(r["tax_c"]) if r["tax_c"] is not None else df.tax(amt, code, r["tday"])
             p = min(amt - paid - due - out, 0 if n > q else amt)
             ends.append({"id": r["id"], "code": code, "qty": n, "day": r["tday"], "cost": out, "got": amt - paid - due, "pnl": p})
             day_pnl += p if r["tday"] == day else 0
@@ -864,7 +864,7 @@ def _apply_in(c, oid: str, r: dict, now, force: bool, note: str) -> tuple:
     side, code = (r["side"], r["code"]) if force and r.get("side") else (o["side"], o["code"])
     real = r.get("fee") is not None                  # 券商有給實際手續費就用實際的
     fee = int(r["fee"]) if real else df.fee(amt, max(n, int(o["qty"])), _fp()) if n else 0
-    due = 0 if side == "buy" else int(r["tax"]) if r.get("tax") is not None else df.tax(amt, code) if n else 0
+    due = 0 if side == "buy" else int(r["tax"]) if r.get("tax") is not None else df.tax(amt, code, o["tday"]) if n else 0
     if n and not (real or n > had or force):         # 沒有新成交，也沒有實際費用：照原本記的
         fee, due, real = int(o["fee_c"] or 0), int(o["tax_c"] or 0), o["fee_by"] == "real"
     ok = _move(oid, ("sending", "unknown", "accepted", "partial", "blocked", *(("cancelled", "filled") if redo else ("cancelled",) if n > had else ())), st, now, c, broker_no=str(r.get("no") or "")[:40] or None,
