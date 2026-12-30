@@ -1537,6 +1537,13 @@ def _security_headers(resp):
         h.setdefault("X-Robots-Tag", "noindex, nofollow, noarchive, noai, noimageai")
         h["Cache-Control"] = "no-store"          # 帶登入狀態的回應不讓瀏覽器或中間代理快取
         h.pop("Server", None)
+        if request.path == "/api/state" and resp.status_code == 200:      # 12/31：開著的舊分頁靠這個知道網站已更新（前端 pgVer）
+            try:
+                import assets
+                owner = _viewer_is_owner()
+                h["X-Page"] = ("o" if owner else "m") + assets.page(owner=owner)[1][:12]
+            except Exception as e:
+                logger.debug(f"頁面版本標頭略過：{type(e).__name__}")
     else:
         h.setdefault("X-Robots-Tag", "noai, noimageai")
     if "text/html" in (resp.content_type or ""):

@@ -3346,7 +3346,7 @@ html .r-g>.o-empty{grid-column:1/-1}
 }
 /* 12/31 重啟後先用上次存下的資料：說明列（svShow） */
 #content .sv-note{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0;padding:10px max(20px,calc((100% - 1360px)/2));border:solid var(--line2);border-width:0 0 1px;background:var(--s1);color:var(--t1);font-size:14px;line-height:1.6}
-#content .sv-note span{flex:1 1 200px;min-width:0}#content .sv-note .btn{min-height:44px}
+#content .sv-note span{flex:1 1 200px;min-width:0}html[data-theme] body #content .sv-note .btn{min-height:44px!important}#content #pv-note span{flex-basis:80px}
 </style>
 <style id="ts-kit">
 /* ===== 2026-12-27 全站共用元件（ts-）：股票列、區塊標題、說明小視窗、篩選面板、三種控制項、沒資料的一行。
@@ -5836,6 +5836,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-31（網站更新提示）</b></p><p>網站更新後，開著的舊分頁最上方會出現「網站已更新」。不會自動重新載入，按「稍後」就先收起。</p>
           <p><b>2026-12-31（打開網站先看哪一頁）</b></p><p>「個人設定」可以選打開網址時先顯示總覽、自選股、市場總覽、基本面雷達、財經日曆，或公告與交易限制。登入後會同步到帳號；從連結或書籤進來，照連結指定的頁面。</p>
           <p><b>2026-12-31（下單台：依你的金額下單）</b></p><p>下單台多了「可支配金額」：持股、買進中、累計虧損加上新的一筆，含手續費都不會超過。半自動和全自動各有自己的單筆、每日金額與筆數。正式訊號的股數改由你的金額和停損距離算出來，畫面寫明是哪一項決定的。訊號結案後會建立賣出。改設定和送單都分兩段：先核對內容，再輸入新的 6 位數。送出後和券商記錄逐項比對，不同就自動全部停止。策略沒有改動，仍只接模擬券商、預設關閉。</p>
           <p><b>2026-12-31（下單台改版與安全收緊）</b></p><p>下單台重新排版：最上面列出送單前的八個條件，寫明停在哪一關；委託表可以點開看每一步的時間；加上額度用量、送單前試算、持股與操作紀錄。安全部分：換網路、換裝置會自動上鎖並通知你；頁面自動更新不再延長登入時間；用備援碼重設驗證器後 24 小時內不能送單；每次解鎖的通知會寫明裝置，和上次不同時會特別註明。</p>
@@ -6470,6 +6471,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
           if(r.status===502||r.status===504)return again(3);
           if(r.status===503&&ra>0)return again(Math.min(ra,5));}
         const sv=r.status===200&&r.headers&&r.headers.get('X-Data-Saved');if(sv)svShow(sv);
+        const pv=r.status===200&&r.headers&&r.headers.get('X-Page');if(pv)pgVer(pv);
         const t2=setTimeout(()=>{try{ac.abort(new DOMException('讀取逾時，請稍後重試','TimeoutError'));}catch(e){ac.abort();}},10000);
         const done=()=>clearTimeout(t2);
         ['json','text','blob','arrayBuffer'].forEach(k=>{const fn=r[k];if(typeof fn==='function')r[k]=function(){return fn.apply(r,arguments).finally(done);};});
@@ -6488,6 +6490,14 @@ function svShow(t){const h=document.getElementById('content');if(!h)return;let e
   if(!e){e=document.createElement('div');e.id='sv-note';e.className='sv-note';e.setAttribute('role','status');h.prepend(e);}
   e.innerHTML=`<span>來源還沒回應，部分資料是 <b>${String(t).slice(5).replace('-','/').replace(/[^0-9/: ]/g,'')}</b> 存下的，各項標示的資料日期不變。</span><button type="button" class="btn sm" onclick="location.reload()">重新載入</button>`;
   clearTimeout(_svT);_svT=setTimeout(()=>e.remove(),120000);}
+/* 12/31 網站更新後，開著的舊分頁顯示一條提示；不自動重新載入，以免打斷正在看或正在輸入的內容。
+   第一個字是身分（站主 o、其他人 m）：身分不同頁面本來就不同，不當成更新。換回原版時收起。 */
+var _webV='',_webNo='';
+function pgVer(v){let e=document.getElementById('pv-note');if(!_webV||_webV[0]!==v[0]){_webV=v;if(e)e.remove();return;}
+  if(v===_webV||v===_webNo){if(e)e.remove();return;}
+  const h=document.getElementById('content');if(!h||e)return;
+  e=document.createElement('div');e.id='pv-note';e.className='sv-note';e.setAttribute('role','status');h.prepend(e);
+  e.innerHTML='<span>網站已更新</span><button type="button" class="btn sm" onclick="location.reload()">重新載入</button><button type="button" class="btn sm" onclick="_webNo=\''+jsA(v)+'\';this.parentNode.remove()">稍後</button>';}
 /* 12/28 載入速度：個股、市場、日曆的程式到第一次用到時才載入（assets.py 依 lazy 標記拆成獨立檔）。
    entry 列的是會從別頁直接呼叫的函式：還沒載入時先由同名的接頭等檔案到齊再執行。沒有拆檔時 LZ_SRC 是空的，照原本直接執行。 */
 /*lazy:entry stk fetchInstrument stkList cpLoadPage*/
