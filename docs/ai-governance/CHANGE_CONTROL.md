@@ -77,6 +77,7 @@
 
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
+| 2026-12-30 | OWNER-1230-NOTICE-GAP | 掃描排除名單：注意股名單公布後變成空的期間，沿用最近一次公布的那份（最多到公布日的下一個交易日）；處置、變更交易名單回空清單時當成沒讀到，沿用上一份。06:00、16:30 的掃描因此會多排除前一個交易日的注意股。門檻、權重、選股公式、config_hash `f233cd85a876` 不變。 | 站主 12/30（DECISION_LOG） | revert 該 PR（無資料表變更；meta `blacklist_notice_day:*` 可留著） |
 | 2026-12-30 | OWNER-1230-BACKUP-SOURCES | 月營收、除權息、重大訊息、休市表、VIX、三大法人在主要來源抓不到時的備援（新檔 `backup_sources.py`）；臺北市上午停班判定為全日休市。來源正常時輸入相同（新舊版本以同一批輸入逐項比對一致）。不改門檻、權重、選股公式，config_hash `f233cd85a876` 不變。 | 站主 12/30（DECISION_LOG） | revert 該 PR（無資料表變更；meta `monthly_revenue_last`、`official_holidays_last`、`vix_last_close` 可留著） |
 | 2026-12-29 | DATA-1229-REGIME-GAP | 大盤中期趨勢：最近 65 個交易日裡缺整個月時，補問證交所一次，仍缺就改用備援來源；都不行視為資料不全（既有規則：不發新的做多）。不改門檻、權重、選股公式，config_hash `f233cd85a876` 不變。 | 站主 12/29（DECISION_LOG） | revert 該 PR（無資料表變更） |
 | 2026-12-28 | DATA-1228-MARKET-DATE | 大盤中期趨勢抓取失敗只記 5 分鐘；加權指數備用來源核對日期，日期落後視同資料缺失（不發新訊號）。不改門檻、權重、選股公式，config_hash `f233cd85a876` 不變。 | 站主 12/28（DECISION_LOG） | revert 該 PR（無資料表變更） |
