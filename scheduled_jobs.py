@@ -3277,6 +3277,11 @@ def job_freshness_poll():
     except Exception as e:
         logger.warning(f"job_freshness_poll: {e}")
         _job_failed_repeat("job_freshness_poll", e, within=4800)
+    try:
+        import sector_index
+        sector_index.catch_up(datetime.now(TZ_TAIPEI))
+    except Exception as e:
+        logger.warning(f"類股指數補抓：{type(e).__name__}")
 
 
 def job_freshness_quick():
