@@ -193,7 +193,10 @@ def owner() -> Result:
 
 def keys() -> Result:
     import control_room
-    return control_room.keys()
+    import vault
+    a, b = control_room.keys(), vault.check()
+    rank = ("ok", "unk", "warn", "fail")
+    return max(a[0], b[0], key=rank.index), a[1] + "；" + b[1]
 
 
 def rules() -> Result:

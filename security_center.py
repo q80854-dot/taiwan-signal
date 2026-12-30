@@ -182,6 +182,12 @@ def _controls() -> List[Dict]:
     except Exception as e:
         logger.warning(f"security_center stepup: {type(e).__name__}")
         out.append({"key": "stepup", "name": "重大操作兩步驟驗證", "status": "unverified", "how": "無法讀取設定"})
+    try:
+        import vault
+        out.append(vault.control())
+    except Exception as e:
+        logger.warning(f"security_center vault: {type(e).__name__}")
+        out.append({"key": "vault", "name": "會員資料欄位加密", "status": "unverified", "how": "無法讀取設定"})
     return out
 
 

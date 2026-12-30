@@ -3130,6 +3130,17 @@ def job_order_desk_close():
 
 def job_security_check(why: str = "daily"):
     """12/27：每日資安自我檢查（只讀）。有項目不通過才通知站主本人；同一項目一天最多一次。"""
+    try:      # 欄位加密開關變動後，把舊資料分批換成目前設定的樣子（沒設定金鑰就不做事）
+        import vault
+        for _ in range(60):
+            n = vault.sweep()
+            if n["done"]:
+                logger.info(f"欄位加密：處理 {n['done']} 格，剩 {n['left']} 格，解不開 {n['bad']} 格")
+            if not n["left"] or not n["done"]:
+                break
+    except Exception as e:
+        logger.warning(f"欄位加密：{type(e).__name__}")
+        _job_failed("job_security_check", e, ttl_sec=86400)
     try:
         import security_selftest as st
         from state_store import store
