@@ -50,6 +50,7 @@ _FRIENDLY = {
     "cpx.cbc.gov.tw": "中央銀行 開放資料",
     "www.cbc.gov.tw": "中央銀行",
     "ws.dgbas.gov.tw": "行政院主計總處",
+    "nstatdb.dgbas.gov.tw": "主計總處總體統計資料庫",
     "ws.ndc.gov.tw": "國家發展委員會",
     "generativelanguage.googleapis.com": "Google Gemini（AI 報告，可選）",
     "api.groq.com": "Groq（AI 報告，可選）",
