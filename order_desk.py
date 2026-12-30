@@ -149,6 +149,7 @@ def set_mode(sub: str, m: str, code: str = "", now=None) -> str:
     except Stop:
         cur = "notify"
     if RANK[m] > RANK[cur] or m == "auto":       # 全自動每次延長都要重新驗證，不能一直自己續下去
+        _hold(now)
         if halted():
             raise Stop("halted", "目前是全部停止，請先解除。", 409)
         if not limits():
@@ -157,6 +158,12 @@ def set_mode(sub: str, m: str, code: str = "", now=None) -> str:
     _ctl_write("mode", {"m": m, **({"until": ta._t(now) + AUTO_DAYS * 86400} if m == "auto" else {})}, sub)
     ta._notify(f"下單方式已改成「{MODES[m]}」（目前接的是模擬券商）。不是你本人操作的話，請立刻到交易頁按「全部停止」。")
     return m
+
+
+def _hold(now) -> None:
+    left = ta.hold_left(now)
+    if left > 0:
+        raise Stop("hold", f"驗證器剛重設過，{-(-left // 3600)} 小時內只能查看和停止，不能調高權限或送單。", 409)
 
 
 def limits() -> dict:
@@ -180,6 +187,7 @@ def set_limits(sub: str, raw: dict, code: str, now=None) -> dict:
     if not codes or len(codes) > 200 or any(not re.fullmatch(r"[0-9]{4,6}[A-Z]?", c) for c in codes):
         raise Stop("bad_codes", "可交易名單要填 1 到 200 檔股票代號，用空白或逗號分開。", 400)
     out["codes"] = codes
+    _hold(now)
     ta.verify_code(sub, code, "desk_limits", now)
     _ctl_write("limits", out, sub)
     ta._notify("下單上限或可交易名單已變更。不是你本人操作的話，請立刻到交易頁按「全部停止」。")
@@ -298,11 +306,12 @@ def used(now=None) -> dict:
     return {"count": len(rows), "amount": amt}
 
 
-def _gate(o: dict, now, auto: bool) -> None:
-    """送出前的逐項確認；不通過丟 Stop。任何一項讀不到也會丟例外＝不送。"""
+def _gate(o: dict, now, auto: bool, look: bool = False) -> None:
+    """送出前的逐項確認；不通過丟 Stop。任何一項讀不到也會丟例外＝不送。look：只是給畫面看（稽核用 60 秒內的結果）。"""
     if not ta.enabled():
         raise Stop("config", "交易設定不完整。", 503)
-    if not ta.audit_verify().get("ok"):
+    _hold(now)
+    if not ta.audit_verify(cached=look).get("ok"):
         raise Stop("audit_broken", "稽核紀錄驗證不通過，停止新增委託。", 503)
     if halted():
         raise Stop("halted", "目前是全部停止。", 409)
@@ -499,12 +508,60 @@ def run_signals(now=None) -> dict:
     return out
 
 
+# ───────── 畫面 ─────────
+
+ACTS = {"unlock": "解鎖", "lock": "上鎖", "session_blocked": "換網路或裝置，自動上鎖", "recover": "用備援碼重設驗證器", "break_glass": "緊急重設驗證器",
+        "enroll_start": "產生綁定金鑰", "enroll_confirm": "綁定驗證器", "lockout": "輸錯太多次，暫時鎖定", "hard_lock": "輸錯太多次，硬鎖",
+        "desk_mode": "變更下單方式", "desk_limits": "變更上限與名單", "desk_halt": "全部停止開關", "desk_resume": "解除全部停止", "desk_order": "委託確認",
+        "desk_confirm": "確認送出", "desk_decline": "取消建議", "desk_send": "送往券商", "desk_result": "券商回覆", "desk_cancel": "要求撤單"}
+WHY = {"bad_code": "驗證碼不正確", "replay": "驗證碼重複使用"}
+
+
+def _said(d: dict) -> str:
+    r = str(d.get("result") or "")
+    if r == "fail":
+        return "失敗" + (f"，{WHY[d['reason']]}" if d.get("reason") in WHY else "")
+    return {"ok": "", "try": "", "attempt": "送出備援碼", "not_found": "查無這筆，判定沒有收到"}.get(r, STATES.get(r, r))
+
+
+def _log(limit=600) -> list:
+    """最近的稽核紀錄（新到舊）：時間、動作、結果、委託編號。只有站主解鎖後看得到。"""
+    with _conn() as c:
+        rows = c.execute("SELECT n, at, action, detail FROM trading_audit ORDER BY n DESC LIMIT ?", (limit,)).fetchall()
+    out = []
+    for r in rows:
+        d = json.loads(r["detail"] or "{}")
+        ref = str(d.get("reason") or "")
+        out.append({"n": int(r["n"]), "t": int(datetime.fromisoformat(r["at"]).timestamp()), "act": ACTS.get(r["action"], r["action"]),
+                    "said": _said(d), "bad": d.get("result") == "fail" or r["action"] in ("lockout", "hard_lock", "session_blocked"),
+                    "oid": ref if re.fullmatch(r"[0-9a-f]{16}", ref) and r["action"].startswith("desk_") else ""})
+    return out
+
+
+def checks(now, lim, m, stopped, u, pnl) -> list:
+    """送單前要全部成立的條件（和 _gate 同一套），逐項列出目前成不成立與原因。"""
+    a = ta.audit_verify(cached=True)
+    hold = ta.hold_left(now)
+    wait = ta._one("SELECT COUNT(*) AS n FROM trading_orders WHERE state IN ('sending','unknown')")["n"]
+    quota = ("還沒設定" if not lim else "今天的筆數用完" if u["count"] >= lim["day_count"] else "今天的金額用完" if u["amount"] >= lim["day_amount"] * 100
+             else "虧損達到上限" if pnl <= -lim["day_loss"] * 100 else "")
+    return [{"k": k, "name": n, "ok": bool(ok), "note": note} for k, n, ok, note in (
+        ("who", "本人", hold <= 0, f"驗證器剛重設，還要等 {-(-hold // 3600)} 小時" if hold > 0 else "已用 6 位數解鎖"),
+        ("audit", "稽核", a.get("ok"), f"{a.get('rows', 0):,} 筆紀錄沒有中斷" if a.get("ok") else "紀錄對不上"),
+        ("halt", "全部停止", not stopped, "停止中" if stopped else "沒有按下"),
+        ("mode", "下單方式", m != "notify", MODES[m]),
+        ("limits", "上限與名單", lim, f"{len(lim['codes'])} 檔可交易" if lim else "還沒設定"),
+        ("quota", "今天額度", not quota, quota or "還有額度"),
+        ("recon", "對帳", not wait, f"{wait} 筆結果不明" if wait else "沒有不明委託"),
+        ("broker", "券商", True, broker_sim.LABEL))]
+
+
 def view(now=None) -> dict:
     """交易頁要的全部內容（只有解鎖後的站主拿得到）。"""
     now = ta._t(now)
     expire(now)
     out = {"broker": broker_sim.LABEL, "real": False, "halted": halted(), "mode": "notify", "modes": MODES, "scenes": broker_sim.SCENES,
-           "limits": {}, "problem": "", "until": 0}
+           "limits": {}, "problem": "", "until": 0, "now": now, "tday": _today(now), "ttl": MANUAL_TTL}
     try:
         out["mode"], out["limits"] = mode(now), limits()
         out["until"] = int((_ctl_read("mode")[1] or {}).get("until") or 0) if out["mode"] == "auto" else 0
@@ -512,11 +569,28 @@ def view(now=None) -> dict:
         out["problem"] = e.msg
     u, b = used(now), book(now)
     out["used"] = {"count": u["count"], "amount": u["amount"] / 100, "pnl": b["day_pnl"] / 100}
-    out["pos"] = [{"code": k, "qty": q, "avg": round(c / q / 100, 2)} for k, (q, c) in sorted(b["pos"].items())]
+    out["checks"] = checks(now, out["limits"], out["mode"], out["halted"], u, b["day_pnl"])
+    out["pos"] = [{"code": k, "qty": q, "avg": round(c / q / 100, 2), "cost": c / 100} for k, (q, c) in sorted(b["pos"].items())]
+    log = _log()
+    trail: dict = {}
+    for e in reversed(log):
+        if e["oid"]:
+            trail.setdefault(e["oid"], []).append({"t": e["t"], "act": e["act"], "said": e["said"]})
+    out["log"] = log[:60]
     with _conn() as c:
-        rows = [dict(r) for r in c.execute("SELECT * FROM trading_orders ORDER BY seq DESC LIMIT 40").fetchall()]
-    out["orders"] = [{"id": r["id"], "code": r["code"], "side": r["side"], "qty": int(r["qty"]), "price": int(r["price_c"]) / 100,
-                      "amount": int(r["qty"]) * int(r["price_c"]) / 100, "state": r["state"], "label": STATES.get(r["state"], r["state"]),
-                      "filled": int(r["filled"] or 0), "note": r["note"] or "", "src": r["src"], "mac": r["mac"], "tday": r["tday"],
-                      "left": max(0, int(r["valid_until"]) - now), "ok": hmac.compare_digest(str(r["mac"] or ""), _doc_mac(r))} for r in rows]
+        rows = [dict(r) for r in c.execute("SELECT * FROM trading_orders ORDER BY seq DESC LIMIT 60").fetchall()]
+    out["orders"] = []
+    for r in rows:
+        ok, why = hmac.compare_digest(str(r["mac"] or ""), _doc_mac(r)), ""
+        if r["state"] == "proposed" and ok:
+            try:
+                _gate(r, now, auto=False, look=True)
+            except Stop as e:
+                why = e.msg
+        out["orders"].append({
+            "id": r["id"], "code": r["code"], "side": r["side"], "qty": int(r["qty"]), "price": int(r["price_c"]) / 100,
+            "amount": int(r["qty"]) * int(r["price_c"]) / 100, "state": r["state"], "label": STATES.get(r["state"], r["state"]),
+            "filled": int(r["filled"] or 0), "note": r["note"] or "", "src": r["src"], "mac": r["mac"], "tday": r["tday"], "why": why, "ok": ok,
+            "made": int(r["created_at"] or 0), "upd": int(r["updated_at"] or 0), "until": int(r["valid_until"]), "no": r["broker_no"] or "",
+            "left": max(0, int(r["valid_until"]) - now), "trail": trail.get(r["id"], [])})
     return out

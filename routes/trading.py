@@ -40,10 +40,16 @@ def _identity():
         if not r:
             return None
         ta.break_glass(str(m["sub"]))          # Render 設了 TRADING_RESET 才會動作（同一個值只執行一次）
-        return str(m["sub"]), request.cookies.get(members.COOKIE, ""), r[0]
+        # 12/31：交易登入另外綁「網路＋裝置種類」，cookie 被拿到別的地方用就無效
+        return str(m["sub"]), request.cookies.get(members.COOKIE, "") + "|" + _place(ta), r[0]
     except Exception as e:
         _core.logger.warning(f"trading identity: {type(e).__name__}")
         return None
+
+
+def _place(ta) -> str:
+    import request_safety
+    return ta.place(request_safety.client_ip(), request.headers.get("User-Agent", ""))
 
 
 def _nf():
@@ -117,13 +123,20 @@ def api_trading_status():
     row = ta.mfa_row(sub)
     ls = ta.lock_state(row)
     sess = ta.check_session(request.cookies.get(ta.COOKIE, ""), sub, mtok, asid, touch=False)
+    moved = not sess and ta.moved(request.cookies.get(ta.COOKIE, ""))
     enrolled = bool(row and row.get("state") == "active")
     return jsonify({"enrolled": enrolled, "pending": bool(row and row.get("state") == "pending"),
                     "enroll_open": ta.enroll_open(), "locked": ls["locked"], "hard_locked": ls["hard"],
                     "wait": ls["wait"], "unlocked": bool(sess),
-                    "expires_in": (sess or {}).get("expires_in", 0),
+                    "expires_in": (sess or {}).get("expires_in", 0), "abs_left": (sess or {}).get("abs_left", 0), "moved": moved,
+                    "device": _device(),
                     "recovery_left": ta.recovery_remaining(sub) if enrolled else 0,
                     "audit_ok": bool(ta.audit_verify(cached=True).get("ok")), "audit_head": ta.head()})
+
+
+def _device() -> str:
+    import login_watch
+    return login_watch.ua_kind(request.headers.get("User-Agent", ""))
 
 
 def _guarded(fn):
@@ -153,8 +166,9 @@ def api_trading_enroll_confirm():
 def api_trading_unlock():
     def run(ta, sub, mtok, asid):
         ta.verify_code(sub, _code(), "unlock")
-        sid = ta.open_session(sub, mtok, asid)
-        ta._notify(f"交易已解鎖（閒置 {ta.IDLE_TTL // 60} 分鐘、最長 {ta.ABS_TTL // 60} 分鐘自動上鎖）。"
+        here, last = _place(ta), ta.last_place()
+        sid = ta.open_session(sub, mtok, asid, place=here)
+        ta._notify(f"交易已解鎖，{_device()}" + ("，和上次解鎖的網路或裝置不同" if last and last != here else "") + f"（閒置 {ta.IDLE_TTL // 60} 分鐘、最長 {ta.ABS_TTL // 60} 分鐘自動上鎖）。"
                    "不是你本人操作的話，請立刻按交易頁的「上鎖」或更換後台密碼並登出所有裝置。")
         resp = jsonify({"ok": True, "expires_in": ta.IDLE_TTL})
         _set_cookie(resp, sid)
@@ -185,8 +199,18 @@ def api_trading_recover():
 
 # ───────── 下單台（12/31，模擬券商）：規則在 order_desk.py ─────────
 
-def _unlocked(ta, sub, mtok, asid) -> bool:
-    return bool(ta.check_session(request.cookies.get(ta.COOKIE, ""), sub, mtok, asid))
+def _unlocked(ta, sub, mtok, asid, touch=True) -> bool:
+    return bool(ta.check_session(request.cookies.get(ta.COOKIE, ""), sub, mtok, asid, touch=touch))
+
+
+def _names(codes) -> dict:
+    """公司名稱（既有的官方清單）；一秒內拿不到就只顯示代號。"""
+    import req_budget as _rb
+    from stock_universe import build_full_universe
+    try:
+        return {str(s.get("code")): s.get("name") or "" for s in _rb.run("full_universe_names", build_full_universe, 1) or [] if str(s.get("code")) in codes}
+    except Exception:
+        return {}
 
 
 @_core.app.route("/api/trading/desk")
@@ -196,11 +220,14 @@ def api_trading_desk():
         return _nf()
     ta = _ta()
     import order_desk as od
-    if not _unlocked(ta, *idn):
+    if not _unlocked(ta, *idn, touch=False):       # 頁面自動更新不算操作，不能讓閒置上鎖失效
         return jsonify({"error": "請先解鎖", "code": "locked_out"}), 401
     if not od.ensure():
         return jsonify({"error": "下單台暫時無法使用", "code": "db"}), 503
-    r = jsonify(od.view())
+    d = od.view()
+    codes = {o["code"] for o in d["orders"]} | {p["code"] for p in d["pos"]}
+    d["names"] = _names(codes) if codes else {}
+    r = jsonify(d)
     r.headers["Cache-Control"] = "no-store"
     return r
 

@@ -415,3 +415,80 @@ def test_cost_is_rounded_once(desk):
     _ok(od.propose("1001", "sell", 1, "0.03"))
     b = od.book()
     assert b["day_pnl"] == b["pos"]["1001"][1], "總成本 3 分、賣得 3 分：損益要等於剩下那股的成本，兩邊用同一個取整"
+
+
+# ── 12/31 站主要求：進入券商那一段的安全要嚴格控管 ──
+
+def test_after_reset_only_view_and_stop_for_24_hours(desk):
+    _ready()
+    o = _buy()
+    assert ta.audit("recover", S, result="ok")
+    _stop("hold", _ok, o)
+    _stop("hold", od.set_mode, S, "auto", "ok")
+    _stop("hold", od.set_limits, S, LIM, "ok")
+    c = {x["k"]: x for x in od.view()["checks"]}
+    assert c["who"]["ok"] is False and "24" in c["who"]["note"]
+    assert od.view()["orders"][0]["why"]
+    od.halt(S, True)                                             # 停止永遠可以
+    later = time.time() + ta.HOLD_SEC + 5
+    assert ta.hold_left(later) == 0
+    od._hold(int(later))
+
+
+def test_failed_recovery_does_not_start_the_hold(desk):
+    ta.audit("recover", S, result="attempt"); ta.audit("recover", S, result="fail")
+    assert ta.hold_left() == 0
+    ta.audit("recover", S, result="attempt")                     # 重設成功但「成功」沒寫進去：照樣冷卻
+    assert ta.hold_left() > 0
+
+
+def test_view_lists_checks_trail_and_log(desk):
+    d = od.view()
+    assert [x["k"] for x in d["checks"]] == ["who", "audit", "halt", "mode", "limits", "quota", "recon", "broker"]
+    assert [x["k"] for x in d["checks"] if not x["ok"]] == ["mode", "limits", "quota"]
+    _ready()
+    o = _ok(_buy())
+    d = od.view()
+    assert all(x["ok"] for x in d["checks"])
+    assert [t["act"] for t in d["orders"][0]["trail"]] == ["確認送出", "送往券商", "券商回覆"] and d["orders"][0]["trail"][-1]["said"] == "全部成交"
+    assert d["log"][0]["oid"] == o["id"] and d["pos"][0]["cost"] == 5000
+    assert not any("v1:" in str(x) for x in d["log"])              # 內部版本字串不外露
+
+
+def _browser(c, ip="203.0.113.7", ua="Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit Version/18.0 Safari/604.1"):
+    from tests.test_trading_auth_1224 import H
+    kw = {"base_url": "https://localhost", "environ_overrides": {"REMOTE_ADDR": ip}}
+    return (lambda p: c.get(p, headers={"User-Agent": ua}, **kw),
+            lambda p, b=None: c.post(p, json=b or {}, headers={**H, "User-Agent": ua}, **kw))
+
+
+def test_session_is_locked_when_network_or_device_changes(env):      # noqa: F811
+    from tests import test_trading_auth_1224 as T
+    c = T._client()
+    get, post = _browser(c)
+    r = post("/api/trading/enroll/start"); seed = r.get_json()["secret"].replace(" ", "")
+    assert post("/api/trading/enroll/confirm", {"code": ta.totp_now(seed)}).status_code == 200
+    with ta._store()._conn() as conn:
+        conn.execute("UPDATE trading_mfa SET last_step=0")
+    assert post("/api/trading/unlock", {"code": ta.totp_now(seed)}).status_code == 200
+    assert get("/api/trading/status").get_json()["unlocked"] is True
+    assert _browser(c, ip="203.0.113.99")[0]("/api/trading/status").get_json()["unlocked"] is True     # 同一個網段
+    j = _browser(c, ip="198.51.100.1")[0]("/api/trading/status").get_json()
+    assert j["unlocked"] is False and j["moved"] is True and any("換了網路" in m for m in env)
+    assert get("/api/trading/status").get_json()["unlocked"] is False                              # 原本的地方也要重新解鎖
+    assert ta.audit_verify()["ok"]
+
+
+def test_auto_refresh_does_not_keep_the_session_alive(env):          # noqa: F811
+    from tests import test_trading_auth_1224 as T
+    c = T._client()
+    get, post = _browser(c)
+    seed = post("/api/trading/enroll/start").get_json()["secret"].replace(" ", "")
+    post("/api/trading/enroll/confirm", {"code": ta.totp_now(seed)})
+    with ta._store()._conn() as conn:
+        conn.execute("UPDATE trading_mfa SET last_step=0")
+    post("/api/trading/unlock", {"code": ta.totp_now(seed)})
+    with ta._store()._conn() as conn:
+        conn.execute("UPDATE trading_sessions SET last_at=last_at-200")
+    assert get("/api/trading/desk").status_code == 200
+    assert get("/api/trading/status").get_json()["expires_in"] <= ta.IDLE_TTL - 200
