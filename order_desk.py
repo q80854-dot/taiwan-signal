@@ -1253,7 +1253,7 @@ def checks(now, lim, m, stopped, us, mo) -> list:
         v = verified()
     except Stop:
         v = {"ok": 0, "bad": ["核對結果讀不到"]}
-    recon = f"{wait} 筆結果不明" if wait else "" if v["ok"] else "和券商核對不一致"
+    recon = f"{wait} 筆結果不明" if wait else "" if v["ok"] else v["bad"][0] if v.get("read") and v["bad"] else "和券商核對不一致"
     return [{"k": k, "name": n, "ok": bool(ok), "note": note} for k, n, ok, note in (
         ("who", "本人", hold <= 0, f"驗證器剛重設，還要等 {-(-hold // 3600)} 小時" if hold > 0 else "已用 6 位數解鎖"),
         ("audit", "稽核", a.get("ok"), f"{a.get('rows', 0):,} 筆紀錄沒有中斷" if a.get("ok") else "紀錄對不上"),

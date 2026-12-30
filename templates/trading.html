@@ -20,7 +20,7 @@ h1,h2,h3,p,dl,dd,ol,ul{margin:0;padding:0}
 .top .in{display:flex;align-items:center;gap:8px 16px;min-height:60px;padding-block:8px}
 h1{font-size:18px;font-weight:700;white-space:nowrap}
 .sim.real{color:var(--on);background:var(--red);border-color:var(--red)}
-.lad{display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;font-variant-numeric:tabular-nums}.lad button{display:flex;justify-content:space-between;min-height:32px;padding:0 8px;font-size:13px}
+.lad{display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;font-variant-numeric:tabular-nums}.lad button{display:flex;justify-content:space-between;min-height:44px;padding:0 8px;font-size:13px}
 .sim{font-size:12px;font-weight:600;color:var(--gold);border:1px solid var(--gold);border-radius:4px;padding:2px 8px;white-space:nowrap}
 .clk{margin-left:auto;display:flex;gap:20px;font-size:12px;color:var(--bm);white-space:nowrap}.clk b{display:block;font-size:16px;line-height:1.25;color:var(--bt);font-weight:600}
 .top button{border-color:var(--bl);background:transparent;color:var(--bt)}.top button.stop{background:#c0282f;border-color:#c0282f;color:#fff}
@@ -493,7 +493,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     put(box, put(w, put(el("p"), el("span", "", label), el("b", "", num(val) + " / " + (max ? num(max) : "未設定") + unit)), i));
   }
   function paint(d) {
-    var first = !D; D = d; show("desk", true); $("bk-n").textContent = d.broker + (d.real ? "，真的委託" : ""); $("bk-n").className = d.real ? "sim real" : "sim";
+    var first = !D; D = d; show("desk", true); $("bk-n").textContent = d.real ? "真的委託" : d.broker; $("bk-n").className = d.real ? "sim real" : "sim";
     show("p-scene-l", !d.real); show("p-simn", !d.real); show("p-real", d.real); show("ex", d.exec); if (first && d.exec) { eye(); live(); }
     rail(d.checks);
     var b = $("d-banner"); b.hidden = !d.problem; b.textContent = d.problem ? d.problem + "按一次「只提醒」、重新儲存資金設定和安全設定，就會恢復。" : "";
