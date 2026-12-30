@@ -19,7 +19,7 @@ LOST = {"valuation", "valuation_otc", "financials"} | LIVE_ONLY          # 上�
 STALE_FLAG = {"tse_quote", "otc_quote"}                                  # 內容相同，但要標過期
 OTHER = {                                                                # 不走這兩個檔案的項目：寫明由哪個測試負責
     "intraday": "test_twse_mis_fallback.py", "ohlcv": "test_yahoo_fallback_1208.py", "official_hist": "test_official_bars_1228.py",
-    "typhoon": "test_outage_b_1230.py", "sector_index": "test_ui_data_1228.py"}
+    "typhoon": "test_outage_b_1230.py", "sector_index": "test_ui_data_1228.py", "cal_us_fred": "test_failover_1229.py"}
 
 
 def _run(d, mode, phase):
