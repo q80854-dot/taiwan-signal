@@ -134,13 +134,15 @@ def test_policy_table_invariants():
         want = json.load(f)
     # 12/27 信裡的本人確認連結：不用登入，但網址要帶伺服器簽章（test_op_confirm_1227 驗證偽造、過期都擋下），且只會收緊、不會放寬權限
     signed_link = "POST /op/<tok>"
+    # 12/31 站主電腦執行端的入口：只認簽章，沒啟用或簽章不對一律 404（test_trading_bridge_1231 驗證），不會給出任何內容
+    signed_peer = "/bridge/sync"
     bad = []
     for k, v in want.items():
         method, path = k.split(" ", 1)
         if path.startswith(("/api/admin", "/api/settings", "/api/learning", "/api/diagnostics", "/api/backtest",
                             "/api/backfill", "/api/audit", "/api/ops")) and v not in ("owner", "closed"):
             bad.append((k, v))
-        if method != "GET" and v == "public" and k != signed_link and not path.startswith(("/auth/", "/webhook", "/api/public/")):
+        if method != "GET" and v == "public" and k != signed_link and path != signed_peer and not path.startswith(("/auth/", "/webhook", "/api/public/")):
             bad.append((k, v))
         if path.startswith("/api/my/") and v not in ("member", "closed"):
             bad.append((k, v))

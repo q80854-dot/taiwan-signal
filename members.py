@@ -21,6 +21,7 @@ import secrets
 import threading
 import time
 import urllib.parse
+import zlib
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from typing import Dict, List, Optional
@@ -31,6 +32,7 @@ from flask import Blueprint, g, jsonify, redirect, request, Response
 import owner_audit
 import stepup
 import owner_login
+import vault
 from request_safety import client_ip, json_body, rate_key, same_text
 
 logger = logging.getLogger(__name__)
@@ -308,7 +310,7 @@ def upsert_member(sub: str, email: str, name: str, check_seat: bool = False):
                 "INSERT INTO members (sub, email, name, created_at, last_login, gen) VALUES (?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (sub) DO UPDATE SET email=EXCLUDED.email, name=EXCLUDED.name, last_login=EXCLUDED.last_login, "
                 "gen=COALESCE(members.gen, EXCLUDED.gen)",
-                (sub, email, name, _now(), _now(), secrets.token_hex(16)))
+                (sub, vault.enc("members.email", sub, email), vault.enc("members.name", sub, name), _now(), _now(), secrets.token_hex(16)))
             _rest(conn)
     else:
         # gen 欄位確認不在（遷移失敗）：照舊寫入，世代退回用建立時間（Codex 第 3 輪：遷移失敗不能讓登入整個壞掉）
@@ -318,7 +320,7 @@ def upsert_member(sub: str, email: str, name: str, check_seat: bool = False):
             conn.execute(
                 "INSERT INTO members (sub, email, name, created_at, last_login) VALUES (?, ?, ?, ?, ?) "
                 "ON CONFLICT (sub) DO UPDATE SET email=EXCLUDED.email, name=EXCLUDED.name, last_login=EXCLUDED.last_login",
-                (sub, email, name, _now(), _now()))
+                (sub, vault.enc("members.email", sub, email), vault.enc("members.name", sub, name), _now(), _now()))
             _rest(conn)
     invalidate_member(sub)
 
@@ -339,7 +341,7 @@ def _seat_check(conn, sub: str, email: str) -> None:
         return
     if USE_PG:
         conn.execute("SELECT pg_advisory_xact_lock(?)", (_SEAT_DB_LOCK,))
-    rows = [dict(r) for r in conn.execute("SELECT sub, email FROM members").fetchall()]
+    rows = [vault.person(r) for r in conn.execute("SELECT sub, email FROM members").fetchall()]
     if not any(r["sub"] == sub for r in rows) and sum(not is_owner(r) for r in rows) >= MEMBER_CAP:
         raise SeatsFull()
 
@@ -359,7 +361,7 @@ def seats_used() -> int:
     """會員數（停權的也算、站主不算）；資料庫讀不到就往上丟，不可當成還有名額。"""
     ensure_tables()
     with _store()._conn() as conn:
-        return sum(not is_owner(dict(r)) for r in conn.execute("SELECT sub, email FROM members").fetchall())
+        return sum(not is_owner(vault.person(r)) for r in conn.execute("SELECT sub, email FROM members").fetchall())
 
 
 def seats_full(sub: str, email: str) -> bool:
@@ -374,7 +376,7 @@ def get_member(sub: str):
         "SELECT sub, email, name, created_at FROM members WHERE sub=?"
     with _store()._conn() as conn:
         r = conn.execute(q, (sub,)).fetchone()
-    return dict(r) if r else None
+    return vault.person(r) if r else None
 
 
 def groups_of(sub: str):
@@ -1257,7 +1259,7 @@ def record_login(sub: str,email: str, ok: bool, reason: str = "") -> bool:
           "ON CONFLICT (id) DO NOTHING"          # 補寫時上一次其實已寫成（只是沒收到回覆）→ 不重複、不卡住後面的
     wrote = False
     try:
-        row = (secrets.token_hex(8), _now(), sub or "", email or "", 1 if ok else 0, reason[:40],
+        row = (secrets.token_hex(8), _now(), sub or "", vault.enc("login_events.email", sub or "", email or ""), 1 if ok else 0, reason[:40],
                _ip_hash(), (request.headers.get("User-Agent") or "")[:120])
         try:
             _sec_write(sql, row)
@@ -1305,6 +1307,13 @@ def purge_expired(force: bool = False) -> bool:
         return False
 
 
+_write_locks = [threading.Lock() for _ in range(64)]
+
+
+def _write_lock(sub: str) -> threading.Lock:
+    return _write_locks[zlib.crc32(str(sub).encode()) % len(_write_locks)]
+
+
 def login_required(f):
     @wraps(f)
     def w(*a, **k):
@@ -1320,7 +1329,15 @@ def login_required(f):
         if request.method in ("POST", "PUT", "DELETE") and request.headers.get("X-TS") != "1":
             return jsonify({"error": "請求來源不正確"}), 403
         request.member = m
-        return f(*a, **k)
+        if request.method in ("GET", "HEAD", "OPTIONS"):
+            return f(*a, **k)
+        lk = _write_lock(m["sub"])           # 同一個帳號的寫入一次一個，數量上限才算得準；不同帳號各走各的
+        if not lk.acquire(timeout=8):
+            return jsonify({"error": "上一個動作還沒完成，請稍後再試"}), 429
+        try:
+            return f(*a, **k)
+        finally:
+            lk.release()
     return w
 
 
@@ -1399,11 +1416,9 @@ def owner_watch_codes() -> set:
         emails = [e for e in owner_emails() if e]
         if not emails:
             return set()
-        ph = ",".join(["?"] * len(emails))
         with store._conn() as conn:
-            rows = conn.execute(
-                f"SELECT DISTINCT w.code AS code FROM member_watch w JOIN members m ON w.sub=m.sub "
-                f"WHERE LOWER(m.email) IN ({ph})", tuple(emails)).fetchall()
+            subs = [r["sub"] for r in map(vault.person, conn.execute("SELECT sub, email FROM members").fetchall()) if (r["email"] or "").lower() in emails]
+            rows = [r for s in subs for r in conn.execute("SELECT DISTINCT code FROM member_watch WHERE sub=?", (s,)).fetchall()]
         return {str(dict(r)["code"]) for r in rows if dict(r).get("code")}
     except Exception as e:
         logger.warning(f"owner_watch_codes: {e}")
@@ -1827,7 +1842,7 @@ def _planb_member_view(o):
 _ERR_KEY = re.compile(r"(?:^|_)errors?$")
 _CODE = re.compile(r"[a-z0-9_:.\-]{1,60}\Z")          # 狀態代碼（如 login_required）
 _RAW_HINTS = ("ConnectionPool", "Max retries exceeded", "timed out", "[Errno ", "Error:", "Exception:",
-              "NoneType", "has no attribute", "index out of range", "invalid literal for", "unsupported operand")
+              "exception:", "NoneType", "has no attribute", "index out of range", "invalid literal for", "unsupported operand")
 _CJK = re.compile(r"[\u4e00-\u9fff]")
 
 
@@ -1883,6 +1898,8 @@ def scrub_private(resp):
                 data = _strip(data)
             if planb:
                 data = _planb_member_view(data)
+                if p == "/api/state" and isinstance(data, dict):
+                    data.pop("win_rate", None)       # 績效只給站主（OWNER-1228-OK 第 16 項）
             if internal:
                 data = _strip_internal(data, errs=resp.status_code == 200)
             resp.set_data(json.dumps(data, ensure_ascii=False))
@@ -2250,10 +2267,10 @@ def member_stats() -> dict:
     d7 = (now - timedelta(days=6)).strftime("%Y-%m-%d")       # 近 7 天（含今天）
     d30 = (now - timedelta(days=29)).strftime("%Y-%m-%d")     # 近 30 天（含今天）
     with _store()._conn() as conn:
-        ms = [dict(r) for r in conn.execute("SELECT sub, email, name, created_at, last_login FROM members").fetchall()]
+        ms = [vault.person(r) for r in conn.execute("SELECT sub, email, name, created_at, last_login FROM members").fetchall()]
         st = {r["sub"]: dict(r) for r in conn.execute("SELECT sub, disabled, login_count, disabled_until FROM member_status").fetchall()}
         cut = (datetime.now(timezone.utc) - timedelta(days=N_SERIES)).isoformat()
-        ev = [dict(r) for r in conn.execute("SELECT at, sub, email, ok, reason, ip_hash, ua FROM login_events WHERE at >= ? ORDER BY at DESC", (cut,)).fetchall()]
+        ev = [vault.person(r, "login_events") for r in conn.execute("SELECT at, sub, email, ok, reason, ip_hash, ua FROM login_events WHERE at >= ? ORDER BY at DESC", (cut,)).fetchall()]
     for m in ms:
         m["created_day"], m["last_day"] = _tw_date(m.get("created_at") or ""), _tw_date(m.get("last_login") or "")
     ok_by_day, fail_by_day = {d: 0 for d in days}, {d: 0 for d in days}
@@ -2447,7 +2464,9 @@ def delete_member_data(sub: str):
                 conn.execute(f"DELETE FROM {tbl} WHERE sub=?", (sub,))
             conn.execute("DELETE FROM feedback WHERE sub=?", (sub,))
             if email:
-                conn.execute("DELETE FROM login_events WHERE email=? AND (sub='' OR sub IS NULL)", (email,))
+                for r in conn.execute("SELECT id, sub, email FROM login_events WHERE sub='' OR sub IS NULL").fetchall():
+                    if vault.person(r, "login_events")["email"] == email:
+                        conn.execute("DELETE FROM login_events WHERE id=?", (r["id"],))
     except Exception as e:
         logger.error(f"delete_member_data failed: {type(e).__name__}: {e}")
         raise

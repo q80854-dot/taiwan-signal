@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics", "market", "research", "public", "trading", "stepup")
+ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics", "market", "research", "public", "trading", "trading_bridge", "stepup")
 # 拆分之後才新增的路由（明確列出，其餘必須與拆分前快照完全相同）
 ADDED_AFTER_SPLIT = [
     ["/api/learning/winrate", ["GET", "HEAD", "OPTIONS"], "api_learning_winrate"],   # 12/31 勝率診斷（站主）
@@ -71,6 +71,9 @@ ADDED_AFTER_SPLIT = [
     ["/api/trading/recover", ["OPTIONS", "POST"], "api_trading_recover"],
     ["/api/trading/desk", ["GET", "HEAD", "OPTIONS"], "api_trading_desk"],              # 12/31 下單台（模擬券商）
     ["/api/trading/desk/<act>", ["OPTIONS", "POST"], "api_trading_desk_do"],
+    ["/api/trading/live", ["GET", "HEAD", "OPTIONS"], "api_trading_live"],              # 12/31 券商執行端：站主看的狀態、帳務、報價
+    ["/api/trading/watch", ["OPTIONS", "POST"], "api_trading_watch"],
+    ["/bridge/sync", ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"], "bridge_sync"],   # 執行端專用，只認簽章
     # 12/27 重大操作兩步驟驗證
     ["/auth/owner-code", ["GET", "HEAD", "OPTIONS", "POST"], "members.auth_owner_code"],   # 12/31 站主登入第二關
     ["/op/<tok>", ["GET", "HEAD", "OPTIONS", "POST"], "op_confirm_page"],   # 12/27 重大操作本人確認（信裡的專用連結）

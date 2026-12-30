@@ -19,6 +19,8 @@ h1,h2,h3,p,dl,dd,ol,ul{margin:0;padding:0}
 .top{position:sticky;top:0;z-index:5;background:var(--band);border-bottom:1px solid var(--bl)}
 .top .in{display:flex;align-items:center;gap:8px 16px;min-height:60px;padding-block:8px}
 h1{font-size:18px;font-weight:700;white-space:nowrap}
+.sim.real{color:var(--on);background:var(--red);border-color:var(--red)}
+.lad{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;margin-top:8px;font-variant-numeric:tabular-nums}.lad b{font-size:12px;font-weight:400;color:var(--mute);padding-bottom:4px}.lad button{display:flex;justify-content:space-between;align-items:center;min-height:44px;padding:0 8px;font-size:14px;border:0;border-top:1px solid var(--line);border-radius:0}.lad button span{color:var(--mute);font-weight:400}
 .sim{font-size:12px;font-weight:600;color:var(--gold);border:1px solid var(--gold);border-radius:4px;padding:2px 8px;white-space:nowrap}
 .clk{margin-left:auto;display:flex;gap:20px;font-size:12px;color:var(--bm);white-space:nowrap}.clk b{display:block;font-size:16px;line-height:1.25;color:var(--bt);font-weight:600}
 .top button{border-color:var(--bl);background:transparent;color:var(--bt)}.top button.stop{background:#c0282f;border-color:#c0282f;color:#fff}
@@ -149,7 +151,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
 </head>
 <body>
 <div class="top band"><div class="in">
-  <h1>下單台</h1><span class="sim">模擬券商</span>
+  <h1>下單台</h1><span class="sim" id="bk-n">模擬券商</span>
   <div class="clk"><div>台北時間<b id="t-now">00:00:00</b></div><div id="t-left-w" hidden>自動上鎖<b id="t-left">0:00</b></div></div>
   <button id="btn-lock" type="button" hidden>上鎖</button>
   <button id="d-halt" type="button" class="stop" hidden>全部停止</button>
@@ -222,11 +224,13 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
           <div class="quick" id="p-quick"></div>
           <label id="p-stop-l">停損價（用來算每筆最多虧損，碰到不會自動賣）<input id="p-stop" inputmode="decimal" autocomplete="off"></label>
           <div class="rule" id="p-rule" hidden></div>
+          <div class="rule" id="p-live" hidden></div>
           <dl class="kv" id="p-sum"></dl>
           <p class="can" id="p-can" role="status" hidden></p>
-          <label>模擬券商的回應<select id="p-scene"></select></label>
+          <label id="p-scene-l">模擬券商的回應<select id="p-scene"></select></label>
           <button id="p-btn" type="button">建立委託</button>
-          <p class="note">建立後還沒有送出，要在委託表裡核對並輸入 6 位數。目前接的是模擬券商，成交一律假設以委託價成交，不代表真的買得到。</p>
+          <p class="note" id="p-real" hidden>建立後還沒有送出，要在委託表裡核對，輸入網站和執行端各一組 6 位數才會送到券商。這是真的委託。</p>
+          <p class="note" id="p-simn">建立後還沒有送出，要在委託表裡核對並輸入 6 位數。目前接的是模擬券商，成交一律假設以委託價成交，不代表真的買得到。</p>
         </div>
       </section>
     </div>
@@ -234,6 +238,12 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
       <section class="fund">
         <header><h2>可支配金額</h2><p id="f-sub"></p></header>
         <div class="bd" id="f-box"></div>
+      </section>
+      <section id="ex" hidden>
+        <header><h2>券商帳戶</h2><p id="ex-sub"></p></header>
+        <div class="bd"><dl class="kv" id="ex-kv"></dl></div>
+        <div class="tw" id="ex-pos"></div>
+        <p class="note pad">資料由你電腦上的執行端從券商取得，只有解鎖後的你看得到，網站不存報價。損益請以券商 App 為準。</p>
       </section>
       <section>
         <header><h2>依你的金額換算訊號</h2><p id="s-day"></p></header>
@@ -337,8 +347,8 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
   /* 上鎖或失效：清掉畫面上的交易資料；gen 加一，還沒回來的舊回應一律丟掉 */
   var gen = 0, codeT = null;
   function wipe() {
-    gen++; D = null; endAt = 0; show("desk", false); show("rail", false); show("now", false); T = null; ["p-ticker", "p-price", "p-stop"].forEach(function (id) { $(id).value = ""; });
-    ["d-orders", "d-pos", "d-log", "d-sess", "d-used", "p-sum", "rail", "f-box", "f-sub", "s-box", "s-day", "v-kv", "v-bad", "l-rv", "now", "p-name", "p-rule", "p-quick", "p-can", "d-ends", "d-sum", "d-al", "d-alerts", "d-mc", "v-tabs", "audit"].forEach(function (id) { $(id).textContent = ""; });
+    gen++; D = null; X = null; endAt = 0; show("ex", false); show("p-live", false); show("desk", false); show("rail", false); show("now", false); T = null; ["p-ticker", "p-price", "p-stop"].forEach(function (id) { $(id).value = ""; });
+    ["ex-sub", "ex-kv", "ex-pos", "p-live", "d-orders", "d-pos", "d-log", "d-sess", "d-used", "p-sum", "rail", "f-box", "f-sub", "s-box", "s-day", "v-kv", "v-bad", "l-rv", "now", "p-name", "p-rule", "p-quick", "p-can", "d-ends", "d-sum", "d-al", "d-alerts", "d-mc", "v-tabs", "audit"].forEach(function (id) { $(id).textContent = ""; });
     show("l-rv", false); rev = {}; setRv = null; FK.forEach(function (k) { $("l-" + k).value = ""; });
   }
   function dropCodes() { clearTimeout(codeT); $("code-list").textContent = ""; $("secret").textContent = ""; show("codes", false); }
@@ -433,7 +443,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     auto: [["days", "開啟一次授權幾天", upto(7, " 天")], ["from", "最早送單"], ["to", "最晚送單"], ["twice", "開啟時要連續兩組 6 位數", [["1", "要"], ["0", "一組就好"]]], ["bad", "連續幾筆被退回或結果不明就停止", upto(5, " 筆")], ["alert", "通知送不到就暫停送單", [["1", "暫停"], ["0", "照送"]]], ["route", "成交等結果怎麼通知", ROUTE]]
   };
   var FIX = ["進來要手機上的 6 位數，閒置 5 分鐘自動上鎖", "換網路或換裝置自動上鎖", "半自動每一筆都要新的 6 位數", "送出前重查金額、名單和持股", "券商記錄和指令有一項不同，就全部停止", "結果不明時不會自動重送", "「全部停止」不用解鎖，隨時可以按"];
-  var SRC = {signal: "正式訊號", exit: "訊號結案賣出", manual: "練習下單"};
+  var SRC = {signal: "正式訊號", exit: "訊號結案賣出", manual: "手動建立"};
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) { e.className = cls; } if (text != null) { e.textContent = text; } return e; }
   function put(p) { for (var i = 1; i < arguments.length; i++) { if (arguments[i]) { p.appendChild(arguments[i]); } } return p; }
   function clear(e) { while (e.firstChild) { e.removeChild(e.firstChild); } return e; }
@@ -483,7 +493,8 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     put(box, put(w, put(el("p"), el("span", "", label), el("b", "", num(val) + " / " + (max ? num(max) : "未設定") + unit)), i));
   }
   function paint(d) {
-    var first = !D; D = d; show("desk", true);
+    var first = !D; D = d; show("desk", true); $("bk-n").textContent = d.real ? "真的委託" : d.broker; $("bk-n").className = d.real ? "sim real" : "sim";
+    show("p-scene-l", !d.real); show("p-simn", !d.real); show("p-real", d.real); show("ex", d.exec); if (first && d.exec) { eye(); live(); }
     rail(d.checks);
     var b = $("d-banner"); b.hidden = !d.problem; b.textContent = d.problem ? d.problem + "按一次「只提醒」、重新儲存資金設定和安全設定，就會恢復。" : "";
     $("d-halt").textContent = d.halted ? "解除全部停止" : "全部停止"; $("d-halt").className = d.halted ? "" : "stop";
@@ -556,12 +567,12 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     }, function () { setRv = null; setReview(); });
   }
   /* 第二段：倒數、6 位數、送出。時間到就要重新核對 */
-  function codeRow(box, rv, text, go, back) {
+  function codeRow(box, rv, text, go, back, more) {
     var i = el("input", "code6"), row = el("div", "row end"), c = el("p", "cnt"); i.inputMode = "numeric"; i.maxLength = 6; i.autocomplete = "one-time-code"; i.placeholder = "000000";
     c.dataset.end = String(rv.end); c.textContent = remain(rv.end);
-    var ok = btn(text, "", function (b) { if (!/^[0-9]{6}$/.test(i.value)) { say("請輸入手機上新的 6 位數。", "bad"); i.focus(); return; } var v = i.value; i.value = ""; i.blur(); go(v, b); });
+    var ok = btn(text, "", function (b) { if (!/^[0-9]{6}$/.test(i.value)) { say("請輸入手機上新的 6 位數。", "bad"); i.focus(); return; } if (more && !/^[0-9]{6}$/.test(more.value)) { say("還要輸入執行端的 6 位數。", "bad"); more.focus(); return; } var v = i.value; i.value = ""; i.blur(); go(v, b); });
     i.addEventListener("keydown", function (e) { if (e.key === "Enter") { ok.click(); } });
-    put(row, put(el("label", "", "新的 6 位數"), i), ok, btn("取消", "ghost", back)); put(box, row, c);
+    put(row, put(el("label", "", more ? "網站的 6 位數" : "新的 6 位數"), i), more ? put(el("label", "", "執行端的 6 位數"), more) : null, ok, btn("取消", "ghost", back)); put(box, row, c);
   }
   function remain(end) { var n = Math.max(0, Math.ceil((end - Date.now()) / 1000)); return n ? "核對有效時間剩 " + n + " 秒，內容或設定有變動也會失效。" : "核對已逾時，請取消後重新核對。"; }
   /* 三種方式各一欄：選哪一種、它自己的安全設定。欄位只在第一次和存檔後填，自動更新不會蓋掉正在改的 */
@@ -629,7 +640,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     var box = $("d-orders"), f = document.activeElement;
     if (!force && ((f && box.contains(f) && f.tagName === "INPUT") || box.querySelector(".rd"))) { return; }      /* 正在核對、修改或輸入密碼時不重畫 */
     clear(box); var list = pickList(tab);
-    if (!list.length) { put(box, el("p", "none", tab === "wait" ? "沒有待處理的委託。" : tab === "day" ? "今天還沒有委託。交易日 08:42 與 08:58 會讀定案的正式訊號，依你的金額建立；也可以用「練習下單」建立。" : "還沒有委託。")); return; }
+    if (!list.length) { put(box, el("p", "none", tab === "wait" ? "沒有待處理的委託。" : tab === "day" ? "今天還沒有委託。交易日 08:42 與 08:58 會讀定案的正式訊號，依你的金額建立；也可以從下單票建立。" : "還沒有委託。")); return; }
     list.forEach(function (o) {
       var w = el("div", "od"), wait = o.state === "proposed" || o.state === "unknown", on = open[o.id] == null ? wait : open[o.id], r = el("button", "ro"), c;
       r.type = "button"; r.setAttribute("aria-expanded", String(on)); if (on) { w.classList.add("open"); }
@@ -672,8 +683,22 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
       put(row, put(el("label", "", "新的 6 位數"), ci), btn("以券商記錄為準", "", function (b) { var v = ci.value; ci.value = ""; ci.blur(); act("accept", {id: o.id, code: v}, "已照券商記錄更新。", b); })); row.className = "row end";
     }
     if (["unknown", "sending", "accepted", "partial"].indexOf(o.state) >= 0) { put(row, btn("向券商查詢", "", function (b) { act("query", {id: o.id}, "已更新。", b); })); }
+    if (o.state === "unknown" && !o.bad) { put(row, btn("人工結案", "ghost", function () { fix[o.id] = !fix[o.id]; orders(true); })); }
     if (["accepted", "partial"].indexOf(o.state) >= 0) { put(row, btn("撤單", "ghost", function (b) { act("cancel", {id: o.id}, "已送出撤單。", b); })); }
-    if (row.firstChild) { put(m, row); } return m;
+    if (row.firstChild) { put(m, row); }
+    if (o.state === "unknown" && !o.bad && fix[o.id]) { put(m, settle(o)); }
+    return m;
+  }
+  var fix = {};
+  /* 券商一直查不到結果時的出口：站主自己查證後填實際成交，只記帳、不重送 */
+  function settle(o) {
+    var f = function (n, i) { return put(el("label", "", n), i); }, inp = function (mode) { var i = el("input"); i.inputMode = mode; i.autocomplete = "off"; return i; };
+    var q = inp("numeric"), p = inp("decimal"), c = el("input", "code6"), b = el("div", "rd"), r = el("div", "row end");
+    c.inputMode = "numeric"; c.maxLength = 6; c.autocomplete = "one-time-code"; c.placeholder = "000000";
+    put(b, el("p", "note", "先打開券商 App 或打電話給營業員，查清楚這一筆實際成交多少，再填在這裡。這裡只記帳，不會重送；之後券商的記錄回來，會自動改成券商的。"));
+    put(r, f("實際成交股數（沒有填 0）", q), f("成交均價（元）", p), f("新的 6 位數", c), btn("確認結案", "", function (x) {
+      var v = c.value; c.value = ""; c.blur(); act("settle", {id: o.id, qty: q.value, price: p.value, code: v}, "已結案。", x).then(function (z) { if (z && z.ok) { delete fix[o.id]; if (D) { orders(true); } } }); }));
+    return put(b, r);
   }
   function wd(o) { return o.side === "buy" ? "買進" : "賣出"; }
   /* 指令、券商記錄、實際成交並排 */
@@ -690,9 +715,11 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     if (j.side === "buy") { pair(k, "損益兩平價", num(j.even) + " 元"); pair(k, "送出後可支配金額還剩", num(Math.floor(j.left)) + " 元"); }
     if (j.side === "sell" && j.pnl != null) { pair(k, "這一筆的損益", money(j.pnl) + " 元", sign(j.pnl)); }
     if (j.twice) { pair(k, "超過大額門檻", "要連續兩組 6 位數"); } if (j.loss) { pair(k, "停損 " + num(j.stop) + " 元時的虧損", num(j.loss) + " 元", "bad"); }
+    var pin = null; if (D.real) { pin = el("input", "code6"); pin.inputMode = "numeric"; pin.maxLength = 6; pin.autocomplete = "off"; pin.placeholder = "000000"; }
     put(b, k); codeRow(b, rv, "確認" + wd(j), function (code, bt) {
-      act("confirm", {id: o.id, mac: o.mac, code: code, ticket: j.ticket}, "已收到，正在讀取結果。", bt).then(function (r) { if (r.ok && r.j.again) { say("第一組通過，還沒有送出。這一筆超過你設的大額門檻，請等手機換下一組，再輸入一次。", ""); return; } delete rev[o.id]; if (r.ok) { told(o.id); } if (r.ok) { tab = "day"; open[o.id] = true; } if (D) { orders(true); } });
-    }, function () { delete rev[o.id]; orders(true); }); return b;
+      var p2 = pin ? pin.value : ""; if (pin) { pin.value = ""; }
+      act("confirm", {id: o.id, mac: o.mac, code: code, ticket: j.ticket, pin: p2}, "已收到，正在讀取結果。", bt).then(function (r) { if (r.ok && r.j.again) { say("第一組通過，還沒有送出。這一筆超過你設的大額門檻，請等手機換下一組，再輸入一次。", ""); return; } delete rev[o.id]; if (r.ok) { told(o.id); } if (r.ok) { tab = "day"; open[o.id] = true; } if (D) { orders(true); } });
+    }, function () { delete rev[o.id]; orders(true); }, pin); return b;
   }
   function editor(o) {
     var b = el("div", "rd"), q = el("input"), p = el("input"), w = el("div", "two"); q.inputMode = "numeric"; q.value = String(o.qty); p.inputMode = "decimal"; p.value = String(o.price);
@@ -737,12 +764,47 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     put(box, list.length ? t : el("p", "none", "還沒有紀錄。"));
   }
   /* 下單票：數字全部由伺服器試算，和核對、送出用的是同一套，畫面自己不算 */
+  /* 券商即時資料：只有接了執行端才會去拿；每 3 秒一次，不會延長自動上鎖的時間 */
+  var X = null, eyeC = "", liveT = null;
+  function eye() {
+    var c = val("p-ticker").toUpperCase(); if (!D || !D.exec) { return; } eyeC = c;
+    post("/api/trading/watch", {codes: /^[0-9]{4,6}[A-Z]?$/.test(c) ? [c] : []});
+  }
+  function live() {
+    clearTimeout(liveT); var g = gen; if (!D || !D.exec) { return; }
+    var next = function () { if (g === gen) { liveT = setTimeout(live, 3000); } };
+    if (document.hidden) { next(); return; }
+    fetch("/api/trading/live", {credentials: "same-origin", cache: "no-store"}).then(function (r) { if (!r.ok) { throw new Error(String(r.status)); } return r.json(); })
+      .then(function (x) { if (g === gen) { X = x; broker(); depth(); } }).catch(function () { if (g === gen) { X = null; broker(); depth(); } }).then(next);
+  }
+  function broker() {
+    var kv = clear($("ex-kv")), t = clear($("ex-pos")), h = X && X.health, a = X && X.account, sub = $("ex-sub");
+    if (!X) { sub.textContent = "暫時無法讀取"; return; }
+    sub.textContent = !h.alive ? "執行端沒有連線" : h.broker && h.broker.ok ? "執行端連線中" : "執行端沒有連上券商";
+    if (!a) { pair(kv, "帳務", "還沒有收到"); return; }
+    pair(kv, "可用現金", a.cash == null ? "—" : num(a.cash) + " 元"); pair(kv, "資料時間", dhm(a.at) + (a.stale ? "（不是最新）" : ""), a.stale ? "bad" : "");
+    if (a.missing && a.missing.length) { pair(kv, "沒有取得", a.missing.join("、"), "bad"); }
+    var tb = el("table"), hd = el("tr"); ["股票", "持有股數", "可賣股數", "券商現價"].forEach(function (x, i) { put(hd, el("th", i ? "r" : "", x)); }); put(tb, put(el("thead"), hd));
+    var bo = el("tbody"); (a.positions || []).forEach(function (p) {
+      var q = X.quotes[p.code], n = function (v) { return v == null ? "—" : num(v); };
+      put(bo, put(el("tr"), el("td", "", p.code + " " + name(p.code)), el("td", "r", n(p.qty)), el("td", "r", n(p.tradable)), put(el("td", "r", q && q.last != null ? num(q.last) : "—"), q && q.last != null ? el("small", "", hms(q.at) + (q.stale ? "，延遲" : "")) : null)));
+    });
+    if (a.positions && a.positions.length) { put(t, put(tb, bo)); } else { put(t, el("p", "note pad", a.positions ? "券商帳上沒有持股。" : "還沒有收到持股資料。")); }
+  }
+  /* 五檔：點價格就帶進委託價 */
+  function depth() {
+    var c = val("p-ticker").toUpperCase(), q = X && X.quotes && X.quotes[c], box = clear($("p-live")); show("p-live", !!(q && q.last != null)); if (!q || q.last == null) { return; }
+    var kv = el("dl", "kv"); pair(kv, "券商現價", num(q.last) + " 元"); pair(kv, "時間", hms(q.at) + (q.trial ? "，試撮" : "") + (q.stale ? "，延遲" : ""), q.stale ? "bad" : ""); put(box, kv);
+    var l = put(el("div", "lad"), el("b", "", "買價、委買量"), el("b", "", "賣價、委賣量")), row = function (x, t) { if (!x || x[0] == null) { return el("span"); } var u = btn(num(x[0]), "ghost", function () { $("p-price").value = String(x[0]); ask(); }); u.setAttribute("aria-label", t + "價 " + num(x[0]) + "，帶入委託價"); return put(u, el("span", "", x[1] == null ? "—" : num(x[1]))); };
+    for (var i = 0; i < Math.max((q.bids || []).length, (q.asks || []).length); i++) { put(l, row((q.bids || [])[i], "買"), row((q.asks || [])[i], "賣")); }
+    put(box, l);
+  }
   var askT = null, askN = 0, sigC = "";
   function val(id) { return $(id).value.replace(/,/g, "").trim(); }
   function ask() {
     clearTimeout(askT); if (!D) { return; }
     askT = setTimeout(function () {
-      var n = ++askN, g = gen, c = val("p-ticker").toUpperCase(); if (!/^[0-9]{4,6}[A-Z]?$/.test(c)) { T = null; ticket(); return; }
+      var n = ++askN, g = gen, c = val("p-ticker").toUpperCase(); if (c !== eyeC && D.exec) { eye(); depth(); } if (!/^[0-9]{4,6}[A-Z]?$/.test(c)) { T = null; ticket(); return; }
       post("/api/trading/desk/trial", {ticker: c, side: side, qty: val("p-qty"), price: val("p-price"), stop: val("p-stop")}).then(function (r) {
         if (n !== askN || g !== gen || !D) { return; } if (r.ok && r.j.sig && side === "buy" && !val("p-stop") && sigC !== c) { sigC = c; $("p-stop").value = String(r.j.sig.stop); ask(); } T = r.ok ? r.j : {err: (r.j && r.j.error) || "暫時無法試算。"}; ticket();
       });

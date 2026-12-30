@@ -327,6 +327,7 @@ window.addEventListener('resize',()=>{
 // Fetch
 
 
+/*owner-only:start*/
 let _auditTimer=null;
 async function fetchAudit(refresh){
   clearTimeout(_auditTimer);
@@ -463,9 +464,11 @@ async function loadUsagePanel(){
     +`<div class="panel card" style="margin-top:10px"><div class="panel-body">${fmHtml}</div></div>`
     +`<div class="mut" style="margin-top:6px">AI token 用量自 2026-10-20 起累積（存於資料庫、不隨部署清空；2026-12-20 起每次呼叫記一筆，部署時新舊實例同時記帳也不會互相覆蓋），只記 token 數與呼叫次數、不存內容。免費供應商（Gemini／Groq）token 不計費，此處供你掌握用量；FinMind 額度每小時自動回補。</div>`;
 }
+/*owner-only:end*/
 function qcClose(){document.getElementById('qc-modal').classList.remove('on');}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const m=document.getElementById('qc-modal');if(m&&m.classList.contains('on'))qcClose();}});
 
+/*owner-only:start*/
 const AD_KIND={candidate:'候選',rejected:'被擋下',control:'對照',matched:'配對對照'};
 function adGate(state,msg){
   document.getElementById('ad-main').style.display='none';
@@ -543,3 +546,4 @@ async function adSettleLogout(){
 }
 addEventListener('pagehide',()=>{if(adAuthed){try{fetch('/api/admin/logout',{method:'POST',keepalive:true,cache:'no-store',headers:{'X-TS':'1'}}).catch(()=>{});}catch(e){}}});
 async function adLogout(){adAuthed=false;if(!(await adDoLogout(false))){adAuthed=true;alert('鎖定後台未完成（伺服器暫時無法寫入），後台目前仍是登入狀態，請稍後再按一次「鎖定後台」。');return;}fetchLearning();}
+/*owner-only:end*/

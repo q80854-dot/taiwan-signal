@@ -64,6 +64,7 @@ _lock = threading.Lock()
 _mail_last: Dict[str, float] = {}
 _fail_hits: Dict[str, List[float]] = {}
 _fail_mail_last: Dict[str, float] = {}
+_use_seen: Dict[tuple, float] = {}
 
 
 # ───────── 小工具 ─────────
@@ -298,6 +299,48 @@ def on_login(channel: str, resp, req, owner: bool, sub: str = "", email: str = "
     except Exception as e:
         logger.warning(f"login_watch on_login: {type(e).__name__}")
         return None
+
+
+def on_owner_use(src: Dict, sess: str, sub: str) -> bool:
+    """站主帳號使用中（不是剛登入）：裝置代號不在用過的清單 → 通知站主一次。只通知，不擋。
+    src＝op_confirm._source()。同一次登入＋同一裝置在這個程序裡只判斷一次；剛登入過的裝置（含待確認的）不再重複通知。"""
+    k, now = (sess, src.get("dev") or ""), time.time()
+    with _lock:
+        if k in _use_seen:
+            return False
+        if len(_use_seen) > 500:
+            _use_seen.clear()
+        _use_seen[k] = now
+    try:
+        st = _store()
+        prof = st.get_meta(_prof_key("owner"), None) or {}
+        rows = st.get_meta(_META_EVENTS, None) or []
+    except Exception:
+        with _lock:                          # 讀不到就下次再判斷
+            _use_seen.pop(k, None)
+        return False
+    known = set((prof.get("devs") or {}) if isinstance(prof, dict) else ()) | {r.get("dev") for r in rows if isinstance(r, dict)}
+    if not prof or (k[1] and k[1] in known):
+        return False
+    import op_confirm
+    link = op_confirm.login_link("use", sub, k[1])
+    kind = src.get("dev_kind") or "其他瀏覽器"
+    text = f"站主帳號正在一台沒有登入紀錄的裝置上使用（{kind}，{_tpe_text(now)} 台北時間）。"
+    _bump(now, "owner", "use_unknown_dev")
+    to = _owner_email()
+    if to and config()["owner"] != "off" and mail_ready():
+        _send_async(to, "【Taiwan Signal】站主帳號在沒見過的裝置上使用",
+                    text + "\n\n如果是你本人（例如剛清除瀏覽器資料），重新登入一次就不會再提醒。\n如果不是你："
+                    + (f"打開 {link} 按「不是我」，系統會立刻凍結站主帳號、登出所有裝置並保存證據。" if link else "到「帳號」按「登出所有裝置」。")
+                    + "\n\n信中不含 IP 位址。", "owner", now)
+    try:
+        import scheduled_jobs
+        scheduled_jobs._notify_owner("🔐 " + text + "是你本人的話重新登入一次即可；不是你就立刻按「登出所有裝置」。", "warning", private=True)
+        if link:                             # 同 _telegram：凍結連結只送 Telegram，不進網頁通知中心
+            op_confirm._telegram(f"🔐 不是你？打開連結按「不是我」，立刻凍結站主帳號並保存證據：\n{link}")
+    except Exception as e:
+        logger.debug(f"login_watch on_owner_use: {type(e).__name__}")
+    return True
 
 
 def forget_member(sub: str) -> None:

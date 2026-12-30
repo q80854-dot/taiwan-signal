@@ -242,6 +242,7 @@ async function fbSubmit(ev){
   }catch(e){toast('送出失敗，請稍後再試');}
   finally{btn.disabled=false;btn.textContent='送出回報';}
 }
+/*owner-only:start*/
 let _fbFilter='';
 async function fbLoadAdmin(){
   const el=document.getElementById('fb-adm');if(!el)return;
@@ -261,6 +262,7 @@ async function fbSave(id){
   const r=await fetch('/api/admin/feedback/status',{method:'POST',headers:TS_H,body:JSON.stringify({id,status:sel.value,note:note.value})});
   const j=await r.json().catch(()=>({}));toast(r.ok?'已更新':(j.error||'更新失敗'));if(r.ok)fbLoadAdmin();
 }
+/*owner-only:end*/
 function toast(msg,act){      /* act＝{t:按鈕文字,fn:按下要做的事}：有按鈕的多留幾秒 */
   const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.setAttribute('aria-live','polite');t.textContent=msg;
   if(act){document.querySelectorAll('.toast.has-act').forEach(x=>x.remove());t.classList.add('has-act');const b=document.createElement('button');b.type='button';b.textContent=act.t;b.onclick=()=>{t.remove();act.fn();};t.appendChild(b);}

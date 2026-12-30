@@ -249,7 +249,7 @@ def confirmed(label: str, resp):
 def login_link(channel: str, sub: str, dev: str, resp=None) -> str:
     """站主帳號的登入通知信附上同一種連結；做不出來回空字串（信照寄）。"""
     try:
-        oid = create("登入後台" if channel == "admin" else "用 Google 登入網站", "login", "ok", sub, dev, op_trace.sess_of(resp))
+        oid = create({"admin": "登入後台", "use": "在沒見過的裝置上使用網站"}.get(channel, "用 Google 登入網站"), "login", "ok", sub, dev, op_trace.sess_of(resp))
         if oid:
             _set(oid, mail="login")                      # 連結放進登入通知信，寄送結果記在 login_watch
         return f"{_base()}/op/{token(oid)}" if oid else ""

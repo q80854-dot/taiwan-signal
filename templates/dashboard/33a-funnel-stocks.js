@@ -1,3 +1,4 @@
+/*owner-only:start*/
 // 2026-12-26 漏斗逐檔（站主唯讀）：每一關刷掉哪些股票、一檔股票最近停在哪一關。
 // 訊號頁會定時重畫；這一塊用同一個節點掛回去，輸入到一半的代號與查詢結果不會被洗掉。
 var _s8Why=null;
@@ -39,3 +40,4 @@ async function s8WhyRun(){
   const g=x.j.groups||[];
   o.innerHTML=g.length?g.map(k=>`<details><summary>${v5E(k.label)}：${v5F(k.rows.length,0)} 檔</summary><p>${v5E(k.note)}</p><ul>${k.rows.map(r=>`<li><b>${v5E(r.name||'')} ${v5E(r.code)}</b>　${v5E(r.side)}方　${_s8Sc(r.raw,r.final)}</li>`).join('')}</ul></details>`).join(''):'<p>這批沒有候選。</p>';
 }
+/*owner-only:end*/

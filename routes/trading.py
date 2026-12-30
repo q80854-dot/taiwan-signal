@@ -82,8 +82,18 @@ def _deny(e):
     return r
 
 
+def _json():
+    """請求內容；格式奇怪（層數過深、夾特殊字元）的當成沒有內容。"""
+    from request_safety import plain_values
+    try:
+        b = request.get_json(silent=True)
+        return b if plain_values(b) else None
+    except (RecursionError, ValueError):
+        return None
+
+
 def _code():
-    body = request.get_json(silent=True)
+    body = _json()
     return str(body.get("code", ""))[:40] if isinstance(body, dict) else ""
 
 
@@ -235,16 +245,17 @@ def api_trading_desk():
 
 @_core.app.route("/api/trading/desk/<act>", methods=["POST"])
 def api_trading_desk_do(act):
-    """act：mode、preview、limits、halt、resume、propose、revise、prepare、confirm、decline、query、accept、verify、cancel、safe（安全設定）、trial（只試算）、ping（測試通知）。
+    """act：mode、preview、limits、halt、resume、propose、revise、prepare、confirm、decline、query、accept、settle（人工結案）、verify、cancel、safe（安全設定）、trial（只試算）、ping（測試通知）。
     兩段式：preview → limits、prepare → confirm；第一段只核對、回傳憑證，第二段要憑證加新的動態密碼。
     「全部停止」和「調回只提醒」不必先解鎖（出事時要能馬上停）；其餘都要解鎖，調高權限與每筆確認另要新的動態密碼。"""
     def run(ta, sub, mtok, asid):
         import order_desk as od
-        b = request.get_json(silent=True)
+        b = _json()
         b = b if isinstance(b, dict) else {}
         s = {k: str(b.get(k, ""))[:2000 if k == "codes" else 80] for k in
              ("mode", "id", "mac", "code", "ticker", "side", "qty", "price", "scene", "stop", "codes", *od.df.FIELDS, *od.ds.FIELDS)}
         s["ticket"] = str(b.get("ticket", ""))[:120]
+        s["pin"] = str(b.get("pin", ""))[:6]
         out = {}
         if not od.ensure():
             raise ta.Denied("db", "下單台暫時無法使用。", 503)
@@ -264,6 +275,8 @@ def api_trading_desk_do(act):
             out = {"id": od.revise(sub, s["id"], s["qty"], s["price"])["id"]}
         elif act == "accept":
             od.accept(sub, s["id"], s["code"])
+        elif act == "settle":
+            od.settle(sub, s["id"], s["qty"], s["price"], s["code"])
         elif act == "verify":
             od.tend()
         elif act in ("halt", "resume"):
@@ -281,7 +294,7 @@ def api_trading_desk_do(act):
             out = {"id": od.propose(s["ticker"], s["side"], s["qty"], s["price"], "manual", s["scene"] or "fill",
                                     stop_c=od.price_c(s["stop"]) if s["side"] == "buy" and s["stop"].strip() else 0)["id"]}
         elif act == "confirm":
-            out = {"again": bool(od.confirm(sub, s["id"], s["mac"], s["code"], s["ticket"]).get("again"))}
+            out = {"again": bool(od.confirm(sub, s["id"], s["mac"], s["code"], s["ticket"], pin=s["pin"]).get("again"))}
         elif act == "decline":
             od.decline(sub, s["id"])
         elif act == "query":

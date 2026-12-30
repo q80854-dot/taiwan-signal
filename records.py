@@ -7,6 +7,8 @@ import json
 import re
 from typing import Dict, List, Optional, Tuple
 
+import vault
+
 MAX_NOTE, MAX_CODES, MAX_ROWS = 1000, 300, 600    # MAX_ROWS 含已清空的列
 MAX_Q, MAX_P = 10 ** 9, 10 ** 6
 _CTRL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]")    # 保留換行
@@ -38,13 +40,13 @@ def clean(j: dict) -> dict:
 
 def _row(r) -> dict:
     r = dict(r)
-    return dict(json.loads(r["data"]), code=r["code"], rev=int(r["rev"]))
+    return dict(json.loads(vault.dec("member_records.data", r["sub"], r["data"])), code=r["code"], rev=int(r["rev"]))
 
 
 def load_all(conn, sub: str) -> List[dict]:
     """包含已清空的列（只有代號與版本號）：前端存檔要帶對的版本號。"""
     return [_row(r) for r in conn.execute(
-        "SELECT code, data, rev FROM member_records WHERE sub=? ORDER BY code", (sub,)).fetchall()]
+        "SELECT sub, code, data, rev FROM member_records WHERE sub=? ORDER BY code", (sub,)).fetchall()]
 
 
 EXPORT_COLS = ("類別", "分組", "代號", "名稱", "股數", "成本", "筆記", "上漲提醒價", "下跌提醒價", "加入日期")
@@ -82,13 +84,13 @@ def to_csv(rows: List[list]) -> str:
 
 
 def load(conn, sub: str, code: str) -> dict:
-    r = conn.execute("SELECT code, data, rev FROM member_records WHERE sub=? AND code=?", (sub, code)).fetchone()
+    r = conn.execute("SELECT sub, code, data, rev FROM member_records WHERE sub=? AND code=?", (sub, code)).fetchone()
     return _row(r) if r else {"code": code, "rev": 0}
 
 
 def save(conn, sub: str, code: str, rev: int, rec: dict, now: str) -> Tuple[str, Optional[Dict]]:
     """回傳 (ok／conflict／full, 內容)。rev 必須等於資料庫目前的版本。"""
-    data = json.dumps(rec, ensure_ascii=False, separators=(",", ":"))
+    data = vault.enc("member_records.data", sub, json.dumps(rec, ensure_ascii=False, separators=(",", ":")))
     old = conn.execute("SELECT data FROM member_records WHERE sub=? AND code=?", (sub, code)).fetchone()
     if not old or (rec and dict(old)["data"] == "{}"):
         r = dict(conn.execute("SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN data<>'{}' THEN 1 ELSE 0 END), 0) AS used "
