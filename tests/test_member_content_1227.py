@@ -128,7 +128,7 @@ def test_privacy_matches_what_we_store(cl):
     st = (d / "38-misc-fundamentals.js").read_text(encoding="utf-8")
     assert "圖表範本、個股筆記與持股成本、站內通知" in st
     ms = (d / "37-members-watchlist.js").read_text(encoding="utf-8")
-    assert re.search(r"if\(pk\)\['v5-recent','is9-recent','tsCompare'\]", ms)
+    assert re.search(r"if\(pk\)\['v5-recent','is9-recent','tsCompare','ts_lv'\]", ms)
     assert "tsCompare" not in ms.split("function clearPrivateState")[1].split("\n}")[0]      # 暫時查不到身分時不清
 
 
