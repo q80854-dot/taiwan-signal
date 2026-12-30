@@ -21,7 +21,7 @@ CALENDAR_META = "https://data.gov.tw/api/v2/rest/dataset/14718"
 MOPS_NEWS = "https://mopsfin.twse.com.tw/opendata/t187ap04_L.csv"
 RETRY_OK = {"exdiv": 3600, "calendar": 24 * 3600, "news": 900}
 RETRY_FAIL, RETRY_REFUSED = 1800, 6 * 3600
-_lock = threading.Lock()
+_locks = {k: threading.Lock() for k in RETRY_OK}      # 各來源分開鎖：一個慢，不拖住另外兩個
 _mem: Dict[str, Tuple[float, object]] = {}          # 名稱 → (到期, 資料；失敗是 None)
 
 
@@ -43,7 +43,7 @@ def _get(url: str, total: float = 12.0) -> bytes:
 
 
 def _ask(key: str, fn: Callable):
-    with _lock:                                      # 同一時間只問一次；後到的等前一個的結果
+    with _locks[key]:                                # 同一時間只問一次；後到的等前一個的結果
         hit = _mem.get(key)
         if hit and time.time() < hit[0]:
             return hit[1]

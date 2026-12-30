@@ -2071,7 +2071,12 @@ def _material_news_backup() -> tuple:
     try:
         import backup_sources
         import material_news as mn
-        rows, ok = [x for x in (mn.parse_row(d, "上市") for d in backup_sources.listed_news() or []) if x], True
+        from data_fetcher import recent_open_days
+        raw = backup_sources.listed_news() or []
+        rows = [x for x in (mn.parse_row(d, "上市") for d in raw) if x]
+        # 檔案的出表日比前一個交易日還舊：命中的照擋，但不算查過最新公告
+        day = max((mn._roc_date(d.get("出表日期")) or "" for d in raw), default="").replace("-", "")
+        ok = day >= recent_open_days(2)[-1]
         if not rows:
             rows, ok = mn.latest_archived("上市"), False
     except Exception as e:

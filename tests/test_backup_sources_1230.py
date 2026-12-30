@@ -93,7 +93,7 @@ def news(monkeypatch, net):
     monkeypatch.setattr(fu, "_cache", {})
     monkeypatch.setattr(mn, "latest_archived", lambda m, max_days=7: [])
     monkeypatch.setattr(fu, "MATERIAL_NEWS_NEGATIVE_KEYWORDS", ["困難"])
-    monkeypatch.setattr(fu, "MOPS", 1, raising=False)
+    monkeypatch.setattr(df, "recent_open_days", lambda n: ["20261230", "20261229"])
 
     def src(js, code=200):
         f = (lambda *a, **k: (_ for _ in ()).throw(js)) if isinstance(js, TimeoutError) else (lambda *a, **k: _R(js, code))
@@ -118,6 +118,14 @@ def test_news_outage_uses_mops_file(news, js, code):
     net["body"][bs.MOPS_NEWS] = CSV
     m, ok = fu._fetch_material_news_map()
     assert ok is True and list(m) == ["9001"] and m["9001"][0]["date"] == "1151229" and "困難" in m["9001"][0]["subject"]
+
+
+def test_old_mops_file_still_blocks_but_is_not_called_checked(news):
+    src, net, _ = news
+    src({}, 503)
+    net["body"][bs.MOPS_NEWS] = CSV.replace(b"1151230", b"1151130")
+    m, ok = fu._fetch_material_news_map()
+    assert list(m) == ["9001"] and ok is False
 
 
 @pytest.mark.parametrize("bad", BAD)
@@ -279,6 +287,7 @@ def test_vix_outage_uses_saved_close_only_for_the_expected_day(vix):
 @pytest.mark.parametrize("rows,want", [
     ([{"date": "2026-11-25", "Close": 21.0}, {"date": "2026-11-27", "Close": 23.5}], 23.5),
     ([{"date": "2026-11-24", "Close": 21.0}, {"date": "2026-11-25", "Close": 23.5}], None),       # 晚一天
+    ([{"date": "2026-11-24", "Close": 21.0}, {"date": "2026-11-27", "Close": 23.5}], None),       # 缺前一個交易日（11/26 感恩節休市）
     ([{"date": "2026-11-27", "Close": 23.5}], None),                                             # 沒有前一日，漲跌算不出來
     ([{"date": "2026-11-25", "Close": 21.0}, {"date": "2026-11-27", "Close": 235.0}], None), ([], None)])
 def test_vix_finmind_must_match_the_expected_day(vix, rows, want):

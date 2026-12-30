@@ -1097,10 +1097,13 @@ def _vix_backup(exp) -> Optional[Dict]:
     try:
         import finmind_data as fd
         res = fd.fm_get("USStockPrice", "^VIX", (exp - timedelta(days=10)).isoformat(), exp.isoformat(), ttl=1800)
-        rows = sorted((str(x.get("date"))[:10], float(x.get("Close"))) for x in res.get("rows") or [] if x.get("Close"))
-        rows = [x for x in rows if x[0] <= exp.isoformat()]
-        if len(rows) >= 2:
-            (_, pv), (asof, p) = rows[-2], rows[-1]
+        rows = {str(x.get("date"))[:10]: float(x.get("Close")) for x in res.get("rows") or [] if x.get("Close")}
+        prev = exp - timedelta(days=1)                  # 漲跌要和真正的前一個美股交易日比，缺那天就不用
+        while prev.weekday() >= 5 or prev in us_market_holidays(prev.year):
+            prev -= timedelta(days=1)
+        asof = exp.isoformat()
+        p, pv = rows.get(asof), rows.get(prev.isoformat())
+        if p and pv:
             v = {"price": round(p, 2), "prev": round(pv, 2), "chg": round((p - pv) / pv * 100, 2),
                  "chg_pt": round(p - pv, 2), "source": "finmind", "asof": asof}
             if _vix_ok(v, exp):
