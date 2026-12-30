@@ -5839,7 +5839,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
           <p><b>2026-12-31</b></p>
-          <p>加強安全性，改善穩定度與多人同時使用的速度。<br>系統工具新增登入救援檢查與系統升級紀錄。<br>網站更新後，開著的舊分頁會出現「網站已更新」提示。<br>個人設定可以選打開網站先看哪一頁，登入後同步到帳號。<br>返回上一頁會回到離開前的位置；移除自選股後 6 秒內可以復原。<br>策略學習頁新增勝率診斷，訊號日不足時只列數字。<br>會員上限改為 30 位。<br>更新紀錄改成重點版，每天一段。<br>個人設定可以看到登入中的裝置，並單獨登出其中一台。</p>
+          <p>加強安全性，改善穩定度與多人同時使用的速度。<br>系統工具新增登入救援檢查與系統升級紀錄。<br>網站更新後，開著的舊分頁會出現「網站已更新」提示。<br>個人設定可以選打開網站先看哪一頁，登入後同步到帳號。<br>返回上一頁會回到離開前的位置；移除自選股後 6 秒內可以復原。<br>策略學習頁新增勝率診斷，訊號日不足時只列數字。<br>會員上限改為 30 位。<br>更新紀錄改成重點版，每天一段。<br>個人設定可以看到登入中的裝置，並單獨登出其中一台。<br>系統升級紀錄加上來源核對。</p>
           <p><b>2026-12-30</b></p>
           <p>總覽重新排版，全站版面、用語與字級統一。<br>自選股公告與通知補上上櫃公司，列出近 7 天。<br>會員可以用自己的行情帳戶看盤中即時報價。<br>收盤後類股漲跌、美國數據日程空白的問題已修正。<br>資料抓不到時改善備援與說明，照實標示日期與出處。<br>數字再核對一輪，修正不一致的地方。</p>
           <p><b>2026-12-29</b></p>
@@ -17075,6 +17075,7 @@ async function dsLoad(){const el=document.getElementById('ds-out'),n=document.ge
 /* ── 資安面板的「登入救援檢查」與「系統升級紀錄」（站主專用） ── */
 const _CTL_ST={ok:['on','已備妥'],todo:['off','要處理'],off:['on','不受影響'],unk:['unverified','無法確認']};
 const _CTL_UP={ok:['on','檢查通過'],bad:['off','有項目沒過'],none:['unverified','沒有紀錄']};
+const _CTL_SRC={ok:['on','來源正確'],fail:['off','來源有問題'],unk:['unverified','來源無法確認']};
 const _ctlTag=(M,k)=>{const x=M[k]||M.unk||M.none;return `<span class="sec-st" data-s="${x[0]}">${x[1]}</span>`;};
 function ctlRender(c){
   const ex=document.getElementById('sec-ex'),up=document.getElementById('sec-up');if(!ex||!up)return;
@@ -17085,7 +17086,7 @@ function ctlRender(c){
   up.innerHTML=!u.ok?'<p class="sec-none">無法讀取。</p>':!L.length?'<p class="sec-none">還沒有升級紀錄。</p>'
     :'<table><thead><tr><th>版本</th><th>升級後檢查</th></tr></thead><tbody>'+L.map(x=>`<tr><td>${escH(_secT(x.at))}　${escH(x.ver.slice(0,7))}${x.now?'（目前）':''}`
       +(x.cfg?`<small>${x.cfg==='same'?'策略設定和上一版相同':'策略設定和上一版不同'}</small>`:'')+(x.bad.length?`<small>沒通過：${escH(x.bad.join('、'))}</small>`:'')
-      +`</td><td>${_ctlTag(_CTL_UP,x.state)}</td></tr>`).join('')+'</tbody></table>'
+      +(x.src.d&&x.src.s!=='ok'?`<small>${escH(x.src.d)}</small>`:'')+`</td><td>${_ctlTag(_CTL_UP,x.state)}${x.src.s?'<br>'+_ctlTag(_CTL_SRC,x.src.s):''}</td></tr>`).join('')+'</tbody></table>'
       +(u.back?`<p class="sec-help">需要退回時，到 Render 的 Deploys 對 ${escH(u.back)} 按 Rollback。</p>`:'');}
 /*owner-only:end*/
 // ===== v3 總覽頁（2026-10-23）：加權指數走勢圖（TWSE 官方每日收盤）＋焦點卡＋自選股＋快速前往＋最新訊號卡 =====
