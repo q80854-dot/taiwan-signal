@@ -16,6 +16,7 @@ import gzip
 import hashlib
 import json
 import logging
+import re
 import threading
 import time
 from collections import OrderedDict
@@ -30,6 +31,8 @@ KEEP = frozenset((
 MAX_AGE = 18 * 3600          # 超過就不用（跨過一個交易日的盤後更新，數字已經換過）
 MAX_ONE, MAX_ALL, MAX_N = 200_000, 1_500_000, 60
 CODES = ("load_pending",)
+# 沿用舊資料、抓取失敗、還在抓、缺一塊（partial 有內容）的回應都不算完整，不存
+INCOMPLETE = re.compile(rb'"(?:stale|load_failed|pending|partial)":\s*(?:true|\[\s*[^\]\s]|\{\s*[^}\s]|"[^"])')
 _lock = threading.Lock()
 _init = threading.Lock()      # 讀回只做一次（開機預熱和第一個請求可能同時來）
 _mem: "OrderedDict[str, list]" = OrderedDict()       # 鍵 -> [存下時間, 內容, 位元組數]
@@ -51,8 +54,7 @@ def note(resp) -> None:
     if resp.headers.get("X-Data-Stale") or not (resp.content_type or "").startswith("application/json"):
         return
     body = resp.get_data()
-    if not 2 < len(body) <= MAX_ONE or b'"stale": true' in body or b'"stale":true' in body or b'"load_failed":true' in body \
-            or b'"load_failed": true' in body or b'"pending":true' in body or b'"pending": true' in body:
+    if not 2 < len(body) <= MAX_ONE or INCOMPLETE.search(body):
         return
     k = _key(request)
     with _lock:

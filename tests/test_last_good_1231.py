@@ -164,3 +164,10 @@ def test_index_close_never_goes_backwards():
     L.index_close([["2026-12-28", 1, 1, 1, 0.5], ["2026-12-29", 1, 1, 1, 1.0]])
     L.index_close([["2026-12-31", 1, 1, 1, 9.0]], old=True)
     assert store.get_meta(L.INDEX_KEY)["pts"][-1][0] == "2026-12-30"
+
+
+@pytest.mark.parametrize("body,bad", [
+    (b'{"a":1,"partial":["turnover"]}', True), (b'{"partial": true}', True), (b'{"stale": true}', True), (b'{"pending":true}', True),
+    (b'{"load_failed":"x"}', True), (b'{"partial":[]}', False), (b'{"partial": false, "stale":false}', False), (b'{"stale": null}', False)])
+def test_only_complete_answers_are_kept(body, bad):
+    assert bool(L.INCOMPLETE.search(body)) is bad
