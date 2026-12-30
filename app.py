@@ -1363,8 +1363,6 @@ except Exception as _e:
     logger.warning(f"record_deploy_seen at startup: {type(_e).__name__}")
 import feedback
 app.register_blueprint(feedback.bp)   # 問題回報（會員送出、站主管理）
-import invites
-app.register_blueprint(invites.bp)    # 邀請名單（12/30）
 import live_quote
 app.register_blueprint(live_quote.bp)    # 盤中即時報價開關（12/30）
 import page_use

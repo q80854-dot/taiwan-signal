@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import secrets
+import threading
 import time
 import urllib.parse
 from datetime import datetime, timedelta, timezone
@@ -179,9 +180,6 @@ def ensure_tables():
         CREATE TABLE IF NOT EXISTS member_status (
             sub TEXT PRIMARY KEY, disabled INTEGER DEFAULT 0, sess_ver INTEGER DEFAULT 0, login_count INTEGER DEFAULT 0
         );
-        CREATE TABLE IF NOT EXISTS member_invites (
-            email TEXT PRIMARY KEY, at TEXT
-        );
         CREATE TABLE IF NOT EXISTS login_events (
             id TEXT PRIMARY KEY, at TEXT, sub TEXT, email TEXT, ok INTEGER, reason TEXT, ip_hash TEXT, ua TEXT
         );
@@ -315,6 +313,22 @@ def upsert_member(sub: str, email: str, name: str):
                 (sub, email, name, _now(), _now()))
             _rest(conn)
     invalidate_member(sub)
+
+
+MEMBER_CAP = 15              # 站主 12/30：私人使用，最多 15 位會員（站主不算）
+_seat_lock = threading.Lock()
+
+
+def seats_used() -> int:
+    """會員數（停權的也算、站主不算）；資料庫讀不到就往上丟，不可當成還有名額。"""
+    ensure_tables()
+    with _store()._conn() as conn:
+        return sum(not is_owner(dict(r)) for r in conn.execute("SELECT sub, email FROM members").fetchall())
+
+
+def seats_full(sub: str, email: str) -> bool:
+    """新帳號還能不能加入。站主和既有會員不受名額限制。"""
+    return not (is_owner({"sub": sub, "email": email}) or get_member(sub)) and seats_used() >= MEMBER_CAP
 
 
 def get_member(sub: str):
@@ -1925,13 +1939,12 @@ def auth_callback():
         if _st0.get("disabled") or _suspended(_st0):
             record_login(sub, claims.get("email", ""), False, "disabled")
             return redirect("/?login=banned")
-        import invites
-        if invites.blocked(sub, claims.get("email", "")):   # 12/30 站主：封閉邀請制，最多 15 人
-            record_login(sub, claims.get("email", ""), False, "not_invited")
-            return redirect("/?login=invite")
-        with _must():
-            upsert_member(sub, claims.get("email", ""), (claims.get("name") or "")[:40])
-        invites.used(claims.get("email", ""))
+        with _seat_lock:                                    # 查名額和寫入之間不讓別人插隊
+            if seats_full(sub, claims.get("email", "")):
+                record_login(sub, claims.get("email", ""), False, "full")
+                return redirect("/?login=full")
+            with _must():
+                upsert_member(sub, claims.get("email", ""), (claims.get("name") or "")[:40])
     except Exception as e:
         logger.warning(f"auth_callback: {type(e).__name__}")
         return redirect("/?login=failed")
@@ -2154,9 +2167,8 @@ def admin_members():
     m = current_member()
     if not is_owner(m):
         return _forbid()
-    import invites
     import live_quote
-    return jsonify({**member_stats(), "seats": invites.seats(), "live_mode": live_quote.mode()})
+    return jsonify({**member_stats(), "seats": {"used": seats_used(), "cap": MEMBER_CAP}, "live_mode": live_quote.mode()})
 
 
 @bp.route("/api/admin/members/status", methods=["POST"])
@@ -2297,7 +2309,6 @@ def delete_member_data(sub: str):
                 conn.execute(f"DELETE FROM {tbl} WHERE sub=?", (sub,))
             conn.execute("DELETE FROM feedback WHERE sub=?", (sub,))
             if email:
-                conn.execute("DELETE FROM member_invites WHERE email=?", (email.lower(),))
                 conn.execute("DELETE FROM login_events WHERE email=? AND (sub='' OR sub IS NULL)", (email,))
     except Exception as e:
         logger.error(f"delete_member_data failed: {type(e).__name__}: {e}")
