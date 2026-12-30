@@ -221,7 +221,7 @@ def test_crash_while_sending_only_reconciles(desk, monkeypatch):
     assert od.order(o["id"])["state"] == "sending"
     _stop("busy", od.reconcile, o["id"])
     _stop("state", _ok, o)
-    assert od.reconcile(o["id"], now=time.time() + 31)["state"] == "filled"
+    assert od.reconcile(o["id"], now=time.time() + od.STUCK + 1)["state"] == "filled"
 
 
 def test_repeated_reports_count_once_and_cancel_releases_the_rest(desk):
@@ -345,3 +345,73 @@ def test_job_does_nothing_when_disabled(env, monkeypatch):      # noqa: F811
     monkeypatch.setenv("TRADING_ENABLED", "0")
     monkeypatch.setattr(od, "run_signals", lambda *a: pytest.fail("沒開就不該執行"))
     assert sj.job_order_desk() is None
+
+
+# ── 12/31 外部審查找到的情境 ──
+
+def test_halt_between_reserve_and_send_wins(desk, monkeypatch):
+    """額度保留好、還沒送出的那一刻按下全部停止：不能送出。"""
+    _ready()
+    o = _buy()
+    real = ta.audit
+
+    def audit(a, *x, **k):
+        r = real(a, *x, **k)
+        if a == "desk_send":
+            od.halt(S, True)
+        return r
+    monkeypatch.setattr(ta, "audit", audit)
+    _stop("halted", _ok, o)
+    assert bs.query(o["req_key"]) is None and od.order(o["id"])["state"] == "declined" and od.used()["count"] == 0
+
+
+def test_reconcile_cannot_run_while_we_are_still_waiting(desk, monkeypatch):
+    _ready()
+    o, real, got = _buy(), bs.submit, []
+
+    def slow(x):
+        try:
+            od.reconcile(o["id"], now=time.time() + 9999)
+        except ta.Denied as e:
+            got.append(e.code)
+        return real(x)
+    monkeypatch.setattr(bs, "submit", slow)
+    assert _ok(o)["state"] == "filled" and got == ["busy"]
+
+
+def test_late_report_is_not_lost(desk):
+    """判定券商沒收到之後，券商才回報成交：要補進帳，額度也要算回來。"""
+    _ready()
+    o = _ok(_buy(scene="lost_before"))
+    assert od.reconcile(o["id"])["state"] == "blocked" and od.used()["count"] == 0
+    assert od._apply(o["id"], {"no": "X1", "status": "filled", "filled": 100}, int(time.time()))["state"] == "filled"
+    assert od.used()["count"] == 1 and od.book()["pos"]["1001"][0] == 100
+
+
+def test_crash_after_reserving_frees_the_quota(desk, monkeypatch):
+    _ready()
+    o, real = _buy(), ta.audit
+
+    def boom(a, *x, **k):
+        if a == "desk_send":
+            raise SystemExit
+        return real(a, *x, **k)
+    monkeypatch.setattr(ta, "audit", boom)
+    with pytest.raises(SystemExit):
+        _ok(o)
+    assert od.order(o["id"])["state"] == "reserved" and od.used()["count"] == 1
+    od.expire(time.time() + od.STUCK + 1)
+    assert od.order(o["id"])["state"] == "blocked" and od.used()["count"] == 0
+
+
+def test_auto_cannot_be_extended_without_a_code(desk):
+    _ready("auto")
+    _stop("bad_code", od.set_mode, S, "auto", "")
+
+
+def test_cost_is_rounded_once(desk):
+    _ready()
+    _ok(_buy(qty=1, price="0.01")); _ok(_buy(qty=1, price="0.02"))
+    _ok(od.propose("1001", "sell", 1, "0.03"))
+    b = od.book()
+    assert b["day_pnl"] == b["pos"]["1001"][1], "總成本 3 分、賣得 3 分：損益要等於剩下那股的成本，兩邊用同一個取整"

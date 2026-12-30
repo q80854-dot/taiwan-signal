@@ -22,6 +22,7 @@ import re
 import secrets
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
@@ -39,7 +40,9 @@ STATES = {"proposed": "待確認", "confirmed": "已確認", "reserved": "額度
 OPEN = ("reserved", "sending", "unknown", "accepted", "partial")      # 占用額度中
 LIMIT_KEYS = ("per_order", "day_count", "day_amount", "day_loss")
 LIMIT_MAX = {"per_order": 50_000_000, "day_count": 100, "day_amount": 200_000_000, "day_loss": 50_000_000}
+STUCK = 120                 # 停在「送出中」超過這麼久，才可以判定當時的程式已經不在了
 _LOCK = threading.RLock()
+_INFLIGHT: set = set()      # 這個程式正在等券商回覆的委託
 _ready = {"ok": False}
 
 _DDL = """
@@ -71,6 +74,15 @@ def ensure() -> bool:
 
 def _conn():
     return ta._store()._conn()
+
+
+@contextmanager
+def _exclusive():
+    """會影響額度、持股或能不能送出的改變，一次只能有一個在做（跨執行緒、跨執行個體都一樣）：鎖住同一列，做完一起生效。
+    裡面要寫資料庫只能用交出來的這條連線。"""
+    with _LOCK, _conn() as c:
+        c.execute("UPDATE trading_ctl SET ver=ver+1 WHERE k='gate'")
+        yield c
 
 
 def _mac(*parts) -> str:
@@ -136,7 +148,7 @@ def set_mode(sub: str, m: str, code: str = "", now=None) -> str:
         cur = mode(now)
     except Stop:
         cur = "notify"
-    if RANK[m] > RANK[cur]:
+    if RANK[m] > RANK[cur] or m == "auto":       # 全自動每次延長都要重新驗證，不能一直自己續下去
         if halted():
             raise Stop("halted", "目前是全部停止，請先解除。", 409)
         if not limits():
@@ -189,12 +201,14 @@ def halt(sub: str, on: bool, code: str = "", now=None) -> int:
         _ctl_write("halt", {"on": 0}, sub)
         ta._notify("已解除全部停止，下單方式仍是「只提醒」。")
         return 0
-    with _LOCK:
-        _ctl_write("halt", {"on": 1}, sub)
-        _ctl_write("mode", {"m": "notify"}, sub)
-        n = ta._exec("UPDATE trading_orders SET state='declined', note='全部停止', updated_at=? WHERE state IN ('proposed','confirmed')",
-                     (ta._t(now),))
-    ta._notify(f"已按下全部停止：不再送出委託，還沒送出的 {n} 筆已作廢。已經送到券商的不會自動撤單，請自行確認。")
+    _ctl_write("halt", {"on": 1}, sub)            # 先生效，再作廢排隊中的
+    _ctl_write("mode", {"m": "notify"}, sub)
+    with _exclusive() as c:
+        n = int(c.execute("UPDATE trading_orders SET state='declined', note='全部停止', updated_at=? "
+                          "WHERE state IN ('proposed','confirmed','reserved')", (ta._t(now),)).rowcount or 0)
+        fly = c.execute("SELECT COUNT(*) AS n FROM trading_orders WHERE state='sending'").fetchone()["n"]
+    ta._notify(f"已按下全部停止：不再送出委託，還沒送出的 {n} 筆已作廢。" + (f"有 {fly} 筆在按下前已經送出，請到交易頁確認結果。" if fly else "")
+               + "已經送到券商的不會自動撤單，請自行確認。")
     return n
 
 
@@ -245,14 +259,15 @@ def propose(code, side, qty, price, src="manual", scene="fill", req_key="", vali
     return order(ta._one("SELECT id FROM trading_orders WHERE req_key=?", (o["req_key"],))["id"])
 
 
-def _move(oid: str, frm, to: str, now, **kv) -> bool:
-    """狀態只能從 frm 改到 to；別人搶先改過就回 False。"""
+def _move(oid: str, frm, to: str, now, conn=None, **kv) -> bool:
+    """狀態只能從 frm 改到 to；別人搶先改過就回 False。conn：在 _exclusive 裡面要用同一條連線。"""
     frm = (frm,) if isinstance(frm, str) else tuple(frm)
     if not set(kv) <= {"broker_no", "filled", "note", "done_at"}:
         raise ValueError("不能改的欄位")
     cols = "".join(f", {k}=?" for k in kv)
-    return ta._exec(f"UPDATE trading_orders SET state=?, updated_at=?{cols} WHERE id=? AND state IN ({','.join('?' * len(frm))})",
-                    (to, now, *kv.values(), oid, *frm)) == 1
+    q = f"UPDATE trading_orders SET state=?, updated_at=?{cols} WHERE id=? AND state IN ({','.join('?' * len(frm))})"
+    a = (to, now, *kv.values(), oid, *frm)
+    return (int(conn.execute(q, a).rowcount or 0) if conn is not None else ta._exec(q, a)) == 1
 
 
 def book(now=None) -> dict:
@@ -267,9 +282,9 @@ def book(now=None) -> dict:
         if r["side"] == "buy":
             pos[r["code"]] = (q + n, cost + n * p)
         else:
-            avg = cost / q if q else p
-            pnl += round(n * (p - avg)) if r["tday"] == day else 0
-            pos[r["code"]] = (q - n, round(cost - avg * n))
+            out = round(cost * n / q) if q else n * p        # 賣掉的部分攤到多少成本：只取整一次，損益和剩餘成本用同一個數
+            pnl += n * p - out if r["tday"] == day else 0
+            pos[r["code"]] = (q - n, cost - out)
     return {"pos": {k: v for k, v in pos.items() if v[0]}, "day_pnl": pnl}
 
 
@@ -351,22 +366,25 @@ def decline(sub: str, oid: str, now=None) -> dict:
 
 
 def _send(oid: str, now, auto: bool) -> dict:
-    """已確認 → 保留額度 → 送出中 → 券商。每一步都先把狀態寫進資料庫再往下走；中途當掉，重啟後只會對帳、不會重送。"""
-    with _LOCK:
-        try:
-            with _conn() as c:           # 跨執行個體也只有一個能同時算額度：鎖住同一列再檢查與保留
-                c.execute("UPDATE trading_ctl SET ver=ver+1 WHERE k='gate'")
-                o = order(oid)
-                _gate(o, now, auto)
-                if int(c.execute("UPDATE trading_orders SET state='reserved', updated_at=? WHERE id=? AND state='confirmed'",
-                                 (now, oid)).rowcount or 0) != 1:
-                    raise Stop("state", "這筆已經被處理過。", 409)
-        except Stop as e:
-            _move(oid, "confirmed", "blocked", now, note=e.msg)
-            raise
-    if not ta.audit("desk_send", "", result="try", reason=oid) or not _move(oid, "reserved", "sending", now):
-        _move(oid, "reserved", "blocked", now, note="稽核紀錄寫不進去")
-        raise Stop("audit_failed", "稽核紀錄寫不進去，沒有送出。", 503)
+    """已確認 → 保留額度 → 送出中 → 券商。每一步都先把狀態寫進資料庫再往下走；中途當掉，重啟後只會對帳、不會重送。
+    按下「全部停止」和這裡搶同一把鎖：停止先完成，這筆就不會送；這筆先變成「送出中」，停止的通知會說有一筆已經送出。"""
+    try:
+        with _exclusive() as c:
+            o = order(oid)
+            _gate(o, now, auto)
+            if not _move(oid, "confirmed", "reserved", now, c):
+                raise Stop("state", "這筆已經被處理過。", 409)
+        if not ta.audit("desk_send", "", result="try", reason=oid):
+            raise Stop("audit_failed", "稽核紀錄寫不進去，沒有送出。", 503)
+        with _exclusive() as c:
+            if halted() or mode(now) == "notify":
+                raise Stop("halted", "剛剛被停止，沒有送出。", 409)
+            if not _move(oid, "reserved", "sending", now, c):
+                raise Stop("state", "這筆剛被停止或作廢，沒有送出。", 409)
+            _INFLIGHT.add(oid)
+    except Exception as e:
+        _move(oid, ("confirmed", "reserved"), "blocked", now, note=e.msg if isinstance(e, Stop) else "送出前檢查失敗")
+        raise
     try:
         r = broker_sim.submit(o)
     except Exception as e:               # 逾時、斷線、任何錯誤都一樣：不知道有沒有送到
@@ -374,16 +392,22 @@ def _send(oid: str, now, auto: bool) -> dict:
         _move(oid, "sending", "unknown", now, note="送出後沒有收到券商回覆")
         ta._notify("有一筆委託送出後沒有收到券商回覆，已停止新增委託。請到交易頁按「向券商查詢」。（模擬券商）")
         return order(oid)
+    finally:
+        _INFLIGHT.discard(oid)
     return _apply(oid, r, now)
 
 
 def _apply(oid: str, r: dict, now) -> dict:
-    """套用券商的說法。成交股數只會往上加到券商說的數字，同一筆回報重複來不會重複算。"""
-    o = order(oid)
+    """套用券商的說法。成交股數只會往上加到券商說的數字，同一筆回報重複來不會重複算。
+    先前判定「券商沒收到」、後來卻有回報（回得很晚）：一樣以券商說的為準，不能漏帳。"""
     st = r.get("status") if r.get("status") in ("accepted", "partial", "filled", "cancelled", "rejected") else "unknown"
-    n = min(int(o["qty"]), max(int(o["filled"] or 0), int(r.get("filled") or 0)))
-    _move(oid, ("sending", "unknown", "accepted", "partial"), st, now, broker_no=str(r.get("no") or "")[:40] or None, filled=n, note="",
-          **({"done_at": time.time_ns()} if n > int(o["filled"] or 0) else {}))
+    with _exclusive() as c:
+        o = order(oid)
+        n = min(int(o["qty"]), max(int(o["filled"] or 0), int(r.get("filled") or 0)))
+        ok = _move(oid, ("sending", "unknown", "accepted", "partial", "blocked"), st, now, c, broker_no=str(r.get("no") or "")[:40] or None,
+                   filled=n, note="", **({"done_at": time.time_ns()} if n > int(o["filled"] or 0) else {}))
+    if o["state"] == "blocked" and ok:
+        ta._notify("有一筆原本判定券商沒收到的委託，後來收到券商回報，已照回報更新。請到交易頁確認。（模擬券商）")
     ta.audit("desk_result", "", result=st, reason=oid)
     return order(oid)
 
@@ -394,8 +418,8 @@ def reconcile(oid: str, now=None) -> dict:
     o = order(oid)
     if o["state"] not in ("sending", "unknown", "accepted", "partial"):
         return o
-    if o["state"] == "sending" and now - int(o["updated_at"] or 0) < 30:
-        raise Stop("busy", "這筆還在送出，請稍等 30 秒。", 409)
+    if oid in _INFLIGHT or (o["state"] == "sending" and now - int(o["updated_at"] or 0) < STUCK):
+        raise Stop("busy", "這筆還在等券商回覆，請稍等 2 分鐘再查。", 409)
     try:
         r = broker_sim.query(o["req_key"])
     except Exception as e:
@@ -422,7 +446,10 @@ def cancel(sub: str, oid: str, now=None) -> dict:
 
 
 def expire(now=None) -> int:
+    """逾期的建議作廢；保留額度後就中斷的（還沒送出）放掉額度。"""
     now = ta._t(now)
+    ta._exec("UPDATE trading_orders SET state='blocked', note='送出前程式中斷', updated_at=? WHERE state IN ('confirmed','reserved') AND updated_at<=?",
+             (now, now - STUCK))
     return ta._exec("UPDATE trading_orders SET state='expired', updated_at=? WHERE state='proposed' AND (valid_until<=? OR tday<>?)",
                     (now, now, _today(now)))
 
@@ -440,7 +467,7 @@ def _signal_orders(now) -> list:
 
 def run_signals(now=None) -> dict:
     """排程（交易日 08:40，正式名單定案後）：依目前模式處理今天的正式訊號。只提醒＝什麼都不建。"""
-    now = ta._t(now)
+    now, t0 = ta._t(now), time.monotonic()
     out = {"mode": "off", "made": 0, "sent": 0, "stopped": 0}
     if not ta.enabled() or not ensure():
         return out
@@ -461,7 +488,7 @@ def run_signals(now=None) -> dict:
         out["made"] += 1
         if m == "auto" and _move(o["id"], "proposed", "confirmed", now):
             try:
-                _send(o["id"], now, auto=True)
+                _send(o["id"], now + int(time.monotonic() - t0), auto=True)      # 用送出當下的時間檢查，不沿用開始時的
                 out["sent"] += 1
             except Stop as e:
                 out["stopped"] += 1
