@@ -61,10 +61,10 @@ def test_last_seat_then_full_then_freed(monkeypatch):
 
 
 def test_owner_takes_no_seat_and_is_never_blocked(monkeypatch):
-    n = members.seats_used()
     o = _new()
     monkeypatch.setattr(members, "MEMBER_CAP", 0)
     monkeypatch.setattr(members, "is_owner", lambda m: (m or {}).get("email") == o[1])
+    n = members.seats_used()                 # 換好站主判斷後再數：其他測試留下的站主帳號在前後兩次才會算法一致
     assert members.seats_full(*o) is False and members.seats_full(*_new()) is True
     members.upsert_member(*o, "u")
     assert members.seats_used() == n
