@@ -9,6 +9,8 @@
     <div class="panel card" data-dg="ops" data-dgn="總覽"><div class="panel-head"><div class="bar"></div><span class="panel-title">維運中心</span>
       <button class="btn" style="margin-left:auto" onclick="fetchOps()">重新整理</button></div>
       <div class="panel-body"><div id="ops-sum" class="ops-sum" aria-live="polite">載入中…</div><div id="ops-grid" class="ops-grid"></div></div></div>
+    <section class="panel card" data-dg="ops" aria-labelledby="pu-h"><div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="pu-h">各頁使用次數</h2></div>
+      <div class="panel-body"><div id="pu-box"><p class="rs-no">載入中…</p></div></div></section>
     <!--（資安風控面板：伺服器只送給站主；資料由 /api/admin/security 提供，也只給站主）-->
     <section class="panel card" id="sec-panel" data-dg="sec" data-dgn="資安" aria-labelledby="sec-title">
       <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="sec-title">資安風控</h2>

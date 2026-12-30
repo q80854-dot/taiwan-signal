@@ -43,7 +43,8 @@ def _rest_mocks():
         "/api/my/notify": {"prefs": {"move_pct": 5, "am": True, "pm": True, "quiet": True, "quiet_from": "22:00", "quiet_to": "07:00", "push_detail": False}, "kinds": [], "move_choices": [3, 5, 7, 9], "day_cap": 12},
         "/api/my/push": {"enabled": False},
         "/api/my/notifications": {"unread": 1, "notes": [{"id": 1, "title": "測試股A 漲到 650", "body": "測試", "code": "9001", "read": False, "kind": "", "at": day + "T13:31:00+08:00"}]},
-        "/api/my/records": {"items": [{"code": "9001", "rev": 1, "note": "測試筆記", "q": 2000, "p": 560}], "quotes": {"9001": {"name": "測試股A", "price": 612, "quote_date": day}}},
+        "/api/my/records": {"items": [{"code": "9001", "rev": 1, "note": "測試筆記", "q": 2000, "p": 560, "why": [{"d": day, "t": "測試理由", "px": 600, "pd": day}, {"d": day, "t": "<img src=x>", "px": None, "pd": None}]}],
+                            "quotes": {"9001": {"name": "測試股A", "price": 612, "quote_date": day}}, "since": {"9001": [{"px": 612, "d": day, "pct": 2.0}, None]}},
     })
     return m
 
