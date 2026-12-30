@@ -172,7 +172,8 @@ def _drivers(code: str, market: Optional[str], tenor: str) -> Optional[Dict]:
     cb = mo.SOURCES["cbc_fx"]
     return d and {**d, "tenor": dict(_TENOR)[tenor], "attribution": [
         {"t": "殖利率：U.S. Department of the Treasury, Daily Treasury Par Yield Curve Rates。", "u": mo.SOURCES["ust"]["url"], "l": "美國財政部"},
-        {"t": f"匯率：{cb['name']} {axis[-1][:4]} 年「{cb['title']}」，依政府資料開放授權條款第 1 版利用。", "u": "https://data.gov.tw/license", "l": "授權條款"}]}
+        {"t": f"匯率：{cb['name']} {axis[-1][:4]} 年「{cb['title']}」，依政府資料開放授權條款第 1 版利用。", "u": "https://data.gov.tw/license", "l": "授權條款"},
+        *mo.backup_credits((tenor, "usdtwd"))]}
 
 
 def _key(idx: Optional[str]) -> str:

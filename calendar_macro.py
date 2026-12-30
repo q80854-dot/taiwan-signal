@@ -5,6 +5,7 @@
 - 台灣數值：主計總處總體統計資料庫（一個指標約 1～2 KB）、央行外匯存底、國發會 PMI；CPI、失業率、燈號用 macro_official 已存的
 - 美國日程：商務部經濟分析局（BEA）、普查局（Census）、聯準會行事曆；勞工部的發布日沿用 econ_calendar（FRED 發布排程）
 - 美國數值：勞工統計局 API、BEA NIPA 檔；FRED 序列只留在記憶體，不寫資料庫
+- 主要來源這次抓不到時，出口、外銷訂單、外匯存底、PCE、GDP、歐洲央行利率改問第二個官方來源（macro_backup，12/30）；數值的出處寫實際來源
 - 其他央行：歐洲央行、日本央行、英國央行、中國 LPR；會議日期取自官網，程式登錄（CB_DATES）
 """
 import csv
@@ -100,6 +101,60 @@ def merge_log(old: Optional[Dict], series: Dict[str, List[list]]) -> Dict:
                 cur[p] = (h + [[today, v]])[-4:]
         log[k] = {p: cur[p] for p in sorted(cur)[-6:]}
     return log
+
+
+# ── 備援（12/30）────────────────────────────────────────────────────────
+class _Bk:
+    """一輪抓取裡的備援狀態。extra["bk"]＝{鍵: {"src", "since", "gap"}}，只記最新數字是備援給的那幾個。"""
+
+    def __init__(self, item: str, main: str, old: Optional[Dict]):
+        self.item, self.main, self.down = item, main, []
+        self.was = ((old or {}).get("extra") or {}).get("bk") or {}
+        self.bk = dict(self.was)
+
+    def main_ok(self, key: str, held: List[list], pts: List[list]) -> List[list]:
+        """主要來源抓到了：核對備援期間的值；備援比它新的那幾期先留著。"""
+        import macro_backup as mb
+        rest, v = mb.settle(self.item, self.main, self.was.get(key), held, pts)
+        self.bk.pop(key, None)
+        if v:
+            self.bk[key] = v
+        return pts + rest
+
+    def older(self, key: str, held: List[list]) -> Optional[str]:
+        """主要來源自己給過的最新一期（不算備援補的）。"""
+        since = (self.was.get(key) or {}).get("since")
+        ps = [p[0] for p in held if not since or p[0] < since]
+        return ps[-1] if ps else None
+
+    def use(self, sid: str, why: str, held: Dict[str, List[list]], got: Dict[str, List[list]]) -> Dict[str, List[list]]:
+        """主要來源沒抓到：把備援接到手上的資料後面。任何一個接不上就整組不用。"""
+        import macro_backup as mb
+        new = {k: mb.take(sid, held.get(k), v, self.was.get(k)) for k, v in got.items()}
+        self.bk.update({k: v for k, (_p, v) in new.items() if ":" not in k})
+        self.down.append(why)
+        logger.warning(f"財經日曆 {self.item}：{why}；改用{mb.SRC[sid][0]}")
+        return {k: p for k, (p, _v) in new.items()}
+
+    def done(self, res: Dict) -> Dict:
+        if self.bk:
+            res.setdefault("extra", {})["bk"] = self.bk
+        if self.down:
+            res["down"] = "；".join(self.down)[:150]
+        return res
+
+
+def backup_of(key: str) -> Optional[Dict]:
+    """這個指標最新的數字若是備援給的，回實際出處 {"name", "title", "url", "since"}。"""
+    v = ((rec(_FROM.get(key) or "").get("extra") or {}).get("bk") or {}).get(key)
+    if not v:
+        return None
+    import macro_backup as mb
+    return {**mb.label(v), "since": v["since"]}
+
+
+def _why(e: Exception) -> str:
+    return f"{type(e).__name__}: {str(e)[:60]}"
 
 
 # ── 台灣：預告統計資料發布時間表 ────────────────────────────────────────
@@ -203,7 +258,7 @@ def parse_nst(raw: bytes, cols: List[tuple]) -> Dict[str, Dict[str, float]]:
             raise SourceError(f"欄位對不上：{rows[0][1:4]}")
     out: Dict[str, Dict[str, float]] = {k: {} for k in ix}
     for r in rows[1:]:
-        m = re.fullmatch(r"\s*(\d{2,3})年(?:第([1-4])季|(\d{1,2})月)\s*", r[0] if r else "")
+        m = re.fullmatch(r"\s*(\d{2,3})年\s*(?:第([1-4])季|(\d{1,2})月)\s*", r[0] if r else "")
         if not m:
             continue
         p = f"{int(m[1]) + 1911}Q{m[2]}" if m[2] else f"{int(m[1]) + 1911}-{int(m[3]):02d}"
@@ -219,7 +274,12 @@ def parse_nst(raw: bytes, cols: List[tuple]) -> Dict[str, Dict[str, float]]:
 def _nst(tab: str) -> Dict[str, List[list]]:
     f, c, fld, cod, cols = _TW_TAB[tab]
     y = datetime.now(_TPE).year - 1911
-    lv = parse_nst(_get(_NST.format(f=f, c=c, fld=fld, cod=cod, a=f"{y - 4}01", b=f"{y}12"), 300_000), cols)
+    return _from_levels(tab, parse_nst(_get(_NST.format(f=f, c=c, fld=fld, cod=cod, a=f"{y - 4}01", b=f"{y}12"), 300_000), cols))
+
+
+def _from_levels(tab: str, lv: Dict[str, Dict[str, float]]) -> Dict[str, List[list]]:
+    """公布值 → 畫面用的序列；備援的水準值也走這裡，算法相同。"""
+    _f, c, _fld, _cod, cols = _TW_TAB[tab]
     out = {}
     for key, _w, how, dg in cols:
         out[key] = _pts(lv[key] if how == "raw" else growth(lv[key], 4 if c == 2 else 12, dg))
@@ -244,11 +304,24 @@ def parse_point_money(text: str) -> Dict[str, Tuple[str, float]]:
     return out
 
 
+_TAB_BK = {"trade": "mof_trade", "orders": "moea_orders"}         # 表 → 備援的登錄表 id
+
+
+def _bk_levels(tab: str) -> Dict[str, Dict[str, float]]:
+    import macro_backup as mb
+    return mb.trade() if tab == "trade" else mb.orders()
+
+
+def _later(pts: List[list], held: Optional[List[list]]) -> List[list]:
+    return pts + [p for p in held or [] if p[0] > pts[-1][0]]
+
+
 def _fetch_tw_stat(old) -> Dict:
     """只抓在等數字的表；沒有在等的就是例行全抓。單一表失敗沿用那張表上次的內容。"""
     want = _want("tw_stat", old)
     tabs = [t for t, x in _TW_TAB.items() if not want or any(c[0] in want for c in x[4])]
-    series, bad = dict((old or {}).get("series") or {}), []
+    series, bad, lost = dict((old or {}).get("series") or {}), [], 0
+    b = _Bk("cal_tw_stat", "主計總處總體統計資料庫", old)
     for t in tabs:
         try:
             got = _nst(t)
@@ -262,15 +335,23 @@ def _fetch_tw_stat(old) -> Dict:
                     got = {k: (series[k] if (series.get(k) or [[""]])[-1][0] > v[-1][0] else v) for k, v in got.items()}
             for k, v in got.items():
                 was = series.get(k) or []
-                if len(v) < len(was) * 0.5 or not v or (was and v[-1][0] < was[-1][0]):
+                if len(v) < len(was) * 0.5 or not v or (was and v[-1][0] < (b.older(k.split(":")[0], was) or "")):
                     raise SourceError(f"{k} 期數變少")
-                series[k] = v
+            series.update({k: b.main_ok(k, series.get(k) or [], v) if ":" not in k else _later(v, series.get(k)) for k, v in got.items()})
         except Exception as e:
-            bad.append(f"{t}（{type(e).__name__}: {str(e)[:60]}）")
-    if sum(1 for b in bad if not b.startswith("M1B")) == len(tabs):
+            why = f"{t}（{_why(e)}）"
+            if t in _TAB_BK:
+                try:
+                    series.update(b.use(_TAB_BK[t], why, series, _from_levels(t, _bk_levels(t))))
+                    continue
+                except Exception as e2:
+                    why = f"{why[:-1]}；備援 {_why(e2)}）"
+            lost += 1
+            bad.append(why)
+    if lost == len(tabs):
         raise SourceError("；".join(bad)[:150])
-    return {"series": series, "extra": {"log": merge_log(((old or {}).get("extra") or {}).get("log"), {k: v for k, v in series.items() if ":" not in k})},
-            "part": "；".join(bad)[:150] or None}
+    return b.done({"series": series, "extra": {"log": merge_log(((old or {}).get("extra") or {}).get("log"), {k: v for k, v in series.items() if ":" not in k})},
+                   "part": "；".join(bad)[:150] or None})
 
 
 def _one(old, key: str, pts: List[list]) -> Dict:
@@ -278,6 +359,21 @@ def _one(old, key: str, pts: List[list]) -> Dict:
     if not pts or (was and (pts[-1][0] < was[-1][0] or len(pts) < len(was) * 0.5)):
         raise SourceError("期數變少，沿用上一批")
     return {"series": {key: pts}, "extra": {"log": merge_log(((old or {}).get("extra") or {}).get("log"), {key: pts})}}
+
+
+def _fetch_fxr(old) -> Dict:
+    held, b = ((old or {}).get("series") or {}).get("tw_fxr") or [], _Bk("cal_tw_fxr", "中央銀行", old)
+    main = [p for p in held if p[0] <= (b.older("tw_fxr", held) or "")]
+    try:
+        pts = _one({"series": {"tw_fxr": main}}, "tw_fxr", parse_fxr(_get(URL_FXR, 200_000)))["series"]["tw_fxr"]
+        pts = b.main_ok("tw_fxr", held, pts)
+    except Exception as e:
+        import macro_backup as mb
+        try:
+            pts = b.use("stat_fxr", _why(e), {"tw_fxr": held}, {"tw_fxr": mb.tw_fxr()})["tw_fxr"]
+        except mb.Unusable as e2:
+            raise SourceError(f"{_why(e)}；備援 {_why(e2)}") from None
+    return b.done(_one(old, "tw_fxr", pts[-KEEP:]))
 
 
 def parse_fxr(raw: bytes) -> List[list]:
@@ -540,12 +636,32 @@ def _fetch_us_bea(old) -> Dict:
     """月檔、季檔各 37 MB（串流過濾）：只在有數字要等時、或每 14 天抓一次；只抓在等的那一個檔。"""
     want = _want("us_bea", old)
     got: Dict[str, List[list]] = {}
-    if not want or want & {"us_pce", "us_core_pce"}:
+    held, b, bad = (old or {}).get("series") or {}, _Bk("cal_us_bea", "NIPA 檔", old), []
+
+    def pce():
         m = _nipa("M", ("DPCERG", "DPCCRG"))
-        got["us_pce"], got["us_core_pce"] = _pts(growth(m["DPCERG"], 12, 1)), _pts(growth(m["DPCCRG"], 12, 1))
-    if not want or "us_gdp" in want:
-        got["us_gdp"] = _pts(_nipa("Q", ("A191RL",))["A191RL"])
-    return _merge(old, got)
+        return {"us_pce": _pts(growth(m["DPCERG"], 12, 1)), "us_core_pce": _pts(growth(m["DPCCRG"], 12, 1))}
+    for ks, fn in ((("us_pce", "us_core_pce"), pce), (("us_gdp",), lambda: {"us_gdp": _pts(_nipa("Q", ("A191RL",))["A191RL"])})):
+        if want and not want & set(ks):
+            continue
+        try:
+            new = fn()
+            for k in ks:
+                if not new[k] or new[k][-1][0] < (b.older(k, held.get(k) or []) or ""):
+                    raise SourceError(f"{k} 資料日比上次舊")
+            got.update({k: b.main_ok(k, held.get(k) or [], new[k]) for k in ks})
+        except Exception as e:
+            import macro_backup as mb
+            for k in ks:                                     # 每個指標各一頁，一頁不能用不影響其他
+                try:
+                    got.update(b.use("bea_web", f"{k}（{_why(e)}）", held, {k: mb.bea(k)}))
+                except mb.Unusable as e2:
+                    bad.append(f"{k}（{_why(e)}；備援 {_why(e2)}）")
+    if not got:
+        raise SourceError("；".join(bad)[:150])
+    res = _merge(old, got)
+    res["part"] = "；".join(x for x in (res["part"], *bad) if x)[:150] or None
+    return b.done(res)
 
 
 # FRED 序列 → (指標, units, 倍率)。FRED 條款限制儲存：只留在記憶體（persist=False），重啟後再抓
@@ -763,6 +879,9 @@ def _vsrc(key: str, sched: str) -> Dict:
     """事件的出處：有數值時寫數值的來源，還沒有時寫日程的來源。"""
     from calendar_sources import _macro_src, _src
     s = _FROM.get(key) or sched
+    b = backup_of(key)
+    if b:
+        return _src(s, b["name"], b["url"])
     if s == "us_fred_more" and rec(s).get("at"):
         import us_direct as ud
         who = ((rec(s).get("extra") or {}).get("via") or {}).get(key)          # 這個數字實際上向誰取得，就寫誰
@@ -927,8 +1046,33 @@ def _start() -> str:
 
 
 def _fetch_ecb(old) -> Dict:
-    got = parse_ecb(_get(URL_ECB, 1_000_000, (8, 40), params={"format": "csvdata", "startPeriod": _start(), "detail": "dataonly"}))
-    return _rate(old, got, max(d for d, _v in got))
+    held, b = ((old or {}).get("series") or {}).get("r") or [], _Bk("cal_ecb", "歐洲央行資料庫", old)
+    last = ((old or {}).get("extra") or {}).get("last") or ""
+    try:
+        got = parse_ecb(_get(URL_ECB, 1_000_000, (8, 40), params={"format": "csvdata", "startPeriod": _start(), "detail": "dataonly"}))
+        new = max(d for d, _v in got)
+        if new < (b.was["r"]["since"] if b.was.get("r") else last):
+            raise SourceError("資料日比上次舊")
+        res = _rate(old, got, new)
+        if b.was:                                            # 主要來源恢復：逐個調整日核對後，改回以它為準
+            b.main_ok("r", held, sorted(got))
+            b.bk.clear()
+        return b.done(res)
+    except Exception as e:
+        return _ecb_backup(held, last, b, _why(e))
+
+
+def _ecb_backup(held: List[list], last: str, b: "_Bk", why: str) -> Dict:
+    """官網利率表只列調整日。新利率至少用到下一次會議（會議相隔五週以上），所以只推進到生效後 7 天；
+    維持不變的會議在表上看不出來，照舊等資料庫。"""
+    import macro_backup as mb
+    try:
+        rows = [p for p in mb.ecb() if _start() <= p[0] <= _today()]
+        pts = b.use("ecb_web", why, {"r": held}, {"r": _steps(rows)})["r"]
+    except mb.Unusable as e2:
+        raise SourceError(f"{why}；備援 {_why(e2)}") from None
+    end = (date.fromisoformat(rows[-1][0]) + timedelta(days=7)).isoformat()
+    return b.done({"series": {"r": pts[-60:]}, "extra": {"last": max(last, min(_today(), end))}})
 
 
 def _fetch_boe(old) -> Dict:
@@ -1063,7 +1207,10 @@ def history(key: str) -> Optional[Dict]:
     from calendar_sources import IND, _src
     if key in _CB_HIST:
         s, title = _CB_HIST[key]
-        src = _src(s)
+        src, bk = _src(s), ((rec(s).get("extra") or {}).get("bk") or {}).get("r")
+        if bk:
+            import macro_backup as mb
+            src = _src(s, mb.label(bk)["name"], mb.label(bk)["url"])
         return {"key": key, "title": title, "unit": "%", "digits": 2, "freq": "S", "source": src, "as_of": src["as_of"], "stale": stale(s), "what": None,
                 "points": [{"period": x[0], "value": x[1], "released_at": None} for x in (rec(s).get("series") or {}).get("r") or []]}
     s = _FROM.get(key)
@@ -1071,7 +1218,8 @@ def history(key: str) -> Optional[Dict]:
         return None
     t, unit, dg, freq, *_r, what = IND[key]
     rel = {(r["k"], r["p"]): r["d"] for r in sorted(_sched({key}), key=lambda r: r["d"], reverse=True) if r.get("p")}      # 同一期取第一次公布日
-    src = _src(s)
+    bk = backup_of(key)
+    src = _src(s, bk["name"], bk["url"]) if bk else _src(s)
     return {"key": key, "title": t, "unit": unit, "digits": dg, "freq": freq, "source": src, "as_of": src["as_of"], "stale": stale(s), "what": what,
             "points": [{"period": p[0], "value": p[1], "released_at": rel.get((key, p[0]))} for p in points(key)]}
 
@@ -1084,7 +1232,7 @@ SOURCES: Dict[str, Dict] = {
     "tw_stat": {"name": "主計總處總體統計資料庫", "url": "https://nstatdb.dgbas.gov.tw/", "cats": ("macro",), "fetch": _fetch_tw_stat, "at": ("08:10",), "weekday": True,
                 "extra_due": _pending("tw_stat"), "max_age_h": 80, "item": "cal_tw_stat", "sid": "nstatdb"},
     "tw_fxr": {"name": "中央銀行外匯存底", "url": "https://data.gov.tw/dataset/6025", "cats": ("macro",), "at": ("08:20",), "weekday": True, "extra_due": _pending("tw_fxr"),
-               "fetch": lambda old: _one(old, "tw_fxr", parse_fxr(_get(URL_FXR, 200_000))), "max_age_h": 80, "item": "cal_tw_fxr", "sid": "cbc_fxr"},
+               "fetch": _fetch_fxr, "max_age_h": 80, "item": "cal_tw_fxr", "sid": "cbc_fxr"},
     "tw_pmi": {"name": "國發會臺灣採購經理人指數", "url": "https://data.gov.tw/dataset/6100", "cats": ("macro",), "at": ("08:25",), "weekday": True, "extra_due": _pending("tw_pmi"),
                "fetch": lambda old: _one(old, "tw_pmi", parse_pmi(_get(URL_PMI, 200_000))), "max_age_h": 80},
     "us_sched": {"name": "美國商務部公布日程", "url": _BEA, "cats": ("macro",), "fetch": _fetch_us_sched, "events": ev_us, "at": ("07:30",), "weekday": True, "max_age_h": 80,

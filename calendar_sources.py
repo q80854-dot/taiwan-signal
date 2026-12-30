@@ -156,8 +156,8 @@ def _macro_points(key: str) -> List[list]:
 
 def _macro_src(key: str) -> Dict:
     import macro_official as mo
-    s = mo.SERIES[key][3]
-    return {"name": mo.SOURCES[s]["name"], "url": mo.SOURCES[s]["url"], "as_of": iso(mo._got(s, key) or None)}
+    s = mo.source_of(key)
+    return {"name": s["name"], "url": s["url"], "as_of": iso(mo._got(mo.SERIES[key][3], key) or None)}
 
 
 def _before(pts: List[list], d: str) -> Optional[float]:
