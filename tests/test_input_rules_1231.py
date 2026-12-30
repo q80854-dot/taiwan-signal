@@ -1,0 +1,93 @@
+"""輸入格式檢查、錯誤通知內容、站主帳號使用提醒（12/31）。"""
+import json
+import time
+import uuid
+
+import pytest
+
+import app as appmod
+import members
+import request_safety as rs
+from test_op_confirm_1227 import _client, env  # noqa: F401
+from tests.test_kline_drawings_1226 import two  # noqa: F401
+
+H = {"X-TS": "1"}
+DEEP = "[" * 100000
+ODD = ["\ud800abc", "abc\x00", 10 ** 400, float("nan"), float("inf")]
+
+
+@pytest.fixture(autouse=True)
+def _plain_500(monkeypatch):
+    monkeypatch.setitem(appmod.app.config, "PROPAGATE_EXCEPTIONS", False)
+
+
+@pytest.mark.parametrize("v", ODD, ids=["s", "z", "big", "nan", "inf"])
+@pytest.mark.parametrize("m,url,body", [
+    ("POST", "/api/my/watchlist", {"code": "2330", "grp": None}), ("PUT", "/api/my/prefs", {"sort": None}), ("PUT", "/api/my/prefs", {"theme": None}),
+    ("PUT", "/api/my/records", {"code": "2330", "rev": 0, "note": None}), ("PUT", "/api/my/alerts", {"code": "2330", "target": None})])
+def test_unusable_values_are_rejected(two, m, url, body, v):
+    b = json.dumps({k: v if x is None else x for k, x in body.items()})
+    r = two[0][1].open(url, method=m, data=b, content_type="application/json", headers=H)
+    assert r.status_code == 400, (url, r.status_code)
+
+
+@pytest.mark.parametrize("url", ["/api/my/prefs", "/api/my/account/delete", "/api/public/challenger/upload"])
+@pytest.mark.parametrize("body", [DEEP, '{"a":' + DEEP, '{"p":' + "[" * 60 + "]" * 60 + "}", '{"p":' + "9" * 5000 + "}"], ids=["a", "b", "c", "d"])
+def test_unusual_bodies_are_400(url, body):
+    r = appmod.app.test_client().post(url, data=body, content_type="application/json", headers=H)
+    assert 400 <= r.status_code < 500, r.status_code
+
+
+def test_normal_values_pass():
+    assert rs.plain_values({"名稱": "台積電😀\n第二行", "p": [["2026-12-01", 100.5, None, True, -3]], "t": 1798650000000})
+
+
+@pytest.mark.parametrize("q", ["limit=²", "limit=" + "9" * 5000, "limit=0", "limit=501", "kind=a%00b"])
+def test_query_values(q):
+    assert appmod.app.test_client().get("/api/state?" + q).status_code == 400
+
+
+def test_error_notice_and_log_only_use_route(monkeypatch, caplog):
+    sent = []
+    import telegram_bot
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: sent.append(m))
+    monkeypatch.setattr(appmod, "_ERR_ALERT", {})
+    for p in ("/api/x%0Afake-line", "/api/y%0Afake-line2"):
+        with appmod.app.test_request_context(p):
+            assert appmod._unhandled(RuntimeError("x"))[1] == 500
+    time.sleep(.2)
+    assert len(sent) == 1 and "fake-line" not in sent[0]
+    assert "\nfake-line" not in "\n".join(r.getMessage() for r in caplog.records)
+
+
+def test_owner_use_on_unknown_device_notifies_once(env, monkeypatch):
+    import login_watch as lw
+    import op_confirm
+    import scheduled_jobs
+    said = []
+    monkeypatch.setattr(scheduled_jobs, "_notify_owner", lambda t, *a, **k: said.append(t))
+    monkeypatch.setattr(op_confirm, "_telegram", lambda *a, **k: True)
+    monkeypatch.setattr(lw, "_use_seen", {})
+    tok, now = "K" * 24, time.time()
+    lw._store().set_meta(lw._META_EVENTS, [])
+    lw._store().set_meta(lw._prof_key("owner"), lw.learn({}, lw._h("dev:" + tok), "", "Chrome／Windows", now))
+    c = _client()
+    c.set_cookie(lw.DEV_COOKIE, tok, domain="localhost")
+    assert c.get("/api/me", base_url="https://localhost").status_code == 200 and said == []        # 登入過的裝置：不通知
+    c.delete_cookie(lw.DEV_COOKIE, domain="localhost")
+    for _ in range(3):
+        c.get("/api/me", base_url="https://localhost")
+    assert len(said) == 1 and "沒有登入紀錄的裝置" in said[0] and "/op/" not in said[0]              # 連結不進網頁通知中心
+    c.set_cookie(lw.DEV_COOKIE, "Z" * 24, domain="localhost")
+    c.get("/api/me", base_url="https://localhost")
+    assert len(said) == 2
+
+
+def test_member_use_never_notifies(env, monkeypatch):
+    import login_watch as lw
+    monkeypatch.setattr(lw, "on_owner_use", lambda *a: pytest.fail("會員不應觸發"))
+    sub = "m-" + uuid.uuid4().hex[:6]
+    members.upsert_member(sub, sub + "@example.com", "會員")
+    c = appmod.app.test_client()
+    c.set_cookie(members.COOKIE, members.sign({"sub": sub, "exp": int(time.time()) + 999}), domain="localhost")
+    assert c.get("/api/me", base_url="https://localhost").status_code == 200
