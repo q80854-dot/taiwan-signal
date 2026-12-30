@@ -17086,7 +17086,7 @@ function ctlRender(c){
   up.innerHTML=!u.ok?'<p class="sec-none">無法讀取。</p>':!L.length?'<p class="sec-none">還沒有升級紀錄。</p>'
     :'<table><thead><tr><th>版本</th><th>升級後檢查</th></tr></thead><tbody>'+L.map(x=>`<tr><td>${escH(_secT(x.at))}　${escH(x.ver.slice(0,7))}${x.now?'（目前）':''}`
       +(x.cfg?`<small>${x.cfg==='same'?'策略設定和上一版相同':'策略設定和上一版不同'}</small>`:'')+(x.bad.length?`<small>沒通過：${escH(x.bad.join('、'))}</small>`:'')
-      +(x.src.d&&x.src.s!=='ok'?`<small>${escH(x.src.d)}</small>`:'')+`</td><td>${_ctlTag(_CTL_UP,x.state)}${x.src.s?_ctlTag(_CTL_SRC,x.src.s):''}</td></tr>`).join('')+'</tbody></table>'
+      +(x.src.d&&x.src.s!=='ok'?`<small>${escH(x.src.d)}</small>`:'')+`</td><td>${_ctlTag(_CTL_UP,x.state)}${x.src.s?'<br>'+_ctlTag(_CTL_SRC,x.src.s):''}</td></tr>`).join('')+'</tbody></table>'
       +(u.back?`<p class="sec-help">需要退回時，到 Render 的 Deploys 對 ${escH(u.back)} 按 Rollback。</p>`:'');}
 /*owner-only:end*/
 // ===== v3 總覽頁（2026-10-23）：加權指數走勢圖（TWSE 官方每日收盤）＋焦點卡＋自選股＋快速前往＋最新訊號卡 =====
