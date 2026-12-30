@@ -185,12 +185,27 @@
 | `us_unemp`、`us_cpi_yoy` | BLS `LNS14000000`、`CUUR0000SA0`（`bls`） | 月 | %；CPI 年增率由未季調指數自算、四捨五入到 1 位；缺月不補 |
 | `usdtwd` | 中央銀行，資料集 7232（`cbc_fx`） | 日，2008 起 | 1 美元兌新臺幣元；數字上升＝台幣貶值 |
 | `cbc_rate` | 中央銀行，資料集 6022＋新聞稿（`cbc_rate`、`static_cbc`） | 不定期 | %，重貼現率，日期是生效日 |
-| `tw_cpi_yoy` | 主計總處，資料集 6019（`dgbas_cpi`） | 月，1982 起 | %，官方附的總指數年增率 |
+| `tw_cpi_yoy` | 主計總處總體統計資料庫（`nst_cpi`，12/30 起；備援是資料集 6019 的整份檔案 `dgbas_cpi`） | 月，1982 起 | %，由總指數換算、四捨五入到 2 位；和官方檔附的年增率核對 299 個月全部相同 |
 | `tw_unemp` | 主計總處，資料集 6637（`dgbas_unemp`） | 月，1978 起 | %，未季調總計 |
 | `tw_signal` | 國發會，資料集 6099（`ndc`） | 月 | 綜合分數 9–45，第三欄為官方燈號（藍、黃藍、綠、黃紅、紅） |
 
+第二官方來源（12/30，`macro_backup.py`）：主要來源這次抓不到、回空白、格式不符或資料日比手上舊時才問。口徑與單位相同，原樣使用。
+
+| 項目 | 備援（登錄表 id） |
+|---|---|
+| 美債殖利率 | 聯準會 H.15（`fed_h15`），最近 5 個營業日，晚一個營業日 |
+| 有效聯邦資金利率／目標區間 | 財政部金融研究辦公室（`ofr`）／聯準會公開市場操作頁（`fed_omo`） |
+| 美元兌新台幣 | 期交所每日外幣參考匯率（`taifex_fx`） |
+| 台灣失業率／景氣對策信號／外匯存底 | 主計總處資料庫（`nst_unemp`）／主計總處重要經社指標頁（`stat_signal`、`stat_fxr`，只有最新一期；燈號依國發會分數對照） |
+| 出口、進口／外銷訂單 | 財政部（`mof_trade`）／經濟部（`moea_orders`），年增率算法不變 |
+| PCE、核心 PCE、GDP／歐洲央行利率 | 經濟分析局網頁（`bea_web`）／歐洲央行利率表（`ecb_web`） |
+
+存檔多兩個欄位：`via`（財經日曆放在 `extra.bk`）＝`{鍵: {"src": 登錄表 id, "since": 從哪一期起, "gap": 中間可能缺日}}`；`down`＝主要來源從什麼時候開始抓不到與原因。只接在手上資料後面；比手上舊或最新一期對不上就不用。主要來源恢復後逐期核對，不一致記在「跨來源對帳」，值以主要來源為準。
+
 | 回應欄位 | 意義 |
 |---|---|
+| `source`、`source_title`、`source_url` | 最新數字的實際出處；用備援時是備援機關 |
+| `source_from` | 只有用備援時才有：`since` 從哪一期起、`before` 之前取自哪裡 |
 | `period`、`prev_period` | 資料期別（日資料是日期、月資料是 `YYYY-MM`），不是公布日；月資料缺前一個月時 `prev`、`prev_period` 是 `null`，不拿更早的月份代替 |
 | `fetched_at` | 這個序列上次取得的時間；同一來源只拿到一部分時，沒拿到的保留原時間 |
 | `since` | 不定期調整的利率：目前水準從哪天開始 |
@@ -225,7 +240,7 @@
 
 ## 上市類股指數（2026-12-27，`sector_index.py`）
 
-存在 meta `tse_sector_index`：`{d: [日期], t: [加權指數收盤], s: {名稱: [收盤]}, last: {date, taiex: [收盤, 漲跌%], items: {名稱: [收盤, 漲跌%]}}}`，最多 400 天、約 130 KB。取自 `index_contrib` 本來就會抓的 MI_INDEX OpenAPI（資料集 11555），交易日 20:14 的 `etf_official` 工作最後檢查，當天還沒存到就請 `index_contrib` 照原流程更新一次；仍沒有的日子不補。
+存在 meta `tse_sector_index`：`{d: [日期], t: [加權指數收盤], s: {名稱: [收盤]}, last: {date, taiex: [收盤, 漲跌%], items: {名稱: [收盤, 漲跌%]}}}`，最多 400 天、約 130 KB。取自 `index_contrib` 本來就會抓的 MI_INDEX OpenAPI（資料集 11555），交易日 20:14 的 `etf_official` 工作最後檢查，當天還沒存到就請 `index_contrib` 照原流程更新一次。2026-12-30 起：OpenAPI 還停在前一天時改取證交所網站同一張報表（指定日期、`type=IND`，日期對不上不存）；上市收盤行情已是今天而類股指數還沒有時，14:40 起每 5 分鐘補一次；過去缺的日子由 `gap_repair` 補。
 `GET /api/market/rankings` 的 `official_index`：`date`、`taiex`、`items[]`（`name`、`label`、`close`、`change_pct`、`vs_taiex` 比加權多幾個百分點）、`days` 已累積天數、`since`；滿 20 天才有 `history`（最近 60 天，缺值是 `null`）。
 
 ## 資安自我檢查與學習（2026-12-27，站主專用）
@@ -312,7 +327,7 @@
 | `tw_sched` | 主計總處「預告統計資料發布時間表」 | 台灣各機關統計的公布日、時刻、資料期（未來 12 個月） |
 | `tw_stat` | 主計總處總體統計資料庫 | 核心 CPI、PPI、經常性薪資、出口、進口、外銷訂單、工業生產、GDP、M1B、M2；年增率由官方水準值自算（GDP 為官方值）；M1B、M2 最新一月取官方「重要經社指標」頁 |
 | `tw_fxr`、`tw_pmi` | 央行資料集 6025、國發會資料集 6100 | 外匯存底（億美元）、製造業 PMI |
-| `us_fred` | `econ_calendar`（FRED） | 勞工部等發布日與當次公布值 |
+| `us_fred` | `econ_calendar`（FRED）；沒有回應時日期用 `us_schedule`（OMB 年度日程） | 勞工部等發布日與當次公布值 |
 | `us_sched`、`fed_cal`、`us_umich` | BEA、普查局、聯準會、密西根大學 | 公布日程；密大只有日期 |
 | `us_bls`、`us_bea` | BLS API、BEA NIPA 檔 | 核心 CPI、時薪、非農、PPI、JOLTS；PCE、核心 PCE、GDP |
 | `cb_ecb`、`cb_boj`、`cb_boe`、`cb_lpr` | 各央行官網 | 利率；會議日期登錄在 `calendar_macro.CB_DATES`，剩 90 天時提醒站主補登 |
@@ -363,6 +378,11 @@
 ### 全市場公告（12/29，`/api/news/market`、`/api/news/detail`）
 
 只讀 `material_news`（上市、上櫃官方重大訊息，保留 400 天）。清單依發言日分頁，可用日期、分類、代號或名稱篩選；內文是官方原文，未改寫。
+
+期交所四項（期貨與選擇權三大法人、Put/Call 比、大額交易人）依序：OpenAPI → 開放資料檔（`data_gov`）→ 網站 CSV（只有期貨）→ FinMind（只有期貨）；`<項目>_source` 寫實際來源。集保、股東會、公司基本資料、董監持股的備援在 `backup_tw.py`，採用時帶 `source`。
+
+自選股公告（`/api/news/watch`、通知中心）12/30 起也讀 `material_news`，近 7 天、上市＋上櫃；`down` 列出超過 1 小時沒讀到的市場。
+兩個市場的主要來源抓不到或回空清單時，改讀公開資訊觀測站開放資料 `t187ap04_L.csv`／`t187ap04_O.csv`；兩邊都沒有資料記為「沒讀到」，不當成「沒有公告」。各市場最近讀到的時間在 `material_news_last_poll.ok_at`。
 
 ### ETF 同指數比較 `etf_profile.same_index`（12/29，不存檔）
 

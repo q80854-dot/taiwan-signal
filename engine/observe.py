@@ -222,6 +222,22 @@ def _why(r: Dict) -> str:
     return f" 缺{n}（{'、'.join(r.get('codes') or [])}）" if n and r.get("status") == "gaps" else ""
 
 
+def settle_problems(res: Dict) -> List[str]:
+    """隔天複查後要告訴站主的項目（12/30）。前一次就缺的（persistent）不重複說；抓取出錯但前一天已經存到的也不算。"""
+    out = []
+    for r in res.get("results") or []:
+        ds, st = catalog.DATASETS[r["dataset"]], r.get("status")
+        if st == "gaps" and r.get("missing"):
+            out.append(f"{ds.name}少 {r['missing']} 檔（{'、'.join((r.get('codes') or [])[:min(5, r['missing'])])}）")
+        elif st == "partial":
+            out.append(f"{ds.name}內容不完整")
+        elif st in ("error", "skipped", "not_published") and ds.period == "day":
+            cur = store.day(ds.key, res["day"])
+            if not (cur and cur["content_hash"]):
+                out.append(f"{ds.name}沒有取得")
+    return out
+
+
 def run_slot(slot: str, now: Optional[datetime] = None, fetch: Callable = transport.fetch, gap: float = GAP_SEC) -> Dict:
     """一個時段跑一輪。同一台主機被擋（403／429／307／驗證頁）後，本輪不再打那台主機。"""
     now = now or _now()

@@ -452,6 +452,40 @@ def _track(key: str, src: str):
         return contextlib.nullcontext()
 
 
+def _csv_parts(key: str, fn, text: str, src: str = "OpenAPI 回 CSV 格式") -> Dict:
+    """中文標題 CSV → 要放進結果的欄位；內容對不上就丟例外。"""
+    if key == "futures":
+        return {key: parse_futures_csv(text)}
+    rows = csv_rows(text, key)
+    got = fn(rows)
+    if not got:
+        sample = rows[0] if rows else {}
+        raise RuntimeError(f"{src}，{key} 內容對不上預期（{len(rows)} 列，首列：{str(sample)[:160]}），本次略過、不以舊值冒充")
+    return {key: got, **({"options_date": options_date(rows)} if key == "options" else {})}
+
+
+def _open_data(key: str, fn, out: Dict) -> None:
+    """OpenAPI 這次沒拿到這一項時，改讀期交所登記在政府資料開放平臺的下載檔（同一批數字、另一台主機）。
+    拿到的日期比手上舊時，由 merge_keep_last 保留手上那份。"""
+    def parse(text):
+        got = _csv_parts(key, fn, text, "開放資料檔")
+        if key == "futures" and not got[key].get("items"):
+            raise RuntimeError("開放資料檔，futures 內容對不上預期")
+        return got
+    try:
+        import backup_tw
+        got = backup_tw.taifex_file(key, parse)
+    except Exception as e:
+        logger.warning(f"taifex {key} 開放資料檔：{type(e).__name__}")
+        return
+    if got:
+        out.update(got)
+        out[f"{key}_source"] = "期交所開放資料檔"
+        logger.info(f"taifex {key}：OpenAPI 沒有資料，改用期交所開放資料檔（{_item_date(key, got)}）")
+        if key == "futures":
+            _remember_fut("taifex_opendata", got[key])
+
+
 def fetch_taifex() -> Dict:
     out = {"at": time.time(), "errors": []}
     for key, path, fn in (("futures", "/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate", parse_futures),
@@ -462,19 +496,8 @@ def fetch_taifex() -> Dict:
             with _track(key, "taifex_openapi"):
                 raw = _get(path)
                 if isinstance(raw, CsvText):
-                    if key == "futures":
-                        out[key] = parse_futures_csv(raw)
-                        out["futures_source"] = "期交所 OpenAPI（CSV 格式）"
-                    else:
-                        rows = csv_rows(raw, key)
-                        got = fn(rows)
-                        if not got:
-                            sample = rows[0] if rows else {}
-                            raise RuntimeError(f"OpenAPI 回 CSV 格式，{key} 內容對不上預期（{len(rows)} 列，首列：{str(sample)[:160]}），本次略過、不以舊值冒充")
-                        out[key] = got
-                        if key == "options":
-                            out["options_date"] = options_date(rows)
-                        out[f"{key}_source"] = "期交所 OpenAPI（CSV 格式）"
+                    out.update(_csv_parts(key, fn, raw))
+                    out[f"{key}_source"] = "期交所 OpenAPI（CSV 格式）"
                 else:
                     out[key] = fn(raw)
                     if key == "options":
@@ -486,6 +509,8 @@ def fetch_taifex() -> Dict:
             out["errors"].append(f"{key}: {e}")
             (logger.info if isinstance(e, NoData) else logger.warning)(f"taifex {key}: {e}")
             _crawl(key, "taifex_openapi", t0, err=e)
+        if not (out.get(key) if key != "futures" else (out.get(key) or {}).get("items")):
+            _open_data(key, fn, out)
     fut = out.get("futures") or {}
     if not fut.get("items") or _need_newer(fut.get("date")):
         # OpenAPI 失敗或還停在前一天：改抓期交所網站 CSV。查「應有的交易日」而非今天，

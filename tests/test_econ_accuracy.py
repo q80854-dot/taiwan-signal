@@ -98,13 +98,18 @@ def test_recent_vintages_not_cached(monkeypatch):
     old = (today - timedelta(days=5)).strftime("%Y-%m-%d")
     for d in (recent, recent, old, old):
         ec._fred_obs_asof("X", "lin", d)
-    assert calls == [recent, recent, old]
+    assert calls == [recent, old]                                         # 12/30：近兩天的短暫記住（昨天 1 小時），不是每次都重問
+    for h in list(ec._cache["recent"]):
+        ec._cache["recent"][h] = (ec._cache["recent"][h][0] - 3700, ec._cache["recent"][h][1])
+    ec._fred_obs_asof("X", "lin", recent)
+    ec._fred_obs_asof("X", "lin", old)
+    assert calls == [recent, old, recent]                                 # 時間到重問；更早的不再問
     ec._cache.clear()
 
 
 def test_release_dates_per_release_and_fallback(monkeypatch):
     """2026-12-17：只問白名單內每個發布（fred/release/dates），不一次抓全部發布（63 天時間窗會逾時）；
-    單一發布失敗時沿用 3 天內最近一次成功的官方排程，全部失敗且沒有可沿用的才回 None。"""
+    單一發布失敗時沿用最近一次成功的官方排程，全部失敗且沒有可沿用的才回 None。"""
     monkeypatch.setenv("FRED_API_KEY", "f")
     ec._cache.pop("reldates", None)
     asked = []
@@ -128,6 +133,11 @@ def test_release_dates_per_release_and_fallback(monkeypatch):
     out = ec._fred_future_releases("2026-12-01", "2026-12-31", [180, 10])
     assert sorted(asked) == [10, 180]
     assert out == [("2026-12-17", 10, ""), ("2026-12-17", 180, "")]
+    asked.clear()
+    ec._fred_future_releases("2026-12-01", "2026-12-31", [180, 10])
+    assert not asked                                                   # 12/30：20 小時內問過的不再問
+    for r in (10, 180):
+        ec._cache["reldates"][r] = (ec._cache["reldates"][r][0] - 21 * 3600,) + ec._cache["reldates"][r][1:]
     fail.add(180)
     out = ec._fred_future_releases("2026-12-01", "2026-12-31", [180, 10])
     assert ("2026-12-17", 180, "") in out                              # 這輪失敗：沿用上次成功的排程

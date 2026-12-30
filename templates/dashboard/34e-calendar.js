@@ -169,7 +169,7 @@ function cxMore(e){const D=e.detail||{},num=e.cat==='macro'||e.cat==='cb',S=e.so
   if(num&&!D.no_value||e.prev!=null){const A=cxAct(e);ad('資料期',v5E(e.period||''));ad('實際',A[0]+(D.light?`（${v5E(D.light)}）`:''));ad('前次',cxVal(cxBase(e),e,D.prev_low)+(e.prev_revised!=null&&e.prev!=null&&e.prev_revised!==e.prev?`，修正前 ${cxVal(e.prev,e)}`:''));
     if(D.latest)ad('最新一期',`${v5E(D.latest.period||'')} ${cxVal(D.latest.value,e)}，前一期還沒公布`);const x=cxDiff(e);if(x!=='—')ad('比前次',x+(x==='持平'?'':e.unit==='%'?' 個百分點':cxU(e)));}
   else ad('內容',v5E(cxFact(e)));
-  if(D.no_value)ad('數值',v5E(D.no_value));if(D.prev_close!=null)ad('除息前收盤',`${cxNum(D.prev_close,{digits:2})} 元${D.prev_close_date?`（${cxMd(D.prev_close_date)}）`:''}`);if(D.pay_date&&D.kind!=='pay')ad('發放日',cxMd(D.pay_date));if(D.ex_date)ad('除息日',cxMd(D.ex_date));
+  if(D.sched)ad('日期依據',v5E(D.sched));if(D.no_value)ad('數值',v5E(D.no_value));if(D.prev_close!=null)ad('除息前收盤',`${cxNum(D.prev_close,{digits:2})} 元${D.prev_close_date?`（${cxMd(D.prev_close_date)}）`:''}`);if(D.pay_date&&D.kind!=='pay')ad('發放日',cxMd(D.pay_date));if(D.ex_date)ad('除息日',cxMd(D.ex_date));
   if(e.cat==='conf'&&D.place&&D.online)ad('地點',v5E(D.place));if(D.changed)ad('異動','日期或時間改過，以最新公告為準');if(e.cat==='disp'&&D.reason)ad('原因',v5E(D.reason));if(D.moved_from)ad('原訂',`${cxMd(D.moved_from)}，遇休市順延`);
   if(D.next&&D.next.date)ad('下次',`${cxMd(D.next.date)}（${x7Wk(D.next.date)}）${D.next.time?' '+D.next.time:''}`);
   ad('核對',v5E([ck.label,ck.note].filter(Boolean).join('：')));if(D.note&&D.note!==ck.note&&e.cat!=='ipo')ad('備註',v5E(D.note));
