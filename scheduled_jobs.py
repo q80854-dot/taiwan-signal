@@ -1468,7 +1468,7 @@ def job_notice_retry(target: str, attempt: int = 1):
     if attempt < _NOTICE_POST_RETRIES:
         _schedule_notice_retry(target, attempt + 1)
         return
-    _msg = (f"⚠️ {target} 的 08:20 定案「訊號未送達」通知補送 {attempt} 次，最後一次讀不到定案完成狀態（資料庫故障），"
+    _msg = (f"⚠️ {target} 的 08:20 定案「訊號未送達」通知補送 {attempt} 次，最後一次無法讀取定案完成狀態（資料庫故障），"
             "無法確認是否已送達；請到網站「站主 → 投遞紀錄」確認各檔送達狀態") if read_err else \
            (f"⚠️ {target} 的 08:20 定案已完成，但有幾則「訊號未送達」通知重送 {attempt} 次仍送不出去；"
             "請到網站「站主 → 投遞紀錄」確認各檔送達狀態") if _consensus_enabled() else \
@@ -1495,12 +1495,12 @@ def job_consensus_done_reread(target: str, left: int = _DONE_READ_RETRIES):
         rs, dv = "error", None
     if rs == "error":
         if left > 0:
-            logger.warning(f"job_consensus_done_reread: {target} 仍讀不到定案完成標記，{_DONE_READ_RETRY_SEC} 秒後重讀（剩 {left} 次）")
+            logger.warning(f"job_consensus_done_reread: {target} 仍無法讀取定案完成標記，{_DONE_READ_RETRY_SEC} 秒後重讀（剩 {left} 次）")
             _schedule_done_reread(target, left - 1)
             return
         _alert_once(f"consensus_fallback_busy:{target}",
                     f"⚠️ 08:55 定案備援：{target} 的 08:20 綜合定案在 {_FINAL_WINDOW_END[0]:02d}:{_FINAL_WINDOW_END[1]:02d} 之後"
-                    "一直讀不到定案完成狀態（資料庫故障），無法確認；該場次可能沒有（或只有部分）正式訊號，請到維運中心確認",
+                    "一直無法讀取定案完成狀態（資料庫故障），無法確認；該場次可能沒有（或只有部分）正式訊號，請到維運中心確認",
                     "warning", ttl_sec=12 * 3600, private=True)
         return
     if dv:
@@ -1559,7 +1559,7 @@ def job_consensus_fallback(recheck: int = 0):
             if _rs == "error" and _tg:
                 # 讀不到完成標記（資料庫短暫故障）：交給帶原場次的專用重讀，不放棄、也永不定案（第 12 輪 MEDIUM、第 14 輪 HIGH：
                 # 不可重排 job_consensus_fallback 本身——延後到隔天時窗內執行會替新交易日提前定案）
-                logger.warning(f"job_consensus_fallback: 時窗後讀不到定案完成標記，{_DONE_READ_RETRY_SEC} 秒後重讀")
+                logger.warning(f"job_consensus_fallback: 時窗後無法讀取定案完成標記，{_DONE_READ_RETRY_SEC} 秒後重讀")
                 _schedule_done_reread(_tg, _DONE_READ_RETRIES - 1)
                 return
             if _rs != "error" and _dv:
@@ -1572,7 +1572,7 @@ def job_consensus_fallback(recheck: int = 0):
                     _schedule_notice_retry(_tg, 1)
                 return
             # 排程延遲到時窗截止後才執行的複查：不再開始定案（避免開盤後才入帳推播），通知站主
-            _why = "讀不到定案完成狀態（資料庫故障），無法確認" if _rs == "error" else "不再開始定案"
+            _why = "無法讀取定案完成狀態（資料庫故障），無法確認" if _rs == "error" else "不再開始定案"
             _alert_once(f"consensus_fallback_busy:{_tg or 'unknown'}",
                         f"⚠️ 08:55 定案備援：複查延遲到 {_FINAL_WINDOW_END[0]:02d}:{_FINAL_WINDOW_END[1]:02d} 之後，"
                         f"{_why}；今天可能沒有（或只有部分）正式訊號，請到維運中心確認", "warning",
@@ -1610,9 +1610,9 @@ def job_consensus_fallback(recheck: int = 0):
                               id="consensus_fallback_recheck", replace_existing=True, misfire_grace_time=120)
             return
         why = {"busy": "一直有其他掃描在進行", "lease_error": "資料庫故障、取不到執行權",
-               "lease_lost": "執行權中途失去", "resume_read_error": "讀不到資料庫確認入帳狀態",
-               "state_read_error": "讀不到定案狀態", "state_write_error": "定案結果寫不進資料庫",
-               "cands_read_error": "讀不到已存候選", "consensus_calc_error": "綜合定案計算失敗",
+               "lease_lost": "執行權中途失去", "resume_read_error": "無法讀取資料庫確認入帳狀態",
+               "state_read_error": "無法讀取定案狀態", "state_write_error": "定案結果寫不進資料庫",
+               "cands_read_error": "無法讀取已存候選", "consensus_calc_error": "綜合定案計算失敗",
                "session_error": "查不到市場時段",
                "notice_pending": "定案已完成，但未送達通知一直送不出去"}.get(
             r.get("reason"), f"定案狀態停在「{r.get('final_state')}」（入帳或推播未完成）")
@@ -2777,7 +2777,7 @@ def job_learning_backup(send: bool = True, force: bool = False) -> str:
         states = {k: store.read_meta(k) for k in ("learning_backup_gmail_month", "learning_backup_done_month",
                                                   f"learning_backup_tries:{month}")}
         if any(st == "error" for st, _ in states.values()) and not force:
-            logger.warning("策略學習資料備份：讀不到備份狀態（資料庫錯誤），這次不自動寄送以免重複")
+            logger.warning("策略學習資料備份：無法讀取備份狀態（資料庫錯誤），這次不自動寄送以免重複")
             return "state_error"
         gmail_done = states["learning_backup_gmail_month"][1] == month
         done = states["learning_backup_done_month"][1] == month
@@ -3485,7 +3485,7 @@ def job_member_events(last: bool = False):
     try:
         import my_notify
         n = my_notify.send_morning(last)
-        logger.info("job_member_events: 官方資料暫時讀不到，稍後再試" if n is None else f"job_member_events: {n} 位會員有早上彙整")
+        logger.info("job_member_events: 官方資料暫時無法讀取，稍後再試" if n is None else f"job_member_events: {n} 位會員有早上彙整")
     except Exception as e:
         logger.warning(f"job_member_events: {type(e).__name__}")
         _job_failed("job_member_events", e)

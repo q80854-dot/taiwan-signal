@@ -139,7 +139,7 @@ def _load_async() -> None:
         try:
             load()
         except Exception as e:
-            logger.warning(f"工作記憶體紀錄讀不到，稍後再試：{type(e).__name__}")
+            logger.warning(f"工作記憶體紀錄無法讀取，稍後再試：{type(e).__name__}")
             time.sleep(60)
         finally:
             _st["loading"] = False

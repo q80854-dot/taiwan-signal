@@ -135,7 +135,7 @@ def _calendar(codes, lo, hi, miss, want_macro=True):
     d = cs.pick(codes, lo, hi, macro=want_macro)
     if d is None:
         for k in ("ex", "conf", "watch", "agm", "halt") + (("macro",) if want_macro else ()):
-            _miss(miss, k, f"{KINDS[k][0]}暫時讀不到")
+            _miss(miss, k, f"{KINDS[k][0]}暫時無法讀取")
         return
     for s in d["sources"]:
         if s["status"] not in ("missing", "stale"):
@@ -220,8 +220,8 @@ def _watch(codes, lo, hi, miss):
     from stock_events import parse_period
     v = mx._cache.get("v") or mx._load_last_good()
     if not v or v.get("unavailable"):
-        _miss(miss, "watch", "注意股名單暫時讀不到")
-        _miss(miss, "halt", "停止買賣名單暫時讀不到")
+        _miss(miss, "watch", "注意股名單暫時無法讀取")
+        _miss(miss, "halt", "停止買賣名單暫時無法讀取")
         return
     bad = mx._failed_names(v)
     if bad & {"上市處置注意", "上櫃處置注意"}:
@@ -292,7 +292,7 @@ def collect(codes, lo: str, hi: str, macro: bool = True) -> Tuple[List[Dict], Li
         except Exception as e:                       # 不記代號
             logger.warning(f"my_events {kinds[0]}: {type(e).__name__}")
             for k in kinds:
-                _miss(miss, k, f"{KINDS[k][0]}暫時讀不到")
+                _miss(miss, k, f"{KINDS[k][0]}暫時無法讀取")
     uniq = {e["dkey"]: e for e in reversed(out)}
     return (sorted(uniq.values(), key=lambda e: (e["date"], e["time"] or "99", -e["importance"], e["dkey"])),
             list({(m["kind"], m["note"]): m for m in miss}.values()))

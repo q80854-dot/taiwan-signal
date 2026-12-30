@@ -313,7 +313,7 @@ def test_frontend_indicators_warmup_and_values():
 def test_dashboard_built_with_kline_and_card_title():
     with open(os.path.join(ROOT, "templates", "dashboard.html"), encoding="utf-8") as f:
         html = f.read()
-    assert "function k8Html(" in html and "加權指數 · 當日 K 線" in html and "#m6-kcard.k8-on .m6-line{display:none}" in html
+    assert "function k8Html(" in html and "加權指數　當日 K 線" in html and "#m6-kcard.k8-on .m6-line{display:none}" in html
 
 
 # ───────── 12/08 獨立審查修正 ─────────

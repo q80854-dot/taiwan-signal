@@ -1044,7 +1044,7 @@ def _pending_response(what: str):
     """背景還在抓、手上也沒有可沿用的資料：503＋load_failed＋pending（前端顯示「讀取中，稍後重試」）。
     錯誤代碼 load_pending 列在 protect 的可回傳代碼中，5xx 換成固定訊息時仍保留，前端據此顯示可重試狀態。"""
     _no_resp_cache()
-    return jsonify({"error": f"{what}暫時讀不到（外部來源回應慢，背景繼續讀取），請稍後重試",
+    return jsonify({"error": f"{what}暫時無法讀取（外部來源回應慢，背景繼續讀取），請稍後重試",
                     "load_failed": True, "pending": True, "code": "load_pending"}), 503
 
 
@@ -1723,7 +1723,7 @@ def _unhandled(e):
 def _db_down_response():
     """★ 2026-12-27：資料庫暫時不能用 → 503＋Retry-After（可重試），不回 500，也不回看起來正常的空資料。"""
     if request.path.startswith("/api/"):
-        r = jsonify({"error": "資料庫暫時讀不到，請稍後再試", "code": "db_unavailable"})
+        r = jsonify({"error": "資料庫暫時無法讀取，請稍後再試", "code": "db_unavailable"})
     else:
         r = Response("網站暫時忙碌，請稍後重新整理", mimetype="text/plain; charset=utf-8")
     r.status_code = 503
@@ -1855,7 +1855,7 @@ def api_settings():
             g("未平倉風險上限（實際硬閘）", f"{_rb.get('open_risk_cap_pct', MAX_DAILY_RISK*100):.1f}%",
               "發訊號前：既有未平倉部位的停損風險＋新訊號風險合計不得超過；超過時縮小建議股數或不發"),
             g("單日虧損熔斷", f"{MAX_DAILY_RISK*100:.1f}%", "單日（台北時間午夜起算）已實現虧損達此比例即暫停新訊號，"
-              "延續到下一個交易日的盤前場次（遇週末、休市日順延）；虧損紀錄讀不到時同樣暫停"),
+              "延續到下一個交易日的盤前場次（遇週末、休市日順延）；虧損紀錄無法讀取時同樣暫停"),
             g("組合風險警示門檻", f"{MAX_PORTFOLIO_RISK*100:.0f}%", "所有進行中部位『最壞同時停損』總和超過時在組合風險面板警示，不擋新訊號（正式發訊以未平倉風險上限控管）"),
             g("同時持倉上限", MAX_SIMULTANEOUS_POSITIONS, "達上限即暫停發新訊號"),
             g("單日最多訊號", CIRCUIT_BREAKER.get("max_daily_signals"), "避免一天塞太多單"),
@@ -2059,7 +2059,7 @@ def api_positions():
             # ★ 12/05 Codex 審查：資料庫讀不到時原本回空清單（200）且快取 30 秒 → 會員看到「目前沒有進行中的訊號」。
             # 改回 503、不快取，前端顯示「載入失敗」
             logger.error(f"api_positions: 持倉資料讀取失敗: {e}")
-            return jsonify({"error": "持倉資料暫時讀不到", "code": "positions_unreadable"}), 503
+            return jsonify({"error": "持倉資料暫時無法讀取", "code": "positions_unreadable"}), 503
         _POS_CACHE.update(at=_time.time(), data=data)
     return jsonify(data)
 
@@ -2094,7 +2094,7 @@ def api_risk_portfolio():
         try:
             open_rows = store.get_open_signals(strict=True)      # ★ 2026-12-03：未平倉不設日期窗
         except Exception:
-            return jsonify({"error": "持倉資料暫時讀不到", "code": "positions_unreadable"}), 503   # 12/05：不可當成沒有持倉
+            return jsonify({"error": "持倉資料暫時無法讀取", "code": "positions_unreadable"}), 503   # 12/05：不可當成沒有持倉
         return jsonify(risk_manager.portfolio_risk(open_rows))
     except Exception as e:
         logger.error(f"api_risk_portfolio: {e}", exc_info=True)
@@ -3061,7 +3061,7 @@ def _rank_surge(L, date, phase):
         return rows[:SURGE_RULE["top"]], info
     except Exception as e:
         logger.warning(f"_rank_surge: {type(e).__name__}")
-        return None, {"date": date, "base": None, "reason": "成交量歷史暫時讀不到"}
+        return None, {"date": date, "base": None, "reason": "成交量歷史暫時無法讀取"}
 
 
 def _rank_val_yi(u):
@@ -3189,7 +3189,7 @@ def _inst_cum_compute(n: int):
     raw = store.get_inst_dates(limit=n + 1)
     st_, meta = store.read_metas(["inst_partial"] + [f"inst_source:{d}" for d in raw])
     if not raw or st_ != "ok":
-        return {"error": "法人資料暫時讀不到", "load_failed": True}
+        return {"error": "法人資料暫時無法讀取", "load_failed": True}
     # 只抓到一部分的日子不算完整；轉載來源（FinMind）寫進來的日子只有站主可以用——兩種都當成缺那一天，不湊合計
     bad = set(meta.get("inst_partial") or {})
     if not research_access.allowed():
@@ -3203,7 +3203,7 @@ def _inst_cum_compute(n: int):
     chain = chain[:n]
     tot = store.get_inst_sums(chain)
     if not tot:
-        return {"error": "法人資料暫時讀不到", "load_failed": True}
+        return {"error": "法人資料暫時無法讀取", "load_failed": True}
     px = {s.get("code"): s for s in build_live_universe(include_backup=True)}
     pe, pe_dates = _pe_cached()
     rows = []
@@ -3385,7 +3385,7 @@ _QUOTE_WAIT_SEC = 3.0
 def _scan_batch_kind(a: dict):
     """公開首頁用：這批掃描屬於哪一場（盤後初掃／晚間複掃／夜間複掃／清晨複掃／盤前定案）。
     掃描稽核有記 slot 就用；舊紀錄依完成時間推定（各場掃描約 15–20 分鐘完成），推定時標 inferred。"""
-    names = {"1630": "盤後初掃", "1830": "晚間複掃", "2200": "夜間複掃", "0600": "清晨複掃", "0820": "盤前定案"}
+    names = {"1630": "盤後初篩", "1830": "晚間複核", "2200": "夜間複核", "0600": "清晨複核", "0820": "盤前定案"}
     slot = str(a.get("slot") or "")
     if slot in names:
         return {"slot": slot, "name": names[slot], "final": slot == "0820", "inferred": False}
@@ -3409,7 +3409,7 @@ def _next_scan_info(now=None):
     from datetime import timedelta as _td
     import freshness
     now = now or freshness.now_tpe()
-    names = {"0600": "清晨複掃", "0820": "盤前定案", "1630": "盤後初掃", "1830": "晚間複掃", "2200": "夜間複掃"}
+    names = {"0600": "清晨複核", "0820": "盤前定案", "1630": "盤後初篩", "1830": "晚間複核", "2200": "夜間複核"}
     for dd in range(0, 10):
         day = (now + _td(days=dd)).replace(hour=0, minute=0, second=0, microsecond=0)
         if not freshness.is_trading_day(day):

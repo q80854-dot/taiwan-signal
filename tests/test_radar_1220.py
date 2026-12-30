@@ -159,7 +159,7 @@ def test_map_is_canvas_not_per_stock_svg():
 def test_detail_sections_label_source_and_period():
     s = dashboard_part("34-radar-market.js")
     for frag in ("FinMind 月營收（彙整公開資訊觀測站）", "FinMind 綜合損益表（彙整公開資訊觀測站）", "FinMind 每日估值（彙整證交所）",
-                 "有效資料未滿 5 檔不算中位數", "月營收歷史暫時讀不到（顯示「—」，不代表沒有營收）"):
+                 "有效資料未滿 5 檔不算中位數", "月營收歷史暫時無法讀取（顯示「—」，不代表沒有營收）"):
         assert frag in s, frag
     # 沒有資料排序永遠在最後，不當 0
     assert "if(xn||yn)return xn&&yn?f7Tie(a[1],b[1]):xn?1:-1;" in s

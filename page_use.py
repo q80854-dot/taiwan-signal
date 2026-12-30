@@ -92,6 +92,6 @@ def report():
         with _lock:
             d = _merge(_load(), _wait)
     except RuntimeError:
-        return jsonify({"error": "使用次數暫時讀不到，請稍後再試"}), 503
+        return jsonify({"error": "使用次數暫時無法讀取，請稍後再試"}), 503
     days = sorted(d)[-30:]
     return jsonify({"days": [{"date": k, "pages": d[k]} for k in days], "today": _today()})

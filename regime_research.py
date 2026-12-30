@@ -177,7 +177,7 @@ def compute(index_points=None, breadth=None, store=None) -> Dict:
         from data_fetcher import twse_index_history
         index_points = [(p[0], p[4]) for p in (twse_index_history(24) or []) if p and p[4]]
     if not index_points:
-        return {"ok": False, "reason": "加權指數日線讀不到", "version": VERSION}
+        return {"ok": False, "reason": "加權指數日線無法讀取", "version": VERSION}
     if breadth is None:
         breadth = _breadth_series([d for d, _ in index_points], store=store)
     rows = classify(index_points, breadth)

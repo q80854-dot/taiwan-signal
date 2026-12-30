@@ -106,19 +106,19 @@ def test_unreadable_exploited_list_is_never_called_exploited(osv):
     r = V.run(T0)
     x, t = V.open_items(T0)[0], V.alerts(T0)[0][1]
     assert r["kev_ok"] is False and x["kev"] == 2 and "利用情況未確認" in t and "已有人" not in t
-    assert x["due"] == T0 + 7 * 86400, "清單讀不到時不縮短期限，免得舊的弱點一夜之間變成逾期"
+    assert x["due"] == T0 + 7 * 86400, "清單無法讀取時不縮短期限，免得舊的弱點一夜之間變成逾期"
     assert "已被利用清單" in V.summary(T0)["part"]
     osv.kev_down, osv.kev = False, ["CVE-2030-1"]
     V.run(T0 + 86400)
     assert V.open_items(T0)[0]["kev"] == 1
     osv.kev_down = True
     V.run(T0 + 2 * 86400)
-    assert V.open_items(T0)[0]["kev"] == 1, "確認過的不會因為這次讀不到就變成未確認"
+    assert V.open_items(T0)[0]["kev"] == 1, "確認過的不會因為本次無法讀取就變成未確認"
 
 
 def test_panel_wording_for_unconfirmed():
     js = open(os.path.join(ROOT, "templates", "dashboard", "40i-security-learn.js"), encoding="utf-8").read()
-    assert "x.kev===1?'・已有人實際利用':x.kev===2?'・利用情況未確認'" in js
+    assert "x.kev===1?'，已有人實際利用':x.kev===2?'，利用情況未確認'" in js
 
 
 def test_unreadable_inventory_does_not_close_items(osv, monkeypatch):
@@ -129,7 +129,7 @@ def test_unreadable_inventory_does_not_close_items(osv, monkeypatch):
     monkeypatch.setattr(V, "inventory", lambda: ([dict(PKG, ver="1.2.5")], [], ["ci"]))
     osv.vulns = {}
     r = V.run(T0 + 86400)
-    assert [x["id"] for x in V.open_items(T0)] == ["GHSA-a"], "讀得到的照常結案，讀不到的保留"
+    assert [x["id"] for x in V.open_items(T0)] == ["GHSA-a"], "讀得到的照常結案，無法讀取的保留"
     assert r["part"] == ["測試與建置"] and V.control()["status"] == "unverified"
     monkeypatch.setattr(V, "inventory", lambda: ([dict(PKG, ver="1.2.5")], ["a/b"], []))
     V.run(T0 + 2 * 86400)

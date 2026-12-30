@@ -38,20 +38,20 @@ def api_admin_deliveries():
                "rows": delivery.recent(lim, st, category="signal")}
     except Exception as e:
         _core.logger.warning(f"api_admin_deliveries: {e}")
-        return jsonify({"error": "投遞紀錄暫時讀不到"}), 503
+        return jsonify({"error": "投遞紀錄暫時無法讀取"}), 503
     # 12/06 二審 #5：報告區塊各自降級（例如舊表缺 resend_of），不讓正式訊號的管理查詢跟著 503
     try:
         out["reports"] = {"counts": delivery.counts_by_status(category="report"),
                           "rows": delivery.recent(lim, st, category="report")}
     except Exception as e:
         _core.logger.warning(f"api_admin_deliveries reports: {e}")
-        out["reports"] = {"counts": {}, "rows": [], "error": "報告投遞紀錄暫時讀不到"}
+        out["reports"] = {"counts": {}, "rows": [], "error": "報告投遞紀錄暫時無法讀取"}
     try:
         out["report_incomplete"] = delivery.report_incomplete()
     except Exception as e:
         _core.logger.warning(f"api_admin_deliveries report_incomplete: {e}")
         # 欄位名不含 _error：前端只讀中文訊息欄位（tests/test_review_fix_1204b.py 的約定）
-        out["report_incomplete"], out["report_incomplete_unavailable"] = [], "報告未完成段落暫時讀不到"
+        out["report_incomplete"], out["report_incomplete_unavailable"] = [], "報告未完成段落暫時無法讀取"
     # 2026-12-21 外部審查 E11／R01：帳本口徑的推播結果摘要（接受／結果不明／拒收／待送、接受率）。
     # ?since=／?until=（YYYY-MM-DD，台北交易日）可限定時間窗；讀不到只降級這一塊（不回假值、不讓整個查詢 503）
     try:
@@ -59,7 +59,7 @@ def api_admin_deliveries():
                                                         until=request.args.get("until"))
     except Exception as e:
         _core.logger.warning(f"api_admin_deliveries ledger_summary: {e}")
-        out["ledger_summary"], out["ledger_summary_unavailable"] = None, "投遞帳本摘要暫時讀不到"
+        out["ledger_summary"], out["ledger_summary_unavailable"] = None, "投遞帳本摘要暫時無法讀取"
     return jsonify(out)
 
 
@@ -73,7 +73,7 @@ def api_admin_jobs():
         return jsonify(st)
     except Exception as e:
         _core.logger.warning(f"api_admin_jobs: {e}")
-        return jsonify({"error": "排程紀錄暫時讀不到"}), 503
+        return jsonify({"error": "排程紀錄暫時無法讀取"}), 503
 
 
 @_core.app.route("/api/admin/scan_funnel")
@@ -85,11 +85,11 @@ def api_admin_scan_funnel():
         st, audit = store.read_meta("last_scan_audit")
         hst, hist = store.read_scan_history(5)
         if st != "ok" or hst != "ok":
-            return jsonify({"error": "掃描紀錄暫時讀不到"}), 503
+            return jsonify({"error": "掃描紀錄暫時無法讀取"}), 503
         return jsonify({"funnel": scan_funnel.build(audit, hist, True, scan_funnel.cached_selection_counts)})
     except Exception as e:
         _core.logger.warning(f"api_admin_scan_funnel: {e}")
-        return jsonify({"error": "篩選漏斗暫時讀不到"}), 503
+        return jsonify({"error": "篩選漏斗暫時無法讀取"}), 503
 
 
 @_core.app.route("/api/admin/scan_funnel/stocks")
@@ -108,7 +108,7 @@ def api_admin_scan_funnel_stocks():
         return jsonify(scan_funnel.why(code) if code else scan_funnel.stocks(rid))
     except Exception as e:
         _core.logger.warning(f"api_admin_scan_funnel_stocks: {e}")
-        return jsonify({"error": "逐檔紀錄暫時讀不到"}), 503
+        return jsonify({"error": "逐檔紀錄暫時無法讀取"}), 503
 
 
 @_core.app.route("/api/admin/perf")
@@ -132,7 +132,7 @@ def api_admin_perf():
         out["server_perf"] = sp
     except Exception as e:
         _core.logger.warning(f"api_admin_perf routes: {type(e).__name__}")
-        out["routes"], out["server_perf"] = None, {"error": "延遲分布暫時讀不到"}
+        out["routes"], out["server_perf"] = None, {"error": "延遲分布暫時無法讀取"}
     try:
         import req_budget
         out["req_budget_stats"] = req_budget.status()      # 背景抓取：進行中的鍵、開始／合併／等不到次數
@@ -192,7 +192,7 @@ def api_admin_recon():
         return jsonify(recon.build())
     except Exception as e:
         _core.logger.warning(f"api_admin_recon: {e}")
-        return jsonify({"error": "數字對照暫時讀不到"}), 503
+        return jsonify({"error": "數字對照暫時無法讀取"}), 503
 
 
 @_core.app.route("/api/admin/tools", methods=["GET"])
@@ -463,7 +463,7 @@ def api_admin_ops():
         return jsonify(ops_center.snapshot(_core._ops_context))
     except Exception as e:
         _core.logger.warning(f"api_admin_ops: {e}")
-        return jsonify({"error": "維運中心暫時讀不到"}), 503
+        return jsonify({"error": "維運中心暫時無法讀取"}), 503
 
 
 @_core.app.route("/api/admin/data_gaps")
@@ -491,7 +491,7 @@ def api_admin_crawler():
         if type(e).__name__ == "Pending":
             return _core._pending_response("抓取監控")
         _core.logger.warning(f"api_admin_crawler: {e}")
-        return jsonify({"error": "抓取監控暫時讀不到"}), 503
+        return jsonify({"error": "抓取監控暫時無法讀取"}), 503
 
 
 @_core.app.route("/api/admin/engine")
@@ -511,7 +511,7 @@ def api_admin_engine():
         return jsonify(out)
     except Exception as e:
         _core.logger.warning(f"api_admin_engine: {e}")
-        return jsonify({"error": "資料引擎紀錄暫時讀不到"}), 503
+        return jsonify({"error": "資料引擎紀錄暫時無法讀取"}), 503
 
 
 @_core.app.route("/api/admin/site-log")
@@ -612,7 +612,7 @@ def api_admin_data_sop():
         return jsonify(data_sop.board())
     except Exception as e:
         _core.logger.warning(f"api_admin_data_sop: {e}")
-        return jsonify({"error": "狀態暫時讀不到"}), 503
+        return jsonify({"error": "狀態暫時無法讀取"}), 503
 
 
 @_core.app.route("/api/admin/content-audit", methods=["GET"])
@@ -624,7 +624,7 @@ def api_admin_content_audit():
         return jsonify(content_audit.owner_view())
     except Exception as e:
         _core.logger.warning(f"api_admin_content_audit: {e}")
-        return jsonify({"error": "核對結果暫時讀不到"}), 503
+        return jsonify({"error": "核對結果暫時無法讀取"}), 503
 
 
 @_core.app.route("/api/admin/content-audit/release", methods=["POST"])
@@ -685,7 +685,7 @@ def api_admin_crawler_diag(at_ms):
         return jsonify({"error": "找不到這份診斷包（可能已被較新的取代）"}), 404
     except Exception as e:
         _core.logger.warning(f"api_admin_crawler_diag: {e}")
-        return jsonify({"error": "診斷包暫時讀不到"}), 503
+        return jsonify({"error": "診斷包暫時無法讀取"}), 503
 
 
 @_core.app.route("/api/admin/security")
@@ -703,7 +703,7 @@ def api_admin_security():
         if type(e).__name__ == "Pending":
             return _core._pending_response("資安風控")
         _core.logger.warning(f"api_admin_security: {e}")
-        return jsonify({"error": "資安風控暫時讀不到"}), 503
+        return jsonify({"error": "資安風控暫時無法讀取"}), 503
 
 
 @_core.app.route("/api/admin/security/act", methods=["POST"])

@@ -136,7 +136,7 @@ def test_e12_no_more_items_latest_wording():
     i = s42.index("function updateStatusBar(")
     body = s42[i:s42.index("\n}", i)]
     # 12/24 P0-3：「資料日期 9/9 到齊」會被讀成 9 月 9 日，改寫成「資料 9 項中 9 項已更新」（語意不變：只代表資料日期）
-    assert "setEl('sb-fresh',L.length?`${L.length} 項中 ${ok} 項已更新`:'暫時讀不到')" in body   # 12/28：前面的「資料：」寫在版面；空清單不顯示「0 項中 0 項」
+    assert "setEl('sb-fresh',L.length?`${L.length} 項中 ${ok} 項已更新`:'暫時無法讀取')" in body   # 12/28：前面的「資料：」寫在版面；空清單不顯示「0 項中 0 項」
     assert "到齊" not in body
 
 

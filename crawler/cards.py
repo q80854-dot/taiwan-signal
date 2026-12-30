@@ -11,7 +11,7 @@ from . import baseline, incidents, jobmem, learn_store, planner, registry, start
 
 logger = logging.getLogger(__name__)
 NEED_DAYS = 20
-STATE_ZH = {"collecting": "還在累積", "ready": "可提案", "lost": "沒贏", "unknown": "讀不到"}
+STATE_ZH = {"collecting": "還在累積", "ready": "可提案", "lost": "沒贏", "unknown": "無法讀取"}
 
 CARDS = (
     {"key": "publish", "name": "公布時間", "learns": "每份資料實際上幾點拿得到", "need": NEED_DAYS, "unit": "個交易日",
@@ -137,6 +137,6 @@ def build(items: Optional[List[Dict]] = None, daily: Optional[Dict] = None) -> L
             st = judge(c, r)
         except Exception as e:
             logger.warning(f"學習卡 {c['key']}：{type(e).__name__}: {e}")
-            r, st = {"have": None, "lines": ["紀錄暫時讀不到，稍後再看。"]}, "unknown"
+            r, st = {"have": None, "lines": ["紀錄暫時無法讀取，稍後再看。"]}, "unknown"
         out.append({**c, "have": r["have"], "state": st, "state_zh": STATE_ZH[st], "lines": r["lines"], "more": r.get("more") or []})
     return out

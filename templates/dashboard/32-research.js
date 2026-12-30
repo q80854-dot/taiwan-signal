@@ -39,7 +39,7 @@ async function fetchInstrument(){
   try{
     let d=await rsJson('/api/instruments/'+encodeURIComponent(ticker));
     /* ★ 2026-12-20 載入效能：後端最多等約 8 秒，外部來源慢時回 pending（背景繼續組裝）；自動再查最多 3 次（間隔 4 秒），
-       仍讀不到才顯示可重試的訊息（不顯示空白或假值） */
+       仍無法讀取才顯示可重試的訊息（不顯示空白或假值） */
     for(let k=0;k<3&&d&&d.pending&&my===_instSeq;k++){
       const h=document.getElementById('ld-hint');if(h)h.textContent='外部資料來源回應較慢，背景繼續讀取中，稍後自動再試（第 '+(k+1)+' 次）…';
       await new Promise(r=>setTimeout(r,4000));
@@ -47,11 +47,11 @@ async function fetchInstrument(){
       d=await rsJson('/api/instruments/'+encodeURIComponent(ticker));
     }
     if(my!==_instSeq)return;            /* 使用者已改查別檔 */
-    if(d.error){el.innerHTML=d.pending||d.load_failed||d._srv?failBox('這檔股票暫時讀不到',esc2(d.error),'fetchInstrument()'):`<div class="empty">${esc2(d.error)}</div>`;return;}
+    if(d.error){el.innerHTML=d.pending||d.load_failed||d._srv?failBox('這檔股票暫時無法讀取',esc2(d.error),'fetchInstrument()'):`<div class="empty">${esc2(d.error)}</div>`;return;}
     renderInstrument(d);
     instSetHash(d.code);
     mountStockAIReport(d.code);
-  }catch(e){console.error(e);if(my===_instSeq)el.innerHTML=failBox('這檔股票暫時讀不到','連線或伺服器這次沒有回應，不代表沒有這檔資料。','fetchInstrument()');}
+  }catch(e){console.error(e);if(my===_instSeq)el.innerHTML=failBox('這檔股票暫時無法讀取','連線或伺服器這次沒有回應，不代表沒有這檔資料。','fetchInstrument()');}
 }
 // ★ 2026-10-16：個股 AI 財報／基本面整理
 function _rpNarrHtml(text){

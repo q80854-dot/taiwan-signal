@@ -1,6 +1,7 @@
 """2026-12-27 個股研究頁改版：共用小圖、法人堆疊、大戶走勢（實際用 node 執行分段檔，不只比對字串）。"""
 import json
 import os
+import re
 import subprocess
 
 from tests._appsrc import dashboard_part
@@ -22,7 +23,8 @@ const text=h=>h.replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ');
 def run(expr, pre=""):
     """載入個股研究相關分段後執行 expr，回傳 JSON。"""
     src = "\n".join(dashboard_part(p) for p in PARTS)
-    p = subprocess.run(["node", "-"], input=PRE + src + "\n" + pre + "\nconsole.log(JSON.stringify(" + expr + "));",
+    icons = re.search(r"(?m)^const TS_IC=\{.*?\};", dashboard_part("30a-kit.js"), re.S).group(0)
+    p = subprocess.run(["node", "-"], input=PRE + icons + src + "\n" + pre + "\nconsole.log(JSON.stringify(" + expr + "));",
                        capture_output=True, text=True, timeout=60, cwd=ROOT)
     assert p.returncode == 0, p.stderr[-1500:]
     return json.loads(p.stdout.strip().splitlines()[-1])
@@ -174,7 +176,7 @@ def test_tabs_announce_current_and_debt_is_neutral():
 def test_profit_period_is_spelled_out():
     q1 = _inc(date="2026-03-31")
     q1["income"]["quarters_in_ytd"] = 1
-    assert "2026 年第 1 季" in run("text(rsFallC())", _set(fm=q1)) and "累計 ·" not in run("text(rsFallC(1))", _set(fm=q1))
+    assert "2026 年第 1 季" in run("text(rsFallC())", _set(fm=q1)) and "累計　" not in run("text(rsFallC(1))", _set(fm=q1))
     own = {"income": {"quarters": [{"date": "2026-09-30", "revenue": 189e8, "gross": 42e8, "op": 20e8, "net": 25e8, "eps": 6.1}]}}
     t = run("text(rsFallC())", _set(fm=own))
     assert "2026 第 3 季" in t and "累計" not in t
@@ -192,13 +194,13 @@ def _key(**kw):
 def test_key_card_at_most_three_each_and_alerts_first():
     h = _key()
     top = h.split("<details")[0]
-    assert top.count(">▲<") == 3 and "丁" not in top and "丁" in h
+    assert top.count("--o-up") == 3 and "丁" not in top and "丁" in h
     assert top.index("公司警示") < top.index("戊") and "注意股" not in top and "其他檢查正常（2 項）" in h   # 異常先列，正常的收起來
 
 
 def test_key_card_unknown_is_said_and_no_total_without_data():
-    h = _key(rk=[["—", "", "注意股／處置股", "名單暫時讀不到"]], sc={"tot": None, "lab": "—", "tech": 63, "chip": None, "fund": None})
-    assert "資料不足，不給總分" in h and "名單暫時讀不到" in h.split("<details")[0] and "其他檢查正常" not in h
+    h = _key(rk=[["—", "", "注意股／處置股", "名單暫時無法讀取"]], sc={"tot": None, "lab": "—", "tech": 63, "chip": None, "fund": None})
+    assert "資料不足，不給總分" in h and "名單暫時無法讀取" in h.split("<details")[0] and "其他檢查正常" not in h
     assert "籌碼面需要本頁連續 20 個交易日" in h
 
 
@@ -225,7 +227,7 @@ def test_events_future_first_and_no_duplicates():
 
 def test_events_read_failure_is_not_no_event():
     h = run("rsEventC()", _set(announcements={"ok": False, "items": []}, failed_blocks=[{"block": "ex_dividend"}]))
-    assert "除權息預告暫時讀不到" in h and "預告表裡沒有這檔" not in h and "重大訊息公告暫時查不到" in h
+    assert "除權息預告暫時無法讀取" in h and "預告表裡沒有這檔" not in h and "重大訊息公告暫時查不到" in h
 
 
 def test_next_revenue_deadline():
@@ -360,7 +362,7 @@ def test_c2_unadjusted_bars_stop_returns_and_labels():
     assert "只有未還原股價，不計算報酬" in raw[0] and "%" not in raw[0] and set(raw[1]) == {None}
     assert "上方細線是未還原收盤價" in raw[2] and raw[3] is True
     adj = run(ex, _set(ohlcv=dict(b, adjusted=True)))
-    assert "還原價 · 截至" in adj[0] and "%" in adj[0] and "上方細線是還原收盤價" in adj[2] and adj[3] is False
+    assert "還原價 截至" in adj[0] and "%" in adj[0] and "上方細線是還原收盤價" in adj[2] and adj[3] is False
     tail = dict(b, adjusted=False)
     long = {k: v[:-3] for k, v in b.items()}
     long = {k: [v[0]] * 10 + v if k != "dates" else ["2026-11-%02d" % d for d in range(1, 11)] + v for k, v in long.items()}
@@ -376,7 +378,7 @@ def test_c3_loss_making_stock_does_not_revive_old_pe():
 def test_c3_history_uses_one_source_and_its_own_date():
     t = run("text(rsValC())", _set(valuation={"pe": 15.0, "yield_pct": 2.0, "pb": 1.1, "date": "2026-12-24"}, fm={"valuation": PER}))
     assert "本益比 15.0 倍" in t and "官方最新一期 12/24" in t
-    assert "第 88 百分位（240 日） · 資料到 12/18" in t and "本檔 12.3" in t                 # 定位點和百分位同一份
+    assert "第 88 百分位（240 日） 資料到 12/18" in t and "本檔 12.3" in t                 # 定位點和百分位同一份
     t = run("text(rsValC())", _set(valuation=None, fm={"valuation": PER}))
     assert "本益比 12.3 倍" in t and "官方最新一期 12/18" in t and "1.90" in t               # 整份沒有才用備援，日期也換成備援的
 

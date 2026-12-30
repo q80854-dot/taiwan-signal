@@ -99,7 +99,7 @@ def test_on_but_not_ready_blocks_instead_of_letting_through(env, monkeypatch):
     monkeypatch.setenv("STEPUP_SECRET_KEY", "x" * 40)
     monkeypatch.setattr(su, "_conn", lambda: (_ for _ in ()).throw(RuntimeError("db down")))
     r = _post(c, ACT, {"action": "clear_bans"})
-    assert r.status_code == 503 and r.get_json()["code"] == "stepup_unavailable", "資料庫讀不到也不放行"
+    assert r.status_code == 503 and r.get_json()["code"] == "stepup_unavailable", "資料庫無法讀取也不放行"
 
 
 def test_password_and_code_then_ten_minutes(env, monkeypatch):

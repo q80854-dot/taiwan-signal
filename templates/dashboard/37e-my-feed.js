@@ -78,7 +78,7 @@ const mfKn=x=>x.kind==='ex'&&/^除/.test(x.title)||x.kind_name.includes(x.title)
 function mfRow(x){
   const w=mfWhen(x,_mf.d.date),L=x.lines||[],op=!!_mf.open[x.id],url=/^https:\/\//.test(x.url||'')?x.url:'',id=jsA(x.id);
   const src=[x.source,x.as_of?(x.stale?`沿用 ${mfAt(x.as_of)} 的資料`:`資料時間 ${mfAt(x.as_of)}`):''].filter(Boolean);
-  const who=x.code?`<button type="button" class="mf-n" data-f="n${id}" onclick="mfOpen('${id}')"><b>${tsE(mfWho(x))}</b><i>${tsE(x.code)}${x.held?`・持有 ${_fmtN(x.held)} 股`:''}</i></button>`:`<div class="mf-n"><b>${tsE(mfWho(x))}</b></div>`;
+  const who=x.code?`<button type="button" class="mf-n" data-f="n${id}" onclick="mfOpen('${id}')"><b>${tsE(mfWho(x))}</b><i>${tsE(x.code)}${x.held?`，持有 ${_fmtN(x.held)} 股`:''}</i></button>`:`<div class="mf-n"><b>${tsE(mfWho(x))}</b></div>`;
   const act=(L.length?`<button type="button" data-f="l${id}" aria-expanded="${op}" onclick="mfLines('${id}')">${op?'收起':`看 ${L.length} 檔`}</button>`:'')
     +(url?`<a href="${v5E(safeU(url))}" target="_blank" rel="noopener noreferrer">原文</a>`:'')
     +(x.read?'':`<button type="button" data-f="r${id}" onclick="mfRead(['${id}'])" aria-label="把這一則標為已讀">標為已讀</button>`);
@@ -92,12 +92,12 @@ function mfSec(k,L){
   if(k==='read'){const c=_mf.more?999:20;return mfUl(L.slice(0,c))+(L.length>c?`<button type="button" class="mf-more" data-f="more" onclick="mfMore()">再看 ${L.length-c} 則</button>`:'');}
   return [['要留意',x=>x.importance>=3],['一般',x=>x.importance===2],['其他',x=>x.importance<2]].map(([t,f])=>[t,L.filter(f)]).filter(x=>x[1].length).map(([t,a])=>`<h3 class="mf-g">${t}<i>${a.length}</i></h3>${mfUl(a)}`).join('');
 }
-/* 頁首那一句：今天幾件、最近的下一件。有讀不到的就不說「沒有事」 */
+/* 頁首那一句：今天幾件、最近的下一件。有無法讀取的就不說「沒有事」 */
 function mfSay(){
   const d=_mf.d;if(!mfUser()||!d)return pgSay('events','');
   const T=d.today||[],c=T.filter(x=>x.importance>=3).length,n=d.next,gap=(d.missing||[]).some(x=>x.state==='missing');
   if(!(d.coverage||{}).stocks)return pgSay('events','加入自選股後，這裡會列出和你的股票有關的事件。');
-  pgSay('events',(T.length?`目前有 <b>${T.length}</b> 件和你的股票有關${c?`，其中 <b>${c}</b> 件要留意`:''}。`:gap?'今天沒有查到和你的股票有關的事件，但有部分資料這次讀不到。':'今天沒有和你的股票有關的事件。')
+  pgSay('events',(T.length?`目前有 <b>${T.length}</b> 件和你的股票有關${c?`，其中 <b>${c}</b> 件要留意`:''}。`:gap?'今天沒有查到和你的股票有關的事件，但有部分資料本次無法讀取。':'今天沒有和你的股票有關的事件。')
     +(n?`最近的下一件是 ${mfMd(n.date)}（${mfWk(n.date)}）${n.code?tsE(mfWho(n)):''}${tsE(n.title)}。`:''));
 }
 function mfDraw(){
@@ -119,7 +119,7 @@ function mfDraw(){
     tool=(ks.length>1?`<select data-f="kind" aria-label="只看哪一類" onchange="mfKind(this.value)"><option value="">全部類別</option>${ks.map(k=>`<option value="${jsA(k)}"${k===_mf.kind?' selected':''}>${tsE(K[k])}</option>`).join('')}</select>`:'')
       +(_mf.tab==='upcoming'&&A.length>1?`<select data-f="by" aria-label="排列方式" onchange="mfBy(this.value)"><option value="imp"${_mf.by==='imp'?' selected':''}>依重要性</option><option value="date"${_mf.by==='date'?' selected':''}>依日期</option></select>`:'');
     body=(_mf.err?`<p class="mf-0">${tsE(_mf.err)}，下面是 ${tsE(mfAt(d.as_of))} 讀到的內容。<button type="button" onclick="mfLoad()">重新讀取</button></p>`:'')
-      +(L.length?mfSec(_mf.tab,L):`<p class="mf-0">${({today:gap?'今天沒有查到相關事件。有部分資料讀不到，見下方說明。':'今天沒有相關事件。',upcoming:gap?`${d.days} 天內沒有查到已公告的日期。有部分資料讀不到，見下方說明。`:`${d.days} 天內沒有已公告的日期。`,read:'還沒有已讀的通知。'})[_mf.tab]}</p>`)+mfNote(d);
+      +(L.length?mfSec(_mf.tab,L):`<p class="mf-0">${({today:gap?'今天沒有查到相關事件。有部分資料無法讀取，見下方說明。':'今天沒有相關事件。',upcoming:gap?`${d.days} 天內沒有查到已公告的日期。有部分資料無法讀取，見下方說明。`:`${d.days} 天內沒有已公告的日期。`,read:'還沒有已讀的通知。'})[_mf.tab]}</p>`)+mfNote(d);
   }
   const all=sys?mk:d&&(d.unread||d.today.some(x=>!x.read));
   el.innerHTML=`<div class="mf-hd">${who}<div class="mf-ha">${sys&&own?'':`<button type="button" class="btn sm" data-f="all" onclick="mfReadAll()"${all?'':' disabled'}>全部標為已讀</button>`}<button type="button" class="btn sm" data-f="set" onclick="mfToSet()">通知設定</button></div></div><div class="mf-bar">${tabs}<div class="mf-tl">${tool}</div></div>${body}`;
@@ -128,13 +128,13 @@ function mfDraw(){
 }
 function mfNote(d){
   const M=d.missing||[],g=(s,t)=>{const a=M.filter(x=>x.state===s).map(x=>tsE(x.note||x.name));return a.length?`<p><b>${t}</b>${a.join('；')}。</p>`:'';};
-  const h=g('missing','這次讀不到：')+g('stale','沿用較早的資料：')+((d.off||[]).length?`<p><b>你關閉的類別：</b>${d.off.map(tsE).join('、')}。</p>`:'');
+  const h=g('missing','本次無法讀取：')+g('stale','沿用較早的資料：')+((d.off||[]).length?`<p><b>你關閉的類別：</b>${d.off.map(tsE).join('、')}。</p>`:'');
   return h?`<div class="mf-ft">${h}</div>`:'';
 }
 /* 會員看的市場公告：大盤與全球市場的重大波動 */
 function mfMkt(){
   const seen=evLastSeen(),L=_events.filter(e=>!evIsSys(e)&&!evMine(e));
-  if(!_eventsOk)return '<p class="mf-0">市場公告暫時讀不到，稍後會自動重試。</p>';
+  if(!_eventsOk)return '<p class="mf-0">市場公告暫時無法讀取，稍後會自動重試。</p>';
   return L.length?`<ul class="mf-l mk">${L.map(e=>`<li class="mf-r${e.ts>seen?' new':''}"><div class="mf-w"><b>${tsE(mfAt(e.ts))}</b></div><div class="mf-t"><b>${tsE(String(e.title||'').replace(/^[^\w\u4e00-\u9fff（「]+/,''))}</b>${e.body?`<p>${tsE(e.body)}</p>`:''}</div></li>`).join('')}</ul>`:'<p class="mf-0">目前沒有市場公告。</p>';
 }
 function mfReadAll(){if(_mf.tab==='mkt'){markEventsRead();mfDraw();}else mfRead();}
@@ -186,7 +186,7 @@ function mfSetDraw(){
   el.innerHTML=`<div class="mf-sh"><p>依你的自選股、有填股數的持股與到價提醒整理，只跟著這個帳號，別人看不到。關閉某一類後，通知頁也不再列出。</p><span id="mf-sm" role="status" aria-live="polite">${tsE(_mf.setMsg)}</span></div>
   ${sec('每日彙整',row('開盤前','交易日 7:43，把今天與下一個交易日的事件合成一則。沒有事件就不發。',mfSw('開盤前彙整',p.am,'mfSave({am:this.checked})'))+row('收盤後','交易日 18:56 起，官方收盤資料齊全後，把當天新的公告與達到條件的股票合成一則。都沒有就不發。',mfSw('收盤後彙整',p.pm,'mfSave({pm:this.checked})')))}
   ${sec('公司與交易所公告',g(k=>!k.close&&k.key!=='price'&&k.key!=='macro'))}${sec('價格與籌碼',g(k=>k.close||k.key==='price'))}${sec('總體經濟',g(k=>k.key==='macro'))}
-  <p class="st-note">單獨發的通知一天最多 ${+s.day_cap} 則，其餘合成一則。資料讀不到時不會發，也不會寫成「沒有事件」。</p>${mfPushHtml()}`;
+  <p class="st-note">單獨發的通知一天最多 ${+s.day_cap} 則，其餘合成一則。資料無法讀取時不會發，也不會寫成「沒有事件」。</p>${mfPushHtml()}`;
 }
 
 /* ---------- 手機與瀏覽器通知：站主沒有設定金鑰時 enabled=false，整塊不出現 ---------- */

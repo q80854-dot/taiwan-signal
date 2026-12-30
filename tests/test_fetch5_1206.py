@@ -589,9 +589,9 @@ def test_econ_fred_filled_actual_survives_fred_failure(econ_env, monkeypatch):
             if "release/dates" in url:
                 return _Resp({"release_dates": [{"date": yday, "release_id": 10, "release_name": "Consumer Price Index"}]})
             if "series/release" in url:
-                return _Resp({"releases": [{"id": 10}]} if p.get("series_id") == "CPIAUCSL" else {"releases": []})
+                return _Resp({"releases": [{"id": 10}]} if p.get("series_id") == "CPIAUCNS" else {"releases": []})
             if "series/observations" in url:
-                if p.get("series_id") == "CPIAUCSL":
+                if p.get("series_id") == "CPIAUCNS":
                     return _Resp(_cpi_vintage(p, yday, o0, o1))
                 return _Resp({"observations": []})
             return _Resp({}, 404)
@@ -621,11 +621,11 @@ def test_econ_fred_obs_failure_keeps_previous_fred_snapshot(econ_env, monkeypatc
             if "release/dates" in url:
                 return _Resp({"release_dates": [{"date": yday, "release_id": 10, "release_name": "Consumer Price Index"}]})
             if "series/release" in url:
-                return _Resp({"releases": [{"id": 10}]} if p.get("series_id") == "CPIAUCSL" else {"releases": []})
+                return _Resp({"releases": [{"id": 10}]} if p.get("series_id") == "CPIAUCNS" else {"releases": []})
             if "series/observations" in url:
                 if not obs_ok:
                     return _Resp({}, 503)
-                if p.get("series_id") == "CPIAUCSL":
+                if p.get("series_id") == "CPIAUCNS":
                     return _Resp(_cpi_vintage(p, yday, o0, o1))
                 return _Resp({"observations": []})
             return _Resp({}, 404)

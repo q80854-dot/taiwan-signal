@@ -2,7 +2,7 @@
 // 2026-12-28 數字核對 40j：官方數字彼此對不上的清單；站主可以放行目前這個值。
 async function caLoad(){const el=document.getElementById('ca-out'),n=document.getElementById('ca-n');if(!el)return;const g=_sessGen;
   if(!el.innerHTML)el.innerHTML='<p class="crw-none">核對中…</p>';
-  let j=null;try{const r=await fetch('/api/admin/content-audit',{cache:'no-store'});j=await r.json();if(!r.ok)throw 0;}catch(e){if(g===_sessGen)el.innerHTML='<p class="mi-bad">核對結果暫時讀不到，請再試一次。</p>';return;}
+  let j=null;try{const r=await fetch('/api/admin/content-audit',{cache:'no-store'});j=await r.json();if(!r.ok)throw 0;}catch(e){if(g===_sessGen)el.innerHTML='<p class="mi-bad">核對結果暫時無法讀取，請再試一次。</p>';return;}
   if(g!==_sessGen)return;
   const K={revenue:'月營收',income:'損益表',balance:'資產負債表',valuation:'估值',inst:'上櫃法人'},c=j.checked||{},no=Object.keys(K).filter(k=>!c[k]);
   if(n)n.textContent=j.mode==='off'?'目前關閉':`先不顯示 ${j.n_hold} 項${j.mode==='record'?'（目前只記錄，不影響會員）':''}`;

@@ -135,7 +135,7 @@ _FOMC_DECISIONS_UTC = [
 # 免費補「前值／公佈值」用：指標中文名 → (FRED 數列代號, 單位換算, 單位標示)。
 # 只收「FRED 自帶換算後＝市場公佈口徑」且對照明確者，避免資訊錯誤：
 #   PAYEMS chg＝非農當月增減（千人，＝市場頭條口徑）、UNRATE＝失業率（%）、ICSA 為初領失業金人數、
-#   CPIAUCSL/PCEPI 的 pc1＝年增率(%)、PPIFIS（最終需求 PPI，季調）的 pch＝月增率(%)、
+#   CPIAUCNS（未季調，勞工統計局公布年增率的口徑；12/30 由季調的 CPIAUCSL 改正）、PCEPI 的 pc1＝年增率(%)、PPIFIS（最終需求 PPI，季調）的 pch＝月增率(%)、
 #   RSAFS 的 pch＝零售月增率(%)、A191RL1Q225SBEA＝實質 GDP 季增年率（%，BEA 公布口徑）、
 #   JTSJOL＝JOLTS 職位空缺（千人）。
 # 「預測值」（市場共識）無免費來源，一律留 None（顯示 —）。其餘指標（ADP、ISM、FOMC…）
@@ -147,7 +147,7 @@ _FRED_SERIES = {
     "非農就業人數（NFP）": ("PAYEMS", "chg", "千人"),
     "失業率": ("UNRATE", "lin", "%"),
     "初領失業救濟金人數": ("ICSA", "lin", "人"),
-    "消費者物價指數（CPI）": ("CPIAUCSL", "pc1", "%（年增）"),
+    "消費者物價指數（CPI）": ("CPIAUCNS", "pc1", "%（年增）"),
     "生產者物價指數（PPI）": ("PPIFIS", "pch", "%（月增）"),
     "PCE 物價指數（Fed 最看重）": ("PCEPI", "pc1", "%（年增）"),
     "零售銷售": ("RSAFS", "pch", "%（月增）"),

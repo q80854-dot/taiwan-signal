@@ -144,6 +144,15 @@ def day_list(n: int = 14, now: Optional[datetime] = None) -> List[Dict]:
     return out
 
 
+def not_due(d: str, it: Dict, now: Optional[datetime] = None) -> bool:
+    """這一天還不能算「該拿到了」：就是今天，而且還沒過公布時間＋寬限（沒有設定公布時間的，今天一律還不算）。"""
+    now = now or datetime.now(TZ)
+    if d != now.strftime("%Y-%m-%d"):
+        return False
+    pm = _publish_min(it.get("publish") or "")
+    return pm is None or now.hour * 60 + now.minute <= pm + GRACE_MIN
+
+
 def cell(c: Optional[Dict], it: Dict, kind: str) -> Dict:
     """熱圖一格：當天最終結果。休市日照實標「休」，不算落後。"""
     from . import history
@@ -163,8 +172,8 @@ def cell(c: Optional[Dict], it: Dict, kind: str) -> Dict:
     return out
 
 
-def slo(items: List[Dict], days: List[Dict]) -> List[Dict]:
-    """近 14 天的服務指標，每項附每日數列（沒有資料的日子是 null，不補值）。"""
+def slo(items: List[Dict], days: List[Dict], now: Optional[datetime] = None) -> List[Dict]:
+    """近 14 天的服務指標，每項附每日數列（沒有紀錄的日子是 null，不補值；抓了一整天都沒拿到＝不準時）。"""
     trade = [d["d"] for d in days if d["kind"] == "trade"]
     series = {"on_time": [], "success": [], "checks": []}
     tot = {"on_time": [0, 0], "success": [0, 0], "checks": [0, 0]}
@@ -178,11 +187,11 @@ def slo(items: List[Dict], days: List[Dict]) -> List[Dict]:
             c = (i.get("_daily") or {}).get(d["d"])
             if not c:
                 continue
-            if i.get("cadence") == "daily" and c.get("first_ok") is not None:
-                pm = _publish_min(i.get("publish") or "")
-                if pm is not None:
+            if i.get("cadence") == "daily" and (c.get("first_ok") is not None or c.get("n")):
+                pm, got = _publish_min(i.get("publish") or ""), c.get("first_ok")
+                if pm is not None and not (got is None and not_due(d["d"], i, now)):
                     a["on_time"][1] += 1
-                    a["on_time"][0] += 1 if c["first_ok"] <= pm + GRACE_MIN else 0
+                    a["on_time"][0] += 1 if got is not None and got <= pm + GRACE_MIN else 0
             att = c.get("ok", 0) + c.get("stale", 0) + c.get("fail", 0)
             a["success"][0] += c.get("ok", 0) + c.get("stale", 0)
             a["success"][1] += att

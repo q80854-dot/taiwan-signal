@@ -322,7 +322,7 @@ def interpret(ind):
     if rsi.get("valid"):
         v, status = rsi.get("value"), rsi.get("status", "")
         if status == "超買":
-            tone, txt = "warn", f"RSI {v}，進入超買區（≥70），短線漲多、追高風險升高。"
+            tone, txt = "warn", f"RSI {v}，進入超買區（≥70），短線漲幅較大，追高風險升高。"
         elif status == "超賣":
             tone, txt = "warn", f"RSI {v}，進入超賣區（≤30），短線跌深、可能醞釀反彈。"
         elif status == "多頭健康區":
@@ -375,7 +375,7 @@ def interpret(ind):
         status = vol.get("status", "")
         if ratio is not None:
             if ratio >= 2:
-                tone, txt = "warn", f"量比 {ratio}，爆量（為均量 {ratio} 倍），價量需同步確認，避免追高爆量長黑。"
+                tone, txt = "warn", f"量比 {ratio}，成交量明顯放大（為均量 {ratio} 倍），需搭配價格方向判讀。"
             elif ratio >= 1.3:
                 tone, txt = "up", f"量比 {ratio}，放量，資金轉趨積極。"
             elif ratio <= 0.6:

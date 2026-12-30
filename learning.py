@@ -893,7 +893,7 @@ def build_report():
                                 + f"（{a['avg_r']} vs {b['avg_r']}；差 {diff}，p={p}；勝率 {a['win_rate']}% vs {b['win_rate']}%）"
                                 + "（放空無隨機對照、不納入本比較，見「方向」維度）")}
     else:
-        out["edge"] = {"text": f"樣本不足（做多候選 {a.get('n', 0)}、隨機做多對照 {b.get('n', 0)}，各需 ≥ {MIN_N} 筆已結算）才能判斷做多訊號有沒有比隨機好。"}
+        out["edge"] = {"text": f"樣本不足（做多候選 {a.get('n', 0)}、隨機做多對照 {b.get('n', 0)}，各需 ≥ {MIN_N} 筆已結算）才能判斷做多訊號是否優於隨機。"}
     out["findings"].sort(key=lambda f: (f["level"] != "strong", -abs(f["z"] or 0)))
     out["note"] = (f"目前已結算的資料涵蓋 {closed_days} 個交易日；需至少 {MIN_DAYS} 日才列出結論。"
                    if not reliable else "")

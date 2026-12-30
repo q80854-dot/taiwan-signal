@@ -193,7 +193,7 @@ def test_desktop_list_sort_filter_and_detail(result):
     assert o["peMax"] and "符合" in o["cnt"]
     assert o["selMarked"] and not o["hscroll"]
     assert o["colDrop"] == 1 and o["colSaved"]
-    for frag in ("與同業比較", "產業中位", "全名單中位", "月營收趨勢", "近 8 季獲利", "估值在近一年的位置", "第 22 百分位", "六面向體質"):
+    for frag in ("與同業比較", "產業中位", "全名單中位", "月營收趨勢", "近 8 季獲利", "估值在近一年的位置", "第 22 百分位", "六面向評估"):
         assert frag in o["sideTxt"], frag
     assert o["axes"] == 6
     assert o["fmReq"] >= 1
@@ -236,3 +236,4 @@ from tests.news_market_page_1229 import *  # noqa: E402,F401,F403  12/29 公告�
 from tests.news_filed_page_1229 import *  # noqa: F401,F403,E402  12/29 公告頁「新公布營收財報」
 from tests.trade_limits_page_1228 import *  # noqa: E402,F401,F403  12/28 公告頁交易限制
 from tests.text_contrast_1229 import *  # noqa: E402,F401,F403  12/29 反白標籤與所有填色規則的字色對比
+from tests.stage_tokens_1230 import *  # noqa: E402,F401,F403  12/30 黑段深淺色同一組顏色、選單可讀、頁尾貼底

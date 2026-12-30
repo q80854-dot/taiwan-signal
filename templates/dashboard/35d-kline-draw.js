@@ -41,7 +41,7 @@ const drCol=c=>(KL_PAL[c]&&KL_PAL[c][0])||'var(--kl-c1)',drW=w=>[0,1.2,2,3][w]||
 function drSt(){return _drS[(_v5.d||{}).code||'']||null;}
 function drReset(){Object.assign(_dr,{tool:null,tmp:[],cur:null,sel:-1,meas:null,ask:null,drag:null});}
 function v5DrClear(){Object.values(_drS).forEach(s=>clearTimeout(s.tm));_drS={};drReset();_dr.open=false;}
-/* 讀取：讀不到就不給編輯，免得把帳號裡原本的畫線蓋掉 */
+/* 讀取：無法讀取就不給編輯，免得把帳號裡原本的畫線蓋掉 */
 function drLoad(code,force){let st=_drS[code];if(st&&!force)return st;
   st=_drS[code]={code,items:[],rev:0,st:'load',undo:[],redo:[],dirty:false,busy:false,err:'',conf:null,local:false};const g=_sessGen;
   const done=()=>{if(_drS[code]===st&&g===_sessGen&&(_v5.d||{}).code===code)v5DrDraw();};
@@ -127,7 +127,7 @@ function v5DrBar(){const box=document.getElementById('v5-chart'),st=drSt();if(!b
   const sty=()=>`<span class="dr-sw" role="group" aria-label="顏色">${KL_PAL.slice(1).map((c,i)=>`<button type="button" class="${(it||_dr).c===i+1?'on':''}" aria-label="${c[1]}" aria-pressed="${(it||_dr).c===i+1}" onclick="v5DrSty('c',${i+1})"><i style="background:${c[0]}"></i></button>`).join('')}</span><span class="dr-sw" role="group" aria-label="粗細">${['細','中','粗'].map((n,i)=>`<button type="button" class="${(it||_dr).w===i+1?'on':''}" aria-pressed="${(it||_dr).w===i+1}" onclick="v5DrSty('w',${i+1})">${n}</button>`).join('')}</span>`;
   let m;
   if(st.st==='load')m='<span>讀取你的畫線…</span>';
-  else if(st.st==='err')m='<span>讀不到你存的畫線，先不開放編輯，避免蓋掉原本的內容。</span>'+act('重新讀取',`drLoad('${v5E(st.code)}',1);v5DrDraw()`);
+  else if(st.st==='err')m='<span>無法讀取你存的畫線，先不開放編輯，避免蓋掉原本的內容。</span>'+act('重新讀取',`drLoad('${v5E(st.code)}',1);v5DrDraw()`);
   else if(st.conf)m='<span>另一台裝置改過這檔的畫線，要留哪一份？</span>'+act('留另一台的','v5DrResolve(0)')+act('留這一台的','v5DrResolve(1)');
   else if(st.err)m=`<span>${v5E(st.err)}</span>`+act('再存一次','drSave(drSt())');
   else if(_dr.ask)m=`<input id="v5-drtx" maxlength="80" placeholder="輸入文字（最多 80 字）" aria-label="標註文字" value="${v5E(_dr.ask.x||'')}" onkeydown="if(event.key==='Enter'&&!event.isComposing)v5DrTxt()">`+act('確定','v5DrTxt()','dr-ok')+act('取消','v5DrEsc()');

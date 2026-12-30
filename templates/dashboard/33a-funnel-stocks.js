@@ -6,7 +6,7 @@ function s8WhyMount(){
   if(!_s8Why){
     _s8Why=document.createElement('div');_s8Why.id='s8-why';
     _s8Why.innerHTML='<form onsubmit="s8WhyGo(event)"><label for="s8-why-in">查一檔停在哪一關</label><input id="s8-why-in" inputmode="text" autocomplete="off" maxlength="7" placeholder="股票代號"><button class="btn sm" type="submit">查詢</button></form>'
-      +'<div id="s8-why-out" role="status"></div><details id="s8-why-run" ontoggle="if(this.open)s8WhyRun()"><summary>這批候選逐檔看</summary><div id="s8-why-list"></div></details>';
+      +'<div id="s8-why-out" role="status"></div><details id="s8-why-run" ontoggle="if(this.open)s8WhyRun()"><summary>候選股票明細</summary><div id="s8-why-list"></div></details>';
   }
   const f=_s8Why._f;at.replaceWith(_s8Why);
   if(f){const i=_s8Why.querySelector('input');i.focus({preventScroll:true});try{i.setSelectionRange(f[0],f[1]);}catch(e){}}

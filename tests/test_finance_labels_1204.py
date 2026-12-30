@@ -23,7 +23,7 @@ def test_index_names_unambiguous():
 
 def test_thresholds_disclosed_and_sentiment_renamed():
     assert "≥120% 標賣權較多、≤70% 標買權較多；外資期貨 ±3 萬口內標接近平衡" in HTML
-    assert "['單日情緒分數'," in HTML and "'組成：加權漲跌・美國 VIX・外資金額・融資增減 · 0–100'" in HTML
+    assert "['單日情緒分數'," in HTML and "'組成：加權漲跌，美國 VIX，外資金額，融資增減　0–100'" in HTML
 
 
 def test_sentiment_words_are_descriptive_not_advice():
@@ -77,15 +77,15 @@ def test_sector_average_and_inst_scope_labelled():
     # 12/28：類股只在市場總覽顯示，漲跌的算法依當次來源照實寫
     for w in ("official_index:'漲跌是證交所類股指數'", "cap_weighted:'漲跌以官方收盤、市值加權估算'", "avg:'漲跌是成分股平均'"):
         assert w in HTML, w
-    assert "近 ${dd.length} 個交易日 · 張（全部證券加總，含 ETF）" in HTML
+    assert "近 ${dd.length} 個交易日　張（全部證券加總，含 ETF）" in HTML
     # 個股研究的法人卡是本檔 T86 逐檔資料（不是全市場加總），2026-12-06 改正標示
-    assert "單位：張 · 資料到 ${v5Md(IV.latest)}" in HTML
-    assert "上市 · 近 ${days.length} 日 · 張（全部證券加總，含 ETF）" not in HTML
+    assert "單位：張　資料到 ${v5Md(IV.latest)}" in HTML
+    assert "上市　近 ${days.length} 日　張（全部證券加總，含 ETF）" not in HTML
 
 
 def test_world_tiles_and_rows_show_data_date():
     """財經 #8：國際行情每格與每列標資料日期。"""
-    assert "x.asof?x6Md(x.asof)+' · 延遲':null" in HTML
+    assert "x.asof?x6Md(x.asof)+'　延遲':null" in HTML
     assert "${x.asof&&x.asof!==wMode?` <small style=\"color:var(--t3);font-size:11px\">${v5E(x6Md(x.asof))}</small>`:''}" in HTML
     assert "資料日 '+v5E(x6Md(wMode))+'（另標日期者為該市場最近交易日）" in HTML
 
@@ -147,13 +147,19 @@ def test_source_notes_truthful_about_finmind_and_yahoo():
 
 def test_breadcrumbs_match_sidebar_groups_and_rail_fade():
     """設計觀察員 #30／#25：麵包屑分組與選單一致（12/28 左側選單改成頂列＋「更多」面板，不再有側欄淡出）。"""
-    for k, g in (("report", "報告"), ("news", "報告"), ("freshness", "報告"), ("radar", "市場"),
-                 ("learning", "站主工具"), ("backtest", "站主工具"), ("members", "站主工具")):
-        assert f'"{k}": ["{g}"' in HTML, k
-    assert '"fbadmin":["站主工具"' in HTML
+    import re
     panel = dashboard_part("17-body-pages.html")
-    for g in ("交易", "市場", "個股", "報告", "站主工具"):
-        assert f"<h2>{g}</h2>" in panel, g
+    panel = panel[panel.index('id="side"'):]
+    panel = panel[:panel.index("</nav>")] if "</nav>" in panel else panel
+    meta = dict(re.findall(r'"(\w+)": ?\["([^"]+)"', HTML[HTML.index("const PAGE_META={"):].split("\n", 1)[0]))
+    n = 0
+    for g, body in re.findall(r"<section[^>]*><h2>([^<]+)</h2>(.*?)</section>", panel, re.S):
+        for k in re.findall(r'data-go="(\w+)"', body):
+            if k == "overview":
+                continue
+            assert meta.get(k) == g, (k, meta.get(k), g)      # 12/30：每一頁的分類都要和選單同一組
+            n += 1
+    assert n >= 25, n
 
 
 def test_accent_stripe_follows_card_corners():

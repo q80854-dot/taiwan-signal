@@ -127,6 +127,10 @@ def filings(lo: str, hi: str, closed: Set[str], rev: Dict) -> List[Dict]:
     return out
 
 
+# 春節前「市場無交易，僅辦理結算交割作業」的日子：官方名稱會寫明；抓不到名稱、改用內建清單時靠這裡（config.py 休市表同一份註記）
+SETTLE_ONLY = {"2027-02-02", "2027-02-03"}
+
+
 def closures(hol: Dict, lo: str, hi: str) -> List[Dict]:
     from calendar_store import event
     names, out = hol.get("names") or {}, []
@@ -134,8 +138,9 @@ def closures(hol: Dict, lo: str, hi: str) -> List[Dict]:
     official = hol.get("source") or {}
     for d in sorted(closed):
         src = dict(TWSE_HOL) if official.get(d[:4]) == "official" else {**TWSE_HOL, "name": "證交所開休市日期（程式內建清單）"}
+        settle = "結算交割" in str(names.get(d) or "") or (not names.get(d) and d in SETTLE_ONLY)
         out.append(event(f"hol:TW:{d}", d, "hol", "台股休市" + (f"（{names[d]}）" if names.get(d) else ""), src, imp=2,
-                         detail={"kind": "closed", "market": "TW"}))
+                         detail={"kind": "closed", "market": "TW", **({"settle": True} if settle else {})}))
     for d in hol.get("us_dates") or []:
         out.append(event(f"hol:US:{d}", d, "hol", "美股休市", NYSE_HOL, country="US", imp=1,
                          detail={"kind": "closed", "market": "US", "rule": "依紐約證交所例行休市規則推算"}))

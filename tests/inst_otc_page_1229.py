@@ -47,17 +47,17 @@ def test_inst_rank_with_otc(iop):
     assert o["st"]["c"] == ["9911"] and "上櫃：12/28，櫃買中心（存檔連續 4 個交易日）" in o["st"]["t"] and "12/28" in o["st"]["say"]
     assert o["stA"]["c"] == ["9901", "9911", "9902"] and o["stA"]["g"] == []
     assert o["stD"]["c"] == ["9901", "9902", "9911"] and "法人資料日不同" in o["stD"]["t"] and "上櫃：12/25" in o["stD"]["t"]
-    assert o["stB"]["c"] == ["9901", "9902"] and "上櫃：資料暫時讀不到" in o["stB"]["t"] and "資料暫時讀不到" in o["stBO"]["t"] and o["stBO"]["c"] == []
+    assert o["stB"]["c"] == ["9901", "9902"] and "上櫃：資料暫時無法讀取" in o["stB"]["t"] and "資料暫時無法讀取" in o["stBO"]["t"] and o["stBO"]["c"] == []
     d = o["diff"]
     assert d["c"] == ["9901", "9902", "9911"] and len(d["g"]) == 2 and "12/28" in d["g"][0] and "12/25" in d["g"][1] and "法人資料日不同" in d["t"]
     assert "12/25" in o["diffO"]["say"]
-    assert o["bad"]["c"] == ["9901", "9902"] and "上櫃：資料暫時讀不到，這裡只有上市" in o["bad"]["t"]
+    assert o["bad"]["c"] == ["9901", "9902"] and "上櫃：資料暫時無法讀取，這裡只有上市" in o["bad"]["t"]
     assert o["badO"]["c"] == [] and "上櫃法人排行暫時沒有名單" in o["badO"]["t"]
 
     for w in ("820", "1440"):
         a, b, over = o["ov" + w]
         assert "+111" in a and "+7,777" in a and "-222" not in a and "−222" not in a and over <= 0
-        assert "上櫃 · 近 1 個交易日" in b and "222" in b and "+7,777" not in b.split("上櫃 · 近")[1] and "金額" not in b
+        assert "上櫃 近 1 個交易日" in b and "222" in b and "+7,777" not in b.split("上櫃 近")[1] and "金額" not in b
 
 
 __all__ = ["iop", "test_inst_rank_with_otc"]

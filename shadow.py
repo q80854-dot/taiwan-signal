@@ -1212,7 +1212,7 @@ def mark_delivered(deliveries, bar_date=None):
             _skipped = None
         if _skipped is None:
             # 讀不到略過清單：無法確定哪些是真的送達，這批先不標（delivered 只在確定時寫 1）
-            logger.warning("shadow.mark_delivered: 讀不到偏好略過清單，本批不標送達")
+            logger.warning("shadow.mark_delivered: 無法讀取偏好略過清單，本批不標送達")
             return
         now = datetime.now(timezone.utc).isoformat()
         _bd = str(bar_date) if bar_date and len(str(bar_date)) == 10 else None
@@ -2260,7 +2260,7 @@ def _delivery_alert(unconfirmed, breakdown, no_field=0):
         return None
     nf = f"；另有 {int(no_field)} 筆舊紀錄無對帳欄位，不納入對帳" if no_field else ""
     if breakdown is None:
-        return (f"推播對帳：影子表旗標有 {unconfirmed} 筆未標送達，投遞帳本暫時讀不到，無法判斷原因"
+        return (f"推播對帳：影子表旗標有 {unconfirmed} 筆未標送達，投遞帳本暫時無法讀取，無法判斷原因"
                 f"（未標送達不等於未送達，也可能是依通知偏好本來就沒推）" + nf)
     b = breakdown or {}
     if not any(b.get(k) for k in ("ledger_accepted", "ledger_unknown", "ledger_rejected", "ledger_pending")):
@@ -2383,7 +2383,7 @@ def overview():
         _ledger, _ledger_err = _dl.ledger_summary(category="signal"), None
     except Exception as e:
         logger.warning(f"shadow.overview: 投遞帳本摘要讀取失敗: {e}")
-        _ledger, _ledger_err = None, "投遞帳本暫時讀不到"
+        _ledger, _ledger_err = None, "投遞帳本暫時無法讀取"
     try:
         _breakdown = ledger_reconcile()["counts"] if _unconf else {k: 0 for k in LEDGER_CLASS_LABELS}
     except Exception as e:

@@ -158,7 +158,7 @@ def test_frontend_shows_basis_and_dash():
     assert "const b7Ud=r=>{const u=new Set((r&&Array.isArray(r.undefined_metrics))?r.undefined_metrics:[]);" in SRC
     assert "u.has('sharpe')?`<span title=" in SRC
     assert "b7Ud(pr).has('sharpe')?'—'" in SRC
-    assert "逐筆・未年化・未扣無風險利率" in SRC
+    assert "逐筆，未年化，未扣無風險利率" in SRC
     assert "w.sharpe==null?null:v5F(w.sharpe,2)" in SRC   # 原本誤標「年化」；12/28 樣本不足就不列這一格
 
 

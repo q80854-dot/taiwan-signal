@@ -175,7 +175,7 @@ def message(r: Dict) -> str:
     if r["changes"]:
         L.append("和上週不同：" + "；".join(r["changes"][:4]))
     if r["failed"]:
-        L.append("這週沒算出來：" + "、".join(r["failed"]))
+        L.append("本週未完成計算：" + "、".join(r["failed"]))
     return "\n".join(L + ["詳細在「策略學習」頁最上面。提案不會自動套用。"])
 
 

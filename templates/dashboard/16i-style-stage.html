@@ -2,24 +2,33 @@
 /* ═══ 12/28 舞台層（最後一層，只覆蓋不改舊層）═══
    站主：不要像印出來的報表，要跟未登入頁同一種質感。作法和未登入頁相同：深黑整段、純白整段交替；直角、不加卡片框、不加陰影；
    每頁最重要的那張圖放在黑段裡，用真資料畫。淺色、深色模式的黑段一樣。 */
-html[data-theme] body :is(.nvt,#mkb,#nv-sub,#phd,#statusbar,.ovk,.st-hd,#rec-box,.r-stick,#st-tl,#cx-say,#cx-bar,#cx-pick,#etf>section:first-child,#mo-sector,#e6-tabs,.k6-rt,.m6-nav,.sg){
+html[data-theme] body :is(.nvt,.nvs,.nvb,#mkb,#nv-sub,#phd,#statusbar,.ovk,.st-hd,#rec-box,.r-stick,#st-tl,#cx-say,#cx-bar,#cx-pick,#etf>section:first-child,#mo-sector,#e6-tabs,.k6-rt,.m6-nav,.sg){
   --bg:#05080B;--s1:#05080B;--paper:#05080B;--s2:#141B21;--paper2:#141B21;--wash:#141B21;--s3:#232D35;--pill:#222C34;
   --line:rgb(255 255 255/.13);--line2:rgb(255 255 255/.26);--ink:#F4F6F7;--t1:#F4F6F7;--t2:#AEB8BE;--t3:#929EA6;--grid-line:rgb(255 255 255/.09);
   --acc:#8AD3EC;--accent:#8AD3EC;--acc-soft:#10222A;--chart-line:#8AD3EC;--chart-muted:#5C6870;--focus:#fff;--gold:#F4CE5A;--mk:#F4CE5A;--vol:#4C5A62;
   --kl-c1:#7aa7ff;--kl-c2:#e39a6a;--kl-c3:#c39bff;--kl-c4:#4fd1b5;--kl-c5:#aab7c4;--kl-c6:#c5d250;--kl-err:#ff7b72;--kl-bb:#6cc3e6;--amber:#e8c35a;--st-ma20:#F4CE5A;--st-ma60:#8B989F;--st-bk:#3F6A7C;--st-bkt:#CFE1E8;--st-on:#8AD3EC;--st-ont:#05080B;--rv0:#8AD3EC;--rv1:#4F8298;--rv2:#2F4C59;
+  /* 12/30：淺色模式時這些也要換成深底用的值；少換一個就是「深字配黑底」（站主標籤、提醒色都中過）。新增會用在黑段的顏色變數時一起加在這裡，tests/stage_tokens_1230.py 會比對 */
+  --navy:#EDEDEE;--navy2:#D9D9D5;--brass:#EDEDEE;--brass-lt:#fff;--accent-soft:#10222A;--ok:#6AA8F0;--ok-soft:#12223A;--warn:#E8C35A;--warn-soft:#2A2412;--alert:#F36F9C;--alert-soft:#2C1420;--seal:#FF5C5C;
+  --up-soft:color-mix(in srgb,var(--up) 16%,#05080B);--up-line:color-mix(in srgb,var(--up) 38%,#05080B);--down-soft:color-mix(in srgb,var(--down) 16%,#05080B);--down-line:color-mix(in srgb,var(--down) 38%,#05080B);
+  --desk:#05080B;--sh:none;--card-sh:0 0 0 1px rgb(255 255 255/.13);--card-sh-h:0 0 0 1px rgb(255 255 255/.26);--pop-sh:0 0 0 1px rgb(255 255 255/.14),0 16px 40px rgb(0 0 0/.45);--hero:#F2F2F0;--hero-up:#C8231A;--hero-down:#0B7A40;--chart-area:rgba(138,211,236,.12);--on-hero:#111113;--on-hero-2:#5B5B63;--hero-line:#D9D9D5;--hero-sh:none;
+  --c-brand:#8AD3EC;--c-brand-soft:#10222A;--c-up:var(--up);--c-up-soft:var(--up-soft);--c-down:var(--down);--c-down-soft:var(--down-soft);--c-ok:#6AA8F0;--c-ok-soft:#12223A;--c-warn:#E8C35A;--c-warn-soft:#2A2412;--c-alert:#F36F9C;--c-alert-soft:#2C1420;--c-unknown:#929EA6;
+  --ly-bg:#05080B;--ly-surface:#05080B;--ly-inset:#141B21;--hair:rgb(255 255 255/.13);--seg-on:#3A414A;--rv3:#3A2C14;--rv4:#3A1A1A;
   --sel:rgb(255 255 255/.07);--sel-strong:rgb(255 255 255/.12);--glass:rgb(8 12 15/.8);color:var(--ink)}
-html:not([data-mp=intl]):not([data-mp=acc])[data-theme] body :is(.nvt,#mkb,#nv-sub,#phd,#statusbar,.ovk,.st-hd,#rec-box,.r-stick,#st-tl,#cx-say,#cx-bar,#cx-pick,#etf>section:first-child,#mo-sector,#e6-tabs,.k6-rt,.m6-nav,.sg){--up:#FF7D78;--down:#4CC38A;--o-up:#FF7D78;--o-dn:#4CC38A;--chart-up:#EF5350;--chart-down:#2FAE75;--o-cu:#EF5350;--o-cd:#2FAE75}
-html[data-mp=intl][data-theme] body :is(.nvt,#mkb,#nv-sub,#phd,#statusbar,.ovk,.st-hd,#rec-box,.r-stick,#st-tl,#cx-say,#cx-bar,#cx-pick,#etf>section:first-child,#mo-sector,#e6-tabs,.k6-rt,.m6-nav,.sg){--up:#4CC38A;--down:#FF7D78;--o-up:#4CC38A;--o-dn:#FF7D78;--chart-up:#2FAE75;--chart-down:#EF5350;--o-cu:#2FAE75;--o-cd:#EF5350}
-html[data-mp=acc][data-theme] body :is(.nvt,#mkb,#nv-sub,#phd,#statusbar,.ovk,.st-hd,#rec-box,.r-stick,#st-tl,#cx-say,#cx-bar,#cx-pick,#etf>section:first-child,#mo-sector,#e6-tabs,.k6-rt,.m6-nav,.sg){--up:#FFA94D;--down:#8FB4FF;--o-up:#FFA94D;--o-dn:#8FB4FF;--chart-up:#F08C2E;--chart-down:#5B8DEF;--o-cu:#F08C2E;--o-cd:#5B8DEF}
+html:not([data-mp=intl]):not([data-mp=acc])[data-theme] body :is(.nvt,.nvs,.nvb,#mkb,#nv-sub,#phd,#statusbar,.ovk,.st-hd,#rec-box,.r-stick,#st-tl,#cx-say,#cx-bar,#cx-pick,#etf>section:first-child,#mo-sector,#e6-tabs,.k6-rt,.m6-nav,.sg){--up:#FF7D78;--down:#4CC38A;--o-up:#FF7D78;--o-dn:#4CC38A;--chart-up:#EF5350;--chart-down:#2FAE75;--o-cu:#EF5350;--o-cd:#2FAE75}
+html[data-mp=intl][data-theme] body :is(.nvt,.nvs,.nvb,#mkb,#nv-sub,#phd,#statusbar,.ovk,.st-hd,#rec-box,.r-stick,#st-tl,#cx-say,#cx-bar,#cx-pick,#etf>section:first-child,#mo-sector,#e6-tabs,.k6-rt,.m6-nav,.sg){--up:#4CC38A;--down:#FF7D78;--o-up:#4CC38A;--o-dn:#FF7D78;--chart-up:#2FAE75;--chart-down:#EF5350;--o-cu:#2FAE75;--o-cd:#EF5350;--hero-up:#0B7A40;--hero-down:#C8231A}
+html[data-mp=acc][data-theme] body :is(.nvt,.nvs,.nvb,#mkb,#nv-sub,#phd,#statusbar,.ovk,.st-hd,#rec-box,.r-stick,#st-tl,#cx-say,#cx-bar,#cx-pick,#etf>section:first-child,#mo-sector,#e6-tabs,.k6-rt,.m6-nav,.sg){--up:#FFA94D;--down:#8FB4FF;--o-up:#FFA94D;--o-dn:#8FB4FF;--chart-up:#F08C2E;--chart-down:#5B8DEF;--o-cu:#F08C2E;--o-cd:#5B8DEF;--hero-up:#B45309;--hero-down:#1D4ED8}
 html[data-theme] body .nvt .ts-mark .q{stroke:#F4F8F9}html[data-theme] body .nvt .ts-mark .w{stroke:#F4CE5A}
 /* 頁面上緣：一片帶一點藍綠光的黑（未登入頁同一片光） */
-html[data-theme] body #content{background:radial-gradient(900px 420px at 74% -190px,rgb(24 82 98/.62),transparent 74%) no-repeat local 0 0/100% 480px,linear-gradient(#05080B,#05080B) no-repeat local 0 0/100% 480px,var(--bg)!important}
+html[data-theme] body #content{background:linear-gradient(#05080B,#05080B) no-repeat local 0 0/100% 480px,var(--bg)!important}
+/* 上面那段黑底固定 480px：內容很短的頁面要夠高才蓋得住，否則下面會露出一條 */
+html[data-theme] body #content>.page.on:not(#_){min-height:420px}
+html[data-theme]:not([data-layout=mobile]) body .nv-sub[hidden]~#phd.say h1+#phd-d:has(.hk):not(#_){margin-left:20px!important}
 html[data-theme] body .nvt{background:linear-gradient(transparent,transparent)}
 html[data-theme] body #content .page.on{background:var(--bg);overflow-x:clip;padding-bottom:64px}
 /* 整段黑：真的底色，再用 border-image 往左右延伸，不管外層留白多少都鋪滿畫面寬（不裁切裡面的選單）；段與段之間不留縫 */
 html[data-theme] body #content :is(.sg,#st-tl,#cx-say,#cx-bar,#cx-pick,#etf>section:first-child,#mo-sector,#statusbar,#e6-tabs,.k6-rt,.m6-nav,.st-hd,#rec-box,.r-stick):not(#_){background:#05080B!important;box-shadow:none!important;border-radius:0!important;border-image:conic-gradient(#05080B 0 0) fill 0//0 100vmax!important}
 html[data-theme] body #content #page-overview .ovk:not(#_){border-image:linear-gradient(transparent,#05080B 162px) fill 0//0 100vmax!important}   /* 上緣透出頁首的光，下緣跟著內容高度走，不寫死 */
-html[data-theme] body #content #page-overview .ovk{padding-bottom:40px;margin:-8px 0 40px}
+html[data-theme] body #content #page-overview .ovk{padding-bottom:20px;margin:-8px 0 0}
 html[data-theme] body #content #page-overview.on{background:linear-gradient(transparent 0 170px,var(--bg) 170px)}
 html[data-theme] body #content :is(#e6-tabs,.k6-rt,.m6-nav):not(#_){margin:0!important;padding:4px 0 8px!important}
 /* 分頁列可以橫捲時的邊緣淡出：不用遮罩（遮罩會把滿版黑底一起裁掉），改在兩端疊一段同色漸層 */
@@ -36,14 +45,14 @@ html[data-theme] body #content .phd:not(#_){padding-bottom:12px!important}
 html[data-theme] body #content #v5-body:not(#_){margin-top:0!important;padding-top:24px}html[data-theme] body #content #v5-body:has(>.r-g>.sg:first-child):not(#_){padding-top:0}
 html[data-theme] body #content #v5-body>.r-g>.o-card:first-child:not(.kl-fs):not(#_){border-top:0!important;padding-top:0!important}
 html[data-theme] body #content .st-wrap2 .r-g>.sg+.o-card:not(#_){border-top:0!important}
-/* 現在的環境：每一項先看走勢 */
-html[data-theme] body #content #e6 .mac-env:not(#_){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px 32px;margin-top:28px;border:0}
-html[data-theme] body #content #e6 .mac-er:not(#_){display:flex;flex-direction:column;align-items:stretch;gap:0;min-height:0;padding:0!important;border:0;background:none}
-html[data-theme] body #content #e6 .mac-en:not(#_){font:400 15px/20px var(--sans);color:var(--t2)}html[data-theme] body #content #e6 .mac-tg:not(#_){margin-top:2px;font:600 24px/32px var(--sans);letter-spacing:-.01em;color:var(--ink)}
-html[data-theme] body #content #e6 .mac-es:not(#_){order:3;display:block;height:64px;margin:12px 0 10px}html[data-theme] body #content #e6 .mac-es svg:not(#_){width:100%;height:64px}html[data-theme] body #content #e6 .mac-es:empty{display:none}
-html[data-theme] body #content #e6 .mac-ew:not(#_){order:4;font:400 13px/20px var(--sans);text-wrap:pretty}html[data-theme] body #content #e6 .mac-ea:not(#_){order:5;text-align:left;justify-self:start;font:400 12px/18px var(--sans)}
-@media(hover:hover){html[data-theme] body #content #e6 .mac-er:hover .mac-tg{text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:1px}}
-@media(max-width:760px){html[data-theme] body #content #e6 .mac-env:not(#_){grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 20px}html[data-theme] body #content #e6 .mac-tg:not(#_){font-size:20px;line-height:28px}}
+/* 目前市場環境：每一項先看走勢 */
+html[data-theme] body #content #e6 .mac-env:not(#_){display:block;margin-top:20px;border:0;border-top:1px solid var(--line2)}
+html[data-theme] body #content #e6 .mac-er:not(#_){display:grid;grid-template-columns:120px 96px 180px minmax(0,1fr) 72px;align-items:center;gap:0 24px;width:100%;min-height:60px;padding:8px 0!important;border:0;border-bottom:1px solid var(--line);background:none;text-align:left}
+html[data-theme] body #content #e6 .mac-en:not(#_){font:500 14px/20px var(--sans);color:var(--ink)}html[data-theme] body #content #e6 .mac-tg:not(#_){font:600 16px/24px var(--sans);color:var(--ink)}
+html[data-theme] body #content #e6 .mac-es:not(#_){display:block;height:36px}html[data-theme] body #content #e6 .mac-es svg:not(#_){width:100%;height:36px}
+html[data-theme] body #content #e6 .mac-ew:not(#_){font:400 13px/20px var(--sans);color:var(--t2);text-wrap:pretty}html[data-theme] body #content #e6 .mac-ea:not(#_){font:400 12px/18px var(--sans);text-align:right;color:var(--t3)}
+@media(hover:hover){html[data-theme] body #content #e6 .mac-er:hover{background:var(--s2)}}
+@media(max-width:760px){html[data-theme] body #content #e6 .mac-er:not(#_){grid-template-columns:minmax(0,1fr) auto 96px;gap:2px 12px;padding:12px 0!important}html[data-theme] body #content #e6 .mac-es:not(#_),html[data-theme] body #content #e6 .mac-es svg:not(#_){height:28px}html[data-theme] body #content #e6 .mac-ew:not(#_){grid-column:1/3}html[data-theme] body #content #e6 .mac-ea:not(#_){align-self:start}}
 html[data-theme] body #content #st-tl:not(#_){margin:0 0 40px!important;padding:20px 0 32px!important}html[data-theme] body #content #v5-body:has(>#st-tl):not(#_){padding-top:0}
 html[data-theme] body #content #statusbar:not(#_){margin-top:0;padding:28px 0 32px;border-top:0}
 /* 個股頁的數字：先看到數字，再看到名稱 */
@@ -62,19 +71,18 @@ html[data-theme] body #content .s8-sg:not(#_){display:flex;flex-direction:column
 /* 今日訊號：電腦版右邊有「部位計算」一欄，黑底只佔自己這一欄，不往右鋪過去蓋住數字 */
 @media(min-width:1101px){html[data-theme] body #content .s8-sg:not(#_):not(#_):not(#_){border-image:none!important;border-radius:var(--rad-card)!important;padding:20px!important}}
 html[data-layout=mobile] .body::after{display:none}   /* 頁尾是黑的，底部不再疊白色漸層；浮動分頁列自己有底 */
-/* 市場體質 */
+/* 市場結構 */
 .hs-lg s{text-decoration:none;white-space:nowrap;margin-right:6px}
 html[data-theme] body #content .sg:not(.kl-fs):not(#_){padding:36px 0 44px!important;border:0!important}
 html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);color:var(--ink)}
-.hs-top{position:relative;height:112px;margin-top:20px}.hs-no{position:absolute;bottom:0;display:flex;align-items:baseline;gap:14px;white-space:nowrap}
-.hs-no b{font:500 112px/96px var(--sans);letter-spacing:-.045em;font-variant-numeric:tabular-nums;color:var(--ink)}.hs-no span{font:600 24px/32px var(--sans);color:var(--gold)}.hs-top.nil{height:56px}.hs-top.nil b{font-size:48px;line-height:48px}
-.hs-rl{position:relative;height:60px;margin-top:12px}.hs-rl svg{display:block;width:100%;height:100%;overflow:visible}.hs-rl path{fill:none;stroke-width:1;vector-effect:non-scaling-stroke}.hs-rl .d{stroke:rgb(255 255 255/.3)}.hs-rl .l{stroke:#fff}
+.hs-hd{display:grid;grid-template-columns:212px minmax(0,1fr);gap:0 32px;align-items:start;margin-top:16px}.hs-no{display:flex;align-items:baseline;gap:12px;white-space:nowrap}.hs-no b{font:600 64px/64px var(--sans);letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--ink)}.hs-no span{font:600 20px/28px var(--sans);color:var(--gold)}.hs-hd.nil b{font-size:44px}
+.hs-rl{position:relative;height:44px;margin-top:4px}.hs-rl svg{display:block;width:100%;height:100%;overflow:visible}.hs-rl path{fill:none;stroke-width:1;vector-effect:non-scaling-stroke}.hs-rl .d{stroke:rgb(255 255 255/.3)}.hs-rl .l{stroke:#fff}
 .hs-nd{position:absolute;top:0;bottom:0;width:3px;margin-left:-1.5px;background:var(--gold)}
 .hs-zn{position:relative;height:48px;margin-top:8px}.hs-zn span{position:absolute;top:0;font:400 13px/20px var(--sans);color:var(--t3)}.hs-zn small{display:block;font:400 12px/16px var(--sans);font-variant-numeric:tabular-nums;color:var(--t3)}.hs-zn .on{color:var(--gold);font-weight:600}
-.hs-say{margin:20px 0 0;max-width:36em;font:400 18px/28px var(--sans);color:var(--ink)}
-.hs-g{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:36px 32px;margin-top:44px}.hs-g.n5{grid-template-columns:repeat(5,minmax(0,1fr));gap:36px 24px}.hs-g.n3{grid-template-columns:repeat(3,minmax(0,1fr))}
-.hs-f{display:flex;flex-direction:column;min-width:0}.hs-f h3{margin:0;font:400 15px/20px var(--sans);color:var(--t2)}.hs-f>b{margin-top:4px;font:500 44px/48px var(--sans);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-.hs-m{position:relative;height:9px;margin:10px 0 0;background:repeating-linear-gradient(90deg,rgb(255 255 255/.34) 0 1px,transparent 1px 10%);border-right:1px solid rgb(255 255 255/.34)}.hs-m i{position:absolute;top:-3px;bottom:-3px;width:3px;margin-left:-1.5px;background:var(--gold)}
+.hs-say{margin:16px 0 0;max-width:44em;font:400 15px/24px var(--sans);color:var(--ink)}
+.hs-g{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:36px 32px;margin-top:32px}.hs-g.n5{grid-template-columns:repeat(5,minmax(0,1fr));gap:36px 24px}.hs-g.n3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.hs-f{display:flex;flex-direction:column;min-width:0}.hs-f h3{margin:0;font:400 15px/20px var(--sans);color:var(--t2)}.hs-f>b{margin-top:2px;font:600 28px/36px var(--sans);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+
 .hs-w{height:64px;margin-top:22px}.hs-c{display:block;width:100%;height:64px;overflow:visible}.hs-c path{fill:none;vector-effect:non-scaling-stroke;stroke-linejoin:round}.hs-c .p{stroke:#fff;stroke-width:1.75}.hs-c .m1{stroke:var(--gold);stroke-width:1.25}.hs-c .m2{stroke:var(--acc);stroke-width:1.25}.hs-c .z{stroke:rgb(255 255 255/.4);stroke-width:1;stroke-dasharray:3 3}
 .hs-c .u,.hs-br .u,.hs-lg .k.u{fill:var(--chart-up);background:var(--chart-up)}.hs-c .n,.hs-br .n,.hs-lg .k.n{fill:var(--chart-down);background:var(--chart-down)}
 .hs-br{display:flex;gap:2px;height:28px;padding-top:36px;box-sizing:content-box}.hs-br .f{background:rgb(255 255 255/.4)}
@@ -82,7 +90,7 @@ html[data-theme] body #content .sg h2{margin:0;font:600 20px/28px var(--sans);co
 .hs-f>p{margin:10px 0 0;font:400 13px/20px var(--sans);color:var(--t2);text-wrap:pretty}.hs-ms{margin:20px 0 0;font:400 13px/20px var(--sans);color:var(--t2)}
 .hs-rg{margin-top:44px}.hs-st{display:flex;gap:2px;height:20px;margin-top:8px}.hs-st i{flex:1}
 .hs .e9-ds{margin-top:28px}
-@media(max-width:760px){.hs-g,.hs-g:is(.n3,.n5){grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 20px}.hs-no b{font-size:88px;line-height:80px}.hs-no span{font-size:20px}.hs-top{height:88px}.hs-say{font-size:16px;line-height:26px}.hs-zn span{font-size:12px}.hs-lg{flex-direction:column}.hs-rg .hs-lg{flex-direction:row}}
+@media(max-width:760px){.hs-g,.hs-g:is(.n3,.n5){grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 20px}.hs-hd{grid-template-columns:minmax(0,1fr);gap:16px 0}.hs-no b{font-size:48px;line-height:52px}.hs-say{font-size:16px;line-height:26px}.hs-zn span{font-size:12px}.hs-lg{flex-direction:column}.hs-rg .hs-lg{flex-direction:row}}
 /* 月營收 */
 .rv-s .rm-rd{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2fr);gap:20px 32px;align-items:end;margin:20px 0 28px;font:inherit;min-height:0}
 .rv-s :is(.rv-m,.rv-k) span{display:block;font:400 13px/20px var(--sans);color:var(--t2)}.rv-m>div{white-space:nowrap}.rv-m b{font:500 64px/64px var(--sans);letter-spacing:-.04em;color:var(--ink);font-variant-numeric:tabular-nums}.rv-m small{margin-left:8px;font:400 15px/20px var(--sans);color:var(--t2)}

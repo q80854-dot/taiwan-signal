@@ -1,11 +1,11 @@
 <style id="cx-style">
-/* ===== 2026-12-28 財經日曆（34e 專用，class 用 cx-）===== 一句話重點 → 控制列 → 日期列／月曆 → 當天時間線｜與你有關。
+/* ===== 2026-12-28 財經日曆（34e 專用，class 用 cx-）===== 一句話重點 → 控制列 → 日期列／月曆 → 當天時間線｜自選與通知。
    不套外框：標題＋細線＋留白；選到的用金色角框。字級 12／13／15／20／32 */
 #c7{--cx-g:60px 56px 14px minmax(0,1fr) 104px 104px 72px 124px;display:block;font-variant-numeric:tabular-nums}
 html[data-theme] body #content #c7 :is(button,a){font-family:var(--sans)}
-html[data-theme] body #content #cx-say{min-height:92px;margin:0 0 20px;font:400 32px/46px var(--sans);letter-spacing:-.01em;color:var(--t3);text-wrap:pretty}
-html[data-theme] body #content #cx-say a{color:var(--ink);font-weight:600;text-decoration:none;background:linear-gradient(var(--line2),var(--line2)) 0 100%/100% 1px no-repeat}
-html[data-theme] body #content #cx-say a:hover{background-image:linear-gradient(var(--ink),var(--ink))}
+html[data-theme] body #content #cx-say{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 40px;min-height:46px;margin:0 0 20px;font:400 13px/20px var(--sans);letter-spacing:0;color:var(--t2)}
+html[data-theme] body #content #cx-say .hk{display:block;min-height:44px;max-width:360px;color:var(--t2);text-decoration:none}#cx-say .hk>:is(i,b){display:block}#cx-say .hk>b{font:600 18px/26px var(--sans);color:var(--ink);text-wrap:pretty}#cx-say .cx-n{align-self:flex-end;line-height:26px}
+html[data-theme] body #content #cx-say a:hover b{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
 #c7 :is(a,button):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .cx-me{flex:none;display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--gold)}
 /* 控制列：一排 */
@@ -36,7 +36,7 @@ html[data-theme] body #content .cx-g:not(.mo) .cx-c:first-child,html[data-theme]
 .cx-lg{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;margin:10px 0 36px;font:400 12px/18px var(--sans);color:var(--t3)}.cx-lg .cx-ru{flex:none;width:36px;margin:0}.cx-lm{display:inline-flex;align-items:center;gap:6px;margin-left:12px}
 .cx-w{padding:0 12px;font:400 12px/28px var(--sans);color:var(--t3)}
 html[data-theme] body #content .mo .cx-c{min-height:112px;padding:8px 12px;border-top:1px solid var(--line)}.mo .cx-ru{margin:2px 0 6px}.mo .cx-dt b{font-size:15px}.mo .cx-n{margin-top:2px}.cx-g.mo{border-top:0}
-/* 下半：時間線＋與你有關 */
+/* 下半：時間線＋自選與通知 */
 .cx-w2{display:grid;grid-template-columns:minmax(0,1fr) 288px;gap:0 56px;align-items:start}
 .cx-h{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 14px;margin:0;padding-bottom:12px}html[data-theme] body #content .cx-h h2{margin:0;font:600 20px/28px var(--sans);color:var(--ink)}.cx-h h2 span{margin-left:10px}.cx-h p{margin:0;font:400 13px/20px var(--sans);color:var(--t2)}
 .cx-day{margin:0 0 40px}.cx-l{margin:0;padding:0;list-style:none}
@@ -69,7 +69,7 @@ html[data-theme] body #content .cx-gl button{display:block;width:100%;min-height
 .cx-gl b{display:block;font:500 13px/20px var(--sans);overflow-wrap:anywhere}.cx-gl small{display:block;font:400 12px/18px var(--sans);color:var(--t3);overflow-wrap:anywhere}
 /* 清單：一天接一天，間距縮小 */
 .cx-ls .cx-day{margin:0;padding:12px 0 16px;border-top:1px solid var(--line)}.cx-ls .cx-day:first-child{padding-top:0;border-top:0}#ts-dlg .ts-chips button{border-radius:2px}.cx-ls .cx-h{padding-bottom:4px}html[data-theme] body #content .cx-ls .cx-h h2{font-size:15px;line-height:24px}.cx-ls .cx-0{border:0;padding:8px 0}html[data-theme] body #content .cx-mo{margin:4px 0 40px}
-/* 與你有關 */
+/* 自選與通知 */
 .cx-ml,.cx-rs{margin:0;padding:0;list-style:none}
 html[data-theme] body #content :is(.cx-ml,.cx-rs) button{display:grid;grid-template-columns:56px minmax(0,1fr);gap:0 12px;width:100%;min-height:44px;height:auto;padding:10px 0;border:0;border-top:1px solid var(--line);border-radius:0;background:none;box-shadow:none;color:var(--ink);text-align:left;font:400 15px/22px var(--sans);white-space:normal;cursor:pointer}
 :is(.cx-ml,.cx-rs) span{font-weight:600}:is(.cx-ml,.cx-rs) small{display:block;font:400 12px/18px var(--sans);color:var(--t3)}.cx-ml b{font-weight:500;overflow-wrap:anywhere}.cx-rs .cx-me{margin-right:6px;vertical-align:2px}:is(.cx-ml,.cx-rs) button:hover b{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
@@ -83,10 +83,11 @@ html[data-theme] body #content :is(.cx-0,#cx-er) button{display:inline-flex;alig
 #cx-src{margin-top:8px;padding-top:16px;border-top:1px solid var(--line);font:400 12px/18px var(--sans);color:var(--t3)}#cx-src p{margin:0 0 4px}#cx-src .cx-bad{color:var(--warn)}html[data-theme] body #content #cx-src a{color:inherit;text-decoration:underline;text-underline-offset:2px}
 #cx-src summary{display:inline-flex;align-items:center;min-height:32px;color:var(--t2);cursor:pointer}#cx-src ul{margin:0;padding:0;list-style:none}#cx-src li{display:grid;grid-template-columns:minmax(0,280px) 64px minmax(0,1fr);gap:0 16px;padding:5px 0;border-top:1px solid var(--line)}
 #v4o-cal .cx-g{border-bottom:1px solid var(--line)}
-@media(max-width:1100px){.cx-w2{grid-template-columns:minmax(0,1fr)}html[data-theme] body #content #cx-say{font-size:20px;line-height:32px;min-height:64px}#cx-my{margin-bottom:32px}
+@media(max-width:1100px){.cx-w2{grid-template-columns:minmax(0,1fr)}#cx-my{margin-bottom:32px}
   .cx-x{grid-template-columns:minmax(0,1fr)}html[data-theme] body #content .cx-g:not(.mo) .cx-c{padding-inline:8px}.mo .cx-tps{display:none}html[data-theme] body #content .mo .cx-c{min-height:88px}}
 @media(max-width:900px){#c7{--cx-g:56px 48px 14px minmax(0,1fr) 92px 96px 68px}.cx-e .cx-s{display:none}.cx-x,.cx-gl{margin-left:154px}.cx-gl{grid-template-columns:repeat(2,minmax(0,1fr))}.cx-l>.cx-e.op:not(:last-child)::before{left:134px}}
 /* 手機 */
+html[data-layout=mobile][data-theme] body #content #cx-say{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;align-items:start}html[data-layout=mobile] #cx-say :is(.cx-n,.hk-d){grid-column:1/-1}html[data-layout=mobile] #cx-say .hk{align-content:start}html[data-layout=mobile] #cx-say .hk>b{font-size:15px;line-height:22px}
 html[data-layout=mobile] #c7{--cx-g:44px 14px minmax(0,1fr) auto}
 html[data-layout=mobile] #cx-bar{display:block;margin-bottom:4px}html[data-layout=mobile] :is(.cx-b1,.cx-b2){justify-content:space-between;gap:8px}
 html[data-layout=mobile] .cx-nv b{min-width:84px}html[data-layout=mobile][data-theme] body #content .cx-nv button{min-width:36px}html[data-layout=mobile][data-theme] body #content .cx-nv .cx-td{margin:0;min-width:0;white-space:nowrap}

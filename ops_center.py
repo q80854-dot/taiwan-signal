@@ -139,13 +139,13 @@ def _deploy_first_seen(commit: Optional[str]) -> Optional[str]:
     from state_store import store
     st, v = store.read_meta(deploy_seen_key(commit))
     if st == "error":
-        return "讀不到"
+        return "無法讀取"
     if st != "ok" or not isinstance(v, dict) or not v.get("at"):
         return "沒有紀錄（這一版開機時沒寫入）"
     try:
         return datetime.fromtimestamp(float(v["at"]), tz=TZ_TPE).strftime("%Y-%m-%d %H:%M")
     except Exception:
-        return "讀不到"
+        return "無法讀取"
 
 
 def _backup_result(last: Dict) -> Optional[str]:
@@ -204,7 +204,7 @@ def card_site(c: Dict, ctx: Dict) -> None:
     _fact(c, "交易日曆", {"official": "證交所官方休市表", "static": "內建假日清單（官方休市表未載入）"}.get(cal))
     if hb is None or rerr:
         c["state"] = "unk"
-        c["note"] = "心跳資料讀不到（資料庫），無法判斷排程與定案狀態"
+        c["note"] = "心跳資料無法讀取（資料庫），無法判斷排程與定案狀態"
     elif probs:
         c["state"] = "fail"
         c["note"] = "；".join(_HB_PROBLEM_ZH.get(p, p) for p in probs)
@@ -224,7 +224,7 @@ def card_research(c: Dict, ctx: Dict) -> None:
     if not st.get("db_ok", True):
         _fact(c, "今天關鍵排程", None)
         c["state"] = "unk"
-        c["note"] = "排程紀錄讀不到（資料庫）"
+        c["note"] = "排程紀錄無法讀取（資料庫）"
     else:
         jobs = st.get("jobs") or []
         bad = [j for j in jobs if j.get("state") in ("late", "missing")]
@@ -284,7 +284,7 @@ def card_db(c: Dict, ctx: Dict) -> None:
         c["note"] = "最近一次備份還原驗證出錯，請看 log 後重跑"
     elif st == "error":
         c["state"] = "warn"
-        c["note"] = "備份還原驗證紀錄讀不到"
+        c["note"] = "備份還原驗證紀錄無法讀取"
     elif d["ping_ms"] > DB_PING_WARN_MS:
         c["state"] = "warn"
         c["note"] = f"資料庫往返超過 {DB_PING_WARN_MS} ms"
@@ -303,7 +303,7 @@ def _vuln_control() -> Dict:
         return vuln_watch.control()
     except Exception as e:
         logger.warning(f"ops_center vuln_watch: {type(e).__name__}")
-        return {"key": "ci_scan", "name": "套件弱點每日比對", "status": "unverified", "how": "讀不到比對結果"}
+        return {"key": "ci_scan", "name": "套件弱點每日比對", "status": "unverified", "how": "無法讀取比對結果"}
 
 
 def security_controls() -> List[Dict]:
@@ -315,7 +315,7 @@ def security_controls() -> List[Dict]:
          "status": "on" if fs.get("enabled") else "off",
          "how": "在 Render 環境變數把 ADMIN_AUTH_REQUIRED 設成 1，並設好管理密碼變數（至少 8 碼；變數名稱見 docs/ops/TRADING_SECURITY_SETUP.md）"},
         {"key": "google_2sv", "name": "站主 Google 帳號兩步驟驗證", "status": "unverified",
-         "how": "站內讀不到 Google 帳號設定；請在 Google 帳戶「安全性」確認已開啟"},
+         "how": "站內無法讀取 Google 帳號設定；請在 Google 帳戶「安全性」確認已開啟"},
         _vuln_control(),
         {"key": "secret_scan", "name": "機密外洩掃描", "status": "unverified",
          "how": "CI 每次 PR 自動跑（gitleaks），結果看 GitHub 的檢查頁"},
@@ -345,7 +345,7 @@ def card_security(c: Dict, ctx: Dict) -> None:
         c["anomaly"] = "unk"
     else:
         c["anomaly"] = "none"
-    _fact(c, "近期異常", {"warn": "有（見上方）", "unk": "會員登入紀錄讀不到，無法確認", "none": "近期沒有異常"}[c["anomaly"]])
+    _fact(c, "近期異常", {"warn": "有（見上方）", "unk": "會員登入紀錄無法讀取，無法確認", "none": "近期沒有異常"}[c["anomaly"]])
     # ② 必要控制
     ctrls = security_controls()
     c["controls"] = ctrls
@@ -361,7 +361,7 @@ def card_security(c: Dict, ctx: Dict) -> None:
     if anomaly:
         notes.append("有來源被鎖定或登入失敗偏多；詳細原因見「會員」頁的登入紀錄")
     elif n_fail is None:
-        notes.append("會員登入紀錄讀不到")
+        notes.append("會員登入紀錄無法讀取")
     if off:
         notes.append("；".join(f"{x.get('zh') or '未啟用'}：{x['name']}（{x['how']}）" for x in off))
     if unv:
@@ -428,7 +428,7 @@ def card_data(c: Dict, ctx: Dict) -> None:
     _fact(c, "資料時效", f"已更新 {ok_n}、落後 {len(late)}、未知 {len(unknown)}"
                          + (f"、日期異常 {len(abnormal)}" if abnormal else ""))
     if cal_unsure:
-        _fact(c, "交易日曆", "暫時無法確認（官方休市表或颱風休市紀錄讀不到），各資料應有日期顯示未知")
+        _fact(c, "交易日曆", "暫時無法確認（官方休市表或颱風休市紀錄無法讀取），各資料應有日期顯示未知")
     if late:
         _fact(c, "落後", "、".join(f"{i.get('name')}（{i.get('date')}，應為 {i.get('expected')}）" for i in late[:4]))
     if abnormal:
@@ -521,13 +521,13 @@ def card_deploy(c: Dict, ctx: Dict) -> None:
         first = _deploy_first_seen(ctx.get("commit"))
     except Exception as e:
         logger.warning(f"ops_center deploy_seen: {type(e).__name__}")
-        first = "讀不到"
+        first = "無法讀取"
     _fact(c, "此版首次上線", first)
     try:
         dv = _freshness_status(ctx).get("version")
     except Exception as e:
         logger.warning(f"ops_center data_version: {type(e).__name__}")
-        dv = "讀不到"
+        dv = "無法讀取"
     _fact(c, "資料版本", dv)
     c["state"] = "part"
     c["note"] = ("回滾：GitHub 對該次合併按 Revert，Render 會自動重新部署。"
@@ -553,7 +553,7 @@ SLO_PUSH_MIN_N = 30               #    分母（已到終局的推播）至少 3
 # /api/index/history）。不含會員自選股（因人而異）與盤中即時報價（只在盤中、依賴 MIS）。
 HOME_API_ROUTES = ("/api/state", "/api/market", "/api/market/breadth", "/api/taifex", "/api/market/turnover",
                    "/api/index/history")
-_SLO_STATUS_ZH = {"met": "達成", "missed": "未達成", "insufficient": "資料不足", "unavailable": "讀不到"}
+_SLO_STATUS_ZH = {"met": "達成", "missed": "未達成", "insufficient": "資料不足", "unavailable": "無法讀取"}
 
 
 def _ratio_meets(num: int, den: int, target_pct: float) -> bool:
@@ -609,7 +609,7 @@ def slo_final(now: Optional[datetime] = None, history_fn: Optional[Callable] = N
         h = (history_fn or (lambda s, u: jobrun.history("final", s, u, ensure=False)))(since, today.isoformat())
     except Exception as e:
         logger.warning(f"ops_center slo_final: {type(e).__name__}")
-        r["reason"] = "排程紀錄讀不到（資料庫）"
+        r["reason"] = "排程紀錄無法讀取（資料庫）"
         return r
     rows, first = h.get("rows") or {}, h.get("first_date")
     if not first:
@@ -706,10 +706,10 @@ def slo_home_api(perf: Optional[Dict] = None) -> Dict:
             except Exception as e:
                 logger.warning(f"ops_center slo_home_api history: {type(e).__name__}")
                 perf = mem_watch.perf_snapshot()
-                period = f"{perf.get('since') or '—'} 起（跨部署紀錄讀不到，只有本次啟動後）"
+                period = f"{perf.get('since') or '—'} 起（跨部署紀錄無法讀取，只有本次啟動後）"
     except Exception as e:
         logger.warning(f"ops_center slo_home_api: {type(e).__name__}")
-        r["reason"] = "延遲統計讀不到"
+        r["reason"] = "延遲統計無法讀取"
         return r
     routes = perf.get("routes") or {}
     r["period"] = period or f"{perf.get('since') or '—'} 起"
@@ -727,7 +727,7 @@ def slo_home_api(perf: Optional[Dict] = None) -> Dict:
     if not pool:
         r["status"] = "insufficient"
         r["value_text"] = "—，部署後累積中"
-        r["reason"] = "首頁 API 還算不出 p95"
+        r["reason"] = "首頁 API 尚無法計算 p95"
         return r
     wk, wv = max(pool, key=lambda kv: kv[1]["p95_ms"])
     r["value"] = int(wv["p95_ms"])
@@ -780,7 +780,7 @@ def slo_push(now: Optional[datetime] = None) -> Dict:
         s = delivery.ledger_summary(category="signal", since=since.isoformat(), until=until.isoformat(), ensure=False)
     except Exception as e:
         logger.warning(f"ops_center slo_push: {type(e).__name__}")
-        r["reason"] = "投遞帳本讀不到（資料庫）"
+        r["reason"] = "投遞帳本無法讀取（資料庫）"
         return r
     den = int(s.get("denominator") or 0)
     pend = int(s.get("pending") or 0)
@@ -794,7 +794,7 @@ def slo_push(now: Optional[datetime] = None) -> Dict:
         return r
     acc = s.get("accepted")
     if acc is None:
-        r["status"], r["reason"] = "unavailable", "接受數讀不到"
+        r["status"], r["reason"] = "unavailable", "接受數無法讀取"
         return r
     acc = int(acc)
     # 2026-12-24 第一批：判定用原始計數（100×接受 ≥ 98×分母），不用捨入後的百分比；顯示值無條件捨去到小數一位。
@@ -830,7 +830,7 @@ def slo_channel(now: Optional[datetime] = None) -> Dict:
         s = delivery.ledger_summary(category="report", since=since.isoformat(), until=until.isoformat(), ensure=False)
     except Exception as e:
         logger.warning(f"ops_center slo_channel: {type(e).__name__}")
-        r["reason"] = "投遞帳本讀不到（資料庫）"
+        r["reason"] = "投遞帳本無法讀取（資料庫）"
         return r
     den = int(s.get("denominator") or 0)
     acc = int(s.get("accepted") or 0)
@@ -860,7 +860,7 @@ def slo_items(ctx: Dict) -> List[Dict]:
         except Exception as e:
             logger.warning(f"ops_center slo {key}: {type(e).__name__}")
             x = _slo(key, name, None, "—")
-            x["reason"] = "這一項暫時讀不到"
+            x["reason"] = "這一項暫時無法讀取"
             out.append(x)
     return out
 
@@ -868,7 +868,7 @@ def slo_items(ctx: Dict) -> List[Dict]:
 def card_slo(c: Dict, ctx: Dict) -> None:
     items = slo_items(ctx)
     for it in items:
-        st = _SLO_STATUS_ZH.get(it.get("status"), "讀不到")
+        st = _SLO_STATUS_ZH.get(it.get("status"), "無法讀取")
         parts = [st, f"目前 {it.get('value_text') or '—'}", f"期間 {it.get('period') or '—'}",
                  f"樣本 {it.get('n_text') or '—'}"]
         if it.get("reason"):
@@ -881,7 +881,7 @@ def card_slo(c: Dict, ctx: Dict) -> None:
         logger.warning(f"ops_center card_slo channel: {type(e).__name__}")
         ch = None
     if ch:
-        parts = [_SLO_STATUS_ZH.get(ch.get("status"), "讀不到"), f"目前 {ch.get('value_text') or '—'}",
+        parts = [_SLO_STATUS_ZH.get(ch.get("status"), "無法讀取"), f"目前 {ch.get('value_text') or '—'}",
                  f"期間 {ch.get('period') or '—'}", f"樣本 {ch.get('n_text') or '—'}"]
         if ch.get("reason"):
             parts.append(str(ch["reason"]))
@@ -897,7 +897,7 @@ def card_slo(c: Dict, ctx: Dict) -> None:
         c["note"] = "三項目標皆達成。定義與量法見 docs/ops/SLO.md"
     else:
         c["state"] = "unk"
-        c["note"] = "有目標資料不足或讀不到，不判為達成（不足的不會當成正常）。定義與量法見 docs/ops/SLO.md"
+        c["note"] = "有目標資料不足或無法讀取，不判為達成（不足的不會當成正常）。定義與量法見 docs/ops/SLO.md"
 
 
 # 卡片註冊表：(key, 標題, 範圍, 讀取函式)。標題與函式放一起，例外處理不必靠函式名稱反查。
@@ -926,7 +926,7 @@ def build(ctx: Dict) -> Dict:
         except Exception as e:
             logger.warning(f"ops_center {key}: {e}")
             c = _card(key, title, scope)
-            c["note"] = "這張卡片的資料暫時讀不到"
+            c["note"] = "這張卡片的資料暫時無法讀取"
         c["ms"] = round((time.perf_counter() - t0) * 1000)
         cards.append(c)
     counts: Dict[str, int] = {}

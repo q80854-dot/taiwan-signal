@@ -45,7 +45,7 @@ def test_member_pages_never_show_raw_exception_text():
     """會員畫面不顯示瀏覽器的英文例外原文。12/28 舊的 _uMsg 沒有地方在用已移除，改成直接守住：非站主段落裡用到
     e.message 的只有下列幾處（站主頁的載入失敗、站主登入、只判斷 401、本站自己丟的中文訊息），多出來就要檢查。"""
     pub = re.sub(r"/\*owner-only:start.*?owner-only:end\*/|<!--owner-only:start.*?owner-only:end-->", "", HTML, flags=re.S)
-    known = ["e.name==='Error'&&e.message)||'資料暫時讀不到'", "載入失敗：'+esc2(e.message)+'</td></tr>'", "if(e.message==='401'){adLock(", "健檢失敗：'+esc2(e.message)",
+    known = ["e.name==='Error'&&e.message)||'資料暫時無法讀取'", "載入失敗：'+esc2(e.message)+'</td></tr>'", "if(e.message==='401'){adLock(", "健檢失敗：'+esc2(e.message)",
              "er.textContent='連線失敗：'+e.message", "/401/.test(String(e.message))", "error:'連線失敗：'+((e&&e.message)||'網路錯誤')"]
     for t in known:
         pub = pub.replace(t, "")
@@ -238,8 +238,8 @@ def test_positions_frontend_treats_non_ok_as_failure():
     assert "if(!r.ok)throw" in v4[:700]   # 12/07 方案 B 加了身分晚到重試的註解，視窗放寬
     for fn in ("rk9Load", "h8Draw"):                       # 12/28：舊表格移除後，持倉與風險頁各只剩一份畫面
         body = src[src.index("function " + fn + "("):][:1400]
-        assert "持倉資料暫時讀不到" in body, fn
-    assert "L.pos?'目前沒有追蹤中的部位':'持倉資料暫時讀不到'" in src
+        assert "持倉資料暫時無法讀取" in body, fn
+    assert "L.pos?'目前沒有追蹤中的部位':'持倉資料暫時無法讀取'" in src
     assert ("fetch('/api/positions').then(r=>{if(!r.ok)throw new Error(r.status);return r.json();})"
             ".then(d=>setEl('pos-count-badge'") in src
 

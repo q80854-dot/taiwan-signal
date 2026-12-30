@@ -137,7 +137,7 @@ def run(now: Optional[datetime] = None) -> List[Dict]:
     out = [_compare_day(d, today, at) for d in days]
     st, old = store.read_meta(KEY)
     if st == "error":
-        raise RuntimeError("讀不到先前的比對紀錄")
+        raise RuntimeError("無法讀取先前的比對紀錄")
     lo = (now - timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%d")
     m = {x["date"]: x for x in (old or []) if isinstance(x, dict) and x.get("date", "") >= lo}
     m.update({x["date"]: x for x in out if x["by_source"]})

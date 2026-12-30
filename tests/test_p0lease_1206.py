@@ -2753,7 +2753,7 @@ def test_r14_retry_jobs_keep_progress_and_last_read_error_wording(monkeypatch):
     monkeypatch.setattr(sj, "_alert_once", lambda key, msg, *a, **k: alerted.append(msg) or True)
     for i in range(1, sj._NOTICE_POST_RETRIES + 1):
         sj.job_notice_retry("2026-12-07", i)
-    assert len(alerted) == 1 and "最後一次讀不到" in alerted[0]
+    assert len(alerted) == 1 and "最後一次無法讀取" in alerted[0]
 
 
 def test_r14_post_window_target_known_read_exception_rereads(monkeypatch):
@@ -2851,7 +2851,7 @@ def test_r15_legacy_mode_notice_retry_still_flushes_and_alerts(monkeypatch):
     jobs.clear()
     sj.job_notice_retry("2026-12-07", sj._NOTICE_POST_RETRIES)
     assert jobs == [] and [a[0] for a in alerted] == ["consensus_notice_pending:2026-12-07"]
-    assert "讀不到定案完成狀態" not in alerted[0][1]
+    assert "無法讀取定案完成狀態" not in alerted[0][1]
     # 讀取失敗也不卡在「讀不到完成標記」：legacy 照樣重送
     flushed.clear(); alerted.clear()
     monkeypatch.setattr(store, "read_meta", lambda k: ("error", None))

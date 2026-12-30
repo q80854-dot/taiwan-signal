@@ -75,7 +75,7 @@
             <label><input type="radio" name="fbcat" value="bug" checked><span>錯誤回報</span><small>畫面壞掉、按鈕沒反應</small></label>
             <label><input type="radio" name="fbcat" value="data"><span>資料不正確</span><small>數字、日期和官方不一致</small></label>
             <label><input type="radio" name="fbcat" value="idea"><span>功能建議</span><small>希望新增或改善的地方</small></label>
-            <label><input type="radio" name="fbcat" value="other"><span>其他</span><small>任何想告訴我們的事</small></label>
+            <label><input type="radio" name="fbcat" value="other"><span>其他</span><small>其他意見</small></label>
           </div>
           <label class="fb-lab" for="fb-msg">詳細說明</label>
           <textarea id="fb-msg" maxlength="2000" rows="7" placeholder="哪一頁、哪個數字、你預期看到什麼。&#10;如果是資料問題，請附上股票代號與日期。"></textarea>
@@ -113,7 +113,7 @@
 <!--owner-only:start（站主頁：伺服器只送給站主）-->
   <div class="page rs ow" id="page-health">
     <div class="pad">
-    <section><h2 class="rs-h">需要處理的事 <button type="button" class="rs-lk" id="hl-btn" onclick="fetchHealth(true)">立即健檢</button></h2>
+    <section><h2 class="rs-h">待處理事項 <button type="button" class="rs-lk" id="hl-btn" onclick="fetchHealth(true)">立即健檢</button></h2>
       <div id="hl-sum" aria-live="polite"><div class="empty">載入中…</div></div><div id="hl-hot"></div></section>
     <h2 class="rs-h">今天的關鍵排程 <button type="button" class="rs-lk" onclick="loadJobs()">重新整理</button></h2>
     <div id="jobs-panel" aria-live="polite"><div class="empty">載入中…</div></div>
@@ -139,7 +139,7 @@
       <div id="ad-alerts"></div>
       <div class="sec-label"><div class="bar"></div><div class="tx">每週學習摘要</div></div>
       <div class="panel card" style="margin-bottom:14px"><div class="panel-body" id="ad-weekly"><div class="empty">讀取中…</div></div></div>
-      <details class="note-box" style="margin-bottom:14px"><summary style="cursor:pointer;font-weight:700;color:var(--t1)">系統怎麼學習？<span style="font-weight:400;color:var(--t3)">（點開看說明）</span></summary><div style="margin-top:8px">每次盤後掃描，同時記錄三種「假想單」並用和實盤<b>完全相同的停損停利規則</b>追蹤結果：<b>候選</b>（通過全部規則的標的，不論有沒有發出）、<b>被規則擋下的</b>（分數夠高卻被某條規則否決，用來檢驗規則有沒有擋錯）、<b>對照組</b>（沒有訊號、隨機抽樣）。累積足夠樣本後，用統計檢定列出哪些條件真的有效。樣本不足或交易日太少時只顯示、不下結論。</div></details>
+      <details class="note-box" style="margin-bottom:14px"><summary style="cursor:pointer;font-weight:700;color:var(--t1)">學習機制說明<span style="font-weight:400;color:var(--t3)">（點開看說明）</span></summary><div style="margin-top:8px">每次盤後掃描，同時記錄三種「假想單」並用和實盤<b>完全相同的停損停利規則</b>追蹤結果：<b>候選</b>（通過全部規則的標的，不論有沒有發出）、<b>被規則擋下的</b>（分數夠高卻被某條規則否決，用來檢驗規則是否誤擋）、<b>對照組</b>（沒有訊號、隨機抽樣）。累積足夠樣本後，用統計檢定列出哪些條件真的有效。樣本不足或交易日太少時只顯示、不下結論。</div></details>
       <!-- ★ 2026-11-11 P1-D：策略學習分組導覽（brief §4 策略學習）——健康摘要/三組比較/因子/
            模型與實驗/原始資料。只包版面與顯示分組，所有資料 id 與渲染函式不變；
            自動刷新只重寫各 id 內容，分組與展開狀態不會被重置（鐵律 4）。 -->
@@ -192,8 +192,8 @@
       </div>
 
       <div class="lrn-g lrn-hide" data-g="compare">
-      <div class="sec-label"><div class="bar"></div><div class="tx">分數 ↔ 淨 R 校準</div></div>
-      <div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>規則分數提高，有沒有換到更好的淨 R？（Spearman 等級相關＋分桶，多空分開）</span></div>
+      <div class="sec-label"><div class="bar"></div><div class="tx">分數與淨 R 校準</div></div>
+      <div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>規則分數與淨 R 的關係（Spearman 等級相關＋分桶，多空分開）</span></div>
         <div class="panel-body" id="sc-calib" style="padding:12px"><div class="empty">載入中…</div></div></div>
 
       <div class="sec-label"><div class="bar"></div><div class="tx">學習結果</div></div>
@@ -201,7 +201,7 @@
       <div class="panel card"><div class="panel-body" id="lr-edge"></div><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>組別</th><th>已結算</th><th title="出場標籤為停利（目標 1／2／3）的比例，不等於獲利比例">觸及停利率</th><th title="扣除成本後淨 R 大於 0 的比例">淨 R 為正</th><th>平均 R（Research 單次出場）</th><th>獲利因子</th><th>盈虧比</th><th title="每筆 R 的平均÷標準差，不是年化的帳戶夏普值">每筆 R 穩定度</th><th>最長連敗</th><th>平均最大浮盈 R</th><th>平均最大回撤 R</th><th>平均持有天數</th><th>累積 R</th></tr></thead><tbody id="lr-groups"></tbody></table></div><div id="lr-exits" style="font-size:11px;color:var(--t3);padding:8px 14px"></div></div>
       <div class="sec-label"><div class="bar"></div><div class="tx">蒙地卡羅模擬（本期經驗分布重抽樣）</div></div>
       <div class="panel card"><div class="panel-body"><div id="lr-mc"></div>
-        <div style="font-size:12px;color:var(--t2);margin:12px 0 6px">累積淨 R（已成熟訊號按決策日歸因 · 非帳戶資金曲線 · 淨 R＝費後，估列滑價/手續費/證交稅、放空含借券費）</div>
+        <div style="font-size:12px;color:var(--t2);margin:12px 0 6px">累積淨 R（已成熟訊號按決策日歸因　非帳戶資金曲線　淨 R＝費後，估列滑價/手續費/證交稅、放空含借券費）</div>
         <canvas id="lr-equity" height="150" style="width:100%;display:block"></canvas></div></div>
       </div>
 
@@ -224,7 +224,7 @@
       <div class="lrn-g lrn-hide" data-g="compare">
       <div class="sec-label"><div class="bar"></div><div class="tx">逐月績效</div></div>
       <div class="panel card"><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>月份</th><th>已結算</th><th>勝率</th><th>平均 R</th><th>累積 R</th></tr></thead><tbody id="lr-monthly"></tbody></table></div></div>
-      <div class="sec-label"><div class="bar"></div><div class="tx">規則檢驗：被擋下的單後來怎麼了？</div></div>
+      <div class="sec-label"><div class="bar"></div><div class="tx">規則檢驗：被排除訊號的後續表現</div></div>
       <div class="panel card"><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>被擋下的原因</th><th>方向</th><th>已結算</th><th>勝率</th><th>平均 R</th><th>結論</th></tr></thead><tbody id="lr-rules"></tbody></table></div><div style="font-size:11px;color:var(--t3);padding:8px 14px">假想成交，已估列滑價、來回手續費＋證交稅與放空借券費（皆為估計值）；放空另有軋空與券源風險，實際結果可能更差。</div></div>
       <div class="sec-label"><div class="bar"></div><div class="tx">統計上站得住腳的發現</div></div>
       <div class="panel card"><div class="panel-body" id="lr-find"></div></div>
@@ -240,7 +240,7 @@
   <!-- Audit -->
   <div class="page rs ow" id="page-audit">
     <div class="pad">
-    <h2 class="rs-h">價格和官方對不對得上 <button type="button" class="rs-lk" onclick="fetchAudit(true)">重新稽核</button></h2>
+    <h2 class="rs-h">價格與官方核對 <button type="button" class="rs-lk" onclick="fetchAudit(true)">重新稽核</button></h2>
     <p class="rs-no">把資料庫裡的日 K 逐日對照證交所、櫃買中心公布的個股日成交資料，近 10 個交易日。</p>
     <div id="audit-sum"></div>
     <div class="x-sc"><table class="tbl" id="audit-t">

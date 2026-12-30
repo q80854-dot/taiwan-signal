@@ -114,7 +114,7 @@ def test_missing_source_waits_then_says_so(w):
     calendar_store._state["rev"] += 1
     assert my_notify.send_morning() is None and members.notes_of(a) == []
     assert my_notify.send_morning(last=True) == 1
-    assert members.notes_of(a)[0]["body"].endswith("除權息暫時讀不到，這次沒有列入。")
+    assert members.notes_of(a)[0]["body"].endswith("除權息暫時無法讀取，這次沒有列入。")
 
 
 def test_stale_source_is_sent_with_a_note(w):

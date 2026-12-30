@@ -1,5 +1,5 @@
 /* 2026-12-27 未登入頁「圖表先給你試」：加權指數日 K（證交所官方日線，來自 /api/public/summary 的 index），可滑動、可用左右鍵逐根看。
-   只畫實際拿到的日線：少於 5 根就說明暫時讀不到，不畫示意圖；均線根數不夠的日子留空。漲跌顏色跟著同一區的配色按鈕換。 */
+   只畫實際拿到的日線：少於 5 根就說明暫時無法讀取，不畫示意圖；均線根數不夠的日子留空。漲跌顏色跟著同一區的配色按鈕換。 */
 function lpChart(w){
   const box=w.querySelector('#lp-see-c'),rd=w.querySelector('#lp-see-r'),src=w.querySelector('#lp-see-d');
   if(!box||!rd)return ()=>{};
@@ -48,9 +48,9 @@ function lpChart(w){
   window.addEventListener('resize',rs);
   return s=>{
     const n=v=>typeof v==='number'&&isFinite(v)&&v>0,k=(s&&Array.isArray(s.index)?s.index:[]).filter(x=>x&&/^\d{4}-\d{2}-\d{2}$/.test(String(x.d))&&n(x.o)&&n(x.h)&&n(x.l)&&n(x.c));
-    if(k.length<5){if(!P.length){box.innerHTML='<p class="lp-see-e">加權指數日線暫時讀不到，稍後會自動再試。</p>';rd.innerHTML='';}return;}
+    if(k.length<5){if(!P.length){box.innerHTML='<p class="lp-see-e">加權指數日線暫時無法讀取，稍後會自動再試。</p>';rd.innerHTML='';}return;}
     const keep=sel>=0&&P[sel]&&sel<P.length-1?P[sel].d:null;P=k;sel=keep?P.findIndex(x=>x.d===keep):-1;
-    if(src)src.textContent=`資料到 ${k[k.length-1].d.replace(/-/g,'/')}，來源：臺灣證券交易所${s.index_stale?'（目前讀不到更新的，這是上一次取得的）':''}`;
+    if(src)src.textContent=`資料到 ${k[k.length-1].d.replace(/-/g,'/')}，來源：臺灣證券交易所${s.index_stale?'（目前無法讀取更新的，這是上一次取得的）':''}`;
     draw();
   };
 }

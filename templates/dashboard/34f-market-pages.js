@@ -4,6 +4,8 @@
    這一段的函式只讀各頁已經抓好的資料，不另外發請求。 */
 /*lazy:end*/
 var _pgSay={};
+/* 12/30 頁首數據列：at 資料日期（純文字），L 每一格 [名稱, 數值 HTML, 漲跌 class, 補充 HTML]；沒有數值的格子不畫 */
+const hdK=(at,L)=>(at?`<span class="hk-d">${at}</span>`:'')+L.filter(x=>x&&x[1]!=null&&x[1]!=='').map(x=>`<span class="hk"><i>${x[0]} </i><b${x[2]?` class="${x[2]}"`:''}>${x[1]}</b>${x[3]?`<em> ${x[3]}</em>`:''}</span>`).join('');
 /* 頁首那一句：h 是組好的 HTML（外部文字要先過 v5E）；空字串＝回到原本的頁面說明 */
 function pgSay(id,h){if(h)_pgSay[id]=h;else delete _pgSay[id];if(window._curPage===id)pgSayDraw(id);}
 function pgSayDraw(id){const p=document.getElementById('phd'),m=PAGE_META[id];if(!p||!m)return;const h=_pgSay[id];p.classList.toggle('say',!!h);if(h)setHtml('phd-d',h);else setEl('phd-d',m[1]);}
@@ -27,7 +29,7 @@ const mpDay=(d,live,t)=>`${ovWd(d)}${live?`盤中${t?' '+v5E(t):''}`:'收盤'}`;
 /* 頁首的一句話：漲跌類數、最強、成交集中在哪 */
 function mpSecSay(X){
   const P=X.items.filter(x=>x.p!=null);if(!P.length||!X.date)return '';const u=P.filter(x=>x.p>.004).length,d=P.filter(x=>x.p<-.004).length,top=P.slice().sort((a,b)=>b.p-a.p),A=X.items.filter(x=>x.sh!=null).sort((a,b)=>b.sh-a.sh)[0],a=u>=d?top[0]:top[top.length-1];
-  return `${mpDay(X.date,X.live,X.time)}，${X.scope} ${P.length} 類股裡 <b class="up">${u}</b> 類漲、<b class="down">${d}</b> 類跌，${u>=d?'漲':'跌'}最多的是<b>${v5E(a.n)}</b> <b class="${v5C(a.p)}">${v5SP(a.p,2)}</b>${A?`；成交最集中在<b>${v5E(A.n)}</b>，占 <b>${v5FP(A.sh,0)}</b>`:''}。`;
+  return hdK(mpDay(X.date,X.live,X.time),[[X.scope+'上漲類股',u,'up','/ '+P.length],['下跌類股',d,'down','/ '+P.length],[u>=d?'漲幅最大':'跌幅最大',v5E(a.n),'',`<b class="${v5C(a.p)}">${v5SP(a.p,2)}</b>`],A&&['成交比重最高',v5E(A.n),'',v5FP(A.sh,0)]]);
 }
 const MP_SN=6;   /* 一欄時先列最強與最弱各幾類 */
 function mpSecHtml(X,mode){

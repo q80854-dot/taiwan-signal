@@ -90,7 +90,7 @@ def test_partial_failure_is_shown_and_retried(mem, monkeypatch):
     import learning
     monkeypatch.setattr(learning, "factor_ic_report", lambda: {"ok": False, "error": "x"})
     r = wr.run(now)
-    assert r["failed"] == ["因子"] and r["factors"] is None and "這週沒算出來：因子" in wr.message(r)
+    assert r["failed"] == ["因子"] and r["factors"] is None and "本週未完成計算：因子" in wr.message(r)
     _patch(monkeypatch, [_exp("E01", "insufficient")])
     r = wr.run(now)
     assert r["failed"] == [] and r["again"] is True and len(mem.get_meta(wr.KEY)) == 1

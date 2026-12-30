@@ -187,7 +187,7 @@ def brief_error(err) -> str:
         return "額度／頻率達上限（已改用快取降級，非連線中斷）"
     if "read timed out" in low:
         return "讀取逾時（對方回應太慢，常見於限流）"
-    if "connecttimeout" in low or "connect timeout" in low or ("connection to" in low and "timed out" in low):
+    if "connecttimeout" in low or "connect timeout" in low or ("connection to" in low and "timed out" in low) or "operation timed out" in low:
         return "連線逾時"
     if "reset by peer" in low or "connection aborted" in low or "remotedisconnected" in low:
         return "連線被對方中斷（常見於限流）"
@@ -201,7 +201,7 @@ def brief_error(err) -> str:
          or _re.search(r"(?<![\d.])\b([45]\d\d) (?:Client|Server) Error\b", e))
     if m:
         return f"對方回應錯誤（HTTP {m.group(1)}）"
-    if "name or service not known" in low or "nodename" in low or "getaddrinfo" in low:
+    if any(k in low for k in ("name or service not known", "nodename", "getaddrinfo", "could not resolve", "nameresolution", "failed to resolve")):
         return "網域解析失敗"
     if "ssl" in low or "certificate" in low:
         return "加密連線錯誤"

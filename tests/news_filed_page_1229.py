@@ -24,7 +24,7 @@ JS = r"""const { chromium } = require('playwright');
     o.t1 = await txt(); o.c1 = await codes(); o.say = await p.evaluate(() => document.getElementById('phd-d').innerText); o.s1 = await scan(); await snap('a');
     await p.click('#nf-more'); o.c2 = await codes(); await p.click('#nf-s2'); o.c3 = (await codes()).slice(0, 2); o.foc = await p.evaluate(() => document.activeElement.id);
     await p.click('#nf-d1'); await p.waitForFunction(() => document.querySelectorAll('.nf-r').length === 1); await p.click('#nf-k1'); await p.waitForFunction(() => /EPS/.test(document.querySelector('.nf-r')?.innerText || '')); o.t2 = await txt(); o.s2 = await scan(); await snap('b');
-    bad = 1; await p.click('#nf-k0'); await p.waitForFunction(() => /暫時讀不到/.test(document.getElementById('news-filed').innerText)); o.fail = await txt(); bad = 2; await p.evaluate(() => nfLoad(1)); await p.waitForFunction(() => /還沒有新的/.test(document.getElementById('news-filed').innerText)); o.none = await txt(); o.U = U; await c.close(); }));
+    bad = 1; await p.click('#nf-k0'); await p.waitForFunction(() => /暫時無法讀取/.test(document.getElementById('news-filed').innerText)); o.fail = await txt(); bad = 2; await p.evaluate(() => nfLoad(1)); await p.waitForFunction(() => /還沒有新的/.test(document.getElementById('news-filed').innerText)); o.none = await txt(); o.U = U; await c.close(); }));
   out.errs = errs; console.log(JSON.stringify(out)); await b.close(); })().catch(e => { console.error(e); process.exit(1); });
 """
 
