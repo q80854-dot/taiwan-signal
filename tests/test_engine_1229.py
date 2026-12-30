@@ -43,9 +43,16 @@ def test_sample_covers_everything_once_per_lap():
     assert len(realtime.mis_sample(UNI[:k], _at(10, 0), OFF)) == k
 
 
-@pytest.mark.parametrize("h,m", [(8, 59), (13, 25), (13, 30), (13, 40)])
+@pytest.mark.parametrize("h,m", [(8, 59), (13, 30), (13, 40)])
 def test_outside_continuous_trading_asks_for_all(h, m):
     assert realtime.mis_sample(UNI, _at(h, m), OFF) == UNI        # 收盤定案日 K 要全市場
+
+
+@pytest.mark.parametrize("h,m,s", [(13, 24, 31), (13, 25, 22), (13, 29, 59)])
+def test_closing_auction_round_only_samples(h, m, s):
+    """集合競價那一輪沒有新成交、畫面沿用前一輪：不必向 MIS 要全市場（12/31）。"""
+    assert len(realtime.mis_sample(UNI, _at(h, m, s), OFF)) == realtime.MIS_SAMPLE_DEFAULT * realtime.BATCH
+    assert realtime.mis_sample(UNI, _at(h, m, s), OFF[:10] if isinstance(OFF, list) else set(list(OFF)[:10])) == UNI     # 備援不能核對時照舊
 
 
 def test_switch_and_bad_value(monkeypatch):

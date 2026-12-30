@@ -2410,6 +2410,12 @@ html[data-theme] body #mi-box .mi-go{background:var(--ink)!important;color:var(-
 #crw-panel .eng-hist{display:inline-flex;gap:3px}
 #crw-panel .eng-more{padding-top:6px;font-size:13px;line-height:1.7;color:var(--t2);overflow-wrap:anywhere}
 #crw-panel .eng-more p{margin:0 0 4px}
+#crw-panel .crw-xs{overflow-x:auto;margin:0 0 8px}
+#crw-panel .eng-sc{border-collapse:collapse;min-width:640px;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+#crw-panel .eng-sc th,#crw-panel .eng-sc td{padding:7px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line);color:var(--t1)}
+#crw-panel .eng-sc thead th{color:var(--t2);font-weight:500}
+#crw-panel .eng-sc th:first-child{text-align:left;position:sticky;left:0}
+html body #crw-panel .eng-sc tbody th:first-child{background:var(--s1)!important;border-radius:0!important;color:var(--t1);font-weight:500;border-bottom:1px solid var(--line)}
 #crw-panel .eng-ul{margin:4px 0 10px;padding-left:1.2em;font-size:13px;line-height:1.8;color:var(--t2);overflow-wrap:anywhere}
 /* 12/26 抓取速度：一列一個來源（手機、桌機同一種排法） */
 .crw-spd{list-style:none;margin:0;padding:0}
@@ -5819,6 +5825,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-31（資料成績單與掃描輸入檢查）</b></p><p>系統工具的資料引擎區塊多了一張成績單，每個資料日一列：官方資料到齊率、收盤價和官方不符的檔數、官方事後更正筆數、請求成功率。每場掃描結束後，會把這一場用的日行情、月營收、估值、除權息名單和平常的檔數比對，少一大截就用 Telegram 通知你。這兩項只記錄和通知，掃描名單、評分、訊號都沒有改。另外，13:25 那一輪收盤集合競價不再向證交所即時報價要全市場，只抽樣幾批；13:30 以後照舊全市場都要。</p>
           <p><b>2026-12-30（掃描前先抓好除權息名單）</b></p><p>除權息預告與重大訊息名單改在每場掃描開始前抓好，掃描時沿用同一份。原本由掃描途中的股票去抓，22:00 官方回應慢，最前面 7 檔等到 25 秒上限，掃描結束時才補收。名單內容與判斷標準不變。</p>
           <p><b>2026-12-30（總經數字的第二個官方來源）</b></p><p>美債殖利率、聯準會利率、美元兌新台幣、台灣失業率、景氣燈號、外匯存底、進出口、外銷訂單、美國 PCE 與 GDP、歐洲央行利率，主要來源這次抓不到時改問第二個官方機關。備援的資料比手上舊、或最新一期和手上的數字不同時不採用；採用時出處寫實際機關，總經面板另寫從哪一期開始、之前取自哪裡。主要來源恢復後會核對用過的數字，不一致記在跨來源對帳。台灣 CPI 平常改抓主計總處資料庫的總指數（約 9 KB），年增率由本站換算，原本 16 MB 的檔案改當備援。</p>
           <p><b>2026-12-30（期交所、集保、股東會的第二個官方入口）</b></p><p>期貨與選擇權法人、Put/Call 比、大額交易人未沖銷，期交所 OpenAPI 抓不到時改讀期交所登記在政府資料開放平臺的檔案；集保股權分散改問集保 OpenAPI；股東會、公司基本資料、董監持股改讀公開資訊觀測站開放資料檔。備援的資料日比手上舊、或家數明顯較少時不採用。上市與上櫃估值分開記，一邊失敗不用等 30 分鐘才再試。融券、借券賣出的 5 日變化改成對到正好 5 個交易日前，那天沒有資料就顯示「—」。</p>
@@ -16816,6 +16823,18 @@ function _engAdj(w){if(!w||w.error)return '<p class="crw-none">紀錄暫時無�
 function _engImpact(v){if(!v||v.error)return '<p class="crw-none">紀錄暫時無法讀取。</p>';if(!v.at)return '<p class="crw-none">還沒有比對過，每天 07:27 比對一次。</p>';const h=v.hits||[];
   return `<p class="crw-help">官方更正某一檔的數字時，往後找同一檔、在更正之前就產生的正式訊號與影子紀錄。這些紀錄當時可能看過更正前的數字，不代表結果一定不同；只列出，不改歷史。回看天數為暫定值。更新到 ${escH(String(v.at).slice(0,16).replace('T',' '))}，累計看過 ${_engN(v.looked||0)} 筆更正${v.more?'，還有較舊的更正隔天接著看':''}。</p>`
     +(h.length?`<ul class="eng-ul">${h.map(x=>`<li><b>${escH(x.date)}　${escH(x.code)}</b>（${escH(x.name)}）：正式訊號 ${_engN(x.signals)} 筆、影子紀錄 ${_engN(x.shadow)} 筆</li>`).join('')}</ul>`:'<p class="crw-none">目前沒有對到任何紀錄。</p>');}
+/* 資料成績單與掃描輸入（12/31，只記錄） */
+const _engP=v=>v==null?'—':`${v.toFixed(2)}%`,_ENG_IN={quote:'日行情',revenue:'月營收',value:'估值',exdiv:'除權息預告'};
+function _engScore(s){if(!s||s.error)return '<p class="crw-none">成績單暫時無法讀取。</p>';const ds=s.days||[];if(!ds.length)return '<p class="crw-none">還沒有可以統計的資料日。</p>';
+  const k=(lab,val,sub)=>`<div class="crw-qk"><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`;
+  return `<div class="crw-qk-row">${k('資料到齊率',_engP(s.complete_pct),`${_engN(s.n_days)} 個資料日合計，目標 ${s.target_pct}%`)}${k('達標天數',`${_engN(s.days_ok)}／${_engN(s.n_days)}`,`看滿 ${_engN(s.need_days)} 個資料日才下結論`)}`
+    +`${k('收盤和官方不符',s.compared?`${_engN(s.diff)} 檔`:'—',s.compared?`核對 ${_engN(s.compared)} 檔次，除權息與還原價另計`:'還沒有核對紀錄')}</div>`
+    +`<div class="crw-xs"><table class="eng-sc"><thead><tr><th>資料日</th><th>到齊</th><th>缺</th><th>沒拿齊</th><th>收盤不符</th><th>官方更正</th><th>請求成功</th><th>掃描輸入偏少</th></tr></thead><tbody>`
+    +ds.map(d=>`<tr><th scope="row">${escH(d.date.slice(5).replace('-','/'))}</th><td>${_engP(d.complete_pct)}</td><td>${_engN(d.expected?d.missing:null)}</td><td>${_engN(d.sets_bad)} 份</td><td>${_engN(d.diff)}</td><td>${_engN(d.changed)}</td><td>${d.req?_engP(Math.floor(d.req_ok*10000/d.req)/100):'—'}</td><td>${d.scans?`${_engN(d.scans_short)}／${_engN(d.scans)} 場`:'—'}</td></tr>`).join('')
+    +`</tbody></table></div><p class="crw-help">到齊只算有官方應有清單的資料，有官方原因的不算缺。請求成功＝拿到可讀的內容，重試會重複計算。「—」是當天沒有紀錄。${(s.failed||[]).length?`這次讀不到：${s.failed.map(escH).join('、')}。`:''}</p>`;}
+function _engInputs(v){if(!v||v.error)return '<p class="crw-none">紀錄暫時無法讀取。</p>';const r=(v.runs||[])[0];if(!r)return '<p class="crw-none">下一場掃描結束後開始記錄。</p>';
+  return `<p class="crw-help">最近一場 ${escH(String(r.at).slice(5,16).replace('T',' '))}（${escH(r.slot)}）。${_engN(v.n_runs)} 場中有 ${_engN(v.short_runs)} 場偏少。只通知，沒有改動掃描名單。</p><ul class="eng-ul">`
+    +(r.rows||[]).map(x=>`<li><b>${escH(x.m)}${escH(_ENG_IN[x.k]||x.k)}</b>：${_engN(x.n)} ${x.k==='exdiv'?'筆':'檔'}${x.base==null?'，第一次記錄':x.k==='exdiv'?`，還沒到期卻消失 ${_engN(x.lost)} 筆`:`，平常 ${_engN(x.base)} 檔`}${x.short?'（偏少）':''}</li>`).join('')+'</ul>';}
 async function fetchEngine(){const el=document.getElementById('eng-body'),n=document.getElementById('eng-n');if(!el)return;
   try{const r=await fetch('/api/admin/engine',{cache:'no-store'});
     if(r.status===401||r.status===403){el.innerHTML='';if(n)n.textContent='';return;}
@@ -16824,7 +16843,7 @@ async function fetchEngine(){const el=document.getElementById('eng-body'),n=docu
     if(!d.enabled&&!d.profile_enabled){if(n)n.textContent='未啟用';el.innerHTML='<p class="crw-none">還沒啟用。啟用後會從下一個排程時段開始記錄。</p>';return;}
     const ds=d.datasets||[],bad=ds.filter(x=>x.last&&['gaps','partial','error'].includes(x.last.status)).length,rec=ds.filter(x=>x.last).length;
     if(n)n.textContent=rec?`${ds.length} 份資料，${bad?bad+' 份要看':'目前沒有要看的'}`:'等第一次記錄';
-    el.innerHTML=`<ul class="eng-list">${ds.map(_engRow).join('')}</ul><p class="crw-help">原始檔用了 ${escH(String(d.raw_mb))} MB（上限 ${escH(String(d.raw_max_mb))} MB，到上限就停止新增，不刪舊檔）${d.raw_full_in!=null?`，照最近 14 天的用量約 ${_engN(d.raw_full_in)} 天後會滿`:''}。</p>`
+    el.innerHTML=`<h4 class="crw-h4">資料成績單</h4>${_engScore(d.score)}<details class="crw-more"><summary>掃描用的資料有沒有偏少</summary>${_engInputs(d.inputs)}</details><h4 class="crw-h4">每份資料</h4><ul class="eng-list">${ds.map(_engRow).join('')}</ul><p class="crw-help">原始檔用了 ${escH(String(d.raw_mb))} MB（上限 ${escH(String(d.raw_max_mb))} MB，到上限就停止新增，不刪舊檔）${d.raw_full_in!=null?`，照最近 14 天的用量約 ${_engN(d.raw_full_in)} 天後會滿`:''}。</p>`
       +`<details class="crw-more"><summary>資料庫盤點</summary>${_engAudit(d.audit)}</details>`
       +`<details class="crw-more"><summary>寫入時發現的不合理 K 棒${d.bar_watch&&d.bar_watch.total?`（${_engN(d.bar_watch.total)} 根）`:''}</summary>${_engBars(d.bar_watch)}</details>`
       +`<details class="crw-more"><summary>還原日 K 和官方對照</summary>${_engAdj(d.adj_compare)}</details>`
