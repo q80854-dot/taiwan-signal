@@ -299,6 +299,11 @@ def sync(d: dict, ts: int, now=None) -> dict:
     with _conn() as c:
         keys = [r["req_key"] for r in c.execute("SELECT req_key FROM trading_bridge_cmd WHERE state='new' AND kind='submit' LIMIT 20").fetchall()]
     ok = {k: _hand_ok(k) for k in keys}
+    try:                                         # 要在交出指令之前讀：讀不到就不附，不能讓已經領走的指令跟著遺失
+        point = ta.audit_point(d.get("audit"))
+    except Exception as e:
+        logger.warning(f"[BRIDGE] 稽核位置讀取失敗：{type(e).__name__}")
+        point = None
     with _lock:
         _beat.clear()
         _beat.update(at=now, skew=round(now - ts, 1), ver=_txt(hb.get("ver"), 20), rtt=_num(hb.get("rtt")), halted=bool(hb.get("halted", True)), why=_txt(hb.get("why"), 120),
@@ -348,7 +353,7 @@ def sync(d: dict, ts: int, now=None) -> dict:
         logger.error(f"[BRIDGE] {forged} 個指令的簽章不對，已作廢，沒有交給執行端")
         ta._notify(f"佇列裡有 {forged} 個不是下單台產生的指令，已作廢，沒有交給執行端。資料庫可能被人改過，請先按「全部停止」並檢查。")
     _tell()
-    return {"now": now, "cmds": cmds, "acks": acks, "watch": sorted(codes)}
+    return {"now": now, "cmds": cmds, "acks": acks, "watch": sorted(codes), "audit": point}
 
 
 def _answer(c, x: dict, now) -> None:

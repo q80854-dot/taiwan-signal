@@ -257,11 +257,33 @@ function setPgDraw(el){
     +row('預設排序','自選清單預設的排列方式。',`<div class="st-sort"><select aria-label="自選股排序欄位" onchange="UiPrefs.setWlSort(this.value,UiPrefs.get().wlDir);stRender()">${[['code','代號'],['name','名稱'],['price','成交價'],['change_pct','漲跌幅'],['volume_lots','成交量']].map(([v,l])=>`<option value="${v}"${P.wlSort===v?' selected':''}>${l}</option>`).join('')}</select>${opt('排序方向',String(P.wlDir),[['1','由小到大'],['-1','由大到小']],'stDir')}</div>`,sync))
   +(_me.live?sec('盤中即時報價',row('富果行情帳戶','用你自己的帳戶看盤中報價，金鑰只存在這台裝置。','<button type="button" class="btn" onclick="lvSetup()">設定</button>')):'')
   +(login?`<section class="st-sec" aria-label="通知"><h2>通知</h2><div class="mf" id="mf-set"></div></section>`:'')
+  +(login?sec('登入中的裝置','<div id="st-dev"><p class="st-d">讀取中</p></div>'):'')
   +sec('重設與帳號',`<div class="st-row"><div class="st-l"><h3 class="st-t">恢復全部預設</h3><p class="st-d">先看總覽、紅漲綠跌、淺色、自動版型、舒適密度、報價樣式、漲跌幅由大到小、均線 5／20／60 日加成交量。</p></div><div class="st-c"><button type="button" class="btn" onclick="UiPrefs.reset();KlPrefs.set(Object.assign({},KlPrefs.DEF,{mas:KlPrefs.DEF.mas.slice(),vo:Object.assign({},KlPrefs.DEF.vo)}));stRender();try{toast('已恢復預設')}catch(e){}">恢復預設</button></div></div>`
     +(login?`<div class="st-row"><div class="st-l"><h3 class="st-t">下載我的資料</h3><p class="st-d">自選股、持股與成本、個股筆記、到價提醒，一份 CSV，Excel 或手機試算表都能開。只有你自己填的內容，不含行情。</p></div><div class="st-c"><button type="button" class="btn" onclick="stExport()">下載 CSV</button><p id="st-ex-msg" class="rs-no" role="status" aria-live="polite"></p></div></div>`:'')
     +((typeof _me!=='undefined'&&_me&&_me.login_enabled&&_me.user&&!_me.user.owner)?`<div class="st-row"><div class="st-l"><h3 class="st-t">刪除我的帳號</h3><p class="st-d">永久刪除帳號，以及自選股、分組、到價提醒、個人設定、K 線畫線、圖表範本、個股筆記與持股成本、站內通知、通知設定與已讀紀錄、問題回報、登入與同意紀錄，刪除後無法復原。詳見<a href="/privacy" target="_blank" rel="noopener">隱私說明</a>。</p></div>
       <div class="st-c"><div class="st-del"><input id="st-del-in" aria-label="輸入「刪除」兩個字確認" placeholder="輸入「刪除」兩個字確認" autocomplete="off"><button type="button" class="btn" onclick="stDelAcct()">永久刪除帳號</button></div><p id="st-del-msg" class="rs-no" role="status" aria-live="polite"></p></div></div>`:''));
   if(login)try{mfSetDraw();}catch(e){}
+  if(login)stDevs();
+}
+/* 2026-12-31：登入中的裝置，只有本人看得到；不認得的那台可以直接登出 */
+var _stDev=null;
+async function stDevs(force){
+  const g=_sessGen;
+  if(force||!_stDev||_stDev.g!==g||Date.now()-_stDev.t>30000){
+    let d=null,e='';
+    try{const r=await fetch('/api/my/devices',{cache:'no-store'});const j=await r.json().catch(()=>({}));if(r.ok)d=j.items||[];else e=j.error||'裝置清單暫時無法讀取';}catch(x){e='連線失敗，裝置清單暫時無法讀取';}
+    if(g!==_sessGen)return;
+    _stDev={g,t:d?Date.now():0,d,e};
+  }
+  const el=document.getElementById('st-dev');if(!el)return;
+  const w=s=>new Date(s*1000).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+  el.innerHTML=(_stDev.d?_stDev.d.map(x=>`<div class="st-row"><div class="st-l"><h3 class="st-t">${escH(x.kind)}${x.me?'（你現在用的）':''}</h3><p class="st-d">${w(x.made)} 登入，最近一次打開 ${w(x.seen)}</p></div><div class="st-c">${x.me?'':`<button type="button" class="btn" onclick="stDevOut('${jsA(x.id)}',this)">登出</button>`}</div></div>`).join(''):`<p class="st-d">${escH(_stDev.e)}</p>`)
+    +'<p class="st-d" id="st-dev-msg" role="status" aria-live="polite">'+(_stDev.d&&_stDev.d.length>1?'有不認得的裝置，按「登出」；全部都不放心，用帳號選單的「登出所有裝置」。':'')+'</p>';
+}
+async function stDevOut(id,b){
+  const g=_sessGen;b.disabled=true;let t='已登出那台裝置。';
+  try{const r=await fetch('/api/my/devices/logout',{method:'POST',headers:TS_H,body:JSON.stringify({id})});if(!r.ok)t=((await r.json().catch(()=>({}))).error)||'登出沒有完成，請稍後再按一次。';}catch(e){t='連線失敗，沒有登出，請稍後再按一次。';}
+  if(g!==_sessGen)return;await stDevs(true);const m=document.getElementById('st-dev-msg');if(m)m.textContent=t;
 }
 /* 2026-12-28：下載自己輸入的資料（伺服器只回這個帳號的） */
 async function stExport(){const m=document.getElementById('st-ex-msg');if(!m)return;m.textContent='整理中…';
