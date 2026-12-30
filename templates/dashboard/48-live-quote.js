@@ -105,7 +105,7 @@ setInterval(()=>{if(_lv.ws&&Date.now()-_lv.at>(_lv.st==='on'?70000:15000))lvRetr
 
 /* ── 畫面 ── */
 function lvDirty(){if(_lv.dt)return;_lv.dt=setTimeout(()=>{_lv.dt=0;lvDraw();},400);}
-function lvBox(id,par,before){let e=document.getElementById(id);if(e)return e;const p=document.querySelector(par);if(!p)return null;e=document.createElement('section');e.id=id;e.className='lv';e.setAttribute('aria-label','盤中即時報價');p.insertBefore(e,before?p.querySelector(before):p.firstChild);return e;}
+function lvBox(id,par,before,cls){let e=document.getElementById(id);if(e)return e;const p=document.querySelector(par);if(!p)return null;e=document.createElement('section');e.id=id;e.className='lv'+(cls||'');e.setAttribute('aria-label','盤中即時報價');p.insertBefore(e,before?p.querySelector(before):p.firstChild);return e;}
 const lvSg=v=>v>0?'up':v<0?'down':'',lvCh=q=>q.chg==null?'—':`${q.chg>0?'+':q.chg<0?'−':''}${lvF(Math.abs(q.chg))}（${q.pct>0?'+':q.pct<0?'−':''}${lvF(Math.abs(q.pct))}%）`;
 function lvWhen(q){if(!q||!q.ms)return '';const s=lvTp(q.ms),d=s.slice(0,10);return (d===lvTp(Date.now()).slice(0,10)?'':d.slice(5).replace('-','/')+' ')+s.slice(11);}
 function lvHead(t,extra){const on=_lv.st==='on',m=on?'連線正常':_lv.msg||'連線中';
@@ -118,7 +118,7 @@ function lvDraw(){
     if(!_lv.k)return lvPut(e,'<div class="lv-no"><span>盤中即時報價：用你自己的富果行情帳戶連線</span><button type="button" class="lv-b" onclick="lvSetup()">連接帳戶</button></div>');
     return lvPut(e,lvStk(e.dataset.c,e.clientWidth));}
   const wl=pg==='watchlist',ix=pg==='overview'||pg==='marketoverview';if(!wl&&!ix)return;
-  const e=wl?lvBox('lv-wl','#page-watchlist .pad','.wlx'):pg==='overview'?lvBox('lv-ov','#v4o'):lvBox('lv-mo','#m6');if(!e)return;
+  const e=wl?lvBox('lv-wl','#page-watchlist .pad','.wlx'):pg==='overview'?lvBox('lv-ov','#v4o','#v4o-tr-card~*',' sg'):lvBox('lv-mo','#m6','',' sg');if(!e)return;
   const show=live&&_lv.k&&_lv.want.length;e.hidden=!show;if(!show)return lvPut(e,'');
   lvPut(e,wl?lvWl():lvIxs(e.clientWidth));
 }
@@ -132,12 +132,12 @@ function lvStk(c,w){
   const kv=[['開盤',lvF(q.o)],['最高',lvF(q.h)],['最低',lvF(q.l)],['參考價',lvF(q.ref)],['均價',lvF(q.av)],['總量',q.vol==null?'—':lvF(q.vol,0)+' 張']];
   return lvHead('盤中即時',seg)+`<div class="lv-px"><b class="${lvSg(q.chg)}">${lvF(q.p==null?null:q.p)}</b><span class="${lvSg(q.chg)}">${q.p==null?'尚無成交':lvCh(q)}</span><time>${lvWhen(q)?'最後成交 '+lvWhen(q):''}</time></div>`
     +lvErr('aggregates|'+c)+(q.w||[]).map(x=>`<p class="lv-w">${escH(x)}</p>`).join('')
-    +`<div class="lv-g"><div>${lvErr('candles|'+c)||lvChart(c,cw,wide?250:200,1)}<dl class="lv-kv">${kv.map(x=>`<div><dt>${x[0]}</dt><dd>${x[1]}</dd></div>`).join('')}</dl></div>${book}</div>`+lvSrc;}
+    +`<div class="lv-g${wide?' w2':''}"><div>${lvErr('candles|'+c)||lvChart(c,cw,wide?250:200,1)}<dl class="lv-kv">${kv.map(x=>`<div><dt>${x[0]}</dt><dd>${x[1]}</dd></div>`).join('')}</dl></div>${book}</div>`+lvSrc;}
 function lvIxs(w){const n=w>=620?2:1,cw=(w-(n-1)*32)/n;
-  return lvHead('盤中即時指數')+`<div class="lv-ix">${LV_IX.map(([c,n])=>{const q=_lv.q[c]||{};return `<div><h3>${n}</h3><div class="lv-px"><b class="${lvSg(q.chg)}">${lvF(q.p==null?null:q.p)}</b><span class="${lvSg(q.chg)}">${q.p==null?'尚無資料':lvCh(q)}</span><time>${lvWhen(q)}</time></div>${lvErr('aggregates|'+c)}${_lv.bad['candles|'+c]?'':lvChart(c,cw,130,0)}</div>`;}).join('')}</div>`+lvSrc;}
+  return lvHead('盤中即時指數')+`<div class="lv-ix${n>1?' w2':''}">${LV_IX.map(([c,n])=>{const q=_lv.q[c]||{};return `<div><h3>${n}</h3><div class="lv-px"><b class="${lvSg(q.chg)}">${lvF(q.p==null?null:q.p)}</b><span class="${lvSg(q.chg)}">${q.p==null?'尚無資料':lvCh(q)}</span><time>${lvWhen(q)}</time></div>${lvErr('aggregates|'+c)}${_lv.bad['candles|'+c]?'':lvChart(c,cw,130,0)}</div>`;}).join('')}</div>`+lvSrc;}
 function lvWl(){const C=_lv.want.map(k=>k.split('|')[1]),all=(_wl||[]).length;
   return lvHead('自選股盤中即時')+`<table class="lv-t"><thead><tr><th scope="col">股票</th><th scope="col">成交價</th><th scope="col">漲跌</th><th scope="col">總量</th><th scope="col">成交時間</th></tr></thead><tbody>${C.map(c=>{const q=_lv.q[c]||{},x=(_wl||[]).find(z=>(z.code||String(z.ticker||'').split('.')[0])===c)||{},er=_lv.bad['aggregates|'+c];
-    return `<tr><th scope="row"><button type="button" class="rec-a" onclick="goToInstrument('${jsA(c)}')"><b>${escH(x.name||q.n||c)}</b><small>${escH(c)}</small></button></th>${er?`<td colspan="4" class="lv-w">${escH(er)}</td>`:`<td class="${lvSg(q.chg)}">${lvF(q.p==null?null:q.p)}</td><td class="${lvSg(q.chg)}">${lvCh(q)}</td><td>${q.vol==null?'—':lvF(q.vol,0)}</td><td>${lvWhen(q)||'—'}</td>`}</tr>`;}).join('')}</tbody></table>`
+    return `<tr><th scope="row"><button type="button" onclick="goToInstrument('${jsA(c)}')"><b>${escH(x.name||q.n||c)}</b><small>${escH(c)}</small></button></th>${er?`<td colspan="4" class="lv-w">${escH(er)}</td>`:`<td class="${lvSg(q.chg)}">${lvF(q.p==null?null:q.p)}</td><td class="${lvSg(q.chg)}">${lvCh(q)}</td><td>${q.vol==null?'—':lvF(q.vol,0)}</td><td>${lvWhen(q)||'—'}</td>`}</tr>`;}).join('')}</tbody></table>`
     +(all>C.length?`<p class="lv-src">你的富果方案同時可以看 ${_lv.cap} 檔，這裡列清單前 ${C.length} 檔，其餘看下方的收盤資料</p>`:'')+lvSrc;}
 /* 圖：橫軸是 09:00～13:30 的時間，縱軸由當天最低到最高（含參考價）；量柱從 0 開始等比例 */
 function lvChart(c,w,h,vol){
@@ -164,7 +164,7 @@ window.addEventListener('resize',lvDirty,{passive:true});
 /* ── 設定 ── */
 function lvSetup(){
   const has=!!_lv.k||lvLoad();
-  tsSheet('盤中即時報價',`<div class="lv-set"><p>用你自己的富果行情帳戶看盤中報價。報價從富果直接傳到這台裝置，本站的伺服器收不到，也不會記錄你的金鑰。</p>
+  tsSheet('盤中即時報價',`<div class="lv-set"><p>用你自己的富果行情帳戶看盤中報價。報價從富果直接傳到這台裝置，本站的伺服器收不到，也不會記錄你的金鑰。富果會知道你的網路位址和你看了哪幾檔。</p>
     <ol><li>到 <a href="https://developer.fugle.tw/" target="_blank" rel="noopener noreferrer">富果行情 API</a> 註冊並建立一把行情金鑰，免費方案就可以用。</li><li>把金鑰貼到下面，按「測試並連接」。</li></ol>
     ${has?`<p class="lv-ok">這台裝置已經連接${_lv.keep?'':'，關閉瀏覽器分頁後會清除'}。</p>`:''}
     <label>富果行情金鑰<input type="password" id="lv-k" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="${has?'要更換才需要輸入':'貼上金鑰'}"></label>

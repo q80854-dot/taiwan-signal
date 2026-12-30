@@ -3378,6 +3378,9 @@ html[data-theme=dark] .ts-dlg{box-shadow:0 0 0 1px var(--line2)}
 /* ===== 2026-12-30 盤中即時報價（48-live-quote.js）：數字最大，圖和五檔並排，窄螢幕改上下 ===== */
 #content .lv{margin:0 0 24px;padding:16px 0 0;border-top:1px solid var(--line2);min-width:0}
 #content .lv[hidden]{display:none}
+html[data-theme] body #v4o>#lv-ov{order:1!important}
+html[data-theme] body #content #v4o>#lv-ov:not(#_){margin-top:-12px}
+html[data-theme] body #content .lv.sg:not(#_){padding:20px 0 28px!important;margin:0}
 #content .lv-h{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-bottom:8px}
 #content .lv-h h2{font-size:18px;font-weight:600;margin:0;color:var(--t1)}
 #content .lv-st{font-size:12px;color:var(--t2);margin-right:auto;display:inline-flex;align-items:center;gap:6px}
@@ -3414,14 +3417,17 @@ html[data-theme=dark] .ts-dlg{box-shadow:0 0 0 1px var(--line2)}
 #content .lv-bk th{font-weight:400;color:var(--t2);text-align:left;width:40px}
 #content .lv-bk th,#content .lv-bk td{height:24px;padding:0}
 #content .lv-bk tr:nth-child(6)>*{border-top:1px solid var(--line2)}
-#content .lv-bk td{text-align:right}
-#content .lv-bk .lv-v{position:relative;width:44%}
+#content .lv-bk td{text-align:right;padding-right:12px}
+#content .lv-bk .lv-v{position:relative;width:44%;padding-right:0}
 #content .lv-v i{position:absolute;right:0;top:3px;bottom:3px;background:var(--line2)}
 #content .lv-v span{position:relative;padding-right:4px}
 #content .lv-t{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
 #content .lv-t th,#content .lv-t td{text-align:right;padding:4px 0 4px 12px;border-top:1px solid var(--line);white-space:nowrap}
 #content .lv-t thead th{border-top:0;font-size:12px;font-weight:400;color:var(--t2)}
 #content .lv-t th:first-child{text-align:left;padding-left:0}
+#content .lv-t th button{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:0 8px;min-height:44px;align-content:center;padding:0;border:0;background:none;font:inherit;color:var(--t1);cursor:pointer;text-align:left}
+#content .lv-t th button b{font-weight:600}
+#content .lv-t th button small{font-size:12px;color:var(--t2)}
 #content .lv-src{font-size:12px;color:var(--t2);margin:12px 0 0}
 .lv-set{font-size:14px;line-height:1.7}
 .lv-set ol{padding-left:20px;margin:8px 0}
@@ -3431,8 +3437,10 @@ html[data-theme=dark] .ts-dlg{box-shadow:0 0 0 1px var(--line2)}
 .lv-set .lv-ck input{width:20px;height:20px;flex:none}
 .lv-set .lv-ok{color:var(--t1)}
 #lv-m{min-height:24px;color:var(--warn)}
-@media(min-width:900px){#content .lv-g{grid-template-columns:minmax(0,1fr) 240px;gap:28px}#content .lv-ix{grid-template-columns:1fr 1fr}}
-@media(max-width:560px){#content .lv-t th:last-child,#content .lv-t td:nth-child(4):not([colspan]){display:none}#content .lv-kv{grid-template-columns:1fr 1fr}}
+/* 要不要並排由容器寬決定（48-live-quote.js），圖的寬度才會一致 */
+#content .lv-g.w2{grid-template-columns:minmax(0,1fr) 240px;gap:28px}
+#content .lv-ix.w2{grid-template-columns:1fr 1fr}
+@media(max-width:560px){#content .lv-t :is(th,td):nth-child(4){display:none}#content .lv-t th,#content .lv-t td{padding-left:8px;font-size:13px}#content .lv-kv{grid-template-columns:1fr 1fr}}
 </style>
 <style id="ts-tokens">
 /* ===== ts-tokens (2026-11-11) 美編 P1-A：設計系統 token 層 =====
@@ -5085,6 +5093,9 @@ html[data-theme] body #content :is(.sg,#st-tl,#cx-say,#cx-bar,#cx-pick,#etf>sect
 html[data-theme] body #content #page-overview .ovk:not(#_){border-image:linear-gradient(transparent,#05080B 162px) fill 0//0 100vmax!important}   /* 上緣透出頁首的光，下緣跟著內容高度走，不寫死 */
 html[data-theme] body #content #page-overview .ovk{padding-bottom:20px;margin:-8px 0 0}
 html[data-theme] body #content #page-overview.on{background:linear-gradient(transparent 0 170px,var(--bg) 170px)}
+/* 12/30：指數上方多一行說明時，深色底跟著往下延伸；原本淺色主題會在指數上透出一條白帶 */
+html[data-theme] body #content #page-overview.on:has(.ia-note){background:linear-gradient(transparent 0 330px,var(--bg) 330px)}
+html[data-theme] body #content:has(#page-overview.on .ia-note){background-size:100% 700px!important}
 html[data-theme] body #content :is(#e6-tabs,.k6-rt,.m6-nav):not(#_){margin:0!important;padding:4px 0 8px!important}
 /* 分頁列可以橫捲時的邊緣淡出：不用遮罩（遮罩會把滿版黑底一起裁掉），改在兩端疊一段同色漸層 */
 html[data-theme] body #content :is(#e6-tabs,.k6-rt).x-rs:not(#_){-webkit-mask-image:none;mask-image:none}
@@ -5810,6 +5821,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-30（盤中即時報價）</b></p><p>新增盤中即時報價：每個人用自己的富果行情帳戶，由瀏覽器直接連到富果，行情與金鑰都不經過本站。個股頁有成交價、分時、1 分 K 與五檔委買委賣；總覽與市場總覽有加權、櫃買指數；自選股列出方案可以同時看的檔數（免費方案 5 檔）。斷線會自動重連，資料對不上時會標示。預設關閉，由「會員統計」頁的開關決定只給站主或開放給會員。另修正淺色主題下，總覽指數上方有說明文字時會出現白色帶子的問題。</p>
           <p><b>2026-12-30（邀請名單與 15 人上限）</b></p><p>原本任何 Google 帳號都能登入成為會員，現在改成邀請制：「會員管理」多了邀請名單，加入對方的 Google 帳號 email 後，對方才能第一次登入。名額最多 15 個，會員和還沒登入的邀請合計，停權的會員也算；你自己不佔名額。已經是會員的人不受影響，照常登入。變更名單屬於重大操作，兩步驟驗證開啟時要先驗證。</p>
           <p><b>2026-12-30（盤中即時報價少擠在一起）</b></p><p>今天盤中證交所即時報價中斷 37 次，前兩天是 39 和 48 次，昨晚改成少抓之後沒有明顯改善。其中至少 7 次在整分快照開始後 17～24 秒中斷，逐筆看過的 10:00 那次，是連續送出的 3 個請求全部逾時。推測和整分擠在一起有關，所以改兩處：五分鐘快照從每五分鐘的第 0 秒改到第 22 秒開始；盤中先等前一個請求回來再送下一個，最多等 3 秒，不會拖住到價檢查。請求數量沒有增加。收盤後日誌會多一行統計，分開列出每分鐘哪幾秒送出、有沒有重疊時的成功與失敗次數，用來判斷這個推測對不對。</p>
           <p><b>2026-12-30（會員端數字稽核與站主頁說明）</b></p><p>逐項核對會員看得到的數字，修正 7 處：總覽類股圖的平盤家數不再把除權息等沒有漲跌幅的股票算進去；類股「近 60 日」改成和 60 個交易日前比，和市場總覽、排行榜一致；收盤剛好等於均線時不再通知「跌破」；加權指數缺一整個月時，成交金額圖不再把跨月變動寫成單日漲跌；兩市場資料日不同時，多日排行只計算有參加排名的市場；證交所法人資料由 FinMind 補上的日子，會員端留空等官方資料；K 線下方的月營收年增率改從實際申報期限的隔天起畫，原本固定用次月 11 日，遇假日順延或公告延長時會早幾天。站主頁：因子分析的正負說明原本寫反，已改正；沒有分出勝負時不再當成 0% 比較。單檔回測頁：還沒分出勝負時勝率寫「—」，不再寫 0%；交易明細加上進場日與出場日；分段滾動測試的說明改成實際做法，它不會調整參數，原本寫「訓練期找參數」是錯的。使用說明的到價提醒次數改成和實際規則一致。財經日曆補上 3 個官網已公布的日期：FOMC 會議紀要（美國時間 12/30）、密西根大學消費者信心（1/8）、世界大型企業研究會消費者信心（1/26）；美國 GDP 二次估計與終值的「前次」一律寫同一季上次估計，並在明細標明，原本有時會寫成前一季。</p>
@@ -6491,7 +6503,8 @@ function _mktOpenNow(){
 /* ★ 2026-12-22 OWNER-1222-MIS-OWNER-ONLY：取得證交所授權前，盤中即時資料只給站主；會員與訪客看到這段說明與官方連結 */
 const IA_MIS='https://mis.twse.com.tw/stock/index.jsp';
 function iaRestricted(j){return !!(j&&j.restricted);}
-function iaNoteHTML(sm){return `<div class="ia-note" style="font-size:${sm?11:12}px;color:var(--t3);margin-bottom:8px;line-height:1.6">盤中即時行情目前僅站主可見，請至 <a href="${IA_MIS}" target="_blank" rel="noopener noreferrer" style="color:var(--acc)">證交所基本市況報導</a> 查看；本站顯示官方盤後資料，日期以標示為準。</div>`;}
+function iaNoteHTML(sm){if(typeof _me!=='undefined'&&_me&&_me.live)return `<div class="ia-note" style="font-size:12px;color:var(--t3);margin-bottom:8px;line-height:1.6">本站這裡的資料收盤後更新；盤中即時報價由你自己的富果帳戶提供 <button type="button" class="lnk" style="min-height:44px;padding:0 4px;border:0;background:none;color:inherit;text-decoration:underline;font:inherit;cursor:pointer" onclick="lvSetup()">設定</button></div>`;
+  return `<div class="ia-note" style="font-size:${sm?11:12}px;color:var(--t3);margin-bottom:8px;line-height:1.6">盤中即時行情目前僅站主可見，請至 <a href="${IA_MIS}" target="_blank" rel="noopener noreferrer" style="color:var(--acc)">證交所基本市況報導</a> 查看；本站顯示官方盤後資料，日期以標示為準。</div>`;}
 /* ★ 2026-12-26 OWNER-1226-DATA-SCOPE：研究級來源（國際行情、VIX、分析師共識）只供站主研究；會員與訪客拿到的回應帶 research_only，
    畫面據此改顯示官方資料或這段說明，不顯示成「暫無」或缺值 */
 function roOnly(j){return !!(j&&j.research_only===true);}
@@ -18902,7 +18915,7 @@ setInterval(()=>{if(_lv.ws&&Date.now()-_lv.at>(_lv.st==='on'?70000:15000))lvRetr
 
 /* ── 畫面 ── */
 function lvDirty(){if(_lv.dt)return;_lv.dt=setTimeout(()=>{_lv.dt=0;lvDraw();},400);}
-function lvBox(id,par,before){let e=document.getElementById(id);if(e)return e;const p=document.querySelector(par);if(!p)return null;e=document.createElement('section');e.id=id;e.className='lv';e.setAttribute('aria-label','盤中即時報價');p.insertBefore(e,before?p.querySelector(before):p.firstChild);return e;}
+function lvBox(id,par,before,cls){let e=document.getElementById(id);if(e)return e;const p=document.querySelector(par);if(!p)return null;e=document.createElement('section');e.id=id;e.className='lv'+(cls||'');e.setAttribute('aria-label','盤中即時報價');p.insertBefore(e,before?p.querySelector(before):p.firstChild);return e;}
 const lvSg=v=>v>0?'up':v<0?'down':'',lvCh=q=>q.chg==null?'—':`${q.chg>0?'+':q.chg<0?'−':''}${lvF(Math.abs(q.chg))}（${q.pct>0?'+':q.pct<0?'−':''}${lvF(Math.abs(q.pct))}%）`;
 function lvWhen(q){if(!q||!q.ms)return '';const s=lvTp(q.ms),d=s.slice(0,10);return (d===lvTp(Date.now()).slice(0,10)?'':d.slice(5).replace('-','/')+' ')+s.slice(11);}
 function lvHead(t,extra){const on=_lv.st==='on',m=on?'連線正常':_lv.msg||'連線中';
@@ -18915,7 +18928,7 @@ function lvDraw(){
     if(!_lv.k)return lvPut(e,'<div class="lv-no"><span>盤中即時報價：用你自己的富果行情帳戶連線</span><button type="button" class="lv-b" onclick="lvSetup()">連接帳戶</button></div>');
     return lvPut(e,lvStk(e.dataset.c,e.clientWidth));}
   const wl=pg==='watchlist',ix=pg==='overview'||pg==='marketoverview';if(!wl&&!ix)return;
-  const e=wl?lvBox('lv-wl','#page-watchlist .pad','.wlx'):pg==='overview'?lvBox('lv-ov','#v4o'):lvBox('lv-mo','#m6');if(!e)return;
+  const e=wl?lvBox('lv-wl','#page-watchlist .pad','.wlx'):pg==='overview'?lvBox('lv-ov','#v4o','#v4o-tr-card~*',' sg'):lvBox('lv-mo','#m6','',' sg');if(!e)return;
   const show=live&&_lv.k&&_lv.want.length;e.hidden=!show;if(!show)return lvPut(e,'');
   lvPut(e,wl?lvWl():lvIxs(e.clientWidth));
 }
@@ -18929,12 +18942,12 @@ function lvStk(c,w){
   const kv=[['開盤',lvF(q.o)],['最高',lvF(q.h)],['最低',lvF(q.l)],['參考價',lvF(q.ref)],['均價',lvF(q.av)],['總量',q.vol==null?'—':lvF(q.vol,0)+' 張']];
   return lvHead('盤中即時',seg)+`<div class="lv-px"><b class="${lvSg(q.chg)}">${lvF(q.p==null?null:q.p)}</b><span class="${lvSg(q.chg)}">${q.p==null?'尚無成交':lvCh(q)}</span><time>${lvWhen(q)?'最後成交 '+lvWhen(q):''}</time></div>`
     +lvErr('aggregates|'+c)+(q.w||[]).map(x=>`<p class="lv-w">${escH(x)}</p>`).join('')
-    +`<div class="lv-g"><div>${lvErr('candles|'+c)||lvChart(c,cw,wide?250:200,1)}<dl class="lv-kv">${kv.map(x=>`<div><dt>${x[0]}</dt><dd>${x[1]}</dd></div>`).join('')}</dl></div>${book}</div>`+lvSrc;}
+    +`<div class="lv-g${wide?' w2':''}"><div>${lvErr('candles|'+c)||lvChart(c,cw,wide?250:200,1)}<dl class="lv-kv">${kv.map(x=>`<div><dt>${x[0]}</dt><dd>${x[1]}</dd></div>`).join('')}</dl></div>${book}</div>`+lvSrc;}
 function lvIxs(w){const n=w>=620?2:1,cw=(w-(n-1)*32)/n;
-  return lvHead('盤中即時指數')+`<div class="lv-ix">${LV_IX.map(([c,n])=>{const q=_lv.q[c]||{};return `<div><h3>${n}</h3><div class="lv-px"><b class="${lvSg(q.chg)}">${lvF(q.p==null?null:q.p)}</b><span class="${lvSg(q.chg)}">${q.p==null?'尚無資料':lvCh(q)}</span><time>${lvWhen(q)}</time></div>${lvErr('aggregates|'+c)}${_lv.bad['candles|'+c]?'':lvChart(c,cw,130,0)}</div>`;}).join('')}</div>`+lvSrc;}
+  return lvHead('盤中即時指數')+`<div class="lv-ix${n>1?' w2':''}">${LV_IX.map(([c,n])=>{const q=_lv.q[c]||{};return `<div><h3>${n}</h3><div class="lv-px"><b class="${lvSg(q.chg)}">${lvF(q.p==null?null:q.p)}</b><span class="${lvSg(q.chg)}">${q.p==null?'尚無資料':lvCh(q)}</span><time>${lvWhen(q)}</time></div>${lvErr('aggregates|'+c)}${_lv.bad['candles|'+c]?'':lvChart(c,cw,130,0)}</div>`;}).join('')}</div>`+lvSrc;}
 function lvWl(){const C=_lv.want.map(k=>k.split('|')[1]),all=(_wl||[]).length;
   return lvHead('自選股盤中即時')+`<table class="lv-t"><thead><tr><th scope="col">股票</th><th scope="col">成交價</th><th scope="col">漲跌</th><th scope="col">總量</th><th scope="col">成交時間</th></tr></thead><tbody>${C.map(c=>{const q=_lv.q[c]||{},x=(_wl||[]).find(z=>(z.code||String(z.ticker||'').split('.')[0])===c)||{},er=_lv.bad['aggregates|'+c];
-    return `<tr><th scope="row"><button type="button" class="rec-a" onclick="goToInstrument('${jsA(c)}')"><b>${escH(x.name||q.n||c)}</b><small>${escH(c)}</small></button></th>${er?`<td colspan="4" class="lv-w">${escH(er)}</td>`:`<td class="${lvSg(q.chg)}">${lvF(q.p==null?null:q.p)}</td><td class="${lvSg(q.chg)}">${lvCh(q)}</td><td>${q.vol==null?'—':lvF(q.vol,0)}</td><td>${lvWhen(q)||'—'}</td>`}</tr>`;}).join('')}</tbody></table>`
+    return `<tr><th scope="row"><button type="button" onclick="goToInstrument('${jsA(c)}')"><b>${escH(x.name||q.n||c)}</b><small>${escH(c)}</small></button></th>${er?`<td colspan="4" class="lv-w">${escH(er)}</td>`:`<td class="${lvSg(q.chg)}">${lvF(q.p==null?null:q.p)}</td><td class="${lvSg(q.chg)}">${lvCh(q)}</td><td>${q.vol==null?'—':lvF(q.vol,0)}</td><td>${lvWhen(q)||'—'}</td>`}</tr>`;}).join('')}</tbody></table>`
     +(all>C.length?`<p class="lv-src">你的富果方案同時可以看 ${_lv.cap} 檔，這裡列清單前 ${C.length} 檔，其餘看下方的收盤資料</p>`:'')+lvSrc;}
 /* 圖：橫軸是 09:00～13:30 的時間，縱軸由當天最低到最高（含參考價）；量柱從 0 開始等比例 */
 function lvChart(c,w,h,vol){
@@ -18961,7 +18974,7 @@ window.addEventListener('resize',lvDirty,{passive:true});
 /* ── 設定 ── */
 function lvSetup(){
   const has=!!_lv.k||lvLoad();
-  tsSheet('盤中即時報價',`<div class="lv-set"><p>用你自己的富果行情帳戶看盤中報價。報價從富果直接傳到這台裝置，本站的伺服器收不到，也不會記錄你的金鑰。</p>
+  tsSheet('盤中即時報價',`<div class="lv-set"><p>用你自己的富果行情帳戶看盤中報價。報價從富果直接傳到這台裝置，本站的伺服器收不到，也不會記錄你的金鑰。富果會知道你的網路位址和你看了哪幾檔。</p>
     <ol><li>到 <a href="https://developer.fugle.tw/" target="_blank" rel="noopener noreferrer">富果行情 API</a> 註冊並建立一把行情金鑰，免費方案就可以用。</li><li>把金鑰貼到下面，按「測試並連接」。</li></ol>
     ${has?`<p class="lv-ok">這台裝置已經連接${_lv.keep?'':'，關閉瀏覽器分頁後會清除'}。</p>`:''}
     <label>富果行情金鑰<input type="password" id="lv-k" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="${has?'要更換才需要輸入':'貼上金鑰'}"></label>

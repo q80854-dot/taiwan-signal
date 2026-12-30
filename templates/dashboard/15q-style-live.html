@@ -2,6 +2,9 @@
 /* ===== 2026-12-30 盤中即時報價（48-live-quote.js）：數字最大，圖和五檔並排，窄螢幕改上下 ===== */
 #content .lv{margin:0 0 24px;padding:16px 0 0;border-top:1px solid var(--line2);min-width:0}
 #content .lv[hidden]{display:none}
+html[data-theme] body #v4o>#lv-ov{order:1!important}
+html[data-theme] body #content #v4o>#lv-ov:not(#_){margin-top:-12px}
+html[data-theme] body #content .lv.sg:not(#_){padding:20px 0 28px!important;margin:0}
 #content .lv-h{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-bottom:8px}
 #content .lv-h h2{font-size:18px;font-weight:600;margin:0;color:var(--t1)}
 #content .lv-st{font-size:12px;color:var(--t2);margin-right:auto;display:inline-flex;align-items:center;gap:6px}
@@ -38,14 +41,17 @@
 #content .lv-bk th{font-weight:400;color:var(--t2);text-align:left;width:40px}
 #content .lv-bk th,#content .lv-bk td{height:24px;padding:0}
 #content .lv-bk tr:nth-child(6)>*{border-top:1px solid var(--line2)}
-#content .lv-bk td{text-align:right}
-#content .lv-bk .lv-v{position:relative;width:44%}
+#content .lv-bk td{text-align:right;padding-right:12px}
+#content .lv-bk .lv-v{position:relative;width:44%;padding-right:0}
 #content .lv-v i{position:absolute;right:0;top:3px;bottom:3px;background:var(--line2)}
 #content .lv-v span{position:relative;padding-right:4px}
 #content .lv-t{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
 #content .lv-t th,#content .lv-t td{text-align:right;padding:4px 0 4px 12px;border-top:1px solid var(--line);white-space:nowrap}
 #content .lv-t thead th{border-top:0;font-size:12px;font-weight:400;color:var(--t2)}
 #content .lv-t th:first-child{text-align:left;padding-left:0}
+#content .lv-t th button{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:0 8px;min-height:44px;align-content:center;padding:0;border:0;background:none;font:inherit;color:var(--t1);cursor:pointer;text-align:left}
+#content .lv-t th button b{font-weight:600}
+#content .lv-t th button small{font-size:12px;color:var(--t2)}
 #content .lv-src{font-size:12px;color:var(--t2);margin:12px 0 0}
 .lv-set{font-size:14px;line-height:1.7}
 .lv-set ol{padding-left:20px;margin:8px 0}
@@ -55,6 +61,8 @@
 .lv-set .lv-ck input{width:20px;height:20px;flex:none}
 .lv-set .lv-ok{color:var(--t1)}
 #lv-m{min-height:24px;color:var(--warn)}
-@media(min-width:900px){#content .lv-g{grid-template-columns:minmax(0,1fr) 240px;gap:28px}#content .lv-ix{grid-template-columns:1fr 1fr}}
-@media(max-width:560px){#content .lv-t th:last-child,#content .lv-t td:nth-child(4):not([colspan]){display:none}#content .lv-kv{grid-template-columns:1fr 1fr}}
+/* 要不要並排由容器寬決定（48-live-quote.js），圖的寬度才會一致 */
+#content .lv-g.w2{grid-template-columns:minmax(0,1fr) 240px;gap:28px}
+#content .lv-ix.w2{grid-template-columns:1fr 1fr}
+@media(max-width:560px){#content .lv-t :is(th,td):nth-child(4){display:none}#content .lv-t th,#content .lv-t td{padding-left:8px;font-size:13px}#content .lv-kv{grid-template-columns:1fr 1fr}}
 </style>

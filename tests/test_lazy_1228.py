@@ -65,7 +65,7 @@ def test_map_points_to_files_of_the_same_version(who):
     js = files[re.search(r'<script src="/assets/(dash\.[0-9a-f]{12}\.js)">', shell)[1]][0].decode()
     m = json.loads(re.search(r"const LZ_SRC=(\{.*?\});", js)[1])
     assert set(m) == {"stk", "mkt", "cal", "lv"} and all(u[8:] in files and re.fullmatch(r"/assets/dash\.[0-9a-f]{12}\.js", u) for u in m.values())
-    assert len(files) == 5 and "lazy:" not in js
+    assert len(files) == 6 and "lazy:" not in js
 
 
 def test_first_visit_weight():

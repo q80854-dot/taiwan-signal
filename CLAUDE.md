@@ -95,6 +95,7 @@ python scripts/build_dashboard.py           # --check 只檢查是否一致
 |---|---|
 | `app.py` | 共用小工具、會員與訊號等核心路由、排程接線 `setup_scheduler()`（哪個工作幾點跑） |
 | `routes/*.py` | 從 app.py 搬出的路由：`admin`（站主 API）、`learning`、`backtest`、`diagnostics`、`market`（行情／盤中）、`research`（個股研究／財報／AI 報告）、`public`（免登入端點）。全域名稱一律寫 `_core.名稱`（呼叫當下才查 app），模組層級只放函式；新增模組要登記到 app.py 匯入清單、`tests/_appsrc.py` 的 `_ROUTE_FILES` 與 `tests/test_routes_split_1205.py` 的 `ROUTE_MODULES` |
+| `live_quote.py`、`48-live-quote.js` | 盤中即時報價（12/30）：每個人用自己的富果金鑰，瀏覽器直連，行情與金鑰不經過本站；後端只管開關（meta `live_quote_mode`，預設 off）與首頁安全標頭。價格用 `closePrice`，`lastPrice`／`change` 含試撮不可用。測試用 `tests/fugle_sim.py` 模擬富果，正式環境不會連模擬伺服器 |
 | `req_budget.py` | 網頁請求等外部來源的時間上限（12/20）：`run(key, fn, budget)` 背景抓、同一份資料同時只抓一份，等不到丟 `Pending`；`kick()` 只排背景更新；`in_request()` 判斷是否網頁請求（排程、掃描照舊同步）。app.py 的 `_bounded_payload`／`_pending_response` 是端點用的外殼 |
 | `scheduled_jobs.py` | 排程工作本體（`job_*`）、排程器物件、站主告警小工具（`_notify_owner`／`_alert_once`／`_job_failed`）。app.py 以同名重新匯出；本模組不可 import app。測試要替換工作裡呼叫的函式時 monkeypatch `scheduled_jobs`；測試讀程式原始碼用 `tests/_appsrc.py` 的 `app_source()` |
 | `templates/dashboard/*` | 全部前端的**原始檔**，依段落分檔（`00` 頁首、`1x` 樣式、`20` 版面、`3x`～`4x` 主程式、`90` 結尾） |
