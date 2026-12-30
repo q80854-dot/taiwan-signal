@@ -122,3 +122,45 @@ def test_restore_runs_once_when_called_together(monkeypatch):
     ts = [threading.Thread(target=L.restore) for _ in range(5)]
     [t.start() for t in ts]; [t.join() for t in ts]
     assert len(n) == 1 and len(L._mem) == 1
+
+
+def test_index_close_survives_restart_with_its_own_date(monkeypatch):
+    """重啟後官方檔還沒抓到：會員首頁用存下的官方收盤，日期照實、標 stale；太舊或沒有就不顯示。"""
+    import data_fetcher
+    import req_budget
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone(timedelta(hours=8)))
+    d = [(now - timedelta(days=n)).strftime("%Y-%m-%d") for n in (2, 1)]
+    good = [(d[0], 1, 1, 1, 29800.0), (d[1], 1, 1, 1, 29900.0)]
+    monkeypatch.setattr(A.intraday_access, "allowed", lambda: False)
+    c, n_ = A.app.test_client(), iter(range(9))
+
+    def pulse():                                               # 這個端點有 5 秒共用快取：每次換一個參數
+        return c.get(f"/api/public/pulse?t={next(n_)}").get_json()
+
+    def pending(*a, **k):
+        raise req_budget.Pending("index", 4)
+    L._ix.clear()
+    monkeypatch.setattr(data_fetcher, "twse_index_history_web", pending)
+    assert pulse()["price"] is None
+    monkeypatch.setattr(data_fetcher, "twse_index_history_web", lambda n: (good, None))
+    j = pulse()
+    assert j["price"] == 29900.0 and j["stale"] is False
+    L._ix.clear()                                             # 重啟
+    monkeypatch.setattr(data_fetcher, "twse_index_history_web", pending)
+    j = pulse()
+    assert (j["ok"], j["price"], j["prev"], j["date"], j["price_type"], j["stale"]) == (True, 29900.0, 29800.0, d[1], "official_close", True)
+    monkeypatch.setattr(data_fetcher, "twse_index_history_web", lambda n: 1 / 0)
+    assert pulse()["price"] == 29900.0                         # 抓取直接失敗也一樣
+    from state_store import store
+    store.set_meta(L.INDEX_KEY, {"pts": [["2026-01-02", 1, 1, 1, 5.0]]})
+    assert pulse()["price"] is None
+
+
+def test_index_close_never_goes_backwards():
+    from state_store import store
+    L._ix.clear()
+    L.index_close([["2026-12-29", 1, 1, 1, 1.0], ["2026-12-30", 1, 1, 1, 2.0]])
+    L.index_close([["2026-12-28", 1, 1, 1, 0.5], ["2026-12-29", 1, 1, 1, 1.0]])
+    L.index_close([["2026-12-31", 1, 1, 1, 9.0]], old=True)
+    assert store.get_meta(L.INDEX_KEY)["pts"][-1][0] == "2026-12-30"
