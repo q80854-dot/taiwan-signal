@@ -103,3 +103,22 @@ def test_db_error_does_not_break_the_answer(monkeypatch):
     from state_store import store
     monkeypatch.setattr(store, "read_meta", lambda k: ("error", None))
     assert _as(monkeypatch, PEND, 503).status_code == 503 and L._st["loaded"] is False
+
+
+def test_unchanged_content_still_refreshes_its_time(monkeypatch):
+    """內容 18 小時沒變時，存下的時間也要跟著更新，重啟後才不會被當成過期。"""
+    _as(monkeypatch, GOOD)
+    assert L.flush() is True and L.flush() is False
+    L._st["wrote"] -= 7 * 3600
+    assert L.flush() is True
+
+
+def test_restore_runs_once_when_called_together(monkeypatch):
+    import threading
+    from state_store import store
+    _as(monkeypatch, GOOD); L.flush(); _restart()
+    n, real = [], store.read_meta
+    monkeypatch.setattr(store, "read_meta", lambda k: (n.append(k) if k == L.META else None, time.sleep(0.05), real(k))[2])
+    ts = [threading.Thread(target=L.restore) for _ in range(5)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    assert len(n) == 1 and len(L._mem) == 1

@@ -8,7 +8,7 @@
 - 只收 KEEP 列出的路徑：和「誰在看」無關的市場資料。個人資料、正式訊號、持倉、盤中報價一律不存。
 - 站主版與會員版分開存、分開取；取出後仍會再走一次會員欄位過濾（掛在 members.scrub_private 之前執行）。
 - 存下的內容一字不改：每個數字帶的資料日期照原樣；另加 X-Data-Stale、X-Data-Saved（存下的時間），畫面會明講。
-- 存檔由網頁請求順便觸發（背景執行緒），每 30 分鐘最多一次、內容沒變不寫；壓縮後約幾百 KB。
+- 存檔由網頁請求順便觸發（背景執行緒），每 30 分鐘最多一次、內容沒變就 6 小時才寫一次；壓縮後約幾百 KB。
 - 超過 MAX_AGE 就不用，照舊回 503；端點本來就有資料時完全不介入。任何錯誤都不影響原本的回應。
 """
 import base64
@@ -31,8 +31,9 @@ MAX_AGE = 18 * 3600          # 超過就不用（跨過一個交易日的盤後�
 MAX_ONE, MAX_ALL, MAX_N = 200_000, 1_500_000, 60
 CODES = ("load_pending",)
 _lock = threading.Lock()
-_mem: "OrderedDict[str, list]" = OrderedDict()       # 鍵 -> [存下時間, 內容]
-_st = {"loaded": False, "sig": "", "served": 0, "next": 0.0}
+_init = threading.Lock()      # 讀回只做一次（開機預熱和第一個請求可能同時來）
+_mem: "OrderedDict[str, list]" = OrderedDict()       # 鍵 -> [存下時間, 內容, 位元組數]
+_st = {"loaded": False, "sig": "", "served": 0, "next": 0.0, "wrote": 0.0}
 FLUSH_EVERY = 30 * 60
 
 
@@ -55,9 +56,9 @@ def note(resp) -> None:
         return
     k = _key(request)
     with _lock:
-        _mem[k] = [time.time(), body.decode("utf-8")]
+        _mem[k] = [time.time(), body.decode("utf-8"), len(body)]
         _mem.move_to_end(k)
-        while len(_mem) > MAX_N or sum(len(v[1]) for v in _mem.values()) > MAX_ALL:
+        while len(_mem) > MAX_N or sum(v[2] for v in _mem.values()) > MAX_ALL:
             _mem.popitem(last=False)
         now, due = time.time(), _st["next"]
         if now >= due:                   # 啟動後先等 3 分鐘讓資料到齊，之後每 30 分鐘最多一次；沒有人看就不寫
@@ -80,13 +81,13 @@ def flush() -> bool:
     if not snap:
         return False
     sig = hashlib.sha256(json.dumps({k: v[1] for k, v in snap.items()}, sort_keys=True).encode()).hexdigest()
-    if sig == _st["sig"]:
+    if sig == _st["sig"] and time.time() - _st["wrote"] < 6 * 3600:      # 內容沒變也每 6 小時更新一次「幾點確認過」
         return False
     from state_store import store
     blob = base64.b64encode(gzip.compress(json.dumps(snap, ensure_ascii=False).encode("utf-8"), 6)).decode()
     if not store.set_meta(META, {"z": blob}):
         return False
-    _st["sig"] = sig
+    _st.update(sig=sig, wrote=time.time())
     return True
 
 
@@ -94,6 +95,11 @@ def restore() -> int:
     """從資料庫讀回（重啟後第一次用到時，或開機預熱）。讀過就不再讀；記憶體已有較新的不覆蓋。"""
     if _st["loaded"]:
         return 0
+    with _init:
+        return 0 if _st["loaded"] else _restore()
+
+
+def _restore() -> int:
     from state_store import store
     st, v = store.read_meta(META)
     if st == "error":
@@ -107,7 +113,7 @@ def restore() -> int:
     with _lock:
         for k, x in d.items():
             if k not in _mem and now - float(x[0]) < MAX_AGE:
-                _mem[k] = [float(x[0]), str(x[1])]
+                _mem[k] = [float(x[0]), str(x[1]), len(str(x[1]).encode("utf-8"))]
                 n += 1
         _st["loaded"] = True
     return n
@@ -146,4 +152,4 @@ def clear() -> None:
     """測試用：回到剛啟動的狀態。"""
     with _lock:
         _mem.clear()
-        _st.update(loaded=False, sig="", served=0, next=0.0)
+        _st.update(loaded=False, sig="", served=0, next=0.0, wrote=0.0)
