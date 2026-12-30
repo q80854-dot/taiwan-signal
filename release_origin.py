@@ -20,11 +20,30 @@ PREFIX = "ver_src:"
 NEED = ("pytest", "browser", "pip-audit", "gitleaks")
 GOOD = {"success", "neutral", "skipped"}
 TRIES = 8                    # 查不到時每 20 分鐘再試一次，試滿就停，下一版再重新開始
+GIVE_UP = 7 * 86400          # 一直被限流：最多問 7 天
 KEEP_DAYS = 180
 
 
 class Unsure(Exception):
     """這次查不到或還不能下結論。"""
+
+
+class Busy(Unsure):
+    """GitHub 限制查詢次數（沒有登入的額度由同一個對外網址的人共用）。wait＝幾秒後再問。"""
+
+    def __init__(self, wait: float):
+        super().__init__("GitHub 限制查詢次數，稍後再問")
+        self.wait = wait
+
+
+def _wait(h, now: float) -> float:
+    """GitHub 回的等待時間，限制在 10 分鐘到 2 小時之間；沒寫就等 1 小時。"""
+    for k, base in (("Retry-After", 0.0), ("X-RateLimit-Reset", now)):
+        try:
+            return min(7200.0, max(600.0, float(h.get(k)) - base))
+        except (TypeError, ValueError):
+            continue
+    return 3600.0
 
 
 def _get(path: str):
@@ -33,6 +52,8 @@ def _get(path: str):
         r = requests.get(API + path, headers={"Accept": "application/vnd.github+json", "User-Agent": "release-check"}, timeout=(5, 12), allow_redirects=False)
     except requests.RequestException as e:
         raise Unsure("連不上 GitHub") from e
+    if r.status_code == 429 or (r.status_code == 403 and r.headers.get("X-RateLimit-Remaining") == "0"):
+        raise Busy(_wait(r.headers, time.time()))
     if r.status_code != 200:
         raise Unsure(f"GitHub 回 {r.status_code}")
     try:
@@ -67,6 +88,8 @@ def check(sha: str, repo: str, get: Optional[Callable] = None) -> Dict:
         if a != b:
             return {"s": "fail", "d": "上線的內容和檢查過的不同", "pr": n}
         return {"s": "ok", "d": "經過 PR 合併，檢查全過，內容相同", "pr": n}
+    except Busy as e:
+        return {"s": "unk", "d": str(e), "pr": 0, "wait": e.wait}
     except Unsure as e:
         return {"s": "unk", "d": str(e), "pr": 0}
     except (KeyError, TypeError, ValueError, AttributeError):
@@ -84,15 +107,19 @@ def run(get: Optional[Callable] = None, now: Optional[float] = None) -> Optional
     if st == "error":
         return None
     old = old if isinstance(old, dict) else {}
-    tries = int(old.get("tries") or 0)
-    if old.get("s") in ("ok", "fail") or tries >= TRIES:
+    tries, now = int(old.get("tries") or 0), now or time.time()
+    first = float(old.get("first") or now)
+    if old.get("s") in ("ok", "fail") or tries >= TRIES or now < float(old.get("after") or 0) or now - first > GIVE_UP:
         return None
     r = check(sha, (os.environ.get("RENDER_GIT_REPO_SLUG") or "").strip(), get)
+    wait = r.pop("wait", 0)
+    if wait and old.get("s") == "none":              # 上次找不到、這次被限流：保留上次的，不讓「連續兩次」重算
+        r = {k: old[k] for k in ("s", "d", "pr")}
     if r["s"] == "none":                 # GitHub 可能還沒建好紀錄：連續兩次都找不到才算
-        r["s"] = "fail" if old.get("s") == "none" else "none"
-    res = {**r, "at": now or time.time(), "tries": tries + 1}
+        r["s"] = "none" if wait or old.get("s") != "none" else "fail"
+    res = {**r, "at": now, "first": first, "tries": tries + (0 if wait else 1), "after": now + wait}
     store.set_meta(key, res)
-    if tries == 0:
+    if not old:
         store.prune_meta_prefix(PREFIX, KEEP_DAYS)
     return res
 
