@@ -294,7 +294,7 @@ from scheduled_jobs import (  # noqa: F401
     _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, _job_failed_repeat, job_econ_warm, job_macro_official, job_calendar, job_etf_official, job_market_overview_warm,
-    job_llm_usage_flush, job_op_confirm_sweep, job_order_desk, job_order_desk_close, job_security_check, job_security_learn, job_security_weekly, job_vuln_watch, job_security_boot, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
+    job_llm_usage_flush, job_op_confirm_sweep, job_order_desk, job_order_desk_close, job_desk_alerts, job_security_check, job_security_learn, job_security_weekly, job_vuln_watch, job_security_boot, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
     job_refresh_universe_if_stale, _keep_sector_index, job_official_bars_backfill, job_revenue_backfill, job_gap_repair, job_price_ranks, job_typhoon_watch, job_freshness_poll, job_freshness_quick, _alert_overdue,
     _other_jobs_running, _drain_jobs,
     job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_member_events, job_member_close, job_member_notify, job_collect_inst, _BRIEF_KEY, _brief_hold, _brief_take, job_inst_recheck, job_inst_fix_once, job_refresh_universe,
@@ -413,6 +413,7 @@ def setup_scheduler():
     scheduler.add_job(job_op_confirm_sweep, "interval", minutes=5, id="op_confirm_sweep", replace_existing=True, max_instances=1, coalesce=True)
     # 12/31 下單台（模擬券商，預設關閉）：08:20 定案與 08:55 備援各看一次；同一個訊號只處理一次
     scheduler.add_job(job_order_desk, CronTrigger(hour=8, minute="42,58", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="order_desk", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=600)
+    scheduler.add_job(job_desk_alerts, "interval", seconds=60, id="desk_alerts", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_order_desk_close, CronTrigger(hour=14, minute=37, second=20, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="order_desk_close", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
     # 12/27 資安自我檢查（站主）：每天清晨一次，上線後 10 分鐘再一次；只讀、不連外
     scheduler.add_job(job_security_check, CronTrigger(hour=5, minute=26, timezone=TZ_TAIPEI), id="security_check", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)

@@ -34,6 +34,10 @@ def test_changed_by_the_database_stops_everything(desk):
     _ready()
     ta._exec("UPDATE trading_ctl SET body=? WHERE k='safe'", ('{"semi":{"ticket":9999}}',))
     _stop("ctl_broken", _ok, _buy())
+    assert od.view()["problem"]
+    od.set_mode(S, "notify")                       # 站主自己走得出來：不用碰資料庫，也不會卡在「和目前相同」
+    od.set_safe(S, {f"{m}_{a}": v for m, x in od.ds.DEFAULT.items() for a, v in x.items()}, "ok")
+    assert not od.view()["problem"] and od.set_mode(S, "semi", "ok") == "semi"
 
 
 def test_hours_apply_to_each_mode_separately(desk):
@@ -260,6 +264,17 @@ def test_alerts_never_enter_the_site_notice_board(desk, monkeypatch):
     _ready()
     _ok(_buy())
     al.flush()
+
+
+def test_resend_job_is_quiet_when_the_desk_is_off(desk, monkeypatch):
+    import scheduled_jobs as sj
+    ta._exec("DELETE FROM trading_alerts")
+    log = _pipe(monkeypatch)
+    _put("a")
+    monkeypatch.setattr(ta, "enabled", lambda: False)
+    assert sj.job_desk_alerts() is None and log == []
+    monkeypatch.setattr(ta, "enabled", lambda: True)
+    assert sj.job_desk_alerts() == 1 and log == ["tg"]
 
 
 # ── 手續費 ──

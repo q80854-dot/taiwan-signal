@@ -178,15 +178,15 @@ def set_safe(sub: str, raw: dict, code: str, now=None) -> dict:
     new = ds.parse(raw)
     try:
         was = safe()
-    except Stop:
-        was = ds.DEFAULT
-    ch = [f"{MODES[m]}：{ds.NAMES[k]}" for m, x in new.items() for k in x if x[k] != was[m][k] and k != "to"]
+    except Stop:                 # 壞掉了：不管填什麼都讓站主存得進去，不會卡在「和目前相同」
+        was = None
+    ch = [f"{MODES[m]}：{ds.NAMES[k]}" for m, x in new.items() for k in x if was and x[k] != was[m][k] and k != "to"]
     if new == was:
         raise Stop("same", "和目前的設定相同。", 409)
     _hold(ta._t(now))
     ta.verify_code(sub, code, "desk_code", now)
     _ctl_write("safe", new, sub)
-    ta._notify(f"下單台的安全設定已變更（{'；'.join(ch) or '送單時段'}）。不是你本人操作的話，請立刻到交易頁按「全部停止」。")
+    ta._notify(f"下單台的安全設定已變更（{'；'.join(ch) or '送單時段或重新儲存'}）。不是你本人操作的話，請立刻到交易頁按「全部停止」。")
     return new
 
 
@@ -1319,6 +1319,7 @@ def view(now=None) -> dict:
     try:
         out["mode"], out["limits"] = mode(now), limits()
         out["until"] = int((_ctl_read("mode")[1] or {}).get("until") or 0) if out["mode"] == "auto" else 0
+        safe()
     except Stop as e:
         out["problem"] = e.msg
     lim = out["limits"]

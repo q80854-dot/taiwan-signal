@@ -3098,6 +3098,19 @@ def job_order_desk():
         _job_failed("job_order_desk", e)
 
 
+def job_desk_alerts():
+    """12/31 下單台通知補送：剛才沒送到的（連線中斷、程式重啟）依間隔再送。沒開下單台時什麼都不做。"""
+    try:
+        import trading_auth
+        if not trading_auth.enabled():
+            return None
+        import trading_alert
+        return trading_alert.flush()
+    except Exception as e:
+        logger.warning(f"下單台通知補送沒有完成：{type(e).__name__}")
+        _job_failed_repeat("job_desk_alerts", e, within=1800)
+
+
 def job_order_desk_close():
     """12/31 下單台收盤後整理：沒成交的向券商查一次、當天有效的收掉，再逐筆核對。沒開或還沒有任何委託時什麼都不做。"""
     try:
