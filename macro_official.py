@@ -211,6 +211,8 @@ def parse_cbc_rate(raw: bytes) -> Dict[str, List[list]]:
         v = _num(r[1]) if m and len(r) > 1 else None
         if v is not None:
             got[f"{m.group(1)}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"] = (v,)
+    if not got:                      # 12/30 斷線測試：回空白或驗證頁時，原本靠內建的決議表變成「抓取成功」、更新取得時間
+        return {"cbc_rate": []}
     for d, v, _u in CBC_DECISIONS:
         got[d] = (v,)
     return {"cbc_rate": _clean("cbc_rate", got)}
