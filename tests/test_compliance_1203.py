@@ -311,12 +311,12 @@ def test_market_alert_run_dedupes_and_notifies_owner_privately(monkeypatch):
 
 
 def test_member_sees_market_and_only_own_watch_news(cl, monkeypatch):
-    import fundamentals
+    import material_news
     from state_store import store
     tag = uuid.uuid4().hex[:6]
     rows = [{"code": "3008", "name": "大立光", "date": "1151203", "time": "101500", "subject": "會員自選公告" + tag},
             {"code": "2308", "name": "台達電", "date": "1151203", "time": "101600", "subject": "站主自選公告" + tag}]
-    monkeypatch.setattr(fundamentals, "fetch_all_news_rows_with_status", lambda: (rows, True))
+    monkeypatch.setattr(material_news, "query", lambda codes, days=30, level=None, limit=300: [dict(r, market="上市") for r in rows if r["code"] in codes])
     import protect
     import stock_universe as su
     protect.clear_cache()

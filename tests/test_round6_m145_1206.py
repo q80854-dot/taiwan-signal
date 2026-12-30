@@ -51,8 +51,8 @@ def test_get_list_empty_allowed_only_when_asked(monkeypatch):
 
 
 def test_fin_map_empty_partition_clears_old_rows(monkeypatch):
-    """官方該分區回空清單（200）＝本來就沒資料：不沿用舊列。"""
-    old = {"6488": {"公司代號": "6488", "_kind": "ci", "_market": "O"}}
+    """官方小分區（證券、保險等）回空清單（200）＝本來就沒資料：不沿用舊列。一般業整張空白是來源異常，見下一項。"""
+    old = {"6488": {"公司代號": "6488", "_kind": "bd", "_market": "O"}}
     monkeypatch.setattr(op, "_cache", {"income": {"at": 1234.0, "data": old}})
     monkeypatch.setattr(op.requests, "get", lambda url, **k: _Resp([{"公司代號": "2330", "年度": "115", "季別": "3", "營業收入": "1"}] if "_L_ci" in url else []))
     m = op._income_map()
@@ -86,16 +86,16 @@ def test_margin_narrative_requires_contiguous_dates(monkeypatch):
 
 
 # ───────── Codex 第 7 輪：官方財報快取與數值入口 ─────────
-def test_round7_empty_success_clears_old_fin_cache(monkeypatch):
+def test_round7_all_empty_keeps_old_fin_cache_as_stale(monkeypatch):
     import official_pack as op
     monkeypatch.setattr(op, "_cache", {})
     rows = {"v": [{"公司代號": "2330", "年度": "115", "季別": "3", "營業收入": "100"}]}
     monkeypatch.setattr(op, "_get_list", lambda url, **k: list(rows["v"]) if "_L_ci" in url else [])
     assert "2330" in op._cached_meta("income", 100, op._income_map, empty_ok=True)[0]
     op._cache["income"]["at"] -= 1000
-    rows["v"] = []                                         # 12 個分區都回 200 []：官方確實沒有資料
+    rows["v"] = []                                         # 12 個分區都回 200 []：12/30 起視為來源異常，沿用上一份並標過期
     d, m = op._cached_meta("income", 100, op._income_map, empty_ok=True)
-    assert d == {} and m == {"stale": False}
+    assert "2330" in d and m["stale"] is True and m["fetched_at"]
 
 
 def test_round7_failure_backoff_does_not_rerun_batch(monkeypatch):

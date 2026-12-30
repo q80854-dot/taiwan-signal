@@ -130,6 +130,12 @@ def get_ex_dividend(days=21, force=False):
                 rows, e = _fetch_ex(url, m, parse)
             except Exception as ex:
                 rows, e = [], f"{m}: {_short_err(ex)}"
+            if not e and not rows:
+                # 12/30 斷線演練：官方回空清單，但上一份裡還有今天以後的除權息 → 視為來源異常，沿用上一份。
+                # 真的沒有除權息時，上一份的日期會自然過完，不會一直沿用。
+                old, _ = _load_last_good(m, today)
+                if any(str(x.get("date") or "") >= today.isoformat() for x in old or []):
+                    e = f"{m}: 官方回空清單，但先前公告的除權息還沒過期"
             if e:
                 errs.append(e)
                 # ★ 2026-11-29 資料源備援 B3：這個市場抓取失敗 → 沿用資料庫最後一份成功的預告表（標 stale）；
@@ -146,12 +152,20 @@ def get_ex_dividend(days=21, force=False):
             if rows:
                 _save_last_good(m, rows, today)
             items += rows
+        extra = []
+        if errs:       # 12/30（站主核准）：有市場抓不到 → 加上期交所公告的契約調整。只多擋，不改 stale／unavailable 的標示
+            import backup_sources
+            have = {(x["date"], x["code"]) for x in items}
+            extra = [x for x in backup_sources.taifex_ex_dividend() or [] if (x["date"], x["code"]) not in have]
+            items += extra
         lo, hi = today.isoformat(), (today + dt.timedelta(days=days)).isoformat()
         items = sorted([x for x in items if lo <= x["date"] <= hi], key=lambda x: (x["date"], x["code"]))
         out = {"items": items, "errors": errs, "as_of": lo,
                "stale_markets": stale, "unavailable_markets": unavailable, "parse": parse,
                "fetched_at": time.time(),   # 這份名單實際向官方抓取的時間（快取沿用時不變）
                "source": "TWSE OpenAPI TWT48U_ALL（上市）／TPEx OpenAPI tpex_exright_prepost（上櫃）"}
+        if extra:
+            out["source"] += "／期交所 OpenAPI ContractAdj（契約調整）"
         if errs and not items:
             out["error"] = "；".join(errs)
         return out

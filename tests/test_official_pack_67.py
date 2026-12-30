@@ -85,7 +85,7 @@ def test_valuation_failure_does_not_reuse_old_data(monkeypatch):
     _fake_lists(monkeypatch, {"BWIBBU_ALL": [{"Date": "1151120", "Code": "2330", "PEratio": "20", "DividendYield": "1", "PBratio": "5"}],
                               "tpex_mainboard_peratio_analysis": []})
     assert op.valuation("2330")["date"] == "2026-11-20"
-    op._VAL_CACHE["v"]["at"] -= 10 ** 6
+    op._VAL_CACHE["TSE"]["at"] -= 10 ** 6
 
     def down(url, tries=2, **kw):
         raise RuntimeError("down")
@@ -130,8 +130,8 @@ def test_valuation_cache_single_flight(monkeypatch):
     import threading, time as _t
     calls = []
 
-    def slow_map():
-        calls.append(1)
+    def slow_map(market):
+        calls.append(market)
         _t.sleep(0.2)
         return {"2330": {"date": "2026-12-02", "pe": 25.0, "pb": 8.0, "yield": 1.0, "source": "x"}}
     monkeypatch.setattr(op, "_valuation_map", slow_map)
@@ -139,7 +139,7 @@ def test_valuation_cache_single_flight(monkeypatch):
     ts = [threading.Thread(target=op.valuation, args=("2330",)) for _ in range(5)]
     [t.start() for t in ts]
     [t.join() for t in ts]
-    assert len(calls) == 1 and op.valuation("2330")["per"] == {"cur": 25.0}
+    assert calls == ["TSE", "OTC"] and op.valuation("2330")["per"] == {"cur": 25.0}
 
 
 def test_v5_retry_merges_per_section_and_drops_withdrawn_official():
@@ -178,7 +178,7 @@ def test_concurrent_requests_do_not_wait_for_lock(monkeypatch):
     op._VAL_CACHE.clear(); op._MARGIN_CACHE.clear()
     assert op._VAL_LOCK.acquire()
     try:
-        monkeypatch.setattr(op, "_valuation_map", lambda: (_ for _ in ()).throw(AssertionError("不可在等待中重抓")))
+        monkeypatch.setattr(op, "_valuation_map", lambda m: (_ for _ in ()).throw(AssertionError("不可在等待中重抓")))
         assert op.valuation("2330") is None
     finally:
         op._VAL_LOCK.release()

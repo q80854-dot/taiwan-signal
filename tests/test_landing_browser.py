@@ -112,7 +112,7 @@ const { chromium } = require('playwright');
   // 5 分鐘後換成下一份回應，等到 DOM 有變化
   // 換下一份回應：等頁面實際重畫（#login-wall 的 data-rv 遞增）；逾時直接失敗
   const next = async (p, st, key) => { const rv = await p.evaluate(() => +(document.getElementById('login-wall').dataset.rv || 0));
-    st.body = JSON.stringify(SC[key]); await p.clock.runFor(301000);
+    st.body = JSON.stringify(SC[key]); await p.clock.fastForward(301000);   // 快轉：到期的計時器各觸發一次，不逐格跑動畫（12/27，原本全檔約 5 分鐘）
     await p.waitForFunction(v => +(document.getElementById('login-wall').dataset.rv || 0) > v, rv, { timeout: 8000 }); };
 
   let [p, st] = await open('old_final_new_fallback'); out.oldNew = await snap(p); await p.close();

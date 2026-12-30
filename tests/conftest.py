@@ -12,6 +12,11 @@ _cfg.SYSTEM["db_path"] = os.environ["DB_PATH"]
 os.environ["OWNER_EMAILS"] = "owner-default@example.test"
 # 2026-12-08：盤中快照的鉅亨網備援預設關閉（測試不連外網）；要測鉅亨的測試自己 setenv CNYES_FALLBACK=1 並替換抓取函式
 os.environ["CNYES_FALLBACK"] = "0"
+# 2026-12-27：測試一律不連外網。原本漏了替換抓取函式的測試，在 CI 上會真的去連外部網站、等到逾時（單一測試最久 60 秒），
+# 結果也跟著對方的狀態變。這裡把代理指到本機沒有人聽的埠：requests、urllib、curl 都立刻連線失敗；連本機的測試伺服器不受影響。
+for _k in ("http_proxy", "https_proxy", "all_proxy"):
+    os.environ[_k] = os.environ[_k.upper()] = "http://127.0.0.1:9"
+os.environ["no_proxy"] = os.environ["NO_PROXY"] = "127.0.0.1,localhost,::1"
 
 
 import pytest
@@ -123,6 +128,9 @@ def _reset_engine_client():
     yield
 
 
+_LAST_SEQ = [0]
+
+
 @pytest.fixture(autouse=True)
 def _no_shared_leftovers(request, monkeypatch):
     """12/29：發布排程與上櫃融資券會在資料庫各留一份，測試共用同一個資料庫，不讓前一個測試的內容跑進下一個（專屬測試檔自己換掉存取）。"""
@@ -131,10 +139,30 @@ def _no_shared_leftovers(request, monkeypatch):
         if m is not None:
             monkeypatch.setattr(m, "_sched_load", lambda: None)
             monkeypatch.setattr(m, "_sched_save", lambda: None)
+        c = sys.modules.get("engine.client")
+        if c is not None and request.node.fspath.basename != "test_fred_backup_1230.py":
+            monkeypatch.setattr(c, "_trip_load", lambda: None)
+            monkeypatch.setattr(c, "_trip_save", lambda h, wait: None)
         f = sys.modules.get("fundamentals")
         if f is not None:
             monkeypatch.setattr(f, "_otc_margin_current", lambda max_age=None: None)
             monkeypatch.setattr(f, "_otc_margin_keep", lambda *a: None)
+    # 12/30：來源全掛時的「2 分鐘內不重抓」與存進資料庫的上一份，每個測試用自己的
+    _LAST_SEQ[0] += 1
+    f = sys.modules.get("fundamentals")
+    if f is not None:
+        f._cache.pop("valuation_map_fail", None)
+    b = sys.modules.get("backup_sources")
+    if b is not None:
+        b._reset_for_tests()
+    d = sys.modules.get("data_fetcher")
+    if d is not None and hasattr(d, "_holiday_back"):
+        d._holiday_back.clear(); d._vix_kept.clear()
+    for mod, key in (("data_fetcher", "_FOREIGN_LAST_KEY"), ("company_info", "_QFIIS_LAST"), ("fundamentals", "_REV_LAST_KEY"),
+                     ("data_fetcher", "_VIX_LAST_KEY"), ("data_fetcher", "_HOLIDAY_LAST_KEY")):
+        m = sys.modules.get(mod)
+        if m is not None and hasattr(m, key):
+            monkeypatch.setattr(m, key, f"t{_LAST_SEQ[0]}_{getattr(m, key)}")
     yield
 
 

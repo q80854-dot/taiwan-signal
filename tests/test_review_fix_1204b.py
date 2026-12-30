@@ -275,6 +275,7 @@ def test_warm_watch_ohlcv_dedupes_and_caps(monkeypatch):
     import members as m
     m.ensure_tables()
     with m._store()._conn() as conn:
+        conn.execute("DELETE FROM member_watch")       # 測試共用同一個資料庫：先清掉別的測試留下的自選股
         for sub, code in (("a", "2330"), ("b", "2330"), ("a", "2317"), ("c", "6505")):
             conn.execute("INSERT INTO member_watch (sub, grp, code, name, market, added_at) VALUES (?, ?, ?, ?, ?, ?)",
                          (sub, "預設", code, code, "TWSE", "2026-12-04T00:00:00"))
