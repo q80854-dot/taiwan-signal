@@ -37,7 +37,9 @@ def test_owner_marks_are_paired():
 def test_member_page_weight():
     """會員第一次打開要下載的量（gzip）：之後加東西超過就要先想清楚。"""
     shell, files = assets.split(MEM)
-    n = len(gzip.compress(shell.encode())) + sum(len(gzip.compress(v[0], 6)) for v in files.values())
+    first = [v[0] for v in files.values() if b"const LV_IX" not in (v[0] if isinstance(v[0], bytes) else v[0].encode())]
+    assert len(first) == len(files) - 1      # 即時報價那一檔只有站主開放、會員自己接上行情帳戶才下載，不算第一次打開的量
+    n = len(gzip.compress(shell.encode())) + sum(len(gzip.compress(v, 6)) for v in first)
     assert n < 530_000, n
 
 

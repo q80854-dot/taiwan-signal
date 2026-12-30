@@ -37,7 +37,7 @@ def test_disabled_without_env(monkeypatch):
     monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
     monkeypatch.delenv("GOOGLE_CLIENT_SECRET", raising=False)
     c = app_module.app.test_client()
-    assert c.get("/api/me").get_json() == {"login_enabled": False, "user": None}
+    assert c.get("/api/me").get_json() == {"login_enabled": False, "user": None, "live": ""}
     assert c.get("/api/my/watchlist").status_code == 503
     assert c.get("/auth/google").headers["Location"].endswith("login=disabled")
 
