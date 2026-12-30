@@ -235,14 +235,14 @@ def test_b2_cohort_and_overview_do_not_rewrite_rows():
             c.execute("INSERT INTO shadow_signals (bar_date,ticker,code,kind,direction,status,entry,stop,tp1,gap_pct,r_multiple,champion_r,"
                       "champion_status,config_ver) VALUES ('2031-02-03',?,?,'candidate','buy','closed',100,95,107.5,?,?,?,'final','q7ver')",
                       (t, t[:3], g, r, r))
-        before = [dict(x) for x in c.execute("SELECT * FROM shadow_signals WHERE ticker LIKE 'Q7%' ORDER BY ticker").fetchall()]
+        before = [dict(x) for x in c.execute("SELECT * FROM shadow_signals WHERE ticker LIKE ? ORDER BY ticker", ("Q7%",)).fetchall()]
     try:
         v = next(x for x in shadow.cohort_report()["by_config_ver"] if x["config_ver"] == "q7ver")
         assert (v["champion_final"], v["champion_avg_r"], v["champion_final_fill_v1"], v["champion_avg_r_fill_v1"]) == (1, 1.0, 2, -1.0)
         e = next(x for x in shadow.overview()["champion_edge"] if x["direction"] == "buy")
         assert e["fill_v1"]["n"] - e["n"] >= 1
         with store._conn() as c:
-            after = [dict(x) for x in c.execute("SELECT * FROM shadow_signals WHERE ticker LIKE 'Q7%' ORDER BY ticker").fetchall()]
+            after = [dict(x) for x in c.execute("SELECT * FROM shadow_signals WHERE ticker LIKE ? ORDER BY ticker", ("Q7%",)).fetchall()]
         assert before == after
     finally:
         with store._conn() as c:
