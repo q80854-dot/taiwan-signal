@@ -3527,12 +3527,12 @@ def api_source_health():
     try:
         import source_health
         snap = source_health.snapshot()
+        # 12/06：只給錯誤類別。12/30：站主也一樣——原始錯誤字串帶主機與連線細節，會被外洩攔截整段換掉，反而看不到原因；原文在日誌
+        snap["sources"] = [({**r, "last_err": source_health.brief_error(r["last_err"])} if r.get("last_err") else r) for r in snap.get("sources", [])]
         if not _viewer_is_owner():
             # 2026-12-03 自選股隱私：Telegram 只用來投遞（含只送站主本人的自選股公告／警示），
             # 它的請求次數與最後請求時間會隨站主自選股命中而變動，一般會員看不到這一列。
             src = [r for r in snap.get("sources", []) if r.get("host") not in _PRIVATE_DELIVERY_HOSTS]
-            # 12/06：會員只看錯誤類別（原始錯誤字串留給站主診斷）
-            src = [({**r, "last_err": source_health.brief_error(r["last_err"])} if r.get("last_err") else r) for r in src]
             snap = {**snap, "sources": src,
                     "counts": {k: sum(1 for r in src if r.get("state") == k)
                                for k in ("ok", "warn", "down", "limited", "unknown")}}
