@@ -31,7 +31,7 @@ def test_api_state_flags_db_read_failure(monkeypatch):
 
 def test_dashboard_has_db_warning_banner():
     s = open(__import__("app").TEMPLATE_DIR + "/dashboard.html", encoding="utf-8").read()
-    assert "function dbWarn(" in s and "dbWarn(d.db_ok===false)" in s
+    assert "function dbWarn(" in s and "dbWarn(d.db_ok===false||d.partial_numbers===true)" in s
 
 
 # ── A8：監看清單公告回傳來源狀態 ──

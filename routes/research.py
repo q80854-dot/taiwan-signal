@@ -418,7 +418,8 @@ def api_instrument(ticker: str):
     # 12/22 OWNER-1222-MIS-OWNER-ONLY：會員版不含 MIS 盤中報價，與站主版分開存
     key = f"instrument:{ticker.upper()}:{'co' if _fmd._CACHE_ONLY.get() else 'full'}:{_core.intraday_access.role_tag()}"
     try:
-        out, lg = _core._bounded_payload(key, lambda: _instrument_build(ticker), _core._INSTR_WAIT)
+        out, lg = _core._bounded_payload(key, lambda: _instrument_build(ticker), _core._INSTR_WAIT,
+                                         weak=lambda v: isinstance(v, dict) and bool(v.get("ohlcv_error")))
     except _rb.Pending:
         return _core._pending_response("個股資料")
     out = dict(out)                       # 共用的組裝結果：下面就地整理錯誤欄位前先複製（巢狀欄位由 _instrument_errors 自行複製）
@@ -599,6 +600,7 @@ def _instrument_build(ticker: str) -> dict:
         _core.logger.warning(f"latest_official_bar {code}: {e}")
     try:
         from data_fetcher import fetch_ohlcv
+        from state_store import store as _dbs
         # 5 年長歷史與一年日線互不相依，原本串行（冷快取時合計近 20 秒），改成同時抓。
         _fut_long = _core._rsubmit(_core._long_history, t)
         try:
@@ -660,6 +662,9 @@ def _instrument_build(ticker: str) -> dict:
                 out["indicators"] = calc_all_indicators(dict(_o, volumes=[v or 0 for v in _o["volumes"]]))   # 指標計算維持原本缺量當 0 的行為
             except Exception as _e2:
                 _core.logger.warning(f"fallback indicators {t}: {_e2}")
+        if not out.get("ohlcv") and _dbs.read_meta("schema_probe")[0] == "error":
+            # 12/30 斷線演練：資料庫這時讀不到、別處也沒有 → 標成「讀取失敗」，不讓空白看起來像這檔沒有日線
+            out["ohlcv_error"] = "日線行情讀取失敗（資料庫暫時讀不到）"
         try:
             from state_store import store as _st
             ov = _st.get_official_volumes(code)
