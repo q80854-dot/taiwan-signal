@@ -62,7 +62,7 @@ def test_delete_actions_check_server_result():
     for name, ok in (("mwAlertDelete", "已移除提醒"), ("myAlertDel", "已刪除提醒")):
         f = _fn(s, name)
         assert f"r.ok?'{ok}'" in f
-    assert "if(!r.ok)toast('移除失敗" in _fn(s, "mwRemove")
+    assert "ok=r.ok;if(!ok)toast('移除失敗" in _fn(s, "mwRemove")
 
 
 def test_member_today_final_is_neutral():
