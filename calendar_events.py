@@ -130,6 +130,12 @@ def get_ex_dividend(days=21, force=False):
                 rows, e = _fetch_ex(url, m, parse)
             except Exception as ex:
                 rows, e = [], f"{m}: {_short_err(ex)}"
+            if not e and not rows:
+                # 12/30 斷線演練：官方回空清單，但上一份裡還有今天以後的除權息 → 視為來源異常，沿用上一份。
+                # 真的沒有除權息時，上一份的日期會自然過完，不會一直沿用。
+                old, _ = _load_last_good(m, today)
+                if any(str(x.get("date") or "") >= today.isoformat() for x in old or []):
+                    e = f"{m}: 官方回空清單，但先前公告的除權息還沒過期"
             if e:
                 errs.append(e)
                 # ★ 2026-11-29 資料源備援 B3：這個市場抓取失敗 → 沿用資料庫最後一份成功的預告表（標 stale）；

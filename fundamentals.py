@@ -335,6 +335,37 @@ def _fetch_mops_period(period_roc: str) -> Dict[str, Dict]:
     return res
 
 
+_REV_LAST_KEY = "monthly_revenue_last"
+_REV_SIDE_SRC = {"上市": ("twse_openapi", "mops_sii"), "上櫃": ("tpex_openapi", "mops_otc")}
+
+
+def _revenue_keep(merged: Dict[str, Dict]) -> None:
+    """兩個市場都抓成功的那份存進資料庫（內容沒變就不重寫），重啟後來源剛好全掛時讀回。"""
+    sig = hash(frozenset((c, str(v.get("period")), v.get("yoy_pct"), v.get("revenue")) for c, v in merged.items()))
+    if (_cache.get("monthly_revenue_kept") or {}).get("data") == sig:
+        return
+    try:
+        from state_store import store
+        if store.set_meta(_REV_LAST_KEY, merged) is not False:
+            _cache_set("monthly_revenue_kept", sig)
+    except Exception as e:
+        logger.warning(f"月營收存檔失敗：{type(e).__name__}")
+
+
+def _revenue_last_good(sides, exp: str) -> Dict[str, Dict]:
+    """存檔裡 sides 這幾個市場的官方月營收；只用最新應公布的一期與前一期，更早的不用。所屬月份保留原值。"""
+    try:
+        from state_store import store
+        rows = store.get_meta(_REV_LAST_KEY) or {}
+    except Exception as e:
+        logger.warning(f"月營收讀回失敗：{type(e).__name__}")
+        return {}
+    srcs = {s for n in sides for s in _REV_SIDE_SRC[n]}
+    lo = _period_int(_prev_period(exp))
+    return {c: dict(v, stale=True) for c, v in (rows.items() if isinstance(rows, dict) else ())
+            if isinstance(v, dict) and v.get("source") in srcs and _period_int(v.get("period")) >= lo}
+
+
 def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
     """回傳 {公司代號: {yoy_pct, mom_pct, period, source...}}，涵蓋上市+上櫃。
     任一來源失敗只影響該來源涵蓋的個股，不會讓另一邊也連帶失效。
@@ -394,6 +425,14 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
                     merged[code] = row
         if merged:
             logger.warning(f"月營收：證交所／櫃買 OpenAPI 皆失敗，改由 MOPS 取得 {len(merged)} 檔")
+    # 12/30 斷線演練：剛重啟、官方與 MOPS 都抓不到時，讀回資料庫裡最近一次成功的官方月營收（同一期或前一期），
+    # 本業衰退檢查才不會整批失效。只補還是空的那個市場，不蓋掉這次抓到的。
+    lost = [n for n in failed_sides if not any(v.get("source") in _REV_SIDE_SRC[n] for v in merged.values())]
+    if lost:
+        back = _revenue_last_good(lost, exp)
+        merged.update({c: v for c, v in back.items() if c not in merged})
+        if back:
+            logger.warning(f"月營收：{'、'.join(lost)} 來源都抓不到，沿用資料庫上一份（{len(back)} 檔，標原所屬月份）")
     # ★ 2026-12-03 DATA-1203-SCANFRESH (c)（使用者核准）：期別不倒退。MOPS 先補到的新一期，下次重抓時
     # 若 OpenAPI 還是舊一期（或 MOPS 這次沒抓到／已過 15 日不再補），原本會被舊一期蓋回。同一期以新抓的為準（更正）。
     _kept = 0
@@ -423,7 +462,7 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
             logger.info(f"月營收：OpenAPI 尚缺 {exp} 期，由 MOPS 補上 {added} 檔")
     # ★ 2026-11-29 資料源備援總檢查 A9：只在真的取得資料時更新狀態；失敗時保留上次成功的狀態並記錄錯誤，
     # 否則健檢與狀態頁會顯示「剛剛取得、0 檔」，與實際沿用的舊資料不符。
-    if merged:
+    if merged and not all(v.get("stale") for v in merged.values()):      # 全部是資料庫沿用的，不算「剛剛取得」
         _rev_state.update({"fetched_at": time.time(), "expected": exp,
                            "n_expected": sum(1 for v in merged.values() if str(v.get("period")) == exp),
                            "n_total": len(merged), "mops_added": added, "last_error": None})
@@ -437,6 +476,8 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
         return {}
     out = _cache_set("monthly_revenue", merged)
     _history_save("save_revenue", merged)
+    if not failed_sides:
+        _revenue_keep(merged)
     if failed_sides:
         _cache["monthly_revenue"]["ts"] = time.time() - _rev_ttl() + 120     # 部分失敗：2 分鐘後就重試
         logger.warning(f"月營收：{'、'.join(failed_sides)} 來源本次失敗，沿用舊資料（2 分鐘後重試）")
