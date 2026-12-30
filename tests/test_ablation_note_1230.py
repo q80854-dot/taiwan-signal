@@ -41,3 +41,24 @@ def test_guide_matches_alert_rule():
     g = (Path(bt.__file__).parent / "templates/dashboard/20a-body-guide.html").read_text(encoding="utf-8")
     assert "同方向每天最多一次" not in g and g.count("每個價位每天最多一次") == 2
     assert g.count(f"每個方向最多 {members.MAX_LEVELS} 個") == 2
+
+
+def test_single_backtest_no_decided_and_dates():
+    """單檔回測：沒有分出勝負不寫 0%；明細有進出場日；說明和程式做法一致（分段測試不調參數）。"""
+    from pathlib import Path
+    from tests.test_kline_drawings_1226 import _node
+    js = (Path(bt.__file__).parent / "templates/dashboard/40-diagnostics.js").read_text(encoding="utf-8")
+    assert "訓練期" not in js and "不追蹤每筆進出場日期" not in js
+    fn = js[js.index("let _btTicker=null;"):js.index("async function runWalkForward(")]
+    out = _node("""
+const E={'bt-ticker':{value:'9001'},'bt-result':{innerHTML:''}};global.document={getElementById:k=>E[k]};
+const toast=()=>{},esc2=x=>String(x),safe=(x,d)=>x==null?(d||'—'):x,safeN=(x,n)=>x==null?'—':(+x).toFixed(n),clr=()=>'';
+const D={n_trades:1,n_wins:0,n_losses:0,win_rate:0,total_pnl_twd:10,return_pct:1,max_drawdown:null,avg_hold_days:3,
+ by_direction:{buy:{n_trades:1,n_wins:0,n_losses:0,win_rate:0,total_pnl_twd:10}},
+ trades:[{direction:'buy',filled_at:'2026-12-01',entry:10,close:11,last_price_date:'2026-12-04',result:'forced_close',shares:1000,hold_days:3,pnl_twd:10}]};
+global.fetch=async()=>({json:async()=>D});
+""" + fn + """
+runBacktest().then(()=>console.log(JSON.stringify(E['bt-result'].innerHTML)));""")
+    assert "勝率 0%" not in out and '<div class="kpi-val">—</div><div class="kpi-sub">0 勝 0 負</div>' in out
+    assert "勝率 —" in out and "null%" not in out
+    assert "<td>2026/12/01</td><td>10.00</td><td>2026/12/04</td>" in out and "期末估值" in out
