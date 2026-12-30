@@ -49,8 +49,20 @@ def runs(tmp_path_factory):
         return seed, dict(ex.map(one, [(m, p) for m in MODES for p in ("warm", "cold", "blank")]))
 
 
-def test_normal_run_fills_every_item(runs):
-    assert not [k for k, v in runs[0].items() if v is None or str(v).startswith("例外")]
+D = "2026-12-29"          # 模擬的時鐘是 12/30（三）早上 7 點，最近一個已收盤的交易日
+NORMAL = {                # 照 outage_harness.py 的來源內容手算，不是從程式輸出抄回來
+    "tse_quote": [1100, D, False], "otc_quote": [700, D, False], "monthly_revenue": [1800, -50.0, "11511", -50.0],     # 1000 / 2000 - 1
+    "valuation": [10.5, 1.2, D], "valuation_otc": [11.0, 1.5, D], "financials": [20.0, 40.0],                            # 200 / 1000、400 / 1000
+    "inst": [1100, 3000, "20261229"], "foreign": [8000000000, "20261229"], "foreign_web": [8000000000, "20261229"],      # 300 萬股＝3000 張
+    "margin": 0.33, "taifex_futures": [D, -1300], "taifex_options": D, "taifex_large": D,                                # 301/300；-1000 - 1000/4 - 1000/20
+    "taifex_pcr": [f"('date', '{D}')", "('oi_ratio', 110.0)", "('vol_ratio', 90.0)"],
+    "foreign_holding": [50.5, "20261229"], "foreign_holding_otc": [12.3, "20261229"], "tdcc": ["20261229", 20.0],        # 第 12～15 級各 5%
+    "dividend": [["1101", "2027-01-01"], ["4500", "2027-01-01"]], "news_tse": ["1101"], "news_otc": [["4500", D, "公告本公司聲請重整"]],
+    "holidays": ["2026-01-01"], "vix": [15.5, D], "taiex": [40630.0, D]}
+
+
+def test_normal_run_gives_the_expected_numbers(runs):
+    assert runs[0] == NORMAL
 
 
 @pytest.mark.parametrize("phase,gone", [("warm", LIVE_ONLY), ("cold", LOST)])

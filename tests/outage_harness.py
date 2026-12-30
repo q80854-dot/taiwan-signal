@@ -233,7 +233,7 @@ ITEMS = {
     "monthly_revenue": lambda: (lambda m: [len(m), m["1101"]["yoy_pct"], m["1101"]["period"], m["4500"]["yoy_pct"]] if m else None)(fu.fetch_monthly_revenue_map()),
     "valuation": lambda: _val("1101"), "valuation_otc": lambda: _val("4500"),
     "financials": lambda: _q(fu.fetch_profitability_quality_map(), "1101"),
-    "inst": lambda: (lambda m: [len(m), m["1101"]["foreign_net"]] if m else None)(df.fetch_institutional_flow(wait=-1)),
+    "inst": lambda: (lambda m: [len(m), m["1101"]["foreign_net"], df._inst_used.get("inst_today")] if m else None)(df.fetch_institutional_flow(wait=-1)),
     "foreign": lambda: (lambda v: [v.get("net_buy_twd"), v.get("date")] if v.get("net_buy_twd") is not None else None)(df.fetch_foreign_total_flow()),
     "foreign_web": lambda: (lambda v: [v.get("net_buy_twd"), v.get("date")] if v and v.get("net_buy_twd") is not None else None)(_web(df.fetch_foreign_total_flow_web)),
     "margin": lambda: (lambda v: v.get("chg_pct"))(df.fetch_margin_change()),
@@ -283,7 +283,12 @@ if PHASE != "cold":
 first = run()
 if PHASE != "cold":
     df.collect_inst_daily(PREV, store)
-    _sleep(1.5)                                    # 背景存檔
+    n = -1                                         # 背景存檔：連續 0.7 秒沒有新增才算存完，最多等 20 秒
+    for _ in range(28):
+        n0, n = n, len(list(store.list_meta_prefix("")))
+        if n and n == n0:
+            break
+        _sleep(0.7)
 if PHASE == "warm":
     expire()
     NOW["m"] = MODE

@@ -35,9 +35,13 @@ def down(monkeypatch):
     monkeypatch.setenv("BLS_API_KEY", "test")
     from engine import client
     client.reset()
+    import calendar_macro
+    store.set_meta(mo._BLS_DAY, None)              # 「今天送過了」的登記：清掉才會真的去抓
+    monkeypatch.setattr(calendar_macro, "_quota", lambda *a, **k: True)
     for m in (cs, eo, mo):
         m._reset_for_test()
     yield use
+    store.set_meta(mo._BLS_DAY, None)
     client.reset()
     for m in (cs, eo, mo):
         m._reset_for_test()
@@ -71,7 +75,7 @@ def test_every_source_keeps_its_last_copy(down, monkeypatch, frame, mode):
     try:
         down(mode)
         out = m.refresh(only=names()) if frame != "macro" else m.refresh()
-        bad = []
+        bad = [(s, "沒有真的去抓") for s in names() if out.get(s) in (None, "skip")]
         for when in ("剛斷線", "重啟後"):
             if when == "重啟後":
                 m._reset_for_test()
@@ -80,7 +84,7 @@ def test_every_source_keeps_its_last_copy(down, monkeypatch, frame, mode):
                 now = m._mem.get(s) or {}
                 if out.get(s) == "ok" or any(now.get(k) != seed[s].get(k) for k in KEEP):
                     bad.append((when, s, out.get(s), {k: str(now.get(k))[:80] for k in KEEP if now.get(k) != seed[s].get(k)}))
-                elif out.get(s) != "skip" and not now.get("err") and (when == "剛斷線" or _persist(s)):
+                elif not now.get("err") and (when == "剛斷線" or _persist(s)):
                     bad.append((when, s, out.get(s), "沒有留下失敗原因"))
         assert not bad, "\n".join(map(str, bad))
     finally:
