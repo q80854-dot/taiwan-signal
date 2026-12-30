@@ -202,7 +202,7 @@ def send_message(chat_id: str, text: str, parse_mode: str = "HTML", _max_retries
     try:
         import hashlib
         from state_store import store as _st
-        _k = "tg:" + str(chat_id) + ":" + hashlib.sha1(text.encode("utf-8")).hexdigest()
+        _k = "tg:" + str(chat_id) + ":" + hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()
         if not _st.claim_notice(_k, 600):
             logger.info(f"send_message: 10 分鐘內已送過相同內容，略過重複推播 chat_id={chat_id}")
             return True
@@ -971,9 +971,9 @@ def _email_alert(subject: str, body: str, guard=None) -> bool:
         from datetime import datetime, timezone, timedelta
         from state_store import store
         day = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
-        if not store.claim_notice("mail:" + hashlib.sha1(body.encode("utf-8")).hexdigest(), 1800):
+        if not store.claim_notice("mail:" + hashlib.sha1(body.encode("utf-8"), usedforsecurity=False).hexdigest(), 1800):
             return False
-        _mail_key = "mail:" + hashlib.sha1(body.encode("utf-8")).hexdigest()
+        _mail_key = "mail:" + hashlib.sha1(body.encode("utf-8"), usedforsecurity=False).hexdigest()
         n = int(store.get_meta(f"alert_mail_count:{day}", "0") or 0)
         if n >= _MAIL_DAILY_CAP:
             logger.warning("_email_alert: 今日告警信已達上限，不再寄出")

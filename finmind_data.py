@@ -75,7 +75,7 @@ _boot_loaded = False
 
 
 def _pkey(key: tuple) -> str:
-    return "fm:" + hashlib.sha1(repr(key).encode()).hexdigest()[:28]
+    return "fm:" + hashlib.sha1(repr(key).encode(), usedforsecurity=False).hexdigest()[:28]
 
 
 def _pget(name: str):

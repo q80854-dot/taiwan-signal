@@ -234,7 +234,7 @@ def ensure_table():
 
 
 def _uid(r: Dict) -> str:
-    return hashlib.sha1(f"{r['code']}|{r['date']}|{r['time']}|{r['subject']}".encode("utf-8")).hexdigest()[:24]
+    return hashlib.sha1(f"{r['code']}|{r['date']}|{r['time']}|{r['subject']}".encode("utf-8"), usedforsecurity=False).hexdigest()[:24]
 
 
 def archive(rows: List[Dict]) -> List[Dict]:

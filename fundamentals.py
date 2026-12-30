@@ -1139,16 +1139,91 @@ def _fetch_twse_margin_short_web() -> Dict[str, Dict]:
     return result
 
 
+_TPEX_MARGIN_WEB = "https://www.tpex.org.tw/www/zh-tw/margin/balance?response=json"
+_TPEX_MARGIN_FIELDS = {"代號": "SecuritiesCompanyCode", "前券餘額(張)": "ShortSaleBalancePreviousDay", "券餘額": "ShortSaleBalance",
+                       "券限額": "ShortSaleQuota", "券使用率(%)": "ShortSaleUtilizationRate", "資餘額": "MarginPurchaseBalance",
+                       "資限額": "MarginPurchaseQuota", "資券相抵(張)": "Offsetting"}
+_OTC_MARGIN_READY = "20:30"            # 這個時間之前，最新一份就是前一個交易日的；之後要向櫃買問有沒有新的
+_OTC_MARGIN_META = "otc_margin_last"
+_OTC_MARGIN_MAX_AGE = 6 * 3600         # 手上這份超過這麼久還是會再問一次（對方可能更正）
+_otc_margin_good: Dict = {}            # {date, at, data}
+
+
+def tpex_web_on() -> bool:
+    """櫃買中心「網站報表」當備援的開關。預設關閉：網站報表不是開放資料，自動抓取要站主看過範圍說明、明確同意才開
+    （和 OFFICIAL_BARS_OTC_BACKFILL 同一條規則）。關閉時照原本方式重試開放資料版。"""
+    import os
+    return (os.getenv("TPEX_WEB_FALLBACK") or "off").strip().lower() in ("1", "on", "true", "yes")
+
+
+def _tpex_margin_web_rows(j) -> list:
+    """網站版（同一張表，約 110 KB，開放資料版 560 KB）→ 開放資料版的欄位名稱，後面的解析共用。"""
+    t = next((x for x in (j.get("tables") if isinstance(j, dict) else None) or [] if x.get("data")), None)
+    if not t:
+        return []
+    ix = {en: t["fields"].index(zh) for zh, en in _TPEX_MARGIN_FIELDS.items()}      # 欄位改名就丟例外，不用位置猜
+    if t.get("totalCount") and len(t["data"]) != int(t["totalCount"]):
+        raise ValueError("筆數不符")
+    return [{"Date": t.get("date") or j.get("date"), **{en: r[i] for en, i in ix.items()}} for r in t["data"]]
+
+
+def _roc_iso(raw) -> str:
+    """1151228、115/12/28、20261228 → 2026-12-28；看不懂回空字串。"""
+    s = re.sub(r"\D", "", str(raw or ""))
+    if len(s) == 7:
+        s = f"{int(s[:3]) + 1911}{s[3:]}"
+    return f"{s[:4]}-{s[4:6]}-{s[6:]}" if len(s) == 8 and s.startswith("20") else ""
+
+
+def _otc_margin_current(max_age: float = None):
+    """手上那份如果就是目前已公布的最新一期（資料日期＝應有的交易日），回傳內容；不是就回 None，不拿舊一期充數。"""
+    global _otc_margin_good
+    try:
+        import freshness
+        from state_store import store
+        if not _otc_margin_good:
+            g = store.get_meta(_OTC_MARGIN_META)
+            _otc_margin_good = g if isinstance(g, dict) and isinstance(g.get("data"), dict) else {"date": "", "at": 0, "data": {}}
+        g = _otc_margin_good
+        if not g["data"] or g["date"] != freshness.expected_date(_OTC_MARGIN_READY, holiday=freshness._holiday_strict):
+            return None
+        return g["data"] if max_age is None or time.time() - float(g["at"]) < max_age else None
+    except Exception as e:
+        logger.warning(f"上櫃融資券當期資料讀取：{type(e).__name__}")
+        return None
+
+
+def _otc_margin_keep(day: str, data: Dict) -> None:
+    """留下最近一次成功的那份（附資料日期）；換一期才寫資料庫，重啟後還在。"""
+    global _otc_margin_good
+    if not day or len(data) < 300 or day < (_otc_margin_good.get("date") or ""):
+        return
+    new = day != _otc_margin_good.get("date")
+    _otc_margin_good = {"date": day, "at": time.time(), "data": data}
+    if new:
+        try:
+            from state_store import store
+            store.set_meta(_OTC_MARGIN_META, _otc_margin_good)
+        except Exception as e:
+            logger.warning(f"上櫃融資券當期資料存檔：{type(e).__name__}")
+
+
 def _fetch_tpex_margin_short(tries: int = 1) -> Dict[str, Dict]:
-    """上櫃個股融資融券餘額，TPEx OpenAPI。tries=1＝原本行為（掃描用，不改）；個股頁顯示用帶 tries=3。"""
+    """上櫃個股融資融券餘額（櫃買中心）。tries=1 只問一次開放資料版；帶 tries=3 時最多問 3 次（開關打開時第 2 次改問網站版）。
+    ★ 2026-12-29（站主：失敗要馬上切備援）：正式環境 15:43～17:17 連續四輪各 3 次全部逾時，櫃買主機自己塞車。
+    這份資料一天只公布一次，手上那份就是最新一期時直接用，不再重抓 560 KB；一次都沒成功時也用同一期的那份，
+    日期不是最新一期就照舊回空（券源判定要知道這次沒取到）。"""
+    if (cur := _otc_margin_current(_OTC_MARGIN_MAX_AGE)) is not None:
+        return dict(cur)
     url = "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_margin_balance"
     try:
         rows = None
         for i in range(max(1, tries)):     # ★ 2026-12-02：顯示用時 TPEx 偶爾回非 JSON（防爬蟲頁）／中斷 → 重試
+            web = i % 2 == 1 and tpex_web_on()
             try:
-                r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
+                r = source_client.get(_TPEX_MARGIN_WEB if web else url, headers=HEADERS, timeout=15, share=60)
                 if r.status_code == 200:
-                    j = r.json()
+                    j = _tpex_margin_web_rows(r.json()) if web else r.json()
                     if isinstance(j, list) and j and isinstance(j[0], dict):
                         rows = j
                         break
@@ -1156,10 +1231,13 @@ def _fetch_tpex_margin_short(tries: int = 1) -> Dict[str, Dict]:
                 else:
                     logger.warning(f"_fetch_tpex_margin_short: HTTP {r.status_code}")
             except Exception as e:
-                logger.warning(f"_fetch_tpex_margin_short 第 {i + 1} 次：{type(e).__name__}")
+                logger.warning(f"_fetch_tpex_margin_short 第 {i + 1} 次{'（網站版）' if web else ''}：{type(e).__name__}")
             if i + 1 < tries:
                 time.sleep(_RETRY_SLEEP * 1.5 * (i + 1))
         if not rows:
+            if (cur := _otc_margin_current()) is not None:
+                logger.info(f"融資融券餘額（上櫃）：對方沒有回應，用已取得的同一期（{_otc_margin_good['date']}，{len(cur)} 檔）")
+                return dict(cur)
             return {}
         result = {}
         for row in rows:
@@ -1180,6 +1258,7 @@ def _fetch_tpex_margin_short(tries: int = 1) -> Dict[str, Dict]:
                 "source": "tpex_openapi",
             }
         logger.info(f"融資融券餘額（上櫃）：{len(result)} 檔")
+        _otc_margin_keep(_roc_iso(rows[0].get("Date")), result)
         return result
     except Exception as e:
         logger.warning(f"_fetch_tpex_margin_short: {e}")

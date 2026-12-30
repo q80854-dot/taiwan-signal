@@ -172,6 +172,38 @@ def _market(market: str, names: Dict[str, Dict]) -> Optional[Dict]:
     return {"date": day, "run": run, "rows": rows, "trend": tr[-TREND:]}
 
 
+def watch(codes_by_market: Dict[str, List[str]], day: str) -> Dict[str, Dict]:
+    """指定股票在 day 這天有沒有越過均線、創 60 日新高新低（會員收盤後彙整用；規則與上面的家數統計同一份）。
+    {代號: {"ma": [(20|60, 1 站上|-1 跌破, 均線價)], "hl": (1 新高|-1 新低, 之前的最高|最低價)}}；資料不足或期間內有價格調整的不列。"""
+    import market_history as mh
+    import official_bars as ob
+    axis = ([day] + mh.prev_days(day, HL + 1))[::-1]
+    if len(axis) < max(MA) + 1 or not any(codes_by_market.values()):
+        return {}
+    got, stored = ob.load(codes_by_market, axis[0])
+    cents = lambda x: x if x is None or x == ob.REF_X else int(round(x * 100))
+    out: Dict[str, Dict] = {}
+    for m, by in got.items():
+        if day not in stored.get(m, ()):
+            continue
+        for code, bars in by.items():
+            b = [bars.get(d) for d in axis]
+            if b[-1] is None or b[-1].close is None:
+                continue
+            c = [cents(x.close) if x else None for x in b]
+            o, days = _one(c, [x.volume if x else None for x in b], [cents(x.ref) if x else None for x in b], [x is not None for x in b], False)
+            if len(days) < 2:
+                continue
+            prev, now = days[-2], days[-1]
+            ma = [(k, 1 if now[i] else -1, round(sum(c[-k:]) / k) / 100) for i, k in enumerate(MA)
+                  if None not in (prev[i], now[i]) and prev[i] != now[i]]
+            hl = o.get("hl")
+            r = {**({"ma": ma} if ma else {}), **({"hl": (hl[0], hl[2])} if isinstance(hl, list) else {})}
+            if r:
+                out[code] = r
+    return out
+
+
 def _signature() -> Optional[str]:
     import official_bars as ob
     from state_store import store

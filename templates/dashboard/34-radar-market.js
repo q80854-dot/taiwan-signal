@@ -9,7 +9,7 @@ const x7Add=(d,n)=>new Date(new Date(d+'T00:00:00Z').getTime()+n*864e5).toISOStr
 
 /*lazy:start mkt*/
 // ---------- 基本面雷達 ----------
-const F7_P=[['all','全部','依綜合分數排序',r=>true,['綜合分數排序']],
+const F7_P=[['all','全部','名單上的全部公司',r=>true,['沒有設條件']],
   ['growth','高成長','月營收與累計雙位數成長',r=>r.yoy>=20&&(r.cum_yoy==null||r.cum_yoy>=10),['單月營收年增 ≥ 20%','累計年增 ≥ 10%']],
   ['accel','加速成長','單月成長高於累計',r=>r.yoy>=15&&r.cum_yoy!=null&&r.yoy-r.cum_yoy>=8&&(r.mom==null||r.mom>0),['單月年增 ≥ 15%','單月比累計多 8 個百分點','月增 > 0']],
   ['yield','高殖利率','殖利率 ≥ 4%、營收成長',r=>(r.yield||0)>=4&&!r.yield_anomaly&&r.yoy>0,['殖利率 ≥ 4%（排除 >15% 待核對異常值）','營收年增 > 0']],
@@ -56,7 +56,7 @@ function f7ValD(v){if(!v)return '資料日 —';const f=d=>d?x6Md(d):'—';retur
 /* 目前條件列：預設條件＋自訂條件（可單獨移除）＋符合檔數；估值缺漏／沿用舊值照實標出 */
 function f7Rules(A,L,P){const ru=document.getElementById('f7-rules');if(!ru)return;
   const cu=f7Custom().map(c=>`<button type="button" class="f7-rule rd-chip" data-act="unf" data-f="${c[0]}" aria-label="移除條件：${v5E(c[1])}">${v5E(c[1])}<i aria-hidden="true">✕</i></button>`).join('');
-  ru.innerHTML=`<span class="rd-cnt" role="status">符合 ${f7NA(_x7.fp,A)?'—':L.length} 檔${f7MissTxt(_x7.fp)}${f7StaleTxt(_x7.fp)}</span><span class="rd-cl">${_x7.fp==='all'?'依營收成長與估值的綜合分數排序':P[4].join('、')}</span>${cu}`;}
+  ru.innerHTML=`<span class="rd-cnt" role="status">符合 ${f7NA(_x7.fp,A)?'—':L.length} 檔${f7MissTxt(_x7.fp)}${f7StaleTxt(_x7.fp)}</span><span class="rd-cl">${P[4].join('、')}</span>${cu}`;}
 function f7Draw(){
   const pr=document.getElementById('f7-pr'),ru=document.getElementById('f7-rules'),el=document.getElementById('f7-body');if(!el)return;
   const A=_x7.f||[],P=F7_P.find(p=>p[0]===_x7.fp)||F7_P[0],L=f7Sort(f7Filt());_f7.L=L;
@@ -323,8 +323,9 @@ function r7Draw(){
     const end=x7Add(today,10),up=evs.filter(e=>e.date>today&&e.date<=end&&(e.imp>=2||e.cat==='ex'||(e.cat==='conf'&&e.mine)));
     const exDays={};up.filter(e=>e.cat==='ex').forEach(e=>{(exDays[e.date]=exDays[e.date]||[]).push(e);});
     const rows=[...up.filter(e=>e.cat!=='ex'),...Object.entries(exDays).map(([d,a])=>({date:d,time:'',cat:'ex',cc:'TW',imp:a.some(x=>x.mine)?3:1,t:`除權息 ${a.length} 檔`,note:a.slice(0,4).map(x=>String(x.t).replace(/ (除權息|除息|除權)$/,'')).join('、')+(a.length>4?' 等':'')}))].sort((a,b)=>(a.date+(a.time||''))<(b.date+(b.time||''))?-1:1).slice(0,8);
+    const sa=Math.min(...rows.filter(e=>e.stale).map(e=>+e.stale)),old=isFinite(sa)?new Date(sa*1000).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
     const CL={cb:'央行',fut:'期權',ex:'除權息',rev:'營收',macro:'總經',hol:'休市'};
-    add('近期關注','未來 10 天，台北時間',(rows.length?`<div class="rs-ls d">${rows.map(e=>`<div><time>${+e.date.slice(5,7)}/${+e.date.slice(8)}<small>週${x7Wk(e.date)}${e.time?' '+v5E(e.time):''}</small></time><b>${v5E(e.t)}${e.note?`<small>${v5E(e.note)}</small>`:''}</b><span>${CL[e.cat]||'事件'}</span></div>`).join('')}</div>`:'<p class="rs-no">未來 10 天沒有重要日程。</p>')+`<button type="button" class="rs-lk" onclick="go('calendar')">完整財經日曆</button>`);
+    add('近期關注','未來 10 天，台北時間',(rows.length?`<div class="rs-ls d">${rows.map(e=>`<div><time>${+e.date.slice(5,7)}/${+e.date.slice(8)}<small>週${x7Wk(e.date)}${e.time?' '+v5E(e.time):''}</small></time><b>${v5E(e.t)}${e.note?`<small>${v5E(e.note)}</small>`:''}</b><span>${CL[e.cat]||'事件'}</span></div>`).join('')}</div>`:'<p class="rs-no">未來 10 天沒有重要日程。</p>')+(old?`<p class="rs-no">美國數據的公布日期沿用 ${old} 取得的官方排程，來源目前沒有回應。</p>`:'')+`<button type="button" class="rs-lk" onclick="go('calendar')">完整財經日曆</button>`);
   }
   const news=(F.news||[]).slice(0,8);
   if(news.length)add('重大訊息','',`<div class="rs-ls d">${news.map(x=>`<div><time>${v5E(newsMd(x.date))}<small>${v5E(x.time||'')}</small></time><b>${v5E(x.name)} <i>${v5E(x.code)}</i><small>${v5E(x.subject)}</small></b>${x.negative?'<span class="al">留意</span>':'<span></span>'}</div>`).join('')}</div>`);

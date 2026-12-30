@@ -34,7 +34,8 @@ def _rest_mocks():
         "/api/events": {"events": [ev("market", "市場公告（測試）", day, "05:12", ""), ev("watch", "測試股C 收盤大漲（測試）", prev, "14:41", "9003.TW")]},
         "/api/freshness": {"now": day + " 20:10", "calendar": "ok", "version": "t", "late": ["b"], "abnormal": [], "items": [fr("a", "上櫃日行情", "15:30", day), fr("b", "上市日行情", "18:00", prev, "late"), fr("c", "融資餘額", "21:30", prev)]},
         "/api/my/feedback": {"items": [{"id": "a", "status": "done", "status_zh": "已處理", "category_zh": "資料不正確", "at": day + "T10:22:00+08:00", "page": "instrument", "message": "測試回報", "note": "測試回覆"}]},
-        "/api/my/alerts": {"alerts": [{"code": "9001", "name": "測試股A", "target": 650, "stop": 560, "fired": {}}]},
+        "/api/my/alerts": {"alerts": [{"code": "9001", "name": "測試股A", "target": 650, "stop": 560, "fired": {},
+                                       "more": [{"side": "target", "price": 680, "fired": day}, {"side": "stop", "price": 540, "fired": None}]}]},
         "/api/me": {"login_enabled": True, "user": {"name": "測試會員甲", "email": "a@example.invalid", "owner": False, "picture": None}},
         "/api/my/feed": _feed("測試會員甲", "a***@example.invalid", unread=2, today=[
             _it("a1", "price", "到價提醒", "9001", "測試股A", "漲到 650.00 元", importance=3, unread=True, time="10:24"), _it("a2", "news", "重大訊息", "9002", "測試股B", "公告本公司重大虧損（測試公告）", unread=True, time="16:21"),
@@ -66,6 +67,13 @@ const { chromium } = require('playwright');
       out.modal = await p.evaluate(() => { const m = document.getElementById('alert-modal'), x = m.querySelector('.box').getBoundingClientRect(); return { open: !m.hidden, inside: x.left >= 0 && x.right <= innerWidth && x.bottom <= innerHeight + 1, v: document.getElementById('am-target').value, focus: document.activeElement.id, h: Math.min(...[...m.querySelectorAll('input,.am-q button,.act .btn')].filter(e => e.offsetParent).map(e => e.offsetHeight)) }; });
       for (let i = 0; i < 14; i++) await p.keyboard.press('Tab'); out.trap = await p.evaluate(() => document.getElementById('alert-modal').contains(document.activeElement));
       await p.keyboard.press('Escape'); out.back = await p.evaluate(() => [document.getElementById('alert-modal').hidden, document.activeElement.id]);
+      out.levels = await p.evaluate(async () => { const R = {}, q = k => amMore(k).map(x => +x.value), real = window.fetch; await mwAlertOpen('9001', '測試股A', 660); R.load = [q('t'), q('s')];
+        amAdd('t', 720); R.full = [document.getElementById('am-at').hidden, amMore('t').every(x => x.getBoundingClientRect().height >= 44)];
+        document.querySelector('#am-ms button').click(); R.drop = [q('s'), document.getElementById('am-as').hidden, document.activeElement.id];
+        window.fetch = (u, o) => { if (o && o.method === 'PUT') { R.sent = JSON.parse(o.body); return Promise.resolve(new Response('{"ok":true}')); } return real(u, o); };
+        amMore('t')[1].value = 655; await mwAlertSave(); R.blocked = !R.sent; amMore('t')[1].value = 720; await mwAlertSave(); window.fetch = real; R.closed = document.getElementById('alert-modal').hidden;
+        const x = document.getElementById('my-alerts-card') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'my-alerts-card' })); await renderMyAlerts(); R.list = x.textContent.replace(/\s+/g, ' '); return R; });
+      await p.evaluate(() => mwAlertOpen('9001', '測試股A', 612)); await p.waitForTimeout(200); if (process.env.RO_SHOT) await p.screenshot({ path: process.env.RO_SHOT + 'alert_levels.png' }); out.lvIn = await p.evaluate(() => { const b = document.querySelector('#alert-modal .box'); return b.scrollWidth <= b.clientWidth; }); await p.evaluate(() => mwAlertClose());
       await p.evaluate(() => document.getElementById('nv-bell').click()); await p.waitForTimeout(400);
       out.menu = await p.evaluate(() => { const L = [...document.querySelectorAll('#mnotif-list .mf-m')]; return { n: L.length, btn: L.every(e => e.tagName === 'BUTTON'), text: document.getElementById('mnotif-menu').innerText }; });
       out.clear = await p.evaluate(() => { const a = !!_newsW; clearPrivateState(); return [a, !!_newsW, document.getElementById('news-watch').innerText.includes('測試股A')]; }); }
@@ -120,6 +128,16 @@ def test_price_alert_dialog_keeps_focus_and_gives_it_back(rs):
     assert m["open"] and m["inside"] and m["v"] == "650" and m["focus"] == "am-target" and m["h"] >= 44, m
     assert rs["trap"] is True and rs["back"] == [True, "nv-bell"]
     assert rs["menu"]["n"] == 3 and rs["menu"]["btn"] and "漲到 650.00" in rs["menu"]["text"]
+
+
+def test_several_prices_per_stock(rs):
+    """12/29：每個方向最多 3 個價位。已經到過、沒有改的價位（650）不擋儲存；新加的價位仍要在正確的一邊。"""
+    v = rs["levels"]
+    assert v["load"] == [[680], [540]] and v["full"] == [True, True]
+    assert v["drop"] == [[], False, "am-as"] and v["blocked"] is True and v["closed"] is True
+    assert v["sent"] == {"code": "9001", "target": "650", "stop": "560", "more": {"target": [680, 720], "stop": []}}
+    i = [v["list"].index(x) for x in ("680.00", "（今日已到）", "650.00", "560.00", "540.00")]
+    assert i == sorted(i) and rs["lvIn"] is True
 
 
 def test_switching_account_clears_watchlist_news(rs):

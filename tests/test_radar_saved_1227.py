@@ -20,6 +20,30 @@ def test_server_keeps_only_known_fields():
         {"n": "半導體b", "p": "growth", "s": "半導體業", "m": "TSE", "y": 30, "k": "yoy", "o": -1}, {"n": "空的", "p": "all"}]
 
 
+def test_every_number_condition_survives_the_server():
+    """畫面能設的條件，存到帳號後都要讀得回來；代號由前端清單直接取，兩邊漏改一邊就會失敗。"""
+    import re
+    codes = re.findall(r"\['\w+','[^']+',[01],'[^']+','[^']+','(\w)','[^']+'\]", _block(RADAR, "const F7_C=[", "const f7CN"))
+    assert len(codes) == 10 and set(codes) == set(members._RADAR_NUM)
+    row = {"n": "全部", "p": "all", **{k: i + 1.5 for i, k in enumerate(codes)}}
+    assert members._sanitize_prefs({"radar": [row]})["radar"] == [row]
+
+
+FILT = ("var _me=null,_x7={fp:'all'},_f7={c:{}},_x7f=0;var v5F=(v)=>v,v5FP=v=>v,v5E=x=>x,v5S=x=>x,v5Yld=x=>x,x6Pct=x=>x,x6Md=x=>x,sb9Mobile=()=>false,localStorage={getItem:()=>null};\n"
+        "const F7_P=[['all','全部','',()=>true]];\n")
+
+
+def test_number_conditions_filter_and_missing_data_never_matches():
+    """沒有資料、虧損沒有本益比、殖利率待核對的公司，都不算符合條件。"""
+    js = FILT + _block(RADAR, "function f7Med(", "function f7When(") + _block(RADAR, "function f7Filt(", "const f7Tie=") + _block(RADAR, "const F7_C=[", "const f7CN") + """
+      _x7.f=[...Array(6)].map((_,i)=>({code:'T'+i,sector:'甲',pe:10,pb:1,yoy:10,cum_yoy:20,gm:30,om:10,eps:2,cap:100,yield:4}));
+      Object.assign(_x7.f[0],{gm:null,pe:null,pb:0,yield:20,yield_anomaly:true});Object.assign(_x7.f[1],{gm:55,pe:5,cap:900,eps:-1});
+      const t=c=>f7Filt({fp:'all',c}).map(r=>r.code).join();
+      console.log(JSON.stringify([t({gm:40}),t({gm:0}),t({pe:5}),t({pb:5}),t({per:0.6}),t({cap:500,gm:50}),t({eps:0}),t({yld:3}),t({yld:3,cum:21}),t({})]))"""
+    rest = "T1,T2,T3,T4,T5"
+    assert _run(js) == ["T1", rest, "T1", rest, "T1", "T1", "T0,T2,T3,T4,T5", rest, "", "T0," + rest]
+
+
 def test_empty_list_is_kept_so_deleting_all_works():
     assert members._sanitize_prefs({"radar": []}) == {"radar": []}
     assert members._sanitize_prefs({"radar": "x"}) == {"radar": []}
@@ -27,7 +51,7 @@ def test_empty_list_is_kept_so_deleting_all_works():
 
 def test_largest_prefs_still_fit_the_column_limit():
     """超過上限會被截斷成壞掉的 JSON，下次讀出來整份設定都不見。"""
-    big = {"n": "名" * 30, "p": "growthgrowth", "s": "產" * 30, "m": "TSE", "y": -99999.99, "e": -99999.99, "d": -99999.99,
+    big = {"n": "名" * 30, "p": "growthgrowth", "s": "產" * 30, "m": "TSE", **{k: -99999.99 for k in members._RADAR_NUM},
            "k": "abcdefghij", "o": 1}
     p = members._sanitize_prefs({"kline": "9" * 3000, "radar": [big] * 20, "sort": {"k": "a" * 40, "d": 1}, "marketPalette": "intl",
                                  **{k: "字" * 80 for k in ("view", "sort_dir", "theme", "default_grp", "mobile", "density")}})
@@ -73,7 +97,7 @@ SAVED = ("var _me={user:{}},_x7={fp:'growth',f:[]},_f7={q:'',sec:'半導體業',
 def test_saved_entry_round_trips_and_matches_server_whitelist():
     now = _run(SAVED + "const x=f7SvNow('成長');console.log(JSON.stringify([x,f7SvSt(x),f7SvName()]))")
     assert members._clean_radar([now[0]]) == [now[0]]
-    assert now[1] == {"fp": "growth", "sec": "半導體業", "mk": "", "c": {"yoy": 30, "pe": None, "yld": None}}
+    assert now[1] == {"fp": "growth", "sec": "半導體業", "mk": "", "c": {"yoy": 30}}
     assert now[2].startswith("半導體業") and len(now[2]) <= 12
 
 

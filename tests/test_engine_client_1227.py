@@ -157,8 +157,9 @@ def test_total_time_and_size_are_capped(srv):
 
 def test_read_timeout_is_not_retried_but_connect_failure_is(srv, monkeypatch):
     u, hits = srv
-    waits = []
-    monkeypatch.setattr(client.time, "sleep", waits.append)
+    waits, me, real = [], threading.get_ident(), time.sleep
+    # time.sleep 是全程式共用的：前一個測試的假伺服器執行緒可能還在等，只記自己這條執行緒
+    monkeypatch.setattr(client.time, "sleep", lambda s: waits.append(s) if threading.get_ident() == me else real(s))
     with pytest.raises(requests.Timeout):
         client.get(u + "/hang", timeout=(2, 0.3), tries=3)
     assert hits.count("/hang") == 1 and waits == []

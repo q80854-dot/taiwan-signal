@@ -135,7 +135,8 @@ def judge(ds: catalog.Dataset, p: parse.Parsed, now: datetime, settled: bool) ->
         return expect.judge_subset(p, _quote_codes(ds.market, d), settled)
     if ds.rule == "roster":
         prev, prev_missing = _prev_codes(ds, d, 5)
-        return expect.judge_roster(p, prev, prev_missing, _quote_codes(ds.market, d))
+        return expect.judge_roster(p, prev, prev_missing, _quote_codes(ds.market, d),
+                                   "停止信用交易" if ds.item == "margin" else "下市、下櫃或停止交易")
     if ds.rule == "grid":
         return expect.judge_grid(p, ds.members, _prev_codes(ds, d, 5)[0])
     if ds.rule == "sum":

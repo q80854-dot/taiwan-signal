@@ -4044,7 +4044,7 @@ def _alert_owner_bounded(key: str, message: str, level: str = "warning", ttl_sec
     if chat and getattr(telegram_bot, "TELEGRAM_BOT_TOKEN", ""):
         for text, pm in ((f"{emoji} <b>系統通知</b>\n{_h.escape(str(message), quote=False)}", "HTML"),
                          (f"{emoji} 系統通知\n{message}", "")):
-            dk = "tg:" + chat + ":" + hashlib.sha1(text.encode("utf-8")).hexdigest()
+            dk = "tg:" + chat + ":" + hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()
             dup = _bounded(lambda dk=dk: store.claim_notice(dk, 600), None, what="訊息去重")
             if dup is False:
                 # 第 5 輪複審 #2：鍵已存在只代表有人登記過（可能仍在傳送、也可能失敗），不算送達；

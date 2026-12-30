@@ -115,6 +115,30 @@ def _reset_member_revoked():
 
 
 @pytest.fixture(autouse=True)
+def _reset_engine_client():
+    """共用抓取入口（engine/client.py）的停手狀態是模組層的：前一個測試讓 FRED 連續逾時，後面的財經日曆測試就會被一起停住（12/29 CI）。"""
+    m = sys.modules.get("engine.client")
+    if m is not None:
+        m.reset()
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _no_shared_leftovers(request, monkeypatch):
+    """12/29：發布排程與上櫃融資券會在資料庫各留一份，測試共用同一個資料庫，不讓前一個測試的內容跑進下一個（專屬測試檔自己換掉存取）。"""
+    if request.node.fspath.basename != "test_failover_1229.py":
+        m = sys.modules.get("econ_calendar")
+        if m is not None:
+            monkeypatch.setattr(m, "_sched_load", lambda: None)
+            monkeypatch.setattr(m, "_sched_save", lambda: None)
+        f = sys.modules.get("fundamentals")
+        if f is not None:
+            monkeypatch.setattr(f, "_otc_margin_current", lambda max_age=None: None)
+            monkeypatch.setattr(f, "_otc_margin_keep", lambda *a: None)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _reset_source_watch():
     """資料來源連續失敗計數（source_watch，2026-12-17）是模組層狀態：前一個測試累積的失敗／已告警，
     會讓後面測試多出一則「已恢復」通知。每個測試前歸零。"""
