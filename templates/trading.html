@@ -9,6 +9,7 @@
 :root{--bg:#f4f6f9;--card:#fff;--fg:#14202e;--mute:#5b6878;--line:#d9e0e8;--navy:#0b1f3a;--red:#c8323a;--ok:#1d7a46;--warn:#9a5b00;color-scheme:light}
 @media (prefers-color-scheme:dark){:root{--bg:#0d141d;--card:#141e2a;--fg:#e4eaf1;--mute:#93a1b2;--line:#263445;--navy:#8fb3e6;--red:#ff6b72;--ok:#5fd393;--warn:#f0b44c;color-scheme:dark}}
 *{box-sizing:border-box}
+[hidden]{display:none!important}   /* 12/31：section 與 label 設了 display:grid，會蓋掉 hidden，該藏的區塊原本都露出來 */
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.65 -apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif}
 main{max-width:560px;margin:0 auto;padding:32px 16px 64px;display:grid;gap:16px}
 h1{font-size:22px;margin:0;color:var(--navy)}
@@ -20,7 +21,8 @@ p{margin:0}
 .state.ok{color:var(--ok)}.state.warn{color:var(--warn)}.state.bad{color:var(--red)}
 label{display:grid;gap:6px;font-size:14px;color:var(--mute)}
 input{font:600 22px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.2em;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);width:100%}
-input.wide{font-size:17px;letter-spacing:.08em}
+input.wide{min-height:44px;font-size:17px;letter-spacing:.08em}
+input::placeholder{color:var(--mute);opacity:.45}
 button{font-family:inherit;font-weight:600;font-size:15px;line-height:1;padding:12px 16px;border-radius:8px;border:1px solid var(--navy);background:var(--navy);color:var(--card);cursor:pointer}
 button.ghost{background:transparent;color:var(--navy)}
 button:disabled{opacity:.5;cursor:default}
@@ -33,13 +35,28 @@ ol.codes{margin:0;padding-left:1.6em;font:600 16px/1.9 ui-monospace,SFMono-Regul
 .note{font-size:13px;color:var(--mute)}
 .fraud{margin:0;padding:12px 14px;border-left:3px solid var(--warn);background:var(--card);border-radius:0 8px 8px 0;font-size:14px}
 .fraud b{display:block;color:var(--warn)}
+main.wide{max-width:1080px}.desk-g{display:grid;gap:16px;align-items:start}.desk-g>*{min-width:0}
+@media (min-width:900px){.desk-g{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.desk-g>.full{grid-column:1/-1}}
+fieldset{border:0;padding:0;margin:0;display:grid;gap:8px;min-width:0}legend{padding:0;font-size:14px;color:var(--mute)}
+.mode{display:grid;grid-template-columns:24px 1fr;gap:0 10px;align-items:start;padding:12px;border:1px solid var(--line);border-radius:8px;color:var(--fg);cursor:pointer}
+.mode input{width:20px;height:20px;margin:2px 0 0;padding:0}.mode b{font-size:15px}.mode span{grid-column:2;font-size:13px;color:var(--mute)}
+.mode.on{border-color:var(--navy);box-shadow:inset 0 0 0 1px var(--navy)}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+.g input,.g select,.f{font:500 16px/1.3 inherit;font-family:inherit;letter-spacing:0;padding:10px 12px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);width:100%}
+.code6{max-width:170px;min-height:44px}.row{align-items:center}
+button{min-height:44px}button.stop{background:var(--red);border-color:var(--red);color:#fff}
+.banner{padding:12px 14px;border-radius:8px;border:1px solid var(--warn);color:var(--warn);font-weight:600;font-size:14px}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:0}.kv dt{font-size:13px;color:var(--mute)}.kv dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+.od{border-top:1px solid var(--line);padding:12px 0;display:grid;gap:6px;font-variant-numeric:tabular-nums}.od:first-child{border-top:0}
+.od-h{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}.od-h b{font-size:16px}.od-h em{font-style:normal;margin-left:auto;font-weight:600;font-size:14px}
+.buy{color:var(--red)}.sell{color:var(--ok)}
 </style>
 </head>
 <body>
 <main>
   <header>
     <h1>交易安全中心</h1>
-    <p class="sub">只有站主本人看得到這一頁。目前還不能下單：這裡先完成手機驗證器（6 位數、每 30 秒更新）。</p>
+    <p class="sub">只有站主本人看得到這一頁。目前接的是<b>模擬券商</b>，不會產生真的委託；真的券商要另外開通。</p>
   </header>
 
   <p class="fraud" role="note"><b>只在這一頁輸入驗證碼。</b>Taiwan Signal 不會用電話、簡訊、LINE、電子郵件或 Telegram 向你要 6 位數驗證碼、備援碼或券商帳密；任何人跟你要，都是詐騙。網址列必須是本站網域、而且是 https。</p>
@@ -86,6 +103,57 @@ ol.codes{margin:0;padding-left:1.6em;font:600 16px/1.9 ui-monospace,SFMono-Regul
     <div class="row"><button id="btn-lock" type="button" class="ghost">立即上鎖</button></div>
   </section>
 
+  <div id="desk" hidden>
+  <div class="desk-g">
+  <section>
+    <h2>下單方式</h2>
+    <p id="d-banner" class="banner" hidden></p>
+    <fieldset id="d-modes"><legend>改成更自動的方式需要新的動態密碼；改回只提醒隨時可以。</legend></fieldset>
+    <label id="d-mode-l" hidden>手機上新的 6 位數<input id="d-mode-code" class="code6" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
+    <div class="row"><button id="d-mode-btn" type="button" disabled>套用</button><button id="d-halt" type="button" class="stop">全部停止</button></div>
+    <p class="note" id="d-halt-n">按下後馬上不再送出委託，還沒送出的全部作廢。已經送到券商的不會自動撤單。</p>
+  </section>
+
+  <section>
+    <h2>今天的額度</h2>
+    <dl class="kv" id="d-used"></dl>
+    <p class="note" id="d-pos"></p>
+  </section>
+
+  <section class="full">
+    <h2>委託</h2>
+    <p class="note">半自動時每一筆都要輸入新的一組 6 位數才會送出，同一組不能用兩次。</p>
+    <div id="d-orders"></div>
+  </section>
+
+  <section>
+    <h2>上限與可交易名單</h2>
+    <p class="note">沒有預設值，要由你自己決定。超過任何一項就不送出；名單以外的股票一律不送。</p>
+    <div class="g">
+      <label>單筆金額（元）<input id="l-per_order" inputmode="numeric"></label>
+      <label>每日筆數<input id="l-day_count" inputmode="numeric"></label>
+      <label>每日金額（元）<input id="l-day_amount" inputmode="numeric"></label>
+      <label>每日虧損（元）<input id="l-day_loss" inputmode="numeric"></label>
+    </div>
+    <label>可交易股票代號，用空白分開<textarea id="l-codes" class="f" rows="2"></textarea></label>
+    <label>手機上新的 6 位數<input id="l-code" class="code6" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
+    <div class="row"><button id="l-btn" type="button" class="ghost">儲存上限</button></div>
+  </section>
+
+  <section>
+    <h2>建立練習委託</h2>
+    <p class="note">用來練習流程和故障處理。成交一律假設以委託價成交，不代表真的買得到。</p>
+    <div class="g">
+      <label>股票代號<input id="p-ticker" maxlength="7"></label>
+      <label>買賣<select id="p-side"><option value="buy">買進</option><option value="sell">賣出</option></select></label>
+      <label>股數<input id="p-qty" inputmode="numeric"></label>
+      <label>委託價<input id="p-price" inputmode="decimal"></label>
+      <label>練習情境<select id="p-scene"></select></label>
+    </div>
+    <div class="row"><button id="p-btn" type="button" class="ghost">建立</button></div>
+  </section>
+  </div></div>
+
   <section id="recover" hidden>
     <h2>手機遺失：用備援碼重設</h2>
     <p class="note">重設後舊的驗證器立刻失效，要重新綁定（需要在 Render 暫時開啟 TRADING_ENROLL=1）。</p>
@@ -117,17 +185,18 @@ ol.codes{margin:0;padding-left:1.6em;font:600 16px/1.9 ui-monospace,SFMono-Regul
     $("audit").textContent = s.audit_ok ? "稽核紀錄完整（" + s.audit_head + "）" : "稽核紀錄驗證不通過（" + s.audit_head + "）：可能被改動，請先不要使用交易功能。";
     $("audit").className = s.audit_ok ? "note" : "msg bad";
     ["enroll", "unlock", "unlocked", "recover"].forEach(function (id) { show(id, false); });
+    if (!s.unlocked) { D = null; show("desk", false); document.querySelector("main").classList.remove("wide"); }
     if (s.hard_locked) { st.textContent = "已硬鎖：錯誤次數過多"; st.className = "state bad"; dt.textContent = "請用備援碼重設。"; show("recover", true); return; }
     if (!s.enrolled) {
       st.textContent = "尚未綁定手機驗證器"; st.className = "state warn";
       dt.textContent = s.enroll_open ? "可以開始綁定。" : "綁定未開放：請到 Render 暫時設定 TRADING_ENROLL=1，綁好後刪掉。";
       show("enroll", !!s.enroll_open); return;
     }
-    show("recover", true);
+    show("recover", !s.unlocked);
     if (s.locked) { st.textContent = "暫時鎖定"; st.className = "state bad"; dt.textContent = "請 " + mins(s.wait) + " 分鐘後再試。"; return; }
     if (s.unlocked) {
       st.textContent = "已解鎖"; st.className = "state ok"; dt.textContent = "備援碼剩 " + s.recovery_left + " 組。";
-      show("unlocked", true); $("left").textContent = "閒置 " + Math.ceil(s.expires_in / 60) + " 分鐘內沒有操作會自動上鎖。"; return;
+      show("unlocked", true); desk(); $("left").textContent = "閒置 " + Math.ceil(s.expires_in / 60) + " 分鐘內沒有操作會自動上鎖。"; return;
     }
     st.textContent = "已上鎖"; st.className = "state"; dt.textContent = "備援碼剩 " + s.recovery_left + " 組。"; show("unlock", true);
   }
@@ -185,6 +254,103 @@ ol.codes{margin:0;padding-left:1.6em;font:600 16px/1.9 ui-monospace,SFMono-Regul
     post("/api/trading/recover", {code: $("recover-code").value}).then(function (res) {
       busy("btn-recover", false); $("recover-code").value = ""; onResult(res, "已重設，舊的驗證器已失效。");
     });
+  });
+  /* 下單台（模擬券商）。畫面文字一律用 textContent 放，不組 HTML */
+  var D = null, MODE_TXT = {notify: "照舊用 Telegram 通知，不建立任何委託。", semi: "系統列出今天的正式訊號，每一筆由你輸入 6 位數確認才送出。",
+    auto: "在上限與名單內自動送出，不再逐筆問你。授權最長 7 天，到期自動回到只提醒。"};
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) { e.className = cls; } if (text != null) { e.textContent = text; } return e; }
+  function clear(e) { while (e.firstChild) { e.removeChild(e.firstChild); } }
+  function num(v) { return Number(v).toLocaleString("zh-TW", {maximumFractionDigits: 2}); }
+  function desk() {
+    return fetch("/api/trading/desk", {credentials: "same-origin", cache: "no-store"}).then(function (r) {
+      if (!r.ok) { throw new Error(String(r.status)); } return r.json();
+    }).then(paint).catch(function () { D = null; show("desk", false); });
+  }
+  function act(path, body, okText, btn) {
+    if (btn) { btn.disabled = true; }
+    return post("/api/trading/desk/" + path, body).then(function (res) {
+      if (btn) { btn.disabled = false; }
+      onResult(res, okText); return res;
+    });
+  }
+  function paint(d) {
+    var first = !D; D = d; show("desk", true); document.querySelector("main").classList.add("wide");
+    var b = $("d-banner"); b.hidden = !(d.halted || d.problem);
+    b.textContent = d.problem ? d.problem + "重新選一次「只提醒」並重設上限可以恢復。" : "全部停止中，不會送出任何委託。";
+    $("d-halt").textContent = d.halted ? "解除全部停止" : "全部停止"; $("d-halt").className = d.halted ? "ghost" : "stop";
+    $("d-halt-n").textContent = d.halted ? "解除需要手機上新的 6 位數，解除後仍是「只提醒」。" : "按下後馬上不再送出委託，還沒送出的全部作廢。已經送到券商的不會自動撤單。";
+    var fs = $("d-modes"), cur = fs.querySelector("input:checked"), pick = first || !cur ? d.mode : cur.value;
+    Array.prototype.slice.call(fs.querySelectorAll(".mode")).forEach(function (x) { x.remove(); });
+    ["notify", "semi", "auto"].forEach(function (k) {
+      var l = el("label", "mode" + (k === d.mode ? " on" : "")), i = el("input");
+      i.type = "radio"; i.name = "dm"; i.value = k; i.checked = k === pick; i.addEventListener("change", modeUi);
+      l.appendChild(i); l.appendChild(el("b", "", d.modes[k] + (k === d.mode ? "（目前）" : "")));
+      l.appendChild(el("span", "", MODE_TXT[k] + (k === "auto" && d.until ? "目前授權到 " + new Date(d.until * 1000).toLocaleString("zh-TW", {timeZone: "Asia/Taipei", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false}) + "。" : "")));
+      fs.appendChild(l);
+    });
+    modeUi();
+    var L = d.limits, U = $("d-used"); clear(U);
+    [["筆數", d.used.count + (L.day_count ? " / " + num(L.day_count) : "")], ["金額", num(d.used.amount) + (L.day_amount ? " / " + num(L.day_amount) : "") + " 元"],
+      ["已實現損益", num(d.used.pnl) + " 元"], ["虧損上限", L.day_loss ? num(L.day_loss) + " 元" : "未設定"]].forEach(function (x) {
+      var w = el("div"); w.appendChild(el("dt", "", x[0])); w.appendChild(el("dd", "", x[1])); U.appendChild(w); });
+    $("d-pos").textContent = d.pos.length ? "練習帳戶持有：" + d.pos.map(function (p) { return p.code + " " + num(p.qty) + " 股，均價 " + num(p.avg); }).join("；") + "。損益未含手續費與稅。" : "練習帳戶目前沒有持股。";
+    if (first) {
+      ["per_order", "day_count", "day_amount", "day_loss"].forEach(function (k) { $("l-" + k).value = L[k] || ""; });
+      $("l-codes").value = (L.codes || []).join(" ");
+      var sc = $("p-scene"); clear(sc); Object.keys(d.scenes).forEach(function (k) { var o = el("option", "", d.scenes[k]); o.value = k; sc.appendChild(o); });
+    }
+    orders(d.orders);
+  }
+  function modeUi() {
+    var c = $("d-modes").querySelector("input:checked"), rank = {notify: 0, semi: 1, auto: 2}, up = D.halted || (c && rank[c.value] > rank[D.mode]);
+    show("d-mode-l", up); $("d-mode-btn").disabled = !c || (c.value === D.mode && !D.problem);
+  }
+  function orders(list) {
+    var box = $("d-orders"), act1 = document.activeElement;
+    if (act1 && box.contains(act1) && act1.tagName === "INPUT") { return; }      /* 正在輸入密碼時不重畫 */
+    clear(box);
+    if (!list.length) { box.appendChild(el("p", "note", "還沒有委託。")); return; }
+    list.forEach(function (o) {
+      var w = el("div", "od"), h = el("div", "od-h");
+      h.appendChild(el("b", "", o.code)); h.appendChild(el("span", o.side === "buy" ? "buy" : "sell", o.side === "buy" ? "買進" : "賣出"));
+      h.appendChild(el("span", "", num(o.qty) + " 股 × " + num(o.price) + " ＝ " + num(o.amount) + " 元")); h.appendChild(el("em", "", o.label)); w.appendChild(h);
+      var n = [o.tday.slice(5).replace("-", "/"), o.src === "signal" ? "正式訊號" : "練習"];
+      if (o.filled) { n.push("成交 " + num(o.filled) + " 股"); } if (o.note) { n.push(o.note); }
+      if (!o.ok) { n.push("內容和建立時不同，不能使用"); }
+      if (o.state === "proposed") { n.push("還有 " + mins(o.left) + " 分鐘有效"); }
+      w.appendChild(el("p", "note", n.join("，")));
+      var row = el("div", "row"), bt;
+      if (o.state === "proposed" && o.ok) {
+        var i = el("input", "code6"); i.inputMode = "numeric"; i.maxLength = 6; i.autocomplete = "one-time-code"; i.setAttribute("aria-label", o.code + " 的 6 位數動態密碼"); i.placeholder = "000000";
+        if (D.mode !== "notify") {
+          row.appendChild(i); bt = el("button", "", "確認送出"); bt.type = "button";
+          bt.addEventListener("click", function () { act("confirm", {id: o.id, mac: o.mac, code: i.value}, "已處理，請看委託狀態。", bt); i.value = ""; }); row.appendChild(bt);
+        }
+        var x = el("button", "ghost", "不要這筆"); x.type = "button"; x.addEventListener("click", function () { act("decline", {id: o.id}, "已取消。", x); }); row.appendChild(x);
+      }
+      if (["unknown", "sending", "accepted", "partial"].indexOf(o.state) >= 0) {
+        var q = el("button", "", "向券商查詢"); q.type = "button"; q.addEventListener("click", function () { act("query", {id: o.id}, "已更新。", q); }); row.appendChild(q);
+      }
+      if (["accepted", "partial"].indexOf(o.state) >= 0) {
+        var c = el("button", "ghost", "撤單"); c.type = "button"; c.addEventListener("click", function () { act("cancel", {id: o.id}, "已送出撤單。", c); }); row.appendChild(c);
+      }
+      if (row.firstChild) { w.appendChild(row); } box.appendChild(w);
+    });
+  }
+  $("d-mode-btn").addEventListener("click", function () {
+    var c = $("d-modes").querySelector("input:checked"); if (!c) { return; }
+    act("mode", {mode: c.value, code: $("d-mode-code").value}, "下單方式已變更。", this); $("d-mode-code").value = "";
+  });
+  $("d-halt").addEventListener("click", function () {
+    var on = D && D.halted; act(on ? "resume" : "halt", {code: $("d-mode-code").value}, on ? "已解除。" : "已全部停止。", this); $("d-mode-code").value = "";
+  });
+  $("l-btn").addEventListener("click", function () {
+    var b = {codes: $("l-codes").value, code: $("l-code").value};
+    ["per_order", "day_count", "day_amount", "day_loss"].forEach(function (k) { b[k] = $("l-" + k).value; });
+    act("limits", b, "上限已儲存。", this); $("l-code").value = "";
+  });
+  $("p-btn").addEventListener("click", function () {
+    act("propose", {ticker: $("p-ticker").value, side: $("p-side").value, qty: $("p-qty").value, price: $("p-price").value, scene: $("p-scene").value}, "已建立，還沒有送出。", this);
   });
   refresh();
   timer = setInterval(refresh, 30000);

@@ -1,5 +1,5 @@
-"""交易安全中心（S 階段，2026-12-24）：/trading 頁面與 /api/trading/*。目前只有綁定驗證器、解鎖、上鎖、備援碼重設，
-不下單、不連券商。規則與威脅對照見 trading_auth.py 開頭。
+"""交易安全中心（S 階段，2026-12-24）：/trading 頁面與 /api/trading/*：綁定驗證器、解鎖、上鎖、備援碼重設。
+12/31 加下單台（order_desk，只接模擬券商，不會產生真的委託）。規則與威脅對照見 trading_auth.py 開頭。
 
 · 身分不符（未設定、不是 TRADING_OWNER_SUB、沒有後台登入……）一律回 404，不透露這個功能存在或缺哪一項。
 · 寫入一律要 X-TS 標頭、Origin 與本站完全相同（沒有 Origin 也拒絕）、JSON 內容。
@@ -12,7 +12,7 @@ import app as _core  # noqa: E402
 from flask import jsonify, render_template, request  # noqa: E402
 
 __all__ = ['trading_page', 'api_trading_status', 'api_trading_enroll_start', 'api_trading_enroll_confirm',
-           'api_trading_unlock', 'api_trading_lock', 'api_trading_recover']
+           'api_trading_unlock', 'api_trading_lock', 'api_trading_recover', 'api_trading_desk', 'api_trading_desk_do']
 
 
 def _ta():
@@ -180,4 +180,62 @@ def api_trading_recover():
         resp = jsonify({"ok": True})
         _clear_cookie(resp)
         return resp
+    return _guarded(run)
+
+
+# ───────── 下單台（12/31，模擬券商）：規則在 order_desk.py ─────────
+
+def _unlocked(ta, sub, mtok, asid) -> bool:
+    return bool(ta.check_session(request.cookies.get(ta.COOKIE, ""), sub, mtok, asid))
+
+
+@_core.app.route("/api/trading/desk")
+def api_trading_desk():
+    idn = _identity()
+    if not idn:
+        return _nf()
+    ta = _ta()
+    import order_desk as od
+    if not _unlocked(ta, *idn):
+        return jsonify({"error": "請先解鎖", "code": "locked_out"}), 401
+    if not od.ensure():
+        return jsonify({"error": "下單台暫時無法使用", "code": "db"}), 503
+    r = jsonify(od.view())
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+@_core.app.route("/api/trading/desk/<act>", methods=["POST"])
+def api_trading_desk_do(act):
+    """act：mode、limits、halt、resume、propose、confirm、decline、query、cancel。
+    「全部停止」和「調回只提醒」不必先解鎖（出事時要能馬上停）；其餘都要解鎖，調高權限與每筆確認另要新的動態密碼。"""
+    def run(ta, sub, mtok, asid):
+        import order_desk as od
+        b = request.get_json(silent=True)
+        b = b if isinstance(b, dict) else {}
+        s = {k: str(b.get(k, ""))[:2000 if k == "codes" else 80] for k in
+             ("mode", "id", "mac", "code", "ticker", "side", "qty", "price", "scene", "codes", *od.LIMIT_KEYS)}
+        if not od.ensure():
+            raise ta.Denied("db", "下單台暫時無法使用。", 503)
+        if not (act == "halt" or (act == "mode" and s["mode"] == "notify")) and not _unlocked(ta, sub, mtok, asid):
+            raise ta.Denied("locked_out", "請先解鎖。", 401)
+        if act == "mode":
+            od.set_mode(sub, s["mode"], s["code"])
+        elif act == "limits":
+            od.set_limits(sub, s, s["code"])
+        elif act in ("halt", "resume"):
+            od.halt(sub, act == "halt", s["code"])
+        elif act == "propose":
+            od.propose(s["ticker"], s["side"], s["qty"], s["price"], "manual", s["scene"] or "fill")
+        elif act == "confirm":
+            od.confirm(sub, s["id"], s["mac"], s["code"])
+        elif act == "decline":
+            od.decline(sub, s["id"])
+        elif act == "query":
+            od.reconcile(s["id"])
+        elif act == "cancel":
+            od.cancel(sub, s["id"])
+        else:
+            return _nf()
+        return jsonify({"ok": True})
     return _guarded(run)
