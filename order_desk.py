@@ -135,9 +135,10 @@ def _ctl_write(k: str, value: dict, sub: str) -> None:
         body = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         if not ta.audit("desk_" + k, sub, result="ok", reason=_tag(ver, body)):      # 先留紀錄；寫不進去就不改
             raise Stop("audit_failed", "稽核紀錄寫不進去，設定沒有變更。", 503)
-        ta._exec("INSERT INTO trading_ctl (k, ver, body, mac) VALUES (?,?,?,?) "
-                 "ON CONFLICT (k) DO UPDATE SET ver=excluded.ver, body=excluded.body, mac=excluded.mac",
-                 (k, ver, body, _mac("ctl", k, ver, body)))
+        with _exclusive() as c:          # 和送單搶同一把鎖：設定先生效，那一筆就用新的設定檢查
+            c.execute("INSERT INTO trading_ctl (k, ver, body, mac) VALUES (?,?,?,?) "
+                      "ON CONFLICT (k) DO UPDATE SET ver=excluded.ver, body=excluded.body, mac=excluded.mac",
+                      (k, ver, body, _mac("ctl", k, ver, body)))
 
 
 def mode(now=None) -> str:
@@ -147,6 +148,26 @@ def mode(now=None) -> str:
     if m == "auto" and ta._t(now) >= int(v.get("until") or 0):
         return "notify"
     return m
+
+
+def _lapse(now) -> None:
+    """全自動授權到期就寫回只提醒：之後就算系統時鐘被往回調，也不會又變成有效。"""
+    v = _ctl_read("mode")[1] or {}
+    if v.get("m") == "auto" and now >= int(v.get("until") or 0):
+        _ctl_write("mode", {"m": "notify"}, "system")
+        ta._notify("全自動的 7 天授權到期，已回到「只提醒」。要繼續使用請到交易頁重新開啟。")
+
+
+def _clock() -> None:
+    """系統時間比最後一筆稽核紀錄還早＝時鐘被往回調，期限都不能信，停止送單。"""
+    r = ta._one("SELECT at FROM trading_audit ORDER BY n DESC LIMIT 1")
+    if r and time.time() < datetime.fromisoformat(r["at"]).timestamp() - 5:
+        raise Stop("clock", "系統時間不正常，停止新增委託。", 503)
+
+
+def _later(now, t0) -> int:
+    """從 t0 開始又過了多久：等鎖、等密碼驗證的時間也要算進去。"""
+    return int(now + (time.monotonic() - t0))
 
 
 def set_mode(sub: str, m: str, code: str = "", now=None) -> str:
@@ -213,8 +234,10 @@ def preview_limits(raw: dict, now=None) -> dict:
     except Stop:
         was = {}
     day, sigs, err = _signals_safe(now)
+    b = book(now)
+    held = sum(v[1] for v in b["pos"].values()) / 100
     trial = {**new, "since": was.get("since", 0) if was.get("budget") == new["budget"] else time.time_ns()}
-    return {"new": new, "was": was, "day": day, "err": err, "ticket": _ticket("limits", new, _ctl_ver("limits"), now=now), "ttl": TICKET_TTL,
+    return {"new": new, "was": was, "day": day, "err": err, "over": held if held > new["budget"] else 0, "ticket": _ticket("limits", new, _ctl_ver("limits"), now=now), "ttl": TICKET_TTL,
             "plan": {m: plan(now, trial, m, sigs) for m in df.MODES if new[m]["per_order"]}}
 
 
@@ -233,12 +256,15 @@ def set_limits(sub: str, raw: dict, code: str, ticket: str, now=None) -> dict:
         was = limits()
     except Stop:
         was = {}
+    t0 = time.monotonic()
     ta.verify_code(sub, code, "desk_limits", now)
-    # 可支配金額改變＝從現在重新累計虧損；只改其他欄位不會把已經虧掉的加回來
-    out["since"] = was["since"] if was.get("budget") == out["budget"] else time.time_ns()
-    _ctl_write("limits", out, sub)
-    if limits() != out:
-        raise Stop("ctl_broken", "儲存後讀回來的內容不一致，已停止新增委託，請重新設定。", 503)
+    with _LOCK:
+        _ticket_ok(ticket, "limits", {k: v for k, v in out.items() if k != "since"}, _ctl_ver("limits"), now=_later(now, t0))      # 驗密碼的時候別處改過，這次就不算
+        # 可支配金額改變＝從現在重新累計虧損；只改其他欄位不會把已經虧掉的加回來
+        out["since"] = was["since"] if was.get("budget") == out["budget"] else time.time_ns()
+        _ctl_write("limits", out, sub)
+        if limits() != out:
+            raise Stop("ctl_broken", "儲存後讀回來的內容不一致，已停止新增委託，請重新設定。", 503)
     ta._notify(f"下單的資金設定已變更，可支配金額 {out['budget']:,} 元。不是你本人操作的話，請立刻到交易頁按「全部停止」。")
     return out
 
@@ -298,7 +324,7 @@ def price_c(v) -> int:
     return int(d)
 
 
-def propose(code, side, qty, price, src="manual", scene="fill", req_key="", valid_until=0, now=None, sid="", memo="", stop_c=0) -> dict:
+def propose(code, side, qty, price, src="manual", scene="fill", req_key="", valid_until=0, now=None, sid="", memo="", stop_c=0, conn=None) -> dict:
     """建立一筆建議（還沒送出）。同一個 req_key 只會有一筆，重複呼叫回同一筆。"""
     now = ta._t(now)
     code = str(code or "").strip().upper()
@@ -318,9 +344,13 @@ def propose(code, side, qty, price, src="manual", scene="fill", req_key="", vali
     o = {"id": secrets.token_hex(8), "req_key": (req_key or "m:" + secrets.token_hex(12))[:80], "tday": _today(now), "code": code,
          "side": side, "qty": int(qty), "price_c": pc, "src": src[:20], "scene": scene,
          "valid_until": int(valid_until or now + MANUAL_TTL), "sid": str(sid)[:80], "memo": str(memo)[:80], "stop_c": int(stop_c)}
-    ta._exec("INSERT INTO trading_orders (id, req_key, tday, code, side, qty, price_c, src, scene, valid_until, sid, memo, stop_c, "
-             "state, created_at, mac, broker, updated_at, seq) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'proposed',?,?,?,?,?) ON CONFLICT (req_key) DO NOTHING",
-             tuple(o[k] for k in _DOC) + (now, _doc_mac(o), broker_sim.NAME, now, time.time_ns()))
+    sql = ("INSERT INTO trading_orders (id, req_key, tday, code, side, qty, price_c, src, scene, valid_until, sid, memo, stop_c, "
+             "state, created_at, mac, broker, updated_at, seq) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'proposed',?,?,?,?,?) ON CONFLICT (req_key) DO NOTHING")
+    args = tuple(o[k] for k in _DOC) + (now, _doc_mac(o), broker_sim.NAME, now, time.time_ns())
+    if conn is not None:
+        conn.execute(sql, args)
+        return o
+    ta._exec(sql, args)
     return order(ta._one("SELECT id FROM trading_orders WHERE req_key=?", (o["req_key"],))["id"])
 
 
@@ -337,55 +367,59 @@ def _move(oid: str, frm, to: str, now, conn=None, **kv) -> bool:
 
 def book(now=None, since: int = 0) -> dict:
     """由實際成交金額算出持有股數、成本與已實現損益（分）：今天的，以及 since（奈秒）之後累計的。都含估計手續費與稅。"""
-    pos, day_pnl, sum_pnl, day = {}, 0, 0, _today(now)
+    pos, day_pnl, sum_pnl, day, short = {}, 0, 0, _today(now), []
     with _conn() as c:
-        rows = [dict(r) for r in c.execute("SELECT code, side, filled, price_c, fill_amt, echo, tday, done_at FROM trading_orders WHERE filled > 0 "
+        rows = [dict(r) for r in c.execute("SELECT code, side, qty, filled, price_c, fill_amt, echo, tday, done_at FROM trading_orders WHERE filled > 0 "
                                            "AND broker=? ORDER BY done_at, id", (broker_sim.NAME,)).fetchall()]
     for r in rows:
         e = json.loads(r["echo"] or "{}")
         code, side = (e["code"], e["side"]) if e.get("ok") else (r["code"], r["side"])      # 站主確認過「以券商為準」的，用券商的內容記帳
         q, cost = pos.get(code, (0, 0))
         n = int(r["filled"])
-        amt = int(r["fill_amt"] or 0) or n * int(r["price_c"])
+        amt, lot = int(r["fill_amt"] or 0) or n * int(r["price_c"]), max(n, int(r["qty"]))      # 手續費低消看整筆委託的股數，分幾次成交都只算一次
         if side == "buy":
-            pos[code] = (q + n, cost + amt + df.fee(amt, n))
+            pos[code] = (q + n, cost + amt + df.fee(amt, lot))
         else:
-            out = round(cost * n / q) if q else amt          # 賣掉的部分攤到多少成本：只取整一次，損益和剩餘成本用同一個數
-            p = amt - df.fee(amt, n) - df.tax(amt, code) - out
+            if n > q:            # 賣出比持有的多：帳有問題，不能讓負的成本變成可以用的錢
+                short.append(code)
+            out = round(cost * min(n, q) / q) if q else 0          # 賣掉的部分攤到多少成本：只取整一次，損益和剩餘成本用同一個數
+            p = min(amt - df.fee(amt, lot) - df.tax(amt, code) - out, 0 if n > q else amt)
             day_pnl += p if r["tday"] == day else 0
             sum_pnl += p if int(r["done_at"] or 0) >= since else 0
-            pos[code] = (q - n, cost - out)
-    return {"pos": {k: v for k, v in pos.items() if v[0]}, "day_pnl": day_pnl, "sum_pnl": sum_pnl}
+            pos[code] = (max(0, q - n), cost - out)
+    return {"pos": {k: v for k, v in pos.items() if v[0]}, "day_pnl": day_pnl, "sum_pnl": sum_pnl, "short": short}
 
 
-def used(now=None, via: str = "") -> dict:
-    """今天買進已用掉的筆數與金額（分，含估計手續費）。撤單、退回只算真的成交的部分；結果不明的照全額算。賣出不占額度。"""
+def used(now=None, via: str = "", skip: str = "") -> dict:
+    """skip：不算這一筆（送出前最後檢查時，它自己已經占了額度）。今天買進已用掉的筆數與金額（分，含估計手續費）。撤單、退回只算真的成交的部分；結果不明的照全額算。賣出不占額度。"""
     with _conn() as c:
-        rows = [dict(r) for r in c.execute("SELECT qty, filled, fill_amt, price_c, state FROM trading_orders WHERE tday=? AND side='buy' AND (via=? OR ?='') AND state IN "
+        rows = [dict(r) for r in c.execute("SELECT qty, filled, fill_amt, price_c, state FROM trading_orders WHERE tday=? AND side='buy' AND (via=? OR ?='') AND id<>? AND state IN "
                                            "('reserved','sending','unknown','accepted','partial','filled','cancelled','rejected')",
-                                           (_today(now), via, via)).fetchall()]
+                                           (_today(now), via, via, skip)).fetchall()]
     amt = 0
     for r in rows:
         n, p = int(r["filled"] or 0), int(r["price_c"])
         full = r["state"] not in ("cancelled", "rejected")
         a = max(int(r["qty"]) * p, int(r["fill_amt"] or 0)) if full else int(r["fill_amt"] or 0) or n * p
-        amt += a + df.fee(a, max(n, int(r["qty"])) if full else n)
+        amt += a + df.fee(a, max(n, int(r["qty"]))) if a else 0
     return {"count": len(rows), "amount": amt}
 
 
-def money(now, lim: dict) -> dict:
+def money(now, lim: dict, skip: str = "") -> dict:
     """可支配金額用到哪裡（分）：持股成本＋買進中＋設定後累計虧損＋剩下的。獲利不會自動加進可支配金額。"""
     b = book(now, int(lim.get("since") or 0))
     with _conn() as c:
-        rows = [dict(r) for r in c.execute("SELECT code, qty, filled, price_c, state FROM trading_orders WHERE side='buy' AND state IN "
-                                           "('proposed','reserved','sending','unknown','accepted','partial')").fetchall()]      # 保留額度那一刻起才占用（在 _exclusive 裡面做）
+        rows = [dict(r) for r in c.execute("SELECT code, qty, filled, fill_amt, price_c, state FROM trading_orders WHERE side='buy' AND id<>? AND state IN "
+                                           "('proposed','reserved','sending','unknown','accepted','partial')", (skip,)).fetchall()]      # 保留額度那一刻起才占用（在 _exclusive 裡面做）
     going = wait = nwait = 0
+    top = max(lim[k]["per_order"] for k in df.MODES) * 100
     codes = set(b["pos"])
     for r in rows:
-        n = int(r["qty"]) - int(r["filled"] or 0)
-        a = df.cost(n, int(r["price_c"])) if n > 0 else 0
+        got = int(r["fill_amt"] or 0)
+        a = max(0, df.cost(int(r["qty"]), int(r["price_c"])) - (got + df.fee(got, int(r["qty"])) if got else 0))      # 整筆要準備的，扣掉已經算進持股的
         if r["state"] == "proposed":
-            wait, nwait = wait + a, nwait + 1
+            if a <= top:                 # 超過單筆金額的建議送不出去，不替它保留額度
+                wait, nwait = wait + a, nwait + 1
         else:
             going += a
             codes.add(r["code"])
@@ -402,6 +436,7 @@ def _gate(o: dict, now, auto: bool, look: bool = False) -> None:
     _hold(now)
     if not ta.audit_verify(cached=look).get("ok"):
         raise Stop("audit_broken", "稽核紀錄驗證不通過，停止新增委託。", 503)
+    _clock()
     if halted():
         raise Stop("halted", "目前是全部停止。", 409)
     m = mode(now)
@@ -415,9 +450,14 @@ def _gate(o: dict, now, auto: bool, look: bool = False) -> None:
     if not lim:
         raise Stop("no_limits", "還沒設定可支配金額。", 409)
     if ta._one("SELECT 1 AS x FROM trading_orders WHERE state IN ('sending','unknown') AND id<>? LIMIT 1", (o["id"],)):
-        raise Stop("unknown_open", "有一筆委託結果不明，對帳完成前不新增委託。", 409)
-    if not verified()["ok"]:
-        raise Stop("verify", "和券商逐筆核對不一致，查清楚前不新增委託。", 409)
+        raise Stop("unknown_open", "有一筆委託還在等結果或結果不明，確認前不新增委託。", 409)
+    v = verified()
+    if not v["ok"]:
+        raise Stop("verify", "和券商核對不一致或讀不到券商資料，查清楚前不新增委託。", 409)
+    if _today(v["at"]) != _today(now) and ta._one("SELECT 1 AS x FROM trading_orders WHERE via IS NOT NULL AND tday<? LIMIT 1", (_today(now),)):
+        raise Stop("verify_old", "今天還沒和券商核對過，請先按「現在核對」。", 409)
+    if book(now)["short"]:
+        raise Stop("short", "帳上賣出比持有的多，請先和券商查清楚。", 409)
     q, pc = int(o["qty"]), int(o["price_c"])
     if o["side"] == "sell":
         with _conn() as c:
@@ -429,8 +469,11 @@ def _gate(o: dict, now, auto: bool, look: bool = False) -> None:
         return
     if o["code"] not in lim["codes"] and not (lim["scope"] == "signals" and o["src"] == "signal"):
         raise Stop("not_listed", "不在可交易名單內。", 409)
+    if o["sid"] and ta._one("SELECT 1 AS x FROM trading_orders WHERE sid=? AND side='buy' AND id<>? AND via IS NOT NULL AND (filled>0 OR state IN "
+                            "('reserved','sending','unknown','accepted','partial')) LIMIT 1", (o["sid"], o["id"])):
+        raise Stop("dup_signal", "這個訊號已經買過或正在買。", 409)
     via = "auto" if auto else "semi"
-    each, u, need, mo = lim[via], used(now, via), df.cost(q, pc), money(now, lim)
+    each, u, need, mo = lim[via], used(now, via, o["id"]), df.cost(q, pc), money(now, lim, o["id"])
     if not each["per_order"]:
         raise Stop("no_limits", f"「{MODES[via]}」的金額是 0，沒有開放。", 409)
     if need > each["per_order"] * 100:
@@ -457,12 +500,13 @@ def prepare(oid: str, mac: str, now=None) -> dict:
         raise Stop("changed", "畫面上的內容不是最新的，請重新整理。", 409)
     if o["state"] != "proposed":
         raise Stop("state", f"這筆已經是「{STATES.get(o['state'], o['state'])}」。", 409)
-    with _LOCK:
+    with _LOCK:                    # 檢查、試算、設定版本要是同一時刻的
         _gate(o, now, auto=False)
-    q, pc, mo = int(o["qty"]), int(o["price_c"]), money(now, limits())
+        mo, vers = money(now, limits(), oid), _vers()
+    q, pc = int(o["qty"]), int(o["price_c"])
     amt = q * pc
     out = {"code": o["code"], "side": o["side"], "qty": q, "price": pc / 100, "amount": amt / 100, "fee": df.fee(amt, q) / 100, "ttl": TICKET_TTL,
-           "ticket": _ticket("order", oid, o["mac"], *_vers(), now=now), "stop": 0, "loss": 0}
+           "ticket": _ticket("order", oid, o["mac"], *vers, now=now), "stop": 0, "loss": 0}
     if o["side"] == "buy":
         out.update(total=df.cost(q, pc) / 100, left=(mo["left"] - df.cost(q, pc)) / 100)
         if int(o["stop_c"] or 0):
@@ -478,17 +522,17 @@ def revise(sub: str, oid: str, qty, price, now=None) -> dict:
     o = order(oid)
     if o["state"] != "proposed":
         raise Stop("state", "這筆已經不是待確認，不能修改。", 409)
-    new = propose(o["code"], o["side"], qty, price, o["src"], o["scene"], valid_until=int(o["valid_until"]), now=now, sid=o["sid"], memo=o["memo"], stop_c=int(o["stop_c"] or 0))
-    if not _move(oid, "proposed", "declined", now, note="改成另一筆"):
-        _move(new["id"], "proposed", "declined", now, note="原本那筆剛被處理過")
-        raise Stop("state", "這筆剛被處理過，請重新整理。", 409)
+    with _exclusive() as c:        # 作廢舊的和建立新的一起生效：不會有兩筆同時待確認，新的不合格舊的也照留
+        if not _move(oid, "proposed", "declined", now, c, note="改成另一筆"):
+            raise Stop("state", "這筆剛被處理過，請重新整理。", 409)
+        new = propose(o["code"], o["side"], qty, price, o["src"], o["scene"], valid_until=int(o["valid_until"]), now=now, sid=o["sid"], memo=o["memo"], stop_c=int(o["stop_c"] or 0), conn=c)
     ta.audit("desk_revise", sub, result="ok", reason=new["id"])
-    return new
+    return order(new["id"])
 
 
 def confirm(sub: str, oid: str, mac: str, code: str, ticket: str, now=None) -> dict:
     """第二段：憑證要對得上剛才核對的那一份內容與當時的設定；動態密碼每一筆都要新的一組。"""
-    now = ta._t(now)
+    now, t0 = ta._t(now), time.monotonic()
     o = order(oid)
     if not hmac.compare_digest(str(mac or ""), o["mac"]):
         raise Stop("changed", "畫面上的內容不是最新的，請重新整理。", 409)
@@ -502,7 +546,7 @@ def confirm(sub: str, oid: str, mac: str, code: str, ticket: str, now=None) -> d
         raise Stop("audit_failed", "稽核紀錄寫不進去，沒有送出。", 503)
     if not _move(oid, "proposed", "confirmed", now):
         raise Stop("state", "這筆剛被處理過，請重新整理。", 409)
-    return _send(oid, now, auto=False)
+    return _send(oid, _later(now, t0), auto=False, ticket=ticket)
 
 
 def decline(sub: str, oid: str, now=None) -> dict:
@@ -513,20 +557,24 @@ def decline(sub: str, oid: str, now=None) -> dict:
     return order(oid)
 
 
-def _send(oid: str, now, auto: bool) -> dict:
+def _send(oid: str, now, auto: bool, ticket: str = "") -> dict:
     """已確認 → 保留額度 → 送出中 → 券商。每一步都先把狀態寫進資料庫再往下走；中途當掉，重啟後只會對帳、不會重送。
+    真的送出前的最後一刻，在同一把鎖裡把全部條件重新檢查一遍（設定、額度、其他委託、期限、憑證都可能在這中間改變）。
     按下「全部停止」和這裡搶同一把鎖：停止先完成，這筆就不會送；這筆先變成「送出中」，停止的通知會說有一筆已經送出。"""
+    t0 = time.monotonic()
     try:
         with _exclusive() as c:
             o = order(oid)
-            _gate(o, now, auto)
+            _gate(o, _later(now, t0), auto)
             if not _move(oid, "confirmed", "reserved", now, c, via="auto" if auto else "semi"):
                 raise Stop("state", "這筆已經被處理過。", 409)
         if not ta.audit("desk_send", "", result="try", reason=oid):
             raise Stop("audit_failed", "稽核紀錄寫不進去，沒有送出。", 503)
         with _exclusive() as c:
-            if halted() or mode(now) == "notify":
-                raise Stop("halted", "剛剛被停止，沒有送出。", 409)
+            at = _later(now, t0)
+            _gate(order(oid), at, auto)
+            if not auto:
+                _ticket_ok(ticket, "order", oid, o["mac"], *_vers(), now=at)
             if not _move(oid, "reserved", "sending", now, c):
                 raise Stop("state", "這筆剛被停止或作廢，沒有送出。", 409)
             _INFLIGHT.add(oid)
@@ -553,6 +601,8 @@ def _diff(o: dict, r: dict) -> list:
             show = (lambda v: f"{int(v) / 100:g}") if k == "price_c" else (lambda v: {"buy": "買進", "sell": "賣出"}.get(str(v), str(v)))
             out.append(f"{n}指令 {show(o[k])}、券商 {show(r[k])}")
     n, amt = int(r.get("filled") or 0), int(r.get("amt") or 0)
+    if n and not amt:
+        out.append("券商沒有給成交金額")
     if n > int(o["qty"]):
         out.append(f"成交 {n} 股，超過指令 {o['qty']} 股")
     elif amt and (amt > n * int(o["price_c"]) if o["side"] == "buy" else amt < n * int(o["price_c"])):
@@ -560,7 +610,7 @@ def _diff(o: dict, r: dict) -> list:
     return out
 
 
-def _apply(oid: str, r: dict, now, force: bool = False) -> dict:
+def _apply(oid: str, r: dict, now, force: bool = False, note: str = "") -> dict:
     """套用券商的說法。成交股數只會往上加到券商說的數字，同一筆回報重複來不會重複算。
     券商記錄的內容和指令不同：不當成正常成交，標成結果不明並全部停止，等站主查清楚（force＝站主確認以券商為準）。
     先前判定「券商沒收到」、後來卻有回報（回得很晚）：一樣以券商說的為準，不能漏帳。"""
@@ -583,7 +633,7 @@ def _apply(oid: str, r: dict, now, force: bool = False) -> dict:
         n = max(had, int(r.get("filled") or 0)) if force else min(int(o["qty"]), max(had, int(r.get("filled") or 0)))
         amt = int(r.get("amt") or 0) or n * int(o["price_c"])
         ok = _move(oid, ("sending", "unknown", "accepted", "partial", "blocked"), st, now, c, broker_no=str(r.get("no") or "")[:40] or None,
-                   filled=n, note="以券商記錄為準" if force else "", echo=echo, **({"done_at": time.time_ns(), "fill_amt": amt} if n > had else {}))
+                   filled=n, note="以券商記錄為準" if force else note, echo=echo, **({"done_at": time.time_ns(), "fill_amt": amt} if n > had else {}))
     if o["state"] == "blocked" and ok:
         ta._notify("有一筆原本判定券商沒收到的委託，後來收到券商回報，已照回報更新。請到交易頁確認。（模擬券商）")
     ta.audit("desk_result", "", result=st, reason=oid)
@@ -624,6 +674,7 @@ def verify(now=None) -> dict:
         theirs = {r["req_key"]: r for r in broker_sim.orders()}
     except Exception as e:
         logger.warning(f"[DESK] 逐筆核對讀不到券商資料：{type(e).__name__}")
+        _ctl_write("verify", {"ok": 0, "at": was["at"], "n": was["n"], "bad": ["讀不到券商的委託紀錄"], "read": 1}, "system")      # 不沿用上一次的「一致」
         raise Stop("no_reply", "讀不到券商的委託紀錄，這次沒有核對。", 503)
     with _conn() as c:
         ours = {r["req_key"]: dict(r) for r in c.execute("SELECT * FROM trading_orders WHERE via IS NOT NULL AND broker=?", (broker_sim.NAME,)).fetchall()}
@@ -632,15 +683,22 @@ def verify(now=None) -> dict:
         o = ours.get(k)
         if not o:
             bad.append(f"券商單號 {r['no']} 不是這裡送出的")
-        elif not json.loads(o["echo"] or "{}").get("ok"):
-            d = _diff(o, r)
-            if not d and o["state"] not in ("sending", "unknown") and (int(o["filled"] or 0), int(o["fill_amt"] or 0)) != (r["filled"], r["amt"]):
-                d = [f"成交 {int(o['filled'] or 0)} 股、券商 {r['filled']} 股，或成交金額不同"]
+        else:
+            if o["state"] == "blocked":            # 原本以為沒送到，券商其實有：先照券商的更新再比
+                o = _apply(o["id"], r, now)
+            e = json.loads(o["echo"] or "{}")
+            # 站主確認過以券商為準的，拿當時確認的內容當基準；之後再變動一樣會抓到
+            d = [f"{n}和確認時不同" for x, n in (("code", "股票"), ("side", "買賣別"), ("qty", "股數"), ("price_c", "委託價")) if r[x] != e.get(x)] if e.get("ok") else _diff(o, r)
+            st, n, amt = o["state"], int(o["filled"] or 0), int(o["fill_amt"] or 0)
+            if not d and st in ("filled", "cancelled", "rejected", "declined", "expired") and (n, amt, st) != (r["filled"], r["amt"], r["status"]):
+                d = [f"這裡是{STATES[st]} {n} 股，券商是{STATES.get(r['status'], r['status'])} {r['filled']} 股，或成交金額不同"]
+            elif not d and st in ("accepted", "partial") and (r["filled"], r["amt"]) < (n, amt):
+                d = [f"這裡成交 {n} 股、券商只有 {r['filled']} 股"]
             bad += [f"{o['code']}：{x}" for x in d]
-    bad += [f"{o['code']}：這裡有成交，券商沒有這一筆" for k, o in ours.items() if k not in theirs and int(o["filled"] or 0)]
+    bad += [f"{o['code']}：這裡有紀錄，券商沒有這一筆" for k, o in ours.items() if k not in theirs and (o["broker_no"] or int(o["filled"] or 0))]
     v = {"ok": int(not bad), "at": now, "n": len(theirs), "bad": bad[:5]}
     _ctl_write("verify", v, "system")
-    if bad and was["ok"]:
+    if bad and (was["ok"] or was.get("read")):
         halt("system", True)
         ta._notify(f"和券商逐筆核對不一致（{len(bad)} 處），已自動全部停止。請到交易頁查看。（模擬券商）")
     return v
@@ -653,6 +711,7 @@ def any_sent() -> bool:
 def tend(now=None) -> None:
     """每次排程先整理：逾期作廢、還沒結案的向券商查、前一天沒成交的收掉（委託只有當天有效）、再逐筆核對。"""
     now = ta._t(now)
+    _lapse(now)
     expire(now)
     with _conn() as c:
         rows = [dict(r) for r in c.execute("SELECT id FROM trading_orders WHERE state IN ('sending','unknown','accepted','partial') ORDER BY seq").fetchall()]
@@ -662,7 +721,10 @@ def tend(now=None) -> None:
         except Stop:
             continue
         if o["state"] in ("accepted", "partial") and o["tday"] < _today(now):
-            _move(o["id"], ("accepted", "partial"), "cancelled", now, note="委託當天有效，收盤後失效")
+            try:
+                _apply(o["id"], broker_sim.cancel(o["req_key"]) or {}, now, note="委託當天有效，收盤後失效")      # 券商確認撤掉才放掉額度和股數
+            except Exception as e:
+                logger.warning(f"[DESK] 前一天的委託還沒撤掉：{type(e).__name__}")
     verify(now)
 
 
@@ -761,7 +823,7 @@ def plan(now, lim: dict, via: str, sigs: list) -> list:
             r["why"] = "今天虧損已達上限"
         else:
             z = df.size(s["code"], s["price_c"], s["stop_c"], [("單筆金額", each["per_order"] * 100), ("每檔平均額度", lim["budget"] * 100 // lim["max_pos"] - spent.get(s["code"], 0)),
-                                                                ("可支配金額剩餘", left), ("今天剩下的金額", day)], lim["risk"] * 100, lim["lot"])
+                                                                ("可支配金額剩餘" + ("（已保留待確認的）" if mo["wait"] else ""), left), ("今天剩下的金額" + ("（已保留待確認的）" if mo["wait"] else ""), day)], lim["risk"] * 100, lim["lot"])
             r.update(qty=z["qty"], cost=z["cost"] / 100, loss=z["loss"] / 100, by=z["by"], why=z["why"])
             if z["qty"]:
                 left, day, cnt = left - z["cost"], day - z["cost"], cnt - 1
@@ -821,6 +883,7 @@ def run_signals(now=None) -> dict:
         return out
     end = int(datetime.fromtimestamp(now, ta._TPE).replace(hour=13, minute=20, second=0).timestamp())
     skip = []
+    today = _signals(now)[1]              # 先讀完要用的資料才開始送：讀不到就整次不送
 
     def make(*a, **k):
         try:
@@ -852,7 +915,7 @@ def run_signals(now=None) -> dict:
             left = [r["id"] for r in c.execute("SELECT id FROM trading_orders WHERE src='signal' AND state='proposed' AND tday=? ORDER BY seq", (_today(now),)).fetchall()]
         for oid in left:
             send(order(oid))
-    for s in _signals(now)[1]:           # 逐檔重新計算：前一檔送出後，下一檔才用剩下的金額算
+    for s in today:           # 逐檔重新計算：前一檔送出後，下一檔才用剩下的金額算
         r = plan(now, lim, "auto" if m == "auto" else "semi", [s])
         if not r or r[0]["done"]:
             continue

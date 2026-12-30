@@ -40,7 +40,9 @@ def submit(o: dict) -> dict:
     s = o.get("scene") or "fill"
     if s == "lost_before":
         raise NoReply()
-    qty, px = int(o["qty"]) * (2 if s == "wrong" else 1), int(o["price_c"])
+    qty, px = int(o["qty"]), int(o["price_c"])
+    if s == "wrong":             # 買進記成兩倍；賣出記成一半、價格低 1%（不會變成賣出比持有的多）
+        qty, px = (qty * 2, px) if o["side"] == "buy" else (max(1, qty // 2), px * 99 // 100)
     st, filled = {"reject": ("rejected", 0), "partial": ("partial", max(1, qty // 2))}.get(s, ("filled", qty))
     got = px * (99 if o["side"] == "buy" else 101) // 100 if s == "better" else px
     with _conn() as c:

@@ -266,3 +266,164 @@ def test_unfilled_rest_is_closed_the_next_day(desk):
     od.tend(t)
     x = od.order(o["id"])
     assert x["state"] == "cancelled" and x["filled"] == 500 and od.money(t, od.limits())["going"] == 0
+
+
+# ── 送出前最後一刻的重新檢查（交叉審查找到的十種情況）──
+
+def _during_audit(monkeypatch, fn):
+    """在「已保留額度、還沒送出」的空檔插入別的動作。"""
+    real, hit = ta.audit, []
+
+    def audit(action, *a, **k):
+        r = real(action, *a, **k)
+        if action == "desk_send" and not hit:
+            hit.append(1)
+            fn()
+        return r
+    monkeypatch.setattr(ta, "audit", audit)
+
+
+@pytest.mark.parametrize("change", [dict(budget=4_000, risk=4_000, day_loss=4_000, semi_per_order=4_000, semi_day_amount=4_000), dict(codes="1002"), dict(risk=19_000)])
+def test_settings_changed_after_reserving_stop_the_order(desk, monkeypatch, change):
+    _ready(**OFF)
+    o = _buy()
+    _during_audit(monkeypatch, lambda: _limits(**{**OFF, **change}))
+    with pytest.raises(ta.Denied):
+        _ok(o)
+    assert od.order(o["id"])["state"] == "blocked" and not bs.orders()
+
+
+def test_lowering_auto_to_semi_stops_the_reserved_auto_order(desk, monkeypatch):
+    _ready("auto")
+    o = _buy()
+    od._move(o["id"], "proposed", "confirmed", int(time.time()))
+    _during_audit(monkeypatch, lambda: od.set_mode(S, "semi"))
+    _stop("mode", od._send, o["id"], int(time.time()), auto=True)
+    assert not bs.orders()
+
+
+def test_second_order_waits_when_the_first_result_is_unknown(desk, monkeypatch):
+    _ready()
+    a, b = _buy(scene="lost_after"), _buy()
+    t = od.prepare(a["id"], a["mac"])["ticket"]
+    _during_audit(monkeypatch, lambda: od.confirm(S, a["id"], a["mac"], "ok", t))
+    _stop("unknown_open", _ok, b)
+    assert od.order(a["id"])["state"] == "unknown" and len(bs.orders()) == 1
+
+
+def test_waiting_past_the_deadline_stops_the_order(desk, monkeypatch):
+    _ready()
+    o, t0, skew = _buy(), time.monotonic(), []
+    real = time.monotonic
+    monkeypatch.setattr(od.time, "monotonic", lambda: real() + sum(skew))
+    _during_audit(monkeypatch, lambda: skew.append(121))
+    _stop("late", _ok, o)
+    assert not bs.orders()
+
+
+def test_partial_fill_does_not_add_a_second_minimum_fee(desk):
+    _ready(**OFF, budget=10_020, risk=10_020, day_loss=10_020, semi_per_order=10_020, semi_day_amount=10_020)
+    _ok(_buy(qty=2000, price=5, scene="partial"))
+    a, b = _used_up()
+    assert a == b == 1_002_000 and od.used(via="semi")["amount"] == 1_002_000
+
+
+def test_selling_more_than_held_never_frees_money(desk):
+    _ready()
+    _ok(_buy(qty=1000, price=50))
+    s = od.propose("1001", "sell", 1000, 50)
+    _ok(s)
+    ta._exec("UPDATE trading_orders SET qty=2000, filled=2000, fill_amt=10000000 WHERE id=?", (s["id"],))
+    b, m = od.book(), od.money(int(time.time()), od.limits())
+    assert b["short"] == ["1001"] and not b["pos"] and m["held"] == 0 and m["left"] <= m["budget"]
+    _stop("short", _ok, _buy(code="1002"))
+
+
+def test_yesterdays_order_keeps_its_money_until_the_broker_cancels(desk, monkeypatch):
+    _ready()
+    o = _ok(_buy(qty=1000, scene="partial"))
+    t = int(time.time()) + 86400
+    real = bs.cancel
+    monkeypatch.setattr(bs, "cancel", lambda k: (_ for _ in ()).throw(bs.NoReply()))
+    od.tend(t)
+    assert od.order(o["id"])["state"] == "partial" and od.money(t, od.limits())["going"] > 0
+    monkeypatch.setattr(bs, "cancel", real)
+    od.tend(t)
+    assert od.order(o["id"])["state"] == "cancelled" and bs.orders()[0]["status"] == "cancelled"
+
+
+def test_accepted_difference_becomes_the_new_baseline(desk):
+    _ready()
+    o = _ok(_buy(qty=100, scene="wrong"))
+    od.accept(S, o["id"], "ok")
+    assert od.verify()["ok"] == 1
+    ta._exec("UPDATE trading_sim SET qty=300, filled=300, amt=1500000")
+    assert od.verify()["ok"] == 0
+
+
+def test_status_difference_and_missing_unfilled_order_are_found(desk):
+    _ready()
+    _ok(_buy(scene="reject"))
+    ta._exec("UPDATE trading_sim SET status='accepted'")
+    assert od.verify()["ok"] == 0
+    ta._exec("UPDATE trading_sim SET status='rejected'")
+    assert od.verify()["ok"] == 1
+    ta._exec("DELETE FROM trading_sim")
+    assert od.verify()["ok"] == 0
+
+
+def test_failed_check_does_not_reuse_the_last_good_result(desk, monkeypatch):
+    _ready()
+    _ok(_buy())
+    od.verify()
+    real = bs.orders
+    monkeypatch.setattr(bs, "orders", lambda: (_ for _ in ()).throw(bs.NoReply()))
+    _stop("no_reply", od.verify)
+    _stop("verify", _ok, _buy())
+    monkeypatch.setattr(bs, "orders", real)
+    assert od.verify()["ok"] == 1 and not od.halted() and _ok(_buy())["state"] == "filled"
+
+
+def test_new_day_needs_a_new_check(desk):
+    _ready()
+    _ok(_buy())
+    ta._exec("UPDATE trading_orders SET tday='2020-01-02'")
+    v = {**od.verified(), "at": 1577900000}
+    od._ctl_write("verify", v, "system")
+    o = _buy()
+    _stop("verify_old", od.prepare, o["id"], o["mac"])
+
+
+def test_same_settings_ticket_cannot_be_used_twice_at_once(desk, monkeypatch):
+    t = od.preview_limits(LIM)["ticket"]
+    real, res = ta.verify_code, []
+
+    def vc(*a, **k):
+        if not res:
+            res.append(1)
+            od.set_limits(S, LIM, "ok", t)
+        return real(*a, **k)
+    monkeypatch.setattr(ta, "verify_code", vc)
+    _stop("changed", od.set_limits, S, LIM, "ok", t)
+
+
+def test_expired_auto_stays_off_and_clock_going_back_stops_orders(desk, monkeypatch):
+    _ready("auto")
+    od._lapse(int(time.time()) + od.AUTO_DAYS * 86400 + 1)
+    assert od.mode() == "notify"
+    od.set_mode(S, "semi", "ok")
+    o, real = _buy(), time.time
+    monkeypatch.setattr(od.time, "time", lambda: real() - 3600)
+    _stop("clock", od.prepare, o["id"], o["mac"], now=int(real()))
+
+
+def test_revising_is_one_step_and_a_signal_is_bought_once(desk):
+    _ready()
+    o = od.propose("1001", "buy", 100, 50, "signal", sid="sx", stop_c=4900)
+    _stop("bad_tick", od.revise, S, o["id"], "100", "50.03")
+    assert od.order(o["id"])["state"] == "proposed", "新的不合格，舊的照留"
+    n = od.revise(S, o["id"], "200", "50")
+    with ta._store()._conn() as c:
+        assert c.execute("SELECT COUNT(*) AS n FROM trading_orders WHERE sid='sx' AND state='proposed'").fetchone()["n"] == 1
+    _ok(n)
+    _stop("dup_signal", _ok, od.propose("1001", "buy", 100, 50, "signal", sid="sx", stop_c=4900))

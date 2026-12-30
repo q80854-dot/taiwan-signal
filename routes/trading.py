@@ -266,7 +266,7 @@ def api_trading_desk_do(act):
         elif act in ("halt", "resume"):
             od.halt(sub, act == "halt", s["code"])
         elif act == "propose":
-            od.propose(s["ticker"], s["side"], s["qty"], s["price"], "manual", s["scene"] or "fill")
+            out = {"id": od.propose(s["ticker"], s["side"], s["qty"], s["price"], "manual", s["scene"] or "fill")["id"]}
         elif act == "confirm":
             od.confirm(sub, s["id"], s["mac"], s["code"], s["ticket"])
         elif act == "decline":
