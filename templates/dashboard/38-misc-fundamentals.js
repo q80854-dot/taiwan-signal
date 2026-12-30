@@ -194,7 +194,7 @@ const HOME_PG=[['overview','總覽'],['watchlist','自選股'],['marketoverview'
 function homeGet(){let v='';try{v=localStorage.getItem('dashHome')||'';}catch(e){}return HOME_PG.some(x=>x[0]===v)?v:'overview';}
 function homePut(v){try{HOME_PG.some(x=>x[0]===v)&&v!=='overview'?localStorage.setItem('dashHome',v):localStorage.removeItem('dashHome');}catch(e){}}
 const UiPrefs={
-  DEF:{home:'overview',theme:'light',view:'auto',density:'comfort',mp:'tw',qflash:'on',wlView:'quote',wlSort:'change_pct',wlDir:-1},
+  DEF:{theme:'light',view:'auto',density:'comfort',mp:'tw',qflash:'on',wlView:'quote',wlSort:'change_pct',wlDir:-1,home:'overview'},
   get(){const h=document.documentElement;let qf='on';try{qf=localStorage.getItem('dashQuoteFlash')==='off'?'off':'on';}catch(e){}
     let vm='auto';try{const v=localStorage.getItem('dashViewMode');if(v==='mobile'||v==='desktop')vm=v;}catch(e){}
     return {home:homeGet(),theme:themeMode(),view:vm,density:h.classList.contains('density-compact')?'compact':'comfort',
