@@ -42,7 +42,7 @@ def _get(path: str):
 
 
 def check(sha: str, repo: str, get: Optional[Callable] = None) -> Dict:
-    """回 {s, d, pr}：ok 通過、fail 沒通過、none 找不到 PR、unk 無法確認。"""
+    """回 {s, d, pr}：ok 通過、fail 沒通過、none 找不到 PR 或必要的檢查（下次還是這樣才算沒通過）、unk 無法確認。"""
     get = get or _get
     if not re.fullmatch(r"[0-9a-f]{40}", sha or "") or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo or ""):
         return {"s": "unk", "d": "沒有版本編號", "pr": 0}
@@ -62,7 +62,7 @@ def check(sha: str, repo: str, get: Optional[Callable] = None) -> Dict:
             raise Unsure("檢查還沒跑完")
         miss = [k for k in NEED if not any(c["name"] == k and c["conclusion"] == "success" for c in rows)]
         if miss:
-            return {"s": "fail", "d": "少了必要的檢查：" + "、".join(miss), "pr": n}
+            return {"s": "none", "d": "少了必要的檢查：" + "、".join(miss), "pr": n}
         a, b = (get(f"{repo}/commits/{x}")["commit"]["tree"]["sha"] for x in (sha, head))
         if a != b:
             return {"s": "fail", "d": "上線的內容和檢查過的不同", "pr": n}
@@ -88,7 +88,7 @@ def run(get: Optional[Callable] = None, now: Optional[float] = None) -> Optional
     if old.get("s") in ("ok", "fail") or tries >= TRIES:
         return None
     r = check(sha, (os.environ.get("RENDER_GIT_REPO_SLUG") or "").strip(), get)
-    if r["s"] == "none":                 # GitHub 剛合併完可能還沒建好對應：連續兩次都找不到才算
+    if r["s"] == "none":                 # GitHub 可能還沒建好紀錄：連續兩次都找不到才算
         r["s"] = "fail" if old.get("s") == "none" else "none"
     res = {**r, "at": now or time.time(), "tries": tries + 1}
     store.set_meta(key, res)

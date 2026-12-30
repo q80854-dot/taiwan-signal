@@ -50,9 +50,9 @@ def test_normal_release_passes(gh):
 @pytest.mark.parametrize("edit,s,word", [
     (lambda g: g[CK]["check_runs"][0].update(conclusion="failure"), "fail", "pytest"),
     (lambda g: g[CK]["check_runs"].pop(1), "unk", "沒有全部讀到"),
-    (lambda g: (g[CK]["check_runs"].pop(1), g[CK].update(total_count=4)), "fail", "browser"),
-    (lambda g: g[CK]["check_runs"][0].update(app={"slug": "someone"}), "fail", "pytest"),
-    (lambda g: g[CK]["check_runs"][0].update(conclusion="skipped"), "fail", "pytest"),
+    (lambda g: (g[CK]["check_runs"].pop(1), g[CK].update(total_count=4)), "none", "browser"),
+    (lambda g: g[CK]["check_runs"][0].update(app={"slug": "someone"}), "none", "pytest"),
+    (lambda g: g[CK]["check_runs"][0].update(conclusion="skipped"), "none", "pytest"),
     (lambda g: g[CK]["check_runs"][0].update(status="in_progress", conclusion=None), "unk", "還沒跑完"),
     (lambda g: g[f"{REPO}/commits/{SHA}"]["commit"]["tree"].update(sha="t2"), "fail", "不同"),
     (lambda g: g[f"{REPO}/commits/{SHA}/pulls"][0].update(merged_at=None), "none", "直接改 main"),
@@ -75,11 +75,20 @@ def test_unreachable_is_unsure_and_gives_up_after_a_while():
 def test_direct_push_needs_two_looks_then_alerts_once_and_blocks_auto(gh, monkeypatch):
     gh[f"{REPO}/commits/{SHA}/pulls"] = []
     monkeypatch.setattr(ro, "_get", gh.__getitem__)
-    sent, up = [], [False, True]
-    monkeypatch.setattr(sj, "_notify_owner", lambda t, *a, **k: (sent.append((t, k)), up.pop(0))[1])
+    sent, up = [], [RuntimeError, False, True]
+
+    def tell(t, *a, **k):
+        x = up.pop(0)
+        if x is RuntimeError:
+            raise x
+        sent.append((t, k))
+        return x
+    monkeypatch.setattr(sj, "_notify_owner", tell)
+    monkeypatch.setattr(sj, "_job_failed", lambda *a, **k: None)
     sj.job_release_origin()
     assert not sent and cr.release_block(SHA[:12]) == ""
-    sj.job_release_origin()                                   # 第一次通知沒有送到
+    sj.job_release_origin()                                   # 第一次通知時出錯
+    sj.job_release_origin()                                   # 第二次沒有送到
     sj.job_release_origin()                                   # 補送
     sj.job_release_origin()
     assert len(sent) == 2 and sent[0][1]["private"] and "Rollback" in sent[1][0]

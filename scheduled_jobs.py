@@ -3216,8 +3216,13 @@ def job_release_origin():
             logger.info(f"升級來源核對：{r['s']} {r['d']}")
         key = ro.PREFIX + (os.environ.get("RENDER_GIT_COMMIT") or "")[:12]
         r = r or store.get_meta(key, None)
-        if isinstance(r, dict) and r.get("s") == "fail" and store.claim_notice("alert:" + key, 90 * 86400) and not _notify_owner(ro.message(r), "error", private=True):
-            store.release_notice("alert:" + key)       # 沒有任何管道收下：下次再通知
+        if isinstance(r, dict) and r.get("s") == "fail" and store.claim_notice("alert:" + key, 90 * 86400):
+            sent = False
+            try:
+                sent = _notify_owner(ro.message(r), "error", private=True)
+            finally:
+                if not sent:                           # 沒有任何管道收下，或通知時出錯：下次再通知
+                    store.release_notice("alert:" + key)
     except Exception as e:
         logger.warning(f"job_release_origin: {type(e).__name__}")
         _job_failed("job_release_origin", e, ttl_sec=86400)
