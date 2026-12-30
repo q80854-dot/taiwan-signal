@@ -91,3 +91,37 @@ def test_member_use_never_notifies(env, monkeypatch):
     c = appmod.app.test_client()
     c.set_cookie(members.COOKIE, members.sign({"sub": sub, "exp": int(time.time()) + 999}), domain="localhost")
     assert c.get("/api/me", base_url="https://localhost").status_code == 200
+
+
+def _together(two, n, send):
+    import threading
+    ck, bar, out = two[0][1].get_cookie(members.COOKIE).value, threading.Barrier(n), []
+
+    def go(i):
+        c = appmod.app.test_client()
+        c.set_cookie(members.COOKIE, ck)
+        bar.wait()
+        out.append(send(c, i).status_code)
+    ts = [threading.Thread(target=go, args=(i,)) for i in range(n)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    return out
+
+
+def test_limits_hold_when_sent_together(two, monkeypatch):
+    import feedback
+    monkeypatch.setattr(feedback, "_notify", lambda *a: None)
+    sub = two[0][0]
+    got = _together(two, 20, lambda c, i: c.post("/api/my/groups", json={"name": f"清單{i}"}, headers=H))
+    assert len(members.groups_of(sub)) == members.MAX_GROUPS and 400 in got
+    assert _together(two, 15, lambda c, i: c.post("/api/my/feedback", json={"category": "bug", "message": f"測試回報 {i}"}, headers=H)).count(200) == feedback.PER_HOUR
+    names = [g if isinstance(g, str) else g.get("name") or g.get("grp") for g in members.groups_of(sub)]
+    _together(two, len(names), lambda c, i: c.delete("/api/my/groups", json={"name": names[i]}, headers=H))
+    assert len(members.groups_of(sub)) == 1
+
+
+def test_public_files_use_site_address(monkeypatch):
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://site.example")
+    for u in ("/robots.txt", "/sitemap.xml"):
+        t = appmod.app.test_client().get(u, headers={"Host": "other.example"}).get_data(as_text=True)
+        assert "https://site.example/" in t and "other.example" not in t

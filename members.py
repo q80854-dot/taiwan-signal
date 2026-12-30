@@ -21,6 +21,7 @@ import secrets
 import threading
 import time
 import urllib.parse
+import zlib
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from typing import Dict, List, Optional
@@ -1305,6 +1306,13 @@ def purge_expired(force: bool = False) -> bool:
         return False
 
 
+_write_locks = [threading.Lock() for _ in range(64)]
+
+
+def _write_lock(sub: str) -> threading.Lock:
+    return _write_locks[zlib.crc32(str(sub).encode()) % len(_write_locks)]
+
+
 def login_required(f):
     @wraps(f)
     def w(*a, **k):
@@ -1320,7 +1328,15 @@ def login_required(f):
         if request.method in ("POST", "PUT", "DELETE") and request.headers.get("X-TS") != "1":
             return jsonify({"error": "請求來源不正確"}), 403
         request.member = m
-        return f(*a, **k)
+        if request.method in ("GET", "HEAD", "OPTIONS"):
+            return f(*a, **k)
+        lk = _write_lock(m["sub"])           # 同一個帳號的寫入一次一個，數量上限才算得準；不同帳號各走各的
+        if not lk.acquire(timeout=8):
+            return jsonify({"error": "上一個動作還沒完成，請稍後再試"}), 429
+        try:
+            return f(*a, **k)
+        finally:
+            lk.release()
     return w
 
 
