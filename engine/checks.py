@@ -32,7 +32,8 @@ _seen: Dict = {"day": None, "at": {}}      # 盤中：代號 → 今天最近一
 _EVENTS = (("twse_disposal", "處置（上市）", "Code", "Date"), ("tpex_disposal", "處置（上櫃）", "SecuritiesCompanyCode", "Date"),
            ("twse_notice", "注意（上市）", "Code", "Date"), ("tpex_notice", "注意（上櫃）", "SecuritiesCompanyCode", "Date"),
            ("twse_halt", "暫停交易（上市）", "Code", "TradingHaltDate"), ("tpex_halt_today", "暫停交易（上櫃）", "SecuritiesCompanyCode", "Date"),
-           ("twse_exright_preview", "除權息預告（上市）", "Code", "Date"))
+           ("twse_exright_preview", "除權息預告（上市）", "Code", "Date"),
+           ("tpex_exright_preview", "除權息預告（上櫃）", "SecuritiesCompanyCode", "ExRrightsExDividendDate"))   # 櫃買欄名原文就多一個 r
 
 
 def _snaps(source: str, n: int = 2) -> Dict:
@@ -54,7 +55,7 @@ def _json(snap_id: int) -> Optional[List[Dict]]:
 
 
 def _cash_tbd(r: Dict) -> bool:
-    return "息" in str(r.get("Exdividend") or "") and rules.num(r.get("CashDividend")) is None
+    return "息" in str(r.get("Exdividend") or r.get("ExRrightsExDividend") or "") and rules.num(r.get("CashDividend")) is None
 
 
 def events(today: str) -> Dict[str, Dict]:
@@ -63,7 +64,7 @@ def events(today: str) -> Dict[str, Dict]:
         s = _snaps(src)
         rows = None if s["failed"] or not s["ids"] else _json(s["ids"][0])
         prev = _json(s["ids"][1]) if rows is not None and len(s["ids"]) > 1 else None
-        v = rules.judge_events(rows, code, dt, parse.to_date, today, prev, _cash_tbd if src == "twse_exright_preview" else None)
+        v = rules.judge_events(rows, code, dt, parse.to_date, today, prev, _cash_tbd if src.endswith("exright_preview") else None)
         out[src] = dict(rules.pack(v), name=name)
     return out
 

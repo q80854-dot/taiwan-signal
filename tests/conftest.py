@@ -417,3 +417,26 @@ def settled_pack(_req_budget_isolation):
     import concurrent.futures as cf
     cf.wait(_LEFT_PACKS, timeout=120)
     yield
+
+
+def _watch_keys():
+    m = sys.modules.get("members")
+    if m is None:
+        return None
+    try:
+        with m._store()._conn() as conn:
+            return {(r["sub"], r["grp"], r["code"]) for r in conn.execute("SELECT sub, grp, code FROM member_watch").fetchall()}
+    except Exception:                              # 這個測試檔沒有用到會員資料表
+        return set()
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _drop_watch_rows_of_this_file():
+    """測試共用同一個資料庫：一個檔加的假會員自選股，跑完就刪，否則「全站最多人加入的股票」會被前面的檔影響（12/29）。"""
+    before = _watch_keys() or set()
+    yield
+    extra = (_watch_keys() or set()) - before
+    if extra:
+        with sys.modules["members"]._store()._conn() as conn:
+            for k in extra:
+                conn.execute("DELETE FROM member_watch WHERE sub=? AND grp=? AND code=?", k)

@@ -70,7 +70,16 @@ function _opsFact(f){
   const body=segs.length>=3?`<b class="ops-seg0">${escH(segs[0])}</b>`+segs.slice(1).map(x=>`<span class="ops-seg">${escH(x)}</span>`).join(''):escH(v);
   return `<div class="ops-kv long"><dt>${escH(k)}</dt><dd>${body}</dd></div>`;
 }
-async function fetchOps(){
+/* 各頁使用次數：只有每頁每天的總數；會員和站主分開算 */
+async function puLoad(){const el=document.getElementById('pu-box');if(!el)return;let d=null;
+  try{const r=await fetch('/api/admin/page_use',{cache:'no-store'});if(r.ok)d=await r.json();}catch(e){}
+  if(!d){el.innerHTML='<p class="rs-no">使用次數暫時讀不到，請稍後按「重新整理」。</p>';return;}
+  const D=d.days||[];if(!D.length){el.innerHTML='<p class="rs-no">還沒有紀錄。從這個功能上線後開始累計。</p>';return;}
+  const sum=n=>{const o={};D.slice(-n).forEach(x=>Object.entries(x.pages||{}).forEach(([k,v])=>{const a=o[k]=o[k]||[0,0];a[0]+=v[0];a[1]+=v[1];}));return o;};
+  const T=(D.find(x=>x.date===d.today)||{pages:{}}).pages,A=sum(30),R=Object.entries(A).sort((a,b)=>(b[1][0]-a[1][0])||(b[1][1]-a[1][1])),f=v=>v5F(v||0,0);
+  el.innerHTML=`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>頁面</th><th>今天會員</th><th>${D.length} 天會員</th><th>${D.length} 天站主</th></tr></thead><tbody>${R.map(([k,v])=>`<tr><td>${escH(k==='overview'?'總覽':TITLES[k]||k)}</td><td>${f((T[k]||[0])[0])}</td><td>${f(v[0])}</td><td>${f(v[1])}</td></tr>`).join('')}</tbody></table></div>
+    <p class="rs-no">${escH(D[0].date.replace(/-/g,'/'))} 起有紀錄的 ${D.length} 天。只記每一頁被打開的總次數，不記是誰，也不記哪一檔股票。</p>`;}
+async function fetchOps(){puLoad();
   const sum=document.getElementById('ops-sum'),grid=document.getElementById('ops-grid');if(!sum||!grid)return;
   if(_opsBusy){_opsAgain=true;return;}   // 上一次還沒回來：等它回來後再補一次（不並行送出）
   _opsBusy=true;

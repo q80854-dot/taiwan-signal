@@ -3,38 +3,7 @@
 
 /* v9：財經日曆——週視圖放進白卡、分類色條、本月月曆 */
 
-
-
-
-
-
-
-
-
-
-
-
-
 /* 2026-12-04 設計觀察員 #17：類別色改用 inset 陰影，順著圓角，不再是圓角卡上的硬直條 */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 @media(max-width:640px){
 html[data-theme]:not(.force-desktop) .x9-t thead,html[data-theme]:not(.force-desktop) .h8-t thead,html[data-theme]:not(.force-desktop) .s8-t thead,html[data-theme]:not(.force-desktop) .f7-t thead,html[data-theme]:not(.force-desktop) .m6-sec thead{display:none}
@@ -53,45 +22,10 @@ html[data-theme]:not(.force-desktop) .x9-t tr.sel,html[data-theme]:not(.force-de
 
 /* v9.1：財經日曆——本週焦點、除權息合併卡、列表依日期分組 */
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /* v9：每日報告頁首、休市標示、近期關注 */
 
 /* v9：市場體質卡 */
 .e9 .o-ch{align-items:flex-start}
-.e9-sc{display:flex;align-items:baseline;gap:10px;margin-top:-8px}
-.e9-sc b{font:600 44px/48px var(--sans);letter-spacing:-.03em;color:var(--ink);font-variant-numeric:tabular-nums}
-.e9-sc span{font:600 16px/20px var(--sans)}
-.e9-fx{display:flex;flex-direction:column;gap:4px}
-.e9-f{display:grid;grid-template-columns:44px 1fr 40px;gap:14px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
-.e9-f:first-child{border-top:0;padding-top:0}
-.e9-fn{font:600 13px/18px var(--sans);color:var(--ink)}
-.e9-tr{position:relative;height:6px;border-radius:6px;background:var(--line)}
-.e9-tr i{position:absolute;left:0;top:0;bottom:0;border-radius:6px}
-.e9-tr em{position:absolute;top:-3px;bottom:-3px;width:1px;background:var(--line2)}
-.e9-f>b{font:600 16px/20px var(--mono);text-align:right}
 
 /* 2026-10-29：原深色卡內的行內顏色統一改為淺色設計 */
 .o-dark [style*="color:#fff"],.o-dark [style*="color: #fff"]{color:var(--ink)!important}
@@ -119,48 +53,11 @@ html[data-theme]:not(.force-desktop) .x9-t tr.sel,html[data-theme]:not(.force-de
 
 /* v10：財經日曆——全寬週視圖、事件卡數字改上下列排、無菱形 */
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /* v11：財經日曆細節 */
-
-
-
-
-
-
-
-
-
-
-
 
 /* 2026-12-16 財經日曆修正：時間與美東時間分兩行（原本擠在同一列被拆成「21:30 (08:30 / ET)」）、「重要」不再直排、
    期權結算色點在深色模式看得到（原本寫死近黑色）、休市日標示、總經圖例 */
 /* 深色模式：強調色是淺紫，今天格子與持股代號標籤原本白字／白底，對比不足 */
-
-
-
-
 
    /* 列表檢視整列很寬：前值／實際不要左右拉到兩端 */
 

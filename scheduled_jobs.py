@@ -1071,6 +1071,12 @@ def job_fallback_recon():
     except Exception as e:
         logger.error(f"job_fallback_recon bardiff: {e}", exc_info=True)
         _job_failed("job_bar_diff", e)
+    try:                                                      # 12/29 用官方價格自己算的漲跌，對照資料庫的還原日 K：只記錄
+        from engine import adjcmp
+        adjcmp.run()
+    except Exception as e:
+        logger.error(f"job_fallback_recon adjcmp: {e}", exc_info=True)
+        _job_failed("job_adj_compare", e)
     try:                                                      # 12/28 顯示前核對：每天早上核一次全市場，有新的不符才通知站主
         import content_audit
         t = content_audit.daily()
@@ -3005,6 +3011,12 @@ def job_llm_usage_flush():
     except Exception as e:
         logger.warning(f"AI 用量補寫失敗（下次再試）：{e}")
         _job_failed_repeat("job_llm_usage_flush", e, within=1800)
+    try:
+        import page_use
+        page_use.flush()                 # 各頁使用次數（只有總數）併進資料庫；失敗留在記憶體，下次再試
+    except Exception as e:
+        logger.warning(f"各頁使用次數寫入失敗（下次再試）：{type(e).__name__}")
+        _job_failed_repeat("job_page_use_flush", e, within=1800)
 
 
 def job_op_confirm_sweep():
