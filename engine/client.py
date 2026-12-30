@@ -6,7 +6,7 @@
 · 只有「連不上」才重試，間隔逐次拉長；讀到一半逾時不重試（對方可能正忙）。預設不重試，和原本次數相同。
 · 被拒絕（403、驗證頁、證交所 307 阻擋頁）就停手：同一個網址 60 秒內不再送出，不換身分、不試探。
 · 被限流（429，或 503 帶 Retry-After）：依對方指定的時間等，整台主機在那之前都不送出（沒寫就 60 秒，最多 15 分鐘）。
-· 指定的主機（HOST_TRIP）連續幾次都連不上或逾時：先停幾分鐘，不再一項一項各等一次；時間到放行，再失敗一次就再停。
+· 指定的主機（HOST_TRIP）連續幾次都連不上或逾時：先停幾分鐘，不再一項一項各等一次；時間到只放一個去試，還是不行就停更久（有上限）。
 · 同一份大檔 60 秒內共用（share），不重複抓；失敗的結果不共用。
 停手與逾時都丟 Stopped（requests.RequestException 的子類別），原本接住連線錯誤的地方照樣接得住。
 紀錄（耗時、成功失敗、是哪一份資料）由 source_health 包裝統一處理，這裡不另外記。
@@ -32,8 +32,10 @@ _REFUSED = (307, 401, 403)
 HOST_SLOTS = {"www.tpex.org.tw": 2}
 HOST_READ = {"www.tpex.org.tw": 30.0}
 # 2026-12-29 16:16～16:19 日誌：FRED 沒有回應時，十幾個數列一個接一個各等 12 秒，還佔著執行緒。
-# 主機 →（連續幾次連不上或逾時就停, 停幾秒）。只列「一次要問很多項、停了有前一份可沿用」的來源；官方盤後資料不在內。
-HOST_TRIP = {"api.stlouisfed.org": (3, 180.0)}
+# 12/30：到隔天下午都沒恢復（連得上、不回應），所以沒恢復就把停的時間加倍到上限，時間到只放一個請求出去試。
+# 主機 →（連續幾次連不上或逾時就停, 先停幾秒, 最多停幾秒）。只列「一次要問很多項、停了有前一份可沿用」的來源；官方盤後資料不在內。
+HOST_TRIP = {"api.stlouisfed.org": (3, 180.0, 3600.0)}
+PROBE_WAIT = 45.0                 # 試通的那一個還沒有結果時，其他請求先等這麼久
 
 _limits: ContextVar[Optional[Tuple[float, int]]] = ContextVar("fetch_limits", default=None)
 _lock = threading.Lock()
@@ -41,6 +43,10 @@ _host_until: Dict[str, float] = {}
 _url_until: Dict[str, float] = {}
 _down_until: Dict[str, float] = {}
 _down_n: Dict[str, int] = {}
+_down_round: Dict[str, int] = {}      # 連續停了幾輪
+_TRIP_META = "host_down"          # 停手狀態留一份在資料庫（12/30）：重啟後接著停，不會每次重啟都重新等好幾個 12 秒
+_trip_read = False
+_trip_lock = threading.Lock()
 _shared: Dict[str, Tuple[float, requests.Response]] = {}
 _flight: Dict[str, threading.Lock] = {}
 
@@ -148,8 +154,53 @@ def _mark_page(url: str, r) -> None:
             _url_until[url] = time.monotonic() + REFUSED_WAIT
 
 
+def _trip_load() -> None:
+    """重啟後第一次要送給 HOST_TRIP 的主機時讀一次。只接續停手，不延長；讀不到就照沒有停手處理。"""
+    global _trip_read
+    if _trip_read:
+        return
+    with _trip_lock:                       # 同時進來的等第一個讀完，不會搶在讀到之前送出去
+        if not _trip_read:
+            _trip_read_db()
+            _trip_read = True
+
+
+def _trip_read_db() -> None:
+    try:
+        from state_store import store
+        kept = store.get_meta(_TRIP_META) or {}
+        with _lock:
+            for h, (until, rnd) in kept.items():
+                lim, left = HOST_TRIP.get(h), float(until) - time.time()
+                if not lim or left < -86400:                   # 停完超過一天的舊紀錄不用
+                    continue
+                _down_n[h], _down_round[h] = lim[0], int(rnd)
+                if left > 0:
+                    _down_until[h] = time.monotonic() + min(left, lim[2])
+    except Exception:
+        pass
+
+
+def _trip_save(h: str, wait: Optional[float]) -> None:
+    """停手或恢復時各寫一次（一輪最多一次）；寫不進去不影響這次請求。"""
+    try:
+        from state_store import store
+        kept = dict(store.get_meta(_TRIP_META) or {})
+        if wait is None:
+            if h not in kept:
+                return
+            kept.pop(h)
+        else:
+            kept[h] = [round(time.time() + wait), _down_round.get(h, 0)]
+        store.set_meta(_TRIP_META, kept)
+    except Exception:
+        pass
+
+
 def _gate(url: str) -> None:
     now, h = time.monotonic(), urlsplit(url).hostname or ""
+    if h in HOST_TRIP:
+        _trip_load()
     with _lock:
         for d in (_host_until, _url_until, _down_until):
             for key in [x for x, t in d.items() if t <= now]:
@@ -160,6 +211,8 @@ def _gate(url: str) -> None:
             raise Stopped("down", f"{h} 連續沒有回應，還有 {_down_until[h] - now:.0f} 秒再試")
         if url in _url_until:
             raise Stopped("refused", f"剛被對方拒絕，{_url_until[url] - now:.0f} 秒內不再送出")
+        if h in HOST_TRIP and _down_n.get(h, 0) >= HOST_TRIP[h][0]:       # 停完了：這一個先去試，其他的等結果
+            _down_until[h] = now + PROBE_WAIT
 
 
 def note(url: str, ok: bool) -> None:
@@ -168,14 +221,24 @@ def note(url: str, ok: bool) -> None:
     lim = HOST_TRIP.get(h)
     if not lim:
         return
+    if ok:
+        with _lock:
+            was = _down_round.get(h, 0)
+            for d in (_down_n, _down_round, _down_until):
+                d.pop(h, None)
+        if was:
+            _trip_save(h, None)
+        return
+    wait = None
     with _lock:
-        if ok:
-            _down_n.pop(h, None)
-            _down_until.pop(h, None)
-            return
         _down_n[h] = _down_n.get(h, 0) + 1
-        if _down_n[h] >= lim[0]:
-            _down_until[h] = time.monotonic() + lim[1]
+        now = time.monotonic()
+        if _down_n[h] >= lim[0] and _down_until.get(h, 0) - now <= PROBE_WAIT:      # 同時送出的幾個一起失敗只算一輪
+            wait = min(lim[2], lim[1] * 2 ** min(_down_round.get(h, 0), 10))
+            _down_until[h] = now + wait
+            _down_round[h] = _down_round.get(h, 0) + 1
+    if wait is not None:
+        _trip_save(h, wait)
 
 
 def guarded(fn, url: str, **k):
@@ -298,4 +361,4 @@ def _patient(host: str, k: dict, left: float) -> dict:
 def reset() -> None:
     """測試用：清掉停手與共用狀態。"""
     with _lock:
-        _host_until.clear(); _url_until.clear(); _shared.clear(); _down_until.clear(); _down_n.clear()
+        _host_until.clear(); _url_until.clear(); _shared.clear(); _down_until.clear(); _down_n.clear(); _down_round.clear()

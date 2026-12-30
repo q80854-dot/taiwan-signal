@@ -107,7 +107,7 @@ def test_material_news_retries_once_on_connection_error(monkeypatch):
 
     monkeypatch.setattr(mn.requests, "get", fake_get)
     monkeypatch.setattr(mn, "RETRY_WAIT", 0.0)
-    rows, ok = mn.fetch_feed("上櫃")
+    rows, ok = mn._fetch_official("上櫃")      # 只看主要來源的重試；空清單改問備援在 test_bk_news_1230.py
     assert ok and rows == [] and not seq
 
 

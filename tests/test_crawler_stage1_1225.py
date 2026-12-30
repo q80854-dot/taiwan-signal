@@ -112,8 +112,8 @@ def test_improvements_reason_by_kind(mem):
 
 def test_single_source_advice_uses_candidates(mem):
     now = time.time()
-    imp = planner.improvements({"taifex_large|taifex_openapi|error": {"n": 3, "days": ["a", "b"], "last": now}}, now)
-    assert "FinMind" in imp[0]["advice"]
+    imp = planner.improvements({"financials|official_openapi_fin|error": {"n": 3, "days": ["a", "b"], "last": now}}, now)
+    assert "可接上的合法第二來源" in imp[0]["advice"]
 
 
 def test_score_and_ranking_shadow_only(mem):
@@ -238,7 +238,8 @@ def test_material_news_non_json_is_failure_and_noted(mem, monkeypatch):
 
 def test_material_news_ok_noted(mem, monkeypatch):
     import material_news as mn
-    monkeypatch.setattr(mn, "_get", lambda url, market: SimpleNamespace(status_code=200, headers={}, json=lambda: []))
+    monkeypatch.setattr(mn, "_get", lambda url, market: SimpleNamespace(status_code=200, headers={}, json=lambda: [
+        {"SecuritiesCompanyCode": "9901", "CompanyName": "測試", "主旨": "公告", "發言日期": "1151230", "發言時間": "80000"}]))
     rows, ok = mn.fetch_feed("上櫃")
     assert ok is True and ledger.snapshot()["last"]["news_otc"]["status"] == "ok"
 
@@ -255,11 +256,11 @@ def test_taifex_openapi_outcomes_noted(mem, monkeypatch):
     monkeypatch.setattr(taifex, "fetch_futures_web", lambda day: (_ for _ in ()).throw(taifex.Blocked("冷卻中")))
     out = taifex.fetch_taifex()
     last = ledger.snapshot()["last"]
-    assert last["taifex_pcr"]["status"] == "blocked"
-    assert last["taifex_options"]["status"] == "error"
     assert last["taifex_futures"]["source"] == "taifex_web" and last["taifex_futures"]["status"] == "blocked"
     rings = ledger.snapshot()["rings"]
     assert rings["taifex_futures|taifex_openapi"][-1]["status"] == "empty"
+    assert rings["taifex_pcr|taifex_openapi"][-1]["status"] == "blocked" and rings["taifex_options|taifex_openapi"][-1]["status"] == "error"
+    assert last["taifex_pcr"]["source"] == "taifex_opendata" and last["taifex_pcr"]["status"] == "error"      # 12/30：接著問開放資料檔，也抓不到
     assert out["errors"]
 
 

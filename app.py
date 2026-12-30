@@ -286,7 +286,7 @@ from scheduled_jobs import (  # noqa: F401
     BackgroundScheduler, CronTrigger, EVENT_JOB_ERROR, EVENT_JOB_MISSED, pytz, TZ_TAIPEI, scheduler, SCHEDULER_OK,
     job_morning_brief, _REPORT_AI_RETRY_MIN, _REPORT_LABEL, _REPORT_PART_LIMIT, _tg_len, _clusters, _split_report, _push_report_tg, _schedule_report_ai_retry, _schedule_report_ai_retry_inner,
     _report_ai_retry, _report_ai_gave_up, _tw_market_closed_today, job_premarket_report, job_postmarket_report, job_report_boot_catchup, job_prune_ohlcv_hourly,
-    job_weekly_review, job_fallback_recon, job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, job_premarket_scan,
+    job_weekly_review, job_fallback_recon, job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, _warm_scan_events, job_premarket_scan,
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
     job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _autoretry_verify, _mem_hold, _reclaim_loaded, _mem_relief_failed, wire_memory_relief, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
     job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _auction_keeps_old, _MIS_LOW, _mis_low_check, _snapshot_users_ok, _hot_alerts_kick,
@@ -374,7 +374,8 @@ def setup_scheduler():
     # 掃描全市場找新訊號——為什麼不能在盤中重新掃描找新訊號，見 scanner.py
     # check_intraday_price_alerts() 開頭的說明。
     scheduler.add_job(job_intraday_check,   CronTrigger(hour="9-13", minute="*", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_check", replace_existing=True, max_instances=1, coalesce=True)
-    scheduler.add_job(job_intraday_snapshot, CronTrigger(hour="9-13", minute="*/5", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_snapshot", replace_existing=True, max_instances=1, coalesce=True)
+    # 2026-12-30：由整分第 0 秒改到第 22 秒（12/30 日誌：整分送出的 MIS 請求常整批逾時；也避開 :00 到價檢查、:07 指數、:15 熱報價）
+    scheduler.add_job(job_intraday_snapshot, CronTrigger(hour="9-13", minute="*/5", second=22, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_snapshot", replace_existing=True, max_instances=1, coalesce=True)
     # 2026-12-09 站主核准「盤中即時報價 30 秒內」：重點清單（畫面要求的代號最多 100 檔＋進行中訊號與站主自選股最多 50 檔，每輪最多 150 檔）
     # 每 30 秒更新（:15、:45 秒，錯開每分鐘 :00 的到價檢查與 :07、:37 的指數取點；工作內只在 09:00～13:24:30 交易日執行）
     scheduler.add_job(job_hot_quotes, CronTrigger(hour="9-13", minute="*", second="15,45", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="hot_quotes", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=10)
@@ -982,21 +983,23 @@ _VIEW_STALE_MAX = 6 * 3600
 
 
 def _bounded_payload(key: str, build, budget: float, fresh_ttl: float = 60.0, stale_max: float = _VIEW_STALE_MAX,
-                     ok=None):
+                     ok=None, weak=None):
     """回傳 (payload, 沿用資訊或 None)。build() 在背景執行（帶網頁情境與 contextvars）；ok(payload) 為 False 的結果
-    照樣回給這一次請求，但不記住（例如帶 error 的回應）。"""
+    照樣回給這一次請求，但不記住（例如帶 error 的回應）。weak(payload) 為 True＝主要內容這次沒讀到（12/30）：
+    只當 15 秒新的，也不蓋掉還能用的上一份，來源恢復後很快就會換成完整的。"""
     import req_budget as _rb
     now = _time.time()
     with _VIEW_LAST_LOCK:
         lg = _VIEW_LAST.get(key)
-    if lg and now - lg[0] < fresh_ttl:
+    if lg and now - lg[0] < (min(fresh_ttl, 15.0) if weak and weak(lg[1]) else fresh_ttl):
         return lg[1], None
     lg = lg if (lg and now - lg[0] < stale_max) else None
     inner = _rb.web_job(build)
 
     def _job():
         v = inner()
-        if ok is None or ok(v):
+        keep = lg and weak and weak(v) and not weak(lg[1])       # 手上那份是完整的：這次沒讀到主要內容就不換
+        if (ok is None or ok(v)) and not keep:
             with _VIEW_LAST_LOCK:
                 _VIEW_LAST[key] = (_time.time(), v)
                 while len(_VIEW_LAST) > _VIEW_LAST_MAX:
@@ -1320,6 +1323,7 @@ def api_state():
             "today_final":         today_final,
             # ★ 2026-11-29 資料源備援總檢查 A7：本次回應期間資料庫有讀取失敗 → 勝率、訊號清單等可能是「讀不到」的假空值
             "db_ok":               store.last_read_error_at < _t_req,
+            "partial_numbers":     store.last_read_error_at >= _t_req,     # 12/30：會員看得到的中性旗標（db_ok 只給站主）
         })
         _lap("serialize")
         _state_timing_note(seg, (_pc() - t0) * 1000)
@@ -2305,7 +2309,7 @@ def _valuation_dates(val):
 
 def _news_row_ts(r) -> str:
     """官方重大訊息日期（民國 1151202）與時間（142320）→ UTC ISO，給通知中心排序與未讀判斷；格式不對回空字串。"""
-    a, t = str(r.get("date") or ""), str(r.get("time") or "").zfill(6)
+    a, t = str(r.get("date") or ""), str(r.get("time") or "").replace(":", "").zfill(6)
     try:
         if len(a) == 7 and a.isdigit():
             y, m, d = int(a[:3]) + 1911, int(a[3:5]), int(a[5:])
@@ -2324,22 +2328,16 @@ def _member_watch_news_events(limit: int = 20, codes=None) -> list:
         codes = _member_own_codes() if codes is None else codes
         if not codes:
             return []
-        from fundamentals import fetch_all_news_rows_with_status
-        import req_budget as _rb
-        try:                       # 12/27：背景抓（與 /api/news/watch 同一份），最多等 3 秒；原本同步抓，來源逾時整個通知中心跟著等
-            rows, _ok = _rb.run("all_news_rows", fetch_all_news_rows_with_status, 3.0)
-        except _rb.Pending:
-            _no_resp_cache()
-            rows, _ok = [], False
-        if not _ok:                # 這次沒讀到公告：回應要說得出來，不可看起來像「自選股沒有公告」
+        import material_news
+        rows, down = material_news.watch_rows(codes, limit=limit)      # 12/30：上市＋上櫃，讀存檔、不向外抓
+        if down:                   # 有市場沒讀到公告：回應要說得出來，不可看起來像「自選股沒有公告」
             _flask_g.watch_news_unread = True
         out = []
         for r in rows:
-            if r.get("code") in codes:
-                ts = _news_row_ts(r)
-                if ts:
-                    out.append({"ts": ts, "kind": "news", "title": f"{r.get('name') or ''}（{r['code']}）重大訊息",
-                                "body": str(r.get("subject") or "")[:120], "ticker": r["code"]})
+            ts = _news_row_ts(r)
+            if ts:
+                out.append({"ts": ts, "kind": "news", "title": f"{r.get('name') or ''}（{r['code']}）重大訊息",
+                            "body": str(r.get("subject") or "")[:120], "ticker": r["code"]})
         out.sort(key=lambda e: e["ts"], reverse=True)
         return out[:limit]
     except Exception as e:
@@ -3528,12 +3526,12 @@ def api_source_health():
     try:
         import source_health
         snap = source_health.snapshot()
+        # 12/06：只給錯誤類別。12/30：站主也一樣——原始錯誤字串帶主機與連線細節，會被外洩攔截整段換掉，反而看不到原因；原文在日誌
+        snap["sources"] = [({**r, "last_err": source_health.brief_error(r["last_err"])} if r.get("last_err") else r) for r in snap.get("sources", [])]
         if not _viewer_is_owner():
             # 2026-12-03 自選股隱私：Telegram 只用來投遞（含只送站主本人的自選股公告／警示），
             # 它的請求次數與最後請求時間會隨站主自選股命中而變動，一般會員看不到這一列。
             src = [r for r in snap.get("sources", []) if r.get("host") not in _PRIVATE_DELIVERY_HOSTS]
-            # 12/06：會員只看錯誤類別（原始錯誤字串留給站主診斷）
-            src = [({**r, "last_err": source_health.brief_error(r["last_err"])} if r.get("last_err") else r) for r in src]
             snap = {**snap, "sources": src,
                     "counts": {k: sum(1 for r in src if r.get("state") == k)
                                for k in ("ok", "warn", "down", "limited", "unknown")}}

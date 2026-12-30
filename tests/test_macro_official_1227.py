@@ -79,6 +79,7 @@ def env(monkeypatch):
         "bls": lambda: M.parse_bls(_bls()), "cbc_fx": lambda: M.parse_cbc_fx(_raw("cbc_fx.json")),
         "cbc_rate": lambda: M.parse_cbc_rate(_raw("cbc_rate.csv")), "tw_cpi": lambda: M.parse_tw_cpi([_raw("tw_cpi.xml")]),
         "tw_unemp": lambda: M.parse_tw_unemp(_raw("tw_unemp.xml")), "tw_signal": lambda: M.parse_tw_signal(_raw("tw_signal.zip"))})
+    monkeypatch.setattr(M, "_backup", lambda s: None)          # 這裡只測主要來源；第二來源在 test_bk_macro_1230
     M._reset_for_test()
     yield st
     M._reset_for_test()
