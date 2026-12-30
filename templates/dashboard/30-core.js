@@ -66,6 +66,8 @@ function lzWarm(){const c=navigator.connection||{},m=typeof _me!=='undefined'&&_
   const L=['stk','mkt','cal'].map(k=>_lz[k]&&_lz[k].ok?'':LZ_SRC[k]).filter(Boolean),nx=()=>{const u=L.shift();if(u&&!document.hidden)fetch(u,{priority:'low'}).then(r=>r.blob()).then(nx).catch(()=>{});};nx();}
 /* 2026-12-03 資安稽核：行內 onclick 只放代號字元（防字串跳脫）；外部連結只接受 http/https */
 const jsA=v=>String(v==null?'':v).replace(/[^0-9A-Za-z._\-]/g,'');
+/* 按鈕事件裡放文字（例如股名）：做成字串常值再跳脫，外面不要再加引號 */
+const jsT=v=>escH(JSON.stringify(String(v==null?'':v)));
 const safeU=u=>/^https?:\/\//i.test(String(u||'').trim())?String(u).trim():'#';
 let _state=null,_signals=[];
 // 2026-10-08 安全性：safe() 會被插進 innerHTML，外部資料（公告標題、股名、來源說明）一律做 HTML 跳脫，避免 XSS

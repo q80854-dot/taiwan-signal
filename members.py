@@ -2143,8 +2143,6 @@ def member_stats() -> dict:
     with _store()._conn() as conn:
         ms = [dict(r) for r in conn.execute("SELECT sub, email, name, created_at, last_login FROM members").fetchall()]
         st = {r["sub"]: dict(r) for r in conn.execute("SELECT sub, disabled, login_count, disabled_until FROM member_status").fetchall()}
-        wc = {r["sub"]: r["n"] for r in conn.execute("SELECT sub, COUNT(*) AS n FROM member_watch GROUP BY sub").fetchall()}
-        gc = {r["sub"]: r["n"] for r in conn.execute("SELECT sub, COUNT(*) AS n FROM member_groups GROUP BY sub").fetchall()}
         cut = (datetime.now(timezone.utc) - timedelta(days=N_SERIES)).isoformat()
         ev = [dict(r) for r in conn.execute("SELECT at, sub, email, ok, reason, ip_hash, ua FROM login_events WHERE at >= ? ORDER BY at DESC", (cut,)).fetchall()]
     for m in ms:
@@ -2171,24 +2169,19 @@ def member_stats() -> dict:
             fail_reasons[r] = fail_reasons.get(r, 0) + 1
     fails24 = sum(1 for e in ev if not e["ok"] and e["at"] >= (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat())
     rows = [{"name": m.get("name") or "", "email": m.get("email") or "", "created": m["created_day"], "last_login": m["last_day"],
-             "logins": (st.get(m["sub"]) or {}).get("login_count", 0), "watch": wc.get(m["sub"], 0), "groups": gc.get(m["sub"], 0),
+             "logins": (st.get(m["sub"]) or {}).get("login_count", 0),      # 12/31：會員的自選股連檔數都不查（站主也不看）
              "disabled": bool((st.get(m["sub"]) or {}).get("disabled")),
              "suspended": _suspended(st.get(m["sub"]) or {}),
              "suspended_until": _tw_date((st.get(m["sub"]) or {}).get("disabled_until") or "") if _suspended(st.get(m["sub"]) or {}) else None,
              "sub": m["sub"], "owner": is_owner(m)}
             for m in sorted(ms, key=lambda x: x.get("last_login") or "", reverse=True)]
-    n_watchers = len(wc)
     return {
         "total": len(ms), "disabled": sum(1 for r in rows if r["disabled"]),
         "new_today": sum(1 for m in ms if m["created_day"] == today), "new_7d": sum(1 for m in ms if m["created_day"] >= d7),
         "new_30d": sum(1 for m in ms if m["created_day"] >= d30),
         "active_today": sum(1 for m in ms if m["last_day"] == today), "active_7d": sum(1 for m in ms if m["last_day"] >= d7),
         "active_30d": sum(1 for m in ms if m["last_day"] >= d30),
-        "watch_total": sum(wc.values()), "fails_24h": fails24,
-        # 自選股使用分佈
-        "watch_users": n_watchers, "watch_none": len(ms) - n_watchers,
-        "watch_avg": round(sum(wc.values()) / n_watchers, 1) if n_watchers else 0,
-        "watch_max": max(wc.values()) if wc else 0, "groups_total": sum(gc.values()),
+        "fails_24h": fails24,
         "login_hours": hours,                                  # 24 格：各時段（台北）成功登入次數
         "fail_reasons": sorted(({"reason": k, "n": v} for k, v in fail_reasons.items()), key=lambda x: -x["n"]),
         "devices": dev,                                        # 近 60 天成功登入的裝置分佈（粗分手機／桌機）

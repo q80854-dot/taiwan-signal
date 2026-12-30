@@ -6492,6 +6492,8 @@ function lzWarm(){const c=navigator.connection||{},m=typeof _me!=='undefined'&&_
   const L=['stk','mkt','cal'].map(k=>_lz[k]&&_lz[k].ok?'':LZ_SRC[k]).filter(Boolean),nx=()=>{const u=L.shift();if(u&&!document.hidden)fetch(u,{priority:'low'}).then(r=>r.blob()).then(nx).catch(()=>{});};nx();}
 /* 2026-12-03 資安稽核：行內 onclick 只放代號字元（防字串跳脫）；外部連結只接受 http/https */
 const jsA=v=>String(v==null?'':v).replace(/[^0-9A-Za-z._\-]/g,'');
+/* 按鈕事件裡放文字（例如股名）：做成字串常值再跳脫，外面不要再加引號 */
+const jsT=v=>escH(JSON.stringify(String(v==null?'':v)));
 const safeU=u=>/^https?:\/\//i.test(String(u||'').trim())?String(u).trim():'#';
 let _state=null,_signals=[];
 // 2026-10-08 安全性：safe() 會被插進 innerHTML，外部資料（公告標題、股名、來源說明）一律做 HTML 跳脫，避免 XSS
@@ -6825,7 +6827,7 @@ function gsRow(x,q,sel,sp){
   const c=(x.closes||[]).filter(v=>v!=null),big=!!sp&&c.length>20;
   let g='';if(big){const A=x.closes,n=A.length-1,hi=Math.max(...c),lo=Math.min(...c),r=hi-lo||1;let p='',u=0;A.forEach((v,i)=>{if(v==null){u=0;return;}p+=(u?'L':'M')+(i/n*300).toFixed(1)+' '+(3+(hi-v)/r*50).toFixed(1);u=1;});
     g=`<span class="gs-sp"><svg viewBox="0 0 300 56" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="${p}"/></svg><small>${esc2(gsMd((sp.dates||[])[0]))} – ${esc2(gsMd((sp.dates||[])[n]))} 收盤${x.adjusted?'（還原）':''}${x.pct60!=null?`，期間 ${gsPct(x.pct60)}`:''}</small></span>`;}
-  return `<div class="gs-i gs-st${sel?' sel':''}" onmousedown="gsPick('${esc2(x.code)}')"><b>${gsMark(x.code,q)}</b><span class="n">${gsMark(x.name,q)}</span><span class="s">${esc2(x.sector||'')}</span><span class="p">${x.close!=null?v3Fmt(x.close,x.close>=1000?0:x.close>=100?1:2):''}</span>${gsPct(x.change_pct)}${old||src?`<span class="d">${old}${src}</span>`:''}${g}</div>`;
+  return `<div class="gs-i gs-st${sel?' sel':''}" onmousedown="gsPick('${jsA(x.code)}')"><b>${gsMark(x.code,q)}</b><span class="n">${gsMark(x.name,q)}</span><span class="s">${esc2(x.sector||'')}</span><span class="p">${x.close!=null?v3Fmt(x.close,x.close>=1000?0:x.close>=100?1:2):''}</span>${gsPct(x.change_pct)}${old||src?`<span class="d">${old}${src}</span>`:''}${g}</div>`;
 }
 /* 12/27：還沒打字時列出最近查過與自選股，點一下或按 Enter 就開 */
 function gsIdle(dd){let r=[];try{r=JSON.parse(localStorage.getItem('v5-recent')||'[]').map(x=>({code:x.c,name:x.n}));}catch(e){}
@@ -11349,7 +11351,7 @@ function cmpLine(bars,m){const b=bars.findIndex(x=>m[x.d]>0);if(b<0)return null;
   return {b,d:bars[b].d,a:bars.map((x,i)=>i>=b&&m[x.d]>0?c0*m[x.d]/k0:null),pc:i=>i>=b&&m[bars[i].d]>0?(m[bars[i].d]/k0-1)*100:null,own:i=>i>=b?(bars[i].c/c0-1)*100:null};}
 function v5CmpNow(bars){const q=_v5.cmp;if(!q||q.id===(_v5.d||{}).code)return {leg:()=>''};const s=cmpLoad(q.id),n=v5E(q.n);
   if(s.st==='load')return {leg:()=>`<span>比較 ${n}：讀取中…</span>`};
-  if(s.st==='err')return {leg:()=>`<span>比較 ${n}：暫時無法讀取 <button type="button" class="kl-re" onclick="cmpLoad('${v5E(q.id)}',1);v5Chart()">重試</button></span>`};
+  if(s.st==='err')return {leg:()=>`<span>比較 ${n}：暫時無法讀取 <button type="button" class="kl-re" onclick="cmpLoad('${jsA(q.id)}',1);v5Chart()">重試</button></span>`};
   const r=cmpLine(bars,s.m);if(!r)return {leg:()=>`<span>比較 ${n}：這段期間沒有共同的交易日</span>`};
   return {a:r.a,leg:i=>`<span title="${bars.raw||s.raw?'有一檔目前只有未還原股價，跨過除權息或分割時漲跌會失真':q.id==='TAIEX'?'本檔為還原價（含除權息），加權指數不含息':'兩檔都用還原價（含除權息）'}"><i style="background:var(--ink)"></i>${n} <b>${v5SP(r.pc(i),1)}</b>　本檔 <b>${v5SP(r.own(i),1)}</b>（自 ${r.d.slice(2).replace(/-/g,'/')}）</span>`};}
 function v5CmpOpts(){const me=(_v5.d||{}).code,seen=new Set([me]),L=[['','不比較'],['TAIEX','加權指數']];let rc=[];try{rc=JSON.parse(localStorage.getItem('v5-recent')||'[]').map(x=>({code:x.c,name:x.n}));}catch(e){}
@@ -13727,7 +13729,7 @@ async function renderMyAlerts(){
       return `<div class="ma-row">
         <button type="button" class="ma-nm" onclick="goToInstrument('${jsA(escA(x.code))}')">${escH(x.name||x.code)}<small>${escH(x.code)}</small></button>
         <div class="ma-px">${[['target',x.target,f.target],...(x.more||[]).map(m=>[m.side,m.price,m.fired]),['stop',x.stop,f.stop]].filter(m=>m[1]!=null).sort((a,b)=>b[1]-a[1]).map(([k,v,d])=>`<span style="white-space:nowrap">${k==='target'?'漲':'跌'}到 ${_fmtN(v,2)}${d===today?` <span style="color:var(--${k==='target'?'up':'down'})">（今日已${k==='target'?'到':'破'}）</span>`:''}</span>`).join('　')}</div>
-        <div class="ma-act"><button type="button" class="tx-b" onclick="mwAlertOpen('${escA(x.code)}','${escA(x.name||'')}')">編輯</button><button type="button" class="tx-b" onclick="myAlertDel('${jsA(escA(x.code))}')">刪除</button></div>
+        <div class="ma-act"><button type="button" class="tx-b" onclick="mwAlertOpen('${jsA(x.code)}',${jsT(x.name||'')})">編輯</button><button type="button" class="tx-b" onclick="myAlertDel('${jsA(escA(x.code))}')">刪除</button></div>
       </div>`;};
     el.innerHTML=a.map(row).join('');
   }catch(e){el.innerHTML='';}
@@ -13886,7 +13888,7 @@ function mwRenderRes(){
     const seen=new Set(),sug=[];
     (_signals||[]).slice(0,8).forEach(x=>{const c=x.code||String(x.ticker||'').split('.')[0];if(c&&!seen.has(c)){seen.add(c);sug.push([c,x.name||c,true]);}});
     WL_HOT.forEach(([c,n])=>{if(!seen.has(c)){seen.add(c);sug.push([c,n,false]);}});
-    const chip=s=>`<button class="wl-chip${have.has(s[0])?' on':''}" ${have.has(s[0])?'disabled':`onclick="mwAdd('${esc2(s[0])}','${esc2(s[1])}')"`}><i>${have.has(s[0])?TS_IC.ck:TS_IC.pl}</i>${esc2(s[1])}<span class="mut"> ${esc2(s[0])}</span></button>`;
+    const chip=s=>`<button class="wl-chip${have.has(s[0])?' on':''}" ${have.has(s[0])?'disabled':`onclick="mwAdd('${jsA(s[0])}',${jsT(s[1])})"`}><i>${have.has(s[0])?TS_IC.ck:TS_IC.pl}</i>${esc2(s[1])}<span class="mut"> ${esc2(s[0])}</span></button>`;
     const a=sug.filter(s=>s[2]),b=sug.filter(s=>!s[2]);
     box.innerHTML=`<div class="wl-res"><div class="wl-res-h"><span>點一下即可加入；也可以一次貼上多個代號</span><button onclick="mwOpen(false)">收起</button></div>
       ${a.length?`<div class="wl-sec">今日訊號</div><div class="wl-sug">${a.map(chip).join('')}</div>`:''}
@@ -13898,7 +13900,7 @@ function mwRenderRes(){
     const on=have.has(x.code),cp=x.change_pct,pr=x.close!=null?x.close:x.price;
     return `<div class="wl-r"><div class="nm"><b>${esc2(x.name)}</b><span>${esc2(x.code)}${x.sector?'　'+esc2(x.sector):''}</span></div>
       <div class="qt">${pr!=null?`<b style="color:${mwCol(cp)}">${_fmtN(pr,2)}</b><span style="color:${mwCol(cp)}">${cp!=null?_sg(cp,2)+'%':''}</span>`:''}</div>
-      <button class="wl-add${on?' on':''}" ${on?'disabled':`onclick="mwAdd('${esc2(x.code)}','${esc2(x.name)}')"`}>${on?'已加入':'＋ 加入'}</button></div>`;}).join('');
+      <button class="wl-add${on?' on':''}" ${on?'disabled':`onclick="mwAdd('${jsA(x.code)}',${jsT(x.name)})"`}>${on?'已加入':'＋ 加入'}</button></div>`;}).join('');
   box.innerHTML=`<div class="wl-res"><div class="wl-res-h"><span>${_mw.res.length?'找到 '+_mw.res.length+' 檔':'沒有符合的股票'}</span><button onclick="mwOpen(false)">收起</button></div>${rows||'<div class="gs-empty">找不到符合的股票，請確認代號或名稱</div>'}</div>`;
 }
 async function mwAdd(code,name){
@@ -14154,7 +14156,7 @@ function mwDraw(keep){
     ma20_gap:r=>[v5SP(r.ma20_gap,1),v5C(r.ma20_gap)],pos52:r=>[v5FP(r.pos52,0),''],vol_ratio:r=>[r.vol_ratio==null?'—':_fmtN(r.vol_ratio,1)+' 倍',''],rsi14:r=>[r.rsi14==null?'—':_fmtN(r.rsi14,1),''],inst_foreign:r=>[sg(r.inst_foreign),v5C(r.inst_foreign)],inst_trust:r=>[sg(r.inst_trust),v5C(r.inst_trust)],inst_total:r=>[sg(r.inst_total),v5C(r.inst_total)],mg_chg:r=>[sg(r.mg_chg)+(r.mg_chg!=null?' 張':''),v5C(r.mg_chg)]};
   const alt=r=>V!=='quote'&&AL[k]?AL[k](r):k==='pct60'?[v5SP(r.pct60,2),v5C(r.pct60)]:k==='vol_x'?[r.vol_x!=null?v5F(r.vol_x,2)+' 倍':'—','']:k==='inst3'?[r.ix?sg(r.inst3,1)+' 億':sg(r.inst3,0)+' 張',v5C(r.inst3)]:[v5SP(r.change_pct,2),v5C(r.change_pct)];   /* 手機第二行：跟著排序欄 */
   const ncol=V==='quote'?(S?8:5):4+COLS[V].length;
-  const act=r=>`<td class="ac"><span class="mw-bell" role="button" tabindex="0" title="到價提醒" aria-label="到價提醒" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" onclick="event.stopPropagation();mwAlertOpen('${esc2(r.code)}','${escA(r.name||'')}',${r.price!=null?r.price:"''"})">${MW_BELL}</span>${_mw.edit?`<button type="button" class="wt-rm" onclick="event.stopPropagation();mwRemove('${esc2(r.code)}')">移除</button>`:''}</td>`;
+  const act=r=>`<td class="ac"><span class="mw-bell" role="button" tabindex="0" title="到價提醒" aria-label="到價提醒" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" onclick="event.stopPropagation();mwAlertOpen('${jsA(r.code)}',${jsT(r.name||'')},${r.price!=null?r.price:"''"})">${MW_BELL}</span>${_mw.edit?`<button type="button" class="wt-rm" onclick="event.stopPropagation();mwRemove('${jsA(r.code)}')">移除</button>`:''}</td>`;
   const q=r=>{const x=r.x,c=x.closes||[],n=(S||{}).taiex?S.taiex.length:0,part=x.have!=null&&x.have<n;
     return !S?`<td class="vo">${big(r.volume_lots!=null?_fmtN(r.volume_lots)+' 張':'—')}</td>`:`<td class="tr"><span class="wt-tr">${wlRel(c,S.taiex)||'<small>走勢資料累積中</small>'}</span></td>
       <td class="sn" data-c="${esc2(r.code)}">${big(v5SP(r.pct60,2),v5C(r.pct60),part&&x.since?`${ovSd(x.since)} 起才有資料`:r.pct60!=null&&x.pct60_ex!==false?'未還原除權息':'')}</td>
@@ -16966,7 +16968,7 @@ function _miView(j){const day=escH(j.date);
   _miSay(`<div class="mi-card"><p class="mi-ttl"><b>${escH(j.kind_zh)}</b><span>${day}</span></p>`
     +`<p>檔案有 ${_miN(j.rows)} ${j.kind==='inst'?'檔股票':'類法人'}。${j.todo?`和目前資料比，會補上 <b>${_miN(j.added)}</b>、更正 <b>${_miN(j.changed)}</b>。`:'內容和目前的資料完全相同，不用匯入。'}</p>`
     +(rows&&j.todo?`<div class="mi-tw"><table><caption>${j.kind==='inst'?'差異最大項目幾檔（三大法人合計，張）':'未平倉淨額，'+escH(j.unit)}</caption><thead><tr><th scope="col"></th><th scope="col">目前</th><th scope="col">檔案</th></tr></thead><tbody>${rows}</tbody></table></div>`:'')
-    +(j.todo?`<div class="mi-act"><button type="button" class="btn mi-go" onclick="miApply('${v5E(j.sha)}',this)">確認匯入 ${day}</button><button type="button" class="btn" onclick="miCancel()">取消</button></div>`:'')+'</div>');}
+    +(j.todo?`<div class="mi-act"><button type="button" class="btn mi-go" onclick="miApply('${jsA(j.sha)}',this)">確認匯入 ${day}</button><button type="button" class="btn" onclick="miCancel()">取消</button></div>`:'')+'</div>');}
 function miCancel(){_miBuf=null;_miSay('');}
 async function miApply(sha,b){if(!_miBuf||b.disabled)return;b.disabled=true;b.textContent='匯入中…';
   try{const j=await _miSend('?sha='+encodeURIComponent(sha));_miBuf=null;_miSay(`<p class="mi-ok">已匯入 ${escH(j.date)} ${escH(j.kind_zh)}：補上 ${_miN(j.added)}、更正 ${_miN(j.changed)}。${j.note?escH(j.note)+'。':''}</p>`);}
@@ -17562,7 +17564,7 @@ function _wlxRecent(code,days){return ((_wlx.news||{}).news||[]).filter(x=>x.cod
 function wlxBadge(code){
   const it=_wlxRecent(code,7);if(!it.length)return '';
   const lv=it.some(x=>x.level==='high')?'high':it.some(x=>x.level==='medium')?'medium':'low';
-  return `<span class="wlx-nb ${lv}" title="近 7 天 ${it.length} 則重大訊息" onclick="event.stopPropagation();wlxShowCode('${escA(code)}')">公告 ${it.length}</span>`;}
+  return `<span class="wlx-nb ${lv}" title="近 7 天 ${it.length} 則重大訊息" onclick="event.stopPropagation();wlxShowCode('${jsA(code)}')">公告 ${it.length}</span>`;}
 function wlxShowCode(code){_wlx.code=code;_wlx.days=Math.max(_wlx.days,30);wlxFeedTab('news');wlxTab('feed');wlxNewsDraw();
   const s=document.querySelector('.wlx-side');if(s)s.scrollIntoView({block:'start'});}
 function wlxSpark(r){const al=numGap(r.spark),sp=al.filter(v=>v!=null);if(sp.length<2)return '—';
@@ -17579,18 +17581,18 @@ function wlxSummary(items){
 function wlxDetail(r){
   const nw=_wlxRecent(r.code,30).slice(0,3);
   const nl=nw.length?nw.map(x=>`<div class="nw"><span class="dt">${escH(x.date.slice(5).replace('-','/'))}</span><span class="wlx-nb ${WLX_LV[x.level]?WLX_LV[x.level][1]:'low'}" style="margin:0">${escH(x.category)}</span><span>${escH(x.subject)}</span></div>`).join('')
-    +(_wlxRecent(r.code,90).length>nw.length?`<a href="#" onclick="event.stopPropagation();wlxShowCode('${escA(r.code)}');return false">看全部公告</a>`:'')
+    +(_wlxRecent(r.code,90).length>nw.length?`<a href="#" onclick="event.stopPropagation();wlxShowCode('${jsA(r.code)}');return false">看全部公告</a>`:'')
     :`<div class="mut">近 30 天沒有重大訊息公告${(_wlx.news||{})._err?'（公告來源暫時無法讀取，不代表沒有）':''}</div>`;
   const spark=(r.spark||[]).length>1?`<div style="display:flex;align-items:center;gap:10px"><span class="mut">近 20 日</span>${wlxSpark(r)}${r.ma20_gap!=null?`<span class="mut">距 20 日線 ${_sg(r.ma20_gap,1)}%</span>`:''}</div>`:'';
   const fd=(r.flag_details||[]);
   const fl=fd.length?`<div class="wlx-warn"><b>交易警示</b>${fd.map(f=>`<div class="wf ${f.level==='fail'?'fail':'warn'}"><div><span class="wlx-ft ${f.level==='fail'?'fail':'warn'}">${escH(f.label)}</span>${f.period?` <span class="mut">${escH(f.period)}</span>`:''}</div>${f.reason?`<div>原因：${escH(f.reason)}</div>`:''}${f.measures?`<div>措施：${escH(f.measures)}</div>`:''}${f.detail?`<details><summary>官方公告全文</summary><pre>${escH(f.detail)}</pre></details>`:''}</div>`).join('')}</div>`:'';
   return `<div class="wlx-d" onclick="event.stopPropagation()">${fl}${spark}<div><b style="font-size:13px">重大訊息</b>${nl}</div>
-    <div class="acts"><button class="btn sm" onclick="goToInstrument('${jsA(esc2(r.code))}')">個股研究</button><button class="btn sm" onclick="mwAlertOpen('${esc2(r.code)}','${escA(r.name||'')}',${r.price!=null?r.price:"''"})">到價提醒</button><button class="btn sm" onclick="mwRemove('${jsA(esc2(r.code))}')">從清單移除</button></div></div>`;}
+    <div class="acts"><button class="btn sm" onclick="goToInstrument('${jsA(esc2(r.code))}')">個股研究</button><button class="btn sm" onclick="mwAlertOpen('${jsA(r.code)}',${jsT(r.name||'')},${r.price!=null?r.price:"''"})">到價提醒</button><button class="btn sm" onclick="mwRemove('${jsA(esc2(r.code))}')">從清單移除</button></div></div>`;}
 function wlxFlagTags(r){const fd=r.flag_details||[];if(!fd.length)return '';
   return fd.map(f=>`<span class="wlx-ft ${f.level==='fail'?'fail':'warn'}" title="${escA((f.period?f.period+'　':'')+(f.reason||''))}">${escH(f.label)}</span>`).join('');}
 function wlxWarnBlock(){
   const it=((_mw.data||{}).items||[]).filter(r=>(r.flag_details||[]).length);if(!it.length)return '';
-  return `<div class="wlx-warnbox" role="alert"><b>警示中（${it.length} 檔）</b>${it.map(r=>(r.flag_details||[]).map(f=>`<div class="wf" style="cursor:pointer" onclick="wlxTab('list');wlxRowOpen('${escA(r.code)}')"><div><span class="wlx-ft ${f.level==='fail'?'fail':'warn'}">${escH(f.label)}</span> <b>${escH(r.name||r.code)}</b> <span class="mut">${escH(r.code)}${f.period?'　'+escH(f.period):''}</span></div>${f.reason?`<div class="mut" style="overflow-wrap:anywhere">原因：${escH(f.reason)}</div>`:''}</div>`).join('')).join('')}</div>`;}
+  return `<div class="wlx-warnbox" role="alert"><b>警示中（${it.length} 檔）</b>${it.map(r=>(r.flag_details||[]).map(f=>`<div class="wf" style="cursor:pointer" onclick="wlxTab('list');wlxRowOpen('${jsA(r.code)}')"><div><span class="wlx-ft ${f.level==='fail'?'fail':'warn'}">${escH(f.label)}</span> <b>${escH(r.name||r.code)}</b> <span class="mut">${escH(r.code)}${f.period?'　'+escH(f.period):''}</span></div>${f.reason?`<div class="mut" style="overflow-wrap:anywhere">原因：${escH(f.reason)}</div>`:''}</div>`).join('')).join('')}</div>`;}
 function wlxRowOpen(code){_wlx.row=code;try{mwDraw(true);}catch(e){}}
 function wlxSetLv(v){_wlx.lv=v;wlxNewsDraw();}
 function wlxSetDays(v){_wlx.days=v;wlxNewsDraw();}
@@ -18165,7 +18167,7 @@ function fbItemHtml(x,admin){
   return `<article class="fb-it"><p class="h"><b class="${escH(x.status)}">${safe(x.status_zh)}</b><span>${safe(x.category_zh)}</span><span>${safe(_fbTime(x.at))}</span>${x.page?`<span>${safe(TITLES[x.page]||x.page)}頁</span>`:''}${admin?`<span>${safe(x.name)}（${safe(x.email)}）</span>`:''}</p>
     <p class="m">${escH(x.message)}</p>${x.note?`<p class="n"><b>站主回覆</b>${escH(x.note)}</p>`:''}
     ${admin?`<p class="rs-no">${safe((x.ctx||{}).ua)}　${(x.ctx||{}).vw||'?'}×${(x.ctx||{}).vh||'?'}　${safe((x.ctx||{}).theme)}</p>
-    <div class="fb-adm-act"><select data-id="${escH(x.id)}" class="fb-sel" aria-label="處理狀態">${Object.entries(window._fbStatuses||{}).map(([k,v])=>`<option value="${k}"${k===x.status?' selected':''}>${v}</option>`).join('')}</select><input class="fb-note" data-id="${escH(x.id)}" maxlength="500" placeholder="回覆會員（選填）" aria-label="回覆會員" value="${escH(x.note||'')}"><button type="button" class="btn" onclick="fbSave('${escH(x.id)}')">儲存</button></div>`:''}</article>`;
+    <div class="fb-adm-act"><select data-id="${escH(x.id)}" class="fb-sel" aria-label="處理狀態">${Object.entries(window._fbStatuses||{}).map(([k,v])=>`<option value="${k}"${k===x.status?' selected':''}>${v}</option>`).join('')}</select><input class="fb-note" data-id="${escH(x.id)}" maxlength="500" placeholder="回覆會員（選填）" aria-label="回覆會員" value="${escH(x.note||'')}"><button type="button" class="btn" onclick="fbSave('${jsA(x.id)}')">儲存</button></div>`:''}</article>`;
 }
 async function fbLoadMine(){
   const el=document.getElementById('fb-mine');if(!el)return;

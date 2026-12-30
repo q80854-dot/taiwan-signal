@@ -218,7 +218,7 @@ function fbItemHtml(x,admin){
   return `<article class="fb-it"><p class="h"><b class="${escH(x.status)}">${safe(x.status_zh)}</b><span>${safe(x.category_zh)}</span><span>${safe(_fbTime(x.at))}</span>${x.page?`<span>${safe(TITLES[x.page]||x.page)}頁</span>`:''}${admin?`<span>${safe(x.name)}（${safe(x.email)}）</span>`:''}</p>
     <p class="m">${escH(x.message)}</p>${x.note?`<p class="n"><b>站主回覆</b>${escH(x.note)}</p>`:''}
     ${admin?`<p class="rs-no">${safe((x.ctx||{}).ua)}　${(x.ctx||{}).vw||'?'}×${(x.ctx||{}).vh||'?'}　${safe((x.ctx||{}).theme)}</p>
-    <div class="fb-adm-act"><select data-id="${escH(x.id)}" class="fb-sel" aria-label="處理狀態">${Object.entries(window._fbStatuses||{}).map(([k,v])=>`<option value="${k}"${k===x.status?' selected':''}>${v}</option>`).join('')}</select><input class="fb-note" data-id="${escH(x.id)}" maxlength="500" placeholder="回覆會員（選填）" aria-label="回覆會員" value="${escH(x.note||'')}"><button type="button" class="btn" onclick="fbSave('${escH(x.id)}')">儲存</button></div>`:''}</article>`;
+    <div class="fb-adm-act"><select data-id="${escH(x.id)}" class="fb-sel" aria-label="處理狀態">${Object.entries(window._fbStatuses||{}).map(([k,v])=>`<option value="${k}"${k===x.status?' selected':''}>${v}</option>`).join('')}</select><input class="fb-note" data-id="${escH(x.id)}" maxlength="500" placeholder="回覆會員（選填）" aria-label="回覆會員" value="${escH(x.note||'')}"><button type="button" class="btn" onclick="fbSave('${jsA(x.id)}')">儲存</button></div>`:''}</article>`;
 }
 async function fbLoadMine(){
   const el=document.getElementById('fb-mine');if(!el)return;

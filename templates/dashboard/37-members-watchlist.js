@@ -1166,7 +1166,7 @@ async function renderMyAlerts(){
       return `<div class="ma-row">
         <button type="button" class="ma-nm" onclick="goToInstrument('${jsA(escA(x.code))}')">${escH(x.name||x.code)}<small>${escH(x.code)}</small></button>
         <div class="ma-px">${[['target',x.target,f.target],...(x.more||[]).map(m=>[m.side,m.price,m.fired]),['stop',x.stop,f.stop]].filter(m=>m[1]!=null).sort((a,b)=>b[1]-a[1]).map(([k,v,d])=>`<span style="white-space:nowrap">${k==='target'?'漲':'跌'}到 ${_fmtN(v,2)}${d===today?` <span style="color:var(--${k==='target'?'up':'down'})">（今日已${k==='target'?'到':'破'}）</span>`:''}</span>`).join('　')}</div>
-        <div class="ma-act"><button type="button" class="tx-b" onclick="mwAlertOpen('${escA(x.code)}','${escA(x.name||'')}')">編輯</button><button type="button" class="tx-b" onclick="myAlertDel('${jsA(escA(x.code))}')">刪除</button></div>
+        <div class="ma-act"><button type="button" class="tx-b" onclick="mwAlertOpen('${jsA(x.code)}',${jsT(x.name||'')})">編輯</button><button type="button" class="tx-b" onclick="myAlertDel('${jsA(escA(x.code))}')">刪除</button></div>
       </div>`;};
     el.innerHTML=a.map(row).join('');
   }catch(e){el.innerHTML='';}
@@ -1325,7 +1325,7 @@ function mwRenderRes(){
     const seen=new Set(),sug=[];
     (_signals||[]).slice(0,8).forEach(x=>{const c=x.code||String(x.ticker||'').split('.')[0];if(c&&!seen.has(c)){seen.add(c);sug.push([c,x.name||c,true]);}});
     WL_HOT.forEach(([c,n])=>{if(!seen.has(c)){seen.add(c);sug.push([c,n,false]);}});
-    const chip=s=>`<button class="wl-chip${have.has(s[0])?' on':''}" ${have.has(s[0])?'disabled':`onclick="mwAdd('${esc2(s[0])}','${esc2(s[1])}')"`}><i>${have.has(s[0])?TS_IC.ck:TS_IC.pl}</i>${esc2(s[1])}<span class="mut"> ${esc2(s[0])}</span></button>`;
+    const chip=s=>`<button class="wl-chip${have.has(s[0])?' on':''}" ${have.has(s[0])?'disabled':`onclick="mwAdd('${jsA(s[0])}',${jsT(s[1])})"`}><i>${have.has(s[0])?TS_IC.ck:TS_IC.pl}</i>${esc2(s[1])}<span class="mut"> ${esc2(s[0])}</span></button>`;
     const a=sug.filter(s=>s[2]),b=sug.filter(s=>!s[2]);
     box.innerHTML=`<div class="wl-res"><div class="wl-res-h"><span>點一下即可加入；也可以一次貼上多個代號</span><button onclick="mwOpen(false)">收起</button></div>
       ${a.length?`<div class="wl-sec">今日訊號</div><div class="wl-sug">${a.map(chip).join('')}</div>`:''}
@@ -1337,7 +1337,7 @@ function mwRenderRes(){
     const on=have.has(x.code),cp=x.change_pct,pr=x.close!=null?x.close:x.price;
     return `<div class="wl-r"><div class="nm"><b>${esc2(x.name)}</b><span>${esc2(x.code)}${x.sector?'　'+esc2(x.sector):''}</span></div>
       <div class="qt">${pr!=null?`<b style="color:${mwCol(cp)}">${_fmtN(pr,2)}</b><span style="color:${mwCol(cp)}">${cp!=null?_sg(cp,2)+'%':''}</span>`:''}</div>
-      <button class="wl-add${on?' on':''}" ${on?'disabled':`onclick="mwAdd('${esc2(x.code)}','${esc2(x.name)}')"`}>${on?'已加入':'＋ 加入'}</button></div>`;}).join('');
+      <button class="wl-add${on?' on':''}" ${on?'disabled':`onclick="mwAdd('${jsA(x.code)}',${jsT(x.name)})"`}>${on?'已加入':'＋ 加入'}</button></div>`;}).join('');
   box.innerHTML=`<div class="wl-res"><div class="wl-res-h"><span>${_mw.res.length?'找到 '+_mw.res.length+' 檔':'沒有符合的股票'}</span><button onclick="mwOpen(false)">收起</button></div>${rows||'<div class="gs-empty">找不到符合的股票，請確認代號或名稱</div>'}</div>`;
 }
 async function mwAdd(code,name){
