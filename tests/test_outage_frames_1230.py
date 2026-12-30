@@ -38,9 +38,12 @@ def down(monkeypatch):
     import calendar_macro
     store.set_meta(mo._BLS_DAY, None)              # 「今天送過了」的登記：清掉才會真的去抓
     monkeypatch.setattr(calendar_macro, "_quota", lambda *a, **k: True)
+    import econ_calendar
+    econ_calendar._cache.clear()                   # 前面的測試留在記憶體的美國總經資料：不清掉就不會真的去抓
     for m in (cs, eo, mo):
         m._reset_for_test()
     yield use
+    econ_calendar._cache.clear()
     store.set_meta(mo._BLS_DAY, None)
     client.reset()
     for m in (cs, eo, mo):
