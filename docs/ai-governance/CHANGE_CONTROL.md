@@ -77,6 +77,7 @@
 
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
+| 2026-12-30 | OWNER-1230-SCAN-FIX5 | 凍結檔變更：`scanner.py` 三大法人只拿到一部分時整批不用（不改加減分公式）。其他：`data_fetcher._apply_official_bar` 除權息日不補接未還原的官方 K 棒；`fundamentals` 估值與財報比率重啟後可讀回上一份；上櫃當沖比重取最新日期；`fund_score.build_quality` 淨值為負的 ROE 不計分。門檻、權重、選股公式、config_hash `f233cd85a876` 不變。 | 站主 12/30「同意先準備這 5 項修正」：只準備，上線需另外核准（DECISION_LOG） | revert 該 PR（無資料表變更；meta `obar_held`、`valuation_last:*`、`pq_last:*` 可留著） |
 | 2026-12-30 | OWNER-1230-BACKUP-SOURCES | 月營收、除權息、重大訊息、休市表、VIX、三大法人在主要來源抓不到時的備援（新檔 `backup_sources.py`）；臺北市上午停班判定為全日休市。來源正常時輸入相同（新舊版本以同一批輸入逐項比對一致）。不改門檻、權重、選股公式，config_hash `f233cd85a876` 不變。 | 站主 12/30（DECISION_LOG） | revert 該 PR（無資料表變更；meta `monthly_revenue_last`、`official_holidays_last`、`vix_last_close` 可留著） |
 | 2026-12-29 | DATA-1229-REGIME-GAP | 大盤中期趨勢：最近 65 個交易日裡缺整個月時，補問證交所一次，仍缺就改用備援來源；都不行視為資料不全（既有規則：不發新的做多）。不改門檻、權重、選股公式，config_hash `f233cd85a876` 不變。 | 站主 12/29（DECISION_LOG） | revert 該 PR（無資料表變更） |
 | 2026-12-28 | DATA-1228-MARKET-DATE | 大盤中期趨勢抓取失敗只記 5 分鐘；加權指數備用來源核對日期，日期落後視同資料缺失（不發新訊號）。不改門檻、權重、選股公式，config_hash `f233cd85a876` 不變。 | 站主 12/28（DECISION_LOG） | revert 該 PR（無資料表變更） |

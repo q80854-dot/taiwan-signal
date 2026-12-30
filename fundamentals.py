@@ -13,7 +13,7 @@ _fetch_tpex() 的詳細除錯記錄）；12/26 起一律用一般 requests、誠
 這裡先不做——避免用不可靠的關鍵字分類把好訊號誤殺，同時在下面留下清楚的
 TODO 說明，避免以後有人以為這塊已經做了。
 """
-import time, re, logging, requests, math
+import json, time, re, logging, requests, math
 from engine import client as source_client
 from datetime import datetime, timezone
 from html.parser import HTMLParser
@@ -1062,6 +1062,53 @@ def _valuation_has_values(rows) -> bool:
     return any(valuation_value_ok("pe", (v or {}).get("pe")) for v in (rows or {}).values())
 
 
+_VAL_LAST_KEY, _VAL_LAST_DAYS = "valuation_last:", 5         # 每個市場一份；最多沿用 5 個交易日前的估值
+_PQ_LAST_DAYS = 14                                            # 財報比率一季才變一次；超過 14 天沒有成功抓過就不沿用
+
+
+def _trading_days_ago(n: int) -> str:
+    """今天往前第 n 個交易日（YYYY-MM-DD）。"""
+    import freshness
+    d = _taipei_now().replace(hour=12, minute=0, second=0, microsecond=0, tzinfo=None)
+    for _ in range(60):
+        if n <= 0:
+            break
+        d -= _td(days=1)
+        n -= bool(freshness.is_trading_day(d))
+    return d.strftime("%Y-%m-%d")
+
+
+def _valuation_keep(name: str, rows: Dict[str, Dict]) -> None:
+    """這個市場抓成功的估值存一份進資料庫（內容沒變不重寫），重啟後來源剛好全掛時讀回。明顯只有一部分的不蓋掉較完整的一份。"""
+    sig = hash(frozenset((c, v.get("pe"), v.get("pb"), v.get("yield_pct"), v.get("date")) for c, v in rows.items()))
+    if (_cache.get("valuation_kept:" + name) or {}).get("data") == sig:
+        return
+    try:
+        from state_store import store
+        st, had = store.read_meta(_VAL_LAST_KEY + name)
+        if st == "error" or (isinstance(had, dict) and len(rows) < len(had) / 2 and _valuation_recent(had)):
+            return
+        if store.set_meta(_VAL_LAST_KEY + name, rows) is not False:
+            _cache_set("valuation_kept:" + name, sig)
+    except Exception as e:
+        logger.warning(f"估值存檔失敗：{type(e).__name__}")
+
+
+def _valuation_recent(rows) -> Dict[str, Dict]:
+    lo = _trading_days_ago(_VAL_LAST_DAYS)
+    return {c: v for c, v in (rows.items() if isinstance(rows, dict) else ()) if isinstance(v, dict) and str(v.get("date") or "") >= lo}
+
+
+def _valuation_last_good(name: str) -> Dict[str, Dict]:
+    """資料庫裡這個市場上一份官方估值，保留原本的資料日期；超過 5 個交易日或沒有日期的不用。"""
+    try:
+        from state_store import store
+        return {c: dict(v, stale=True) for c, v in _valuation_recent(store.get_meta(_VAL_LAST_KEY + name)).items()}
+    except Exception as e:
+        logger.warning(f"估值讀回失敗：{type(e).__name__}")
+        return {}
+
+
 def _valuation_entry() -> Dict:
     ttl = _TTL_OVERRIDE.get("valuation_map", _CACHE_TTL_SEC)
     e = _cache.get("valuation_map")
@@ -1085,12 +1132,13 @@ def _valuation_entry() -> Dict:
     for rows, srcs, name in ((tw, ("twse_web", "twse_openapi"), "上市"), (tp, ("tpex_openapi",), "上櫃")):
         if _valuation_has_values(rows):     # 本益比整欄空＝這個市場失敗：沿用上次的值、2 分鐘後重試，不快取 1 小時
             merged.update(rows)
+            _valuation_keep(name, rows)
         else:
             failed.append(name)
-            merged.update({k: v for k, v in old.items() if v.get("source") in srcs})
+            merged.update({k: v for k, v in old.items() if v.get("source") in srcs} or _valuation_last_good(name))
     if not merged:
         _cache["valuation_map_fail"] = {"ts": time.time(), "failed": failed}
-        logger.warning("估值：上市、上櫃都抓取失敗，手上也沒有上一份（2 分鐘後重試）")
+        logger.warning("估值：上市、上櫃都抓取失敗，也沒有可用的上一份（2 分鐘後重試）")
         return {"data": {}, "failed": failed}
     _cache.pop("valuation_map_fail", None)
     ts = time.time()
@@ -1378,7 +1426,12 @@ def fetch_market_daytrading_overlay() -> Dict:
         if r.status_code == 200:
             rows = r.json()
             if rows:
-                last = rows[-1]
+                # 12/30：原本固定取最後一筆；官方若改成新的在前，就會把最舊的一天當成最新。改取日期最大的一筆
+                last = max((x for x in rows if isinstance(x, dict) and re.fullmatch(r"\d{7,8}", str(x.get("Date") or "").replace("/", ""))),
+                           key=lambda x: int(str(x["Date"]).replace("/", "")), default=None)
+                if last is None:
+                    logger.warning("fetch_market_daytrading_overlay: 回應裡沒有可用的日期，這次不採用")
+                    return {}
                 result = {
                     "date": last.get("Date", ""),
                     "volume_pct_of_market": _f(str(last.get("DayTradingVolumeOfTheMarket", "")).replace("%", "")),
@@ -1740,8 +1793,9 @@ def fetch_profitability_quality_map() -> Dict[str, Dict]:
 
 def _pq_parts_fetch(key: str, fns, call, market: str = "L"):
     """逐一抓獲利品質子端點；失敗（空）的那一類沿用上次成功的結果。回傳 ({子端點名: 資料}, [失敗的子端點名])。
-    上次成功的結果存在 _cache[key]，不設期限（只在新抓失敗時拿來補）。"""
+    上次成功的結果存在 _cache[key]，不設期限（只在新抓失敗時拿來補）；剛重啟、記憶體沒有時讀資料庫那份（12/30，見 _pq_last_good）。"""
     old = (_cache.get(key) or {}).get("data") or {}
+    saved = None
     parts, failed = {}, []
     for fn in fns:
         try:
@@ -1757,10 +1811,46 @@ def _pq_parts_fetch(key: str, fns, call, market: str = "L"):
             parts[fn.__name__] = {}
         else:
             failed.append(fn.__name__)
+            if not old.get(fn.__name__):
+                saved = _pq_last_good(key) if saved is None else saved
+                old = {**old, **({fn.__name__: saved[fn.__name__]} if saved.get(fn.__name__) else {})}
             if old.get(fn.__name__):
                 parts[fn.__name__] = old[fn.__name__]
     _cache[key] = {"data": {**old, **parts}, "ts": time.time()}
+    _pq_keep(key, {k: v for k, v in parts.items() if v and k not in failed})
     return parts, failed
+
+
+_PQ_LAST_KEY = "pq_last:"
+
+
+def _pq_keep(key: str, fresh: Dict[str, Dict]) -> None:
+    """這次抓成功的各類財報比率存進資料庫（每一類各自記日期）；同一天內容沒變就不重寫，沒抓到的那一類保留原本那份。"""
+    today = _taipei_now().strftime("%Y-%m-%d")
+    sig = (today, hash(json.dumps(fresh, sort_keys=True, default=str)))
+    if not fresh or (_cache.get(key + "_kept") or {}).get("data") == sig:
+        return
+    try:
+        from state_store import store
+        st, had = store.read_meta(_PQ_LAST_KEY + key)
+        if st != "error" and store.set_meta(_PQ_LAST_KEY + key, {**(had if isinstance(had, dict) else {}),
+                                                                **{k: {"at": today, "data": v} for k, v in fresh.items()}}) is not False:
+            _cache_set(key + "_kept", sig)
+    except Exception as e:
+        logger.warning(f"獲利品質存檔失敗：{type(e).__name__}")
+
+
+def _pq_last_good(key: str) -> Dict[str, Dict]:
+    """資料庫裡上一份各類財報比率（季別保留原值）；那一類超過 14 天沒有成功抓過的不用。"""
+    try:
+        from state_store import store
+        v = store.get_meta(_PQ_LAST_KEY + key)
+        lo = (_taipei_now() - _td(days=_PQ_LAST_DAYS)).strftime("%Y-%m-%d")
+        return {k: x["data"] for k, x in (v.items() if isinstance(v, dict) else ())
+                if isinstance(x, dict) and isinstance(x.get("data"), dict) and str(x.get("at") or "") >= lo}
+    except Exception as e:
+        logger.warning(f"獲利品質讀回失敗：{type(e).__name__}")
+        return {}
 
 
 def fetch_profitability_quality_map_otc() -> Dict[str, Dict]:

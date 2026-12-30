@@ -150,6 +150,7 @@ def _no_shared_leftovers(request, monkeypatch):
     if d is not None and hasattr(d, "_holiday_back"):
         d._holiday_back.clear(); d._vix_kept.clear()
     for mod, key in (("data_fetcher", "_FOREIGN_LAST_KEY"), ("company_info", "_QFIIS_LAST"), ("fundamentals", "_REV_LAST_KEY"),
+                     ("fundamentals", "_VAL_LAST_KEY"), ("fundamentals", "_PQ_LAST_KEY"),
                      ("data_fetcher", "_VIX_LAST_KEY"), ("data_fetcher", "_HOLIDAY_LAST_KEY")):
         m = sys.modules.get(mod)
         if m is not None and hasattr(m, key):
