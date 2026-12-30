@@ -68,6 +68,7 @@ def _reset_protect():
     _app = sys.modules.get("app")              # 公開 API 共用結果（2026-12-03 稽核）：測試間不共用
     if _app is not None and hasattr(_app, "_RESP_CACHE"):
         _app._RESP_CACHE.clear()
+        _app._RESP_LOCKS.clear()               # 12/30：瀏覽器測試的伺服器還在算同一頁時，下一個測試會等到逾時；舊的那個釋放時會認出不是自己的
     if _app is not None and hasattr(_app, "_PERF_CACHE"):   # 12/09：/api/state 勝率統計 60 秒快取，測試間不共用
         _app._PERF_CACHE.update(t=0.0, v=None)
     _rt = sys.modules.get("realtime")          # 富果每分鐘共用額度、盤中備援降級狀態與官方昨收快取：測試間不共用（12/08）
