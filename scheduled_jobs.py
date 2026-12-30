@@ -3150,7 +3150,8 @@ def job_security_check(why: str = "daily"):
         if new and not _notify_owner(st.message(new, res["fresh"]), "error", private=True):
             for i in new:                       # 沒有任何管道收下：放掉登記，下次檢查再通知
                 store.release_notice(f"alert:sec_check:{i['k']}:{day}")
-        logger.info(f"資安自我檢查（{why}）：{sum(i['s'] == 'ok' for i in res['items'])}／{len(res['items'])} 項通過")
+        logger.info(f"資安自我檢查（{why}）：{sum(i['s'] == 'ok' for i in res['items'])}／{len(res['items'])} 項通過"
+                    + "".join(f"；{i['name']}：{'沒通過' if i['s'] == 'fail' else '要留意' if i['s'] == 'warn' else '無法確認'}" for i in res["items"] if i["s"] != "ok"))
         return res
     except Exception as e:
         logger.warning(f"job_security_check: {type(e).__name__}")
