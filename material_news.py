@@ -145,11 +145,12 @@ def _get(url: str, market: str):
         return source_client.get(url, headers=HEADERS, timeout=_TIMEOUT, share=60)
 
 
-def _note(market: str, status: str, t0: float, err=None, r=None, detail: str = "") -> None:
+def _note(market: str, status: str, t0: float, err=None, r=None, detail: str = "", src: str = "") -> None:
     """抓取模組紀錄（12/25）：結果寫進 crawler.ledger，內容不對時另存診斷包。紀錄失敗不影響抓取。"""
     try:
         import crawler
-        item, src = ("news_tse", "twse_openapi_news") if market == "上市" else ("news_otc", "tpex_news")
+        item, main = ("news_tse", "twse_openapi_news") if market == "上市" else ("news_otc", "tpex_news")
+        src = src or main
         crawler.note(item, src, status, ms=(time.time() - t0) * 1000.0, err=err)
         if status in ("bad", "blocked") and r is not None:
             crawler.diagnose(item, src, status, sample=getattr(r, "content", b"")[:2048],
@@ -168,7 +169,32 @@ def _challenge(r) -> bool:
 
 
 def fetch_feed(market: str) -> Tuple[List[Dict], bool]:
-    """回傳 (rows, ok)。ok=False＝這次抓取失敗（與「今天沒有公告」區分）。"""
+    """回傳 (rows, ok)。ok=False＝這次抓取失敗（與「今天沒有公告」區分）。
+    12/30（站主核准）：上市抓不到或回空清單時，改讀公開資訊觀測站的同一張開放資料表。"""
+    rows, ok = _fetch_official(market)
+    if market == "上市" and not rows:
+        t0 = time.time()
+        import backup_sources
+        back = [x for x in (parse_row(d, market) for d in backup_sources.listed_news() or []) if x]
+        if back:
+            logger.warning(f"重大訊息（上市）：證交所沒有資料，改用公開資訊觀測站開放資料 {len(back)} 筆")
+            _note(market, "ok", t0, src="mops_news_csv")
+            return back, True
+    return rows, ok
+
+
+def latest_archived(market: str, max_days: int = 7) -> List[Dict]:
+    """存檔裡這個市場最近一個發言日的公告；最近一筆超過 max_days 天就回空。"""
+    ensure_table()
+    from state_store import store
+    since = (datetime.now(_TPE) - timedelta(days=max_days)).strftime("%Y-%m-%d")
+    with store._conn() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT code,name,date,time,subject FROM material_news WHERE market=? AND date=("
+            "SELECT MAX(date) FROM material_news WHERE market=? AND date>=?) ORDER BY time DESC", (market, market, since)).fetchall()]
+
+
+def _fetch_official(market: str) -> Tuple[List[Dict], bool]:
     url = TWSE_URL if market == "上市" else TPEX_URL
     t0 = time.time()
     r = None

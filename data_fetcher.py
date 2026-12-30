@@ -1012,6 +1012,21 @@ def expected_us_close_date(now_utc=None):
 
 
 def _fetch_vix(now_utc=None) -> Optional[Dict]:
+    v = _fetch_vix_sources(now_utc)
+    if v and v.get("source") in ("yfinance", "cboe") and _vix_kept.get("v") != v:
+        try:                                    # 收盤值定了就存一份：重啟後來源剛好全斷時讀回（12/30）
+            from state_store import store
+            if store.set_meta(_VIX_LAST_KEY, v) is not False:
+                _vix_kept["v"] = dict(v)
+        except Exception as e:
+            logger.warning(f"VIX 存檔失敗：{type(e).__name__}")
+    return v
+
+
+_vix_kept: Dict[str, Dict] = {}
+
+
+def _fetch_vix_sources(now_utc=None) -> Optional[Dict]:
     from datetime import date as _d
     exp = expected_us_close_date(now_utc)
     # 1) Yahoo（經熔斷器與來源健康監測）
@@ -1055,7 +1070,45 @@ def _fetch_vix(now_utc=None) -> Optional[Dict]:
             logger.warning(f"VIX CBOE HTTP {r.status_code}")
     except Exception as e:
         logger.warning(f"VIX CBOE 失敗：{str(e)[:120]}")
-    logger.error(f"VIX：Yahoo 與 CBOE 皆無法取得 {exp} 的收盤值")
+    return _vix_backup(exp)
+
+
+_VIX_LAST_KEY = "vix_last_close"
+
+
+def _vix_ok(v, exp) -> bool:
+    try:
+        return 5 < float(v["price"]) < 90 and str(v["asof"]) == exp.isoformat()
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def _vix_backup(exp) -> Optional[Dict]:
+    """12/30（站主核准）：Yahoo 與 CBOE 都抓不到時，先用本站存下的同一個收盤日，再問 FinMind。
+    兩者都要正好是應有的收盤日才用；都沒有就照原本回 None（停開新倉）。"""
+    try:
+        from state_store import store
+        v = store.get_meta(_VIX_LAST_KEY, None)
+        if _vix_ok(v, exp):
+            logger.warning(f"VIX：來源都抓不到，沿用本站存下的 {exp} 收盤值（{v.get('source')}）")
+            return dict(v)
+    except Exception as e:
+        logger.warning(f"VIX 讀回失敗：{type(e).__name__}")
+    try:
+        import finmind_data as fd
+        res = fd.fm_get("USStockPrice", "^VIX", (exp - timedelta(days=10)).isoformat(), exp.isoformat(), ttl=1800)
+        rows = sorted((str(x.get("date"))[:10], float(x.get("Close"))) for x in res.get("rows") or [] if x.get("Close"))
+        rows = [x for x in rows if x[0] <= exp.isoformat()]
+        if len(rows) >= 2:
+            (_, pv), (asof, p) = rows[-2], rows[-1]
+            v = {"price": round(p, 2), "prev": round(pv, 2), "chg": round((p - pv) / pv * 100, 2),
+                 "chg_pt": round(p - pv, 2), "source": "finmind", "asof": asof}
+            if _vix_ok(v, exp):
+                logger.warning(f"VIX：Yahoo 與 CBOE 都抓不到，改用 FinMind {asof} 收盤值")
+                return v
+    except Exception as e:
+        logger.warning(f"VIX FinMind 失敗：{str(e)[:120]}")
+    logger.error(f"VIX：Yahoo、CBOE、FinMind 皆無法取得 {exp} 的收盤值")
     return None
 
 
@@ -2518,6 +2571,21 @@ def _inst_sig(fn: int, tn: int) -> str:
     return "strong_buy" if fn > 500 and tn > 0 else "buy" if fn > 100 else "strong_sell" if fn < -500 else "sell" if fn < -100 else "neutral"
 
 
+def _inst_db_full(date_str: str) -> Dict:
+    """資料庫裡這一天的上市法人，筆數夠（平常約 1,350 檔）才回，否則 {}。12/30（站主核准）掃描在來源失敗時讀這份。"""
+    db = _inst_from_db(date_str)
+    if len(db) < _INST_MEMO_MIN:
+        return {}
+    try:
+        from state_store import store
+        if f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:]}" in (store.get_meta("inst_partial", None) or {}):
+            return {}
+    except Exception as e:
+        logger.warning(f"inst_partial 讀取失敗：{type(e).__name__}")
+        return {}
+    return db
+
+
 def _inst_from_db(date_str: str) -> Dict:
     """資料庫裡某一天（YYYYMMDD）已存的三大法人（每日排程 collect_inst_daily 寫入的同一份官方資料）。讀不到回 {}。"""
     try:
@@ -2621,6 +2689,15 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
         if db:
             result, used, src = db, err_day, "db"
             logger.warning(f"三大法人：兩個來源都取不到 {err_day}，改用資料庫已存的同日資料 {len(db)} 檔")
+    elif not date_str and not allow_stale and (not result and err_day == days[0] or
+                                               result and src == "twse_t86" and len(result) < _INST_MEMO_MIN):
+        # 12/30（站主核准）：掃描在來源失敗、或只拿到一部分時，讀資料庫同一天已存的完整官方資料；沒有完整的就照原本規則
+        db = _inst_db_full(err_day if not result else used)
+        if db:
+            used = used or err_day
+            logger.warning(f"三大法人（掃描）：{used} 來源" + ("只給" + str(len(result)) + " 檔" if result else "取不到")
+                           + f"，改用資料庫已存的同日資料 {len(db)} 檔")
+            result, src = db, "db"
     _fail_err = None if result else (getattr(_inst_tls, "day_err", None) or getattr(_inst_tls, "err", None) or "查無資料")
     _inst_meta.update({"secs": round(time.time() - t0, 1), "at": time.time(), "date": used, "n": len(result),
                        "ok": bool(result), "source": src if result else None, "stale": False,
@@ -2665,6 +2742,20 @@ def collect_inst_daily(date_str: str, store):
             store.set_meta("inst_partial", _part)
     except Exception as e:
         logger.warning(f"inst_partial {iso}: {type(e).__name__}")
+    if few:      # 12/30（站主核准）：不完整的一批不蓋掉資料庫裡較完整的同一天（原本會變成新舊數字混在一起）
+        try:
+            have = len(store.get_inst_day(iso) or {})
+        except Exception as e:
+            logger.warning(f"三大法人 {iso}：讀不到已存筆數（{type(e).__name__}），這批先不寫")
+            return 0, "error"
+        if have > len(res):
+            logger.warning(f"三大法人 {iso}：這次只拿到 {len(res)} 檔，資料庫已有 {have} 檔，不覆蓋")
+            if have >= _INST_MEMO_MIN and _part.pop(iso, None):      # 資料庫那份是完整的，不留「不完整」記號
+                try:
+                    store.set_meta("inst_partial", _part)
+                except Exception as e:
+                    logger.warning(f"inst_partial {iso}: {type(e).__name__}")
+            return 0, "ok"
     n = store.upsert_inst_daily(iso, res)
     if not n:      # 12/26 階段 1：有抓到資料但寫不進資料庫＝失敗，不記成功來源
         return 0, "error"
@@ -3512,7 +3603,8 @@ def _market_probe_today(now) -> Optional[bool]:
 # ★ 2026-12-06 #3（站主核准「通通去處理」）：臨時停市在 11:00 行情探測前完全沒有判定，06:00 掃描、08:20 定案、
 # 08:35 盤前報告都會照交易日執行。改為盤前先看人事行政總處「天然災害停止上班及上課情形」：臺北市「全日」停止上班
 # 時證交所停止交易，先判為臨時休市；11:00 起的官方行情探測照常核對，行情顯示今天有成交就推翻並通知站主。
-# 只認臺北市全日停班（今天停止上班；或頁面仍是前一天、寫明天停止上班）；上午／下午半日停班不自動判定，通知站主自行確認。
+# 只認臺北市全日停班（今天停止上班；或頁面仍是前一天、寫明天停止上班）；半日停班原本都不自動判定。
+# 12/30 站主核准：上午停班也判休市（證交所規定）；下午停班照常交易，仍只通知站主。
 _DGPA_URL = "https://www.dgpa.gov.tw/typh/daily/nds.html"
 # 2026-12-17：這是 HTML 頁面，原本共用 HEADERS（Accept: application/json）在正式環境回 HTTP 406（Not Acceptable），
 # 12/15、12/17 盤前兩次停班查詢都失敗＝颱風臨時休市判定實際失效。改送瀏覽器的 Accept。
@@ -3557,6 +3649,10 @@ def _dgpa_parse_taipei(html: str, now) -> Dict[str, Any]:
     if "停止上班" not in t or word not in t:
         out["closed"] = False                              # 臺北市有列但沒有這一天的停班（例如照常上班、只寫明天）
         return out
+    # 12/30（站主核准）：證交所規定當日或當日「上午」停止上班即全日休市，只有下午停班照常交易。只認全市，提到行政區照舊不判斷
+    if _re.search(word + r"上午(?:(?!照常|中午|下午|晚)[^。；，,])*?停止上班", t) and not any(k in t for k in ("區", "部分", "里")):
+        out["closed"] = out["morning"] = True
+        return out
     # 2026-12-06 Codex 審查：只認明確的全市全日停班；提到行政區、照常、部分，或句型看不懂時不下判斷
     # （避免「文山區今天停止上班，其餘照常」被當成全市停班），交給 11:00 官方行情核對。
     if any(k in t for k in ("區", "照常", "部分", "里")):
@@ -3595,6 +3691,7 @@ def _dgpa_check(now) -> Optional[bool]:
     # 12/30 斷線演練：回 200 但沒有公告日期（驗證頁、空白頁）不算查到，要計入連續失敗告警；休市判定不變
     _dgpa_watch(bool(res.get("page_date")), "" if res.get("page_date") else "頁面沒有公告日期")
     _dgpa_state["res"] = res.get("closed")
+    _dgpa_state["what"] = "上午" if res.get("morning") else "全日"
     if res.get("ambiguous") and _dgpa_state.get("amb_noted") != date_str:
         _dgpa_state["amb_noted"] = date_str
         _closure_notify(f"⚠️ 人事行政總處：臺北市今天的停班公告不是單純的全市全日停班（{res.get('page_date')} 頁面），"
@@ -3631,14 +3728,20 @@ def refresh_typhoon_state(now=None) -> Optional[str]:
     if _typhoon_state["date"] != date_str:            # 換日：重置，並嘗試沿用當日已寫入的判定（重啟後）
         _reset_typhoon_state()
         _typhoon_state["date"] = date_str
+        _typhoon_state["reload"] = True
+    if _typhoon_state.get("reload") and not _typhoon_state["resolved"] and _typhoon_state["reason"] is None:
+        # 12/30（站主核准）：資料庫剛好讀不到時，下一次再讀，不是整天都當成沒有判定
         try:
             from state_store import store
-            m = store.get_meta("typhoon_closure")
-            if m and m.get("date") == date_str and m.get("reason"):
-                # 盤前停班公告的判定（source=dgpa）還要等 11:00 行情核對，重啟後不當成已定案
-                _typhoon_state.update({"reason": m["reason"], "resolved": m.get("source") != "dgpa"})
-        except Exception:
-            pass
+            rm_ = getattr(store, "read_meta", None)
+            st, m = rm_("typhoon_closure") if rm_ else ("ok", store.get_meta("typhoon_closure"))
+            if st != "error":
+                _typhoon_state["reload"] = False
+                if m and m.get("date") == date_str and m.get("reason"):
+                    # 盤前停班公告的判定（source=dgpa）還要等 11:00 行情核對，重啟後不當成已定案
+                    _typhoon_state.update({"reason": m["reason"], "resolved": m.get("source") != "dgpa"})
+        except Exception as e:
+            logger.warning(f"typhoon_closure 讀取失敗，下次再讀：{type(e).__name__}")
     if now.weekday() >= 5:                             # 週末另由 get_market_session 判定
         return None
     if _typhoon_state["resolved"]:                     # 當日已定（開盤或休市）→ 不再探測
@@ -3668,9 +3771,9 @@ def refresh_typhoon_state(now=None) -> Optional[str]:
                                                    "at": now.isoformat()})
             except Exception:
                 pass
-            logger.warning(f"🌀 人事行政總處公告臺北市今天（{date_str}）全日停止上班 → 先判定臨時休市："
+            logger.warning(f"🌀 人事行政總處公告臺北市今天（{date_str}）{_dgpa_state.get('what') or '全日'}停止上班 → 先判定臨時休市："
                            f"今日盤前排程掃描、定案與盤前報告自動跳過；11:00 起以官方行情核對。")
-            _closure_notify(f"🌀 人事行政總處公告臺北市今天（{date_str}）全日停止上班，系統先判定台股臨時休市："
+            _closure_notify(f"🌀 人事行政總處公告臺北市今天（{date_str}）{_dgpa_state.get('what') or '全日'}停止上班，系統先判定台股臨時休市："
                             "今日盤前掃描、08:20 定案與盤前報告會跳過。11:00 起以官方行情核對，若實際有開盤會自動恢復並通知。")
         return _typhoon_state["reason"]
     if _time_mod.time() - _typhoon_state["last_probe"] < _TYPHOON_REPROBE_SEC:
@@ -3746,9 +3849,9 @@ def _fetch_official_holiday_set() -> Optional[set]:
     if c := _cache_get("official_holidays", _HOLIDAY_API_CACHE_TTL_SEC):
         return c
     if time.time() < _holiday_fail_until:
-        return None                      # 近期已失敗 → 直接退回靜態清單，不重打、不洗 log
+        return _holiday_back.get("days")          # 近期已失敗 → 用備援（沒有就退回靜態清單），不重打、不洗 log
     if not network_allowed():
-        return None                      # 只讀快取模式（維運中心）：退回靜態清單，不連線、不記失敗
+        return _holiday_back.get("days")          # 只讀快取模式（維運中心）：不連線、不記失敗
     import req_budget as _rb
     if _rb.in_request():
         # ★ 2026-12-20 載入效能：休市表幾乎每個端點都會用到（交易日判斷）。快取未命中時網頁請求原本要陪等
@@ -3758,14 +3861,14 @@ def _fetch_official_holiday_set() -> Optional[set]:
         try:
             return _rb.run("official_holidays", _fetch_official_holiday_set, _HOLIDAY_WEB_WAIT, join_budget=0.0)
         except _rb.Pending:
-            return None
+            return _holiday_back.get("days")
     try:
         r = requests.get("https://openapi.twse.com.tw/v1/holidaySchedule/holidaySchedule",
                           headers=HEADERS, timeout=10)
         if r.status_code != 200:
             _holiday_fail_until = time.time() + _HOLIDAY_FAIL_TTL_SEC
-            logger.warning(f"_fetch_official_holiday_set: HTTP {r.status_code}（{_HOLIDAY_FAIL_TTL_SEC // 60} 分鐘內改用靜態假日清單）")
-            return None
+            logger.warning(f"_fetch_official_holiday_set: HTTP {r.status_code}（{_HOLIDAY_FAIL_TTL_SEC // 60} 分鐘內改用備援休市表）")
+            return _holiday_fallback()
         rows = r.json()
         result = set()
         names = {}
@@ -3784,14 +3887,52 @@ def _fetch_official_holiday_set() -> Optional[set]:
                 names[f"{roc_year + 1911}-{month}-{day}"] = _name[:40]
         if not result:
             _holiday_fail_until = time.time() + _HOLIDAY_FAIL_TTL_SEC
-            logger.warning(f"_fetch_official_holiday_set: 回應無有效日期（{_HOLIDAY_FAIL_TTL_SEC // 60} 分鐘內改用靜態假日清單）")
-            return None
+            logger.warning(f"_fetch_official_holiday_set: 回應無有效日期（{_HOLIDAY_FAIL_TTL_SEC // 60} 分鐘內改用備援休市表）")
+            return _holiday_fallback()
+        _holiday_keep(result)
         _cache_set("official_holiday_names", names)      # 12/16 財經日曆：休市日名稱（只供顯示）
         return _cache_set("official_holidays", result)
     except Exception as e:
         _holiday_fail_until = time.time() + _HOLIDAY_FAIL_TTL_SEC
-        logger.warning(f"_fetch_official_holiday_set: {e}（{_HOLIDAY_FAIL_TTL_SEC // 60} 分鐘內改用靜態假日清單）")
-        return None
+        logger.warning(f"_fetch_official_holiday_set: {e}（{_HOLIDAY_FAIL_TTL_SEC // 60} 分鐘內改用備援休市表）")
+        return _holiday_fallback()
+
+
+_HOLIDAY_LAST_KEY = "official_holidays_last"
+_holiday_back: Dict[str, set] = {}          # 官方抓不到時用的休市日；抓到就清空
+
+
+def _holiday_keep(days: set) -> None:
+    """官方休市表抓成功就存一份（內容沒變不重寫）。官方表只有一個年度，換年度時舊年度一起留著。"""
+    _holiday_back.clear()
+    try:
+        from state_store import store
+        old = store.get_meta(_HOLIDAY_LAST_KEY, None) or []
+        years = {d[:4] for d in days}
+        now = sorted(set(days) | {d for d in old if isinstance(d, str) and d[:4] not in years})
+        if now != old:
+            store.set_meta(_HOLIDAY_LAST_KEY, now)
+    except Exception as e:
+        logger.warning(f"休市表存檔失敗：{type(e).__name__}")
+
+
+def _holiday_fallback() -> Optional[set]:
+    """12/30（站主核准）：上一份官方休市表，加上人事行政總處辦公日曆的平日放假日。都沒有就回 None（退回內建清單）。
+    呼叫端一律再併內建清單，所以只會多出休市日，不會少。"""
+    days = set()
+    try:
+        from state_store import store
+        days |= {d for d in store.get_meta(_HOLIDAY_LAST_KEY, None) or [] if isinstance(d, str) and len(d) == 10}
+    except Exception as e:
+        logger.warning(f"休市表讀回失敗：{type(e).__name__}")
+    try:
+        import backup_sources
+        days |= backup_sources.office_holidays((datetime.now(timezone.utc) + timedelta(hours=8)).year) or set()
+    except Exception as e:
+        logger.warning(f"辦公日曆備援失敗：{type(e).__name__}")
+    if days:
+        _holiday_back["days"] = days
+    return _holiday_back.get("days")
 
 def _is_national_holiday(now) -> bool:
     """預先公布的國定假日休市（證交所官方 holidaySchedule，查不到退回 config 靜態清單）。"""
@@ -3823,7 +3964,7 @@ def tw_holiday_calendar(now=None) -> Dict:
         off_y = {d for d in official if str(d).startswith(f"{y}-")}
         st_y = set(TW_MARKET_HOLIDAYS.get(y) or ())
         dates |= off_y | st_y
-        src[str(y)] = "official" if off_y else ("static" if st_y else "none")
+        src[str(y)] = "official" if off_y and not _holiday_back else ("static" if st_y else "none")
     us = set()
     for y in years:                             # 美股例行休市（依紐約證交所規則推算，見 us_market_holidays）
         try:
@@ -3845,7 +3986,7 @@ def holiday_calendar_status(now=None) -> Dict:
     if check:                                   # 11 月前不檢查，也不連線
         try:
             off = _fetch_official_holiday_set()
-            official_ok = None if not off else any(str(d).startswith(f"{nxt}-") for d in off)
+            official_ok = None if not off or _holiday_back else any(str(d).startswith(f"{nxt}-") for d in off)
         except Exception:
             official_ok = None
     return {"year": nxt, "check": check, "static": bool(TW_MARKET_HOLIDAYS.get(nxt)),

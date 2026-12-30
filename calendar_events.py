@@ -152,12 +152,20 @@ def get_ex_dividend(days=21, force=False):
             if rows:
                 _save_last_good(m, rows, today)
             items += rows
+        extra = []
+        if errs:       # 12/30（站主核准）：有市場抓不到 → 加上期交所公告的契約調整。只多擋，不改 stale／unavailable 的標示
+            import backup_sources
+            have = {(x["date"], x["code"]) for x in items}
+            extra = [x for x in backup_sources.taifex_ex_dividend() or [] if (x["date"], x["code"]) not in have]
+            items += extra
         lo, hi = today.isoformat(), (today + dt.timedelta(days=days)).isoformat()
         items = sorted([x for x in items if lo <= x["date"] <= hi], key=lambda x: (x["date"], x["code"]))
         out = {"items": items, "errors": errs, "as_of": lo,
                "stale_markets": stale, "unavailable_markets": unavailable, "parse": parse,
                "fetched_at": time.time(),   # 這份名單實際向官方抓取的時間（快取沿用時不變）
                "source": "TWSE OpenAPI TWT48U_ALL（上市）／TPEx OpenAPI tpex_exright_prepost（上櫃）"}
+        if extra:
+            out["source"] += "／期交所 OpenAPI ContractAdj（契約調整）"
         if errs and not items:
             out["error"] = "；".join(errs)
         return out

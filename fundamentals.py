@@ -2065,7 +2065,37 @@ MATERIAL_NEWS_NEGATIVE_KEYWORDS = [
     "信用評等調降",
 ]
 
+def _material_news_backup() -> tuple:
+    """12/30（站主核准）：證交所抓不到或回空清單時，依序用公開資訊觀測站的同一張表、本站存檔的最近一個發言日。
+    存檔的 ok 是 False：命中的照樣擋，但之後的新公告沒有查到，訊號仍標「本次無法取得」。"""
+    try:
+        import backup_sources
+        import material_news as mn
+        rows, ok = [x for x in (mn.parse_row(d, "上市") for d in backup_sources.listed_news() or []) if x], True
+        if not rows:
+            rows, ok = mn.latest_archived("上市"), False
+    except Exception as e:
+        logger.warning(f"重大訊息備援：{type(e).__name__} {str(e)[:100]}")
+        return {}, False
+    out: Dict[str, List[Dict]] = {}
+    for x in rows:
+        if any(kw in x["subject"] for kw in MATERIAL_NEWS_NEGATIVE_KEYWORDS):
+            y, m, d = x["date"].split("-")                          # 日期維持證交所的民國寫法，畫面與排序不變
+            out.setdefault(x["code"], []).append({"date": f"{int(y) - 1911}{m}{d}", "subject": x["subject"]})
+    if rows:
+        logger.warning(f"重大訊息：改用{'公開資訊觀測站' if ok else '本站存檔'} {rows[0]['date']} 的 {len(rows)} 筆，負面關鍵字命中 {len(out)} 檔")
+    return out, bool(rows) and ok
+
+
 def _fetch_material_news_map() -> tuple:
+    """證交所優先；抓不到或整份空白（平常每天都有上百筆）時用備援。"""
+    res, ok, n = _fetch_material_news_official()    # n＝官方回了幾筆
+    if ok and n:
+        return res, ok
+    return _material_news_backup()          # 整份空白不算查過：沒有備援時 ok 是 False
+
+
+def _fetch_material_news_official() -> tuple:
     """上市公司每日重大訊息，命中負面關鍵字的才保留。回傳 (result, ok)——
     ★ 新增：2026-09-28（三態資料品質，item 2）：ok=False 代表這次抓取本身
     失敗（HTTP錯誤／例外），這時 result 一定是空字典。呼叫端要能分辨
@@ -2076,7 +2106,7 @@ def _fetch_material_news_map() -> tuple:
         r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
         if r.status_code != 200:
             logger.warning(f"_fetch_material_news_map: HTTP {r.status_code}")
-            return {}, False
+            return {}, False, 0
         result: Dict[str, List[Dict]] = {}
         data = r.json() or []
         for row in data:
@@ -2094,12 +2124,12 @@ def _fetch_material_news_map() -> tuple:
                 })
         if data and not any((({str(k).strip(): v for k, v in (x or {}).items()}).get("主旨") or "").strip() for x in data):
             logger.error("_fetch_material_news_map: 有資料但沒有任何一筆讀得到主旨（欄位可能改名），視為抓取失敗")
-            return {}, False
+            return {}, False, 0
         logger.info(f"重大訊息（負面關鍵字命中）：{len(result)} 檔")
-        return result, True
+        return result, True, len(data)
     except Exception as e:
         logger.warning(f"_fetch_material_news_map: {e}")
-        return {}, False
+        return {}, False, 0
 
 
 def fetch_all_news_rows_with_status() -> tuple:
@@ -2152,12 +2182,12 @@ def fetch_material_news_risk_map() -> Dict[str, List[Dict]]:
     c = _cache_get("material_news_risk_map")
     if c is not None:
         return c
-    if _cache_get("material_news_recent_fail"):
-        return {}
+    if (f := _cache_get("material_news_recent_fail")) is not None:
+        return f["map"]                     # 12/30：這 2 分鐘內沿用存檔命中的名單，不回空
     result, ok = _fetch_material_news_map()
     _cache_set("material_news_fetch_ok", ok)
     if not ok:
-        _cache_set("material_news_recent_fail", True)
+        _cache_set("material_news_recent_fail", {"map": result})
         _TTL_OVERRIDE["material_news_recent_fail"] = 120
         return result
     return _cache_set("material_news_risk_map", result)
