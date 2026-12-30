@@ -1702,15 +1702,15 @@ def _unhandled(e):
     if db_down:
         logger.error(f"資料庫暫時不能用 {request.method} {request.url_rule.rule if request.url_rule else request.path}: {type(e).__name__}")
     else:
-        logger.exception(f"未處理的錯誤 {request.method} {request.path}: {e}")
+        logger.exception(f"未處理的錯誤 {request.method} {request_safety.printable(request.path)}: {request_safety.printable(e)}")
     try:
         # 12/16 系統審查：原本以實際路徑去重，帶參數的端點（/api/x/<code>）換一個代號就是新鍵，告警會洗版、字典只增不減，
         # 而且在請求執行緒內同步送出（Telegram 重試＋SMTP 可佔住執行緒數十秒）。
         # 改以路由樣板＋例外類型去重、加鎖、過期即清、每小時最多 _ERR_ALERT_HOURLY 則，送出改到背景執行緒。
         now = _time.time()
-        rule = getattr(request.url_rule, "rule", None) or request.path
+        rule = getattr(request.url_rule, "rule", None) or "（沒有對應的端點）"      # 通知只寫端點樣板，不寫請求帶來的字
         key = "資料庫暫時不能用" if db_down else f"{request.method} {rule} {type(e).__name__}"    # 資料庫斷線時每個端點都會出錯，只通知一次
-        msg = f"網站發生未預期錯誤\n{request.method} {request.path}\n{type(e).__name__}: {_redact(str(e))[:160]}"
+        msg = f"網站發生未預期錯誤\n{request.method} {rule}\n{type(e).__name__}: {_redact(str(e))[:160]}"
         send = False
         with _ERR_ALERT_LOCK:
             for k in [k for k, t in _ERR_ALERT.items() if now - t > 3600]:

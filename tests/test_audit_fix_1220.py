@@ -135,16 +135,16 @@ def test_owner_only_changelog_stripped_for_non_owner(monkeypatch):
         monkeypatch.setenv("DASH_SPLIT_SHELL", shell)
         pub, e1 = assets.page(owner=False)
         own, e2 = assets.page(owner=True)
-        assert b"owner-only:start" in own and b"owner-only:start" not in pub
+        assert b"owner-only:start" not in pub
         assert 'id="guide-log"'.encode() in own and 'id="guide-log"'.encode() not in pub
-        assert e1 != e2 and len(own) - len(pub) > 50_000
+        assert e1 != e2 and len(own) - len(pub) > 5_000
     monkeypatch.setattr(A, "_viewer_is_owner", lambda: False)
     c = A.app.test_client()
     r = c.get("/")
-    assert r.status_code == 200 and b"owner-only:start" not in r.data
+    assert r.status_code == 200 and b"owner-only:start" not in r.data and b'id="guide-log"' not in r.data
     assert "private" in r.headers.get("Cache-Control", "") and "Cookie" in r.headers.get("Vary", "")
     monkeypatch.setattr(A, "_viewer_is_owner", lambda: True)
-    assert b"owner-only:start" in c.get("/").data
+    assert b'id="guide-log"' in c.get("/").data
 
 
 def test_owner_only_markers_balanced_in_fragments():

@@ -21,6 +21,7 @@ import secrets
 import threading
 import time
 import urllib.parse
+import zlib
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from typing import Dict, List, Optional
@@ -1305,6 +1306,13 @@ def purge_expired(force: bool = False) -> bool:
         return False
 
 
+_write_locks = [threading.Lock() for _ in range(64)]
+
+
+def _write_lock(sub: str) -> threading.Lock:
+    return _write_locks[zlib.crc32(str(sub).encode()) % len(_write_locks)]
+
+
 def login_required(f):
     @wraps(f)
     def w(*a, **k):
@@ -1320,7 +1328,15 @@ def login_required(f):
         if request.method in ("POST", "PUT", "DELETE") and request.headers.get("X-TS") != "1":
             return jsonify({"error": "請求來源不正確"}), 403
         request.member = m
-        return f(*a, **k)
+        if request.method in ("GET", "HEAD", "OPTIONS"):
+            return f(*a, **k)
+        lk = _write_lock(m["sub"])           # 同一個帳號的寫入一次一個，數量上限才算得準；不同帳號各走各的
+        if not lk.acquire(timeout=8):
+            return jsonify({"error": "上一個動作還沒完成，請稍後再試"}), 429
+        try:
+            return f(*a, **k)
+        finally:
+            lk.release()
     return w
 
 
@@ -1827,7 +1843,7 @@ def _planb_member_view(o):
 _ERR_KEY = re.compile(r"(?:^|_)errors?$")
 _CODE = re.compile(r"[a-z0-9_:.\-]{1,60}\Z")          # 狀態代碼（如 login_required）
 _RAW_HINTS = ("ConnectionPool", "Max retries exceeded", "timed out", "[Errno ", "Error:", "Exception:",
-              "NoneType", "has no attribute", "index out of range", "invalid literal for", "unsupported operand")
+              "exception:", "NoneType", "has no attribute", "index out of range", "invalid literal for", "unsupported operand")
 _CJK = re.compile(r"[\u4e00-\u9fff]")
 
 
@@ -1883,6 +1899,8 @@ def scrub_private(resp):
                 data = _strip(data)
             if planb:
                 data = _planb_member_view(data)
+                if p == "/api/state" and isinstance(data, dict):
+                    data.pop("win_rate", None)       # 績效只給站主（OWNER-1228-OK 第 16 項）
             if internal:
                 data = _strip_internal(data, errs=resp.status_code == 200)
             resp.set_data(json.dumps(data, ensure_ascii=False))

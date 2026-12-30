@@ -152,6 +152,7 @@ def test_breadcrumbs_match_sidebar_groups_and_rail_fade():
     panel = panel[panel.index('id="side"'):]
     panel = panel[:panel.index("</nav>")] if "</nav>" in panel else panel
     meta = dict(re.findall(r'"(\w+)": ?\["([^"]+)"', HTML[HTML.index("const PAGE_META={"):].split("\n", 1)[0]))
+    meta.update(re.findall(r'"(\w+)": ?\["([^"]+)"', HTML[HTML.index("Object.assign(PAGE_META,{"):].split("\n", 1)[0]))      # 站主工具（只送給站主）
     n = 0
     for g, body in re.findall(r"<section[^>]*><h2>([^<]+)</h2>(.*?)</section>", panel, re.S):
         for k in re.findall(r'data-go="(\w+)"', body):
