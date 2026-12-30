@@ -3342,6 +3342,9 @@ html .r-g>.o-empty{grid-column:1/-1}
   html:not(.force-desktop) .kl-ch .v5-ctl{flex-wrap:wrap;justify-content:flex-start}
   html[data-theme]:not(.force-desktop) .etf-t th:first-child{width:40%}html[data-theme]:not(.force-desktop) .etf-t :is(th,td){padding-inline:6px}html[data-theme]:not(.force-desktop) .etf-t td.r{font-size:12px}
 }
+/* 12/31 重啟後先用上次存下的資料：說明列（svShow） */
+#content .sv-note{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0;padding:10px max(20px,calc((100% - 1360px)/2));border:solid var(--line2);border-width:0 0 1px;background:var(--s1);color:var(--t1);font-size:14px;line-height:1.6}
+#content .sv-note span{flex:1 1 200px;min-width:0}#content .sv-note .btn{min-height:44px}
 </style>
 <style id="ts-kit">
 /* ===== 2026-12-27 全站共用元件（ts-）：股票列、區塊標題、說明小視窗、篩選面板、三種控制項、沒資料的一行。
@@ -5829,6 +5832,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2026-12-31（登入安全與重啟後的資料）</b></p><p>站主登入可以加上第二關：通過 Google 之後，還要輸入手機驗證器每 30 秒換一次的 6 位數，才算登入。先在「系統工具」的「資安」綁好手機，再到 Render 設定 OWNER_LOGIN_TOTP=1 才會生效；手機不在身邊可以用備援碼。連錯 5 次鎖 15 分鐘。登入資料被複製到另一種裝置上使用時會失效，並通知站主；會員登入同樣適用。</p><p>網站重啟後，如果資料來源還沒回應，市場類的頁面會先用重啟前存下的那一份，頁面上方寫明是幾點存的；每個數字的資料日期照原樣。個人資料、正式訊號與盤中報價不存。</p>
           <p><b>2026-12-31（會員上限改為 30 位）</b></p><p>會員上限由 15 位改為 30 位。額滿後的處理不變：新的 Google 帳號不能加入，登入時會說明原因；停權的會員也算，你自己不算。登入頁的說明同步更新。</p>
           <p><b>2026-12-31（多人同時看冷門股時不拖慢別人）</b></p><p>壓力測試發現：15 人同一秒各開一檔還沒有人看過的個股時，個股資料占滿共用的背景抓取位置與重運算名額，其他人換頁要等 3～6 秒。現在個股資料有自己的 6 個抓取位置，不占共用名額；最多 6 個請求在線上等結果，超過的先回「讀取中」，背景照常抓，個股、股票比較、K 線疊加與訊號頁會自動再查，最多 6 次、約 40 秒。其他資料的等待方式不變。</p>
           <p><b>2026-12-31（操作更順手的八項）</b></p><p>手機個股頁「⋯」選單的「分享」原本被頁籤列蓋住，現在點得到。按瀏覽器返回會回到離開前的捲動位置，從選單進頁面仍從頂端開始。個股資料和走勢圖改成同時抓，非盤中時段 5 分鐘內看過的個股再看不用重等。自選股切換檢視時按鈕立刻換；讀取失敗會保留原本的表格並說明。移除自選股後有 6 秒可以復原。到價提醒儲存中會鎖住按鈕，連按不會送兩次。<br>「稍後重新整理」都換成「重新讀取」按鈕；個股比較頁讀不到清單時改為寫明原因。雷達條件和個股分頁寫進網址，重新整理後還在。雷達條件面板下方多了「看 N 檔」，按了就到名單。斷線當下就會提示。頁面讀取時頁尾不再先出現又被推走。資料內容、選股與評分都沒有改。</p>
@@ -6455,6 +6459,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
         if(!n&&!one){const ra=+(r.headers&&r.headers.get('Retry-After'))||0;
           if(r.status===502||r.status===504)return again(3);
           if(r.status===503&&ra>0)return again(Math.min(ra,5));}
+        const sv=r.status===200&&r.headers&&r.headers.get('X-Data-Saved');if(sv)svShow(sv);
         const t2=setTimeout(()=>{try{ac.abort(new DOMException('讀取逾時，請稍後重試','TimeoutError'));}catch(e){ac.abort();}},10000);
         const done=()=>clearTimeout(t2);
         ['json','text','blob','arrayBuffer'].forEach(k=>{const fn=r[k];if(typeof fn==='function')r[k]=function(){return fn.apply(r,arguments).finally(done);};});
@@ -6467,6 +6472,12 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
     }catch(e){return _f(input,init);}
   };
 })();
+/* 12/31 網站剛重啟、來源還沒回應時，伺服器先給上次存下的市場資料（last_good.py）：在頁面上方說清楚是什麼時候的，兩分鐘後自動收起 */
+var _svT=0;
+function svShow(t){const h=document.getElementById('content');if(!h)return;let e=document.getElementById('sv-note');
+  if(!e){e=document.createElement('div');e.id='sv-note';e.className='sv-note';e.setAttribute('role','status');h.prepend(e);}
+  e.innerHTML=`<span>來源還沒回應，部分資料是 <b>${String(t).slice(5).replace('-','/').replace(/[^0-9/: ]/g,'')}</b> 存下的，各項標示的資料日期不變。</span><button type="button" class="btn sm" onclick="location.reload()">重新載入</button>`;
+  clearTimeout(_svT);_svT=setTimeout(()=>e.remove(),120000);}
 /* 12/28 載入速度：個股、市場、日曆的程式到第一次用到時才載入（assets.py 依 lazy 標記拆成獨立檔）。
    entry 列的是會從別頁直接呼叫的函式：還沒載入時先由同名的接頭等檔案到齊再執行。沒有拆檔時 LZ_SRC 是空的，照原本直接執行。 */
 /*lazy:entry stk fetchInstrument stkList cpLoadPage*/

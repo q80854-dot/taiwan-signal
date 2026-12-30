@@ -1,0 +1,149 @@
+"""重啟後先拿「上一份成功的回應」頂著（2026-12-31 站主要求：系統穩定度優先）。
+
+問題：各端點的「上一份成功資料」只在記憶體。部署或重啟後如果外部來源剛好慢或斷線，手上什麼都沒有，
+畫面只能顯示「暫時無法讀取」。這裡把少數全站共用、每天才變一次的市場資料回應，定期存一份到資料庫；
+重啟後端點回「資料還在準備」（503 load_pending／load_failed）時，改回存下的那一份。
+
+規則：
+- 只收 KEEP 列出的路徑：和「誰在看」無關的市場資料。個人資料、正式訊號、持倉、盤中報價一律不存。
+- 站主版與會員版分開存、分開取；取出後仍會再走一次會員欄位過濾（掛在 members.scrub_private 之前執行）。
+- 存下的內容一字不改：每個數字帶的資料日期照原樣；另加 X-Data-Stale、X-Data-Saved（存下的時間），畫面會明講。
+- 存檔由網頁請求順便觸發（背景執行緒），每 30 分鐘最多一次、內容沒變不寫；壓縮後約幾百 KB。
+- 超過 MAX_AGE 就不用，照舊回 503；端點本來就有資料時完全不介入。任何錯誤都不影響原本的回應。
+"""
+import base64
+import gzip
+import hashlib
+import json
+import logging
+import threading
+import time
+from collections import OrderedDict
+
+logger = logging.getLogger(__name__)
+META = "last_good:v1"
+KEEP = frozenset((
+    "/api/index/history", "/api/market/daily", "/api/market/breadth", "/api/market/breadth-trend", "/api/market/sectors",
+    "/api/market/rankings", "/api/market/price-ranks", "/api/market/chip-ranks", "/api/market/trade-limits", "/api/market/turnover",
+    "/api/market/inst-rank", "/api/market/inst-flow", "/api/market/inst-flow-sectors", "/api/material_news", "/api/calendar",
+    "/api/econ-calendar", "/api/macro", "/api/etf"))
+MAX_AGE = 18 * 3600          # 超過就不用（跨過一個交易日的盤後更新，數字已經換過）
+MAX_ONE, MAX_ALL, MAX_N = 200_000, 1_500_000, 60
+CODES = ("load_pending",)
+_lock = threading.Lock()
+_mem: "OrderedDict[str, list]" = OrderedDict()       # 鍵 -> [存下時間, 內容]
+_st = {"loaded": False, "sig": "", "served": 0, "next": 0.0}
+FLUSH_EVERY = 30 * 60
+
+
+def _key(req) -> str:
+    import members
+    role = "o" if members.viewer_is_owner() else "m"
+    return json.dumps([role, req.path, sorted((k, req.args.getlist(k)) for k in req.args)], ensure_ascii=False)
+
+
+def note(resp) -> None:
+    """端點回了一份完整、新鮮的 JSON：記進記憶體（過濾完才呼叫，見 protect.after）。"""
+    from flask import request
+    if request.method != "GET" or request.path not in KEEP or resp.status_code != 200 or resp.direct_passthrough:
+        return
+    if resp.headers.get("X-Data-Stale") or not (resp.content_type or "").startswith("application/json"):
+        return
+    body = resp.get_data()
+    if not 2 < len(body) <= MAX_ONE or b'"stale": true' in body or b'"stale":true' in body or b'"load_failed":true' in body \
+            or b'"load_failed": true' in body or b'"pending":true' in body or b'"pending": true' in body:
+        return
+    k = _key(request)
+    with _lock:
+        _mem[k] = [time.time(), body.decode("utf-8")]
+        _mem.move_to_end(k)
+        while len(_mem) > MAX_N or sum(len(v[1]) for v in _mem.values()) > MAX_ALL:
+            _mem.popitem(last=False)
+        now, due = time.time(), _st["next"]
+        if now >= due:                   # 啟動後先等 3 分鐘讓資料到齊，之後每 30 分鐘最多一次；沒有人看就不寫
+            _st["next"] = now + (FLUSH_EVERY if due else 180)
+    if due and now >= due:
+        threading.Thread(target=_flush_quiet, daemon=True, name="last-good").start()
+
+
+def _flush_quiet() -> None:
+    try:
+        flush()
+    except Exception as e:
+        logger.warning(f"last_good flush: {type(e).__name__}")
+
+
+def flush() -> bool:
+    """存進資料庫；內容沒變就不寫。"""
+    with _lock:
+        snap = {k: list(v) for k, v in _mem.items() if time.time() - v[0] < MAX_AGE}
+    if not snap:
+        return False
+    sig = hashlib.sha256(json.dumps({k: v[1] for k, v in snap.items()}, sort_keys=True).encode()).hexdigest()
+    if sig == _st["sig"]:
+        return False
+    from state_store import store
+    blob = base64.b64encode(gzip.compress(json.dumps(snap, ensure_ascii=False).encode("utf-8"), 6)).decode()
+    if not store.set_meta(META, {"z": blob}):
+        return False
+    _st["sig"] = sig
+    return True
+
+
+def restore() -> int:
+    """從資料庫讀回（重啟後第一次用到時，或開機預熱）。讀過就不再讀；記憶體已有較新的不覆蓋。"""
+    if _st["loaded"]:
+        return 0
+    from state_store import store
+    st, v = store.read_meta(META)
+    if st == "error":
+        return 0                      # 資料庫暫時不能用：下次再試
+    n, now = 0, time.time()
+    try:
+        d = json.loads(gzip.decompress(base64.b64decode(v["z"]))) if isinstance(v, dict) and v.get("z") else {}
+    except Exception as e:
+        logger.warning(f"last_good restore: {type(e).__name__}")
+        d = {}
+    with _lock:
+        for k, x in d.items():
+            if k not in _mem and now - float(x[0]) < MAX_AGE:
+                _mem[k] = [float(x[0]), str(x[1])]
+                n += 1
+        _st["loaded"] = True
+    return n
+
+
+def serve(resp):
+    """after_request（最先執行）：端點說資料還在準備 → 有存下的就回那一份。"""
+    try:
+        from flask import request
+        if resp.status_code != 503 or request.method != "GET" or request.path not in KEEP:
+            return resp
+        j = resp.get_json(silent=True)
+        if not isinstance(j, dict) or not (j.get("code") in CODES or j.get("load_failed") is True):
+            return resp
+        restore()
+        with _lock:
+            x = _mem.get(_key(request))
+        if not x or time.time() - x[0] > MAX_AGE:
+            return resp
+        import app
+        app._mark_stale()             # 不進任何回應快取，並標 X-Data-Stale
+        resp.set_data(x[1])
+        resp.status_code, resp.mimetype = 200, "application/json"
+        resp.headers.pop("Retry-After", None)
+        resp.headers["Content-Length"] = str(len(resp.get_data()))
+        resp.headers["X-Data-Saved"] = time.strftime("%Y-%m-%d %H:%M", time.gmtime(x[0] + 8 * 3600))
+        _st["served"] += 1
+        if _st["served"] in (1, 10, 100, 1000):
+            logger.info(f"[LAST_GOOD] 已用存下的回應頂替 {_st['served']} 次（{request.path}）")
+    except Exception as e:
+        logger.warning(f"last_good serve: {type(e).__name__}")
+    return resp
+
+
+def clear() -> None:
+    """測試用：回到剛啟動的狀態。"""
+    with _lock:
+        _mem.clear()
+        _st.update(loaded=False, sig="", served=0, next=0.0)

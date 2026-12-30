@@ -552,6 +552,9 @@ def after(resp):
             resp.headers["Content-Length"] = str(len(resp.get_data()))
         else:
             _scrub_internal(resp)      # 淨化須在寫入快取之前，否則會把帶細節的內容也快取起來
+        if not getattr(g, "_data_stale", False):
+            import last_good
+            last_good.note(resp)       # 12/31：全站共用的日資料另存一份，重啟後來源慢時頂著用
         key = getattr(g, "_pc_key", None)
         if key and resp.status_code == 200 and not resp.direct_passthrough and len(resp.get_data()) < 600_000:
             with _cache_lock:

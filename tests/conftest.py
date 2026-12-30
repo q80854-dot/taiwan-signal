@@ -433,6 +433,8 @@ def _req_budget_isolation():
         for a in attrs:
             if m is not None and isinstance(getattr(m, a, None), dict):
                 getattr(m, a).clear()
+    if "last_good" in sys.modules:
+        sys.modules["last_good"].clear()
     yield
     if req_budget is not None:
         req_budget.SCALE = 1000.0

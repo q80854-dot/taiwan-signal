@@ -29,6 +29,7 @@
         if(!n&&!one){const ra=+(r.headers&&r.headers.get('Retry-After'))||0;
           if(r.status===502||r.status===504)return again(3);
           if(r.status===503&&ra>0)return again(Math.min(ra,5));}
+        const sv=r.status===200&&r.headers&&r.headers.get('X-Data-Saved');if(sv)svShow(sv);
         const t2=setTimeout(()=>{try{ac.abort(new DOMException('讀取逾時，請稍後重試','TimeoutError'));}catch(e){ac.abort();}},10000);
         const done=()=>clearTimeout(t2);
         ['json','text','blob','arrayBuffer'].forEach(k=>{const fn=r[k];if(typeof fn==='function')r[k]=function(){return fn.apply(r,arguments).finally(done);};});
@@ -41,6 +42,12 @@
     }catch(e){return _f(input,init);}
   };
 })();
+/* 12/31 網站剛重啟、來源還沒回應時，伺服器先給上次存下的市場資料（last_good.py）：在頁面上方說清楚是什麼時候的，兩分鐘後自動收起 */
+var _svT=0;
+function svShow(t){const h=document.getElementById('content');if(!h)return;let e=document.getElementById('sv-note');
+  if(!e){e=document.createElement('div');e.id='sv-note';e.className='sv-note';e.setAttribute('role','status');h.prepend(e);}
+  e.innerHTML=`<span>來源還沒回應，部分資料是 <b>${String(t).slice(5).replace('-','/').replace(/[^0-9/: ]/g,'')}</b> 存下的，各項標示的資料日期不變。</span><button type="button" class="btn sm" onclick="location.reload()">重新載入</button>`;
+  clearTimeout(_svT);_svT=setTimeout(()=>e.remove(),120000);}
 /* 12/28 載入速度：個股、市場、日曆的程式到第一次用到時才載入（assets.py 依 lazy 標記拆成獨立檔）。
    entry 列的是會從別頁直接呼叫的函式：還沒載入時先由同名的接頭等檔案到齊再執行。沒有拆檔時 LZ_SRC 是空的，照原本直接執行。 */
 /*lazy:entry stk fetchInstrument stkList cpLoadPage*/
