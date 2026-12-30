@@ -367,6 +367,9 @@ def _fetch_holidays(_old) -> Dict:
     x = df.tw_holiday_calendar()
     if not x.get("dates"):
         raise SourceError("休市表是空的")
+    was = ((_old or {}).get("extra") or {}).get("source") or {}
+    if "official" in was.values() and "official" not in (x.get("source") or {}).values():
+        raise SourceError("證交所休市表這次沒有回應，沿用上一份官方休市表")     # 12/30 斷線演練：不讓內建清單蓋掉官方那份
     return {"extra": x, "rows": []}
 
 

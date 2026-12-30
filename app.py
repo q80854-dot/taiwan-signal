@@ -983,21 +983,23 @@ _VIEW_STALE_MAX = 6 * 3600
 
 
 def _bounded_payload(key: str, build, budget: float, fresh_ttl: float = 60.0, stale_max: float = _VIEW_STALE_MAX,
-                     ok=None):
+                     ok=None, weak=None):
     """回傳 (payload, 沿用資訊或 None)。build() 在背景執行（帶網頁情境與 contextvars）；ok(payload) 為 False 的結果
-    照樣回給這一次請求，但不記住（例如帶 error 的回應）。"""
+    照樣回給這一次請求，但不記住（例如帶 error 的回應）。weak(payload) 為 True＝主要內容這次沒讀到（12/30）：
+    只當 15 秒新的，也不蓋掉還能用的上一份，來源恢復後很快就會換成完整的。"""
     import req_budget as _rb
     now = _time.time()
     with _VIEW_LAST_LOCK:
         lg = _VIEW_LAST.get(key)
-    if lg and now - lg[0] < fresh_ttl:
+    if lg and now - lg[0] < (min(fresh_ttl, 15.0) if weak and weak(lg[1]) else fresh_ttl):
         return lg[1], None
     lg = lg if (lg and now - lg[0] < stale_max) else None
     inner = _rb.web_job(build)
 
     def _job():
         v = inner()
-        if ok is None or ok(v):
+        keep = lg and weak and weak(v) and not weak(lg[1])       # 手上那份是完整的：這次沒讀到主要內容就不換
+        if (ok is None or ok(v)) and not keep:
             with _VIEW_LAST_LOCK:
                 _VIEW_LAST[key] = (_time.time(), v)
                 while len(_VIEW_LAST) > _VIEW_LAST_MAX:
@@ -1321,6 +1323,7 @@ def api_state():
             "today_final":         today_final,
             # ★ 2026-11-29 資料源備援總檢查 A7：本次回應期間資料庫有讀取失敗 → 勝率、訊號清單等可能是「讀不到」的假空值
             "db_ok":               store.last_read_error_at < _t_req,
+            "partial_numbers":     store.last_read_error_at >= _t_req,     # 12/30：會員看得到的中性旗標（db_ok 只給站主）
         })
         _lap("serialize")
         _state_timing_note(seg, (_pc() - t0) * 1000)

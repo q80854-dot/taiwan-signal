@@ -3592,7 +3592,8 @@ def _dgpa_check(now) -> Optional[bool]:
         logger.warning(f"_dgpa_check: {type(e).__name__}")
         _dgpa_watch(False, type(e).__name__)
         return None
-    _dgpa_watch(True)
+    # 12/30 斷線演練：回 200 但沒有公告日期（驗證頁、空白頁）不算查到，要計入連續失敗告警；休市判定不變
+    _dgpa_watch(bool(res.get("page_date")), "" if res.get("page_date") else "頁面沒有公告日期")
     _dgpa_state["res"] = res.get("closed")
     if res.get("ambiguous") and _dgpa_state.get("amb_noted") != date_str:
         _dgpa_state["amb_noted"] = date_str
