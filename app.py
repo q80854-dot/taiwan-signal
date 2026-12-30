@@ -3538,9 +3538,6 @@ def api_source_health():
             snap = {**snap, "sources": src,
                     "counts": {k: sum(1 for r in src if r.get("state") == k)
                                for k in ("ok", "warn", "down", "limited", "unknown")}}
-        else:     # 站主也先看原因（中文）；原文另帶一欄，前端放在滑鼠提示
-            snap = {**snap, "sources": [({**r, "last_err_brief": source_health.brief_error(r["last_err"])} if r.get("last_err") else r)
-                                        for r in snap.get("sources", [])]}
         return jsonify(snap)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
