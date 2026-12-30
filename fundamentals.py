@@ -673,8 +673,9 @@ def backfill_monthly_revenue_history(months_back: int = 15, progress_cb=None) ->
                 try: progress_cb(done, total_units, f"{period}/{market}")
                 except Exception: pass
             time.sleep(1.5)
-        if rows:
-            store.upsert_monthly_revenue_history(rows)
+        if rows and store.upsert_monthly_revenue_history(rows) is False:
+            logger.warning(f"backfill_monthly_revenue_history: {period} 寫入資料庫失敗，不計入已回填")
+        elif rows:
             total_rows += len(rows); fetched_periods.append(period)
         else:
             logger.warning(f"backfill_monthly_revenue_history: {period} 上市+上櫃都抓不到資料")

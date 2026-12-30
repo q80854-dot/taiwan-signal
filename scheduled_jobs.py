@@ -3183,7 +3183,12 @@ def job_data_engine(slot):
             logger.info(f"資料引擎 {slot}：記憶體吃緊或掃描中，跳過本輪")
             return
         from engine import observe
-        observe.run_slot(slot)
+        res = observe.run_slot(slot)
+        from engine.catalog import SLOT_SETTLE
+        bad = observe.settle_problems(res) if slot == SLOT_SETTLE else []
+        if bad:                        # 12/30：原本只顯示在系統工具頁，要自己打開才知道
+            _alert_once(f"engine_gap_{res['day']}", f"官方資料隔天複查（{res['day']}）有缺漏：\n" + "\n".join("• " + x for x in bad)
+                        + "\n這是資料引擎的紀錄，網站與掃描不讀它；請到「系統工具」的資料引擎看明細。", "warning", ttl_sec=3 * 86400, private=True)
         from engine import store as _es
         used, cap = _es.raw_usage_mb(), float(os.environ.get("ENGINE_RAW_MAX_MB") or _es.RAW_MAX_MB_DEFAULT)
         if used >= cap * 0.8:          # 到上限會停止保存原始檔（不自動刪舊檔），先提醒站主決定保留多久；30 天一次
