@@ -4,8 +4,17 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  pytest:
+  # ★ 2026-12-27 站主決定 D6：全套測試分 3 組、瀏覽器測試分 3 組同時跑（原本一組約 15 分鐘）。
+  #   分法在 scripts/ci_shard.py：掃描 tests/ 自動分配，新增測試檔不用改這裡。
+  #   合併條件仍看 `pytest` 與 `browser` 兩個檢查：由檔案最下面兩個彙總工作產生，任何一組沒過、取消或沒跑都算失敗。
+  #   測試工具（pytest 等）版本固定在 requirements-ci.txt。
+  pytest-part:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false          # 一組失敗時其他組照跑完，一次看到全部問題
+      matrix:
+        part: [1, 2, 3]
     steps:
       # 2026-11-04 F-16：第三方 Action 釘到完整 commit SHA（避免 tag 被重新指向造成供應鏈風險）。
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -13,18 +22,25 @@ jobs:
         with:
           # 2026-12-03：與 Render 正式環境同一個 Python 版本（.python-version），測試環境與上線環境一致
           python-version-file: '.python-version'
-      - run: pip install -r requirements.txt pytest
-      - run: python -m pytest -q -ra   # 12/20 外部審查 U05：印出跳過原因摘要
+      - run: pip install -r requirements.txt -r requirements-ci.txt
+      - name: 第 ${{ matrix.part }} 組（共 3 組）
+        run: |
+          files=$(python scripts/ci_shard.py pytest ${{ matrix.part }} 3)
+          python -m pytest -q -ra --durations=10 $files
 
   # ★ 2026-12-20 外部審查 U05：瀏覽器測試（node＋playwright）獨立工作。
   #   主 pytest 工作不裝瀏覽器（不拖慢），瀏覽器測試在那裡會「略過」；這裡另外裝好 Playwright 與 chromium，
   #   並設 REQUIRE_BROWSER=1：找不到瀏覽器而略過的測試改判失敗（tests/conftest.py），綠燈＝瀏覽器測試真的跑過。
   #   Playwright 版本固定在 package.json／package-lock.json（只供測試，正式環境不安裝）；裝在 repo 根目錄，
   #   測試以 cwd＝repo 根目錄執行 `node -`，require('playwright') 從根目錄 node_modules 解析。
-  #   要測的檔案＝所有以 _have_playwright 決定略過的測試檔；tests/test_ui_audit_1220.py 會檢查這份清單沒有漏列。
-  browser:
+  #   要測的檔案＝所有以 _have_playwright 決定略過的測試檔（ci_shard.py 自動找出來）。
+  browser-part:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     env:
       REQUIRE_BROWSER: "1"
     steps:
@@ -35,19 +51,26 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: '22'
-      - run: pip install -r requirements.txt pytest
+      - run: pip install -r requirements.txt -r requirements-ci.txt
       - run: npm ci --ignore-scripts
       - run: npx playwright install --with-deps chromium
-      - name: 瀏覽器測試（REQUIRE_BROWSER=1：沒執行＝失敗）
-        run: >-
-          python -m pytest -q -ra -p no:cacheprovider
-          tests/test_landing_browser.py
-          tests/test_landing_requests_1206.py
-          tests/test_research_browser.py
-          tests/test_ui5_pages_1206.py
-          tests/test_ui_audit_1220_browser.py
-          tests/test_u03_b7_1220.py
-          tests/test_ux_devices_1220_browser.py
-          tests/test_radar_1220_browser.py
-          tests/test_design_polish_1220_browser.py
-          tests/test_kline_indicators_1224.py
+      - name: 瀏覽器測試第 ${{ matrix.part }} 組（共 3 組；REQUIRE_BROWSER=1：沒執行＝失敗）
+        run: |
+          files=$(python scripts/ci_shard.py browser ${{ matrix.part }} 3)
+          python -m pytest -q -ra -p no:cacheprovider --durations=10 $files
+
+  # 彙總：always() 讓前面失敗時也會執行並明確報失敗（否則會變成「略過」，GitHub 的保護規則把略過當作通過）
+  pytest:
+    needs: pytest-part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.pytest-part.result }}" = success
+  browser:
+    needs: browser-part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.browser-part.result }}" = success
