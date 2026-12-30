@@ -238,7 +238,8 @@ def test_material_news_non_json_is_failure_and_noted(mem, monkeypatch):
 
 def test_material_news_ok_noted(mem, monkeypatch):
     import material_news as mn
-    monkeypatch.setattr(mn, "_get", lambda url, market: SimpleNamespace(status_code=200, headers={}, json=lambda: []))
+    monkeypatch.setattr(mn, "_get", lambda url, market: SimpleNamespace(status_code=200, headers={}, json=lambda: [
+        {"SecuritiesCompanyCode": "9901", "CompanyName": "測試", "主旨": "公告", "發言日期": "1151230", "發言時間": "80000"}]))
     rows, ok = mn.fetch_feed("上櫃")
     assert ok is True and ledger.snapshot()["last"]["news_otc"]["status"] == "ok"
 

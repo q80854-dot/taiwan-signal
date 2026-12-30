@@ -69,7 +69,8 @@ ITEMS: List[Dict] = [
                  _s("mops_news_csv", "公開資訊觀測站開放資料檔（同一張表）", "mopsfin.twse.com.tw", MOPS, note="證交所抓不到或回空清單時才問")],
      "on_fail": "只顯示已存檔的訊息；掃描另用存檔最近一個發言日的負面關鍵字名單"},
     {"key": "news_otc", "name": "重大訊息（上櫃）", "cadence": "intraday", "publish": "",
-     "sources": [_s("tpex_news", "櫃買中心 OpenAPI", "www.tpex.org.tw", TPEX)],
+     "sources": [_s("tpex_news", "櫃買中心 OpenAPI", "www.tpex.org.tw", TPEX),
+                 _s("mops_news_otc_csv", "公開資訊觀測站開放資料檔（同一張表）", "mopsfin.twse.com.tw", MOPS, note="櫃買抓不到或回空清單時才問")],
      "on_fail": "只顯示已存檔的訊息"},
     {"key": "monthly_revenue", "name": "月營收", "cadence": "monthly", "publish": "",
      "sources": [_s("official_openapi", "證交所／櫃買 OpenAPI", "openapi.twse.com.tw", TWSE),
@@ -191,7 +192,6 @@ CANDIDATES: Dict[str, List[str]] = {
     "dividend": ["證交所報表 TWT49U／TWT48U（不同主機）", "FinMind TaiwanStockDividendResult"],
     "tdcc": ["集保 openapi.tdcc.com.tw 1-5（實測比 opendata 慢一週，日期要照實標）"],
     "otc_quote": ["FinMind TaiwanStockPrice（不同公司；櫃買 OpenAPI 與網頁同一台主機，防不了主機故障）"],
-    "news_otc": ["目前沒有找到不同主機的官方來源"],
     "typhoon": ["國家災防中心 CAP 示警（需會員登入，能否程式介接未驗證）"],
 }
 
@@ -398,7 +398,7 @@ LICENCE: Dict[str, tuple] = {
     "pboc": ("B", "官方公告；網站沒有找到開放授權條款，目前只引用利率數字與公布日期"),
     "agm_openapi": ("A", _OPEN), "ipo_openapi": ("A", _OPEN),
     # 12/30 斷線備援：主要來源抓不到時才問（backup_sources.py），站主同日核准
-    "mops_news_csv": ("A", _OPEN), "taifex_adj": ("A", _OPEN), "dgpa_calendar": ("A", _OPEN + "（資料集 14718，要顯名）"),
+    "mops_news_csv": ("A", _OPEN), "mops_news_otc_csv": ("A", _OPEN + "（資料集 18418）"), "taifex_adj": ("A", _OPEN), "dgpa_calendar": ("A", _OPEN + "（資料集 14718，要顯名）"),
     "finmind_vix": ("C", _NOLIC),
     "twse_report": ("B", _WEB), "twse_margn": ("B", _WEB), "twse_index": ("B", _WEB),
     "twse_mi_index": ("B", "官方公開；網站報表，開放資料管道只有最新一天，指定日期的部分待向證交所詢問"),

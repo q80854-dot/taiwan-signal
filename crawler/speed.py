@@ -43,6 +43,7 @@ _RULES = [(re.compile(h), re.compile(p), i, s) for h, p, i, s in (
     (_OA, r"/t187ap04_L$", "news_tse", "twse_openapi_news"),
     (_TP, r"/mopsfin_t187ap04_O$", "news_otc", "tpex_news"),
     (r"mopsfin\.twse\.com\.tw", r"/t187ap04_L\.csv$", "news_tse", "mops_news_csv"),
+    (r"mopsfin\.twse\.com\.tw", r"/t187ap04_O\.csv$", "news_otc", "mops_news_otc_csv"),
     (r"openapi\.taifex\.com\.tw", r"/ContractAdj$", "dividend", "taifex_adj"),
     (r"data\.gov\.tw", r"/dataset/14718$", "holidays", "dgpa_calendar"),
     (_OA, r"/t187ap05_L$", "monthly_revenue", "official_openapi"),
