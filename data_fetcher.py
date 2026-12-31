@@ -2476,6 +2476,15 @@ def _inst_today_days() -> List[str]:
     return recent_open_days(4)
 
 
+def _inst_ask_days() -> List[str]:
+    """網頁實際要向證交所問的日子。12/31（站主截圖）：15:00 前不可能有今天的 T86，不去問，直接從前一個交易日問起。
+    只影響「問哪幾天」；資料庫備援的對照日照舊用 _inst_today_days()。掃描不走這裡。"""
+    days = recent_open_days(5)
+    if days[0] == _tpe_today_str() and _inst_before_publish():
+        days = days[1:]
+    return days[:4]
+
+
 def _inst_web_stale(cache_k: str, ref_day: str):
     """網頁專用：資料庫裡早於 ref_day（本次目標交易日）最近一天的資料，存進網頁專用的 stale 快取（不進共用快取）。
     呼叫端必須持有 _inst_lock（會更新 inst_used_date 用的日期）。沒有回 None；剛查過沒有的 60 秒內不再查。"""
@@ -2690,7 +2699,7 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
         return {}, dict(_INST_NONE)
     t0 = time.time()
     # 今天還沒公布就往前找最近 4 個平日（回測指定日期時不回退）
-    days = [date_str] if date_str else (_inst_today_days() if allow_stale else _open_in_last_weekdays(4))
+    days = [date_str] if date_str else (_inst_ask_days() if allow_stale else _open_in_last_weekdays(4))
     result, used, st, src = {}, None, "empty", None
     err_day = None
     for ds in days:
