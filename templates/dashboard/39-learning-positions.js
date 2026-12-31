@@ -557,9 +557,10 @@ async function renderPortfolioRisk(){
       box.innerHTML='<div class="panel card"><div class="panel-body"><div class="empty" style="margin:0">持倉資料暫時無法讀取。'+reBtn+'</div></div></div>';
       box.hidden=false;return;
     }
-    if(!r.ok){hide();return;}                 // 非機主(403)/未登入(401)→ 不顯示
+    const bad=()=>{box.innerHTML='<div class="panel card"><div class="panel-body"><div class="empty" style="margin:0">組合風險暫時無法讀取。'+reBtn+'</div></div></div>';box.hidden=false;};
+    if(!r.ok){if(r.status===401||r.status===403)hide();else bad();return;}                 // 非機主(403)/未登入(401)→ 不顯示；其他失敗照實說
     const d=await r.json();
-    if(!d||!d.ok){hide();return;}              // 非機主/計算失敗→ 不顯示
+    if(!d||!d.ok){bad();return;}
     if(!d.n&&((d.unpriced||[]).length||(d.qty_unresolved||[]).length)){   // 有開倉但缺股數／進場價或股數單位不明：不可說成沒有開倉（12/08 #233 審查 MEDIUM-1）
       box.innerHTML=v5Empty('組合風險算不出來',safe(d.message||'有開倉部位缺資料，無法計算組合風險'));
       box.hidden=false;return;

@@ -4706,7 +4706,7 @@ html[data-theme] body #content #m6 .m6-fold[open]{padding-bottom:32px!important}
 html[data-layout=mobile] .mp-tn{height:148px}html[data-layout=mobile] .mp-tn .c{gap:2px}html[data-layout=mobile] .mp-nums{gap:0 20px}html[data-layout=mobile] .mp-tv{font-size:13px}html[data-layout=mobile] .mp-tv b:first-of-type{margin-right:12px;font-size:15px}
 html[data-layout=mobile][data-theme] body #content .mp-t :is(th,td){padding-left:8px!important}html[data-layout=mobile][data-theme] body #content .mp-t :is(th,td):first-child{padding-left:0!important}
 /* 名稱很長的 ETF 換行，不把後面的欄位推出畫面；數字特別大時在表格裡左右滑 */
-html[data-layout=mobile][data-theme] body #content #mo-rank .mp-t td:first-child{white-space:normal;overflow-wrap:anywhere;min-width:88px}html[data-layout=mobile] :is(#mo-rank,#mo-inst,#mo-tx) div:has(>.mp-t){overflow-x:auto}
+html[data-layout=mobile][data-theme] body #content #mo-rank .mp-t td:first-child{white-space:normal;overflow-wrap:anywhere;min-width:76px}html[data-layout=mobile][data-theme] body #content #mo-rank .mp-t :is(th,td){padding-left:4px;padding-right:4px}html[data-layout=mobile] :is(#mo-rank,#mo-inst,#mo-tx) div:has(>.mp-t){overflow-x:auto}
 html[data-layout=mobile] .mp-t .bar i{display:none}html[data-layout=mobile] .mp-t .bar{width:auto!important}
 html[data-layout=mobile] .mp-cd{grid-template-columns:repeat(2,minmax(0,1fr))}html[data-layout=mobile] .mp-who:not(.tx){gap:0;margin-left:-10px}html[data-layout=mobile][data-theme] body #content .page .mp-who button{padding:0 10px}html[data-layout=mobile][data-theme] body #content .k6-fl{gap:0 8px}
 html[data-layout=mobile][data-theme] body #content .k6-t .no{width:24px}html[data-layout=mobile][data-theme] body #content .k6-t :is(th,td):is(.c-val,.c-vol,.c-fi,.c-ti,.c-di,.c-ai,.c-cum):not(.k){display:none!important}html[data-layout=mobile][data-theme] body #content .k6-t :is(.no,.st,.c-close,.c-chg,.k){display:table-cell!important}
@@ -7532,7 +7532,8 @@ async function f7Load(rt){
   const j=await x6Get('/api/fundamentals_radar?kind=all',600e3);
   /* 12/20 載入效能：後端最多等 8 秒，重啟後第一次還在背景抓月營收與估值時回 503（讀取中）。還沒有任何名單時維持骨架、
      每 5 秒自動再試（最多 12 次，約 1 分鐘），不先顯示「讀取失敗」；離開雷達頁就停 */
-  rt=rt|0;if(!j&&!(_x7.f||[]).length&&rt<12){if(window._curPage==='radar'){const sk=document.querySelector('#f7-body .skel-wrap');if(sk&&!document.getElementById('f7-wait'))sk.insertAdjacentHTML('afterend','<p id="f7-wait" class="o-lbl" role="status" style="margin-top:12px">正在讀取全市場月營收與估值（重新啟動後第一次較久），稍候自動顯示…</p>');setTimeout(()=>{if(window._curPage==='radar')f7Load(rt+1);},5000);}return;}if(j&&(j.stale||j.valuation_missing||(j.valuation_stale_markets||[]).length))_x6.t['/api/fundamentals_radar?kind=all']=0;   /* 估值缺漏的結果不在瀏覽器留 10 分鐘，下次切回就重抓 */_x7.f=(j&&j.rows)||[];_x7.fc=(j&&j.count)||null;_x7.fvd=(j&&j.valuation_dates)||null;_x7.fin=(j&&j.fin_period)||null;_x7.capd=(j&&j.cap_dates)||null;_x7.fvm=!!(j&&j.valuation_missing);_x7.fvmk=(j&&j.valuation_missing_markets)||[];_x7.fvf=(j&&j.valuation_missing_fields)||null;_x7.fvs=(j&&j.valuation_stale_markets)||[];_x7.fErr=!j||!!j.error;
+  rt=rt|0;const wt=(_x6.st||{})['/api/fundamentals_radar?kind=all'];(_x6.st||{})['/api/fundamentals_radar?kind=all']=0;   /* 只有「讀取中」（503）才等滿 1 分鐘；其他錯誤再試 2 次就照實說 */
+  if(!j&&!(_x7.f||[]).length&&rt<(wt===503?12:2)){if(window._curPage==='radar'){const sk=document.querySelector('#f7-body .skel-wrap');if(sk&&!document.getElementById('f7-wait'))sk.insertAdjacentHTML('afterend','<p id="f7-wait" class="o-lbl" role="status" style="margin-top:12px">正在讀取全市場月營收與估值（重新啟動後第一次較久），稍候自動顯示…</p>');setTimeout(()=>{if(window._curPage==='radar')f7Load(rt+1);},5000);}return;}if(j&&(j.stale||j.valuation_missing||(j.valuation_stale_markets||[]).length))_x6.t['/api/fundamentals_radar?kind=all']=0;   /* 估值缺漏的結果不在瀏覽器留 10 分鐘，下次切回就重抓 */_x7.f=(j&&j.rows)||[];_x7.fc=(j&&j.count)||null;_x7.fvd=(j&&j.valuation_dates)||null;_x7.fin=(j&&j.fin_period)||null;_x7.capd=(j&&j.cap_dates)||null;_x7.fvm=!!(j&&j.valuation_missing);_x7.fvmk=(j&&j.valuation_missing_markets)||[];_x7.fvf=(j&&j.valuation_missing_fields)||null;_x7.fvs=(j&&j.valuation_stale_markets)||[];_x7.fErr=!j||!!j.error;
   _x7.fga=(j&&j.generated_at)||null;
   if(_x7.f.length)f7FromHash();
   if(!_x7.sel&&_x7.f.length)_x7.sel=_x7.f[0].code;
@@ -7921,7 +7922,7 @@ const _FRED_NOTE='<span lang="en">This product uses the FRED® API but is not en
 var _x6={c:{},t:{},mk:'TSE',etab:'all',k:'gain',kmk:'ALL',ksec:'',kval:0,kmine:false,kper:1};
 async function x6Get(u,ttl=120e3){const n=Date.now();if(_x6.c[u]&&n-_x6.t[u]<ttl)return _x6.c[u];_x6.p=_x6.p||{};if(_x6.p[u])return _x6.p[u];   /* Codex #285 第 3 輪：同鍵請求合併，並行時只送一次 */
   return (_x6.p[u]=_x6GetOnce(u,n).finally(()=>{delete _x6.p[u];}));}
-async function _x6GetOnce(u,n){const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),15000);/* 2026-11-28 資安稽核：加逾時，後端慢或無回應時不讓畫面永遠卡在骨架；逾時走既有 catch 回傳快取或 null */try{const r=await fetch(u,{cache:'no-store',signal:ac.signal});if(!r.ok)throw new Error('HTTP '+r.status);/* 2026-12-03 稽核：錯誤回應不寫進快取，改用上一份成功資料 */const j=await r.json();_x6.fl=_x6.fl||{};if(j&&(j.restricted||j.research_only===true)){delete _x6.fl[u];return j;}   /* 12/22 OWNER-1222-MIS-OWNER-ONLY、12/26 OWNER-1226-DATA-SCOPE：僅站主可見不是讀取失敗 */if(j&&(j.load_failed||j.ok===false))_x6.fl[u]={at:Date.now(),cachedAt:null};else delete _x6.fl[u];   /* HTTP 200 但 ok:false（來源沒資料）也標出來 */if(j&&j.ok===false&&!j.load_failed){if(_x6.c[u])_x6.fl[u].cachedAt=_x6.t[u];return _x6.c[u]||j;}   /* 不寫進快取、不蓋掉上一份成功資料 */if(!(j&&(j.load_failed||j.equity_curve_basis==='unavailable'))){_x6.c[u]=j;_x6.t[u]=n;}return j;}   /* 12/09：資金曲線無法讀取的績效回應也不快取，下次重抓 */   /* 後端標示讀取失敗（load_failed）的回應也不寫進共用快取，任何頁面下次讀取都重抓 */catch(e){_x6.fl=_x6.fl||{};_x6.fl[u]={at:Date.now(),cachedAt:_x6.c[u]?_x6.t[u]:null};return _x6.c[u]||null;}finally{clearTimeout(tm);}}
+async function _x6GetOnce(u,n){const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),15000);/* 2026-11-28 資安稽核：加逾時，後端慢或無回應時不讓畫面永遠卡在骨架；逾時走既有 catch 回傳快取或 null */try{const r=await fetch(u,{cache:'no-store',signal:ac.signal});if(!r.ok){(_x6.st=_x6.st||{})[u]=r.status;throw new Error('HTTP '+r.status);}/* 2026-12-03 稽核：錯誤回應不寫進快取，改用上一份成功資料 */const j=await r.json();_x6.fl=_x6.fl||{};if(j&&(j.restricted||j.research_only===true)){delete _x6.fl[u];return j;}   /* 12/22 OWNER-1222-MIS-OWNER-ONLY、12/26 OWNER-1226-DATA-SCOPE：僅站主可見不是讀取失敗 */if(j&&(j.load_failed||j.ok===false))_x6.fl[u]={at:Date.now(),cachedAt:null};else delete _x6.fl[u];   /* HTTP 200 但 ok:false（來源沒資料）也標出來 */if(j&&j.ok===false&&!j.load_failed){if(_x6.c[u])_x6.fl[u].cachedAt=_x6.t[u];return _x6.c[u]||j;}   /* 不寫進快取、不蓋掉上一份成功資料 */if(!(j&&(j.load_failed||j.equity_curve_basis==='unavailable'))){_x6.c[u]=j;_x6.t[u]=n;}return j;}   /* 12/09：資金曲線無法讀取的績效回應也不快取，下次重抓 */   /* 後端標示讀取失敗（load_failed）的回應也不寫進共用快取，任何頁面下次讀取都重抓 */catch(e){_x6.fl=_x6.fl||{};_x6.fl[u]={at:Date.now(),cachedAt:_x6.c[u]?_x6.t[u]:null};return _x6.c[u]||null;}finally{clearTimeout(tm);}}
 /*lazy:start mkt*/
 /* 12/06 UI-11：讀取失敗不再靜默沿用舊資料——頁面上方列出哪幾項本次無法讀取，沿用的標出「幾點載入的資料」，沒有可沿用的標「讀取失敗」 */
 function x6FailNote(list){const F=_x6.fl||{},a=(list||[]).filter(x=>x&&F[x[1]]);if(!a.length)return '';
@@ -14536,6 +14537,11 @@ async function instShare(name,code){
     if(skip){skip=false;return;}
     if(dlgShut()&&e.state&&(e.state.k||0)<_hsK){skip=true;history.forward();return;}
     _hsY[_hsK]=hsNow();_hsK=(e.state&&e.state.k)||0;const y=_hsY[_hsK];fromHash();hsBack(y);});
+  /* 按重新整理後停在原本的分頁（公告、市場環境、每日報告、排行、類股）；只在同一個分頁的重新整理時還原，重新登入或另開都從預設開始 */
+  const TBS={mk:0,etab:0,k:0,kmk:0,kper:1,sect:0},okT=v=>typeof v==='number'||/^[a-zA-Z0-9_]{1,14}$/.test(v||'');
+  window.addEventListener('pagehide',()=>{try{const t={rk:_x7.rk,nf:window._newsF};Object.keys(TBS).forEach(k=>t[k]=_x6[k]);sessionStorage.setItem('tsTabs',JSON.stringify(t));}catch(e){}});
+  try{const nv=performance.getEntriesByType('navigation')[0],t=nv&&nv.type==='reload'&&JSON.parse(sessionStorage.getItem('tsTabs')||'null');
+    if(t){Object.keys(TBS).forEach(k=>{if(okT(t[k]))_x6[k]=TBS[k]?+t[k]||1:t[k];});if(okT(t.rk))_x7.rk=t.rk;if(okT(t.nf))window._newsF=t.nf;document.querySelectorAll('#e6-tabs .tab').forEach(b=>b.classList.toggle('on',b.dataset.t===_x6.etab));}}catch(e){}
   document.addEventListener('DOMContentLoaded',()=>{if(location.hash.length>1){fromHash();return;}
     const h=homeGet();if(h!=='overview'&&valid(h)){hsRep('#'+h,h);fromHash();}});      /* 沒有指定頁面時才照設定；取代目前這一格紀錄，按上一頁不會卡住 */
   document.addEventListener('keydown',e=>{
@@ -15725,9 +15731,10 @@ async function renderPortfolioRisk(){
       box.innerHTML='<div class="panel card"><div class="panel-body"><div class="empty" style="margin:0">持倉資料暫時無法讀取。'+reBtn+'</div></div></div>';
       box.hidden=false;return;
     }
-    if(!r.ok){hide();return;}                 // 非機主(403)/未登入(401)→ 不顯示
+    const bad=()=>{box.innerHTML='<div class="panel card"><div class="panel-body"><div class="empty" style="margin:0">組合風險暫時無法讀取。'+reBtn+'</div></div></div>';box.hidden=false;};
+    if(!r.ok){if(r.status===401||r.status===403)hide();else bad();return;}                 // 非機主(403)/未登入(401)→ 不顯示；其他失敗照實說
     const d=await r.json();
-    if(!d||!d.ok){hide();return;}              // 非機主/計算失敗→ 不顯示
+    if(!d||!d.ok){bad();return;}
     if(!d.n&&((d.unpriced||[]).length||(d.qty_unresolved||[]).length)){   // 有開倉但缺股數／進場價或股數單位不明：不可說成沒有開倉（12/08 #233 審查 MEDIUM-1）
       box.innerHTML=v5Empty('組合風險算不出來',safe(d.message||'有開倉部位缺資料，無法計算組合風險'));
       box.hidden=false;return;

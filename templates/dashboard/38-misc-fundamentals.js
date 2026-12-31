@@ -113,6 +113,11 @@ async function instShare(name,code){
     if(skip){skip=false;return;}
     if(dlgShut()&&e.state&&(e.state.k||0)<_hsK){skip=true;history.forward();return;}
     _hsY[_hsK]=hsNow();_hsK=(e.state&&e.state.k)||0;const y=_hsY[_hsK];fromHash();hsBack(y);});
+  /* 按重新整理後停在原本的分頁（公告、市場環境、每日報告、排行、類股）；只在同一個分頁的重新整理時還原，重新登入或另開都從預設開始 */
+  const TBS={mk:0,etab:0,k:0,kmk:0,kper:1,sect:0},okT=v=>typeof v==='number'||/^[a-zA-Z0-9_]{1,14}$/.test(v||'');
+  window.addEventListener('pagehide',()=>{try{const t={rk:_x7.rk,nf:window._newsF};Object.keys(TBS).forEach(k=>t[k]=_x6[k]);sessionStorage.setItem('tsTabs',JSON.stringify(t));}catch(e){}});
+  try{const nv=performance.getEntriesByType('navigation')[0],t=nv&&nv.type==='reload'&&JSON.parse(sessionStorage.getItem('tsTabs')||'null');
+    if(t){Object.keys(TBS).forEach(k=>{if(okT(t[k]))_x6[k]=TBS[k]?+t[k]||1:t[k];});if(okT(t.rk))_x7.rk=t.rk;if(okT(t.nf))window._newsF=t.nf;document.querySelectorAll('#e6-tabs .tab').forEach(b=>b.classList.toggle('on',b.dataset.t===_x6.etab));}}catch(e){}
   document.addEventListener('DOMContentLoaded',()=>{if(location.hash.length>1){fromHash();return;}
     const h=homeGet();if(h!=='overview'&&valid(h)){hsRep('#'+h,h);fromHash();}});      /* 沒有指定頁面時才照設定；取代目前這一格紀錄，按上一頁不會卡住 */
   document.addEventListener('keydown',e=>{

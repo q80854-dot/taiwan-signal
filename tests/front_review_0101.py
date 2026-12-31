@@ -5,7 +5,9 @@ from pathlib import Path
 
 import pytest
 
+import order_desk as od
 from tests.test_landing_browser import _have_playwright, _node
+from tests.test_order_desk_1231 import _buy, _ok, _ready, desk, env  # noqa: F401
 
 HTML = Path(__file__).resolve().parents[1] / "templates" / "dashboard.html"
 browser = pytest.mark.skipif(not _have_playwright(), reason="需要 node＋playwright")
@@ -128,4 +130,66 @@ def test_financials_say_when_they_could_not_read():
     assert d["out"] == [True, False]
 
 
-__all__ = [n for n in dir() if n.startswith("test_")]
+
+@browser
+def test_reload_keeps_the_chosen_tab():
+    d = _page("""await p.evaluate(()=>{e6Tab('mac');window._newsF='all';_x7.rk='premarket';_x6.k='loss';_x6.kper=20});await p.reload();await p.waitForFunction(()=>typeof _meLoaded!=='undefined'&&_meLoaded);
+      const a=await p.evaluate(()=>[_x6.etab,window._newsF,_x7.rk,_x6.k,_x6.kper,document.querySelector('#e6-tabs .tab.on').dataset.t]);
+      await p.goto('http://127.0.0.1:9/?x=1');const q=await p.evaluate(()=>[_x6.etab,window._newsF||null,_x7.rk]);return [a,q]""")
+    assert d["out"][0] == ["mac", "all", "premarket", "loss", 20, "mac"]
+    assert d["out"][1] == ["all", None, "postmarket"], "不是重新整理就從預設開始"
+
+
+@browser
+def test_radar_and_portfolio_risk_say_when_they_failed():
+    d = _page("""await p.evaluate(()=>go('radar'));await p.waitForFunction(()=>!document.getElementById('f7-wait')&&document.getElementById('page-radar').innerText.includes('重新讀取'),null,{timeout:16000});
+      return p.evaluate(()=>document.getElementById('page-radar').innerText.includes('正在讀取全市場'))""", mocks={"/api/fundamentals_radar": {"status": 500}})
+    assert d["out"] is False
+    for st, seen in ((500, True), (403, False)):
+        d = _page("""await p.evaluate(()=>go('positions'));await p.evaluate(()=>renderPortfolioRisk());await p.waitForTimeout(300);
+          return p.evaluate(()=>{const b=document.getElementById('pos-risk');return !b.hidden&&b.innerText.includes('組合風險暫時無法讀取')})""", OWNER, {"/api/risk/portfolio": {"status": st}})
+        assert d["out"] is seen, st
+
+
+@browser
+def test_trading_page_keeps_the_ticket_when_status_cannot_be_read(desk, tmp_path):      # noqa: F811
+    """網站重啟時狀態讀不到：不可說成身分失效、不可清掉填到一半的下單票；恢復前不能新增委託。登入真的失效才清空。"""
+    _ready("semi")
+    _ok(_buy(100, 50))
+    v = od.view()
+    v["names"] = {"1001": "測試股A"}
+    v["pos"] = [{**(v["pos"][0] if v["pos"] else {"code": "1001", "qty": 100, "cost": 5000, "avg": 50.0, "even": 50.3}), "last": 55.5, "day": "2026-12-31", "pnl": 520, "pct": 10.4, "stop": 47.5, "at_stop": -250}]
+    f = tmp_path / "desk.json"
+    f.write_text(json.dumps(v, ensure_ascii=False, default=str), encoding="utf-8")
+    js = """
+const {chromium}=require('playwright');const fs=require('fs');const H=fs.readFileSync(process.argv[2],'utf8').replace(/{{[^}]*}}/g,'x'),D=JSON.parse(fs.readFileSync(process.argv[3]));
+(async()=>{const b=await chromium.launch();const c=await b.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true}),p=await c.newPage();let st=200;const posts=[],errs=[];p.on('pageerror',e=>errs.push(String(e)));
+ await p.addInitScript(()=>{const S=window.setInterval;window.setInterval=(f,ms)=>{if(ms===30000)window.__re=f;return S(f,ms)}});
+ const un={enrolled:true,unlocked:true,expires_in:600,abs_left:7000,audit_ok:true,audit_head:"#1",recovery_left:2};
+ await p.route('**/*',r=>{const u=new URL(r.request().url());if(r.request().method()==='POST'){posts.push(u.pathname);return r.fulfill({json:{}});}
+  if(u.pathname==='/trading')return r.fulfill({contentType:'text/html; charset=utf-8',body:H});if(u.pathname==='/api/trading/status')return r.fulfill({status:st,json:st===200?un:{}});
+  if(u.pathname==='/api/trading/desk')return r.fulfill({json:D});return r.fulfill({status:404,body:''});});
+ await p.goto('http://127.0.0.1:9/trading');await p.waitForSelector('#desk:not([hidden])');await p.fill('#p-ticker','1001');await p.fill('#p-price','50');
+ const see=()=>p.evaluate(()=>({desk:!document.getElementById('desk').hidden,t:document.getElementById('p-ticker').value,p:document.getElementById('p-price').value,late:!document.getElementById('late').hidden,halt:!document.getElementById('d-halt').hidden,say:document.getElementById('state').innerText}));
+ const out={};st=502;await p.evaluate(()=>window.__re());await p.waitForTimeout(150);out.down=await see();posts.length=0;await p.evaluate(()=>document.getElementById('p-btn').click());await p.waitForTimeout(150);out.posts=posts.slice();out.msg=await p.evaluate(()=>document.getElementById('msg').innerText);
+ st=200;await p.evaluate(()=>window.__re());await p.waitForTimeout(200);out.back=await see();
+ await p.evaluate(()=>[...document.querySelectorAll('#v-tabs button')].find(x=>x.innerText.startsWith('持股')).click());await p.waitForTimeout(100);
+ out.hold=await p.evaluate(()=>{const t=document.querySelector('.hold'),w=innerWidth,r=[...t.querySelectorAll('td')].filter(x=>x.checkVisibility()).map(x=>x.getBoundingClientRect());return [r.length,r.every(x=>x.right<=w+1),t.innerText.includes('賣出'),[...t.querySelectorAll('td[data-h]')].map(x=>x.dataset.h)]});
+ if(process.env.SHOT)await p.screenshot({path:process.env.SHOT,fullPage:true});
+ st=401;await p.evaluate(()=>window.__re());await p.waitForTimeout(150);out.gone=await see();
+ console.log(JSON.stringify({out,errs}));await b.close();})().catch(e=>{console.error(e);process.exit(1)});
+"""
+    r = _node(js, str(HTML.with_name("trading.html")), str(f), timeout=90)
+    assert r.returncode == 0, r.stderr[-800:]
+    d = json.loads(r.stdout.strip().splitlines()[-1])
+    o = d["out"]
+    assert not d["errs"], d["errs"]
+    assert o["down"]["desk"] and o["down"]["late"] and o["down"]["halt"] and (o["down"]["t"], o["down"]["p"]) == ("1001", "50") and "失效" not in o["down"]["say"]
+    assert "/api/trading/desk/propose" not in o["posts"], o["posts"]
+    assert "先不送出" in o["msg"], (o["msg"], o["posts"])
+    assert o["back"]["desk"] and not o["back"]["late"] and o["back"]["t"] == "1001"
+    assert o["hold"][0] == 8 and o["hold"][1] and o["hold"][2] and o["hold"][3] == ["股數", "成本均價", "損益兩平", "最近收盤", "未實現損益", "停損價"]
+    assert not o["gone"]["desk"] and o["gone"]["t"] == "" and "失效" in o["gone"]["say"]
+
+
+__all__ = [n for n in dir() if n.startswith("test_")] + ["desk", "env"]
