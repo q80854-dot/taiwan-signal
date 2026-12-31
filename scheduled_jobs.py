@@ -3446,6 +3446,15 @@ def job_typhoon_watch():
         _job_failed_repeat("job_typhoon_watch", e, within=3600)
 
 
+def _arrivals_kick() -> None:
+    """公布巡查：其餘官方資料公布後也馬上去問（背景跑，不拖住這一輪）。每 5～20 分鐘一次，主機忙時跳過，下一輪再問。"""
+    if _mem_hold("公布巡查") or _host_defer("公布巡查"):
+        return
+    from crawler import arrivals
+    from scanner import scanner as _sc
+    threading.Thread(target=arrivals.tick, kwargs={"busy": lambda: _sc.is_scanning}, daemon=True, name="arrivals").start()
+
+
 def job_freshness_poll():
     try:
         # 先刷新颱風休市判定：若今日為臨時休市，freshness 的「應有日期」會自動退回上一個
@@ -3465,10 +3474,7 @@ def job_freshness_poll():
     except Exception as e:
         logger.warning(f"類股指數補抓：{type(e).__name__}")
         _job_failed_repeat("job_freshness_poll:sector_index", e, within=4800)
-    if not (_mem_hold("公布巡查") or _host_defer("公布巡查")):          # 12/31：其餘官方資料公布後也馬上去問（背景跑，不拖住這一輪）
-        from crawler import arrivals
-        from scanner import scanner as _sc
-        threading.Thread(target=arrivals.tick, kwargs={"busy": lambda: _sc.is_scanning}, daemon=True, name="arrivals").start()
+    _arrivals_kick()
 
 
 def job_freshness_quick():
