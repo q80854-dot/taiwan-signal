@@ -17388,14 +17388,17 @@ let _dkBusy=false;
 async function deskOpen(ev){
   if(ev&&ev.preventDefault)ev.preventDefault();
   if(_dkBusy)return;_dkBusy=true;
+  const wait=setTimeout(()=>tsSheet('正在打開下單台','<p>正在確認後台登入與開通設定。</p>'),400);   /* 首頁還在載入時可能要等幾秒，不讓人以為沒按到 */
   try{
     if(typeof closeSide==='function')closeSide();
-    if(!(await adGuard(()=>deskOpen())))return;
-    let d=null;try{const r=await fetch('/api/admin/trading/ready',{cache:'no-store'});d=r.ok?await r.json():null;}catch(e){}
+    let d=null,r=null;
+    if(await adSettleLogout()){try{r=await fetch('/api/admin/trading/ready',{cache:'no-store'});d=r.ok?await r.json():null;}catch(e){}}
+    clearTimeout(wait);
+    if(!r||r.status===401||r.status===403){tsSheetClose();if(!(await adGuard(()=>deskOpen())))return;}
     if(d&&d.ok){location.href='/trading';return;}
     if(!d){tsSheet('下單台暫時無法確認','<p>沒有收到伺服器的回應，請稍後再試。</p>',{ok:['再試一次','tsSheetClose();deskOpen()']});return;}
     tsSheet('下單台還沒開通',`<p>下面標「還沒」的完成後就能打開。</p><dl>${(d.steps||[]).map(x=>`<dt>${tsE(x.name)}：${x.ok?'完成':'還沒'}</dt><dd>${tsE(x.ok?'':x.how)}</dd>`).join('')}</dl>`);
-  }finally{_dkBusy=false;}
+  }finally{clearTimeout(wait);_dkBusy=false;}
 }
 /*owner-only:end*/
 // ===== v3 總覽頁（2026-10-23）：加權指數走勢圖（TWSE 官方每日收盤）＋焦點卡＋自選股＋快速前往＋最新訊號卡 =====
