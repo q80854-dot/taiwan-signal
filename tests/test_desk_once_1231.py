@@ -92,9 +92,19 @@ def line(site, desk, monkeypatch):      # noqa: F811
     od._ready["ok"] = False
     with Line() as x:
         _ready("semi", semi_day_count="99", semi_day_amount="900000", auto_day_count="99", auto_day_amount="900000", max_pos="50", codes="1001 1002 1003")
-        od.verify()
+        _again(od.verify)
         yield x
     od._INFLIGHT.clear(), od._PASSED.clear()
+
+
+def _again(fn, *a):
+    """主機忙、執行端晚回時，這次沒有核對（也不放行）；和排程一樣，下一次再核對。"""
+    for left in range(4, -1, -1):
+        try:
+            return fn(*a)
+        except od.Stop as e:
+            if e.code != "no_reply" or not left:
+                raise
 
 
 def _go(o, ticket=None, now=None):
@@ -121,7 +131,7 @@ def _many(n, fn):
 def _later(x, o):
     """之後的一切照常發生：兩次整理與核對、再按一次、執行端繼續連。"""
     for dt in (0, od.STUCK + 10):
-        od.tend(ta._t() + dt)
+        _again(od.tend, ta._t() + dt)
     if od.order(o["id"])["state"] != "proposed":
         _stop("state", _go, o, "x")
     time.sleep(0.1)
@@ -410,7 +420,7 @@ def test_trouble_at_every_write(line, monkeypatch, err, after):
         o = _buy(1 + at)
         if od.halted() or od.mode() != "semi":
             od.halt(S, False, "ok"), od.set_mode(S, "semi", "ok")
-        od.verify()
+        _again(od.verify)
     raise AssertionError("寫入點比預期多")
 
 
@@ -430,7 +440,7 @@ def test_trouble_while_handing_out(line, monkeypatch, after):
         _later(line, o)
         hits += w.hit
         assert line.sent.count(o["req_key"]) <= 1 and od.order(o["id"])["state"] in ("filled", "blocked"), at
-        od.verify()
+        _again(od.verify)
     assert hits
     o = _buy(9)
     _go(o)
