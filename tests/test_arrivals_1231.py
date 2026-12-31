@@ -1,0 +1,167 @@
+"""公布巡查：官方公布後馬上去問，拿到就停，不亂敲、不和掃描搶（2026-12-31）。"""
+import time
+from datetime import datetime
+
+import pytest
+
+import company_info as ci
+import data_fetcher as df
+import fundamentals as fu
+from zoneinfo import ZoneInfo
+from crawler import arrivals as ar
+
+TZ_TAIPEI = ZoneInfo("Asia/Taipei")
+
+
+def at(y, m, d, hh, mm=0):
+    return datetime(y, m, d, hh, mm, tzinfo=TZ_TAIPEI)
+
+
+@pytest.fixture(autouse=True)
+def quiet(monkeypatch):
+    from crawler import ledger
+    monkeypatch.setattr(ledger, "event", lambda *a: None)
+    ar.reset()
+
+
+def one(monkeypatch, have, fetch, key="valuation_otc", window=("15:30", "23:59"), gap=10, cap=24, want="2026-12-30"):
+    monkeypatch.setattr(ar, "ITEMS", [(key, "測試項目", lambda now: want, (have, fetch), window, gap, cap)])
+
+
+def test_asks_until_published_then_stops(monkeypatch):
+    box, asked = {"d": "2026-12-29"}, []
+
+    def fetch():
+        asked.append(1)
+        if len(asked) == 2:
+            box["d"] = "2026-12-30"
+    one(monkeypatch, lambda: box["d"], fetch)
+    now = at(2026, 12, 30, 16)
+    assert ar.tick(now) == {"valuation_otc": "還沒公布或沒拿到"}
+    assert ar.tick(now) == {} and len(asked) == 1                 # 10 分鐘內不重問
+    ar._state["valuation_otc"]["at"] -= 600
+    assert ar.tick(now) == {"valuation_otc": "2026-12-30"}
+    ar._state["valuation_otc"]["at"] -= 9999
+    assert ar.tick(now) == {} and len(asked) == 2                 # 拿到就停
+
+
+def test_gives_up_after_cap_and_slows_down(monkeypatch):
+    asked = []
+    one(monkeypatch, lambda: "2026-12-29", lambda: asked.append(1), cap=8)
+    now, t = at(2026, 12, 30, 16), time.time()
+    times = []
+    for i in range(24 * 60 // 5):
+        if ar.due(now, t + i * 300):
+            st = ar._state["valuation_otc"]
+            st["n"] += 1; st["at"] = t + i * 300
+            times.append(i * 5)
+    assert times == [0, 10, 20, 30, 40, 50, 70, 90]              # 前 6 次隔 10 分鐘，之後加倍；最多 8 次
+    one(monkeypatch, lambda: "2026-12-30", lambda: asked.append(1), cap=8, want="2026-12-31")
+    assert ar.due(at(2026, 12, 31, 16), t + 86400)                # 新的一期重新開始
+
+
+def test_refused_waits_two_hours(monkeypatch):
+    def refused():
+        raise RuntimeError("HTTP 403")
+    one(monkeypatch, lambda: "2026-12-29", refused)
+    now = at(2026, 12, 30, 16)
+    ar.tick(now)
+    t = ar._state["valuation_otc"]["at"]
+    assert not ar.due(now, t + 3600) and ar.due(now, t + 7200)
+    one(monkeypatch, lambda: "2026-12-29", lambda: {"ust": "SourceError: HTTP 429"}, key="macro_ust")
+    ar.tick(now)
+    assert ar._state["macro_ust"]["refused"]
+
+
+def test_outside_hours_and_during_scan_nothing_is_asked(monkeypatch):
+    asked = []
+    one(monkeypatch, lambda: "2026-12-29", lambda: asked.append(1))
+    ar.tick(at(2026, 12, 30, 15, 29))
+    import scanner
+    with scanner.scanner._scan_lock:
+        ar.tick(at(2026, 12, 30, 16, 30))
+    assert asked == []
+
+
+def test_two_per_round_longest_wait_first(monkeypatch):
+    asked = []
+    mk = lambda k: (k, k, lambda now: "2026-12-30", (lambda: "2026-12-29", lambda: asked.append(k)), ("00:00", "23:59"), 10, 9)
+    monkeypatch.setattr(ar, "ITEMS", [mk("a"), mk("b"), mk("c")])
+    now = at(2026, 12, 30, 16)
+    ar.tick(now); ar.tick(now)
+    assert asked == ["a", "b", "c"]
+
+
+def test_expected_periods():
+    want = {i[0]: i[2] for i in ar.ITEMS}
+    assert want["valuation"](at(2026, 12, 30, 14, 59)) == "2026-12-29" and want["valuation"](at(2026, 12, 30, 15)) == "2026-12-30"
+    assert want["valuation"](at(2026, 12, 20, 18)) == "2026-12-18"      # 週日看週五
+    assert want["macro_ust"](at(2026, 12, 31, 7, 30)) == "2026-12-30"  # 美東 12/30 18:30
+    assert want["macro_fed"](at(2026, 12, 30, 23)) == "2026-12-29"
+    assert want["macro_fed"](at(2026, 12, 28, 23)) == "2026-12-25"
+    assert want["macro_tw_cpi"](at(2027, 1, 4, 17)) == "2026-11" and want["macro_tw_cpi"](at(2027, 1, 5, 17)) == "2026-12"
+    assert want["tdcc"](at(2027, 1, 1, 9)) == "2026-12-25" and want["tdcc"](at(2027, 1, 2, 9)) == "2027-01-01"
+    assert not ar._behind("2026-12", "2026-12-30") and ar._behind(None, "2026-12") and ar._behind("2026-11-30", "2026-12")
+
+
+def test_every_item_is_monitored_and_reads_held_date():
+    from crawler import registry
+    for key, _n, _w, (have, _f), _win, _g, _c in ar.ITEMS:
+        assert registry.get(key), key
+        assert have() is None or len(have()) >= 7
+
+
+def _val(src, d, pe):
+    return {"pe": pe, "yield_pct": 1.0, "pb": 1.0, "source": src, "date": d}
+
+
+def test_valuation_updates_only_that_market(monkeypatch):
+    monkeypatch.setattr(fu, "_history_save", lambda *a: None)
+    monkeypatch.setattr(fu, "_valuation_keep", lambda *a: None)
+    old = {"1101": _val("twse_openapi", "2026-12-29", 10.0), "6488": _val("tpex_openapi", "2026-12-29", 20.0)}
+    fu._cache["valuation_map"] = {"data": old, "ts": 123.0, "failed": []}
+    try:
+        monkeypatch.setattr(fu, "_fetch_twse_valuation_web", lambda: {"1101": _val("twse_web", "2026-12-30", 11.0)})
+        assert fu.refresh_valuation("TSE") == "2026-12-30"
+        e = fu._cache["valuation_map"]
+        assert e["data"]["1101"]["pe"] == 11.0 and e["data"]["6488"]["pe"] == 20.0 and e["ts"] == 123.0
+        assert old["1101"]["pe"] == 10.0                          # 正在用舊表的人不受影響
+        monkeypatch.setattr(fu, "_fetch_tpex_valuation", lambda: {"6488": _val("tpex_openapi", "2026-12-29", 99.0)})
+        assert fu.refresh_valuation("OTC") == "2026-12-29" and fu._cache["valuation_map"]["data"]["6488"]["pe"] == 20.0
+        monkeypatch.setattr(fu, "_fetch_tpex_valuation", lambda: {})
+        assert fu.refresh_valuation("OTC") == "2026-12-29" and fu._cache["valuation_map"]["data"]["6488"]["pe"] == 20.0
+    finally:
+        fu._cache.pop("valuation_map", None)
+
+
+def test_otc_holding_catches_up_without_waiting_12_hours(monkeypatch):
+    row = lambda mk, d, r, src="x": {"ratio": r, "ceiling": 100.0, "held_shares": 1.0, "date": d, "source": src, "market": mk}
+    ci._cache["qfiis"] = {"at": time.time(), "data": {"2330": row("TSE", "20261230", 70.0), "6488": row("OTC", "20261229", 5.0)},
+                          "retry_at": None, "fetched_at": 1.0}
+    try:
+        new = {"6488": {k: v for k, v in row("OTC", "20261230", 6.0).items() if k != "market"}, "2330": row("OTC", "20261230", 1.0)}
+        monkeypatch.setattr(ci, "_build_tpex_foreign_map", lambda: new)
+        assert ci.holding_date("OTC") == "2026-12-29"
+        assert ci.refresh_otc_holding() == "2026-12-30"
+        d = ci._cache["qfiis"]["data"]
+        assert d["6488"]["ratio"] == 6.0 and d["2330"]["ratio"] == 70.0 and ci.holding_date("TSE") == "2026-12-30"
+    finally:
+        ci._cache.pop("qfiis", None)
+
+
+def test_yahoo_remembers_which_period_answers(monkeypatch):
+    import pandas as pd
+    asked = []
+
+    class T:
+        def __init__(self, sym): pass
+
+        def history(self, period, **k):
+            asked.append(period)
+            return pd.DataFrame() if period == "5d" else pd.DataFrame(
+                {"Close": [10.0, 11.0]}, index=pd.to_datetime(["2026-12-29", "2026-12-30"]))
+    monkeypatch.setattr(df, "YFINANCE_OK", True)
+    monkeypatch.setattr(df.yf, "Ticker", T)
+    monkeypatch.setattr(df, "_YF_LONG", {})
+    assert df._fetch_yf_single("TEST=F")["price"] == 11.0 and df._fetch_yf_single("TEST=F")["price"] == 11.0
+    assert asked == ["5d", "1mo", "1mo"]

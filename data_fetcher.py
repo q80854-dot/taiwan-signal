@@ -1115,11 +1115,14 @@ def _vix_backup(exp) -> Optional[Dict]:
     return None
 
 
+_YF_LONG: Dict[str, float] = {}            # 代號 → 到幾點前先問 1mo（12/31：GC=F 的 5d 整天回空、1mo 正常，每 8 分鐘白問一次）
+
+
 def _fetch_yf_single(sym: str, valid_range: tuple = None) -> Optional[Dict]:
     """通用 yfinance 單一指數抓取"""
     if not YFINANCE_OK:
         return None
-    for period in ["5d", "1mo"]:
+    for period in (["1mo", "5d"] if time.time() < _YF_LONG.get(sym, 0) else ["5d", "1mo"]):
         try:
             h = yf.Ticker(sym).history(period=period, interval="1d", auto_adjust=True)
             if h is not None and not h.empty:
@@ -1131,6 +1134,8 @@ def _fetch_yf_single(sym: str, valid_range: tuple = None) -> Optional[Dict]:
             pv = float(close.iloc[-2])
             if valid_range and not (valid_range[0] < p < valid_range[1]):
                 continue
+            if period == "1mo" and time.time() >= _YF_LONG.get(sym, 0):
+                _YF_LONG[sym] = time.time() + 6 * 3600
             try:
                 _asof = str(h.index[-1].date())   # 資料自身最後一根日線的交易日（來源時點，日粒度）
             except Exception:

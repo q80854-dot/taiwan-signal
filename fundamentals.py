@@ -1109,6 +1109,34 @@ def _valuation_last_good(name: str) -> Dict[str, Dict]:
         return {}
 
 
+_VAL_MARKET = {"TSE": ("twse_web", "twse_openapi"), "OTC": ("tpex_openapi",)}
+
+
+def valuation_date(market: str) -> Optional[str]:
+    """手上那份估值的資料日（單一市場）；沒有回 None。只讀記憶體。"""
+    rows = ((_cache.get("valuation_map") or {}).get("data") or {}).values()
+    return next((v.get("date") for v in rows if v.get("source") in _VAL_MARKET[market] and v.get("date")), None)
+
+
+def refresh_valuation(market: str) -> Optional[str]:
+    """公布巡查用（12/31）：官方已換日而手上還是前一天時，只換這個市場；拿到的不比手上新、或內容不完整就不動。
+    取得方式、檢查與欄位都和 _valuation_entry 相同，另一個市場與快取期限不變。"""
+    if not (_cache.get("valuation_map") or {}).get("data"):
+        _valuation_entry()
+        return valuation_date(market)
+    rows = _fetch_twse_valuation_web() if market == "TSE" else _fetch_tpex_valuation()
+    new, have = next((v.get("date") for v in rows.values() if v.get("date")), None), valuation_date(market)
+    if not _valuation_has_values(rows) or not new or have and new <= have:
+        return have
+    name = "上市" if market == "TSE" else "上櫃"
+    _history_save("save_valuation", market, rows)
+    _valuation_keep(name, rows)
+    ent = _cache["valuation_map"]
+    keep = {k: v for k, v in (ent.get("data") or {}).items() if v.get("source") not in _VAL_MARKET[market]}
+    _cache["valuation_map"] = {**ent, "data": {**keep, **rows}, "failed": [x for x in ent.get("failed") or [] if x != name]}
+    return new
+
+
 def _valuation_entry() -> Dict:
     ttl = _TTL_OVERRIDE.get("valuation_map", _CACHE_TTL_SEC)
     e = _cache.get("valuation_map")

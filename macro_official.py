@@ -448,8 +448,8 @@ def _crawl(src: str, status: str, as_of=None, ms=None, err=None) -> None:
         pass
 
 
-def refresh(region: Optional[str] = None, max_age_h: float = 0) -> Dict[str, str]:
-    """抓一輪（region：us／tw／None 全部）。max_age_h>0 時，上次成功未滿這個時數的來源略過（開機補抓用）。
+def refresh(region: Optional[str] = None, max_age_h: float = 0, only: Optional[str] = None) -> Dict[str, str]:
+    """抓一輪（region：us／tw／None 全部；only：只抓這一個來源）。max_age_h>0 時，上次成功未滿這個時數的來源略過（開機補抓用）。
     回 {來源: ok／skip／失敗原因}。同時只跑一輪。"""
     if not _run_lock.acquire(blocking=False):
         return {}
@@ -459,7 +459,7 @@ def refresh(region: Optional[str] = None, max_age_h: float = 0) -> Dict[str, str
         from state_store import store
         out: Dict[str, str] = {}
         for s, meta in SOURCES.items():
-            if region and meta["region"] != region:
+            if region and meta["region"] != region or only and s != only:
                 continue
             old = _mem.get(s) or {}
             if max_age_h and not old.get("down") and time.time() - (old.get("at") or 0) < max_age_h * 3600:      # 正在用備援的，開機也再問一次主要來源

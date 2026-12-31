@@ -533,6 +533,39 @@ def _build_foreign_holding_map_lg() -> dict:
     return out
 
 
+def holding_date(market: str) -> Optional[str]:
+    """手上外資持股比率的資料日（單一市場，YYYY-MM-DD）；沒有回 None。只讀記憶體。"""
+    rows = ((_cache.get("qfiis") or {}).get("data") or {}).values()
+    d = str(next((v.get("date") for v in rows if v.get("market") == market and v.get("date")), None) or "")
+    return f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) == 8 and d.isdigit() else d or None
+
+
+def refresh_otc_holding() -> Optional[str]:
+    """公布巡查用（12/31）：上市、上櫃合成一份快取 12 小時，上市一到就不再重抓；上櫃較晚公布時只換上櫃那一半。
+    拿到的不比手上新就不動。"""
+    if not (_cache.get("qfiis") or {}).get("data"):
+        get_foreign_holding("2330")
+        return holding_date("OTC")
+    new = {k: dict(v, market="OTC") for k, v in _build_tpex_foreign_map().items()}
+    d = str(next((v.get("date") for v in new.values() if v.get("date")), None) or "")
+    with _lock("qfiis"):
+        ent = _cache.get("qfiis") or {}
+        old, have = ent.get("data") or {}, (holding_date("OTC") or "").replace("-", "")
+        if not d or have and d <= have:
+            return holding_date("OTC")
+        # 上市（MI_QFIIS）資料優先，和 _build_foreign_holding_map 同一個規則
+        tse = {k: v for k, v in old.items() if v.get("market") != "OTC" and not (v.get("source") == "finmind" and k in new)}
+        _cache["qfiis"] = {**ent, "data": {**new, **tse}}
+    from state_store import store
+    store.set_meta(_QFIIS_LAST + "OTC", {k: [v.get(c) for c in _QFIIS_COLS] for k, v in new.items()})
+    return holding_date("OTC")
+
+
+def refresh_dispersion() -> None:
+    """公布巡查用（12/31）：集保股權分散落後時去問；多久問一次由 _ttl_of 決定（落後時 1 小時）。"""
+    _cached("tdcc", _build_dispersion_map_lg)
+
+
 def get_foreign_holding(code: str) -> Optional[dict]:
     return (_cached("qfiis", _build_foreign_holding_map_lg) or {}).get(str(code).strip())
 

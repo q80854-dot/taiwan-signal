@@ -177,6 +177,10 @@ def _no_shared_leftovers(request, monkeypatch):
     freshness._last_try.clear(); freshness._inflight.clear()
     if not request.node.fspath.basename.startswith("test_taifex"):
         monkeypatch.setattr(freshness, "_taifex_rest_due", lambda now: False)
+    from crawler import arrivals
+    arrivals.reset()
+    if request.node.fspath.basename != "test_arrivals_1231.py":
+        monkeypatch.setattr(arrivals, "tick", lambda now=None: {})
     yield
 
 
