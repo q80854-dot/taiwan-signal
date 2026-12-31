@@ -72,6 +72,62 @@ def test_unreachable_is_unsure_and_gives_up_after_a_while():
     assert ro.run(down) is None and cr.release_block(SHA[:12]) == "", "查不到不當成有問題"
 
 
+def test_rate_limit_waits_as_told_and_never_uses_up_the_tries(gh):
+    def busy(_):
+        raise ro.Busy(900)
+    t = 1_000_000.0
+    for i in range(ro.TRIES + 3):
+        r = ro.run(busy, t)
+        assert (r["s"], r["tries"]) == ("unk", 0) and "限制查詢" in r["d"]
+        assert ro.run(busy, t + 800) is None, "還沒到時間不可再問"
+        t += 900
+    assert ro.run(gh.__getitem__, t)["s"] == "ok"
+
+
+def test_rate_limit_stops_after_a_week_and_does_not_forget_the_first_miss(gh):
+    def busy(_):
+        raise ro.Busy(900)
+    miss = {**gh, f"{REPO}/commits/{SHA}/pulls": []}
+    assert ro.run(miss.__getitem__, 1000.0)["s"] == "none"
+    r = ro.run(busy, 3000.0)
+    assert r["s"] == "none" and cr.release_block(SHA[:12]) == "", "被限流不可算成第二次找不到"
+    assert ro.run(busy, 1000.0 + ro.GIVE_UP + 1) is None
+    assert ro.run(miss.__getitem__, 5000.0)["s"] == "fail"
+
+
+@pytest.mark.parametrize("code,h,wait", [(429, {}, 3600), (429, {"Retry-After": "5"}, 600), (429, {"Retry-After": "900"}, 900),
+                                         (403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1"}, 600), (429, {"Retry-After": "999999"}, 7200)])
+def test_reads_the_wait_from_github(monkeypatch, code, h, wait):
+    import requests
+    r = requests.Response(); r.status_code = code; r.headers.update(h)
+    monkeypatch.setattr(requests, "get", lambda *a, **k: r)
+    with pytest.raises(ro.Busy) as e:
+        ro._get("o/r/commits/x")
+    assert e.value.wait == wait
+    r.status_code, r.headers = 403, requests.structures.CaseInsensitiveDict()
+    with pytest.raises(ro.Unsure) as e:
+        ro._get("o/r/commits/x")
+    assert not isinstance(e.value, ro.Busy)
+
+
+def test_optional_token_goes_only_to_github_and_never_into_results(monkeypatch):
+    import requests
+    seen = []
+
+    def get(url, headers, **k):
+        seen.append((url, headers.get("Authorization"), k["allow_redirects"]))
+        r = requests.Response(); r.status_code = 401
+        return r
+    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setenv("GITHUB_READ_TOKEN", " tok123 ")
+    r = ro.run(None, 1000.0)
+    assert seen == [(f"https://api.github.com/repos/{REPO}/commits/{SHA}/pulls", "Bearer tok123", False)]
+    assert r["s"] == "unk" and "權杖" in r["d"] and "tok123" not in repr(r)
+    monkeypatch.delenv("GITHUB_READ_TOKEN")
+    ro.run(None, 9000.0)
+    assert seen[1][1] is None
+
+
 def test_direct_push_needs_two_looks_then_alerts_once_and_blocks_auto(gh, monkeypatch):
     gh[f"{REPO}/commits/{SHA}/pulls"] = []
     monkeypatch.setattr(ro, "_get", gh.__getitem__)
