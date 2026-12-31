@@ -98,7 +98,7 @@ fieldset{border:0;padding:0;margin:0;display:grid;min-width:0}
 .tr li::after{content:"";position:absolute;left:0;top:0;width:9px;height:9px;border-radius:50%;background:var(--navy)}.tr b{display:block;font-size:13px;color:var(--fg)}
 .pad{padding:10px 16px 14px}.none{padding:28px 16px;color:var(--mute)}
 .stp{list-style:none;margin:0 0 4px;padding:0;counter-reset:s;font-size:13px}.stp li{counter-increment:s;display:grid;grid-template-columns:22px 88px 1fr;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);color:var(--mute);line-height:1.45}
-.stp li:last-child{border-bottom:0}.stp li::before{content:counter(s)}.stp b{font-weight:500}.stp span{overflow-wrap:anywhere}.stp .ok b{color:var(--fg)}.stp .ok::before{color:var(--ok);font-weight:600}.stp .now,.stp .now b{color:var(--fg);font-weight:600}.stp .now::before{color:var(--red)}
+.stp li:last-child{border-bottom:0}.stp li::before{content:counter(s)}.stp b{font-weight:500}.stp span{overflow-wrap:anywhere}.stp .ok b{color:var(--fg)}.stp .ok::before{color:var(--ok);font-weight:600}.stp .cur,.stp .cur b{color:var(--fg);font-weight:600}.stp .cur::before{color:var(--red)}
 /* 下單票 */
 .seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:6px;overflow:hidden}.seg button{border:0;border-radius:0;background:transparent;color:var(--mute)}
 .seg button[aria-pressed=true]{background:var(--red);color:var(--on)}.seg button+button[aria-pressed=true]{background:var(--ok)}
@@ -828,7 +828,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
   /* 接券商要走的步驟：停在哪一步、要做什麼；全部完成就收起來 */
   function steps(list) {
     var box = clear($("ex-stp")), bad = list.find(function (x) { return x.ok === false; });
-    list.forEach(function (x) { put(box, put(el("li", x.ok ? "ok" : x.ok === false ? "now" : ""), el("b", "", x.name), el("span", "", x.ok === null ? "等上一步" : x.note))); });
+    list.forEach(function (x) { put(box, put(el("li", x.ok ? "ok" : x.ok === false ? "cur" : ""), el("b", "", x.name), el("span", "", x.ok === null ? "等上一步" : x.note))); });
     show("ex-stp", !!bad);
   }
   function broker() {
