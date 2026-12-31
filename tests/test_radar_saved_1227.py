@@ -23,14 +23,23 @@ def test_server_keeps_only_known_fields():
 def test_every_number_condition_survives_the_server():
     """畫面能設的條件，存到帳號後都要讀得回來；代號由前端清單直接取，兩邊漏改一邊就會失敗。"""
     import re
-    codes = re.findall(r"\['\w+','[^']+',[01],'[^']+','[^']+','(\w)','[^']+'\]", _block(RADAR, "const F7_C=[", "const f7CN"))
-    assert len(codes) == 10 and set(codes) == set(members._RADAR_NUM)
-    row = {"n": "全部", "p": "all", **{k: i + 1.5 for i, k in enumerate(codes)}}
+    codes = re.findall(r"\['\w+','[^']+',[01],'[^']*','[^']+','(\w)','[^']+'\]", _block(RADAR, "const F7_C=[", "const f7CN"))
+    assert len(codes) == 16 and set(codes) == set(members._RADAR_NUM)
+    row = {"n": "全部", "p": "all", **{k: i / 2 + .5 for i, k in enumerate(codes)}}
     assert members._sanitize_prefs({"radar": [row]})["radar"] == [row]
 
 
 FILT = ("var _me=null,_x7={fp:'all'},_f7={c:{}},_x7f=0;var v5F=(v)=>v,v5FP=v=>v,v5E=x=>x,v5S=x=>x,v5Yld=x=>x,x6Pct=x=>x,x6Md=x=>x,sb9Mobile=()=>false,localStorage={getItem:()=>null};\n"
         "const F7_P=[['all','全部','',()=>true]];\n")
+
+
+def test_missing_column_is_not_shown_as_zero_matches():
+    """有設的條件整欄沒資料時顯示「—」並說明，不寫成符合 0 檔；只缺一個市場時照列另一個市場並註明。"""
+    js = FILT.replace("const F7_P=", "const f7MkName=m=>m==='TSE'?'上市':'上櫃',f7NA=()=>false;\nconst F7_P=") + _block(RADAR, "function f7Med(", "function f7When(") + _block(RADAR, "function f7Filt(", "/* 排序：") + _block(RADAR, "const F7_C=[", "const f7CN") + """
+      _x7.f=[...Array(4)].map((_,i)=>({code:'T'+i,sector:'甲',mk:i%2?'TSE':'OTC',fs:i%2?3:null,ts:null}));
+      const t=(c,mk)=>{_f7.c=c;_f7.mk=mk||'';return [f7NaNow(_x7.f),f7NoTxt(),f7Filt().length];};
+      console.log(JSON.stringify([t({fs:2}),t({fs:2},'TSE'),t({fs:2},'OTC'),t({ts:1}),t({}),f7Cap('fs',15),f7Cap('yoy',15)]));"""
+    assert _run(js) == [[False, "（上櫃外資連買資料暫時無法讀取）", 2], [False, "", 2], [True, "（外資連買資料暫時無法讀取）", 0], [True, "（投信連買資料暫時無法讀取）", 0], [False, "", 4], 10, 15]
 
 
 def test_number_conditions_filter_and_missing_data_never_matches():

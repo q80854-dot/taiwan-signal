@@ -33,7 +33,7 @@ async function f7Load(rt){
   /* 12/20 載入效能：後端最多等 8 秒，重啟後第一次還在背景抓月營收與估值時回 503（讀取中）。還沒有任何名單時維持骨架、
      每 5 秒自動再試（最多 12 次，約 1 分鐘），不先顯示「讀取失敗」；離開雷達頁就停 */
   rt=rt|0;const wt=(_x6.st||{})['/api/fundamentals_radar?kind=all'];(_x6.st||{})['/api/fundamentals_radar?kind=all']=0;   /* 只有「讀取中」（503）才等滿 1 分鐘；其他錯誤再試 2 次就照實說 */
-  if(!j&&!(_x7.f||[]).length&&rt<(wt===503?12:2)){if(window._curPage==='radar'){const sk=document.querySelector('#f7-body .skel-wrap');if(sk&&!document.getElementById('f7-wait'))sk.insertAdjacentHTML('afterend','<p id="f7-wait" class="o-lbl" role="status" style="margin-top:12px">正在讀取全市場月營收與估值（重新啟動後第一次較久），稍候自動顯示…</p>');setTimeout(()=>{if(window._curPage==='radar')f7Load(rt+1);},5000);}return;}if(j&&(j.stale||j.valuation_missing||(j.valuation_stale_markets||[]).length))_x6.t['/api/fundamentals_radar?kind=all']=0;   /* 估值缺漏的結果不在瀏覽器留 10 分鐘，下次切回就重抓 */_x7.f=(j&&j.rows)||[];_x7.fc=(j&&j.count)||null;_x7.fvd=(j&&j.valuation_dates)||null;_x7.fin=(j&&j.fin_period)||null;_x7.capd=(j&&j.cap_dates)||null;_x7.fvm=!!(j&&j.valuation_missing);_x7.fvmk=(j&&j.valuation_missing_markets)||[];_x7.fvf=(j&&j.valuation_missing_fields)||null;_x7.fvs=(j&&j.valuation_stale_markets)||[];_x7.fErr=!j||!!j.error;
+  if(!j&&!(_x7.f||[]).length&&rt<(wt===503?12:2)){if(window._curPage==='radar'){const sk=document.querySelector('#f7-body .skel-wrap');if(sk&&!document.getElementById('f7-wait'))sk.insertAdjacentHTML('afterend','<p id="f7-wait" class="o-lbl" role="status" style="margin-top:12px">正在讀取全市場月營收與估值（重新啟動後第一次較久），稍候自動顯示…</p>');setTimeout(()=>{if(window._curPage==='radar')f7Load(rt+1);},5000);}return;}if(j&&(j.stale||j.valuation_missing||(j.valuation_stale_markets||[]).length))_x6.t['/api/fundamentals_radar?kind=all']=0;   /* 估值缺漏的結果不在瀏覽器留 10 分鐘，下次切回就重抓 */_x7.f=(j&&j.rows)||[];_x7.fc=(j&&j.count)||null;_x7.fvd=(j&&j.valuation_dates)||null;_x7.fin=(j&&j.fin_period)||null;_x7.capd=(j&&j.cap_dates)||null;_f7.asof={技術:(j&&j.tech_dates)||null,籌碼:(j&&j.chip_dates)||null};_x7.fvm=!!(j&&j.valuation_missing);_x7.fvmk=(j&&j.valuation_missing_markets)||[];_x7.fvf=(j&&j.valuation_missing_fields)||null;_x7.fvs=(j&&j.valuation_stale_markets)||[];_x7.fErr=!j||!!j.error;
   _x7.fga=(j&&j.generated_at)||null;
   if(_x7.f.length)f7FromHash();
   if(!_x7.sel&&_x7.f.length)_x7.sel=_x7.f[0].code;
@@ -58,7 +58,7 @@ function f7ValD(v){if(!v)return '資料日 —';const f=d=>d?x6Md(d):'—';retur
 /* 目前條件列：預設條件＋自訂條件（可單獨移除）＋符合檔數；估值缺漏／沿用舊值照實標出 */
 function f7Rules(A,L,P){const ru=document.getElementById('f7-rules');if(!ru)return;
   const cu=f7Custom().map(c=>`<button type="button" class="f7-rule rd-chip" data-act="unf" data-f="${c[0]}" aria-label="移除條件：${v5E(c[1])}">${v5E(c[1])}<i aria-hidden="true">${TS_IC.xs}</i></button>`).join('');
-  ru.innerHTML=`<span class="rd-cnt" role="status">符合 ${f7NA(_x7.fp,A)?'—':L.length} 檔${f7MissTxt(_x7.fp)}${f7StaleTxt(_x7.fp)}</span><span class="rd-cl">${P[4].join('、')}</span>${cu}`;}
+  ru.innerHTML=`<span class="rd-cnt" role="status">符合 ${f7NaNow(A)?'—':L.length} 檔${f7MissTxt(_x7.fp)}${f7NoTxt()}${f7StaleTxt(_x7.fp)}</span>${cu&&P[0]==='all'?'':`<span class="rd-cl">${P[4].join('、')}</span>`}${cu}`;}
 function f7Draw(){
   const pr=document.getElementById('f7-pr'),ru=document.getElementById('f7-rules'),el=document.getElementById('f7-body');if(!el)return;
   const A=_x7.f||[],P=F7_P.find(p=>p[0]===_x7.fp)||F7_P[0],L=f7Sort(f7Filt());_f7.L=L;
@@ -72,7 +72,7 @@ function f7Draw(){
   f7MapCard(A);f7List(L,A);
   document.getElementById('f7-foot').innerHTML=`<div><b>資料日期</b>月營收 ${f7Period(A)}　本益比／殖利率／淨值比 ${f7ValD(_x7.fvd)}${_x7.fin?`　毛利率、營業利益率、EPS ${v5E(_x7.fin.slice(0,4)+' '+_x7.fin.slice(4))} 累計`:''}${_x7.fga?`　名單整理於 ${v5E(f7When(_x7.fga))}（台北）`:''}${_x7.fc&&_x7.fc>A.length?'　資料只取前 '+A.length+' 檔，可能不完整':''}</div>
     <div><b>名單範圍</b>名單不含金融保險股與單月營收未滿 1 億的公司；去年同月營收未滿 0.8 億或年增逾 300% 多為一次性認列，也不列入。</div>
-    <div><b>來源</b>月營收：證交所、櫃買中心 OpenAPI（公開資訊觀測站補位）；本益比／殖利率／淨值比：證交所、櫃買中心每日公布值；財報：證交所、櫃買中心 OpenAPI（公開資訊觀測站彙總）；市值：收盤價 × 公司基本資料的已發行普通股數<span class="own-only">；近一年估值區間與 13 個月營收：FinMind（彙整公開資訊觀測站與證交所）</span>。抓不到的欄位一律顯示「—」，不補值。</div>`;
+    <div><b>來源</b>月營收：證交所、櫃買中心 OpenAPI（公開資訊觀測站補位）；本益比／殖利率／淨值比：證交所、櫃買中心每日公布值；財報：證交所、櫃買中心 OpenAPI（公開資訊觀測站彙總）；市值：收盤價 × 公司基本資料的已發行普通股數；技術條件：證交所、櫃買中心每日收盤行情計算；外資、投信連買：證交所、櫃買中心三大法人買賣超<span class="own-only">；近一年估值區間與 13 個月營收：FinMind（彙整公開資訊觀測站與證交所）</span>。抓不到的欄位一律顯示「—」，不補值。</div>`;
   f7Side();
 }
 function f7Side(){

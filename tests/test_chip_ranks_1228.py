@@ -177,6 +177,29 @@ def test_endpoint_is_read_only_and_member_visible(w, member):  # noqa: F811
     assert c.get("/api/market/chip-ranks?kind=x").status_code == 400 and c.get("/api/market/chip-ranks?kind=mg_up&market=X").status_code == 400
 
 
+def test_streaks_match_plain_count_and_never_cross_an_unknown_day(w):
+    import random
+    rnd, D, codes = random.Random(3), DS[::-1][:12], [str(1101 + i) for i in range(30)]
+    net = {d: {c: (rnd.choice([-5, 0, 7, 9, 9, 9]), rnd.choice([4, 4, 4, -3])) for c in codes} for d in D}
+    for d in D:
+        _inst(d, net[d])
+
+    def want(c, i, days):
+        n = 0
+        for d in days:
+            x = net[d][c][i]
+            if not x or n and (x > 0) != (n > 0):
+                break
+            n += 1 if x > 0 else -1
+        return n
+    cr.refresh(force=True)
+    day, R = cr.streaks()["TSE"]
+    assert day == DAY and R == {c: [want(c, i, D[:10]) for i in (0, 1)] for c in codes} and max(abs(x) for v in R.values() for x in v) >= 4
+    store.set_meta("inst_partial", {D[3]: 1})                      # 第 4 天只抓到一部分：只數得到前 3 天
+    cr.refresh(force=True)
+    assert cr.streaks()["TSE"][1] == {c: [want(c, i, D[:3]) for i in (0, 1)] for c in codes}
+
+
 def test_only_display_code_touches_chip_ranks():
     """掃描、選股、評分、風控、回測都不可讀；抓資料的程式只能順手寫入。"""
     seen = {}
@@ -189,7 +212,8 @@ def test_only_display_code_touches_chip_ranks():
                     seen[os.path.relpath(os.path.join(base, f), ROOT)] = set(re.findall(r"\bchip_ranks\.(?!py\b)(\w+)", s))
     seen.pop("chip_ranks.py")
     assert seen == {"scheduled_jobs.py": {"collect", "refresh"}, "gap_repair.py": {"record_margin_report", "MARGIN_KIND"}, "data_fetcher.py": {"record_margin_report"},
-                    os.path.join("routes", "market.py"): {"KINDS", "ranking"}, "members.py": {"margin_latest"}}          # 12/29 自選股「籌碼」欄，只供顯示
+                    os.path.join("routes", "market.py"): {"KINDS", "ranking"}, "members.py": {"margin_latest"},
+                    "radar_extra.py": {"streaks"}}          # 12/29 自選股「籌碼」欄，只供顯示
 
 
 def test_old_per_stock_margin_is_pruned(w):

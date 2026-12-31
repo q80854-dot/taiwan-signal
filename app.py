@@ -2307,6 +2307,7 @@ def _radar_compute(kind, rev, val):
             for x in rows:
                 x.update(_ex["rows"].get(str(x["code"])) or {})
             _resp["fin_period"], _resp["cap_dates"] = _ex["period"], _ex["cap_dates"]
+            _resp["tech_dates"], _resp["chip_dates"] = _ex["tech_dates"], _ex["chip_dates"]
             # 新版雷達各條件要的欄位不同：逐欄位列出整批沒有有效值的市場，前端依條件判斷（UI5 第 4 輪審查）
             _resp["valuation_missing_fields"] = {f: _valuation_missing_markets(val, need=(f,), yield_cap=YIELD_ANOMALY_PCT)
                                                  for f in ("pe", "yield_pct", "pb")}

@@ -167,6 +167,45 @@ def test_watchlist_views_bounded(cl, uni, gate, monkeypatch):
             assert j["items"][0]["inst_foreign"] == 7 and j["items"][0]["inst_date"] == "2026-12-23"   # 沿用上一份，標它自己的日期
 
 
+def test_watchlist_uses_saved_flows_at_once_and_refreshes_behind(cl, uni, gate, monkeypatch):
+    """2027-01-01：半夜快取過期時，已存的官方資料先給，不陪著重抓；已經是該有的那一天就不說還在讀取。"""
+    monkeypatch.setattr(me, "get_flags", lambda force=False: {"date": "2026-12-31", "errors": []})
+    monkeypatch.setattr(df, "fetch_institutional_flow", gate.fn)
+    monkeypatch.setattr(df, "_inst_ask_days", lambda: ["20261231"])
+    df._cache.pop("inst_today", None)
+    saved = {"2330": {"foreign_net": 7, "trust_net": 1, "total_net": 8}}
+    _add(cl)
+    for day, waiting in (("20261231", False), ("20261230", True)):
+        monkeypatch.setattr(df, "_inst_web_nowait", lambda k, day=day: (saved, {"date": day}))
+        dt, r = timed_get(cl, "/api/my/watchlist?view=chips")
+        j = r.get_json()
+        assert dt < 2.0 and j["items"][0]["inst_foreign"] == 7
+        assert j["items"][0]["inst_date"] == f"{day[:4]}-{day[4:6]}-{day[6:]}"
+        assert ("法人買賣超" in j["pending"]) is waiting
+    assert gate.calls == 1                                # 背景同一份只抓一次
+    monkeypatch.setattr(df, "_inst_web_nowait", lambda k: ({}, {"date": None}))
+    j = timed_get(cl, "/api/my/watchlist?view=chips")[1].get_json()
+    assert j["items"][0]["inst_foreign"] is None and j["items"][0]["inst_date"] is None and "法人買賣超" in j["pending"]
+
+
+def test_watchlist_flow_date_comes_with_the_data(monkeypatch):
+    """剛抓完、另一個請求又改了共用的日期：畫面仍用這份資料自己的日期。"""
+    d = {"2330": {"foreign_net": 7}}
+
+    def fetch():
+        df._cache["inst_today"] = {"data": d, "ts": time.time()}
+        monkeypatch.setitem(df._inst_used, "inst_today", "20270104")
+        return d
+    df._cache.pop("inst_today", None)
+    monkeypatch.setattr(df, "fetch_institutional_flow", fetch)
+    monkeypatch.setattr(df, "_inst_info_of", lambda e, k: {"date": "20261231"})
+    try:
+        out, info = members._watch_inst(time.time(), {})
+    finally:
+        df._cache.pop("inst_today", None)
+    assert out is d and info["date"] == "20261231"
+
+
 # ───────────── 2. 搜尋 ─────────────
 @pytest.fixture()
 def no_master(monkeypatch):

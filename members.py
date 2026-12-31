@@ -491,7 +491,8 @@ _PREF_MAX_BYTES = 6000         # 12/29：雷達條件由 3 個數值加到 10 �
 _KLINE_MAX = 1900
 _RADAR_MAX = 8            # 基本面雷達存下的篩選條件（12/27）：最多 8 組，加上最長的 kline 仍小於 _PREF_MAX_BYTES
 # 數值條件的儲存代號（12/29）：單月年增、累計年增、本益比、本益比／產業、淨值比、殖利率、毛利率、營業利益率、累計 EPS、市值
-_RADAR_NUM = ("y", "c", "e", "r", "b", "d", "g", "w", "q", "v")
+# 1/1 加：站上 20 日線、站上 60 日線、60 日新高、量比、外資連買、投信連買
+_RADAR_NUM = ("y", "c", "e", "r", "b", "d", "g", "w", "q", "v", "t", "u", "h", "x", "i", "j")
 
 
 def _clean_radar(v) -> list:
@@ -511,7 +512,7 @@ def _clean_radar(v) -> list:
         for k in _RADAR_NUM:
             n = x.get(k)
             if isinstance(n, (int, float)) and not isinstance(n, bool) and abs(n) <= 1e5:   # NaN／無限大比較必為 False
-                row[k] = round(n, 2)
+                row[k] = min(round(n, 2), 10) if k in "ij" else round(n, 2)      # 連買天數最多數到 10 天
         col = re.sub(r"[^a-z]", "", str(x.get("k") or ""))[:8]
         if col:
             row["k"], row["o"] = col, 1 if x.get("o") == 1 else -1
@@ -2687,6 +2688,37 @@ def _web_or(key, fn, budget, fallback, info, what):
         return fallback()
 
 
+_INST_QUICK_S = 0.8        # 手上有已存的法人資料時，最多陪新的抓這麼久
+
+
+def _watch_inst(t0, info):
+    """自選股的法人買賣超：(資料, 資訊)。快取過期時先等 0.8 秒，等不到就用已存的官方資料（日期跟著那一份）、背景換新；
+    手上什麼都沒有才等到上限。已存的若就是這時候該有的那一個交易日，不必提示還在讀取。
+    2027-01-01 正式環境：半夜快取過期，第一個開自選股的人陪著重抓 2.8 秒，抓回來的是同一天。"""
+    import data_fetcher as _df
+    hit = _df._inst_cache_pair("inst_today")
+    if hit and hit[0]:
+        return hit                    # 還新鮮的快取，日期跟著它
+    got = {}
+
+    def prev():
+        d, got["info"] = _df._inst_web_nowait("inst_today")
+        return d
+    tmp = {}
+    d = _web_or("wl_inst", _df.fetch_institutional_flow, min(_INST_QUICK_S, _left(t0)), prev, tmp, "法人買賣超") or {}
+    late = tmp.get("pending") or []
+    if late and not d:
+        got.clear()
+        tmp = {}
+        d = _web_or("wl_inst", _df.fetch_institutional_flow, _left(t0), prev, tmp, "法人買賣超") or {}
+        late = tmp.get("pending") or []
+    if late and not (d and str(got["info"].get("date") or "").replace("-", "") == _df._inst_ask_days()[0]):
+        info.setdefault("pending", []).extend(late)
+    if not late and (e := _df._inst_cache_pair("inst_today")) and e[0] is d:
+        got["info"] = e[1]            # 剛抓到的：日期取自同一份，不讀可能已被別的請求改掉的共用狀態
+    return d, got.get("info")
+
+
 def build_rows(items, view="quote", info=None):
     """把清單代號補上即時報價、訊號、旗標。報價用 build_live_universe（盤中為官方即時快照）。
 
@@ -2738,14 +2770,9 @@ def build_rows(items, view="quote", info=None):
     _inst_nowait = {}
     if view in ("chips", "cards"):
         try:
-            def _inst_prev():             # 等不到：用手上最近一份，日期跟著那一份走
-                d, _inst_nowait["info"] = _df._inst_web_nowait("inst_today")
-                return d
-            hit = _df._inst_cache_pair("inst_today")
-            if hit and hit[0]:
-                inst, _inst_nowait["info"] = hit          # 還新鮮的快取（fetch_institutional_flow 第一步回的同一份），日期跟著它
-            else:
-                inst = _web_or("wl_inst", _df.fetch_institutional_flow, _left(t0), _inst_prev, info, "法人買賣超") or {}
+            inst, _i = _watch_inst(t0, info)
+            if _i:
+                _inst_nowait["info"] = _i
         except Exception:
             inst = {}
     # 2026-12-04 資料新鮮度稽核 B3：T86 當天還沒公布時，fetch_institutional_flow 會往前拿最近一個交易日的資料，

@@ -132,7 +132,7 @@ function pvSend(){if(!_me.user)return;if(!_pv.n)pvHit('overview');const p=_pv.p;
   fetch('/api/my/page_use',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','X-TS':'1'},body:JSON.stringify({p})}).catch(()=>{});}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pvSend();});
 function go(id){
-  if(id==='feedback'&&window._curPage&&window._curPage!=='feedback')window._fbFrom=window._curPage;
+  if(id==='feedback'&&window._curPage!=='feedback')window._fbFrom=window._curPage||(location.hash.length>1?'':'overview');   /* 剛開網站停在總覽時 _curPage 還沒有值 */
   if((window._ownerOnly||[]).includes(id)){if(typeof toast==='function')toast('此頁僅限站主使用');return;}
   if(!document.getElementById('page-'+id))id='overview';   /* 沒有這一頁（舊連結、打錯）：回總覽，不留整頁空白 */
   if(id!==window._curPage||id==='instrument')pvHit(id);
