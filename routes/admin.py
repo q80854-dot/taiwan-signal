@@ -552,6 +552,24 @@ def api_admin_engine_bars():
         return jsonify({"error": "明細暫時查不到，請稍後再試"}), 503
 
 
+@_core.app.route("/api/admin/engine/asof")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_engine_asof():
+    """2027-01-01 當時看得到什麼（站主專用，只讀）：某份官方資料在某個時刻的版本，和目前的版本對照。"""
+    try:
+        from engine import asof, observe
+        if not observe.enabled():
+            return jsonify({"error": "資料引擎沒有啟用，沒有紀錄可查"}), 400
+        g = lambda k: (request.args.get(k) or "")[:40]
+        return jsonify(asof.look(g("ds"), g("day"), g("at"), g("code")))
+    except ValueError:
+        return jsonify({"error": "請選資料，並填資料日與時刻"}), 400
+    except Exception as e:
+        _core.logger.warning(f"api_admin_engine_asof: {type(e).__name__}: {e}")
+        return jsonify({"error": "紀錄暫時查不到，請稍後再試"}), 503
+
+
 def _crawler_view_expire():
     """站主按了回饋／決定後，監控頁下一次讀取要看到新狀態：把 15 秒內的暫存標成過期（仍保留當沿用備份）。"""
     try:

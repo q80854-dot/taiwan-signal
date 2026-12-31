@@ -43,6 +43,7 @@ ADDED_AFTER_SPLIT = [
     ["/api/admin/security/learn", ["OPTIONS", "POST"], "api_admin_security_learn"],   # 12/27 自我檢查與學習（站主）
     ["/api/diagnostics/proxy_headers", ["GET", "HEAD", "OPTIONS"], "diagnostics_proxy_headers"],   # 12/06 SEC-02 站主唯讀診斷
     ["/api/market/index-contrib", ["GET", "HEAD", "OPTIONS"], "api_market_index_contrib"],   # 12/06 權值股貢獻點數
+    ["/api/admin/engine/asof", ["GET", "HEAD", "OPTIONS"], "api_admin_engine_asof"],   # 1/1 當時看得到什麼（站主唯讀）
     ["/api/admin/engine/bars", ["GET", "HEAD", "OPTIONS"], "api_admin_engine_bars"],   # 12/27 異常日 K 明細（站主唯讀）
     ["/api/admin/site-log", ["GET", "HEAD", "OPTIONS"], "api_admin_site_log"],   # 12/29 較早的更新紀錄（站主唯讀）
     ["/api/admin/engine", ["GET", "HEAD", "OPTIONS"], "api_admin_engine"],   # 12/26 資料引擎（站主唯讀）
