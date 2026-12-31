@@ -2714,6 +2714,8 @@ def _watch_inst(t0, info):
         late = tmp.get("pending") or []
     if late and not (d and str(got["info"].get("date") or "").replace("-", "") == _df._inst_ask_days()[0]):
         info.setdefault("pending", []).extend(late)
+    if not late and (e := _df._inst_cache_pair("inst_today")) and e[0] is d:
+        got["info"] = e[1]            # 剛抓到的：日期取自同一份，不讀可能已被別的請求改掉的共用狀態
     return d, got.get("info")
 
 
