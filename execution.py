@@ -492,8 +492,9 @@ class FlexStagedPosition(StagedPosition):
     停損優先、跳空以開盤價成交、一價鎖死順延、無效 K 棒略過）。移動停損以「到本根為止」的極值
     更新、下一根才生效——沒有未來函數；只會收緊，不會放寬原始停損。"""
 
-    def configure(self, trail_atr=None, atr=None, trail_after="entry", time_stop=None):
+    def configure(self, trail_atr=None, atr=None, trail_after="entry", time_stop=None, be_after_r=None, risk=None):
         self.trail_atr, self.atr, self.trail_after, self.time_stop = trail_atr, atr, trail_after, time_stop
+        self.be_after_r, self.risk = be_after_r, risk      # 1/1：漲到 be_after_r 倍風險後，下一根起停損移到成本
         self.extreme = None
         return self
 
@@ -504,6 +505,10 @@ class FlexStagedPosition(StagedPosition):
         if self.remaining <= 0 or not bar_ok(b) or locked:
             return legs
         bd = b["bar_date"]
+        if self.be_after_r and self.risk:
+            gain = (b["high"] - self.entry) if self.buy else (self.entry - b["low"])
+            if gain >= self.be_after_r * self.risk:
+                self.current_sl = max(self.current_sl, self.entry) if self.buy else min(self.current_sl, self.entry)
         # 時間停損：到指定日曆天仍未成交任何一段停利 → 以本根收盤出場
         if self.time_stop and not self.done["tp1"] and self.days(bd) >= self.time_stop:
             leg = self.force_close(b, stage="time_stop")
@@ -520,16 +525,21 @@ class FlexStagedPosition(StagedPosition):
 
 def simulate_alt_exit(spec, bars, entry, sl, tp1, tp2, tp3, direction, shares, gen_date, pnl_fn,
                       atr=None, prev_close=None):
-    """以某個出場方案（spec：expire／ladder／drop_tp3／trail_atr／trail_after／time_stop）模擬。
+    """以某個出場方案（spec：expire／ladder／drop_tp3／trail_atr／trail_after／time_stop／stop_mult／be_after_r）模擬。
+    stop_mult：停損距離（實際進場價到停損）放寬的倍數；be_after_r：漲到幾倍停損距離後把停損移到成本。
     回傳 {pnl, exit_date, last, open_end}；open_end=True 代表資料用盡時仍有部位在場（不補暫估腿，
     由呼叫端決定如何標示）。需要 ATR 的方案在 atr 缺漏時回 None（不猜）。"""
     if spec.get("trail_atr") and not atr:
         return None
     ladder = spec.get("ladder", True)
+    risk = abs(entry - sl)
+    if spec.get("stop_mult"):
+        sl = max(0.01, entry - spec["stop_mult"] * (entry - sl))
     pos = FlexStagedPosition(entry, sl, tp1 if ladder else None, tp2 if ladder else None,
                              tp3 if (ladder and not spec.get("drop_tp3")) else None,
                              direction, shares, gen_date, pnl_fn, spec.get("expire"), prev_close=prev_close)
-    pos.configure(spec.get("trail_atr"), atr, spec.get("trail_after", "entry"), spec.get("time_stop"))
+    pos.configure(spec.get("trail_atr"), atr, spec.get("trail_after", "entry"), spec.get("time_stop"),
+                  spec.get("be_after_r"), risk)
     for b in bars:
         if pos.remaining <= 0:
             break
