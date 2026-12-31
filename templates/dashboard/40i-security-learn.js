@@ -1,5 +1,5 @@
 /*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
-// 2026-12-27 資安風控「自我檢查與學習」（站主）：資料在 /api/admin/security 的 learn。只觀察與提醒；阻擋開關在 40n。
+// 2026-12-27 資安風控「自我檢查與學習」（站主）：資料在 /api/admin/security 的 learn。只觀察與提醒；阻擋開關在 40o。
 // 缺的一律「—」；查不到與沒有問題分開寫，不可把查不到顯示成 0。
 const _SL_ST={ok:['on','正常'],fail:['off','沒通過'],warn:['off','要留意'],unk:['unverified','無法確認']};
 function _slDay(t){return t?_secT(t).split(' ')[0]:'—';}
