@@ -6,6 +6,7 @@ import zipfile
 from datetime import date
 
 import pytest
+import requests
 
 import calendar_macro as cm
 import econ_calendar as ec
@@ -78,36 +79,87 @@ def _raise(msg):
     raise cm.SourceError(msg)
 
 
-def test_first_connection_failure_switches_everything_at_once(fred):
+def test_agencies_are_asked_first_and_fred_only_for_the_rest(fred):
+    """12/31：數字本來就是原始機關發布的，先問它們；沒設勞工部金鑰時只有失業金問 FRED，連不上一次就不再等。"""
     asked = fred(lambda sid: _raise("連線失敗 ReadTimeout"))
     m = cm._fetch_us_fred_more(None)
     assert asked == ["ICSA"], "一次連不上就不再一項一項等"
     assert m["series"]["us_retail"] == [["2026-11", 1.0]] and m["series"]["us_starts"][-1] == ["2026-11", 10.1]
     assert m["extra"]["via"]["us_retail"] == "美國普查局" and m["extra"]["via"]["us_ip"] == "美國聯準會 G.17"
-    assert "us_claims" not in m["series"] and "ICSA" in m["part"]          # 沒有備援的照實寫出來，不補值
+    assert "us_claims" not in m["series"] and "ICSA" in m["part"]          # 沒拿到的照實寫出來，不補值
 
 
-def test_single_bad_series_only_switches_that_one(fred):
-    asked = fred(lambda sid: _raise("HTTP 400") if sid == "RSAFS" else [["2026-10", 1.0], ["2026-11", 2.0]])
+def test_fred_fills_only_what_the_agency_could_not_give(fred, monkeypatch):
+    good = ud.levels
+    monkeypatch.setattr(ud, "levels", lambda sid, files: _raise("HTTP 503") if sid == "RSAFS" else good(sid, files))
+    asked = fred(lambda sid: [["2026-10", 1.0], ["2026-11", 2.0]])
     m = cm._fetch_us_fred_more(None)
-    assert len(asked) == len(cm._FRED)
-    assert m["extra"]["via"]["us_retail"] == "美國普查局" and m["extra"]["via"]["us_ip"] == ""
+    assert asked == ["ICSA", "CCSA", "RSAFS"]
+    assert m["extra"]["via"]["us_retail"] == "" and m["extra"]["via"]["us_ip"] == "美國聯準會 G.17"
 
 
-def test_monitor_shows_fred_failure_even_when_backup_worked(fred, monkeypatch):
-    """12/29：FRED 補登記到抓取監控；備援成功時，FRED 那一次失敗仍要看得到，不記成 FRED 成功。"""
+def test_waiting_for_a_new_period_takes_whoever_has_it_first(fred, monkeypatch):
+    """機關檔案還是上一期、FRED 已經有新的一期：用新的；兩邊都還沒有就維持機關的。"""
+    monkeypatch.setattr(cm, "_want", lambda *a: {"us_retail"})
+    old = {"series": {"us_retail": [["2026-11", 1.0]]}, "extra": {"via": {"us_retail": "美國普查局"}}}
+    asked = fred(lambda sid: [["2026-11", 1.0], ["2026-12", 0.4]])
+    m = cm._fetch_us_fred_more(old)
+    assert asked == ["RSAFS"] and m["series"]["us_retail"][-1] == ["2026-12", 0.4] and m["extra"]["via"]["us_retail"] == ""
+    fred(lambda sid: [["2026-11", 1.0]])
+    assert cm._fetch_us_fred_more(old)["extra"]["via"]["us_retail"] == "美國普查局"
+
+
+def _dol(rows):
+    return json.dumps({"data": [{"rptdate": d, "c4": 1, "c5": a, "c7": b} for d, a, b in rows]}).encode()
+
+
+WEEKS = [("2026-12-26", 214000, 0), ("2026-12-19", "219000", 1901000), ("2026-12-12", 224000, 1897000), ("2026-12-05", 230000, 1880000), ("2026-11-28", 228000, 1875000)]
+
+
+def test_labor_department_gives_weekly_claims(fred, monkeypatch):
+    """欄位依官方說明頁：rptdate 當週結束日、c5 季調初領、c7 季調續領；續領晚一週，還沒有的不當成 0。"""
+    monkeypatch.undo()
+    monkeypatch.setenv("DOL_API_KEY", "SECRET-DOL")
+    monkeypatch.setattr(cm, "_today", lambda: "2026-12-31")
+    monkeypatch.setattr(cm, "_want", lambda *a: {"us_claims", "us_cclaims"})
+    calls = []
+    monkeypatch.setattr(cm, "_get", lambda url, *a, **k: calls.append((url, k["params"])) or _dol(WEEKS))
+    m = cm._fetch_us_fred_more(None)
+    assert m["series"]["us_claims"][-1] == ["2026-12-26", 21.4] and m["series"]["us_cclaims"][-1] == ["2026-12-19", 190.1]
+    assert set(m["extra"]["via"].values()) == {"美國勞工部"} and m["part"] is None
+    assert len(calls) == 1 and calls[0][1]["sort_by"] == "rptdate"         # 兩個數列同一份，只問一次；沒有問 FRED
+    monkeypatch.setattr(cm, "_today", lambda: "2027-01-31")                 # 對方停更超過 25 天：不當成最新
+    with pytest.raises(cm.SourceError):
+        cm._direct_points("ICSA", "lin", 1e-4, {})
+
+
+@pytest.mark.parametrize("bad", [[("2026-12-25", 214000, 1900000)] + WEEKS, [("2026-12-26", 214, 1900000)] + WEEKS[1:], [("2026-12-26", 215000, 0)] + WEEKS, WEEKS[:3]])
+def test_labor_department_odd_values_are_refused(bad):
+    with pytest.raises(cm.SourceError):
+        ud.parse_dol(_dol(bad))
+
+
+def test_labor_department_key_never_reaches_messages(monkeypatch):
+    monkeypatch.setenv("DOL_API_KEY", "SECRET-DOL")
+
+    def boom(url, **k):
+        raise requests.ConnectionError(url + "?X-API-KEY=SECRET-DOL")
+    monkeypatch.setattr(cm.requests, "get", boom)
+    with pytest.raises(cm.SourceError) as e:
+        ud.levels("ICSA", {})
+    assert "SECRET" not in str(e.value) and e.value.__suppress_context__
+
+
+def test_monitor_shows_each_side(fred, monkeypatch):
+    """12/29：FRED 補登記到抓取監控；另一邊成功時，失敗的那一邊仍要看得到。"""
     import crawler
     from crawler import registry
     seen = []
     monkeypatch.setattr(crawler, "note", lambda item, sid, st, **k: seen.append((item, sid, st, k.get("err"))))
     fred(lambda sid: _raise("連線失敗 ReadTimeout"))
     cm._fetch_us_fred_more(None)
-    assert [x[:3] for x in seen] == [("cal_us_fred", "fred", "error"), ("cal_us_fred", "us_direct", "ok")] and "ReadTimeout" in seen[0][3]
-    seen.clear()
-    fred(lambda sid: [["2026-10", 1.0], ["2026-11", 2.0]])
-    cm._fetch_us_fred_more(None)
-    assert [x[:3] for x in seen] == [("cal_us_fred", "fred", "ok")]
-    assert [x["id"] for x in registry.get("cal_us_fred")["sources"]] == ["fred", "us_direct"]
+    assert [x[:3] for x in seen] == [("cal_us_fred", "us_direct", "ok"), ("cal_us_fred", "fred", "error")] and "ReadTimeout" in seen[1][3]
+    assert [x["id"] for x in registry.get("cal_us_fred")["sources"]] == ["us_direct", "fred"]
 
 
 def test_old_file_is_not_used_as_backup(fred, monkeypatch):
@@ -265,7 +317,8 @@ def test_roc_date(raw, want):
 
 
 def test_every_backup_has_a_source_name():
-    assert set(ud.DIRECT) == set(cm._FRED) - {"ICSA", "CCSA"}
+    assert ud.fresh_enough("2026-12-12", date(2026, 12, 29)) and not ud.fresh_enough("2026-11-28", date(2026, 12, 29))
+    assert set(ud.DIRECT) == set(cm._FRED)
     assert all(v[0][1].startswith("https://") for v in ud.DIRECT.values()) and ud.fresh_enough("2026-10", date(2026, 12, 29))
 
 
@@ -274,7 +327,7 @@ def test_health_check_knows_the_switch():
     rows = [{"host": "api.stlouisfed.org", "state": "down"}, {"host": "www.census.gov", "state": "ok"}]
     assert "api.stlouisfed.org" in sh._secondary_covered(rows)
     assert "api.stlouisfed.org" not in sh._secondary_covered(rows[:1]), "還沒切過去就照舊通知"
-    assert "沒有備援" in sh.playbook("api.stlouisfed.org")[1]
+    assert "勞工部金鑰" in sh.playbook("api.stlouisfed.org")[1]
 
 
 # ── 上櫃日行情：開放資料版失敗 → 網站版同一張表 ─────────────────────

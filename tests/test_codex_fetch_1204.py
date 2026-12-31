@@ -150,7 +150,7 @@ def test_job_final_bars_uses_backfill_first(monkeypatch):
 def test_mis_empty_big_batch_recorded_as_failure_without_tripping(monkeypatch):
     import realtime as rt, source_health
     rec = []
-    monkeypatch.setattr(source_health, "record", lambda url, ok, ms, code=None, err=None, hint=None: rec.append(ok))
+    monkeypatch.setattr(source_health, "record", lambda url, ok, ms, code=None, err=None, hint=None: rec.append(ok) if url == rt.MIS_URL else None)      # 背景查休市表的連線也會記到這裡
     monkeypatch.setattr(rt, "_mis_throttle", lambda: None)
 
     class R:

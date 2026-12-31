@@ -2,7 +2,7 @@
 telegram_bot.py v3.0 — 版本 C2 格式
 訊號格式：一眼看懂版（表格 + 分區清晰）
 """
-import logging, requests, time, json, os, threading
+import logging, requests, time, json, os, re, threading
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List, Dict
 
@@ -151,7 +151,7 @@ def send_document(chat_id: str, data: bytes, filename: str, caption: str = "") -
     try:
         r = requests.post(
             f"{BASE_URL}/sendDocument",
-            data={"chat_id": str(chat_id), "caption": (caption or "")[:1000]},
+            data={"chat_id": str(chat_id), "caption": plain(caption or "")[:1000]},
             files={"document": (filename, data)}, timeout=60,
         )
         if r.status_code == 200 and (r.json() or {}).get("ok"):
@@ -161,6 +161,22 @@ def send_document(chat_id: str, data: bytes, filename: str, caption: str = "") -
     except Exception as e:
         logger.error(f"send_document: {e}")
         return False
+
+
+_SYMBOLS = re.compile("(?:[\U0001F1E6-\U0001F1FF\U0001F300-\U0001FAFF\u2600-\u2604\u2607-\u2775\u2794-\u27BF\u2B00-\u2BFF\u23E9-\u23FF\u2139][\uFE0F\u200D]*)+ ?")
+_HEADS = (("🚨 <b>系統通知</b>", "<b>系統警報</b>"), ("🚨 系統通知", "系統警報"))
+
+
+def plain(text) -> str:
+    """送出前統一去掉表情符號與長分隔線（2026-12-31 站主：通知要專業、不要制式符號）。只動外觀，文字與數字不變；
+    站內比對用的原文不受影響。去完變成空白（整則只有符號）就保留原文，不送空訊息。"""
+    s = str(text or "")
+    for a, b in _HEADS:
+        s = s.replace(a, b)
+    s = _SYMBOLS.sub("", s.replace(" ・ ", "　"))
+    s = re.sub(r"^[ \t]*━{3,}[ \t]*$", "", s, flags=re.M)
+    s = re.sub(r"\n{3,}", "\n\n", s).strip("\n")
+    return s if s.strip() else str(text or "")
 
 
 def _h(v) -> str:
@@ -258,7 +274,7 @@ def _send_with_retry(chat_id: str, text: str, parse_mode: str, _max_retries: int
                 f"{BASE_URL}/sendMessage",
                 json={
                     "chat_id":                  str(chat_id),
-                    "text":                     text,
+                    "text":                     plain(text),
                     **({"parse_mode": parse_mode} if parse_mode else {}),   # 空字串＝純文字（不送 parse_mode）
                     "disable_web_page_preview": True,
                 },
@@ -509,8 +525,8 @@ def format_signal_full(sig: Dict, private: bool = True) -> str:
             f"\n") if private else "")
         + f"📊 技術 評分{_n(sig.get('score'), 'g')} ・ ADX{_n(sig.get('adx_value'), '.0f')} ・ RSI{_n(sig.get('rsi_value'), '.0f')} ・ 量{_n(sig.get('vol_ratio'), '.1f')}x ・ {weekly_zh}\n"
         f"🏦 籌碼 {inst}\n"
-        + (f"✅ {conds_met}\n" if conds_met else "")
-        + (f"⚠️ {conds_fail}\n" if conds_fail else "")
+        + (f"✅ 符合：{conds_met}\n" if conds_met else "")
+        + (f"⚠️ 未符合：{conds_fail}\n" if conds_fail else "")
         # fail-open 資料缺料提醒（維持，見 scanner.py/fundamentals.py 說明）
         + ("⚠️ <b>月營收本次無法取得，未經本業衰退檢查</b>\n" if sig.get("revenue_check") == "data_missing" else "")
         + ("⚠️ <b>獲利品質本次無法取得，未經檢查</b>\n" if sig.get("quality_check") == "unavailable" else "")
@@ -639,7 +655,7 @@ def send_daily_report(signals: List[Dict], market_overview: Dict, scan_stats: Di
     tomorrow = _generate_tomorrow_plan(signals, market_overview)
 
     top3_str = "\n".join(
-        f"  {i+1}. {'🔥' if s.get('grade')=='A' else '✅' if s.get('grade')=='B' else '👀'} "
+        f"  {i+1}. {_h(s.get('grade') or '—')} 級 "
         f"<b>{_h(s['name'])}（{_h(s.get('code',''))}）</b> "
         f"{'📈' if s['direction']=='buy' else '📉'} {s['score']}分\n"
         f"     進場區 {_n(s.get('entry_zone_low'))}~{_n(s.get('entry_zone_high'))}｜"
@@ -684,7 +700,7 @@ def send_daily_report(signals: List[Dict], market_overview: Dict, scan_stats: Di
 
     if signals:
         full_list = "\n".join(
-            f"{i+1}. {'🔥' if s.get('grade')=='A' else '✅' if s.get('grade')=='B' else '👀'} "
+            f"{i+1}. {_h(s.get('grade') or '—')} 級 "
             f"{_h(s['name'])}（{s.get('code','')}）"
             f"{'📈' if s['direction']=='buy' else '📉'} {s['score']}分\n"
             f"   進場區 {_n(s.get('entry_zone_low'))}~{_n(s.get('entry_zone_high'))}｜"
@@ -1002,8 +1018,8 @@ def _email_alert(subject: str, body: str, guard=None) -> bool:
         host = os.environ.get("BACKUP_SMTP_HOST", "").strip() or "smtp.gmail.com"
         port = int(os.environ.get("BACKUP_SMTP_PORT", "465") or "465")
         msg = EmailMessage()
-        msg["From"], msg["To"], msg["Subject"] = user, to, subject
-        msg.set_content(body)
+        msg["From"], msg["To"], msg["Subject"] = user, to, plain(subject)
+        msg.set_content(plain(body))
         import ssl
         with smtplib.SMTP_SSL(host, port, timeout=20, context=ssl.create_default_context()) as s_:   # 驗證伺服器憑證
             s_.login(user, pwd)
@@ -1127,9 +1143,9 @@ def handle_update(update: Dict) -> Optional[str]:
             f"🌅 08:45 盤前彙整\n"
             f"📊 16:45 盤後選股報告（完整訊號清單）\n\n"
             f"📊 <b>訊號等級（依規則評分）</b>\n"
-            f"🔥 A級（評分 85+）\n"
-            f"✅ B級（評分 75+）\n"
-            f"👀 C級（評分 65+）\n\n"
+            f"A 級（評分 85+）\n"
+            f"B 級（評分 75+）\n"
+            f"C 級（評分 65+）\n\n"
             f"/fill 代號 價格 — 回報實際成交價（站主專用，例：/fill 2330 985.5）\n"
             f"/help — 使用說明\n\n"
             f"<i>{DISCLAIMER_PUBLIC}</i>"

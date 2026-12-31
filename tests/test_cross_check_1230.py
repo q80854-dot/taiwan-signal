@@ -118,4 +118,4 @@ def test_strategy_code_never_reads_it():
     root = pathlib.Path(__file__).resolve().parents[1]
     users = {p.relative_to(root).as_posix() for d in (root, root / "routes", root / "engine", root / "crawler") for p in d.glob("*.py")
              if p.name == "cross_check.py" or "import cross_check" in p.read_text(encoding="utf-8")}
-    assert users == {"cross_check.py", "scheduled_jobs.py", "routes/admin.py"}
+    assert users == {"cross_check.py", "scheduled_jobs.py", "routes/admin.py", "crawler/clean.py"}      # clean：只給站主看的資料乾淨度

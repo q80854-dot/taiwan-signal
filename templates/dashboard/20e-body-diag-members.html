@@ -21,10 +21,15 @@
           每一個處置都會記下來，並用 Telegram 通知你；收到通知但不是你按的，代表後台登入可能外洩，請立刻「登出所有後台登入」並到 Render 更換後台密碼。</p>
         <div class="sec-verdict" id="sec-verdict" aria-live="polite"><p class="sec-load">載入中…</p></div>
         <div class="sec-tiles" id="sec-tiles"></div>
+        <section class="sec-box sec-sv" aria-labelledby="sec-sv-h">
+          <h3 id="sec-sv-h">防護版本</h3>
+          <p class="sec-help">像防毒軟體的狀態頁：每天自動更新防護定義、比對套件弱點、檢查防護有沒有少掉。任何一項超過 48 小時沒更新就會變成「需要處理」。</p>
+          <div id="sec-sv"></div>
+        </section>
         <section class="sec-box sec-lr" data-fold0 aria-labelledby="sec-lr-h">
           <h3 id="sec-lr-h">自我檢查與學習</h3>
           <p class="sec-help">系統每天清晨與每次上線後自己檢查防護有沒有少掉，每天拿套件版本比對公開的弱點資料，並學習每個時段平常的請求量。
-            目前只觀察、記錄與提醒，不會自動封鎖，也不會自己改規則或改版本。只記沒登入的請求，來源換成代號（每月更換，30 天後清掉）。</p>
+            這一塊只觀察、記錄與提醒，不會自己改規則或改程式版本；要不要自動阻擋在上方「防護版本」設定。只記沒登入的請求，來源換成代號（每月更換，30 天後清掉）。</p>
           <div id="sec-lr"></div>
           <p class="sec-msg" id="sec-lr-msg" role="status" aria-live="polite"></p>
         </section>
@@ -84,6 +89,21 @@
         </section>
       </div>
     </section>
+    <section class="panel card" id="set-panel" data-dg="set" data-dgn="設定" aria-labelledby="set-title">
+      <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="set-title">系統設定與公告</h2><button class="btn" type="button" style="margin-left:auto" onclick="setLoad()">重新整理</button></div>
+      <div class="panel-body">
+        <section class="set-b" aria-labelledby="set-rd-h"><h3 id="set-rd-h">開放自動交易前的驗收</h3>
+          <p class="sec-help">每一項都由系統查目前的狀態，不能手動打勾。標「必要」的少一項，正式環境的全自動就不送單。</p><div id="set-rd"></div></section>
+        <section class="set-b" aria-labelledby="set-it-h"><h3 id="set-it-h">可以調整的設定</h3>
+          <p class="sec-help">改了馬上生效，不用重新部署。每次變更都要驗證本人，並留下操作紀錄。</p><div id="set-it"></div></section>
+        <section class="set-b" aria-labelledby="set-nt-h"><h3 id="set-nt-h">站內公告</h3>
+          <p class="sec-help">登入的會員都看得到，會出現在頁面最上方，按「知道了」後收進通知頁。</p>
+          <form class="set-f" onsubmit="setNotice(event)"><label>標題<input id="set-nt-t" maxlength="40" autocomplete="off" required></label><label>內容<textarea id="set-nt-b" maxlength="400" rows="3" required></textarea></label>
+            <label>顯示幾天<select id="set-nt-d"><option value="1">1 天</option><option value="3">3 天</option><option value="7" selected>7 天</option><option value="14">14 天</option><option value="30">30 天</option></select></label><button class="btn primary" type="submit">張貼公告</button></form>
+          <div id="set-nt"></div></section>
+        <p class="sec-msg" id="set-msg" role="status" aria-live="polite"></p>
+      </div>
+    </section>
     <!--（資料抓取監控：伺服器只送給站主；資料由 /api/admin/crawler 提供，也只給站主）-->
     <section class="panel card" id="crw-panel" data-dg="crw" data-dgn="抓取" aria-labelledby="crw-title">
       <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="crw-title">資料抓取監控</h2>
@@ -93,7 +113,7 @@
       <div class="panel-body">
         <details class="crw-introd" id="crw-introd"><summary>本頁用途與權限</summary>
         <p class="crw-intro">網站用的 22 份外部資料全部在這裡：每天有沒有準時拿到、從哪個來源拿、數字有沒有通過校驗、壞掉時系統學到什麼、提議怎麼改。
-          數字都是實際紀錄；沒有紀錄的地方顯示「—」，不補值。正式資料一律以官方為準，這裡只監控與提議，不會自己改資料或改程式。</p>
+          數字都是實際紀錄；沒有紀錄的地方顯示「—」，不補值。正式資料一律以官方為準，這裡只監控與提議，不會自己改資料或改程式；開始試抓的時間與等待秒數會在核准範圍內自動調整。</p>
         <p class="crw-own-note" id="crw-own-note"><b>這一頁誰看得到：</b><span>只有站主帳號、而且通過後台第二層驗證才看得到。伺服器送給會員與訪客的網頁裡沒有這一段，資料端點也只回應站主；會員、訪客直接呼叫會被拒絕。</span></p>
         </details>
 
@@ -109,11 +129,29 @@
           </section>
           <section class="crw-box" aria-labelledby="crw-prop-h">
             <header><h3 id="crw-prop-h">學習與升級</h3><span class="crw-sub" id="crw-prop-n"></span></header>
-            <p class="crw-help">系統從每天的紀錄學，並和固定做法同時算給你比。學習只做紀錄，不會自己改抓取方式。按「同意」只是記下你的決定；
+            <p class="crw-help">系統從每天的紀錄學，並和固定做法同時算給你比。除了下面「自動調整」列出的項目，學習只做紀錄。按「同意」只是記下你的決定；
               真正修改要開 PR、跑完測試、在部署時段合併後才會生效，效果不好可以整個退回。</p>
             <div id="crw-prop"></div>
           </section>
         </div>
+
+        <section class="crw-box" aria-labelledby="crw-tune-h">
+          <header><h3 id="crw-tune-h">自動調整</h3><span class="crw-sub" id="crw-tune-n"></span>
+            <div class="crw-filter" id="crw-tune-m" role="group" aria-label="自動調整模式">
+              <button type="button" class="crw-chip" data-m="off" aria-pressed="false">關閉</button>
+              <button type="button" class="crw-chip" data-m="suggest" aria-pressed="false">只建議</button>
+              <button type="button" class="crw-chip" data-m="auto" aria-pressed="false">自動</button>
+            </div></header>
+          <p class="crw-help">依實際到齊的時間，調整幾點開始試、最多等幾秒。一次只動一項，滿 5 個交易日比較前後；變差或沒有比較好就退回。
+            掃描用的資料只會提早，不會延後；一天的試抓次數上限不變。即時報價、來源順序、任何門檻都不在調整範圍。</p>
+          <div id="crw-tune"></div>
+        </section>
+
+        <section class="crw-box" aria-labelledby="crw-clean-h">
+          <header><h3 id="crw-clean-h">資料乾淨度</h3><span class="crw-sub" id="crw-clean-n"></span></header>
+          <p class="crw-help">每份資料看六項：來源、資料日、完整、格式、內容、兩處比對。六項都通過才寫「乾淨」；沒有做的檢查寫「未核對」，不算通過。</p>
+          <div id="crw-clean"></div>
+        </section>
 
         <section class="crw-box" aria-labelledby="ds-h">
           <header><h3 id="ds-h">資料作業流程</h3><span class="crw-sub" id="ds-n"></span><button class="btn" type="button" style="margin-left:auto" onclick="dsLoad()">重新整理</button></header>
@@ -185,7 +223,7 @@
         <section class="crw-box" data-fold0 aria-labelledby="crw-q-h">
           <header><h3 id="crw-q-h">資料品質與效率（近 14 天）</h3><span class="crw-sub" id="crw-q-n"></span></header>
           <p class="crw-help">正確率＝有校驗的日子裡校驗沒有失敗的比例；「無效抓取」＝沒拿到新資料的請求（尚未公布、只拿到舊日期、失敗）。
-            無效抓取越少越省資源、也越不打擾對方網站。這裡只計算與建議，不會自己改抓取。</p>
+            無效抓取越少越省資源、也越不打擾對方網站。這裡只計算與建議；會自動調整的項目列在「自動調整」。</p>
           <div id="crw-q"><p class="crw-none">載入中…</p></div>
         </section>
 
@@ -299,8 +337,8 @@
   <span id="sb-time">—</span>
   <button type="button" class="sb-link" data-go="freshness">資料：<b id="sb-fresh">—</b></button>
   <span>最後掃描：<b id="sb-scan">—</b></span>
-  <!--owner-only:start--><span class="sb-r own-only" title="台股資料來源：證交所、櫃買中心、期交所（部分經 FinMind）；國際行情、匯率、VIX 為 Yahoo Finance 延遲報價。僅供研究參考，不構成投資建議">台股資料來源：證交所、櫃買中心、期交所（部分經 FinMind）；國際行情、匯率、VIX 為 Yahoo Finance 延遲報價　僅供研究參考，不構成投資建議</span><!--owner-only:end-->
-  <span class="sb-r mem-only" title="資料來源：證交所、櫃買中心、期交所、公開資訊觀測站；個股 K 線歷史為 Yahoo Finance 還原價。僅供研究參考，不構成投資建議">資料來源：證交所、櫃買中心、期交所、公開資訊觀測站；個股 K 線歷史為 Yahoo Finance 還原價　僅供研究參考，不構成投資建議</span>
+  <!--owner-only:start--><span class="sb-r own-only" title="台股資料來源：證交所、櫃買中心、期交所（部分經 FinMind）；國際行情、匯率、VIX 為 Yahoo Finance 延遲報價。僅供研究參考，不構成投資建議">台股資料來源：證交所、櫃買中心、期交所（部分經 FinMind）；國際行情、匯率、VIX 為 Yahoo Finance 延遲報價　<b>僅供研究參考，不構成投資建議</b></span><!--owner-only:end-->
+  <span class="sb-r mem-only" title="資料來源：證交所、櫃買中心、期交所、公開資訊觀測站；個股 K 線歷史為 Yahoo Finance 還原價。僅供研究參考，不構成投資建議">資料來源：證交所、櫃買中心、期交所、公開資訊觀測站；個股 K 線歷史為 Yahoo Finance 還原價　<b>僅供研究參考，不構成投資建議</b></span>
 </footer>
   </div><!-- content -->
 </div><!-- body -->

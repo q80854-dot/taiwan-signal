@@ -165,7 +165,7 @@ def test_daily_summary_labels_old_market_data_date():
     assert r["market"].startswith(f"（{int(old[5:7])}/{int(old[8:10])} 收盤資料）")
     mo["index"]["twii"]["date"] = today.strftime("%Y-%m-%d")
     r = explain.daily_summary_text([], mo, {})
-    assert "收盤資料" not in r["market"] and r["headline"].startswith("今日掃描")
+    assert "收盤資料" not in r["market"] and r["headline"] == "今天的掃描還沒完成"
 
 
 def test_quote_falls_back_to_listing_master(monkeypatch, client):

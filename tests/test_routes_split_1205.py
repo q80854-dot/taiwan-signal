@@ -15,6 +15,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics", "market", "research", "public", "trading", "trading_bridge", "stepup")
 # 拆分之後才新增的路由（明確列出，其餘必須與拆分前快照完全相同）
 ADDED_AFTER_SPLIT = [
+    ["/api/admin/settings", ["GET", "HEAD", "OPTIONS"], "api_admin_settings"], ["/api/admin/settings", ["OPTIONS", "POST"], "api_admin_settings_set"],   # 12/31 站主可調設定
+    ["/api/admin/notice", ["OPTIONS", "POST"], "api_admin_notice"],   # 12/31 站內公告
     ["/api/my/devices", ["GET", "HEAD", "OPTIONS"], "members.my_devices_get"], ["/api/my/devices/logout", ["OPTIONS", "POST"], "members.my_devices_logout"],   # 12/31 登入中的裝置（只有本人）
     ["/api/learning/winrate", ["GET", "HEAD", "OPTIONS"], "api_learning_winrate"],   # 12/31 勝率診斷（站主）
     ["/api/admin/live_quote", ["OPTIONS", "POST"], "live_quote.admin_live_quote"],   # 12/30 盤中即時報價開關（站主）
@@ -86,6 +88,7 @@ ADDED_AFTER_SPLIT = [
     ["/api/admin/crawler", ["GET", "HEAD", "OPTIONS"], "api_admin_crawler"],   # 12/25 抓取模組站主監控
     ["/api/admin/manual_import", ["OPTIONS", "POST"], "api_admin_manual_import"],        # 12/27 站主手動匯入官方檔案
     ["/api/admin/crawler/decide", ["OPTIONS", "POST"], "api_admin_crawler_decide"],        # 12/25 v2 學習提議決定
+    ["/api/admin/crawler/tune", ["OPTIONS", "POST"], "api_admin_crawler_tune"],        # 12/31 抓取時間自動調整
     ["/api/admin/crawler/diag/<int:at_ms>", ["GET", "HEAD", "OPTIONS"], "api_admin_crawler_diag"],  # 12/25 v2 診斷包樣本
     ["/api/admin/data-sop", ["GET", "HEAD", "OPTIONS"], "api_admin_data_sop"],    # 12/28 資料作業流程
     ["/api/admin/content-audit", ["GET", "HEAD", "OPTIONS"], "api_admin_content_audit"],    # 12/28 數字核對

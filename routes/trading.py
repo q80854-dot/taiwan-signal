@@ -245,7 +245,7 @@ def api_trading_desk():
 
 @_core.app.route("/api/trading/desk/<act>", methods=["POST"])
 def api_trading_desk_do(act):
-    """act：mode、preview、limits、halt、resume、propose、revise、prepare、confirm、decline、query、accept、settle（人工結案）、verify、cancel、safe（安全設定）、trial（只試算）、ping（測試通知）。
+    """act：mode、preview、limits、halt、resume、propose、revise、prepare、confirm、decline、query、accept、settle（人工結案）、verify、cancel、safe（安全設定）、trial（只試算）、past（某個月的委託）、bars（日 K）、ping（測試通知）。
     兩段式：preview → limits、prepare → confirm；第一段只核對、回傳憑證，第二段要憑證加新的動態密碼。
     「全部停止」和「調回只提醒」不必先解鎖（出事時要能馬上停）；其餘都要解鎖，調高權限與每筆確認另要新的動態密碼。"""
     def run(ta, sub, mtok, asid):
@@ -253,7 +253,7 @@ def api_trading_desk_do(act):
         b = _json()
         b = b if isinstance(b, dict) else {}
         s = {k: str(b.get(k, ""))[:2000 if k == "codes" else 80] for k in
-             ("mode", "id", "mac", "code", "ticker", "side", "qty", "price", "scene", "stop", "codes", *od.df.FIELDS, *od.ds.FIELDS)}
+             ("mode", "id", "mac", "code", "ticker", "side", "qty", "price", "scene", "stop", "month", "codes", *od.df.FIELDS, *od.ds.FIELDS)}
         s["ticket"] = str(b.get("ticket", ""))[:120]
         s["pin"] = str(b.get("pin", ""))[:6]
         out = {}
@@ -286,6 +286,11 @@ def api_trading_desk_do(act):
             nm = _names([out["code"]])
             od.NAMES.update({k: v for k, v in nm.items() if v})
             out["name"] = nm.get(out["code"], "")
+        elif act == "past":
+            out = od.past(s["month"])
+            out["names"] = _names({r["code"] for r in out["rows"]}) if out["rows"] else {}
+        elif act == "bars":
+            out = od.bars(s["ticker"])
         elif act == "ping":
             import trading_alert
             if not ta._one("SELECT 1 AS x FROM trading_alerts WHERE id LIKE ? AND made>? LIMIT 1", ("test:%", (ta._t() - 30) * 1000)):

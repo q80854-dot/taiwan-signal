@@ -19,7 +19,7 @@ def setting(kind: str, item: str, rec: Optional[Dict] = None) -> str:
     if kind in ("window", "learn"):
         import freshness
         its = [i for i in registry.ITEMS if i.get("freshness") and (kind == "learn" or i["key"] == item)]
-        return "、".join(f"{i['key']} {i.get('publish')} {freshness.first_try(i['freshness'])}" for i in its)
+        return "、".join(f"{i['key']} {i.get('publish')} {freshness.fixed_try(i['freshness'])}" for i in its)
     if kind in ("order", "source"):
         return ",".join(s["id"] for s in registry.get(item).get("sources") or [])
     return str((rec or {}).get("pr") or "")          # 放寬檢查規則：程式看不出改了沒有，以回填的 PR 編號為準

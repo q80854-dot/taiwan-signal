@@ -264,6 +264,7 @@ def test_empty_msgarray_keeps_open_breaker_closed_state(monkeypatch):
 # ── 3. T86：兩來源都失敗 ──
 @pytest.fixture()
 def inst_env(monkeypatch):
+    monkeypatch.setattr(df, "_inst_before_publish", lambda: False)      # 情境都是公布時間以後；幾點跑測試都一樣
     with store._conn() as conn:
         conn.execute("DELETE FROM inst_daily")
     for k in [k for k in list(df._cache) if str(k).startswith("inst_")]:

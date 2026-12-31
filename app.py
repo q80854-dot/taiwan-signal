@@ -146,6 +146,14 @@ def _resp_cache_trim():
             return
 
 
+def _says_failed(rv) -> bool:
+    """回應內容是不是 {"ok": false, …}。12/31：沒有 "ok" 這個字的不必解析（原本每份大回應要解析兩次）。"""
+    if not rv.is_json or b'"ok"' not in rv.get_data():
+        return False
+    j = rv.get_json(silent=True)
+    return isinstance(j, dict) and j.get("ok") is False
+
+
 def _shared_cache(ttl: float):
     def deco(fn):
         name = (fn.__module__, fn.__qualname__)      # 不同模組的同名函式不共用（2026-12-06 V2 W04）
@@ -205,8 +213,7 @@ def _shared_cache(ttl: float):
             rv = app.make_response(fn(*a, **kw))
             if (rv.status_code == 200 and not rv.direct_passthrough and "Set-Cookie" not in rv.headers
                     and not _no_resp_cache_flag()                 # 2026-12-20：沿用舊資料的回應不共用（見 _no_resp_cache）
-                    and not (rv.is_json and isinstance(rv.get_json(silent=True), dict)
-                             and rv.get_json(silent=True).get("ok") is False)):   # 2026-12-04：失敗結果不共用
+                    and not _says_failed(rv)):   # 2026-12-04：失敗結果不共用
                 if len(_RESP_CACHE) > 256:
                     # 2026-12-03 資安稽核：原本整張清空——匿名者帶 300 個不同查詢參數就能把站主
                     # /api/learning（重算約 40 秒）等快取一起洗掉。改成先清過期、再清最舊的一半。
@@ -252,6 +259,13 @@ def _json_clean(o):
 
 class _SafeJSONProvider(_DJP):
     def dumps(self, obj, **kwargs):
+        # 12/31 效能：原本每個回應都先用 Python 整份複製一次來找 NaN（雷達、績效這種大回應要 5～9 毫秒）。
+        # 改成先直接輸出；遇到 NaN／無限大（ValueError）或 numpy 型別（TypeError）才走原本的清理，輸出內容相同。
+        if "allow_nan" not in kwargs:
+            try:
+                return super().dumps(obj, allow_nan=False, **kwargs)
+            except (ValueError, TypeError):
+                pass
         return super().dumps(_json_clean(obj), **kwargs)
 
 
@@ -288,7 +302,7 @@ from scheduled_jobs import (  # noqa: F401
     _report_ai_retry, _report_ai_gave_up, _tw_market_closed_today, job_premarket_report, job_postmarket_report, job_report_boot_catchup, job_prune_ohlcv_hourly,
     job_weekly_review, job_fallback_recon, job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, _warm_scan_events, _check_scan_inputs, job_premarket_scan,
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
-    job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _autoretry_verify, _mem_hold, _reclaim_loaded, _mem_relief_failed, wire_memory_relief, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
+    job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _autoretry_verify, _mem_hold, _host_defer, _reclaim_old_bars, _reclaim_loaded, _mem_relief_failed, wire_memory_relief, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
     job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _auction_keeps_old, _MIS_LOW, _mis_low_check, _snapshot_users_ok, _hot_alerts_kick,
     job_intraday_snapshot, job_hot_quotes, _hot_base_pairs, _hot_base_refresh, _hot_base_pairs_read, _hot_base_pairs_status, _hot_site_watchlist, _hot_holiday, _hot_seed_pool, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
     _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
@@ -2197,11 +2211,21 @@ def _radar_pct(x):
         return None
 
 
-def _radar_resp(out, code=200):
+_RADAR_BODY = {}        # kind -> (名單物件, 編好的內容)；12/31：同一份名單 120 秒內不重新編碼（全市場一次約 7 毫秒）
+
+
+def _radar_resp(out, code=200, kind=None):
     """12/20 雷達改版：回應改成 UTF-8 直出、不留空白。原本中文逐字跳脫成 \\uXXXX（每字 6 位元組），
     全市場名單 1,300 多檔的名稱與產業就佔掉一成多；內容與欄位完全相同，只是編碼較精簡。"""
     import json as _json
-    return app.response_class(_json.dumps(out, ensure_ascii=False, separators=(",", ":")), status=code, mimetype="application/json")
+    h = _RADAR_BODY.get(kind) if kind else None
+    if h and h[0] is out:
+        body = h[1]
+    else:
+        body = _json.dumps(out, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if kind:
+            _RADAR_BODY[kind] = (out, body)
+    return app.response_class(body, status=code, mimetype="application/json")
 
 
 def _radar_compute(kind, rev, val):
@@ -2412,15 +2436,12 @@ def _member_watch_move_events(codes) -> list:
 
 
 def _member_own_codes():
-    """目前登入會員「自己的」自選股代號（全部分組）。經會員模組的本人公告端點取得（只依目前登入者查詢），
-    任何錯誤或非 200 一律回空集合（寧可少給，不猜）。"""
+    """目前登入會員「自己的」自選股代號（全部分組），只依目前登入者查詢；沒登入、讀不到一律回空集合（寧可少給，不猜）。
+    12/31 效能：原本借用整個「自選股重大訊息」端點只為了拿代號，每次多查 30 天公告與巡檢狀態（3 次查詢）再組一次 JSON。"""
     try:
-        rv = app.view_functions["members.my_watch_news"]()
-        resp, status = (rv[0], rv[1] if len(rv) > 1 and isinstance(rv[1], int) else None) if isinstance(rv, tuple) else (rv, None)
-        if (status or getattr(resp, "status_code", 200)) != 200:
+        if not members.enabled() or not members.current_member():
             return set()
-        j = resp.get_json(silent=True) or {}
-        return {str(c) for c in (j.get("codes") or []) if c}
+        return set(members.viewer_watch_codes() or ())
     except Exception as e:
         logger.warning(f"_member_own_codes: {type(e).__name__}")
         return set()
@@ -4940,6 +4961,7 @@ def _warm_caches():
         except Exception as e:
             logger.warning(f"預熱失敗 {name}: {e}")
         _t.sleep(0.5)            # 依序、間隔抓：不對證交所連發（證交所有頻率限制）
+    __import__("host_watch").settle()      # 12/31：預熱好的長駐物件移出垃圾回收的檢查範圍，縮短之後每次停頓
 
 
 # ★ 2026-12-20 載入效能：重啟後記憶體快取全空，首頁／總覽／市場總覽第一位訪客要等外部來源。開機背景依序預先填好

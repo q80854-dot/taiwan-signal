@@ -365,3 +365,12 @@ def test_registry_and_attribution():
 def test_not_wired_into_strategy():
     for f in ("scanner.py", "signal_engine.py", "risk_manager.py", "strategy_version.py", "data_fetcher.py", "regime.py"):
         assert "macro_official" not in (ROOT / f).read_text(encoding="utf-8"), f
+
+
+def test_bls_uses_the_owner_key_when_set(monkeypatch):
+    """12/31：有自己的金鑰就用第 2 版，額度不和同一個對外 IP 的其他人共用；沒設照舊。"""
+    monkeypatch.delenv("BLS_API_KEY", raising=False)
+    assert M.bls_ask({"seriesid": ["A"]}) == (M.URL_BLS, {"seriesid": ["A"]})
+    monkeypatch.setenv("BLS_API_KEY", " k1 ")
+    url, body = M.bls_ask({"seriesid": ["A"]})
+    assert url == "https://api.bls.gov/publicAPI/v2/timeseries/data/" and body == {"seriesid": ["A"], "registrationkey": "k1"}
