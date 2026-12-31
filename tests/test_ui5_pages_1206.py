@@ -412,7 +412,7 @@ const { chromium } = require('playwright');
     _x7.port = { result: { n_tickers: 1, n_days: 2, n_trades: 0, n_wins: 0, n_losses: 0, max_positions: 5, return_pct: 0, max_drawdown: 0, sharpe: 0, win_rate: 0, max_concurrent: 0, avg_concurrent: 0, max_portfolio_risk_pct: 15, by_direction: { buy: { n_trades: 0, n_wins: 0, n_losses: 0, win_rate: 0 }, sell: { n_trades: 2, n_wins: 1, n_losses: 1, win_rate: 50 } }, metrics_valid: false, undefined_metrics: ['sharpe', 'max_drawdown', 'calmar', 'annual_return'], completed_at: '2026-12-06T00:00:00Z' } };
     b7Draw(); const bb = document.getElementById('b7-body');
     const port = [...bb.querySelectorAll('section')].find(s => (s.querySelector('h2') || {}).textContent === '組合級回測（單一共享帳戶）');
-    const full = [...bb.querySelectorAll('section')].find(s => (s.querySelector('h2') || {}).textContent === 'TW50 全市場回測');
+    const full = [...bb.querySelectorAll('section')].find(s => (s.querySelector('h2') || {}).textContent === '台灣 50 成分股回測');
     o.portStats = [...port.querySelectorAll('.o-stat')].slice(0, 4).map(x => x.textContent);
     o.lbRow = [...full.querySelectorAll('tbody tr')][0] ? [...[...full.querySelectorAll('tbody tr')].find(t => t.textContent.includes('9999')).querySelectorAll('td')].map(x => x.textContent) : [];
     o.lbOld = [...[...full.querySelectorAll('tbody tr')].find(t => t.textContent.includes('8888')).querySelectorAll('td')].map(x => x.textContent);
@@ -425,7 +425,7 @@ const { chromium } = require('playwright');
     o.lbOldHalf = [...[...full.querySelectorAll('tbody tr')].find(t => t.textContent.includes('5555')).querySelectorAll('td')].map(x => x.textContent);
     _x7.full.result = Object.assign({}, _x7.full.result, { n_decided_total: undefined, n_trades_total: 5, overall_win_rate: 0, avg_sharpe: null, avg_sharpe_basis: 'defined_only' });
     _x7.full.result.leaderboard = _x7.full.result.leaderboard.filter(x => x.n_wins == null);
-    b7Draw(); const full2 = [...document.getElementById('b7-body').querySelectorAll('section')].find(s => (s.querySelector('h2') || {}).textContent === 'TW50 全市場回測');
+    b7Draw(); const full2 = [...document.getElementById('b7-body').querySelectorAll('section')].find(s => (s.querySelector('h2') || {}).textContent === '台灣 50 成分股回測');
     o.fullStats2 = [...full2.querySelectorAll('.o-stat')].slice(0, 4).map(x => x.textContent);
     // 均線：區間內缺月 → null；52 週高低：歷史不足 → 不計算
     const ser = []; let d = new Date('2025-11-03T00:00:00Z'), c = 100; while (d <= new Date('2026-12-04T00:00:00Z')) { if (d.getUTCDay() % 6) ser.push({ d: d.toISOString().slice(0, 10), o: c, h: c + 1, l: c - 1, c: c += 0.1 }); d.setUTCDate(d.getUTCDate() + 1); }

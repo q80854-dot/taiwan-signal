@@ -142,7 +142,7 @@ def test_daily_summary_counts_only_today(monkeypatch):
     app_module.app.config["TESTING"] = True
     app_module._RATE.clear()
     j = app_module.app.test_client().get("/api/summary/today").get_json()
-    assert "產生 2 個訊號" in j["headline"] and "今日掃描 暫無" in j["headline"]
+    assert "2 個訊號" in j["headline"] and j["headline"].startswith("今天的掃描還沒完成")
     assert not any("（）" in p for p in j["points"]) and not any("鴻海" in p for p in j["points"])
 
 

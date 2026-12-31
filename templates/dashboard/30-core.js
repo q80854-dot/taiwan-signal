@@ -59,7 +59,7 @@ function pgVer(v){let e=document.getElementById('pv-note');if(!_webV||_webV[0]!=
   e.innerHTML='<span>網站已更新</span><button type="button" class="btn sm" onclick="location.reload()">重新載入</button><button type="button" class="btn sm" onclick="_webNo=\''+jsA(v)+'\';this.parentNode.remove()">稍後</button>';}
 /* 12/28 載入速度：個股、市場、日曆的程式到第一次用到時才載入（assets.py 依 lazy 標記拆成獨立檔）。
    entry 列的是會從別頁直接呼叫的函式：還沒載入時先由同名的接頭等檔案到齊再執行。沒有拆檔時 LZ_SRC 是空的，照原本直接執行。 */
-/*lazy:entry stk fetchInstrument stkList cpLoadPage*/
+/*lazy:entry stk fetchInstrument stkList cpLoadPage cpFrom*/
 /*lazy:entry mkt tlLoad nmLoad nfLoad r7Load k6Load m6Load e6Load f7Load b7Load etfLoad moSec moGo e6Tab m6Nav macOv*/
 /*lazy:entry cal c7Load cxOv*/
 /*lazy:entry lv lvPage lvSetup*/
@@ -131,7 +131,7 @@ function _mktOpenNow(){
 const IA_MIS='https://mis.twse.com.tw/stock/index.jsp';
 function iaRestricted(j){return !!(j&&j.restricted);}
 function iaNoteHTML(sm){if(typeof _me!=='undefined'&&_me&&_me.live)return `<div class="ia-note" style="font-size:12px;color:var(--t3);margin-bottom:8px;line-height:1.6">本站這裡的資料收盤後更新；盤中即時報價由你自己的富果帳戶提供 <button type="button" class="lnk" style="min-height:44px;padding:0 4px;border:0;background:none;color:inherit;text-decoration:underline;font:inherit;cursor:pointer" onclick="lvSetup()">設定</button></div>`;
-  return `<div class="ia-note" style="font-size:${sm?11:12}px;color:var(--t3);margin-bottom:8px;line-height:1.6">盤中即時行情目前僅站主可見，請至 <a href="${IA_MIS}" target="_blank" rel="noopener noreferrer" style="color:var(--acc)">證交所基本市況報導</a> 查看；本站顯示官方盤後資料，日期以標示為準。</div>`;}
+  return `<div class="ia-note" style="font-size:${sm?11:12}px;color:var(--t3);margin-bottom:8px;line-height:1.6">盤中即時行情請至 <a href="${IA_MIS}" target="_blank" rel="noopener noreferrer" style="color:var(--acc)">證交所基本市況報導網站</a> 查看；本站顯示官方盤後資料，日期以標示為準。</div>`;}
 /* ★ 2026-12-26 OWNER-1226-DATA-SCOPE：研究級來源（國際行情、VIX、分析師共識）只供站主研究；會員與訪客拿到的回應帶 research_only，
    畫面據此改顯示官方資料或這段說明，不顯示成「暫無」或缺值 */
 function roOnly(j){return !!(j&&j.research_only===true);}
@@ -240,8 +240,8 @@ refreshMktStatus();setInterval(()=>{if(!document.hidden&&!document.getElementByI
 const PAGE_META={"etf":["市場","依類型、成交金額、規模找 ETF，附追蹤指數與近期除息"],"compare":["研究","2 到 4 檔股票並排，看同期漲跌、估值、營收與法人買賣"],"settings": ["我的", "調整畫面顯示方式與通知；只影響你自己的畫面與通知，不影響訊號"],"feedback":["說明","回報錯誤、資料問題或功能建議，處理進度會顯示在這裡"],"signals": ["交易", "每日盤後掃描產生的多空訊號，附進場、停損、停利與追高風險"], "positions": ["交易", "追蹤中的訊號部位：R 倍數、離停損距離、持有天數與移動停損建議"], "watchlist": ["我的", "你的自選股清單、報價、交易警示與到價提醒"], "events": ["我的", "和你的股票有關的重大訊息、處置、除權息、法說會、月營收與到價結果"], "marketoverview": ["市場", "大盤走勢、類股強弱、成交排行、法人與期權，都是官方盤後資料"], "rank": ["市場", "漲跌幅、成交金額、三大法人買賣超排行，也能自己設條件篩選"], "market": ["市場", "利率、通膨、匯率與台股現況，一頁看完"], "instrument": ["研究", "個股 K 線、技術指標、籌碼、基本面與同產業比較"], "report": ["研究", "每日盤後重點整理"], "news": ["研究", "重大訊息公告，以及處置、注意、變更交易、暫停交易與停資停券名單"], "freshness": ["說明", "每一項資料目前的日期、應有日期與來源"], "risk": ["交易", "持倉風險、產業集中度與總風險金額"], "autopsy": ["交易", "逐筆檢討停損出場的原因，找出可改善的條件"], "history": ["交易", "所有已發出訊號的完整紀錄與結果"], "perf": ["交易", "勝率、損益、最大回撤與資金曲線"], "radar": ["市場", "用月營收與估值找出基本面轉強的公司"], "calendar": ["市場", "總經數據、除權息、法說會、月營收與處置注意股，台北時間"], "guide": ["說明", ""], "method": ["說明", ""]};
 const TITLES={settings:'個人設定',feedback:'問題回報',freshness:'資料更新狀態',radar:'基本面雷達',compare:'個股比較',etf:'ETF 專區',calendar:'財經日曆',positions:'持倉追蹤',autopsy:'停損分析',events:'通知',overview:'總覽',signals:'今日訊號',watchlist:'自選股',history:'交易歷史',perf:'績效分析',market:'市場環境',news:'公告與交易限制',instrument:'個股研究',marketoverview:'市場總覽',rank:'排行榜',method:'方法論與風險聲明',guide:'使用說明',risk:'風險管理',report:'每日報告'};
 /*owner-only:start*/
-Object.assign(PAGE_META,{"learning": ["站主工具", "策略參數學習與影子追蹤（站主）"],"audit": ["站主工具", "資料來源稽核與品質檢查（站主）"],"backtest": ["站主工具", "單檔與全市場歷史回測（站主）"],"health": ["站主工具", "系統健康狀態與設定（站主）"],"diag": ["站主工具", "系統診斷資訊（站主）"],"members": ["站主工具", "會員數、登入紀錄與帳號管理（站主）"],"fbadmin":["站主工具","會員回報的問題與處理狀態（站主）"]});
-Object.assign(TITLES,{learning:'策略學習',audit:'資料稽核',backtest:'績效回測',health:'系統檢查與設定',diag:'系統診斷',members:'會員統計',fbadmin:'回報管理'});
+Object.assign(PAGE_META,{"learning": ["站主工具", "策略參數學習與影子追蹤（站主）"],"audit": ["站主工具", "資料來源稽核與品質檢查（站主）"],"backtest": ["站主工具", "單檔、台灣 50 成分股與投資組合的歷史回測（站主）"],"health": ["站主工具", "系統健康狀態與設定（站主）"],"diag": ["站主工具", "系統診斷資訊（站主）"],"members": ["站主工具", "會員數、登入紀錄與帳號管理（站主）"],"fbadmin":["站主工具","會員回報的問題與處理狀態（站主）"]});
+Object.assign(TITLES,{learning:'策略學習',audit:'資料稽核',backtest:'績效回測',health:'系統檢查',diag:'系統診斷',members:'會員統計',fbadmin:'回報管理'});
 /*owner-only:end*/
 /* 12/06 Codex 審查：新版報告頁的按鈕要重建「目前這一區」的場次（傳入 kind），並依回應告知成功或失敗 */
 /* 12/20 UI 稽核：重建會呼叫 AI，連點會送出多個重建請求 → 產生中再按只提示 */
