@@ -63,3 +63,10 @@ def test_the_scan_really_catches_problems():
 
 
 __all__ = [k for k in dir() if k.startswith("test_")]
+
+
+@browser
+def test_feedback_knows_which_page_it_came_from():
+    f = "()=>{go('feedback');return window._fbFrom}"
+    assert _page("return p.evaluate(%s)" % f, MEMBER)["out"] == "overview", "剛開網站停在總覽"
+    assert _page("await p.evaluate(()=>go('news'));return p.evaluate(%s)" % f, MEMBER)["out"] == "news"
