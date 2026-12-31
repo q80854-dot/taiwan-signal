@@ -364,7 +364,7 @@ def send_test(sub: str, req) -> str:
     return _post(dict(r), {"title": "測試通知", "body": "這台裝置可以收到本站的通知"}) if r else "none"
 
 
-SW_JS = """// 只處理推播與點擊；不攔截網路、不做離線快取
+SW_JS = """// 推播、點擊通知，以及連不上網站時的說明頁；不儲存任何行情或個人資料
 self.addEventListener('install',()=>self.skipWaiting());
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('push',e=>{
@@ -380,3 +380,29 @@ self.addEventListener('notificationclick',e=>{
   }));
 });
 """
+
+# 連不上網站（沒有網路、網站重新啟動）時的說明頁：只接手開啟首頁的那一次連線，頁面寫死在背景程式裡，不快取任何回應。
+OFFLINE_HTML = """<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>暫時連不上 Taiwan Signal</title>
+<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#fff;color:#111;font:16px/1.7 system-ui,"PingFang TC","Microsoft JhengHei",sans-serif}
+main{max-width:26em;padding:24px}h1{font-size:24px;margin:0 0 8px}p{margin:0 0 16px}button{font:inherit;min-height:44px;padding:0 20px;border:1px solid currentColor;border-radius:8px;background:none;color:inherit}
+@media(prefers-color-scheme:dark){body{background:#0e1116;color:#eceff3}}</style>
+<main><h1>暫時連不上網站</h1><p id="m" role="status">可能是網路中斷，或網站正在更新（通常 2 分鐘內完成）。恢復後會自動回到網站。</p><button id="b" type="button">現在再試一次</button></main>
+<script>let n=0;const go=()=>location.reload(),t=()=>{const w=Math.min(5000*Math.pow(1.3,n++),30000);setTimeout(async()=>{try{const r=await fetch('/healthz',{cache:'no-store'});if(r.ok)return go();}catch(e){}t();},w+Math.random()*2000);};
+document.getElementById('b').onclick=go;addEventListener('online',go);t();</script></html>"""
+
+SW_OFFLINE = """
+const OFF=%s;
+const off=()=>new Response(OFF,{status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+  'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"}});
+self.addEventListener('activate',e=>{if(self.registration.navigationPreload)e.waitUntil(self.registration.navigationPreload.enable());});
+self.addEventListener('fetch',e=>{
+  const r=e.request;if(r.mode!=='navigate'||r.method!=='GET'||new URL(r.url).pathname!=='/')return;
+  e.respondWith((async()=>{try{const x=await e.preloadResponse||await fetch(r);return x.status===502||x.status===504?off():x;}catch(x){return off();}})());
+});
+"""
+
+
+def sw_js() -> str:
+    """背景程式的內容。OFFLINE_PAGE=0 可以關掉說明頁：下一次更新後就不再接手任何連線。"""
+    on = os.environ.get("OFFLINE_PAGE", "1").strip() != "0"
+    return SW_JS + (SW_OFFLINE % json.dumps(OFFLINE_HTML, ensure_ascii=False) if on else "")

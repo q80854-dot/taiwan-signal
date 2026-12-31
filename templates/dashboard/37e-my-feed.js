@@ -199,6 +199,7 @@ async function mfPushDrop(){try{localStorage.removeItem('tsPush');}catch(e){}con
 const mfPushSend=s=>{const j=s.toJSON();return mfApi('/api/my/push','POST',{endpoint:j.endpoint,keys:j.keys});};
 /* 登入後核對這台裝置：訂閱屬於別的帳號就解除；屬於自己、只是登入過期後重新登入的，補登記一次。沒開過的裝置完全不發請求 */
 async function mfPushSync(){
+  if('serviceWorker' in navigator&&mfUser())navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{});   /* 連不上網站時的說明頁；不儲存行情或個人資料 */
   let k='';try{k=localStorage.getItem('tsPush')||'';}catch(e){}if(!k)return;
   if(k!==mfKey())return mfPushDrop();
   const p=await mfApi('/api/my/push');if(!p||p.fail||!p.enabled||p.devices.some(x=>x.current))return;

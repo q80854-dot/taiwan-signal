@@ -19,6 +19,7 @@
 
 | 變數 | 預設 | 用途 |
 |---|---|---|
+| `OFFLINE_PAGE` | 1 | 連不上網站時顯示說明頁並自動重試；設 0 關閉 |
 | `WEBPUSH_VAPID_PUBLIC`、`WEBPUSH_VAPID_PRIVATE`、`WEBPUSH_SUBJECT` | 無 | 手機推播；三個都設才會開 |
 | `ANTHROPIC_MONTHLY_BUDGET_USD` | 90 | 每月用量上限（美元） |
 | `ANTHROPIC_CREDIT_START`、`ANTHROPIC_CREDIT_EXPIRES` | 見程式 | 額度起算日與到期日，只影響站主頁的顯示 |
