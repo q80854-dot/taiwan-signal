@@ -67,12 +67,20 @@ def _client(sub=OWNER_SUB, email="owner@example.com", admin=True):
     return c
 
 
+def _tk(c):
+    """解鎖時拿到的頁面鑰匙，和真的頁面一樣每個請求都帶。"""
+    return {"X-TK": c._tk} if getattr(c, "_tk", "") else {}
+
+
 def _get(c, path):
-    return c.get(path, base_url="https://localhost")
+    return c.get(path, headers=_tk(c), base_url="https://localhost")
 
 
 def _post(c, path, body=None, headers=None):
-    return c.post(path, json=body or {}, headers=H if headers is None else headers, base_url="https://localhost")
+    r = c.post(path, json=body or {}, headers={**H, **_tk(c)} if headers is None else headers, base_url="https://localhost")
+    if path == "/api/trading/unlock" and r.status_code == 200:
+        c._tk = r.get_json()["key"]
+    return r
 
 
 def _enroll(c):

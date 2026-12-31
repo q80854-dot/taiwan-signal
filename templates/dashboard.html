@@ -5127,6 +5127,7 @@ html[data-theme] body #content .ow:not(#_) :is(#fb-adm,.fb-adm-act) :is(select,i
 @media(max-width:1100px) and (min-width:641px){html[data-theme] body #content .ow:not(#_) .o-c8:has(.h8-t){grid-column:1/-1}html[data-theme] body #content .ow:not(#_) .h8-t :is(th,td){padding-left:6px!important;padding-right:6px!important}html[data-theme] body #content .ow:not(#_) .h8-t td:nth-child(6){min-width:96px!important}html[data-theme] body #content .ow:not(#_) .h8-t td:first-child{min-width:6em!important}html[data-theme] body #content .ow:not(#_) .h8-t td:last-child .o-tag{height:auto;max-width:80px;padding:3px 6px;line-height:16px;white-space:normal!important}html[data-theme] body #content .ow:not(#_) .h8-t td:nth-child(6) div:last-child{gap:8px}}
 html[data-theme] body #content .ow:not(#_) .o-c8:has(.h8-t) .xr:not(.xl):has(.h8-t){-webkit-mask-image:none;mask-image:none}
 @media(max-width:640px){html[data-theme] body #content .ow:not(#_) .h8-ks{column-gap:12px}html[data-theme] body #content .ow:not(#_) .h8-ks .h8-v{font-size:var(--ty-18)!important}}
+.dk-go{display:flex;justify-content:flex-end;margin:0 0 12px}html[data-theme] body #content .dk-go .btn{min-height:44px!important;padding:0 20px}
 </style>
 <!--owner-only:end-->
 <style id="sg-stage">
@@ -5279,7 +5280,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
     <section><h2>我的</h2><a class="nv-i" href="#overview" data-go="overview"><span>總覽</span><small>大盤、類股、法人與自選股</small></a><a class="nv-i" href="#watchlist" data-go="watchlist"><span>自選股</span><span class="nbadge" id="wl-count-badge" title="檔自選股"></span><small>清單、到價提醒與筆記</small></a><a class="nv-i" href="#events" data-go="events"><span>通知</span><span class="nbadge" id="ev-count-badge" title="則未讀"></span><small>到價、公告與系統通知</small></a><a class="nv-i" href="#settings" data-go="settings"><span>個人設定</span><small>外觀、漲跌配色與通知</small></a></section>
     <section><h2>市場</h2><a class="nv-i" href="#marketoverview" data-go="marketoverview"><span>市場總覽</span><small>指數貢獻、類股與法人細項</small></a><a class="nv-i" href="#market" data-go="market"><span>市場環境</span><small>利率、物價、匯率與景氣</small></a><a class="nv-i" href="#rank" data-go="rank"><span>排行榜</span><small>漲跌、成交與籌碼排名</small></a><a class="nv-i" href="#etf" data-go="etf"><span>ETF 專區</span><small>折溢價、費用與配息</small></a><a class="nv-i" href="#radar" data-go="radar"><span>基本面雷達</span><small>依營收、獲利與估值篩選</small></a><a class="nv-i" href="#calendar" data-go="calendar"><span>財經日曆</span><small>總經數據、除權息與法說會</small></a></section>
     <section><h2>研究</h2><a class="nv-i" href="#instrument" data-go="instrument"><span>個股研究</span><small>K 線、財報、籌碼與估值</small></a><a class="nv-i" href="#compare" data-go="compare"><span>個股比較</span><small>最多 4 檔並排</small></a><a class="nv-i" href="#report" data-go="report"><span>每日報告</span><small>盤前與盤後整理</small></a><a class="nv-i" href="#news" data-go="news"><span>公告與交易限制</span><span class="nbadge" id="news-count-badge" title="則公告"></span><small>重大訊息、處置與停資券</small></a></section>
-    <section class="own-only"><h2>交易</h2><a class="nv-i own-only" href="#signals" data-go="signals"><span>今日訊號</span><span class="nbadge" id="sig-count-badge" title="檔"></span></a><a class="nv-i own-only" href="#positions" data-go="positions"><span>持倉追蹤</span><span class="nbadge" id="pos-count-badge" title="檔"></span></a><a class="nv-i own-only" href="#risk" data-go="risk"><span>風險管理</span></a><a class="nv-i own-only" href="#history" data-go="history"><span>交易歷史</span></a><a class="nv-i own-only" href="#perf" data-go="perf"><span>績效分析</span></a><a class="nv-i own-only" href="#autopsy" data-go="autopsy"><span>停損分析</span></a><!--owner-only:start--><a class="nv-i own-only" href="/trading"><span>下單台</span></a><!--owner-only:end--></section>
+    <section class="own-only"><h2>交易</h2><a class="nv-i own-only" href="#signals" data-go="signals"><span>今日訊號</span><span class="nbadge" id="sig-count-badge" title="檔"></span></a><a class="nv-i own-only" href="#positions" data-go="positions"><span>持倉追蹤</span><span class="nbadge" id="pos-count-badge" title="檔"></span></a><a class="nv-i own-only" href="#risk" data-go="risk"><span>風險管理</span></a><a class="nv-i own-only" href="#history" data-go="history"><span>交易歷史</span></a><a class="nv-i own-only" href="#perf" data-go="perf"><span>績效分析</span></a><a class="nv-i own-only" href="#autopsy" data-go="autopsy"><span>停損分析</span></a><!--owner-only:start--><a class="nv-i own-only" href="/trading" onclick="deskOpen(event)"><span>下單台</span><small>半自動、全自動、只提醒</small></a><!--owner-only:end--></section>
 <!--owner-only:start-->
     <section class="own-only"><h2>站主工具</h2><a class="nv-i own-only" href="#learning" data-go="learning"><span>策略學習</span></a><a class="nv-i own-only" href="#backtest" data-go="backtest"><span>績效回測</span></a><a class="nv-i own-only" href="#audit" data-go="audit"><span>資料稽核</span></a><a class="nv-i own-only" href="#health" data-go="health"><span>系統檢查</span></a><a class="nv-i own-only" href="#diag" data-go="diag"><span>系統診斷</span></a><a class="nv-i own-only" href="#members" data-go="members"><span>會員統計</span></a><a class="nv-i own-only" href="#fbadmin" data-go="fbadmin"><span>回報管理</span><span class="nbadge" id="fb-open-badge" title="則待處理"></span></a></section>
 <!--owner-only:end-->
@@ -5372,6 +5373,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
   <div class="page rs ow" id="page-signals">
     <div class="pad">
     <!-- 2026-10-28 v8：今日訊號依 Design 定稿（Signals.dc.html） -->
+    <!--owner-only:start--><p class="dk-go"><button type="button" class="btn" onclick="deskOpen()">下單台</button></p><!--owner-only:end-->
     <div class="x6" id="s8"><div class="x6-bar" id="s8-bar"></div><div class="r-g" id="s8-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></div></div></div>
     </div>
   </div>
@@ -5380,6 +5382,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
   <div class="page rs ow" id="page-positions">
     <div class="pad">
     <!-- 2026-10-28 v8：持倉追蹤依 Design 定稿（Holdings.dc.html） -->
+    <!--owner-only:start--><p class="dk-go"><button type="button" class="btn" onclick="deskOpen()">下單台</button></p><!--owner-only:end-->
     <div class="x6" id="h8"><div class="r-g" id="h8-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></div></div></div>
     </div>
   </div>
@@ -6633,7 +6636,7 @@ function gsPages(q){
   return GS_PAGES.filter(p=>(!p[3]||isOwner)&&((p[1]+' '+(p[2]||'')).toLowerCase().includes(lq))).slice(0,5);
 }
 /* 第 5 欄是獨立網址：直接開那一頁 */
-function gsGo(k){nvFindClose();const u=(GS_PAGES.find(p=>p[0]===k)||[])[4];if(u){location.href=u;return;}try{go(k);}catch(e){}}
+function gsGo(k){nvFindClose();const u=(GS_PAGES.find(p=>p[0]===k)||[])[4];if(u){if(u==='/trading'&&typeof deskOpen==='function')deskOpen();else location.href=u;return;}try{go(k);}catch(e){}}
 function gsSec(n){nvFindClose();try{moSec(n);}catch(e){}}
 /* ★ 2026-12-02（使用者回報：搜尋「安泰銀」第一次報錯、第二次才找到）：
    原本請求失敗（第一次載入股票清單較慢、逾時）會靜默關掉下拉，看起來像壞掉。改為：
@@ -16807,7 +16810,7 @@ function _secRender(d){
     +`<div class="sec-act"><b>登出所有後台登入</b><p>懷疑後台登入外洩、換裝置或遺失手機時用。包含這個瀏覽器，之後要重新輸入後台密碼。</p><div class="sec-ctl"><button type="button" class="sec-btn" data-sec="revoke_admin" data-danger="1">全部登出</button></div></div>`;
   const C=d.controls||[];
   document.getElementById('sec-ctl').innerHTML=C.length?'<table><thead><tr><th>項目</th><th>狀態</th></tr></thead><tbody>'
-    +C.map(c=>`<tr><td>${escH(c.name)}${c.status!=='on'&&c.how?'<small>'+escH(c.how)+'</small>':''}${c.href==='/trading'?'<small><a href="/trading" target="_blank" rel="noopener">打開下單台</a></small>':''}</td><td><span class="sec-st" data-s="${escH(c.status)}">${escH(c.zh||_SEC_ST[c.status]||'—')}</span></td></tr>`).join('')
+    +C.map(c=>`<tr><td>${escH(c.name)}${c.status!=='on'&&c.how?'<small>'+escH(c.how)+'</small>':''}${c.href==='/trading'?'<small><a href="/trading" onclick="deskOpen(event)">打開下單台</a></small>':''}</td><td><span class="sec-st" data-s="${escH(c.status)}">${escH(c.zh||_SEC_ST[c.status]||'—')}</span></td></tr>`).join('')
     +'</tbody></table>':'<p class="sec-none">—</p>';
   const L=d.log||[];
   document.getElementById('sec-log').innerHTML=L.length?L.map(x=>`<li><time>${escH(_secT(x.at))}</time><span><b>${escH(x.name||x.action||'')}</b>：${escH(x.note||'')}${x.ok===false?'（沒有完成）':''}</span></li>`).join('')
@@ -17380,6 +17383,23 @@ function svRender(s){
   if(d)h+=`<div class="sec-act"><b>防護定義回到上一版</b><p>最近學到的定義造成誤判時用。被拿掉的定義不會再自動學回來；內建定義不受影響。${d.vers>1?'':'目前沒有更早的版本。'}</p>`
     +`<div class="sec-ctl"><button type="button" class="sec-btn" data-sec="defs_back"${d.vers>1?'':' disabled'}>回到上一版</button></div></div>`;
   box.innerHTML=h+'</div>';}
+/*owner-only:end*/
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
+// 2026-12-31 站內打開下單台（站主）：先確認後台登入與開通設定，齊全才在同一個分頁打開；缺哪一步就直接說，不會只看到 Not Found。
+// 下單台是獨立的一頁，不嵌在這裡：嵌入會讓這一頁的程式碰得到它。
+let _dkBusy=false;
+async function deskOpen(ev){
+  if(ev&&ev.preventDefault)ev.preventDefault();
+  if(_dkBusy)return;_dkBusy=true;
+  try{
+    if(typeof closeSide==='function')closeSide();
+    if(!(await adGuard(()=>deskOpen())))return;
+    let d=null;try{const r=await fetch('/api/admin/trading/ready',{cache:'no-store'});d=r.ok?await r.json():null;}catch(e){}
+    if(d&&d.ok){location.href='/trading';return;}
+    if(!d){tsSheet('下單台暫時無法確認','<p>沒有收到伺服器的回應，請稍後再試。</p>',{ok:['再試一次','tsSheetClose();deskOpen()']});return;}
+    tsSheet('下單台還沒開通',`<p>下面標「還沒」的完成後就能打開。</p><dl>${(d.steps||[]).map(x=>`<dt>${tsE(x.name)}：${x.ok?'完成':'還沒'}</dt><dd>${tsE(x.ok?'':x.how)}</dd>`).join('')}</dl>`);
+  }finally{_dkBusy=false;}
+}
 /*owner-only:end*/
 // ===== v3 總覽頁（2026-10-23）：加權指數走勢圖（TWSE 官方每日收盤）＋焦點卡＋自選股＋快速前往＋最新訊號卡 =====
 let _v3Hist=null,_v3HistT=0,_v3Rng=12,_v3State=null;

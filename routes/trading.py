@@ -108,7 +108,8 @@ def _clear_cookie(resp):
 
 @_core.app.route("/trading")
 def trading_page():
-    if not _identity():
+    # 只給瀏覽器直接開啟：別的頁面用程式讀取、嵌進框架都當作不存在（舊瀏覽器沒有這個標頭，照原本的檢查）
+    if request.headers.get("Sec-Fetch-Dest") not in (None, "document") or not _identity():
         r = _core.app.response_class("Not Found", status=404, mimetype="text/plain")
         r.headers["Cache-Control"] = "no-store"
         return r
@@ -119,6 +120,7 @@ def trading_page():
     r.headers["Cache-Control"] = "no-store"
     r.headers["X-Frame-Options"] = "DENY"
     r.headers["Referrer-Policy"] = "no-referrer"
+    r.headers["Cross-Origin-Opener-Policy"] = "noopener-allow-popups"      # 和開啟它的頁面斷開；不認得這個值的瀏覽器也會和主站不同組
     r.headers["X-Robots-Tag"] = "noindex, nofollow"
     return r
 
@@ -133,12 +135,14 @@ def api_trading_status():
     row = ta.mfa_row(sub)
     ls = ta.lock_state(row)
     sess = ta.check_session(request.cookies.get(ta.COOKIE, ""), sub, mtok, asid, touch=False)
+    keyed = _keyed(ta)
     moved = not sess and ta.moved(request.cookies.get(ta.COOKIE, ""))
     enrolled = bool(row and row.get("state") == "active")
     return jsonify({"enrolled": enrolled, "pending": bool(row and row.get("state") == "pending"),
                     "enroll_open": ta.enroll_open(), "locked": ls["locked"], "hard_locked": ls["hard"],
-                    "wait": ls["wait"], "unlocked": bool(sess),
-                    "expires_in": (sess or {}).get("expires_in", 0), "abs_left": (sess or {}).get("abs_left", 0), "moved": moved,
+                    "wait": ls["wait"], "unlocked": bool(sess) and keyed,
+                    "expires_in": (sess or {}).get("expires_in", 0) if keyed else 0, "abs_left": (sess or {}).get("abs_left", 0) if keyed else 0,
+                    "moved": moved,
                     "device": _device(),
                     "recovery_left": ta.recovery_remaining(sub) if enrolled else 0,
                     "audit_ok": bool(ta.audit_verify(cached=True).get("ok")), "audit_head": ta.head()})
@@ -180,7 +184,8 @@ def api_trading_unlock():
         sid = ta.open_session(sub, mtok, asid, place=here)
         ta._notify(f"交易已解鎖，{_device()}" + ("，和上次解鎖的網路或裝置不同" if last and last != here else "") + f"（閒置 {ta.IDLE_TTL // 60} 分鐘、最長 {ta.ABS_TTL // 60} 分鐘自動上鎖）。"
                    "不是你本人操作的話，請立刻按交易頁的「上鎖」或更換後台密碼並登出所有裝置。")
-        resp = jsonify({"ok": True, "expires_in": ta.IDLE_TTL})
+        resp = jsonify({"ok": True, "expires_in": ta.IDLE_TTL, "key": ta.page_key(sid)})
+        resp.headers["Cache-Control"] = "no-store"
         _set_cookie(resp, sid)
         return resp
     return _guarded(run)
@@ -209,8 +214,12 @@ def api_trading_recover():
 
 # ───────── 下單台（12/31，模擬券商）：規則在 order_desk.py ─────────
 
+def _keyed(ta) -> bool:
+    return ta.page_ok(request.cookies.get(ta.COOKIE, ""), request.headers.get("X-TK", ""))
+
+
 def _unlocked(ta, sub, mtok, asid, touch=True) -> bool:
-    return bool(ta.check_session(request.cookies.get(ta.COOKIE, ""), sub, mtok, asid, touch=touch))
+    return _keyed(ta) and bool(ta.check_session(request.cookies.get(ta.COOKIE, ""), sub, mtok, asid, touch=touch))
 
 
 def _names(codes) -> dict:

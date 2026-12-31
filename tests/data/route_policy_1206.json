@@ -37,6 +37,7 @@
  "GET /api/admin/status": "owner",
  "GET /api/admin/stepup/status": "owner",
  "GET /api/admin/tools": "owner",
+ "GET /api/admin/trading/ready": "owner",
  "GET /api/analysis/foreign-flow": "owner",
  "GET /api/audit": "owner",
  "GET /api/autopsy": "owner",

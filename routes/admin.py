@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402  由 app.py 後段匯入；app 已在 sys.modules（見 app.py 的 setdefault）
 from flask import g, jsonify, request
 
-__all__ = ['api_admin_settings', 'api_admin_settings_set', 'api_admin_notice', 'api_admin_manual_import', 'api_admin_deliveries', 'api_admin_data_sop', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_health_watch_run', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_tune', 'api_admin_crawler_diag', 'api_admin_security', 'api_admin_security_act', 'api_admin_security_headers', 'api_admin_security_learn', 'api_admin_content_audit', 'api_admin_content_audit_release']
+__all__ = ['api_admin_settings', 'api_admin_settings_set', 'api_admin_notice', 'api_admin_manual_import', 'api_admin_deliveries', 'api_admin_data_sop', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_health_watch_run', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_tune', 'api_admin_crawler_diag', 'api_admin_security', 'api_admin_security_act', 'api_admin_security_headers', 'api_admin_trading_ready', 'api_admin_security_learn', 'api_admin_content_audit', 'api_admin_content_audit_release']
 
 
 def _body():
@@ -768,6 +768,21 @@ def _mask_ip(s):
         return "（無法辨識）"
     p = ip.exploded.split("." if ip.version == 4 else ":")
     return ".".join(p[:2]) + ".x.x" if ip.version == 4 else ":".join(p[:2]) + ":…"
+
+
+@_core.app.route("/api/admin/trading/ready")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_trading_ready():
+    """下單台能不能打開；不能時逐項說缺哪一步（只回有沒有，不回設定值）。只有站主本人、後台已登入才問得到。"""
+    try:
+        import trading_auth
+        r = jsonify(trading_auth.ready((_core.members.current_member() or {}).get("sub")))
+        r.headers["Cache-Control"] = "no-store"
+        return r
+    except Exception as e:
+        _core.logger.warning(f"api_admin_trading_ready: {type(e).__name__}")
+        return jsonify({"error": "暫時無法確認"}), 503
 
 
 @_core.app.route("/api/admin/security/headers")

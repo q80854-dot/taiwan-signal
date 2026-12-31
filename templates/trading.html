@@ -175,7 +175,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     <div class="bd">
       <input id="unlock-code" aria-label="手機驗證器上的 6 位數" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000">
       <button id="btn-unlock" type="button">解鎖</button>
-      <p class="note">閒置 5 分鐘、最長 15 分鐘自動上鎖。換網路、換裝置或重新登入也會上鎖。同一組數字只能用一次。</p>
+      <p class="note">閒置 5 分鐘、最長 15 分鐘自動上鎖。離開這一頁、重新整理、換網路或換裝置也會上鎖。同一組數字只能用一次。</p>
     </div>
   </section>
 
@@ -340,13 +340,21 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
   var $ = function (id) { return document.getElementById(id); };
   var timer = null;
   var mt = null;
+  var key = "";      /* 這次解鎖的頁面鑰匙：只放在這裡，離開或重新整理就沒了 */
+  function hd(h) { h = h || {}; if (key) { h["X-TK"] = key; } return h; }
   function say(text, kind) { var m = $("msg"); m.textContent = text || ""; m.className = "msg" + (kind ? " " + kind : ""); clearTimeout(mt); if (text) { mt = setTimeout(function () { m.textContent = ""; }, kind === "bad" ? 9000 : 4000); } }
   function show(id, on) { $(id).hidden = !on; }
   function post(path, body) {
     return fetch(path, {method: "POST", credentials: "same-origin", cache: "no-store",
-      headers: {"Content-Type": "application/json", "X-TS": "1"}, body: JSON.stringify(body || {})})
+      headers: hd({"Content-Type": "application/json", "X-TS": "1"}), body: JSON.stringify(body || {})})
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return {ok: r.ok, status: r.status, j: j}; }); })
       .catch(function () { return {ok: false, status: 0, j: {code: "network"}}; });
+  }
+  /* 離開這一頁就上鎖；送不到也沒關係，沒有鑰匙的登入不能用，5 分鐘後自動失效 */
+  function leave() {
+    if (!key) { return; }
+    var h = hd({"Content-Type": "application/json", "X-TS": "1"}); key = "";
+    try { fetch("/api/trading/lock", {method: "POST", credentials: "same-origin", keepalive: true, headers: h, body: "{}"}).catch(function () {}); } catch (e) { return; }
   }
   function mins(sec) { return Math.max(1, Math.ceil(sec / 60)); }
   function busy(btn, on) { $(btn).disabled = on; }
@@ -381,7 +389,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
   }
   function refresh() {
     var g = gen;
-    return fetch("/api/trading/status", {credentials: "same-origin", cache: "no-store"})
+    return fetch("/api/trading/status", {credentials: "same-origin", cache: "no-store", headers: hd()})
       .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
       .then(function (s) { if (g === gen) { return render(s); } })
       .catch(function () { if (g !== gen) { return; } wipe(); head("身分驗證已失效", "請重新整理或重新登入。"); });
@@ -422,12 +430,12 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
   $("btn-unlock").addEventListener("click", function () {
     busy("btn-unlock", true);
     post("/api/trading/unlock", {code: $("unlock-code").value}).then(function (res) {
-      busy("btn-unlock", false); $("unlock-code").value = ""; if (res.ok) { dropCodes(); } onResult(res, "已解鎖。");
+      busy("btn-unlock", false); $("unlock-code").value = ""; if (res.ok) { key = res.j.key || ""; dropCodes(); } onResult(res, "已解鎖。");
     });
   });
   $("btn-lock").addEventListener("click", function () {
     wipe(); dropCodes();
-    post("/api/trading/lock").then(function (res) { onResult(res, "已上鎖。"); });
+    post("/api/trading/lock").then(function (res) { if (res.ok) { key = ""; } onResult(res, "已上鎖。"); });
   });
   $("btn-recover").addEventListener("click", function () {
     busy("btn-recover", true);
@@ -450,7 +458,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     semi: [["ticket", "核對後多久內要送出", [["30", "30 秒"], ["60", "60 秒"], ["90", "90 秒"], ["120", "120 秒"]]], ["from", "最早送單（空白不限）"], ["to", "最晚送單"], ["big", "超過多少元要連續兩組 6 位數（0 是不用）"], ["wrong", "連續輸錯幾次就退回只提醒", upto(5, " 次")], ["route", "成交等結果怎麼通知", ROUTE]],
     auto: [["days", "開啟一次授權幾天", upto(7, " 天")], ["from", "最早送單"], ["to", "最晚送單"], ["twice", "開啟時要連續兩組 6 位數", [["1", "要"], ["0", "一組就好"]]], ["bad", "連續幾筆被退回或結果不明就停止", upto(5, " 筆")], ["alert", "通知送不到就暫停送單", [["1", "暫停"], ["0", "照送"]]], ["route", "成交等結果怎麼通知", ROUTE]]
   };
-  var FIX = ["進來要手機上的 6 位數，閒置 5 分鐘自動上鎖", "換網路或換裝置自動上鎖", "半自動每一筆都要新的 6 位數", "送出前重查金額、名單和持股", "券商記錄和指令有一項不同，就全部停止", "結果不明時不會自動重送", "「全部停止」不用解鎖，隨時可以按"];
+  var FIX = ["進來要手機上的 6 位數，閒置 5 分鐘自動上鎖", "離開或重新整理就上鎖，換網路或換裝置也是", "半自動每一筆都要新的 6 位數", "送出前重查金額、名單和持股", "券商記錄和指令有一項不同，就全部停止", "結果不明時不會自動重送", "「全部停止」不用解鎖，隨時可以按"];
   var SRC = {signal: "正式訊號", exit: "訊號結案賣出", manual: "手動建立"};
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) { e.className = cls; } if (text != null) { e.textContent = text; } return e; }
   function put(p) { for (var i = 1; i < arguments.length; i++) { if (arguments[i]) { p.appendChild(arguments[i]); } } return p; }
@@ -464,7 +472,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
   function pair(dl, k, v, cls) { put(dl, put(el("div"), el("dt", "", k), el("dd", cls, v))); }
   function desk() {
     var g = gen;
-    return fetch("/api/trading/desk", {credentials: "same-origin", cache: "no-store"}).then(function (r) {
+    return fetch("/api/trading/desk", {credentials: "same-origin", cache: "no-store", headers: hd()}).then(function (r) {
       if (!r.ok) { throw new Error(String(r.status)); } return r.json();
     }).then(function (d) { if (g === gen) { paint(d); } }).catch(function () { if (g !== gen) { return; } wipe(); head("下單台暫時無法讀取", "沒有新增任何委託。30 秒後自動再試。"); });
   }
@@ -812,7 +820,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     clearTimeout(liveT); var g = gen; if (!D || !D.exec) { return; }
     var next = function () { if (g === gen) { liveT = setTimeout(live, 3000); } };
     if (document.hidden) { next(); return; }
-    fetch("/api/trading/live", {credentials: "same-origin", cache: "no-store"}).then(function (r) { if (!r.ok) { throw new Error(String(r.status)); } return r.json(); })
+    fetch("/api/trading/live", {credentials: "same-origin", cache: "no-store", headers: hd()}).then(function (r) { if (!r.ok) { throw new Error(String(r.status)); } return r.json(); })
       .then(function (x) { if (g === gen) { X = x; broker(); depth(); } }).catch(function () { if (g === gen) { X = null; broker(); depth(); } }).then(next);
   }
   function broker() {
@@ -950,7 +958,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
   tick(); var tk = setInterval(tick, 1000);
   refresh();
   timer = setInterval(refresh, 30000);
-  window.addEventListener("pagehide", function () { clearInterval(timer); clearInterval(tk); wipe(); dropCodes(); });
+  window.addEventListener("pagehide", function () { clearInterval(timer); clearInterval(tk); wipe(); dropCodes(); leave(); });
   window.addEventListener("pageshow", function (e) { if (e.persisted) { location.reload(); } });      /* 按上一頁回來：重新確認身分 */
 })();
 </script>
