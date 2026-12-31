@@ -254,13 +254,15 @@ def test_taifex_openapi_outcomes_noted(mem, monkeypatch):
         raise RuntimeError("timeout")
     monkeypatch.setattr(taifex, "_get", fake_get)
     monkeypatch.setattr(taifex, "fetch_futures_web", lambda day: (_ for _ in ()).throw(taifex.Blocked("冷卻中")))
+    monkeypatch.setattr(taifex, "fetch_rest_web", lambda key, fn, day: (_ for _ in ()).throw(RuntimeError("timeout")))
     out = taifex.fetch_taifex()
     last = ledger.snapshot()["last"]
     assert last["taifex_futures"]["source"] == "taifex_web" and last["taifex_futures"]["status"] == "blocked"
     rings = ledger.snapshot()["rings"]
     assert rings["taifex_futures|taifex_openapi"][-1]["status"] == "empty"
     assert rings["taifex_pcr|taifex_openapi"][-1]["status"] == "blocked" and rings["taifex_options|taifex_openapi"][-1]["status"] == "error"
-    assert last["taifex_pcr"]["source"] == "taifex_opendata" and last["taifex_pcr"]["status"] == "error"      # 12/30：接著問開放資料檔，也抓不到
+    assert rings["taifex_pcr|taifex_opendata"][-1]["status"] == "error"      # 12/30：接著問開放資料檔，也抓不到
+    assert last["taifex_pcr"]["source"] == "taifex_web" and last["taifex_pcr"]["status"] == "error"      # 12/31：最後問網站下載檔
     assert out["errors"]
 
 

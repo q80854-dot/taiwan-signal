@@ -494,7 +494,12 @@ def card_data(c: Dict, ctx: Dict) -> None:
         c["note"] = "有資料的日期不合理（超過今天或格式不對），已排程重抓；畫面不會把它當成最新資料"
     elif late or unknown or cnt.get("warn") or cnt.get("limited") or gap_warn:
         c["state"] = "warn"
-        c["note"] = "有資料落後、日期未載入或來源不穩；資料落後超過公布時間 90 分鐘會自動通知站主"
+        shaky = [str(r.get("name") or r.get("host")) for r in srcs if r.get("state") in ("warn", "limited")]
+        c["note"] = "；".join(x for x in (
+            f"還沒到應有日期：{'、'.join(str(i.get('name')) for i in late[:3])}（系統會繼續抓，超過公布時間 90 分鐘才另外通知）" if late else "",
+            f"剛重啟、日期還沒載入：{'、'.join(str(i.get('name')) for i in unknown[:3])}（幾分鐘內會補上）" if unknown else "",
+            f"最近連線不穩：{'、'.join(shaky[:3])}{f'等 {len(shaky)} 個來源' if len(shaky) > 3 else ''}（資料都已到應有日期就不影響使用）" if shaky else "",
+            "個股研究資料缺漏比例偏高" if gap_warn else "") if x) or "有來源需要留意，見下方細節"
     elif minor:
         c["state"] = "warn"
         c["note"] = ("有非關鍵來源中斷（AI 報告會自動改用其他供應商或規則式；盤中報價只在交易時段使用；"
@@ -891,7 +896,7 @@ def card_slo(c: Dict, ctx: Dict) -> None:
     if "missed" in sts:
         c["state"] = "warn"
         c["note"] = "有目標未達成：" + "、".join(it["name"] for it in items if it.get("status") == "missed") + \
-            "。定義與量法見 docs/ops/SLO.md"
+            "。看的是近 30 天累計，改善後會逐日回升"
     elif sts and all(s == "met" for s in sts):
         c["state"] = "ok"
         c["note"] = "三項目標皆達成。定義與量法見 docs/ops/SLO.md"
