@@ -4999,6 +4999,8 @@ html[data-theme] body #content :is(.rec-l,.rec-c) .up,.rec-l .rec-pl.up small{co
 @media(max-width:640px){.amodal{align-items:flex-end;padding:0}.amodal .box{max-width:none;max-height:92dvh;padding:20px 20px calc(24px + env(safe-area-inset-bottom,0px));border-radius:0}.amodal .amx{top:12px;right:8px}.rec-l .rec-w{display:none}.rec-l .rec-s2{display:block}html[data-theme] body #content .rec-c{gap:0 16px;padding-top:8px}.rec-c :is(h2,.rec-w){display:none}.rec-c .rec-n{flex:1 1 calc(100% - 90px);order:8}.rec-c .tx-b{order:9}}
 @media(prefers-reduced-motion:no-preference){.amodal .box{animation:am-in .18s ease-out}@keyframes am-in{from{opacity:0;transform:translateY(8px)}}}
 /* 最窄的手機（320～374）：數字字型較寬時也不超出畫面 */
+.rec-mx{margin:20px 0 8px;max-width:640px}.rec-mx h3{margin:0 0 4px;font-size:14px;font-weight:600;color:var(--t1)}.rec-mx p:not(.rec-f){margin:0 0 10px;font-size:14px;color:var(--t1)}.rec-mx dl{margin:0 0 8px}
+.rec-mx dl>div{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 4em;gap:12px;align-items:center;padding:6px 0}.rec-mx dt{font-size:14px;color:var(--t1)}.rec-mx dt small{margin-left:6px;font-size:12px}.rec-mx dd{margin:0;font-size:14px;color:var(--t1);font-variant-numeric:tabular-nums}.rec-mx dd.r{text-align:right}.rec-mx dd i{display:block;height:8px;background:var(--t2)}
 @media(max-width:374px){html[data-theme] body #content .rec-l :is(th,td){padding-left:0;padding-right:6px;font-size:13px}html[data-theme] body #content .rec-l :is(th,td):last-child{padding-right:0}.r-lv{grid-template-columns:auto minmax(0,1fr) auto;gap:8px}
   html[data-theme] body #content #page-radar .rd-t td[data-l="殖利率"]:not(.rd-tsc){grid-column:1/-1}}
 /* 公告頁：交易限制清單 */
@@ -19077,6 +19079,19 @@ async function recSave(clear){
   finally{b.disabled=false;}
 }
 
+/* 持股分布：各產業（證交所、櫃買中心的產業別）與最大一檔占市值幾 %。沒有價格的不算進去，並說明有幾檔；兩檔以上有價格才顯示 */
+function recMix(rows){
+  const g={},xs=[];let mv=0;
+  rows.forEach(({r,q})=>{const x=recPL(r,q&&q.price);if(!x)return;mv+=x.mv;xs.push([r.code,(q&&q.name)||r.code,x.mv]);
+    const k=/^00/.test(r.code)?'ETF':(q&&q.sector)||'沒有分類',e=g[k]=g[k]||[k,0,0];e[1]+=x.mv;e[2]++;});
+  if(xs.length<2||!(mv>0))return null;
+  const top=xs.sort((a,b)=>b[2]-a[2])[0];
+  return {n:xs.length,rows:Object.values(g).sort((a,b)=>b[1]-a[1]).map(([k,v,n])=>({k,n,pc:v/mv*100})),top:{code:top[0],name:top[1],pc:top[2]/mv*100}};
+}
+function recMixHtml(rows){
+  const m=recMix(rows);if(!m)return '';
+  return `<div class="rec-mx"><h3>分布</h3><p>最大一檔是 ${escH(m.top.name)}，占 ${v3Fmt(m.top.pc,1)}%。</p><dl>${m.rows.map(x=>`<div><dt>${escH(x.k)}<small>${x.n} 檔</small></dt><dd><i style="width:${x.pc.toFixed(2)}%"></i></dd><dd class="r">${v3Fmt(x.pc,1)}%</dd></div>`).join('')}</dl><p class="rec-f">以市值計算，只算有價格的 ${m.n} 檔。產業別依證交所、櫃買中心分類。</p></div>`;
+}
 /* 自選股頁：我的持股（收合的一行摘要，點開看每一檔） */
 function recList(){
   const el=document.getElementById('rec-list');if(!el)return;
@@ -19087,7 +19102,7 @@ function recList(){
   L.sort((a,b)=>((recPL(b.r,b.q.price)||{mv:-1}).mv)-((recPL(a.r,a.q.price)||{mv:-1}).mv));
   el.innerHTML=`<details class="rec-l rec-h"${open?' open':''}><summary><span>我的持股 ${L.length} 檔</span><b class="${v3Cls(s.pl)}">${s.pl==null?'—':recM(recAmt(s.pl))+' 元'+recPc(s.pc)}</b><small>${d1?escH(recMd(d1))+' 價格':''}</small></summary>
     <div class="rec-s"><table class="tbl"><thead><tr><th>股票</th><th class="r">現價</th><th class="r rec-w">股數</th><th class="r rec-w">平均成本</th><th class="r rec-w">市值</th><th class="r">未實現損益</th></tr></thead><tbody>${L.map(({r,q})=>{const x=recPL(r,q.price);
-      return `<tr><td><button type="button" class="rec-a" onclick="goToInstrument('${jsA(r.code)}')"><b>${escH(q.name||r.code)}</b><small>${escH(r.code)}</small><small class="rec-s2">${recM(v3Fmt(r.q,0))} 股，成本 ${recM(v3Fmt(r.p))}</small></button></td><td class="r">${v3Fmt(q.price)}${q.price&&(q.quote_date!==d1)?`<small>${escH(recMd(q.quote_date)||'日期不明')}</small>`:''}</td><td class="r rec-w">${recM(v3Fmt(r.q,0))}</td><td class="r rec-w">${recM(v3Fmt(r.p))}</td><td class="r rec-w">${x?recM(v3Fmt(x.mv,0)):'—'}</td><td class="r rec-pl ${x?v3Cls(x.pl):''}">${x?recM(recAmt(x.pl))+`<small>${recPc(x.pc).slice(1,-1)}</small>`:'—'}</td></tr>`;}).join('')}</tbody></table></div>
+      return `<tr><td><button type="button" class="rec-a" onclick="goToInstrument('${jsA(r.code)}')"><b>${escH(q.name||r.code)}</b><small>${escH(r.code)}</small><small class="rec-s2">${recM(v3Fmt(r.q,0))} 股，成本 ${recM(v3Fmt(r.p))}</small></button></td><td class="r">${v3Fmt(q.price)}${q.price&&(q.quote_date!==d1)?`<small>${escH(recMd(q.quote_date)||'日期不明')}</small>`:''}</td><td class="r rec-w">${recM(v3Fmt(r.q,0))}</td><td class="r rec-w">${recM(v3Fmt(r.p))}</td><td class="r rec-w">${x?recM(v3Fmt(x.mv,0)):'—'}</td><td class="r rec-pl ${x?v3Cls(x.pl):''}">${x?recM(recAmt(x.pl))+`<small>${recPc(x.pc).slice(1,-1)}</small>`:'—'}</td></tr>`;}).join('')}</tbody></table></div>${recMixHtml(L)}
     <p class="rec-f"><button type="button" class="tx-b" onclick="UiPrefs.setAmt(recHid()?'show':'hide')">${recHid()?'顯示金額':'遮住金額'}</button></p>
     <p class="rec-f">未含手續費、交易稅與股利。${s.miss?`有 ${s.miss} 檔${_rec.qf?'暫時無法讀取價格':'沒有價格'}，未計入合計。`:''}${old?'部分股票的價格日期較舊，已標在價格下方。':''}要修改請點進個股頁。只有你登入後看得到。</p></details>`+wy;
 }

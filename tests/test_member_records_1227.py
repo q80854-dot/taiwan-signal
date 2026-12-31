@@ -105,3 +105,20 @@ def test_js_never_treats_missing_price_as_zero():
 def test_toast_text_contrasts_with_background_in_both_themes():
     css = dashboard_part("15i-style-compare.html")
     assert ".toast{background:var(--ink);color:var(--s1)}" in css        # 深色模式的 --navy 是淺色，配固定白字會看不到
+
+
+def test_holdings_mix_matches_hand_calculation():
+    """1/1 持股分布：十檔手算；沒有價格的不當成 0、不算進去；一檔不顯示；名稱要跳脫。"""
+    src = dashboard_part("46-records.js")
+    fn = src[src.index("function recPL("):src.index("const recMd=")] + src[src.index("function recMix("):src.index("/* 自選股頁：我的持股")]
+    rows = [("1101", 1000, 50, "水泥工業"), ("1102", 1000, 50, "水泥工業"), ("2330", 100, 1000, "半導體業"), ("2303", 2000, 50, "半導體業"), ("0050", 500, 200, "其他"),
+            ("2881", 1000, 100, "金融保險"), ("2882", 2000, 50, "金融保險"), ("9999", 100, 500, None), ("2603", 1000, 350, "航運業"), ("1216", 1000, None, "食品工業")]
+    js = fn + "const v3Fmt=(v,d)=>v.toFixed(d),escH=s=>s.replace(/</g,'&lt;');const L=" + json.dumps(
+        [{"r": {"code": c, "q": q, "p": 10}, "q": {"price": p, "name": f"<{c}", "sector": s}} for c, q, p, s in rows]) + \
+        ";console.log(JSON.stringify([recMix(L),recMix(L.slice(0,1)),recMix([L[0],L[9]]),recMixHtml(L)]))"
+    r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
+    m, one, half, html = json.loads(r.stdout)
+    assert m["n"] == 9 and m["top"]["code"] == "2603" and abs(m["top"]["pc"] - 35) < 1e-9        # 合計 100 萬
+    assert {x["k"]: (x["n"], round(x["pc"], 6)) for x in m["rows"]} == {
+        "航運業": (1, 35), "半導體業": (2, 20), "金融保險": (2, 20), "水泥工業": (2, 10), "ETF": (1, 10), "沒有分類": (1, 5)}
+    assert one is None and half is None and "食品工業" not in html and "&lt;2603" in html and "<2603" not in html and "9 檔" in html
