@@ -21,6 +21,7 @@ META = "chip_ranks_v1"
 MARGIN_KIND = {"TSE": "margin_stk_tse", "OTC": "margin_stk_otc"}          # display_fill 的種類；一天一列 {代號: [今日, 前日]}（張）
 MARGIN_MIN = {"TSE": 800, "OTC": 500}                                      # 少於這個檔數就當成格式變了或只拿到一部分，不存
 MIN_LOTS, TOP = 500, 20
+STREAK_MAX = 10                                                            # 連續買賣天數最多數到幾天
 WEEK_MAX = 10                                                              # 兩份集保資料最多相隔幾天才算「上一週」（連假會順延）
 KINDS = {"iv_fb": ("iv", 0, 1), "iv_fs": ("iv", 0, -1), "iv_tb": ("iv", 1, 1), "iv_ts": ("iv", 1, -1),
          "mg_up": ("mg", 0, 1), "mg_dn": ("mg", 0, -1), "bg_up": ("bg", 0, 1), "bg_dn": ("bg", 0, -1)}
@@ -132,6 +133,40 @@ def _inst() -> Dict[str, Tuple[str, Dict[str, Tuple]]]:
     return out
 
 
+def _streaks() -> Dict[str, Dict]:
+    """{市場: {date, rows: {代號: [外資, 投信]}}}：到最新官方日為止連續幾個交易日同方向（買超為正、賣超為負，最多數到 STREAK_MAX）。
+    往回遇到休市判斷不出、沒有存檔、只抓到一部分或轉載來源的日子就停：天數只會少算，不會跨過不知道的那天。"""
+    import market_history as mh
+    from state_store import store
+    out = {}
+    for mk, (day, now) in _inst().items():
+        days = [day] + mh.prev_days(day, STREAK_MAX - 1)
+        table = "inst_daily" if mk == "TSE" else "inst_daily_otc"
+        bad = set()
+        if mk == "TSE":
+            st, m = store.read_metas(["inst_partial"] + [f"inst_source:{d}" for d in days])
+            if st == "error":
+                raise RuntimeError("meta")
+            bad = {d for d in days if d in (m.get("inst_partial") or {}) or (m.get(f"inst_source:{d}") or {}).get("source") == "finmind"}
+        cur = {c: [[0, True], [0, True]] for c in now}             # [天數（帶正負）, 還在連續]
+        for d in days:
+            with store._conn() as c:                               # 一天一天讀，記憶體用量固定
+                got = {} if d in bad else {r["code"]: (r["foreign_net"], r["trust_net"]) for r in
+                                           c.execute(f"SELECT code, foreign_net, trust_net FROM {table} WHERE trade_date=?", (d,)).fetchall()}
+            if not got:
+                break
+            for code, two in cur.items():
+                v = got.get(code) or (None, None)
+                for i in (0, 1):
+                    n, on = two[i]
+                    if on and v[i] and (not n or (v[i] > 0) == (n > 0)):
+                        two[i][0] = n + (1 if v[i] > 0 else -1)
+                    else:
+                        two[i][1] = False
+        out[mk] = {"date": day, "rows": {c: [None if now[c][i] is None else two[i][0] for i in (0, 1)] for c, two in cur.items() if not c.startswith("00")}}
+    return out
+
+
 def _margin() -> Dict[str, Tuple[str, Dict]]:
     import gap_repair
     from state_store import store
@@ -220,7 +255,7 @@ def _signature() -> str:
             except Exception:                       # 快照表還沒建立（全新資料庫）
                 s.append(None)
                 break
-    return json.dumps(s)
+    return json.dumps(s + ["st1"])
 
 
 def compute(names: Dict) -> Dict:
@@ -282,6 +317,7 @@ def compute(names: Dict) -> Dict:
     sec("iv", iv)
     sec("mg", mg)
     sec("bg", bg)
+    sec("st", _streaks)
     return out
 
 
@@ -352,6 +388,11 @@ def ranking(kind: str, market: str = "ALL", sector: str = "") -> Dict:
     out["total"] = len(out["items"])
     out["items"] = out["items"][:TOP]
     return out
+
+
+def streaks() -> Dict[str, Tuple[str, Dict[str, List]]]:
+    """{市場: (資料日, {代號: [外資連續天數, 投信連續天數]})}；買超為正、賣超為負。"""
+    return {m: (x["date"], x["rows"]) for m, x in ((_get().get("sec") or {}).get("st") or {}).items() if x.get("rows")}
 
 
 def _reset_for_test() -> None:

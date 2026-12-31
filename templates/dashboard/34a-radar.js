@@ -37,13 +37,21 @@ const F7_COLS=[
   ['om','營業利益率',r=>r.om,r=>f7FP(r.om),-1,'今年累計，營業利益 ÷ 營收'],
   ['eps','累計 EPS',r=>r.eps,r=>`<span class="${r.eps<0?'down':''}">${f7F(r.eps,2)}</span>`,-1,'今年累計每股盈餘，單位元'],
   ['cap','市值（億）',r=>r.cap,r=>f7F(r.cap,r.cap>=100?0:1),-1,'收盤價 × 已發行普通股數，單位億元'],
+  ['m20','20 日線',r=>r.m20,r=>r.m20==null?'—':r.m20?'站上':'未站上',-1,'收盤價是否高於 20 日均線；期間內有除權息等價格調整的不判斷'],
+  ['m60','60 日線',r=>r.m60,r=>r.m60==null?'—':r.m60?'站上':'未站上',-1,'收盤價是否高於 60 日均線；期間內有除權息等價格調整的不判斷'],
+  ['h60','60 日新高',r=>r.h60,r=>r.h60==null?'—':r.h60?'是':'否',-1,'收盤價高於前 60 個交易日的最高收盤價'],
+  ['vr','量比',r=>r.vr,r=>r.vr==null?'—':f7F(r.vr,2),-1,'當日成交量 ÷ 前 20 個交易日平均'],
+  ['fs','外資連買賣',r=>r.fs,r=>f7Stk(r.fs),-1,'外資連續買超或賣超的交易日數，最多數到 10 天'],
+  ['ts','投信連買賣',r=>r.ts,r=>f7Stk(r.ts),-1,'投信連續買超或賣超的交易日數，最多數到 10 天'],
   ['score','分數',r=>r.score,r=>r.score==null?'—':`<span class="rd-sc"><span class="rd-scb"><i style="width:${Math.max(0,Math.min(100,r.score))}%"></i></span><b>${r.score}</b></span>`,-1,'營收成長＋估值綜合分（0–100），只是排序參考']];
 const f7FP=v=>v==null?'—':f7F(v,1)+'%';
-const F7_OFF=['mom','pb','gm','eps'];   /* 預設不顯示的欄位（可從「欄位」打開）；名單在桌機一屏放得下、不用左右捲 */
+const f7Stk=v=>v==null?'—':!v?'0 天':`<span class="${v>0?'up':'down'}">${v>0?'買':'賣'} ${Math.abs(v)}${Math.abs(v)>=10?' 天以上':' 天'}</span>`;
+const F7_TC=['m20','m60','h60','vr','fs','ts'];   /* 1/1 技術與籌碼：官方收盤後資料 */
+const F7_OFF=['mom','pb','gm','eps',...F7_TC];   /* 預設不顯示的欄位（可從「欄位」打開）；名單在桌機一屏放得下、不用左右捲 */
 /* 手機每檔只放兩行：名稱與分數、單月年增與本益比與殖利率；其餘點開看摘要，或自己從「欄位」打開 */
-const F7_OFF_M=['rev','mom','cum','per','pb','gm','om','eps','cap'];
+const F7_OFF_M=['rev','mom','cum','per','pb','gm','om','eps','cap',...F7_TC];
 /* 整欄都沒有值就不列（例如各產業有效資料都不到 5 檔，算不出「本益比 / 產業」） */
-const f7Has=k=>k==='per'?(_x7.f||[]).some(r=>f7Rel(r)!=null):!['gm','om','eps','cap'].includes(k)||(_x7.f||[]).some(r=>r[k]!=null);
+const f7Has=k=>k==='per'?(_x7.f||[]).some(r=>f7Rel(r)!=null):!['gm','om','eps','cap',...F7_TC].includes(k)||(_x7.f||[]).some(r=>r[k]!=null);
 /* 名單整理時間：有時區就換成台北時間，只留 月/日 時:分 */
 function f7When(s){s=String(s||'');const d=/(Z|[+-]\d\d:?\d\d)$/.test(s)&&s.includes(':')?new Date(s):null,t=d&&!isNaN(d)?new Date(+d+288e5).toISOString():s,m=/^\d{4}-(\d\d)-(\d\d)(?:[T ](\d\d:\d\d))?/.exec(t);return m?`${m[1]}/${m[2]}${m[3]?' '+m[3]:''}`:s;}
 function f7Cols(){if(!_f7.cols){let v=null;try{v=JSON.parse(localStorage.getItem('f7Cols')||'null');}catch(e){}_f7.cols=Array.isArray(v)?v.filter(k=>F7_COLS.some(c=>c[0]===k)):F7_COLS.map(c=>c[0]).filter(k=>!(sb9Mobile()?F7_OFF_M:F7_OFF).includes(k));}
@@ -53,7 +61,12 @@ function f7Filt(o){o=o||{fp:_x7.fp,q:_f7.q,sec:_f7.sec,mk:_f7.mk,c:_f7.c};const 
   return (_x7.f||[]).filter(r=>P[3](r)&&(!sec||r.sector===sec)&&(!mk||r.mk===mk)&&(!q||String(r.code).toLowerCase().includes(q)||String(r.name||'').toLowerCase().includes(q))
     &&N.every(([g,up,x])=>{const v=g(r);return v!=null&&isFinite(v)&&(up?v>=x:v>0&&v<=x);}));}
 function f7Custom(){const o=[],c=_f7.c||{};if(_f7.q)o.push(['q','搜尋：'+_f7.q]);if(_f7.sec)o.push(['sec','產業：'+_f7.sec]);if(_f7.mk)o.push(['mk',f7MkName(_f7.mk)]);
-  F7_C.forEach(x=>{if(c[x[0]]!=null)o.push([x[0],`${x[1]} ${x[2]?'≥':'≤'} ${c[x[0]]}${x[3]==='%'?'':' '}${x[3]}`]);});return o;}
+  F7_C.forEach(x=>{if(c[x[0]]!=null)o.push([x[0],f7Yes(x)?x[1]:`${x[1]} ${x[2]?'≥':'≤'} ${c[x[0]]}${x[3]==='%'?'':' '}${x[3]}`]);});return o;}
+/* 有設的條件，要看的市場整欄沒有資料：不能當成「沒有公司符合」。回傳 [條件名稱, 缺的市場, 是不是全缺] */
+function f7NoD(o){o=o||{c:_f7.c,mk:_f7.mk};const A=_x7.f||[],c=o.c||{},H=(o.mk?[o.mk]:['TSE','OTC']).filter(m=>A.some(r=>r.mk===m));
+  return F7_C.filter(x=>c[x[0]]!=null).map(x=>{const g=F7_COLS.find(k=>k[0]===x[0])[2],M=H.filter(m=>!A.some(r=>r.mk===m&&g(r)!=null));return[x[1],M,M.length===H.length];}).filter(x=>x[1].length);}
+const f7NaNow=A=>f7NA(_x7.fp,A)||f7NoD().some(x=>x[2]);
+const f7NoTxt=()=>f7NoD().map(x=>`（${x[2]?'':x[1].map(f7MkName).join('、')}${x[0]}資料暫時無法讀取）`).join('');
 const f7Tie=(a,b)=>(b.score||0)-(a.score||0)||(b.yoy||0)-(a.yoy||0);
 /* 排序：沒有資料的永遠排最後（不當成 0）；同值再依綜合分數、年增 */
 function f7Sort(L){const k=_f7.sk||'score',d=_f7.sd||-1,col=F7_COLS.find(c=>c[0]===k),g=k==='code'?(r=>String(r.code)):col?col[2]:(r=>r.score);
@@ -63,16 +76,20 @@ function f7Sort(L){const k=_f7.sk||'score',d=_f7.sd||-1,col=F7_COLS.find(c=>c[0]
 function f7Hash(){const o=f7SvNow('');delete o.n;if(o.p==='all')delete o.p;if(o.k==='score'&&o.o===-1){delete o.k;delete o.o;}const s=new URLSearchParams(o).toString();return '#radar'+(s?'/'+s:'');}
 function f7FromHash(){const h=window._f7Hash;if(h==null)return;window._f7Hash=null;const u=new URLSearchParams(h),x={p:F7_P.some(p=>p[0]===u.get('p'))?u.get('p'):'all'};
   if((_x7.f||[]).some(r=>r.sector===u.get('s')))x.s=u.get('s');if(['TSE','OTC'].includes(u.get('m')))x.m=u.get('m');
-  F7_C.forEach(k=>{const v=u.get(k[5]);if(v&&isFinite(+v))x[k[5]]=+v;});const s=f7SvSt(x),k=u.get('k');
+  F7_C.forEach(k=>{const v=u.get(k[5]);if(v&&isFinite(+v))x[k[5]]=f7Cap(k[0],+v);});const s=f7SvSt(x),k=u.get('k');
   _x7.fp=x.p;Object.assign(_f7,{sec:s.sec,mk:s.mk,c:s.c,sk:k==='code'||F7_COLS.some(c=>c[0]===k)?k:'score',sd:u.get('o')==='1'?1:-1,toolsA:null});}
 function f7Refresh(){if(window._curPage==='radar'&&location.hash!==f7Hash())try{hsRep(f7Hash(),'radar');}catch(e){}f7AdvN();const A=_x7.f||[],P=F7_P.find(p=>p[0]===_x7.fp)||F7_P[0],L=f7Sort(f7Filt());_f7.L=L;f7Rules(A,L,P);f7SvDraw();f7List(L,A);f7MapDraw();const g=document.querySelector('#f7-tools .rd-go');if(g)g.textContent=f7GoT();}
-function f7GoT(){const A=_x7.f||[];return !A.length||f7NA(_x7.fp,A)?'看結果':`看 ${f7Filt().length} 檔`;}      /* 條件面板會蓋住名單標題，檔數寫在按鈕上 */
+function f7GoT(){const A=_x7.f||[];return !A.length||f7NaNow(A)?'看結果':`看 ${f7Filt().length} 檔`;}      /* 條件面板會蓋住名單標題，檔數寫在按鈕上 */
 // ---------- 我存的條件（12/27）：預設條件＋產業＋市場＋數值條件＋排序存成一組，最多 8 組；會員跟帳號同步，沒登入會員存在這台瀏覽器 ----------
 const F7_SV=8;
 /* 數值條件：[欄位鍵（同 F7_COLS）, 名稱, 1＝下限 0＝上限, 單位, 分組, 儲存代號（members._RADAR_NUM 白名單）, 命名用短稱] */
 const F7_C=[['yoy','單月年增',1,'%','營收','y','年增'],['cum','累計年增',1,'%','營收','c','累計'],
   ['pe','本益比',0,'倍','估值','e','本益比'],['per','本益比 / 產業',0,'倍','估值','r','比同業'],['pb','淨值比',0,'倍','估值','b','淨值比'],['yld','殖利率',1,'%','估值','d','殖利率'],
-  ['gm','毛利率',1,'%','獲利與規模','g','毛利'],['om','營業利益率',1,'%','獲利與規模','w','營益'],['eps','累計 EPS',1,'元','獲利與規模','q','EPS'],['cap','市值',1,'億','獲利與規模','v','市值']];
+  ['gm','毛利率',1,'%','獲利與規模','g','毛利'],['om','營業利益率',1,'%','獲利與規模','w','營益'],['eps','累計 EPS',1,'元','獲利與規模','q','EPS'],['cap','市值',1,'億','獲利與規模','v','市值'],
+  ['m20','站上 20 日線',1,'','技術','t','20日線'],['m60','站上 60 日線',1,'','技術','u','60日線'],['h60','創 60 日新高',1,'','技術','h','60日高'],['vr','量比',1,'倍','技術','x','量比'],
+  ['fs','外資連買',1,'天','籌碼','i','外資買'],['ts','投信連買',1,'天','籌碼','j','投信買']];
+const F7_MX={fs:10,ts:10},f7Cap=(k,v)=>v!=null&&F7_MX[k]?Math.min(v,F7_MX[k]):v;   /* 連買天數最多數到 10 天：填更大的數字一律當成 10 */
+const f7Yes=x=>!x[3];   /* 沒有單位的是「有／沒有」條件，用勾選 */
 const f7CN=c=>F7_C.filter(x=>(c||{})[x[0]]!=null).length;
 const f7SvMem=()=>!!(_me&&_me.user);
 function f7SvGet(){let a=null;if(f7SvMem())a=(MyPrefs._server||{}).radar;else try{a=JSON.parse(localStorage.getItem('tsRadar')||'[]');}catch(e){}return Array.isArray(a)?a.filter(x=>x&&x.n&&F7_P.some(p=>p[0]===x.p)):[];}
@@ -81,10 +98,10 @@ function f7SvPut(a){if(f7SvMem()){if(!MyPrefs._ok){MyPrefs.load();toast('帳號�
 function f7SvNow(n){const c=_f7.c||{},o={n,p:_x7.fp||'all'};if(_f7.sec)o.s=_f7.sec;if(_f7.mk)o.m=_f7.mk;F7_C.forEach(k=>{if(c[k[0]]!=null)o[k[5]]=c[k[0]];});o.k=_f7.sk||'score';o.o=_f7.sd===1?1:-1;return o;}
 const f7SvSt=x=>({fp:x.p,sec:x.s||'',mk:x.m||'',c:Object.fromEntries(F7_C.filter(k=>x[k[5]]!=null).map(k=>[k[0],x[k[5]]]))});
 const f7SvKey=x=>JSON.stringify(['p','s','m',...F7_C.map(c=>c[5])].map(k=>x[k]??null));
-function f7SvName(){const c=_f7.c||{},P=F7_P.find(p=>p[0]===_x7.fp);return ([_f7.sec?secS(_f7.sec):'',_x7.fp!=='all'&&P?P[1]:'',...F7_C.map(k=>c[k[0]]!=null?k[6]+c[k[0]]:''),_f7.mk?f7MkName(_f7.mk):''].filter(Boolean).join(' ')||'我的條件').slice(0,12).trim();}
+function f7SvName(){const c=_f7.c||{},P=F7_P.find(p=>p[0]===_x7.fp);return ([_f7.sec?secS(_f7.sec):'',_x7.fp!=='all'&&P?P[1]:'',...F7_C.map(k=>c[k[0]]!=null?k[6]+(f7Yes(k)?'':c[k[0]]):''),_f7.mk?f7MkName(_f7.mk):''].filter(Boolean).join(' ')||'我的條件').slice(0,12).trim();}
 function f7SvDraw(){const el=document.getElementById('f7-sv');if(!el)return;const A=_x7.f||[];if(!A.length){el.innerHTML='';return;}
   const L=f7SvGet(),cur=f7SvKey(f7SvNow('')),on=L.findIndex(x=>f7SvKey(x)===cur),can=on<0&&cur!==f7SvKey({p:'all'});
-  const n=x=>f7NA(x.p,A)||F7_C.some(k=>x[k[5]]!=null&&(k[4]==='估值'&&_x7.fvm||!f7Has(k[0])))?'—':f7Filt(f7SvSt(x)).length;
+  const n=x=>f7NA(x.p,A)||F7_C.some(k=>x[k[5]]!=null&&(k[4]==='估值'&&_x7.fvm||!f7Has(k[0])))||f7NoD(f7SvSt(x)).some(k=>k[2])?'—':f7Filt(f7SvSt(x)).length;
   const old=document.getElementById('f7-svn');if(_f7.svo&&old&&can&&document.activeElement===old)return;if(!can)_f7.svo=false;
   el.innerHTML=(L.length?'<span class="rd-cl">我存的條件</span>':f7SvMem()&&MyPrefs._loaded&&!MyPrefs._ok?'<span class="rd-cl">存在帳號裡的條件本次無法讀取</span>':'')+L.map((x,i)=>`<span class="rd-svc${i===on?' on':''}"><button type="button" onclick="f7SvUse(${i})" aria-pressed="${i===on}">${v5E(x.n)}<small>${n(x)} 檔</small></button>${f7SvMem()?`<button type="button" class="nt" onclick="f7SvBell(${i})" aria-pressed="${x.a===1}" aria-label="「${v5E(x.n)}」有新公司符合時通知">通知${x.a===1?'已開':''}</button>`:''}<button type="button" class="x" onclick="f7SvDel(${i})" aria-label="刪除「${v5E(x.n)}」">${TS_IC.xs}</button></span>`).join('')
     +(can?_f7.svo?`<form class="rd-svf" onsubmit="event.preventDefault();f7SvAdd()"><input id="f7-svn" maxlength="12" value="${v5E(f7SvName())}" aria-label="條件名稱"><button type="submit" class="rd-btn">儲存</button><button type="button" class="rd-btn" onclick="_f7.svo=false;f7SvDraw()">取消</button></form>`:`<button type="button" class="rd-btn" onclick="_f7.svo=true;f7SvDraw();const i=document.getElementById('f7-svn');i.focus();i.select()">儲存目前條件</button>`:'');}
@@ -102,27 +119,28 @@ function f7Head(A){const el=document.getElementById('f7-head');if(!el)return;el.
   const Y=A.filter(r=>r.period===pk&&r.yoy!=null),up=Y.filter(r=>r.yoy>0).length,m=f7Med(Y.map(r=>r.yoy));
   pgSay('radar',pk&&Y.length?hdK(`${v5E(fmtMinguoYM(pk).replace('-',' 年 ').replace(/年 0?/,'年 '))} 月營收`,[['公司數',Y.length.toLocaleString('en-US')],['年增為正',up.toLocaleString('en-US'),'','/ '+Y.length.toLocaleString('en-US')],['年增率中位數',x6Pct(m),v5C(m)],['估值資料',v5E(vd),'',_x7.fvm?'部分缺漏':'收盤']]):'');}
 // ---------- 自訂條件列 ----------
+function f7Asof(g){const d=_f7.asof&&_f7.asof[g]||{},a=d.TSE,b=d.OTC;return !a&&!b?'資料日未取得':a===b?x6Md(a)+' 收盤後資料':[a&&'上市 '+x6Md(a),b&&'上櫃 '+x6Md(b)].filter(Boolean).join('、')+' 收盤後資料';}
 function f7Tools(A){const el=document.getElementById('f7-tools');if(!el)return;if(_f7.toolsA===A&&el.firstChild)return;_f7.toolsA=A;
   const sc={};A.forEach(r=>{if(r.sector)sc[r.sector]=(sc[r.sector]||0)+1;});const secs=Object.keys(sc).sort((a,b)=>sc[b]-sc[a]||a.localeCompare(b,'zh-Hant'));
   if(_f7.sec&&!sc[_f7.sec])_f7.sec='';const c=_f7.c||{},n=f7CN(c);
-  const num=([k,nm,up,u])=>{const lb=nm+(up?' ≥':' ≤');return `<label class="rd-num"><span>${lb}</span><input type="number" inputmode="decimal" step="any" data-cf="${k}" placeholder="不限" value="${c[k]==null?'':c[k]}" aria-label="${lb}（${u}）"><em>${u}</em></label>`;};
-  const grp=[...new Set(F7_C.map(x=>x[4]))].map(g=>{const X=F7_C.filter(x=>x[4]===g&&f7Has(x[0]));return X.length?`<fieldset class="rd-ng"><legend>${g}</legend>${X.map(num).join('')}</fieldset>`:'';}).join('');
+  const num=([k,nm,up,u])=>{if(!u)return `<label class="rd-yes"><input type="checkbox" data-cf="${k}"${c[k]==null?'':' checked'}><span>${nm}</span></label>`;const lb=nm+(up?' ≥':' ≤');return `<label class="rd-num"><span>${lb}</span><input type="number" inputmode="decimal" step="any" data-cf="${k}" placeholder="不限" value="${c[k]==null?'':c[k]}" aria-label="${lb}（${u}）"><em>${u}</em></label>`;};
+  const grp=[...new Set(F7_C.map(x=>x[4]))].map(g=>{const X=F7_C.filter(x=>x[4]===g&&f7Has(x[0]));return X.length?`<fieldset class="rd-ng"><legend>${g}</legend>${X.map(num).join('')}${g==='技術'||g==='籌碼'?`<small class="rd-nd">${f7Asof(g)}</small>`:''}</fieldset>`:'';}).join('');
   el.innerHTML=`<label class="rd-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="f7-q" type="search" placeholder="搜尋代號或名稱" aria-label="在名單中搜尋代號或名稱" autocomplete="off" spellcheck="false" value="${v5E(_f7.q)}"></label>
     <details class="rd-adv"><summary>條件${n+(_f7.sec?1:0)+(_f7.mk?1:0)?`<b>${n+(_f7.sec?1:0)+(_f7.mk?1:0)}</b>`:''}</summary><div class="rd-advb"><select id="f7-sec" class="rd-selx" aria-label="產業"><option value="">全部產業</option>${secs.map(s=>`<option value="${v5E(s)}"${s===_f7.sec?' selected':''}>${v5E(s)}（${sc[s]}）</option>`).join('')}</select>
     <div class="rd-seg" role="group" aria-label="市場">${[['','全部'],['TSE','上市'],['OTC','上櫃']].map(m=>`<button type="button" data-mk="${m[0]}" aria-pressed="${_f7.mk===m[0]}">${m[1]}</button>`).join('')}</div>
     ${grp}<div class="rd-af"><button type="button" class="rd-btn" data-act="clear">清除條件</button><button type="button" class="rd-btn rd-go" data-act="go">${f7GoT()}</button></div></div></details>`;}
 // ---------- 名單 ----------
 function f7List(L,A){const box=document.getElementById('f7-listc');if(!box)return;
-  if(!_f7.lim)_f7.lim=f7Pg();const na=f7NA(_x7.fp,A),n=Math.min(_f7.lim,L.length),cols=f7Cols(),sk=_f7.sk||'score',sd=_f7.sd||-1,cust=f7Custom().length;
+  if(!_f7.lim)_f7.lim=f7Pg();const na=f7NaNow(A),n=Math.min(_f7.lim,L.length),cols=f7Cols(),sk=_f7.sk||'score',sd=_f7.sd||-1,cust=f7Custom().length;
   const lbl=sk==='code'?'代號':(F7_COLS.find(c=>c[0]===sk)||[0,'綜合分數'])[1],dir=sd<0?'高到低':'低到高';
-  const so=[['score',-1,'綜合分數（高到低）'],['yoy',-1,'單月年增（高到低）'],['cum',-1,'累計年增（高到低）'],['mom',-1,'月增（高到低）'],['rev',-1,'月營收（大到小）'],['pe',1,'本益比（低到高）'],['per',1,'本益比 / 產業（低到高）'],['pb',1,'淨值比（低到高）'],['yld',-1,'殖利率（高到低）'],['gm',-1,'毛利率（高到低）'],['om',-1,'營業利益率（高到低）'],['eps',-1,'累計 EPS（高到低）'],['cap',-1,'市值（大到小）'],['code',1,'代號']];
+  const so=[['score',-1,'綜合分數（高到低）'],['yoy',-1,'單月年增（高到低）'],['cum',-1,'累計年增（高到低）'],['mom',-1,'月增（高到低）'],['rev',-1,'月營收（大到小）'],['pe',1,'本益比（低到高）'],['per',1,'本益比 / 產業（低到高）'],['pb',1,'淨值比（低到高）'],['yld',-1,'殖利率（高到低）'],['gm',-1,'毛利率（高到低）'],['om',-1,'營業利益率（高到低）'],['eps',-1,'累計 EPS（高到低）'],['cap',-1,'市值（大到小）'],['vr',-1,'量比（高到低）'],['fs',-1,'外資連買天數（多到少）'],['ts',-1,'投信連買天數（多到少）'],['code',1,'代號']];
   const head=`<div class="o-ch"><div><h2>篩選結果</h2><span class="o-mt">${na?`依${lbl}排序　—`:`依${lbl}排序（${dir}），顯示 ${n} / ${L.length} 檔`}</span></div><div class="rd-lh">
     <select id="f7-sort" class="rd-selx rd-sortm" aria-label="排序方式">${so.filter(o=>f7Has(o[0])).map(o=>`<option value="${o[0]}:${o[1]}"${o[0]===sk&&o[1]===sd?' selected':''}>${o[2]}</option>`).join('')}${so.some(o=>o[0]===sk&&o[1]===sd)?'':`<option selected>${lbl}（${dir}）</option>`}</select>
     <details class="rd-colsel"><summary>欄位</summary><div class="rd-pop" role="group" aria-label="選擇名單顯示的欄位">${F7_COLS.filter(c=>f7Has(c[0])).map(c=>`<label><input type="checkbox" data-col="${c[0]}"${_f7.cols.includes(c[0])?' checked':''}>${c[1]}</label>`).join('')}</div></details></div></div>`;
   let body;
   if(L.length){const th=(k,t,tt)=>`<th scope="col" aria-sort="${k===sk?(sd<0?'descending':'ascending'):'none'}"><button type="button" class="rd-th" data-k="${k}"${tt?` title="${v5E(tt)}"`:''}>${t}<i aria-hidden="true">${k===sk?(sd<0?'↓':'↑'):''}</i></button></th>`;
     body=`<div class="rd-tw"><table class="rd-t"><caption class="sr">基本面篩選結果（點欄位標題可排序，點公司看右側摘要）</caption><thead><tr>${th('code','股票','依代號排序')}${cols.map(c=>th(c[0],c[1],c[5])).join('')}<th class="own-only" scope="col"><span class="sr">訊號</span></th></tr></thead><tbody>${L.slice(0,n).map(r=>{const me=r.code===_x7.sel;return `<tr class="${me?'sel':''}" data-c="${jsA(r.code)}" tabindex="0"${me?' aria-current="true"':''}><td class="rd-stk"><b>${v5E(r.name)}</b><small>${v5E(r.code)}　${v5E(secS(r.sector||'')||'產業 —')}${r.mk?'　'+f7MkName(r.mk):''}</small></td>${cols.map(c=>`<td data-l="${c[1]}"${c[0]==='score'?' class="rd-tsc"':''}>${c[3](r)}</td>`).join('')}<td class="own-only">${r.has_signal?'<span class="o-tag solid-up">訊號</span>':''}</td></tr>`;}).join('')}</tbody></table></div>${L.length>n?`<button type="button" class="rd-more" data-act="more">再顯示 ${Math.min(f7Pg(),L.length-n)} 檔（共 ${L.length} 檔）</button>`:''}`;}
-  else body=_x7.fErr&&!A.length?v5Empty('基本面資料讀取失敗','這不代表沒有符合條件的股票。'+reBtn):na?v5Empty('估值資料暫時無法讀取','本益比、殖利率本次無法讀取，這個條件無法判斷；不代表沒有符合條件的股票。'):v5Empty('沒有符合條件的股票',cust?'自訂條件可能太嚴，試著放寬或清除。':'');
+  else body=_x7.fErr&&!A.length?v5Empty('基本面資料讀取失敗','這不代表沒有符合條件的股票。'+reBtn):na&&!f7NA(_x7.fp,A)?v5Empty('條件要用的資料暫時無法讀取',f7NoD().map(x=>x[0]).join('、')+'本次沒有資料，無法判斷；不代表沒有符合條件的股票。'):na?v5Empty('估值資料暫時無法讀取','本益比、殖利率本次無法讀取，這個條件無法判斷；不代表沒有符合條件的股票。'):v5Empty('沒有符合條件的股票',cust?'自訂條件可能太嚴，試著放寬或清除。':'');
   box.innerHTML=head+`<div class="o-cb">${body}</div>`;}
 function f7MarkSel(){const c=jsA(_x7.sel);document.querySelectorAll('#f7-listc tr[data-c]').forEach(t=>{const on=t.dataset.c===c;t.classList.toggle('sel',on);if(on)t.setAttribute('aria-current','true');else t.removeAttribute('aria-current');});f7MapDraw();}
 /* 手機／平板：摘要是底部面板（點公司才開、才載入個股財報；疊在側欄 z-index 300 之上）；桌機是右側固定欄 */
@@ -143,15 +161,16 @@ function f7Wire(el){if(el._f7w)return;el._f7w=1;
   const tools=document.getElementById('f7-tools');if(tools){
     const later=fn=>{clearTimeout(_f7T);_f7T=setTimeout(fn,160);};
     tools.addEventListener('input',e=>{const t=e.target;if(t.id==='f7-q')later(()=>{_f7.q=t.value.trim();_f7.lim=f7Pg();f7Refresh();});
-      else if(t.dataset.cf)later(()=>{const v=String(t.value).trim(),n=v===''?null:Number(v);_f7.c[t.dataset.cf]=n==null||!isFinite(n)?null:n;_f7.lim=f7Pg();f7Refresh();f7AdvN();});});
+      else if(t.dataset.cf){const v=t.type==='checkbox'?(t.checked?'1':''):String(t.value).trim(),n=v===''?null:Number(v);_f7.c[t.dataset.cf]=n==null||!isFinite(n)?null:f7Cap(t.dataset.cf,n);if(F7_MX[t.dataset.cf]<n)t.value=F7_MX[t.dataset.cf];   /* 值馬上記，只有重畫延後：很快連改兩個條件時不會漏掉前一個 */
+        later(()=>{_f7.q=(document.getElementById('f7-q')||{value:_f7.q||''}).value.trim();_f7.lim=f7Pg();f7Refresh();f7AdvN();});}});
     tools.addEventListener('change',e=>{if(e.target.id==='f7-sec'){_f7.sec=e.target.value;_f7.lim=f7Pg();f7Refresh();}});
     tools.addEventListener('click',e=>{const b=e.target.closest('[data-mk]');if(b){_f7.mk=b.dataset.mk;tools.querySelectorAll('[data-mk]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));_f7.lim=f7Pg();f7Refresh();return;}
       if(e.target.closest('[data-act="go"]')){const d=tools.querySelector('.rd-adv'),l=document.getElementById('f7-listc');if(d)d.open=false;if(l)l.scrollIntoView({block:'start'});return;}
-      if(e.target.closest('[data-act="clear"]')){_f7.c={};_f7.sec=_f7.mk='';const s=document.getElementById('f7-sec');if(s)s.value='';tools.querySelectorAll('[data-mk]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.mk==='')));tools.querySelectorAll('[data-cf]').forEach(i=>i.value='');f7AdvN();f7Refresh();}});}
+      if(e.target.closest('[data-act="clear"]')){_f7.c={};_f7.sec=_f7.mk='';const s=document.getElementById('f7-sec');if(s)s.value='';tools.querySelectorAll('[data-mk]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.mk==='')));tools.querySelectorAll('[data-cf]').forEach(i=>{if(i.type==='checkbox')i.checked=false;else i.value='';});f7AdvN();f7Refresh();}});}
   const ru=document.getElementById('f7-rules');if(ru)ru.addEventListener('click',e=>{const b=e.target.closest('[data-act="unf"]');if(!b)return;const f=b.dataset.f,T=document.getElementById('f7-tools');
     if(f==='q'){_f7.q='';const i=document.getElementById('f7-q');if(i)i.value='';}else if(f==='sec'){_f7.sec='';const s=document.getElementById('f7-sec');if(s)s.value='';}
     else if(f==='mk'){_f7.mk='';if(T)T.querySelectorAll('[data-mk]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.mk==='')));}
-    else{_f7.c[f]=null;const i=T&&T.querySelector(`[data-cf="${f}"]`);if(i)i.value='';f7AdvN();}
+    else{_f7.c[f]=null;const i=T&&T.querySelector(`[data-cf="${f}"]`);if(i){if(i.type==='checkbox')i.checked=false;else i.value='';}f7AdvN();}
     _f7.lim=f7Pg();f7Refresh();});
   /* 地圖：容器大小改變（旋轉、側欄收合、頁面從隱藏變顯示）就重畫；主題切換也重畫（顏色取自 CSS 變數） */
   let raf=0;const redraw=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{f7MapDraw();if(!f7Mob()&&_f7.sheet)f7Sheet(false);if(!f7Mob()&&_x7.sel&&!_x7.fm[_x7.sel]&&document.getElementById('f7-side')&&document.getElementById('f7-side').offsetWidth)f7Pick(_x7.sel,true);});};

@@ -86,6 +86,18 @@ def test_adjusted_and_unknown_are_not_ranked(world):
     assert j["adjusted"] == 1 and "1103" not in {i["code"] for i in j["items"]}
 
 
+def test_radar_conditions_match_plain_definitions(world):
+    """雷達用的站上均線、60 日新高、量比：全部公司都有（不看成交量），和定義逐檔相同；期間有除息或缺資料的不判斷。"""
+    pr.refresh()
+    day, T = pr.tech()["TSE"]
+    assert day == DAYS[-1] and set(T) == set(CODES) - {"0050"}
+    for c in ("1101", "1102"):
+        p, v = world["px"][c], world["vol"][c]
+        assert T[c] == [int(p[-1] > sum(p[-20:]) / 20), int(p[-1] > sum(p[-60:]) / 60),
+                        1 if p[-1] > max(p[-61:-1]) else -1 if p[-1] < min(p[-61:-1]) else 0, round(v[-1] / (sum(v[-21:-1]) / 20), 2)]
+    assert T["1103"][1] is None and T["1103"][2] is None and T["1105"][0] is None and T["1104"][0] is None
+
+
 def test_trend_counts_match_brute_force(world):
     pr.refresh()
     s = pr.trend("TSE")["series"]
@@ -179,6 +191,7 @@ def test_strategy_code_never_reads_price_ranks():
                 seen.add(os.path.relpath(os.path.join(base, f), ROOT))
     assert seen == {"price_ranks.py", "app.py", "scheduled_jobs.py", os.path.join("routes", "market.py"),
                     "quarter_card.py",                     # 12/29：站主的每季成績單（只算 0050 含息對照）
+                    "radar_extra.py",                      # 1/1：雷達頁的技術條件（只篩名單）
                     "my_notify.py"}                        # 12/29：會員收盤後彙整的文字（只通知，不進選股）
 
 

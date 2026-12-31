@@ -1,4 +1,4 @@
-"""基本面雷達名單的補充欄位（2026-12-28）：累計毛利率、營業利益率、每股盈餘、市值。
+"""基本面雷達名單的補充欄位（2026-12-28）：累計毛利率、營業利益率、每股盈餘、市值；1/1 加技術與籌碼。
 
 · 只給雷達頁顯示與排序；雷達分數、預設條件、掃描、選股都不讀這裡。
 · 只讀站內已經存好的官方資料，網頁請求不連外。整份名單用同一季：取最多公司已公布的那一季，
@@ -62,8 +62,39 @@ def _caps() -> Tuple[Dict[str, str], Dict[str, float]]:
     return dates, out
 
 
+def _tech() -> Tuple[Dict[str, str], Dict[str, Dict]]:
+    """({市場: 收盤日}, {代號: {m20, m60, h60, vr}})：官方日 K 算好的結果；1＝符合、0＝不符合，資料不足的不列。"""
+    import price_ranks
+    dates, out = {}, {}
+    for m, (d, rows) in price_ranks.tech().items():
+        dates[m] = d
+        for c, (a, b, h, vr) in rows.items():
+            v = {"m20": a, "m60": b, "h60": None if h is None else int(h > 0), "vr": vr}
+            out[c] = {k: x for k, x in v.items() if x is not None}
+    return dates, out
+
+
+def _chips() -> Tuple[Dict[str, str], Dict[str, Dict]]:
+    """({市場: 資料日}, {代號: {fs, ts}})：外資、投信連續買超（正）或賣超（負）的交易日數。"""
+    import chip_ranks
+    dates, out = {}, {}
+    for m, (d, rows) in chip_ranks.streaks().items():
+        dates[m] = d
+        for c, (f, t) in rows.items():
+            out[c] = {k: x for k, x in (("fs", f), ("ts", t)) if x is not None}
+    return dates, out
+
+
+def _soft(name, fn):
+    try:
+        return fn()
+    except Exception as e:
+        logger.warning(f"radar_extra {name}：{type(e).__name__}")
+        return None
+
+
 def get() -> Dict:
-    """{period, cap_dates, rows:{代號: {gm, om, eps, cap}}}；十分鐘算一次。任一部分讀不到就留空，不影響名單。"""
+    """{period, cap_dates, tech_dates, chip_dates, rows:{代號: {gm, om, eps, cap, m20, m60, h60, vr, fs, ts}}}；十分鐘算一次。任一部分讀不到就留空，不影響名單。"""
     import market_history as mh
     k = mh._db_key()
     with _lock:
@@ -83,8 +114,12 @@ def get() -> Dict:
     rows = {c: dict(v) for c, v in fin.items()}
     for c, x in caps.items():
         rows.setdefault(c, {})["cap"] = x
-    v = {"period": period, "cap_dates": dates, "rows": rows}
-    if ok and fin and caps:                        # 缺一部分的結果不留，下次再試
+    tech, chip = _soft("技術", _tech), _soft("籌碼", _chips)
+    for part in (tech, chip):
+        for c, x in (part or ({}, {}))[1].items():
+            rows.setdefault(c, {}).update(x)
+    v = {"period": period, "cap_dates": dates, "tech_dates": (tech or ({},))[0], "chip_dates": (chip or ({},))[0], "rows": rows}
+    if ok and fin and caps and tech is not None and chip is not None:                        # 缺一部分的結果不留，下次再試
         with _lock:
             _mem.update(t=time.time(), v=v, k=k)
     return v

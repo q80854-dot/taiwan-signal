@@ -210,7 +210,7 @@ def _market(market: str, names: Dict[str, Dict], ex: Optional[Dict] = None) -> O
         if not h:
             break
         run += 1
-    rows, trend, etfs = [], [[0] * 7 for _ in axis], {}
+    rows, trend, etfs, tech = [], [[0] * 7 for _ in axis], {}, {}
     for col in ob._COLS:
         with store._conn() as cx:
             got = cx.execute(f"SELECT bar_date, {col} AS b FROM official_daily_bars WHERE market=? AND bar_date>=?", (market, axis[0])).fetchall()
@@ -249,6 +249,8 @@ def _market(market: str, names: Dict[str, Dict], ex: Optional[Dict] = None) -> O
                     t[4] += h > 0
                     t[5] += h < 0
                     t[6] += 1
+            if not etf and days:                   # 雷達條件用（1/1）：全部公司都留，成交量少的也算；不能判斷的是 None
+                tech[code] = [*days[-1], o.get("vr")]
             if etf or c[-1] is None or (v[-1] or 0) < MIN_LOTS * 1000 or not o:
                 continue
             m = names.get(code) or {}
@@ -264,7 +266,7 @@ def _market(market: str, names: Dict[str, Dict], ex: Optional[Dict] = None) -> O
             tr.append([d, *(t[j] if t[k] else None for j, k in ((0, 1), (1, 1), (2, 3), (3, 3), (4, 6), (5, 6), (6, 6)))])
         elif tr:
             tr.append([d] + [None] * 7)            # 這一天沒有存檔：留空，不補
-    return {"date": day, "run": run, "rows": rows, "trend": tr[-TREND:], "etf": etfs}
+    return {"date": day, "run": run, "rows": rows, "trend": tr[-TREND:], "etf": etfs, "tech": tech}
 
 
 def watch(codes_by_market: Dict[str, List[str]], day: str) -> Dict[str, Dict]:
@@ -310,7 +312,7 @@ def _signature() -> Optional[str]:
     ob._ensure()
     with store._conn() as c:
         r = [dict(x) for x in c.execute("SELECT market, MAX(bar_date) AS d, COUNT(*) AS n FROM official_daily_bars GROUP BY market ORDER BY market").fetchall()]
-    return json.dumps([[x["market"], str(x["d"])[:10], int(x["n"])] for x in r] + ["etf1"]) if r else None
+    return json.dumps([[x["market"], str(x["d"])[:10], int(x["n"])] for x in r] + ["etf1", "tech1"]) if r else None
 
 
 def refresh(force: bool = False) -> Dict:
@@ -410,6 +412,11 @@ def etf_returns() -> Dict:
     M = (_get() or {}).get("markets") or {}
     return {"dates": {m: x.get("date") for m, x in M.items()}, "days": {m: x.get("run") or 0 for m, x in M.items()},
             "items": {m: x.get("etf") or {} for m, x in M.items()}}
+
+
+def tech() -> Dict[str, Tuple[str, Dict[str, List]]]:
+    """{市場: (收盤日, {代號: [站上 20 日線, 站上 60 日線, 60 日新高 1／新低 -1／都不是 0, 量比]})}；資料不足的欄位是 None。"""
+    return {m: (x["date"], x["tech"]) for m, x in ((_get() or {}).get("markets") or {}).items() if x.get("tech")}
 
 
 def trend(market: str = "TSE") -> Dict:

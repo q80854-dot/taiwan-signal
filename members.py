@@ -491,7 +491,8 @@ _PREF_MAX_BYTES = 6000         # 12/29：雷達條件由 3 個數值加到 10 �
 _KLINE_MAX = 1900
 _RADAR_MAX = 8            # 基本面雷達存下的篩選條件（12/27）：最多 8 組，加上最長的 kline 仍小於 _PREF_MAX_BYTES
 # 數值條件的儲存代號（12/29）：單月年增、累計年增、本益比、本益比／產業、淨值比、殖利率、毛利率、營業利益率、累計 EPS、市值
-_RADAR_NUM = ("y", "c", "e", "r", "b", "d", "g", "w", "q", "v")
+# 1/1 加：站上 20 日線、站上 60 日線、60 日新高、量比、外資連買、投信連買
+_RADAR_NUM = ("y", "c", "e", "r", "b", "d", "g", "w", "q", "v", "t", "u", "h", "x", "i", "j")
 
 
 def _clean_radar(v) -> list:
@@ -511,7 +512,7 @@ def _clean_radar(v) -> list:
         for k in _RADAR_NUM:
             n = x.get(k)
             if isinstance(n, (int, float)) and not isinstance(n, bool) and abs(n) <= 1e5:   # NaN／無限大比較必為 False
-                row[k] = round(n, 2)
+                row[k] = min(round(n, 2), 10) if k in "ij" else round(n, 2)      # 連買天數最多數到 10 天
         col = re.sub(r"[^a-z]", "", str(x.get("k") or ""))[:8]
         if col:
             row["k"], row["o"] = col, 1 if x.get("o") == 1 else -1

@@ -34,6 +34,7 @@ PRESETS = {
     "value": lambda r: _pos(r["pe"]) and r["pe"] <= 15 and _pos(r["yoy"]),
     "garp": lambda r: _pos(r["pe"]) and _pos(r["yoy"]) and r["pe"] / r["yoy"] < 1,
 }
+_FIRST = ("y", "c", "e", "r", "b", "d", "g", "w", "q", "v")   # 12/29 最初的十個條件，順序不可改（紀錄的鍵靠它）
 PRESET_NEED = {"yield": {"d"}, "value": {"e"}, "garp": {"e"}}
 # 儲存代號（members._RADAR_NUM）→（是否下限, 取值）
 NUMS = {
@@ -47,7 +48,17 @@ NUMS = {
     "w": (True, lambda r, med: r.get("om")),
     "q": (True, lambda r, med: r.get("eps")),
     "v": (True, lambda r, med: r.get("cap")),
+    "t": (True, lambda r, med: r.get("m20")),
+    "u": (True, lambda r, med: r.get("m60")),
+    "h": (True, lambda r, med: r.get("h60")),
+    "x": (True, lambda r, med: r.get("vr")),
+    "i": (True, lambda r, med: r.get("fs")),
+    "j": (True, lambda r, med: r.get("ts")),
 }
+
+
+# 每天收盤後才有的欄位：條件涵蓋的市場都要是今天的資料才拿來比較，不用昨天的均線通知今天的事
+_DAILY = {"tech_dates": (("t", "m20"), ("u", "m60"), ("h", "h60"), ("x", "vr")), "chip_dates": (("i", "fs"), ("j", "ts"))}
 
 
 def _medians(rows: List[Dict]) -> Dict[str, float]:
@@ -93,12 +104,15 @@ def load() -> Optional[Dict]:
     for field, ks in (("pe", "er"), ("pb", "b"), ("yield_pct", "d")):
         if stale or miss.get(field):
             gaps |= set(ks)
-    return {"rows": rows, "gaps": gaps}
+    # 每個市場各看各的：那個市場整欄沒有值，等同沒有日期
+    has = {(k, r["mk"]) for r in rows for ks in _DAILY.values() for k, c in ks if r.get(c) is not None}
+    asof = {k: {m: (j.get(name) or {}).get(m) if (k, m) in has else None for m in ("TSE", "OTC")} for name, ks in _DAILY.items() for k, _ in ks}
+    return {"rows": rows, "gaps": gaps, "asof": asof}
 
 
 def key(f: Dict) -> str:
-    """只看條件本身：改名稱、改排序不會重新開始記。"""
-    return hashlib.sha256(json.dumps([f.get(k) for k in ("p", "s", "m", *NUMS)], ensure_ascii=False).encode()).hexdigest()[:16]
+    """只看條件本身：改名稱、改排序不會重新開始記；後來才加的條件有填才算進來，舊條件的紀錄不會因為改版失效。"""
+    return hashlib.sha256(json.dumps([f.get(k) for k in ("p", "s", "m", *_FIRST)] + [[k, f[k]] for k in NUMS if k not in _FIRST and f.get(k) is not None], ensure_ascii=False).encode()).hexdigest()[:16]
 
 
 def wanted(conn, clean: Callable) -> Dict[str, List[Dict]]:
@@ -122,7 +136,7 @@ def compare(conn, sub: str, filters: List[Dict], data: Optional[Dict], today: st
     got, notes, save, skipped = [], [], [], []
     for f in filters:
         need = {k for k in NUMS if f.get(k) is not None} | PRESET_NEED.get(f["p"], set())
-        if data is None or need & data["gaps"]:
+        if data is None or need & data["gaps"] or any(d != today for k in need for m, d in data.get("asof", {}).get(k, {}).items() if f.get("m") in (None, m)):
             skipped.append(f["n"])
             continue
         hit, k = matches(data["rows"], f), key(f)

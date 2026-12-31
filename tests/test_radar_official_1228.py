@@ -70,6 +70,17 @@ def test_one_part_failing_keeps_the_rest_and_is_not_cached(w):
     assert rx.get()["rows"]["1101"]["gm"] == 25.0 and rx._mem["v"] is None
 
 
+def test_technical_and_chip_fields_keep_their_own_dates(w):
+    import chip_ranks
+    import price_ranks
+    w.setattr(price_ranks, "tech", lambda: {"TSE": (DAY, {"1101": [1, None, -1, 1.5]})})
+    w.setattr(chip_ranks, "streaks", lambda: {"TSE": ("2026-12-23", {"1101": [3, None]})})
+    v = rx.get()
+    assert v["rows"]["1101"] == {"m20": 1, "h60": 0, "vr": 1.5, "fs": 3} and (v["tech_dates"], v["chip_dates"]) == ({"TSE": DAY}, {"TSE": "2026-12-23"})
+    w.setattr(price_ranks, "tech", lambda: (_ for _ in ()).throw(RuntimeError("x")))
+    assert rx.get()["rows"]["1101"] == {"fs": 3} and rx.get()["tech_dates"] == {}
+
+
 def test_member_pack_masks_official_history_like_the_stock_page(w):
     q = {"quarters": [{"period": "2026Q3", "eps": 2.0, "gm": 40.0, "cum": {"eps": 6.0}, "bvps": 30}], "eps_ttm": {"to": "2026Q3", "value": 8}, "years": []}
     rev = {"months": [{"period": "2026-11", "revenue": 5, "yoy": 900.0, "mom": 1.0, "cum_yoy": 3.0}], "ttm": None, "years": []}
