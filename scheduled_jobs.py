@@ -3148,8 +3148,13 @@ def job_desk_alerts():
         import trading_auth
         if not trading_auth.enabled():
             return None
+        import order_desk
         import trading_alert
-        return trading_alert.flush()
+        try:
+            order_desk.link_watch()
+        finally:                # 連線檢查出錯，通知照樣補送
+            sent = trading_alert.flush()
+        return sent
     except Exception as e:
         logger.warning(f"下單台通知補送沒有完成：{type(e).__name__}")
         _job_failed_repeat("job_desk_alerts", e, within=1800)

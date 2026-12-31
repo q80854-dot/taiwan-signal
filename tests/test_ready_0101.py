@@ -52,6 +52,37 @@ def test_real_trading_needs_a_new_enough_executor(link, ver, ok):
     assert not tb._old(link), "測試環境不擋舊版"
 
 
+# ── 盤中執行端斷線要通知 ──
+
+@pytest.fixture
+def desk(monkeypatch):
+    import order_desk as od
+    st = {"why": "執行端沒有連線", "mode": "auto", "halted": False, "on": True, "log": []}
+    monkeypatch.setattr(od, "_LK", {"since": 0, "told": False})
+    monkeypatch.setattr(od, "_exec_on", lambda: st["on"])
+    monkeypatch.setattr(od, "_bk_why", lambda: st["why"])
+    monkeypatch.setattr(od, "mode", lambda now=None: st["mode"])
+    monkeypatch.setattr(od, "halted", lambda: st["halted"])
+    monkeypatch.setattr(od.ta, "_notify", st["log"].append)
+    monkeypatch.setattr("freshness.is_trading_day", lambda d, *a: d.weekday() < 5)
+    st["at"] = lambda h, m, day=4: od.link_watch(int(datetime(2027, 1, day, h, m, tzinfo=TPE).timestamp()))
+    return st
+
+
+def test_offline_during_the_session_tells_once_and_again_when_back(desk):
+    assert not desk["at"](9, 0) and not desk["at"](9, 2), "閃斷不吵"
+    assert "3 分鐘" in desk["at"](9, 3) and not desk["at"](9, 30)
+    desk["why"] = ""
+    assert "中斷約 40 分鐘" in desk["at"](9, 40) and not desk["at"](9, 41)
+    assert len(desk["log"]) == 2 and "仍然有效" in desk["log"][0]
+
+
+@pytest.mark.parametrize("change,day,hour", [({"mode": "notify"}, 4, 9), ({"halted": True}, 4, 9), ({"on": False}, 4, 9), ({}, 3, 9), ({}, 4, 14), ({}, 4, 7)])
+def test_offline_is_silent_when_nothing_would_be_sent(desk, change, day, hour):
+    desk.update(change)
+    assert not desk["at"](hour, 0, day) and not desk["at"](hour, 20, day) and desk["log"] == []
+
+
 # ── 操作紀錄核對碼 ──
 
 def test_yesterdays_code_goes_into_the_daily_report(monkeypatch):

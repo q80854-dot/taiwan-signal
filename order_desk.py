@@ -1582,6 +1582,34 @@ def _link() -> list:
     return trading_bridge.steps()
 
 
+_LK = {"since": 0, "told": False}       # 執行端從什麼時候開始不能用、這一段有沒有通知過
+LINK_WAIT = 180                         # 連續幾秒不能用才通知：網站重啟、家裡網路閃斷不算
+
+
+def link_watch(now=None) -> str:
+    """交易日 08:30～13:35 而且開著半自動或全自動：執行端連續 3 分鐘不能用就通知一次，恢復再通知一次。回通知的內容，沒有就是空字串。"""
+    import freshness
+    now = ta._t(now)
+    d = datetime.fromtimestamp(now, ta._TPE)
+    if not _exec_on() or not (8, 30) <= (d.hour, d.minute) < (13, 35) or not freshness.is_trading_day(d) or halted() or mode(now) == "notify":
+        _LK.update(since=0, told=False)
+        return ""
+    why, msg = _bk_why(), ""
+    if why:
+        _LK["since"] = _LK["since"] or now
+        if not _LK["told"] and now - _LK["since"] >= LINK_WAIT:
+            _LK["told"] = True
+            msg = (f"執行端已經 {int(now - _LK['since']) // 60} 分鐘不能用（{why}）。現在不會送出新的委託，也收不到成交回報。"
+                   "已經送到券商的委託仍然有效，要取消或賣出請直接用券商的 App。")
+    else:
+        if _LK["told"]:
+            msg = f"執行端已經恢復，中斷約 {max(1, int(now - _LK['since']) // 60)} 分鐘。請到交易頁看一次委託和持股。"
+        _LK.update(since=0, told=False)
+    if msg:
+        ta._notify(msg)
+    return msg
+
+
 def view(now=None) -> dict:
     """交易頁要的全部內容（只有解鎖後的站主拿得到）。"""
     now = ta._t(now)
