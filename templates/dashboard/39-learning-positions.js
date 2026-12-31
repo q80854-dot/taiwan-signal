@@ -456,6 +456,7 @@ function drawEquity(pts){
   const c=document.getElementById('lr-equity');if(!c)return;
   const dpr=Math.min(devicePixelRatio||1,2),W=c.clientWidth||600,H=150;
   c.width=W*dpr;c.height=H*dpr;const g=c.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+  c.setAttribute('role','img');c.setAttribute('aria-label',pts&&pts.length>1?`累積淨 R 走勢，${pts.length} 個點，最後為 ${pts[pts.length-1].cum_r}`:'累積淨 R 走勢，尚無足夠已結算資料');
   if(!pts||pts.length<2){g.fillStyle=_cv('--t3');g.font='12px sans-serif';g.fillText('尚無足夠已結算資料',10,24);return;}
   const ys=pts.map(p=>p.cum_r);let mn=Math.min(0,...ys),mx=Math.max(0,...ys);if(mx===mn)mx=mn+1;
   const X=i=>i/(pts.length-1)*(W-8)+4,Y=v=>H-10-(v-mn)/(mx-mn)*(H-20);

@@ -379,7 +379,9 @@ function dgFoldInit(){document.querySelectorAll('#page-diag .crw-box,#page-diag 
     if(box.dataset.fold==null){h.setAttribute('role','button');h.tabIndex=0;_dgFoldSet(box,box.hasAttribute('data-fold0'));}
     if(!box.querySelector(':scope .dg-hbtn')&&box.querySelector(':scope>.crw-help,:scope>.sec-help,:scope>.crw-key')){
       const b=document.createElement('button');b.type='button';b.className='dg-hbtn';b.textContent='說明';b.setAttribute('aria-expanded','false');
-      (box.querySelector(':scope>header')||h).appendChild(b);}});
+      /* 標題本身是收合鈕，說明鈕要放旁邊：包在裡面時用鍵盤按「說明」會變成收合 */
+      let hd=box.querySelector(':scope>header');if(!hd){hd=document.createElement('header');hd.className='dg-hd';h.before(hd);hd.appendChild(h);}
+      hd.appendChild(b);}});
 }
 function dgOpen(box){if(box&&box.dataset.fold==='1')_dgFoldSet(box,false);}
 document.addEventListener('click',e=>{
@@ -388,7 +390,7 @@ document.addEventListener('click',e=>{
   const nb=e.target.closest('#dg-nav button[data-dgv]');if(nb){dgView(nb.dataset.dgv);return;}
   const hb=e.target.closest('#page-diag .dg-hbtn');
   if(hb){const box=hb.closest('.crw-box,.sec-box');const on=box.dataset.help!=='1';box.dataset.help=on?'1':'0';hb.setAttribute('aria-expanded',String(on));if(on)dgOpen(box);e.stopPropagation();return;}
-  const h=e.target.closest('#page-diag .crw-box>header h3,#page-diag .sec-box>h3');
+  const h=e.target.closest('#page-diag .crw-box>header h3,#page-diag .sec-box>h3,#page-diag .sec-box>.dg-hd>h3');
   if(h&&h.getAttribute('role')==='button'){const box=h.closest('.crw-box,.sec-box');_dgFoldSet(box,box.dataset.fold!=='1');}
 });
 document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;

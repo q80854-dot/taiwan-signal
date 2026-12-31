@@ -68,6 +68,10 @@ html[data-theme] body #watchlist-container :is(.wl-tblw,.wl-cards){margin-inline
 /* 股票頭像：五種粉彩底色沒有意義，統一中性色、縮小 */
 html[data-theme] body :is(td,.o-row2,.o-wc) .o-av{width:28px;height:28px;font-size:var(--ty-12)}
 
+/* 輸入框提示字：瀏覽器預設灰在深色底對比不足 4.5，統一用三級文字色 */
+html[data-theme] body ::placeholder{color:var(--t3);opacity:1}
+html[data-theme] body tr[tabindex]:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+
 /* ── 3. 字級：頁標、卡片標題、內文、說明對齊階梯；數字一律等寬 ── */
 /* 頁首收成一行：標題＋說明同列；分類小字和側欄重複，拿掉 */
 html[data-theme] body .phd{padding:14px 24px 0!important}
