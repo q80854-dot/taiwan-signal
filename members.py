@@ -2688,6 +2688,35 @@ def _web_or(key, fn, budget, fallback, info, what):
         return fallback()
 
 
+_INST_QUICK_S = 0.8        # 手上有已存的法人資料時，最多陪新的抓這麼久
+
+
+def _watch_inst(t0, info):
+    """自選股的法人買賣超：(資料, 資訊)。快取過期時先等 0.8 秒，等不到就用已存的官方資料（日期跟著那一份）、背景換新；
+    手上什麼都沒有才等到上限。已存的若就是這時候該有的那一個交易日，不必提示還在讀取。
+    2027-01-01 正式環境：半夜快取過期，第一個開自選股的人陪著重抓 2.8 秒，抓回來的是同一天。"""
+    import data_fetcher as _df
+    hit = _df._inst_cache_pair("inst_today")
+    if hit and hit[0]:
+        return hit                    # 還新鮮的快取，日期跟著它
+    got = {}
+
+    def prev():
+        d, got["info"] = _df._inst_web_nowait("inst_today")
+        return d
+    tmp = {}
+    d = _web_or("wl_inst", _df.fetch_institutional_flow, min(_INST_QUICK_S, _left(t0)), prev, tmp, "法人買賣超") or {}
+    late = tmp.get("pending") or []
+    if late and not d:
+        got.clear()
+        tmp = {}
+        d = _web_or("wl_inst", _df.fetch_institutional_flow, _left(t0), prev, tmp, "法人買賣超") or {}
+        late = tmp.get("pending") or []
+    if late and not (d and str(got["info"].get("date") or "").replace("-", "") == _df._inst_ask_days()[0]):
+        info.setdefault("pending", []).extend(late)
+    return d, got.get("info")
+
+
 def build_rows(items, view="quote", info=None):
     """把清單代號補上即時報價、訊號、旗標。報價用 build_live_universe（盤中為官方即時快照）。
 
@@ -2739,14 +2768,9 @@ def build_rows(items, view="quote", info=None):
     _inst_nowait = {}
     if view in ("chips", "cards"):
         try:
-            def _inst_prev():             # 等不到：用手上最近一份，日期跟著那一份走
-                d, _inst_nowait["info"] = _df._inst_web_nowait("inst_today")
-                return d
-            hit = _df._inst_cache_pair("inst_today")
-            if hit and hit[0]:
-                inst, _inst_nowait["info"] = hit          # 還新鮮的快取（fetch_institutional_flow 第一步回的同一份），日期跟著它
-            else:
-                inst = _web_or("wl_inst", _df.fetch_institutional_flow, _left(t0), _inst_prev, info, "法人買賣超") or {}
+            inst, _i = _watch_inst(t0, info)
+            if _i:
+                _inst_nowait["info"] = _i
         except Exception:
             inst = {}
     # 2026-12-04 資料新鮮度稽核 B3：T86 當天還沒公布時，fetch_institutional_flow 會往前拿最近一個交易日的資料，
