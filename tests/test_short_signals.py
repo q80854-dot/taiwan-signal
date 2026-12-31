@@ -38,7 +38,7 @@ def test_telegram_executable_short_shows_risk_not_research_banner():
     msg = tb.format_signal_full(_base_sell_sig(executable=True))
     assert "放空訊號" in msg and "做空特有風險" in msg
     assert "研究版" not in msg          # 可執行放空不應再被標成研究版
-    assert "📉 做空" in msg
+    assert "做空" in msg
 
 
 def test_telegram_nonexecutable_short_shows_research_banner():
@@ -52,7 +52,7 @@ def test_telegram_long_has_no_short_banner():
     msg = tb.format_signal_full(sig)
     assert "研究版" not in msg
     assert "放空訊號" not in msg
-    assert "📈 做多" in msg
+    assert "做多" in msg
 
 
 def test_learning_has_direction_dimension():

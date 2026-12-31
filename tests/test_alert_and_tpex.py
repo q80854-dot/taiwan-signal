@@ -11,7 +11,7 @@ def test_send_alert_telegram_first_then_web(monkeypatch):
     import telegram_bot as tb
     sent = []
     monkeypatch.setattr(tb, "_load_subscribers", lambda: {"admin": ["111"]})
-    monkeypatch.setattr(tb, "send_message", lambda cid, msg: sent.append((cid, msg)))
+    monkeypatch.setattr(tb, "send_message", lambda cid, msg, **k: sent.append((cid, msg)))
     import state_store
     events = []
     fake = types.SimpleNamespace(add_event=lambda kind, title, body="", ticker="": events.append((kind, title, body)))

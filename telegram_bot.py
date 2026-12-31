@@ -26,6 +26,7 @@ from config import (
 )
 import config as _config
 import redact
+import tg_layout
 
 
 def owner_only() -> bool:
@@ -185,8 +186,13 @@ def _h(v) -> str:
     return _hm.escape(str(v if v is not None else ""), quote=False)
 
 
+def _who(chat_id) -> str:
+    """日誌裡只寫是誰，不留完整的對話編號。"""
+    return "站主" if str(chat_id) == str(TELEGRAM_CHAT_ID) else f"末碼{str(chat_id)[-3:]}"
+
+
 def send_message(chat_id: str, text: str, parse_mode: str = "HTML", _max_retries: int = 3,
-                 deadline_ts: Optional[float] = None, outcome: Optional[dict] = None, guard=None) -> bool:
+                 deadline_ts: Optional[float] = None, outcome: Optional[dict] = None, guard=None, silent: bool = False) -> bool:
     # ★ 修正：2026-09-03——原本非 200 的回應完全沒有記錄任何內容，只回傳
     # False，導致「訊號有沒有真的送到 Telegram」這件事在 log 裡完全看不到、
     # 只能用猜的。現在失敗時會把 Telegram API 實際回傳的狀態碼跟錯誤內容
@@ -220,7 +226,7 @@ def send_message(chat_id: str, text: str, parse_mode: str = "HTML", _max_retries
         from state_store import store as _st
         _k = "tg:" + str(chat_id) + ":" + hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()
         if not _st.claim_notice(_k, 600):
-            logger.info(f"send_message: 10 分鐘內已送過相同內容，略過重複推播 chat_id={chat_id}")
+            logger.info(f"send_message: 10 分鐘內已送過相同內容，略過重複推播 對象={_who(chat_id)}")
             return True
         _claim_key = _k
     except Exception as _e:
@@ -230,10 +236,11 @@ def send_message(chat_id: str, text: str, parse_mode: str = "HTML", _max_retries
     # 第 4 輪複審 #3：outcome（dict，可選）回填 http_attempts（實際 HTTP 次數）與 deadline_cut（因期限停下），
     # 讓呼叫端分辨「期限截斷」與一般失敗。
     # P0 租約 Codex 第 7 輪：guard（呼叫端的執行權檢查）在去重登記之後、每次 HTTP 嘗試前（含退避醒來後）都查
+    _skw = {"silent": True} if silent else {}          # 12/31：「知會」等級靜音送達
     if deadline_ts is not None or guard is not None:
-        ok = _send_with_retry(chat_id, text, parse_mode, _max_retries, deadline_ts=deadline_ts, outcome=outcome, guard=guard)
+        ok = _send_with_retry(chat_id, text, parse_mode, _max_retries, deadline_ts=deadline_ts, outcome=outcome, guard=guard, **_skw)
     else:
-        ok = _send_with_retry(chat_id, text, parse_mode, _max_retries)
+        ok = _send_with_retry(chat_id, text, parse_mode, _max_retries, **_skw)
     if not ok and _claim_key:
         try:
             from state_store import store as _st
@@ -248,7 +255,8 @@ def _past(deadline_ts: Optional[float], wait: float = 0.0) -> bool:
 
 
 def _send_with_retry(chat_id: str, text: str, parse_mode: str, _max_retries: int,
-                     deadline_ts: Optional[float] = None, outcome: Optional[dict] = None, guard=None) -> bool:
+                     deadline_ts: Optional[float] = None, outcome: Optional[dict] = None, guard=None,
+                     silent: bool = False, markup: Optional[dict] = None) -> bool:
     out = outcome if outcome is not None else {}
     out.setdefault("http_attempts", 0)
     out["deadline_cut"] = False
@@ -262,11 +270,11 @@ def _send_with_retry(chat_id: str, text: str, parse_mode: str, _max_retries: int
     while True:
         attempt += 1
         if _cut():                                 # 每次實際 HTTP 嘗試前（含退避醒來後）查期限
-            logger.warning(f"send_message：已過呼叫端給的期限，不再送出（第{attempt}次嘗試前）chat_id={chat_id}")
+            logger.warning(f"send_message：已過呼叫端給的期限，不再送出（第{attempt}次嘗試前）對象={_who(chat_id)}")
             return False
         if guard is not None and not _guard_ok(guard):
             out["guard_cut"] = True
-            logger.warning(f"send_message：呼叫端已失去執行權，不再送出（第{attempt}次嘗試前）chat_id={chat_id}")
+            logger.warning(f"send_message：呼叫端已失去執行權，不再送出（第{attempt}次嘗試前）對象={_who(chat_id)}")
             return False
         try:
             out["http_attempts"] += 1
@@ -277,6 +285,8 @@ def _send_with_retry(chat_id: str, text: str, parse_mode: str, _max_retries: int
                     "text":                     plain(text),
                     **({"parse_mode": parse_mode} if parse_mode else {}),   # 空字串＝純文字（不送 parse_mode）
                     "disable_web_page_preview": True,
+                    **({"disable_notification": True} if silent else {}),
+                    **({"reply_markup": markup} if markup else {}),
                 },
                 timeout=15,
             )
@@ -288,29 +298,29 @@ def _send_with_retry(chat_id: str, text: str, parse_mode: str, _max_retries: int
                 except Exception:
                     retry_after = 3
                 retry_after = min(retry_after, 30)  # 避免單一訊號卡住整個掃描流程太久
-                logger.warning(f"send_message 429限流：chat_id={chat_id} 等待 {retry_after}s 後重試（第{attempt}次）")
+                logger.warning(f"send_message 429限流：對象={_who(chat_id)} 等待 {retry_after}s 後重試（第{attempt}次）")
                 if attempt <= _max_retries and not _cut(retry_after):
                     time.sleep(retry_after)
                     continue
-                logger.error(f"send_message 失敗：chat_id={chat_id} 429限流重試{_max_retries}次仍失敗（或等待會超過期限）")
+                logger.error(f"send_message 失敗：對象={_who(chat_id)} 429限流重試{_max_retries}次仍失敗（或等待會超過期限）")
                 return False
             if r.status_code >= 500 and attempt <= _max_retries and not _cut(2 ** (attempt - 1)):
                 backoff = 2 ** (attempt - 1)
-                logger.warning(f"send_message {r.status_code}（伺服器端暫時性錯誤），{backoff}s 後重試（第{attempt}次）：chat_id={chat_id}")
+                logger.warning(f"send_message {r.status_code}（伺服器端暫時性錯誤），{backoff}s 後重試（第{attempt}次）：對象={_who(chat_id)}")
                 time.sleep(backoff)
                 continue
-            logger.error(f"send_message 失敗：chat_id={chat_id} status={r.status_code} body={r.text[:500]}")
+            logger.error(f"send_message 失敗：對象={_who(chat_id)} status={r.status_code} body={r.text[:500]}")
             return False
         except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
             if attempt <= _max_retries and not _cut(2 ** (attempt - 1)):
                 backoff = 2 ** (attempt - 1)
-                logger.warning(f"send_message 網路暫時性錯誤，{backoff}s 後重試（第{attempt}次）：chat_id={chat_id} {e}")
+                logger.warning(f"send_message 網路暫時性錯誤，{backoff}s 後重試（第{attempt}次）：對象={_who(chat_id)} {e}")
                 time.sleep(backoff)
                 continue
-            logger.error(f"send_message: chat_id={chat_id} 重試{_max_retries}次後仍網路錯誤: {e}")
+            logger.error(f"send_message: 對象={_who(chat_id)} 重試{_max_retries}次後仍網路錯誤: {e}")
             return False
         except Exception as e:
-            logger.error(f"send_message: chat_id={chat_id} exception={e}")
+            logger.error(f"send_message: 對象={_who(chat_id)} exception={e}")
             return False
 
 def broadcast(text: str, tier: str = "free") -> int:
@@ -461,10 +471,9 @@ def format_signal_public(sig: Dict) -> str:
 def format_signal_full(sig: Dict, private: bool = True) -> str:
     now_tw   = datetime.now(timezone(timedelta(hours=8)))
     isBuy    = sig["direction"] == "buy"
-    dir_str  = "📈 做多" if isBuy else "📉 做空"
+    dir_str  = "做多" if isBuy else "做空"
     sl_arrow = "▼" if isBuy else "▲"
     tp_arrow = "▲" if isBuy else "▼"
-    grade_em = {"A": "🔥", "B": "✅", "C": "👀"}.get(sig.get("grade", "C"), "📊")
     chg_str  = _chg(sig.get("change_pct"))
     weekly_zh = {
         "bullish":        "週線多頭✓",
@@ -472,8 +481,8 @@ def format_signal_full(sig: Dict, private: bool = True) -> str:
         "bearish":        "週線空頭",
         "neutral":        "週線橫盤",
     }.get(sig.get("weekly_bias"), "週線—")
-    conds_met  = " ・ ".join(sig.get("conditions_met",  [])[:4])
-    conds_fail = " ・ ".join(sig.get("conditions_fail", [])[:3])
+    conds_met  = "、".join(sig.get("conditions_met",  [])[:4])
+    conds_fail = "、".join(sig.get("conditions_fail", [])[:3])
     inst = sig.get("inst_signal", "") or "資料更新中"
 
     # ★ 新增：2026-09-28——見 signal_engine.py generate_signal_tw() 的
@@ -492,52 +501,52 @@ def format_signal_full(sig: Dict, private: bool = True) -> str:
             "🔬 <b>研究版訊號｜非正式可執行建議</b>\n"
             "本檔為放空訊號，門檻尚未經真實成交資料回測驗證，且系統目前缺借券可得性／"
             "借券費率／強制回補／軋空風險資料，請勿直接當作可執行的放空建議。\n"
-            "━━━━━━━━━━━━━━━\n"
+            "\n"
         )
     elif sig.get("direction") == "sell":
         short_research_banner = (
             "⚠️ <b>放空訊號｜請留意做空特有風險</b>\n"
             "本檔為可執行放空訊號。提醒：系統目前尚無借券可得性／借券費率／強制回補日／"
             "軋空風險等做空專屬資料，下單前請自行確認券源與借券成本。\n"
-            "━━━━━━━━━━━━━━━\n"
+            "\n"
         )
     else:
         short_research_banner = ""
 
-    # ── 美編（2026-11-09）：去掉七條粗分隔線（只在標題下保留一條當「卡片頭」），
-    # 改用粗體小標＋分組空行＋一致 emoji；TP/條件改為單行緊湊排版，整體在手機上更清爽好讀。
+    # 12/31 站主：要能快速閱讀——方向放標題、價位一組、部位一組；缺資料的提醒留在外面，技術與籌碼細節收在可展開的段落。
+    basis = "\n".join(x for x in (
+        f"技術：評分{_n(sig.get('score'), 'g')}　ADX{_n(sig.get('adx_value'), '.0f')}　RSI{_n(sig.get('rsi_value'), '.0f')}　"
+        f"量{_n(sig.get('vol_ratio'), '.1f')}x　{weekly_zh}",
+        f"籌碼：{_h(inst)}",
+        f"符合：{_h(conds_met)}" if conds_met else "",
+        f"未符合：{_h(conds_fail)}" if conds_fail else "") if x)
     return (
         short_research_banner +
-        f"{grade_em} <b>{sig.get('grade','C')}級　{_h(sig['name'])}　{_h(sig.get('code',''))}</b>\n"
-        f"{_h(sig.get('sector','—'))} ・ {dir_str} ・ {sig.get('size_cat','—')}\n"
-        f"━━━━━━━━━━━━━━━\n"
-        f"💰 現價 <b>{_n(sig.get('current_price'))}</b>　{chg_str}\n"
-        f"🎯 規則進場區 {_n(sig.get('entry_zone_low'))} – {_n(sig.get('entry_zone_high'))}\n"
+        f"<b>{sig.get('grade','C')}級　{_h(sig['name'])}　{_h(sig.get('code',''))}　{dir_str}</b>\n"
+        f"{_h(sig.get('sector','—'))}　{sig.get('size_cat','—')}\n"
+        f"現價 <b>{_n(sig.get('current_price'))}</b>　{chg_str}\n"
         f"\n"
-        f"🛑 規則停損 <b>{_n(sig.get('stop_loss'))}</b>{_pct(sl_arrow, sig.get('sl_pct'))}\n"
-        f"🥇 TP1 <b>{_n(sig.get('tp1'))}</b>{_pct(tp_arrow, sig.get('tp1_pct'))}{_rr(sig.get('rr1'))}\n"
-        f"🥈 TP2 <b>{_n(sig.get('tp2'))}</b>{_pct(tp_arrow, sig.get('tp2_pct'))}{_rr(sig.get('rr2'))}\n"
-        f"🥉 TP3 <b>{_n(sig.get('tp3'))}</b>{_pct(tp_arrow, sig.get('tp3_pct'))}{_rr(sig.get('rr3'))}\n"
-        + ("　　<i>各出 1/3</i>\n" if private else "　　<i>價位為規則計算結果，不是買賣指示</i>\n")
+        f"規則進場區 {_n(sig.get('entry_zone_low'))} – {_n(sig.get('entry_zone_high'))}\n"
+        f"規則停損 <b>{_n(sig.get('stop_loss'))}</b>{_pct(sl_arrow, sig.get('sl_pct'))}\n"
+        f"TP1 <b>{_n(sig.get('tp1'))}</b>{_pct(tp_arrow, sig.get('tp1_pct'))}{_rr(sig.get('rr1'))}\n"
+        f"TP2 <b>{_n(sig.get('tp2'))}</b>{_pct(tp_arrow, sig.get('tp2_pct'))}{_rr(sig.get('rr2'))}\n"
+        f"TP3 <b>{_n(sig.get('tp3'))}</b>{_pct(tp_arrow, sig.get('tp3_pct'))}{_rr(sig.get('rr3'))}\n"
+        + ("<i>各出 1/3</i>\n" if private else "<i>價位為規則計算結果，不是買賣指示</i>\n")
         + "\n"
-        + ((f"📦 倉位 <b>{_n(sig.get('suggested_lots'), 'g')} 張</b> ・ 市值 {_n(sig.get('position_value'), ',.0f')}\n"
-            f"　　風險 {_n(sig.get('risk_twd'), ',.0f')}（{_n(sig.get('risk_pct'), '.1f')}%） ・ 費稅 {_n(sig.get('roundtrip_cost'), ',.0f')}\n"
+        + ((f"倉位 <b>{_n(sig.get('suggested_lots'), 'g')} 張</b>　市值 {_n(sig.get('position_value'), ',.0f')}\n"
+            f"風險 {_n(sig.get('risk_twd'), ',.0f')}（{_n(sig.get('risk_pct'), '.1f')}%）　費稅 {_n(sig.get('roundtrip_cost'), ',.0f')}\n"
             f"\n") if private else "")
-        + f"📊 技術 評分{_n(sig.get('score'), 'g')} ・ ADX{_n(sig.get('adx_value'), '.0f')} ・ RSI{_n(sig.get('rsi_value'), '.0f')} ・ 量{_n(sig.get('vol_ratio'), '.1f')}x ・ {weekly_zh}\n"
-        f"🏦 籌碼 {inst}\n"
-        + (f"✅ 符合：{conds_met}\n" if conds_met else "")
-        + (f"⚠️ 未符合：{conds_fail}\n" if conds_fail else "")
         # fail-open 資料缺料提醒（維持，見 scanner.py/fundamentals.py 說明）
-        + ("⚠️ <b>月營收本次無法取得，未經本業衰退檢查</b>\n" if sig.get("revenue_check") == "data_missing" else "")
-        + ("⚠️ <b>獲利品質本次無法取得，未經檢查</b>\n" if sig.get("quality_check") == "unavailable" else "")
-        + ("⚠️ <b>重大訊息本次無法取得，未經檢查</b>\n" if sig.get("news_check") == "unavailable" else "")
-        + ("⚠️ <b>除權息預告表本次無法取得，未經除權息檢查</b>\n" if sig.get("exdiv_check") == "unavailable" else "")
-        + f"\n"
-        f"💡 {_h(sig.get('reason_brief','—'))}\n"
-        f"🕐 {_data_age_str(sig, now_tw)} ・ 有效 {sig.get('expire_days',3)} 日\n"
+        + ("<b>月營收本次無法取得，未經本業衰退檢查</b>\n" if sig.get("revenue_check") == "data_missing" else "")
+        + ("<b>獲利品質本次無法取得，未經檢查</b>\n" if sig.get("quality_check") == "unavailable" else "")
+        + ("<b>重大訊息本次無法取得，未經檢查</b>\n" if sig.get("news_check") == "unavailable" else "")
+        + ("<b>除權息預告表本次無法取得，未經除權息檢查</b>\n" if sig.get("exdiv_check") == "unavailable" else "")
+        + f"<b>依據</b>　{_h(sig.get('reason_brief','—'))}\n"
+        + tg_layout.fold(basis + (f"\n{DISCLAIMER}" if private else "")) + "\n"
+        f"{_data_age_str(sig, now_tw)}　有效 {sig.get('expire_days',3)} 日\n"
         + _weekend_gap_warning(now_tw)
         + _earnings_season_warning(now_tw)
-        + f"<i>{DISCLAIMER if private else DISCLAIMER_PUBLIC}</i>"
+        + ("" if private else f"<i>{DISCLAIMER_PUBLIC}</i>\n") + f"#訊號 #{dir_str}"
     )
 
 # ══════════════════════════════════════════════
@@ -574,45 +583,24 @@ def send_morning_brief(market_overview: Dict, cache_check: Optional[str] = None,
         health_check = health_check[:2200].rstrip() + "…（其餘見網頁「系統健檢」）"
     from state_store import store
     pending = store.get_pending_signals()
-    tracking_str = ""
-    if pending:
-        tracking_str = (
-            f"📌 <b>追蹤中的訊號（{len(pending)} 筆）</b>\n"
-            + "\n".join(
-                f"  ▪ {_h(s['name'])}（{s.get('code','')}）"
-                f"{'📈' if s['direction']=='buy' else '📉'} "
-                f"停損 {_n(s.get('stop_loss'))}｜TP1 {_n(s.get('tp1'))}"
-                for s in pending[:5]
-            )
-            + "\n━━━━━━━━━━━━━━━━━\n"
-        )
-
     weekdays = ['週一','週二','週三','週四','週五','週六','週日']
-    msg = (
-        f"🌅 <b>盤前彙整</b> "
-        f"{now_tw.strftime('%m/%d')}（{weekdays[now_tw.weekday()]}）\n"
-        f"⏰ 台北時間 {now_tw.strftime('%H:%M')}\n"
-        f"━━━━━━━━━━━━━━━━━\n"
-        f"{emoji_s} <b>市場情緒：{mood}</b>（{score_str}）\n"
-        f"━━━━━━━━━━━━━━━━━\n"
-        f"🇹🇼 <b>加權指數（昨收）</b>\n"
-        f"{fmt(twii, 0)}\n"
-        f"━━━━━━━━━━━━━━━━━\n"
-        f"👥 <b>外資昨日動向</b>\n"
-        f"{fn_em} {fn_str}\n"
-        f"━━━━━━━━━━━━━━━━━\n"
-        f"{tracking_str}"
-        f"📋 <b>今日大盤狀態</b>\n"
-        f"{status_zh or '—'}\n"
-        f"━━━━━━━━━━━━━━━━━\n"
-        f"🗂 <b>08:00 資料檢查</b>\n"
-        f"{_h(cache_check) if cache_check else '沒有收到正常的結果（有問題時會另外通知；兩者都沒有請看網頁「系統健檢」）'}\n"
-        f"━━━━━━━━━━━━━━━━━\n"
-        f"{_h(health_check) if health_check else '📋 系統健檢：沒有收到 08:40 的結果，請看網頁「系統健檢」'}\n"
-        f"━━━━━━━━━━━━━━━━━\n"
-        f"<i>國際市場數字見 08:35 盤前報告</i>\n"
-        f"<i>{DISCLAIMER_PUBLIC}</i>"
-    )
+    # 12/31 站主：要能快速閱讀——先寫大盤狀態（結論），數字一行一項，長的健檢結果收在可展開的段落
+    parts = [
+        f"<b>盤前彙整　{now_tw.strftime('%m/%d')}（{weekdays[now_tw.weekday()]}）{now_tw.strftime('%H:%M')}</b>\n<b>{status_zh or '大盤狀態 —'}</b>",
+        f"<b>大盤</b>\n加權指數（昨收）　{fmt(twii, 0)}\n外資（昨日）　{fn_str}\n市場情緒　{mood}（{score_str}）",
+    ]
+    if pending:
+        parts.append(f"<b>追蹤中的訊號（{len(pending)} 筆）</b>\n" + "\n".join(
+            f"{_h(s['name'])}（{s.get('code','')}）{'做多' if s['direction']=='buy' else '做空'}　"
+            f"停損 {_n(s.get('stop_loss'))}｜TP1 {_n(s.get('tp1'))}" for s in pending[:5])
+            + (f"\n另有 {len(pending) - 5} 筆，請到網站看" if len(pending) > 5 else ""))
+    parts.append(f"<b>08:00 資料檢查</b>\n"
+                 f"{_h(cache_check) if cache_check else '沒有收到正常的結果（有問題時會另外通知；兩者都沒有請看網頁「系統健檢」）'}")
+    hc = plain(health_check).split("\n") if health_check else ["系統健檢：沒有收到 08:40 的結果，請看網頁「系統健檢」"]
+    parts.append(f"<b>{_h(hc[0])}</b>" + ("\n" + _h(hc[1]) if len(hc) > 1 else "")
+                 + ("\n" + tg_layout.fold(_h("\n".join(hc[2:]))) if len(hc) > 2 else ""))
+    parts.append(f"<i>國際市場數字見 08:35 盤前報告</i>\n<i>{DISCLAIMER_PUBLIC}</i>\n#盤前")
+    msg = "\n\n".join(parts)
 
     subs = _load_subscribers()
     ok = [bool(send_message(admin_id, msg)) for admin_id in subs.get("admin", [])]
@@ -654,68 +642,37 @@ def send_daily_report(signals: List[Dict], market_overview: Dict, scan_stats: Di
 
     tomorrow = _generate_tomorrow_plan(signals, market_overview)
 
-    top3_str = "\n".join(
-        f"  {i+1}. {_h(s.get('grade') or '—')} 級 "
-        f"<b>{_h(s['name'])}（{_h(s.get('code',''))}）</b> "
-        f"{'📈' if s['direction']=='buy' else '📉'} {s['score']}分\n"
-        f"     進場區 {_n(s.get('entry_zone_low'))}~{_n(s.get('entry_zone_high'))}｜"
-        f"停損 {_n(s.get('stop_loss'))}｜TP1 {_n(s.get('tp1'))}"
-        for i, s in enumerate(top3)
-    ) if top3 else "  今日無高分訊號"
-
-    # ★ 修正：2026-09-19——使用者指示「統一為付費版」：盤後集結報告不再拆成
-    # 「免費版摘要（msg_base，結尾寫『付費版查看完整分析』）」+「付費版完整清單
-    # （msg_paid）」兩份，一律組成同一份完整報告（含完整訊號清單、完整明日
-    # 計畫、DISCLAIMER），廣播給 free/paid 兩個名單跟 admin，內容完全一致。
-    msg = (
-        f"📊 <b>盤後集結報告</b> {now_tw.strftime('%m/%d')}\n"
-        f"⏰ 台北時間 {now_tw.strftime('%H:%M')}\n"
-        f"━━━━━━━━━━━━━━━━━\n"
-        f"🇹🇼 <b>今日大盤</b>\n"
-        f"加權指數：{twii_str}\n"
-        f"VIX：{_n(vix.get('price'), '.1f')}\n"
-        f"評語：{comment}\n"
-        f"━━━━━━━━━━━━━━━━━\n"
-        f"👥 <b>今日法人動向</b>\n"
-        f"{fn_em} 外資：{fn_str}\n"
-        f"━━━━━━━━━━━━━━━━━\n"
-        f"{emoji_s} <b>市場情緒：{mood}</b>（{score_str}）\n"
-        f"━━━━━━━━━━━━━━━━━\n"
-        f"📡 <b>今日選股結果</b>\n"
-        f"掃描　{_n(scan_stats.get('scanned'), 'g')} 檔\n"
-        f"訊號　<b>{len(signals)} 個</b>　"
-        f"📈 做多 {len(buy_sigs)}｜📉 做空 {len(sell_sigs)}\n"
-        f"━━━━━━━━━━━━━━━━━\n"
-        f"🏆 <b>今日最強訊號（前3）</b>\n"
-        f"{top3_str}\n"
-        f"━━━━━━━━━━━━━━━━━\n"
-        f"📋 <b>明日觀察重點</b>\n"
-        f"{tomorrow['brief']}\n"
-        f"━━━━━━━━━━━━━━━━━\n"
-        f"⏱ 耗時 {_n(scan_stats.get('duration_min'), '.1f')} 分鐘"
-    )
+    def one(i, s):
+        return (f"{i+1}. {_h(s.get('grade') or '—')} 級 <b>{_h(s['name'])}（{_h(s.get('code',''))}）</b> "
+                f"{'做多' if s['direction']=='buy' else '做空'} {s['score']}分\n"
+                f"    進場區 {_n(s.get('entry_zone_low'))}–{_n(s.get('entry_zone_high'))}｜"
+                f"停損 {_n(s.get('stop_loss'))}｜TP1 {_n(s.get('tp1'))}")          # 2026-12-03：不放依站主資金算的張數
+    # ★ 2026-09-19 使用者指示「統一為付費版」：只有一份完整報告，內容給誰都一樣。
+    # 12/31 站主：要能快速閱讀——先寫選股結果（結論），再列大盤與最高分三檔；完整清單收在可展開的段落。
+    parts = [
+        f"<b>盤後集結報告　{now_tw.strftime('%m/%d')} {now_tw.strftime('%H:%M')}</b>\n"
+        f"<b>訊號 {len(signals)} 個</b>（做多 {len(buy_sigs)}，做空 {len(sell_sigs)}）　掃描 {_n(scan_stats.get('scanned'), 'g')} 檔，"
+        f"耗時 {_n(scan_stats.get('duration_min'), '.1f')} 分鐘",
+        f"<b>大盤</b>　{comment}\n加權指數　{twii_str}\n外資　{fn_str}\nVIX　{_n(vix.get('price'), '.1f')}\n市場情緒　{mood}（{score_str}）",
+        "<b>分數最高</b>\n" + ("\n".join(one(i, s) for i, s in enumerate(top3)) if top3 else "今日沒有觸發條件的個股"),
+        f"<b>明日觀察重點</b>\n{tomorrow['brief']}",
+    ]
     # ★ 2026-11-30 08:20 綜合定案：盤後只產生觀察名單，正式訊號 08:20 才推
     if scan_stats.get("preview_text"):
-        msg += "\n━━━━━━━━━━━━━━━━━\n" + scan_stats["preview_text"]
-
-    if signals:
-        full_list = "\n".join(
-            f"{i+1}. {_h(s.get('grade') or '—')} 級 "
-            f"{_h(s['name'])}（{s.get('code','')}）"
-            f"{'📈' if s['direction']=='buy' else '📉'} {s['score']}分\n"
-            f"   進場區 {_n(s.get('entry_zone_low'))}~{_n(s.get('entry_zone_high'))}｜"
-            f"停損 {_n(s.get('stop_loss'))}｜TP1 {_n(s.get('tp1'))}"   # 2026-12-03：這份會廣播給訂閱者，不放依站主資金算的張數
-            for i, s in enumerate(signals)
-        )
-        msg = (
-            msg
-            + f"\n━━━━━━━━━━━━━━━━━\n"
-            f"📋 <b>完整訊號清單</b>\n\n{full_list}\n\n"
-            f"<b>明日觀察清單</b>\n{tomorrow['full']}\n\n"
-            f"<i>{DISCLAIMER_PUBLIC}</i>"
-        )
-    else:
-        msg = msg + f"\n━━━━━━━━━━━━━━━━━\n<i>{DISCLAIMER_PUBLIC}</i>"
+        parts.append(scan_stats["preview_text"])
+    tail = f"\n\n<i>{DISCLAIMER_PUBLIC}</i>\n#盤後"
+    if len(signals) > len(top3):
+        rest = [one(i, s) for i, s in enumerate(signals)]
+        room, keep = tg_layout.MAX - 200 - len("\n\n".join(parts)) - len(tail), []
+        for x in rest:
+            room -= len(x) + 1
+            if room < 0:
+                break
+            keep.append(x)
+        if keep:
+            parts.append(f"<b>完整訊號清單</b>（{len(signals)} 檔" + (f"，這裡列前 {len(keep)} 檔，其餘請到網站看" if len(keep) < len(rest) else "") + "）\n"
+                         + tg_layout.fold("\n".join(keep)))
+    msg = "\n\n".join(parts) + tail
 
     subs = _load_subscribers()
     for admin_id in subs.get("admin", []):
@@ -933,7 +890,7 @@ def send_intraday_digest(pending: List[Dict], prices: Dict[str, float]):
         price     = prices.get(ticker)
         sl, tp1   = s.get("stop_loss"), s.get("tp1")
         direction = s.get("direction")
-        icon      = "📈" if direction == "buy" else "📉"
+        icon      = "做多" if direction == "buy" else "做空"
         if price and sl and tp1 and (sl != tp1):
             # 用「現價在 SL→TP1 這段區間裡走了多遠」粗略表示風險位置，
             # 0% = 剛好在停損、100% = 剛好在TP1，僅供參考，不是精確風控指標。
@@ -946,17 +903,17 @@ def send_intraday_digest(pending: List[Dict], prices: Dict[str, float]):
         else:
             price_str = "現價暫時抓不到（—）"
         lines.append(
-            f"  ▪ {_h(s.get('name',''))}（{s.get('code','')}）{icon}\n"
-            f"     {price_str}｜SL {sl:.2f}｜TP1 {tp1:.2f}" if sl and tp1 else
-            f"  ▪ {_h(s.get('name',''))}（{s.get('code','')}）{icon} {price_str}"
+            f"<b>{_h(s.get('name',''))}（{s.get('code','')}）</b> {icon}\n"
+            f"{price_str}｜停損 {sl:.2f}｜TP1 {tp1:.2f}" if sl and tp1 else
+            f"<b>{_h(s.get('name',''))}（{s.get('code','')}）</b> {icon} {price_str}"
         )
     # ★ 修正：2026-10-09——標頭原寫死「（12:00）」但實際於 09/10/11/12/13:00 與 13:30 皆會發送；
     # 來源標註原寫「yfinance」，實際現價來自證交所 MIS 官方即時。改為顯示真實時間與來源。
     _now_tpe = (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%H:%M")
     msg = (
-        f"📍 <b>盤中持倉現況</b>（{_now_tpe}）\n"
-        + "\n".join(lines) + "\n"
-        "<i>現價來源：證交所 MIS 官方即時，約每 5 分鐘更新，僅供參考</i>"
+        f"<b>盤中持倉現況　{_now_tpe}</b>（{len(pending)} 檔）\n\n"
+        + "\n".join(lines) + (f"\n另有 {len(pending) - 10} 檔，請到網站看" if len(pending) > 10 else "") + "\n\n"
+        "<i>現價來源：證交所 MIS 官方即時，約每 5 分鐘更新，僅供參考</i>\n#持倉"
     )
     subs = _load_subscribers()
     for admin_id in subs.get("admin", []):
@@ -1078,9 +1035,11 @@ def send_alert(message: str, level: str = "info", web_event: bool = True, privat
     # ★ 2026-11-14（稽核 BUG-3，使用者同意修正）：訊息常含例外字串（如 "'<' not supported"、
     # "<urllib3.connection...>"），HTML 模式下 Telegram 會回 400 拒收——故障告警最需要時反而送不到。
     # 呼叫端都傳純文字（沒有人傳 HTML 標籤），一律跳脫；仍失敗就改純文字再送一次。
-    import html as _html
+    # 12/31 站主：通知要能快速閱讀——版面（輕重｜分類、粗體重點、小標、摺疊、標籤、頁面連結）統一在 tg_layout 排，字句不改。
     tg_ok = False
     try:
+        _rich, _text = tg_layout.alert(message, level, plain)
+        _skw = {"silent": True} if tg_layout.quiet(message, level) else {}
         if private:
             targets = [str(TELEGRAM_CHAT_ID)] if TELEGRAM_CHAT_ID else []
         else:
@@ -1088,9 +1047,9 @@ def send_alert(message: str, level: str = "info", web_event: bool = True, privat
         for admin_id in targets:
             if not _guard_ok(guard):
                 return tg_ok
-            if send_message(admin_id, f"{emoji} <b>系統通知</b>\n{_html.escape(str(message), quote=False)}", **_gkw):
+            if send_message(admin_id, _rich, **_gkw, **_skw):
                 tg_ok = True
-            elif _guard_ok(guard) and send_message(admin_id, f"{emoji} 系統通知\n{message}", parse_mode="", **_gkw):
+            elif _guard_ok(guard) and send_message(admin_id, _text, parse_mode="", **_gkw, **_skw):
                 tg_ok = True
     except Exception as e:
         logger.warning(f"send_alert Telegram 失敗（仍會寫入網頁通知中心）：{e}")
@@ -1119,6 +1078,67 @@ def send_alert(message: str, level: str = "info", web_event: bool = True, privat
 # ══════════════════════════════════════════════
 # Bot 指令
 # ══════════════════════════════════════════════
+def _owner_dm(msg: Dict) -> bool:
+    """這則訊息是不是站主本人在私訊裡親自打的：對話在管理員名單、是私訊、發訊人就是這個對話本人；轉傳的、透過其他機器人發的都不算。"""
+    chat = msg.get("chat") or {}
+    if any(msg.get(k) for k in ("forward_origin", "forward_date", "forward_from", "via_bot")) or (msg.get("from") or {}).get("is_bot"):
+        return False
+    cid = str(chat.get("id", ""))
+    return bool(cid) and chat.get("type") == "private" and str((msg.get("from") or {}).get("id", "")) == cid and _is_admin_chat(cid)
+
+
+def too_old(msg: Dict, limit: int = 180) -> bool:
+    """查詢指令放了超過 3 分鐘才送到（多半是服務剛重啟，Telegram 一次補送一堆）：不再回覆舊的問題。/fill 不受影響，照常處理。"""
+    d = msg.get("date")
+    return isinstance(d, (int, float)) and time.time() - d > limit and not str(msg.get("text") or "").startswith("/fill")
+
+
+def stranger_quota(chat_id: str) -> bool:
+    """不是站主的對話：同一個對話一天只回一次。"""
+    try:
+        from state_store import store
+        return bool(store.claim_notice(f"tgs:{chat_id}", 86400))
+    except Exception:
+        return False
+
+
+def seen_update(update: Dict) -> bool:
+    """同一則訊息 Telegram 可能重送（上次回應太慢）；處理過就不再處理。資料庫查不到時照常處理。"""
+    uid = update.get("update_id")
+    if not isinstance(uid, int):
+        return False
+    try:
+        from state_store import store
+        return not store.claim_notice(f"tgu:{uid}", 3600)
+    except Exception as e:
+        logger.warning(f"seen_update: {type(e).__name__}")
+        return False
+
+
+def send_reply(chat_id: str, text: str, keyboard: Optional[dict] = None) -> bool:
+    """回覆站主的指令。不經過「10 分鐘內相同內容只送一次」，同一個查詢可以連問兩次。"""
+    if not TELEGRAM_BOT_TOKEN or not chat_id:
+        return False
+    return _send_with_retry(chat_id, text, "HTML", 1, deadline_ts=time.time() + 20, silent=True, markup=keyboard)
+
+
+def register_commands() -> bool:
+    """把指令清單登記到站主的對話（輸入框旁的選單）；只有站主的對話看得到，其他人看不到有哪些指令。"""
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        return False
+    import tg_commands
+    try:
+        r = requests.post(f"{BASE_URL}/setMyCommands", timeout=10,
+                          json={"commands": tg_commands.bot_commands(), "scope": {"type": "chat", "chat_id": str(TELEGRAM_CHAT_ID)}})
+        ok = r.status_code == 200 and bool((r.json() or {}).get("ok"))
+        if not ok:
+            logger.warning(f"register_commands：Telegram 回 HTTP {r.status_code}")
+        return ok
+    except Exception as e:
+        logger.warning(f"register_commands: {type(e).__name__}")
+        return False
+
+
 def handle_update(update: Dict) -> Optional[str]:
     msg     = update.get("message", {})
     chat_id = str(msg.get("chat", {}).get("id", ""))
@@ -1127,27 +1147,25 @@ def handle_update(update: Dict) -> Optional[str]:
         return None
     cmd = text.split()[0].lower()
 
+    import tg_commands
+    q = tg_commands.name_of(text)
+    if q and q != "help":                           # 唯讀查詢：只給站主本人的私訊；其他人一律不回應
+        return tg_commands.run(q) if _owner_dm(msg) and chat_id == str(TELEGRAM_CHAT_ID) else None
+    if (q == "help" or cmd == "/start") and _owner_dm(msg) and chat_id == str(TELEGRAM_CHAT_ID):
+        return tg_commands.run("help")
     if owner_only() and cmd in ("/start", "/help") and not _is_admin_chat(chat_id):
         return "這個機器人目前只供站主使用，不提供訂閱。網站內容請到 taiwan-signal.onrender.com 查看。"
     if cmd == "/start":
         if not owner_only():
             add_subscriber(chat_id, "free")
-        # ★ 修正：2026-09-19——使用者指示「統一為付費版」後，所有訂閱者收到的
-        # 訊號內容已經完全一致（TP1/TP2/TP3、建議張數、法人動向都有），不再有
-        # 「加購解鎖」這件事，所以歡迎詞跟 /upgrade 一併移除舊的升級推銷文字，
-        # 避免文字承諾（有東西可以升級）跟實際行為（大家收到的內容都一樣）
-        # 不一致，誤導使用者。
         return (
-            f"👋 歡迎！<b>{SYSTEM['name']}</b>\n\n"
-            f"📅 <b>推播時間</b>\n"
-            f"🌅 08:45 盤前彙整\n"
-            f"📊 16:45 盤後選股報告（完整訊號清單）\n\n"
-            f"📊 <b>訊號等級（依規則評分）</b>\n"
-            f"A 級（評分 85+）\n"
-            f"B 級（評分 75+）\n"
-            f"C 級（評分 65+）\n\n"
-            f"/fill 代號 價格 — 回報實際成交價（站主專用，例：/fill 2330 985.5）\n"
-            f"/help — 使用說明\n\n"
+            f"歡迎使用 <b>{SYSTEM['name']}</b>\n\n"
+            f"<b>推播時間</b>（交易日）\n"
+            f"08:45 盤前彙整\n"
+            f"16:30 收盤掃描完成後，盤後選股報告\n\n"
+            f"<b>訊號等級（依規則評分）</b>\n"
+            f"A 級（評分 85+）\nB 級（評分 75+）\nC 級（評分 65+）\n\n"
+            f"/help　使用說明\n\n"
             f"<i>{DISCLAIMER_PUBLIC}</i>"
         )
     elif cmd == "/stop":
@@ -1160,12 +1178,9 @@ def handle_update(update: Dict) -> Optional[str]:
         # 而不是像現在只能在 DISCLAIMER 裡誠實承認「不知道滑價多少」。
         # ★ 2026-12-03 資安稽核（Codex 高嚴重度）：成交價寫在全站共用的訊號紀錄上，原本任何能跟 Bot 對話的人
         # 都能改寫（還能重複覆蓋）。改為只接受站主本人（TELEGRAM_CHAT_ID）與管理員；代號要完全相同、價格要是有限正數。
-        _admins = {str(a) for a in (_load_subscribers().get("admin") or [])}
         # 2026-12-24 資安 PR-B：只看 chat.id 時，站主所在的群組裡任何成員都能下這個指令；改成只收私訊、
         # 而且發訊人（from.id）就是這個對話本人
-        _chat = msg.get("chat") or {}
-        _from = str((msg.get("from") or {}).get("id", ""))
-        if chat_id not in _admins or _chat.get("type") != "private" or _from != chat_id:
+        if not _owner_dm(msg):
             return "這個指令目前只開放站主在私訊裡回報成交價。"
         parts = text.split()
         if len(parts) < 3:
@@ -1197,15 +1212,10 @@ def handle_update(update: Dict) -> Optional[str]:
         return f"✅ 已記錄 {sig.get('name', '')} {code_arg} 實際成交價 {actual_price}{slip_txt}\n感謝回報，這筆資料會用於未來校正系統的滑價估計。"
     elif cmd == "/help":
         return (
-            f"📖 <b>使用說明</b>\n\n"
-            f"每日掃描 1000+ 台股，波段策略選股。\n\n"
-            f"🌅 08:45 盤前彙整\n"
-            f"美股昨收｜外資動向｜追蹤中的訊號｜大盤狀態\n\n"
-            f"📊 16:45 盤後選股報告\n"
-            f"今日大盤｜法人動向｜條件觸發的個股｜明日觀察清單\n\n"
-            f"💡 <b>/fill 代號 價格</b>（站主專用）\n"
-            f"收到訊號後，如果你有實際下單，可以回報實際成交價（例：/fill 2330 985.5），"
-            f"幫助我們累積真實滑價資料，未來讓績效統計更貼近你的實際結果。\n\n"
+            f"<b>使用說明</b>\n\n"
+            f"每個交易日掃描上市櫃股票，依固定規則選出波段條件觸發的個股。\n\n"
+            f"<b>08:45 盤前彙整</b>\n大盤狀態、外資動向、追蹤中的訊號\n\n"
+            f"<b>16:30 收盤掃描完成後，盤後選股報告</b>\n大盤、條件觸發的個股、明日觀察重點\n\n"
             f"<i>{DISCLAIMER_PUBLIC}</i>"
         )
     return None
@@ -1213,7 +1223,7 @@ def handle_update(update: Dict) -> Optional[str]:
 def set_webhook(webhook_url: str, secret_token: str = "") -> bool:
     """secret_token：Telegram 之後每次呼叫都會帶 X-Telegram-Bot-Api-Secret-Token 標頭，由 app 端驗證。"""
     try:
-        body = {"url": webhook_url}
+        body = {"url": webhook_url, "allowed_updates": ["message"]}      # 只收一般訊息；編輯、頻道、按鈕回呼都不收
         if secret_token:
             body["secret_token"] = secret_token
         r = requests.post(

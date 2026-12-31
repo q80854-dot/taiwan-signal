@@ -308,4 +308,4 @@ def test_set_webhook_sends_secret_token(monkeypatch):
 
     monkeypatch.setattr(telegram_bot.requests, "post", lambda url, json=None, timeout=None: sent.update(json) or _R())
     assert telegram_bot.set_webhook("https://example.com/webhook/telegram", secret_token="abc")
-    assert sent == {"url": "https://example.com/webhook/telegram", "secret_token": "abc"}
+    assert sent == {"url": "https://example.com/webhook/telegram", "secret_token": "abc", "allowed_updates": ["message"]}

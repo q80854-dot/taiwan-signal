@@ -4265,7 +4265,6 @@ def _alert_owner_bounded(key: str, message: str, level: str = "warning", ttl_sec
     ⑤ 最後寫網頁通知中心（同樣有上限）。回傳是否真的送到站主（Telegram 或 Email），不是「已呼叫通知函式」。
     第 5 輪複審 #2：訊息去重鍵已存在＝有人登記過，不等於已送達：不再送 Telegram，但照樣走 Email 備援（寧可多一封 Email）。"""
     import hashlib
-    import html as _h
     import telegram_bot
     from state_store import store
     message = redact.text(message)
@@ -4276,8 +4275,9 @@ def _alert_owner_bounded(key: str, message: str, level: str = "warning", ttl_sec
     chat = str(getattr(telegram_bot, "TELEGRAM_CHAT_ID", "") or "").strip()
     tg_ok = False
     if chat and getattr(telegram_bot, "TELEGRAM_BOT_TOKEN", ""):
-        for text, pm in ((f"{emoji} <b>系統通知</b>\n{_h.escape(str(message), quote=False)}", "HTML"),
-                         (f"{emoji} 系統通知\n{message}", "")):
+        import tg_layout
+        _rich, _text = tg_layout.alert(message, level, telegram_bot.plain)
+        for text, pm in ((_rich, "HTML"), (_text, "")):
             dk = "tg:" + chat + ":" + hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()
             dup = _bounded(lambda dk=dk: store.claim_notice(dk, 600), None, what="訊息去重")
             if dup is False:

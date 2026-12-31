@@ -4742,12 +4742,20 @@ def telegram_webhook():
     if not request_safety.same_text(request.headers.get("X-Telegram-Bot-Api-Secret-Token"), sec):
         return jsonify({"error": "forbidden"}), 403
     try:
-        from telegram_bot import handle_update, send_message
+        import telegram_bot as _tb
+        import tg_commands
         update  = request.get_json()
         msg     = update.get("message", {})
         chat_id = str(msg.get("chat", {}).get("id", ""))
-        reply   = handle_update(update)
-        if reply and chat_id: send_message(chat_id, reply)
+        if _tb.too_old(msg) or _tb.seen_update(update):  # 重啟後補送的舊問題、Telegram 重送的同一則：不處理
+            return jsonify({"ok": True})
+        reply   = _tb.handle_update(update)
+        if reply and chat_id:
+            if _tb._owner_dm(msg):                       # 站主查詢：可以連問兩次；第一次使用或看說明時附上快速按鈕
+                t = str(msg.get("text") or "").strip()
+                _tb.send_reply(chat_id, reply, tg_commands.keyboard() if t.startswith("/start") or tg_commands.name_of(t) == "help" else None)
+            elif _tb.stranger_quota(chat_id):
+                _tb.send_message(chat_id, reply)
     except Exception as e: logger.error(f"telegram_webhook: {e}")
     return jsonify({"ok": True})
 
@@ -4873,6 +4881,8 @@ def create_app():
         try:
             from telegram_bot import set_webhook
             set_webhook(f"{webhook_url.rstrip('/')}{_TG_WEBHOOK_PATH}", secret_token=_tg_webhook_secret())
+            from telegram_bot import register_commands
+            threading.Thread(target=register_commands, name="tg-commands", daemon=True).start()      # 不佔開機時間
         except Exception as e: logger.warning(f"Webhook 設定失敗: {e}")
     logger.info(f"✅ {SYSTEM['name']} v{SYSTEM['version']} 啟動")
     return app
