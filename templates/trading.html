@@ -229,7 +229,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
           <p class="can" id="p-can" role="status" hidden></p>
           <label id="p-scene-l">模擬券商的回應<select id="p-scene"></select></label>
           <button id="p-btn" type="button">建立委託</button>
-          <p class="note" id="p-real" hidden>建立後還沒有送出，要在委託表裡核對，輸入網站和執行端各一組 6 位數才會送到券商。這是真的委託。</p>
+          <p class="note" id="p-real" hidden>建立後還沒有送出，要在委託表裡核對，輸入網站和執行端各一組 6 位數才會送到券商。<span id="p-env">這是真的委託。</span></p>
           <p class="note" id="p-simn">建立後還沒有送出，要在委託表裡核對並輸入 6 位數。目前接的是模擬券商，成交一律假設以委託價成交，不代表真的買得到。</p>
         </div>
       </section>
@@ -493,7 +493,8 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     put(box, put(w, put(el("p"), el("span", "", label), el("b", "", num(val) + " / " + (max ? num(max) : "未設定") + unit)), i));
   }
   function paint(d) {
-    var first = !D; D = d; show("desk", true); $("bk-n").textContent = d.real ? "真的委託" : d.broker; $("bk-n").className = d.real ? "sim real" : "sim";
+    var first = !D; D = d; show("desk", true); $("bk-n").textContent = d.env === "prod" ? "真的委託" : d.env === "test" ? "測試環境" : d.broker; $("bk-n").className = d.env === "prod" ? "sim real" : "sim";
+    $("p-env").textContent = d.env === "test" ? "目前接的是測試環境，不會產生真的委託，也不會算進正式的帳。" : "這是真的委託。";
     show("p-scene-l", !d.real); show("p-simn", !d.real); show("p-real", d.real); show("ex", d.exec); if (first && d.exec) { eye(); live(); }
     rail(d.checks);
     var b = $("d-banner"); b.hidden = !d.problem; b.textContent = d.problem ? d.problem + "按一次「只提醒」、重新儲存資金設定和安全設定，就會恢復。" : "";

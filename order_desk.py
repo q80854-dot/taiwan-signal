@@ -98,10 +98,10 @@ def _conn():
 
 
 def _bk():
-    """目前接的券商。預設是模擬券商；站主自己在 Render 設了執行端金鑰和 TRADING_LIVE=1 兩樣，才會把委託交給執行端。"""
-    if os.environ.get("TRADING_LIVE", "").strip() == "1":
+    """目前接的券商。預設是模擬券商；站主自己在 Render 設了執行端金鑰和 TRADING_LIVE（test 測試環境、1 正式）兩樣，才會把委託交給執行端。"""
+    if os.environ.get("TRADING_LIVE", "").strip() in ("1", "test"):
         import trading_bridge
-        if trading_bridge.enabled():
+        if trading_bridge.env() and trading_bridge.enabled():
             trading_bridge.on_report(_on_report)
             trading_bridge.on_hand(_still_ok)
             return trading_bridge
@@ -109,7 +109,13 @@ def _bk():
 
 
 def _real() -> bool:
+    """委託會交給執行端（測試環境也算：兩組 6 位數、核對、上限都和正式一樣）。"""
     return _bk().NAME != broker_sim.NAME
+
+
+def _env() -> str:
+    """sim 模擬券商、test 執行端的測試環境、prod 正式。"""
+    return {broker_sim.NAME: "sim", "bridge-test": "test"}.get(_bk().NAME, "prod")
 
 
 def _scenes() -> dict:
@@ -121,12 +127,12 @@ def _bk_of(o: dict):
     if o["broker"] == broker_sim.NAME:
         return broker_sim
     if o["broker"] != _bk().NAME:
-        raise Stop("broker", "這筆是送到券商執行端的，要接回執行端才能查詢或處理。", 409)
+        raise Stop("broker", f"這筆是送到{_label(o)}的，要接回去才能查詢或處理。", 409)
     return _bk()
 
 
 def _label(o: dict) -> str:
-    return broker_sim.LABEL if o["broker"] == broker_sim.NAME else "券商執行端"
+    return {broker_sim.NAME: broker_sim.LABEL, "bridge-test": "執行端（測試環境）"}.get(o["broker"], "券商執行端")
 
 
 def _bk_why() -> str:
@@ -641,6 +647,9 @@ def _gate(o: dict, now, auto: bool, look: bool = False) -> None:
     if o["sid"] and ta._one("SELECT 1 AS x FROM trading_orders WHERE sid=? AND side='buy' AND id<>? AND via IS NOT NULL AND (filled>0 OR state IN "
                             "('reserved','sending','unknown','accepted','partial')) LIMIT 1", (o["sid"], o["id"])):
         raise Stop("dup_signal", "這個訊號已經買過或正在買。", 409)
+    if auto and o["src"] == "signal" and ta._one("SELECT 1 AS x FROM trading_orders WHERE code=? AND side='buy' AND id<>? AND tday=? AND broker=? AND src='signal' AND via IS NOT NULL AND (filled>0 OR state IN "
+                        "('reserved','sending','unknown','accepted','partial')) LIMIT 1", (o["code"], o["id"], o["tday"], o["broker"])):
+        raise Stop("dup_code", "今天已經依訊號買過這一檔，編號不同也不再自動買。", 409)
     if lim["lot"] == "whole" and q % df.LOT:
         raise Stop("whole", "你設定只買整張，這一筆是零股。", 409)
     via = "auto" if auto else "semi"
@@ -783,6 +792,7 @@ def _send(oid: str, now, auto: bool, ticket: str = "", pin: str = "") -> dict:
             _INFLIGHT.add(oid)
             _PASSED[o["req_key"]] = _vers()
     except Exception as e:
+        _INFLIGHT.discard(oid)           # 寫入已生效、但收到的是錯誤：不能一直當成「送出中」，否則之後查不了也下不了單
         _move(oid, ("confirmed", "reserved"), "blocked", now, note=e.msg if isinstance(e, Stop) else "送出前檢查失敗")
         raise
     try:
@@ -1505,7 +1515,7 @@ def view(now=None) -> dict:
     """交易頁要的全部內容（只有解鎖後的站主拿得到）。"""
     now = ta._t(now)
     expire(now)
-    out = {"broker": _bk().LABEL, "real": _real(), "exec": _exec_on(), "halted": halted(), "mode": "notify", "modes": MODES, "scenes": _scenes(),
+    out = {"broker": _bk().LABEL, "real": _real(), "env": _env(), "exec": _exec_on(), "halted": halted(), "mode": "notify", "modes": MODES, "scenes": _scenes(),
            "limits": {}, "problem": "", "until": 0, "now": now, "tday": _today(now), "ttl": MANUAL_TTL}
     try:
         out["mode"], out["limits"] = mode(now), limits()

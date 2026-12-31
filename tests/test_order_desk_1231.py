@@ -290,7 +290,7 @@ def _s(i, code="1001", price=50.0, stop=45.0):
 
 
 def _sig(monkeypatch, n=2):
-    monkeypatch.setattr(od, "_signals", lambda now, today_only=True: (od._today(now), [_s(i) for i in range(n)]))
+    monkeypatch.setattr(od, "_signals", lambda now, today_only=True: (od._today(now), [_s(i, ("1001", "1002")[i % 2]) for i in range(n)]))
 
 
 def _nine():
