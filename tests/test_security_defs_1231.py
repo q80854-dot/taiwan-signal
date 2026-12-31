@@ -287,7 +287,7 @@ def test_database_down_uses_builtin_and_site_still_works(env):
 
 def test_unreadable_store_never_overwrites_versions(env):
     _teach("/zz-keep/x")
-    env.setattr(type(store), "read_meta", lambda self, k: ("error", None))
+    env.setattr(store, "read_meta", lambda k: ("error", None))
     for f in (lambda: D.update(NOW), lambda: D.rollback(NOW), lambda: D.disable(["x"])):
         with pytest.raises(RuntimeError):
             f()
@@ -430,9 +430,9 @@ def test_mode_survives_restart_and_unreadable_keeps_current(env):
     assert B.set_mode("block")
     B._st.update(mode="observe", nets=None)
     assert B.load() and B.on() and B._st["nets"] is not None
-    env.setattr(type(store), "read_meta", lambda self, k: ("error", None))
+    env.setattr(store, "read_meta", lambda k: ("error", None))
     assert B.load() is False and B.on()
-    env.setattr(type(store), "set_meta", lambda self, k, v: False)
+    env.setattr(store, "set_meta", lambda k, v: False)
     assert B.set_mode("observe") is False and B.on()
 
 
