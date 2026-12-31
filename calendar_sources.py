@@ -118,7 +118,7 @@ def _fetch_us_fred(_old) -> Dict:
     if d.get("status") != "ok":
         raise SourceError(f"econ_calendar 狀態 {d.get('status')}")
     if d.get("stale"):                                     # 12/30：那邊沿用舊資料時，這裡不可當成剛抓到；保留上一批和它的取得時間
-        raise SourceError("FRED 沒有回應，沿用上一批")
+        raise SourceError("FRED 沒有回應，排程沿用上次取得的")
     rows = []
     for e in d.get("events") or []:
         m = _ECON.get(e.get("zh"))
@@ -391,7 +391,7 @@ def _fred_on() -> bool:
 
 SOURCES: Dict[str, Dict] = {
     "us_fred": {"name": "美國總經數據（FRED）", "url": FRED_URL, "cats": ("macro",), "fetch": _fetch_us_fred, "every": 1800, "extra_due": _us_fred_pending,
-                "max_age_h": 12, "configured": _fred_on, "off_note": "尚未設定 FRED 金鑰"},
+                "max_age_h": 24 * 14, "configured": _fred_on, "off_note": "尚未設定 FRED 金鑰"},
     "central": {"name": "聯準會、台灣央行日程", "url": FED_CAL["url"], "cats": ("cb",), "events": _ev_central, "local": True},
     "ex": {"name": "除權除息預告表", "url": "https://www.twse.com.tw/zh/announcement/ex-right/twt48u.html", "cats": ("ex",), "fetch": _fetch_ex, "events": _ev_ex,
            "at": ("06:50", "17:50"), "trading": True, "max_age_h": 24 * 6},

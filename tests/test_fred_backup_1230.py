@@ -228,18 +228,26 @@ def test_no_previous_copy_still_lists_official_dates(env, monkeypatch):
     assert all(e["actual"] is None and e["prev"] is None for e in b["events"]) and "econ_last_good" not in kept
 
 
-def test_owner_alert_counts_only_real_attempts(env, monkeypatch):
+def test_owner_alert_only_when_a_published_number_is_missing(env, monkeypatch):
+    """12/31 站主：FRED 沒回應但數字都在，不通知；真的有已公布、到現在還沒有的數字才算。"""
     import source_watch
     st, _ = env
     seen = []
-    monkeypatch.setattr(source_watch, "outcome", lambda k, ok, d="": seen.append(ok))
+    monkeypatch.setattr(source_watch, "outcome", lambda k, ok, d="": seen.append((ok, d)))
     ec.fetch_economic_calendar(force=True)
     ec.fetch_economic_calendar(force=True)                      # 沒有送請求：不算成功也不算失敗
-    assert seen == [True]
+    assert [x[0] for x in seen] == [True]
     st["up"] = False
     _Clock.now_ += timedelta(days=1)
-    ec.fetch_economic_calendar(force=True)
-    assert seen == [True, False]
+    ec.fetch_economic_calendar(force=True)                      # 沒回應，但這幾天沒有缺數字
+    assert [x[0] for x in seen] == [True, True]
+    ev = {"zh": "初領失業救濟金人數", "actual": None}
+    now = _Clock.now_
+    at = lambda h: (now - timedelta(hours=h)).isoformat()      # noqa: E731
+    assert ec._missing_values([{**ev, "dt": at(5)}]) == ["初領失業救濟金人數"]
+    assert ec._missing_values([{**ev, "dt": at(1)}, {**ev, "dt": at(100)}, {**ev, "dt": at(-5)}, {**ev, "dt": at(5), "actual": 1}, {**ev, "zh": "別的", "dt": at(5)}]) == []
+    ec._watch({"events": [{**ev, "dt": at(5)}]}, 0, 3)
+    assert seen[-1] == (False, "還沒有取得：初領失業救濟金人數")
 
 
 def test_pause_survives_restart_and_clears_on_answer(monkeypatch):
