@@ -14,14 +14,14 @@ import tw50_history as h
 def test_data_is_internally_consistent():
     assert h.validate() == []
     ev = h.events()
-    assert len(ev) == 88 and sum(e["action"] == "ADD" for e in ev) == 44 and sum(e["action"] == "DELETE" for e in ev) == 44
+    assert len(ev) == 90 and sum(e["action"] == "ADD" for e in ev) == 45 and sum(e["action"] == "DELETE" for e in ev) == 45
     assert len(set(h.BASELINE)) == 50
 
 
 def test_member_counts_including_delayed_inclusions():
     for day, n in (("2019-12-31", 50), ("2025-12-21", 50), ("2025-12-22", 49), ("2025-12-30", 49),
                    ("2025-12-31", 50), ("2026-03-22", 50), ("2026-03-23", 49), ("2026-04-13", 49),
-                   ("2026-04-14", 50), ("2026-11-12", 50)):
+                   ("2026-04-14", 50), ("2026-11-12", 50), ("2026-12-21", 50)):
         assert len(h.members_on(day)) == n, day
 
 
@@ -45,7 +45,14 @@ def test_reentries_keep_full_history_and_unknown_period_is_not_guessed():
 
 def test_no_unpublished_future_review_is_included():
     assert max(e["announcement_date"] for e in h.events()) <= h.VERIFIED_THROUGH
-    assert max(e["actual_effective_date"] for e in h.events()) == "2026-09-21"
+    assert max(e["actual_effective_date"] for e in h.events()) == "2026-12-21"
+    assert h.is_member("2449", "2026-12-18") and not h.is_member("2449", "2026-12-21") and h.is_member("1301", "2026-12-21")
+
+
+def test_overdue_after_the_next_quarterly_review():
+    assert h.next_review("2026-11-12") == "2026-12-21" and h.next_review("2026-09-20") == "2026-09-21"
+    assert h.next_review() == "2027-03-22"
+    assert not h.overdue("2027-03-21") and h.overdue("2027-03-22")
 
 
 def test_current_component_list_now_comes_from_history():

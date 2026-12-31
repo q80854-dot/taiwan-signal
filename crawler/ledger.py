@@ -84,6 +84,11 @@ def _tpe_day(t: float) -> str:
 _fb_load_lock = threading.Lock()
 
 
+def _read(store, key: str):
+    from .history import read
+    return read(store, key)
+
+
 def _fb_ensure() -> None:
     """第一次讀資料庫放在共用鎖外（12/26 健檢：避免資料庫慢時卡住所有抓取紀錄）。"""
     if _fb["loaded"]:
@@ -93,7 +98,7 @@ def _fb_ensure() -> None:
             return
         try:
             from state_store import store
-            v = store.get_meta("crawler_failbook") or {}
+            v = _read(store, "crawler_failbook") or {}
             v = dict(v) if isinstance(v, dict) else {}
             err = False
         except Exception:
@@ -110,7 +115,7 @@ def _fb_load() -> Dict:
     if not _fb["loaded"]:
         try:
             from state_store import store
-            v = store.get_meta("crawler_failbook") or {}
+            v = _read(store, "crawler_failbook") or {}
             _fb["v"] = dict(v) if isinstance(v, dict) else {}
         except Exception:
             _fb["v"] = {}
@@ -176,14 +181,15 @@ def flush(force: bool = False) -> None:
         if data is not None:
             from state_store import store
             if _fb.get("load_err"):
-                old = store.get_meta("crawler_failbook")
+                old = _read(store, "crawler_failbook")
                 for k, v in (old if isinstance(old, dict) else {}).items():
                     data.setdefault(k, v)
                 with _lock:
                     _fb["load_err"] = False
                     for k, v in data.items():
                         _fb["v"].setdefault(k, v)
-            store.set_meta("crawler_failbook", data)
+            if store.set_meta("crawler_failbook", data) is False:
+                raise RuntimeError("寫入失敗")
     except Exception as e:
         if data is not None:
             with _lock:

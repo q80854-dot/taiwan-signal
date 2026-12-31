@@ -254,6 +254,11 @@ def _tally(fn, *a, **k):
         pass
 
 
+def refused_since(t0: float) -> bool:
+    """這條執行緒從 t0 之後有沒有被來源拒絕過（HTTP 403／429）。有些抓取函式把錯誤吞在裡面，公布巡查靠這裡判斷要不要放慢。"""
+    return getattr(_tls, "refused", 0.0) >= t0
+
+
 def record(url, ok, ms, code=None, err=None, hint=None):
     """記一次請求結果。ms 為毫秒。ok=True 代表連得上且 HTTP < 400。
 
@@ -268,6 +273,8 @@ def record(url, ok, ms, code=None, err=None, hint=None):
     _tally("seen", url, ok, ms, code, err, hint, *getattr(_tls, "extra", (None, False)))
     limited = code in (402, 429)
     now = time.time()
+    if code in (403, 429):
+        _tls.refused = now
     with _LOCK:
         h = _hosts.get(host)
         if h is None:

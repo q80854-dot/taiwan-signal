@@ -16,6 +16,9 @@ class _Store:
     def get_meta(self, k, default=None):
         return self.meta.get(k, default)
 
+    def read_meta(self, k):
+        return ("ok", self.meta[k]) if k in self.meta else ("missing", None)
+
     def set_meta(self, k, v):
         self.meta[k] = json.loads(json.dumps(v))
 
@@ -497,10 +500,13 @@ def test_history_daily_cells_and_flush_retry(mem, monkeypatch):
 def test_history_load_failure_merges_not_overwrites(mem, monkeypatch):
     mem.meta["crawler_daily"] = {"inst": {"2026-12-20": {"n": 5, "ok": 1}}}
     history._st.update({"loaded": False})
-    real = mem.get_meta
-    monkeypatch.setattr(mem, "get_meta", lambda k, d=None: (_ for _ in ()).throw(RuntimeError("x")))
+    real = mem.read_meta
+    monkeypatch.setattr(mem, "get_meta", lambda k, d=None: d)          # 正式的 get_meta 讀取失敗是回預設值，不丟例外
+    monkeypatch.setattr(mem, "read_meta", lambda k: ("error", None))
     ledger.note("inst", "twse_t86", "ok", as_of="2026-12-24")
-    monkeypatch.setattr(mem, "get_meta", real)
+    history.flush(force=True)
+    assert "2026-12-24" not in str(mem.meta["crawler_daily"]) and history._st["dirty"]      # 還讀不到：不寫，留著下一輪
+    monkeypatch.setattr(mem, "read_meta", real)
     history.flush(force=True)
     assert "2026-12-20" in mem.meta["crawler_daily"]["inst"]           # 舊紀錄沒被空資料蓋掉
 

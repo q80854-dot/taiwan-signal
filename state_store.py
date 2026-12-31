@@ -192,6 +192,15 @@ if USE_PG:
         DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
 
+# 1/1 審查：這些紀錄都是「先讀舊的、加上新的、再整份寫回」。get_meta 讀取失敗會回預設值，接著寫回就把歷史洗掉，
+# 所以讀失敗後拒絕寫入，直到下一次讀成功。只列歷史與已通知清單；掃描、風控、訊號的鍵不在內，行為不變。
+ACCUM_META = frozenset(("crawler_speed", "crawler_diag", "bfi82u_hist", "inst_partial", "margin_balance_history", "short_hist",
+                        "index_last", "econ_last_good", "feed_seen_state", "sec_learn", "security_actions", "login_watch:owner_events",
+                        "login_watch:stats", "watch_flags_seen", "rev_seen", "cross_check", "content_audit_daily"))
+ACCUM_PREFIX = ("login_watch:p:",)
+_unread_meta: set = set()
+
+
 class _CursorShim:
     """讓呼叫端可以繼續用 conn.execute(...)（沿用 SQLite 的寫法），
     內部依後端轉成 psycopg2 的 cursor.execute(...)，並把 '?' 佔位符轉成 '%s'。"""
@@ -1657,9 +1666,13 @@ class StateStore:
         try:
             with self._conn() as conn:
                 row = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
-            return json.loads(row["value"]) if row else default
+            v = json.loads(row["value"]) if row else default
+            _unread_meta.discard(key)
+            return v
         except Exception as e:
             self._read_failed()
+            if key in ACCUM_META or key.startswith(ACCUM_PREFIX):
+                _unread_meta.add(key)
             logger.warning(f"get_meta({key}): {e}")
             return default
 
@@ -1788,6 +1801,9 @@ class StateStore:
     def set_meta(self, key: str, value: Any) -> bool:
         """寫入 meta。★ F-07（2026-11-04）：改為回傳是否成功，讓關鍵資料（如每日虧損）
         的呼叫端能得知寫入失敗、不把失敗當成功；既有忽略回傳值的呼叫端行為不變。"""
+        if key in _unread_meta:                    # 1/1：上一次讀這份累積紀錄失敗，手上是空的：不寫，等下一次讀成功
+            logger.warning(f"set_meta({key})：上次讀取失敗，這次不寫，避免空資料蓋掉舊紀錄")
+            return False
         try:
             if USE_PG:
                 sql = ("INSERT INTO meta(key,value,updated_at) VALUES(?,?,?) "

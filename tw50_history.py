@@ -21,8 +21,9 @@ from datetime import date, datetime
 from typing import Dict, List, Optional, Set
 
 BASELINE_DATE = "2019-12-31"
-VERIFIED_THROUGH = "2026-11-12"          # 資料整理截止日；此日之後的異動尚未收錄
+VERIFIED_THROUGH = "2026-12-21"          # 資料整理截止日；此日之後的異動尚未收錄
 SOURCE_NOTE = ("使用者提供之研究彙整（臺灣指數公司季度審核新聞稿與技術通知，2020-01-01～2026-11-12）；"
+               "2026 年 12 月審核取自證交所 2026-12-04 公布的異動（新聞報導）；"
                "2019-12-31 基準為重建式快照；未經官方付費每日成分檔核驗")
 
 BASELINE: List[str] = [
@@ -63,6 +64,7 @@ _REVIEWS = [
      ["3665", "3034", "2912", "2379", "2615"]),
     ("2026-06-05", "2026-06-22", ["3665", "3443", "8046", "4958"], ["6919", "2002", "1301", "2207"]),
     ("2026-09-04", "2026-09-21", ["6446"], ["3661"]),
+    ("2026-12-04", "2026-12-21", ["1301"], ["2449"]),      # 12/18 收盤後生效；證交所 12/04 公布，見自由財經 5663215
 ]
 
 
@@ -80,6 +82,24 @@ def events() -> List[Dict]:
                         "delayed": actual != sched})
     out.sort(key=lambda e: (e["actual_effective_date"], 0 if e["action"] == "DELETE" else 1, e["code"]))
     return out
+
+
+def next_review(after: str = "") -> str:
+    """after 之後的下一次季度審核生效日：3、6、9、12 月第三個星期五之後的星期一（遇假日實際會順延，這裡只用來提醒該更新名單）。"""
+    d = date.fromisoformat((after or VERIFIED_THROUGH)[:10])
+    y, m = d.year, d.month
+    while True:
+        if m % 3 == 0:
+            first = date(y, m, 1)
+            eff = date.fromordinal(first.toordinal() + (4 - first.weekday()) % 7 + 14 + 3)
+            if eff > d:
+                return eff.isoformat()
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+
+
+def overdue(today) -> bool:
+    """名單沒有跟上最近一次季度審核（下一次的生效日已到，卻還沒收錄）。"""
+    return _d(today) >= next_review()
 
 
 def _d(x) -> str:

@@ -238,14 +238,17 @@ def history(n: int = TREND) -> Optional[Dict[str, Dict]]:
 
 
 def save_day(d: Dict) -> Optional[List[Dict]]:
-    """存今天的結果，回傳「上一筆是達成、這次未達成」的項目。存不進去回 None。同一天重跑：用同一筆前一天比，已經報過的不再報。"""
+    """存今天的結果，回傳「最近一次有結論是達成、這次未達成」的項目。存不進去回 None。同一天重跑：用同一筆前一天比，已經報過的不再報。"""
     from state_store import store
     day, old = d["at"][:10], history()
     if old is None:
         return None
     before = [v for k, v in old.items() if k < day]
-    was, told = before[-1] if before else {}, (old.get(day) or {}).get("told") or []
-    fell = [x for x in d["rows"] if x["status"] == "missed" and (was.get(x["key"]) or {}).get("s") == "met" and x["key"] not in told]
+    told = (old.get(day) or {}).get("told") or []
+
+    def was(key: str) -> Optional[str]:                            # 中間夾著「無法讀取」「紀錄不足」時，往前找最近一次真的有結論的那天
+        return next((s for s in ((v.get(key) or {}).get("s") for v in reversed(before)) if s in ("met", "missed")), None)
+    fell = [x for x in d["rows"] if x["status"] == "missed" and was(x["key"]) == "met" and x["key"] not in told]
     row = {**{x["key"]: {"s": x["status"], "v": x["value"]} for x in d["rows"]}, "told": told + [x["key"] for x in fell]}
     if not store.set_meta(DAY_KEY + day, row):
         return None

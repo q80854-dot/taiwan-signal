@@ -98,7 +98,8 @@ def test_expected_periods():
     assert want["macro_fed"](at(2026, 12, 30, 23)) == "2026-12-29"
     assert want["macro_fed"](at(2026, 12, 28, 23)) == "2026-12-25"
     assert want["macro_tw_cpi"](at(2027, 1, 4, 17)) == "2026-11" and want["macro_tw_cpi"](at(2027, 1, 5, 17)) == "2026-12"
-    assert want["tdcc"](at(2027, 1, 1, 9)) == "2026-12-25" and want["tdcc"](at(2027, 1, 2, 9)) == "2027-01-01"
+    # 週五休市的那週，集保的資料日是當週最後一個交易日（正式環境 12/26 拿到的是 12/24，12/25 休市）
+    assert want["tdcc"](at(2027, 1, 1, 9)) == "2026-12-24" and want["tdcc"](at(2027, 1, 2, 9)) == "2026-12-31"
     assert not ar._behind("2026-12", "2026-12-30") and ar._behind(None, "2026-12") and ar._behind("2026-11-30", "2026-12")
 
 
@@ -163,3 +164,18 @@ def test_yahoo_remembers_which_period_answers(monkeypatch):
     monkeypatch.setattr(df, "_YF_LONG", {})
     assert df._fetch_yf_single("TEST=F")["price"] == 11.0 and df._fetch_yf_single("TEST=F")["price"] == 11.0
     assert asked == ["5d", "1mo", "1mo"]
+
+
+def test_patrol_backs_off_when_the_fetcher_swallows_a_refusal(monkeypatch):
+    import source_health
+
+    def fetch():
+        source_health.record("https://openapi.example.test/x", False, 1.0, 403)
+    monkeypatch.setattr(ar, "due", lambda now=None: [("k", "測試", None, (lambda: None, fetch), None, 60, 9)])
+    ar._state["k"] = {"want": "2027-01-04", "n": 0, "at": 0.0}
+    ar.tick(at(2027, 1, 4, 18))
+    assert ar._state["k"]["refused"] is True
+    monkeypatch.setattr(ar, "due", lambda now=None: [("k", "測試", None, (lambda: None, lambda: None), None, 60, 9)])
+    ar.tick(at(2027, 1, 4, 19))
+    assert ar._state["k"]["refused"] is False
+    ar.reset()

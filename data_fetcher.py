@@ -1742,13 +1742,20 @@ _obar_held = {"load": True, "days": {}}                # {ticker: 因價格基�
 _obar_held_lock = threading.Lock()
 
 
+def _obar_held_load(store) -> None:
+    """重啟後讀回一次（呼叫端已拿鎖）。讀取失敗就丟例外：這次先不補接，也不可當成「沒有保留」寫回去（1/1 審查）。"""
+    if _obar_held["load"]:
+        st, v = store.read_meta(_OBAR_HELD_KEY)
+        if st == "error":
+            raise RuntimeError("除權息保留清單無法讀取，這次先不補接")
+        _obar_held.update(load=False, days=dict(v) if isinstance(v, dict) else {})
+
+
 def _obar_held_day(ticker: str, last_day: str) -> Optional[str]:
     """這檔是不是還有沒補到的除權息日（還原價更新到那天之後就自動解除）。"""
     from state_store import store
     with _obar_held_lock:
-        if _obar_held["load"]:
-            v = store.get_meta(_OBAR_HELD_KEY)
-            _obar_held.update(load=False, days=dict(v) if isinstance(v, dict) else {})
+        _obar_held_load(store)
         d = _obar_held["days"].get(ticker)
         return d if d and d > last_day else None
 
@@ -1756,6 +1763,7 @@ def _obar_held_day(ticker: str, last_day: str) -> Optional[str]:
 def _obar_hold(ticker: str, day: str) -> None:
     from state_store import store
     with _obar_held_lock:
+        _obar_held_load(store)
         if _obar_held["days"].get(ticker) == day:
             return
         old = (datetime.strptime(day, "%Y-%m-%d") - timedelta(days=40)).strftime("%Y-%m-%d")      # 超過快取最大缺口的不用留
