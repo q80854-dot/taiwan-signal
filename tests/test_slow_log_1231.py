@@ -6,6 +6,8 @@ import mem_watch as mw
 
 def test_slow_request_is_logged_once_per_gap(monkeypatch, caplog):
     monkeypatch.setattr(mw, "_slow", {})
+    monkeypatch.setattr(mw, "PERF_ROUTE_MAX", 1)          # 統計表已滿：紀錄仍要看得出是哪個路由
+    monkeypatch.setattr(mw, "_perf", {"/x": {"cold": mw._new_hist(), "warm": mw._new_hist(), "cls": dict.fromkeys(mw.PERF_CLASSES, 0)}})
     caplog.set_level(logging.INFO, logger=mw.logger.name)
     t = mw._perf_t0["proc"] + 1000
     try:

@@ -625,6 +625,7 @@ def _slow_note(rule: str, ms: float, now: float) -> None:
 
 
 def _perf_add(rule: str, ms: float, cls: str, now: Optional[float] = None) -> None:
+    name = rule                    # 統計表滿了會併成 <other>，慢請求的紀錄要留真正的路由名稱
     phase = "cold" if (now if now is not None else time.time()) - _perf_t0["proc"] < COLD_SEC else "warm"
     i = _bucket(ms)
     with _perf_lock:
@@ -644,7 +645,7 @@ def _perf_add(rule: str, ms: float, cls: str, now: Optional[float] = None) -> No
         if ms > h["max"]:
             h["max"] = ms
         e["cls"][cls if cls in e["cls"] else "other"] += 1
-    _slow_note(rule, ms, now if now is not None else time.time())
+    _slow_note(name, ms, now if now is not None else time.time())
 
 
 def _pct(b: List[int], n: int, mx: float, q: float) -> Optional[int]:
