@@ -77,6 +77,7 @@
 
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
+| 2027-01-01 | OWNER-0101-QUANT | 影子實驗的判定規則改為固定兩個時點（第 120、250 個滿期訊號日，各 2.5% 水準），E05／E06／E11 改看減同日對照的 E12～E14，新增 E15、E16。`execution.EXIT_CHALLENGERS` 多一個只供影子紀錄的 `stop15`，候選的特徵多記 `rev_ym`（schema fs-v3）。正式訊號、評分、門檻、風控與 config_hash `f233cd85a876` 不變。 | 站主 1/1（DECISION_LOG） | revert 該 PR；沒有新資料表，已寫入的 `alt_exits.stop15` 與 `features.rev_ym` 不影響舊程式 |
 | 2026-12-31 | OWNER-1231-QUANT7 | `scanner._filter_and_rank` 的同產業去重與最終排序補上代號作為最後一個次序鍵（分數與既有排序鍵不變；凍結快照不含排序，不需更新）；`costs.trade_cost` 依賣出日套用債券 ETF 稅率 0、分批部位的進場手續費只算一次最低額，成本版本 `2026-12-31`，新結算的正式訊號會寫入版本、舊紀錄不改寫。間接影響：新結算損益會計入每日虧損上限的累計（`risk_manager.record_signal_loss`），門檻不變；下單台的股數與虧損試算沒有傳日期，維持原稅率。實驗判定與學習模型晉升條件只加嚴。不改門檻、權重、選股公式、進出場規則，`_TRACKED` 不變，config_hash `f233cd85a876` 不變。 | 站主 12/31（DECISION_LOG） | revert 該 PR（資料表只多可為空的 `cost_ver`、`champion_cost_ver` 欄位，可留著） |
 | 2026-12-30 | OWNER-1230-NOTICE-GAP | 掃描排除名單：注意股名單公布後變成空的期間，沿用最近一次公布的那份（最多到公布日的下一個交易日）；處置、變更交易名單回空清單時當成沒讀到，沿用上一份。06:00、16:30 的掃描因此會多排除前一個交易日的注意股。門檻、權重、選股公式、config_hash `f233cd85a876` 不變。 | 站主 12/30（DECISION_LOG） | revert 該 PR（無資料表變更；meta `blacklist_notice_day:*` 可留著） |
 | 2026-12-30 | OWNER-1230-SCAN-FIX5 | 凍結檔變更：`scanner.py` 三大法人只拿到一部分時整批不用（不改加減分公式）。其他：`data_fetcher._apply_official_bar` 除權息日不補接未還原的官方 K 棒；`fundamentals` 估值與財報比率重啟後可讀回上一份；上櫃當沖比重取最新日期；`fund_score.build_quality` 淨值為負的 ROE 不計分。門檻、權重、選股公式、config_hash `f233cd85a876` 不變。 | 站主 12/30「同意先準備這 5 項修正」「同意五項 1/1 上線」（DECISION_LOG） | revert 該 PR（無資料表變更；meta `obar_held`、`valuation_last:*`、`pq_last:*` 可留著） |

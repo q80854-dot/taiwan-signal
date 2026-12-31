@@ -252,18 +252,19 @@ def test_report_holm_reference_does_not_change_verdicts(monkeypatch):
     h = rep["holm_reference"]
     assert h["alpha"] == 0.05 and "參考" in h["note"]
     e11 = next(x for x in rep["experiments"] if x.get("id") == "E11")
-    ref = e11["holm_ref"]
+    ref = e11["oos"]["daily_rule"]["holm_ref"]               # 1/1 起每天算的舊判定移到 daily_rule，只供對照
     assert ref["family"] == "2026-12-02" and ref["m"] == 1
     lo, hi = e11["oos"]["avg_r_ci95"]
     alo, ahi = ref["ci_adj"]
     assert alo is not None and alo <= lo + 1e-9 and ahi >= hi - 1e-9          # 校正後不會更窄
     e04 = next(x for x in rep["experiments"] if x.get("id") == "E04")
     n_default = sum(1 for e in E.REGISTRY + E.BLOCKED_REGISTRY + E.ALT_EXIT_REGISTRY if not e.get("family"))
-    assert e04["holm_ref"]["family"] == "2026-11-12" and e04["holm_ref"]["m"] == n_default == 10
-    assert e04["holm_ref"]["ci_adj"] == [None, None]                           # 沒資料就不估
+    old = e04["oos"]["daily_rule"]["holm_ref"]
+    assert old["family"] == "2026-11-12" and old["m"] == n_default == 10
+    assert old["ci_adj"] == [None, None]                           # 沒資料就不估
     # 判定不變：與單獨評估一致
     single = E.evaluate_blocked("E11", rows)
-    assert e11["oos"]["verdict"] == single["oos"]["verdict"]
+    assert e11["oos"]["daily_rule"]["verdict"] == single["oos"]["verdict"]
 
 
 def test_holm_alpha_steps():

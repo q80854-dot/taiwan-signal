@@ -207,25 +207,34 @@ def _add_outlook(out: Dict, window, exp: Dict, kept: List[Dict]) -> None:
                      "days_not_mature": _n_days(out) - _n_days(m), "used_in_verdict": False}
     ov = out["overlap"]
     sd = quant_stats.day_sd(ov["ci95"], _primary_oos({"type": kind, "oos": out})[0], _n_days(out), ov["overlap_days"])
-    out["power"] = quant_stats.outlook(_n_days(out), ov["overlap_days"], sd, PLAN_SD.get(exp["id"], PLAN_SD["level"]), PLAN_OVERLAP)
+    out["power"] = quant_stats.outlook(_n_days(out), ov["overlap_days"], sd, PLAN_SD.get(exp["id"], PLAN_SD["level"]), PLAN_OVERLAP,
+                                      crit_scale=quant_stats.z_crit(0.025) / 1.96)
 
 
-def paired_vs_control(rows: List[Dict], controls: List[Dict]) -> Dict:
-    """每筆淨 R 減同一天隨機對照的平均淨 R（都用分批出場、都已定案、都成交得了）。大盤漲跌兩邊都有，相減後波動小很多。
-    只算滿期訊號日；當天沒有對照的不算、另列筆數。"""
+def control_diffs(rows: List[Dict], controls: List[Dict], cut: str, clip=None):
+    """每筆淨 R 減同一天隨機對照的平均淨 R，只算訊號日 ≤ cut。clip：先把每筆截在 ±clip 再相減。
+    回 (可用的列, 其中當天有對照的列, {訊號日: [差…]}, {訊號日: [對照淨 R…]})。"""
     import shadow
-    cut = mature_cutoff()
+    f = (lambda x: float(x)) if clip is None else (lambda x: max(-clip, min(clip, float(x))))
     ok = lambda r: (r.get("champion_status") == "final" and r.get("champion_r") is not None and (r.get("bar_date") or "") <= cut
                     and shadow.counts_as_filled(r))
     ctrl: Dict[str, list] = {}
     for r in controls:
         if r.get("direction") == "buy" and ok(r):
-            ctrl.setdefault(r["bar_date"], []).append(float(r["champion_r"]))
+            ctrl.setdefault(r["bar_date"], []).append(f(r["champion_r"]))
     use = [r for r in rows if ok(r)]
     hit = [r for r in use if ctrl.get(r["bar_date"])]
     by: Dict[str, list] = {}
     for r in hit:
-        by.setdefault(r["bar_date"], []).append(float(r["champion_r"]) - _mean(ctrl[r["bar_date"]]))
+        by.setdefault(r["bar_date"], []).append(f(r["champion_r"]) - _mean(ctrl[r["bar_date"]]))
+    return use, hit, by, ctrl
+
+
+def paired_vs_control(rows: List[Dict], controls: List[Dict]) -> Dict:
+    """每筆淨 R 減同一天隨機對照的平均淨 R（都用分批出場、都已定案、都成交得了）。大盤漲跌兩邊都有，相減後波動小很多。
+    只算滿期訊號日；當天沒有對照的不算、另列筆數。"""
+    cut = mature_cutoff()
+    use, hit, by, ctrl = control_diffs(rows, controls, cut)
     est = round(_mean([v for xs in by.values() for v in xs]), 3) if by else None
     ov = _overlap_block(hit, est, lambda L: quant_stats.block_mean_ci(by, L))
     sd = quant_stats.day_sd(ov["ci95"], est, len(by), ov["overlap_days"])
@@ -250,6 +259,7 @@ def _by_fill_rule(window, exp: Dict, rows: List[Dict], oos: bool) -> Dict:
                       "verdict": old.get("verdict_before_block", old["verdict"])}
     if oos:
         _add_outlook(out, window, exp, kept)
+    out.pop("_days", None)
     return out
 
 
@@ -264,7 +274,7 @@ def _overlap_block(rows: List[Dict], est, ci_fn) -> Dict:
             "stat_ver": quant_stats.STAT_VERSION, "used_in_verdict": False}
 
 
-def _alt_window(exp: Dict, rows: List[Dict], oos: bool, light: bool = False) -> Dict:
+def _alt_window(exp: Dict, rows: List[Dict], oos: bool, light: bool = False, alpha: float = 0.05) -> Dict:
     in_win = [r for r in rows if r.get("kind", "candidate") == "candidate" and r.get("direction") == exp["direction"]
               and ((r.get("bar_date") or "") >= OOS_START) == oos]
     pairs, n_pending, used = [], 0, []
@@ -292,9 +302,9 @@ def _alt_window(exp: Dict, rows: List[Dict], oos: bool, light: bool = False) -> 
         diff.setdefault(d, []).append(a - c)
         wdiff.setdefault(d, []).append(clip(a) - clip(c))
     dv = [x for v in diff.values() for x in v]
-    lo, hi = _boot_mean_ci(diff) if dv and not light else (None, None)
-    wlo, whi = _boot_mean_ci(wdiff) if dv and not light else (None, None)
-    tlo, thi = _twoway_ci([(d, t, a - c) for d, a, c, t in pairs]) if (dv and oos and not light) else (None, None)
+    lo, hi = _boot_mean_ci(diff, alpha=alpha) if dv and not light else (None, None)
+    wlo, whi = _boot_mean_ci(wdiff, alpha=alpha) if dv and not light else (None, None)
+    tlo, thi = _twoway_ci([(d, t, a - c) for d, a, c, t in pairs], alpha=alpha) if (dv and oos and not light) else (None, None)
     alt = sorted(p[1] for p in pairs)
     out = {"window": "oos" if oos else "exploratory", "n_candidates": len(in_win), "n_pairs": len(pairs),
            "n_alt_not_final": n_pending, "n_days": len(diff),
@@ -305,9 +315,10 @@ def _alt_window(exp: Dict, rows: List[Dict], oos: bool, light: bool = False) -> 
            "diff": round(_mean(dv), 3) if dv else None, "diff_ci95": [lo, hi],
            "diff_winsorized": round(_mean([x for v in wdiff.values() for x in v]), 3) if dv else None,
            "diff_winsorized_ci95": [wlo, whi], "diff_ci95_twoway": [tlo, thi],
-           "overlap": _overlap_block(used, round(_mean(dv), 3) if dv else None, lambda L: quant_stats.block_mean_ci(diff, L)),
+           "overlap": _overlap_block(used, round(_mean(dv), 3) if dv else None, lambda L: quant_stats.block_mean_ci(diff, L, alpha=alpha)),
            "alt_median_r": round(alt[len(alt) // 2], 3) if alt else None,
            "alt_win_rate": round(sum(1 for a in alt if a > 0) / len(alt) * 100, 1) if alt else None}
+    out["_days"] = sorted(diff)
     if not oos:
         out["verdict"] = "exploratory_only"
         out["verdict_note"] = "探索期：不得作為採用依據。"
@@ -348,7 +359,7 @@ def evaluate_alt_exit(exp_id: str, rows: Optional[List[Dict]] = None) -> Dict:
             "exploratory": _by_fill_rule(_alt_window, exp, rows, oos=False), "oos": _by_fill_rule(_alt_window, exp, rows, oos=True)}
 
 
-def _twoway_ci(obs: List[tuple], kept_mask: Optional[List[bool]] = None, n_boot=N_BOOT, seed=BOOT_SEED):
+def _twoway_ci(obs: List[tuple], kept_mask: Optional[List[bool]] = None, n_boot=N_BOOT, seed=BOOT_SEED, alpha=0.05):
     """★ 2026-11-12（S-P1-05）二維拔靴：訊號日 × 股票 各自有放回重抽（pigeonhole bootstrap），每筆權重＝
     該日被抽中次數 × 該股票被抽中次數。同一天的訊號互相連動、同一檔股票反覆出現，兩種相關同時考慮。
     obs：[(日期, 股票, 值)]。kept_mask 為 None 時回傳「加權平均」的 95% 區間；否則回傳
@@ -384,7 +395,12 @@ def _twoway_ci(obs: List[tuple], kept_mask: Optional[List[bool]] = None, n_boot=
     if len(stats) < 100:
         return None, None
     stats.sort()
-    return round(stats[int(0.025 * len(stats))], 3), round(stats[min(len(stats) - 1, int(0.975 * len(stats)))], 3)
+    return _pct_ci(stats, alpha)
+
+
+def _pct_ci(xs: list, alpha: float):
+    """已排序的重抽結果取兩側百分位（alpha=0.05 就是 95% 區間）。"""
+    return round(xs[int(alpha / 2 * len(xs))], 3), round(xs[min(len(xs) - 1, int((1 - alpha / 2) * len(xs)))], 3)
 
 
 def _tk(r, i):
@@ -396,7 +412,7 @@ FRAGILE_NOTE = ("以訊號日分群時成立，但同時考慮「同一檔股票
                 "證據不夠穩，不提案，繼續累積。")
 
 
-def _boot_mean_ci(by_day: Dict[str, list], n_boot=N_BOOT, seed=BOOT_SEED):
+def _boot_mean_ci(by_day: Dict[str, list], n_boot=N_BOOT, seed=BOOT_SEED, alpha=0.05):
     days = sorted(by_day)
     if len(days) < 5:
         return None, None
@@ -410,10 +426,10 @@ def _boot_mean_ci(by_day: Dict[str, list], n_boot=N_BOOT, seed=BOOT_SEED):
     if len(means) < 100:
         return None, None
     means.sort()
-    return round(means[int(0.025 * len(means))], 3), round(means[min(len(means) - 1, int(0.975 * len(means)))], 3)
+    return _pct_ci(means, alpha)
 
 
-def _blocked_window(exp: Dict, rows: List[Dict], oos: bool, light: bool = False) -> Dict:
+def _blocked_window(exp: Dict, rows: List[Dict], oos: bool, light: bool = False, alpha: float = 0.05) -> Dict:
     oos_start = exp.get("oos_start", OOS_START)       # ★ 2026-12-02：之後登錄的實驗有自己的樣本外起點（E11）
     in_win = [r for r in rows if r.get("kind") == "rejected" and r.get("direction") == exp["direction"]
               and r["f"].get("reject") == exp["reject_reason"]
@@ -423,15 +439,15 @@ def _blocked_window(exp: Dict, rows: List[Dict], oos: bool, light: bool = False)
     for r in final:
         by_day.setdefault(r["bar_date"], []).append(r["champion_r"])
     vals = [v for vs in by_day.values() for v in vs]
-    lo, hi = _boot_mean_ci(by_day) if vals and not light else (None, None)
-    tlo, thi = (_twoway_ci([(r["bar_date"], _tk(r, i), r["champion_r"]) for i, r in enumerate(final)])
+    lo, hi = _boot_mean_ci(by_day, alpha=alpha) if vals and not light else (None, None)
+    tlo, thi = (_twoway_ci([(r["bar_date"], _tk(r, i), r["champion_r"]) for i, r in enumerate(final)], alpha=alpha)
                 if (vals and oos and not light) else (None, None))
     out = {"window": "oos" if oos else "exploratory", "n_blocked": len(in_win), "n_final": len(final),
            "not_final_share": round(1 - len(final) / len(in_win), 3) if in_win else None,
            "n_days": len(by_day), "avg_r": round(_mean(vals), 3) if vals else None, "avg_r_ci95": [lo, hi],
            "avg_r_ci95_twoway": [tlo, thi],
            "overlap": _overlap_block(final, round(_mean(vals), 3) if vals else None,
-                                     lambda L: quant_stats.block_mean_ci(by_day, L)),
+                                     lambda L: quant_stats.block_mean_ci(by_day, L, alpha=alpha)),
            "net_positive_rate": round(sum(1 for v in vals if v > 0) / len(vals) * 100, 1) if vals else None}
     # ★ 2026-12-21：score ≥ 75（＝現行做多門檻）子群，只加欄位供參考；verdict 仍只看上面的全體。
     # 分數缺漏的列不計入子群（不猜）。
@@ -448,6 +464,7 @@ def _blocked_window(exp: Dict, rows: List[Dict], oos: bool, light: bool = False)
     out["score75"] = {"min_score": SCORE_SUBGROUP_MIN, "n": len(s_vals), "n_days": len(s_by_day),
                       "avg_r": round(_mean(s_vals), 3) if s_vals else None, "avg_r_ci95": [s_lo, s_hi],
                       "note": "參考欄位：不參與 verdict；訊號日叢集拔靴 95% CI，叢集 < 5 日時不估。"}
+    out["_days"] = sorted(by_day)
     if not oos:
         out["verdict"] = "exploratory_only"
         out["verdict_note"] = "探索期：不得作為採用依據。"
@@ -510,7 +527,7 @@ def _mean(xs):
     return sum(xs) / len(xs) if xs else None
 
 
-def _boot_diff_ci(kept: Dict[str, list], base: Dict[str, list], n_boot=N_BOOT, seed=BOOT_SEED):
+def _boot_diff_ci(kept: Dict[str, list], base: Dict[str, list], n_boot=N_BOOT, seed=BOOT_SEED, alpha=0.05):
     """以訊號日為叢集重抽，回傳「留下組平均 − 基準平均」的 (lo95, hi95)；叢集不足回 (None, None)。
     同一次重抽中兩組用同一批日期，保留當日共同波動（成對比較）。"""
     days = sorted(base)
@@ -527,10 +544,10 @@ def _boot_diff_ci(kept: Dict[str, list], base: Dict[str, list], n_boot=N_BOOT, s
     if len(diffs) < 100:
         return None, None
     diffs.sort()
-    return round(diffs[int(0.025 * len(diffs))], 3), round(diffs[min(len(diffs) - 1, int(0.975 * len(diffs)))], 3)
+    return _pct_ci(diffs, alpha)
 
 
-def _window(exp: Dict, rows: List[Dict], oos: bool, light: bool = False) -> Dict:
+def _window(exp: Dict, rows: List[Dict], oos: bool, light: bool = False, alpha: float = 0.05) -> Dict:
     in_win = [r for r in rows if r.get("direction") == exp["direction"]
               and r.get("kind", "candidate") == "candidate"
               and ((r.get("bar_date") or "") >= OOS_START) == oos]
@@ -552,8 +569,8 @@ def _window(exp: Dict, rows: List[Dict], oos: bool, light: bool = False) -> Dict
     dv = None
     if kv and bv:
         dv = round(_mean(kv) - _mean(bv), 3)
-    lo, hi = _boot_diff_ci(kept, base) if (kv and bv and not light) else (None, None)
-    tlo, thi = _twoway_ci(tw_obs, tw_mask) if (kv and bv and oos and not light) else (None, None)
+    lo, hi = _boot_diff_ci(kept, base, alpha=alpha) if (kv and bv and not light) else (None, None)
+    tlo, thi = _twoway_ci(tw_obs, tw_mask, alpha=alpha) if (kv and bv and oos and not light) else (None, None)
     out = {"window": "oos" if oos else "exploratory",
            "n_candidates": len(in_win), "n_final": len(final),
            "not_final_share": round(1 - len(final) / len(in_win), 3) if in_win else None,
@@ -564,7 +581,8 @@ def _window(exp: Dict, rows: List[Dict], oos: bool, light: bool = False) -> Dict
            "kept_avg_r": round(_mean(kv), 3) if kv else None,
            "diff_kept_minus_baseline": dv, "diff_ci95": [lo, hi], "diff_ci95_twoway": [tlo, thi],
            "overlap": _overlap_block([r for r in final if r["bar_date"] in base], dv,
-                                     lambda L: quant_stats.block_diff_ci(kept, base, L))}
+                                     lambda L: quant_stats.block_diff_ci(kept, base, L, alpha=alpha))}
+    out["_days"] = sorted(base)
     if not oos:
         out["verdict"] = "exploratory_only"
         out["verdict_note"] = "探索期：假說由這段資料提出，不得用同一段資料作為採用依據。"
@@ -676,7 +694,7 @@ def _primary_oos(ev: Dict):
     o = ev.get("oos") or {}
     if ev.get("type") == "blocked_rule":
         est, ci = o.get("avg_r"), o.get("avg_r_ci95")
-    elif ev.get("type") == "alt_exit":
+    elif ev.get("type") in ("alt_exit", "paired"):
         est, ci = o.get("diff"), o.get("diff_ci95")
     else:
         est, ci = o.get("diff_kept_minus_baseline"), o.get("diff_ci95")
@@ -703,11 +721,13 @@ def report() -> Dict:
             ests.append({"key": ev["id"], "family": ev.get("family") or FROZEN_AT, "est": est, "lo": lo, "hi": hi})
     holm = _holm_reference(ests)
     _apply_holm(exps, holm)
+    import experiment_looks as looks
+    exps = looks.apply(exps, rows, controls)
     return {"ok": True, "frozen_at": FROZEN_AT, "oos_start": OOS_START,
             "holm_reference": {"alpha": HOLM_ALPHA, "method": "Holm 逐步校正（同一 family 內；常態近似由 95% 拔靴區間反推）",
                                "families": {f: sum(1 for v in holm.values() if v["family"] == f)
                                             for f in sorted({v["family"] for v in holm.values()})},
-                               "rule_since": "2026-12-22", "fail_verdict": HOLM_FAIL_VERDICT,
+                               "rule_since": "2026-12-22", "alpha_each_look": looks.LOOK_ALPHA, "fail_verdict": HOLM_FAIL_VERDICT,
                                "note": HOLM_RULE_NOTE},
             "primary_endpoint": "Champion 分批淨 R（僅已定案樣本）：留下組平均 − 基準平均，訊號日叢集拔靴 95% CI",
             "fill_rule": {"version": shadow.FILL_RULE_VERSION, "legacy_version": shadow.FILL_RULE_LEGACY, "note": shadow.FILL_RULE_NOTE},
@@ -721,10 +741,11 @@ def report() -> Dict:
                                                    "或獨立區段太少算不出區間：不視為通過（2026-12-31 站主核准，只會更嚴）"),
                               HOLM_FAIL_VERDICT: ("原始判定 supported，但同一 family 內 Holm 校正後未拒絕 H0（效果＝0）："
                                                   "未通過多重比較校正，不視為通過（2026-12-22 站主核准）"),
-                              "family_size": len(REGISTRY) + len(BLOCKED_REGISTRY) + len(ALT_EXIT_REGISTRY)},
+                              "looks": {"days": list(looks.LOOK_DAYS), "alpha_each": looks.LOOK_ALPHA, "since": looks.RULE_SINCE, "note": looks.RULE_NOTE},
+                              "family_size": len(exps)},
             "cohort": {"version": COHORT_VERSION, "mature_days": MATURE_DAYS, "last_day": mature_cutoff(),
                        "note": f"滿期＝訊號日已滿 {MATURE_DAYS} 天，每一筆都有機會走完。停損通常比停利早結案，還沒滿期的日子會讓平均偏低。"
-                               "滿期估計、同日對照差與還要多久都只供參考，不參與判定。"},
+                               "2027-01-01 起判定只用滿期訊號日，而且只在固定的時點判定。"},
             "experiments": exps,
             "note": "純影子評估：不改正式訊號、不寫設定、不自動升級。supported 也只代表『可以提案』，"
                     "仍須人工審查回撤、尾端風險與可成交性，並經使用者同意。同時評估多個實驗有多重比較問題，"

@@ -11,6 +11,7 @@ L＝重疊長度，由 overlap_days() 依實際持有天數換算成「涵蓋幾
 import bisect
 import math
 from datetime import date
+from statistics import NormalDist
 from typing import Dict, List, Optional, Sequence, Tuple
 
 STAT_VERSION = "overlap-v1-2026-12-31"
@@ -62,6 +63,21 @@ def t_pvalue(t: float, df: float) -> float:
     return min(1.0, max(0.0, p))
 
 
+def t_crit(df: float, alpha: float = 0.05) -> float:
+    """t 分配雙尾臨界值（alpha 不是 5% 時用 t_pvalue 反推）。"""
+    if alpha == 0.05:
+        return t_crit95(df)
+    lo, hi = 0.0, 1000.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if t_pvalue(mid, df) > alpha else (lo, mid)
+    return hi
+
+
+def z_crit(alpha: float = 0.05) -> float:
+    return 1.96 if alpha == 0.05 else NormalDist().inv_cdf(1 - alpha / 2)
+
+
 def _ord(d) -> Optional[int]:
     try:
         return date.fromisoformat(str(d)[:10]).toordinal()
@@ -105,8 +121,8 @@ def _block_draws(n: int, block: int, n_boot: int, seed: int):
 
 
 def block_stat_ci(n_days: int, stat, overlap: int, estimate: float, n_boot: int = N_BOOT,
-                  seed: int = SEED) -> Optional[Tuple[float, float]]:
-    """任意統計量的移動區塊（環狀）拔靴 95% 區間。stat(idx) 收到一組「第幾個訊號日」（可重複），回傳數字或 None。"""
+                  seed: int = SEED, alpha: float = 0.05) -> Optional[Tuple[float, float]]:
+    """任意統計量的移動區塊（環狀）拔靴區間（預設 95%；alpha=0.025 就是 97.5%）。stat(idx) 收到一組「第幾個訊號日」（可重複），回傳數字或 None。"""
     seg = n_days / max(1, overlap)
     if n_days < MIN_DAYS or seg < MIN_SEGMENTS:
         return None
@@ -115,8 +131,8 @@ def block_stat_ci(n_days: int, stat, overlap: int, estimate: float, n_boot: int 
     if len(vals) < 0.8 * n_boot:
         return None
     vals.sort()
-    lo, hi = vals[int(0.025 * len(vals))], vals[min(len(vals) - 1, int(0.975 * len(vals)))]
-    k = t_crit95(seg - 1) / 1.96                       # 區段少時依 t 分配放寬
+    lo, hi = vals[int(alpha / 2 * len(vals))], vals[min(len(vals) - 1, int((1 - alpha / 2) * len(vals)))]
+    k = t_crit(seg - 1, alpha) / z_crit(alpha)                       # 區段少時依 t 分配放寬
     return estimate - max(0.0, estimate - lo) * k, estimate + max(0.0, hi - estimate) * k
 
 
@@ -130,16 +146,17 @@ def _r3(ci):
     return [None, None] if ci is None else [round(float(ci[0]), 3), round(float(ci[1]), 3)]
 
 
-def block_mean_ci(by_day: Dict[str, list], overlap: int, n_boot: int = N_BOOT, seed: int = SEED) -> List:
+def block_mean_ci(by_day: Dict[str, list], overlap: int, n_boot: int = N_BOOT, seed: int = SEED, alpha: float = 0.05) -> List:
     """{訊號日: [值…]} 的平均，回 [lo, hi]（不足回 [None, None]）。"""
     days = sorted(d for d, v in by_day.items() if v)
     if not days:
         return [None, None]
     s, c = _sums(by_day, days)
-    return _r3(block_stat_ci(len(days), lambda ix: s[ix].sum() / c[ix].sum(), overlap, s.sum() / c.sum(), n_boot, seed))
+    return _r3(block_stat_ci(len(days), lambda ix: s[ix].sum() / c[ix].sum(), overlap, s.sum() / c.sum(), n_boot, seed, alpha))
 
 
-def block_diff_ci(a: Dict[str, list], b: Dict[str, list], overlap: int, n_boot: int = N_BOOT, seed: int = SEED) -> List:
+def block_diff_ci(a: Dict[str, list], b: Dict[str, list], overlap: int, n_boot: int = N_BOOT, seed: int = SEED,
+                  alpha: float = 0.05) -> List:
     """平均(a) － 平均(b)：同一次重抽兩組用同一批訊號日，保留共同行情。"""
     days = sorted({d for d, v in a.items() if v} | {d for d, v in b.items() if v})
     sa, ca = _sums(a, days)
@@ -150,7 +167,7 @@ def block_diff_ci(a: Dict[str, list], b: Dict[str, list], overlap: int, n_boot: 
     def stat(ix):
         x, y = ca[ix].sum(), cb[ix].sum()
         return sa[ix].sum() / x - sb[ix].sum() / y if x and y else None
-    return _r3(block_stat_ci(len(days), stat, overlap, sa.sum() / ca.sum() - sb.sum() / cb.sum(), n_boot, seed))
+    return _r3(block_stat_ci(len(days), stat, overlap, sa.sum() / ca.sum() - sb.sum() / cb.sum(), n_boot, seed, alpha))
 
 
 def nw_test(xs: Sequence[float], overlap: int) -> Dict:

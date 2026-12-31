@@ -5920,7 +5920,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
           <p><b>2027-01-03</b></p>
-          <p>站主通知重新排版：先寫輕重與重點，附分類標籤，可在手機上快速查看系統狀態。<br>來源審查與可用率的計算更準確；安裝到手機桌面時有正式圖示。<br>資料庫忙線時明確顯示「暫時無法讀取」，不再顯示成沒有資料；持倉與總覽載入更快。<br>勝率診斷新增「選股有沒有比同一天的其他股票好」；實驗報告標明還沒滿期的影響，以及大約還要多久才有結論。<br>驗收標準每天存一筆結果，看得到趨勢；從達成變未達成會通知一次。<br>站主操作紀錄每天留一組核對碼在通知裡，之後可以比對有沒有被改過。<br>連不上網站時顯示說明頁，恢復後自動回到網站。<br>手機上策略學習頁的表格重新排好；連點兩下不再把畫面放大；切換深淺色時圖表一起換色。<br>持倉頁新增產業分布；系統工具新增畫面速度與錯誤統計（只記次數，不記內容）。</p>
+          <p>站主通知重新排版：先寫輕重與重點，附分類標籤，可在手機上快速查看系統狀態。<br>來源審查與可用率的計算更準確；安裝到手機桌面時有正式圖示。<br>資料庫忙線時明確顯示「暫時無法讀取」，不再顯示成沒有資料；持倉與總覽載入更快。<br>勝率診斷新增「選股有沒有比同一天的其他股票好」；實驗報告標明還沒滿期的影響，以及大約還要多久才有結論。<br>驗收標準每天存一筆結果，看得到趨勢；從達成變未達成會通知一次。<br>站主操作紀錄每天留一組核對碼在通知裡，之後可以比對有沒有被改過。<br>連不上網站時顯示說明頁，恢復後自動回到網站。<br>手機上策略學習頁的表格重新排好；連點兩下不再把畫面放大；切換深淺色時圖表一起換色。<br>持倉頁新增產業分布；系統工具新增畫面速度與錯誤統計（只記次數，不記內容）。<br>影子實驗只在固定時點判定，減少看運氣的誤判；新增五項只供研究的觀察。</p>
           <p><b>2027-01-02</b></p>
           <p>抓取引擎會依實際公布時間在固定範圍內自動調整，效果不好自動退回；新增資料乾淨度總表。<br>資安防護每天自動更新，系統工具新增「防護版本」可以一眼看到目前狀態。<br>除權息當天與三大法人資料不完整時，掃描的處理更嚴謹。<br>注意股名單還沒更新的空檔，沿用最近一次公布的名單。<br>回測與學習報告的成交判斷、成本與統計檢查更嚴謹，選股條件不變。<br>站主專用的操作頁可以從站內選單直接打開，安全檢查同步加強<br>估值、上櫃外資持股、匯率與總經數字，官方公布後會更快更新。<br>非官方來源的資料每天和官方數字核對，系統工具可看每個來源的審查結果。<br>系統工具新增驗收標準：13 項逐項列出目前數字，沒量過的照實寫。<br>資料還在更新時，市場頁先顯示上一次的內容並標明時間。</p>
           <p><b>2027-01-01</b></p>
@@ -15194,7 +15194,7 @@ function lmChampTarget(c){
 const LM_VERDICT={supported:['支持','var(--c-ok,var(--ok))'],not_supported:['不支持','var(--t2)'],inconclusive:['尚無法判定','var(--t2)'],
   insufficient:['樣本不足','var(--t3)'],exploratory_only:['探索期','var(--t3)'],fragile:['不穩健（二維拔靴不成立）','var(--c-warn,var(--warn))'],
   tail_dependent:['靠少數極端值','var(--c-warn,var(--warn))'],not_significant_after_holm:['Holm 校正後不顯著','var(--c-warn,var(--warn))'],
-  overlap_unconfirmed:['考慮跨日重疊後證據不足','var(--c-warn,var(--warn))']};
+  overlap_unconfirmed:['考慮跨日重疊後證據不足','var(--c-warn,var(--warn))'],replaced:['改看新的實驗','var(--t3)']};
 /* 不認得的判定值照字面顯示、不上色（不猜意義） */
 function lmVText(v){return v==null||v===''?'—':LM_VERDICT[v]?LM_VERDICT[v][0]:safe(v);}
 function lmVerdict(o){
@@ -15205,19 +15205,21 @@ function lmVerdict(o){
 }
 function lmExpPrimary(ev,o){   /* 各類實驗樣本外的主要終點（與後端 _primary_oos 同一組數字） */
   if(ev.type==='blocked_rule')return {est:o.avg_r,ci:o.avg_r_ci95,n:o.n_final,days:o.n_days};
-  if(ev.type==='alt_exit')return {est:o.diff,ci:o.diff_ci95,n:o.n_pairs,days:o.n_days};
+  if(ev.type==='alt_exit'||ev.type==='paired')return {est:o.diff,ci:o.diff_ci95,n:o.n_pairs,days:o.n_days};
   return {est:o.diff_kept_minus_baseline,ci:o.diff_ci95,n:o.n_kept,days:o.n_days_baseline};
 }
 function lmFillV1(o){   /* 12/31 B2：主口徑排除開盤就不會成交的假想單；有排除時並列舊口徑 */
   const v=o.fill_v1,x=(o.fill_rule||{}).n_excluded;if(!v||!x)return '';
   return '<div style="font-size:12px;color:var(--t3)">排除 '+lmN(x)+' 筆不會成交；舊口徑 '+lmN(v.n)+' 筆、估計值 '+lmFmt(v.estimate)+'、判定 '+lmVText(v.verdict)+'</div>';
 }
-/* 2027-01-01 只供參考、不參與判定：滿期估計、減同日對照、還要多久才分得出 0.2R */
+/* 2027-01-01 滿期估計、減同日對照、還要多久才分得出 0.2R、每天看一次的舊判定（只供對照） */
 function lmOutlook(o){
   const c=o.cohort,v=o.vs_control,p=o.power,L=[];
   if(c)L.push(c.n?'只看滿期：'+lmFmt(c.estimate)+'，95% '+lmCI(c.ci95_block)+'（'+lmN(c.days)+' 日）':'只看滿期：還沒有滿期的訊號日');
   if(v&&v.n)L.push('減同日隨機對照：'+lmFmt(v.diff)+'，95% '+lmCI(v.ci95_block)+'（'+lmN(v.days)+' 日）');
   if(p){const n=(p.days_needed||{})['0.2'];L.push('要分得出 0.2R：'+(n==null?'超過 20 年':'約 '+lmN(n)+' 個訊號日')+(p.sd_source==='replay_plan'?'（用七年回放的波動估計）':''));}
+  const w=o.daily_rule;if(w&&w.verdict&&w.verdict!==o.verdict)L.push('每天看一次的舊規則：'+lmVText(w.verdict)+'（只供對照）');
+  if(o.diff_winsorized!=null)L.push('每筆截在 ±3R：'+lmFmt(o.diff_winsorized)+'，95% '+lmCI(o.diff_winsorized_ci95));
   return L.map(t=>'<div style="font-size:12px;color:var(--t3)">'+t+'</div>').join('');
 }
 function lmHolm(h){
@@ -15243,8 +15245,9 @@ function lmExpTable(d){
   }).join('');
   const hr=d.holm_reference||{};
   const s75=(ex.find(e=>e.oos&&e.oos.score75&&e.oos.score75.note)||{}).oos;
-  return '<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>編號</th><th>實驗</th><th>樣本外判定</th><th>樣本（日數）</th><th>估計值</th><th>95% 區間</th><th>Holm 校正後區間</th><th>Holm</th><th>分數 ≥ 75 子群</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
-    +(hr.note?'<div style="color:var(--t3);margin-top:6px">Holm 校正：'+safe(hr.note)+(hr.method?'（'+safe(hr.method)+'）':'')+'</div>':'')
+  return '<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>編號</th><th>實驗</th><th>樣本外判定</th><th>樣本（日數）</th><th>估計值</th><th>95% 區間</th><th>校正後區間</th><th>多重比較</th><th>分數 ≥ 75 子群</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+    +((d.decision_rule||{}).looks?'<div style="color:var(--t3);margin-top:6px">判定時點：'+safe(d.decision_rule.looks.note)+'</div>':'')
+    +(hr.note?'<div style="color:var(--t3);margin-top:4px">舊規則的 Holm 校正：'+safe(hr.note)+(hr.method?'（'+safe(hr.method)+'）':'')+'</div>':'')
     +(d.cohort?'<div style="color:var(--t3);margin-top:4px">'+safe(d.cohort.note)+'</div>':'')
     +(s75?'<div style="color:var(--t3);margin-top:4px">分數 ≥ 75 子群：'+safe(s75.score75.note)+'</div>':'')
     +(d.note?'<div style="color:var(--t3);margin-top:4px">'+safe(d.note)+'</div>':'');

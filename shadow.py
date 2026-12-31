@@ -86,7 +86,8 @@ REASONS = {
 # 讓日後重算/訓練能辨識特徵演進、偵測 schema 漂移。特徵集合有增刪時務必 bump 此版本。
 # fs-v2（2026-12-31）：新增 turnover_mn（百萬元）；turnover_m 照寫但停用（單位其實是十億元，見 snapshot）；rs5／20／60 只在
 # 指數與個股同一資料日時才寫，另記 ix_asof；mkt_ 改固定欄位；ma5_slope 至少 8 根才算。舊列不回改。
-FEATURE_SCHEMA_VERSION = "fs-v2-2026-12-31"
+# fs-v3（2027-01-01）：新增 rev_ym（月營收年增率的資料月份，實驗 E16 用）。
+FEATURE_SCHEMA_VERSION = "fs-v3-2027-01-01"
 
 _COLS = ("bar_date,ticker,code,name,kind,direction,score,entry,stop,tp1,tp2,tp3,size_cat,sector,"
          "sent,features,status,created_at,model_prob,feat_schema_ver,config_ver,expire_days,sample_slot")
@@ -704,6 +705,12 @@ def observe(ticker, daily, ind, mtf, mkt):
         _err(f"observe {ticker}: {e}")
 
 
+def _rev_ym(period):
+    """月營收的資料年月（民國 11511）→ '2026-11'；格式不對回 None。"""
+    p = str(period or "")
+    return f"{int(p[:3]) + 1911}-{p[3:]}" if len(p) == 5 and p.isdigit() and "01" <= p[3:] <= "12" else None
+
+
 def _fund_features(code, cache=None):
     if cache is not None and code in cache:
         return cache[code]
@@ -715,7 +722,8 @@ def _fund_features(code, cache=None):
         rv = p.get("revenue") or {}
         out = {"f_score": p.get("score"), "f_grade": p.get("grade"), "f_cov": p.get("coverage"),
                "f_growth": (parts.get("成長") or {}).get("score"), "f_profit": (parts.get("獲利") or {}).get("score"),
-               "f_value": (parts.get("估值") or {}).get("score"), "rev_yoy": rv.get("yoy_pct")}
+               "f_value": (parts.get("估值") or {}).get("score"), "rev_yoy": rv.get("yoy_pct"),
+               "rev_ym": _rev_ym(rv.get("period"))}
         out = {k: v for k, v in out.items() if v is not None}
     except Exception:
         out = {}
@@ -1848,7 +1856,7 @@ def _alt_exit_tracks(row, bars, today=None):
     out = {}
     own_expire = _row_expire_days(row)
     for name, spec in execution.EXIT_CHALLENGERS.items():
-        if spec.get("ladder", True) and not spec.get("trail_atr") and spec.get("expire") == own_expire:
+        if spec.get("ladder", True) and not spec.get("trail_atr") and not spec.get("stop_mult") and spec.get("expire") == own_expire:
             continue                    # 與這一列自己的 Champion 出場完全相同：不重複計算（結果就是 champion_r）
         if spec.get("trail_atr") and not atr:
             out[name] = {"status": "no_atr", "r": None}

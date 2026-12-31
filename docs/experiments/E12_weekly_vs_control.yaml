@@ -1,0 +1,29 @@
+id: E12
+name: 週線不偏多的做多，有沒有比同一天的其他股票好
+registered_at: 2027-01-01
+status: registered            # 只記錄與評估；正式訊號、評分與風控不變
+type: paired
+direction: buy
+replaces: E05                 # 原實驗的數字照算、只供參考
+hypothesis: >
+  週線不偏多而停發的做多假想單，淨 R 高於同一天隨機對照的平均。
+motivation: >
+  E05／E06／E11 的主要終點是絕對淨 R，大盤漲跌造成的波動遠大於要找的差別，要等好幾年才有結論。改成和同一天隨機抽的股票比，兩邊同受大盤影響，相減後波動約剩一半。
+filter: kind = rejected AND features.reject = 'gate_weekly_long' AND direction = buy
+primary_endpoint: 每筆淨 R 減同一天隨機做多對照的平均淨 R，再取平均
+robustness_endpoint: 每筆截在 ±3R 後的同一個差（縮尾）
+uncertainty: 以連續訊號日為區塊的拔靴，區塊長度＝兩邊持有期涵蓋的訊號日數；判定時用 97.5% 區間
+oos_window: ">= 2027-01-01"
+sample: 只用滿期訊號日（訊號日已滿 65 天），只計開盤仍可成交的假想單
+looks: [120, 250]             # 只在第 120、250 個滿期訊號日各判定一次，每次用 2.5% 水準
+success_rule: 區塊區間下界 > 0，縮尾後下界仍 > 0，且兩者都通過多重比較校正（p ≤ 2.5% ÷ 同組 5 個實驗＝0.5%）
+tail_dependent_rule: 區塊區間下界 > 0 但縮尾後不成立 → 判定「靠極端值」，不建議採用
+failure_rule: 區塊區間上界 < 0.05R
+stop_rule: 第一次就支持或不支持便結束，其他情形等第二次；第二次看完就結束
+caveats:
+  - 支持只代表比同一天的其他股票好，不代表會賺錢；恢復前仍要看絕對淨 R 與回撤
+  - 當天沒有對照的不算，另列筆數
+multiple_testing: 獨立 family（2027-01-01 登錄，size = 5：E12～E16）
+guardrails:
+  - 不得在看到結果後修改條件；要改必須另立新編號
+  - 支持也只代表可以提案；須人工審查並經使用者同意

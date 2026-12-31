@@ -22,7 +22,7 @@ MIN_N = 30
 VERDICT_ZH = {"supported": "支持", "not_supported": "不支持", "inconclusive": "尚無法判定", "insufficient": "樣本不足",
               "exploratory_only": "探索期", "fragile": "不穩健", "tail_dependent": "靠少數極端值",
               "not_significant_after_holm": "多重比較校正後不顯著",
-              "overlap_unconfirmed": "考慮跨日重疊後證據不足"}
+              "overlap_unconfirmed": "考慮跨日重疊後證據不足", "replaced": "改看新的實驗"}
 STATUS_ZH = {"approved": "同意研究", "rejected": "不採用", "pending": "待決定"}
 
 
@@ -45,17 +45,21 @@ def _read(key: str, default):
 
 def _experiments() -> List[Dict]:
     import experiments
+    from experiment_looks import LOOK_DAYS
     out = []
     for ev in experiments.report().get("experiments") or []:
         o = ev.get("oos") or {}
         est, lo, hi = experiments._primary_oos(ev)
         t = ev.get("type")
-        n = o.get("n_final") if t == "blocked_rule" else o.get("n_pairs") if t == "alt_exit" else o.get("n_kept")
-        days = o.get("n_days") if t in ("blocked_rule", "alt_exit") else o.get("n_days_baseline")
+        n = o.get("n_final") if t == "blocked_rule" else o.get("n_pairs") if t in ("alt_exit", "paired") else o.get("n_kept")
+        days = o.get("n_days") if t in ("blocked_rule", "alt_exit", "paired") else o.get("n_days_baseline")
+        j = o.get("judged")
+        if j:                                       # 已經判定過：寫判定當時的那組數字，不混用之後新增的資料
+            est, (lo, hi), n, days = j["estimate"], j["ci"], j["n_rows"], j["n"]
         out.append({"id": ev.get("id"), "name": ev.get("name"), "verdict": o.get("verdict"), "note": o.get("verdict_note"),
                     "est": est, "lo": lo, "hi": hi, "n": n, "days": days,
                     "need_n": ev.get("min_oos_trades") or experiments.MIN_OOS_TRADES,
-                    "need_days": ev.get("min_oos_days") or experiments.MIN_OOS_DAYS,
+                    "need_days": LOOK_DAYS[0], "judged": bool(j),
                     "adopted": bool(ev.get("champion_is_treatment")), "cohort": o.get("cohort")})
     return out
 
@@ -101,7 +105,8 @@ def cards(exps: List[Dict], perf: Dict, score: Dict) -> List[Dict]:
     out = []
     num = lambda v: "—" if v is None else f"{v:+.3f}"
     for e in exps or []:
-        ev = f"估計 {num(e['est'])} R，95% 區間 {num(e['lo'])}～{num(e['hi'])}，樣本 {e['n']} 筆、{e['days']} 個訊號日" + _cohort_text(e.get("cohort"))
+        ev = (f"估計 {num(e['est'])} R，{'97.5' if e.get('judged') else '95'}% 區間 {num(e['lo'])}～{num(e['hi'])}，樣本 {e['n']} 筆、{e['days']} 個訊號日"
+              + ("（只用滿期訊號日）" if e.get("judged") else _cohort_text(e.get("cohort"))))
         if e["verdict"] == "supported" and not e["adopted"]:
             out.append({"id": f"exp{e['id']}", "title": f"{e['id']} {e['name']}", "kind": "實驗達標", "evidence": ev,
                         "ask": "樣本外通過全部檢查。同意後，下一步是人工檢查回撤、尾端風險與可成交性，再提出正式變更。"})

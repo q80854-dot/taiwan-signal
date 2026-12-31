@@ -23,7 +23,7 @@ def _row(**k):
 
 
 def test_challengers_are_fixed():
-    assert set(execution.EXIT_CHALLENGERS) == {"exp15", "hold60", "trail3"}
+    assert set(execution.EXIT_CHALLENGERS) == {"exp15", "hold60", "trail3", "stop15"}
     assert (execution.EXIT_CHALLENGERS["exp15"]["expire"], execution.EXIT_CHALLENGERS["exp15"]["ladder"]) == (15, True)
     assert (execution.EXIT_CHALLENGERS["hold60"]["expire"], execution.EXIT_CHALLENGERS["hold60"]["ladder"]) == (60, True)
     t = execution.EXIT_CHALLENGERS["trail3"]
@@ -37,9 +37,9 @@ def test_track_identical_to_the_rows_own_champion_exit_is_not_recomputed():
     """舊列（Champion＝15 天）以 hold60 當對照；新列（Champion＝60 天）以 exp15 當對照。"""
     stop = _bars([(100, 100, 100, 100), (100, 101, 99, 100), (100, 100, 94, 94.5)])
     old = shadow._alt_exit_tracks(_row(), stop)                          # 沒有 expire_days＝舊列
-    assert set(old) == {"hold60", "trail3"}
+    assert set(old) == {"hold60", "trail3", "stop15"}
     new = shadow._alt_exit_tracks(_row(expire_days=60), stop)
-    assert set(new) == {"exp15", "trail3"}
+    assert set(new) == {"exp15", "trail3", "stop15"}
     assert shadow._row_expire_days({}) == 15 and shadow._row_expire_days({"expire_days": 60}) == 60
     assert shadow._row_expire_days({"expire_days": None}) == 15 and shadow._row_expire_days({"expire_days": "x"}) == 15
 
@@ -49,7 +49,7 @@ def test_tracks_are_final_only_when_the_position_really_exited():
     flat = _bars([(100, 100, 100, 100)] + [(100, 101, 99, 100)] * 10)
     from datetime import datetime
     t = shadow._alt_exit_tracks(_row(), flat, today=datetime(2026, 3, 20))
-    assert t == {"hold60": {"status": "provisional", "r": None}, "trail3": {"status": "provisional", "r": None}}
+    assert t == {k: {"status": "provisional", "r": None} for k in ("hold60", "trail3", "stop15")}
     # 同樣的資料但今天已超過 60 天＋寬限：K 棒在到期前就停更 → no_fresh_price，不以舊收盤當到期價
     t = shadow._alt_exit_tracks(_row(), flat, today=datetime(2026, 6, 1))
     assert t["hold60"]["status"] == "no_fresh_price" and t["trail3"]["status"] == "no_fresh_price"
@@ -194,7 +194,7 @@ def test_finalize_alt_exit_tracks_writes_once_and_is_idempotent():
                     ("2031-03-03", t, "9999", "測試", "candidate", "buy", 80, 100.0, 95.0, 107.5, 112.5, 120.0,
                      "closed", "sl", -1.0, -1.1 if champ == "final" else None, champ,
                      json.dumps({"sl_atr": 2.0}), "2031-03-03"))
-            stop = [("2031-03-03", 100, 100, 100, 100), ("2031-03-04", 100, 101, 99, 100), ("2031-03-05", 100, 100, 94, 94.5)]
+            stop = [("2031-03-03", 100, 100, 100, 100), ("2031-03-04", 100, 101, 99, 100), ("2031-03-05", 100, 100, 92, 92.2)]        # 放寬 1.5 倍的停損（92.5）也打到
             flat = [("2031-03-03", 100, 100, 100, 100)] + [(f"2031-03-{d:02d}", 100, 101, 99, 100) for d in range(4, 12)]
             for t, seq in (("ALT1.TW", stop), ("ALT2.TW", flat), ("ALT3.TW", stop)):
                 for d, o, h, l, c in seq:

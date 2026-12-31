@@ -33,6 +33,16 @@ def _canned(E, oos_by_id):
     return mk(E.REGISTRY), mk(E.BLOCKED_REGISTRY, "blocked_rule"), mk(E.ALT_EXIT_REGISTRY, "alt_exit")
 
 
+def _daily(rep):
+    """1/1 起正式判定改在固定時點；每天算的舊判定（含 Holm）移到 oos.daily_rule，這裡驗的是舊規則本身。"""
+    out = {}
+    for x in rep["experiments"]:
+        d = (x.get("oos") or {}).get("daily_rule")
+        if d:
+            out[x["id"]] = {"id": x["id"], "holm_ref": d["holm_ref"], "oos": d}
+    return out
+
+
 def test_supported_needs_holm_rejection(monkeypatch):
     import experiments as E
     oos = {
@@ -49,7 +59,7 @@ def test_supported_needs_holm_rejection(monkeypatch):
     monkeypatch.setattr(E, "evaluate_blocked", evb)
     monkeypatch.setattr(E, "evaluate_alt_exit", eva)
     rep = E.report()
-    by = {x["id"]: x for x in rep["experiments"]}
+    by = _daily(rep)
     assert by["E02"]["holm_ref"]["reject"] is True
     assert by["E02"]["oos"]["verdict"] == "supported" and by["E02"]["oos"]["verdict_raw"] == "supported"
     # 原本通過、校正後不顯著 → 新判定；原始判定另存
@@ -62,7 +72,7 @@ def test_supported_needs_holm_rejection(monkeypatch):
     assert by["E09"]["oos"]["verdict"] == "inconclusive" and by["E09"]["oos"]["verdict_raw"] == "inconclusive"
     assert by["E03"]["oos"]["verdict"] == "insufficient"
     # 任何維持 supported 的實驗都必須 Holm 拒絕
-    for x in rep["experiments"]:
+    for x in by.values():
         if (x.get("oos") or {}).get("verdict") == "supported":
             assert x["holm_ref"]["reject"] is True
     # 規則寫在報告裡
@@ -82,10 +92,10 @@ def test_holm_does_not_upgrade_or_touch_exploratory(monkeypatch):
     monkeypatch.setattr(E, "evaluate_blocked", evb)
     monkeypatch.setattr(E, "evaluate_alt_exit", eva)
     rep = E.report()
-    by = {x["id"]: x for x in rep["experiments"]}
+    by = _daily(rep)
     assert by["E01"]["oos"]["verdict"] == "not_supported" and by["E01"]["oos"]["verdict_raw"] == "not_supported"
     assert by["E02"]["oos"]["verdict"] == "tail_dependent"
-    assert all(x["exploratory"]["verdict"] == "exploratory_only" for x in rep["experiments"])
+    assert all(x["exploratory"]["verdict"] == "exploratory_only" for x in rep["experiments"] if x["exploratory"])
 
 
 # ═══════════════ B. 服務水準目標 ═══════════════
