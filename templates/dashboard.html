@@ -5885,7 +5885,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
           <p><b>2027-01-01</b></p>
-          <p>個人設定新增：總覽區塊、文字大小、遮住持股金額、閒置自動登出。<br>站主可以張貼站內公告，並直接調整會員上限與登入天數。<br>新增開放前驗收表，逐項顯示目前狀態。<br>交易頁新增日 K、每月損益與歷史紀錄。<br>公開文件整理，補上完整設定說明。<br>平板版面重新排列，公告與標籤用詞統一。<br>自選股可以直接移到其他清單；搜尋可用 CPI、利率等關鍵字。<br>方法頁改寫；國際市場時段標明沒有排除當地假日。</p>
+          <p>個人設定新增：總覽區塊、文字大小、遮住持股金額、閒置自動登出。<br>站主可以張貼站內公告，並直接調整會員上限與登入天數。<br>新增開放前驗收表，逐項顯示目前狀態。<br>交易頁新增日 K、每月損益與歷史紀錄。<br>公開文件整理，補上完整設定說明。<br>平板版面重新排列，公告與標籤用詞統一。<br>自選股可以直接移到其他清單；搜尋可用 CPI、利率等關鍵字。<br>方法頁改寫；國際市場時段標明沒有排除當地假日。<br>系統在背景計算時，頁面反應更快。<br>系統工具顯示處理器與記憶體的目前值、今日最高與上限。</p>
           <p><b>2026-12-31</b></p>
           <p>加強安全性，改善穩定度與多人同時使用的速度。<br>系統工具新增登入救援檢查、系統升級紀錄與來源核對。<br>網站更新後，開著的舊分頁會出現「網站已更新」提示。<br>個人設定可以選打開網站先看哪一頁，登入後同步到帳號。<br>返回上一頁會回到離開前的位置；移除自選股後 6 秒內可以復原。<br>策略學習頁新增勝率診斷，訊號日不足時只列數字。<br>會員上限改為 30 位。<br>個人設定可以看到登入中的裝置，並單獨登出其中一台。<br>美國經濟數據先向原始發布機關取得；基本面雷達、首頁處理更快。</p>
           <p><b>2026-12-30</b></p>
@@ -15986,11 +15986,18 @@ async function fetchAdminTools(){
     const d=await r.json();
     const m=d.market||{},jobs=(d.jobs||[]).slice().sort((a,b)=>String(a.next||'').localeCompare(String(b.next||''))).slice(0,6);
     el.innerHTML=
-      `市場狀態：<b>${escH(m.session_zh||'—')}</b>　記憶體：<b>${d.memory_mb!=null?d.memory_mb+' MB':'—'}</b>　記憶體快取：<b>${d.cache_entries!=null?d.cache_entries+' 筆':'—'}</b><br>`
+      `市場狀態：<b>${escH(m.session_zh||'—')}</b>　記憶體快取：<b>${d.cache_entries!=null?d.cache_entries+' 筆':'—'}</b><br>`
+      +_hostLine(d)
       +`最後掃描：<b>${d.last_scan?escH(toTaipeiStr(d.last_scan)||d.last_scan):'尚無'}</b>${d.scanning?'　<span style="color:var(--warn)">（掃描進行中）</span>':''}<br>`
       +`接下來的排程：${jobs.length?jobs.map(j=>`${escH(j.id)}＠${escH(j.next||'—')}`).join('、'):'—'}`
       +_memDetail(d);
   }catch(e){el.textContent='狀態載入失敗，稍後再試。';}
+}
+// 12/31 主機用量：目前值、今日高點（本次啟動後）、上限
+function _hostLine(d){
+  const c=d.cpu||{},m=d.memory||{},v=(x,u)=>x!=null?x+u:'—',at=(x)=>x?`（${escH(x)}）`:'';
+  return `處理器：目前 <b>${v(c.cores,' 顆')}</b>，今日最高 <b>${v(c.peak_cores,' 顆')}</b>${at(c.peak_at)}，上限 ${v(c.limit_cores,' 顆')}${c.busy?'　<span style="color:var(--warn)">忙碌中，補抓、盤點與預熱先延後</span>':''}<br>`
+    +`記憶體：目前 <b>${v(m.rss_mb,' MB')}</b>，今日最高 <b>${v(m.day_mb,' MB')}</b>${at(m.day_at)}，上限 ${v(m.limit_mb,' MB')}<br>`;
 }
 // 12/09 記憶體明細（改善規劃第 0 步）：占容器上限比例、開機後最高、增加較多的工作／請求、前幾大快取
 function _memDetail(d){
