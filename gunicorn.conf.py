@@ -13,6 +13,13 @@ backlog = 512          # 瞬間湧入時，先排隊而不是直接拒絕連線
 max_requests = 0
 
 
+def post_fork(server, worker):
+    """12/31：執行緒之間換手的間隔由 5 毫秒改 0.5 毫秒。只有 1 顆處理器、1 個程序：背景計算不停時，網頁請求每讀一次
+    資料庫都要排隊等換手。實測 4 條背景計算同時跑，頁面 95% 由約 160 毫秒降到約 40 毫秒；沒有背景計算時網頁吞吐不變。"""
+    import sys
+    sys.setswitchinterval(0.0005)
+
+
 def worker_exit(server, worker):
     """12/27：worker 結束前先暫停排程。原本執行緒池已關、排程執行緒還在送工作，每次部署都會在錯誤日誌
     留下一串「cannot schedule new futures after shutdown」假錯誤。正在跑的工作不受影響，照常做完。"""

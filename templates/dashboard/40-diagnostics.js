@@ -120,11 +120,18 @@ async function fetchAdminTools(){
     const d=await r.json();
     const m=d.market||{},jobs=(d.jobs||[]).slice().sort((a,b)=>String(a.next||'').localeCompare(String(b.next||''))).slice(0,6);
     el.innerHTML=
-      `市場狀態：<b>${escH(m.session_zh||'—')}</b>　記憶體：<b>${d.memory_mb!=null?d.memory_mb+' MB':'—'}</b>　記憶體快取：<b>${d.cache_entries!=null?d.cache_entries+' 筆':'—'}</b><br>`
+      `市場狀態：<b>${escH(m.session_zh||'—')}</b>　記憶體快取：<b>${d.cache_entries!=null?d.cache_entries+' 筆':'—'}</b><br>`
+      +_hostLine(d)
       +`最後掃描：<b>${d.last_scan?escH(toTaipeiStr(d.last_scan)||d.last_scan):'尚無'}</b>${d.scanning?'　<span style="color:var(--warn)">（掃描進行中）</span>':''}<br>`
       +`接下來的排程：${jobs.length?jobs.map(j=>`${escH(j.id)}＠${escH(j.next||'—')}`).join('、'):'—'}`
       +_memDetail(d);
   }catch(e){el.textContent='狀態載入失敗，稍後再試。';}
+}
+// 12/31 主機用量：目前值、今日高點（本次啟動後）、上限
+function _hostLine(d){
+  const c=d.cpu||{},m=d.memory||{},v=(x,u)=>x!=null?x+u:'—',at=(x)=>x?`（${escH(x)}）`:'';
+  return `處理器：目前 <b>${v(c.cores,' 顆')}</b>，今日最高 <b>${v(c.peak_cores,' 顆')}</b>${at(c.peak_at)}，上限 ${v(c.limit_cores,' 顆')}${c.busy?'　<span style="color:var(--warn)">忙碌中，補抓、盤點與預熱先延後</span>':''}<br>`
+    +`記憶體：目前 <b>${v(m.rss_mb,' MB')}</b>，今日最高 <b>${v(m.day_mb,' MB')}</b>${at(m.day_at)}，上限 ${v(m.limit_mb,' MB')}<br>`;
 }
 // 12/09 記憶體明細（改善規劃第 0 步）：占容器上限比例、開機後最高、增加較多的工作／請求、前幾大快取
 function _memDetail(d){

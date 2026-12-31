@@ -269,7 +269,8 @@ _br: Dict[str, bytes] = {}
 
 def precompress() -> int:
     """12/27：本版資產用最高級 brotli 壓一次放記憶體（檔名含雜湊、內容不變，壓一次就夠）。開機時在背景執行緒跑；
-    還沒壓好或沒有套件時照送原檔，由邊緣壓縮。回傳壓好的檔數。"""
+    還沒壓好或沒有套件時照送原檔，由邊緣壓縮。回傳壓好的檔數。
+    12/31：壓好的結果存進資料庫，同一版重新啟動（每交易日 16:15）直接取回，不再重壓（約 5 秒處理器時間）。"""
     try:
         import brotli
     except ImportError:
@@ -277,11 +278,47 @@ def precompress() -> int:
     want = _load().get("assets") or {}
     for k in [k for k in _br if k not in want]:
         _br.pop(k, None)
-    for name, (body, _c) in want.items():
-        if name not in _br:
-            _br[name] = brotli.compress(body, mode=brotli.MODE_TEXT, quality=11)
-            time.sleep(0.05)
+    todo = [k for k in want if k not in _br]
+    saved = _load_br(todo)
+    for name in todo:
+        body = want[name][0]
+        try:                                             # 解開後要和本版內容完全相同才採用
+            if name in saved and brotli.decompress(saved[name]) == body:
+                _br[name] = saved[name]
+                continue
+        except brotli.error:
+            pass
+        _br[name] = brotli.compress(body, mode=brotli.MODE_TEXT, quality=11)
+        _save_br(name)
+        time.sleep(0.05)
     return len(_br)
+
+
+def _load_br(names) -> Dict[str, bytes]:
+    if not names:
+        return {}
+    try:
+        _ensure_db()
+        from state_store import store
+        with store._conn() as conn:
+            rows = conn.execute(f"SELECT name, body FROM static_assets WHERE name IN ({','.join('?' * len(names))})",
+                                tuple(n + ".br" for n in names)).fetchall()
+        return {r["name"][:-3]: base64.b64decode(r["body"]) for r in rows}
+    except Exception as e:
+        logger.warning(f"assets: 壓縮檔讀取失敗，改重新壓縮：{type(e).__name__}")
+        return {}
+
+
+def _save_br(name: str) -> None:
+    """名稱加 .br 存同一張表：網址格式檢查不收這種名稱，對外拿不到；和原檔一樣過保留期就清。"""
+    try:
+        from state_store import store
+        with store._conn() as conn:
+            conn.execute("INSERT INTO static_assets (name, ctype, body, created_at) VALUES (?,?,?,?) "
+                         "ON CONFLICT (name) DO UPDATE SET body=excluded.body, created_at=excluded.created_at",
+                         (name + ".br", "br", base64.b64encode(_br[name]).decode("ascii"), int(time.time())))
+    except Exception as e:
+        logger.warning(f"assets: 壓縮檔沒有存進資料庫（不影響服務）：{type(e).__name__}")
 
 
 def brotli_of(name: str) -> Optional[bytes]:
