@@ -8,6 +8,7 @@
 <style nonce="{{ nonce }}">
 :root{--bg:#f3f5f8;--card:#fff;--fg:#101a27;--mute:#566375;--line:#d7dee7;--soft:#eef1f5;--navy:#0b1f3a;--on:#fff;--red:#c0282f;--ok:#17734a;--warn:#8a5300;
   --band:#0a111b;--band2:#131d2a;--bl:#2a3748;--bt:#eef3f9;--bm:#9aa9bb;--gold:#f4ce5a;color-scheme:light}
+:where(html,body,body *){touch-action:manipulation}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1721;--card:#16202c;--fg:#e6ecf3;--mute:#9aa8b9;--line:#28374a;--soft:#1c2836;--navy:#a9c6f2;--on:#0b1420;--red:#ff7b80;--ok:#63d69a;--warn:#f0b957;--band:#070c13;color-scheme:dark}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}   /* section、label 設了 display:grid，會蓋掉 hidden */

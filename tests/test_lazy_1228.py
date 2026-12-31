@@ -12,8 +12,8 @@ SRC = open(assets.SRC, encoding="utf-8").read()
 HTML = {"站主": SRC, "會員": assets.strip_owner_only(SRC)}
 TOP = re.compile(r"^(?:async\s+)?(?:function\s*\*?\s*|const |let |var |class )([A-Za-z_$][\w$]*)", re.M)
 # 別頁寫著名字、但已確認那一刻檔案一定在（或先用 typeof 確認過）：
-#   v5Draw／v5Chart／v5Keep／klvRpStop 只由個股頁上的按鈕走到，或先判斷 typeof；其餘同理
-KNOWN = {"stk": {"v5Keep", "v5Draw", "v5Chart", "klvRpStop", "cpDraw", "v5DrClear", "_lay"}, "mkt": {"f7SvDraw", "M6_SRC", "f7Hash"}, "cal": set(), "lv": set()}
+#   f7MapDraw（切換深淺色時重畫）先判斷 typeof；v5Draw／v5Chart／v5Keep／klvRpStop 只由個股頁上的按鈕走到，或先判斷 typeof；其餘同理
+KNOWN = {"stk": {"v5Keep", "v5Draw", "v5Chart", "klvRpStop", "cpDraw", "v5DrClear", "_lay"}, "mkt": {"f7SvDraw", "M6_SRC", "f7Hash", "f7MapDraw"}, "cal": set(), "lv": set()}
 
 
 def main_js(html):

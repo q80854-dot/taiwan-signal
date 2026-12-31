@@ -177,7 +177,7 @@ function applyThemeMode(mode,fromServer){
   if(!['light','dark','system'].includes(mode))return;
   try{localStorage.setItem('dashTheme',mode);}catch(e){}
   const dark=mode==='system'?!!(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches):mode==='dark';
-  if((document.documentElement.getAttribute('data-theme')==='dark')!==dark)_themeApply(dark?'dark':'light');
+  if((document.documentElement.getAttribute('data-theme')==='dark')!==dark){_themeApply(dark?'dark':'light');setTimeout(uiRepaint,0);}   /* 2027-01-01 換主題一定重畫：帳號設定晚到時，圖上的字會留著舊顏色（黑底黑字） */
   if(!fromServer){try{MyPrefs.set({theme:mode});}catch(e){}}
 }
 try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(themeMode()==='system'){applyThemeMode('system',true);try{uiRepaint();}catch(e){}}});}catch(e){}
@@ -232,6 +232,10 @@ function uiRepaint(){
   try{if(_state&&window._curPage&&window._curPage!=='settings')renderAll(_state);}catch(e){}
   try{if(window._curPage==='instrument'&&typeof v5Draw==='function')v5Draw();}catch(e){}
   try{if(window._curPage==='settings')stRender();}catch(e){}
+  try{if(window._curPage==='radar'&&typeof f7MapDraw==='function')f7MapDraw();}catch(e){}                       /* 畫布的顏色是畫下去就固定的，不會跟著樣式換 */
+/*owner-only:start*/
+  try{if(window._curPage==='learning'&&typeof lrnRepaint==='function')lrnRepaint();}catch(e){}
+/*owner-only:end*/
 }
 var _stOpen={};
 function stRender(){
