@@ -181,6 +181,9 @@ def _no_shared_leftovers(request, monkeypatch):
     arrivals.reset()
     if request.node.fspath.basename != "test_arrivals_1231.py":
         monkeypatch.setattr(arrivals, "tick", lambda now=None, busy=None: {})
+    t = sys.modules.get("taifex")               # 下午三點後「手上已有的」不重抓：前一個測試留下的資料不可以算
+    if t is not None:
+        t._cache.update(ts=0.0, v=None)
     yield
 
 
