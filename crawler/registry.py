@@ -17,6 +17,7 @@ def _s(sid: str, name: str, host: str, domain: str, tier: str = "official", note
 
 _TX_FILE = _s("taifex_opendata", "期交所開放資料檔", "www.taifex.com.tw", TAIFEX,
               note="OpenAPI 抓不到或回空資料時才問；和期交所網站同一台主機，網站驗證冷卻中不問")
+_TX_WEB = _s("taifex_web", "期交所網站 CSV", "www.taifex.com.tw", TAIFEX, note="當天 15:00 後就有；遇到網站驗證時停問，不繞過")
 
 ITEMS: List[Dict] = [
     {"key": "tse_quote", "name": "上市日行情", "cadence": "daily", "publish": "18:00", "freshness": "tse_quote",
@@ -60,13 +61,13 @@ ITEMS: List[Dict] = [
                  _s("finmind_fut", "FinMind", "api.finmindtrade.com", FINMIND, "third")],
      "on_fail": "沿用前一天並標資料日期"},
     {"key": "taifex_options", "name": "選擇權三大法人", "cadence": "daily", "publish": "15:30",
-     "sources": [_s("taifex_openapi", "期交所 OpenAPI", "openapi.taifex.com.tw", TAIFEX), _TX_FILE],
+     "sources": [_s("taifex_openapi", "期交所 OpenAPI", "openapi.taifex.com.tw", TAIFEX, note="隔天清晨才換日"), _TX_FILE, _TX_WEB],
      "on_fail": "沿用前一天並標資料日期"},
     {"key": "taifex_pcr", "name": "Put/Call 比", "cadence": "daily", "publish": "15:30",
-     "sources": [_s("taifex_openapi", "期交所 OpenAPI", "openapi.taifex.com.tw", TAIFEX), _TX_FILE],
+     "sources": [_s("taifex_openapi", "期交所 OpenAPI", "openapi.taifex.com.tw", TAIFEX, note="隔天清晨才換日"), _TX_FILE, _TX_WEB],
      "on_fail": "沿用前一天並標資料日期"},
     {"key": "taifex_large", "name": "大額交易人未沖銷", "cadence": "daily", "publish": "15:30",
-     "sources": [_s("taifex_openapi", "期交所 OpenAPI", "openapi.taifex.com.tw", TAIFEX), _TX_FILE],
+     "sources": [_s("taifex_openapi", "期交所 OpenAPI", "openapi.taifex.com.tw", TAIFEX, note="隔天清晨才換日"), _TX_FILE, _TX_WEB],
      "on_fail": "沿用前一天並標資料日期"},
     {"key": "news_tse", "name": "重大訊息（上市）", "cadence": "intraday", "publish": "",
      "sources": [_s("twse_openapi_news", "證交所 OpenAPI t187ap04_L", "openapi.twse.com.tw", TWSE),
@@ -435,7 +436,7 @@ LICENCE: Dict[str, tuple] = {
     "twse_mi_index": ("B", "官方公開；網站報表，開放資料管道只有最新一天，指定日期的部分待向證交所詢問"),
     "tpex_otc_day": ("B", "官方公開；網站報表，自動抓取待站主確認，預設關閉"),
     "twse_t86": ("B", _ASK), "twse_bfi82u": ("B", _ASK), "twse_qfiis": ("B", _ASK),
-    "taifex_web": ("B", "網站下載；OpenAPI 與開放資料檔（taifex_opendata）都沒有新資料時才用"),
+    "taifex_web": ("B", "網站下載；當天的數字只有這裡有（OpenAPI 與開放資料檔隔天清晨才換日），被驗證擋下就停問"),
     "mops": ("B", "網頁；開放資料檔與 OpenAPI 有同一份資料，待改用"),
     "dgpa": ("B", "內容可用（註明出處）；官方的程式介接管道是民生示警平台，待申請"),
     # 12/30 期交所、集保、股東會的第二個官方入口（backup_tw.py）
