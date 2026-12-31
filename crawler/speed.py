@@ -101,6 +101,7 @@ _RULES = [(re.compile(h), re.compile(p), i, s) for h, p, i, s in (
     (r"www\.census\.gov", r"/calendar-listview\.html$", "cal_us_sched", "us_sched"),
     (r"api\.stlouisfed\.org", r"/series/observations$", "cal_us_fred", "fred"),
     (r"www\.census\.gov", r"/econ_getzippedfile/$", "cal_us_fred", "us_direct"),
+    (r"apiprod\.dol\.gov", r"/ui_national_weekly_claims/json$", "cal_us_fred", "us_direct"),
     (r"www\.federalreserve\.gov", r"/ipdisk/ip_sa\.txt$", "cal_us_fred", "us_direct"),
     (r"apps\.bea\.gov", r"/NipaData[MQ]\.txt$", "cal_us_bea", "bea"),
     (r"www\.federalreserve\.gov", r"/json/calendar\.json$", "cal_fed", "fed_json"),

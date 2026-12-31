@@ -74,6 +74,8 @@ def test_every_source_keeps_its_last_copy(down, monkeypatch, frame, mode):
                    "series": {k: [["2026-11", 1.0]] for k in ("a", "nav")}}
         if frame == "macro":
             seed[s]["series"] = {k: [["2026-11-05", 1.0]] for k, v in mo.SERIES.items() if v[3] == s}
+        if s == "us_fred_more":                          # 只有原始機關給的數列會存進資料庫（FRED 的條款限制儲存）
+            seed[s]["extra"] = {"via": {"a": "機關", "nav": "機關"}, "log": {}}
         store.set_meta(meta + s, seed[s])
     try:
         down(mode)

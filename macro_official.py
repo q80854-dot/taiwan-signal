@@ -21,6 +21,7 @@ import csv
 import io
 import json
 import logging
+import os
 import re
 import threading
 import time
@@ -331,6 +332,12 @@ def _fetch_nyfed() -> Dict:
     return parse_nyfed(_get(URL_NYFED.format(a=a.isoformat(), b=t.isoformat())))
 
 
+def bls_ask(body: Dict) -> tuple:
+    """勞工統計局的網址與內容。站主有設 BLS_API_KEY（免費註冊）就用第 2 版：額度算在自己的金鑰上，不和同一個對外 IP 的其他人共用。"""
+    k = (os.environ.get("BLS_API_KEY") or "").strip()
+    return (URL_BLS.replace("/v1/", "/v2/"), {**body, "registrationkey": k}) if k else (URL_BLS, body)
+
+
 def _fetch_bls() -> Optional[Dict]:
     """免金鑰端點以 IP 計每日額度：一天只送一次請求（先登記再送，重啟也不會重送）；今天送過了回 None。"""
     from state_store import store
@@ -340,9 +347,8 @@ def _fetch_bls() -> Optional[Dict]:
     if not store.set_meta(_BLS_DAY, day):
         raise SourceError("資料庫無法登記今天已抓取，為避免重複請求先不抓")
     y = _today().year
-    return parse_bls(_read(requests.post(
-        URL_BLS, json={"seriesid": ["LNS14000000", "CUUR0000SA0"], "startyear": str(y - 9), "endyear": str(y)},
-        headers=_HEADERS, timeout=(8, 40), stream=True)))
+    url, body = bls_ask({"seriesid": ["LNS14000000", "CUUR0000SA0"], "startyear": str(y - 9), "endyear": str(y)})
+    return parse_bls(_read(requests.post(url, json=body, headers=_HEADERS, timeout=(8, 40), stream=True)))
 
 
 def _fetch_tw_cpi() -> Dict:
