@@ -365,6 +365,8 @@ def _patient(host: str, k: dict, left: float) -> dict:
         import req_budget
         if req_budget.in_request():
             return k
+        from crawler import tune
+        want = float(tune.value("wait:" + host, int(want)))         # 12/31：核准範圍內可再放寬，只會更久、不會更短
     except Exception:
         return k
     t = k["timeout"]

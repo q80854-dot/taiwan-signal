@@ -188,6 +188,7 @@
  "POST /api/admin/content-audit/release": "owner",
  "POST /api/admin/crawler/decide": "owner",
  "POST /api/admin/crawler/feedback": "owner",
+ "POST /api/admin/crawler/tune": "owner",
  "POST /api/admin/deliveries/<int:row_id>/resend": "owner",
  "POST /api/admin/feedback/status": "owner",
  "POST /api/admin/health_watch": "owner",

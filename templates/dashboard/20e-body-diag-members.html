@@ -108,7 +108,7 @@
       <div class="panel-body">
         <details class="crw-introd" id="crw-introd"><summary>本頁用途與權限</summary>
         <p class="crw-intro">網站用的 22 份外部資料全部在這裡：每天有沒有準時拿到、從哪個來源拿、數字有沒有通過校驗、壞掉時系統學到什麼、提議怎麼改。
-          數字都是實際紀錄；沒有紀錄的地方顯示「—」，不補值。正式資料一律以官方為準，這裡只監控與提議，不會自己改資料或改程式。</p>
+          數字都是實際紀錄；沒有紀錄的地方顯示「—」，不補值。正式資料一律以官方為準，這裡只監控與提議，不會自己改資料或改程式；開始試抓的時間與等待秒數會在核准範圍內自動調整。</p>
         <p class="crw-own-note" id="crw-own-note"><b>這一頁誰看得到：</b><span>只有站主帳號、而且通過後台第二層驗證才看得到。伺服器送給會員與訪客的網頁裡沒有這一段，資料端點也只回應站主；會員、訪客直接呼叫會被拒絕。</span></p>
         </details>
 
@@ -124,11 +124,29 @@
           </section>
           <section class="crw-box" aria-labelledby="crw-prop-h">
             <header><h3 id="crw-prop-h">學習與升級</h3><span class="crw-sub" id="crw-prop-n"></span></header>
-            <p class="crw-help">系統從每天的紀錄學，並和固定做法同時算給你比。學習只做紀錄，不會自己改抓取方式。按「同意」只是記下你的決定；
+            <p class="crw-help">系統從每天的紀錄學，並和固定做法同時算給你比。除了下面「自動調整」列出的項目，學習只做紀錄。按「同意」只是記下你的決定；
               真正修改要開 PR、跑完測試、在部署時段合併後才會生效，效果不好可以整個退回。</p>
             <div id="crw-prop"></div>
           </section>
         </div>
+
+        <section class="crw-box" aria-labelledby="crw-tune-h">
+          <header><h3 id="crw-tune-h">自動調整</h3><span class="crw-sub" id="crw-tune-n"></span>
+            <div class="crw-filter" id="crw-tune-m" role="group" aria-label="自動調整模式">
+              <button type="button" class="crw-chip" data-m="off" aria-pressed="false">關閉</button>
+              <button type="button" class="crw-chip" data-m="suggest" aria-pressed="false">只建議</button>
+              <button type="button" class="crw-chip" data-m="auto" aria-pressed="false">自動</button>
+            </div></header>
+          <p class="crw-help">依實際到齊的時間，調整幾點開始試、最多等幾秒。一次只動一項，滿 5 個交易日比較前後；變差或沒有比較好就退回。
+            掃描用的資料只會提早，不會延後；一天的試抓次數上限不變。即時報價、來源順序、任何門檻都不在調整範圍。</p>
+          <div id="crw-tune"></div>
+        </section>
+
+        <section class="crw-box" aria-labelledby="crw-clean-h">
+          <header><h3 id="crw-clean-h">資料乾淨度</h3><span class="crw-sub" id="crw-clean-n"></span></header>
+          <p class="crw-help">每份資料看六項：來源、資料日、完整、格式、內容、兩處比對。六項都通過才寫「乾淨」；沒有做的檢查寫「未核對」，不算通過。</p>
+          <div id="crw-clean"></div>
+        </section>
 
         <section class="crw-box" aria-labelledby="ds-h">
           <header><h3 id="ds-h">資料作業流程</h3><span class="crw-sub" id="ds-n"></span><button class="btn" type="button" style="margin-left:auto" onclick="dsLoad()">重新整理</button></header>
@@ -200,7 +218,7 @@
         <section class="crw-box" data-fold0 aria-labelledby="crw-q-h">
           <header><h3 id="crw-q-h">資料品質與效率（近 14 天）</h3><span class="crw-sub" id="crw-q-n"></span></header>
           <p class="crw-help">正確率＝有校驗的日子裡校驗沒有失敗的比例；「無效抓取」＝沒拿到新資料的請求（尚未公布、只拿到舊日期、失敗）。
-            無效抓取越少越省資源、也越不打擾對方網站。這裡只計算與建議，不會自己改抓取。</p>
+            無效抓取越少越省資源、也越不打擾對方網站。這裡只計算與建議；會自動調整的項目列在「自動調整」。</p>
           <div id="crw-q"><p class="crw-none">載入中…</p></div>
         </section>
 

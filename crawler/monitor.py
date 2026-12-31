@@ -5,7 +5,7 @@ import sys
 import time
 from typing import Dict, List, Optional
 
-from . import cards, history, incidents, ledger, planner, proposals, quality, registry, scoring, speed, validate
+from . import cards, clean, history, incidents, ledger, planner, proposals, quality, registry, scoring, speed, tune, validate
 
 logger = logging.getLogger(__name__)
 
@@ -160,6 +160,14 @@ def _fallback() -> Dict:
         return {"error": True}
 
 
+def _tune(sp: Dict) -> Dict:
+    try:
+        return tune.view(sp)
+    except Exception as e:
+        logger.warning(f"自動調整狀態：{type(e).__name__}: {e}")
+        return {"error": True}
+
+
 def _verify(key: str, recon: Optional[Dict], cross: Dict[str, Dict]) -> Optional[Dict]:
     v = registry.verify(key)
     if not v:
@@ -249,7 +257,7 @@ def _snapshot() -> Dict:
                           "ms": r.get("ms"), "as_of": r.get("as_of"), "err": r.get("err")} for r in reversed(recent)][:25],
             "latency": _latency(it["key"], recent),
             "speed": speed.rows(it["key"], sp),
-            "_daily": daily,
+            "_daily": daily, "_recent": recent,
         }
         ok_days = [c for c, d in zip(row["history"], days) if d["kind"] == "trade" and c["st"] != "none"
                    and (c["st"] in ("ok", "warn") or not scoring.not_due(d["d"], it))]
@@ -275,8 +283,14 @@ def _snapshot() -> Dict:
     slo = scoring.slo(items, days)
     health = scoring.health_score(items)
     qsum = quality.summary(items, {i["key"]: i.get("_daily") or {} for i in items}, days)
+    try:
+        clean_board = clean.board(items, cross_now, recon, now)
+    except Exception as e:
+        logger.warning(f"資料乾淨度：{type(e).__name__}: {e}")
+        clean_board = {"error": True}
     for i in items:
         i.pop("_daily", None)
+        i.pop("_recent", None)
     open_inc = [x for x in incs if not x["hidden"]]
     return {
         "at": now, "boot_at": history.BOOT_AT,
@@ -298,11 +312,11 @@ def _snapshot() -> Dict:
         "audience_note": registry.AUDIENCE_NOTE,
         "licence_note": registry.LICENCE_NOTE,
         "member_c_other": list(registry.MEMBER_C_OTHER),
-        "cross": validate.cross_results(), "fallback": _fallback(),
+        "cross": validate.cross_results(), "fallback": _fallback(), "clean": clean_board, "tune": _tune(sp),
         "items": items, "single_source": single, "inflight": infl,
         "events": list(reversed(snap["events"]))[:30], "diagnoses": _diags(),
         "improvements": planner.improvements(),
         "blocks": {"taifex_web": {"blocked": bool(tb.get("since")) and now < (tb.get("until") or 0),
                                   "since": tb.get("since"), "retry_at": tb.get("until") or None}},
-        "mode": "影子模式：排名與試抓時間只提出建議，不改正式抓取；站主同意的提議由開發者開 PR、測試、部署後才生效",
+        "mode": "來源順序與規則只提出建議，站主同意後由開發者開 PR、測試、部署才生效；開始試抓的時間與等待秒數在核准範圍內自動調整",
     }

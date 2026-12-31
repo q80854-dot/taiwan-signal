@@ -340,6 +340,7 @@ OPS = [("POST", ACT, {"action": a}) for a in sorted(security_center.TWO_STEP)] +
     ("POST", "/api/admin/members/delete", {"sub": "x"}), ("POST", "/api/admin/notify_prefs", {}),
     ("POST", "/api/learning/promote", {"config_id": "a", "evaluation_id": "b"}),
     ("POST", "/api/admin/crawler/decide", {"id": "a1", "status": "approved"}),
+    ("POST", "/api/admin/crawler/tune", {"mode": "auto"}),
     ("GET", "/api/admin/challenger/export.csv", None), ("GET", "/api/admin/shadow/export.csv", None), ("POST", "/api/learning/backup", {})]
 
 
@@ -357,7 +358,7 @@ def test_daily_work_does_not_ask(env):
     c = _client()
     _enroll(c)
     assert _get(c, "/api/admin/notify_prefs").status_code == 200
-    for url, body in (("/api/admin/crawler/decide", {"id": "zz", "status": "rejected"}), ("/api/admin/manual_import", {})):
+    for url, body in (("/api/admin/crawler/decide", {"id": "zz", "status": "rejected"}), ("/api/admin/crawler/tune", {"mode": "x"}), ("/api/admin/manual_import", {})):
         assert (_post(c, url, body).get_json() or {}).get("code") != "stepup_required"
 
 
