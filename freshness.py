@@ -433,6 +433,15 @@ def job_quick() -> List[str]:
     return due
 
 
+def _taifex_rest_due(now: datetime) -> bool:
+    """12/31：期貨到了、選擇權／Put/Call 比／大額交易人還沒到，也繼續試（原本期貨一到就停）。"""
+    try:
+        import taifex
+        return bool(15 <= now.hour < 21 and taifex._same_day(now) and taifex.pending(now=now))
+    except Exception:
+        return False
+
+
 def job_poll(quick: Optional[set] = None) -> Dict:
     """公布時段每 5 分鐘（quick：只抓指定的幾項，見 job_quick）：只重抓還沒到應有日期的那幾種資料（同一來源至少隔 _RETRY_COOLDOWN_SEC）。"""
     now = now_tpe()
@@ -455,12 +464,8 @@ def job_poll(quick: Optional[set] = None) -> Dict:
     did = []
 
     early = {k for k, it in st.items() if early_due(it, now)}
-    try:                                    # 12/31：期貨到了、選擇權／Put/Call 比／大額交易人還沒到，也繼續試（原本期貨一到就停）
-        import taifex
-        if 15 <= now.hour < 21 and taifex._same_day(now) and taifex.pending(now=now):
-            early.add("taifex")
-    except Exception:
-        pass
+    if _taifex_rest_due(now):
+        early.add("taifex")
 
     def late(k):
         if quick is not None:
