@@ -3,7 +3,7 @@
 const _ACC_ST={met:['on','達成'],missed:['off','未達成'],short:['unverified','紀錄不足'],none:['unverified','還沒量過'],unk:['unverified','無法讀取']};
 // 每天早上存下的結果，一天一格：深色＝達成、橘＝未達成、淺色＝紀錄不足或沒量到。沒有存的日子不畫
 function _accTrend(t){
-  if(!t||t.length<2)return '';const n=t.filter(x=>x[1]==='met').length,d=x=>x[0].slice(5).replace('-','/');
+  if(!t||t.length<2||!t.some(x=>x[1]==='met'||x[1]==='missed'))return '';const n=t.filter(x=>x[1]==='met').length,d=x=>x[0].slice(5).replace('-','/');
   return `<span class="acc-tr" role="img" aria-label="${d(t[0])}～${d(t[t.length-1])} 有 ${t.length} 天紀錄，${n} 天達成">${t.map(x=>`<i data-s="${escH(x[1])}" title="${d(x)} ${escH(x[2])}"></i>`).join('')}</span><small>${t.length} 天紀錄，${n} 天達成</small>`;}
 async function accLoad(){
   const el=document.getElementById('acc-box');if(!el)return;let d=null;
