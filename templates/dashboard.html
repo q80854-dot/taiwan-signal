@@ -6639,7 +6639,11 @@ function gsPages(q){
   return GS_PAGES.filter(p=>(!p[3]||isOwner)&&((p[1]+' '+(p[2]||'')).toLowerCase().includes(lq))).slice(0,5);
 }
 /* 第 5 欄是獨立網址：直接開那一頁 */
-function gsGo(k){nvFindClose();const u=(GS_PAGES.find(p=>p[0]===k)||[])[4];if(u){if(u==='/trading'&&typeof deskOpen==='function')deskOpen();else location.href=u;return;}try{go(k);}catch(e){}}
+function gsGo(k){nvFindClose();const u=(GS_PAGES.find(p=>p[0]===k)||[])[4];if(u){
+/*owner-only:start*/
+  if(u==='/trading'){deskOpen();return;}
+/*owner-only:end*/
+  location.href=u;return;}try{go(k);}catch(e){}}
 function gsSec(n){nvFindClose();try{moSec(n);}catch(e){}}
 /* ★ 2026-12-02（使用者回報：搜尋「安泰銀」第一次報錯、第二次才找到）：
    原本請求失敗（第一次載入股票清單較慢、逾時）會靜默關掉下拉，看起來像壞掉。改為：
@@ -14967,7 +14971,11 @@ function syncTabbar(id){
   document.querySelectorAll('#side [data-go]').forEach(e=>mark(e,e.dataset.go===id));
   const s=document.getElementById('nv-sub');if(!s)return;
   const g=NV_GRP.find(x=>x.includes(id));s.hidden=!g;
-  s.innerHTML=g?g.map(x=>`<a href="#${x}" data-go="${x}"${x===id?' class="on" aria-current="page"':''}>${TITLES[x]||x}</a>`).join('')+(g[0]==='signals'&&typeof deskOpen==='function'?'<a href="/trading" onclick="deskOpen(event)">下單台</a>':''):'';
+  s.innerHTML=g?g.map(x=>`<a href="#${x}" data-go="${x}"${x===id?' class="on" aria-current="page"':''}>${TITLES[x]||x}</a>`).join('')
+/*owner-only:start*/
+  +(g[0]==='signals'?'<a href="/trading" onclick="deskOpen(event)">下單台</a>':'')
+/*owner-only:end*/
+  :'';
   const on=s.querySelector('.on');if(on)s.scrollLeft=Math.max(0,on.offsetLeft-s.clientWidth/2+on.offsetWidth/2);
 }
 document.addEventListener('click',e=>{

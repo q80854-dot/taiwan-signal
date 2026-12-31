@@ -33,7 +33,7 @@ def _node(js):
 # ── 3 站主找得到下單台，會員端沒有任何字樣 ──
 def test_trading_entry_is_sent_to_owner_only():
     menu = dashboard_part("17-body-pages.html")
-    assert re.search(r'<!--owner-only:start--><a class="nv-i own-only" href="/trading"><span>下單台</span></a><!--owner-only:end-->', menu)
+    assert re.search(r'<!--owner-only:start--><a class="nv-i own-only" href="/trading"[^>]*><span>下單台</span>(?:<small>[^<]*</small>)?</a><!--owner-only:end-->', menu)
     assert "['trading','下單台'" in SRC
     for w in ("下單台", "/trading", "'trading'"):
         assert w not in MEM, w
