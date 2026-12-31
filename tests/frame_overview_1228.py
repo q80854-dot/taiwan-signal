@@ -127,7 +127,10 @@ def test_overview_reads_one_daily_source_and_labels_scope_unit_date(m):
 
 def test_overview_states_are_truthful(m):
     s = m["state"]
-    assert "類股資料讀取中" in s["pending"] and "漲跌家數讀取中" in s["pending"] and "未取得" not in s["pending"]
+    # 持倉在這個情境真的讀取失敗，要照實說；盤後資料還在讀取，不可寫成「未取得」
+    pos = "持倉資料未取得，無法確認是否有需處理的部位"
+    assert pos in s["pending"]
+    assert "類股資料讀取中" in s["pending"] and "漲跌家數讀取中" in s["pending"] and "未取得" not in s["pending"].replace(pos, "")
     assert "類股資料未取得" in s["error"] and "再試一次" in s["error"]
     assert "類股資料本次未取得，稍後自動再讀" in s["partial"] and "三大法人買賣超本次未取得" in s["partial"] and "上市成交" in s["partial"]
     assert "600 漲" in s["old"] and "上櫃" not in s["old"].split("類股")[0]
