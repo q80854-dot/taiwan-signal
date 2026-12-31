@@ -237,7 +237,8 @@ _CSV_FIELDS = {
               "前十大交易人賣方": "Top10Sell", "全市場未沖銷部位數": "OIOfMarket",
               # 2026-12-08 正式站日誌實測：期交所 CSV 標題改為帶「數量」字尾（舊名保留以相容）
               "前五大交易人買方數量": "Top5Buy", "前五大交易人賣方數量": "Top5Sell",
-              "前十大交易人買方數量": "Top10Buy", "前十大交易人賣方數量": "Top10Sell"},
+              "前十大交易人買方數量": "Top10Buy", "前十大交易人賣方數量": "Top10Sell",
+              "商品(契約)": "Contract"},                       # 12/31：網站下載檔的欄名
 }
 _CSV_NEED = {"options": ("Date", "ContractCode", "CallPut", "Item", "OpenInterest(Net)"),
              "pcr": ("Date", "PutCallOIRatio%"),
@@ -264,6 +265,8 @@ def csv_rows(text: str, key: str) -> List[Dict]:
     for r in rows[1:]:
         if not any(c.strip() for c in r):
             continue
+        if len(r) == len(rows[0]) + 1 and not r[-1].strip():     # 網站的 Put/Call 比每列結尾多一個逗號（12/31 實測）
+            r = r[:-1]
         if len(r) != len(rows[0]):   # 欄數與標題不符（例如千分位逗號沒加引號）→ 欄位會錯位，整列不採用
             bad += 1
             continue
@@ -287,6 +290,11 @@ def csv_rows(text: str, key: str) -> List[Dict]:
 
 
 WEB = "https://www.taifex.com.tw/cht/3/futContractsDateDown"
+# ★ 2026-12-31：OpenAPI 與開放資料檔每天約 06:36 才換成前一天的數字，當天下午只有網站下載檔有。原本只有期貨會改抓網站，
+# 其餘三項要等到隔天。12/30 同一天兩個入口逐格核對：大額交易人 1,414 列、選擇權 6 組全部一致。
+WEB_REST = {"options": ("https://www.taifex.com.tw/cht/3/callsAndPutsDateDown", {"commodityId": "TXO"}, 0),
+            "pcr": ("https://www.taifex.com.tw/cht/3/pcRatioDown", {}, 29),      # 要最近幾天才算得出 5 日變化
+            "large": ("https://www.taifex.com.tw/cht/3/largeTraderFutDown", {}, 0)}
 
 
 def _tpe_now() -> datetime:
@@ -327,14 +335,13 @@ def parse_futures_csv(text: str) -> Dict:
     return parse_futures(conv)
 
 
-def fetch_futures_web(day: Optional[datetime] = None) -> Dict:
+def _web_text(url: str, data: Dict) -> str:
+    """期交所網站下載檔的文字。冷卻中不連線；被安全驗證擋下就進入冷卻，不繞過。"""
     now = time.time()
     _web_block_load()
     if now < _web_block["until"]:
         raise Cooling("期交所網站仍在安全驗證冷卻中（Cloudflare），本輪不打網站")
-    d = (day or _expected_dt()).strftime("%Y/%m/%d")
-    r = requests.post(WEB, data={"queryStartDate": d, "queryEndDate": d, "commodityId": ""},
-                      headers={"User-Agent": HEADERS["User-Agent"]}, timeout=20)
+    r = requests.post(url, data=data, headers={"User-Agent": HEADERS["User-Agent"]}, timeout=20)
     if _is_challenge(r):
         wait = block_cooldown.hit(_web_block, _WEB_BLOCK_META)
         raise Blocked(f"期交所網站回安全驗證頁（HTTP {r.status_code}，Cloudflare），{block_cooldown.label(wait)}後再試；"
@@ -343,19 +350,45 @@ def fetch_futures_web(day: Optional[datetime] = None) -> Dict:
         raise RuntimeError(f"期交所網站 HTTP {r.status_code}")
     for enc in ("utf-8-sig", "cp950", "big5"):
         try:
-            text = r.content.decode(enc)
-            break
+            return r.content.decode(enc)
         except UnicodeDecodeError:
             continue
-    else:
-        raise RuntimeError("期交所網站 CSV 無法解碼")
+    raise RuntimeError("期交所網站 CSV 無法解碼")
+
+
+def _web_parsed(url: str, data: Dict, parse):
+    text = _web_text(url, data)
     try:
-        out = parse_futures_csv(text)
+        out = parse(text)
     except NoData:                                         # 「該日無資料」頁也是網站正常回應
         block_cooldown.clear(_web_block, _WEB_BLOCK_META)
         raise
     block_cooldown.clear(_web_block, _WEB_BLOCK_META)      # 真的拿到內容才算恢復（HTTP 500、空白回應不算）
     return out
+
+
+def fetch_futures_web(day: Optional[datetime] = None) -> Dict:
+    d = (day or _expected_dt()).strftime("%Y/%m/%d")
+    return _web_parsed(WEB, {"queryStartDate": d, "queryEndDate": d, "commodityId": ""}, parse_futures_csv)
+
+
+def _parse_rest(text: str, key: str, fn) -> Dict:
+    if text.lstrip().startswith("<") or sum(1 for ln in text.splitlines() if ln.strip()) <= 1:
+        raise NoData("期交所網站這一天沒有資料（尚未公布或休市）")
+    if key == "large":                                     # 「全部月份」網站寫 999999、OpenAPI 寫 999912；換成同一種再解析
+        rows = [dict(r, SettlementMonth="999912" if r["SettlementMonth"] == "999999" else r["SettlementMonth"]) for r in csv_rows(text, key)]
+        got = fn(rows)
+        if not got:
+            raise RuntimeError("期交所網站，large 內容對不上預期")
+        return {key: got}
+    return _csv_parts(key, fn, text, "期交所網站")
+
+
+def fetch_rest_web(key: str, fn, day: datetime) -> Dict:
+    """選擇權、Put/Call 比、大額交易人：期交所網站下載檔 → 和 OpenAPI 同樣格式的欄位。"""
+    url, extra, back = WEB_REST[key]
+    q = {"queryStartDate": (day - timedelta(days=back)).strftime("%Y/%m/%d"), "queryEndDate": day.strftime("%Y/%m/%d"), **extra}
+    return _web_parsed(url, q, lambda text: _parse_rest(text, key, fn))
 
 
 def _expected_dt(now: Optional[datetime] = None) -> datetime:
@@ -486,63 +519,104 @@ def _open_data(key: str, fn, out: Dict) -> None:
             _remember_fut("taifex_opendata", got[key])
 
 
-def fetch_taifex() -> Dict:
-    out = {"at": time.time(), "errors": []}
-    for key, path, fn in (("futures", "/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate", parse_futures),
-                          ("options", "/MarketDataOfMajorInstitutionalTradersDetailsOfCallsAndPutsBytheDate", parse_options),
-                          ("pcr", "/PutCallRatio", parse_pcr), ("large", "/OpenInterestOfLargeTradersFutures", parse_large)):
+_KEYS = (("futures", "/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate", parse_futures),
+         ("options", "/MarketDataOfMajorInstitutionalTradersDetailsOfCallsAndPutsBytheDate", parse_options),
+         ("pcr", "/PutCallRatio", parse_pcr), ("large", "/OpenInterestOfLargeTradersFutures", parse_large))
+
+
+def _same_day(now: Optional[datetime] = None) -> bool:
+    """今天是交易日而且已過 15:00：應有日期就是今天。"""
+    now = now or _tpe_now()
+    return _expected_date(now) == now.strftime("%Y-%m-%d")
+
+
+def pending(v: Optional[Dict] = None, now: Optional[datetime] = None) -> List[str]:
+    """手上還不是應有最新一天的項目。期貨用 FinMind 補的也算還沒拿到官方那份。"""
+    v = v if v is not None else (_cache["v"] or {})
+    return [k for k, _p, _f in _KEYS if _need_newer(_item_date(k, v), now)
+            or k == "futures" and (v.get("futures") or {}).get("source") == "finmind"]
+
+
+def _held(key: str, v: Dict) -> Dict:
+    return {k: v[k] for k in (key, f"{key}_source") + (("options_date",) if key == "options" else ()) if v.get(k)}
+
+
+def _from_web(key: str, fn, out: Dict, back: bool) -> bool:
+    """期交所網站下載檔。查「應有的交易日」而非今天；back：那一天沒有資料（例如臨時休市）時再往前一個交易日查一次，
+    拿到比手上新的就採用；不往前查時只採用應有的那一天。回傳這一項是否已是應有的最新一天。"""
+    day = _expected_dt()
+    for _ in range(2 if back else 1):
         t0 = time.time()
         try:
-            with _track(key, "taifex_openapi"):
-                raw = _get(path)
-                if isinstance(raw, CsvText):
-                    out.update(_csv_parts(key, fn, raw))
-                    out[f"{key}_source"] = "期交所 OpenAPI（CSV 格式）"
-                else:
-                    out[key] = fn(raw)
-                    if key == "options":
-                        out["options_date"] = options_date(raw)
-            _crawl(key, "taifex_openapi", t0, out)
+            with _track(key, "taifex_web"):
+                got = {"futures": fetch_futures_web(day)} if key == "futures" else fetch_rest_web(key, fn, day)
+            _crawl(key, "taifex_web", t0, got)
             if key == "futures":
-                _remember_fut("taifex_openapi", out.get("futures") or {})
+                _remember_fut("taifex_web", got["futures"])
+            has = bool(got["futures"].get("items")) if key == "futures" else True
+            old, new = _item_date(key, out) or "", _item_date(key, got) or ""
+            if has and new > old and (back or not _need_newer(new)):
+                out.update(got)
+                out[f"{key}_source"] = "期交所網站 CSV"
+                logger.info(f"taifex {key}：OpenAPI 無新資料，改用網站 CSV（{new}）")
+            if has:
+                break                       # 有資料但不比現有新：不用再往前找
+        except Blocked as e:
+            out["errors"].append(f"{key}_web: {e}")
+            if not isinstance(e, Cooling):       # 冷卻中沒有連線：不算一次抓取，也不累計失敗次數（12/26）
+                _crawl(key, "taifex_web", t0, err=e)
+            # 第一次被擋記一則警告，冷卻期間只記 info（不每小時洗版）；不往前一天再打
+            (logger.warning if _web_block["n"] <= 1 and "冷卻中" not in str(e) else logger.info)(
+                f"taifex {key}_web({day:%Y-%m-%d}): {e}")
+            break
         except Exception as e:
-            out["errors"].append(f"{key}: {e}")
-            (logger.info if isinstance(e, NoData) else logger.warning)(f"taifex {key}: {e}")
-            _crawl(key, "taifex_openapi", t0, err=e)
+            out["errors"].append(f"{key}_web: {e}")
+            _crawl(key, "taifex_web", t0, err=e)
+            (logger.info if isinstance(e, NoData) else logger.warning)(f"taifex {key}_web({day:%Y-%m-%d}): {e}")
+        day = _prev_trading(day)
+    return bool(out.get(key)) and not _need_newer(_item_date(key, out))
+
+
+def _from_openapi(key: str, path: str, fn, out: Dict) -> None:
+    t0 = time.time()
+    try:
+        with _track(key, "taifex_openapi"):
+            raw = _get(path)
+            if isinstance(raw, CsvText):
+                out.update(_csv_parts(key, fn, raw))
+                out[f"{key}_source"] = "期交所 OpenAPI（CSV 格式）"
+            else:
+                out[key] = fn(raw)
+                if key == "options":
+                    out["options_date"] = options_date(raw)
+        _crawl(key, "taifex_openapi", t0, out)
+        if key == "futures":
+            _remember_fut("taifex_openapi", out.get("futures") or {})
+    except Exception as e:
+        out["errors"].append(f"{key}: {e}")
+        (logger.info if isinstance(e, NoData) else logger.warning)(f"taifex {key}: {e}")
+        _crawl(key, "taifex_openapi", t0, err=e)
+
+
+def fetch_taifex() -> Dict:
+    """四項各自抓。當天下午手上已有今天官方數字的不重抓（隔天清晨 OpenAPI 換日後會再核對一次）；
+    手上是前一天的，先問網站下載檔（OpenAPI 當天不會更新），網站沒有才問 OpenAPI。其他時間照舊先問 OpenAPI。"""
+    out = {"at": time.time(), "errors": []}
+    held, today = _cache["v"] or {}, _same_day()
+    todo = pending(held) if today else []
+    for key, path, fn in _KEYS:
+        if today and key not in todo and _held(key, held):
+            out.update(_held(key, held))
+            continue
+        asked = today and bool(held.get(key))
+        if asked and _from_web(key, fn, out, back=False):
+            continue
+        _from_openapi(key, path, fn, out)
         if not (out.get(key) if key != "futures" else (out.get(key) or {}).get("items")):
             _open_data(key, fn, out)
-    fut = out.get("futures") or {}
-    if not fut.get("items") or _need_newer(fut.get("date")):
-        # OpenAPI 失敗或還停在前一天：改抓期交所網站 CSV。查「應有的交易日」而非今天，
-        # 並在該日無資料（例如臨時休市）時往前退一個交易日再試一次，避免過了午夜後查到空的今天。
-        day = _expected_dt()
-        for _ in range(2):
-            t0 = time.time()
-            try:
-                with _track("futures", "taifex_web"):
-                    web = fetch_futures_web(day)
-                _crawl("futures", "taifex_web", t0, {"futures": web})
-                _remember_fut("taifex_web", web)
-                if web.get("items") and (web.get("date") or "") > (fut.get("date") or ""):
-                    out["futures"] = web
-                    out["futures_source"] = "期交所網站 CSV"
-                    logger.info(f"taifex futures：OpenAPI 無新資料，改用網站 CSV（{web.get('date')}）")
-                    break
-                if web.get("items"):
-                    break                       # 有資料但不比現有新：不用再往前找
-            except Blocked as e:
-                out["errors"].append(f"futures_web: {e}")
-                if not isinstance(e, Cooling):       # 冷卻中沒有連線：不算一次抓取，也不累計失敗次數（12/26）
-                    _crawl("futures", "taifex_web", t0, err=e)
-                # 第一次被擋記一則警告，冷卻期間只記 info（不每小時洗版）；不往前一天再打
-                (logger.warning if _web_block["n"] <= 1 and "冷卻中" not in str(e) else logger.info)(
-                    f"taifex futures_web({day:%Y-%m-%d}): {e}")
-                break
-            except Exception as e:
-                out["errors"].append(f"futures_web: {e}")
-                _crawl("futures", "taifex_web", t0, err=e)
-                (logger.info if isinstance(e, NoData) else logger.warning)(f"taifex futures_web({day:%Y-%m-%d}): {e}")
-            day = _prev_trading(day)
+        has = bool((out.get(key) or {}).get("items")) if key == "futures" else bool(out.get(key))
+        if not asked and (not has or _need_newer(_item_date(key, out))) and (key == "futures" or key in pending(held)):
+            _from_web(key, fn, out, back=True)      # OpenAPI 失敗或還停在前一天；手上已是最新的不必再問
     return out
 
 
@@ -560,7 +634,7 @@ def _bg_refresh():
 
 def get_taifex(force: bool = False) -> Dict:
     with _lock:
-        ttl = 180 if _cache["v"] and _need_newer(((_cache["v"].get("futures") or {}).get("date"))) else _TTL
+        ttl = 180 if _cache["v"] and any(_need_newer(_item_date(k, _cache["v"])) for k, _p, _f in _KEYS) else _TTL
         if not force and _cache["v"] and time.time() - _cache["ts"] < ttl:
             return _cache["v"]
         if not force and _cache["v"]:
