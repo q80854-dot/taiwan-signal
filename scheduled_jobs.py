@@ -3111,6 +3111,12 @@ def job_llm_usage_flush():
     except Exception as e:
         logger.warning(f"各頁使用次數寫入失敗（下次再試）：{type(e).__name__}")
         _job_failed_repeat("job_page_use_flush", e, within=1800)
+    try:
+        import page_health
+        page_health.flush()              # 站主裝置的畫面錯誤與載入秒數；失敗留在記憶體，下次再試
+    except Exception as e:
+        logger.warning(f"畫面紀錄寫入失敗（下次再試）：{type(e).__name__}")
+        _job_failed_repeat("job_page_health_flush", e, within=1800)
 
 
 def job_op_confirm_sweep():

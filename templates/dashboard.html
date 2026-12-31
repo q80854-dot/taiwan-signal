@@ -5947,6 +5947,8 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <div class="panel-body"><div id="acc-box" aria-live="polite"><p class="rs-no">載入中…</p></div></div></section>
     <section class="panel card" data-dg="ops" aria-labelledby="pu-h"><div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="pu-h">各頁使用次數</h2></div>
       <div class="panel-body"><div id="pu-box"><p class="rs-no">載入中…</p></div></div></section>
+    <section class="panel card" data-dg="ops" aria-labelledby="ph-h"><div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="ph-h">畫面速度與錯誤</h2></div>
+      <div class="panel-body"><div id="ph-box"><p class="rs-no">載入中…</p></div></div></section>
     <!--（資安風控面板：伺服器只送給站主；資料由 /api/admin/security 提供，也只給站主）-->
     <section class="panel card" id="sec-panel" data-dg="sec" data-dgn="資安" aria-labelledby="sec-title">
       <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="sec-title">資安風控</h2>
@@ -16052,7 +16054,7 @@ async function puLoad(){const el=document.getElementById('pu-box');if(!el)return
   const T=(D.find(x=>x.date===d.today)||{pages:{}}).pages,A=sum(30),R=Object.entries(A).sort((a,b)=>(b[1][0]-a[1][0])||(b[1][1]-a[1][1])),f=v=>v5F(v||0,0);
   el.innerHTML=`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>頁面</th><th>今天會員</th><th>${D.length} 天會員</th><th>${D.length} 天站主</th></tr></thead><tbody>${R.map(([k,v])=>`<tr><td>${escH(k==='overview'?'總覽':TITLES[k]||k)}</td><td>${f((T[k]||[0])[0])}</td><td>${f(v[0])}</td><td>${f(v[1])}</td></tr>`).join('')}</tbody></table></div>
     <p class="rs-no">${escH(D[0].date.replace(/-/g,'/'))} 起有紀錄的 ${D.length} 天。只記每一頁被打開的總次數，不記是誰，也不記哪一檔股票。</p>`;}
-async function fetchOps(){puLoad();accLoad();
+async function fetchOps(){puLoad();accLoad();phLoad();
   const sum=document.getElementById('ops-sum'),grid=document.getElementById('ops-grid');if(!sum||!grid)return;
   if(_opsBusy){_opsAgain=true;return;}   // 上一次還沒回來：等它回來後再補一次（不並行送出）
   _opsBusy=true;
@@ -17481,6 +17483,37 @@ async function accLoad(){
   el.innerHTML=`<p class="acc-sum"><b>${d.n} 項中 ${d.met} 項達成</b>${miss?`，${miss} 項未達成`:''}　<span>${escH(d.at)}</span></p>
     <div class="acc-wrap"><table class="acc-t"><thead><tr><th>項目與標準</th><th>目前</th><th>結果</th></tr></thead><tbody>${d.rows.map(x=>{const s=_ACC_ST[x.status]||_ACC_ST.unk;
       return `<tr><td><b>${escH(x.name)}</b><small>${escH(x.target)}</small></td><td>${escH(x.value)}${x.period&&x.period!=='—'?`<small>${escH(x.period)}</small>`:''}<small>${escH(x.how)}</small>${_accTrend(x.trend)}</td><td><span class="sec-st" data-s="${s[0]}">${s[1]}</span></td></tr>`;}).join('')}</tbody></table></div>`;
+}
+/*owner-only:end*/
+/*owner-only:start*/
+/* 2027-01-01 畫面出錯與實際載入秒數：只在站主自己的裝置記錄，切到背景時送出。只送錯誤種類、程式位置與頁名，不送錯誤訊息原文、網址或股票代號 */
+const _ph={errs:[],lcp:0,n:0,sent:false};
+function phErr(e,file,line,col){
+  if(_ph.n>=20)return;_ph.n++;
+  const f=String(file||'').split(/[?#]/)[0].split('/').pop()||'page';
+  _ph.errs.push({name:String((e&&e.name)||'Error').replace(/[^A-Za-z]/g,'').slice(0,40)||'Error',at:`${/^[A-Za-z]/.test(f)?f.slice(0,60):'page'}:${+line||0}:${+col||0}`,page:window._curPage||'overview'});
+}
+addEventListener('error',e=>{if(e.message)phErr(e.error,e.filename,e.lineno,e.colno);});
+addEventListener('unhandledrejection',e=>{const r=e.reason;if(!(r instanceof Error)||r.name==='AbortError'||r.name==='TimeoutError')return;
+  const m=/(?:\(|@|at )?(https?:[^\s()]+):(\d+):(\d+)/.exec(r.stack||'')||[];phErr(r,m[1],m[2],m[3]);});
+try{new PerformanceObserver(l=>{const x=l.getEntries().pop();if(x)_ph.lcp=x.startTime;}).observe({type:'largest-contentful-paint',buffered:true});}catch(e){}
+function phSend(){
+  if(!document.documentElement.classList.contains('is-owner'))return;
+  const b={errs:_ph.errs.splice(0)},nav=performance.getEntriesByType('navigation')[0];
+  if(!_ph.sent&&_ph.lcp&&nav&&nav.responseStart>0){_ph.sent=true;b.ttfb=Math.max(1,Math.round(nav.responseStart));b.lcp=Math.round(_ph.lcp);b.dev=innerWidth<700?'phone':innerWidth<1100?'tablet':'desktop';}
+  if(!b.errs.length&&!b.lcp)return;
+  fetch('/api/admin/page_health',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','X-TS':'1'},body:JSON.stringify(b)}).catch(()=>{});
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)phSend();});
+async function phLoad(){
+  const el=document.getElementById('ph-box');if(!el)return;let d=null;
+  try{const r=await fetch('/api/admin/page_health',{cache:'no-store'});if(r.ok)d=await r.json();}catch(e){}
+  if(!d||!d.loads){el.innerHTML='<p class="rs-no">畫面紀錄暫時無法讀取，請稍後按「重新整理」。</p>';return;}
+  if(!d.since){el.innerHTML='<p class="rs-no">還沒有紀錄。你用手機或電腦開過網站、再切到別的畫面後就會出現。</p>';return;}
+  const s=v=>v3Fmt(v/1000,1)+' 秒',Z={phone:'手機',tablet:'平板',desktop:'電腦'};
+  el.innerHTML=`${d.loads.length?`<div class="tw"><table class="r-t"><thead><tr><th>裝置</th><th>次數</th><th>一半</th><th>四分之三</th><th>伺服器</th></tr></thead><tbody>${d.loads.map(x=>`<tr><td>${Z[x.dev]||''}</td><td>${v5F(x.n,0)}</td><td>${s(x.p50)}</td><td>${s(x.p75)}</td><td>${s(x.ttfb)}</td></tr>`).join('')}</tbody></table></div>`:''}
+    ${d.errs.length?`<div class="tw" style="margin-top:20px"><table class="r-t"><thead><tr><th>畫面錯誤</th><th>頁面</th><th>最近</th><th>次數</th></tr></thead><tbody>${d.errs.map(x=>`<tr><td>${escH(x.name)}<br><small>${escH(x.at)}</small></td><td>${escH(x.page==='overview'?'總覽':TITLES[x.page]||x.page)}</td><td>${escH(x.day.slice(5).replace('-','/'))}</td><td>${v5F(x.n,0)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="rs-no">沒有收到畫面錯誤。</p>'}
+    <p class="rs-no">${escH(d.since.replace(/-/g,'/'))} 起，最近 ${+d.days} 天，只記你自己的裝置。「一半」是一半的次數在這個秒數內看到主要內容，「伺服器」是其中等伺服器回應的時間（取中間值）。iPhone、iPad 要較新的 Safari 才量得到。</p>`;
 }
 /*owner-only:end*/
 // ===== v3 總覽頁（2026-10-23）：加權指數走勢圖（TWSE 官方每日收盤）＋焦點卡＋自選股＋快速前往＋最新訊號卡 =====

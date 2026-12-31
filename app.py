@@ -1394,6 +1394,8 @@ import live_quote
 app.register_blueprint(live_quote.bp)    # 盤中即時報價開關（12/30）
 import page_use
 app.register_blueprint(page_use.bp)   # 各頁每天使用次數（只有總數）
+import page_health
+app.register_blueprint(page_health.bp)   # 站主裝置的畫面錯誤與載入秒數
 app.before_request(members.gate)   # 登入牆：登入功能啟用後，/api/* 需登入（沒設 GOOGLE_CLIENT_ID／SECRET 時整個功能關閉）
 app.before_request(request_safety.require_object)   # 寫入端點的本體必須是 JSON 物件（12/27）
 
