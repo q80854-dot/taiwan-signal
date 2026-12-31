@@ -7,6 +7,8 @@
   resolved  已恢復：在最後一次失敗之後，同一資料×來源有成功紀錄（自動判定）
   covered   其他來源已供應（12/26）：這個來源還沒恢復，但最後一次失敗之後，同一份資料已由別的來源拿到應有日期的
             正式資料，會員看到的是最新的 → 不列入「需要你處理」；站主標「真問題」的照樣列出
+  waiting   等官方公布（12/31）：只是試抓時官方還沒公布，而我們手上已經是應有的最新一天 → 不列入「需要你處理」；
+            過了公布時間還沒拿到，就回到 open
 站主回饋（存 meta crawler_feedback，只有站主能寫）：
   expected  預期內（例：假日沒資料、官方本來就晚）→ 這件不再列入「需要你處理」，直到下次新的失敗
   false     誤報（檢查規則太嚴）→ 同上，另記進「學習」：同一規則被標誤報 2 次以上，提議放寬門檻（待核准）
@@ -102,7 +104,8 @@ def _covered_by(snap: Dict, item: str, source: str, t: float) -> Optional[str]:
     return best[1] if best else None
 
 
-def build(now: Optional[float] = None, snap: Optional[Dict] = None, checks: Optional[Dict] = None) -> List[Dict]:
+def build(now: Optional[float] = None, snap: Optional[Dict] = None, checks: Optional[Dict] = None, current=()) -> List[Dict]:
+    """current：手上已經是應有最新一天的項目（資料新鮮度判定正常）。"""
     now = now or time.time()
     snap = snap or ledger.snapshot()
     book = ledger.failbook()
@@ -132,6 +135,8 @@ def build(now: Optional[float] = None, snap: Optional[Dict] = None, checks: Opti
             state = "resolved"
         elif cov:
             state = "covered"
+        elif kind == "empty" and item in current and f.get("label") != "real":
+            state = "waiting"
         elif f.get("label") and float(f.get("at") or 0) >= last:
             state = "ack"
         else:
@@ -145,12 +150,12 @@ def build(now: Optional[float] = None, snap: Optional[Dict] = None, checks: Opti
             "opened_at": e.get("first"), "last_at": last, "resolved_at": rec_at, "count": int(e.get("n") or 0),
             "days": len(e.get("days") or []), "day_list": list(e.get("days") or []), "err": e.get("err"),
             "covered_by": registry.source_name(item, cov) if cov else None,
-            "advice": x.get("advice") or "", "impact": it.get("on_fail") or "",
+            "advice": "不用處理。手上已是應有的最新資料，官方公布後會自動拿到。" if state == "waiting" else x.get("advice") or "", "impact": it.get("on_fail") or "",
             "feedback": ({"label": f.get("label"), "label_zh": LABELS.get(f.get("label")), "note": f.get("note"),
                           "at": f.get("at")} if f else None),
             "hidden": state != "open" or (f.get("label") in ("expected", "false") and float(f.get("at") or 0) >= last),
         })
-    rank = {"open": 0, "covered": 1, "ack": 2, "resolved": 3}
+    rank = {"open": 0, "covered": 1, "waiting": 1, "ack": 2, "resolved": 3}
     lv = {"high": 0, "mid": 1, "low": 2}
     out.sort(key=lambda x: (rank[x["state"]], lv.get(x["level"], 3), -(x["last_at"] or 0)))
     return out[:40]

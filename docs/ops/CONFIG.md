@@ -34,6 +34,7 @@
 | `GAP_REPAIR`、`REVENUE_BACKFILL`、`OFFICIAL_BARS_BACKFILL` | 開 | 自動補缺漏、月營收歷史、上市官方日行情歷史 |
 | `OFFICIAL_BARS_OTC_BACKFILL`、`TPEX_WEB_FALLBACK` | 關 | 上櫃歷史回補、櫃買網站報表備援。**要站主另外同意並審過範圍說明才可以打開** |
 | `YF_TRIP_ON_EMPTY` | 關 | 維持關閉 |
+| `ENGINE_TUNE_OFF` | 空 | 設 `1` 強制關閉抓取時間自動調整，全部用固定值 |
 | `CONTENT_AUDIT` | 開 | 會員數字核對；`off`＝不核對 |
 | `DATA_ENGINE_OBSERVE`、`DATA_ENGINE_PROFILE`、`ENGINE_RAW_MAX_MB` | 關、關、見程式 | 資料引擎：只記錄、掃描取樣、原始檔上限 |
 | `TARC_URL`、`TARC_INGEST_TOKEN` | 無 | 把策略研究紀錄送到私有系統 |

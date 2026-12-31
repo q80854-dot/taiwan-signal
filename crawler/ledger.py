@@ -199,6 +199,11 @@ def flush(force: bool = False) -> None:
         speed.flush(force)
     except Exception as e:
         logger.debug(f"crawler speed flush: {e}")
+    try:
+        from . import shapes
+        shapes.flush(force)
+    except Exception as e:
+        logger.debug(f"crawler shapes flush: {e}")
 
 
 def failbook() -> Dict:

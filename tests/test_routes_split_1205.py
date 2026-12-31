@@ -88,6 +88,7 @@ ADDED_AFTER_SPLIT = [
     ["/api/admin/crawler", ["GET", "HEAD", "OPTIONS"], "api_admin_crawler"],   # 12/25 抓取模組站主監控
     ["/api/admin/manual_import", ["OPTIONS", "POST"], "api_admin_manual_import"],        # 12/27 站主手動匯入官方檔案
     ["/api/admin/crawler/decide", ["OPTIONS", "POST"], "api_admin_crawler_decide"],        # 12/25 v2 學習提議決定
+    ["/api/admin/crawler/tune", ["OPTIONS", "POST"], "api_admin_crawler_tune"],        # 12/31 抓取時間自動調整
     ["/api/admin/crawler/diag/<int:at_ms>", ["GET", "HEAD", "OPTIONS"], "api_admin_crawler_diag"],  # 12/25 v2 診斷包樣本
     ["/api/admin/data-sop", ["GET", "HEAD", "OPTIONS"], "api_admin_data_sop"],    # 12/28 資料作業流程
     ["/api/admin/content-audit", ["GET", "HEAD", "OPTIONS"], "api_admin_content_audit"],    # 12/28 數字核對

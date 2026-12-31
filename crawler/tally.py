@@ -68,6 +68,9 @@ def seen(url: str, ok: bool, ms: Optional[float], code=None, err=None, hint: Opt
     try:
         from . import speed
         k = speed.classify(url, hint)
+        if k and ok and resp is not None and k[0] not in HOT:
+            from . import shapes
+            shapes.note(*k, url, resp)                     # 12/31：順手記官方檔案的欄位名稱
         if not k or k[0] not in ITEMS or (single and "finmind" in k[1]):
             return
         kind, why, p = "ok", None, {}

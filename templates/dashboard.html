@@ -2430,6 +2430,9 @@ html body #crw-panel .eng-sc tbody th:first-child{background:var(--s1)!important
 .ds-l{list-style:none;margin:0;padding:0;font:400 14px/22px var(--sans)}.ds-l li{display:grid;grid-template-columns:minmax(0,1fr) 92px 112px;gap:2px 16px;padding:12px 0;border-top:1px solid var(--line);align-items:baseline}.ds-l li:first-child{border-top:0}.ds-l b{font-weight:600;color:var(--ink)}.ds-l .dq{color:var(--t2);font-size:13px}.ds-l small{grid-column:1/-1;font:400 13px/20px var(--sans);color:var(--t2);font-variant-numeric:tabular-nums}.ds-l p{grid-column:1/-1;margin:0;color:var(--ink);font:400 13px/20px var(--sans)}.ds-l :is(.s-late,.s-abnormal,.s-fail,.bad){color:var(--alert);font-weight:500}.ds-l .s-warn{color:var(--amber);font-weight:500}
 .ds-l.ca li{grid-template-columns:minmax(0,1fr) auto}.ds-l.ca :is(.dq,.btn){grid-column:2;grid-row:1/span 2;align-self:center}.ds-l.ca p{grid-column:1}
 @media(max-width:640px){html[data-theme]:not(.force-desktop) .ds-l:not(.ca) li{grid-template-columns:minmax(0,1fr) auto}html[data-theme]:not(.force-desktop) .ds-l:not(.ca) .dq{text-align:right}html[data-theme]:not(.force-desktop) .ds-l:not(.ca) .dq+.dq{grid-column:2;grid-row:2}html[data-theme]:not(.force-desktop) .ds-l:not(.ca) .dq+.dq+small{grid-column:1;grid-row:2}}
+#crw-clean li>.crw-st{grid-column:2;grid-row:1}#crw-clean .ds-l.ca>li>:is(p,details){grid-column:1/-1;margin-top:0;overflow-wrap:anywhere}#crw-tune .ds-l p{overflow-wrap:anywhere}
+#crw-panel .crw-cl{margin:8px 0 0;display:grid;grid-template-columns:5em minmax(0,1fr);gap:4px 14px}#crw-panel .crw-cl dt{color:var(--t3)}#crw-panel .crw-cl dd{margin:0;color:var(--t2);overflow-wrap:anywhere}
+html.touch-ui #crw-panel :is(#crw-tune .btn,#crw-clean summary,#crw-tune summary){min-height:44px}html.touch-ui #crw-panel :is(#crw-clean,#crw-tune) summary{display:flex;align-items:center}
 .ca-sum{margin:0 0 10px;font:400 13px/20px var(--sans);color:var(--t2)}
 </style>
 <!--owner-only:end-->
@@ -5891,6 +5894,8 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <!--owner-only:start（更新紀錄：伺服器只送給站主，見 assets.strip_owner_only；每天一段、每則一行，只寫看得到的改變）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2027-01-02</b></p>
+          <p>抓取引擎會依實際公布時間在固定範圍內自動調整，效果不好自動退回；新增資料乾淨度總表。<br>資安防護每天自動更新，系統工具新增「防護版本」可以一眼看到目前狀態。</p>
           <p><b>2027-01-01</b></p>
           <p>個人設定新增：總覽區塊、文字大小、遮住持股金額、閒置自動登出。<br>站主可以張貼站內公告，並直接調整會員上限與登入天數。<br>新增開放前驗收表，逐項顯示目前狀態。<br>交易頁新增日 K、每月損益與歷史紀錄。<br>公開文件整理，補上完整設定說明。<br>平板版面重新排列，公告與標籤用詞統一。<br>自選股可以直接移到其他清單；搜尋可用 CPI、利率等關鍵字。<br>方法頁改寫；國際市場時段標明沒有排除當地假日。<br>系統在背景計算時，頁面反應更快。<br>系統工具顯示處理器與記憶體的目前值、今日最高與上限。</p>
           <p><b>2026-12-31</b></p>
@@ -6024,7 +6029,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <div class="panel-body">
         <details class="crw-introd" id="crw-introd"><summary>本頁用途與權限</summary>
         <p class="crw-intro">網站用的 22 份外部資料全部在這裡：每天有沒有準時拿到、從哪個來源拿、數字有沒有通過校驗、壞掉時系統學到什麼、提議怎麼改。
-          數字都是實際紀錄；沒有紀錄的地方顯示「—」，不補值。正式資料一律以官方為準，這裡只監控與提議，不會自己改資料或改程式。</p>
+          數字都是實際紀錄；沒有紀錄的地方顯示「—」，不補值。正式資料一律以官方為準，這裡只監控與提議，不會自己改資料或改程式；開始試抓的時間與等待秒數會在核准範圍內自動調整。</p>
         <p class="crw-own-note" id="crw-own-note"><b>這一頁誰看得到：</b><span>只有站主帳號、而且通過後台第二層驗證才看得到。伺服器送給會員與訪客的網頁裡沒有這一段，資料端點也只回應站主；會員、訪客直接呼叫會被拒絕。</span></p>
         </details>
 
@@ -6040,11 +6045,29 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
           </section>
           <section class="crw-box" aria-labelledby="crw-prop-h">
             <header><h3 id="crw-prop-h">學習與升級</h3><span class="crw-sub" id="crw-prop-n"></span></header>
-            <p class="crw-help">系統從每天的紀錄學，並和固定做法同時算給你比。學習只做紀錄，不會自己改抓取方式。按「同意」只是記下你的決定；
+            <p class="crw-help">系統從每天的紀錄學，並和固定做法同時算給你比。除了下面「自動調整」列出的項目，學習只做紀錄。按「同意」只是記下你的決定；
               真正修改要開 PR、跑完測試、在部署時段合併後才會生效，效果不好可以整個退回。</p>
             <div id="crw-prop"></div>
           </section>
         </div>
+
+        <section class="crw-box" aria-labelledby="crw-tune-h">
+          <header><h3 id="crw-tune-h">自動調整</h3><span class="crw-sub" id="crw-tune-n"></span>
+            <div class="crw-filter" id="crw-tune-m" role="group" aria-label="自動調整模式">
+              <button type="button" class="crw-chip" data-m="off" aria-pressed="false">關閉</button>
+              <button type="button" class="crw-chip" data-m="suggest" aria-pressed="false">只建議</button>
+              <button type="button" class="crw-chip" data-m="auto" aria-pressed="false">自動</button>
+            </div></header>
+          <p class="crw-help">依實際到齊的時間，調整幾點開始試、最多等幾秒。一次只動一項，滿 5 個交易日比較前後；變差或沒有比較好就退回。
+            掃描用的資料只會提早，不會延後；一天的試抓次數上限不變。即時報價、來源順序、任何門檻都不在調整範圍。</p>
+          <div id="crw-tune"></div>
+        </section>
+
+        <section class="crw-box" aria-labelledby="crw-clean-h">
+          <header><h3 id="crw-clean-h">資料乾淨度</h3><span class="crw-sub" id="crw-clean-n"></span></header>
+          <p class="crw-help">每份資料看六項：來源、資料日、完整、格式、內容、兩處比對。六項都通過才寫「乾淨」；沒有做的檢查寫「未核對」，不算通過。</p>
+          <div id="crw-clean"></div>
+        </section>
 
         <section class="crw-box" aria-labelledby="ds-h">
           <header><h3 id="ds-h">資料作業流程</h3><span class="crw-sub" id="ds-n"></span><button class="btn" type="button" style="margin-left:auto" onclick="dsLoad()">重新整理</button></header>
@@ -6116,7 +6139,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
         <section class="crw-box" data-fold0 aria-labelledby="crw-q-h">
           <header><h3 id="crw-q-h">資料品質與效率（近 14 天）</h3><span class="crw-sub" id="crw-q-n"></span></header>
           <p class="crw-help">正確率＝有校驗的日子裡校驗沒有失敗的比例；「無效抓取」＝沒拿到新資料的請求（尚未公布、只拿到舊日期、失敗）。
-            無效抓取越少越省資源、也越不打擾對方網站。這裡只計算與建議，不會自己改抓取。</p>
+            無效抓取越少越省資源、也越不打擾對方網站。這裡只計算與建議；會自動調整的項目列在「自動調整」。</p>
           <div id="crw-q"><p class="crw-none">載入中…</p></div>
         </section>
 
@@ -16284,7 +16307,7 @@ const _CRW_H={ok:'正常',warn:'需留意',fail:'異常',unknown:'未評估'};
 const _CRW_HOST={ok:'正常',warn:'不穩',down:'中斷',limited:'額度已滿',unknown:'還沒連過'};
 const _CRW_CAD={daily:'每日',intraday:'盤中',monthly:'每月',quarterly:'每季',weekly:'每週',yearly:'每年',event:'有事件時'};
 const _CRW_LV={high:'優先處理',mid:'留意',low:'觀察中'};
-const _CRW_INC={open:'處理中',ack:'已知道',resolved:'已恢復',covered:'其他來源已供應'};
+const _CRW_INC={open:'處理中',ack:'已知道',resolved:'已恢復',covered:'其他來源已供應',waiting:'等官方公布'};
 const _CRW_KIND={blocked:'被站方驗證擋下',bad:'內容格式不對',error:'連線失敗或逾時',empty:'試抓時還沒公布',stale:'只拿到舊日期',invalid:'校驗不通過'};
 let _crwBusy=false,_crwLast=null,_crwF='all',_crwRetry=0,_crwTab='infl',_crwDrawerKey=null,_crwDrawerFrom=null;
 function _crwTime(t,withDate){if(!t)return '—';const d=new Date(Number(t)*1000);if(isNaN(d))return '—';
@@ -16305,7 +16328,7 @@ async function _crwPost(path,body){
   if(!r.ok)throw new Error(j.error||(r.status===401||r.status===403?'沒有權限（請用站主帳號登入）':'沒有存成功'));return j;}
 
 function _crwClear(){_crwLast=null;if(typeof dgTodo==='function')dgTodo('crw',0);try{_crwDrawerClose();}catch(e){}
-  ['crw-slo','crw-inc','crw-prop','crw-cross','crw-hosts','crw-p-infl','crw-p-ev','crw-p-diag','crw-body','crw-lic-other','mi-out','eng-body','eng-n'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+  ['crw-slo','crw-inc','crw-prop','crw-cross','crw-hosts','crw-p-infl','crw-p-ev','crw-p-diag','crw-body','crw-lic-other','crw-tune','crw-tune-n','crw-clean','crw-clean-n','mi-out','eng-body','eng-n'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
   const v=document.getElementById('crw-verdict');if(v)v.innerHTML='';}
 async function fetchCrawler(manual){
   const v=document.getElementById('crw-verdict');if(!v||_crwBusy)return;_crwBusy=true;
@@ -16326,7 +16349,7 @@ async function fetchCrawler(manual){
 function _crwRenderAll(){const d=_crwLast;if(!d)return;
   const at=document.getElementById('crw-at');
   if(at)at.textContent='更新於 '+_crwTime(d.at)+(d.stale?'（沿用 '+_crwTime(d.fetched_at)+' 的資料）':'')+'，系統 '+_crwTime(d.boot_at)+' 啟動';
-  _crwVerdict(d);_crwSlo(d);_crwIncidents(d);_crwProposals(d);_crwTable(d);if(typeof _crwLicOther==='function')_crwLicOther(d);if(typeof _crwQuality==='function')_crwQuality(d);if(typeof _crwSpeed==='function')_crwSpeed(d);_crwCross(d);_crwHosts(d);_crwLive(d);
+  _crwVerdict(d);_crwSlo(d);_crwIncidents(d);_crwProposals(d);_crwTable(d);if(typeof _crwLicOther==='function')_crwLicOther(d);if(typeof _crwQuality==='function')_crwQuality(d);if(typeof _crwSpeed==='function')_crwSpeed(d);if(typeof _crwTune==='function'){_crwTune(d.tune);_crwClean(d.clean);}_crwCross(d);_crwHosts(d);_crwLive(d);
   const m=document.getElementById('crw-mode');if(m)m.textContent=d.mode||'';
   if(typeof dgBadge==='function'){const op=(d.incidents||[]).filter(x=>x.state==='open').length,pr=((d.proposals||{}).open||[]).length;
     dgBadge('crw',op+pr,(d.incidents||[]).some(x=>x.state==='open'&&x.level==='high')?'alert':'warn');}
@@ -16480,7 +16503,7 @@ function _crwTable(d){const body=document.getElementById('crw-body'),head=docume
   const cnt={all:items.length,issue:items.filter(_crwIssue).length,check:items.filter(i=>i.check_status==='fail'||i.check_status==='warn').length,
     single:items.filter(i=>!i.independent_backup).length,backup:items.filter(i=>i.using_backup).length,
     member:items.filter(i=>_crwAudOn(i,'member')).length,owner:items.filter(_crwAudOnly).length};
-  document.querySelectorAll('#crw-panel .crw-chip').forEach(b=>{const f=b.dataset.f;b.setAttribute('aria-pressed',String(f===_crwF));
+  document.querySelectorAll('#crw-panel .crw-chip[data-f]').forEach(b=>{const f=b.dataset.f;b.setAttribute('aria-pressed',String(f===_crwF));
     const lab={all:'全部',issue:'有問題',check:'校驗要看',single:'單一來源',backup:'最近由備援',member:'會員看得到',owner:'只有站主'}[f];b.innerHTML=escH(lab)+'<b>'+(cnt[f]||0)+'</b>';});
   const show=items.filter(_crwPass);
   if(!show.length){body.innerHTML='<tr><td class="crw-empty" colspan="8">這個篩選目前沒有資料。</td></tr>';return;}
@@ -17276,6 +17299,43 @@ async function setNotice(e){
   catch(x){_setSay(x.message||'沒有張貼成功',1);}finally{b.disabled=false;}
 }
 async function setEnd(id,b){b.disabled=true;try{setDraw(await _setApi('/api/admin/notice',{act:'end',id}));_setSay('已收回。');}catch(e){b.disabled=false;_setSay(e.message||'沒有收回成功',1);}}
+/*owner-only:end*/
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
+// 2026-12-31 抓取監控 40n：自動調整（目前值、進度、最近調整、還原）與資料乾淨度總表。內容由 /api/admin/crawler 的 tune、clean 提供。
+const _CRW_TS={collecting:'累積中',steady:'不用調',watching:'觀察中',kept:'已採用',off:'暫停調整',unknown:'無法讀取'};
+const _CRW_TR={watching:'觀察中',kept:'保留',rolled:'已退回',reset:'已還原'};
+function _crwTune(t){const el=document.getElementById('crw-tune'),n=document.getElementById('crw-tune-n');if(!el)return;
+  document.querySelectorAll('#crw-tune-m [data-m]').forEach(b=>b.setAttribute('aria-pressed',String(!!t&&t.mode===b.dataset.m)));
+  if(!t||t.error){if(n)n.textContent='';el.innerHTML='<p class="crw-none">狀態暫時無法讀取，抓取使用固定值。</p>';return;}
+  const on=t.items.filter(i=>i.tuned).length;
+  if(n)n.textContent=t.forced_off?'已由環境設定強制關閉':t.mode!=='auto'?'全部使用固定值':on?`${on} 項已調整`:'目前全部是固定值';
+  const sub=i=>[i.now===i.fixed?`固定值 ${i.fixed}`:`目前 ${i.now}，固定值 ${i.fixed}`,`最多調到 ${i.limit}`,
+    i.state==='off'?`再 ${i.off_left} 個交易日後才會再調`:i.state==='collecting'||i.state==='watching'?`${i.have}／${i.need} 天紀錄`:''].filter(Boolean).join('，');
+  const row=i=>`<li><b>${escH(i.name)}</b>${i.tuned?`<button class="btn" type="button" data-reset="${escH(i.param)}">還原固定值</button>`:`<span class="dq">${escH(_CRW_TS[i.state]||'')}</span>`}
+    <p>${i.tuned?escH(_CRW_TS[i.state]||'')+'，':''}${escH(sub(i))}</p></li>`;
+  const log=r=>`<li><time>${escH(_crwTime(r.at))}</time><span><b>${escH(r.name)}</b> ${escH(r.from)} → ${escH(r.to)}，${escH(_CRW_TR[r.result]||'')}。${escH(r.why)}${r.effect?'。'+escH(r.effect):''}</span></li>`;
+  el.innerHTML=(t.bad?'<p class="mi-bad">最近一次計算出錯，先使用固定值。</p>':'')
+    +`<ul class="ds-l ca">${t.items.map(row).join('')}</ul>`
+    +(t.todo.length?`<p class="crw-none">建議：${t.todo.map(x=>`${escH(x.name)} ${escH(x.from)} → ${escH(x.to)}（${escH(x.why)}）`).join('；')}</p>`:'')
+    +(t.log.length?`<details class="crw-more"><summary>最近的調整（${t.total}）</summary><ul class="crw-log">${t.log.map(log).join('')}</ul></details>`:'<p class="crw-none">還沒有調整過。</p>');}
+const _CRW_CS={clean:'ok',doubt:'warn',partial:'none',missing:'late'},_CRW_CC={pass:'通過',warn:'有疑問',skip:'未核對',none:'未取得'};
+function _crwClean(c){const el=document.getElementById('crw-clean'),n=document.getElementById('crw-clean-n');if(!el)return;
+  if(!c||c.error){if(n)n.textContent='';el.innerHTML='<p class="crw-none">核對結果暫時無法讀取，不代表沒有問題。</p>';return;}
+  if(n)n.textContent=Object.keys(c.names).map(k=>`${c.names[k]} ${c.counts[k]||0}`).join('，');
+  const row=r=>{const k=r.checks.filter(x=>x.st==='warn'||x.st==='none');
+    return `<li><b>${escH(r.name)}</b><span class="crw-st" data-st="${_CRW_CS[r.state]}">${escH(c.names[r.state])}</span>
+      <p>${escH(k.length?k.map(x=>`${x.name}：${x.why}`).join('；'):`${r.n_pass} 項通過，${6-r.n_pass} 項未核對`)}</p>
+      <details class="crw-more"><summary>六項檢查</summary><dl class="crw-cl">${r.checks.map(x=>`<dt>${escH(x.name)}</dt><dd>${escH(_CRW_CC[x.st]||'')}，${escH(x.why)}</dd>`).join('')}</dl></details></li>`;};
+  const bad=c.rows.filter(r=>r.state==='doubt'),rest=c.rows.filter(r=>r.state!=='doubt');
+  el.innerHTML=(bad.length?`<ul class="ds-l ca">${bad.map(row).join('')}</ul>`:'<p class="crw-none">目前沒有資料被標為有疑問。</p>')
+    +(rest.length?`<details class="crw-more"><summary>其他 ${rest.length} 份</summary><ul class="ds-l ca">${rest.map(row).join('')}</ul></details>`:'');}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('#crw-tune-m [data-m],#crw-tune [data-reset]');if(!b)return;
+  const m=b.dataset.m;if(m&&b.getAttribute('aria-pressed')==='true')return;b.disabled=true;
+  try{await _crwPost('/api/admin/crawler/tune',m?{mode:m}:{reset:b.dataset.reset});toast(m?'已切換':'已還原成固定值');fetchCrawler(true);}
+  catch(err){toast(String(err.message||'沒有存成功'));}
+  b.disabled=false;
+});
 /*owner-only:end*/
 /*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
 // 2026-12-31 資安風控「防護版本」（站主）：資料在 /api/admin/security 的 shield；開關與回上一版走 /api/admin/security/act（40e 的兩段式按鈕）。
