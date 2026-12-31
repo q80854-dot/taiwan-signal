@@ -55,6 +55,25 @@ def env(monkeypatch):
     _clean()
 
 
+def test_fixed_ban_does_not_lock_the_owner_out(env):
+    """同一個網路被暫時封鎖時：站主（有效登入，或近期登入用過的網路）照常使用；會員與沒登入的照舊擋下。"""
+    ip = "198.51.77.7"
+    def go(sub=None, tok=None):
+        c = A.app.test_client()
+        if sub or tok:
+            c.set_cookie(members.COOKIE, tok or members.sign({"sub": sub, "exp": int(time.time()) + 3600}))
+        return c.get("/api/me", environ_overrides={"REMOTE_ADDR": ip}).status_code
+    members.upsert_member("ban-boss", "boss@example.com", "站主")
+    members.upsert_member("ban-user", "user@example.com", "測試會員")
+    protect._banned[ip] = time.time() + 300
+    assert go() == 429 and go("ban-user") == 429 and go(tok="x.y") == 429
+    assert go("ban-boss") == 200 and ip in protect._banned          # 站主可用，但封鎖沒有被解除
+    B._st["nets"] = {login_watch._h("net:" + login_watch.net_of(ip))}
+    assert go() == 200                                                # 站主的網路：可以重新登入
+    B._st["nets"] = None
+    assert go() == 429
+
+
 def _ip(n):
     return {"environ_overrides": {"REMOTE_ADDR": n if isinstance(n, str) else f"198.51.{n}.7"}}
 

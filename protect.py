@@ -284,6 +284,18 @@ def _blocked(p: str, wait: int):
     return r
 
 
+def _owner_here(ip: str) -> bool:
+    """被暫時封鎖的來源是不是站主本人：帶著有效的站主登入，或是站主近 30 天登入用過的網路（讓站主能重新登入）。
+    只在來源已被封鎖時才問；沒有有效簽章的請求到不了資料庫。頻率上限與登入驗證照舊。"""
+    try:
+        import members
+        if security_block.owner_net(ip):
+            return True
+        return bool(members.unsign(request.cookies.get(members.COOKIE, ""))) and members.viewer_is_owner()
+    except Exception:
+        return False
+
+
 def first_guard():
     """最先執行：頻率限制＋參數檢查（不碰資料庫，所以灌再多請求也很便宜）。"""
     p = request.path
@@ -300,10 +312,11 @@ def first_guard():
     ip = _ip()
     until = _banned.get(ip)
     if until:
-        if time.time() < until:
+        if time.time() >= until:
+            _banned.pop(ip, None)
+        elif not _owner_here(ip):      # 12/31：封鎖以來源計算，同一網路有人觸發時不把站主鎖在外面
             STATS["banned"] += 1
             return _reject(429, "此來源暫時被限制存取，請稍後再試", int(until - time.time()) + 1)
-        _banned.pop(ip, None)
     lim = limits()
     if not _hit(_rate, ip, lim["rate"]):
         STATS["limited"] += 1

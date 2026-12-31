@@ -62,10 +62,15 @@ def _count(field: str) -> None:
         b[field] = b.get(field, 0) + 1
 
 
+def owner_net(ip: str) -> bool:
+    """這個來源是不是站主近 30 天登入用過的網路；還沒讀到就回 False。"""
+    import login_watch
+    return bool(_st["nets"]) and login_watch._h("net:" + (login_watch.net_of(ip) or ip)) in _st["nets"]
+
+
 def add(key: str, ip: str, ev: str, now: float) -> bool:
     """security_events 判定為「高」時呼叫。"""
-    import login_watch
-    if _st["nets"] is None or login_watch._h("net:" + (login_watch.net_of(ip) or ip)) in _st["nets"]:
+    if _st["nets"] is None or owner_net(ip):
         return False
     with _lock:
         if key in _b and _b[key]["until"] > now:
