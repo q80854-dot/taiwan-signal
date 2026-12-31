@@ -113,6 +113,8 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{white-space:nowrap;f
 .work{display:grid;gap:16px;align-items:start;grid-template-columns:minmax(0,1fr)}.work>div{display:grid;gap:16px;min-width:0}
 @media (min-width:1000px){.work{grid-template-columns:360px minmax(0,1fr)}}
 /* 價格尺：左跌停、右漲停，位置照價格比例 */
+.home{color:inherit;font-size:13px;display:inline-flex;align-items:center;min-height:44px;padding:0 8px}.kc svg{display:block;width:100%;height:240px;touch-action:pan-y}.kc text{font-size:11px;fill:var(--mute)}.kc .u{fill:var(--red);stroke:var(--red)}.kc .d{fill:var(--ok);stroke:var(--ok)}.kc .g{stroke:var(--line)}.kc .ln{stroke-dasharray:4 3;stroke:var(--fg)}.kc .ln.cut{stroke:var(--red)}.kc .ln.even{stroke:#c98a00}.kc text.lb{fill:var(--fg);font-weight:600;paint-order:stroke;stroke:var(--card);stroke-width:4px;stroke-linejoin:round}.home2{display:none}.tabs select{width:auto;flex:0 1 auto;min-width:0}
+.mb{height:10px;min-width:80px;position:relative;background:var(--soft)}.mb i{position:absolute;top:0;bottom:0}.mb i.up{background:var(--red);left:50%}.mb i.dn{background:var(--ok);right:50%}
 .rule{display:grid;gap:8px}.rule .tk{position:relative;height:34px}.rule .tk::before{content:"";position:absolute;left:0;right:0;top:14px;height:6px;border-radius:3px;background:linear-gradient(90deg,var(--ok),var(--soft) 50%,var(--red))}
 .rule .tk i{position:absolute;top:4px;width:3px;height:26px;margin-left:-1px;border-radius:2px;background:var(--mute)}.rule .tk i.me{top:0;width:5px;height:34px;margin-left:-2px;background:var(--fg)}.rule .tk i.even{background:#c98a00}.rule .tk i.cut{background:var(--navy)}
 .rule .ed{display:flex;justify-content:space-between;font-size:12px;color:var(--mute)}
@@ -125,7 +127,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{white-space:nowrap;f
 /* 三種方式：各自一欄，安全設定也各自一份 */
 .mc3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.mcard{display:grid;align-content:start;border-right:1px solid var(--line);min-width:0}.mcard:last-child{border-right:0}
 .mcard .mode{border-bottom:0;border-left:0;border-top:4px solid transparent;padding:14px 16px}.mcard .mode.on{border-top-color:var(--navy)}.mcard .mode b{font-size:16px}
-.sf{padding:14px 16px 18px;display:grid;gap:12px;border-top:1px solid var(--line)}.sf h3{font-size:13px}.fix{list-style:none;font-size:13px;color:var(--mute)}.fix li{padding:7px 0;border-bottom:1px solid var(--line)}.fix li:last-child{border-bottom:0}
+.sb{margin:0 16px 14px;justify-self:start}.sf[hidden]{display:none}details.sf summary{cursor:pointer;font-size:13px;min-height:44px;display:flex;align-items:center}.sf{padding:14px 16px 18px;display:grid;gap:12px;border-top:1px solid var(--line)}details.sf{padding-block:4px}.sf h3{font-size:13px}.fix{list-style:none;font-size:13px;color:var(--mute)}.fix li{padding:7px 0;border-bottom:1px solid var(--line)}.fix li:last-child{border-bottom:0}
 .al{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:8px 16px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line)}.al b{display:block}.al span{font-size:12px;color:var(--mute)}
 .ai{padding:12px 16px;border-bottom:1px solid var(--line);display:grid;gap:4px}.ai:last-child{border-bottom:0}.ai p{font-size:13px;color:var(--mute);white-space:pre-line}.ai .hd2{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}.ai .hd2 span{font-size:12px;color:var(--mute)}
 .sums{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;padding:14px 16px;border-bottom:1px solid var(--line)}.sums dt{font-size:12px;color:var(--mute)}.sums dd{font-size:16px;font-weight:700}
@@ -145,13 +147,14 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
   .log{max-height:260px}.set{grid-template-columns:1fr}.seg4{grid-template-columns:1fr 1fr}.seg4 div:last-child{grid-column:1/-1;order:-1}
   .pl th:nth-child(4),.pl td:nth-child(4),.pl th:nth-child(5),.pl td:nth-child(5){display:none}.pl th,.pl td{padding:9px 10px}.cmp th,.cmp td{padding-right:8px}
   .code6{max-width:122px;font-size:18px;letter-spacing:.1em}.two.wide{grid-template-columns:1fr}
+  .top .home{display:none}.home2{display:block;padding:16px 0}.home2 a{color:inherit;display:inline-flex;min-height:44px;align-items:center}
   section>header p{margin-left:0;flex-basis:100%}.tabs{margin-left:0}
 }
 </style>
 </head>
 <body>
 <div class="top band"><div class="in">
-  <h1>下單台</h1><span class="sim" id="bk-n">模擬券商</span>
+  <h1>下單台</h1><span class="sim" id="bk-n">模擬券商</span><a class="home" href="/">回主站</a>
   <div class="clk"><div>台北時間<b id="t-now">00:00:00</b></div><div id="t-left-w" hidden>自動上鎖<b id="t-left">0:00</b></div></div>
   <button id="btn-lock" type="button" hidden>上鎖</button>
   <button id="d-halt" type="button" class="stop" hidden>全部停止</button>
@@ -235,6 +238,10 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
       </section>
     </div>
     <div>
+      <section class="kc" id="kc" hidden>
+        <header><h2 id="kc-t">日 K</h2><p id="kc-s"></p></header>
+        <div class="bd"><div id="kc-b"></div><p class="note" id="kc-n"></p></div>
+      </section>
       <section class="fund">
         <header><h2>可支配金額</h2><p id="f-sub"></p></header>
         <div class="bd" id="f-box"></div>
@@ -253,9 +260,9 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
         <div class="vt" role="tablist" aria-label="帳務與紀錄" id="v-tabs"></div>
         <div id="v-orders"><div class="tabs" id="d-tabs"></div>
           <div class="hd" aria-hidden="true"><span>股票</span><span>買賣</span><span class="r">股數</span><span class="r">委託價</span><span class="r">金額</span><span class="r">成交</span><span>狀態</span><span class="r">時間</span></div>
-          <div id="d-orders"></div></div>
+          <div id="d-orders"></div><div class="tw" id="d-past" hidden></div></div>
         <div id="v-pos" hidden><div class="tw" id="d-pos"></div></div>
-        <div id="v-ends" hidden><dl class="sums" id="d-sum"></dl><div class="tw" id="d-ends"></div></div>
+        <div id="v-ends" hidden><dl class="sums" id="d-sum"></dl><div class="tw" id="d-mon"></div><div class="tw" id="d-ends"></div></div>
         <div id="v-alerts" hidden><div class="al" id="d-al"></div><div id="d-alerts"></div></div>
         <div id="v-log" hidden><p class="note pad" id="audit"></p><div class="log" id="d-log"></div></div>
       </section>
@@ -324,6 +331,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
   </div>
   </div>
 
+  <p class="home2"><a href="/">回主站</a></p>
   <p id="msg" class="msg" role="status"></p>
 </main>
 <script nonce="{{ nonce }}">
@@ -347,8 +355,8 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
   /* 上鎖或失效：清掉畫面上的交易資料；gen 加一，還沒回來的舊回應一律丟掉 */
   var gen = 0, codeT = null;
   function wipe() {
-    gen++; D = null; X = null; endAt = 0; show("ex", false); show("p-live", false); show("desk", false); show("rail", false); show("now", false); T = null; ["p-ticker", "p-price", "p-stop"].forEach(function (id) { $(id).value = ""; });
-    ["ex-sub", "ex-kv", "ex-pos", "p-live", "d-orders", "d-pos", "d-log", "d-sess", "d-used", "p-sum", "rail", "f-box", "f-sub", "s-box", "s-day", "v-kv", "v-bad", "l-rv", "now", "p-name", "p-rule", "p-quick", "p-can", "d-ends", "d-sum", "d-al", "d-alerts", "d-mc", "v-tabs", "audit"].forEach(function (id) { $(id).textContent = ""; });
+    gen++; D = null; X = null; KB = null; kbC = ""; pm = ""; sfOpen = {}; endAt = 0; show("kc", false); show("ex", false); show("p-live", false); show("desk", false); show("rail", false); show("now", false); T = null; ["p-ticker", "p-price", "p-stop"].forEach(function (id) { $(id).value = ""; });
+    ["kc-b", "kc-s", "kc-n", "d-past", "d-mon", "ex-sub", "ex-kv", "ex-pos", "p-live", "d-orders", "d-pos", "d-log", "d-sess", "d-used", "p-sum", "rail", "f-box", "f-sub", "s-box", "s-day", "v-kv", "v-bad", "l-rv", "now", "p-name", "p-rule", "p-quick", "p-can", "d-ends", "d-sum", "d-al", "d-alerts", "d-mc", "v-tabs", "audit"].forEach(function (id) { $(id).textContent = ""; });
     show("l-rv", false); rev = {}; setRv = null; FK.forEach(function (k) { $("l-" + k).value = ""; });
   }
   function dropCodes() { clearTimeout(codeT); $("code-list").textContent = ""; $("secret").textContent = ""; show("codes", false); }
@@ -471,7 +479,10 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     say(o.code + (o.side === "buy" ? " 買進" : " 賣出") + "：" + o.label + (good ? "，成交 " + num(o.filled) + " 股。" : "。" + (o.note ? o.note : "請看委託內容。")), good ? "ok" : "bad");
   }
   /* 建立或改過的那一筆直接打開，讓站主接著核對 */
-  function goNew(r) { if (r.ok) { tab = "wait"; open[r.j.id] = true; if (D) { tabs(); orders(true); } } }
+  function goNew(r) {
+    if (!r.ok) { return; } tab = "wait"; vt = "orders"; pm = ""; open[r.j.id] = true; if (!D) { return; } views(); tabs(); orders(true);
+    var w = $("d-orders").querySelector('[data-id="' + r.j.id + '"]'), b = w && (w.querySelector(".more button") || w.querySelector("button")); if (w) { w.scrollIntoView({block: "center"}); } if (b) { b.focus({preventScroll: true}); }
+  }
   /* 放行鏈：線亮到第一個不成立的關卡為止 */
   function rail(list) {
     var box = clear($("rail")), bad = list.findIndex(function (c) { return !c.ok; }), stop = bad < 0 ? list.length : bad;
@@ -577,6 +588,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
   }
   function remain(end) { var n = Math.max(0, Math.ceil((end - Date.now()) / 1000)); return n ? "核對有效時間剩 " + n + " 秒，內容或設定有變動也會失效。" : "核對已逾時，請取消後重新核對。"; }
   /* 三種方式各一欄：選哪一種、它自己的安全設定。欄位只在第一次和存檔後填，自動更新不會蓋掉正在改的 */
+  var sfOpen = {};
   function cards(first) {
     var box = $("d-mc"), cur = box.querySelector("input[name=dm]:checked"), pick = first || !cur ? D.mode : cur.value;
     if (!box.firstChild) {
@@ -588,13 +600,15 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
           if (x[2]) { x[2].forEach(function (o) { var q = el("option", "", o[1]); q.value = o[0]; put(e, q); }); } else { e.inputMode = x[0] === "big" ? "numeric" : ""; e.autocomplete = "off"; if (x[0] !== "big") { e.placeholder = "09:00"; e.maxLength = 5; } }
           var lb = put(el("label", "", x[1]), e); if (x[0] === "to") { var tw = el("div", "two"); tw.style.alignItems = "end"; f.replaceChild(tw, f.lastChild); put(tw, fromL, lb); } else { put(f, lb); if (x[0] === "from") { fromL = lb; } }
         });
-        if (k === "notify") { put(f, el("h3", "", "固定開著，三種方式都一樣")); var ul = el("ul", "fix"); FIX.forEach(function (x) { put(ul, el("li", "", x)); }); put(f, ul); }
-        put(box, put(w, l, f));
+        f.id = "sf-" + k; var sb = btn("", "ghost sb", function () { sfOpen[k] = $("sf-" + k).hidden; cards(); }); sb.id = "sb-" + k;
+        put(box, put(w, l, sb, f));
       }); fillSafe();
+      var od2 = $("sf-fix"); if (od2) { od2.remove(); } var dt = el("details", "sf"), ul = el("ul", "fix"); dt.id = "sf-fix"; FIX.forEach(function (x) { put(ul, el("li", "", x)); }); put($("d-modes"), put(dt, el("summary", "", "三種方式都固定開著的 " + FIX.length + " 項保護"), ul));
     }
     ["notify", "semi", "auto"].forEach(function (k) {
       var l = $("m-" + k), on = k === D.mode; l.className = "mode" + (on ? " on" : ""); l.querySelector("input").checked = k === pick;
       l.querySelector("b").textContent = D.modes[k] + (on ? "（目前）" : ""); l.querySelector("span").textContent = MODE_TXT[k] + (k === "auto" && D.until ? "目前授權到 " + dhm(D.until) + "。" : "");
+      var vis = sfOpen[k] == null ? k === pick : sfOpen[k]; show("sf-" + k, vis); $("sb-" + k).textContent = vis ? "收起設定" : "看這種方式的設定"; $("sb-" + k).setAttribute("aria-expanded", String(vis)); $("sb-" + k).setAttribute("aria-controls", "sf-" + k);
     });
   }
   function eachSafe(fn) { Object.keys(SF).forEach(function (m) { SF[m].forEach(function (x) { fn($("s-" + m + "_" + x[0]), D.safe[m][x[0]], m + "_" + x[0]); }); }); }
@@ -630,11 +644,30 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     return D.orders.filter(function (o) { return k === "wait" ? o.state === "proposed" || LIVE.indexOf(o.state) >= 0 : k === "day" ? o.tday === D.tday : true; });
   }
   function tabs() {
-    var box = clear($("d-tabs")), T = [["wait", "待處理"], ["day", "今天"], ["all", "最近 60 筆"]];
+    var box = clear($("d-tabs")), T = [["wait", "待處理"], ["day", "今天"], ["all", "最近 60 筆"]], M = D.order_months || [];
     if (!tab) { tab = pickList("wait").length ? "wait" : "day"; }
     T.forEach(function (x) {
-      var b = btn(x[1] + (x[0] === "all" ? "" : " " + pickList(x[0]).length), "", function () { tab = x[0]; tabs(); orders(true); });
-      b.setAttribute("aria-pressed", String(tab === x[0])); put(box, b);
+      var b = btn(x[1] + (x[0] === "all" ? "" : " " + pickList(x[0]).length), "", function () { tab = x[0]; pm = ""; tabs(); orders(true); });
+      b.setAttribute("aria-pressed", String(tab === x[0] && !pm)); put(box, b);
+    });
+    if (M.length) {
+      var s = el("select"); s.setAttribute("aria-label", "看某個月的全部委託"); put(s, el("option", "", "選月份")); s.firstChild.value = ""; M.forEach(function (m) { var q = el("option", "", m.replace("-", " 年 ") + " 月"); q.value = m; put(s, q); });
+      s.value = pm; s.addEventListener("change", function () { pm = s.value; tabs(); past(); }); put(box, s);
+    }
+    show("d-past", !!pm); show("d-orders", !pm);
+  }
+  /* 某個月的全部委託：只看，不能操作 */
+  var pm = "";
+  function past() {
+    var box = clear($("d-past")), m = pm, g = gen; if (!m) { orders(true); return; } put(box, el("p", "none", "讀取中。"));
+    post("/api/trading/desk/past", {month: m}).then(function (r) {
+      if (m !== pm || g !== gen || !D) { return; } clear(box); if (!r.ok) { put(box, el("p", "none", (r.j && r.j.error) || "暫時無法讀取。")); return; }
+      var t = el("table"), h = el("tr"); ["日期", "股票", "買賣", "股數", "委託價", "成交", "成交金額", "手續費與稅", "狀態"].forEach(function (x, i) { put(h, el("th", i > 2 && i < 8 ? "r" : "", x)); }); put(t, h);
+      r.j.rows.forEach(function (o) {
+        put(t, put(el("tr"), el("td", "", o.day.slice(5).replace("-", "/")), put(el("td"), el("b", "", o.code), el("small", "", r.j.names[o.code] || "")), el("td", o.side, o.side === "buy" ? "買進" : "賣出"), el("td", "r", num(o.qty)), el("td", "r", num(o.price)), el("td", "r", num(o.filled)),
+          el("td", "r", o.amt ? num(o.amt) : "—"), el("td", "r", o.cost ? num(o.cost) : "—"), put(el("td", "", o.label), o.other ? el("small", "", "另一個券商環境") : null)));
+      });
+      put(box, r.j.rows.length ? t : el("p", "none", "這個月沒有委託。")); if (r.j.more) { put(box, el("p", "note", "這個月超過 500 筆，只列最近 500 筆。")); }
     });
   }
   function orders(force) {
@@ -644,7 +677,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     if (!list.length) { put(box, el("p", "none", tab === "wait" ? "沒有待處理的委託。" : tab === "day" ? "今天還沒有委託。交易日 08:42 與 08:58 會讀定案的正式訊號，依你的金額建立；也可以從下單票建立。" : "還沒有委託。")); return; }
     list.forEach(function (o) {
       var w = el("div", "od"), wait = o.state === "proposed" || o.state === "unknown", on = open[o.id] == null ? wait : open[o.id], r = el("button", "ro"), c;
-      r.type = "button"; r.setAttribute("aria-expanded", String(on)); if (on) { w.classList.add("open"); }
+      r.type = "button"; r.setAttribute("aria-expanded", String(on)); w.dataset.id = o.id; if (on) { w.classList.add("open"); }
       r.addEventListener("click", function () { open[o.id] = !on; orders(true); });
       c = put(el("span"), el("b", "", o.code), el("small", "", name(o.code) || SRC[o.src]));
       var amt = el("span", "r", num(o.amount)); amt.dataset.q = num(o.qty) + " 股 × " + num(o.price) + " 元";      /* 手機沒有股數和委託價那兩欄，寫在金額前面 */
@@ -663,7 +696,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     if (o.note) { n.push(o.note); } if (!o.ok) { n.push("內容和建立時不同，不能使用"); }
     if (o.state === "proposed") { n.push("有效到 " + hms(o.until)); }
     put(m, el("p", "note", n.join("，") + "。"));
-    if (o.why) { put(m, el("p", "st bad", "現在不能送出：" + o.why)); }
+    if (o.why) { put(m, el("p", "st bad", "現在不能送出：" + o.why)); var to = /方式|時間/.test(o.why) ? "d-modes" : /金額|上限|筆數|名單|虧損|檔/.test(o.why) ? "l-budget" : ""; if (to) { put(row, btn("去設定", "", function () { $(to).scrollIntoView({block: "center"}); if (to === "l-budget") { $(to).focus({preventScroll: true}); } })); } }
     if (o.echo || o.filled) { put(m, compare(o)); }
     if (o.state === "proposed" && o.ok) {
       var rv = rev[o.id]; if (rv && rv.end < Date.now()) { rv = null; delete rev[o.id]; }
@@ -740,10 +773,14 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     if (D.due.length) { var u = el("table"), g = el("tr"); ["交割日", "淨額（元）", ""].forEach(function (x, i) { put(g, el("th", i === 1 ? "r" : "", x)); }); put(u, g); D.due.forEach(function (x) { put(u, put(el("tr"), el("td", "", x.day.slice(5).replace("-", "/")), el("td", "r", money(x.amt)), el("td", "", x.amt < 0 ? "要存入" : "會收到"))); }); put(box, u); }
   }
   function ended() {
-    var s = D.sum, k = clear($("d-sum")), box = clear($("d-ends"));
+    var s = D.sum, k = clear($("d-sum")), box = clear($("d-ends")), mb = clear($("d-mon")), M = D.months || [];
+    if (M.length) {
+      var mt2 = el("table"), mh = el("tr"), top = Math.max.apply(null, M.map(function (x) { return Math.abs(x.pnl); })) || 1; ["月份", "結束", "獲利", "當月損益", "", "累計損益"].forEach(function (x, i) { put(mh, el("th", i === 4 || !i ? "" : "r", x)); }); put(mt2, mh);
+      M.forEach(function (x) { var w = el("div", "mb"), i = el("i", x.pnl < 0 ? "dn" : "up"); i.style.width = Math.abs(x.pnl) / top * 50 + "%"; put(w, i); put(mt2, put(el("tr"), el("td", "", x.m.replace("-", "/")), el("td", "r", num(x.n)), el("td", "r", num(x.win)), el("td", "r " + sign(x.pnl), money(x.pnl)), put(el("td"), w), el("td", "r " + sign(x.cum), money(x.cum)))); }); put(mb, mt2);
+    }
     [["已結束", s.ends + " 筆，獲利 " + s.win + " 筆"], ["累計損益", money(s.pnl) + " 元"], ["累計成交金額", num(s.amt) + " 元"], ["累計手續費", num(s.fee) + " 元"], ["累計交易稅", num(s.tax) + " 元"]].forEach(function (x) { put(k, put(el("div"), el("dt", "", x[0]), el("dd", "", x[1]))); });
     if (!D.ends.length) { put(box, el("p", "none", "還沒有結束的交易。賣出成交後會列在這裡。")); return; }
-    var t = el("table"), h = el("tr"); ["股票", "賣出日", "股數", "成本", "收回", "損益"].forEach(function (x, i) { put(h, el("th", i > 1 ? "r" : "", x)); }); put(t, h);
+    var t = el("table"), h = el("tr"); ["股票", "賣出日", "股數", "成本", "收回", "損益"].forEach(function (x, i) { put(h, el("th", i > 1 ? "r" : "", x)); }); put(t, h); if (s.ends > D.ends.length) { put(box, el("p", "note pad", "下面是最近 " + D.ends.length + " 筆，更早的看上面的每月合計。")); }
     D.ends.forEach(function (e) { put(t, put(el("tr"), put(el("td"), el("b", "", e.code), el("small", "", name(e.code))), el("td", "", String(e.day || "").slice(5).replace("-", "/")), el("td", "r", num(e.qty)), el("td", "r", num(e.cost)), el("td", "r", num(e.got)), el("td", "r " + sign(e.pnl), money(e.pnl)))); }); put(box, t);
   }
   /* 通知：三個管道的狀態、每一則送到哪裡、花多久 */
@@ -798,14 +835,41 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     var kv = el("dl", "kv"); pair(kv, "券商現價", num(q.last) + " 元"); pair(kv, "時間", hms(q.at) + (q.trial ? "，試撮" : "") + (q.stale ? "，延遲" : ""), q.stale ? "bad" : ""); put(box, kv);
     var l = put(el("div", "lad"), el("b", "", "買價、委買量"), el("b", "", "賣價、委賣量")), row = function (x, t) { if (!x || x[0] == null) { return el("span"); } var u = btn(num(x[0]), "ghost", function () { $("p-price").value = String(x[0]); ask(); }); u.setAttribute("aria-label", t + "價 " + num(x[0]) + "，帶入委託價"); return put(u, el("span", "", x[1] == null ? "—" : num(x[1]))); };
     for (var i = 0; i < Math.max((q.bids || []).length, (q.asks || []).length); i++) { put(l, row((q.bids || [])[i], "買"), row((q.asks || [])[i], "賣")); }
-    put(box, l);
+    put(box, l, el("p", "note", "委買量、委賣量是券商傳來的原始數字。官方文件沒有寫明單位是張還是股，請先和券商 App 對照。"));
   }
+  /* 日 K：開高低收照存檔原樣畫；委託價、停損、損益兩平畫成水平線，超出範圍就把刻度拉開，不裁掉 */
+  var KB = null, kbN = 0;
+  function kload(c) {
+    var n = ++kbN, g = gen; KB = null; kdraw(); if (!c) { return; }
+    post("/api/trading/desk/bars", {ticker: c}).then(function (r) { if (n !== kbN || g !== gen || !D) { return; } KB = r.ok ? r.j : null; kdraw(); });
+  }
+  function kdraw() {
+    var B = KB && KB.bars, NS = "http://www.w3.org/2000/svg", box = clear($("kc-b")); show("kc", !!(B && B.length > 1)); if (!B || B.length < 2) { return; }
+    var W = box.clientWidth || 600, H = 240, R = 58, PH = 176, VT = 190, L = [["", "委託價", Number(val("p-price")) || 0]], last = B[B.length - 1];
+    if (side === "buy") { L.push(["cut", "停損", Number(val("p-stop")) || 0]); if (T && T.bill && T.bill.even) { L.push(["even", "損益兩平", T.bill.even]); } }
+    L = L.filter(function (x) { return x[2] > last[4] / 3 && x[2] < last[4] * 3; });
+    var hi = Math.max.apply(null, B.map(function (b) { return b[2]; }).concat(L.map(function (x) { return x[2]; }))), lo = Math.min.apply(null, B.map(function (b) { return b[3]; }).concat(L.map(function (x) { return x[2]; }))), vm = Math.max.apply(null, B.map(function (b) { return b[5]; })) || 1;
+    var pad = (hi - lo || hi * 0.01) * 0.04, y = function (v) { return 8 + (hi + pad - v) / (hi - lo + pad * 2) * (PH - 8); }, st = (W - R) / B.length;
+    var svg = document.createElementNS(NS, "svg"), mk = function (t, a, c, s) { var e = document.createElementNS(NS, t); Object.keys(a).forEach(function (k) { e.setAttribute(k, String(a[k])); }); if (c) { e.setAttribute("class", c); } if (s != null) { e.textContent = s; } svg.appendChild(e); return e; };
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", KB.code + " 最近 " + B.length + " 個交易日的日 K，最近收盤 " + num(last[4]) + " 元");
+    for (var i = 0; i < 4; i++) { var v = lo + (hi - lo) * i / 3; mk("line", {x1: 0, x2: W - R, y1: y(v), y2: y(v)}, "g"); mk("text", {x: W - R + 6, y: y(v) + 4}, "", num(Math.round(v * 100) / 100)); }
+    var pm2 = ""; B.forEach(function (b, i) {
+      var x = st * (i + 0.5), up = b[4] > b[1] || (b[4] === b[1] && i > 0 && b[4] >= B[i - 1][4]), c = up ? "u" : "d", w = Math.max(1, st * 0.64), top = y(Math.max(b[1], b[4])), h = Math.abs(y(b[1]) - y(b[4]));
+      mk("line", {x1: x, x2: x, y1: y(b[2]), y2: y(b[3])}, c); if (h) { mk("rect", {x: x - w / 2, y: top, width: w, height: h, stroke: "none"}, c); } else { mk("line", {x1: x - w / 2, x2: x + w / 2, y1: top, y2: top}, c); }
+      if (b[5]) { mk("rect", {x: x - w / 2, y: H - 16 - b[5] / vm * (H - 16 - VT), width: w, height: b[5] / vm * (H - 16 - VT), stroke: "none", opacity: 0.45}, c); }
+      var m = b[0].slice(5, 7); if (m !== pm2) { if (pm2 && x < W - R - 24) { mk("text", {x: x, y: H - 3}, "", Number(m) + " 月"); } pm2 = m; }
+    });
+    var used = []; L.sort(function (a, b) { return b[2] - a[2]; }).forEach(function (x) { var yy = y(x[2]), ty = yy - 4; used.forEach(function (u) { if (Math.abs(u - ty) < 13) { ty = u + 13; } }); used.push(ty); mk("line", {x1: 0, x2: W - R, y1: yy, y2: yy}, "ln " + x[0]); mk("text", {x: 4, y: ty}, "lb", x[1] + " " + num(x[2])); });
+    put(box, svg); $("kc-t").textContent = KB.code + " 日 K"; $("kc-s").textContent = B[0][0].replace(/-/g, "/") + "～" + last[0].slice(5).replace("-", "/") + "，收盤 " + num(last[4]);
+    $("kc-n").textContent = "系統存檔的日線，除權息以前的價格已經還原，和當時的成交價可能不同；缺資料的日子不補。" + (KB.open ? "最後一根還沒有定案。" : "不是即時報價。");
+  }
+  var kbC = "";
   var askT = null, askN = 0, sigC = "";
   function val(id) { return $(id).value.replace(/,/g, "").trim(); }
   function ask() {
     clearTimeout(askT); if (!D) { return; }
     askT = setTimeout(function () {
-      var n = ++askN, g = gen, c = val("p-ticker").toUpperCase(); if (c !== eyeC && D.exec) { eye(); depth(); } if (!/^[0-9]{4,6}[A-Z]?$/.test(c)) { T = null; ticket(); return; }
+      var n = ++askN, g = gen, c = val("p-ticker").toUpperCase(); if (c !== eyeC && D.exec) { eye(); depth(); } if (c !== kbC) { kbC = c; kload(/^[0-9]{4,6}[A-Z]?$/.test(c) ? c : ""); } if (!/^[0-9]{4,6}[A-Z]?$/.test(c)) { T = null; ticket(); return; }
       post("/api/trading/desk/trial", {ticker: c, side: side, qty: val("p-qty"), price: val("p-price"), stop: val("p-stop")}).then(function (r) {
         if (n !== askN || g !== gen || !D) { return; } if (r.ok && r.j.sig && side === "buy" && !val("p-stop") && sigC !== c) { sigC = c; $("p-stop").value = String(r.j.sig.stop); ask(); } T = r.ok ? r.j : {err: (r.j && r.j.error) || "暫時無法試算。"}; ticket();
       });
@@ -816,6 +880,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     q("買到上限", function () { return T && T.max; }); q("1 張", function () { return 1000; }); q("100 股", function () { return 100; }); q("全部持股", function () { return T && T.have; });
   }
   function ticket() {
+    kdraw();
     var dl = clear($("p-sum")), can = $("p-can"), ru = clear($("p-rule")), t = T; show("p-rule", false); show("p-can", false); $("p-name").textContent = "";
     $("p-btn").disabled = !!(t && t.why); $("p-btn").textContent = side === "buy" ? "建立買進委託" : "建立賣出委託";
     if (!t) { return; } if (t.err) { can.textContent = t.err; can.className = "can bad"; show("p-can", true); return; }

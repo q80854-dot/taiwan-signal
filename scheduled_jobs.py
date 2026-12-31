@@ -3215,6 +3215,9 @@ def job_release_origin():
         r = ro.run()
         if r:
             logger.info(f"升級來源核對：{r['s']} {r['d']}")
+        w = ro.guard_run()
+        if w:
+            logger.info(f"程式庫保護：main {w.get('main')}，私有 {w.get('private')}")
         key = ro.PREFIX + (os.environ.get("RENDER_GIT_COMMIT") or "")[:12]
         r = r or store.get_meta(key, None)
         if isinstance(r, dict) and r.get("s") == "fail" and store.claim_notice("alert:" + key, 90 * 86400):

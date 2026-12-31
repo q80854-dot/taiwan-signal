@@ -46,12 +46,13 @@ def _callback():
 
 
 def test_cap_is_thirty():
-    assert re.search(r"^MEMBER_CAP = 30\b", SRC, re.M)
+    import site_settings
+    assert site_settings.ITEMS["cap"][4]() == 30
 
 
 def test_last_seat_then_full_then_freed(monkeypatch):
     a, b = _new(), _new()
-    monkeypatch.setattr(members, "MEMBER_CAP", members.seats_used() + 1)
+    monkeypatch.setattr(members, "member_cap", lambda n=members.seats_used() + 1: n)
     assert _login(monkeypatch, *a) == ("/?login=ok", True)
     assert _login(monkeypatch, *b) == ("/?login=full", False) and members.get_member(b[0]) is None
     assert _login(monkeypatch, *a)[0] == "/?login=ok"                  # 額滿時既有會員照常登入
@@ -62,7 +63,7 @@ def test_last_seat_then_full_then_freed(monkeypatch):
 
 def test_owner_takes_no_seat_and_is_never_blocked(monkeypatch):
     o = _new()
-    monkeypatch.setattr(members, "MEMBER_CAP", 0)
+    monkeypatch.setattr(members, "member_cap", lambda n=0: n)
     monkeypatch.setattr(members, "is_owner", lambda m: (m or {}).get("email") == o[1])
     n = members.seats_used()                 # 換好站主判斷後再數：其他測試留下的站主帳號在前後兩次才會算法一致
     assert members.seats_full(*o) is False and members.seats_full(*_new()) is True
@@ -83,7 +84,7 @@ def test_database_error_never_lets_a_new_account_in(monkeypatch):
 def test_database_check_holds_without_the_process_lock(monkeypatch):
     """部署交接時有兩個實例，程序內的鎖管不到對方：寫入那筆交易自己也要數一次。"""
     a, b = _new(), _new()
-    monkeypatch.setattr(members, "MEMBER_CAP", members.seats_used() + 1)
+    monkeypatch.setattr(members, "member_cap", lambda n=members.seats_used() + 1: n)
     monkeypatch.setattr(members, "seats_full", lambda *x: False)
     assert _login(monkeypatch, *a)[0] == "/?login=ok"
     assert _login(monkeypatch, *b) == ("/?login=full", False) and members.get_member(b[0]) is None
@@ -96,7 +97,7 @@ def test_owner_is_told_only_the_count_when_someone_joins(monkeypatch):
     seen, done = [], threading.Event()
     monkeypatch.setattr(scheduled_jobs, "_notify_owner", lambda m, *a, **k: (seen.append((m, k.get("private"))), done.set()))
     a = _new()
-    monkeypatch.setattr(members, "MEMBER_CAP", members.seats_used() + 1)
+    monkeypatch.setattr(members, "member_cap", lambda n=members.seats_used() + 1: n)
     assert _login(monkeypatch, *a)[0] == "/?login=ok" and done.wait(5)
     assert _login(monkeypatch, *a)[0] == "/?login=ok"
     time.sleep(0.2)
@@ -107,7 +108,7 @@ def test_owner_is_told_only_the_count_when_someone_joins(monkeypatch):
 def test_two_new_accounts_at_once_share_one_seat(monkeypatch):
     who = threading.local()
     monkeypatch.setattr(members, "verify_id_token", lambda *a, **k: {"sub": who.s[0], "email": who.s[1], "name": "u"})
-    monkeypatch.setattr(members, "MEMBER_CAP", members.seats_used() + 1)
+    monkeypatch.setattr(members, "member_cap", lambda n=members.seats_used() + 1: n)
     P, out, gate = [_new() for _ in range(4)], [], threading.Barrier(4)
 
     def go(s):

@@ -31,6 +31,7 @@ async function fetchDiag(){
   if(typeof fetchEngine==='function')fetchEngine();
   if(typeof caLoad==='function')caLoad();
   if(typeof dsLoad==='function')dsLoad();
+  if(typeof setLoad==='function')setLoad();
   if(typeof fetchSecurity==='function')fetchSecurity();    // 12/26：資安風控面板（同樣在後台登入通過後才讀）
   try{
     const r0=await fetch('/api/diagnostics');if(r0.status===401){adLock('登入已逾時，請重新登入。');return;}

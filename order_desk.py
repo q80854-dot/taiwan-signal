@@ -267,6 +267,8 @@ def _auto_ok() -> None:
     """全自動多兩道：最近連續幾筆異常就不再送；通知送不到（站主不會知道發生什麼事）也不送。"""
     v = safe()["auto"]
     why = control_room.release_block(str((_ctl_read("mode")[1] or {}).get("ver") or ""))
+    if not why and _env() == "prod":
+        why = control_room.go_live_block()
     if why:
         raise Stop("release", why, 409)
     last = _conn_rows("SELECT state FROM trading_orders WHERE via='auto' AND state IN ('filled','partial','accepted','cancelled','rejected','unknown') AND created_at>=? "
@@ -1442,10 +1444,53 @@ def _account(now, b: dict, fp: tuple) -> dict:
             a, f, t = int(r["fill_amt"] or 0), int(r["fee_c"] or 0), int(r["tax_c"] or 0)
             due[d] = due.get(d, 0) + (-(a + f) if r["side"] == "buy" else a - f - t)
     ends = b["ends"]
-    return {"pos": pos, "due": [{"day": k, "amt": v / 100} for k, v in sorted(due.items())],
+    with _conn() as c:
+        mon = [r["m"] for r in c.execute("SELECT DISTINCT SUBSTR(tday,1,7) AS m FROM trading_orders ORDER BY m DESC").fetchall()]
+    return {"pos": pos, "months": _months(ends), "order_months": [m for m in mon if m], "due": [{"day": k, "amt": v / 100} for k, v in sorted(due.items())],
             "ends": [{**e, "cost": e["cost"] / 100, "got": e["got"] / 100, "pnl": e["pnl"] / 100} for e in reversed(ends[-40:])],
             "sum": {"n": int(tot["n"] or 0), "amt": int(tot["amt"] or 0) / 100, "fee": int(tot["fee"] or 0) / 100, "tax": int(tot["tax"] or 0) / 100,
                     "ends": len(ends), "win": sum(e["pnl"] > 0 for e in ends), "pnl": sum(e["pnl"] for e in ends) / 100}}
+
+
+def _months(ends: list) -> list:
+    """每個月已結束交易的筆數、獲利筆數、損益與累計（元）；沒有結束交易的月份不列。"""
+    by, cum = {}, 0
+    for e in ends:
+        m = by.setdefault(str(e["day"])[:7], [0, 0, 0])
+        m[0], m[1], m[2] = m[0] + 1, m[1] + (e["pnl"] > 0), m[2] + e["pnl"]
+    out = []
+    for k in sorted(by):
+        cum += by[k][2]
+        out.append({"m": k, "n": by[k][0], "win": by[k][1], "pnl": by[k][2] / 100, "cum": cum / 100})
+    return out[::-1]
+
+
+def past(month: str) -> dict:
+    """某個月的全部委託（只讀）。最多 500 筆，超過會講明。"""
+    if not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])", str(month or "")):
+        raise Stop("bad_month", "月份不對。", 400)
+    with _conn() as c:
+        rows = [dict(r) for r in c.execute("SELECT code, side, qty, filled, price_c, fill_amt, fee_c, tax_c, state, tday, src, broker FROM trading_orders WHERE SUBSTR(tday,1,7)=? ORDER BY seq DESC LIMIT 501",
+                                           (month,)).fetchall()]
+    f = lambda r, k: int(r[k] or 0) / 100      # noqa: E731
+    return {"month": month, "more": len(rows) > 500, "rows": [
+        {"day": r["tday"], "code": r["code"], "side": r["side"], "qty": int(r["qty"]), "price": f(r, "price_c"), "filled": int(r["filled"] or 0), "amt": f(r, "fill_amt"),
+         "cost": f(r, "fee_c") + f(r, "tax_c"), "label": STATES.get(r["state"], r["state"]), "src": r["src"], "other": r["broker"] != _bk().NAME} for r in rows[:500]]}
+
+
+def bars(code: str, n: int = 90) -> dict:
+    """下單票旁邊的日 K：最近 n 個交易日，開高低收量照存檔原樣，缺的日子不補。不是盤中報價。"""
+    code = str(code or "").strip().upper()
+    if not re.fullmatch(r"[0-9]{4,6}[A-Z]?", code):
+        raise Stop("bad_code", "股票代號不對。", 400)
+    got: dict = {}
+    with _conn() as c:
+        for x in (".TW", ".TWO"):
+            r = c.execute("SELECT bar_date, open, high, low, close, volume, is_final FROM ohlcv_bars WHERE tf_key='daily' AND ticker=? ORDER BY bar_date DESC LIMIT ?", (code + x, n)).fetchall()
+            got[x] = [dict(v) for v in r]
+    rows = max(got.values(), key=lambda v: (str(v[0]["bar_date"]) if v else "", len(v)))
+    ok = [r for r in rows if all(r[k] for k in ("open", "high", "low", "close"))]
+    return {"code": code, "open": bool(ok) and ok[0]["is_final"] == 0, "bars": [[str(r["bar_date"])[:10], *(round(float(r[k]), 2) for k in ("open", "high", "low", "close")), int(r["volume"] or 0)] for r in reversed(ok)]}
 
 
 def trial(code, side, qty, price, now=None, stop="") -> dict:
