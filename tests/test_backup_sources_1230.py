@@ -304,7 +304,7 @@ def _inst(n):
 @pytest.fixture
 def inst(monkeypatch):
     box = {"day": ({}, "error", None), "db": {}}
-    today = df._weekdays_back(4)[0]
+    today = df._open_in_last_weekdays(4)[0]          # 休市日跑測試時，最近一個交易日才是掃描會問的日子
     for k in ("_cache",):
         monkeypatch.setattr(df, k, {})
     monkeypatch.setattr(df, "_inst_day", lambda ds: box["day"])
