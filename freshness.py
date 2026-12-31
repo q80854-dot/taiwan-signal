@@ -480,6 +480,12 @@ def job_poll(quick: Optional[set] = None) -> Dict:
     did = []
 
     early = {k for k, it in st.items() if early_due(it, now)}
+    try:                                    # 12/31：期貨到了、選擇權／Put/Call 比／大額交易人還沒到，也繼續試（原本期貨一到就停）
+        import taifex
+        if 15 <= now.hour < 21 and taifex._same_day(now) and taifex.pending(now=now):
+            early.add("taifex")
+    except Exception:
+        pass
 
     def late(k):
         if quick is not None:
