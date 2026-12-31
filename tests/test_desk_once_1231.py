@@ -97,8 +97,8 @@ def line(site, desk, monkeypatch):      # noqa: F811
     od._INFLIGHT.clear(), od._PASSED.clear()
 
 
-def _go(o, ticket=None):
-    return od.confirm(S, o["id"], o["mac"], "ok", ticket or od.prepare(o["id"], o["mac"])["ticket"], pin="123456")
+def _go(o, ticket=None, now=None):
+    return od.confirm(S, o["id"], o["mac"], "ok", ticket or od.prepare(o["id"], o["mac"], now)["ticket"], now, pin="123456")
 
 
 def _many(n, fn):
@@ -247,9 +247,10 @@ def test_two_signals_for_one_stock_buy_once(line, monkeypatch, how):
 def test_bought_by_hand_then_switched_to_auto(line, monkeypatch):
     """半自動時依訊號買過，當天切成全自動後，同一檔換編號也不再買。"""
     _today_has(monkeypatch, _s(0))
+    at = _nine() + 30                          # 訊號的委託只到當天收盤有效：固定用早上的時間，測試幾點跑都一樣
     od.run_signals(_nine())
-    o = next(x for x in od.view()["orders"] if x["code"] == "1001")
-    _go(od.order(o["id"]) if "mac" not in o else o)
+    o = next(x for x in od.view(at)["orders"] if x["code"] == "1001")
+    _go(od.order(o["id"]) if "mac" not in o else o, now=at)
     assert line.sent == ["s:x0"]
     _auto()
     _today_has(monkeypatch, _s(5))
