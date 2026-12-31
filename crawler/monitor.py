@@ -125,6 +125,16 @@ def _host_rows(hosts: Dict[str, Dict]) -> List[Dict]:
     return out
 
 
+def _tx_current() -> set:
+    """期交所四項裡，手上已是應有最新一天的（公布時間 15:30 後再等 60 分鐘才算晚；沒有各自的新鮮度，直接看手上的日期）。"""
+    try:
+        import taifex
+        late = taifex.pending(now=taifex._tpe_now() - taifex.timedelta(minutes=90))
+        return {v for k, v in taifex._CRAWL_ITEM.items() if k not in late}
+    except Exception:
+        return set()
+
+
 def _site_guard() -> Dict:
     """本站自己的防爬保護（protect.py）：每 IP 頻率上限、重查詢限流、反覆被拒暫時封鎖。只讀計數。"""
     try:
@@ -278,7 +288,7 @@ def _snapshot() -> Dict:
         tb = dict(taifex._web_block)
     except Exception:
         tb = {}
-    incs = incidents.build(now, snap, checks, {i["key"] for i in items if i["status"] == "ok"})
+    incs = incidents.build(now, snap, checks, {i["key"] for i in items if i["status"] == "ok"} | _tx_current())
     learn_cards = cards.build(items, {i["key"]: i.get("_daily") or {} for i in items})
     props = proposals.build(items, incs, learn_cards)
     slo = scoring.slo(items, days)
