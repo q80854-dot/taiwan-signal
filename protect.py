@@ -433,6 +433,67 @@ def has_sensitive(text: str) -> bool:
     return False
 
 
+# 12/31 效能：雷達、選股、首頁狀態這類全站共用的大回應，快取命中時每個請求都把同一份內容重新過濾、重新掃描一次
+# （雷達一次約 40 毫秒 CPU）。下面兩個小工具只記「這份內容（SHA-256）處理過了、結果是什麼」；內容差一個位元組就重做。
+# 只省重複計算：每個請求照樣判斷看的人是誰，過濾規則不變。
+
+
+def body_digest(body: bytes) -> bytes:
+    """內容的 SHA-256；同一個請求裡同一份內容只算一次。"""
+    last = getattr(g, "_body_digest", None)
+    if last is not None and last[0] is body:
+        return last[1]
+    d = hashlib.sha256(body).digest()
+    g._body_digest = (body, d)
+    return d
+
+
+class Memo:
+    """有筆數與大小上限的小快取（最久沒用的先丟）。值是 bytes 或 True。"""
+
+    def __init__(self, max_items: int, max_bytes: int):
+        self.max_items, self.max_bytes, self.bytes = max_items, max_bytes, 0
+        self._d: "OrderedDict[tuple, object]" = OrderedDict()
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _size(v) -> int:
+        return len(v) if isinstance(v, bytes) else 0
+
+    def get(self, key):
+        with self._lock:
+            v = self._d.get(key)
+            if v is not None:
+                self._d.move_to_end(key)
+            return v
+
+    def put(self, key, v) -> None:
+        with self._lock:
+            self.bytes += self._size(v) - self._size(self._d.pop(key, None))
+            self._d[key] = v
+            while self._d and (len(self._d) > self.max_items or self.bytes > self.max_bytes):
+                self.bytes -= self._size(self._d.popitem(last=False)[1])
+
+    def clear(self) -> None:
+        with self._lock:
+            self._d.clear()
+            self.bytes = 0
+
+
+CLEAN_MIN_BYTES = 8 * 1024          # 小回應直接掃比較快，不記
+scrub_memo = Memo(64, 6 * 1024 * 1024)      # 會員版過濾結果（members.scrub_private 用）
+_clean = Memo(512, 0)               # （掃描種類, 內容雜湊）→ True：掃過、沒有問題
+
+
+def known_clean(kind: str, body: bytes) -> bool:
+    return len(body) >= CLEAN_MIN_BYTES and _clean.get((kind, body_digest(body))) is True
+
+
+def note_clean(kind: str, body: bytes) -> None:
+    if len(body) >= CLEAN_MIN_BYTES:
+        _clean.put((kind, body_digest(body)), True)
+
+
 _SAFE_ERR = "系統暫時無法取得資料，請稍後再試"
 
 # 2026-12-06 系統檢查：站主通知中心的系統警報常夾帶原始錯誤（例如資料庫斷線訊息），整段被上面的攔截換成
@@ -483,10 +544,14 @@ def _scrub_internal(resp):
     if resp.direct_passthrough or resp.status_code >= 500 or own_content(resp):
         return
     try:
+        body = resp.get_data()
+        if known_clean("sensitive", body):
+            return
         raw = resp.get_data(as_text=True)
     except Exception:
         return
     if not has_sensitive(raw):
+        note_clean("sensitive", body)
         return
     logger.warning(f"內部細節外洩攔截 {request.method} {request.path} ({resp.status_code})"
                    + ("" if _private_path(request.path) else f": {raw[:200]}"))
@@ -603,6 +668,8 @@ def teardown(_exc):
 def clear_cache():
     with _cache_lock:
         _cache.clear()
+    scrub_memo.clear()
+    _clean.clear()
 
 
 def install(app):

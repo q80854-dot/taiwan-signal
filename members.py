@@ -1879,14 +1879,28 @@ def _scrub_raw_errors(resp):
     import protect
     if protect.own_content(resp):
         return
+    body = resp.get_data()
+    if protect.known_clean("raw_err", body):
+        return
     raw = resp.get_data(as_text=True)
-    if not ("error" in raw or any(h in raw for h in _RAW_HINTS)) or viewer_is_owner():
+    if not ("error" in raw or any(h in raw for h in _RAW_HINTS)):
+        protect.note_clean("raw_err", body)
+        return
+    if viewer_is_owner():
         return
     data, hit = _strip_raw_errors(json.loads(raw))
-    if hit:
+    if not hit:
+        protect.note_clean("raw_err", body)
+    else:
         logger.warning(f"會員回應夾帶錯誤原文，已換成通用說明：{request.method} {request.path}")
         resp.set_data(json.dumps(data, ensure_ascii=False))
         resp.headers["Content-Length"] = str(len(resp.get_data()))
+
+
+# 12/31 效能：這幾個端點的內容全站共用，會員每次開頁拿到的是同一份，過濾結果記在 protect.scrub_memo（最多 6 MB）。
+# 依個人清單產生的端點（/api/events、/api/calendar/feed）不列入。
+_SCRUB_MEMO_PATHS = ("/api/state", "/api/fundamentals_radar", "/api/screener", "/api/instruments/", "/api/freshness",
+                     "/api/market_extras", "/api/finmind/")
 
 
 def scrub_private(resp):
@@ -1897,16 +1911,25 @@ def scrub_private(resp):
         planb = p.startswith(_PLANB_PATHS)
         if ((priv or internal or planb) and resp.status_code in (200, 400)
                 and (resp.content_type or "").startswith("application/json") and not viewer_is_owner()):
-            data = json.loads(resp.get_data(as_text=True))
-            if priv and resp.status_code == 200:
-                data = _strip(data)
-            if planb:
-                data = _planb_member_view(data)
-                if p == "/api/state" and isinstance(data, dict):
-                    data.pop("win_rate", None)       # 績效只給站主（OWNER-1228-OK 第 16 項）
-            if internal:
-                data = _strip_internal(data, errs=resp.status_code == 200)
-            resp.set_data(json.dumps(data, ensure_ascii=False))
+            import protect
+            body, key = resp.get_data(), None
+            if resp.status_code == 200 and p.startswith(_SCRUB_MEMO_PATHS):      # 過濾結果只由內容、路徑種類與台北日期（權益曲線只畫到昨天）決定
+                key = (priv, internal, planb, p == "/api/state", int((time.time() + 8 * 3600) // 86400), protect.body_digest(body))
+            out = protect.scrub_memo.get(key) if key else None
+            if out is None:
+                data = json.loads(body)
+                if priv and resp.status_code == 200:
+                    data = _strip(data)
+                if planb:
+                    data = _planb_member_view(data)
+                    if p == "/api/state" and isinstance(data, dict):
+                        data.pop("win_rate", None)       # 績效只給站主（OWNER-1228-OK 第 16 項）
+                if internal:
+                    data = _strip_internal(data, errs=resp.status_code == 200)
+                out = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                if key:
+                    protect.scrub_memo.put(key, out)
+            resp.set_data(out)
             resp.headers["Content-Length"] = str(len(resp.get_data()))
         _scrub_raw_errors(resp)
     except Exception as e:
