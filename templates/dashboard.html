@@ -1726,6 +1726,7 @@ html[data-theme=dark] .s8-note{background:rgba(242,197,92,.12);color:#f2d38a}
 .o-sess{display:grid;grid-template-columns:96px 1fr;gap:8px 14px;align-items:center}
 .o-sess .ax{display:flex;justify-content:space-between;font:400 11px/12px var(--mono);color:var(--t3)}
 .o-sess .nm{display:flex;justify-content:space-between;gap:6px;font-size:12px;white-space:nowrap}
+.o-sess .sess-n{margin:0;font-size:12px;line-height:1.6;color:var(--t2)}
 .o-sess .tr{position:relative;height:20px;border-radius:6px;background:var(--s2)}
 .o-sess .tr b{position:absolute;top:3px;bottom:3px;border-radius:4px;background:var(--s3)}
 .o-sess .tr b.live{background:var(--acc)}
@@ -5884,7 +5885,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
           <p><b>2027-01-01</b></p>
-          <p>個人設定新增：總覽區塊、文字大小、遮住持股金額、閒置自動登出。<br>站主可以張貼站內公告，並直接調整會員上限與登入天數。<br>新增開放前驗收表，逐項顯示目前狀態。<br>交易頁新增日 K、每月損益與歷史紀錄。<br>公開文件整理，補上完整設定說明。</p>
+          <p>個人設定新增：總覽區塊、文字大小、遮住持股金額、閒置自動登出。<br>站主可以張貼站內公告，並直接調整會員上限與登入天數。<br>新增開放前驗收表，逐項顯示目前狀態。<br>交易頁新增日 K、每月損益與歷史紀錄。<br>公開文件整理，補上完整設定說明。<br>平板版面重新排列，公告與標籤用詞統一。<br>自選股可以直接移到其他清單；搜尋可用 CPI、利率等關鍵字。<br>方法頁改寫；國際市場時段標明沒有排除當地假日。</p>
           <p><b>2026-12-31</b></p>
           <p>加強安全性，改善穩定度與多人同時使用的速度。<br>系統工具新增登入救援檢查、系統升級紀錄與來源核對。<br>網站更新後，開著的舊分頁會出現「網站已更新」提示。<br>個人設定可以選打開網站先看哪一頁，登入後同步到帳號。<br>返回上一頁會回到離開前的位置；移除自選股後 6 秒內可以復原。<br>策略學習頁新增勝率診斷，訊號日不足時只列數字。<br>會員上限改為 30 位。<br>個人設定可以看到登入中的裝置，並單獨登出其中一台。<br>美國經濟數據先向原始發布機關取得；基本面雷達、首頁處理更快。</p>
           <p><b>2026-12-30</b></p>
@@ -17462,18 +17463,19 @@ function v4oSessions(){
   const usDst=(()=>{const y=now.getUTCFullYear(),m=new Date(Date.UTC(y,2,1)),n=new Date(Date.UTC(y,10,1));const s=new Date(Date.UTC(y,2,8+(7-m.getUTCDay())%7,7)),e=new Date(Date.UTC(y,10,1+(7-n.getUTCDay())%7,6));return now>=s&&now<e;})();
   const euDst=(()=>{const y=now.getUTCFullYear(),ls=d=>{const x=new Date(Date.UTC(y,d,31,1));x.setUTCDate(31-x.getUTCDay());return x;};return now>=ls(2)&&now<ls(9);})();
   const S=[['台股',[[9,13.5]],[1,2,3,4,5]],['日股',[[8,10.5],[11.5,14.5]],[1,2,3,4,5]],['歐股',[[euDst?15:16,euDst?23.5:24.5]],[1,2,3,4,5]],['美股',[[usDst?21.5:22.5,usDst?28:29]],[1,2,3,4,5]]];
-  const fmtM=m=>m>=60?Math.floor(m/60)+' 小時 '+Math.round(m%60)+' 分':Math.round(m)+' 分';
+  const fmtH=a=>String(Math.floor(a)).padStart(2,'0')+':'+String(Math.round(a%1*60)).padStart(2,'0');
   const rows=S.map(([n,segs,days])=>{
     /* 12/06：台股國定假日、颱風假（_mktClosed）不顯示「交易中」／「後開盤」 */
     const twOff=n==='台股'&&window._mktClosed===true;
     const open=!twOff&&segs.some(([a,b])=>{if(h>=a&&h<b&&days.includes(wd))return true;const h2=h+24,wd2=(wd+6)%7;return h2>=a&&h2<b&&days.includes(wd2);});
     let st='已收盤',sc='var(--t2)';
-    if(open){st='交易中';sc='var(--acc)';}
-    else{const nx=segs.map(([a])=>a%24).map(a=>((a-h+24)%24)*60).filter(m=>m>0);const m=Math.min(...nx);if(!twOff&&m<=180&&days.includes(segs[0][0]>=24?(wd+6)%7:wd)){st=fmtM(m)+'後開盤';sc='var(--ink)';}}
+    /* 國外假日沒有資料，只能說在交易時段內，不能說交易中 */
+    if(open){st=n==='台股'?'交易中':'交易時段';sc='var(--acc)';}
+    else{const [m,at]=segs.map(([a])=>[((a%24-h+24)%24)*60,a%24]).filter(x=>x[0]>0).sort((x,y)=>x[0]-y[0])[0]||[Infinity];if(!twOff&&m<=180&&days.includes(segs[0][0]>=24?(wd+6)%7:wd)){st=fmtH(at)+' 開盤';sc='var(--ink)';}}
     const bars=segs.flatMap(([a,b])=>b<=24?[[a,b]]:[[a,24],[0,b-24]]).map(([a,b])=>`<b class="${open?'live':''}" style="left:${(a/24*100).toFixed(2)}%;width:${((b-a)/24*100).toFixed(2)}%"></b>`).join('');
     return `<span class="nm"><span>${n}</span><span style="color:${sc}">${st}</span></span><div class="tr">${bars}<i class="now" style="left:${(h/24*100).toFixed(2)}%"></i></div>`;
   }).join('');
-  return `<span></span><div class="ax"><span>00</span><span>04</span><span>08</span><span>12</span><span>16</span><span>20</span><span>24</span></div>${rows}`;
+  return `<span></span><div class="ax"><span>00</span><span>04</span><span>08</span><span>12</span><span>16</span><span>20</span><span>24</span></div>${rows}<span></span><p class="sess-n">日股、歐股、美股只依一般交易時間，沒有排除當地假日。</p>`;
 }
 setInterval(()=>{if(window._curPage==='marketoverview'){const s=document.getElementById('v4o-sess');if(s)s.innerHTML=v4oSessions();}},60e3);
 
