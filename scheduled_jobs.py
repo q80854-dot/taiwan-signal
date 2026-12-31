@@ -3184,15 +3184,27 @@ def job_security_check(why: str = "daily"):
 
 
 def job_security_learn():
-    """12/27：每 10 分鐘把資安觀察的計數寫進資料庫；一天重算一次每個時段的平常值。只統計，不擋任何人。"""
+    """12/27：每 10 分鐘把資安觀察的計數寫進資料庫；一天重算一次每個時段的平常值，並更新防護定義（12/31）。"""
     try:
         import security_events as ev
         if not ev.enabled():
             return
         ev.flush()
+        import security_block
+        import security_defs
         from state_store import store
-        if store.claim_notice(f"sec_learn:{datetime.now(TZ_TAIPEI):%Y-%m-%d}", 86400):
+        security_defs.flush()
+        security_defs.load()
+        security_block.load()
+        day = f"{datetime.now(TZ_TAIPEI):%Y-%m-%d}"
+        if store.claim_notice(f"sec_learn:{day}", 86400):
             ev.learn()
+        if store.claim_notice(f"sec_defs:{day}", 86400):        # 防護定義一天更新一次；沒成功就放掉登記，10 分鐘後再試
+            try:
+                security_defs.update()
+            except Exception:
+                store.release_notice(f"sec_defs:{day}")
+                raise
     except Exception as e:
         logger.warning(f"job_security_learn: {type(e).__name__}")
         _job_failed_repeat("job_security_learn", e, within=3600)

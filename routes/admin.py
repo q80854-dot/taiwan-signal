@@ -775,7 +775,7 @@ def api_admin_security_learn():
             import security_events
             if not security_events.mark_fp(b.get("target") or ""):
                 return jsonify({"ok": False, "error": "找不到這一筆，或已經標記過"}), 404
-            msg = "已標成誤報。只會列入統計與建議，規則不會自動改。"
+            msg = "已標成誤報，並解除這個來源。學到的定義造成的會停用；內建規則只提出建議。"
         else:
             r = _core.job_security_check("manual")
             if not r:

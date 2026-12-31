@@ -182,6 +182,7 @@ NAMES = {"site_setting": "變更系統設定", "site_notice": "張貼站內公�
          "stepup_recovery": "使用備援碼", "owner_login": "站主登入通過動態密碼", "owner_login_fail": "站主登入動態密碼輸錯",
          "owner_login_wait": "通過 Google、等待動態密碼", "stepup_enroll": "綁定驗證器", "stepup_reset": "重設驗證器", "op_mine": "回覆「是我」", "op_not_mine": "回報「不是我」",
          "account_freeze": "凍結站主帳號", "account_unfreeze": "解除凍結", "security_confirm_test": "寄測試確認信",
+         "security_auto_block_on": "開啟自動阻擋", "security_auto_block_off": "關閉自動阻擋", "security_defs_back": "防護定義回到上一版",
          "security_learn": "資安學習動作（未知）", "security_learn_fp": "標記誤報", "security_learn_check": "手動資安自我檢查"}
 _vc = {"at": 0.0, "r": None}
 

@@ -2621,6 +2621,13 @@ html[data-theme] .o-card.kl-fs{position:fixed;inset:0;z-index:1200;margin:0;bord
   #sec-panel .sec-tw td:first-child{overflow-wrap:anywhere}
   #sec-panel .sec-tw th,#sec-panel .sec-tw td{padding-left:4px;padding-right:4px}
 }
+/* 12/31 防護版本：整體狀態、逐項狀態表、阻擋開關 */
+#sec-panel .sec-sv{margin-bottom:12px}
+#sec-panel .sec-sv-h{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;margin:0 0 8px;font-size:14px;color:var(--t1)}
+#sec-panel .sec-sv-h span:last-child{color:var(--t2);font-size:12px;overflow-wrap:anywhere}
+#sec-panel .sec-sv td small{display:block;overflow-wrap:anywhere}
+#sec-panel .sec-sv td:last-child{white-space:nowrap;width:1%}
+#sec-panel .sec-sv .sec-acts{margin-top:10px}
 /* 12/27 自我檢查與學習：四格摘要＋收合明細 */
 #sec-panel .sec-lr{margin-bottom:12px}
 #sec-panel .sec-lks.sec-lks4{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -5925,10 +5932,15 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
           每一個處置都會記下來，並用 Telegram 通知你；收到通知但不是你按的，代表後台登入可能外洩，請立刻「登出所有後台登入」並到 Render 更換後台密碼。</p>
         <div class="sec-verdict" id="sec-verdict" aria-live="polite"><p class="sec-load">載入中…</p></div>
         <div class="sec-tiles" id="sec-tiles"></div>
+        <section class="sec-box sec-sv" aria-labelledby="sec-sv-h">
+          <h3 id="sec-sv-h">防護版本</h3>
+          <p class="sec-help">像防毒軟體的狀態頁：每天自動更新防護定義、比對套件弱點、檢查防護有沒有少掉。任何一項超過 48 小時沒更新就會變成「需要處理」。</p>
+          <div id="sec-sv"></div>
+        </section>
         <section class="sec-box sec-lr" data-fold0 aria-labelledby="sec-lr-h">
           <h3 id="sec-lr-h">自我檢查與學習</h3>
           <p class="sec-help">系統每天清晨與每次上線後自己檢查防護有沒有少掉，每天拿套件版本比對公開的弱點資料，並學習每個時段平常的請求量。
-            目前只觀察、記錄與提醒，不會自動封鎖，也不會自己改規則或改版本。只記沒登入的請求，來源換成代號（每月更換，30 天後清掉）。</p>
+            這一塊只觀察、記錄與提醒，不會自己改規則或改程式版本；要不要自動阻擋在上方「防護版本」設定。只記沒登入的請求，來源換成代號（每月更換，30 天後清掉）。</p>
           <div id="sec-lr"></div>
           <p class="sec-msg" id="sec-lr-msg" role="status" aria-live="polite"></p>
         </section>
@@ -16701,7 +16713,7 @@ let _secLast=null,_secBusy=false,_secRetry=0;
 const _SEC_ST={on:'已啟用',off:'未啟用',unverified:'站內無法確認'};
 function _secT(t){if(!t)return '—';const d=new Date(Number(t)*1000);if(isNaN(d))return '—';
   return d.toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});}
-function _secClear(){_secLast=null;if(typeof dgTodo==='function')dgTodo('sec',0);['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-opsv','sec-ops','sec-msg','sec-su','sec-cf','sec-lr'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});_suEnr=false;
+function _secClear(){_secLast=null;if(typeof dgTodo==='function')dgTodo('sec',0);['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-opsv','sec-ops','sec-msg','sec-su','sec-cf','sec-lr','sec-sv'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});_suEnr=false;
   const v=document.getElementById('sec-verdict');if(v){v.removeAttribute('data-lv');v.innerHTML='';}}
 async function fetchSecurity(manual){
   const v=document.getElementById('sec-verdict');if(!v||_secBusy)return;_secBusy=true;if(manual)_secRetry=0;
@@ -16739,6 +16751,7 @@ function _secRender(d){
   if(typeof dgTodo==='function')dgTodo('sec',is.map(x=>({lv:x.lv==='alert'?'alert':'warn',b:x.text,go:'#sec-verdict'})));
   if(typeof ctlRender==='function')ctlRender(d.control);
   if(typeof slRender==='function')slRender(d.learn);
+  if(typeof svRender==='function')svRender(d.shield);
   suPanel();
   if(typeof dgFoldInit==='function'){dgFoldInit();if((d.logins||{}).pending_trust&&typeof dgOpen==='function')dgOpen(document.querySelector('#sec-panel .sec-lw'));}   // 有待確認的可疑登入：手機上直接攤開
   const st=lim.strict,sn=(g.strict||{}),nm=(g.normal||{});
@@ -17107,7 +17120,7 @@ function suQr(text){const M=suQrMatrix(text);if(!M)return '';let d='';M.forEach(
   return `<svg viewBox="0 0 49 49" role="img" aria-label="驗證器設定用的 QR 碼" shape-rendering="crispEdges"><rect width="49" height="49" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;}
 /*owner-only:end*/
 /*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
-// 2026-12-27 資安風控「自我檢查與學習」（站主）：資料在 /api/admin/security 的 learn。只觀察與提醒，不會自動封鎖。
+// 2026-12-27 資安風控「自我檢查與學習」（站主）：資料在 /api/admin/security 的 learn。只觀察與提醒；阻擋開關在 40n。
 // 缺的一律「—」；查不到與沒有問題分開寫，不可把查不到顯示成 0。
 const _SL_ST={ok:['on','正常'],fail:['off','沒通過'],warn:['off','要留意'],unk:['unverified','無法確認']};
 function _slDay(t){return t?_secT(t).split(' ')[0]:'—';}
@@ -17124,7 +17137,7 @@ function slRender(L){
   let h='<div class="sec-lks sec-lks4">'
     +k('自我檢查',I.length?`${ok}／${I.length} 項正常`:'—',!c?'無法讀取':I.length?`${escH(_secT(c.at))} 檢查${bad?`，${bad} 項沒通過`:''}`:'還沒有檢查過，每天清晨會自動跑',bad?'alert':'')
     +k('套件弱點',v&&v.ok_at?`${escH(String(v.total))} 個待處理`:'—',!v?'無法讀取':v.ok?`已比對 ${escH(String(v.n))} 個項目${v.part&&v.part.length?'，部分清單無法讀取':''}`:v.ok_at?`今天沒查到，這是 ${escH(_slDay(v.ok_at))} 的結果`:'還沒有比對過',v&&v.items.some(x=>x.late)?'alert':v&&v.total?'warn':'')
-    +k('可疑來源',t?`${escH(String(t.notice+t.high))} 筆`:'—',off?'觀察已關閉（SEC_AUTO=off）':t?`近 24 小時，其中「高」${escH(String(t.high))} 筆；只記錄，沒有封鎖`:'無法讀取',t&&t.high?'warn':'')
+    +k('可疑來源',t?`${escH(String(t.notice+t.high))} 筆`:'—',off?'觀察已關閉（SEC_AUTO=off）':t?`近 24 小時，其中「高」${escH(String(t.high))} 筆；${w.block?'「高」會暫時擋下':'只記錄，沒有封鎖'}`:'無法讀取',t&&t.high?'warn':'')
     +k('平常值',u?`${escH(String(u.slots))}／48 個時段`:'—',off?'觀察已關閉':u?(u.slots<48?'學習中：每個時段要累積 10 天':'每個時段都已學會'):'無法讀取','')
     +'</div>';
   h+=dt('chk','檢查明細',I.length?`${I.length} 項`:'—',
@@ -17263,6 +17276,32 @@ async function setNotice(e){
   catch(x){_setSay(x.message||'沒有張貼成功',1);}finally{b.disabled=false;}
 }
 async function setEnd(id,b){b.disabled=true;try{setDraw(await _setApi('/api/admin/notice',{act:'end',id}));_setSay('已收回。');}catch(e){b.disabled=false;_setSay(e.message||'沒有收回成功',1);}}
+/*owner-only:end*/
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
+// 2026-12-31 資安風控「防護版本」（站主）：資料在 /api/admin/security 的 shield；開關與回上一版走 /api/admin/security/act（40e 的兩段式按鈕）。
+// 狀態由伺服器判斷，缺的一律「—」；無法讀取與正常分開寫。
+const _SV_ST={ok:'on',note:'off',unk:'unverified',todo:'off'};
+function svRender(s){
+  const box=document.getElementById('sec-sv');if(!box)return;
+  if(!s){box.innerHTML='<p class="sec-none">防護版本暫時無法讀取。</p>';return;}
+  const chip=(lv,t)=>`<span class="sec-st" data-s="${_SV_ST[lv]||'unverified'}">${escH(t)}</span>`;
+  const d=s.defs,b=s.block,g=d&&d.got;
+  let h=`<p class="sec-sv-h">${chip(s.lv,'整體：'+s.lv_name)}<span>定義版本 ${escH(d?d.ver:'—')}</span></p>`
+    +'<div class="sec-tw"><table><thead><tr><th>項目</th><th>狀態</th></tr></thead><tbody>'
+    +s.rows.map(r=>`<tr><td>${escH(r.name)}${r.val?'：'+escH(r.val):''}<small>${escH(r.sub)}${r.at?`（${escH(_secT(r.at))}）`:''}</small></td><td>${chip(r.lv,r.lv_name)}</td></tr>`).join('')
+    +`<tr><td colspan="2">最近學到<small>${!d?'無法讀取':g?`${escH(_secT(g.at))} 新增 ${escH(String(g.n))} 條：${g.some.map(escH).join('、')}${g.n>g.some.length?' 等':''}`
+      :'還沒有學到新的。至少 3 個不同網路、跨 2 天以上都出現過才會學'}</small></td></tr></tbody></table></div><div class="sec-acts">`;
+  if(b){const p=b.preview||{},on=b.mode==='block';
+    h+=`<div class="sec-act"><b>自動阻擋</b><p>開啟後，沒登入又達到「高」的來源暫時擋 15 分鐘。有登入的人、你近 30 天登入用過的網路、登入流程、首頁和健康檢查都不會擋。`
+      +`過去 ${escH(String(p.days))} 天${on?'達到「高」的有':'如果開著，最多會擋'} ${_secN(p.src)} 個來源；`
+      +(p.req==null?'請求次數與之後有沒有登入，要等這一版上線後才開始記錄，現在還算不出來。'
+        :`從 ${escH(p.since.slice(5).replace('-','/'))} 點開始記錄，${on?'擋下（含開啟前試算）':'會擋下'} ${_secN(p.req)} 次請求，之後在 15 分鐘內成功登入的有 ${_secN(p.login)} 次。`)
+      +`</p><div class="sec-ctl"><span class="sec-state" data-on="${on?1:0}">${b.on===false?'觀察已關閉':escH(b.name)}</span>`
+      +`<button type="button" class="sec-btn" data-sec="${on?'auto_block_off':'auto_block_on'}"${on||b.on===false?'':' data-danger="1"'}${b.on===false&&!on?' disabled':''}>${on?'改回只觀察':'開啟'}</button></div></div>`;}
+  else h+='<p class="sec-none">阻擋設定暫時無法讀取。</p>';
+  if(d)h+=`<div class="sec-act"><b>防護定義回到上一版</b><p>最近學到的定義造成誤判時用。被拿掉的定義不會再自動學回來；內建定義不受影響。${d.vers>1?'':'目前沒有更早的版本。'}</p>`
+    +`<div class="sec-ctl"><button type="button" class="sec-btn" data-sec="defs_back"${d.vers>1?'':' disabled'}>回到上一版</button></div></div>`;
+  box.innerHTML=h+'</div>';}
 /*owner-only:end*/
 // ===== v3 總覽頁（2026-10-23）：加權指數走勢圖（TWSE 官方每日收盤）＋焦點卡＋自選股＋快速前往＋最新訊號卡 =====
 let _v3Hist=null,_v3HistT=0,_v3Rng=12,_v3State=null;

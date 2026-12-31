@@ -1297,6 +1297,9 @@ def record_login(sub: str,email: str, ok: bool, reason: str = "") -> bool:
             security_events.note_login_fail()
         except Exception as e:
             logger.debug(f"security_events: {type(e).__name__}")
+    if ok and wrote:
+        import security_block
+        security_block.logged_in()
     purge_expired()
     return wrote
 

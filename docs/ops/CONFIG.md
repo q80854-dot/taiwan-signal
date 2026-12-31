@@ -10,7 +10,7 @@
 | `OWNER_LOGIN_TOTP` | 關 | `1`＝站主每次登入網站都要 6 位數。**先綁好驗證器再打開**，步驟見 `STEPUP_SETUP.md` |
 | `DATA_KEY`、`DATA_ENC`、`DATA_KEY_OLD` | 關 | 會員欄位加密。打開前先看 `BACKUP_RESTORE.md`「有加密時的還原」 |
 | `ADMIN_SESSION_SECRET` | 無 | 選填：額外混入後台登入簽章的字串；換掉＝所有後台登入失效 |
-| `SEC_AUTO` | 開 | `off`＝資安事件只記錄，不自動處置 |
+| `SEC_AUTO` | 開 | `off`＝資安觀察、防護定義學習、自動阻擋全部停用（自動阻擋預設本來就是只觀察，在「系統工具 → 資安」開關） |
 | `USAGE_WARN_CODES`、`USAGE_LIMIT_CODES` | 400、1000 | 單一帳號一天查詢的不同股票數：提醒、暫停。站主在「系統工具」的「設定」調過後，以設定頁為準 |
 | `WEBHOOK_ALLOWED_HOSTS` | 無 | 選填：額外允許的通知接收主機，逗號分隔 |
 | `TRADING_*` | 關 | 下單台，見 `TRADING_SECURITY_SETUP.md` |
