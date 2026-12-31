@@ -171,6 +171,9 @@ def _no_shared_leftovers(request, monkeypatch):
     freshness._last_try.clear(); freshness._inflight.clear()
     if not request.node.fspath.basename.startswith("test_taifex"):
         monkeypatch.setattr(freshness, "_taifex_rest_due", lambda now: False)
+    t = sys.modules.get("taifex")               # 下午三點後「手上已有的」不重抓：前一個測試留下的資料不可以算
+    if t is not None:
+        t._cache.update(ts=0.0, v=None)
     yield
 
 
