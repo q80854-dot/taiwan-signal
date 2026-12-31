@@ -900,6 +900,36 @@ def _covered(events: list, good_to: str) -> dict:
     return {e["zh"]: good_to for e in events if e.get("zh") and str(e.get("source") or "").startswith("FRED")}
 
 
+def _missing_values(events: list) -> list:
+    """已經公布 3 小時以上、3 天以內，卻到現在還沒有公布值的事件名稱（各個官方來源都試過了）。"""
+    now, out = datetime.now(timezone.utc), []
+    for e in events:
+        if e.get("zh") not in _FRED_SERIES or e.get("actual") is not None:
+            continue
+        try:
+            t = datetime.fromisoformat(str(e.get("dt")))
+            age = now - (t if t.tzinfo else t.replace(tzinfo=timezone.utc))
+        except ValueError:
+            continue
+        if timedelta(hours=3) <= age <= timedelta(days=3):
+            out.append(e["zh"])
+    return sorted(set(out))
+
+
+def _watch(out: dict, up: int, down: int) -> None:
+    """12/31 站主：FRED 沒回應、但其他官方來源已補上時不用通知；真的有已公布而拿不到的數字，或整份日曆拿不到，才算一次失敗。
+    這輪沒有送請求就不算。FRED 通不通另外看抓取監控。"""
+    if not _fred_key() or not (up or down):
+        return
+    try:
+        import source_watch
+        miss = [] if up else _missing_values(out.get("events") or [])
+        bad = "日期與數字都沒有取得" if not up and not out.get("events") else "還沒有取得：" + "、".join(miss[:5]) if miss else ""
+        source_watch.outcome("econ_us", not bad, bad)
+    except Exception:
+        pass
+
+
 def _add_official(events: list, frm: str, to: str, covered: dict) -> int:
     """FRED 沒給的日期，用官方年度日程補（us_schedule：勞工部、商務部、聯準會；沒有初領失業金、JOLTS、ADP）。
     covered：{事件名: FRED 的日期涵蓋到哪一天}，涵蓋期間內以 FRED 為準，不重複加。"""
@@ -922,7 +952,7 @@ def _add_official(events: list, frm: str, to: str, covered: dict) -> int:
 
 def _official_values(events: list) -> int:
     """FRED 沒有回應時，前值與公佈值改用原始發布機關的數字（勞工統計局、經濟分析局、普查局、聯準會；財經日曆的排程已經抓好，
-    這裡不另外送請求）。單位換回本頁的口徑；來源寫實際的機關。初領失業金與 ADP 沒有機關備援，照實留空。"""
+    這裡不另外送請求）。單位換回本頁的口徑；來源寫實際的機關。ADP 沒有機關備援，照實留空。"""
     try:
         import calendar_macro as cm
         import calendar_store
@@ -1258,12 +1288,6 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
             events.sort(key=lambda e: (e["date"], e.get("time") or "99:99"))
     if _sched_stale_at:
         stale_sources.setdefault("fred", _sched_stale_at)   # 部分發布排程沿用較早取得的官方排程：畫面註明時間
-    if _fred_key() and (up or down):
-        try:                                                 # 2026-12-17：連續抓不到通知站主（source_watch）；這輪沒有送請求就不算
-            import source_watch
-            source_watch.outcome("econ_us", up > 0, "" if up else "FRED 沒有回應")
-        except Exception:
-            pass
     if "fred" in _failed and (sources["fmp"] or sources["fred"]):      # 12/30：FRED 沒回應 → 缺的日期用官方年度日程、缺的數字用原始機關
         _add_official(events, frm, to, _sched_cover())
         _official_values(events)
@@ -1305,8 +1329,10 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
             evs.sort(key=lambda e: (e["date"], e.get("time") or "99:99"))
         if out.get("stale"):
             _cache["econ"] = (time.time(), out)
+            _watch(out, up, down)
             return out
     _cache["econ"] = (time.time(), out)
+    _watch(out, up, down)
     if status == "ok" and not out.get("stale") and not (_fred_key() and down and _cache.get("econ_good")):
         _cache["econ_good"] = (time.time(), out)
         try:

@@ -96,7 +96,7 @@ def test_calendar_macro_failures_count(monkeypatch):
 
 
 def test_pause_doubles_until_the_cap_and_recovers(monkeypatch):
-    """12/30：一直沒恢復就停更久，最多 60 分鐘；一有回應就恢復正常。"""
+    """12/30：一直沒恢復就停更久，最多 4 小時（12/31 由 1 小時改）；一有回應就恢復正常。"""
     calls, t = [], [1000.0]
     monkeypatch.setattr(client.time, "monotonic", lambda: t[0])
     monkeypatch.setattr(requests, "get", _down(calls))
@@ -104,18 +104,18 @@ def test_pause_doubles_until_the_cap_and_recovers(monkeypatch):
         with pytest.raises(requests.ReadTimeout):
             client.get(U, timeout=12)
     waits = []
-    for _ in range(7):
+    for _ in range(9):
         t0, n = t[0], len(calls)
         while len(calls) == n:
             t[0] += 30
             with pytest.raises(requests.RequestException):
                 client.get(U, timeout=12)
         waits.append(t[0] - t0)
-    assert waits == [180, 360, 720, 1440, 2880, 3600, 3600]
+    assert waits == [180, 360, 720, 1440, 2880, 5760, 11520, 14400, 14400]
     ok = requests.Response()
     ok.status_code, ok._content = 200, b"{}"
     monkeypatch.setattr(requests, "get", lambda url, **k: calls.append(url) or ok)
-    t[0] += 3601
+    t[0] += 14401
     n = len(calls)
     for _ in range(5):
         client.get(U, timeout=12)

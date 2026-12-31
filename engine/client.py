@@ -37,7 +37,7 @@ HOST_READ = {"www.tpex.org.tw": 30.0}
 # 2026-12-29 16:16～16:19 日誌：FRED 沒有回應時，十幾個數列一個接一個各等 12 秒，還佔著執行緒。
 # 12/30：到隔天下午都沒恢復（連得上、不回應），所以沒恢復就把停的時間加倍到上限，時間到只放一個請求出去試。
 # 主機 →（連續幾次連不上或逾時就停, 先停幾秒, 最多停幾秒）。只列「一次要問很多項、停了有前一份可沿用」的來源；官方盤後資料不在內。
-HOST_TRIP = {"api.stlouisfed.org": (3, 180.0, 3600.0)}
+HOST_TRIP = {"api.stlouisfed.org": (3, 180.0, 14400.0)}      # 12/31：上限 1 小時改 4 小時（數字已先向原始機關取得，不必一直敲）
 PROBE_WAIT = 45.0                 # 試通的那一個還沒有結果時，其他請求先等這麼久
 
 _limits: ContextVar[Optional[Tuple[float, int]]] = ContextVar("fetch_limits", default=None)

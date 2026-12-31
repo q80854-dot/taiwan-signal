@@ -122,6 +122,12 @@ def _shrunk(src: str, meta: Dict, new: Dict, old: Dict) -> Optional[str]:
     return None
 
 
+def _to_db(meta: Dict, r: Dict) -> Dict:
+    """寫進資料庫的內容；來源可以自己決定哪些不存（persist 給函式）。"""
+    p = meta.get("persist", True)
+    return p(r) if callable(p) else r
+
+
 def _near_n(n: int, low: Optional[Dict]) -> bool:
     return bool(low) and abs(n - low["n"]) <= max(3, low["n"] * 0.2)
 
@@ -170,7 +176,7 @@ def refresh(only=None, max_age_h: float = 0, force: bool = False) -> Dict[str, s
                 if got.get("down"):                          # 主要來源沒抓到、這次用備援：記下從什麼時候開始
                     new["down"] = {"t": (old.get("down") or {}).get("t") or new["t"], "err": got["down"]}
                 new["retry"] = (old.get("retry") or 0) + 1 if new["part"] and meta.get("part_retry", True) else 0
-                if meta.get("persist", True) and not store.set_meta(META + s, new):
+                if meta.get("persist", True) and not store.set_meta(META + s, _to_db(meta, new)):
                     logger.warning(f"calendar_store {s} 寫入資料庫失敗，先留在記憶體")
                 _put(s, new)
                 out[s] = "ok" if not new["part"] else f"部分：{new['part']}"
@@ -180,7 +186,7 @@ def refresh(only=None, max_age_h: float = 0, force: bool = False) -> Dict[str, s
                 msg = f"{type(e).__name__}: {str(e)[:160]}"
                 bad = {**old, "t": round(time.time()), "err": msg, "fails": (old.get("fails") or 0) + 1}
                 if meta.get("persist", True):
-                    store.set_meta(META + s, bad)
+                    store.set_meta(META + s, _to_db(meta, bad))
                 _put(s, bad)
                 out[s] = msg
                 logger.warning(f"calendar_store {s} 失敗：{msg}")
