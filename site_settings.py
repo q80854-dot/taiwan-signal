@@ -96,7 +96,8 @@ def _save(change) -> Dict:
     with _lock_write:
         v = _clean(_load(True))
         out = change({"set": dict(v["set"]), "notices": list(v["notices"])})
-        _store().set_meta(KEY, out)
+        if _store().set_meta(KEY, out) is False:
+            raise RuntimeError("設定沒有存成功")               # 不可畫面顯示已存、重啟後卻回到舊值
         with _lock:
             _mem.update(at=time.monotonic(), v=_clean(out))
     return view()

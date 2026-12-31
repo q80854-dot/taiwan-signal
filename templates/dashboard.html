@@ -2430,9 +2430,9 @@ html body #crw-panel .eng-sc tbody th:first-child{background:var(--s1)!important
 .ds-l{list-style:none;margin:0;padding:0;font:400 14px/22px var(--sans)}.ds-l li{display:grid;grid-template-columns:minmax(0,1fr) 92px 112px;gap:2px 16px;padding:12px 0;border-top:1px solid var(--line);align-items:baseline}.ds-l li:first-child{border-top:0}.ds-l b{font-weight:600;color:var(--ink)}.ds-l .dq{color:var(--t2);font-size:13px}.ds-l small{grid-column:1/-1;font:400 13px/20px var(--sans);color:var(--t2);font-variant-numeric:tabular-nums}.ds-l p{grid-column:1/-1;margin:0;color:var(--ink);font:400 13px/20px var(--sans)}.ds-l :is(.s-late,.s-abnormal,.s-fail,.bad){color:var(--alert);font-weight:500}.ds-l .s-warn{color:var(--amber);font-weight:500}
 .ds-l.ca li{grid-template-columns:minmax(0,1fr) auto}.ds-l.ca :is(.dq,.btn){grid-column:2;grid-row:1/span 2;align-self:center}.ds-l.ca p{grid-column:1}
 @media(max-width:640px){html[data-theme]:not(.force-desktop) .ds-l:not(.ca) li{grid-template-columns:minmax(0,1fr) auto}html[data-theme]:not(.force-desktop) .ds-l:not(.ca) .dq{text-align:right}html[data-theme]:not(.force-desktop) .ds-l:not(.ca) .dq+.dq{grid-column:2;grid-row:2}html[data-theme]:not(.force-desktop) .ds-l:not(.ca) .dq+.dq+small{grid-column:1;grid-row:2}}
-#crw-clean li>.crw-st{grid-column:2;grid-row:1}#crw-clean .ds-l.ca>li>:is(p,details){grid-column:1/-1;margin-top:0;overflow-wrap:anywhere}#crw-tune .ds-l p{overflow-wrap:anywhere}
+#crw-clean li>.crw-st,#crw-rev li>.crw-st{grid-column:2;grid-row:1}#crw-panel :is(#crw-clean,#crw-rev) .ds-l.ca>li>:is(p,details){grid-column:1/-1;margin-top:0;overflow-wrap:anywhere}#crw-tune .ds-l p{overflow-wrap:anywhere}
 #crw-panel .crw-cl{margin:8px 0 0;display:grid;grid-template-columns:5em minmax(0,1fr);gap:4px 14px}#crw-panel .crw-cl dt{color:var(--t3)}#crw-panel .crw-cl dd{margin:0;color:var(--t2);overflow-wrap:anywhere}
-html.touch-ui #crw-panel :is(#crw-tune .btn,#crw-clean summary,#crw-tune summary){min-height:44px}html.touch-ui #crw-panel :is(#crw-clean,#crw-tune) summary{display:flex;align-items:center}
+html.touch-ui #crw-panel :is(#crw-tune .btn,#crw-clean summary,#crw-rev summary,#crw-tune summary){min-height:44px}html.touch-ui #crw-panel :is(#crw-clean,#crw-rev,#crw-tune) summary{display:flex;align-items:center}
 .ca-sum{margin:0 0 10px;font:400 13px/20px var(--sans);color:var(--t2)}
 </style>
 <!--owner-only:end-->
@@ -2570,6 +2570,9 @@ html[data-theme] .o-card.kl-fs{position:fixed;inset:0;z-index:1200;margin:0;bord
 #sec-panel .sec-log time{color:var(--t3);font-variant-numeric:tabular-nums}
 #sec-panel .sec-none{margin:0;font-size:13px;color:var(--t3)}
 #sec-panel #sec-ops-h{margin:20px 0 0;padding-top:16px;border-top:1px solid var(--line)}
+#sec-panel .sec-pts{margin:0 0 8px;font-size:13px;color:var(--t2)}#sec-panel .sec-pts summary{cursor:pointer;padding:8px 0;color:var(--t1)}#sec-panel .sec-pts p{margin:0 0 6px;line-height:1.7}
+#sec-panel .sec-pts ul{list-style:none;margin:0;padding:0}#sec-panel .sec-pts li{display:flex;gap:16px;padding:6px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+@media(pointer:coarse){#sec-panel .sec-pts summary{min-height:44px;box-sizing:border-box;padding:12px 0}}
 #sec-panel .sec-opsv{margin:6px 0 8px;font-size:13px;line-height:1.7;color:var(--t2)}
 #sec-panel .sec-load{margin:0;color:var(--t3);font-size:13px}
 /* 12/26 登入偵測與分析 */
@@ -2624,6 +2627,13 @@ html[data-theme] .o-card.kl-fs{position:fixed;inset:0;z-index:1200;margin:0;bord
   #sec-panel .sec-tw td:first-child{overflow-wrap:anywhere}
   #sec-panel .sec-tw th,#sec-panel .sec-tw td{padding-left:4px;padding-right:4px}
 }
+/* 12/31 防護版本：整體狀態、逐項狀態表、阻擋開關 */
+#sec-panel .sec-sv{margin-bottom:12px}
+#sec-panel .sec-sv-h{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;margin:0 0 8px;font-size:14px;color:var(--t1)}
+#sec-panel .sec-sv-h span:last-child{color:var(--t2);font-size:12px;overflow-wrap:anywhere}
+#sec-panel .sec-sv td small{display:block;overflow-wrap:anywhere}
+#sec-panel .sec-sv td:last-child{white-space:nowrap;width:1%}
+#sec-panel .sec-sv .sec-acts{margin-top:10px}
 /* 12/27 自我檢查與學習：四格摘要＋收合明細 */
 #sec-panel .sec-lr{margin-bottom:12px}
 #sec-panel .sec-lks.sec-lks4{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -2688,6 +2698,17 @@ html[data-theme] body #su .su-btns .go{background:var(--t1)!important;border-col
 #set-panel table{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed;margin-bottom:12px}#set-panel caption{text-align:left;padding:8px 0 4px;font-size:13px;font-weight:600;color:var(--t2)}
 html[data-theme] body #content #set-panel td{padding:10px 0!important}#set-panel td{border-top:1px solid var(--line);vertical-align:top;line-height:1.6;color:var(--t1)}#set-panel td:nth-child(2){width:56px;color:var(--t2)}#set-panel td:nth-child(3){width:88px}
 #set-panel small{display:block;font-size:12px;line-height:1.6;color:var(--t2)}
+#acc-panel .acc-sum{margin:0 0 10px;font-size:14px;color:var(--t1)}#acc-panel .acc-sum span{color:var(--t3);font-size:12px}
+#acc-panel .acc-t{width:100%;border-collapse:collapse;font-size:14px;color:var(--t1)}#acc-panel .acc-t th{font-size:12px;font-weight:500;color:var(--t3);text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--line2)}
+#acc-panel .acc-t td{padding:10px 10px 10px 0;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.5}#acc-panel .acc-t td:first-child{width:30%}#acc-panel .acc-t td:last-child,#acc-panel .acc-t th:last-child{width:88px;padding-right:0}
+@media (max-width:640px){#acc-panel .acc-t thead{display:none}#acc-panel .acc-t tr{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:12px 0;border-bottom:1px solid var(--line)}
+#acc-panel .acc-t td{padding:0!important;border:0!important}#acc-panel .acc-t td:first-child,#acc-panel .acc-t td:last-child{width:auto}#acc-panel .acc-t td:nth-child(2){grid-row:2;grid-column:1/-1}}
+#acc-panel .acc-tr{display:flex;gap:2px;height:14px;margin-top:6px;max-width:240px}#acc-panel .acc-tr i{flex:1 1 0;max-width:8px;border-radius:2px;background:var(--line2)}#acc-panel .acc-tr i[data-s=met]{background:var(--t2)}#acc-panel .acc-tr i[data-s=missed]{background:var(--warn)}
+#acc-panel .acc-t b{font-weight:600}#acc-panel .acc-t small{display:block;font-size:12px;color:var(--t2)}#acc-panel .acc-t td:nth-child(2) small:last-child{color:var(--t3)}
+#acc-panel .sec-st{display:inline-flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap}#acc-panel .sec-st::before{content:"";width:8px;height:8px;flex:none;box-sizing:border-box}
+#acc-panel .sec-st[data-s=on]{color:var(--ok)}#acc-panel .sec-st[data-s=on]::before{background:var(--ok);border-radius:50%}
+#acc-panel .sec-st[data-s=off]{color:var(--warn)}#acc-panel .sec-st[data-s=off]::before{background:var(--warn);transform:rotate(45deg)}
+#acc-panel .sec-st[data-s=unverified]{color:var(--t2)}#acc-panel .sec-st[data-s=unverified]::before{border:1.5px solid var(--t3);border-radius:50%}
 #set-panel .sec-st{display:inline-flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap}#set-panel .sec-st::before{content:"";width:8px;height:8px;flex:none;box-sizing:border-box}
 #set-panel .sec-st[data-s=on]{color:var(--ok)}#set-panel .sec-st[data-s=on]::before{background:var(--ok);border-radius:50%}
 #set-panel .sec-st[data-s=off]{color:var(--warn)}#set-panel .sec-st[data-s=off]::before{background:var(--warn);transform:rotate(45deg)}
@@ -3934,7 +3955,7 @@ html[data-theme] body .skel-wrap>.skel.s3{width:64%}
 html[data-theme] body .v3-area>.skel-wrap{height:100%;padding:8px 0;box-sizing:border-box;align-content:start}
 html[data-theme] body .v3-area>.skel-wrap>.skel:first-child{width:100%;height:calc(100% - 64px);border-radius:var(--rad-inset)!important}
 @media(prefers-reduced-motion:no-preference){
-  html[data-theme] body .skel{background:linear-gradient(90deg,var(--s3) 0%,var(--s2) 50%,var(--s3) 100%) 0 0/200% 100% var(--s3)!important;animation:ts-skel 1.6s ease-in-out infinite}
+  html[data-theme] body .skel{background:linear-gradient(90deg,var(--s3) 0%,var(--s2) 50%,var(--s3) 100%) 0 0/200% 100% var(--s3)!important;animation:ts-skel 1.6s ease-in-out 6}
   @keyframes ts-skel{0%{background-position:100% 0}100%{background-position:-100% 0}}
 }
 
@@ -4166,7 +4187,7 @@ html[data-layout=mobile] .nvq{inset:0;width:100%;max-height:none;height:100dvh;p
 html[data-layout=mobile][data-theme] body .nv-sub{padding-right:28px;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}   /* 右緣淡出：還有可以滑的分頁 */
 /* ── 9. 頁尾：開休市、時間、資料狀態、來源 ── */
 .nvf{display:flex;flex-wrap:wrap;gap:4px 24px;width:var(--nv-w);max-width:1360px;margin:24px auto 0;padding:14px 0 28px;border-top:1px solid var(--line);font:400 12px/20px var(--sans);color:var(--t3);font-variant-numeric:tabular-nums}
-.nvf b{font-weight:500;color:var(--t2)}.nvf .sb-link{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer}.nvf .sb-r{flex-basis:100%}.nvf .sb-r b{display:inline-block;font-weight:400;color:inherit}.nvf .sb-dot{display:none}
+.nvf b{font-weight:500;color:var(--t2)}.nvf .sb-link{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer}@media(pointer:coarse){.nvf .sb-link{min-height:44px}}.nvf .sb-r{flex-basis:100%}.nvf .sb-r b{display:inline-block;font-weight:400;color:inherit}.nvf .sb-dot{display:none}
 html[data-theme] body .mkb{position:static;width:var(--nv-w);max-width:1360px;margin:0 auto;padding:0;border:0;background:none;flex-wrap:wrap;align-content:flex-start;--mh:34px;height:var(--mh);overflow:hidden}
 html.touch-ui[data-theme] body .mkb,html[data-layout=mobile][data-theme] body .mkb{--mh:44px}
 html[data-theme] body .mkb :is(button,.mkb-d){height:var(--mh);min-height:0;line-height:var(--mh);padding-top:0;padding-bottom:0;align-items:center}html[data-layout=mobile][data-theme] body .mkb button{padding:0 5px}
@@ -4978,6 +4999,8 @@ html[data-theme] body #content :is(.rec-l,.rec-c) .up,.rec-l .rec-pl.up small{co
 @media(max-width:640px){.amodal{align-items:flex-end;padding:0}.amodal .box{max-width:none;max-height:92dvh;padding:20px 20px calc(24px + env(safe-area-inset-bottom,0px));border-radius:0}.amodal .amx{top:12px;right:8px}.rec-l .rec-w{display:none}.rec-l .rec-s2{display:block}html[data-theme] body #content .rec-c{gap:0 16px;padding-top:8px}.rec-c :is(h2,.rec-w){display:none}.rec-c .rec-n{flex:1 1 calc(100% - 90px);order:8}.rec-c .tx-b{order:9}}
 @media(prefers-reduced-motion:no-preference){.amodal .box{animation:am-in .18s ease-out}@keyframes am-in{from{opacity:0;transform:translateY(8px)}}}
 /* 最窄的手機（320～374）：數字字型較寬時也不超出畫面 */
+.rec-mx{margin:20px 0 8px;max-width:640px}.rec-mx h3{margin:0 0 4px;font-size:14px;font-weight:600;color:var(--t1)}.rec-mx p:not(.rec-f){margin:0 0 10px;font-size:14px;color:var(--t1)}.rec-mx dl{margin:0 0 8px}
+.rec-mx dl>div{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 4em;gap:12px;align-items:center;padding:6px 0}.rec-mx dt{font-size:14px;color:var(--t1)}.rec-mx dt small{margin-left:6px;font-size:12px}.rec-mx dd{margin:0;font-size:14px;color:var(--t1);font-variant-numeric:tabular-nums}.rec-mx dd.r{text-align:right}.rec-mx dd i{display:block;height:8px;background:var(--t2)}
 @media(max-width:374px){html[data-theme] body #content .rec-l :is(th,td){padding-left:0;padding-right:6px;font-size:13px}html[data-theme] body #content .rec-l :is(th,td):last-child{padding-right:0}.r-lv{grid-template-columns:auto minmax(0,1fr) auto;gap:8px}
   html[data-theme] body #content #page-radar .rd-t td[data-l="殖利率"]:not(.rd-tsc){grid-column:1/-1}}
 /* 公告頁：交易限制清單 */
@@ -5272,7 +5295,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
     <section><h2>我的</h2><a class="nv-i" href="#overview" data-go="overview"><span>總覽</span><small>大盤、類股、法人與自選股</small></a><a class="nv-i" href="#watchlist" data-go="watchlist"><span>自選股</span><span class="nbadge" id="wl-count-badge" title="檔自選股"></span><small>清單、到價提醒與筆記</small></a><a class="nv-i" href="#events" data-go="events"><span>通知</span><span class="nbadge" id="ev-count-badge" title="則未讀"></span><small>到價、公告與系統通知</small></a><a class="nv-i" href="#settings" data-go="settings"><span>個人設定</span><small>外觀、漲跌配色與通知</small></a></section>
     <section><h2>市場</h2><a class="nv-i" href="#marketoverview" data-go="marketoverview"><span>市場總覽</span><small>指數貢獻、類股與法人細項</small></a><a class="nv-i" href="#market" data-go="market"><span>市場環境</span><small>利率、物價、匯率與景氣</small></a><a class="nv-i" href="#rank" data-go="rank"><span>排行榜</span><small>漲跌、成交與籌碼排名</small></a><a class="nv-i" href="#etf" data-go="etf"><span>ETF 專區</span><small>折溢價、費用與配息</small></a><a class="nv-i" href="#radar" data-go="radar"><span>基本面雷達</span><small>依營收、獲利與估值篩選</small></a><a class="nv-i" href="#calendar" data-go="calendar"><span>財經日曆</span><small>總經數據、除權息與法說會</small></a></section>
     <section><h2>研究</h2><a class="nv-i" href="#instrument" data-go="instrument"><span>個股研究</span><small>K 線、財報、籌碼與估值</small></a><a class="nv-i" href="#compare" data-go="compare"><span>個股比較</span><small>最多 4 檔並排</small></a><a class="nv-i" href="#report" data-go="report"><span>每日報告</span><small>盤前與盤後整理</small></a><a class="nv-i" href="#news" data-go="news"><span>公告與交易限制</span><span class="nbadge" id="news-count-badge" title="則公告"></span><small>重大訊息、處置與停資券</small></a></section>
-    <section class="own-only"><h2>交易</h2><a class="nv-i own-only" href="#signals" data-go="signals"><span>今日訊號</span><span class="nbadge" id="sig-count-badge" title="檔"></span></a><a class="nv-i own-only" href="#positions" data-go="positions"><span>持倉追蹤</span><span class="nbadge" id="pos-count-badge" title="檔"></span></a><a class="nv-i own-only" href="#risk" data-go="risk"><span>風險管理</span></a><a class="nv-i own-only" href="#history" data-go="history"><span>交易歷史</span></a><a class="nv-i own-only" href="#perf" data-go="perf"><span>績效分析</span></a><a class="nv-i own-only" href="#autopsy" data-go="autopsy"><span>停損分析</span></a><!--owner-only:start--><a class="nv-i own-only" href="/trading"><span>下單台</span></a><!--owner-only:end--></section>
+    <section class="own-only"><h2>交易</h2><a class="nv-i own-only" href="#signals" data-go="signals"><span>今日訊號</span><span class="nbadge" id="sig-count-badge" title="檔"></span></a><a class="nv-i own-only" href="#positions" data-go="positions"><span>持倉追蹤</span><span class="nbadge" id="pos-count-badge" title="檔"></span></a><a class="nv-i own-only" href="#risk" data-go="risk"><span>風險管理</span></a><a class="nv-i own-only" href="#history" data-go="history"><span>交易歷史</span></a><a class="nv-i own-only" href="#perf" data-go="perf"><span>績效分析</span></a><a class="nv-i own-only" href="#autopsy" data-go="autopsy"><span>停損分析</span></a><!--owner-only:start--><a class="nv-i own-only" href="/trading" onclick="deskOpen(event)"><span>下單台</span><small>半自動、全自動、只提醒</small></a><!--owner-only:end--></section>
 <!--owner-only:start-->
     <section class="own-only"><h2>站主工具</h2><a class="nv-i own-only" href="#learning" data-go="learning"><span>策略學習</span></a><a class="nv-i own-only" href="#backtest" data-go="backtest"><span>績效回測</span></a><a class="nv-i own-only" href="#audit" data-go="audit"><span>資料稽核</span></a><a class="nv-i own-only" href="#health" data-go="health"><span>系統檢查</span></a><a class="nv-i own-only" href="#diag" data-go="diag"><span>系統診斷</span></a><a class="nv-i own-only" href="#members" data-go="members"><span>會員統計</span></a><a class="nv-i own-only" href="#fbadmin" data-go="fbadmin"><span>回報管理</span><span class="nbadge" id="fb-open-badge" title="則待處理"></span></a></section>
 <!--owner-only:end-->
@@ -5887,8 +5910,10 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <!--owner-only:start（更新紀錄：伺服器只送給站主，見 assets.strip_owner_only；每天一段、每則一行，只寫看得到的改變）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2027-01-03</b></p>
+          <p>站主通知重新排版：先寫輕重與重點，附分類標籤，可在手機上快速查看系統狀態。<br>來源審查與可用率的計算更準確；安裝到手機桌面時有正式圖示。<br>資料庫忙線時明確顯示「暫時無法讀取」，不再顯示成沒有資料；持倉與總覽載入更快。<br>勝率診斷新增「選股有沒有比同一天的其他股票好」；實驗報告標明還沒滿期的影響，以及大約還要多久才有結論。<br>驗收標準每天存一筆結果，看得到趨勢；從達成變未達成會通知一次。<br>站主操作紀錄每天留一組核對碼在通知裡，之後可以比對有沒有被改過。<br>連不上網站時顯示說明頁，恢復後自動回到網站。</p>
           <p><b>2027-01-02</b></p>
-          <p>抓取引擎會依實際公布時間在固定範圍內自動調整，效果不好自動退回；新增資料乾淨度總表。</p>
+          <p>抓取引擎會依實際公布時間在固定範圍內自動調整，效果不好自動退回；新增資料乾淨度總表。<br>資安防護每天自動更新，系統工具新增「防護版本」可以一眼看到目前狀態。<br>除權息當天與三大法人資料不完整時，掃描的處理更嚴謹。<br>注意股名單還沒更新的空檔，沿用最近一次公布的名單。<br>回測與學習報告的成交判斷、成本與統計檢查更嚴謹，選股條件不變。<br>站主專用的操作頁可以從站內選單直接打開，安全檢查同步加強<br>估值、上櫃外資持股、匯率與總經數字，官方公布後會更快更新。<br>非官方來源的資料每天和官方數字核對，系統工具可看每個來源的審查結果。<br>系統工具新增驗收標準：13 項逐項列出目前數字，沒量過的照實寫。<br>資料還在更新時，市場頁先顯示上一次的內容並標明時間。</p>
           <p><b>2027-01-01</b></p>
           <p>個人設定新增：總覽區塊、文字大小、遮住持股金額、閒置自動登出。<br>站主可以張貼站內公告，並直接調整會員上限與登入天數。<br>新增開放前驗收表，逐項顯示目前狀態。<br>交易頁新增日 K、每月損益與歷史紀錄。<br>公開文件整理，補上完整設定說明。<br>平板版面重新排列，公告與標籤用詞統一。<br>自選股可以直接移到其他清單；搜尋可用 CPI、利率等關鍵字。<br>方法頁改寫；國際市場時段標明沒有排除當地假日。<br>系統在背景計算時，頁面反應更快。<br>系統工具顯示處理器與記憶體的目前值、今日最高與上限。</p>
           <p><b>2026-12-31</b></p>
@@ -5918,8 +5943,12 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
     <div class="panel card" data-dg="ops" data-dgn="總覽"><div class="panel-head"><div class="bar"></div><span class="panel-title">維運中心</span>
       <button class="btn" style="margin-left:auto" onclick="fetchOps()">重新整理</button></div>
       <div class="panel-body"><div id="ops-sum" class="ops-sum" aria-live="polite">載入中…</div><div id="ops-grid" class="ops-grid"></div></div></div>
+    <section class="panel card" id="acc-panel" data-dg="ops" aria-labelledby="acc-h"><div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="acc-h">驗收標準</h2></div>
+      <div class="panel-body"><div id="acc-box" aria-live="polite"><p class="rs-no">載入中…</p></div></div></section>
     <section class="panel card" data-dg="ops" aria-labelledby="pu-h"><div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="pu-h">各頁使用次數</h2></div>
       <div class="panel-body"><div id="pu-box"><p class="rs-no">載入中…</p></div></div></section>
+    <section class="panel card" data-dg="ops" aria-labelledby="ph-h"><div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="ph-h">畫面速度與錯誤</h2></div>
+      <div class="panel-body"><div id="ph-box"><p class="rs-no">載入中…</p></div></div></section>
     <!--（資安風控面板：伺服器只送給站主；資料由 /api/admin/security 提供，也只給站主）-->
     <section class="panel card" id="sec-panel" data-dg="sec" data-dgn="資安" aria-labelledby="sec-title">
       <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="sec-title">資安風控</h2>
@@ -5930,10 +5959,15 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
           每一個處置都會記下來，並用 Telegram 通知你；收到通知但不是你按的，代表後台登入可能外洩，請立刻「登出所有後台登入」並到 Render 更換後台密碼。</p>
         <div class="sec-verdict" id="sec-verdict" aria-live="polite"><p class="sec-load">載入中…</p></div>
         <div class="sec-tiles" id="sec-tiles"></div>
+        <section class="sec-box sec-sv" aria-labelledby="sec-sv-h">
+          <h3 id="sec-sv-h">防護版本</h3>
+          <p class="sec-help">像防毒軟體的狀態頁：每天自動更新防護定義、比對套件弱點、檢查防護有沒有少掉。任何一項超過 48 小時沒更新就會變成「需要處理」。</p>
+          <div id="sec-sv"></div>
+        </section>
         <section class="sec-box sec-lr" data-fold0 aria-labelledby="sec-lr-h">
           <h3 id="sec-lr-h">自我檢查與學習</h3>
           <p class="sec-help">系統每天清晨與每次上線後自己檢查防護有沒有少掉，每天拿套件版本比對公開的弱點資料，並學習每個時段平常的請求量。
-            目前只觀察、記錄與提醒，不會自動封鎖，也不會自己改規則或改版本。只記沒登入的請求，來源換成代號（每月更換，30 天後清掉）。</p>
+            這一塊只觀察、記錄與提醒，不會自己改規則或改程式版本；要不要自動阻擋在上方「防護版本」設定。只記沒登入的請求，來源換成代號（每月更換，30 天後清掉）。</p>
           <div id="sec-lr"></div>
           <p class="sec-msg" id="sec-lr-msg" role="status" aria-live="polite"></p>
         </section>
@@ -5989,6 +6023,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
           <ul class="sec-log" id="sec-log"></ul>
           <h3 id="sec-ops-h">操作紀錄</h3>
           <p class="sec-opsv" id="sec-opsv"></p>
+          <details class="sec-pts"><summary>和通知裡的核對碼比對</summary><p>每天早上的系統日報會寫前一天的編號與核對碼。兩邊應該一樣；不一樣就代表資料庫裡的紀錄被改過。</p><ul id="sec-pts"></ul></details>
           <ul class="sec-log" id="sec-ops" aria-labelledby="sec-ops-h"></ul>
         </section>
       </div>
@@ -6055,6 +6090,12 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
           <header><h3 id="crw-clean-h">資料乾淨度</h3><span class="crw-sub" id="crw-clean-n"></span></header>
           <p class="crw-help">每份資料看六項：來源、資料日、完整、格式、內容、兩處比對。六項都通過才寫「乾淨」；沒有做的檢查寫「未核對」，不算通過。</p>
           <div id="crw-clean"></div>
+        </section>
+
+        <section class="crw-box" aria-labelledby="crw-rev-h">
+          <header><h3 id="crw-rev-h">非官方來源審查</h3><span class="crw-sub" id="crw-rev-n"></span></header>
+          <p class="crw-help">每天早上拿官方數字核對非官方來源，累積 60 天。不同的在 0.5% 以下為合格，超過 2% 而且發生兩天以上為不合格，會通知你並提議停用；停用要你同意。</p>
+          <div id="crw-rev"></div>
         </section>
 
         <section class="crw-box" aria-labelledby="ds-h">
@@ -6621,7 +6662,11 @@ function gsPages(q){
   return GS_PAGES.filter(p=>(!p[3]||isOwner)&&((p[1]+' '+(p[2]||'')).toLowerCase().includes(lq))).slice(0,5);
 }
 /* 第 5 欄是獨立網址：直接開那一頁 */
-function gsGo(k){nvFindClose();const u=(GS_PAGES.find(p=>p[0]===k)||[])[4];if(u){location.href=u;return;}try{go(k);}catch(e){}}
+function gsGo(k){nvFindClose();const u=(GS_PAGES.find(p=>p[0]===k)||[])[4];if(u){
+/*owner-only:start*/
+  if(u==='/trading'){deskOpen();return;}
+/*owner-only:end*/
+  location.href=u;return;}try{go(k);}catch(e){}}
 function gsSec(n){nvFindClose();try{moSec(n);}catch(e){}}
 /* ★ 2026-12-02（使用者回報：搜尋「安泰銀」第一次報錯、第二次才找到）：
    原本請求失敗（第一次載入股票清單較慢、逾時）會靜默關掉下拉，看起來像壞掉。改為：
@@ -6967,7 +7012,7 @@ function x8Bal(list){const x=(list||[]).find(r=>r.risk_twd&&r.risk_pct);return x
 // ---------- 今日訊號 ----------
 async function s8Load(){
   const [st,sg,pf,sum]=await Promise.all([x6Get('/api/state',30e3),x6Get('/api/signals?limit=300',60e3),x6Get('/api/performance',120e3),x6Get('/api/summary/today',60e3)]);
-  _x8.s={st,sg:(sg&&sg.signals)||[],pf};_x8.sum=sum;
+  _x8.s={st,sg:(sg&&sg.signals)||[],pf,sgErr:!(sg&&sg.signals)};_x8.sum=sum;
   if(!_x8.sd){const act=(st&&st.active_signals)||[];_x8.sd=act.length?x8Date(act[0].generated_at):(_x8.s.sg[0]?x8Date(_x8.s.sg[0].generated_at):x7Today());}
   s8Draw();
 }
@@ -7119,7 +7164,7 @@ function s8Draw(){
     const scannedToday=_tf.state==='done',_sn=(_tf.sent==null||_tf.sent==='')?null:Number(_tf.sent),_trk='既有訊號仍持續追蹤（見下方近期訊號追蹤）。';
     /* 上方漏斗是今天的定案場次才指向它（Claude 審查：備援定案時上方可能是觀察名單場次） */
     const _fp=(F&&F.role==='final'&&F.breakdown_ok&&String(a.date||'').slice(0,10)===t)?'各關卡的檔數見上方篩選漏斗。':'';
-    const [ttl,why]=_x8.sd!==t?['這一天沒有訊號紀錄','這一天沒有發出訊號的紀錄；可以看看下方近期訊號的追蹤結果。']
+    const [ttl,why]=_x8.s.sgErr&&_x8.sd!==t?['訊號紀錄暫時無法讀取','資料庫這次沒有回應，不代表沒有發出訊號。'+reBtn]:_x8.sd!==t?['這一天沒有訊號紀錄','這一天沒有發出訊號的紀錄；可以看看下方近期訊號的追蹤結果。']
       :_tf.state==='closed'?['今天休市','今天休市，不發新訊號；'+_trk]
       :(_tf.state==='unknown'||!_tf.state)?['今日訊號暫時無法確認','今日定案狀態暫時無法讀取；'+_trk+reBtn]
       :!scannedToday?['今日沒有新訊號','今日尚未定案（每交易日 08:20 綜合定案；前一晚的掃描只是觀察名單，不是正式訊號）；'+_trk]
@@ -7164,7 +7209,7 @@ function s8Draw(){
   const ms=Object.keys(mon).sort().slice(-12);
   const pfC=v5Card('o-c5','策略績效',`實際追蹤　已平倉 ${P.closed||0} 筆`,(P.closed||0)>0?`<div style="display:flex;flex-direction:column;gap:16px"><div class="s8-k6"><div class="o-inset"><div class="o-stat">勝率<b>${v5FP(P.win_rate,1)}</b></div></div><div class="o-inset"><div class="o-stat">勝／負<b>${P.wins||0} / ${P.losses||0}</b></div></div><div class="o-inset"><div class="o-stat">盈虧比<b>${P.avg_loss?v5F(Math.abs(P.avg_win/P.avg_loss),2):(P.pl_ratio!=null?v5F(P.pl_ratio,2):'—')}</b></div></div>${P.total_pnl!=null?`<div class="o-inset"><div class="o-stat">總損益<b class="${v5C(P.total_pnl)}">${v5S(P.total_pnl)}</b></div></div>`:`<div class="o-inset"><div class="o-stat">累計報酬<b class="${v5C(v5EqRet(P))}">${v5EqRet(P)==null?'—':v5SP(v5EqRet(P),1)}</b></div></div>`}<div class="o-inset"><div class="o-stat">最大回撤<b class="down">${P.max_drawdown?'−'+v5FP(Math.abs(P.max_drawdown),1):'—'}</b></div></div><div class="o-inset"><div class="o-stat" title="逐筆夏普：每筆已平倉損益÷當時帳戶資金的平均÷標準差，未年化、未扣除無風險利率；少於 10 筆不計算">夏普值（逐筆、未年化）<b>${P.sharpe==null?'樣本不足':v5F(P.sharpe,2)}</b></div></div></div>
     ${ms.length?`<div><div class="o-lbl" style="margin-bottom:8px">月勝率</div><div style="display:flex;gap:6px;height:100px;align-items:flex-end">${ms.map(m=>{const r=mon[m].w/mon[m].n*100;return `<div style="flex:1;max-width:40px;display:flex;flex-direction:column;align-items:center;gap:4px" title="${m} ${mon[m].w}/${mon[m].n}"><i style="display:block;width:100%;height:${(r*.7).toFixed(1)}px;border-radius:4px 4px 2px 2px;background:${r>=60?'var(--ink)':'var(--s3)'}"></i><span style="font-size:11px;color:var(--t3)">${+m.slice(5)}月</span></div>`;}).join('')}</div><div style="font-size:11px;color:var(--t3);margin-top:8px">實色為勝率 ≥ 60% 的月份（依近期已平倉紀錄）</div></div>`:''}</div>`:v5Empty('樣本累積中',`目前追蹤中 ${P.total||0} 筆、尚無已平倉訊號。`),`<span class="o-lk" onclick="go('perf')">績效分析</span>`);
-  el.innerHTML=(s?main+calc+s8SumCard()+fnC:s8SumCard()+fnC+main+calc)+recC+pfC+'<p class="rs-no o-c12" id="sig-ctx"></p>';   /* 12/26 UX-9：有訊號時訊號卡排最前面 */
+  el.innerHTML=(_x8.s.sgErr?`<div class="o-c12 x6-fail" role="status"><b>訊號紀錄這次讀取失敗</b><span>過去幾天的訊號可能沒有列出來。</span>${reBtn}</div>`:'')+(s?main+calc+s8SumCard()+fnC:s8SumCard()+fnC+main+calc)+recC+pfC+'<p class="rs-no o-c12" id="sig-ctx"></p>';   /* 12/26 UX-9：有訊號時訊號卡排最前面 */
   tsCtx().then(()=>setEl('sig-ctx',tsCtxLine(`　批次 ${v5E(_x8.sd||'—')}`,sigRid))).catch(()=>{});   /* 研究脈絡：策略版本、生效日、批次 */
   if(_own&&F)s8FunnelOps();
   if(_own)s8WhyMount();
@@ -7554,6 +7599,14 @@ async function b7Load(){
 /* 12/20 審查 U03：進度與錯誤寫進固定的狀態區 #b7-live（20-body.html，role=status），螢幕閱讀器會讀出；
    狀態區不在 b7-body 裡，重繪卡片時不會被換掉（換掉的 live 區塊讀不出來） */
 function b7Say(m){const e=document.getElementById('b7-live');if(!e)return;e.textContent='';setTimeout(()=>{e.textContent=m;},60);}
+/* 12/31 B7：同期 0050 與 95% 區間。舊結果沒有這兩欄就不顯示；算不出來寫原因，不補數字 */
+function b7Cmp(d){
+  if(!d||d.benchmark===undefined)return '';
+  const b=d.benchmark,c=d.perf_ci,ci=x=>x?`${v5SP(x[0],2)}～${v5SP(x[1],2)}`:'—';
+  return `<div style="font-size:12px;line-height:1.7;color:var(--t2);margin:8px 0">`
+    +(b?`同期 0050（${v5E(b.dividends)}）<b class="${v5C(b.return_pct)}">${v5SP(b.return_pct,2)}</b>，回測相差 <b class="${v5C(b.excess_return_pct)}">${v5SP(b.excess_return_pct,2)}</b>。`:`同期 0050：—（${v5E(d.benchmark_reason||'沒有資料')}）。`)
+    +(c?`總報酬 95% 區間 ${ci(c.return_pct_ci95)}${b?`，減 0050 後 ${ci(c.excess_return_pct_ci95)}`:''}。`:`95% 區間：—（${v5E(d.perf_ci_reason||'沒有資料')}）。`)
+    +(b?`<br><span style="color:var(--t3)">${v5E(b.note)}</span>`:'')+'</div>';}
 async function b7Run(t,quiet){
   if(_x7.btLoading){if(!quiet)b7Say('上一檔回測還在執行，完成後再試。');return;}   /* U03：執行中再按（連點、Enter、快捷代號）不重複發工作 */
   t=String(t||(document.getElementById('b7-t')||{}).value||'').trim();if(!t){if(!quiet)b7Say('請先輸入股票代號。');return;}
@@ -7640,14 +7693,14 @@ function b7Draw(){
     const ddp='M0 236 '+dd.map((v,i)=>'L'+x(i)+','+(236+v/ddm*44).toFixed(1)).join(' ')+` L${W} 236 Z`;
     const k=(n,v,cl)=>`<div class="o-inset"><div class="o-stat">${n}<b class="${cl||''}" style="font-size:18px;line-height:22px">${v}</b></div></div>`;
     const ud=new Set(d.undefined_metrics||[]),na=m=>ud.has(m);   /* F-09①：無法定義的指標顯示「—」，不顯示 0 */
-    res=`<div style="display:flex;flex-direction:column;gap:14px"><div class="b7-ks">${k('總報酬',v5SP(d.return_pct,2),v5C(d.return_pct))}${k('年化報酬',na('annual_return')?'—':v5SP(d.annual_return,2),na('annual_return')?'':v5C(d.annual_return))}${k('最大回撤',na('max_drawdown')?'—':'−'+v5FP(Math.abs(d.max_drawdown),1),na('max_drawdown')?'':'down')}${k('夏普值',na('sharpe')?'—':v5F(d.sharpe,2))}${k('勝率',((d.n_wins||0)+(d.n_losses||0))?v5FP(d.win_rate,1):'—')}${k('盈虧比',aw!=null&&al?v5F(Math.abs(aw/al),2):'—')}${k('平均持有',v5F(d.avg_hold_days,1)+' 天')}${k('每筆期望值（近 30 筆）',avg(tr)!=null?v5SP(avg(tr),2):'—',v5C(avg(tr)))}</div>
+    res=`<div style="display:flex;flex-direction:column;gap:14px"><div class="b7-ks">${k('總報酬',v5SP(d.return_pct,2),v5C(d.return_pct))}${k('年化報酬',na('annual_return')?'—':v5SP(d.annual_return,2),na('annual_return')?'':v5C(d.annual_return))}${k('最大回撤',na('max_drawdown')?'—':'−'+v5FP(Math.abs(d.max_drawdown),1),na('max_drawdown')?'':'down')}${k('夏普值',na('sharpe')?'—':v5F(d.sharpe,2))}${k('勝率',((d.n_wins||0)+(d.n_losses||0))?v5FP(d.win_rate,1):'—')}${k('盈虧比',aw!=null&&al?v5F(Math.abs(aw/al),2):'—')}${k('平均持有',v5F(d.avg_hold_days,1)+' 天')}${k('每筆期望值（近 30 筆）',avg(tr)!=null?v5SP(avg(tr),2):'—',v5C(avg(tr)))}</div>${b7Cmp(d)}
       <div class="b7-ch"><svg viewBox="0 0 ${W} 290" preserveAspectRatio="none" style="display:block;width:100%;height:290px" role="img" aria-label="${eq.length>1?'權益曲線與回撤':'權益曲線（資料不足）'}"><path d="M0 10H${W} M0 110H${W} M0 210H${W}" stroke="var(--line)" vector-effect="non-scaling-stroke"/>${eq.length>1?`<path d="${ln} L${W},210 L0,210 Z" fill="var(--acc-soft)"/><path d="${ln}" fill="none" stroke="var(--acc)" stroke-width="2.2" vector-effect="non-scaling-stroke"/>`:''}<path d="M0 236H${W}" stroke="var(--line2)" vector-effect="non-scaling-stroke"/>${eq.length>1?`<path d="${ddp}" fill="rgba(24,169,87,.18)" stroke="var(--chart-down)" vector-effect="non-scaling-stroke"/>`:''}</svg>${eq.length>1?(hi>lo?`<span class="b7-l" style="top:4px;right:4px">${v5F(hi,0)}</span>`:'')+`<span class="b7-l" style="top:204px;right:4px">${v5F(lo,0)}</span><span class="b7-l dd" style="top:218px;left:4px">回撤</span>`:''}</div>
       <div class="o-lbl">夏普評等 ${na('sharpe')?'—':v5E(d.grade)}，回撤評等 ${na('max_drawdown')?'—':v5E(d.dd_grade)}，最長連虧 ${v5E(d.max_consec_loss)} 筆，${v5E(b7Tpe(d.completed_at))} 完成（台北）</div>
       <div style="font-size:11px;line-height:1.6;color:var(--t3)">${d.metrics_valid===false?'權益曾歸零或資料不足，比率類指標無法計算，以「—」表示。':''}${v5E(b7Basis(d.metrics_basis))}「盈虧比」與「每筆期望值」以最近最多 30 筆交易計算，交易報酬是占帳戶資金的比例，不是個股漲跌幅。</div></div>`;}
   const resC=v5Card('o-c8','回測結果',ok?`${v5E(d.ticker)}　近 ${v5E(d.n_bars)} 根日線　${d.n_trades} 筆交易　含交易成本`:'',res,'<span class="o-leg"><i style="background:var(--acc)"></i>策略權益</span>');
   // 全市場（TW50）
   const lb=b7Lb(fr);
-  const fullC=v5Card('o-c8','台灣 50 成分股回測',fr?`${frOld?'上次成功　':''}${fr.total} 檔　總交易 ${fr.n_trades_total} 筆　${v5E(x8Date(fr.completed_at))}`:(fp.status==='running'?`執行中 ${fp.done||0}/${fp.total||'—'}（${v5E(fp.ticker||'')}）`:(fp.status==='error'?'上次執行失敗':'尚未執行')),b7Job(fx)+(fr?`<div class="o-inset" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px"><div class="o-stat">整體勝率<b>${(fr.n_decided_total!=null?fr.n_decided_total:lb.length&&lb.every(x=>x.n_wins!=null)?lb.reduce((a,x)=>a+(x.n_wins||0)+(x.n_losses||0),0):(fr.overall_win_rate>0?fr.n_trades_total:0))?v5FP(fr.overall_win_rate,1):'—'}</b></div><div class="o-stat">平均報酬<b class="${v5C(fr.avg_return_pct)}">${v5SP(fr.avg_return_pct,2)}</b></div><div class="o-stat">平均夏普<b title="${fr.avg_sharpe_basis==='defined_only'?'只平均夏普值可定義的股票':'舊版結果：夏普值無法計算的股票以 0 計入平均'}">${v5F(fr.avg_sharpe,2)}</b></div><div class="o-stat">多／空勝率<b>${b7Wr((fr.by_direction_aggregate||{}).buy)} / ${b7Wr((fr.by_direction_aggregate||{}).sell)}</b></div></div>
+  const fullC=v5Card('o-c8','台灣 50 成分股回測',fr?`${frOld?'上次成功　':''}${fr.total} 檔　總交易 ${fr.n_trades_total} 筆　${v5E(x8Date(fr.completed_at))}`:(fp.status==='running'?`執行中 ${fp.done||0}/${fp.total||'—'}（${v5E(fp.ticker||'')}）`:(fp.status==='error'?'上次執行失敗':'尚未執行')),b7Job(fx)+(fr?`<div class="o-inset" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px"><div class="o-stat">整體勝率<b>${(fr.n_decided_total!=null?fr.n_decided_total:lb.length&&lb.every(x=>x.n_wins!=null)?lb.reduce((a,x)=>a+(x.n_wins||0)+(x.n_losses||0),0):(fr.overall_win_rate>0?fr.n_trades_total:0))?v5FP(fr.overall_win_rate,1):'—'}</b></div><div class="o-stat">平均報酬<b class="${v5C(fr.avg_return_pct)}">${v5SP(fr.avg_return_pct,2)}</b></div><div class="o-stat">平均夏普<b title="${fr.avg_sharpe_basis==='defined_only'?'只平均夏普值可定義的股票':'舊版結果：夏普值無法計算的股票以 0 計入平均'}">${v5F(fr.avg_sharpe,2)}</b></div><div class="o-stat">多／空勝率<b>${b7Wr((fr.by_direction_aggregate||{}).buy)} / ${b7Wr((fr.by_direction_aggregate||{}).sell)}</b></div></div>${b7Cmp(fr)}
     <div style="overflow-x:auto"><table class="r-t"><thead><tr><th>股票</th><th>交易</th><th>勝率</th><th>報酬</th><th>夏普值</th><th>最大回撤</th><th>評等</th></tr></thead><tbody>${lb.slice(0,10).map(r=>{const u=b7Ud(r);return `<tr style="cursor:pointer" onclick="b7Run('${jsA(String(r.ticker).split('.')[0])}')"><td><button type="button" class="b7-tk" id="b7-lb-${v5E(String(r.ticker).split('.')[0])}" aria-label="${v5E('回測 '+r.ticker)}">${v5E(r.ticker)}</button></td><td>${r.n_trades}</td><td>${b7Wr(r)}</td><td class="${v5C(r.return_pct)}">${v5SP(r.return_pct,2)}</td><td>${u.has('sharpe')?`<span title="${v5E(r.sharpe_undefined_reason||'夏普值無法定義')}">—</span>`:v5F(r.sharpe,2)}</td><td class="${u.has('max_drawdown')?'':'down'}">${u.has('max_drawdown')?'—':'−'+v5FP(Math.abs(r.max_drawdown),1)}</td><td>${u.has('sharpe')?'—':v5E(r.grade)}</td></tr>`;}).join('')}</tbody></table></div>${(()=>{const rs=[...new Set(lb.slice(0,10).filter(r=>b7Ud(r).has('sharpe')).map(r=>r.sharpe_undefined_reason||'夏普值無法定義'))];return rs.length?`<div style="font-size:12px;margin-top:6px;color:var(--t3)">夏普值「—」：${rs.map(v5E).join('；')}</div>`:''})()}<div style="font-size:11px;line-height:1.6;color:var(--t3);margin-top:6px">${fr.metrics_basis?v5E(`口徑：各股年化報酬與夏普值依實際日期跨度換算；${fr.metrics_basis.risk_free_note||''}；平均夏普只計夏普值可定義的股票。`):'口徑：此筆結果為舊版計算（年化依 K 棒數、夏普值以 5% 無風險利率計，夏普值無法計算的股票以 0 計入平均），重新執行回測即改用新口徑。'}</div>${b7Hdr(fr)}`:v5Empty('還沒有台灣 50 成分股回測結果','按「回測設定」的「執行台灣 50 成分股回測」，約需數分鐘，完成後在這裡顯示各成分股的勝率與報酬排行（實際檔數以完成結果為準，抓不到資料的股票不計入）。')));
   // 單筆報酬分布
   const bins=[-6,-4,-2,0,2,4,6,8,12,16],hb=bins.map((b,i)=>tr.filter(t=>i===0?t.pnl_pct<bins[0]:i===bins.length-1?t.pnl_pct>=12:t.pnl_pct>=bins[i-1]&&t.pnl_pct<b).length),hm=Math.max(1,...hb);
@@ -7673,7 +7726,7 @@ function b7Draw(){
         <div class="o-stat">最大同時持倉<b>${pr.max_concurrent}/${pr.max_positions}</b></div>
         <div class="o-stat">平均同時持倉<b>${v5F(pr.avg_concurrent,2)}</b></div>
         <div class="o-stat">多／空勝率<b>${b7Wr(pbd.buy)} / ${b7Wr(pbd.sell)}</b></div>
-        <div class="o-stat">未平倉風險上限<b>${v5FP(pr.max_portfolio_risk_pct,1)}</b></div></div>
+        <div class="o-stat">未平倉風險上限<b>${v5FP(pr.max_portfolio_risk_pct,1)}</b></div></div>${b7Cmp(pr)}
       <div class="o-lbl">${pr.metrics_valid===false?'權益曾歸零或資料不足，比率類指標無法計算，以「—」表示。':''}${v5E(pr.note||'')}</div><div style="font-size:11px;line-height:1.6;color:var(--t3);margin-top:6px">${v5E(b7Basis(pr.metrics_basis))}${Array.isArray(pr.trades)&&pr.n_trades>pr.trades.length?`逐筆交易只保存${v5E(b7Rec(pr.trades.length,pr.n_trades))}，上方統計以全部交易計算。`:''}</div>${b7Hdr(pr)}`
       :v5Empty('還沒有組合級回測結果','按「回測設定」的「執行組合級回測」：模擬單一共享帳戶，在同時持倉上限、買力、未平倉風險上限（與正式發訊相同）下跨檔逐日交易，產生一條模擬的帳戶權益曲線（不是各檔獨立回測的加總，也不是實際交易績效）。')));
   /* U03：重繪整張卡片時保住焦點與游標（輪詢每 5 秒重繪；原本會把鍵盤焦點丟回頁首、打到一半的代號被覆蓋） */
@@ -14306,6 +14359,7 @@ async function mfPushDrop(){try{localStorage.removeItem('tsPush');}catch(e){}con
 const mfPushSend=s=>{const j=s.toJSON();return mfApi('/api/my/push','POST',{endpoint:j.endpoint,keys:j.keys});};
 /* 登入後核對這台裝置：訂閱屬於別的帳號就解除；屬於自己、只是登入過期後重新登入的，補登記一次。沒開過的裝置完全不發請求 */
 async function mfPushSync(){
+  if('serviceWorker' in navigator&&mfUser())navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{});   /* 連不上網站時的說明頁；不儲存行情或個人資料 */
   let k='';try{k=localStorage.getItem('tsPush')||'';}catch(e){}if(!k)return;
   if(k!==mfKey())return mfPushDrop();
   const p=await mfApi('/api/my/push');if(!p||p.fail||!p.enabled||p.devices.some(x=>x.current))return;
@@ -14941,7 +14995,11 @@ function syncTabbar(id){
   document.querySelectorAll('#side [data-go]').forEach(e=>mark(e,e.dataset.go===id));
   const s=document.getElementById('nv-sub');if(!s)return;
   const g=NV_GRP.find(x=>x.includes(id));s.hidden=!g;
-  s.innerHTML=g?g.map(x=>`<a href="#${x}" data-go="${x}"${x===id?' class="on" aria-current="page"':''}>${TITLES[x]||x}</a>`).join(''):'';
+  s.innerHTML=g?g.map(x=>`<a href="#${x}" data-go="${x}"${x===id?' class="on" aria-current="page"':''}>${TITLES[x]||x}</a>`).join('')
+/*owner-only:start*/
+  +(g[0]==='signals'?'<a href="/trading" onclick="deskOpen(event)">下單台</a>':'')
+/*owner-only:end*/
+  :'';
   const on=s.querySelector('.on');if(on)s.scrollLeft=Math.max(0,on.offsetLeft-s.clientWidth/2+on.offsetWidth/2);
 }
 document.addEventListener('click',e=>{
@@ -15122,7 +15180,8 @@ function lmChampTarget(c){
 /* ★ 2026-12-22 預登錄實驗報告（/api/learning/experiments）：樣本外判定、Holm 校正、分數 ≥ 75 子群 */
 const LM_VERDICT={supported:['支持','var(--c-ok,var(--ok))'],not_supported:['不支持','var(--t2)'],inconclusive:['尚無法判定','var(--t2)'],
   insufficient:['樣本不足','var(--t3)'],exploratory_only:['探索期','var(--t3)'],fragile:['不穩健（二維拔靴不成立）','var(--c-warn,var(--warn))'],
-  tail_dependent:['靠少數極端值','var(--c-warn,var(--warn))'],not_significant_after_holm:['Holm 校正後不顯著','var(--c-warn,var(--warn))']};
+  tail_dependent:['靠少數極端值','var(--c-warn,var(--warn))'],not_significant_after_holm:['Holm 校正後不顯著','var(--c-warn,var(--warn))'],
+  overlap_unconfirmed:['考慮跨日重疊後證據不足','var(--c-warn,var(--warn))']};
 /* 不認得的判定值照字面顯示、不上色（不猜意義） */
 function lmVText(v){return v==null||v===''?'—':LM_VERDICT[v]?LM_VERDICT[v][0]:safe(v);}
 function lmVerdict(o){
@@ -15135,6 +15194,18 @@ function lmExpPrimary(ev,o){   /* 各類實驗樣本外的主要終點（與後�
   if(ev.type==='blocked_rule')return {est:o.avg_r,ci:o.avg_r_ci95,n:o.n_final,days:o.n_days};
   if(ev.type==='alt_exit')return {est:o.diff,ci:o.diff_ci95,n:o.n_pairs,days:o.n_days};
   return {est:o.diff_kept_minus_baseline,ci:o.diff_ci95,n:o.n_kept,days:o.n_days_baseline};
+}
+function lmFillV1(o){   /* 12/31 B2：主口徑排除開盤就不會成交的假想單；有排除時並列舊口徑 */
+  const v=o.fill_v1,x=(o.fill_rule||{}).n_excluded;if(!v||!x)return '';
+  return '<div style="font-size:12px;color:var(--t3)">排除 '+lmN(x)+' 筆不會成交；舊口徑 '+lmN(v.n)+' 筆、估計值 '+lmFmt(v.estimate)+'、判定 '+lmVText(v.verdict)+'</div>';
+}
+/* 2027-01-01 只供參考、不參與判定：滿期估計、減同日對照、還要多久才分得出 0.2R */
+function lmOutlook(o){
+  const c=o.cohort,v=o.vs_control,p=o.power,L=[];
+  if(c)L.push(c.n?'只看滿期：'+lmFmt(c.estimate)+'，95% '+lmCI(c.ci95_block)+'（'+lmN(c.days)+' 日）':'只看滿期：還沒有滿期的訊號日');
+  if(v&&v.n)L.push('減同日隨機對照：'+lmFmt(v.diff)+'，95% '+lmCI(v.ci95_block)+'（'+lmN(v.days)+' 日）');
+  if(p){const n=(p.days_needed||{})['0.2'];L.push('要分得出 0.2R：'+(n==null?'超過 20 年':'約 '+lmN(n)+' 個訊號日')+(p.sd_source==='replay_plan'?'（用七年回放的波動估計）':''));}
+  return L.map(t=>'<div style="font-size:12px;color:var(--t3)">'+t+'</div>').join('');
 }
 function lmHolm(h){
   if(!h)return ['—','—'];
@@ -15152,8 +15223,8 @@ function lmExpTable(d){
     if(!ev.ok)return '<tr><td>'+safe(ev.id||'—')+'</td><td colspan="8" style="color:var(--t3)">無法評估（'+safe(ev.reason||'原因不明')+'）</td></tr>';
     const o=ev.oos||{},pr=lmExpPrimary(ev,o),hm=lmHolm(ev.holm_ref);
     return '<tr><td>'+safe(ev.id)+'</td><td style="white-space:normal;min-width:180px">'+safe(ev.name||'')
-      +(o.verdict_note?'<div style="font-size:12px;color:var(--t3)">'+safe(o.verdict_note)+'</div>':'')+'</td>'
-      +'<td style="white-space:normal;min-width:120px">'+lmVerdict(o)+'</td><td>'+lmN(pr.n)+'（'+lmN(pr.days)+' 日）</td>'
+      +(o.verdict_note?'<div style="font-size:12px;color:var(--t3)">'+safe(o.verdict_note)+'</div>':'')+lmOutlook(o)+'</td>'
+      +'<td style="white-space:normal;min-width:120px">'+lmVerdict(o)+'</td><td>'+lmN(pr.n)+'（'+lmN(pr.days)+' 日）'+lmFillV1(o)+'</td>'
       +'<td>'+lmFmt(pr.est)+'</td><td>'+lmCI(pr.ci)+'</td><td>'+hm[0]+'</td><td>'+hm[1]+'</td>'
       +'<td style="white-space:normal;min-width:150px">'+(ev.type==='blocked_rule'?lmS75(o.score75):'—')+'</td></tr>';
   }).join('');
@@ -15161,6 +15232,7 @@ function lmExpTable(d){
   const s75=(ex.find(e=>e.oos&&e.oos.score75&&e.oos.score75.note)||{}).oos;
   return '<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>編號</th><th>實驗</th><th>樣本外判定</th><th>樣本（日數）</th><th>估計值</th><th>95% 區間</th><th>Holm 校正後區間</th><th>Holm</th><th>分數 ≥ 75 子群</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
     +(hr.note?'<div style="color:var(--t3);margin-top:6px">Holm 校正：'+safe(hr.note)+(hr.method?'（'+safe(hr.method)+'）':'')+'</div>':'')
+    +(d.cohort?'<div style="color:var(--t3);margin-top:4px">'+safe(d.cohort.note)+'</div>':'')
     +(s75?'<div style="color:var(--t3);margin-top:4px">分數 ≥ 75 子群：'+safe(s75.score75.note)+'</div>':'')
     +(d.note?'<div style="color:var(--t3);margin-top:4px">'+safe(d.note)+'</div>':'');
 }
@@ -15191,10 +15263,10 @@ async function lmChallengers(){
   const d=await lmCall('/api/learning/challengers');if(!d)return;const el=document.getElementById('lm-out');
   if(!d.ok){el.innerHTML='<div class="empty">資料不足（'+lmFmt(d.n)+' 筆，需 '+lmFmt(d.min_samples)+' 筆）</div>';return;}
   const m=d.m03||{};
-  function lmSealed(m){   /* 12/31：AUC 差的區間與未結案比例，只報告，不影響建議 */
+  function lmSealed(m){   /* 12/31：AUC 差的 95% 區間下緣要大於 0 才會建議晉升；未結案比例只報告 */
     const a=m.auc_diff||{},t=m.sealed_maturity||{},one=(nm,x)=>x&&x.diff!=null?nm+' '+lmFmt(x.diff)+'（95% '+lmCI(x.ci95)+'）':'';
     const s=[one('選中者減規則基準',a.vs_rule),one('選中者減現任',a.vs_champion)].filter(Boolean).join('；');
-    return (s?'<div style="margin-top:6px">AUC 差：'+s+'</div>':'')
+    return (s?'<div style="margin-top:6px">AUC 差：'+s+'。區間下緣要大於 0 才會建議晉升。</div>':'')
       +(t.ok?'<div style="margin-top:4px">封存段還有 '+lmFmt(t.pending)+' 筆沒結案（'+Math.round((t.pending_share||0)*100)+'%）。只看當天全部結案的 '+lmFmt(t.mature_days)+' 天：選中者 AUC '+lmFmt((t.auc_mature||{}).selected)+'，規則基準 '+lmFmt((t.auc_mature||{}).baseline_rule)+'</div>':'');
   }
   const champ=d.champion?('現任 champion：'+safe(d.champion.label||'')+'（封存段 AUC '+lmFmt(d.champion.holdout_auc)+'）'):'目前尚無 champion';
@@ -15561,12 +15633,17 @@ function adRenderShadow(o){
   setHtml('ad-recent',(o.recent||[]).length?o.recent.map(x=>`<tr><td>${x.bar_date}</td><td><b style="color:var(--t1)">${safe(x.name||'')}</b> ${safe(x.ticker)}</td><td>${AD_KIND[x.kind]||x.kind}${x.reject?`<br><small style="color:var(--t3)">${safe(x.reject)}</small>`:''}</td><td>${x.direction==='buy'?'多':'空'}</td><td>${f(x.score)}</td><td>${f(x.entry)}</td><td>${f(x.stop)}</td><td>${x.status==='closed'?`${({sl:'停損',tp1:'停利1',tp2:'停利2',tp3:'停利3',expired:'逾期'})[x.result]||x.result} ${f(x.r_multiple)}R`:x.status==='unresolved'?`無法結算<br><small style="color:var(--t3)">${({nodata:'沒有日線資料',unfilled_limit:'漲跌停鎖死，未成交',bad_risk:'停損距離太小'})[x.result]||safe(x.result||'')}</small>`:'追蹤中'}</td></tr>`).join(''):'<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--t3)">尚無資料</td></tr>');
 
 }
+/* 12/31 B2：主數字改用正式的未成交規則；舊口徑的四組數字並列，方便和以前的畫面對照 */
+function lrFillNote(d){
+  const r=d.fill_rule,o=d.fill_v1&&d.fill_v1.groups;if(!r||!o)return '';
+  const f=(v,u)=>v==null?'—':v+(u||'');
+  return `<details style="font-size:12px;color:var(--t3);margin-top:8px"><summary>排除 ${f(r.n_excluded)} 筆開盤就不會成交的假想單${r.n_unknown?`，另有 ${r.n_unknown} 筆無法判斷、照計`:''}（舊口徑對照）</summary>${escH(r.note||'')}<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>組別（舊口徑）</th><th>已結算</th><th>觸及停利率</th><th>平均 R</th></tr></thead><tbody>${Object.entries(o).map(([k,g])=>`<tr><td>${escH(k)}</td><td>${f(g.n)}</td><td>${f(g.win_rate,'%')}</td><td>${f(g.avg_r)}</td></tr>`).join('')}</tbody></table></div></details>`;}
 function adRenderLearning(d){
   const p=d.progress,f=(v,u='')=>v===null||v===undefined?'—':v+u;
   /* 12/21 E13：後端沿用上一份結果（背景重算中）時照實標出那一份的計算時間 */
   setEl('ad-stamp','資料更新 '+d.generated_at+'（台北）'+(d.stale?'，沿用 '+String(d.computed_at||d.generated_at||'').slice(5,16)+' 計算的結果，背景重算中':''));
   setHtml('lr-note',d.note?`<div class="note-box" style="margin-bottom:10px">${escH(d.note)}</div>`:'');
-  setHtml('lr-edge',`<div style="font-size:13.5px;line-height:1.8">${escH(d.edge.text||'')}</div>`);
+  setHtml('lr-edge',`<div style="font-size:13.5px;line-height:1.8">${escH(d.edge.text||'')}</div>${lrFillNote(d)}`);
   setHtml('lr-groups',Object.entries(d.groups).map(([k,g])=>g.n?`<tr><td><b style="color:var(--t1)">${k}</b></td><td>${g.n}${g.n_invalid?`<small style="color:var(--t3)">（其中 ${g.n_invalid} 筆無有效 R，不計入）</small>`:''}</td><td>${f(g.win_rate,'%')}</td><td>${f(g.net_positive_rate,'%')}</td><td>${f(g.avg_r)}${g.t_vs0!==null&&g.t_vs0!==undefined?`<small style="color:var(--t3)"> (t=${g.t_vs0})</small>`:''}</td><td>${f(g.profit_factor)}</td><td>${f(g.payoff)}</td><td>${f(g.sharpe)}</td><td>${g.max_consec_loss!=null?g.max_consec_loss:'—'}</td><td>${f(g.mfe)}</td><td>${f(g.mae)}</td><td>${f(g.avg_bars_held)}</td><td style="color:${(g.total_r||0)>=0?'var(--up)':'var(--down)'}">${f(g.total_r)}</td></tr>`:`<tr><td><b style="color:var(--t1)">${k}</b></td><td colspan="12" style="color:var(--t3)">尚無已結算樣本</td></tr>`).join(''));
   renderMonteCarlo(d);
   (function(){const EX={sl:'停損',tp1:'停利一',tp2:'停利二',tp3:'停利三',expired:'逾期平倉'};
@@ -15656,7 +15733,7 @@ function markEventsRead(){
 }
 loadEvents();setInterval(()=>{if(!document.hidden)loadEvents();},60000);
 /* 2026-12-07 隱私方案 B：持倉只給站主——等角色確認是站主才請求，會員不打必然 403 的請求（最多等 10 秒） */
-(function x9PosBadge(n){if(document.documentElement.classList.contains('is-owner')){fetch('/api/positions').then(r=>{if(!r.ok)throw new Error(r.status);return r.json();}).then(d=>setEl('pos-count-badge',(d.open||[]).length)).catch(()=>setEl('pos-count-badge','—'));return;}if(n<40)setTimeout(()=>x9PosBadge(n+1),250);})(0);
+(function x9PosBadge(n){if(document.documentElement.classList.contains('is-owner')){x6Get('/api/positions',20e3).then(d=>{if(!d||(_x6.fl||{})['/api/positions'])throw 0;return d;}).then(d=>setEl('pos-count-badge',(d.open||[]).length)).catch(()=>setEl('pos-count-badge','—'));return;}if(n<40)setTimeout(()=>x9PosBadge(n+1),250);})(0);
 /* ★ 2026-12-02 符合人性的操作（Codex 規劃 B1／B3）：
    ① 背景每 30 秒更新時，使用者正在打字、選取文字、剛捲動（2.5 秒內）或開著選單時，不重畫畫面（重畫會讓位置跳走、輸入被打斷），
       等使用者停下來再套用最新資料；最多延後 60 秒。② 重畫前後保留捲動位置。
@@ -15858,6 +15935,14 @@ async function loadWinrate(again){
 function _wrTable(head,rows){
   return `<div class="wk-sc"><table class="wk-tb"><thead><tr>${head.map((h,i)=>`<th${i?' class="r"':''}>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;}
 function _wrRow(name,cells){return `<tr><th scope="row">${name}</th>${cells.map(c=>`<td class="r">${c}</td>`).join('')}</tr>`;}
+/* 2027-01-01 策略有沒有優勢：全部合格候選減同一天的對照股；還沒滿期的訊號日不算 */
+function _wrEdge(e){
+  if(!e)return '';
+  const p=e.power||{},nd=(p.days_needed||{})['0.2'];
+  const t=e.n?_wrTable(['項目','平均 R'],[_wrRow('全部合格候選',[_wrR(e.avg_r)]),_wrRow('同一天的對照股',[_wrR(e.control_avg_r)]),_wrRow('候選減對照',[_wrR(e.diff)+_wrCI(e.ci95_block,_wrR)]),
+    _wrRow('候選減同產業同規模的對照',[_wrR(e.matched.diff)+_wrCI(e.matched.ci95_block,_wrR)])]):'<p>還沒有滿期又有對照的訊號日，算不出來。</p>';
+  return '<h4>選股有沒有比同一天的其他股票好</h4>'+t+`<p class="wk-n">訊號滿 65 天才算，避免先停損的單讓平均偏低。最後一列最能看出選股本身的好壞。目前 ${e.n} 筆、${e.days} 天，資料到 ${escH(e.last_day)}。`
+    +(nd==null?'':`要分得出每筆 0.2R 的差別，大約需要 ${nd} 個訊號日${p.sd_source==='replay_plan'?'（用七年回放的波動估計）':''}。`)+'</p>';}
 function _wrHtml(d){
   const rd=d.readiness,g=d.groups,a=d.attribution,b=d.breakeven,s=d.stops,f=d.factors,sd=d.sent_detail,sp=s.loss_split;
   const grp=(k,t)=>{const v=g[k];return _wrRow(t,[`${v.n}<small>${v.days} 天</small>`,_wrP(v.win_rate)+_wrCI(v.win_rate_ci95,_wrP),_wrR(v.avg_r)+_wrCI(v.avg_r_ci95,_wrR),_wrR(v.median_r)]);};
@@ -15874,6 +15959,7 @@ function _wrHtml(d){
       +`<p class="wk-n">${a.n} 筆可以拆解${a.n_missing?`，另有 ${a.n_missing} 筆當天缺候選或對照，沒有算進來`:''}。前三項相加等於合計。</p>`:'<p>沒有任何一天同時有候選與對照，無法拆解。</p>')
     +'<h4>損平勝率</h4>'+_wrTable(['項目','數值'],[line('平均賺',_wrN(b.avg_win_r,2)+'R'),line('平均賠',_wrN(b.avg_loss_r,2)+'R'),line('打平需要的勝率',_wrP(b.need_win_rate)),line('實際勝率',_wrP(b.actual_win_rate)),
       line('實際減需要',b.gap_pp==null?'—':(b.gap_pp>0?'+':'')+_wrN(b.gap_pp,1)+' 個百分點')]);
+  h+=_wrEdge(d.edge);
   h+=`<details><summary>停損結構（${s.n} 筆停損）</summary>`+_wrTable(['項目','數值'],[line('停損占全部已結算',_wrP(s.share)),line('停損前曾到 +0.5R',_wrP(s.reached_half_r)),line('停損前曾到 +1R',_wrP(s.reached_one_r)),
       line('停損天數中位',s.median_days==null?'—':s.median_days+' 天'),line('買進時跳空造成',_wrR(sp.entry_gap)+'R'),line('跳空跌破停損造成',_wrR(sp.through_stop)+'R'),line('手續費、稅與滑價',_wrR(sp.cost)+'R'),line('停損平均結果',_wrR(sp.total)+'R')])
     +`<p class="wk-n">最高漲幅含停損當天，日 K 看不出當天先漲還是先跌。後四列用 ${sp.n} 筆計算${sp.n_price_basis_mismatch?`，${sp.n_price_basis_mismatch} 筆因除權息還原後價格對不上而排除`:''}${sp.n_missing_fields?`，${sp.n_missing_fields} 筆缺欄位`:''}。</p></details>`;
@@ -15883,7 +15969,7 @@ function _wrHtml(d){
   const c=sd.current_rule,m=sd.mature;
   h+=`<details><summary>補充數字</summary>`+_wrTable(['範圍','筆數','勝率','平均 R'],[_wrRow('符合現行門檻的發出訊號',[c.n,_wrP(c.win_rate),_wrR(c.avg_r)]),_wrRow('當天全部結案的發出訊號',[m.n,_wrP(m.win_rate),_wrR(m.avg_r)]),
       _wrRow('分批出場算法（發出訊號）',[g.sent.staged_n,_wrP(g.sent.staged_win_rate),_wrR(g.sent.staged_avg_r)])])
-    +`<p class="wk-n">${sd.n_old_rule} 筆是舊門檻時期發出的。${sd.n_unfillable} 筆開盤已超過第一目標或已跌破停損，照正式規則不會成交，這裡仍計入。計算時間 ${escH(d.computed_at)}。</p></details>`;
+    +`<p class="wk-n">${sd.n_old_rule} 筆是舊門檻時期發出的。${sd.n_unfillable} 筆開盤已超過第一目標或已跌破停損，照正式規則不會成交，已從本頁所有數字排除${d.fill_v1&&d.fill_v1.sent.n!==g.sent.n?`（算進去的話是 ${d.fill_v1.sent.n} 筆、勝率 ${_wrP(d.fill_v1.sent.win_rate)}、平均 ${_wrR(d.fill_v1.sent.avg_r)}R）`:''}。計算時間 ${escH(d.computed_at)}。</p></details>`;
   return h;}
 /*owner-only:end*/
 /*owner-only:start*/
@@ -15968,7 +16054,7 @@ async function puLoad(){const el=document.getElementById('pu-box');if(!el)return
   const T=(D.find(x=>x.date===d.today)||{pages:{}}).pages,A=sum(30),R=Object.entries(A).sort((a,b)=>(b[1][0]-a[1][0])||(b[1][1]-a[1][1])),f=v=>v5F(v||0,0);
   el.innerHTML=`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>頁面</th><th>今天會員</th><th>${D.length} 天會員</th><th>${D.length} 天站主</th></tr></thead><tbody>${R.map(([k,v])=>`<tr><td>${escH(k==='overview'?'總覽':TITLES[k]||k)}</td><td>${f((T[k]||[0])[0])}</td><td>${f(v[0])}</td><td>${f(v[1])}</td></tr>`).join('')}</tbody></table></div>
     <p class="rs-no">${escH(D[0].date.replace(/-/g,'/'))} 起有紀錄的 ${D.length} 天。只記每一頁被打開的總次數，不記是誰，也不記哪一檔股票。</p>`;}
-async function fetchOps(){puLoad();
+async function fetchOps(){puLoad();accLoad();phLoad();
   const sum=document.getElementById('ops-sum'),grid=document.getElementById('ops-grid');if(!sum||!grid)return;
   if(_opsBusy){_opsAgain=true;return;}   // 上一次還沒回來：等它回來後再補一次（不並行送出）
   _opsBusy=true;
@@ -16316,7 +16402,7 @@ async function _crwPost(path,body){
   if(!r.ok)throw new Error(j.error||(r.status===401||r.status===403?'沒有權限（請用站主帳號登入）':'沒有存成功'));return j;}
 
 function _crwClear(){_crwLast=null;if(typeof dgTodo==='function')dgTodo('crw',0);try{_crwDrawerClose();}catch(e){}
-  ['crw-slo','crw-inc','crw-prop','crw-cross','crw-hosts','crw-p-infl','crw-p-ev','crw-p-diag','crw-body','crw-lic-other','crw-tune','crw-tune-n','crw-clean','crw-clean-n','mi-out','eng-body','eng-n'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+  ['crw-slo','crw-inc','crw-prop','crw-cross','crw-hosts','crw-p-infl','crw-p-ev','crw-p-diag','crw-body','crw-lic-other','crw-tune','crw-tune-n','crw-clean','crw-clean-n','crw-rev','crw-rev-n','mi-out','eng-body','eng-n'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
   const v=document.getElementById('crw-verdict');if(v)v.innerHTML='';}
 async function fetchCrawler(manual){
   const v=document.getElementById('crw-verdict');if(!v||_crwBusy)return;_crwBusy=true;
@@ -16337,7 +16423,7 @@ async function fetchCrawler(manual){
 function _crwRenderAll(){const d=_crwLast;if(!d)return;
   const at=document.getElementById('crw-at');
   if(at)at.textContent='更新於 '+_crwTime(d.at)+(d.stale?'（沿用 '+_crwTime(d.fetched_at)+' 的資料）':'')+'，系統 '+_crwTime(d.boot_at)+' 啟動';
-  _crwVerdict(d);_crwSlo(d);_crwIncidents(d);_crwProposals(d);_crwTable(d);if(typeof _crwLicOther==='function')_crwLicOther(d);if(typeof _crwQuality==='function')_crwQuality(d);if(typeof _crwSpeed==='function')_crwSpeed(d);if(typeof _crwTune==='function'){_crwTune(d.tune);_crwClean(d.clean);}_crwCross(d);_crwHosts(d);_crwLive(d);
+  _crwVerdict(d);_crwSlo(d);_crwIncidents(d);_crwProposals(d);_crwTable(d);if(typeof _crwLicOther==='function')_crwLicOther(d);if(typeof _crwQuality==='function')_crwQuality(d);if(typeof _crwSpeed==='function')_crwSpeed(d);if(typeof _crwTune==='function'){_crwTune(d.tune);_crwClean(d.clean);_crwReview(d.review);}_crwCross(d);_crwHosts(d);_crwLive(d);
   const m=document.getElementById('crw-mode');if(m)m.textContent=d.mode||'';
   if(typeof dgBadge==='function'){const op=(d.incidents||[]).filter(x=>x.state==='open').length,pr=((d.proposals||{}).open||[]).length;
     dgBadge('crw',op+pr,(d.incidents||[]).some(x=>x.state==='open'&&x.level==='high')?'alert':'warn');}
@@ -16697,6 +16783,7 @@ function _crwLicOther(d){const el=document.getElementById('crw-lic-other');if(!e
 const _CRW_MC={primary:'會員現在看得到的內容，來自「只做站主研究」的來源',fallback:'主來源失敗時，會員會看到來自「只做站主研究」來源的內容',guarded:'已擋住'};
 function _crwVerify(v){if(!v)return '';const r=v.result;let res;
   if(v.method==='none')res='目前沒有比對。';
+  else if(v.method==='later')res='結果在下方「非官方來源審查」。';
   else if(!r)res='還沒有比對紀錄。';
   else if(v.method==='scan')res=`最近一場掃描（${escH(String(r.at||'—'))}）核對 ${escH(String(r.checked))} 檔，${r.diff?`${escH(String(r.diff))} 檔差超過 0.3%，已改用官方收盤價`:'沒有差超過 0.3% 的'}。`
     +((r.samples||[]).length?'例：'+r.samples.map(x=>`${escH(String(x.ticker))} 研究來源 ${escH(String(x.research))}、官方 ${escH(String(x.official))}`).join('；')+'。':'');
@@ -16724,7 +16811,7 @@ let _secLast=null,_secBusy=false,_secRetry=0;
 const _SEC_ST={on:'已啟用',off:'未啟用',unverified:'站內無法確認'};
 function _secT(t){if(!t)return '—';const d=new Date(Number(t)*1000);if(isNaN(d))return '—';
   return d.toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});}
-function _secClear(){_secLast=null;if(typeof dgTodo==='function')dgTodo('sec',0);['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-opsv','sec-ops','sec-msg','sec-su','sec-cf','sec-lr'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});_suEnr=false;
+function _secClear(){_secLast=null;if(typeof dgTodo==='function')dgTodo('sec',0);['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-opsv','sec-ops','sec-msg','sec-su','sec-cf','sec-lr','sec-sv'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});_suEnr=false;
   const v=document.getElementById('sec-verdict');if(v){v.removeAttribute('data-lv');v.innerHTML='';}}
 async function fetchSecurity(manual){
   const v=document.getElementById('sec-verdict');if(!v||_secBusy)return;_secBusy=true;if(manual)_secRetry=0;
@@ -16762,6 +16849,7 @@ function _secRender(d){
   if(typeof dgTodo==='function')dgTodo('sec',is.map(x=>({lv:x.lv==='alert'?'alert':'warn',b:x.text,go:'#sec-verdict'})));
   if(typeof ctlRender==='function')ctlRender(d.control);
   if(typeof slRender==='function')slRender(d.learn);
+  if(typeof svRender==='function')svRender(d.shield);
   suPanel();
   if(typeof dgFoldInit==='function'){dgFoldInit();if((d.logins||{}).pending_trust&&typeof dgOpen==='function')dgOpen(document.querySelector('#sec-panel .sec-lw'));}   // 有待確認的可疑登入：手機上直接攤開
   const st=lim.strict,sn=(g.strict||{}),nm=(g.normal||{});
@@ -16776,7 +16864,7 @@ function _secRender(d){
     +`<div class="sec-act"><b>登出所有後台登入</b><p>懷疑後台登入外洩、換裝置或遺失手機時用。包含這個瀏覽器，之後要重新輸入後台密碼。</p><div class="sec-ctl"><button type="button" class="sec-btn" data-sec="revoke_admin" data-danger="1">全部登出</button></div></div>`;
   const C=d.controls||[];
   document.getElementById('sec-ctl').innerHTML=C.length?'<table><thead><tr><th>項目</th><th>狀態</th></tr></thead><tbody>'
-    +C.map(c=>`<tr><td>${escH(c.name)}${c.status!=='on'&&c.how?'<small>'+escH(c.how)+'</small>':''}${c.href==='/trading'?'<small><a href="/trading" target="_blank" rel="noopener">打開下單台</a></small>':''}</td><td><span class="sec-st" data-s="${escH(c.status)}">${escH(c.zh||_SEC_ST[c.status]||'—')}</span></td></tr>`).join('')
+    +C.map(c=>`<tr><td>${escH(c.name)}${c.status!=='on'&&c.how?'<small>'+escH(c.how)+'</small>':''}${c.href==='/trading'?'<small><a href="/trading" onclick="deskOpen(event)">打開下單台</a></small>':''}</td><td><span class="sec-st" data-s="${escH(c.status)}">${escH(c.zh||_SEC_ST[c.status]||'—')}</span></td></tr>`).join('')
     +'</tbody></table>':'<p class="sec-none">—</p>';
   const L=d.log||[];
   document.getElementById('sec-log').innerHTML=L.length?L.map(x=>`<li><time>${escH(_secT(x.at))}</time><span><b>${escH(x.name||x.action||'')}</b>：${escH(x.note||'')}${x.ok===false?'（沒有完成）':''}</span></li>`).join('')
@@ -16799,6 +16887,7 @@ function _secOps(o){
   const a=o.audit||{},R=o.recent||[];
   v.textContent=(a.ok===true?`完整：${a.rows} 筆都沒有被改動或刪除`:a.ok===false?`驗證不通過：第 ${a.broken_at??'—'} 筆起對不上`:'這次無法確認完整性，稍後再看')
     +(a.old_key?`（其中 ${a.old_key} 筆是更換登入金鑰以前的，只能驗證順序）`:'')+'。登入、掃描、補發、處置都會記，不能修改或刪除。';
+  const pt=document.getElementById('sec-pts');if(pt)pt.innerHTML=(o.points||[]).map(p=>`<li><time>${escH(p.day.slice(5).replace('-','/'))}</time><span>第 ${escH(String(p.n))} 筆</span><code>${escH(p.code)}</code></li>`).join('')||'<li>最近 14 天沒有操作。</li>';
   u.innerHTML=R.length?R.map(x=>`<li><time>${escH(String(x.at||'—').slice(5,16))}</time><span><b>${escH(x.name||x.action||'')}</b>${x.result&&x.result!=='ok'?'：沒有成功':''}</span></li>`).join('')
     :'<li class="sec-none">還沒有操作紀錄。</li>';}
 // 12/26 登入偵測與分析（login_watch.summary）：缺的一律「—」，不補 0
@@ -17130,7 +17219,7 @@ function suQr(text){const M=suQrMatrix(text);if(!M)return '';let d='';M.forEach(
   return `<svg viewBox="0 0 49 49" role="img" aria-label="驗證器設定用的 QR 碼" shape-rendering="crispEdges"><rect width="49" height="49" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;}
 /*owner-only:end*/
 /*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
-// 2026-12-27 資安風控「自我檢查與學習」（站主）：資料在 /api/admin/security 的 learn。只觀察與提醒，不會自動封鎖。
+// 2026-12-27 資安風控「自我檢查與學習」（站主）：資料在 /api/admin/security 的 learn。只觀察與提醒；阻擋開關在 40o。
 // 缺的一律「—」；查不到與沒有問題分開寫，不可把查不到顯示成 0。
 const _SL_ST={ok:['on','正常'],fail:['off','沒通過'],warn:['off','要留意'],unk:['unverified','無法確認']};
 function _slDay(t){return t?_secT(t).split(' ')[0]:'—';}
@@ -17147,7 +17236,7 @@ function slRender(L){
   let h='<div class="sec-lks sec-lks4">'
     +k('自我檢查',I.length?`${ok}／${I.length} 項正常`:'—',!c?'無法讀取':I.length?`${escH(_secT(c.at))} 檢查${bad?`，${bad} 項沒通過`:''}`:'還沒有檢查過，每天清晨會自動跑',bad?'alert':'')
     +k('套件弱點',v&&v.ok_at?`${escH(String(v.total))} 個待處理`:'—',!v?'無法讀取':v.ok?`已比對 ${escH(String(v.n))} 個項目${v.part&&v.part.length?'，部分清單無法讀取':''}`:v.ok_at?`今天沒查到，這是 ${escH(_slDay(v.ok_at))} 的結果`:'還沒有比對過',v&&v.items.some(x=>x.late)?'alert':v&&v.total?'warn':'')
-    +k('可疑來源',t?`${escH(String(t.notice+t.high))} 筆`:'—',off?'觀察已關閉（SEC_AUTO=off）':t?`近 24 小時，其中「高」${escH(String(t.high))} 筆；只記錄，沒有封鎖`:'無法讀取',t&&t.high?'warn':'')
+    +k('可疑來源',t?`${escH(String(t.notice+t.high))} 筆`:'—',off?'觀察已關閉（SEC_AUTO=off）':t?`近 24 小時，其中「高」${escH(String(t.high))} 筆；${w.block?'「高」會暫時擋下':'只記錄，沒有封鎖'}`:'無法讀取',t&&t.high?'warn':'')
     +k('平常值',u?`${escH(String(u.slots))}／48 個時段`:'—',off?'觀察已關閉':u?(u.slots<48?'學習中：每個時段要累積 10 天':'每個時段都已學會'):'無法讀取','')
     +'</div>';
   h+=dt('chk','檢查明細',I.length?`${I.length} 項`:'—',
@@ -17316,6 +17405,15 @@ function _crwClean(c){const el=document.getElementById('crw-clean'),n=document.g
   const bad=c.rows.filter(r=>r.state==='doubt'),rest=c.rows.filter(r=>r.state!=='doubt');
   el.innerHTML=(bad.length?`<ul class="ds-l ca">${bad.map(row).join('')}</ul>`:'<p class="crw-none">目前沒有資料被標為有疑問。</p>')
     +(rest.length?`<details class="crw-more"><summary>其他 ${rest.length} 份</summary><ul class="ds-l ca">${rest.map(row).join('')}</ul></details>`:'');}
+const _CRW_RS={ok:'ok',watch:'warn',bad:'late',few:'none'};
+function _crwReview(r){const el=document.getElementById('crw-rev'),n=document.getElementById('crw-rev-n');if(!el)return;
+  if(!r||r.error){if(n)n.textContent='';el.innerHTML='<p class="crw-none">審查紀錄暫時無法讀取，不代表合格。</p>';return;}
+  if(n)n.textContent=r.at?`${_crwTime(r.at)} 更新`:'還沒有第一次結果';
+  const row=x=>`<li><b>${escH(x.name)}，${escH(x.use)}</b><span class="crw-st" data-st="${_CRW_RS[x.state]}">${escH(x.state_zh)}</span>
+    <p>${x.n?`${x.days} 天共比 ${x.n.toLocaleString()} 筆，${x.bad?`${x.bad.toLocaleString()} 筆不同（${x.rate}%），最近 ${escH(x.off_days.map(t=>t.slice(5).replace('-','/')).join('、'))}`:'全部相同'}`:'近 60 天沒有用到，或還沒有官方檔可以對'}${x.n&&x.state==='few'?`；滿 ${r.need} 天才下結論`:''}</p>
+    <p>對照：${escH(x.basis)}</p></li>`;
+  el.innerHTML=`<ul class="ds-l ca">${r.rows.map(row).join('')}</ul><details class="crw-more"><summary>沒有官方數字可以對的 ${r.unchecked.length} 項</summary><ul class="ds-l ca">${
+    r.unchecked.map(x=>`<li><b>${escH(x.name)}，${escH(x.use)}</b><p>${escH(x.why)}</p></li>`).join('')}</ul></details>`;}
 document.addEventListener('click',async e=>{
   const b=e.target.closest('#crw-tune-m [data-m],#crw-tune [data-reset]');if(!b)return;
   const m=b.dataset.m;if(m&&b.getAttribute('aria-pressed')==='true')return;b.disabled=true;
@@ -17323,6 +17421,100 @@ document.addEventListener('click',async e=>{
   catch(err){toast(String(err.message||'沒有存成功'));}
   b.disabled=false;
 });
+/*owner-only:end*/
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
+// 2026-12-31 資安風控「防護版本」（站主）：資料在 /api/admin/security 的 shield；開關與回上一版走 /api/admin/security/act（40e 的兩段式按鈕）。
+// 狀態由伺服器判斷，缺的一律「—」；無法讀取與正常分開寫。
+const _SV_ST={ok:'on',note:'off',unk:'unverified',todo:'off'};
+function svRender(s){
+  const box=document.getElementById('sec-sv');if(!box)return;
+  if(!s){box.innerHTML='<p class="sec-none">防護版本暫時無法讀取。</p>';return;}
+  const chip=(lv,t)=>`<span class="sec-st" data-s="${_SV_ST[lv]||'unverified'}">${escH(t)}</span>`;
+  const d=s.defs,b=s.block,g=d&&d.got;
+  let h=`<p class="sec-sv-h">${chip(s.lv,'整體：'+s.lv_name)}<span>定義版本 ${escH(d?d.ver:'—')}</span></p>`
+    +'<div class="sec-tw"><table><thead><tr><th>項目</th><th>狀態</th></tr></thead><tbody>'
+    +s.rows.map(r=>`<tr><td>${escH(r.name)}${r.val?'：'+escH(r.val):''}<small>${escH(r.sub)}${r.at?`（${escH(_secT(r.at))}）`:''}</small></td><td>${chip(r.lv,r.lv_name)}</td></tr>`).join('')
+    +`<tr><td colspan="2">最近學到<small>${!d?'無法讀取':g?`${escH(_secT(g.at))} 新增 ${escH(String(g.n))} 條：${g.some.map(escH).join('、')}${g.n>g.some.length?' 等':''}`
+      :'還沒有學到新的。至少 3 個不同網路、跨 2 天以上都出現過才會學'}</small></td></tr></tbody></table></div><div class="sec-acts">`;
+  if(b){const p=b.preview||{},on=b.mode==='block';
+    h+=`<div class="sec-act"><b>自動阻擋</b><p>開啟後，沒登入又達到「高」的來源暫時擋 15 分鐘。有登入的人、你近 30 天登入用過的網路、登入流程、首頁和健康檢查都不會擋。`
+      +`過去 ${escH(String(p.days))} 天${on?'達到「高」的有':'如果開著，最多會擋'} ${_secN(p.src)} 個來源；`
+      +(p.req==null?'請求次數與之後有沒有登入，要等這一版上線後才開始記錄，現在還算不出來。'
+        :`從 ${escH(p.since.slice(5).replace('-','/'))} 點開始記錄，${on?'擋下（含開啟前試算）':'會擋下'} ${_secN(p.req)} 次請求，之後在 15 分鐘內成功登入的有 ${_secN(p.login)} 次。`)
+      +`</p><div class="sec-ctl"><span class="sec-state" data-on="${on?1:0}">${b.on===false?'觀察已關閉':escH(b.name)}</span>`
+      +`<button type="button" class="sec-btn" data-sec="${on?'auto_block_off':'auto_block_on'}"${on||b.on===false?'':' data-danger="1"'}${b.on===false&&!on?' disabled':''}>${on?'改回只觀察':'開啟'}</button></div></div>`;}
+  else h+='<p class="sec-none">阻擋設定暫時無法讀取。</p>';
+  if(d)h+=`<div class="sec-act"><b>防護定義回到上一版</b><p>最近學到的定義造成誤判時用。被拿掉的定義不會再自動學回來；內建定義不受影響。${d.vers>1?'':'目前沒有更早的版本。'}</p>`
+    +`<div class="sec-ctl"><button type="button" class="sec-btn" data-sec="defs_back"${d.vers>1?'':' disabled'}>回到上一版</button></div></div>`;
+  box.innerHTML=h+'</div>';}
+/*owner-only:end*/
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
+// 2026-12-31 站內打開下單台（站主）：先確認後台登入與開通設定，齊全才在同一個分頁打開；缺哪一步就直接說，不會只看到 Not Found。
+// 下單台是獨立的一頁，不嵌在這裡：嵌入會讓這一頁的程式碰得到它。
+let _dkBusy=false;
+async function deskOpen(ev){
+  if(ev&&ev.preventDefault)ev.preventDefault();
+  if(_dkBusy)return;_dkBusy=true;
+  const wait=setTimeout(()=>tsSheet('正在打開下單台','<p>正在確認後台登入與開通設定。</p>'),400);   /* 首頁還在載入時可能要等幾秒，不讓人以為沒按到 */
+  try{
+    if(typeof closeSide==='function')closeSide();
+    let d=null,r=null;
+    if(await adSettleLogout()){try{r=await fetch('/api/admin/trading/ready',{cache:'no-store'});d=r.ok?await r.json():null;}catch(e){}}
+    clearTimeout(wait);
+    if(!r||r.status===401||r.status===403){tsSheetClose();if(!(await adGuard(()=>deskOpen())))return;}
+    if(d&&d.ok){location.href='/trading';return;}
+    if(!d){tsSheet('下單台暫時無法確認','<p>沒有收到伺服器的回應，請稍後再試。</p>',{ok:['再試一次','tsSheetClose();deskOpen()']});return;}
+    tsSheet('下單台還沒開通',`<p>下面標「還沒」的完成後就能打開。</p><dl>${(d.steps||[]).map(x=>`<dt>${tsE(x.name)}：${x.ok?'完成':'還沒'}</dt><dd>${tsE(x.ok?'':x.how)}</dd>`).join('')}</dl>`);
+  }finally{clearTimeout(wait);_dkBusy=false;}
+}
+/*owner-only:end*/
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
+// 2026-12-31 站主驗收表：13 項標準與目前實際數字，資料來自 /api/admin/acceptance。沒量過或讀不到照實寫，不當成達成。
+const _ACC_ST={met:['on','達成'],missed:['off','未達成'],short:['unverified','紀錄不足'],none:['unverified','還沒量過'],unk:['unverified','無法讀取']};
+// 每天早上存下的結果，一天一格：深色＝達成、橘＝未達成、淺色＝紀錄不足或沒量到。沒有存的日子不畫
+function _accTrend(t){
+  if(!t||t.length<2||!t.some(x=>x[1]==='met'||x[1]==='missed'))return '';const n=t.filter(x=>x[1]==='met').length,d=x=>x[0].slice(5).replace('-','/');
+  return `<span class="acc-tr" role="img" aria-label="${d(t[0])}～${d(t[t.length-1])} 有 ${t.length} 天紀錄，${n} 天達成">${t.map(x=>`<i data-s="${escH(x[1])}" title="${d(x)} ${escH(x[2])}"></i>`).join('')}</span><small>${t.length} 天紀錄，${n} 天達成</small>`;}
+async function accLoad(){
+  const el=document.getElementById('acc-box');if(!el)return;let d=null;
+  try{const r=await fetch('/api/admin/acceptance',{cache:'no-store'});if(r.ok)d=await r.json();}catch(e){}
+  if(!d||!d.rows){el.innerHTML='<p class="rs-no">驗收表暫時無法讀取，請稍後按「重新整理」。</p>';return;}
+  const miss=d.rows.filter(x=>x.status==='missed').length;
+  el.innerHTML=`<p class="acc-sum"><b>${d.n} 項中 ${d.met} 項達成</b>${miss?`，${miss} 項未達成`:''}　<span>${escH(d.at)}</span></p>
+    <div class="acc-wrap"><table class="acc-t"><thead><tr><th>項目與標準</th><th>目前</th><th>結果</th></tr></thead><tbody>${d.rows.map(x=>{const s=_ACC_ST[x.status]||_ACC_ST.unk;
+      return `<tr><td><b>${escH(x.name)}</b><small>${escH(x.target)}</small></td><td>${escH(x.value)}${x.period&&x.period!=='—'?`<small>${escH(x.period)}</small>`:''}<small>${escH(x.how)}</small>${_accTrend(x.trend)}</td><td><span class="sec-st" data-s="${s[0]}">${s[1]}</span></td></tr>`;}).join('')}</tbody></table></div>`;
+}
+/*owner-only:end*/
+/*owner-only:start*/
+/* 2027-01-01 畫面出錯與實際載入秒數：只在站主自己的裝置記錄，切到背景時送出。只送錯誤種類、程式位置與頁名，不送錯誤訊息原文、網址或股票代號 */
+const _ph={errs:[],lcp:0,n:0,sent:false};
+function phErr(e,file,line,col){
+  if(_ph.n>=20)return;_ph.n++;
+  const f=String(file||'').split(/[?#]/)[0].split('/').pop()||'page';
+  _ph.errs.push({name:String((e&&e.name)||'Error').replace(/[^A-Za-z]/g,'').slice(0,40)||'Error',at:`${/^[A-Za-z]/.test(f)?f.slice(0,60):'page'}:${+line||0}:${+col||0}`,page:window._curPage||'overview'});
+}
+addEventListener('error',e=>{if(e.message)phErr(e.error,e.filename,e.lineno,e.colno);});
+addEventListener('unhandledrejection',e=>{const r=e.reason;if(!(r instanceof Error)||r.name==='AbortError'||r.name==='TimeoutError')return;
+  const m=/(?:\(|@|at )?(https?:[^\s()]+):(\d+):(\d+)/.exec(r.stack||'')||[];phErr(r,m[1],m[2],m[3]);});
+try{new PerformanceObserver(l=>{const x=l.getEntries().pop();if(x)_ph.lcp=x.startTime;}).observe({type:'largest-contentful-paint',buffered:true});}catch(e){}
+function phSend(){
+  if(!document.documentElement.classList.contains('is-owner'))return;
+  const b={errs:_ph.errs.splice(0)},nav=performance.getEntriesByType('navigation')[0];
+  if(!_ph.sent&&_ph.lcp&&nav&&nav.responseStart>0){_ph.sent=true;b.ttfb=Math.max(1,Math.round(nav.responseStart));b.lcp=Math.round(_ph.lcp);b.dev=innerWidth<700?'phone':innerWidth<1100?'tablet':'desktop';}
+  if(!b.errs.length&&!b.lcp)return;
+  fetch('/api/admin/page_health',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','X-TS':'1'},body:JSON.stringify(b)}).catch(()=>{});
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)phSend();});
+async function phLoad(){
+  const el=document.getElementById('ph-box');if(!el)return;let d=null;
+  try{const r=await fetch('/api/admin/page_health',{cache:'no-store'});if(r.ok)d=await r.json();}catch(e){}
+  if(!d||!d.loads){el.innerHTML='<p class="rs-no">畫面紀錄暫時無法讀取，請稍後按「重新整理」。</p>';return;}
+  if(!d.since){el.innerHTML='<p class="rs-no">還沒有紀錄。你用手機或電腦開過網站、再切到別的畫面後就會出現。</p>';return;}
+  const s=v=>v3Fmt(v/1000,1)+' 秒',Z={phone:'手機',tablet:'平板',desktop:'電腦'};
+  el.innerHTML=`${d.loads.length?`<div class="tw"><table class="r-t"><thead><tr><th>裝置</th><th>次數</th><th>一半</th><th>四分之三</th><th>伺服器</th></tr></thead><tbody>${d.loads.map(x=>`<tr><td>${Z[x.dev]||''}</td><td>${v5F(x.n,0)}</td><td>${s(x.p50)}</td><td>${s(x.p75)}</td><td>${s(x.ttfb)}</td></tr>`).join('')}</tbody></table></div>`:''}
+    ${d.errs.length?`<div class="tw" style="margin-top:20px"><table class="r-t"><thead><tr><th>畫面錯誤</th><th>頁面</th><th>最近</th><th>次數</th></tr></thead><tbody>${d.errs.map(x=>`<tr><td>${escH(x.name)}<br><small>${escH(x.at)}</small></td><td>${escH(x.page==='overview'?'總覽':TITLES[x.page]||x.page)}</td><td>${escH(x.day.slice(5).replace('-','/'))}</td><td>${v5F(x.n,0)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="rs-no">沒有收到畫面錯誤。</p>'}
+    <p class="rs-no">${escH(d.since.replace(/-/g,'/'))} 起，最近 ${+d.days} 天，只記你自己的裝置。「一半」是一半的次數在這個秒數內看到主要內容，「伺服器」是其中等伺服器回應的時間（取中間值）。iPhone、iPad 要較新的 Safari 才量得到。</p>`;
+}
 /*owner-only:end*/
 // ===== v3 總覽頁（2026-10-23）：加權指數走勢圖（TWSE 官方每日收盤）＋焦點卡＋自選股＋快速前往＋最新訊號卡 =====
 let _v3Hist=null,_v3HistT=0,_v3Rng=12,_v3State=null;
@@ -18150,7 +18342,7 @@ async function v4oPositions(n){
   const el=document.getElementById('v4o-pos'),mt=document.getElementById('v4o-pos-mt');if(!el)return;
   /* 2026-12-06 隱私方案 B：持倉只給站主，會員不呼叫。12/07：登入身分晚到時（is-owner 尚未設好）最多再等 10 秒，避免站主持倉卡空白 */
   if(!document.documentElement.classList.contains('is-owner')){if(!n){window._v4oOpen=[];try{v4oAttn();}catch(e){}}if((n|0)<40)setTimeout(()=>v4oPositions((n|0)+1),250);return;}   /* 2026-12-06 隱私方案 B：持倉只給站主，會員不呼叫 */
-  let op=[];try{const r=await fetch('/api/positions',{cache:'no-store'});if(!r.ok)throw new Error(r.status);const j=await r.json();op=j.open||[];}
+  let op=[];try{const j=await x6Get('/api/positions',20e3);if(!j||(_x6.fl||{})['/api/positions'])throw 0;op=j.open||[];}
   catch(e){el.innerHTML='<div class="o-lbl">持倉載入失敗</div>';if(mt)mt.textContent='—';window._v4oOpen='err';try{v4oAttn();}catch(e2){}return;}
   window._v4oOpen=op;try{v4oAttn();}catch(e){}
   if(mt)mt.textContent=`${op.length} 檔追蹤中`;
@@ -18920,6 +19112,19 @@ async function recSave(clear){
   finally{b.disabled=false;}
 }
 
+/* 持股分布：各產業（證交所、櫃買中心的產業別）與最大一檔占市值幾 %。沒有價格的不算進去，並說明有幾檔；兩檔以上有價格才顯示 */
+function recMix(rows){
+  const g={},xs=[];let mv=0;
+  rows.forEach(({r,q})=>{const x=recPL(r,q&&q.price);if(!x)return;mv+=x.mv;xs.push([r.code,(q&&q.name)||r.code,x.mv]);
+    const k=/^00/.test(r.code)?'ETF':(q&&q.sector)||'沒有分類',e=g[k]=g[k]||[k,0,0];e[1]+=x.mv;e[2]++;});
+  if(xs.length<2||!(mv>0))return null;
+  const top=xs.sort((a,b)=>b[2]-a[2])[0];
+  return {n:xs.length,rows:Object.values(g).sort((a,b)=>b[1]-a[1]).map(([k,v,n])=>({k,n,pc:v/mv*100})),top:{code:top[0],name:top[1],pc:top[2]/mv*100}};
+}
+function recMixHtml(rows){
+  const m=recMix(rows);if(!m)return '';
+  return `<div class="rec-mx"><h3>分布</h3><p>最大一檔是 ${escH(m.top.name)}，占 ${v3Fmt(m.top.pc,1)}%。</p><dl>${m.rows.map(x=>`<div><dt>${escH(x.k)}<small>${x.n} 檔</small></dt><dd><i style="width:${x.pc.toFixed(2)}%"></i></dd><dd class="r">${v3Fmt(x.pc,1)}%</dd></div>`).join('')}</dl><p class="rec-f">以市值計算，只算有價格的 ${m.n} 檔。產業別依證交所、櫃買中心分類。</p></div>`;
+}
 /* 自選股頁：我的持股（收合的一行摘要，點開看每一檔） */
 function recList(){
   const el=document.getElementById('rec-list');if(!el)return;
@@ -18930,7 +19135,7 @@ function recList(){
   L.sort((a,b)=>((recPL(b.r,b.q.price)||{mv:-1}).mv)-((recPL(a.r,a.q.price)||{mv:-1}).mv));
   el.innerHTML=`<details class="rec-l rec-h"${open?' open':''}><summary><span>我的持股 ${L.length} 檔</span><b class="${v3Cls(s.pl)}">${s.pl==null?'—':recM(recAmt(s.pl))+' 元'+recPc(s.pc)}</b><small>${d1?escH(recMd(d1))+' 價格':''}</small></summary>
     <div class="rec-s"><table class="tbl"><thead><tr><th>股票</th><th class="r">現價</th><th class="r rec-w">股數</th><th class="r rec-w">平均成本</th><th class="r rec-w">市值</th><th class="r">未實現損益</th></tr></thead><tbody>${L.map(({r,q})=>{const x=recPL(r,q.price);
-      return `<tr><td><button type="button" class="rec-a" onclick="goToInstrument('${jsA(r.code)}')"><b>${escH(q.name||r.code)}</b><small>${escH(r.code)}</small><small class="rec-s2">${recM(v3Fmt(r.q,0))} 股，成本 ${recM(v3Fmt(r.p))}</small></button></td><td class="r">${v3Fmt(q.price)}${q.price&&(q.quote_date!==d1)?`<small>${escH(recMd(q.quote_date)||'日期不明')}</small>`:''}</td><td class="r rec-w">${recM(v3Fmt(r.q,0))}</td><td class="r rec-w">${recM(v3Fmt(r.p))}</td><td class="r rec-w">${x?recM(v3Fmt(x.mv,0)):'—'}</td><td class="r rec-pl ${x?v3Cls(x.pl):''}">${x?recM(recAmt(x.pl))+`<small>${recPc(x.pc).slice(1,-1)}</small>`:'—'}</td></tr>`;}).join('')}</tbody></table></div>
+      return `<tr><td><button type="button" class="rec-a" onclick="goToInstrument('${jsA(r.code)}')"><b>${escH(q.name||r.code)}</b><small>${escH(r.code)}</small><small class="rec-s2">${recM(v3Fmt(r.q,0))} 股，成本 ${recM(v3Fmt(r.p))}</small></button></td><td class="r">${v3Fmt(q.price)}${q.price&&(q.quote_date!==d1)?`<small>${escH(recMd(q.quote_date)||'日期不明')}</small>`:''}</td><td class="r rec-w">${recM(v3Fmt(r.q,0))}</td><td class="r rec-w">${recM(v3Fmt(r.p))}</td><td class="r rec-w">${x?recM(v3Fmt(x.mv,0)):'—'}</td><td class="r rec-pl ${x?v3Cls(x.pl):''}">${x?recM(recAmt(x.pl))+`<small>${recPc(x.pc).slice(1,-1)}</small>`:'—'}</td></tr>`;}).join('')}</tbody></table></div>${recMixHtml(L)}
     <p class="rec-f"><button type="button" class="tx-b" onclick="UiPrefs.setAmt(recHid()?'show':'hide')">${recHid()?'顯示金額':'遮住金額'}</button></p>
     <p class="rec-f">未含手續費、交易稅與股利。${s.miss?`有 ${s.miss} 檔${_rec.qf?'暫時無法讀取價格':'沒有價格'}，未計入合計。`:''}${old?'部分股票的價格日期較舊，已標在價格下方。':''}要修改請點進個股頁。只有你登入後看得到。</p></details>`+wy;
 }

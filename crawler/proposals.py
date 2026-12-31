@@ -21,7 +21,7 @@ from . import effect, incidents, ledger, planner, registry
 
 MAX = 100
 STATUS_ZH = {"pending": "待決定", "approved": "已同意（等 PR）", "rejected": "不採用", "applied": "已套用"}
-TYPE_ZH = {"order": "調換來源順序", "window": "調整試抓時間", "loosen": "放寬檢查規則", "source": "接上第二來源", "learn": "改用學到的做法"}
+TYPE_ZH = {"order": "調換來源順序", "window": "調整試抓時間", "loosen": "放寬檢查規則", "source": "接上第二來源", "learn": "改用學到的做法", "stop": "停用來源"}
 _lock = threading.Lock()
 _mem = {"loaded": False, "v": {}}
 
@@ -100,8 +100,14 @@ def _effect(rec: Dict) -> Optional[Dict]:
         return {"state": "unknown", "text": "前後對照：紀錄暫時無法讀取。"}
 
 
-def build(items: List[Dict], incs: Optional[List[Dict]] = None, cards: Optional[List[Dict]] = None) -> Dict:
+def build(items: List[Dict], incs: Optional[List[Dict]] = None, cards: Optional[List[Dict]] = None, rev: Optional[Dict] = None) -> Dict:
     out: List[Dict] = []
+    for r in (rev or {}).get("rows") or []:
+        if r["state"] == "bad":
+            out.append({"type": "stop", "item": "review_" + r["key"], "item_name": f"{r['name']}（{r['use']}）",
+                        "text": f"「{r['name']}」用在{r['use']}的資料審查不合格，建議停用或換來源",
+                        "evidence": f"近 {r['days']} 天和官方比 {r['n']:,} 筆，{r['bad']:,} 筆不同（{r['rate']}%）；對照：{r['basis']}",
+                        "effect": "停用後，官方也抓不到時會顯示「—」，不再用這個來源補", "core": "stop"})
     for c in cards or []:
         if c["state"] == "ready" and c["key"] in ("start", "jobmem"):       # 公布時間、來源順序有逐項的提議，不重複
             out.append({"type": "learn", "item": "learn_" + c["key"], "item_name": c["name"],
@@ -164,8 +170,9 @@ def build(items: List[Dict], incs: Optional[List[Dict]] = None, cards: Optional[
             "decided": [p for p in out if p["status"] != "pending"] + decided[:20]}
 
 
-def find(prop_id: str, items: List[Dict], incs: List[Dict], cards: Optional[List[Dict]] = None) -> Optional[Dict]:
-    b = build(items, incs, cards)
+def find(prop_id: str, items: List[Dict], incs: List[Dict], cards: Optional[List[Dict]] = None,
+         rev: Optional[Dict] = None) -> Optional[Dict]:
+    b = build(items, incs, cards, rev)
     for p in b["open"] + b["decided"]:
         if p["id"] == prop_id:
             return p

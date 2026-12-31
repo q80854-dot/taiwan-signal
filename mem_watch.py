@@ -338,6 +338,8 @@ PERF_BOUNDS_MS = (2, 5, 10, 20, 35, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 
                   6000, 8000, 12000, 20000, 30000, 60000)
 PERF_CLASSES = ("2xx", "2xx_stale", "503_load_pending", "5xx", "4xx", "other", "unknown")
 PERF_ROUTE_MAX = 200
+SLOW_LOG_MS = 2000                 # 單次超過 2 秒就記一行（只有路由模板，沒有代號或會員資料）
+SLOW_LOG_GAP = 300                 # 同一支 5 分鐘最多一行，期間的次數一起寫
 COLD_SEC = 600
 STALE_SCAN_MAX_BYTES = 256 * 1024       # 只在這麼小的 JSON 回應裡找 stale 標記（位元組搜尋，不解析）
 _perf: Dict[str, Dict] = {}
@@ -605,7 +607,25 @@ def perf_history(days: int = 30, now: Optional[datetime] = None, store=None) -> 
             "routes": {r: {**_hist_out(h), "status": status.get(r, {})} for r, h in merged.items()}}
 
 
+_slow: Dict[str, List[float]] = {}     # 路由 → [上次記錄時間, 之後又慢了幾次]
+
+
+def _slow_note(rule: str, ms: float, now: float) -> None:
+    if ms < SLOW_LOG_MS:
+        return
+    with _perf_lock:
+        if rule not in _slow and len(_slow) >= PERF_ROUTE_MAX:
+            return
+        e = _slow.setdefault(rule, [0.0, 0])
+        if 0 <= now - e[0] < SLOW_LOG_GAP:
+            e[1] += 1
+            return
+        more, e[0], e[1] = int(e[1]), now, 0
+    logger.info(f"慢請求 {rule} 花 {ms:.0f} 毫秒，開機後 {max(0, now - _perf_t0['proc']):.0f} 秒{f'，上一行之後另有 {more} 次' if more else ''}")
+
+
 def _perf_add(rule: str, ms: float, cls: str, now: Optional[float] = None) -> None:
+    name = rule                    # 統計表滿了會併成 <other>，慢請求的紀錄要留真正的路由名稱
     phase = "cold" if (now if now is not None else time.time()) - _perf_t0["proc"] < COLD_SEC else "warm"
     i = _bucket(ms)
     with _perf_lock:
@@ -625,6 +645,7 @@ def _perf_add(rule: str, ms: float, cls: str, now: Optional[float] = None) -> No
         if ms > h["max"]:
             h["max"] = ms
         e["cls"][cls if cls in e["cls"] else "other"] += 1
+    _slow_note(name, ms, now if now is not None else time.time())
 
 
 def _pct(b: List[int], n: int, mx: float, q: float) -> Optional[int]:

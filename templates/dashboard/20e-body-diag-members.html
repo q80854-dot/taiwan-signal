@@ -9,8 +9,12 @@
     <div class="panel card" data-dg="ops" data-dgn="總覽"><div class="panel-head"><div class="bar"></div><span class="panel-title">維運中心</span>
       <button class="btn" style="margin-left:auto" onclick="fetchOps()">重新整理</button></div>
       <div class="panel-body"><div id="ops-sum" class="ops-sum" aria-live="polite">載入中…</div><div id="ops-grid" class="ops-grid"></div></div></div>
+    <section class="panel card" id="acc-panel" data-dg="ops" aria-labelledby="acc-h"><div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="acc-h">驗收標準</h2></div>
+      <div class="panel-body"><div id="acc-box" aria-live="polite"><p class="rs-no">載入中…</p></div></div></section>
     <section class="panel card" data-dg="ops" aria-labelledby="pu-h"><div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="pu-h">各頁使用次數</h2></div>
       <div class="panel-body"><div id="pu-box"><p class="rs-no">載入中…</p></div></div></section>
+    <section class="panel card" data-dg="ops" aria-labelledby="ph-h"><div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="ph-h">畫面速度與錯誤</h2></div>
+      <div class="panel-body"><div id="ph-box"><p class="rs-no">載入中…</p></div></div></section>
     <!--（資安風控面板：伺服器只送給站主；資料由 /api/admin/security 提供，也只給站主）-->
     <section class="panel card" id="sec-panel" data-dg="sec" data-dgn="資安" aria-labelledby="sec-title">
       <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="sec-title">資安風控</h2>
@@ -21,10 +25,15 @@
           每一個處置都會記下來，並用 Telegram 通知你；收到通知但不是你按的，代表後台登入可能外洩，請立刻「登出所有後台登入」並到 Render 更換後台密碼。</p>
         <div class="sec-verdict" id="sec-verdict" aria-live="polite"><p class="sec-load">載入中…</p></div>
         <div class="sec-tiles" id="sec-tiles"></div>
+        <section class="sec-box sec-sv" aria-labelledby="sec-sv-h">
+          <h3 id="sec-sv-h">防護版本</h3>
+          <p class="sec-help">像防毒軟體的狀態頁：每天自動更新防護定義、比對套件弱點、檢查防護有沒有少掉。任何一項超過 48 小時沒更新就會變成「需要處理」。</p>
+          <div id="sec-sv"></div>
+        </section>
         <section class="sec-box sec-lr" data-fold0 aria-labelledby="sec-lr-h">
           <h3 id="sec-lr-h">自我檢查與學習</h3>
           <p class="sec-help">系統每天清晨與每次上線後自己檢查防護有沒有少掉，每天拿套件版本比對公開的弱點資料，並學習每個時段平常的請求量。
-            目前只觀察、記錄與提醒，不會自動封鎖，也不會自己改規則或改版本。只記沒登入的請求，來源換成代號（每月更換，30 天後清掉）。</p>
+            這一塊只觀察、記錄與提醒，不會自己改規則或改程式版本；要不要自動阻擋在上方「防護版本」設定。只記沒登入的請求，來源換成代號（每月更換，30 天後清掉）。</p>
           <div id="sec-lr"></div>
           <p class="sec-msg" id="sec-lr-msg" role="status" aria-live="polite"></p>
         </section>
@@ -80,6 +89,7 @@
           <ul class="sec-log" id="sec-log"></ul>
           <h3 id="sec-ops-h">操作紀錄</h3>
           <p class="sec-opsv" id="sec-opsv"></p>
+          <details class="sec-pts"><summary>和通知裡的核對碼比對</summary><p>每天早上的系統日報會寫前一天的編號與核對碼。兩邊應該一樣；不一樣就代表資料庫裡的紀錄被改過。</p><ul id="sec-pts"></ul></details>
           <ul class="sec-log" id="sec-ops" aria-labelledby="sec-ops-h"></ul>
         </section>
       </div>
@@ -146,6 +156,12 @@
           <header><h3 id="crw-clean-h">資料乾淨度</h3><span class="crw-sub" id="crw-clean-n"></span></header>
           <p class="crw-help">每份資料看六項：來源、資料日、完整、格式、內容、兩處比對。六項都通過才寫「乾淨」；沒有做的檢查寫「未核對」，不算通過。</p>
           <div id="crw-clean"></div>
+        </section>
+
+        <section class="crw-box" aria-labelledby="crw-rev-h">
+          <header><h3 id="crw-rev-h">非官方來源審查</h3><span class="crw-sub" id="crw-rev-n"></span></header>
+          <p class="crw-help">每天早上拿官方數字核對非官方來源，累積 60 天。不同的在 0.5% 以下為合格，超過 2% 而且發生兩天以上為不合格，會通知你並提議停用；停用要你同意。</p>
+          <div id="crw-rev"></div>
         </section>
 
         <section class="crw-box" aria-labelledby="ds-h">

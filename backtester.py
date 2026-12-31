@@ -7,6 +7,7 @@ import logging, time, math, bisect
 from datetime import timedelta
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
+import bt_compare
 from config import ACCOUNT_BALANCE_TWD, SIGNAL_THRESHOLDS as THRESH, COMMISSION_RATE, TAX_RATE_SELL, SHARES_PER_LOT, MIN_COMMISSION, CIRCUIT_BREAKER as CB, SHORT_SIGNAL_THRESH, SHORT_REQUIRE_WEEKLY_BEARISH
 
 logger = logging.getLogger(__name__)
@@ -640,18 +641,29 @@ def _truncate_ohlcv_to_date(data: Optional[Dict], date_end: Optional[str]) -> Op
 # 目前 ENABLE_SHORT_SIGNALS=False，即時交易不受影響，但這個函式仍被回測/歷史
 # 空單績效統計使用，稅基算錯會讓空單的回測 P&L 系統性偏低，影響「要不要重新
 # 開放放空」這類決策所依據的數字。
-def calc_tw_pnl(entry, close, direction, shares, days_held=0, code=None):
+def calc_tw_pnl(entry, close, direction, shares, days_held=0, code=None, open_date=None, exit_date=None, order_shares=None):
     # ★ 2026-10-09：納入滑價與放空借券費，貼近真實成交。買進成交略高、賣出略低（兩邊各 SLIPPAGE_RATE）；
     # 放空另依持有天數計入借券費。手續費／證交稅以「實際成交腳價」計算。
     # ★ 2026-11-27（週報 P1-2）：改由共用成本引擎 costs.trade_cost（MODE_SIZED＝每腳最低手續費、
     # 不取整，cost-sized-v1）計算；口徑與數值與原本手寫版完全相同（tests/test_cost_engine_1127.py 對照）。
+    # ★ 2026-12-31 B5／B6：open_date／exit_date 只用來判斷證交稅率（債券 ETF 停徵期間為 0）；order_shares＝分批出場時
+    # 進場委託的總股數（進場最低手續費只收一次）。都沒給時與原口徑相同。
     import costs
-    return round(costs.trade_cost(entry, close, direction, shares, days_held, code, mode=costs.MODE_SIZED)["net"], 0)
+    return round(costs.trade_cost(entry, close, direction, shares, days_held, code, mode=costs.MODE_SIZED,
+                                  open_date=open_date, exit_date=exit_date, order_shares=order_shares)["net"], 0)
 
 def _pnl_for(code):
     """綁定股票代號的 calc_tw_pnl（證交稅率依代號：ETF 0.1%、股票 0.3%），供分批出場模擬注入。"""
     import functools
-    return functools.partial(calc_tw_pnl, code=code)
+    fn = functools.partial(calc_tw_pnl, code=code)
+    fn.order_aware = True          # 12/31：分批狀態機會另外傳入成交日與進場委託總股數
+    return fn
+
+
+def _tax_days(dates, bar_in, bar_out):
+    """進、出場那兩根的日期（判斷證交稅率用）；沒有日期序列時為 None＝用一般稅率。"""
+    g = lambda i: dates[i] if dates and 0 <= i < len(dates) else None
+    return {"open_date": g(bar_in), "exit_date": g(bar_out)}
 
 
 def _held_days(dates, bar_in, bar_now):
@@ -933,7 +945,7 @@ def simulate_staged_exit(bars, entry, sl, tp1, tp2, tp3, direction, shares, gen_
                          prev_close=None, code=None):
     """★ 2026-11-08 Phase 1：分批出場判定統一由 execution.simulate_staged_exit 執行，與
     （未來的）其他回測路徑共用同一實作，避免漂移。成本仍走本模組的 calc_tw_pnl（以 pnl_fn
-    依賴注入傳入），數字完全不變。保守規則與原本一致：TP1/TP2/TP3 各出 1/3、TP1→保本、
+    依賴注入傳入）。保守規則與原本一致：TP1/TP2/TP3 各出 1/3、TP1→保本、
     TP2→移至 TP1、同 K 先停損、跳空以開盤成交、末段逾期以收盤結算。回傳結構與原本相同。"""
     import execution
     return execution.simulate_staged_exit(bars, entry, sl, tp1, tp2, tp3, direction, shares,
@@ -1060,7 +1072,7 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
         else: return False
         shares=open_trade.get("shares",1)
         # ★ 2026-12-20（S05）：借券費自實際成交日（第 bar 根）起算；原本出場用訊號日、浮動損益用成交日，兩者不一致
-        pnl=calc_tw_pnl(open_trade["fill_price"],cp,d,shares,days_held=_held_days(dates,open_trade["bar"],i),code=ticker)
+        pnl=calc_tw_pnl(open_trade["fill_price"],cp,d,shares,days_held=_held_days(dates,open_trade["bar"],i),code=ticker,**_tax_days(dates,open_trade["bar"],i))
         entry_balance=balance
         balance+=pnl
         trades.append({"ticker":ticker,"direction":d,"entry":open_trade["fill_price"],"close":cp,
@@ -1155,7 +1167,7 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
         if open_trade:
             # ★ 2026-12-20（S03／S07）：以最後有效收盤估值（NaN K 棒不再讓權益變 NaN）
             _mk=last_px if last_px is not None else open_trade["fill_price"]
-            unreal_pnl=calc_tw_pnl(open_trade["fill_price"],_mk,open_trade["direction"],open_trade.get("shares",1),days_held=_held_days(dates,open_trade["bar"],i),code=ticker)
+            unreal_pnl=calc_tw_pnl(open_trade["fill_price"],_mk,open_trade["direction"],open_trade.get("shares",1),days_held=_held_days(dates,open_trade["bar"],i),code=ticker,**_tax_days(dates,open_trade["bar"],i))
             equity.append(balance+unreal_pnl)
         else:
             equity.append(balance)
@@ -1169,7 +1181,7 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
         #   借券費與浮動損益同樣自實際成交日起算（S05；原本這裡用訊號日，與曲線末值差幾天的借券費）。
         d=open_trade["direction"]; shares=open_trade.get("shares",1)
         cp=last_px if last_px is not None else open_trade["fill_price"]
-        pnl=calc_tw_pnl(open_trade["fill_price"],cp,d,shares,days_held=_held_days(dates,open_trade["bar"],n-1),code=ticker)
+        pnl=calc_tw_pnl(open_trade["fill_price"],cp,d,shares,days_held=_held_days(dates,open_trade["bar"],n-1),code=ticker,**_tax_days(dates,open_trade["bar"],n-1))
         pre_bal=balance
         balance+=pnl
         _locked_end=_bt_bar_ok(dates,opens,highs,lows,closes,n-1) and _bt_exit_locked(d,dates,opens,highs,lows,closes,n-1)
@@ -1187,7 +1199,8 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
                         **_bt_timing(dates,open_trade["sig_bar"],open_trade["bar"])})
     # ★ F-09②：權益曲線第一點＝第一個可交易 K 棒（第 LOOKBACK 根）之前的起始資金，之後每根一點；
     # 基準日＝第 LOOKBACK 根日期的前一個市場交易日（見 _with_base_day）
-    metrics=calc_performance_metrics(equity,trades,dates=_with_base_day(dates[LOOKBACK:n]) if len(dates or [])>=n>LOOKBACK else None)
+    _eq_dates=_with_base_day(dates[LOOKBACK:n]) if len(dates or [])>=n>LOOKBACK else None
+    metrics=calc_performance_metrics(equity,trades,dates=_eq_dates)
     # ★ 2026-11-12：到期出場（expired）依淨損益歸類勝負——原本只認 tp1/tp2 為勝、sl 為負，
     # 加入到期窗後若不歸類，到期單會從勝率分母消失。forced_close（資料結束強平）維持不計入。
     def _is_win(t): return t["result"] in ("tp1","tp2") or (t["result"]=="expired" and t["pnl_twd"]>0)
@@ -1230,7 +1243,8 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
             "calmar":metrics.get("calmar",0),"annual_return":metrics.get("annual_return",0),
             "max_consec_loss":metrics.get("max_consec_loss",0),
             "by_direction":by_direction,
-            "equity_curve":equity,"trades":trades[-30:],"min_score_used":min_score,
+            "equity_curve":equity,"equity_dates":_eq_dates,"trades":trades[-30:],"min_score_used":min_score,
+            **bt_compare.extras([(_eq_dates,equity)],trades),          # 12/31 B7：同期 0050 與績效區間，只加欄位
             "grade":metrics.get("sharpe_grade","—"),"dd_grade":metrics.get("dd_grade","—"),
             "metrics_valid":bool(metrics.get("valid")),"undefined_metrics":_undefined_metrics(metrics),"metrics_basis":metrics.get("basis"),
             "use_macro_overlay":use_macro_overlay,"use_fundamentals_filter":use_fundamentals_filter,
@@ -1390,7 +1404,7 @@ def walk_forward_backtest_tw(ticker, train_bars=150, test_bars=30, min_score=Non
             elif _held_days(dates,open_trade["sig_bar"],i)>=EXPIRE_DAYS: res,cp="expired",closes[i]
             else: return False
             # 借券費自實際成交日起算（S05）；到期仍自訊號日起算
-            pnl=calc_tw_pnl(open_trade["fill_price"],cp,d,open_trade.get("shares",1),days_held=_held_days(dates,open_trade["bar"],i),code=ticker)
+            pnl=calc_tw_pnl(open_trade["fill_price"],cp,d,open_trade.get("shares",1),days_held=_held_days(dates,open_trade["bar"],i),code=ticker,**_tax_days(dates,open_trade["bar"],i))
             balance+=pnl; t={"result":res,"pnl_twd":pnl,"score":open_trade["score"],**_bt_timing(dates,open_trade["sig_bar"],open_trade["bar"])}
             test_trades.append(t); all_test_trades.append(t); open_trade=None
             return True
@@ -1443,7 +1457,7 @@ def walk_forward_backtest_tw(ticker, train_bars=150, test_bars=30, min_score=Non
             # 2026-12-20（S03／S10）：視窗末端以最後有效收盤估值，標 terminal_valued（不算已成交、不進淨勝率分母）
             _k=next((k for k in range(te_end-1,open_trade["bar"]-1,-1) if _bt_bar_ok(dates,opens,highs,lows,closes,k)),None)
             cp=closes[_k] if _k is not None else open_trade["fill_price"]
-            pnl=calc_tw_pnl(open_trade["fill_price"],cp,open_trade["direction"],open_trade.get("shares",1),days_held=_held_days(dates,open_trade["bar"],te_end-1),code=ticker)
+            pnl=calc_tw_pnl(open_trade["fill_price"],cp,open_trade["direction"],open_trade.get("shares",1),days_held=_held_days(dates,open_trade["bar"],te_end-1),code=ticker,**_tax_days(dates,open_trade["bar"],te_end-1))
             balance+=pnl; t={"result":"eow","pnl_twd":pnl,"score":open_trade["score"],"terminal_valued":True,
                              "estimated":"locked" if (_k==te_end-1 and _bt_exit_locked(open_trade["direction"],dates,opens,highs,lows,closes,te_end-1)) else "data_end",
                              "valuation_price":cp,**_bt_timing(dates,open_trade["sig_bar"],open_trade["bar"])}
@@ -1489,6 +1503,13 @@ def _wf_stability(window_results):
             "stability_basis": ("固定規則分窗檢驗（每窗重設資金、規則不重新擬合）。stability＝全部視窗中勝率≥50% 的比例"
                                 "（舊指標，無交易窗算未達標，勝率含期末估值）；active_window_pass_rate 只看有已成交平倉交易的視窗、"
                                 "勝率只算已平倉交易（期末估值不進分母，與 net_win_rate 同口徑）。")}
+
+def _full_extras(results):
+    """12/31 B7 全市場版：各檔帳戶總報酬的平均（＝avg_return_pct）與各檔同期 0050 的平均比，區間以日期重抽（各檔同一批日子）。
+    各檔的權益日期只在這裡用，用完移除，不放大存檔。"""
+    curves=[(r.pop("equity_dates",None),r.get("equity_curve") or []) for r in results]
+    return bt_compare.extras(curves,[t for r in results for t in r.get("trades") or []])
+
 
 def run_full_backtest_tw(tickers=None, min_score=65.0, progress_cb=None, use_macro_overlay=False, use_fundamentals_filter=False, disabled_factors=None, use_short_gates=True, short_research=False) -> Dict:
     from stock_universe import get_tw50_components
@@ -1542,6 +1563,7 @@ def run_full_backtest_tw(tickers=None, min_score=65.0, progress_cb=None, use_mac
     avg_sharpe=round(sum(_sd)/len(_sd),2) if _sd else None
     avg_return_pct=round(sum(r.get("return_pct",0) for r in results)/max(len(results),1),2)
     _net=_sum_net_stats(results)
+    _cmp=_full_extras(results)
     return {"total":len(results),"completed_at":datetime.now(timezone.utc).isoformat(),
             "coverage":cov,"metrics_version":METRICS_VERSION,"result_schema":RESULT_SCHEMA,**_net,
             **_snapshot_fields({r["ticker"]:r.get("data_digest") for r in results}),
@@ -1549,7 +1571,7 @@ def run_full_backtest_tw(tickers=None, min_score=65.0, progress_cb=None, use_mac
             "avg_return_basis":"只平均有決策機會的標的（成交或無訊號）；資料不足、失敗者不進分母（見 coverage）",
             "use_macro_overlay":use_macro_overlay,"use_fundamentals_filter":use_fundamentals_filter,
             "overall_win_rate":overall_win_rate,"n_trades_total":n_trades_total,"n_decided_total":n_decided_total,
-            "avg_sharpe":avg_sharpe,"avg_return_pct":avg_return_pct,
+            "avg_sharpe":avg_sharpe,"avg_return_pct":avg_return_pct,**_cmp,
             "avg_sharpe_basis":"defined_only","metrics_basis":_perf_basis(),   # F-09②：本筆結果的績效口徑（舊結果沒有這兩欄）
             "by_direction_aggregate":agg,
             "leaderboard":[{"ticker":r["ticker"],"win_rate":r["win_rate"],"sharpe":r["sharpe"],"undefined_metrics":_undefined_metrics_of(r),"sharpe_undefined_reason":_sharpe_reason_of(r),
@@ -1772,7 +1794,8 @@ def portfolio_backtest_tw(tickers=None, min_score=None, max_positions=None,
             else:
                 p["missing"] += 1
             unreal += calc_tw_pnl(p["fill_price"], p["last_px"], p["direction"], p["pos"].remaining,
-                                  days_held=_bhold(day, p), code=t)
+                                  days_held=_bhold(day, p), code=t,
+                                  open_date=p["pos"].borrow_start or p["pos"].gen_date, exit_date=day, order_shares=p["shares"])
         equity.append(round(balance + unreal, 0)); axis.append(day); concur.append(len(open_pos))
     # 3) 期末估值（★ 2026-12-20 外部審查 S03／S10；政策站主待定，先採保守預設）：
     #   資料結束仍持有的部位不是『已成交』，以最後有效收盤估算清算（估值日＝回測最後一天，與最後一點曲線同價、
@@ -1804,6 +1827,8 @@ def portfolio_backtest_tw(tickers=None, min_score=None, max_positions=None,
     else:
         _base_eq = equity[_s - 1] if _s > 0 else round(float(ACCOUNT_BALANCE_TWD), 0)
         metrics = calc_performance_metrics([_base_eq] + equity[_s:], trades, dates=_with_base_day(axis[_s:]))
+    # 12/31 B7：同期 0050 與績效區間，只加欄位；期間與上面的年化、夏普同一段
+    _extras = bt_compare.extras([] if _s is None else [(_with_base_day(axis[_s:]), [_base_eq] + equity[_s:])], trades)
     # 站主 12/30 核准：天數與平均同時持倉只算可交易期間，和上面的年化、夏普同一段；暖身期天數另列
     _live = concur[_s:] if _s is not None else []
     wins = len([x for x in trades if x["pnl_twd"] > 0]); losses = len([x for x in trades if x["pnl_twd"] <= 0])
@@ -1842,7 +1867,7 @@ def portfolio_backtest_tw(tickers=None, min_score=None, max_positions=None,
             "avg_concurrent": round(sum(_live) / len(_live), 2) if _live else None,
             "max_positions": max_pos, "max_portfolio_risk_pct": round(port_risk * 100, 1),
             "min_score_used": min_score, "by_direction": {"buy": _dir("buy"), "sell": _dir("sell")},
-            "equity_curve": equity, "dates": axis, "trades": trades[-50:],
+            "equity_curve": equity, "dates": axis, "trades": trades[-50:], **_extras,
             "exit_model": "staged", "sim_version": execution.STAGED_SIM_VERSION,
             "entry_model": "訊號日收盤定錨計畫價位、隔日開盤成交",
             "universe_pit": _pit_label(_pit), "n_unfilled_limit": n_unfilled_limit,
@@ -2160,7 +2185,7 @@ def backtest_symbol_tw_partial(ticker, initial_balance=None, min_score=None,
         if _fin(price) and price>0: last_px=price          # S03／S07：缺價沿用最近有效收盤
         if open_trade:
             _mk=last_px if last_px is not None else open_trade["fill_price"]
-            unreal=calc_tw_pnl(open_trade["fill_price"],_mk,open_trade["direction"],open_trade["pos"].remaining,days_held=_held_days(dates,open_trade["bar"],i),code=ticker)
+            unreal=calc_tw_pnl(open_trade["fill_price"],_mk,open_trade["direction"],open_trade["pos"].remaining,days_held=_held_days(dates,open_trade["bar"],i),code=ticker,**_tax_days(dates,open_trade["bar"],i),order_shares=open_trade["shares_total"])
             equity.append(balance+unreal)
         else:
             equity.append(balance)
@@ -2175,7 +2200,8 @@ def backtest_symbol_tw_partial(ticker, initial_balance=None, min_score=None,
         _record(n-1)
     # ★ F-09②：權益曲線第一點＝第一個可交易 K 棒（第 LOOKBACK 根）之前的起始資金，之後每根一點；
     # 基準日＝第 LOOKBACK 根日期的前一個市場交易日（見 _with_base_day）
-    metrics=calc_performance_metrics(equity,trades,dates=_with_base_day(dates[LOOKBACK:n]) if len(dates or [])>=n>LOOKBACK else None)
+    _eq_dates=_with_base_day(dates[LOOKBACK:n]) if len(dates or [])>=n>LOOKBACK else None
+    metrics=calc_performance_metrics(equity,trades,dates=_eq_dates)
     wins=[t for t in trades if t["pnl_twd"]>0]
     losses=[t for t in trades if t["pnl_twd"]<=0]
     init_bal=initial_balance or ACCOUNT_BALANCE_TWD
@@ -2198,7 +2224,8 @@ def backtest_symbol_tw_partial(ticker, initial_balance=None, min_score=None,
             "max_consec_loss":metrics.get("max_consec_loss",0),
             "n_trades_full3_exit":len(full3_exits),
             "pct_trades_full3_exit":round(len(full3_exits)/max(len(trades),1)*100,1),
-            "equity_curve":equity,"trades":trades[-30:],"min_score_used":min_score,
+            "equity_curve":equity,"equity_dates":_eq_dates,"trades":trades[-30:],"min_score_used":min_score,
+            **bt_compare.extras([(_eq_dates,equity)],trades),          # 12/31 B7：同期 0050 與績效區間，只加欄位
             "grade":metrics.get("sharpe_grade","—"),"dd_grade":metrics.get("dd_grade","—"),
             "metrics_valid":bool(metrics.get("valid")),"undefined_metrics":_undefined_metrics(metrics),"metrics_basis":metrics.get("basis"),
             "method":"partial_exit_thirds_breakeven_trail",
@@ -2231,12 +2258,13 @@ def run_full_backtest_tw_partial(tickers=None, min_score=65.0, progress_cb=None)
     _sd=[r.get("sharpe",0) for r in results if _sharpe_defined(r)]
     avg_sharpe=round(sum(_sd)/len(_sd),2) if _sd else None
     avg_return_pct=round(sum(r.get("return_pct",0) for r in results)/max(len(results),1),2)
+    _cmp=_full_extras(results)
     pct_full3=round(sum(r.get("n_trades_full3_exit",0) for r in results)/max(n_trades_total,1)*100,1)
     return {"total":len(results),"completed_at":datetime.now(timezone.utc).isoformat(),
             "coverage":cov,"metrics_version":METRICS_VERSION,"result_schema":RESULT_SCHEMA,**_sum_net_stats(results),
             "method":"partial_exit_thirds_breakeven_trail",
             "overall_win_rate":overall_win_rate,"n_trades_total":n_trades_total,
-            "avg_sharpe":avg_sharpe,"avg_return_pct":avg_return_pct,
+            "avg_sharpe":avg_sharpe,"avg_return_pct":avg_return_pct,**_cmp,
             "avg_sharpe_basis":"defined_only","metrics_basis":_perf_basis(),   # F-09②：本筆結果的績效口徑（舊結果沒有這兩欄）
             "pct_trades_full3_exit":pct_full3,
             "note":("每筆交易依訊號公告的「各1/3分批出場」計畫實際模擬：第一段碰TP1出清＋停損移保本，"

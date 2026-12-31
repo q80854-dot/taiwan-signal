@@ -92,7 +92,9 @@ def test_verdict_is_fragile_when_only_one_stock_drives_a_blocked_rule_result():
         for j in range(6):
             t = "BIG.TW" if j == 0 else f"T{j}.TW"
             rows.append({"bar_date": d, "ticker": t, "kind": "rejected", "direction": "sell", "status": "closed",
-                         "champion_r": 2.4 if j == 0 else 0.0, "champion_status": "final", "f": {"reject": "short_off"}})
+                         "champion_r": 2.4 if j == 0 else 0.0, "champion_status": "final",
+                         "champion_exit_date": d,                      # 12/31 B3：有出場日才算得出獨立區段
+                         "f": {"reject": "short_off"}})
     o = ex.evaluate_blocked("E04", rows)["oos"]
     assert o["avg_r_ci95"][0] > ex.MIN_EFFECT_R                           # 只按日分群：看起來成立
     assert o["avg_r_ci95_twoway"][0] <= 0 and o["verdict"] == "fragile"   # 全靠同一檔：判為不穩健

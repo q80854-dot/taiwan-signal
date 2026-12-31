@@ -1297,6 +1297,9 @@ def record_login(sub: str,email: str, ok: bool, reason: str = "") -> bool:
             security_events.note_login_fail()
         except Exception as e:
             logger.debug(f"security_events: {type(e).__name__}")
+    if ok and wrote:
+        import security_block
+        security_block.logged_in()
     purge_expired()
     return wrote
 
@@ -3384,7 +3387,7 @@ def my_records_get():
     quotes, held, bad = {}, [r for r in items if r.get("q") or r.get("why")], False
     if held:
         try:
-            quotes = {r["code"]: {k: r.get(k) for k in ("name", "price", "change", "quote_date", "live")} for r in build_rows(held)}
+            quotes = {r["code"]: {k: r.get(k) for k in ("name", "price", "change", "quote_date", "live", "sector")} for r in build_rows(held)}
         except Exception as e:
             logger.warning(f"my_records_get quotes: {type(e).__name__}")
             bad = True

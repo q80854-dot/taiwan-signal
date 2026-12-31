@@ -13,6 +13,7 @@ pytest.register_assert_rewrite("tests.stock_timeline_1228")   # 個股頁走勢�
 from tests.stock_timeline_1228 import *  # noqa: E402,F401,F403
 pytest.register_assert_rewrite("tests.live_quote_page_1230")   # 盤中即時報價，同樣做法
 from tests.live_quote_page_1230 import *  # noqa: E402,F401,F403
+from tests.offline_page_0101 import *  # noqa: E402,F401,F403
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

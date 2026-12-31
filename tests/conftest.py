@@ -68,6 +68,7 @@ def _reset_protect():
     _app = sys.modules.get("app")              # 公開 API 共用結果（2026-12-03 稽核）：測試間不共用
     if _app is not None and hasattr(_app, "_RESP_CACHE"):
         _app._RESP_CACHE.clear()
+        _app._RESP_LOCKS.clear()               # 12/30：瀏覽器測試的伺服器還在算同一頁時，下一個測試會等到逾時；舊的那個釋放時會認出不是自己的
     if _app is not None and hasattr(_app, "_PERF_CACHE"):   # 12/09：/api/state 勝率統計 60 秒快取，測試間不共用
         _app._PERF_CACHE.update(t=0.0, v=None)
     _rt = sys.modules.get("realtime")          # 富果每分鐘共用額度、盤中備援降級狀態與官方昨收快取：測試間不共用（12/08）
@@ -166,7 +167,8 @@ def _no_shared_leftovers(request, monkeypatch):
     if d is not None and hasattr(d, "_holiday_back"):
         d._holiday_back.clear(); d._vix_kept.clear()
     for mod, key in (("data_fetcher", "_FOREIGN_LAST_KEY"), ("company_info", "_QFIIS_LAST"), ("fundamentals", "_REV_LAST_KEY"),
-                     ("data_fetcher", "_VIX_LAST_KEY"), ("data_fetcher", "_HOLIDAY_LAST_KEY"), ("last_good", "INDEX_KEY")):
+                     ("data_fetcher", "_VIX_LAST_KEY"), ("data_fetcher", "_HOLIDAY_LAST_KEY"), ("stock_universe", "_NOTICE_KEY"),
+                     ("fundamentals", "_VAL_LAST_KEY"), ("fundamentals", "_PQ_LAST_KEY"), ("last_good", "INDEX_KEY")):
         m = sys.modules.get(mod)
         if m is not None and hasattr(m, key):
             monkeypatch.setattr(m, key, f"t{_LAST_SEQ[0]}_{getattr(m, key)}")
@@ -178,6 +180,10 @@ def _no_shared_leftovers(request, monkeypatch):
         rt._stats["mis_last_trip_at"] = None
     if not request.node.fspath.basename.startswith("test_taifex"):
         monkeypatch.setattr(freshness, "_taifex_rest_due", lambda now: False)
+    from crawler import arrivals
+    arrivals.reset()
+    if request.node.fspath.basename != "test_arrivals_1231.py":
+        monkeypatch.setattr(arrivals, "tick", lambda now=None, busy=None: {})
     t = sys.modules.get("taifex")               # 下午三點後「手上已有的」不重抓：前一個測試留下的資料不可以算
     if t is not None:
         t._cache.update(ts=0.0, v=None)
@@ -434,6 +440,7 @@ def _req_budget_isolation():
         with req_budget._LOCK:
             _LEFT_PACKS[:] = [f for f in _LEFT_PACKS + [f for k, f in req_budget._INFLIGHT.items() if k.startswith("fmstock")] if not f.done()]
             req_budget._INFLIGHT.clear()
+            req_budget._SLOW.clear()
     except Exception:
         req_budget = None
     # 12/20 整合：/api/freshness 判定資料落後時會在背景補抓（freshness.kick_background，真的連外部來源）。
@@ -497,3 +504,17 @@ def _many_seats(monkeypatch):
     if m is not None:
         monkeypatch.setattr(m, "member_cap", lambda: 10 ** 6)
     yield
+
+
+EXIT_WAIT = float(os.environ.get("TEST_EXIT_WAIT", "90"))
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_unconfigure(config):
+    """2026-12-31：測試都跑完、程序卻不結束（CI 發生過兩次，空等到 20 分鐘上限才被中止，也看不出原因）。
+    超過 EXIT_WAIT 秒還沒結束，就把每個執行緒停在哪一行印出來，並以失敗結束。"""
+    import faulthandler
+    try:
+        faulthandler.dump_traceback_later(EXIT_WAIT, exit=True, file=sys.__stderr__)
+    except Exception:
+        pass

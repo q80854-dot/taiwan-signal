@@ -302,7 +302,7 @@ from scheduled_jobs import (  # noqa: F401
     _report_ai_retry, _report_ai_gave_up, _tw_market_closed_today, job_premarket_report, job_postmarket_report, job_report_boot_catchup, job_prune_ohlcv_hourly,
     job_weekly_review, job_fallback_recon, job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, _warm_scan_events, _check_scan_inputs, job_premarket_scan,
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
-    job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _autoretry_verify, _mem_hold, _host_defer, _reclaim_old_bars, _reclaim_loaded, _mem_relief_failed, wire_memory_relief, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
+    job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _autoretry_verify, _mem_hold, _host_defer, _arrivals_kick, _reclaim_old_bars, _reclaim_loaded, _mem_relief_failed, wire_memory_relief, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
     job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _auction_keeps_old, _MIS_LOW, _mis_low_check, _snapshot_users_ok, _hot_alerts_kick,
     job_intraday_snapshot, job_hot_quotes, _hot_base_pairs, _hot_base_refresh, _hot_base_pairs_read, _hot_base_pairs_status, _hot_site_watchlist, _hot_holiday, _hot_seed_pool, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
     _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
@@ -452,6 +452,7 @@ def setup_scheduler():
     # ★ 2026-12-01 使用者要求即時回報：改為每小時、全天候（含假日；原本平日 9～21 點每 2 小時、假日 3 次，夜間掃描時段沒人看）
     # ★ 2026-12-02 Codex 實作規劃 M2：每分鐘排程器心跳（站外心跳 5 分鐘內就能發現排程器停擺）
     scheduler.add_job(_scheduler_tick, "interval", minutes=1, id="scheduler_tick", replace_existing=True,
+                      next_run_time=datetime.now(TZ_TAIPEI) + timedelta(seconds=3),      # 開機就先跑一次：重啟只花幾秒時，可用率不多扣一分鐘
                       max_instances=1, coalesce=True, misfire_grace_time=60)
     scheduler.add_job(job_health_watch, CronTrigger(minute=17, timezone=TZ_TAIPEI), id="health_watch", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
     scheduler.add_job(job_daily_health_report, CronTrigger(hour=8, minute=40, timezone=TZ_TAIPEI), id="daily_health_report", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
@@ -720,8 +721,9 @@ def _bars_since(ticker, gen_date):
     idx = [i for i, d in enumerate(ds) if d and d > gen_date]
     return data, idx
 
-def _position_view(r):
-    """單筆訊號的生命週期：R倍數、離停損緩衝、持有天數、MAE/MFE、移動停損建議。"""
+def _position_view(r, bars: bool = True):
+    """單筆訊號的生命週期：R倍數、離停損緩衝、持有天數、MAE/MFE、移動停損建議。
+    bars=False（已結案清單）：只回訊號表的欄位，不抓價格；結案後的現價與出場紀錄無關。"""
     entry = r.get("entry_price") or r.get("current_price") or 0
     sl = r.get("stop_loss") or 0
     buy = r.get("direction") == "buy"
@@ -744,6 +746,8 @@ def _position_view(r):
            "lots": round((_sh or 0) / 1000, 3) if _sh is not None else None}
     risk = abs(entry - sl) if entry and sl else 0
     out["risk_per_share"] = round(risk, 2)
+    if not bars:
+        return out
     try:
         data, idx = _bars_since(r.get("ticker"), gen)
         closes, highs, lows = data.get("closes", []), data.get("highs", []), data.get("lows", [])
@@ -1330,7 +1334,7 @@ def api_state():
             "active_signals": active,
             "market_overview":_market_for_display(market),
             "market_session": session,
-            "win_rate":       perf,
+            "win_rate":       {k: v for k, v in perf.items() if k != "recent_trades"},   # 12/31：逐筆交易每 30 秒送一次但畫面沒用到，績效頁另外讀 /api/performance
             "system_status":  sys_stat,
             "sentiment_score":market.get("sentiment_score"),            # 缺資料為 None（前端顯示「—」），不補 50
             "sentiment_zh":   market.get("sentiment_zh") or "—",
@@ -1390,6 +1394,8 @@ import live_quote
 app.register_blueprint(live_quote.bp)    # 盤中即時報價開關（12/30）
 import page_use
 app.register_blueprint(page_use.bp)   # 各頁每天使用次數（只有總數）
+import page_health
+app.register_blueprint(page_health.bp)   # 站主裝置的畫面錯誤與載入秒數
 app.before_request(members.gate)   # 登入牆：登入功能啟用後，/api/* 需登入（沒設 GOOGLE_CLIENT_ID／SECRET 時整個功能關閉）
 app.before_request(request_safety.require_object)   # 寫入端點的本體必須是 JSON 物件（12/27）
 
@@ -1933,7 +1939,10 @@ def api_events():
     except ValueError:
         lim = 60
     owner = _viewer_is_owner()
-    evs = store.get_events(limit=lim, public_only=not owner)
+    try:
+        evs = store.get_events(limit=lim, public_only=not owner, strict=True)
+    except Exception as e:
+        return _db_unreadable("公告", e)
     if not owner:
         for e in evs:
             e.pop("id", None)          # 全站流水號的缺號會透露中間有幾則私人通知
@@ -2106,12 +2115,11 @@ def _positions_payload():
     # 不再從 risk_twd ÷ risk_pct 反推（四捨五入後會出現 499,371 這種錯誤本金）
     # ★ 2026-12-03 速度稽核：原本逐筆依序算（每筆可能要等一次 K 線查詢，最多約 60 筆、實測 40 秒），
     # 改成最多 6 筆同時算，結果順序不變
-    _all = list(open_rows) + list(closed[:30])
+    # ★ 12/31：已結案的 30 筆只列進出場紀錄，不再逐檔抓日 K（原本占了四分之三的時間與查詢）
     with _cf.ThreadPoolExecutor(max_workers=6, thread_name_prefix="posview") as _ex:
-        _views = list(_ex.map(_position_view, _all))
-    open_views = _views[:len(open_rows)]
+        open_views = list(_ex.map(_position_view, open_rows))
     return {"open": open_views,
-            "closed": _views[len(open_rows):],
+            "closed": [_position_view(r, bars=False) for r in closed[:30]],
             "account": _account_aggregates(open_views, ACCOUNT_BALANCE_TWD, store.realized_pnl_total()[1]),
             "account_balance": ACCOUNT_BALANCE_TWD, "max_positions": MAX_SIMULTANEOUS_POSITIONS}
 
@@ -2152,7 +2160,10 @@ def api_paper():
 @_shared_cache(300)   # 12/16 系統審查：停損紀錄一天才變幾次；原本每次開頁都重算（最多 20 檔各抓一次 K 線）
 def api_autopsy():
     from state_store import store
-    rows = store.get_recent_signals(limit=100, days_back=60)
+    try:
+        rows = store.get_recent_signals(limit=100, days_back=60, strict=True)
+    except Exception as e:
+        return _db_unreadable("停損紀錄", e)
     sl = [r for r in rows if r.get("result") == "sl"]
     # 各筆獨立（只讀 K 線），以小型執行緒池並行（與 /api/positions 同作法），順序照原本
     with _cf.ThreadPoolExecutor(max_workers=4, thread_name_prefix="autopsy") as _ex:
@@ -2705,6 +2716,12 @@ def api_revenue_refresh():
 _rev_refresh_ts = 0.0
 
 
+def _db_unreadable(what: str, e):
+    """資料庫這次讀不到：503＋固定代碼 db_unavailable，不回空清單（空清單的意思是「真的沒有」），也不進任何回應快取。"""
+    logger.error(f"{what}讀取失敗: {type(e).__name__}: {e}")
+    return _db_down_response()
+
+
 def _live06_pnl_view(r):
     """★ 2026-11-11 LIVE06：事件與收益分欄、缺報價不 fallback 0%。
     已實現損益（pnl_pct/pnl_twd）只對『已結案』有意義；pending/追蹤中沒有已實現損益，
@@ -2730,10 +2747,15 @@ def api_signals():
     limit     = int(request.args.get("limit", 20))
     direction = request.args.get("direction", "")
     sector    = request.args.get("sector", "")
-    signals   = store.get_recent_signals(limit=limit * 2)
+    try:
+        signals = store.get_recent_signals(limit=limit * 2, strict=True)
+    except Exception as e:
+        return _db_unreadable("訊號紀錄", e)
     if direction: signals = [s for s in signals if s.get("direction") == direction]
     if sector:    signals = [s for s in signals if s.get("sector") == sector]
     signals = [_live06_pnl_view(s) for s in signals[:limit]]
+    for s in signals:
+        s.pop("raw_json", None)      # 12/31：訊號原文畫面沒有用到，卻占一半大小（需要的欄位已在讀取時取出）
     return jsonify({"signals": signals, "count": len(signals)})
 
 
@@ -2744,7 +2766,10 @@ def api_explain_signal():
     from state_store import store
     import explain as _explain
     code = (request.args.get("code") or "").strip()
-    signals = store.get_recent_signals(limit=60)
+    try:
+        signals = store.get_recent_signals(limit=60, strict=True)
+    except Exception as e:
+        return _db_unreadable("訊號紀錄", e)
     sig = None
     if code:
         direction = (request.args.get("direction") or "").strip()
@@ -2771,8 +2796,11 @@ def api_summary_today():
     # 2026-12-03 外行人首測 #11：原本取近 30 天最新 60 筆，標題卻寫「今日產生 N 個訊號」→ 只算今天（臺北日期）產生的
     from state_store import tpe_date_of
     _today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
-    signals = [s for s in store.get_recent_signals(limit=60, days_back=2)
-               if tpe_date_of(s.get("generated_at")) == _today]
+    try:
+        signals = [s for s in store.get_recent_signals(limit=60, days_back=2, strict=True)
+                   if tpe_date_of(s.get("generated_at")) == _today]
+    except Exception as e:
+        return _db_unreadable("今日訊號", e)
     try:
         mo = _overview_for_state()       # 12/16：與 /api/state 同一套 SWR＋20 秒上限，不讓頁面同步冷抓
         if mo.get("market_status") == "data_error" and not mo.get("twii"):
@@ -4003,6 +4031,8 @@ def api_force_scan():
 def api_performance():
     from state_store import store
     out = store.get_performance_summary()
+    for t in out.get("recent_trades") or []:
+        t.pop("raw_json", None)      # 同 /api/signals
     if out.get("load_failed") or out.get("equity_curve_basis") == "unavailable":   # 曲線讀不到也不快取（Codex 第 5 輪）
         from flask import g as _g
         _g._pc_key = None     # 讀取失敗的結果不進伺服器快取，下一次請求重新讀資料庫
@@ -4741,12 +4771,20 @@ def telegram_webhook():
     if not request_safety.same_text(request.headers.get("X-Telegram-Bot-Api-Secret-Token"), sec):
         return jsonify({"error": "forbidden"}), 403
     try:
-        from telegram_bot import handle_update, send_message
+        import telegram_bot as _tb
+        import tg_commands
         update  = request.get_json()
         msg     = update.get("message", {})
         chat_id = str(msg.get("chat", {}).get("id", ""))
-        reply   = handle_update(update)
-        if reply and chat_id: send_message(chat_id, reply)
+        if _tb.too_old(msg) or _tb.seen_update(update):  # 重啟後補送的舊問題、Telegram 重送的同一則：不處理
+            return jsonify({"ok": True})
+        reply   = _tb.handle_update(update)
+        if reply and chat_id:
+            if _tb._owner_dm(msg):                       # 站主查詢：可以連問兩次；第一次使用或看說明時附上快速按鈕
+                t = str(msg.get("text") or "").strip()
+                _tb.send_reply(chat_id, reply, tg_commands.keyboard() if t.startswith("/start") or tg_commands.name_of(t) == "help" else None)
+            elif _tb.stranger_quota(chat_id):
+                _tb.send_message(chat_id, reply)
     except Exception as e: logger.error(f"telegram_webhook: {e}")
     return jsonify({"ok": True})
 
@@ -4872,6 +4910,8 @@ def create_app():
         try:
             from telegram_bot import set_webhook
             set_webhook(f"{webhook_url.rstrip('/')}{_TG_WEBHOOK_PATH}", secret_token=_tg_webhook_secret())
+            from telegram_bot import register_commands
+            threading.Thread(target=register_commands, name="tg-commands", daemon=True).start()      # 不佔開機時間
         except Exception as e: logger.warning(f"Webhook 設定失敗: {e}")
     logger.info(f"✅ {SYSTEM['name']} v{SYSTEM['version']} 啟動")
     return app

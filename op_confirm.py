@@ -409,6 +409,12 @@ def frozen(sub: str) -> Optional[Dict]:
     return v if st == "ok" and isinstance(v, dict) else None
 
 
+def any_frozen() -> bool:
+    """站主帳號目前是不是凍結著。資料庫讀不到會丟例外，由呼叫端當成不可用。"""
+    with _store()._conn() as c:
+        return c.execute("SELECT 1 FROM meta WHERE key >= ? AND key < ? LIMIT 1", (FREEZE_META, FREEZE_META + "~")).fetchone() is not None
+
+
 def try_unfreeze(sub: str) -> str:
     """站主用 Google 重新登入時呼叫。回傳 ""（沒有凍結）、"frozen"（還凍結著）、"done"（這次解除了）。"""
     v = frozen(sub)

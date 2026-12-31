@@ -5,7 +5,7 @@ let _secLast=null,_secBusy=false,_secRetry=0;
 const _SEC_ST={on:'已啟用',off:'未啟用',unverified:'站內無法確認'};
 function _secT(t){if(!t)return '—';const d=new Date(Number(t)*1000);if(isNaN(d))return '—';
   return d.toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});}
-function _secClear(){_secLast=null;if(typeof dgTodo==='function')dgTodo('sec',0);['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-opsv','sec-ops','sec-msg','sec-su','sec-cf','sec-lr'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});_suEnr=false;
+function _secClear(){_secLast=null;if(typeof dgTodo==='function')dgTodo('sec',0);['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-opsv','sec-ops','sec-msg','sec-su','sec-cf','sec-lr','sec-sv'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});_suEnr=false;
   const v=document.getElementById('sec-verdict');if(v){v.removeAttribute('data-lv');v.innerHTML='';}}
 async function fetchSecurity(manual){
   const v=document.getElementById('sec-verdict');if(!v||_secBusy)return;_secBusy=true;if(manual)_secRetry=0;
@@ -43,6 +43,7 @@ function _secRender(d){
   if(typeof dgTodo==='function')dgTodo('sec',is.map(x=>({lv:x.lv==='alert'?'alert':'warn',b:x.text,go:'#sec-verdict'})));
   if(typeof ctlRender==='function')ctlRender(d.control);
   if(typeof slRender==='function')slRender(d.learn);
+  if(typeof svRender==='function')svRender(d.shield);
   suPanel();
   if(typeof dgFoldInit==='function'){dgFoldInit();if((d.logins||{}).pending_trust&&typeof dgOpen==='function')dgOpen(document.querySelector('#sec-panel .sec-lw'));}   // 有待確認的可疑登入：手機上直接攤開
   const st=lim.strict,sn=(g.strict||{}),nm=(g.normal||{});
@@ -57,7 +58,7 @@ function _secRender(d){
     +`<div class="sec-act"><b>登出所有後台登入</b><p>懷疑後台登入外洩、換裝置或遺失手機時用。包含這個瀏覽器，之後要重新輸入後台密碼。</p><div class="sec-ctl"><button type="button" class="sec-btn" data-sec="revoke_admin" data-danger="1">全部登出</button></div></div>`;
   const C=d.controls||[];
   document.getElementById('sec-ctl').innerHTML=C.length?'<table><thead><tr><th>項目</th><th>狀態</th></tr></thead><tbody>'
-    +C.map(c=>`<tr><td>${escH(c.name)}${c.status!=='on'&&c.how?'<small>'+escH(c.how)+'</small>':''}${c.href==='/trading'?'<small><a href="/trading" target="_blank" rel="noopener">打開下單台</a></small>':''}</td><td><span class="sec-st" data-s="${escH(c.status)}">${escH(c.zh||_SEC_ST[c.status]||'—')}</span></td></tr>`).join('')
+    +C.map(c=>`<tr><td>${escH(c.name)}${c.status!=='on'&&c.how?'<small>'+escH(c.how)+'</small>':''}${c.href==='/trading'?'<small><a href="/trading" onclick="deskOpen(event)">打開下單台</a></small>':''}</td><td><span class="sec-st" data-s="${escH(c.status)}">${escH(c.zh||_SEC_ST[c.status]||'—')}</span></td></tr>`).join('')
     +'</tbody></table>':'<p class="sec-none">—</p>';
   const L=d.log||[];
   document.getElementById('sec-log').innerHTML=L.length?L.map(x=>`<li><time>${escH(_secT(x.at))}</time><span><b>${escH(x.name||x.action||'')}</b>：${escH(x.note||'')}${x.ok===false?'（沒有完成）':''}</span></li>`).join('')
@@ -80,6 +81,7 @@ function _secOps(o){
   const a=o.audit||{},R=o.recent||[];
   v.textContent=(a.ok===true?`完整：${a.rows} 筆都沒有被改動或刪除`:a.ok===false?`驗證不通過：第 ${a.broken_at??'—'} 筆起對不上`:'這次無法確認完整性，稍後再看')
     +(a.old_key?`（其中 ${a.old_key} 筆是更換登入金鑰以前的，只能驗證順序）`:'')+'。登入、掃描、補發、處置都會記，不能修改或刪除。';
+  const pt=document.getElementById('sec-pts');if(pt)pt.innerHTML=(o.points||[]).map(p=>`<li><time>${escH(p.day.slice(5).replace('-','/'))}</time><span>第 ${escH(String(p.n))} 筆</span><code>${escH(p.code)}</code></li>`).join('')||'<li>最近 14 天沒有操作。</li>';
   u.innerHTML=R.length?R.map(x=>`<li><time>${escH(String(x.at||'—').slice(5,16))}</time><span><b>${escH(x.name||x.action||'')}</b>${x.result&&x.result!=='ok'?'：沒有成功':''}</span></li>`).join('')
     :'<li class="sec-none">還沒有操作紀錄。</li>';}
 // 12/26 登入偵測與分析（login_watch.summary）：缺的一律「—」，不補 0

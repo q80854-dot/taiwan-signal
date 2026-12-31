@@ -416,15 +416,24 @@ def _calib_one(side_rows, label):
 
 
 def score_calibration():
-    """分數↔淨R 校準主入口。只用已結算、有淨R、非退化(bad_risk)的候選。多空分開。"""
+    """分數↔淨R 校準主入口。只用已結算、有淨R、非退化(bad_risk)的候選。多空分開。
+    ★ 2026-12-31 B2：主數字不含開盤就不會成交的假想單，舊口徑的筆數與相關係數列在 fill_v1。"""
     try:
-        rows = [r for r in _rows()
+        import shadow
+        every = [r for r in _rows()
                 if r.get("kind") == "candidate" and r.get("status") == "closed"
                 and r.get("r_multiple") is not None and r.get("result") != "bad_risk"
                 and r.get("score") is not None]
+        rows = [r for r in every if shadow.counts_as_filled(r)]
         buy = [r for r in rows if r.get("direction") == "buy"]
         sell = [r for r in rows if r.get("direction") == "sell"]
-        return {"ok": True,
+
+        def old(d):
+            xs = [r for r in every if d is None or r.get("direction") == d]
+            rho = _spearman([float(r["score"]) for r in xs], [r["r_multiple"] for r in xs]) if len(xs) >= 3 else None
+            return {"n": len(xs), "spearman": None if rho is None else round(rho, 3)}
+        return {"ok": True, "fill_rule": shadow.fill_rule_info(every),
+                "fill_v1": {"overall": old(None), "buy": old("buy"), "sell": old("sell")},
                 "overall": _calib_one(rows, "全部"),
                 "buy": _calib_one(buy, "做多"),
                 "sell": _calib_one(sell, "做空"),
@@ -671,14 +680,21 @@ def _daily_ic_block(buy, sell):
 
 
 def factor_ic_report():
-    """因子 Rank IC 主入口。只用已結算、有淨R、非退化的候選；多空分開。"""
+    """因子 Rank IC 主入口。只用已結算、有淨R、非退化的候選；多空分開。
+    ★ 2026-12-31 B2：主數字不含開盤就不會成交的假想單，舊口徑的逐因子 IC 列在 fill_v1。"""
     try:
-        rows = [r for r in _rows()
-                if r.get("kind") == "candidate" and r.get("status") == "closed"
-                and r.get("r_multiple") is not None and r.get("result") != "bad_risk"]
+        import shadow
+        every = [r for r in _rows()
+                 if r.get("kind") == "candidate" and r.get("status") == "closed"
+                 and r.get("r_multiple") is not None and r.get("result") != "bad_risk"]
+        rows = [r for r in every if shadow.counts_as_filled(r)]
         buy = [r for r in rows if r.get("direction") == "buy"]
         sell = [r for r in rows if r.get("direction") == "sell"]
-        return {"ok": True,
+        def old(d):
+            x = _ic_one([r for r in every if d is None or r.get("direction") == d], "")
+            return {"n": x.get("n"), "ic": {f["factor"]: f.get("ic") for f in x.get("factors") or []}}
+        return {"ok": True, "fill_rule": shadow.fill_rule_info(every),
+                "fill_v1": {"overall": old(None), "buy": old("buy"), "sell": old("sell")},
                 "overall": _ic_one(rows, "全部"),
                 "buy": _ic_one(buy, "做多"),
                 "sell": _ic_one(sell, "做空"),
@@ -830,9 +846,9 @@ def _brief(rows):
 
 
 def _maturity_and_fill(rows):
-    """★ 2026-12-31 只加欄位、不改既有數字：
-    mature＝只看「該組當天全部離開 pending」的訊號日（停損通常先結案，只看已結案會偏向虧損）；
-    fillable＝排除開盤已過目標 1 或已破停損的（正式訊號不成交，見 shadow.plan_fillable）。"""
+    """★ 2026-12-31：
+    mature＝只看「該組當天全部離開 pending」的訊號日（停損通常先結案，只看已結案會偏向虧損），B2 起不含開盤就不會成交的，
+    mature_fill_v1＝舊口徑；fillable＝確定可成交的（正式訊號的規則，見 shadow.plan_fillable，不含無法判斷的）。"""
     import shadow
     days = {}
     for r in rows:
@@ -844,19 +860,39 @@ def _maturity_and_fill(rows):
     pend = sum(v[1] for v in days.values())
     return {"pending": pend, "pending_share": round(pend / len(rows), 3) if rows else None,
             "signal_days": len(days), "mature_days": sum(1 for v in days.values() if not v[1]),
-            "mature": _brief([r for r in closed if not days[r["bar_date"]][1]]),
+            "mature": _brief([r for r, ok in fill if ok is not False and not days[r["bar_date"]][1]]),
+            "mature_fill_v1": _brief([r for r in closed if not days[r["bar_date"]][1]]),
             "n_unfillable": sum(1 for _, ok in fill if ok is False),
             "n_fill_unknown": sum(1 for _, ok in fill if ok is None),
             "fillable": _brief([r for r, ok in fill if ok])}
 
 
+def _edge_long(cc_buy, kc):
+    """做多候選 對 隨機做多對照（放空沒有對應的隨機空單對照，不納入）。"""
+    a, b = _stats(cc_buy), _stats(kc)
+    if not (a.get("n", 0) >= MIN_N and b.get("n", 0) >= MIN_N):
+        return {"text": f"樣本不足（做多候選 {a.get('n', 0)}、隨機做多對照 {b.get('n', 0)}，各需 ≥ {MIN_N} 筆已結算）才能判斷做多訊號是否優於隨機。"}
+    diff, p, z = _boot_diff(cc_buy, kc)
+    sig = p is not None and p < 0.05
+    return {"z": z, "p": p, "diff_r": diff, "significant": sig, "direction": "buy",
+            "diff_ci95_block": _diff_ci_block(cc_buy, kc),
+            "text": ("做多訊號平均 R " + ("顯著優於" if (sig and diff > 0) else "顯著劣於" if (sig and diff < 0) else "與")
+                     + "隨機做多對照組" + ("" if sig else "沒有顯著差異")
+                     + f"（{a['avg_r']} vs {b['avg_r']}；差 {diff}，p={p}；勝率 {a['win_rate']}% vs {b['win_rate']}%）"
+                     + "（放空無隨機對照、不納入本比較，見「方向」維度）")}
+
+
 def build_report():
+    """★ 2026-12-31 B2（站主核准 OWNER-1231-QUANT7）：各組勝率、平均 R、規則、分組、曲線與結論都改用正式的未成交規則
+    （開盤已過目標 1 或已破停損的假想單不計入）；progress 的筆數仍是全部紀錄，舊口徑的各組數字與做多比較在 fill_v1。"""
+    import shadow
     rows = _rows()
     cand = [r for r in rows if r["kind"] == "candidate"]
     ctrl = [r for r in rows if r["kind"] == "control"]
     rej = [r for r in rows if r["kind"] == "rejected"]
     closed = lambda xs: [r for r in xs if r["status"] == "closed"]
-    cc, kc, rc = closed(cand), closed(ctrl), closed(rej)
+    cc_all, kc_all, rc_all = closed(cand), closed(ctrl), closed(rej)
+    cc, kc, rc = ([r for r in xs if shadow.counts_as_filled(r)] for xs in (cc_all, kc_all, rc_all))
     sent = [r for r in cc if r.get("sent")]
     dates = sorted({r["bar_date"] for r in rows})
     closed_days = len({r["bar_date"] for r in cc})
@@ -877,7 +913,7 @@ def build_report():
                      "by_kind_status": by_kind_status,
                      "rejected_is_sampled": True,
                      "candidates": len(cand), "controls": len(ctrl), "rejected": len(rej),
-                     "closed_candidates": len(cc), "closed_controls": len(kc), "closed_rejected": len(rc),
+                     "closed_candidates": len(cc_all), "closed_controls": len(kc_all), "closed_rejected": len(rc_all),
                      "closed_days": closed_days,
                      "pending": sum(1 for r in rows if r["status"] == "pending"),
                      "unresolved": sum(1 for r in rows if r["status"] == "unresolved"),   # 無法結算，已排除在勝率與平均 R 之外
@@ -885,6 +921,10 @@ def build_report():
                      "min_n": MIN_N, "min_days": MIN_DAYS},
         "groups": {"候選（全部，含沒發出的）": _stats(cc), "實際發出": _stats(sent), "對照組（隨機做多）": _stats(kc),
                    "被規則擋下（假想）": _stats(rc)},
+        "fill_rule": shadow.fill_rule_info(cc_all + kc_all + rc_all),
+        "fill_v1": {"groups": {"候選（全部，含沒發出的）": _brief(cc_all), "實際發出": _brief([r for r in cc_all if r.get("sent")]),
+                               "對照組（隨機做多）": _brief(kc_all), "被規則擋下（假想）": _brief(rc_all)},
+                    "edge": _edge_long([r for r in cc_all if r.get("direction") == "buy"], kc_all)},
         "dimensions": [], "findings": [], "rules": _rules(rc, cc),
         "montecarlo": _mc_equity(cc), "equity_curve": _equity_curve(cc), "monthly": _monthly(cc),
         # ★ 2026-11-11 SH08：此曲線是「已成熟訊號累積淨 R，按決策日(訊號日)歸因」，不是實際可見/
@@ -961,19 +1001,7 @@ def build_report():
     # 只取「做多」，否則候選含放空樣本時，這條「訊號是否優於隨機」的結論會是方向組成混淆
     # （mixed-direction 候選 對 long-only 對照）。放空沒有對應的隨機空單對照組，故放空不納入這條
     # 比較；放空的獨立表現見「方向」維度與各別統計。見 docs/ai-governance/LONGSHORT_SEPARATION_AUDIT.md。
-    cc_buy = [r for r in cc if r.get("direction") == "buy"]
-    a, b = _stats(cc_buy), out["groups"]["對照組（隨機做多）"]
-    if a.get("n", 0) >= MIN_N and b.get("n", 0) >= MIN_N:
-        diff, p, z = _boot_diff(cc_buy, kc)
-        sig = p is not None and p < 0.05
-        out["edge"] = {"z": z, "p": p, "diff_r": diff, "significant": sig, "direction": "buy",
-                       "diff_ci95_block": _diff_ci_block(cc_buy, kc),
-                       "text": ("做多訊號平均 R " + ("顯著優於" if (sig and diff > 0) else "顯著劣於" if (sig and diff < 0) else "與")
-                                + "隨機做多對照組" + ("" if sig else "沒有顯著差異")
-                                + f"（{a['avg_r']} vs {b['avg_r']}；差 {diff}，p={p}；勝率 {a['win_rate']}% vs {b['win_rate']}%）"
-                                + "（放空無隨機對照、不納入本比較，見「方向」維度）")}
-    else:
-        out["edge"] = {"text": f"樣本不足（做多候選 {a.get('n', 0)}、隨機做多對照 {b.get('n', 0)}，各需 ≥ {MIN_N} 筆已結算）才能判斷做多訊號是否優於隨機。"}
+    out["edge"] = _edge_long([r for r in cc if r.get("direction") == "buy"], kc)
     out["findings"].sort(key=lambda f: (f["level"] != "strong", -abs(f["z"] or 0)))
     out["note"] = (f"目前已結算的資料涵蓋 {closed_days} 個交易日；需至少 {MIN_DAYS} 日才列出結論。"
                    if not reliable else "")

@@ -136,7 +136,7 @@ def test_daily_summary_counts_only_today(monkeypatch):
     sigs = [{"code": "2330", "name": "台積電", "direction": "buy", "score": 70, "generated_at": now.isoformat()},
             {"code": "", "name": "測試", "direction": "buy", "score": 66, "generated_at": now.isoformat()},
             {"code": "2317", "name": "鴻海", "direction": "buy", "score": 80, "generated_at": old}]
-    monkeypatch.setattr(store, "get_recent_signals", lambda limit=20, days_back=30: sigs)
+    monkeypatch.setattr(store, "get_recent_signals", lambda limit=20, days_back=30, strict=False: sigs)
     monkeypatch.setattr(store, "get_scan_history", lambda n=1: [{"scan_date": "1999-01-01", "scanned": 1}])
     monkeypatch.setattr(data_fetcher, "fetch_market_overview", lambda *a, **k: {})
     monkeypatch.setattr(app_module, "_tw_market_closed_today", lambda *a, **k: False)     # 假日跑測試也當成交易日

@@ -91,7 +91,7 @@ def test_only_self_repeating_jobs_are_deferred():
     tree = ast.parse(pathlib.Path(scheduled_jobs.__file__).read_text(encoding="utf-8"))
     users = {f.name for f in tree.body if isinstance(f, ast.FunctionDef) and f.name != "_host_defer"
              for n in ast.walk(f) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_host_defer"}
-    assert users == {"job_gap_repair", "job_data_engine_audit", "job_official_bars_backfill", "job_econ_warm"}
+    assert users == {"job_gap_repair", "job_data_engine_audit", "job_official_bars_backfill", "job_econ_warm", "_arrivals_kick"}
     for f in ("scanner.py", "signal_engine.py", "risk_manager.py", "data_fetcher.py", "realtime.py", "reports.py"):
         assert "host_watch" not in (ROOT / f).read_text(encoding="utf-8")
 

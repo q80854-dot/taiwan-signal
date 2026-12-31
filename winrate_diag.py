@@ -1,8 +1,11 @@
 """勝率診斷（2026-12-31，站主專用）：用影子紀錄回答「正式訊號的勝率為什麼是這樣」。
 
 只讀 shadow_signals（經 learning._rows()），不改訊號、評分、門檻或任何正式績效數字。只看做多（放空已停發）。
+2026-12-31 B2（站主核准 OWNER-1231-QUANT7）：各組改用正式的未成交規則（開盤已過目標 1 或已破停損的假想單不計入），
+舊口徑的筆數、勝率、平均 R 列在 fill_v1。
   1. 比較：真的發出的訊號／同日通過門檻但沒選上的候選／同日隨機對照／同日被規則擋下的；
   2. 每筆平均 R 拆成三段：同日對照（大盤）＋（候選－對照）（策略篩選）＋（發出－候選）（最後挑選）；
+     v3 另有 edge：全部合格候選減同日對照（分批淨 R、滿期訊號日）；
   3. 損平勝率；4. 停損結構；5. 因子每日 IC；6. 依上面數字與固定規則產生的結論。
 「勝」＝扣成本後淨 R > 0。95% 區間用 quant_stats 的區塊重抽（相鄰訊號日的持有期重疊，不能把每天當獨立）。
 訊號日或獨立區段不夠時 readiness.enough=False：數字照列，但不說原因、不下結論。
@@ -18,7 +21,7 @@ import quant_stats as qs
 
 logger = logging.getLogger("winrate_diag")
 
-SCHEMA = "winrate-v1-2026-12-31"
+SCHEMA = "winrate-v3-2027-01-01"
 MIN_SIGNAL_DAYS = 60            # 真的發出且已結算的訊號日至少要這麼多天
 MIN_SEGMENTS = 5                # 約略獨立區段至少要這麼多段
 WEEKLY_OK = "bullish"
@@ -209,6 +212,13 @@ def conclusions(d: Dict) -> List[Dict]:
             add("good", f"{PART_ZH[k]}有幫助：每筆平均 {_sg(v)}R，95% 區間 {_sg(ci[0])}～{_sg(ci[1])}。")
         if not bad and not good:
             add("unclear", "三段的 95% 區間都包含 0，看不出是大盤、篩選還是最後挑選造成的。")
+    e = (d.get("edge") or {})
+    e = dict(e, **(e.get("matched") or {}))          # 結論用同產業同規模的配對對照，不用隨機對照
+    if e.get("n") and e["segments"] >= MIN_SEGMENTS and e["ci95_block"][0] is not None:
+        lo, hi = e["ci95_block"]
+        lv, word = ("good", "比較好") if lo > 0 else ("bad", "比較差") if hi < 0 else ("unclear", "看不出差別")
+        cover = "，但平均仍是虧損" if lv == "good" and e["avg_r"] <= 0 else ""
+        add(lv, f"全部合格候選和同一天、同產業同規模的股票相比{word}：每筆差 {_sg(e['diff'])}R，95% 區間 {_sg(lo)}～{_sg(hi)}{cover}。")
     if st["n_mfe"] >= learning.MIN_N and st["reached_one_r"] is not None and st["reached_one_r"] >= 25:
         add("fact", f"停損的單有 {st['reached_one_r']:.0f}% 曾經漲到 +1R 以上才跌回停損，獲利沒有守住的比例不低。")
     sp = st["loss_split"]
@@ -226,9 +236,37 @@ def conclusions(d: Dict) -> List[Dict]:
     return out
 
 
+def _edge(cand: List[Dict], ctrl: List[Dict]) -> Dict:
+    """★ 2027-01-01：全部符合現行門檻的候選（不只發出的）減同日對照，用分批出場淨 R、只算滿期訊號日。
+    大盤漲跌兩邊相抵，七年回放中波動約是直接看平均 R 的一半，是最快能看出策略有沒有優勢的比法。"""
+    import experiments
+    use = [r for r in cand if _closed(r) and _current_rule(r)]
+    out = experiments.paired_vs_control(use, ctrl)
+    # 隨機對照的產業與規模和訊號股不同，會高估優勢（2026-11-12 配對研究高估近一半）；另列只用配對對照的結果
+    m = experiments.paired_vs_control(use, [r for r in ctrl if r["kind"] == "matched"])
+    out["matched"] = {k: m[k] for k in ("n", "days", "control_avg_r", "diff", "ci95_block", "segments")}
+    return out
+
+
+def _fill_v1(buy: List[Dict]) -> Dict:
+    """舊口徑（含照正式規則不會成交的假想單）的四組筆數、勝率、平均 R，只供對照。"""
+    sent = [r for r in buy if r["kind"] == "candidate" and r.get("sent") and _closed(r)]
+    days = {r["bar_date"] for r in sent}
+    same = [r for r in buy if r["bar_date"] in days and not r.get("sent") and _closed(r)]
+    sets = {"sent": sent, "pool": [r for r in same if r["kind"] == "candidate" and _current_rule(r)],
+            "control": [r for r in same if r["kind"] in ("control", "matched")], "rejected": [r for r in same if r["kind"] == "rejected"]}
+    out = {}
+    for k, xs in sets.items():
+        rs = [r["r_multiple"] for r in xs]
+        out[k] = {"n": len(rs), "win_rate": _r(100 * _mean([x > 0 for x in rs]), 1) if rs else None, "avg_r": _r(_mean(rs))}
+    return out
+
+
 def build(rows: Optional[List[Dict]] = None) -> Dict:
+    import shadow
     rows = learning._rows() if rows is None else rows
-    buy = [r for r in rows if r.get("direction") == "buy" and r.get("bar_date")]
+    every = [r for r in rows if r.get("direction") == "buy" and r.get("bar_date")]
+    buy = [r for r in every if shadow.counts_as_filled(r)]
     cand = [r for r in buy if r["kind"] == "candidate"]
     sent_all = [r for r in cand if r.get("sent")]
     sent = [r for r in sent_all if _closed(r)]
@@ -247,7 +285,7 @@ def build(rows: Optional[List[Dict]] = None) -> Dict:
         "rejected": _group(rej, L, pend(lambda r: r["kind"] == "rejected"))}
     rule = [r for r in sent if _current_rule(r)]
     by = lambda xs: _day_map(xs, lambda r: r["r_multiple"])
-    import shadow
+    old = _fill_v1(every)
     pend_days = {r["bar_date"] for r in sent_all if r.get("status") == "pending"}
     d = {"ok": True, "schema": SCHEMA, "stat_ver": qs.STAT_VERSION,
          "computed_at": datetime.now(TPE).strftime("%Y-%m-%d %H:%M"),
@@ -255,9 +293,11 @@ def build(rows: Optional[List[Dict]] = None) -> Dict:
          "sent_first": min(days, default=None), "sent_last": max(days, default=None),
          "readiness": _readiness(sent, {r["bar_date"] for r in buy}, L), "groups": groups,
          "sent_detail": {"current_rule": _group(rule, L), "n_old_rule": len(sent) - len(rule),
-                         "n_unfillable": sum(shadow.plan_fillable(r) is False for r in sent),
+                         "n_unfillable": old["sent"]["n"] - len(sent),
                          "mature": _group([r for r in sent if r["bar_date"] not in pend_days], L)},
+         "fill_rule": shadow.fill_rule_info([r for r in every if _closed(r)]), "fill_v1": old,
          "attribution": _attribution(sent, by(pool), by(ctrl), L),
+         "edge": _edge(cand, [r for r in buy if r["kind"] in ("control", "matched")]),
          "breakeven": _breakeven(sent), "stops": _stops(sent),
          "factors": _factors([r for r in cand if _closed(r)])}
     d["conclusions"] = conclusions(d)
@@ -279,6 +319,10 @@ def log_summary(d: Dict) -> str:
     parts += [f"cur_rule:n={m['current_rule']['n']},win={f(m['current_rule']['win_rate'])},avgR={f(m['current_rule']['avg_r'])}",
               f"mature:n={m['mature']['n']},win={f(m['mature']['win_rate'])}", f"unfillable={m['n_unfillable']}"]
     parts += [f"attr:n={a['n']}," + ",".join(f"{k}={f(a[k]['avg_r'])}{ci(a[k]['ci95'])}" for k in PART_ZH)]
+    e = d["edge"]
+    parts += [f"edge:n={e['n']},d={e['days']},cand={f(e['avg_r'])},ctrl={f(e['control_avg_r'])},diff={f(e['diff'])}{ci(e['ci95_block'])},"
+              f"matched={f(e['matched']['diff'])}{ci(e['matched']['ci95_block'])}/{e['matched']['days']}d,"
+              f"mde={f(e['power']['min_detectable'])},need02={f(e['power']['days_needed']['0.2'])}"]
     parts += [f"be:W={f(b['avg_win_r'])},L={f(b['avg_loss_r'])},need={f(b['need_win_rate'])},act={f(b['actual_win_rate'])}"]
     sp = s["loss_split"]
     parts += [f"stop:share={f(s['share'])},half={f(s['reached_half_r'])},one={f(s['reached_one_r'])},days={f(s['median_days'])},"

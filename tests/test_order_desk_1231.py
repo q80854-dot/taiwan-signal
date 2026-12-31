@@ -496,8 +496,14 @@ def test_view_lists_checks_trail_and_log(desk):
 def _browser(c, ip="203.0.113.7", ua="Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit Version/18.0 Safari/604.1"):
     from tests.test_trading_auth_1224 import H
     kw = {"base_url": "https://localhost", "environ_overrides": {"REMOTE_ADDR": ip}}
-    return (lambda p: c.get(p, headers={"User-Agent": ua}, **kw),
-            lambda p, b=None: c.post(p, json=b or {}, headers={**H, "User-Agent": ua}, **kw))
+    from tests.test_trading_auth_1224 import _tk
+
+    def post(p, b=None):
+        r = c.post(p, json=b or {}, headers={**H, "User-Agent": ua, **_tk(c)}, **kw)
+        if p == "/api/trading/unlock" and r.status_code == 200:
+            c._tk = r.get_json()["key"]
+        return r
+    return lambda p: c.get(p, headers={"User-Agent": ua, **_tk(c)}, **kw), post
 
 
 def test_session_is_locked_when_network_or_device_changes(env):      # noqa: F811

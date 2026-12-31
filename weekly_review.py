@@ -21,7 +21,8 @@ DAY_DONE = 0.9              # 當天做多候選至少 9 成定案才算完整�
 MIN_N = 30
 VERDICT_ZH = {"supported": "支持", "not_supported": "不支持", "inconclusive": "尚無法判定", "insufficient": "樣本不足",
               "exploratory_only": "探索期", "fragile": "不穩健", "tail_dependent": "靠少數極端值",
-              "not_significant_after_holm": "多重比較校正後不顯著"}
+              "not_significant_after_holm": "多重比較校正後不顯著",
+              "overlap_unconfirmed": "考慮跨日重疊後證據不足"}
 STATUS_ZH = {"approved": "同意研究", "rejected": "不採用", "pending": "待決定"}
 
 
@@ -55,16 +56,19 @@ def _experiments() -> List[Dict]:
                     "est": est, "lo": lo, "hi": hi, "n": n, "days": days,
                     "need_n": ev.get("min_oos_trades") or experiments.MIN_OOS_TRADES,
                     "need_days": ev.get("min_oos_days") or experiments.MIN_OOS_DAYS,
-                    "adopted": bool(ev.get("champion_is_treatment"))})
+                    "adopted": bool(ev.get("champion_is_treatment")), "cohort": o.get("cohort")})
     return out
 
 
 def performance(rows: List[Dict]) -> Dict:
     """做多候選、和正式訊號相同的分批出場淨 R：最近 20 個結算完整的訊號日，和更早的比。"""
     import learning
+    import shadow
     days: Dict[str, List] = {}
     for r in rows:
-        if r.get("kind") == "candidate" and r.get("direction") == "buy" and r.get("status") != "unresolved":
+        # 12/31 B2：與正式訊號相同，開盤已過目標 1 或已破停損的假想單不算成交
+        if r.get("kind") == "candidate" and r.get("direction") == "buy" and r.get("status") != "unresolved" \
+                and shadow.counts_as_filled(r):
             days.setdefault(r.get("bar_date") or "", []).append(r.get("champion_r"))
     done = sorted(d for d, xs in days.items() if d and sum(x is not None for x in xs) >= DAY_DONE * len(xs))
     pack = lambda ds: [{"bar_date": d, "r_multiple": float(x)} for d in ds for x in days[d] if x is not None]
@@ -85,11 +89,19 @@ def _factors(ic: Dict) -> Optional[List[Dict]]:
                                     for f in fs if f.get("significant") and not f.get("derived")][:10]
 
 
+def _cohort_text(c: Optional[Dict]) -> str:
+    """結案偏差提醒：判定用的是全部已結案樣本，未滿期的訊號日偏向停損單。只補說明，不改判定。"""
+    if not c or not c.get("days_not_mature"):
+        return ""
+    est = "還算不出來" if c.get("estimate") is None else f"{c['estimate']:+.3f} R（{c['days']} 個訊號日）"
+    return f"。其中 {c['days_not_mature']} 個訊號日還沒滿期，停損通常先結案，數字可能偏低；只看滿期的是 {est}"
+
+
 def cards(exps: List[Dict], perf: Dict, score: Dict) -> List[Dict]:
     out = []
     num = lambda v: "—" if v is None else f"{v:+.3f}"
     for e in exps or []:
-        ev = f"估計 {num(e['est'])} R，95% 區間 {num(e['lo'])}～{num(e['hi'])}，樣本 {e['n']} 筆、{e['days']} 個訊號日"
+        ev = f"估計 {num(e['est'])} R，95% 區間 {num(e['lo'])}～{num(e['hi'])}，樣本 {e['n']} 筆、{e['days']} 個訊號日" + _cohort_text(e.get("cohort"))
         if e["verdict"] == "supported" and not e["adopted"]:
             out.append({"id": f"exp{e['id']}", "title": f"{e['id']} {e['name']}", "kind": "實驗達標", "evidence": ev,
                         "ask": "樣本外通過全部檢查。同意後，下一步是人工檢查回撤、尾端風險與可成交性，再提出正式變更。"})

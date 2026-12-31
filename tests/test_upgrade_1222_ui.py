@@ -36,7 +36,8 @@ const ctx={console,Math,JSON,Date,Number,String,Array,Object,isFinite,Promise,In
   setTimeout:()=>0,setInterval:()=>0,clearTimeout:()=>{},fetch:()=>new Promise(()=>{}),
   setHtml:(id,h)=>{ctx.document.getElementById(id).innerHTML=h;},setEl:(id,t)=>{ctx.document.getElementById(id).textContent=t;},
   esc2:s=>String(s==null?'':s),escH:s=>String(s==null?'':s),safe:s=>String(s==null?'':s),
-  toTaipeiHM:()=>'08:21',toTaipeiStr:()=>'',go(){}};
+  toTaipeiHM:()=>'08:21',toTaipeiStr:()=>'',go(){},
+  _x6:{c:{},t:{}},x6Get:()=>new Promise(()=>{})};      // 34 段的共用讀取（正式頁面排在前面）；和上面的 fetch 一樣不回應
 vm.createContext(ctx);
 vm.runInContext(%PRE%,ctx);
 vm.runInContext(SRC,ctx);

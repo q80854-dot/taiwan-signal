@@ -273,7 +273,7 @@ def test_private_alert_goes_only_to_owner_chat(monkeypatch):
     sent, mails = [], []
     monkeypatch.setattr(tb, "TELEGRAM_CHAT_ID", "111")
     monkeypatch.setattr(tb, "_load_subscribers", lambda: {"admin": ["111", "999"]})
-    monkeypatch.setattr(tb, "send_message", lambda chat, text, parse_mode="HTML": sent.append(chat) or chat == "999")
+    monkeypatch.setattr(tb, "send_message", lambda chat, text, parse_mode="HTML", silent=False: sent.append(chat) or chat == "999")
     monkeypatch.setattr(tb, "_email_alert", lambda *a, **k: mails.append(a))
     tb.send_alert("台泥（1101）重大訊息", "warning", web_event=False, private=True)
     assert set(sent) == {"111"}                       # 只送站主

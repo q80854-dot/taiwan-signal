@@ -1063,6 +1063,14 @@ def job_fallback_recon():
     except Exception as e:
         logger.error(f"job_fallback_recon: {e}", exc_info=True)
         _job_failed("job_fallback_recon", e)
+    try:                                                      # 12/31：對帳結果累積成每個非官方來源的審查結論
+        from crawler import review
+        msg = review.run()
+        if msg:
+            _notify_owner(msg, "warning", private=True)
+    except Exception as e:
+        logger.error(f"非官方來源審查：{e}", exc_info=True)
+        _job_failed("job_fallback_recon:review", e)
     try:                                                      # 官方末棒與後來覆蓋它的來源差多少：只記錄
         from engine import bardiff
         for x in bardiff.run():
@@ -1089,6 +1097,14 @@ def job_fallback_recon():
     except Exception as e:
         logger.error(f"job_fallback_recon score: {e}", exc_info=True)
         _job_failed("job_data_score", e)
+    try:                                                      # 12/31 站主驗收表：每天早上寫一行並存一筆；達成轉未達成才通知
+        import acceptance
+        t = acceptance.daily()
+        if t:
+            _notify_owner(t, "warning", private=True)
+    except Exception as e:
+        logger.error(f"job_fallback_recon acceptance: {e}", exc_info=True)
+        _job_failed("job_acceptance", e)
     try:                                                      # 12/28 顯示前核對：每天早上核一次全市場，有新的不符才通知站主
         import content_audit
         t = content_audit.daily()
@@ -1293,13 +1309,16 @@ def job_daily_scan(force=False):
             logger.warning(f"掃描前官方日 K 檢查失敗：{_e}")
         from scanner import scanner
         _warm_scan_events()
+        import data_fetcher as _df
+        _ob0 = dict(_df._obar_stats)
         scanner.run_daily_scan(manual=bool(force))
         _check_scan_inputs("16:30")
         try:
-            import data_fetcher as _df
             logger.info(f"掃描完成｜官方日 K 套用統計：{_df._obar_stats}")
-        except Exception:
-            pass
+            from crawler import review
+            review.note_scan((get_official_bar("2330") or {}).get("date") or "", _ob0, _df._obar_stats)
+        except Exception as _e:
+            logger.warning(f"掃描後核對紀錄：{type(_e).__name__}")
     except Exception as e:
         logger.error(f"job_daily_scan: {e}", exc_info=True)
         _job_failed("job_daily_scan", e)
@@ -3092,6 +3111,12 @@ def job_llm_usage_flush():
     except Exception as e:
         logger.warning(f"各頁使用次數寫入失敗（下次再試）：{type(e).__name__}")
         _job_failed_repeat("job_page_use_flush", e, within=1800)
+    try:
+        import page_health
+        page_health.flush()              # 站主裝置的畫面錯誤與載入秒數；失敗留在記憶體，下次再試
+    except Exception as e:
+        logger.warning(f"畫面紀錄寫入失敗（下次再試）：{type(e).__name__}")
+        _job_failed_repeat("job_page_health_flush", e, within=1800)
 
 
 def job_op_confirm_sweep():
@@ -3129,8 +3154,13 @@ def job_desk_alerts():
         import trading_auth
         if not trading_auth.enabled():
             return None
+        import order_desk
         import trading_alert
-        return trading_alert.flush()
+        try:
+            order_desk.link_watch()
+        finally:                # 連線檢查出錯，通知照樣補送
+            sent = trading_alert.flush()
+        return sent
     except Exception as e:
         logger.warning(f"下單台通知補送沒有完成：{type(e).__name__}")
         _job_failed_repeat("job_desk_alerts", e, within=1800)
@@ -3146,7 +3176,11 @@ def job_order_desk_close():
         import order_desk
         if not freshness.is_trading_day(datetime.now(TZ_TAIPEI)) or not order_desk.ensure() or not order_desk.any_sent():
             return None
-        order_desk.tend()
+        try:
+            order_desk.tend()
+        finally:                # 站主驗收表只看這一筆：是否一致、筆數、時間
+            from state_store import store
+            store.set_meta("desk_recon", order_desk.recon_brief())
         return True
     except Exception as e:
         logger.warning(f"下單台收盤核對沒有完成：{type(e).__name__}")
@@ -3184,15 +3218,27 @@ def job_security_check(why: str = "daily"):
 
 
 def job_security_learn():
-    """12/27：每 10 分鐘把資安觀察的計數寫進資料庫；一天重算一次每個時段的平常值。只統計，不擋任何人。"""
+    """12/27：每 10 分鐘把資安觀察的計數寫進資料庫；一天重算一次每個時段的平常值，並更新防護定義（12/31）。"""
     try:
         import security_events as ev
         if not ev.enabled():
             return
         ev.flush()
+        import security_block
+        import security_defs
         from state_store import store
-        if store.claim_notice(f"sec_learn:{datetime.now(TZ_TAIPEI):%Y-%m-%d}", 86400):
+        security_defs.flush()
+        security_defs.load()
+        security_block.load()
+        day = f"{datetime.now(TZ_TAIPEI):%Y-%m-%d}"
+        if store.claim_notice(f"sec_learn:{day}", 86400):
             ev.learn()
+        if store.claim_notice(f"sec_defs:{day}", 86400):        # 防護定義一天更新一次；沒成功就放掉登記，10 分鐘後再試
+            try:
+                security_defs.update()
+            except Exception:
+                store.release_notice(f"sec_defs:{day}")
+                raise
     except Exception as e:
         logger.warning(f"job_security_learn: {type(e).__name__}")
         _job_failed_repeat("job_security_learn", e, within=3600)
@@ -3426,6 +3472,15 @@ def job_typhoon_watch():
         _job_failed_repeat("job_typhoon_watch", e, within=3600)
 
 
+def _arrivals_kick() -> None:
+    """公布巡查：其餘官方資料公布後也馬上去問（背景跑，不拖住這一輪）。每 5～20 分鐘一次，主機忙時跳過，下一輪再問。"""
+    if _mem_hold("公布巡查") or _host_defer("公布巡查"):
+        return
+    from crawler import arrivals
+    from scanner import scanner as _sc
+    threading.Thread(target=arrivals.tick, kwargs={"busy": lambda: _sc.is_scanning}, daemon=True, name="arrivals").start()
+
+
 def job_freshness_poll():
     try:
         # 先刷新颱風休市判定：若今日為臨時休市，freshness 的「應有日期」會自動退回上一個
@@ -3445,6 +3500,7 @@ def job_freshness_poll():
     except Exception as e:
         logger.warning(f"類股指數補抓：{type(e).__name__}")
         _job_failed_repeat("job_freshness_poll:sector_index", e, within=4800)
+    _arrivals_kick()
 
 
 def job_freshness_quick():
@@ -3592,6 +3648,12 @@ def job_daily_health_report():
                 lines.append(f"📊 今日 08:20 綜合定案：已完成，推出 {len(cd.get('sent') or [])} 檔")
             else:
                 lines.append("📊 今日 08:20 綜合定案：尚未完成（08:55 會備援定案；若是休市日可忽略）")
+        try:                               # 1/1 操作紀錄的核對碼寄到通知裡，等於在資料庫以外另存一份
+            import owner_audit
+            lines.append(owner_audit.report_line())
+        except Exception as e:
+            logger.warning(f"job_daily_health_report 操作紀錄：{type(e).__name__}")
+            lines.append("站主操作紀錄：這次無法讀取")
         if verdict in ("ok", "warn") and _brief_hold("health", "\n".join(lines)):
             return {"ok": True, "verdict": verdict, "held": True}      # 沒有異常：併入 08:45 盤前彙整（D1）；有異常照舊當下就發
         _notify_owner("\n".join(lines), "error" if verdict == "fail" else ("warning" if verdict == "warn" else "info"))
@@ -4225,7 +4287,6 @@ def _alert_owner_bounded(key: str, message: str, level: str = "warning", ttl_sec
     ⑤ 最後寫網頁通知中心（同樣有上限）。回傳是否真的送到站主（Telegram 或 Email），不是「已呼叫通知函式」。
     第 5 輪複審 #2：訊息去重鍵已存在＝有人登記過，不等於已送達：不再送 Telegram，但照樣走 Email 備援（寧可多一封 Email）。"""
     import hashlib
-    import html as _h
     import telegram_bot
     from state_store import store
     message = redact.text(message)
@@ -4236,8 +4297,9 @@ def _alert_owner_bounded(key: str, message: str, level: str = "warning", ttl_sec
     chat = str(getattr(telegram_bot, "TELEGRAM_CHAT_ID", "") or "").strip()
     tg_ok = False
     if chat and getattr(telegram_bot, "TELEGRAM_BOT_TOKEN", ""):
-        for text, pm in ((f"{emoji} <b>系統通知</b>\n{_h.escape(str(message), quote=False)}", "HTML"),
-                         (f"{emoji} 系統通知\n{message}", "")):
+        import tg_layout
+        _rich, _text = tg_layout.alert(message, level, telegram_bot.plain)
+        for text, pm in ((_rich, "HTML"), (_text, "")):
             dk = "tg:" + chat + ":" + hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()
             dup = _bounded(lambda dk=dk: store.claim_notice(dk, 600), None, what="訊息去重")
             if dup is False:
@@ -4452,5 +4514,11 @@ def _scheduler_tick():
     except Exception as e:
         logger.warning(f"_scheduler_tick: {e}")
         _job_failed_repeat("scheduler_tick", e, within=600)
+    try:
+        import uptime
+        uptime.tick()         # 12/31 站主驗收標準：可用率
+    except Exception as e:
+        logger.warning(f"_scheduler_tick uptime: {type(e).__name__}")
+        _job_failed_repeat("uptime_tick", e, within=600)
     import mem_watch
     mem_watch.tick()          # 12/27：每分鐘看一次記憶體占比（80% 以上才處置，自己不丟例外）

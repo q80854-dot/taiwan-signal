@@ -1502,7 +1502,7 @@ def test_legacy_claim_hangs_across_deadline_alerts_owner_before_db_unblocks(monk
         assert sj._push_report_tg("premarket", _rep("2099-07-01")) is False
         took = _t.monotonic() - t0
         assert not release.is_set() and calls == [1, 1]
-        assert len(posts) == 1 and posts[0][1] == "123456789" and "系統通知" in posts[0][2]   # DB 未解卡就已告警
+        assert len(posts) == 1 and posts[0][1] == "123456789" and "沒有推播 Telegram" in posts[0][2]   # DB 未解卡就已告警
         assert "已存檔" in posts[0][2] and "市場報告" not in posts[0][2]
         assert took < 3.0
     finally:

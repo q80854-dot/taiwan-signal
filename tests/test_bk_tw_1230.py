@@ -87,9 +87,10 @@ def test_taifex_failure_uses_the_open_data_file(monkeypatch, net):
     assert out["options"]["自營商"]["call_net_oi"] == 8359
     assert out["large"]["date"] == "2026-12-29" and out["large"]["top10_net_pct"] == 14.0
     assert {out[f"{k}_source"] for k in TX} == {"期交所開放資料檔"} and len(out["errors"]) == 4
-    n = len(net["calls"])
+    asked = lambda: [u for u in net["calls"] if "dataset/14718" not in u]       # 單獨跑時會順便問一次休市表，不算
+    n = len(asked())
     T.fetch_taifex()
-    assert n == 4 and len(net["calls"]) == 4                                  # 短時間內沿用，不重複抓
+    assert n == 4 and len(asked()) == 4                                  # 短時間內沿用，不重複抓
 
 
 def test_taifex_normal_never_asks_and_output_is_unchanged(monkeypatch, net):

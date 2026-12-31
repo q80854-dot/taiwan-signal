@@ -394,3 +394,38 @@ def test_view_and_new_actions_need_unlock(desk, monkeypatch):
     c = _client()
     for a in ("trial", "ping", "safe"):
         assert _post(c, f"/api/trading/desk/{a}", {}).status_code in (401, 404)
+
+
+def test_reference_close_ignores_the_unfinished_bar_and_only_hints(desk, monkeypatch):      # noqa: F811
+    """參考收盤只用已收盤的那一根；不是最近一個交易日的收盤就不推算漲跌停；超出範圍只提醒，不擋。"""
+    from state_store import store
+    import freshness
+    now = time.time()
+    monkeypatch.setattr(od, "_last_close_day", lambda n: "2026-12-30")
+
+    def bars(*rows):
+        with store._conn() as c:
+            c.execute("DELETE FROM ohlcv_bars WHERE ticker='1001.TW'")
+            for d, v, f in rows:
+                c.execute("INSERT INTO ohlcv_bars(ticker, tf_key, bar_date, close, is_final) VALUES('1001.TW','daily',?,?,?)", (d, v, f))
+    try:
+        bars(("2026-12-30", 50, 1), ("2026-12-31", 54, 0))
+        t = od.trial("1001", "sell", "1000", "46", now)
+        assert (t["ref"], t["day"], t["band"]) == (50.0, "2026-12-30", [55.0, 45.0]) and "漲跌停" not in t["why"] + t["hint"]
+        t = od.trial("1001", "sell", "1000", "56", now)
+        assert "漲跌停" in t["hint"] and "漲跌停" not in t["why"] and t["bill"]
+        bars(("2026-11-20", 40, 1))
+        t = od.trial("1001", "sell", "1000", "46", now)
+        assert t["day"] == "2026-11-20" and t["band"] is None and t["hint"] == ""
+    finally:
+        with store._conn() as c:
+            c.execute("DELETE FROM ohlcv_bars WHERE ticker='1001.TW'")
+    assert "以券商為準" in od._tax_hint("020001") and "以券商為準" in od._tax_hint("9103") and "以券商為準" in od._tax_hint("01001T")
+    assert not any(map(od._tax_hint, ("2330", "0050", "00679B", "1101")))
+
+
+@pytest.mark.parametrize("at,want", [("2026-12-31 10:00", "2026-12-30"), ("2026-12-31 14:05", "2026-12-31"), ("2027-01-02 10:00", "2026-12-31")])
+def test_last_close_day(at, want):
+    from datetime import datetime
+    import trading_auth as ta
+    assert od._last_close_day(datetime.strptime(at, "%Y-%m-%d %H:%M").replace(tzinfo=ta._TPE).timestamp()) == want

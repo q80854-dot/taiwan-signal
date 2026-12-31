@@ -78,7 +78,7 @@ async function v4oPositions(n){
   const el=document.getElementById('v4o-pos'),mt=document.getElementById('v4o-pos-mt');if(!el)return;
   /* 2026-12-06 隱私方案 B：持倉只給站主，會員不呼叫。12/07：登入身分晚到時（is-owner 尚未設好）最多再等 10 秒，避免站主持倉卡空白 */
   if(!document.documentElement.classList.contains('is-owner')){if(!n){window._v4oOpen=[];try{v4oAttn();}catch(e){}}if((n|0)<40)setTimeout(()=>v4oPositions((n|0)+1),250);return;}   /* 2026-12-06 隱私方案 B：持倉只給站主，會員不呼叫 */
-  let op=[];try{const r=await fetch('/api/positions',{cache:'no-store'});if(!r.ok)throw new Error(r.status);const j=await r.json();op=j.open||[];}
+  let op=[];try{const j=await x6Get('/api/positions',20e3);if(!j||(_x6.fl||{})['/api/positions'])throw 0;op=j.open||[];}
   catch(e){el.innerHTML='<div class="o-lbl">持倉載入失敗</div>';if(mt)mt.textContent='—';window._v4oOpen='err';try{v4oAttn();}catch(e2){}return;}
   window._v4oOpen=op;try{v4oAttn();}catch(e){}
   if(mt)mt.textContent=`${op.length} 檔追蹤中`;

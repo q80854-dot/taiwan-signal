@@ -32,6 +32,8 @@ def _no_finmind_fallback(monkeypatch):
     monkeypatch.setattr(ci, "_foreign_holding_from_finmind", lambda now: {})
     import twse_http                              # 本檔也不測備用主機（見 test_twse_www_fallback_1201.py）
     monkeypatch.setattr(twse_http, "alt_url", lambda url: None)
+    import data_fetcher                          # 休市表另外抓，不算進次數（單獨跑時還沒有人抓過）
+    monkeypatch.setattr(data_fetcher, "_fetch_official_holiday_set", lambda *a, **k: set())
 
 
 _OK = {"stat": "OK", "date": "20261111",

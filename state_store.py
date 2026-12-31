@@ -1203,6 +1203,9 @@ class StateStore:
                         raw = None                           # 格式異常：保留原文，不整欄覆寫
                     if isinstance(raw, dict):
                         raw["exit_date"] = str(exit_date)[:10]
+                        # ★ 2026-12-31 B5／B6：記下這次結算用的成本版本；沒有這個欄位＝12/31 以前的算法。已結案的不回填
+                        import costs
+                        raw["cost_version"] = costs.COST_VERSION
                         if exit_estimated:
                             # 估算結算的原因："stale"＝資料停更、"locked"＝有行情但一價鎖死無法成交（舊呼叫傳 True＝stale）
                             raw["exit_estimated"] = exit_estimated if isinstance(exit_estimated, str) else "stale"
@@ -2994,7 +2997,7 @@ class StateStore:
     # 2026-12-27 B6：全球標的（Yahoo Finance）改成只通知站主；改版前已存的那些舊公告也不再給會員看（內文都寫了來源）。
     PUBLIC_EVENT_SQL = "(kind = 'market' AND REPLACE(COALESCE(body,''), 'Yahoo Finance', '') = COALESCE(body,''))"
 
-    def get_events(self, limit: int = 60, public_only: bool = False) -> List[Dict]:
+    def get_events(self, limit: int = 60, public_only: bool = False, strict: bool = False) -> List[Dict]:
         try:
             where = f"WHERE {self.PUBLIC_EVENT_SQL} " if public_only else ""
             with self._conn() as conn:
@@ -3005,6 +3008,8 @@ class StateStore:
             return [dict(r) for r in rows]
         except Exception as e:
             logger.warning(f"get_events: {e}")
+            if strict:          # 12/31：通知中心要分辨「沒有公告」與「讀不到」
+                raise
             return []
 
     # ── 觀察清單（後端持久化，跨裝置）──

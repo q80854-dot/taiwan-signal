@@ -171,3 +171,47 @@ def test_index_close_never_goes_backwards():
     (b'{"load_failed":"x"}', True), (b'{"partial":[]}', False), (b'{"partial": false, "stale":false}', False), (b'{"stale": null}', False)])
 def test_only_complete_answers_are_kept(body, bad):
     assert bool(L.INCOMPLETE.search(body)) is bad
+
+
+@pytest.mark.parametrize("path,ep", [("/api/index/history", "api_index_history"), ("/api/market/turnover", "api_market_turnover")])
+def test_pending_answers_sent_as_200_are_replaced_too(monkeypatch, path, ep):
+    from flask import jsonify
+    now = {"v": {"ok": True, "series": [{"d": "2026-12-30", "c": 100.0}]}}
+    monkeypatch.setitem(A.app.view_functions, ep, lambda: jsonify(now["v"]))
+    monkeypatch.setattr(members, "viewer_is_owner", lambda: True)
+    get = lambda: (protect.clear_cache(), A.app.test_client().get(path))[1]
+    good = get().get_json()
+    now["v"] = {"ok": False, "load_failed": True, "pending": True, "series": []}
+    r = get()
+    assert r.get_json() == good and r.headers["X-Data-Stale"] == "1" and r.headers["X-Data-Saved"]
+    now["v"] = {"ok": False, "error": "x", "series": []}
+    assert get().get_json()["ok"] is False, "不是「還在讀」的回應不頂替"
+
+
+def test_visitors_do_not_all_wait_when_a_saved_copy_exists(monkeypatch):
+    """來源沒有回應：第一個人等滿；之後手上有存下的就先給，沒有存下的照舊等。"""
+    import threading
+    import req_budget as R
+    monkeypatch.setattr(R, "SCALE", 1.0)
+    gate = threading.Event()
+
+    def ask(path, key):
+        with A.app.test_request_context(path):
+            t = time.perf_counter()
+            with pytest.raises(R.Pending):
+                R.run(key, lambda: gate.wait(20), 1.2)
+            R._INFLIGHT.clear()                # 背景那一輪結束、又重新開始抓
+            return time.perf_counter() - t
+    try:
+        _as(monkeypatch, GOOD)
+        assert ask(P, "t:a") > 1.1, "第一次照舊等滿"
+        assert ask(P, "t:a") < 0.8, "剛確認過沒有回應、手上有存下的 → 先給"
+        assert ask("/api/market/breadth", "t:a") > 1.1, "沒有存下的照舊等滿"
+        with A.app.test_request_context(P):
+            with pytest.raises(R.Pending):
+                R.run("t:b", lambda: gate.wait(20), 0.0)
+        assert "t:b" not in R._SLOW, "只排背景不等的不算來源沒有回應"
+        R._SLOW["t:a"] -= R.SLOW_S + 1
+        assert ask(P, "t:a") > 1.1, "過一分鐘再給來源一次完整的機會"
+    finally:
+        gate.set()

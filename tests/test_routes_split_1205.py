@@ -15,12 +15,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics", "market", "research", "public", "trading", "trading_bridge", "stepup")
 # 拆分之後才新增的路由（明確列出，其餘必須與拆分前快照完全相同）
 ADDED_AFTER_SPLIT = [
+    ["/api/admin/acceptance", ["GET", "HEAD", "OPTIONS"], "api_admin_acceptance"],   # 12/31 站主驗收表
     ["/api/admin/settings", ["GET", "HEAD", "OPTIONS"], "api_admin_settings"], ["/api/admin/settings", ["OPTIONS", "POST"], "api_admin_settings_set"],   # 12/31 站主可調設定
     ["/api/admin/notice", ["OPTIONS", "POST"], "api_admin_notice"],   # 12/31 站內公告
     ["/api/my/devices", ["GET", "HEAD", "OPTIONS"], "members.my_devices_get"], ["/api/my/devices/logout", ["OPTIONS", "POST"], "members.my_devices_logout"],   # 12/31 登入中的裝置（只有本人）
     ["/api/learning/winrate", ["GET", "HEAD", "OPTIONS"], "api_learning_winrate"],   # 12/31 勝率診斷（站主）
     ["/api/admin/live_quote", ["OPTIONS", "POST"], "live_quote.admin_live_quote"],   # 12/30 盤中即時報價開關（站主）
     ["/api/performance/quarters", ["GET", "HEAD", "OPTIONS"], "api_performance_quarters"],   # 12/29 每季成績單（站主）
+    ["/api/admin/page_health", ["GET", "HEAD", "OPTIONS", "POST"], "page_health.page_health"],   # 1/1 站主裝置的畫面錯誤與載入秒數
     ["/api/my/page_use", ["OPTIONS", "POST"], "page_use.hit"], ["/api/admin/page_use", ["GET", "HEAD", "OPTIONS"], "page_use.report"],   # 12/29 各頁使用次數（只有總數）
     ["/api/news/filed", ["GET", "HEAD", "OPTIONS"], "api_news_filed"],   # 12/29 新公布的月營收與季報
     ["/api/news/market", ["GET", "HEAD", "OPTIONS"], "api_news_market"], ["/api/news/detail", ["GET", "HEAD", "OPTIONS"], "api_news_detail"],   # 12/29 全市場公告清單
@@ -37,6 +39,7 @@ ADDED_AFTER_SPLIT = [
     ["/apple-touch-icon.png", ["GET", "HEAD", "OPTIONS"], "apple_touch_icon"],
     ["/hero/<name>", ["GET", "HEAD", "OPTIONS"], "hero_image"],   # 12/28 未登入頁首屏圖
     ["/api/admin/security/headers", ["GET", "HEAD", "OPTIONS"], "api_admin_security_headers"],   # 12/27 連線診斷（站主）
+    ["/api/admin/trading/ready", ["GET", "HEAD", "OPTIONS"], "api_admin_trading_ready"],   # 12/31 下單台開通檢查（站主）
     ["/api/admin/security/learn", ["OPTIONS", "POST"], "api_admin_security_learn"],   # 12/27 自我檢查與學習（站主）
     ["/api/diagnostics/proxy_headers", ["GET", "HEAD", "OPTIONS"], "diagnostics_proxy_headers"],   # 12/06 SEC-02 站主唯讀診斷
     ["/api/market/index-contrib", ["GET", "HEAD", "OPTIONS"], "api_market_index_contrib"],   # 12/06 權值股貢獻點數

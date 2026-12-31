@@ -30,6 +30,7 @@ PATH = "/bridge/sync"
 SKEW = 60                    # 請求時間和網站時間最多差幾秒
 BODY_MAX = 128 * 1024
 ALIVE = 10                   # 超過幾秒沒有心跳＝沒有連線
+MIN_VER = (1, 2, 0)          # 正式環境至少要這一版：這版起才有虧損與持有上限、改寬設定要確認
 WAIT = 8.0                   # 一個指令最多等幾秒
 ACCOUNT_STALE = 180
 QUOTE_STALE = 10
@@ -438,10 +439,34 @@ def health(now=None) -> dict:
     return {"on": enabled(), "alive": bool(b) and age <= ALIVE, "age": age, **b}
 
 
+def _old(h: dict) -> str:
+    """正式環境接的執行端太舊：原因。讀不出版本也算太舊。"""
+    v = str(h.get("ver") or "")
+    got = tuple(int(x) for x in v.split(".")) if re.fullmatch(r"[0-9]{1,4}(\.[0-9]{1,4}){2}", v) else (0,)
+    return f"執行端版本太舊（{v or '沒有說明'}），要 {'.'.join(map(str, MIN_VER))} 以上" if _exec_env() == "prod" and got < MIN_VER else ""
+
+
+def steps(now=None) -> list:
+    """接券商要走的每一步，照順序列出目前做到哪裡：[{name, ok, note}]。前一步沒好，後面的就還不能判斷（ok=None）。"""
+    h, e = health(now), env()
+    zh = {"prod": "正式環境，真的委託", "test": "測試環境，不是真的錢"}
+    out, live = [], h["alive"]
+    out.append(("連線金鑰", bool(_key()), "已設定" if _key() else "執行 install.cmd 會產生，貼到 Render 的 TRADING_BRIDGE_KEY"))
+    out.append(("環境", bool(e), zh.get(e) or "Render 的 TRADING_LIVE 還沒設定，目前用模擬券商"))
+    out.append(("執行端連線", live, f"{h.get('ver') or '沒有說明'} 版，時間差 {abs(h.get('skew') or 0):g} 秒" if live else "電腦上的 start.cmd 沒有在執行，或連不上網站"))
+    out.append(("執行端版本", not _old(h), _old(h) or "符合"))
+    out.append(("環境一致", not _wrong_env(), _wrong_env() or "網站和執行端相同"))
+    out.append(("登入券商", live and h["broker"]["ok"], h["broker"]["label"] if live and h["broker"]["ok"] else "執行端還沒登入券商"))
+    out.append(("和券商核對", live and h["recon"]["ok"], "一致" if live and h["recon"]["ok"] else "不一致或還沒核對"))
+    out.append(("可以下單", live and not h["read_only"] and not h["halted"], "是" if live and not h["read_only"] and not h["halted"] else (h.get("why") or "執行端停止中") if h.get("halted") else "唯讀，只看不下單"))
+    stop = next((i for i, x in enumerate(out) if not x[1]), len(out))
+    return [{"name": n, "ok": bool(ok) if i <= stop else None, "note": note if i <= stop else ""} for i, (n, ok, note) in enumerate(out)]
+
+
 def why_not(now=None) -> str:
     """現在不能送單的原因；空字串＝可以。"""
     h = health(now)
-    return ("沒有啟用券商執行端" if not h["on"] or not ensure() else "執行端沒有連線" if not h["alive"] else _wrong_env() if _wrong_env() else "執行端停止中" + (f"：{h['why']}" if h["why"] else "") if h["halted"]
+    return ("沒有啟用券商執行端" if not h["on"] or not ensure() else "執行端沒有連線" if not h["alive"] else _wrong_env() if _wrong_env() else _old(h) if _old(h) else "執行端停止中" + (f"：{h['why']}" if h["why"] else "") if h["halted"]
             else "執行端是唯讀" if h["read_only"] else "執行端沒有連上券商" if not h["broker"]["ok"] else "執行端和券商核對不一致" if not h["recon"]["ok"]
             else "執行端時鐘差太多" if abs(h["skew"]) > 30 else "")
 

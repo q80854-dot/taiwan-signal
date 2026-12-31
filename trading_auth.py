@@ -20,8 +20,10 @@
 | 改資料庫的稽核紀錄掩蓋痕跡 | 稽核表每列含上一列的雜湊，以環境變數金鑰簽章（HMAC）：只改資料庫無法偽造，驗證程式找得到斷點 |
 | 設定漏設、資料庫故障 | 任一條件不成立就整個關閉（fail-closed）；稽核寫不進去就不發交易登入 |
 
-**刻意不防、要在之後階段處理的**：主網站（dashboard）若被 XSS，攻擊者的程式碼與交易頁同源，可以假冒頁面騙站主輸入滾動碼。
-（同源腳本也能 window.open('/trading') 後直接操作那一頁，nonce CSP 擋不住。）
+| 主網站其他頁被塞進程式碼，想借用已解鎖的登入 | 解鎖時另發一把頁面鑰匙，只在那一頁的記憶體；每個下單台請求都要帶（X-TK），離開或重新整理就失效 |
+| 其他頁用 window.open 打開交易頁再操作 | 交易頁用 noopener-allow-popups 和其他頁斷開；/trading 只回應瀏覽器直接開啟，程式讀取一律 404 |
+
+**刻意不防、要在之後階段處理的**：主網站（dashboard）若被 XSS，攻擊者的程式碼與交易頁同源，仍可以假冒頁面騙站主輸入滾動碼。
 所以 T 階段交易頁要搬到獨立網域／獨立服務，每一筆下單都要重新輸入綁定訂單內容的滾動碼，之後再加 passkey（綁網域、不怕釣魚）。
 另外，能直接寫資料庫的人可以改鎖定欄位；這要靠 T 階段的資料庫角色分離處理（交易表只給交易服務寫）。
 
@@ -114,6 +116,21 @@ def config_problems() -> list:
 
 def enabled() -> bool:
     return not config_problems()
+
+
+def ready(sub) -> dict:
+    """給站主看的開通檢查：每一步有沒有完成、沒完成時去哪裡設定。只回有沒有，不回任何設定值。"""
+    bad = set(config_problems())
+    mine = "owner_sub" not in bad and hmac.compare_digest(str(sub or "").encode(), _env("TRADING_OWNER_SUB").encode())
+    steps = [("總開關", "disabled" not in bad, "Render 的 TRADING_ENABLED 設成 1"),
+             ("你的 Google 帳號編號", "owner_sub" not in bad and mine,
+              "Render 的 TRADING_OWNER_SUB 還沒填或格式不對" if "owner_sub" in bad else "現在登入的 Google 帳號和 TRADING_OWNER_SUB 填的不是同一個"),
+             ("加密金鑰", "secret_key" not in bad, "Render 的 TRADING_SECRET_KEY 要至少 32 個字"),
+             ("後台登入", "admin_auth" not in bad, "Render 的 ADMIN_AUTH_REQUIRED 設成 1，並設好後台登入用的那一組"),
+             ("加密元件", "crypto" not in bad, "主機缺少加密元件，請回報")]
+    if all(x[1] for x in steps):
+        steps.append(("資料表", ensure_tables(), "資料庫暫時無法使用，稍後再試"))
+    return {"ok": all(x[1] for x in steps), "steps": [{"name": n, "ok": bool(o), "how": "" if o else h} for n, o, h in steps]}
 
 
 def enroll_open() -> bool:
@@ -676,6 +693,16 @@ def open_session(sub: str, member_tok: str, admin_sid: str, now=None, place: str
         if not int(getattr(cur, "rowcount", 0) or 0):
             raise Denied("state_changed", "驗證器狀態剛改變（鎖定或重設），請重新整理。", 409)
     return sid
+
+
+def page_key(tok: str) -> str:
+    """這次解鎖的頁面鑰匙：由交易 cookie 和伺服器金鑰算出，只在解鎖成功時回一次，頁面放在記憶體、不存起來。
+    cookie 是 HttpOnly，其他頁面的程式碼讀不到也算不出來，所以光有登入狀態不能操作下單台。"""
+    return hmac.new(_subkey("page"), tok.encode(), hashlib.sha256).hexdigest() if tok else ""
+
+
+def page_ok(tok: str, key: str) -> bool:
+    return bool(tok and key) and hmac.compare_digest(page_key(tok).encode(), str(key)[:80].encode("utf-8", "replace"))
 
 
 def check_session(tok: str, sub: str, member_tok: str, admin_sid: str, touch: bool = True, now=None):

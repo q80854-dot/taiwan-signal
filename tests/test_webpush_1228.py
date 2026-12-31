@@ -283,13 +283,13 @@ def test_without_key_nothing_starts(on, caplog):
     assert ca.get("/api/my/push").get_json() == {"enabled": False}
     assert ca.post("/api/my/push", json={"endpoint": ep(), "keys": {"p256dh": UA_PUB, "auth": AUTH}}, headers=H).status_code == 503
     assert ca.post("/api/my/push/test", json={}, headers=H).status_code == 503
-    assert appmod.app.test_client().get("/sw.js").status_code == 404
+    assert ca.get("/sw.js").status_code == 200                # 說明頁和推播金鑰無關
     assert "WEBPUSH" not in caplog.text                       # 沒設定是正常狀態，不當錯誤記
 
 
-def test_service_worker_only_push_and_click(on):
+def test_service_worker_stores_nothing(on):
     r = appmod.app.test_client().get("/sw.js")
     js = r.get_data(as_text=True)
     assert r.status_code == 200 and r.mimetype == "text/javascript" and "no-cache" in r.headers["Cache-Control"]
-    assert "'push'" in js and "'notificationclick'" in js and "'fetch'" not in js and "caches" not in js
+    assert "'push'" in js and "'notificationclick'" in js and "caches" not in js and "indexedDB" not in js
     assert "worker-src 'self'" in appmod._CSP

@@ -15,7 +15,7 @@ function x8Bal(list){const x=(list||[]).find(r=>r.risk_twd&&r.risk_pct);return x
 // ---------- 今日訊號 ----------
 async function s8Load(){
   const [st,sg,pf,sum]=await Promise.all([x6Get('/api/state',30e3),x6Get('/api/signals?limit=300',60e3),x6Get('/api/performance',120e3),x6Get('/api/summary/today',60e3)]);
-  _x8.s={st,sg:(sg&&sg.signals)||[],pf};_x8.sum=sum;
+  _x8.s={st,sg:(sg&&sg.signals)||[],pf,sgErr:!(sg&&sg.signals)};_x8.sum=sum;
   if(!_x8.sd){const act=(st&&st.active_signals)||[];_x8.sd=act.length?x8Date(act[0].generated_at):(_x8.s.sg[0]?x8Date(_x8.s.sg[0].generated_at):x7Today());}
   s8Draw();
 }
@@ -167,7 +167,7 @@ function s8Draw(){
     const scannedToday=_tf.state==='done',_sn=(_tf.sent==null||_tf.sent==='')?null:Number(_tf.sent),_trk='既有訊號仍持續追蹤（見下方近期訊號追蹤）。';
     /* 上方漏斗是今天的定案場次才指向它（Claude 審查：備援定案時上方可能是觀察名單場次） */
     const _fp=(F&&F.role==='final'&&F.breakdown_ok&&String(a.date||'').slice(0,10)===t)?'各關卡的檔數見上方篩選漏斗。':'';
-    const [ttl,why]=_x8.sd!==t?['這一天沒有訊號紀錄','這一天沒有發出訊號的紀錄；可以看看下方近期訊號的追蹤結果。']
+    const [ttl,why]=_x8.s.sgErr&&_x8.sd!==t?['訊號紀錄暫時無法讀取','資料庫這次沒有回應，不代表沒有發出訊號。'+reBtn]:_x8.sd!==t?['這一天沒有訊號紀錄','這一天沒有發出訊號的紀錄；可以看看下方近期訊號的追蹤結果。']
       :_tf.state==='closed'?['今天休市','今天休市，不發新訊號；'+_trk]
       :(_tf.state==='unknown'||!_tf.state)?['今日訊號暫時無法確認','今日定案狀態暫時無法讀取；'+_trk+reBtn]
       :!scannedToday?['今日沒有新訊號','今日尚未定案（每交易日 08:20 綜合定案；前一晚的掃描只是觀察名單，不是正式訊號）；'+_trk]
@@ -212,7 +212,7 @@ function s8Draw(){
   const ms=Object.keys(mon).sort().slice(-12);
   const pfC=v5Card('o-c5','策略績效',`實際追蹤　已平倉 ${P.closed||0} 筆`,(P.closed||0)>0?`<div style="display:flex;flex-direction:column;gap:16px"><div class="s8-k6"><div class="o-inset"><div class="o-stat">勝率<b>${v5FP(P.win_rate,1)}</b></div></div><div class="o-inset"><div class="o-stat">勝／負<b>${P.wins||0} / ${P.losses||0}</b></div></div><div class="o-inset"><div class="o-stat">盈虧比<b>${P.avg_loss?v5F(Math.abs(P.avg_win/P.avg_loss),2):(P.pl_ratio!=null?v5F(P.pl_ratio,2):'—')}</b></div></div>${P.total_pnl!=null?`<div class="o-inset"><div class="o-stat">總損益<b class="${v5C(P.total_pnl)}">${v5S(P.total_pnl)}</b></div></div>`:`<div class="o-inset"><div class="o-stat">累計報酬<b class="${v5C(v5EqRet(P))}">${v5EqRet(P)==null?'—':v5SP(v5EqRet(P),1)}</b></div></div>`}<div class="o-inset"><div class="o-stat">最大回撤<b class="down">${P.max_drawdown?'−'+v5FP(Math.abs(P.max_drawdown),1):'—'}</b></div></div><div class="o-inset"><div class="o-stat" title="逐筆夏普：每筆已平倉損益÷當時帳戶資金的平均÷標準差，未年化、未扣除無風險利率；少於 10 筆不計算">夏普值（逐筆、未年化）<b>${P.sharpe==null?'樣本不足':v5F(P.sharpe,2)}</b></div></div></div>
     ${ms.length?`<div><div class="o-lbl" style="margin-bottom:8px">月勝率</div><div style="display:flex;gap:6px;height:100px;align-items:flex-end">${ms.map(m=>{const r=mon[m].w/mon[m].n*100;return `<div style="flex:1;max-width:40px;display:flex;flex-direction:column;align-items:center;gap:4px" title="${m} ${mon[m].w}/${mon[m].n}"><i style="display:block;width:100%;height:${(r*.7).toFixed(1)}px;border-radius:4px 4px 2px 2px;background:${r>=60?'var(--ink)':'var(--s3)'}"></i><span style="font-size:11px;color:var(--t3)">${+m.slice(5)}月</span></div>`;}).join('')}</div><div style="font-size:11px;color:var(--t3);margin-top:8px">實色為勝率 ≥ 60% 的月份（依近期已平倉紀錄）</div></div>`:''}</div>`:v5Empty('樣本累積中',`目前追蹤中 ${P.total||0} 筆、尚無已平倉訊號。`),`<span class="o-lk" onclick="go('perf')">績效分析</span>`);
-  el.innerHTML=(s?main+calc+s8SumCard()+fnC:s8SumCard()+fnC+main+calc)+recC+pfC+'<p class="rs-no o-c12" id="sig-ctx"></p>';   /* 12/26 UX-9：有訊號時訊號卡排最前面 */
+  el.innerHTML=(_x8.s.sgErr?`<div class="o-c12 x6-fail" role="status"><b>訊號紀錄這次讀取失敗</b><span>過去幾天的訊號可能沒有列出來。</span>${reBtn}</div>`:'')+(s?main+calc+s8SumCard()+fnC:s8SumCard()+fnC+main+calc)+recC+pfC+'<p class="rs-no o-c12" id="sig-ctx"></p>';   /* 12/26 UX-9：有訊號時訊號卡排最前面 */
   tsCtx().then(()=>setEl('sig-ctx',tsCtxLine(`　批次 ${v5E(_x8.sd||'—')}`,sigRid))).catch(()=>{});   /* 研究脈絡：策略版本、生效日、批次 */
   if(_own&&F)s8FunnelOps();
   if(_own)s8WhyMount();

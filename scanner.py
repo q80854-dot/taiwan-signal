@@ -1632,11 +1632,20 @@ class TWScanEngine:
         # 就有一檔重抓 T86、在鎖內等逾時約 80 秒，同時其他 7 個執行緒卡在同一把鎖上，超過單檔 25 秒上限
         # → 12/01 08:20 掃描 92 檔逾時（日誌：inst_flow 失敗 5 次，間隔約 4.4 分鐘）。
         # 快照也讓同一次掃描所有股票用同一份法人資料（原本快取 15 分鐘到期時，可能前半用昨天、後半用今天）。
-        _inst = {}
+        _inst, _inst_dropped = {}, False
         try:
-            from data_fetcher import fetch_institutional_flow, inst_status
+            from data_fetcher import fetch_institutional_flow, inst_partial, inst_status
             _inst = fetch_institutional_flow(wait=-1) or {}
             logger.info(f"三大法人預載：{len(_inst)} 檔 {inst_status()}")
+            if inst_partial(_inst):
+                # 12/30（站主核准先準備）：只拿到一部分時，有的股票加減分、有的沒有，名次會因此改變。整批不用，等同取不到
+                _n, _inst, _inst_dropped = len(_inst), {}, True
+                logger.error(f"三大法人只拿到 {_n} 檔（平常 1,300 檔以上），本次掃描不使用法人加減分")
+                try:
+                    from telegram_bot import send_alert
+                    send_alert(f"⚠️ 三大法人資料不完整：只有 {_n} 檔，本次掃描沒有使用法人加減分", "warning")
+                except Exception as e:
+                    logger.warning(f"法人不完整通知推播失敗: {e}")
         except Exception as _e:
             logger.warning(f"三大法人預載失敗: {_e}")
 
@@ -1941,7 +1950,7 @@ class TWScanEngine:
         # ★ 2026-11-29：訊號帶上所用總經／籌碼資料的日期與掃描時段（16:30 用前一交易日法人／融資為設計如此）
         try:
             from data_fetcher import inst_status as _ist
-            _inst_d = (_ist() or {}).get("date")
+            _inst_d = None if _inst_dropped else (_ist() or {}).get("date")
         except Exception:
             _inst_d = None
         for _s in final_signals:
@@ -3266,6 +3275,13 @@ class TWScanEngine:
             pass
         return "ok"
 
+    @staticmethod
+    def _rank_key(sig: Dict):
+        """★ 2026-12-31 B1（站主核准 OWNER-1231-QUANT7）：排序鍵＝分數扣追高（高的在前），同分再依代號（小的在前）。
+        原本同分時誰先掃完誰在前，同一批資料重跑可能留下不同的股票。分數與其他規則不變；
+        代號順序與 consensus.decide 的最後次序鍵相同。"""
+        return -(sig["score"] - sig.get("chase_pen", 0)), str(sig.get("ticker") or "")
+
     def _filter_and_rank(self, signals: List[Dict], market_overview: Dict, active_tickers: Optional[set] = None,
                           active_positions: Optional[List[Dict]] = None) -> List[Dict]:
         # 分數在本函式會再被籌碼／獲利品質／基本面調整；重新過濾時做多須用正式發訊門檻（75），
@@ -3698,10 +3714,10 @@ class TWScanEngine:
             for sig in signals:
                 raw_sec = sig.get("sector", "其他")
                 key = raw_sec if raw_sec and raw_sec != "其他" else f"__unknown_sector__:{sig.get('ticker','')}"
-                if key not in sector_best or (sig["score"] - sig.get("chase_pen", 0)) > (sector_best[key]["score"] - sector_best[key].get("chase_pen", 0)):
+                if key not in sector_best or self._rank_key(sig) < self._rank_key(sector_best[key]):
                     sector_best[key] = sig
             combined = list(sector_best.values())
-        combined.sort(key=lambda x: x["score"] - x.get("chase_pen", 0), reverse=True)
+        combined.sort(key=self._rank_key)
         # ★ 2026-11-12 策略檢查：分數在本函式被籌碼／獲利品質／基本面調整過，評級須依最終分數重算，
         # 否則推播的評級與分數不一致（見 signal_engine.grade_fields）。
         try:

@@ -27,6 +27,15 @@ function _crwClean(c){const el=document.getElementById('crw-clean'),n=document.g
   const bad=c.rows.filter(r=>r.state==='doubt'),rest=c.rows.filter(r=>r.state!=='doubt');
   el.innerHTML=(bad.length?`<ul class="ds-l ca">${bad.map(row).join('')}</ul>`:'<p class="crw-none">目前沒有資料被標為有疑問。</p>')
     +(rest.length?`<details class="crw-more"><summary>其他 ${rest.length} 份</summary><ul class="ds-l ca">${rest.map(row).join('')}</ul></details>`:'');}
+const _CRW_RS={ok:'ok',watch:'warn',bad:'late',few:'none'};
+function _crwReview(r){const el=document.getElementById('crw-rev'),n=document.getElementById('crw-rev-n');if(!el)return;
+  if(!r||r.error){if(n)n.textContent='';el.innerHTML='<p class="crw-none">審查紀錄暫時無法讀取，不代表合格。</p>';return;}
+  if(n)n.textContent=r.at?`${_crwTime(r.at)} 更新`:'還沒有第一次結果';
+  const row=x=>`<li><b>${escH(x.name)}，${escH(x.use)}</b><span class="crw-st" data-st="${_CRW_RS[x.state]}">${escH(x.state_zh)}</span>
+    <p>${x.n?`${x.days} 天共比 ${x.n.toLocaleString()} 筆，${x.bad?`${x.bad.toLocaleString()} 筆不同（${x.rate}%），最近 ${escH(x.off_days.map(t=>t.slice(5).replace('-','/')).join('、'))}`:'全部相同'}`:'近 60 天沒有用到，或還沒有官方檔可以對'}${x.n&&x.state==='few'?`；滿 ${r.need} 天才下結論`:''}</p>
+    <p>對照：${escH(x.basis)}</p></li>`;
+  el.innerHTML=`<ul class="ds-l ca">${r.rows.map(row).join('')}</ul><details class="crw-more"><summary>沒有官方數字可以對的 ${r.unchecked.length} 項</summary><ul class="ds-l ca">${
+    r.unchecked.map(x=>`<li><b>${escH(x.name)}，${escH(x.use)}</b><p>${escH(x.why)}</p></li>`).join('')}</ul></details>`;}
 document.addEventListener('click',async e=>{
   const b=e.target.closest('#crw-tune-m [data-m],#crw-tune [data-reset]');if(!b)return;
   const m=b.dataset.m;if(m&&b.getAttribute('aria-pressed')==='true')return;b.disabled=true;

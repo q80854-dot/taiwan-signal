@@ -53,7 +53,7 @@ def build(now: Optional[float] = None) -> Dict:
     return {"week": (end - timedelta(days=7)).strftime("%Y-%m-%d"), "to": (end - timedelta(days=1)).strftime("%Y-%m-%d"), "at": now,
             "todo": todo, "check": chk, "events": cnt, "prev": prev, "fixed": fixed,
             "vuln": {"ok": vul["ok"], "ok_at": vul["ok_at"], "n": vul["n"], "open": len(items)} if vul else None,
-            "learn": us.get("slots")}
+            "learn": us.get("slots"), "block": _try(lambda: ev.security_block.on())}
 
 
 def _n(v) -> str:
@@ -66,7 +66,7 @@ def lines(w: Dict) -> list:
     return [("自我檢查", f"{c['good']}／{c['days']} 天全部通過" + (f"（有 {c['days'] - c['ran']} 天沒有紀錄）" if c["ran"] < c["days"] else "")
              + ("；無法確認：" + "、".join(c["unk"]) if c["unk"] else "") if c else "—"),
             ("套件弱點", (f"待處理 {v['open']} 個，這週處理完 {_n(w.get('fixed'))} 個" + ("" if v["ok"] else "（最近一次沒查到）")) if known else "—"),
-            ("可疑來源", f"要留意 {e['notice']}、高 {e['high']}（只記錄，沒有封鎖）；前一週 {_n(p and p['notice'] + p['high'])}；你判誤報 {e['fp']}" if e else "—"),
+            ("可疑來源", f"要留意 {e['notice']}、高 {e['high']}（{'高的會暫時擋下' if w.get('block') else '只記錄，沒有封鎖'}）；前一週 {_n(p and p['notice'] + p['high'])}；你判誤報 {e['fp']}" if e else "—"),
             ("平常值", f"已學會 {w['learn']}／48 個時段" if w.get("learn") is not None else "—")]
 
 

@@ -157,7 +157,5 @@ def my_push_test():
 
 @bp.route("/sw.js", methods=["GET"])
 def service_worker():
-    """推播用的背景程式：內容固定、不含任何人的資料。站主沒設定金鑰時不存在（已開啟過的裝置會因此自動移除它）。"""
-    if not webpush.enabled():
-        return Response("", status=404, headers={"Cache-Control": "no-store"})
-    return Response(webpush.SW_JS, mimetype="text/javascript", headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
+    """背景程式：推播，以及連不上網站時的說明頁。內容固定、不含任何人的資料，也不快取任何回應。"""
+    return Response(webpush.sw_js(), mimetype="text/javascript", headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})

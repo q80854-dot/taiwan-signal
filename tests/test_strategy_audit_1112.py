@@ -161,8 +161,9 @@ def test_e03_blocked_rule_experiment_is_preregistered_and_shadow_only():
     assert f"min_oos_days: {e['min_oos_days']}" in doc and f"min_oos_trades: {e['min_oos_trades']}" in doc
 
     def row(day, r, reason="market_stop", direction="sell", kind="rejected", status="final"):
+        # 12/31 B3：supported 另須區塊區間，樣本要有出場日（當天出場）才算得出獨立區段
         return {"bar_date": day, "kind": kind, "direction": direction, "status": "closed", "champion_r": r,
-                "champion_status": status, "f": {"reject": reason}}
+                "champion_status": status, "champion_exit_date": day, "f": {"reject": reason}}
     few = [row("2026-12-01", 1.0), row("2026-12-01", 0.5)]
     assert ex.evaluate_blocked("E03", few)["oos"]["verdict"] == "insufficient"      # 重挫日太少：不下結論
     good = [row(f"2027-{1 + i // 28:02d}-{i % 28 + 1:02d}", 0.8 + (0.1 if j % 2 else -0.1))

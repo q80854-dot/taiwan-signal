@@ -5,7 +5,7 @@ import sys
 import time
 from typing import Dict, List, Optional
 
-from . import cards, clean, history, incidents, ledger, planner, proposals, quality, registry, scoring, speed, tune, validate
+from . import cards, clean, history, incidents, ledger, planner, proposals, quality, registry, review, scoring, speed, tune, validate
 
 logger = logging.getLogger(__name__)
 
@@ -148,15 +148,14 @@ def _site_guard() -> Dict:
 
 
 def _scan_recon() -> Optional[Dict]:
-    """最近一場掃描的「日 K 收盤對官方收盤」核對結果（scanner 寫的掃描稽核）；讀不到或還沒掃描回 None。"""
+    """最近一場收盤掃描抓日 K 時，Yahoo 收盤對官方收盤的結果（review.note_scan）；讀不到或還沒有紀錄回 None。"""
     try:
         import state_store
-        a = state_store.store.get_meta("last_scan_audit")
-        if not isinstance(a, dict) or a.get("recon_checked") is None:
+        from .review import SCAN_KEY
+        a = state_store.store.get_meta(SCAN_KEY)
+        if not isinstance(a, dict) or not a.get("n"):
             return None
-        return {"at": a.get("date"), "checked": int(a.get("recon_checked") or 0), "diff": int(a.get("recon_fixed") or 0),
-                "samples": [{"ticker": x.get("ticker"), "research": x.get("yahoo"), "official": x.get("official"), "date": x.get("date")}
-                            for x in (a.get("recon_samples") or [])[:5] if isinstance(x, dict)]}
+        return {"at": a.get("day"), "checked": int(a["n"]), "diff": int(a.get("bad") or 0), "samples": a.get("samples") or []}
     except Exception:
         return None
 
@@ -290,7 +289,8 @@ def _snapshot() -> Dict:
         tb = {}
     incs = incidents.build(now, snap, checks, {i["key"] for i in items if i["status"] == "ok"} | _tx_current())
     learn_cards = cards.build(items, {i["key"]: i.get("_daily") or {} for i in items})
-    props = proposals.build(items, incs, learn_cards)
+    rev = review.view()
+    props = proposals.build(items, incs, learn_cards, rev)
     slo = scoring.slo(items, days)
     health = scoring.health_score(items)
     qsum = quality.summary(items, {i["key"]: i.get("_daily") or {} for i in items}, days)
@@ -323,7 +323,7 @@ def _snapshot() -> Dict:
         "audience_note": registry.AUDIENCE_NOTE,
         "licence_note": registry.LICENCE_NOTE,
         "member_c_other": list(registry.MEMBER_C_OTHER),
-        "cross": validate.cross_results(), "fallback": _fallback(), "clean": clean_board, "tune": _tune(sp),
+        "cross": validate.cross_results(), "fallback": _fallback(), "clean": clean_board, "review": rev, "tune": _tune(sp),
         "items": items, "single_source": single, "inflight": infl,
         "events": list(reversed(snap["events"]))[:30], "diagnoses": _diags(),
         "improvements": planner.improvements(),

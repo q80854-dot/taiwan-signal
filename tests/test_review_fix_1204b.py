@@ -235,13 +235,14 @@ def test_positions_frontend_treats_non_ok_as_failure():
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html"),
                encoding="utf-8").read()
     v4 = src[src.index("async function v4oPositions"):]
-    assert "if(!r.ok)throw" in v4[:700]   # 12/07 方案 B 加了身分晚到重試的註解，視窗放寬
+    guard = "(_x6.fl||{})['/api/positions'])throw 0"       # 12/31：改走共用讀取（同時進來只送一次），這次讀取失敗一樣不當成沒有持倉
+    assert guard in v4[:760]   # 12/07 方案 B 加了身分晚到重試的註解，視窗放寬
     for fn in ("rk9Load", "h8Draw"):                       # 12/28：舊表格移除後，持倉與風險頁各只剩一份畫面
         body = src[src.index("function " + fn + "("):][:1400]
         assert "持倉資料暫時無法讀取" in body, fn
     assert "L.pos?'目前沒有追蹤中的部位':'持倉資料暫時無法讀取'" in src
-    assert ("fetch('/api/positions').then(r=>{if(!r.ok)throw new Error(r.status);return r.json();})"
-            ".then(d=>setEl('pos-count-badge'") in src
+    badge = src[src.index("(function x9PosBadge("):][:420]
+    assert guard in badge and "catch(()=>setEl('pos-count-badge','—'))" in badge
 
 
 def test_positions_warm_only_in_market_hours(monkeypatch):

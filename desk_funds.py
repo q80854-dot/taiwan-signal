@@ -5,9 +5,10 @@
 折扣是「月底退」的，下單當下仍要準備全額，所以額度照全額算。券商回報實際手續費後，帳上改用實際的。
 """
 import re
+from datetime import datetime
 
 from config import COMMISSION_RATE, sell_tax_rate
-from trading_auth import Denied
+from trading_auth import _TPE, Denied
 
 LOT = 1000
 MAX_QTY = 499 * LOT                          # 一筆委託最多 499 張
@@ -39,9 +40,9 @@ def fee(amt_c: int, qty: int, fp: tuple = STD) -> int:
     return max(fp[1] if qty >= LOT else fp[2], -(-amt_c * _BP * fp[0] // 100_000_000_000)) * 100
 
 
-def tax(amt_c: int, code: str) -> int:
-    """賣出證交稅（分），無條件進位到元。"""
-    return -(-amt_c * round(sell_tax_rate(code) * 10_000) // 1_000_000) * 100
+def tax(amt_c: int, code: str, on: str = "") -> int:
+    """賣出證交稅（分），無條件進位到元。on：成交日，沒給就用今天（債券 ETF 停徵期間內不課稅，見 config.sell_tax_rate）。"""
+    return -(-amt_c * round(sell_tax_rate(code, on or datetime.now(_TPE).strftime("%Y-%m-%d")) * 10_000) // 1_000_000) * 100
 
 
 def cost(qty: int, price_c: int, fp: tuple = STD) -> int:

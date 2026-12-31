@@ -51,6 +51,14 @@ def test_only_listed_values_are_accepted(mem):
     assert mem.d[ss.KEY]["set"] == {}
 
 
+def test_failed_write_is_an_error_and_keeps_the_old_value(mem, monkeypatch):
+    ss.put("cap", 40)
+    monkeypatch.setattr(mem, "set_meta", lambda k, v: False)
+    with pytest.raises(RuntimeError):
+        ss.put("cap", 20)
+    assert ss.get("cap") == 40
+
+
 def test_warn_cannot_exceed_limit(mem):
     with pytest.raises(ValueError):
         ss.put("limit_codes", 300)

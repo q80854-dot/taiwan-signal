@@ -154,7 +154,8 @@ def test_stale_price_settlement_flagged():
         assert store.update_signal_result(sid, "expired", 101, 300, 0.1, exit_date="2026-11-20", exit_estimated="stale")
         with store._conn() as conn:
             raw = json.loads(conn.execute("SELECT raw_json FROM signals WHERE id=?", (sid,)).fetchone()["raw_json"])
-        assert raw == {"exit_date": "2026-11-20", "exit_estimated": "stale"}
+        import costs
+        assert raw == {"exit_date": "2026-11-20", "exit_estimated": "stale", "cost_version": costs.COST_VERSION}   # 12/31 B5／B6：新結算記成本版本
     finally:
         with store._conn() as conn:
             conn.execute("DELETE FROM signals WHERE id=?", (sid,))

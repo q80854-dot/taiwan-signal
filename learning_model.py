@@ -46,7 +46,7 @@ TRANSFORM_VERSION = "median_impute_zscore_v2"
 LEGACY_TRANSFORM = "legacy_mean_impute"
 
 # ★ 2026-12-20 審查 M05：評估編號的「程式版本」＝評估協定版本＋本檔內容雜湊（改程式就換編號，舊評估不可沿用）。
-PROTOCOL_VERSION = "lm-eval-2026-12-31"
+PROTOCOL_VERSION = "lm-eval-2026-12-31b"      # b：晉升另須 AUC 差的 95% 區間下緣 > 0（站主核准 OWNER-1231-QUANT7 B4）
 try:
     with open(__file__, "rb") as _f:
         _CODE_VERSION = PROTOCOL_VERSION + "+" + hashlib.sha256(_f.read()).hexdigest()[:12]
@@ -1204,7 +1204,7 @@ def _sealed_maturity(ds, hold_idx, preds) -> dict:
 
 def _sealed_auc_diff(ds, hold_idx, preds) -> dict:
     """★ 2026-12-31 封存段 AUC 差（選中 − 規則基準、選中 − 現任）的 95% 區間：以訊號日區塊重抽，兩邊用同一批日子。
-    只報告；晉升條件仍是原本的固定差距，改條件要站主核准。"""
+    同日站主核准 B4（OWNER-1231-QUANT7）：晉升除了原本的固定差距，還要這裡的區間下緣 > 0（見 _ci_gate）。"""
     import quant_stats as qs
     bd, ed, ek = ds["bar_dates"], ds["end_dates"], ds.get("end_known") or [True] * len(ds["bar_dates"])
     days = sorted({bd[i] for i in hold_idx})
@@ -1214,7 +1214,7 @@ def _sealed_auc_diff(ds, hold_idx, preds) -> dict:
     where = [np.array(where[d]) for d in days]
     yh = ds["y"][np.array(hold_idx)]
     L = qs.overlap_days(days, [qs.hold_trading_days(bd[i], ed[i]) for i in hold_idx if ek[i]])
-    out = {"overlap_days": L, "segments": qs.segments(len(days), L), "stat_ver": qs.STAT_VERSION, "used_in_gate": False}
+    out = {"overlap_days": L, "segments": qs.segments(len(days), L), "stat_ver": qs.STAT_VERSION, "used_in_gate": True}
     for key, other in (("vs_rule", "baseline_rule"), ("vs_champion", "champion_same_batch")):
         a, b = preds.get("selected"), preds.get(other)
         if a is None or b is None:
@@ -1228,6 +1228,18 @@ def _sealed_auc_diff(ds, hold_idx, preds) -> dict:
         ci = None if est is None else qs.block_stat_ci(len(days), diff, L, est, n_boot=400)
         out[key] = {"diff": None if est is None else round(est, 4),
                     "ci95": [None, None] if ci is None else [round(ci[0], 4), round(ci[1], 4)]}
+    return out
+
+
+def _ci_gate(auc_diff, has_incumbent) -> list:
+    """★ 2026-12-31 B4：回傳沒通過的原因（空清單＝通過）。下緣 ≤ 0 或算不出區間都不通過，不當成有把握。"""
+    out = []
+    for key, name in (("vs_rule", "規則基準"),) + ((("vs_champion", "現任"),) if has_incumbent else ()):
+        lo, hi = ((auc_diff or {}).get(key) or {}).get("ci95") or (None, None)
+        if lo is None:
+            out.append(f"和{name}的 AUC 差算不出 95% 區間（封存段的獨立區段太少或計算失敗）")
+        elif lo <= 0:
+            out.append(f"和{name}的 AUC 差 95% 區間 {lo}～{hi}，下緣沒有大於 0")
     return out
 
 
@@ -1377,6 +1389,7 @@ def _challengers_m03(ds, k, embargo_days, incumbent):
     elif inc_state not in ("first_use", "readable"):
         blocks.append("現任模型狀態不明")
     comparison_ok = not blocks
+    auc_diff = _report_only(_sealed_auc_diff, ds, hold_idx, preds)
     if not gates_ok:
         rec = {"promote": None, "reason": blocks[0] + "，不建議晉升"}
     elif not comparison_ok:
@@ -1384,7 +1397,10 @@ def _challengers_m03(ds, k, embargo_days, incumbent):
     else:
         beat_rule = sa - ba >= PROMOTE_MARGIN
         beat_champ = (inc_state == "first_use") or (sa - ca >= PROMOTE_MARGIN)
-        if beat_rule and beat_champ:
+        unsure = _ci_gate(auc_diff, inc_state != "first_use") if beat_rule and beat_champ else []
+        if unsure:
+            rec = {"promote": None, "reason": "封存段的差距可能只是運氣：" + "；".join(unsure) + "，維持不變"}
+        elif beat_rule and beat_champ:
             rec = {"promote": selected["id"],
                    "reason": "內層 dev 折選出、封存段比較勝過規則基準" + ("" if inc_state == "first_use" else "與現任（同批重評）")
                              + ("（已確認目前沒有現任模型）" if inc_state == "first_use" else "")
@@ -1394,7 +1410,7 @@ def _challengers_m03(ds, k, embargo_days, incumbent):
     return {"ok": True, "inner_dev_rank": inner, "selected_id": (selected or {}).get("id"),
             "sealed_once": sealed, "sealed_errors": sealed_err,
             "sealed_maturity": _report_only(_sealed_maturity, ds, hold_idx, preds),
-            "auc_diff": _report_only(_sealed_auc_diff, ds, hold_idx, preds),
+            "auc_diff": auc_diff,
             "recommendation": rec, "gates_ok": gates_ok,
             "comparison_ok": comparison_ok, "block_reasons": blocks,
             "promotable": bool(comparison_ok and rec.get("promote")),
@@ -1438,7 +1454,7 @@ def _data_version(ds) -> dict:
 def _config_set_id(k, embargo_days) -> str:
     return _canon_hash({"configs": _COMPETITION_CONFIGS, "k": k, "embargo": embargo_days,
                         "holdout_frac": HOLDOUT_FRAC, "min_holdout": MIN_HOLDOUT,
-                        "min_holdout_days": MIN_HOLDOUT_DAYS, "margin": PROMOTE_MARGIN,
+                        "min_holdout_days": MIN_HOLDOUT_DAYS, "margin": PROMOTE_MARGIN, "auc_diff_ci_low": 0,
                         "min_samples": MIN_SAMPLES, "min_coverage": MIN_COVERAGE,
                         "exclude": sorted(_EXCLUDE_KEYS)})
 

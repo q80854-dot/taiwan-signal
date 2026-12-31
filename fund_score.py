@@ -301,7 +301,9 @@ def build_quality(code: str) -> Dict:
         return "good" if v <= good else "warn" if v <= warn else "bad"
 
     roe = _mrows(ind, "roe")
-    if len(roe) >= 4:
+    if any(r.get("neg_equity") for r in roe[-4:]):       # 12/30：淨值是負的，虧損相除會變成正的 ROE（愈虧分數愈高）
+        miss("獲利能力", "ROE（近四季合計）", "近四季有淨值為負的季度，ROE 沒有意義，未納入評分")
+    elif len(roe) >= 4:
         v = sum(r["value"] for r in roe[-4:])
         add("獲利能力", "ROE（近四季合計）", f"{v:.1f}%", band(v, 15, 8), "近四季單季 ROE 相加，≥15% 優、8~15% 普通、<8% 偏弱")
     else:

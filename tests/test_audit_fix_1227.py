@@ -95,6 +95,8 @@ def test_altered_only_codes_are_separated(monkeypatch):
     monkeypatch.setattr(su, "_blk_save", lambda *a: None)
     monkeypatch.setattr(mx, "hard_exclude_codes", lambda: {"1001", "2001"})
     monkeypatch.setattr(mx, "otc_watch_codes", lambda: {"3001"})
+    monkeypatch.setattr(mx, "get_flags", lambda force=False: {"errors": []})
+    monkeypatch.setattr(su, "_keep_notice", lambda got, *a: got)      # 注意股沿用上一份另有測試（test_scan_watch_1230.py）
     monkeypatch.setattr(su, "_BLK_OTHER_ONLY", set())
     codes = su._fetch_disposal_and_attention_codes()
     assert codes == {"1001", "1002", "2001", "3001"}               # 掃描排除範圍不變
