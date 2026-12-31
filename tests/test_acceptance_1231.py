@@ -70,6 +70,21 @@ def test_uptime_failed_write_and_whole_missing_day(monkeypatch):
     assert [(x["date"], x["total"], x["down"]) for x in h["days"]] == [("2026-12-29", 1, 0), ("2026-12-30", 1440, 1440), ("2026-12-31", 2, 1)]
 
 
+def test_minute_that_waited_for_the_database_is_not_counted(monkeypatch):
+    m = Mem()
+    clock = iter([0.0, 40.0, 100.0, 100.1])
+    monkeypatch.setattr(U.time, "monotonic", lambda: next(clock))
+    t0 = datetime(2026, 12, 31, 9, 0, tzinfo=TPE)
+    assert U.tick(t0, m) is False and U.tick(t0 + timedelta(minutes=1), m) is True
+    assert int(next(iter(m.d.values()))["b"], 16) == 1 << 541
+
+
+def test_first_tick_runs_right_after_boot():
+    from tests._appsrc import app_source
+    s = app_source()
+    assert "next_run_time=datetime.now(TZ_TAIPEI) + timedelta(seconds=3)" in s[s.index('id="scheduler_tick"'):][:200]
+
+
 @pytest.mark.parametrize("down,days,want", [(0, 3, "short"), (43, 30, "met"), (44, 30, "missed"), (44, 3, "missed")])
 def test_uptime_budget(monkeypatch, down, days, want):
     n = days * 1440

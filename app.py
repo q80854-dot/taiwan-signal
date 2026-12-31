@@ -452,6 +452,7 @@ def setup_scheduler():
     # ★ 2026-12-01 使用者要求即時回報：改為每小時、全天候（含假日；原本平日 9～21 點每 2 小時、假日 3 次，夜間掃描時段沒人看）
     # ★ 2026-12-02 Codex 實作規劃 M2：每分鐘排程器心跳（站外心跳 5 分鐘內就能發現排程器停擺）
     scheduler.add_job(_scheduler_tick, "interval", minutes=1, id="scheduler_tick", replace_existing=True,
+                      next_run_time=datetime.now(TZ_TAIPEI) + timedelta(seconds=3),      # 開機就先跑一次：重啟只花幾秒時，可用率不多扣一分鐘
                       max_instances=1, coalesce=True, misfire_grace_time=60)
     scheduler.add_job(job_health_watch, CronTrigger(minute=17, timezone=TZ_TAIPEI), id="health_watch", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
     scheduler.add_job(job_daily_health_report, CronTrigger(hour=8, minute=40, timezone=TZ_TAIPEI), id="daily_health_report", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)

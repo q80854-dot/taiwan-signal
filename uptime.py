@@ -2,7 +2,7 @@
 
 排程器每分鐘呼叫一次 tick()，把「這一分鐘程式有在運作、資料庫也寫得進去」記成一個位元，按日、按程序各存一份；
 讀的時候把同一天所有程序的紀錄合起來（換版時新舊程序會重疊，合起來才不會重複算）。
-沒有記到的分鐘一律算不可用。限制照實寫：平台或網路出問題、程式自己卻還活著時，這裡看不出來，要靠站外監控補。
+沒有記到的分鐘一律算不可用。限制照實寫：不到一分鐘的中斷可能看不到；平台或網路出問題、程式自己卻還活著時，這裡看不出來，要靠站外監控補。
 只寫 meta，不碰其他資料表。本模組不可 import app。
 """
 import logging
@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 _TPE = timezone(timedelta(hours=8))
 PREFIX = "up_day:"
 KEEP_DAYS = 40
+SLOW_S = 10                  # 等了這麼久才寫進去，表示那一分鐘資料庫其實沒有回應，不算可用
 _PROC = f"{os.getpid()}-{int(time.time())}"
 _lock = threading.Lock()
 _mine = {"d": "", "bits": 0, "pruned": ""}
@@ -32,8 +33,10 @@ def tick(now: Optional[datetime] = None, store=None) -> bool:
         _mine["bits"] |= 1 << (now.hour * 60 + now.minute)
         bits = _mine["bits"]
         prune = _mine["pruned"] != d
-    # 寫不進去的那一分鐘先留在記憶體，但不補算：把它的位元拿掉
-    if not store.set_meta(f"{PREFIX}{d}:{_PROC}", {"date": d, "b": format(bits, "x")}):
+    t = time.monotonic()
+    ok = store.set_meta(f"{PREFIX}{d}:{_PROC}", {"date": d, "b": format(bits, "x")})
+    # 寫不進去或等太久才寫進去的那一分鐘不算；記憶體裡拿掉，下一分鐘寫入時一起更正
+    if not ok or time.monotonic() - t > SLOW_S:
         with _lock:
             if _mine["d"] == d:
                 _mine["bits"] &= ~(1 << (now.hour * 60 + now.minute))

@@ -45,7 +45,7 @@ def _judge(ok: int, n: int, target: float, enough: bool) -> str:
 def up(now: datetime) -> Dict:
     import uptime
     h = uptime.history(DAYS, now)
-    how = "每分鐘記一次程式和資料庫是否正常，沒有記到就算中斷。平台或網路的問題要靠站外監控，這裡看不到"
+    how = "每分鐘記一次程式和資料庫是否正常，沒有記到就算中斷。不到一分鐘的中斷，以及平台或網路的問題，要靠站外監控"
     if not h["total"]:
         return _r("none", "—", how)
     allowed = DAYS * 1440 * (100 - UP_PCT) / 100
