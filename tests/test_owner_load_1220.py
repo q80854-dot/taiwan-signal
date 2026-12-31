@@ -77,5 +77,5 @@ def test_health_page_retries_load_pending_instead_of_failing():
     i_error = body.index("if(h.error)throw")
     assert i_pending < i_error, "要先處理 load_pending，再把其他錯誤當失敗"
     assert re.search(r"setTimeout\(\(\)=>\{[^}]*fetchHealth\(false,rt\+1\)", body)
-    assert "rt<(wt===503?12:2)" in body                       # 有上限，不會無限重試
+    assert "rt<12" in body                       # 有上限，不會無限重試
     assert "背景仍在檢查" in body
