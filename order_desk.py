@@ -647,6 +647,9 @@ def _gate(o: dict, now, auto: bool, look: bool = False) -> None:
     if o["sid"] and ta._one("SELECT 1 AS x FROM trading_orders WHERE sid=? AND side='buy' AND id<>? AND via IS NOT NULL AND (filled>0 OR state IN "
                             "('reserved','sending','unknown','accepted','partial')) LIMIT 1", (o["sid"], o["id"])):
         raise Stop("dup_signal", "這個訊號已經買過或正在買。", 409)
+    if auto and o["src"] == "signal" and ta._one("SELECT 1 AS x FROM trading_orders WHERE code=? AND side='buy' AND id<>? AND tday=? AND broker=? AND src='signal' AND via IS NOT NULL AND (filled>0 OR state IN "
+                        "('reserved','sending','unknown','accepted','partial')) LIMIT 1", (o["code"], o["id"], o["tday"], o["broker"])):
+        raise Stop("dup_code", "今天已經依訊號買過這一檔，編號不同也不再自動買。", 409)
     if lim["lot"] == "whole" and q % df.LOT:
         raise Stop("whole", "你設定只買整張，這一筆是零股。", 409)
     via = "auto" if auto else "semi"
@@ -789,6 +792,7 @@ def _send(oid: str, now, auto: bool, ticket: str = "", pin: str = "") -> dict:
             _INFLIGHT.add(oid)
             _PASSED[o["req_key"]] = _vers()
     except Exception as e:
+        _INFLIGHT.discard(oid)           # 寫入已生效、但收到的是錯誤：不能一直當成「送出中」，否則之後查不了也下不了單
         _move(oid, ("confirmed", "reserved"), "blocked", now, note=e.msg if isinstance(e, Stop) else "送出前檢查失敗")
         raise
     try:

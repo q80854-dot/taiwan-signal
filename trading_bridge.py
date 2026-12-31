@@ -343,7 +343,7 @@ def sync(d: dict, ts: int, now=None) -> dict:
     rc = hb.get("recon") if isinstance(hb.get("recon"), dict) else {}
     acks, acct = [], _account(d.get("account"))
     with _conn() as c:
-        keys = [r["req_key"] for r in c.execute("SELECT req_key FROM trading_bridge_cmd WHERE state='new' AND kind='submit' LIMIT 20").fetchall()]
+        keys = [r["req_key"] for r in c.execute("SELECT req_key FROM trading_bridge_cmd WHERE state='new' AND kind='submit' ORDER BY made, id LIMIT 20").fetchall()]
     ok = {k: _hand_ok(k) for k in keys}
     try:                                         # 要在交出指令之前讀：讀不到就不附，不能讓已經領走的指令跟著遺失
         point = ta.audit_point(d.get("audit"))
