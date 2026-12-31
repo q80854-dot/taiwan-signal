@@ -17,4 +17,4 @@ def test_connection_error_keeps_host_and_reason(monkeypatch):
 
 def test_real_internal_details_are_still_masked():
     s = "connection to server at 10.0.0.1 failed: FATAL: password"
-    assert monitor._readable(s) == s and protect._SENSITIVE.search(s)
+    assert monitor.readable(s) == s and protect._SENSITIVE.search(s)
