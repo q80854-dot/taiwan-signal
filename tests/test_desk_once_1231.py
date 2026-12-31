@@ -415,7 +415,9 @@ def test_trouble_at_every_write(line, monkeypatch, err, after):
 
 @pytest.mark.parametrize("after", [False, True], ids=["before", "after"])
 def test_trouble_while_handing_out(line, monkeypatch, after):
-    """換成執行端來拿指令、交回結果的那一邊出事：每一筆寫入各一次。"""
+    """換成執行端來拿指令、交回結果的那一邊出事：每一筆寫入各一次。主機慢時等不到回覆會作廢不送，所以不看送出幾筆，
+    改為確認錯誤真的發生過，而且之後的單照常送出一次。"""
+    hits = 0
     for at in range(1, 6):
         o = _buy(at)
         t = od.prepare(o["id"], o["mac"])["ticket"]
@@ -425,6 +427,11 @@ def test_trouble_while_handing_out(line, monkeypatch, after):
         finally:
             w.close()
         _later(line, o)
+        hits += w.hit
         assert line.sent.count(o["req_key"]) <= 1 and od.order(o["id"])["state"] in ("filled", "blocked"), at
         od.verify()
-    assert len(line.sent) >= 3
+    assert hits
+    o = _buy(9)
+    _go(o)
+    _later(line, o)
+    assert line.sent.count(o["req_key"]) == 1 and max(Counter(line.sent).values()) == 1
