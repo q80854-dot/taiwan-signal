@@ -38,9 +38,11 @@ def manifest():
     import json as _j
     import brand
     icon = brand.icon_data_uri(small=False, radius=0)
-    m = {"name": "台股波段智慧交易系統", "short_name": "台股波段", "start_url": "/", "display": "standalone",
+    m = {"name": "台股波段智慧交易系統", "short_name": "台股波段", "id": "/", "start_url": "/", "scope": "/", "display": "standalone",
          "background_color": brand.NAVY, "theme_color": brand.NAVY, "lang": "zh-TW",
-         "icons": [{"src": icon, "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]}
+         "icons": [{"src": icon, "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
+                   # 12/31 手機安裝成 App 需要固定尺寸的 PNG；底色滿版、圖形在中央，系統裁成圓形也不會切到
+                   *({"src": f"/hero/icon-{n}.png", "sizes": f"{n}x{n}", "type": "image/png", "purpose": p} for n in (192, 512) for p in ("any", "maskable"))]}
     return (_j.dumps(m, ensure_ascii=False), 200, {"Content-Type": "application/manifest+json; charset=utf-8", "Cache-Control": "public, max-age=86400"})
 
 
@@ -102,10 +104,11 @@ def apple_touch_icon():
 
 @_core.app.route("/hero/<name>")
 def hero_image(name):
-    """12/28 未登入頁首屏的山脊圖（依加權指數每日收盤事先算好的圖檔，不在伺服器上繪製）。只給固定的四個檔名；
+    """12/28 未登入頁首屏的山脊圖（依加權指數每日收盤事先算好的圖檔，不在伺服器上繪製）。只給固定的檔名；12/31 加上安裝成 App 用的兩張圖示。
     網址帶版本參數，換圖時一起改，所以可以長期快取。"""
     from flask import abort, send_from_directory
-    kinds = {"ridge-d.avif": "image/avif", "ridge-m.avif": "image/avif", "ridge-d.webp": "image/webp", "ridge-m.webp": "image/webp"}
+    kinds = {"ridge-d.avif": "image/avif", "ridge-m.avif": "image/avif", "ridge-d.webp": "image/webp", "ridge-m.webp": "image/webp",
+             "icon-192.png": "image/png", "icon-512.png": "image/png"}
     if name not in kinds:
         abort(404)
     r = send_from_directory(_core.os.path.join(_core.TEMPLATE_DIR, "hero"), name, mimetype=kinds[name])

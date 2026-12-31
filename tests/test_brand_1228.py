@@ -19,6 +19,12 @@ def test_icons_share_one_shape():
     src = m["icons"][0]["src"]
     assert "#" not in src and brand.MARK[3] in unquote(src)
     minidom.parseString(unquote(src.split(",", 1)[1]))
+    png = [i for i in m["icons"] if i["type"] == "image/png"]
+    assert {(i["sizes"], i["purpose"]) for i in png} == {(f"{n}x{n}", p) for n in (192, 512) for p in ("any", "maskable")}
+    for i in png:
+        r = c.get(i["src"])
+        n = int(i["sizes"].split("x")[0])
+        assert r.status_code == 200 and r.mimetype == "image/png" and int.from_bytes(r.data[16:20], "big") == n == int.from_bytes(r.data[20:24], "big")
     assert f'<link rel="icon" href="{brand.icon_data_uri()}">' in HTML
 
 
