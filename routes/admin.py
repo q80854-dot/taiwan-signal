@@ -630,6 +630,7 @@ def api_admin_content_audit():
 
 @_core.app.route("/api/admin/content-audit/release", methods=["POST"])
 @_core.owner_action("content_audit_release")
+@_core.stepup.required("放行核對不一致的數字", when=lambda: _core.request_safety.json_body().get("on") is not False)
 def api_admin_content_audit_release():
     """站主放行（或收回）某一檔某一欄目前這個值。官方改數字或換一期就自動失效。不改任何資料。"""
     import content_audit
@@ -647,6 +648,7 @@ def api_admin_content_audit_release():
 
 @_core.app.route("/api/admin/manual_import", methods=["POST"])
 @_core.owner_action("manual_import")
+@_core.stepup.required("匯入官方檔案", when=lambda: bool(request.args.get("sha")))
 def api_admin_manual_import():
     """站主手動匯入官方 CSV（12/27 決定 A5）：不帶 sha＝只檢查並回差異；帶預覽時的 sha＝確認寫入。本體就是檔案內容。"""
     import manual_import
