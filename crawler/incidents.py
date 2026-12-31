@@ -135,7 +135,7 @@ def build(now: Optional[float] = None, snap: Optional[Dict] = None, checks: Opti
             state = "resolved"
         elif cov:
             state = "covered"
-        elif kind == "empty" and item in current and f.get("label") != "real":
+        elif kind in ("empty", "stale") and item in current and f.get("label") != "real":
             state = "waiting"
         elif f.get("label") and float(f.get("at") or 0) >= last:
             state = "ack"
