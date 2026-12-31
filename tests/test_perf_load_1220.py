@@ -589,5 +589,5 @@ def test_radar_frontend_retries_pending_instead_of_failing():
     js = dashboard_part("34-radar-market.js")
     i = js.index("async function f7Load(rt)")
     body = js[i:i + 1500]
-    assert "rt<12" in body and "setTimeout" in body and "_curPage==='radar'" in body
+    assert "rt<(wt===503?12:2)" in body and "setTimeout" in body and "_curPage==='radar'" in body
     assert "j.stale||" in body, "沿用的舊名單不可在瀏覽器留 10 分鐘"
