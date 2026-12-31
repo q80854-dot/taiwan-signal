@@ -10,7 +10,7 @@ function m6IxRow(w,k){const m=M6_IX[k];return m?((((w||{})[m[0]])||[]).find(x=>x
 function m6Strip(rows,w){
   const ro=roOnly(w),live=k=>k==='TW'||(!ro&&m6IxSp(m6IxRow(w,k)).length>1);
   if(_x6.ix&&!live(_x6.ix))_x6.ix='';   /* 選中的指數這次沒有走勢：收起來 */
-  return `<div class="x6-ix${ro?' two':''}" id="m6-ixs" role="group" aria-label="主要指數">${rows.map(r=>{const k=r[7],a=r.slice(0,7);
+  return `<div class="x6-ix${ro?' two':' wx'}" id="m6-ixs" role="group" aria-label="主要指數">${rows.map(r=>{const k=r[7],a=r.slice(0,7);
     if(ro||!live(k))return x6Mini(...a).replace('<i data-sp></i>',k==='TW'?'':k==='OTC'?'走勢準備中':'走勢暫缺');
     return `<button type="button" data-k="${k}" aria-pressed="${k===_x6.ix}" onclick="m6Ix('${k}')">${x6MiniIn(...a).replace('<i data-sp></i>','')}</button>`;}).join('')}</div>`;}
 function m6Ix(k){_x6.ix=_x6.ix===k?'':k;const x=document.getElementById('m6-xcard');

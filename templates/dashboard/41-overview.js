@@ -204,18 +204,19 @@ function v4oSessions(){
   const usDst=(()=>{const y=now.getUTCFullYear(),m=new Date(Date.UTC(y,2,1)),n=new Date(Date.UTC(y,10,1));const s=new Date(Date.UTC(y,2,8+(7-m.getUTCDay())%7,7)),e=new Date(Date.UTC(y,10,1+(7-n.getUTCDay())%7,6));return now>=s&&now<e;})();
   const euDst=(()=>{const y=now.getUTCFullYear(),ls=d=>{const x=new Date(Date.UTC(y,d,31,1));x.setUTCDate(31-x.getUTCDay());return x;};return now>=ls(2)&&now<ls(9);})();
   const S=[['台股',[[9,13.5]],[1,2,3,4,5]],['日股',[[8,10.5],[11.5,14.5]],[1,2,3,4,5]],['歐股',[[euDst?15:16,euDst?23.5:24.5]],[1,2,3,4,5]],['美股',[[usDst?21.5:22.5,usDst?28:29]],[1,2,3,4,5]]];
-  const fmtM=m=>m>=60?Math.floor(m/60)+' 小時 '+Math.round(m%60)+' 分':Math.round(m)+' 分';
+  const fmtH=a=>String(Math.floor(a)).padStart(2,'0')+':'+String(Math.round(a%1*60)).padStart(2,'0');
   const rows=S.map(([n,segs,days])=>{
     /* 12/06：台股國定假日、颱風假（_mktClosed）不顯示「交易中」／「後開盤」 */
     const twOff=n==='台股'&&window._mktClosed===true;
     const open=!twOff&&segs.some(([a,b])=>{if(h>=a&&h<b&&days.includes(wd))return true;const h2=h+24,wd2=(wd+6)%7;return h2>=a&&h2<b&&days.includes(wd2);});
     let st='已收盤',sc='var(--t2)';
-    if(open){st='交易中';sc='var(--acc)';}
-    else{const nx=segs.map(([a])=>a%24).map(a=>((a-h+24)%24)*60).filter(m=>m>0);const m=Math.min(...nx);if(!twOff&&m<=180&&days.includes(segs[0][0]>=24?(wd+6)%7:wd)){st=fmtM(m)+'後開盤';sc='var(--ink)';}}
+    /* 國外假日沒有資料，只能說在交易時段內，不能說交易中 */
+    if(open){st=n==='台股'?'交易中':'交易時段';sc='var(--acc)';}
+    else{const [m,at]=segs.map(([a])=>[((a%24-h+24)%24)*60,a%24]).filter(x=>x[0]>0).sort((x,y)=>x[0]-y[0])[0]||[Infinity];if(!twOff&&m<=180&&days.includes(segs[0][0]>=24?(wd+6)%7:wd)){st=fmtH(at)+' 開盤';sc='var(--ink)';}}
     const bars=segs.flatMap(([a,b])=>b<=24?[[a,b]]:[[a,24],[0,b-24]]).map(([a,b])=>`<b class="${open?'live':''}" style="left:${(a/24*100).toFixed(2)}%;width:${((b-a)/24*100).toFixed(2)}%"></b>`).join('');
     return `<span class="nm"><span>${n}</span><span style="color:${sc}">${st}</span></span><div class="tr">${bars}<i class="now" style="left:${(h/24*100).toFixed(2)}%"></i></div>`;
   }).join('');
-  return `<span></span><div class="ax"><span>00</span><span>04</span><span>08</span><span>12</span><span>16</span><span>20</span><span>24</span></div>${rows}`;
+  return `<span></span><div class="ax"><span>00</span><span>04</span><span>08</span><span>12</span><span>16</span><span>20</span><span>24</span></div>${rows}<span></span><p class="sess-n">日股、歐股、美股只依一般交易時間，沒有排除當地假日。</p>`;
 }
 setInterval(()=>{if(window._curPage==='marketoverview'){const s=document.getElementById('v4o-sess');if(s)s.innerHTML=v4oSessions();}},60e3);
 
@@ -245,9 +246,10 @@ function v4oWlView(v){_v4o.wlView=v;try{localStorage.setItem('ovWlView',v);}catc
 try{if(localStorage.getItem('ovWlView')==='card')_v4o.wlView='card';}catch(e){}
 function v4oWlTag(s){
   if(s.flags_pending)return ['限制名單讀取中','o-tag alert'];   /* 12/27：名單還未取得，不可看起來像沒有限制 */
-  if(s.signal)return [`${s.signal.direction==='buy'?'多':'空'}方訊號　${s.signal.score??''}`,'o-tag solid-'+(s.signal.direction==='buy'?'up':'dn')];
+  if(s.signal)return [`${s.signal.direction==='buy'?'做多':'做空'} ${s.signal.score??''}`.trim(),s.signal.direction==='buy'?'s up':'s down']   /* 用詞與顏色和自選股頁同一套 */;
+  const fd=(s.flag_details||[]).find(f=>f.level==='fail')||(s.flag_details||[])[0];if(fd&&fd.label)return [fd.label,fd.level==='fail'?'f':'w'];
   const fl=(s.flags||[]).map(f=>typeof f==='string'?f:(f.label||f.name||'')).filter(Boolean);
-  if(fl.length)return [fl[0],'o-tag alert'];
+  if(fl.length)return [fl[0],'w'];
   if(s.pos52!=null&&s.pos52>=90&&wl52(s))return ['近 52 週高','o-tag warn'];
   if(s.ma20_gap!=null&&s.ma20_gap<0&&s.change_pct<0)return ['跌破 20 日線','o-tag down'];
   if(s.vol_ratio!=null&&!s.vol_prev&&s.vol_ratio<0.8&&s.change_pct<0)return ['量縮走弱','o-tag alert'];
@@ -266,7 +268,7 @@ function v4oWlDraw(){
   if(!it.length){el.innerHTML='';if(mt)mt.textContent='';return;}
   it.sort((a,b)=>v4oWlAbs(b)-v4oWlAbs(a));
   const all=_v4o.wlFull||it;if(mt){const n=f=>all.filter(s=>{const c=v5Num(s.lq_base?s.lq_base.change_pct:s.change_pct);return c!=null&&f(c);}).length;mt.innerHTML=`${all.length} 檔，<span class="up">${n(c=>c>0)} 漲</span> <span class="down">${n(c=>c<0)} 跌</span>，${all.length>it.length?`列出當日漲跌最大的 ${it.length} 檔`:'依當日漲跌幅度排序'}`;}
-  const pc=(v,d)=>v==null?'—':v5SP(v,d),sec=s=>/^00/.test(s.code||'')?'ETF':s.sector&&s.sector!=='其他'?s.sector:'',vr=s=>s.vol_ratio!=null?s.vol_ratio.toFixed(1)+' 倍':'—',tag=s=>{const [t,c]=v4oWlTag(s);return t?`<em class="${/solid-up|solid-dn/.test(c)?'s':/alert/.test(c)?'a':''}">${v4oE(t)}</em>`:'';};
+  const pc=(v,d)=>v==null?'—':v5SP(v,d),sec=s=>/^00/.test(s.code||'')?'ETF':s.sector&&s.sector!=='其他'?s.sector:'',vr=s=>s.vol_ratio!=null?s.vol_ratio.toFixed(1)+' 倍':'—',tag=s=>{const [t,c]=v4oWlTag(s);return t?`<em class="${/^(s |f$|w$)/.test(c)?c:/alert/.test(c)?'a':''}">${v4oE(t)}</em>`:'';};
   const go=s=>`goToInstrument('${jsA(v4oE(s.code))}')`,sub=s=>[v4oE(s.code),v4oE(sec(s))].filter(Boolean).join('<i></i>');
   if(view!=='card'){
     const pv=it.some(s=>s.vol_prev);

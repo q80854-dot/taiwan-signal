@@ -460,10 +460,10 @@ async function fetchHealth(manual,rt){
     }
     if(h.error)throw new Error(h.error);
     const C=h.counts||{},all=(h.sections||[]).flatMap(x=>(x.items||[]).map(i=>({...i,s:x.title}))),hot=['fail','warn','unknown'].flatMap(k=>all.filter(i=>i.status===k));
-    pgSay('health',hdK('',[['異常',`<span${C.fail?' style="color:var(--alert)"':''}>${C.fail||0}</span>`,'','項'],['注意',C.warn||0,'','項'],['正常',C.ok||0,'','項'],C.unknown&&['無法檢查',C.unknown,'','項']]));
-    setHtml('hl-sum',(hot.length?'':'<p class="ow-ok">目前沒有。</p>')+`<p class="rs-no">健檢時間 ${escH(h.generated_at||'—')}（台北）${C.unknown?'。「未知」是這次無法完成檢查，不算正常也不算異常':''}</p>`);
-    setHtml('hl-hot',hot.length?`<ul class="ow-td">${hot.map(i=>`<li data-lv="${i.status==='unknown'?'info':i.status}"><b>${{fail:'異常',warn:'注意',unknown:'未知'}[i.status]}</b><div><strong>${escH(i.name||'')}</strong><p>${escH(i.detail||'')}</p></div></li>`).join('')}</ul>`:'');
-    setEl('hl-n',`${all.length} 項：正常 ${C.ok||0}、留意 ${C.warn||0}、異常 ${C.fail||0}${C.unknown?`、未知 ${C.unknown}`:''}${C.na?`、不適用 ${C.na}`:''}、參考 ${C.info||0}`);
+    pgSay('health',hdK('',[['異常',`<span${C.fail?' style="color:var(--alert)"':''}>${C.fail||0}</span>`,'','項'],['留意',C.warn||0,'','項'],['正常',C.ok||0,'','項'],C.unknown&&['無法檢查',C.unknown,'','項']]));
+    setHtml('hl-sum',(hot.length?'':'<p class="ow-ok">目前沒有。</p>')+`<p class="rs-no">健檢時間 ${escH(h.generated_at||'—')}（台北）${C.unknown?'。「無法檢查」是這次沒有完成檢查，不算正常也不算異常':''}</p>`);
+    setHtml('hl-hot',hot.length?`<ul class="ow-td">${hot.map(i=>`<li data-lv="${i.status==='unknown'?'info':i.status}"><b>${{fail:'異常',warn:'留意',unknown:'無法檢查'}[i.status]}</b><div><strong>${escH(i.name||'')}</strong><p>${escH(i.detail||'')}</p></div></li>`).join('')}</ul>`:'');
+    setEl('hl-n',`${all.length} 項：正常 ${C.ok||0}、留意 ${C.warn||0}、異常 ${C.fail||0}${C.unknown?`、無法檢查 ${C.unknown}`:''}${C.na?`、不適用 ${C.na}`:''}、參考 ${C.info||0}`);
     setHtml('hl-body',(h.sections||[]).map(sec=>`<h3>${escH(sec.title||'')}</h3>${sec.items.map(chkRow).join('')}`).join(''));
     setHtml('st-body',(st.groups||[]).map(g=>`<h3>${escH(g.title||'')}</h3>${g.items.map(x=>`<div class="kv"><span>${escH(x.key||'')}</span><span><b>${escH(x.value==null?'—':String(x.value))}</b>${x.note?`<small>${escH(x.note)}</small>`:''}</span></div>`).join('')}`).join('')+(st.note?`<p class="rs-no">${escH(st.note)}</p>`:''));
   }catch(e){if(e.message==='401'){adLock('登入已逾時，請重新登入。');}else setHtml('hl-sum','<div class="empty">健檢失敗：'+esc2(e.message)+'</div>');}
@@ -510,7 +510,7 @@ const AD_KIND={candidate:'候選',rejected:'被擋下',control:'對照',matched:
 function adGate(state,msg){
   document.getElementById('ad-main').style.display='none';
   document.getElementById('ad-gate').style.display='block';
-  setEl('ad-gate-title',({learning:'策略學習',health:'系統檢查與設定',audit:'資料稽核',diag:'系統診斷'}[window._curPage]||'管理後台')+'，需要登入');
+  setEl('ad-gate-title',({learning:'策略學習',health:'系統檢查',audit:'資料稽核',diag:'系統診斷'}[window._curPage]||'管理後台')+'，需要登入');
   const el=document.getElementById('ad-gate-body');
   if(state==='unconfigured'){
     el.innerHTML='<div style="font-size:13px;line-height:1.8">後台目前是<b>鎖定</b>狀態：尚未設定管理密碼。<br>請到 Render 的 taiwan-signal 服務，在 Environment 新增環境變數 <b>ADMIN_PASSWORD</b>（至少 8 碼，建議 12 碼以上），儲存後服務會重新啟動，再回到這裡登入。<br><span style="color:var(--t3);font-size:11px">密碼只存在 Render，不會出現在程式碼或 GitHub。</span></div>';

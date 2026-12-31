@@ -1295,6 +1295,21 @@ async function mwRemove(code){
   try{_v4o.wlDirty=true;}catch(e){}
   await mwFetch();mwDraw(true);loadMyStarList();
 }
+/* 移到或加到另一個清單：先加入目的清單，確認成功才從原清單移除；任何一步失敗，股票至少還在其中一個清單。v＝「m:清單」移到、「a:清單」加到 */
+let _mwMv=false;
+async function mwMove(v,code){
+  const mv=String(v||'')[0]==='m',to=String(v||'').slice(2),grp=_mw.grp,g=_sessGen,it=((_mw.data||{}).items||[]).find(x=>x.code===code),nm=(it&&it.name)||code;
+  if(!to||to===grp||_mwMv)return;_mwMv=true;
+  const req=async(method,w)=>{try{const r=await fetch('/api/my/watchlist',{method,headers:TS_H,body:JSON.stringify({code,grp:w})}),j=await r.json().catch(()=>({}));return r.ok&&j.ok?'':j.error||'請稍後再試';}catch(e){return '請檢查網路後再試';}};
+  try{
+    const e1=await req('POST',to);if(g!==_sessGen)return;
+    if(e1)toast(`沒有加入「${to}」：${e1}。${nm} 仍在「${grp}」`);
+    else if(!mv)toast(`${nm} 已加到「${to}」`);
+    else{const e2=await req('DELETE',grp);if(g!==_sessGen)return;toast(e2?`${nm} 已加到「${to}」，但沒有從「${grp}」移除，兩個清單都有`:`${nm} 已移到「${to}」`);}
+    try{_v4o.wlDirty=true;}catch(e){}
+  }finally{_mwMv=false;}
+  await mwFetch();mwDraw(true);loadMyStarList();
+}
 async function mwUndo(code,name,grp){
   let ok=false;try{ok=(await fetch('/api/my/watchlist',{method:'POST',headers:TS_H,body:JSON.stringify({code,grp})})).ok;}catch(e){}
   toast(ok?`已放回 ${name}`:'復原失敗，請重新加入');if(!ok)return;_mw.serX=true;try{_v4o.wlDirty=true;}catch(e){}
