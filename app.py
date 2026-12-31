@@ -721,8 +721,9 @@ def _bars_since(ticker, gen_date):
     idx = [i for i, d in enumerate(ds) if d and d > gen_date]
     return data, idx
 
-def _position_view(r):
-    """單筆訊號的生命週期：R倍數、離停損緩衝、持有天數、MAE/MFE、移動停損建議。"""
+def _position_view(r, bars: bool = True):
+    """單筆訊號的生命週期：R倍數、離停損緩衝、持有天數、MAE/MFE、移動停損建議。
+    bars=False（已結案清單）：只回訊號表的欄位，不抓價格；結案後的現價與出場紀錄無關。"""
     entry = r.get("entry_price") or r.get("current_price") or 0
     sl = r.get("stop_loss") or 0
     buy = r.get("direction") == "buy"
@@ -745,6 +746,8 @@ def _position_view(r):
            "lots": round((_sh or 0) / 1000, 3) if _sh is not None else None}
     risk = abs(entry - sl) if entry and sl else 0
     out["risk_per_share"] = round(risk, 2)
+    if not bars:
+        return out
     try:
         data, idx = _bars_since(r.get("ticker"), gen)
         closes, highs, lows = data.get("closes", []), data.get("highs", []), data.get("lows", [])
@@ -1331,7 +1334,7 @@ def api_state():
             "active_signals": active,
             "market_overview":_market_for_display(market),
             "market_session": session,
-            "win_rate":       perf,
+            "win_rate":       {k: v for k, v in perf.items() if k != "recent_trades"},   # 12/31：逐筆交易每 30 秒送一次但畫面沒用到，績效頁另外讀 /api/performance
             "system_status":  sys_stat,
             "sentiment_score":market.get("sentiment_score"),            # 缺資料為 None（前端顯示「—」），不補 50
             "sentiment_zh":   market.get("sentiment_zh") or "—",
@@ -1934,7 +1937,10 @@ def api_events():
     except ValueError:
         lim = 60
     owner = _viewer_is_owner()
-    evs = store.get_events(limit=lim, public_only=not owner)
+    try:
+        evs = store.get_events(limit=lim, public_only=not owner, strict=True)
+    except Exception as e:
+        return _db_unreadable("公告", e)
     if not owner:
         for e in evs:
             e.pop("id", None)          # 全站流水號的缺號會透露中間有幾則私人通知
@@ -2107,12 +2113,11 @@ def _positions_payload():
     # 不再從 risk_twd ÷ risk_pct 反推（四捨五入後會出現 499,371 這種錯誤本金）
     # ★ 2026-12-03 速度稽核：原本逐筆依序算（每筆可能要等一次 K 線查詢，最多約 60 筆、實測 40 秒），
     # 改成最多 6 筆同時算，結果順序不變
-    _all = list(open_rows) + list(closed[:30])
+    # ★ 12/31：已結案的 30 筆只列進出場紀錄，不再逐檔抓日 K（原本占了四分之三的時間與查詢）
     with _cf.ThreadPoolExecutor(max_workers=6, thread_name_prefix="posview") as _ex:
-        _views = list(_ex.map(_position_view, _all))
-    open_views = _views[:len(open_rows)]
+        open_views = list(_ex.map(_position_view, open_rows))
     return {"open": open_views,
-            "closed": _views[len(open_rows):],
+            "closed": [_position_view(r, bars=False) for r in closed[:30]],
             "account": _account_aggregates(open_views, ACCOUNT_BALANCE_TWD, store.realized_pnl_total()[1]),
             "account_balance": ACCOUNT_BALANCE_TWD, "max_positions": MAX_SIMULTANEOUS_POSITIONS}
 
@@ -2153,7 +2158,10 @@ def api_paper():
 @_shared_cache(300)   # 12/16 系統審查：停損紀錄一天才變幾次；原本每次開頁都重算（最多 20 檔各抓一次 K 線）
 def api_autopsy():
     from state_store import store
-    rows = store.get_recent_signals(limit=100, days_back=60)
+    try:
+        rows = store.get_recent_signals(limit=100, days_back=60, strict=True)
+    except Exception as e:
+        return _db_unreadable("停損紀錄", e)
     sl = [r for r in rows if r.get("result") == "sl"]
     # 各筆獨立（只讀 K 線），以小型執行緒池並行（與 /api/positions 同作法），順序照原本
     with _cf.ThreadPoolExecutor(max_workers=4, thread_name_prefix="autopsy") as _ex:
@@ -2706,6 +2714,12 @@ def api_revenue_refresh():
 _rev_refresh_ts = 0.0
 
 
+def _db_unreadable(what: str, e):
+    """資料庫這次讀不到：503＋固定代碼 db_unavailable，不回空清單（空清單的意思是「真的沒有」），也不進任何回應快取。"""
+    logger.error(f"{what}讀取失敗: {type(e).__name__}: {e}")
+    return _db_down_response()
+
+
 def _live06_pnl_view(r):
     """★ 2026-11-11 LIVE06：事件與收益分欄、缺報價不 fallback 0%。
     已實現損益（pnl_pct/pnl_twd）只對『已結案』有意義；pending/追蹤中沒有已實現損益，
@@ -2731,10 +2745,15 @@ def api_signals():
     limit     = int(request.args.get("limit", 20))
     direction = request.args.get("direction", "")
     sector    = request.args.get("sector", "")
-    signals   = store.get_recent_signals(limit=limit * 2)
+    try:
+        signals = store.get_recent_signals(limit=limit * 2, strict=True)
+    except Exception as e:
+        return _db_unreadable("訊號紀錄", e)
     if direction: signals = [s for s in signals if s.get("direction") == direction]
     if sector:    signals = [s for s in signals if s.get("sector") == sector]
     signals = [_live06_pnl_view(s) for s in signals[:limit]]
+    for s in signals:
+        s.pop("raw_json", None)      # 12/31：訊號原文畫面沒有用到，卻占一半大小（需要的欄位已在讀取時取出）
     return jsonify({"signals": signals, "count": len(signals)})
 
 
@@ -2745,7 +2764,10 @@ def api_explain_signal():
     from state_store import store
     import explain as _explain
     code = (request.args.get("code") or "").strip()
-    signals = store.get_recent_signals(limit=60)
+    try:
+        signals = store.get_recent_signals(limit=60, strict=True)
+    except Exception as e:
+        return _db_unreadable("訊號紀錄", e)
     sig = None
     if code:
         direction = (request.args.get("direction") or "").strip()
@@ -2772,8 +2794,11 @@ def api_summary_today():
     # 2026-12-03 外行人首測 #11：原本取近 30 天最新 60 筆，標題卻寫「今日產生 N 個訊號」→ 只算今天（臺北日期）產生的
     from state_store import tpe_date_of
     _today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
-    signals = [s for s in store.get_recent_signals(limit=60, days_back=2)
-               if tpe_date_of(s.get("generated_at")) == _today]
+    try:
+        signals = [s for s in store.get_recent_signals(limit=60, days_back=2, strict=True)
+                   if tpe_date_of(s.get("generated_at")) == _today]
+    except Exception as e:
+        return _db_unreadable("今日訊號", e)
     try:
         mo = _overview_for_state()       # 12/16：與 /api/state 同一套 SWR＋20 秒上限，不讓頁面同步冷抓
         if mo.get("market_status") == "data_error" and not mo.get("twii"):
@@ -4004,6 +4029,8 @@ def api_force_scan():
 def api_performance():
     from state_store import store
     out = store.get_performance_summary()
+    for t in out.get("recent_trades") or []:
+        t.pop("raw_json", None)      # 同 /api/signals
     if out.get("load_failed") or out.get("equity_curve_basis") == "unavailable":   # 曲線讀不到也不快取（Codex 第 5 輪）
         from flask import g as _g
         _g._pc_key = None     # 讀取失敗的結果不進伺服器快取，下一次請求重新讀資料庫

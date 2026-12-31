@@ -48,6 +48,13 @@ SLOW_S = 60.0
 HAVE_S = 0.3
 _SLOW: dict = {}              # key -> 上次有人等不到的時間（單調時鐘）
 _LOCK = threading.Lock()
+
+
+def slow_lately(key: str) -> bool:
+    """SLOW_S 秒內有人等這份資料等不到。"""
+    return time.monotonic() - _SLOW.get(key, -SLOW_S) < SLOW_S
+
+
 STATS = {"started": 0, "joined": 0, "pending": 0, "crowded": 0, "last_pending": None}
 # 等待上限的倍數。正式環境 1；測試夾具（tests/conftest.py）把既有功能測試設成很大，讓它們照舊拿到完整結果
 # （測試環境的外部來源全部立即失敗，但重試與逾時累加起來仍可能超過網頁上限）；載入效能測試自己設回 1。
@@ -132,7 +139,7 @@ def run(key: str, fn, budget: float, join_budget: float = None):
     wait = (budget if (new or join_budget is None) else join_budget) * SCALE
     if not new and time.monotonic() - _BEGAN.get(key, time.monotonic()) > budget * SCALE:
         wait = min(wait, JOIN_LATE_S * SCALE)
-    if wait > HAVE_S * SCALE and time.monotonic() - _SLOW.get(key, -SLOW_S) < SLOW_S and _have_saved():
+    if wait > HAVE_S * SCALE and slow_lately(key) and _have_saved():
         wait = HAVE_S * SCALE
     seat = key.startswith(CROWD_KEYS) and not _WEB.get() and in_request()   # 背景組裝裡的等待不占網頁執行緒，不算
     global _WAITING

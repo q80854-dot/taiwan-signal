@@ -176,7 +176,7 @@ def _sig():
 def _explain(monkeypatch, owner):
     import app as app_module
     from state_store import store
-    monkeypatch.setattr(store, "get_recent_signals", lambda limit=60: [_sig()])
+    monkeypatch.setattr(store, "get_recent_signals", lambda limit=60, strict=False: [_sig()])
     monkeypatch.setattr(app_module, "_viewer_is_owner", lambda: owner)
     with app_module.app.test_request_context("/api/explain/signal?code=2330"):
         return json.dumps(app_module.api_explain_signal().get_json(), ensure_ascii=False)

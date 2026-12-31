@@ -58,7 +58,11 @@ def api_fundamentals_radar():
         # 改成背景抓（同一時間只一份），網頁最多等 _RADAR_WAIT 秒；等不到回上一次算好的名單（照原本整理時間標示、標 stale），
         # 沒有就回 503 load_pending，前端自動再試
         try:
-            rev, (val, vfail) = _rb.run("radar:src", _src, _core._RADAR_WAIT)   # 估值表與「這份表抓取時失敗的市場」出自同一個快取項目（UI5 第 4 輪審查）
+            _h = _core._RADAR_CACHE.get(kind)
+            _have = _h and _t.time() - _h[0] < _core._VIEW_STALE_MAX
+            # 12/31：手上有上一份、而且剛有人等不到 → 不再重新等滿，先給上一份（照實標整理時間），背景照抓
+            _wait = _rb.HAVE_S if _have and _rb.slow_lately("radar:src") else _core._RADAR_WAIT
+            rev, (val, vfail) = _rb.run("radar:src", _src, _wait)   # 估值表與「這份表抓取時失敗的市場」出自同一個快取項目（UI5 第 4 輪審查）
         except _rb.Pending:
             h = _core._RADAR_CACHE.get(kind)
             if h and _t.time() - h[0] < _core._VIEW_STALE_MAX:

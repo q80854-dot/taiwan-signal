@@ -330,7 +330,7 @@ def test_mask_internal_passthrough():
 def test_events_owner_sees_masked_not_replaced(monkeypatch):
     from state_store import store
     monkeypatch.setattr(app_module, "_viewer_is_owner", lambda: True)
-    monkeypatch.setattr(store, "get_events", lambda limit=60, public_only=False: [
+    monkeypatch.setattr(store, "get_events", lambda limit=60, public_only=False, strict=False: [
         {"ts": "2099-01-01", "kind": "system", "title": "🚨 系統警報",
          "body": "盤後報告產生失敗：OperationalError: could not connect to server"}])
     app_module.app.config["TESTING"] = True
@@ -376,7 +376,7 @@ def test_events_system_mask_drops_ip_and_user(monkeypatch):
     monkeypatch.setattr(app_module, "_viewer_is_owner", lambda: True)
     raw = ('資料庫寫入失敗：psycopg2.OperationalError: connection to server at "10.20.30.40", port 5432 failed: '
            'FATAL: password authentication failed for user "dbuser_x"')
-    monkeypatch.setattr(store, "get_events", lambda limit=60, public_only=False: [
+    monkeypatch.setattr(store, "get_events", lambda limit=60, public_only=False, strict=False: [
         {"ts": "2099-01-01", "kind": "system", "title": "🚨 系統警報", "body": raw}])
     app_module.app.config["TESTING"] = True
     ev = app_module.app.test_client().get("/api/events").get_json()["events"][0]
