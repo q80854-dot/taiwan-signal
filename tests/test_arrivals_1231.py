@@ -77,9 +77,7 @@ def test_outside_hours_and_during_scan_nothing_is_asked(monkeypatch):
     asked = []
     one(monkeypatch, lambda: "2026-12-29", lambda: asked.append(1))
     ar.tick(at(2026, 12, 30, 15, 29))
-    import scanner
-    with scanner.scanner._scan_lock:
-        ar.tick(at(2026, 12, 30, 16, 30))
+    ar.tick(at(2026, 12, 30, 16, 30), busy=lambda: True)
     assert asked == []
 
 

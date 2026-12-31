@@ -1063,6 +1063,14 @@ def job_fallback_recon():
     except Exception as e:
         logger.error(f"job_fallback_recon: {e}", exc_info=True)
         _job_failed("job_fallback_recon", e)
+    try:                                                      # 12/31：對帳結果累積成每個非官方來源的審查結論
+        from crawler import review
+        msg = review.run()
+        if msg:
+            _notify_owner(msg, "warning", private=True)
+    except Exception as e:
+        logger.error(f"非官方來源審查：{e}", exc_info=True)
+        _job_failed("job_fallback_recon:review", e)
     try:                                                      # 官方末棒與後來覆蓋它的來源差多少：只記錄
         from engine import bardiff
         for x in bardiff.run():
@@ -3459,7 +3467,8 @@ def job_freshness_poll():
         _job_failed_repeat("job_freshness_poll:sector_index", e, within=4800)
     if not (_mem_hold("公布巡查") or _host_defer("公布巡查")):          # 12/31：其餘官方資料公布後也馬上去問（背景跑，不拖住這一輪）
         from crawler import arrivals
-        threading.Thread(target=arrivals.tick, daemon=True, name="arrivals").start()
+        from scanner import scanner as _sc
+        threading.Thread(target=arrivals.tick, kwargs={"busy": lambda: _sc.is_scanning}, daemon=True, name="arrivals").start()
 
 
 def job_freshness_quick():

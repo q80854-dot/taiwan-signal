@@ -5,7 +5,7 @@ import sys
 import time
 from typing import Dict, List, Optional
 
-from . import cards, clean, history, incidents, ledger, planner, proposals, quality, registry, scoring, speed, tune, validate
+from . import cards, clean, history, incidents, ledger, planner, proposals, quality, registry, review, scoring, speed, tune, validate
 
 logger = logging.getLogger(__name__)
 
@@ -290,7 +290,8 @@ def _snapshot() -> Dict:
         tb = {}
     incs = incidents.build(now, snap, checks, {i["key"] for i in items if i["status"] == "ok"} | _tx_current())
     learn_cards = cards.build(items, {i["key"]: i.get("_daily") or {} for i in items})
-    props = proposals.build(items, incs, learn_cards)
+    rev = review.view()
+    props = proposals.build(items, incs, learn_cards, rev)
     slo = scoring.slo(items, days)
     health = scoring.health_score(items)
     qsum = quality.summary(items, {i["key"]: i.get("_daily") or {} for i in items}, days)
@@ -323,7 +324,7 @@ def _snapshot() -> Dict:
         "audience_note": registry.AUDIENCE_NOTE,
         "licence_note": registry.LICENCE_NOTE,
         "member_c_other": list(registry.MEMBER_C_OTHER),
-        "cross": validate.cross_results(), "fallback": _fallback(), "clean": clean_board, "tune": _tune(sp),
+        "cross": validate.cross_results(), "fallback": _fallback(), "clean": clean_board, "review": rev, "tune": _tune(sp),
         "items": items, "single_source": single, "inflight": infl,
         "events": list(reversed(snap["events"]))[:30], "diagnoses": _diags(),
         "improvements": planner.improvements(),

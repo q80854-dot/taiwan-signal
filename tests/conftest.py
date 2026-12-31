@@ -180,7 +180,7 @@ def _no_shared_leftovers(request, monkeypatch):
     from crawler import arrivals
     arrivals.reset()
     if request.node.fspath.basename != "test_arrivals_1231.py":
-        monkeypatch.setattr(arrivals, "tick", lambda now=None: {})
+        monkeypatch.setattr(arrivals, "tick", lambda now=None, busy=None: {})
     yield
 
 

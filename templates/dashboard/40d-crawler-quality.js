@@ -61,6 +61,7 @@ function _crwLicOther(d){const el=document.getElementById('crw-lic-other');if(!e
 const _CRW_MC={primary:'會員現在看得到的內容，來自「只做站主研究」的來源',fallback:'主來源失敗時，會員會看到來自「只做站主研究」來源的內容',guarded:'已擋住'};
 function _crwVerify(v){if(!v)return '';const r=v.result;let res;
   if(v.method==='none')res='目前沒有比對。';
+  else if(v.method==='later')res='結果在下方「非官方來源審查」。';
   else if(!r)res='還沒有比對紀錄。';
   else if(v.method==='scan')res=`最近一場掃描（${escH(String(r.at||'—'))}）核對 ${escH(String(r.checked))} 檔，${r.diff?`${escH(String(r.diff))} 檔差超過 0.3%，已改用官方收盤價`:'沒有差超過 0.3% 的'}。`
     +((r.samples||[]).length?'例：'+r.samples.map(x=>`${escH(String(x.ticker))} 研究來源 ${escH(String(x.research))}、官方 ${escH(String(x.official))}`).join('；')+'。':'');

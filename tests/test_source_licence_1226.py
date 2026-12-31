@@ -121,7 +121,7 @@ def test_every_research_only_item_says_how_it_is_verified():
         v = registry.verify(it["key"])
         assert bool(v) == has_c, it["key"]
         if v:
-            assert v["method"] in ("scan", "cross", "none") and v["how"]
+            assert v["method"] in ("scan", "cross", "later", "none") and v["how"]
     assert registry.verify("ohlcv")["method"] == "scan" and registry.verify("taifex_futures")["method"] == "cross"
 
 

@@ -176,8 +176,8 @@ def due(now: datetime, t: Optional[float] = None) -> List[tuple]:
     return [x[1] for x in sorted(out, key=lambda x: x[0])]
 
 
-def tick(now: Optional[datetime] = None) -> Dict[str, str]:
-    """問一輪。回 {項目: 拿到的日期或「還沒公布」}。同時只跑一輪；掃描中不問。"""
+def tick(now: Optional[datetime] = None, busy: Callable[[], bool] = lambda: False) -> Dict[str, str]:
+    """問一輪（busy：掃描是否進行中，由排程傳入，這裡不碰策略程式）。回 {項目: 拿到的日期或「還沒公布」}。同時只跑一輪；掃描中不問。"""
     if not _run.acquire(blocking=False):
         return {}
     out: Dict[str, str] = {}
@@ -185,8 +185,7 @@ def tick(now: Optional[datetime] = None) -> Dict[str, str]:
         import freshness
         now = now or freshness.now_tpe()
         for key, name, _want, (have, fetch), _w, _g, _c in due(now)[:PER_ROUND]:
-            from scanner import scanner
-            if scanner.is_scanning:
+            if busy():
                 break
             st = _state[key]
             st["n"], st["at"] = st["n"] + 1, time.time()
