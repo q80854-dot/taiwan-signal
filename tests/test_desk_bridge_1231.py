@@ -18,6 +18,11 @@ def test_simulated_unless_owner_turns_both_on(desk, monkeypatch):      # noqa: F
     assert od._bk() is tb and od._real() and od._scenes() == {"live": "送到券商"}
     monkeypatch.delenv("TRADING_BRIDGE_KEY")
     assert od._bk() is broker_sim
+    monkeypatch.setenv("TRADING_BRIDGE_KEY", "k" * 40)
+    monkeypatch.setenv("TRADING_LIVE", "test")
+    assert od._bk() is tb and od._env() == "test" and tb.NAME == "bridge-test" and tb.LABEL == "執行端（測試環境）"
+    monkeypatch.setenv("TRADING_LIVE", "1")
+    assert od._env() == "prod" and tb.NAME == "bridge" and tb.LABEL == "券商執行端"
     for v in ("true", "0", "yes"):
         monkeypatch.setenv("TRADING_LIVE", v)
         assert not od._real()
@@ -296,3 +301,22 @@ def test_same_broker_number_on_another_day_is_fine(real):
     orig = real.submit
     real.submit = lambda o: {**orig(o), "no": "A0001"}
     assert [_go(_buy(q))["state"] for q in (100, 110)] == ["accepted", "accepted"]
+
+
+def test_going_live_starts_from_a_clean_book(desk, monkeypatch):      # noqa: F811
+    """12/31：測試環境的成交、核對結果、下單方式都不能帶進正式。"""
+    class T(_Exec):
+        NAME, LABEL = "bridge-test", "執行端（測試環境）"
+    t, p = T(), _Exec()
+    _ready("semi")
+    monkeypatch.setattr(od, "_bk", lambda: t)
+    od._ctl_write("mode", {"m": "semi", "at": 1, "bk": t.NAME}, S)
+    assert od.mode() == "semi" and od._env() == "test" and od._real()
+    o = od.propose("1001", "buy", 1000, 50)
+    assert o["broker"] == "bridge-test"
+    monkeypatch.setattr(od, "_bk", lambda: p)
+    assert od.mode() == "notify" and od._env() == "prod"             # 退回只提醒，要站主重新開
+    assert od._sent(p.NAME) == {} and od._label(o) == "執行端（測試環境）"
+    with pytest.raises(od.Stop) as e:
+        od._bk_of(o)
+    assert "測試環境" in e.value.msg

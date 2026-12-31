@@ -441,7 +441,7 @@ def test_account_snapshot_keeps_only_known_fields_and_marks_age(ex):
     assert a["cash"] == 123456 and a["age"] == 10 and a["stale"] is False and a["unrealized"] is None and a["missing"] == ["unrealized"]
     assert a["settle"][0]["amount"] is None and "手動登錄" in a["manual"]["label"]
     assert tb.account(now=now + 181)["stale"] is True
-    raw = ta._one("SELECT body FROM trading_bridge_kv WHERE k='account'")["body"]
+    raw = ta._one("SELECT body FROM trading_bridge_kv WHERE k='account:test'")["body"]
     assert "A123456789" not in raw and "9809268" not in raw and "王小明" not in raw
 
 
@@ -566,3 +566,52 @@ def test_no_reserved_words_or_percent_in_sql():
     assert len(sql) > 10 and not [s for s in sql if "%" in s]
     cols = set(re.findall(r"(\w+) (?:TEXT|BIGINT)", tb._DDL))
     assert not cols & {"user", "order", "group", "limit", "offset", "table", "end", "desc", "asc", "all", "when", "then", "to", "from", "check", "column", "default", "references"}
+
+
+def _as(ex, env):
+    ex.beat = {**BEAT, "broker": {**BEAT["broker"], "env": env}}
+
+
+def test_wrong_environment_gets_no_orders_and_loses_no_reports(ex, monkeypatch):
+    """12/31：網站開正式、執行端卻接測試（或反過來）：不交指令，也不收它的回報；接對了才繼續。"""
+    monkeypatch.setenv("TRADING_LIVE", "1")
+    monkeypatch.setattr(tb, "_hand", lambda k: True)
+    cid = tb._put("orders", ttl=30)
+    _as(ex, "test")
+    now = int(time.time())
+    d = ex.step(account={**ACC, "at": now})
+    assert d["cmds"] == [] == d["acks"] and "測試環境" in tb.why_not() and "正式環境" in tb.why_not() and tb.account() is None
+    _as(ex, "")
+    ex.step()
+    assert "沒有說明環境" in tb.why_not()
+    _as(ex, "prod")
+    d = ex.step(account={**ACC, "at": now})
+    assert [m["id"] for m in d["cmds"]] == [cid] and tb.why_not() == "" and tb.account()["cash"] == 123456
+    monkeypatch.setenv("TRADING_LIVE", "test")
+    assert tb.account() is None, "正式帳戶的數字不能出現在測試環境"
+
+
+def test_orders_queued_before_the_switch_are_never_handed_over(ex, monkeypatch):
+    told = []
+    monkeypatch.setattr(ta, "_notify", lambda *a, **k: told.append(a))
+    monkeypatch.setattr(tb, "_hand", lambda k: True)
+    monkeypatch.setenv("TRADING_LIVE", "test")
+    tb._put("submit", "k" * 24, {"code": "1001"}, ttl=30)
+    monkeypatch.setenv("TRADING_LIVE", "1")
+    _as(ex, "prod")
+    ex.step()
+    assert ex.step()["cmds"] == [] and tb.pending() == [] and not told
+
+
+def test_old_table_gets_the_environment_column(ex):
+    with ta._store()._conn() as c:
+        c.execute("DROP TABLE trading_bridge_orders")
+        c.execute("CREATE TABLE trading_bridge_orders (req_key TEXT PRIMARY KEY, day TEXT)")
+        c.execute("INSERT INTO trading_bridge_orders (req_key, day) VALUES ('a','2026-12-31')")
+    tb._add_env()
+    tb._add_env()
+    assert ta._one("SELECT env FROM trading_bridge_orders WHERE req_key='a'")["env"] == "test"
+    with ta._store()._conn() as c:
+        c.execute("DROP TABLE trading_bridge_orders")
+    tb._ready["ok"] = False
+    assert tb.ensure()

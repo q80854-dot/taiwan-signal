@@ -98,10 +98,10 @@ def _conn():
 
 
 def _bk():
-    """目前接的券商。預設是模擬券商；站主自己在 Render 設了執行端金鑰和 TRADING_LIVE=1 兩樣，才會把委託交給執行端。"""
-    if os.environ.get("TRADING_LIVE", "").strip() == "1":
+    """目前接的券商。預設是模擬券商；站主自己在 Render 設了執行端金鑰和 TRADING_LIVE（test 測試環境、1 正式）兩樣，才會把委託交給執行端。"""
+    if os.environ.get("TRADING_LIVE", "").strip() in ("1", "test"):
         import trading_bridge
-        if trading_bridge.enabled():
+        if trading_bridge.env() and trading_bridge.enabled():
             trading_bridge.on_report(_on_report)
             trading_bridge.on_hand(_still_ok)
             return trading_bridge
@@ -109,7 +109,13 @@ def _bk():
 
 
 def _real() -> bool:
+    """委託會交給執行端（測試環境也算：兩組 6 位數、核對、上限都和正式一樣）。"""
     return _bk().NAME != broker_sim.NAME
+
+
+def _env() -> str:
+    """sim 模擬券商、test 執行端的測試環境、prod 正式。"""
+    return {broker_sim.NAME: "sim", "bridge-test": "test"}.get(_bk().NAME, "prod")
 
 
 def _scenes() -> dict:
@@ -121,12 +127,12 @@ def _bk_of(o: dict):
     if o["broker"] == broker_sim.NAME:
         return broker_sim
     if o["broker"] != _bk().NAME:
-        raise Stop("broker", "這筆是送到券商執行端的，要接回執行端才能查詢或處理。", 409)
+        raise Stop("broker", f"這筆是送到{_label(o)}的，要接回去才能查詢或處理。", 409)
     return _bk()
 
 
 def _label(o: dict) -> str:
-    return broker_sim.LABEL if o["broker"] == broker_sim.NAME else "券商執行端"
+    return {broker_sim.NAME: broker_sim.LABEL, "bridge-test": "執行端（測試環境）"}.get(o["broker"], "券商執行端")
 
 
 def _bk_why() -> str:
@@ -1505,7 +1511,7 @@ def view(now=None) -> dict:
     """交易頁要的全部內容（只有解鎖後的站主拿得到）。"""
     now = ta._t(now)
     expire(now)
-    out = {"broker": _bk().LABEL, "real": _real(), "exec": _exec_on(), "halted": halted(), "mode": "notify", "modes": MODES, "scenes": _scenes(),
+    out = {"broker": _bk().LABEL, "real": _real(), "env": _env(), "exec": _exec_on(), "halted": halted(), "mode": "notify", "modes": MODES, "scenes": _scenes(),
            "limits": {}, "problem": "", "until": 0, "now": now, "tday": _today(now), "ttl": MANUAL_TTL}
     try:
         out["mode"], out["limits"] = mode(now), limits()

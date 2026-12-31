@@ -38,6 +38,8 @@ def bridge_sync():
             tb.failed(src)
             return _no()
         d = json.loads(body)
+        import order_desk
+        order_desk._bk()                     # 剛重新啟動也先把「交出前再檢查一次」接上，才處理佇列
         out = json.dumps(tb.sync(d if isinstance(d, dict) else {}, int(ts)), ensure_ascii=False, separators=(",", ":")).encode()
     except Exception as e:
         _core.logger.warning(f"trading bridge: {type(e).__name__}")
