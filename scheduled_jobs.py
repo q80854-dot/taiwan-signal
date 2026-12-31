@@ -1097,6 +1097,12 @@ def job_fallback_recon():
     except Exception as e:
         logger.error(f"job_fallback_recon score: {e}", exc_info=True)
         _job_failed("job_data_score", e)
+    try:                                                      # 12/31 站主驗收表：每天早上寫一行，只讀
+        import acceptance
+        acceptance.log_line()
+    except Exception as e:
+        logger.error(f"job_fallback_recon acceptance: {e}", exc_info=True)
+        _job_failed("job_acceptance", e)
     try:                                                      # 12/28 顯示前核對：每天早上核一次全市場，有新的不符才通知站主
         import content_audit
         t = content_audit.daily()
@@ -3154,7 +3160,11 @@ def job_order_desk_close():
         import order_desk
         if not freshness.is_trading_day(datetime.now(TZ_TAIPEI)) or not order_desk.ensure() or not order_desk.any_sent():
             return None
-        order_desk.tend()
+        try:
+            order_desk.tend()
+        finally:                # 站主驗收表只看這一筆：是否一致、筆數、時間
+            from state_store import store
+            store.set_meta("desk_recon", order_desk.recon_brief())
         return True
     except Exception as e:
         logger.warning(f"下單台收盤核對沒有完成：{type(e).__name__}")
@@ -4482,5 +4492,11 @@ def _scheduler_tick():
     except Exception as e:
         logger.warning(f"_scheduler_tick: {e}")
         _job_failed_repeat("scheduler_tick", e, within=600)
+    try:
+        import uptime
+        uptime.tick()         # 12/31 站主驗收標準：可用率
+    except Exception as e:
+        logger.warning(f"_scheduler_tick uptime: {type(e).__name__}")
+        _job_failed_repeat("uptime_tick", e, within=600)
     import mem_watch
     mem_watch.tick()          # 12/27：每分鐘看一次記憶體占比（80% 以上才處置，自己不丟例外）

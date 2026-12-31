@@ -1074,6 +1074,12 @@ def _verify(now) -> dict:
     return v
 
 
+def recon_brief() -> dict:
+    """給站主驗收表的最少結果：有沒有一致、幾筆、幾處不同、什麼時候。不含股票、股數、金額與單號。"""
+    v = verified()
+    return {"s": "unk" if v.get("read") or not v.get("at") else "ok" if v["ok"] else "bad", "n": int(v.get("n") or 0), "bad": len(v.get("bad") or []), "at": int(v.get("at") or 0)}
+
+
 def any_sent() -> bool:
     return bool(ta._one("SELECT 1 AS x FROM trading_orders WHERE via IS NOT NULL LIMIT 1"))
 

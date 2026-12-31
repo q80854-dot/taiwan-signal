@@ -121,14 +121,32 @@ def _restore() -> int:
     return n
 
 
+def have(req) -> bool:
+    """這個請求等不到來源時，有沒有存下的那一份可以給（req_budget 用來決定要不要陪等）。"""
+    if req.method != "GET":
+        return False
+    if req.path == "/api/public/pulse":
+        return bool(index_close([])[0])
+    if req.path not in KEEP or req.path == "/api/etf":      # ETF 等不到會先給缺一塊的內容，不縮短等待
+        return False
+    restore()
+    with _lock:
+        x = _mem.get(_key(req))
+    return bool(x) and time.time() - x[0] <= MAX_AGE
+
+
 def serve(resp):
     """after_request（最先執行）：端點說資料還在準備 → 有存下的就回那一份。"""
     try:
         from flask import request
-        if resp.status_code != 503 or request.method != "GET" or request.path not in KEEP:
+        if request.method != "GET" or request.path not in KEEP or not (
+                resp.status_code == 503 or resp.status_code == 200 and not resp.direct_passthrough and len(resp.get_data()) < 2000):
             return resp
         j = resp.get_json(silent=True)
         if not isinstance(j, dict) or not (j.get("code") in CODES or j.get("load_failed") is True):
+            return resp
+        # 12/31：加權指數走勢、成交金額讀不到時回的是 200＋ok=false（整份沒有內容），原本不算在內，存了也沒用到
+        if resp.status_code == 200 and not (j.get("ok") is False and j.get("pending") is True):
             return resp
         restore()
         with _lock:

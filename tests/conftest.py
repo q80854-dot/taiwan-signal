@@ -437,6 +437,7 @@ def _req_budget_isolation():
         with req_budget._LOCK:
             _LEFT_PACKS[:] = [f for f in _LEFT_PACKS + [f for k, f in req_budget._INFLIGHT.items() if k.startswith("fmstock")] if not f.done()]
             req_budget._INFLIGHT.clear()
+            req_budget._SLOW.clear()
     except Exception:
         req_budget = None
     # 12/20 整合：/api/freshness 判定資料落後時會在背景補抓（freshness.kick_background，真的連外部來源）。

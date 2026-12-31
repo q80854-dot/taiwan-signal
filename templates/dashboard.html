@@ -2695,6 +2695,16 @@ html[data-theme] body #su .su-btns .go{background:var(--t1)!important;border-col
 #set-panel table{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed;margin-bottom:12px}#set-panel caption{text-align:left;padding:8px 0 4px;font-size:13px;font-weight:600;color:var(--t2)}
 html[data-theme] body #content #set-panel td{padding:10px 0!important}#set-panel td{border-top:1px solid var(--line);vertical-align:top;line-height:1.6;color:var(--t1)}#set-panel td:nth-child(2){width:56px;color:var(--t2)}#set-panel td:nth-child(3){width:88px}
 #set-panel small{display:block;font-size:12px;line-height:1.6;color:var(--t2)}
+#acc-panel .acc-sum{margin:0 0 10px;font-size:14px;color:var(--t1)}#acc-panel .acc-sum span{color:var(--t3);font-size:12px}
+#acc-panel .acc-t{width:100%;border-collapse:collapse;font-size:14px;color:var(--t1)}#acc-panel .acc-t th{font-size:12px;font-weight:500;color:var(--t3);text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--line2)}
+#acc-panel .acc-t td{padding:10px 10px 10px 0;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.5}#acc-panel .acc-t td:first-child{width:30%}#acc-panel .acc-t td:last-child,#acc-panel .acc-t th:last-child{width:88px;padding-right:0}
+@media (max-width:640px){#acc-panel .acc-t thead{display:none}#acc-panel .acc-t tr{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:12px 0;border-bottom:1px solid var(--line)}
+#acc-panel .acc-t td{padding:0!important;border:0!important}#acc-panel .acc-t td:first-child,#acc-panel .acc-t td:last-child{width:auto}#acc-panel .acc-t td:nth-child(2){grid-row:2;grid-column:1/-1}}
+#acc-panel .acc-t b{font-weight:600}#acc-panel .acc-t small{display:block;font-size:12px;color:var(--t2)}#acc-panel .acc-t td:nth-child(2) small:last-child{color:var(--t3)}
+#acc-panel .sec-st{display:inline-flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap}#acc-panel .sec-st::before{content:"";width:8px;height:8px;flex:none;box-sizing:border-box}
+#acc-panel .sec-st[data-s=on]{color:var(--ok)}#acc-panel .sec-st[data-s=on]::before{background:var(--ok);border-radius:50%}
+#acc-panel .sec-st[data-s=off]{color:var(--warn)}#acc-panel .sec-st[data-s=off]::before{background:var(--warn);transform:rotate(45deg)}
+#acc-panel .sec-st[data-s=unverified]{color:var(--t2)}#acc-panel .sec-st[data-s=unverified]::before{border:1.5px solid var(--t3);border-radius:50%}
 #set-panel .sec-st{display:inline-flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap}#set-panel .sec-st::before{content:"";width:8px;height:8px;flex:none;box-sizing:border-box}
 #set-panel .sec-st[data-s=on]{color:var(--ok)}#set-panel .sec-st[data-s=on]::before{background:var(--ok);border-radius:50%}
 #set-panel .sec-st[data-s=off]{color:var(--warn)}#set-panel .sec-st[data-s=off]::before{background:var(--warn);transform:rotate(45deg)}
@@ -5895,7 +5905,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
           <p><b>2027-01-02</b></p>
-          <p>抓取引擎會依實際公布時間在固定範圍內自動調整，效果不好自動退回；新增資料乾淨度總表。<br>資安防護每天自動更新，系統工具新增「防護版本」可以一眼看到目前狀態。<br>除權息當天與三大法人資料不完整時，掃描的處理更嚴謹。<br>注意股名單還沒更新的空檔，沿用最近一次公布的名單。<br>回測與學習報告的成交判斷、成本與統計檢查更嚴謹，選股條件不變。<br>站主專用的操作頁可以從站內選單直接打開，安全檢查同步加強<br>估值、上櫃外資持股、匯率與總經數字，官方公布後會更快更新。<br>非官方來源的資料每天和官方數字核對，系統工具可看每個來源的審查結果。</p>
+          <p>抓取引擎會依實際公布時間在固定範圍內自動調整，效果不好自動退回；新增資料乾淨度總表。<br>資安防護每天自動更新，系統工具新增「防護版本」可以一眼看到目前狀態。<br>除權息當天與三大法人資料不完整時，掃描的處理更嚴謹。<br>注意股名單還沒更新的空檔，沿用最近一次公布的名單。<br>回測與學習報告的成交判斷、成本與統計檢查更嚴謹，選股條件不變。<br>站主專用的操作頁可以從站內選單直接打開，安全檢查同步加強<br>估值、上櫃外資持股、匯率與總經數字，官方公布後會更快更新。<br>非官方來源的資料每天和官方數字核對，系統工具可看每個來源的審查結果。<br>系統工具新增驗收標準：13 項逐項列出目前數字，沒量過的照實寫。<br>資料還在更新時，市場頁先顯示上一次的內容並標明時間。</p>
           <p><b>2027-01-01</b></p>
           <p>個人設定新增：總覽區塊、文字大小、遮住持股金額、閒置自動登出。<br>站主可以張貼站內公告，並直接調整會員上限與登入天數。<br>新增開放前驗收表，逐項顯示目前狀態。<br>交易頁新增日 K、每月損益與歷史紀錄。<br>公開文件整理，補上完整設定說明。<br>平板版面重新排列，公告與標籤用詞統一。<br>自選股可以直接移到其他清單；搜尋可用 CPI、利率等關鍵字。<br>方法頁改寫；國際市場時段標明沒有排除當地假日。<br>系統在背景計算時，頁面反應更快。<br>系統工具顯示處理器與記憶體的目前值、今日最高與上限。</p>
           <p><b>2026-12-31</b></p>
@@ -5925,6 +5935,8 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
     <div class="panel card" data-dg="ops" data-dgn="總覽"><div class="panel-head"><div class="bar"></div><span class="panel-title">維運中心</span>
       <button class="btn" style="margin-left:auto" onclick="fetchOps()">重新整理</button></div>
       <div class="panel-body"><div id="ops-sum" class="ops-sum" aria-live="polite">載入中…</div><div id="ops-grid" class="ops-grid"></div></div></div>
+    <section class="panel card" id="acc-panel" data-dg="ops" aria-labelledby="acc-h"><div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="acc-h">驗收標準</h2></div>
+      <div class="panel-body"><div id="acc-box" aria-live="polite"><p class="rs-no">載入中…</p></div></div></section>
     <section class="panel card" data-dg="ops" aria-labelledby="pu-h"><div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="pu-h">各頁使用次數</h2></div>
       <div class="panel-body"><div id="pu-box"><p class="rs-no">載入中…</p></div></div></section>
     <!--（資安風控面板：伺服器只送給站主；資料由 /api/admin/security 提供，也只給站主）-->
@@ -16012,7 +16024,7 @@ async function puLoad(){const el=document.getElementById('pu-box');if(!el)return
   const T=(D.find(x=>x.date===d.today)||{pages:{}}).pages,A=sum(30),R=Object.entries(A).sort((a,b)=>(b[1][0]-a[1][0])||(b[1][1]-a[1][1])),f=v=>v5F(v||0,0);
   el.innerHTML=`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>頁面</th><th>今天會員</th><th>${D.length} 天會員</th><th>${D.length} 天站主</th></tr></thead><tbody>${R.map(([k,v])=>`<tr><td>${escH(k==='overview'?'總覽':TITLES[k]||k)}</td><td>${f((T[k]||[0])[0])}</td><td>${f(v[0])}</td><td>${f(v[1])}</td></tr>`).join('')}</tbody></table></div>
     <p class="rs-no">${escH(D[0].date.replace(/-/g,'/'))} 起有紀錄的 ${D.length} 天。只記每一頁被打開的總次數，不記是誰，也不記哪一檔股票。</p>`;}
-async function fetchOps(){puLoad();
+async function fetchOps(){puLoad();accLoad();
   const sum=document.getElementById('ops-sum'),grid=document.getElementById('ops-grid');if(!sum||!grid)return;
   if(_opsBusy){_opsAgain=true;return;}   // 上一次還沒回來：等它回來後再補一次（不並行送出）
   _opsBusy=true;
@@ -17423,6 +17435,19 @@ async function deskOpen(ev){
     if(!d){tsSheet('下單台暫時無法確認','<p>沒有收到伺服器的回應，請稍後再試。</p>',{ok:['再試一次','tsSheetClose();deskOpen()']});return;}
     tsSheet('下單台還沒開通',`<p>下面標「還沒」的完成後就能打開。</p><dl>${(d.steps||[]).map(x=>`<dt>${tsE(x.name)}：${x.ok?'完成':'還沒'}</dt><dd>${tsE(x.ok?'':x.how)}</dd>`).join('')}</dl>`);
   }finally{clearTimeout(wait);_dkBusy=false;}
+}
+/*owner-only:end*/
+/*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
+// 2026-12-31 站主驗收表：13 項標準與目前實際數字，資料來自 /api/admin/acceptance。沒量過或讀不到照實寫，不當成達成。
+const _ACC_ST={met:['on','達成'],missed:['off','未達成'],short:['unverified','紀錄不足'],none:['unverified','還沒量過'],unk:['unverified','無法讀取']};
+async function accLoad(){
+  const el=document.getElementById('acc-box');if(!el)return;let d=null;
+  try{const r=await fetch('/api/admin/acceptance',{cache:'no-store'});if(r.ok)d=await r.json();}catch(e){}
+  if(!d||!d.rows){el.innerHTML='<p class="rs-no">驗收表暫時無法讀取，請稍後按「重新整理」。</p>';return;}
+  const miss=d.rows.filter(x=>x.status==='missed').length;
+  el.innerHTML=`<p class="acc-sum"><b>${d.n} 項中 ${d.met} 項達成</b>${miss?`，${miss} 項未達成`:''}　<span>${escH(d.at)}</span></p>
+    <div class="acc-wrap"><table class="acc-t"><thead><tr><th>項目與標準</th><th>目前</th><th>結果</th></tr></thead><tbody>${d.rows.map(x=>{const s=_ACC_ST[x.status]||_ACC_ST.unk;
+      return `<tr><td><b>${escH(x.name)}</b><small>${escH(x.target)}</small></td><td>${escH(x.value)}${x.period&&x.period!=='—'?`<small>${escH(x.period)}</small>`:''}<small>${escH(x.how)}</small></td><td><span class="sec-st" data-s="${s[0]}">${s[1]}</span></td></tr>`;}).join('')}</tbody></table></div>`;
 }
 /*owner-only:end*/
 // ===== v3 總覽頁（2026-10-23）：加權指數走勢圖（TWSE 官方每日收盤）＋焦點卡＋自選股＋快速前往＋最新訊號卡 =====

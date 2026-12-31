@@ -7,6 +7,7 @@
  "DELETE /bridge/sync": "public",
  "GET /": "public",
  "GET /.well-known/tdmrep.json": "public",
+ "GET /api/admin/acceptance": "owner",
  "GET /api/admin/challenger": "owner",
  "GET /api/admin/challenger/export.csv": "owner",
  "GET /api/admin/content-audit": "owner",

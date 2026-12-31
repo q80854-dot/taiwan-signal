@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402  由 app.py 後段匯入；app 已在 sys.modules（見 app.py 的 setdefault）
 from flask import g, jsonify, request
 
-__all__ = ['api_admin_settings', 'api_admin_settings_set', 'api_admin_notice', 'api_admin_manual_import', 'api_admin_deliveries', 'api_admin_data_sop', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_health_watch_run', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_tune', 'api_admin_crawler_diag', 'api_admin_security', 'api_admin_security_act', 'api_admin_security_headers', 'api_admin_trading_ready', 'api_admin_security_learn', 'api_admin_content_audit', 'api_admin_content_audit_release']
+__all__ = ['api_admin_acceptance', 'api_admin_settings', 'api_admin_settings_set', 'api_admin_notice', 'api_admin_manual_import', 'api_admin_deliveries', 'api_admin_data_sop', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_health_watch_run', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_tune', 'api_admin_crawler_diag', 'api_admin_security', 'api_admin_security_act', 'api_admin_security_headers', 'api_admin_trading_ready', 'api_admin_security_learn', 'api_admin_content_audit', 'api_admin_content_audit_release']
 
 
 def _body():
@@ -466,6 +466,19 @@ def api_admin_ops():
     except Exception as e:
         _core.logger.warning(f"api_admin_ops: {e}")
         return jsonify({"error": "維運中心暫時無法讀取"}), 503
+
+
+@_core.app.route("/api/admin/acceptance")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_acceptance():
+    """2026-12-31 站主驗收表：站主訂的 13 項標準與目前實際數字。只讀資料庫與記憶體，不對外連線。"""
+    try:
+        import acceptance
+        return jsonify(acceptance.view())
+    except Exception as e:
+        _core.logger.warning(f"api_admin_acceptance: {type(e).__name__}")
+        return jsonify({"error": "驗收表暫時無法讀取"}), 503
 
 
 @_core.app.route("/api/admin/data_gaps")

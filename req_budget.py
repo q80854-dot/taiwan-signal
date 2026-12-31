@@ -42,6 +42,11 @@ CROWD_KEYS = ("instrument:",)
 WAIT_SEATS = 6
 CROWD_S = 0.3
 _WAITING = 0
+# 12/31：來源連不上時，每個人都重新等滿 3～4 秒，才看到早就存好的上一份。剛有人等不到（SLOW_S 秒內）、
+# 而且這次請求手上有存下的那一份（last_good.have）→ 只等 HAVE_S 秒就先給，背景照抓；沒有存下的就照舊等滿。
+SLOW_S = 60.0
+HAVE_S = 0.3
+_SLOW: dict = {}              # key -> 上次有人等不到的時間（單調時鐘）
 _LOCK = threading.Lock()
 STATS = {"started": 0, "joined": 0, "pending": 0, "crowded": 0, "last_pending": None}
 # 等待上限的倍數。正式環境 1；測試夾具（tests/conftest.py）把既有功能測試設成很大，讓它們照舊拿到完整結果
@@ -127,6 +132,8 @@ def run(key: str, fn, budget: float, join_budget: float = None):
     wait = (budget if (new or join_budget is None) else join_budget) * SCALE
     if not new and time.monotonic() - _BEGAN.get(key, time.monotonic()) > budget * SCALE:
         wait = min(wait, JOIN_LATE_S * SCALE)
+    if wait > HAVE_S * SCALE and time.monotonic() - _SLOW.get(key, -SLOW_S) < SLOW_S and _have_saved():
+        wait = HAVE_S * SCALE
     seat = key.startswith(CROWD_KEYS) and not _WEB.get() and in_request()   # 背景組裝裡的等待不占網頁執行緒，不算
     global _WAITING
     if seat:
@@ -140,6 +147,11 @@ def run(key: str, fn, budget: float, join_budget: float = None):
     except _cf.TimeoutError:
         waited = time.time() - t0
         STATS["pending"] += 1
+        if wait >= SCALE:                 # 真的等過 1 秒以上才算；只排背景、不等（budget=0）的不算
+            with _LOCK:
+                _SLOW[key] = time.monotonic()
+                if len(_SLOW) > 200:
+                    _SLOW.pop(min(_SLOW, key=_SLOW.get), None)
         STATS["last_pending"] = {"key": key, "at": int(time.time()), "waited": round(waited, 1)}
         logger.info(f"req_budget：{key} 超過 {budget:.0f} 秒未完成，本次請求先回應，背景繼續抓")
         raise Pending(key, waited)
@@ -147,6 +159,19 @@ def run(key: str, fn, budget: float, join_budget: float = None):
         if seat:
             with _LOCK:
                 _WAITING -= 1
+
+
+def _have_saved() -> bool:
+    """這次網頁請求有沒有存下的上一份可以先給。判斷不了就當沒有（照舊等）。"""
+    try:
+        from flask import has_request_context, request
+        if not has_request_context():
+            return False
+        import last_good
+        return last_good.have(request)
+    except Exception as e:
+        logger.debug(f"req_budget have: {type(e).__name__}")
+        return False
 
 
 def kick(key: str, fn) -> bool:
