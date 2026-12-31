@@ -5909,7 +5909,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
           <p><b>2027-01-03</b></p>
-          <p>站主通知重新排版：先寫輕重與重點，附分類標籤，可在手機上快速查看系統狀態。<br>來源審查與可用率的計算更準確；安裝到手機桌面時有正式圖示。<br>資料庫忙線時明確顯示「暫時無法讀取」，不再顯示成沒有資料；持倉與總覽載入更快。</p>
+          <p>站主通知重新排版：先寫輕重與重點，附分類標籤，可在手機上快速查看系統狀態。<br>來源審查與可用率的計算更準確；安裝到手機桌面時有正式圖示。<br>資料庫忙線時明確顯示「暫時無法讀取」，不再顯示成沒有資料；持倉與總覽載入更快。<br>勝率診斷新增「選股有沒有比同一天的其他股票好」；實驗報告標明還沒滿期的影響，以及大約還要多久才有結論。</p>
           <p><b>2027-01-02</b></p>
           <p>抓取引擎會依實際公布時間在固定範圍內自動調整，效果不好自動退回；新增資料乾淨度總表。<br>資安防護每天自動更新，系統工具新增「防護版本」可以一眼看到目前狀態。<br>除權息當天與三大法人資料不完整時，掃描的處理更嚴謹。<br>注意股名單還沒更新的空檔，沿用最近一次公布的名單。<br>回測與學習報告的成交判斷、成本與統計檢查更嚴謹，選股條件不變。<br>站主專用的操作頁可以從站內選單直接打開，安全檢查同步加強<br>估值、上櫃外資持股、匯率與總經數字，官方公布後會更快更新。<br>非官方來源的資料每天和官方數字核對，系統工具可看每個來源的審查結果。<br>系統工具新增驗收標準：13 項逐項列出目前數字，沒量過的照實寫。<br>資料還在更新時，市場頁先顯示上一次的內容並標明時間。</p>
           <p><b>2027-01-01</b></p>
@@ -15194,6 +15194,14 @@ function lmFillV1(o){   /* 12/31 B2：主口徑排除開盤就不會成交的假
   const v=o.fill_v1,x=(o.fill_rule||{}).n_excluded;if(!v||!x)return '';
   return '<div style="font-size:12px;color:var(--t3)">排除 '+lmN(x)+' 筆不會成交；舊口徑 '+lmN(v.n)+' 筆、估計值 '+lmFmt(v.estimate)+'、判定 '+lmVText(v.verdict)+'</div>';
 }
+/* 2027-01-01 只供參考、不參與判定：滿期估計、減同日對照、還要多久才分得出 0.2R */
+function lmOutlook(o){
+  const c=o.cohort,v=o.vs_control,p=o.power,L=[];
+  if(c)L.push(c.n?'只看滿期：'+lmFmt(c.estimate)+'，95% '+lmCI(c.ci95_block)+'（'+lmN(c.days)+' 日）':'只看滿期：還沒有滿期的訊號日');
+  if(v&&v.n)L.push('減同日隨機對照：'+lmFmt(v.diff)+'，95% '+lmCI(v.ci95_block)+'（'+lmN(v.days)+' 日）');
+  if(p){const n=(p.days_needed||{})['0.2'];L.push('要分得出 0.2R：'+(n==null?'超過 20 年':'約 '+lmN(n)+' 個訊號日')+(p.sd_source==='replay_plan'?'（用七年回放的波動估計）':''));}
+  return L.map(t=>'<div style="font-size:12px;color:var(--t3)">'+t+'</div>').join('');
+}
 function lmHolm(h){
   if(!h)return ['—','—'];
   const pass=h.p_approx==null?'未檢定（無估計值）':h.reject===true?'<b style="color:var(--c-ok,var(--ok))">通過</b>':h.reject===false?'未通過':'—';
@@ -15210,7 +15218,7 @@ function lmExpTable(d){
     if(!ev.ok)return '<tr><td>'+safe(ev.id||'—')+'</td><td colspan="8" style="color:var(--t3)">無法評估（'+safe(ev.reason||'原因不明')+'）</td></tr>';
     const o=ev.oos||{},pr=lmExpPrimary(ev,o),hm=lmHolm(ev.holm_ref);
     return '<tr><td>'+safe(ev.id)+'</td><td style="white-space:normal;min-width:180px">'+safe(ev.name||'')
-      +(o.verdict_note?'<div style="font-size:12px;color:var(--t3)">'+safe(o.verdict_note)+'</div>':'')+'</td>'
+      +(o.verdict_note?'<div style="font-size:12px;color:var(--t3)">'+safe(o.verdict_note)+'</div>':'')+lmOutlook(o)+'</td>'
       +'<td style="white-space:normal;min-width:120px">'+lmVerdict(o)+'</td><td>'+lmN(pr.n)+'（'+lmN(pr.days)+' 日）'+lmFillV1(o)+'</td>'
       +'<td>'+lmFmt(pr.est)+'</td><td>'+lmCI(pr.ci)+'</td><td>'+hm[0]+'</td><td>'+hm[1]+'</td>'
       +'<td style="white-space:normal;min-width:150px">'+(ev.type==='blocked_rule'?lmS75(o.score75):'—')+'</td></tr>';
@@ -15219,6 +15227,7 @@ function lmExpTable(d){
   const s75=(ex.find(e=>e.oos&&e.oos.score75&&e.oos.score75.note)||{}).oos;
   return '<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>編號</th><th>實驗</th><th>樣本外判定</th><th>樣本（日數）</th><th>估計值</th><th>95% 區間</th><th>Holm 校正後區間</th><th>Holm</th><th>分數 ≥ 75 子群</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
     +(hr.note?'<div style="color:var(--t3);margin-top:6px">Holm 校正：'+safe(hr.note)+(hr.method?'（'+safe(hr.method)+'）':'')+'</div>':'')
+    +(d.cohort?'<div style="color:var(--t3);margin-top:4px">'+safe(d.cohort.note)+'</div>':'')
     +(s75?'<div style="color:var(--t3);margin-top:4px">分數 ≥ 75 子群：'+safe(s75.score75.note)+'</div>':'')
     +(d.note?'<div style="color:var(--t3);margin-top:4px">'+safe(d.note)+'</div>':'');
 }
@@ -15921,6 +15930,14 @@ async function loadWinrate(again){
 function _wrTable(head,rows){
   return `<div class="wk-sc"><table class="wk-tb"><thead><tr>${head.map((h,i)=>`<th${i?' class="r"':''}>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;}
 function _wrRow(name,cells){return `<tr><th scope="row">${name}</th>${cells.map(c=>`<td class="r">${c}</td>`).join('')}</tr>`;}
+/* 2027-01-01 策略有沒有優勢：全部合格候選減同一天的對照股；還沒滿期的訊號日不算 */
+function _wrEdge(e){
+  if(!e)return '';
+  const p=e.power||{},nd=(p.days_needed||{})['0.2'];
+  const t=e.n?_wrTable(['項目','平均 R'],[_wrRow('全部合格候選',[_wrR(e.avg_r)]),_wrRow('同一天的對照股',[_wrR(e.control_avg_r)]),_wrRow('候選減對照',[_wrR(e.diff)+_wrCI(e.ci95_block,_wrR)]),
+    _wrRow('候選減同產業同規模的對照',[_wrR(e.matched.diff)+_wrCI(e.matched.ci95_block,_wrR)])]):'<p>還沒有滿期又有對照的訊號日，算不出來。</p>';
+  return '<h4>選股有沒有比同一天的其他股票好</h4>'+t+`<p class="wk-n">訊號滿 65 天才算，避免先停損的單讓平均偏低。最後一列最能看出選股本身的好壞。目前 ${e.n} 筆、${e.days} 天，資料到 ${escH(e.last_day)}。`
+    +(nd==null?'':`要分得出每筆 0.2R 的差別，大約需要 ${nd} 個訊號日${p.sd_source==='replay_plan'?'（用七年回放的波動估計）':''}。`)+'</p>';}
 function _wrHtml(d){
   const rd=d.readiness,g=d.groups,a=d.attribution,b=d.breakeven,s=d.stops,f=d.factors,sd=d.sent_detail,sp=s.loss_split;
   const grp=(k,t)=>{const v=g[k];return _wrRow(t,[`${v.n}<small>${v.days} 天</small>`,_wrP(v.win_rate)+_wrCI(v.win_rate_ci95,_wrP),_wrR(v.avg_r)+_wrCI(v.avg_r_ci95,_wrR),_wrR(v.median_r)]);};
@@ -15937,6 +15954,7 @@ function _wrHtml(d){
       +`<p class="wk-n">${a.n} 筆可以拆解${a.n_missing?`，另有 ${a.n_missing} 筆當天缺候選或對照，沒有算進來`:''}。前三項相加等於合計。</p>`:'<p>沒有任何一天同時有候選與對照，無法拆解。</p>')
     +'<h4>損平勝率</h4>'+_wrTable(['項目','數值'],[line('平均賺',_wrN(b.avg_win_r,2)+'R'),line('平均賠',_wrN(b.avg_loss_r,2)+'R'),line('打平需要的勝率',_wrP(b.need_win_rate)),line('實際勝率',_wrP(b.actual_win_rate)),
       line('實際減需要',b.gap_pp==null?'—':(b.gap_pp>0?'+':'')+_wrN(b.gap_pp,1)+' 個百分點')]);
+  h+=_wrEdge(d.edge);
   h+=`<details><summary>停損結構（${s.n} 筆停損）</summary>`+_wrTable(['項目','數值'],[line('停損占全部已結算',_wrP(s.share)),line('停損前曾到 +0.5R',_wrP(s.reached_half_r)),line('停損前曾到 +1R',_wrP(s.reached_one_r)),
       line('停損天數中位',s.median_days==null?'—':s.median_days+' 天'),line('買進時跳空造成',_wrR(sp.entry_gap)+'R'),line('跳空跌破停損造成',_wrR(sp.through_stop)+'R'),line('手續費、稅與滑價',_wrR(sp.cost)+'R'),line('停損平均結果',_wrR(sp.total)+'R')])
     +`<p class="wk-n">最高漲幅含停損當天，日 K 看不出當天先漲還是先跌。後四列用 ${sp.n} 筆計算${sp.n_price_basis_mismatch?`，${sp.n_price_basis_mismatch} 筆因除權息還原後價格對不上而排除`:''}${sp.n_missing_fields?`，${sp.n_missing_fields} 筆缺欄位`:''}。</p></details>`;

@@ -175,3 +175,55 @@ def nw_test(xs: Sequence[float], overlap: int) -> Dict:
     w = t_crit95(df) * se
     out.update(t=round(t, 2), p=t_pvalue(t, df), lo=m - w, hi=m + w)
     return out
+
+
+# ───────────── 檢定力：還要多久才分得出差別（2027-01-01） ─────────────
+Z_POWER80 = 0.8416              # 檢定力 80%
+MIN_SEGMENTS_SD = 8             # 獨立區段至少這麼多，才用自己的資料估波動；不夠就用七年回放的規劃值
+MAX_PLAN_DAYS = 5000            # 超過約 20 年的交易日就不再細算
+
+
+def scale_ci(ci, est, k):
+    """把 95% 區間以估計值為中心兩側各放寬 k 倍（多次判定時的 Bonferroni 用）。算不出來回 [None, None]。"""
+    if est is None or not ci or ci[0] is None or ci[1] is None:
+        return [None, None]
+    return [round(est - (est - ci[0]) * k, 3), round(est + (ci[1] - est) * k, 3)]
+
+
+def day_sd(ci, est, n_days: int, overlap) -> Optional[float]:
+    """由區塊 95% 區間反推「每 √訊號日」的長期標準差（已含同日連動與跨日重疊）；區段太少回 None。"""
+    if est is None or not ci or ci[0] is None or ci[1] is None or not overlap or n_days / overlap < MIN_SEGMENTS_SD:
+        return None
+    sd = (ci[1] - ci[0]) / 2 / t_crit95(n_days / overlap - 1) * math.sqrt(n_days)
+    return sd if sd > 0 else None
+
+
+def min_detectable(sd: float, n_days: int, overlap: float, crit_scale: float = 1.0) -> Optional[float]:
+    """n_days 個訊號日時，雙尾 5%、檢定力 80% 能分辨的最小差距。crit_scale＝多次判定的放寬倍數。"""
+    if n_days <= overlap * 2:
+        return None
+    return (t_crit95(n_days / max(1, overlap) - 1) * crit_scale + Z_POWER80) * sd / math.sqrt(n_days)
+
+
+def days_needed(sd: float, effect: float, overlap: float, crit_scale: float = 1.0) -> Optional[int]:
+    """要分辨 effect 這麼大的差距，約需幾個訊號日；超過 MAX_PLAN_DAYS 回 None。"""
+    lo, hi = int(overlap * 2) + 1, MAX_PLAN_DAYS
+    if effect <= 0 or min_detectable(sd, hi, overlap, crit_scale) > effect:
+        return None
+    while lo < hi:                      # min_detectable 隨天數遞減
+        mid = (lo + hi) // 2
+        if min_detectable(sd, mid, overlap, crit_scale) <= effect:
+            hi = mid
+        else:
+            lo = mid + 1
+    return lo
+
+
+def outlook(n_days: int, overlap, sd: Optional[float], plan_sd: float, plan_overlap: float,
+            effects: Sequence[float] = (0.1, 0.2, 0.3), crit_scale: float = 1.0) -> Dict:
+    """目前能分辨多小的差距、各種差距各要幾個訊號日。sd 為 None 時用 plan_sd（七年回放估的規劃值）並標明來源。"""
+    use, L = (sd, float(overlap)) if sd else (plan_sd, float(plan_overlap))
+    m = min_detectable(use, n_days, L, crit_scale) if n_days else None
+    return {"n_days": n_days, "day_sd": round(use, 2), "overlap_days": L, "sd_source": "data" if sd else "replay_plan",
+            "min_detectable": None if m is None else round(m, 2),
+            "days_needed": {str(e): days_needed(use, e, L, crit_scale) for e in effects}}

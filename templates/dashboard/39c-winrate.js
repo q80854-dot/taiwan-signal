@@ -19,6 +19,14 @@ async function loadWinrate(again){
 function _wrTable(head,rows){
   return `<div class="wk-sc"><table class="wk-tb"><thead><tr>${head.map((h,i)=>`<th${i?' class="r"':''}>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;}
 function _wrRow(name,cells){return `<tr><th scope="row">${name}</th>${cells.map(c=>`<td class="r">${c}</td>`).join('')}</tr>`;}
+/* 2027-01-01 策略有沒有優勢：全部合格候選減同一天的對照股；還沒滿期的訊號日不算 */
+function _wrEdge(e){
+  if(!e)return '';
+  const p=e.power||{},nd=(p.days_needed||{})['0.2'];
+  const t=e.n?_wrTable(['項目','平均 R'],[_wrRow('全部合格候選',[_wrR(e.avg_r)]),_wrRow('同一天的對照股',[_wrR(e.control_avg_r)]),_wrRow('候選減對照',[_wrR(e.diff)+_wrCI(e.ci95_block,_wrR)]),
+    _wrRow('候選減同產業同規模的對照',[_wrR(e.matched.diff)+_wrCI(e.matched.ci95_block,_wrR)])]):'<p>還沒有滿期又有對照的訊號日，算不出來。</p>';
+  return '<h4>選股有沒有比同一天的其他股票好</h4>'+t+`<p class="wk-n">訊號滿 65 天才算，避免先停損的單讓平均偏低。最後一列最能看出選股本身的好壞。目前 ${e.n} 筆、${e.days} 天，資料到 ${escH(e.last_day)}。`
+    +(nd==null?'':`要分得出每筆 0.2R 的差別，大約需要 ${nd} 個訊號日${p.sd_source==='replay_plan'?'（用七年回放的波動估計）':''}。`)+'</p>';}
 function _wrHtml(d){
   const rd=d.readiness,g=d.groups,a=d.attribution,b=d.breakeven,s=d.stops,f=d.factors,sd=d.sent_detail,sp=s.loss_split;
   const grp=(k,t)=>{const v=g[k];return _wrRow(t,[`${v.n}<small>${v.days} 天</small>`,_wrP(v.win_rate)+_wrCI(v.win_rate_ci95,_wrP),_wrR(v.avg_r)+_wrCI(v.avg_r_ci95,_wrR),_wrR(v.median_r)]);};
@@ -35,6 +43,7 @@ function _wrHtml(d){
       +`<p class="wk-n">${a.n} 筆可以拆解${a.n_missing?`，另有 ${a.n_missing} 筆當天缺候選或對照，沒有算進來`:''}。前三項相加等於合計。</p>`:'<p>沒有任何一天同時有候選與對照，無法拆解。</p>')
     +'<h4>損平勝率</h4>'+_wrTable(['項目','數值'],[line('平均賺',_wrN(b.avg_win_r,2)+'R'),line('平均賠',_wrN(b.avg_loss_r,2)+'R'),line('打平需要的勝率',_wrP(b.need_win_rate)),line('實際勝率',_wrP(b.actual_win_rate)),
       line('實際減需要',b.gap_pp==null?'—':(b.gap_pp>0?'+':'')+_wrN(b.gap_pp,1)+' 個百分點')]);
+  h+=_wrEdge(d.edge);
   h+=`<details><summary>停損結構（${s.n} 筆停損）</summary>`+_wrTable(['項目','數值'],[line('停損占全部已結算',_wrP(s.share)),line('停損前曾到 +0.5R',_wrP(s.reached_half_r)),line('停損前曾到 +1R',_wrP(s.reached_one_r)),
       line('停損天數中位',s.median_days==null?'—':s.median_days+' 天'),line('買進時跳空造成',_wrR(sp.entry_gap)+'R'),line('跳空跌破停損造成',_wrR(sp.through_stop)+'R'),line('手續費、稅與滑價',_wrR(sp.cost)+'R'),line('停損平均結果',_wrR(sp.total)+'R')])
     +`<p class="wk-n">最高漲幅含停損當天，日 K 看不出當天先漲還是先跌。後四列用 ${sp.n} 筆計算${sp.n_price_basis_mismatch?`，${sp.n_price_basis_mismatch} 筆因除權息還原後價格對不上而排除`:''}${sp.n_missing_fields?`，${sp.n_missing_fields} 筆缺欄位`:''}。</p></details>`;

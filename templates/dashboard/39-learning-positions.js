@@ -67,6 +67,14 @@ function lmFillV1(o){   /* 12/31 B2：主口徑排除開盤就不會成交的假
   const v=o.fill_v1,x=(o.fill_rule||{}).n_excluded;if(!v||!x)return '';
   return '<div style="font-size:12px;color:var(--t3)">排除 '+lmN(x)+' 筆不會成交；舊口徑 '+lmN(v.n)+' 筆、估計值 '+lmFmt(v.estimate)+'、判定 '+lmVText(v.verdict)+'</div>';
 }
+/* 2027-01-01 只供參考、不參與判定：滿期估計、減同日對照、還要多久才分得出 0.2R */
+function lmOutlook(o){
+  const c=o.cohort,v=o.vs_control,p=o.power,L=[];
+  if(c)L.push(c.n?'只看滿期：'+lmFmt(c.estimate)+'，95% '+lmCI(c.ci95_block)+'（'+lmN(c.days)+' 日）':'只看滿期：還沒有滿期的訊號日');
+  if(v&&v.n)L.push('減同日隨機對照：'+lmFmt(v.diff)+'，95% '+lmCI(v.ci95_block)+'（'+lmN(v.days)+' 日）');
+  if(p){const n=(p.days_needed||{})['0.2'];L.push('要分得出 0.2R：'+(n==null?'超過 20 年':'約 '+lmN(n)+' 個訊號日')+(p.sd_source==='replay_plan'?'（用七年回放的波動估計）':''));}
+  return L.map(t=>'<div style="font-size:12px;color:var(--t3)">'+t+'</div>').join('');
+}
 function lmHolm(h){
   if(!h)return ['—','—'];
   const pass=h.p_approx==null?'未檢定（無估計值）':h.reject===true?'<b style="color:var(--c-ok,var(--ok))">通過</b>':h.reject===false?'未通過':'—';
@@ -83,7 +91,7 @@ function lmExpTable(d){
     if(!ev.ok)return '<tr><td>'+safe(ev.id||'—')+'</td><td colspan="8" style="color:var(--t3)">無法評估（'+safe(ev.reason||'原因不明')+'）</td></tr>';
     const o=ev.oos||{},pr=lmExpPrimary(ev,o),hm=lmHolm(ev.holm_ref);
     return '<tr><td>'+safe(ev.id)+'</td><td style="white-space:normal;min-width:180px">'+safe(ev.name||'')
-      +(o.verdict_note?'<div style="font-size:12px;color:var(--t3)">'+safe(o.verdict_note)+'</div>':'')+'</td>'
+      +(o.verdict_note?'<div style="font-size:12px;color:var(--t3)">'+safe(o.verdict_note)+'</div>':'')+lmOutlook(o)+'</td>'
       +'<td style="white-space:normal;min-width:120px">'+lmVerdict(o)+'</td><td>'+lmN(pr.n)+'（'+lmN(pr.days)+' 日）'+lmFillV1(o)+'</td>'
       +'<td>'+lmFmt(pr.est)+'</td><td>'+lmCI(pr.ci)+'</td><td>'+hm[0]+'</td><td>'+hm[1]+'</td>'
       +'<td style="white-space:normal;min-width:150px">'+(ev.type==='blocked_rule'?lmS75(o.score75):'—')+'</td></tr>';
@@ -92,6 +100,7 @@ function lmExpTable(d){
   const s75=(ex.find(e=>e.oos&&e.oos.score75&&e.oos.score75.note)||{}).oos;
   return '<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>編號</th><th>實驗</th><th>樣本外判定</th><th>樣本（日數）</th><th>估計值</th><th>95% 區間</th><th>Holm 校正後區間</th><th>Holm</th><th>分數 ≥ 75 子群</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
     +(hr.note?'<div style="color:var(--t3);margin-top:6px">Holm 校正：'+safe(hr.note)+(hr.method?'（'+safe(hr.method)+'）':'')+'</div>':'')
+    +(d.cohort?'<div style="color:var(--t3);margin-top:4px">'+safe(d.cohort.note)+'</div>':'')
     +(s75?'<div style="color:var(--t3);margin-top:4px">分數 ≥ 75 子群：'+safe(s75.score75.note)+'</div>':'')
     +(d.note?'<div style="color:var(--t3);margin-top:4px">'+safe(d.note)+'</div>':'');
 }
