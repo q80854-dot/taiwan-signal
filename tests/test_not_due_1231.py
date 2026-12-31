@@ -5,7 +5,7 @@ import pytest
 
 import data_fetcher as df
 import protect
-from crawler import incidents, ledger, monitor
+from crawler import history, incidents, ledger, monitor
 
 NOW = 1_798_700_000.0
 KEY = "inst|twse_t86|empty"
@@ -15,6 +15,7 @@ KEY = "inst|twse_t86|empty"
 def book(monkeypatch):
     b = {KEY: {"n": 83, "first": NOW - 3 * 86400, "last": NOW - 60, "days": ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"], "err": None}}
     monkeypatch.setattr(ledger, "failbook", lambda: b)
+    monkeypatch.setattr(history, "recent", lambda item: [])        # 別的測試可能留下成功紀錄
     incidents.reset()
     yield b
     incidents.reset()
