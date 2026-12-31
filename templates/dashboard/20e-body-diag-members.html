@@ -84,6 +84,21 @@
         </section>
       </div>
     </section>
+    <section class="panel card" id="set-panel" data-dg="set" data-dgn="設定" aria-labelledby="set-title">
+      <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="set-title">系統設定與公告</h2><button class="btn" type="button" style="margin-left:auto" onclick="setLoad()">重新整理</button></div>
+      <div class="panel-body">
+        <section class="set-b" aria-labelledby="set-rd-h"><h3 id="set-rd-h">開放自動交易前的驗收</h3>
+          <p class="sec-help">每一項都由系統查目前的狀態，不能手動打勾。標「必要」的少一項，正式環境的全自動就不送單。</p><div id="set-rd"></div></section>
+        <section class="set-b" aria-labelledby="set-it-h"><h3 id="set-it-h">可以調整的設定</h3>
+          <p class="sec-help">改了馬上生效，不用重新部署。每次變更都要驗證本人，並留下操作紀錄。</p><div id="set-it"></div></section>
+        <section class="set-b" aria-labelledby="set-nt-h"><h3 id="set-nt-h">站內公告</h3>
+          <p class="sec-help">登入的會員都看得到，會出現在頁面最上方，按「知道了」後收進通知頁。</p>
+          <form class="set-f" onsubmit="setNotice(event)"><label>標題<input id="set-nt-t" maxlength="40" autocomplete="off" required></label><label>內容<textarea id="set-nt-b" maxlength="400" rows="3" required></textarea></label>
+            <label>顯示幾天<select id="set-nt-d"><option value="1">1 天</option><option value="3">3 天</option><option value="7" selected>7 天</option><option value="14">14 天</option><option value="30">30 天</option></select></label><button class="btn primary" type="submit">張貼公告</button></form>
+          <div id="set-nt"></div></section>
+        <p class="sec-msg" id="set-msg" role="status" aria-live="polite"></p>
+      </div>
+    </section>
     <!--（資料抓取監控：伺服器只送給站主；資料由 /api/admin/crawler 提供，也只給站主）-->
     <section class="panel card" id="crw-panel" data-dg="crw" data-dgn="抓取" aria-labelledby="crw-title">
       <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="crw-title">資料抓取監控</h2>

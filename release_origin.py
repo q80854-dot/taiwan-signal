@@ -18,6 +18,7 @@ from typing import Callable, Dict, Optional
 logger = logging.getLogger(__name__)
 API = "https://api.github.com/repos/"
 PREFIX = "ver_src:"
+GUARD = "repo_guard"
 NEED = ("pytest", "browser", "pip-audit", "gitleaks")
 GOOD = {"success", "neutral", "skipped"}
 TRIES = 8                    # 查不到時每 20 分鐘再試一次，試滿就停，下一版再重新開始
@@ -100,6 +101,38 @@ def check(sha: str, repo: str, get: Optional[Callable] = None) -> Dict:
         return {"s": "unk", "d": str(e), "pr": 0}
     except (KeyError, TypeError, ValueError, AttributeError):
         return {"s": "unk", "d": "GitHub 回的欄位和預期不同", "pr": 0}
+
+
+def guard(repo: str, get: Optional[Callable] = None) -> Dict:
+    """程式庫的兩項保護（用公開資料查，不需要權限）：main 有沒有保護、是不是私有。None＝查不到。"""
+    get = get or _get
+    try:
+        r = get(repo)
+        return {"private": bool(r["private"]), "main": bool(get(f"{repo}/branches/main")["protected"])}
+    except Busy:
+        raise
+    except Exception:
+        return {"private": None, "main": None}
+
+
+def guard_run(get: Optional[Callable] = None, now: Optional[float] = None) -> Optional[Dict]:
+    """一天查一次並存檔；查不到就保留上一次的結果與日期。"""
+    from state_store import store
+    repo, now = (os.environ.get("RENDER_GIT_REPO_SLUG") or "").strip(), now or time.time()
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+        return None
+    st, old = store.read_meta(GUARD)
+    if st == "error" or isinstance(old, dict) and now < float(old.get("next") or 0):
+        return None
+    old = old if isinstance(old, dict) else {}
+    try:
+        g = guard(repo, get)
+    except Busy as e:
+        store.set_meta(GUARD, {**old, "next": now + e.wait})
+        return None
+    res = {**g, "at": now, "next": now + 86400} if g["main"] is not None else {**old, "next": now + 7200}
+    store.set_meta(GUARD, res)
+    return res
 
 
 def run(get: Optional[Callable] = None, now: Optional[float] = None) -> Optional[Dict]:

@@ -152,6 +152,9 @@ def _no_shared_leftovers(request, monkeypatch):
     f = sys.modules.get("fundamentals")
     if f is not None:
         f._cache.pop("valuation_map_fail", None)
+    ss = sys.modules.get("site_settings")            # 站主可調設定（12/31）：每個測試從預設值開始
+    if ss is not None:
+        ss._mem.update(at=0.0, v=None)
     b = sys.modules.get("backup_sources")
     if b is not None:
         b._reset_for_tests()
@@ -166,6 +169,9 @@ def _no_shared_leftovers(request, monkeypatch):
     # 12/31：補抓的「剛試過」時間與背景工作，每個測試從頭算；下午三點後試抓期交所會真的連線，只有期交所自己的測試打開
     import freshness
     freshness._last_try.clear(); freshness._inflight.clear()
+    rt = sys.modules.get("realtime")
+    if rt is not None:               # 12/31：前面的測試留下的跳閘時間超過 5 分鐘，會讓後面「MIS 暫停中」的測試被判成已到期（跑得慢的機器才會遇到）
+        rt._stats["mis_last_trip_at"] = None
     if not request.node.fspath.basename.startswith("test_taifex"):
         monkeypatch.setattr(freshness, "_taifex_rest_due", lambda now: False)
     t = sys.modules.get("taifex")               # 下午三點後「手上已有的」不重抓：前一個測試留下的資料不可以算
@@ -485,5 +491,5 @@ def _many_seats(monkeypatch):
     """會員上限 30 位（12/31）：整套測試共用資料庫會累積很多測試帳號，這裡放寬；上限本身由 tests/test_member_cap_1230.py 測。"""
     m = sys.modules.get("members")
     if m is not None:
-        monkeypatch.setattr(m, "MEMBER_CAP", 10 ** 6)
+        monkeypatch.setattr(m, "member_cap", lambda: 10 ** 6)
     yield
