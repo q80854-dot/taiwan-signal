@@ -87,10 +87,10 @@ async function _loadMeImpl(force){
     if(_me.user){const nm=document.createElement('span');nm.className='lb-nm';nm.textContent='　'+String(_me.user.name||'').slice(0,8);b.appendChild(nm);}}
   loginWall();applyRoleUI();renderAcct();try{sb9User();if(_me._err&&!_me.user)setEl('sb9-plan','確認登入中');}catch(e){}
   try{MyNotif.start();}catch(e){}   // 與我相關、鈴鐺（37e）
-  try{termsNews();}catch(e){}
+  try{termsNews();}catch(e){}try{ntDraw();idleStart();}catch(e){}
   const q=new URLSearchParams(location.search).get('login');
   if(q){history.replaceState(null,'',location.pathname+location.hash);
-    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',retry:'登入沒有完成：網站暫時無法保存同意與登入紀錄，請稍後再登入一次',full:'會員名額已滿，目前不開放新帳號',banned:'此帳號已被停用，如有疑問請聯絡站主',frozen:'這個帳號已凍結，暫時不能登入，請依安全通知信的說明處理',consent:'登入前請先確認並勾選同意服務條款與隱私說明',code_expired:'已超過 5 分鐘，請重新登入',code_setup:'登入設定還沒完成，請稍後再試'})[q]||'尚未啟用會員登入');
+    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',retry:'登入沒有完成：網站暫時無法保存同意與登入紀錄，請稍後再登入一次',full:'會員名額已滿，目前不開放新帳號',banned:'這個帳號已停用。有疑問請寄信到 taiwansignalonrender@gmail.com',frozen:'這個帳號已凍結，暫時不能登入，請依安全通知信的說明處理',consent:'登入前請先確認並勾選同意服務條款與隱私說明',code_expired:'已超過 5 分鐘，請重新登入',code_setup:'登入設定還沒完成，請稍後再試'})[q]||'尚未啟用會員登入');
     if(q==='consent'&&_me.login_enabled&&!_me.user){try{loginConsent();}catch(e){}}}   /* 12/26：直接開登入網址或條款改版後的舊連結會被送回這裡 */
   return _me;
 }
@@ -1070,6 +1070,8 @@ const MyPrefs={_ok:false,_server:null,_loaded:false,_t:null,
   }catch(e){this._loaded=true;this.loadErr=true;try{if(window._curPage==='settings')stRender();}catch(e2){}}},
   apply(){const p=this._server||{};
     if(['dark','light','system'].includes(p.theme)){try{applyThemeMode(p.theme,true);}catch(e){}}
+    if(Array.isArray(p.ovh)){try{UiPrefs.setOvh(p.ovh,true);}catch(e){}}
+    if(p.amt==='hide'||p.amt==='show'){try{UiPrefs.setAmt(p.amt,true);}catch(e){}}
     if(typeof p.home==='string'){try{homePut(p.home);}catch(e){}}
     if(['quote','trend','basic','chips'].includes(p.view))_mw.view=p.view;
     if(p.sort&&p.sort.k)_mw.sort={k:String(p.sort.k),d:p.sort.d===-1?-1:1};

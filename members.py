@@ -32,6 +32,7 @@ from flask import Blueprint, g, jsonify, redirect, request, Response
 import owner_audit
 import stepup
 import owner_login
+import site_settings
 import vault
 from request_safety import client_ip, json_body, rate_key, same_text
 
@@ -326,7 +327,11 @@ def upsert_member(sub: str, email: str, name: str, check_seat: bool = False):
     invalidate_member(sub)
 
 
-MEMBER_CAP = 30              # 站主 12/31：私人使用，最多 30 位會員（站主不算；12/30 原訂 15 位）
+def member_cap() -> int:
+    """最多幾位會員（站主不算）。站主 12/31 訂 30 位，可以在系統工具調整。"""
+    return site_settings.get("cap")
+
+
 _seat_lock = threading.Lock()
 _SEAT_DB_LOCK = 7272026123101          # Postgres 鎖編號（只給加入會員用）
 
@@ -340,10 +345,11 @@ def _seat_check(conn, sub: str, email: str) -> None:
     from state_store import USE_PG
     if is_owner({"sub": sub, "email": email}):
         return
+    cap = member_cap()
     if USE_PG:
         conn.execute("SELECT pg_advisory_xact_lock(?)", (_SEAT_DB_LOCK,))
     rows = [vault.person(r) for r in conn.execute("SELECT sub, email FROM members").fetchall()]
-    if not any(r["sub"] == sub for r in rows) and sum(not is_owner(r) for r in rows) >= MEMBER_CAP:
+    if not any(r["sub"] == sub for r in rows) and sum(not is_owner(r) for r in rows) >= cap:
         raise SeatsFull()
 
 
@@ -352,7 +358,7 @@ def _joined_notice() -> None:
     def go():
         try:
             import scheduled_jobs
-            scheduled_jobs._notify_owner(f"有新會員加入，目前 {seats_used()}／{MEMBER_CAP} 位。不認得的話，到「會員」頁停權。", private=True)
+            scheduled_jobs._notify_owner(f"有新會員加入，目前 {seats_used()}／{member_cap()} 位。不認得的話，到「會員」頁停權。", private=True)
         except Exception as e:
             logger.warning(f"新會員通知：{type(e).__name__}")
     threading.Thread(target=go, daemon=True, name="joined-notice").start()
@@ -367,7 +373,7 @@ def seats_used() -> int:
 
 def seats_full(sub: str, email: str) -> bool:
     """新帳號還能不能加入。站主和既有會員不受名額限制。"""
-    return not (is_owner({"sub": sub, "email": email}) or get_member(sub)) and seats_used() >= MEMBER_CAP
+    return not (is_owner({"sub": sub, "email": email}) or get_member(sub)) and seats_used() >= member_cap()
 
 
 def get_member(sub: str):
@@ -478,8 +484,9 @@ def remove_group(sub: str, name: str) -> str:
 # 字元多收 "+"（副圖／疊圖分隔；之前會被濾掉，多選的副圖同步到帳號後會整串失效）與 "."（倍數、加速因子的小數）；
 # 長度上限 40 → 400（前端 KL_STR_MAX＝400，全部指標都改參數、疊圖全開、4 個副圖、6 條均線約 300 字）。
 # 2026-12-26 K 線第 1 階段：多了第 6 段（同一指標第 2、3 組的參數）與第 7 段（線的顏色、粗細），上限 400 → 1600；12/27 加 6 個指標，放寬到 1900（仍受 _PREF_MAX_BYTES 限制）。
-_PREF_HOME = ("overview", "watchlist", "marketoverview", "radar", "calendar", "news")      # 打開網站先看哪一頁（12/31），和前端 HOME_PG 相同
-_PREF_KEYS = {"home", "view", "sort", "sort_dir", "theme", "default_grp", "mobile", "density", "marketPalette", "kline", "radar", "events"}
+_PREF_HOME = ("overview", "watchlist", "marketoverview", "rank", "etf", "radar", "calendar", "news", "market")      # 打開網站先看哪一頁（12/31），和前端 HOME_PG 相同
+_PREF_OVH = ("sec", "inst", "mac", "wl", "ic", "cal")      # 總覽可以收起來的區塊（12/31），和前端 OV_PARTS 相同
+_PREF_KEYS = {"ovh", "amt", "home", "view", "sort", "sort_dir", "theme", "default_grp", "mobile", "density", "marketPalette", "kline", "radar", "events"}
 _PREF_MAX_BYTES = 6000         # 12/29：雷達條件由 3 個數值加到 10 個，最多 8 組
 _KLINE_MAX = 1900
 _RADAR_MAX = 8            # 基本面雷達存下的篩選條件（12/27）：最多 8 組，加上最長的 kline 仍小於 _PREF_MAX_BYTES
@@ -533,6 +540,11 @@ def _sanitize_prefs(raw: dict) -> dict:
         elif k == "home":
             if v in _PREF_HOME:
                 out["home"] = v
+        elif k == "ovh":                                   # 空清單要保留：代表全部顯示
+            out["ovh"] = [x for x in _PREF_OVH if x in v] if isinstance(v, list) else []
+        elif k == "amt":
+            if v in ("show", "hide"):
+                out["amt"] = v
         elif k == "events":
             out["events"] = v is not False and v != "off"  # 自選股事件提醒；沒設定過＝開啟
         elif k == "marketPalette":
@@ -1135,12 +1147,17 @@ def current_member():
         return None
     # C3：站主的 7 天用簽發時間判斷，不只看 cookie 自己寫的到期日——改規則前簽出的 30 天 cookie 也一起適用
     # （沒有 iat 的 cookie 是 12/06 以前簽的，當時也沒有 g，上面已經擋掉）
-    if p.get("iat") and is_owner(m) and time.time() - int(p["iat"]) > OWNER_SESSION_TTL:
+    if p.get("iat") and time.time() - int(p["iat"]) > session_ttl(is_owner(m)):
         return None
     # 12/31 站主登入動態密碼：開關打開後，沒通過 6 位數的站主登入一律不算（含打開前就發出去的 cookie）
     if owner_login.on() and is_owner(m) and not owner_login.allows(p, str(p["sub"])):
         return None
     return {k: v for k, v in m.items() if k not in ("created_at", "gen")}
+
+
+def session_ttl(owner: bool) -> int:
+    """登入有效秒數：站主可以縮短，不能比程式的上限長。"""
+    return min(OWNER_SESSION_TTL if owner else SESSION_TTL, site_settings.get("owner_days" if owner else "member_days") * 86400)
 
 
 def _session_kind() -> str:
@@ -1976,7 +1993,7 @@ def api_me():
         member_devices.note(request.cookies.get(COOKIE, ""), request)
         if u["owner"]:
             u["sub"] = m.get("sub")      # 12/24：站主設定 TRADING_OWNER_SUB 用（自己的 Google 帳號編號，只回給站主本人）
-    return jsonify({"login_enabled": True, "user": u, "terms_version": TERMS_VERSION,
+    return jsonify({"login_enabled": True, "user": u, "terms_version": TERMS_VERSION, "notices": site_settings.notices() if u else [],
                     "live": live_quote.url_for(bool(u and u["owner"]), bool(u))})
 
 
@@ -2104,7 +2121,7 @@ def auth_callback():
 
 def _login_token(sub: str, email: str, m, st, mark: bool = False):
     """(登入 cookie 內容, 有效秒數)；讀不到會員列就回 (None, …)，由 _finish_login 走登入失敗。"""
-    ttl = OWNER_SESSION_TTL if is_owner({"email": email, "sub": sub}) else SESSION_TTL
+    ttl = session_ttl(is_owner({"email": email, "sub": sub}))
     if not m:
         return None, ttl
     now = int(time.time())
@@ -2388,7 +2405,7 @@ def admin_members():
     if not is_owner(m):
         return _forbid()
     import live_quote
-    return jsonify({**member_stats(), "seats": {"used": seats_used(), "cap": MEMBER_CAP}, "live_mode": live_quote.mode()})
+    return jsonify({**member_stats(), "seats": {"used": seats_used(), "cap": member_cap()}, "live_mode": live_quote.mode()})
 
 
 @bp.route("/api/admin/members/status", methods=["POST"])
@@ -2567,7 +2584,7 @@ def my_account_delete():
 
 
 # ★ 2026-12-03：服務條款與隱私說明的同意紀錄。登入頁寫明「登入即表示同意」並附連結；每次登入記下目前版本（同版本只記一次）。
-TERMS_VERSION = "2026-12-31"      # 12/31：補上登入中的裝置清單。12/29：補上各頁使用次數（只有總數）。12/27：補上個股筆記、持股成本、圖表範本，並更正「畫面偏好存在哪裡」；legal.html 內容有改就要換版本（有測試）。12/26：隱私說明補上登入安全資料與 cookie 清單、條款補上禁止 AI 訓練與轉售；登入前要先勾選同意
+TERMS_VERSION = "2027-01-01"      # 1/1：重要變更改在站內公告、補上美國官方來源與新的個人設定。12/31：補上登入中的裝置清單。12/29：補上各頁使用次數（只有總數）。12/27：補上個股筆記、持股成本、圖表範本，並更正「畫面偏好存在哪裡」；legal.html 內容有改就要換版本（有測試）。12/26：隱私說明補上登入安全資料與 cookie 清單、條款補上禁止 AI 訓練與轉售；登入前要先勾選同意
 
 
 def record_consent(sub: str) -> bool:

@@ -14,6 +14,7 @@
 try{if(localStorage.getItem('dashDensity')==='compact')document.documentElement.classList.add('density-compact');}catch(e2){}
 /* 2026-12-02 個人設定（Codex 建議第一批）：漲跌配色與行情閃動，第一次繪製前套用，避免先紅後綠閃一下。只影響顯示。 */
 try{var mp=localStorage.getItem('dashMarketPalette');document.documentElement.setAttribute('data-mp',(mp==='intl'||mp==='acc')?mp:'tw');
+  ['Ovh','Amt','Fs'].forEach(function(k){var v=localStorage.getItem('ts'+k);if(v)document.documentElement.setAttribute('data-'+k.toLowerCase(),v);});
   if(localStorage.getItem('dashQuoteFlash')==='off')document.documentElement.setAttribute('data-qflash','off');}catch(e3){document.documentElement.setAttribute('data-mp','tw');}
 }catch(e){document.documentElement.setAttribute('data-theme','light');document.documentElement.setAttribute('data-mp','tw')}})();</script>
 <script>/* ★ 2026-12-02 裝置自動適應（Codex 規劃 A1／A2，docs/research/codex/codex_20261202_device_human_v1_answer.md）：

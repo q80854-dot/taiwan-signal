@@ -3,6 +3,7 @@
 - exits()：每一種「可能進不來」的情況，出口是什麼、現在有沒有備妥。只回有沒有設定，不含任何值。
 - keys()：加密金鑰能不能解開現有資料。金鑰被刪或換掉時，上線後的自我檢查就會通知，不用等到登入那一刻才發現。
 - upgrades()：最近每一版什麼時候上線、上線後自我檢查的結果、可以退回哪一版。
+- readiness()：開放自動交易前的驗收表，逐項由程式查目前狀態，不是手動打勾。
 - release_block()：這一版自我檢查沒過，或全自動是在上一版開的，就不自動送單。
 """
 import logging
@@ -145,5 +146,99 @@ def release_block(made_on: str = "", check: bool = False) -> str:
     return ""
 
 
+MUST, ADVISE = "must", "advise"
+
+
+def _try(fn):
+    """True 成立、False 不成立、None 查不到。查不到不當成成立。"""
+    try:
+        v = fn()
+        return None if v is None else bool(v)
+    except Exception as e:
+        logger.warning(f"control_room readiness: {type(e).__name__}")
+        return None
+
+
+def _account() -> List[tuple]:
+    import admin_auth
+    import members
+    import owner_login
+    import stepup
+    import trading_alert
+    import trading_auth as ta
+
+    def desk():
+        r = ta.mfa_row(_env("TRADING_OWNER_SUB")) if ta.enabled() else {}
+        return bool(r) and r.get("state") == "active"
+
+    def lifeline():
+        b = _binds()
+        return bool(b) and all(x["left"] >= 3 and x["readable"] for x in b)
+    al = trading_alert.ready()
+    return [
+        ("登入", "登入網站要手機 6 位數", MUST, _try(owner_login.on), "先在「兩步驟驗證」綁好手機，再到 Render 打開登入 6 位數"),
+        ("登入", "後台另有一組密碼", MUST, _try(lambda: admin_auth.REQUIRED and admin_auth.configured()), "到 Render 設定後台密碼並打開"),
+        ("登入", "重大操作要手機 6 位數", MUST, _try(lambda: stepup.on() and not stepup.problems()), "照「兩步驟驗證」的步驟綁定"),
+        ("登入", "用固定編號認站主", MUST, _try(members.owner_subs), "到 Render 填站主的 Google 帳號編號"),
+        ("登入", "備援碼還夠用", MUST, _try(lifeline), "每個驗證器至少留 3 組沒用過的備援碼"),
+        ("下單", "下單台有自己的 6 位數", MUST, _try(desk), "打開下單台，照畫面綁定"),
+        ("下單", "網站裡沒有券商帳密", MUST, not any(_env(k) for k in BROKER_ENV), "到 Render 刪掉券商的帳號、密碼、金鑰。這些只能放在你自己的電腦"),
+        ("下單", "通知有兩條路", MUST, al["tg"] and al["mail"], "Telegram 和 Gmail 都設定好，其中一個壞了還有另一個"),
+    ]
+
+
+BROKER_ENV = ("FUBON_ACCOUNT", "FUBON_API_KEY", "FUBON_API_SECRET", "FUBON_PASSWORD", "FUBON_CERT_PASSWORD")
+
+
+def _system() -> List[tuple]:
+    import release_origin
+    import vault
+    from state_store import store
+    st, g = store.read_meta(release_origin.GUARD)
+    g = g if st != "error" and isinstance(g, dict) else {}
+    st, src = store.read_meta("ver_src:" + commit())
+    st2, chk = store.read_meta(VER + commit())
+
+    def tested():
+        import trading_auth as ta
+        if not ta.enabled():
+            return 0
+        r = ta._one("SELECT COUNT(DISTINCT tday) AS n FROM trading_orders WHERE broker='bridge-test' AND filled>0")
+        return int(r["n"] or 0) if r else 0
+    try:
+        days = tested()
+    except Exception:
+        days = None
+    return [
+        ("系統", "這一版的來源核對過", MUST, None if st == "error" or not isinstance(src, dict) or src.get("s") not in ("ok", "fail") else src["s"] == "ok", "上線後約 20 分鐘會自動核對"),
+        ("系統", "這一版的自我檢查全過", MUST, None if st2 == "error" or not isinstance(chk, dict) else not chk.get("bad"), "看「自我檢查與學習」哪一項沒過"),
+        ("系統", "會員資料加密", ADVISE, _try(vault.on), "先把金鑰另外抄一份，再照說明文件打開"),
+        ("系統", "改程式一定要經過檢查", ADVISE, g.get("main"), "GitHub 專案的 Settings，Branches，保護 main"),
+        ("系統", "程式庫不公開", ADVISE, g.get("private"), "正式下單前把 GitHub 專案改成私有"),
+        ("下單", f"測試環境實際成交滿 {TEST_DAYS} 個交易日" + ("" if days is None else f"（目前 {days} 天）"), ADVISE, None if days is None else days >= TEST_DAYS, "先接券商的測試環境，每天核對一次"),
+    ]
+
+
+TEST_DAYS = 20
+
+
+def readiness() -> Dict:
+    """開放自動交易前的驗收。s：ok 成立、todo 不成立、unk 查不到。must＝少一項，正式環境的全自動就不送單。"""
+    rows = [{"g": g, "name": n, "need": need, "s": "unk" if v is None else "ok" if v else "todo", "how": how} for g, n, need, v, how in _account() + _system()]
+    rows.sort(key=lambda r: ("登入", "下單", "系統").index(r["g"]))
+    left = [r["name"] for r in rows if r["need"] == MUST and r["s"] != "ok"]
+    return {"rows": rows, "must": sum(r["need"] == MUST for r in rows), "left": left}
+
+
+def go_live_block() -> str:
+    """正式環境（真的委託）的全自動要先通過全部必要項目。查不到也算沒過。"""
+    try:
+        left = readiness()["left"]
+    except Exception as e:
+        logger.warning(f"control_room go_live: {type(e).__name__}")
+        return "開放前驗收無法讀取，全自動不送單。"
+    return "開放前驗收還沒過：" + "、".join(left) + "。全自動不送單。" if left else ""
+
+
 def view() -> Dict:
-    return {"exits": exits(), "up": upgrades()}
+    return {"exits": exits(), "up": upgrades(), "ready": readiness()}

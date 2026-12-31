@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402  由 app.py 後段匯入；app 已在 sys.modules（見 app.py 的 setdefault）
 from flask import g, jsonify, request
 
-__all__ = ['api_admin_manual_import', 'api_admin_deliveries', 'api_admin_data_sop', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_health_watch_run', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_diag', 'api_admin_security', 'api_admin_security_act', 'api_admin_security_headers', 'api_admin_security_learn', 'api_admin_content_audit', 'api_admin_content_audit_release']
+__all__ = ['api_admin_settings', 'api_admin_settings_set', 'api_admin_notice', 'api_admin_manual_import', 'api_admin_deliveries', 'api_admin_data_sop', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_health_watch_run', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_diag', 'api_admin_security', 'api_admin_security_act', 'api_admin_security_headers', 'api_admin_security_learn', 'api_admin_content_audit', 'api_admin_content_audit_release']
 
 
 def _body():
@@ -630,6 +630,7 @@ def api_admin_content_audit():
 
 @_core.app.route("/api/admin/content-audit/release", methods=["POST"])
 @_core.owner_action("content_audit_release")
+@_core.stepup.required("放行核對不一致的數字", when=lambda: _core.request_safety.json_body().get("on") is not False)
 def api_admin_content_audit_release():
     """站主放行（或收回）某一檔某一欄目前這個值。官方改數字或換一期就自動失效。不改任何資料。"""
     import content_audit
@@ -647,6 +648,7 @@ def api_admin_content_audit_release():
 
 @_core.app.route("/api/admin/manual_import", methods=["POST"])
 @_core.owner_action("manual_import")
+@_core.stepup.required("匯入官方檔案", when=lambda: bool(request.args.get("sha")))
 def api_admin_manual_import():
     """站主手動匯入官方 CSV（12/27 決定 A5）：不帶 sha＝只檢查並回差異；帶預覽時的 sha＝確認寫入。本體就是檔案內容。"""
     import manual_import
@@ -798,3 +800,44 @@ def api_admin_delivery_resend(row_id):
     except Exception as e:
         _core.logger.warning(f"api_admin_delivery_resend: {e}")
         return jsonify({"error": "補發失敗"}), 503
+
+
+@_core.app.route("/api/admin/settings")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_settings():
+    """站主可調的系統設定與站內公告（12/31）。"""
+    import site_settings
+    return jsonify(site_settings.view())
+
+
+def _site_save(fn):
+    try:
+        return jsonify(dict(fn(), ok=True))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        _core.logger.warning(f"site_settings save: {type(e).__name__}")
+        return jsonify({"error": "沒有存成功，請稍後再試"}), 503
+
+
+@_core.app.route("/api/admin/settings", methods=["POST"])
+@_core.owner_action("site_setting")
+@_core.stepup.required("變更系統設定")
+def api_admin_settings_set():
+    import site_settings
+    b = _core.request_safety.json_body()
+    return _site_save(lambda: site_settings.put(str(b.get("k") or ""), b.get("v")))
+
+
+@_core.app.route("/api/admin/notice", methods=["POST"])
+@_core.owner_action("site_notice")
+@_core.stepup.required("張貼站內公告", when=lambda: _body().get("act") != "end")
+def api_admin_notice():
+    """張貼或收回站內公告：登入的會員都看得到。"""
+    import site_settings
+    b = _core.request_safety.json_body()
+    if b.get("act") == "end":
+        g.audit_name = "site_notice_end"
+        return _site_save(lambda: site_settings.end_notice(str(b.get("id") or "")))
+    return _site_save(lambda: site_settings.post_notice(b.get("t"), b.get("b"), b.get("days")))

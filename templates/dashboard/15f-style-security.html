@@ -168,5 +168,21 @@ html[data-theme] body #su .su-btns .go{background:var(--t1)!important;border-col
 #sec-su .su-recs{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:4px 20px;margin:0 0 12px;padding-left:2em;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;color:var(--t1)}
 #sec-su .su-re summary{cursor:pointer;color:var(--t1);padding:10px 0}
 @media(max-width:600px){#sec-su .su-bind{grid-template-columns:1fr}#sec-su .su-f label{max-width:none;flex-basis:100%}}
+/* 12/31 設定分區：沿用上面的狀態形狀 */
+#set-panel{max-width:960px}#set-panel .set-b{padding:20px 0;border-top:1px solid var(--line)}#set-panel .set-b:first-child{padding-top:0;border-top:0}
+#set-panel h3{margin:0 0 4px;font-size:16px;color:var(--t1)}#set-panel .sec-help{margin:0 0 12px;font-size:13px;line-height:1.7;color:var(--t2)}
+#set-panel .set-sum{margin:0 0 8px;font-size:14px;color:var(--t1)}#set-panel .set-sum b{font-size:20px;font-variant-numeric:tabular-nums}
+#set-panel table{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed;margin-bottom:12px}#set-panel caption{text-align:left;padding:8px 0 4px;font-size:13px;font-weight:600;color:var(--t2)}
+html[data-theme] body #content #set-panel td{padding:10px 0!important}#set-panel td{border-top:1px solid var(--line);vertical-align:top;line-height:1.6;color:var(--t1)}#set-panel td:nth-child(2){width:56px;color:var(--t2)}#set-panel td:nth-child(3){width:88px}
+#set-panel small{display:block;font-size:12px;line-height:1.6;color:var(--t2)}
+#set-panel .sec-st{display:inline-flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap}#set-panel .sec-st::before{content:"";width:8px;height:8px;flex:none;box-sizing:border-box}
+#set-panel .sec-st[data-s=on]{color:var(--ok)}#set-panel .sec-st[data-s=on]::before{background:var(--ok);border-radius:50%}
+#set-panel .sec-st[data-s=off]{color:var(--warn)}#set-panel .sec-st[data-s=off]::before{background:var(--warn);transform:rotate(45deg)}
+#set-panel .sec-st[data-s=unverified]{color:var(--t2)}#set-panel .sec-st[data-s=unverified]::before{border:1.5px solid var(--t3);border-radius:50%}
+#set-panel .set-r{display:flex;gap:16px;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--line)}#set-panel .set-r>div{min-width:0}
+#set-panel .set-r b{font-size:14px;color:var(--t1)}#set-panel .set-r p{margin:2px 0 0;font-size:13px;line-height:1.6;color:var(--t2);white-space:pre-line;overflow-wrap:anywhere}
+#set-panel :is(select,input,textarea){font:inherit;font-size:16px;min-height:44px;padding:8px 12px;box-sizing:border-box;border:1px solid var(--line2);border-radius:var(--rad-inset);background:var(--s1);color:var(--t1)}#set-panel .set-r :is(select,.btn){flex:none;min-height:44px}
+#set-panel .set-f{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end;max-width:720px;margin-bottom:12px}#set-panel .set-f label{display:grid;gap:4px;font-size:13px;color:var(--t2)}#set-panel .set-f label:nth-child(-n+2){grid-column:1/-1}#set-panel .set-f .btn{min-height:44px}
+#set-panel .sec-msg{min-height:1.4em;margin:8px 0 0;font-size:13px;color:var(--t2)}#set-panel .sec-msg[data-k=err]{color:var(--alert)}
 </style>
 <!--owner-only:end-->

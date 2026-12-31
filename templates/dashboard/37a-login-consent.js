@@ -86,7 +86,7 @@ function termsNews(){
   if(ok){if(old)old.remove();return;}
   if(old)return;
   const b=document.createElement('div');b.id='terms-news';b.className='tn-bar';b.setAttribute('role','status');
-  b.innerHTML='<span>隱私說明已更新（'+escH(v)+'）：新增各頁每天使用次數的統計（只有總數，不記帳號，也不記看了哪一檔），以及你自己寫的關注理由怎麼保存。</span><a href="/privacy" target="_blank" rel="noopener">查看</a><button type="button" class="btn sm">知道了</button>';
+  b.innerHTML='<span>條款與隱私說明已更新（'+escH(v)+'）：重要變更改在站內公告，並補上美國官方資料來源，以及新的個人設定存在哪裡。</span><a href="/privacy" target="_blank" rel="noopener">查看</a><button type="button" class="btn sm">知道了</button>';
   b.querySelector('button').onclick=()=>{try{localStorage.setItem('tsTermsSeen',v);}catch(e){}b.remove();};
   const c=document.querySelector('.page')?.parentNode;if(c)c.insertBefore(b,c.firstChild);
 }
