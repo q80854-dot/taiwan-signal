@@ -173,3 +173,13 @@ def test_notices_only_reach_signed_in_people():
 def test_owner_panel_code_is_owner_only():
     js = dashboard_part("40m-site-settings.js")
     assert js.startswith("/*owner-only:start") and js.rstrip().endswith("/*owner-only:end*/")
+
+
+def test_method_page_keeps_exact_thresholds_for_the_owner():
+    import assets
+    from tests._appsrc import dashboard_part
+    s = dashboard_part("20-")
+    member = assets.strip_owner_only(s)
+    for w in ("75 分", "65～74", "3 倍 ATR", "本金約 2%", "本金 6%", "最多 5 檔"):
+        assert w in s and w not in member, w
+    assert "都達到門檻，才成為正式訊號" in member
