@@ -173,21 +173,22 @@ def _verify(key: str, recon: Optional[Dict], cross: Dict[str, Dict]) -> Optional
     return out
 
 
-_POOL = re.compile(r"HTTPS?Connection(?:Pool)?\(host='([^']*)', port=\d+\)(?::\s*)?")
+# 錯誤原文存的時候會截短，所以右半邊（引號、埠號、括號）可能不完整，缺了也要認得（12/31）
+_POOL = re.compile(r"HTTPS?Connection(?:Pool)?\((?:host=?)?'?([^',)\s]*)'?(?:,\s*(?:p(?:o(?:r(?:t(?:=\d*)?)?)?)?)?)?\)?(?::\s*)?")
 
 
-def _readable(o):
+def readable(o):
     """連線錯誤的原文帶「host=…」，站上的內部細節攔截會把整句換成「系統暫時無法取得資料」，站主反而看不到原因
     （12/28 21:36 正式日誌）。只拿掉連線物件的寫法，保留主機名稱與原因；其餘內容不變。"""
     if isinstance(o, dict):
-        return {k: _readable(v) for k, v in o.items()}
+        return {k: readable(v) for k, v in o.items()}
     if isinstance(o, (list, tuple)):
-        return [_readable(v) for v in o]
+        return [readable(v) for v in o]
     return _POOL.sub(r"\1 ", o) if isinstance(o, str) and "Connection" in o else o
 
 
 def snapshot() -> Dict:
-    return _readable(_snapshot())
+    return readable(_snapshot())
 
 
 def _snapshot() -> Dict:
@@ -269,7 +270,7 @@ def _snapshot() -> Dict:
         tb = dict(taifex._web_block)
     except Exception:
         tb = {}
-    incs = incidents.build(now, snap, checks)
+    incs = incidents.build(now, snap, checks, {i["key"] for i in items if i["status"] == "ok"})
     learn_cards = cards.build(items, {i["key"]: i.get("_daily") or {} for i in items})
     props = proposals.build(items, incs, learn_cards)
     slo = scoring.slo(items, days)

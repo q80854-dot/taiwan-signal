@@ -553,8 +553,8 @@ def _scrub_internal(resp):
     if not has_sensitive(raw):
         note_clean("sensitive", body)
         return
-    logger.warning(f"內部細節外洩攔截 {request.method} {request.path} ({resp.status_code})"
-                   + ("" if _private_path(request.path) else f": {raw[:200]}"))
+    logger.warning(f"內部細節外洩攔截 {request.method} {request.path} ({resp.status_code})：命中 "
+                   + "、".join(sorted({m.group(0).lower() for m in _SENSITIVE.finditer(raw)})[:5]))      # 只記命中哪個固定字串，不記內容
     try:
         import json as _json
         resp.set_data(_json.dumps(_redact(_json.loads(raw)), ensure_ascii=False))
