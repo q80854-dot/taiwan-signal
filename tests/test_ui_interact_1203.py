@@ -139,6 +139,7 @@ def test_daily_summary_counts_only_today(monkeypatch):
     monkeypatch.setattr(store, "get_recent_signals", lambda limit=20, days_back=30: sigs)
     monkeypatch.setattr(store, "get_scan_history", lambda n=1: [{"scan_date": "1999-01-01", "scanned": 1}])
     monkeypatch.setattr(data_fetcher, "fetch_market_overview", lambda *a, **k: {})
+    monkeypatch.setattr(app_module, "_tw_market_closed_today", lambda *a, **k: False)     # 假日跑測試也當成交易日
     app_module.app.config["TESTING"] = True
     app_module._RATE.clear()
     j = app_module.app.test_client().get("/api/summary/today").get_json()
