@@ -165,9 +165,9 @@ def verify() -> Dict:
     return {"ok": True, "rows": len(rows), "old_key": old, "broken_at": None}
 
 
-NAMES = {"live_quote_mode": "變更盤中即時報價開放對象", "admin_login": "登入後台", "admin_login_fail": "後台密碼輸錯", "admin_logout": "登出後台", "force_scan": "手動掃描",
+NAMES = {"site_setting": "變更系統設定", "site_notice": "張貼站內公告", "site_notice_end": "收回站內公告", "live_quote_mode": "變更盤中即時報價開放對象", "admin_login": "登入後台", "admin_login_fail": "後台密碼輸錯", "admin_logout": "登出後台", "force_scan": "手動掃描",
          "backfill_run": "回填歷史資料", "learning_train": "訓練勝率模型", "learning_backup": "備份學習資料", "learning_compete": "模型競賽", "health_watch_run": "立即健檢", "test_telegram": "測試通知", "revenue_refresh": "更新月營收", "report_rebuild": "重建報告",
-         "delivery_resend": "補發通知", "manual_import": "匯入官方檔案", "manual_import_preview": "檢查官方檔案（未寫入）", "crawler_feedback": "抓取事件回饋", "content_audit_release": "數字核對放行", "crawler_decide": "抓取學習提議決定", "weekly_decide": "策略提案決定",
+         "delivery_resend": "補發通知", "manual_import": "匯入官方檔案", "manual_import_preview": "檢查官方檔案（未寫入）", "crawler_feedback": "抓取事件回饋", "content_audit_release": "數字核對放行", "crawler_decide": "抓取學習提議決定", "engine_tune": "變更抓取自動調整", "weekly_decide": "策略提案決定",
          "notify_prefs_update": "變更通知設定", "revoke_admin_sessions": "登出所有後台登入", "backfill_champion_r": "回填 R 值",
          "tools": "維運動作（未知）", "tools_clear_cache": "清除快取", "tools_refresh_universe": "更新股票清單",
          "tools_warm_finmind": "預熱 FinMind 資料", "tools_recheck_holiday": "重新判斷休市", "tools_resolve_shadow": "結算影子訊號",
@@ -182,6 +182,7 @@ NAMES = {"live_quote_mode": "變更盤中即時報價開放對象", "admin_login
          "stepup_recovery": "使用備援碼", "owner_login": "站主登入通過動態密碼", "owner_login_fail": "站主登入動態密碼輸錯",
          "owner_login_wait": "通過 Google、等待動態密碼", "stepup_enroll": "綁定驗證器", "stepup_reset": "重設驗證器", "op_mine": "回覆「是我」", "op_not_mine": "回報「不是我」",
          "account_freeze": "凍結站主帳號", "account_unfreeze": "解除凍結", "security_confirm_test": "寄測試確認信",
+         "security_auto_block_on": "開啟自動阻擋", "security_auto_block_off": "關閉自動阻擋", "security_defs_back": "防護定義回到上一版",
          "security_learn": "資安學習動作（未知）", "security_learn_fp": "標記誤報", "security_learn_check": "手動資安自我檢查"}
 _vc = {"at": 0.0, "r": None}
 

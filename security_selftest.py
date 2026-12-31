@@ -204,9 +204,21 @@ def rules() -> Result:
     return ("ok", f"規則版本 {R.EXPECTED_HASH}，和核准的相同") if R.rules_hash() == R.EXPECTED_HASH else ("fail", "觀察規則和核准的版本不同")
 
 
+def defs() -> Result:
+    """12/31：防護定義與自動阻擋不可以碰到自己的網站。"""
+    import security_block
+    import security_defs
+    bad = security_defs.conflicts(security_defs._mem["items"])
+    if bad:
+        return "fail", f"防護定義會誤判 {len(bad)} 個本站網址"
+    shut = [p for p in ("/", "/healthz", "/health", "/trading", "/api/me", "/auth/google", "/auth/owner-code", "/auth/logout")
+            if not security_block.open_path(p, True)]
+    return ("fail", "自動阻擋會擋到：" + "、".join(shut)) if shut else ("ok", f"對本站 {len(security_defs.site_paths())} 個網址都沒有誤判，登入與首頁永遠可用")
+
+
 CHECKS = (("headers", "網頁安全標頭", headers), ("access", "登入與站主權限", access), ("order", "防護關卡順序", order),
           ("cookies", "登入 cookie", cookies), ("limits", "頻率限制", limits), ("audit", "操作紀錄與證據", audit),
-          ("freeze", "帳號凍結", freeze), ("settings", "必要設定", settings), ("owner", "站主帳號保護", owner), ("keys", "加密金鑰與備援碼", keys), ("rules", "觀察規則", rules))
+          ("freeze", "帳號凍結", freeze), ("settings", "必要設定", settings), ("owner", "站主帳號保護", owner), ("keys", "加密金鑰與備援碼", keys), ("rules", "觀察規則", rules), ("defs", "防護定義", defs))
 NAMES = {k: n for k, n, _ in CHECKS}
 
 

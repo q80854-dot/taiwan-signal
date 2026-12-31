@@ -173,7 +173,7 @@ def send_once(chat_id: str, text: str, parse_mode: str = "HTML") -> Dict:
         return {"result": "rejected", "error": "no_token"}
     try:
         r = requests.post(f"{tb.BASE_URL}/sendMessage",
-                          json={"chat_id": str(chat_id), "text": text, "disable_web_page_preview": True,
+                          json={"chat_id": str(chat_id), "text": tb.plain(text), "disable_web_page_preview": True,
                                 **({"parse_mode": parse_mode} if parse_mode else {})},
                           timeout=(5, 15))
     except requests.exceptions.ConnectTimeout:

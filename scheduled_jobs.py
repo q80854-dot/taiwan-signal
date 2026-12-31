@@ -1139,7 +1139,7 @@ def job_gap_repair():
     """畫面歷史缺漏自動補抓：回頭補漏掉的交易日，每次最多一個請求（gap_repair.py）。"""
     try:
         from scanner import scanner
-        if _mem_hold("缺漏補抓") or scanner.is_scanning:
+        if _mem_hold("缺漏補抓") or scanner.is_scanning or _host_defer("缺漏補抓"):
             return
         import gap_repair
         gap_repair.step()
@@ -2586,6 +2586,29 @@ def _mem_hold(name: str) -> bool:
     return False
 
 
+def _host_defer(name: str) -> bool:
+    """處理器忙或網頁請求很多時，會自己再跑的補抓與盤點這次先不跑（host_watch.py；連續最多讓 30 分鐘）。
+    只給幾分鐘到半小時就會再跑一次的工作用；一天只跑一次的、掃描、報告、行情都不用。"""
+    try:
+        import host_watch
+        return host_watch.defer(name)
+    except Exception:
+        return False
+
+
+def _reclaim_old_bars():
+    """每 30 分鐘放掉存了 2 小時以上的日 K 暫存。這份暫存最長只用 1 小時，過期就不會再被讀出，
+    原本卻留到下一次掃描才清（每次掃描後約 400 筆、27 MB）。"""
+    m = sys.modules.get("data_fetcher")
+    if m is None:
+        return
+    import time as _t
+    cut = _t.time() - 7200
+    for k, v in list(m._cache.items()):
+        if str(k).startswith("ohlcv_") and isinstance(v, dict) and (v.get("ts") or 0) < cut:
+            m._cache_clear(k)
+
+
 def _reclaim_loaded(mod: str, attr: str):
     """清掉某模組的快取；模組還沒載入就不為了清快取而載入它。"""
     m = sys.modules.get(mod)
@@ -2607,6 +2630,8 @@ def wire_memory_relief():
     import mem_watch
     mem_watch.register_reclaimer("策略學習共用列", lambda: _reclaim_loaded("learning", "_rows_cache"))
     mem_watch.register_reclaimer("回測長期歷史", lambda: _reclaim_loaded("backtester", "_long_hist_cache"))
+    import host_watch
+    host_watch.on_settle(_reclaim_old_bars)
     mem_watch.on_ineffective(_mem_relief_failed)
 
 
@@ -2966,7 +2991,7 @@ def _job_failed_repeat(name: str, e: Exception, within: int, times: int = 3):
 
 def job_econ_warm():
     """預熱首頁美國財經日曆（FMP＋FRED），讓訪客開首頁直接命中快取；未設金鑰時直接略過。"""
-    if _mem_hold("財經日曆預熱") or _offhours_skip("econ_warm", 7200):
+    if _mem_hold("財經日曆預熱") or _host_defer("財經日曆預熱") or _offhours_skip("econ_warm", 7200):
         return
     try:
         import econ_calendar
@@ -3159,15 +3184,27 @@ def job_security_check(why: str = "daily"):
 
 
 def job_security_learn():
-    """12/27：每 10 分鐘把資安觀察的計數寫進資料庫；一天重算一次每個時段的平常值。只統計，不擋任何人。"""
+    """12/27：每 10 分鐘把資安觀察的計數寫進資料庫；一天重算一次每個時段的平常值，並更新防護定義（12/31）。"""
     try:
         import security_events as ev
         if not ev.enabled():
             return
         ev.flush()
+        import security_block
+        import security_defs
         from state_store import store
-        if store.claim_notice(f"sec_learn:{datetime.now(TZ_TAIPEI):%Y-%m-%d}", 86400):
+        security_defs.flush()
+        security_defs.load()
+        security_block.load()
+        day = f"{datetime.now(TZ_TAIPEI):%Y-%m-%d}"
+        if store.claim_notice(f"sec_learn:{day}", 86400):
             ev.learn()
+        if store.claim_notice(f"sec_defs:{day}", 86400):        # 防護定義一天更新一次；沒成功就放掉登記，10 分鐘後再試
+            try:
+                security_defs.update()
+            except Exception:
+                store.release_notice(f"sec_defs:{day}")
+                raise
     except Exception as e:
         logger.warning(f"job_security_learn: {type(e).__name__}")
         _job_failed_repeat("job_security_learn", e, within=3600)
@@ -3215,6 +3252,9 @@ def job_release_origin():
         r = ro.run()
         if r:
             logger.info(f"升級來源核對：{r['s']} {r['d']}")
+        w = ro.guard_run()
+        if w:
+            logger.info(f"程式庫保護：main {w.get('main')}，私有 {w.get('private')}")
         key = ro.PREFIX + (os.environ.get("RENDER_GIT_COMMIT") or "")[:12]
         r = r or store.get_meta(key, None)
         if isinstance(r, dict) and r.get("s") == "fail" and store.claim_notice("alert:" + key, 90 * 86400):
@@ -3337,7 +3377,7 @@ def job_data_engine_audit():
     """12/26 正式資料唯讀盤點，分次執行；全部完成後每次只讀一筆進度就結束。"""
     try:
         from scanner import scanner
-        if _mem_hold("資料盤點") or scanner.is_scanning:
+        if _mem_hold("資料盤點") or scanner.is_scanning or _host_defer("資料盤點"):
             return
         from engine import audit
         from state_store import store
@@ -3377,7 +3417,7 @@ def job_official_bars_backfill():
     """會員看的官方日線：每晚小量補過去的交易日，每次最多一個請求（official_bars.py）。"""
     try:
         from scanner import scanner
-        if _mem_hold("官方日線回補") or scanner.is_scanning:
+        if _mem_hold("官方日線回補") or scanner.is_scanning or _host_defer("官方日線回補"):
             return
         import official_bars
         official_bars.backfill_step()

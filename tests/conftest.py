@@ -153,6 +153,13 @@ def _no_shared_leftovers(request, monkeypatch):
     f = sys.modules.get("fundamentals")
     if f is not None:
         f._cache.pop("valuation_map_fail", None)
+    ss = sys.modules.get("site_settings")            # 站主可調設定（12/31）：每個測試從預設值開始
+    if ss is not None:
+        ss._mem.update(at=0.0, v=None)
+    for mod in ("crawler.tune", "crawler.shapes"):   # 抓取時間自動調整、欄位紀錄（12/31）
+        m = sys.modules.get(mod)
+        if m is not None:
+            m.reset()
     b = sys.modules.get("backup_sources")
     if b is not None:
         b._reset_for_tests()
@@ -479,7 +486,7 @@ def _many_seats(monkeypatch):
     """會員上限 30 位（12/31）：整套測試共用資料庫會累積很多測試帳號，這裡放寬；上限本身由 tests/test_member_cap_1230.py 測。"""
     m = sys.modules.get("members")
     if m is not None:
-        monkeypatch.setattr(m, "MEMBER_CAP", 10 ** 6)
+        monkeypatch.setattr(m, "member_cap", lambda: 10 ** 6)
     yield
 
 

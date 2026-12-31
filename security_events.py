@@ -1,6 +1,7 @@
 """2026-12-27 資安觀察（站主專用）：記錄沒登入的異常請求、學習平常的量，給站主看。
 
-目前只觀察：不限速、不封鎖、不改任何現有防護，也沒有「執行」模式。SEC_AUTO=off 可以連觀察都關掉。
+這裡只觀察：不限速、不封鎖、不改任何現有防護。要不要擋由 security_block 決定（預設只觀察，站主開啟才會擋）。
+辨識用的常見探測網址＝security_rules 的固定樣式加上 security_defs 的定義。SEC_AUTO=off 觀察、學習、阻擋全部停用。
 - 只看沒帶有效登入的請求；會員與站主登入後的請求一律不計、不記（站主自己的動作另有操作紀錄）。
 - 不保存原始來源位址：記憶體裡用每次啟動更換的隨機金鑰換成代號，資料庫只存每月換一次金鑰的代號，30 天後清掉。
 - 事件只記規則、次數、時間；不記網址參數、瀏覽器字串。紀錄 180 天、每小時統計 90 天後刪除。
@@ -19,6 +20,8 @@ from datetime import datetime, timedelta, timezone
 from statistics import median
 from typing import Dict, List, Optional
 
+import security_block
+import security_defs
 import security_rules as R
 
 logger = logging.getLogger(__name__)
@@ -105,7 +108,7 @@ def _classify(status: int) -> List[str]:
     import protect
     from flask import request
     p, rule = request.path, request.url_rule.rule if request.url_rule is not None else None
-    if rule is None and R.is_probe(p):
+    if rule is None and (R.is_probe(p) or security_defs.match(p)):
         return ["R1"]
     if not p.startswith(("/api/", "/auth/")):
         return []
@@ -137,7 +140,9 @@ def note(status: int, now: Optional[float] = None) -> None:
         if request.environ.get(security_selftest.MARK):
             return
         hits = _classify(status)
-        if not hits and not request.path.startswith(("/api/", "/auth/")):
+        p, gone = request.path, request.url_rule is None and status == 404
+        data = bool(hits) or p.startswith(("/api/", "/auth/"))
+        if not data and not gone:
             return
         who = _who()
         if who == "skip":
@@ -146,9 +151,14 @@ def note(status: int, now: Optional[float] = None) -> None:
             hits = hits + ["R4"]
         now = now or time.time()
         ip = protect._ip()
+        d = security_defs.learned(p) if "R1" in hits else ""
+        if gone:                                  # 本站沒有的網址：留給定義學習（只記去掉參數的路徑）
+            security_defs.saw(_key(ip), ip, p, "R1" in hits and not d, now)
+        if not data:
+            return
         with _lock:
             _count(ip, status, now)
-            own = request.url_rule.rule if hits and "R3" in hits else None
+            own = request.url_rule.rule if hits and "R3" in hits else "def:" + d if d else None
             _add(ip, hits, own, now)
     except Exception as e:
         logger.debug(f"security_events note: {type(e).__name__}")
@@ -166,7 +176,7 @@ def note_login_fail(now: Optional[float] = None) -> None:
 
 
 def _new_hour(now: float) -> Dict:
-    return {"n": 0, "bad": 0, "over": 0, "codes": {}, "rules": {}, "hi": 0, "by": {}, "td": _trading(now)}
+    return {"n": 0, "bad": 0, "over": 0, "codes": {}, "rules": {}, "hi": 0, "wb": 0, "wl": 0, "by": {}, "td": _trading(now)}     # wb、wl：見 security_block
 
 
 def _trading(now: float) -> int:
@@ -222,7 +232,7 @@ def _add(ip: str, hits: List[str], own: Optional[str], now: float) -> None:
     b = _bucket(now)
     for r in hits:
         b["rules"][r] = b["rules"].get(r, 0) + 1
-        if r == "R3":
+        if own and r in ("R3", "R1"):              # 同一個站主端點、同一條學到的定義只算一次（重新整理打錯的網址不會累加）
             if own in s["own"]:
                 continue
             s["own"][own] = now
@@ -250,7 +260,7 @@ def _add(ip: str, hits: List[str], own: Optional[str], now: float) -> None:
             b["over"] += 1
             return
         _day["n"] += 1
-        ev = s["ev"] = {"id": secrets.token_hex(8), "at": now, "last_at": now, "lv": lv, "src": _code(ip, now), "points": 0, "rules": {}}
+        ev = s["ev"] = {"id": secrets.token_hex(8), "at": now, "last_at": now, "lv": lv, "src": _code(ip, now), "points": 0, "rules": {}, "defs": []}
     if lv == "high":
         ev["lv"] = "high"
     if ev["lv"] == "high" and ev.get("hi") != _hour(now):       # 跨到下一個小時還在持續：那個小時也不拿來學平常值
@@ -259,7 +269,10 @@ def _add(ip: str, hits: List[str], own: Optional[str], now: float) -> None:
     ev["last_at"] = now
     ev["points"] = max(ev["points"], total)
     ev["rules"] = {k: max(v, ev["rules"].get(k, 0)) for k, v in {**ev["rules"], **by}.items()}
+    ev["defs"] = sorted(set(ev["defs"]) | {k[4:] for k in s["own"] if k.startswith("def:")})[:20]
     _events[ev["id"]] = ev
+    if lv == "high":
+        security_block.add(key, ip, ev["id"], now)
 
 
 # ───────── 寫入、清理 ─────────
@@ -286,7 +299,8 @@ def _flush(now: float) -> int:
         for e in evs:
             c.execute("INSERT INTO sec_event (id, at, last_at, lv, src, points, rules, rver, verdict, verdict_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', 0) "
                       "ON CONFLICT (id) DO UPDATE SET last_at=EXCLUDED.last_at, lv=EXCLUDED.lv, points=EXCLUDED.points, rules=EXCLUDED.rules",
-                      (e["id"], int(e["at"]), int(e["last_at"]), e["lv"], e["src"], e["points"], json.dumps(e["rules"]), R.EXPECTED_HASH))
+                      (e["id"], int(e["at"]), int(e["last_at"]), e["lv"], e["src"], e["points"],
+                       json.dumps({**e["rules"], **({"_defs": e["defs"]} if e["defs"] else {})}), R.EXPECTED_HASH))
     cur = _hour(now - 120)                    # 整點剛過時晚到的請求還會記到上一個小時，等 2 分鐘再移出記憶體
     with _lock:
         for h in [h for h in hrs if h < cur]:
@@ -304,6 +318,7 @@ def purge(now: Optional[float] = None) -> None:
         c.execute("UPDATE sec_event SET src = '' WHERE src <> '' AND last_at < ?", (int(now - SRC_KEEP * 86400),))
         c.execute("DELETE FROM sec_event WHERE at < ?", (int(now - ROW_KEEP * 86400),))
         c.execute("DELETE FROM sec_hourly WHERE hour < ?", (_hour(now - HOUR_KEEP * 86400),))
+    security_defs.purge(now)
 
 
 # ───────── 學習平常值 ─────────
@@ -384,6 +399,7 @@ def _ev(r) -> Dict:
         by = json.loads(d["rules"] or "{}")
     except ValueError:
         by = {}
+    by.pop("_defs", None)
     return {"id": d["id"], "at": d["at"], "last_at": d["last_at"], "lv": d["lv"], "lv_name": R.LEVEL_NAMES.get(d["lv"], "—"),
             "src": (d["src"] or "")[:4].upper(), "points": d["points"], "verdict": d["verdict"] or "", "keys": list(by),
             "rules": [R.RULES[k]["name"] for k in sorted(by, key=lambda k: -by[k]) if k in R.RULES]}
@@ -404,11 +420,21 @@ def counts(a: float, b: float) -> Dict:
 
 
 def mark_fp(eid: str, now: Optional[float] = None) -> bool:
-    """站主說這筆是誤報：只記下來給統計與建議用，不改任何規則。"""
+    """站主說這筆是誤報：記下來、解除這個來源、停用造成這筆的學到定義。固定規則與內建定義不改，只提出建議（advice）。"""
     flush(now)
+    eid = str(eid)[:32]
     with _conn() as c:
-        return int(c.execute("UPDATE sec_event SET verdict = 'fp', verdict_at = ? WHERE id = ? AND verdict = ''",
-                             (int(now or time.time()), str(eid)[:32])).rowcount or 0) > 0
+        r = c.execute("SELECT rules FROM sec_event WHERE id = ? AND verdict = ''", (eid,)).fetchone()
+    if r is None:
+        return False
+    ids = json.loads(r["rules"] or "{}").get("_defs") or []
+    if ids:                                       # 先停用再記：停用沒成功就丟例外，站主可以再按一次
+        security_defs.disable(ids, now)
+    with _conn() as c:
+        ok = int(c.execute("UPDATE sec_event SET verdict = 'fp', verdict_at = ? WHERE id = ? AND verdict = ''",
+                           (int(now or time.time()), eid)).rowcount or 0) > 0
+    security_block.release(eid)
+    return ok
 
 
 def advice(now: Optional[float] = None) -> List[str]:
@@ -428,5 +454,5 @@ def panel(now: Optional[float] = None) -> Dict:
     if not enabled():
         return {"on": False}
     flush(now)
-    return {"on": True, "today": counts(now - 86400, now + 1), "events": events(now - 7 * 86400, now + 1, 12), "usual": usual(now),
+    return {"on": True, "block": security_block.on(), "today": counts(now - 86400, now + 1), "events": events(now - 7 * 86400, now + 1, 12), "usual": usual(now),
             "advice": advice(now), "rules": [{"name": r["name"], "fp": r["fp"]} for r in R.RULES.values()]}

@@ -98,10 +98,10 @@ def _conn():
 
 
 def _bk():
-    """目前接的券商。預設是模擬券商；站主自己在 Render 設了執行端金鑰和 TRADING_LIVE=1 兩樣，才會把委託交給執行端。"""
-    if os.environ.get("TRADING_LIVE", "").strip() == "1":
+    """目前接的券商。預設是模擬券商；站主自己在 Render 設了執行端金鑰和 TRADING_LIVE（test 測試環境、1 正式）兩樣，才會把委託交給執行端。"""
+    if os.environ.get("TRADING_LIVE", "").strip() in ("1", "test"):
         import trading_bridge
-        if trading_bridge.enabled():
+        if trading_bridge.env() and trading_bridge.enabled():
             trading_bridge.on_report(_on_report)
             trading_bridge.on_hand(_still_ok)
             return trading_bridge
@@ -109,7 +109,13 @@ def _bk():
 
 
 def _real() -> bool:
+    """委託會交給執行端（測試環境也算：兩組 6 位數、核對、上限都和正式一樣）。"""
     return _bk().NAME != broker_sim.NAME
+
+
+def _env() -> str:
+    """sim 模擬券商、test 執行端的測試環境、prod 正式。"""
+    return {broker_sim.NAME: "sim", "bridge-test": "test"}.get(_bk().NAME, "prod")
 
 
 def _scenes() -> dict:
@@ -121,12 +127,12 @@ def _bk_of(o: dict):
     if o["broker"] == broker_sim.NAME:
         return broker_sim
     if o["broker"] != _bk().NAME:
-        raise Stop("broker", "這筆是送到券商執行端的，要接回執行端才能查詢或處理。", 409)
+        raise Stop("broker", f"這筆是送到{_label(o)}的，要接回去才能查詢或處理。", 409)
     return _bk()
 
 
 def _label(o: dict) -> str:
-    return broker_sim.LABEL if o["broker"] == broker_sim.NAME else "券商執行端"
+    return {broker_sim.NAME: broker_sim.LABEL, "bridge-test": "執行端（測試環境）"}.get(o["broker"], "券商執行端")
 
 
 def _bk_why() -> str:
@@ -261,6 +267,8 @@ def _auto_ok() -> None:
     """全自動多兩道：最近連續幾筆異常就不再送；通知送不到（站主不會知道發生什麼事）也不送。"""
     v = safe()["auto"]
     why = control_room.release_block(str((_ctl_read("mode")[1] or {}).get("ver") or ""))
+    if not why and _env() == "prod":
+        why = control_room.go_live_block()
     if why:
         raise Stop("release", why, 409)
     last = _conn_rows("SELECT state FROM trading_orders WHERE via='auto' AND state IN ('filled','partial','accepted','cancelled','rejected','unknown') AND created_at>=? "
@@ -641,6 +649,9 @@ def _gate(o: dict, now, auto: bool, look: bool = False) -> None:
     if o["sid"] and ta._one("SELECT 1 AS x FROM trading_orders WHERE sid=? AND side='buy' AND id<>? AND via IS NOT NULL AND (filled>0 OR state IN "
                             "('reserved','sending','unknown','accepted','partial')) LIMIT 1", (o["sid"], o["id"])):
         raise Stop("dup_signal", "這個訊號已經買過或正在買。", 409)
+    if auto and o["src"] == "signal" and ta._one("SELECT 1 AS x FROM trading_orders WHERE code=? AND side='buy' AND id<>? AND tday=? AND broker=? AND src='signal' AND via IS NOT NULL AND (filled>0 OR state IN "
+                        "('reserved','sending','unknown','accepted','partial')) LIMIT 1", (o["code"], o["id"], o["tday"], o["broker"])):
+        raise Stop("dup_code", "今天已經依訊號買過這一檔，編號不同也不再自動買。", 409)
     if lim["lot"] == "whole" and q % df.LOT:
         raise Stop("whole", "你設定只買整張，這一筆是零股。", 409)
     via = "auto" if auto else "semi"
@@ -783,6 +794,7 @@ def _send(oid: str, now, auto: bool, ticket: str = "", pin: str = "") -> dict:
             _INFLIGHT.add(oid)
             _PASSED[o["req_key"]] = _vers()
     except Exception as e:
+        _INFLIGHT.discard(oid)           # 寫入已生效、但收到的是錯誤：不能一直當成「送出中」，否則之後查不了也下不了單
         _move(oid, ("confirmed", "reserved"), "blocked", now, note=e.msg if isinstance(e, Stop) else "送出前檢查失敗")
         raise
     try:
@@ -1432,10 +1444,53 @@ def _account(now, b: dict, fp: tuple) -> dict:
             a, f, t = int(r["fill_amt"] or 0), int(r["fee_c"] or 0), int(r["tax_c"] or 0)
             due[d] = due.get(d, 0) + (-(a + f) if r["side"] == "buy" else a - f - t)
     ends = b["ends"]
-    return {"pos": pos, "due": [{"day": k, "amt": v / 100} for k, v in sorted(due.items())],
+    with _conn() as c:
+        mon = [r["m"] for r in c.execute("SELECT DISTINCT SUBSTR(tday,1,7) AS m FROM trading_orders ORDER BY m DESC").fetchall()]
+    return {"pos": pos, "months": _months(ends), "order_months": [m for m in mon if m], "due": [{"day": k, "amt": v / 100} for k, v in sorted(due.items())],
             "ends": [{**e, "cost": e["cost"] / 100, "got": e["got"] / 100, "pnl": e["pnl"] / 100} for e in reversed(ends[-40:])],
             "sum": {"n": int(tot["n"] or 0), "amt": int(tot["amt"] or 0) / 100, "fee": int(tot["fee"] or 0) / 100, "tax": int(tot["tax"] or 0) / 100,
                     "ends": len(ends), "win": sum(e["pnl"] > 0 for e in ends), "pnl": sum(e["pnl"] for e in ends) / 100}}
+
+
+def _months(ends: list) -> list:
+    """每個月已結束交易的筆數、獲利筆數、損益與累計（元）；沒有結束交易的月份不列。"""
+    by, cum = {}, 0
+    for e in ends:
+        m = by.setdefault(str(e["day"])[:7], [0, 0, 0])
+        m[0], m[1], m[2] = m[0] + 1, m[1] + (e["pnl"] > 0), m[2] + e["pnl"]
+    out = []
+    for k in sorted(by):
+        cum += by[k][2]
+        out.append({"m": k, "n": by[k][0], "win": by[k][1], "pnl": by[k][2] / 100, "cum": cum / 100})
+    return out[::-1]
+
+
+def past(month: str) -> dict:
+    """某個月的全部委託（只讀）。最多 500 筆，超過會講明。"""
+    if not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])", str(month or "")):
+        raise Stop("bad_month", "月份不對。", 400)
+    with _conn() as c:
+        rows = [dict(r) for r in c.execute("SELECT code, side, qty, filled, price_c, fill_amt, fee_c, tax_c, state, tday, src, broker FROM trading_orders WHERE SUBSTR(tday,1,7)=? ORDER BY seq DESC LIMIT 501",
+                                           (month,)).fetchall()]
+    f = lambda r, k: int(r[k] or 0) / 100      # noqa: E731
+    return {"month": month, "more": len(rows) > 500, "rows": [
+        {"day": r["tday"], "code": r["code"], "side": r["side"], "qty": int(r["qty"]), "price": f(r, "price_c"), "filled": int(r["filled"] or 0), "amt": f(r, "fill_amt"),
+         "cost": f(r, "fee_c") + f(r, "tax_c"), "label": STATES.get(r["state"], r["state"]), "src": r["src"], "other": r["broker"] != _bk().NAME} for r in rows[:500]]}
+
+
+def bars(code: str, n: int = 90) -> dict:
+    """下單票旁邊的日 K：最近 n 個交易日，開高低收量照存檔原樣，缺的日子不補。不是盤中報價。"""
+    code = str(code or "").strip().upper()
+    if not re.fullmatch(r"[0-9]{4,6}[A-Z]?", code):
+        raise Stop("bad_code", "股票代號不對。", 400)
+    got: dict = {}
+    with _conn() as c:
+        for x in (".TW", ".TWO"):
+            r = c.execute("SELECT bar_date, open, high, low, close, volume, is_final FROM ohlcv_bars WHERE tf_key='daily' AND ticker=? ORDER BY bar_date DESC LIMIT ?", (code + x, n)).fetchall()
+            got[x] = [dict(v) for v in r]
+    rows = max(got.values(), key=lambda v: (str(v[0]["bar_date"]) if v else "", len(v)))
+    ok = [r for r in rows if all(r[k] for k in ("open", "high", "low", "close"))]
+    return {"code": code, "open": bool(ok) and ok[0]["is_final"] == 0, "bars": [[str(r["bar_date"])[:10], *(round(float(r[k]), 2) for k in ("open", "high", "low", "close")), int(r["volume"] or 0)] for r in reversed(ok)]}
 
 
 def trial(code, side, qty, price, now=None, stop="") -> dict:
@@ -1505,7 +1560,7 @@ def view(now=None) -> dict:
     """交易頁要的全部內容（只有解鎖後的站主拿得到）。"""
     now = ta._t(now)
     expire(now)
-    out = {"broker": _bk().LABEL, "real": _real(), "exec": _exec_on(), "halted": halted(), "mode": "notify", "modes": MODES, "scenes": _scenes(),
+    out = {"broker": _bk().LABEL, "real": _real(), "env": _env(), "exec": _exec_on(), "halted": halted(), "mode": "notify", "modes": MODES, "scenes": _scenes(),
            "limits": {}, "problem": "", "until": 0, "now": now, "tday": _today(now), "ttl": MANUAL_TTL}
     try:
         out["mode"], out["limits"] = mode(now), limits()

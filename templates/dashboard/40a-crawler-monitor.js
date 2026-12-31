@@ -8,7 +8,7 @@ const _CRW_H={ok:'正常',warn:'需留意',fail:'異常',unknown:'未評估'};
 const _CRW_HOST={ok:'正常',warn:'不穩',down:'中斷',limited:'額度已滿',unknown:'還沒連過'};
 const _CRW_CAD={daily:'每日',intraday:'盤中',monthly:'每月',quarterly:'每季',weekly:'每週',yearly:'每年',event:'有事件時'};
 const _CRW_LV={high:'優先處理',mid:'留意',low:'觀察中'};
-const _CRW_INC={open:'處理中',ack:'已知道',resolved:'已恢復',covered:'其他來源已供應'};
+const _CRW_INC={open:'處理中',ack:'已知道',resolved:'已恢復',covered:'其他來源已供應',waiting:'等官方公布'};
 const _CRW_KIND={blocked:'被站方驗證擋下',bad:'內容格式不對',error:'連線失敗或逾時',empty:'試抓時還沒公布',stale:'只拿到舊日期',invalid:'校驗不通過'};
 let _crwBusy=false,_crwLast=null,_crwF='all',_crwRetry=0,_crwTab='infl',_crwDrawerKey=null,_crwDrawerFrom=null;
 function _crwTime(t,withDate){if(!t)return '—';const d=new Date(Number(t)*1000);if(isNaN(d))return '—';
@@ -29,7 +29,7 @@ async function _crwPost(path,body){
   if(!r.ok)throw new Error(j.error||(r.status===401||r.status===403?'沒有權限（請用站主帳號登入）':'沒有存成功'));return j;}
 
 function _crwClear(){_crwLast=null;if(typeof dgTodo==='function')dgTodo('crw',0);try{_crwDrawerClose();}catch(e){}
-  ['crw-slo','crw-inc','crw-prop','crw-cross','crw-hosts','crw-p-infl','crw-p-ev','crw-p-diag','crw-body','crw-lic-other','mi-out','eng-body','eng-n'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+  ['crw-slo','crw-inc','crw-prop','crw-cross','crw-hosts','crw-p-infl','crw-p-ev','crw-p-diag','crw-body','crw-lic-other','crw-tune','crw-tune-n','crw-clean','crw-clean-n','mi-out','eng-body','eng-n'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
   const v=document.getElementById('crw-verdict');if(v)v.innerHTML='';}
 async function fetchCrawler(manual){
   const v=document.getElementById('crw-verdict');if(!v||_crwBusy)return;_crwBusy=true;
@@ -50,7 +50,7 @@ async function fetchCrawler(manual){
 function _crwRenderAll(){const d=_crwLast;if(!d)return;
   const at=document.getElementById('crw-at');
   if(at)at.textContent='更新於 '+_crwTime(d.at)+(d.stale?'（沿用 '+_crwTime(d.fetched_at)+' 的資料）':'')+'，系統 '+_crwTime(d.boot_at)+' 啟動';
-  _crwVerdict(d);_crwSlo(d);_crwIncidents(d);_crwProposals(d);_crwTable(d);if(typeof _crwLicOther==='function')_crwLicOther(d);if(typeof _crwQuality==='function')_crwQuality(d);if(typeof _crwSpeed==='function')_crwSpeed(d);_crwCross(d);_crwHosts(d);_crwLive(d);
+  _crwVerdict(d);_crwSlo(d);_crwIncidents(d);_crwProposals(d);_crwTable(d);if(typeof _crwLicOther==='function')_crwLicOther(d);if(typeof _crwQuality==='function')_crwQuality(d);if(typeof _crwSpeed==='function')_crwSpeed(d);if(typeof _crwTune==='function'){_crwTune(d.tune);_crwClean(d.clean);}_crwCross(d);_crwHosts(d);_crwLive(d);
   const m=document.getElementById('crw-mode');if(m)m.textContent=d.mode||'';
   if(typeof dgBadge==='function'){const op=(d.incidents||[]).filter(x=>x.state==='open').length,pr=((d.proposals||{}).open||[]).length;
     dgBadge('crw',op+pr,(d.incidents||[]).some(x=>x.state==='open'&&x.level==='high')?'alert':'warn');}

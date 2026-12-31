@@ -403,14 +403,18 @@ def test_us_rows_merge_and_periods(monkeypatch):
 def test_fred_values_stay_in_memory_and_hide_key(monkeypatch):
     import requests
     monkeypatch.setenv("FRED_API_KEY", "SECRETKEY")
-    assert src.SOURCES["us_fred_more"]["persist"] is False
+    r = {"at": 1, "retry": 0, "series": {"us_claims": [["2026-12-19", 21.4]], "us_ip": [["2026-11", 0.2]]},
+         "extra": {"via": {"us_claims": "", "us_ip": "美國聯準會 G.17"}, "log": {"us_claims": {}, "us_ip": {}}}}
+    kept = cs._to_db(src.SOURCES["us_fred_more"], r)                    # 存資料庫的只有原始機關的數列；FRED 的重啟後再問
+    assert list(kept["series"]) == ["us_ip"] == list(kept["extra"]["via"]) == list(kept["extra"]["log"]) and kept["retry"] == 1
+    assert r["series"]["us_claims"] and r["retry"] == 0                 # 記憶體那一份不動
 
     def boom(*a, **k):
         raise requests.ConnectionError("https://api.stlouisfed.org/?api_key=SECRETKEY")
     monkeypatch.setattr(cm.requests, "get", boom)
     msg = cs.refresh(["us_fred_more"])["us_fred_more"]
     assert "ConnectionError" in msg and "SECRETKEY" not in msg
-    assert not (store.get_meta(cs.META + "us_fred_more") or {}).get("t")
+    assert "SECRETKEY" not in json.dumps(store.get_meta(cs.META + "us_fred_more") or {})
 
 
 def test_fed_calendar_and_umich():

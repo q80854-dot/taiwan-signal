@@ -21,6 +21,8 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
+import site_settings
+
 logger = logging.getLogger(__name__)
 
 _TPE = timezone(timedelta(hours=8))
@@ -37,13 +39,18 @@ def _env_int(name: str, default: int, lo: int, hi: int) -> int:
     return max(lo, min(hi, v))
 
 
+def env_codes() -> Dict[str, int]:
+    """環境變數的值，沒設定就是 400／1000。站主在面板改過的，以面板為準（site_settings）。"""
+    return {"warn": _env_int("USAGE_WARN_CODES", 400, 50, 100000), "limit": _env_int("USAGE_LIMIT_CODES", 1000, 0, 100000)}
+
+
 def warn_codes() -> int:
-    return _env_int("USAGE_WARN_CODES", 400, 50, 100000)
+    return site_settings.get("warn_codes")
 
 
 def limit_codes() -> int:
     """0＝不自動限制（只提醒）。上限不會低於提醒門檻。"""
-    v = _env_int("USAGE_LIMIT_CODES", 1000, 0, 100000)
+    v = site_settings.get("limit_codes")
     return 0 if v == 0 else max(v, warn_codes())
 
 

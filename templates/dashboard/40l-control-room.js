@@ -5,6 +5,7 @@ const _CTL_UP={ok:['on','檢查通過'],bad:['off','有項目沒過'],none:['unv
 const _CTL_SRC={ok:['on','來源正確'],fail:['off','來源有問題'],unk:['unverified','來源無法確認']};
 const _ctlTag=(M,k)=>{const x=M[k]||M.unk||M.none;return `<span class="sec-st" data-s="${x[0]}">${x[1]}</span>`;};
 function ctlRender(c){
+  try{setReady(c&&c.ready);}catch(e){}
   const ex=document.getElementById('sec-ex'),up=document.getElementById('sec-up');if(!ex||!up)return;
   if(!c){ex.innerHTML=up.innerHTML='<p class="sec-none">無法讀取。</p>';return;}
   ex.innerHTML='<table><thead><tr><th>狀況與做法</th><th>狀態</th></tr></thead><tbody>'

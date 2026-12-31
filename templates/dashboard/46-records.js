@@ -12,6 +12,7 @@ function recLoad(force){
     .catch(()=>{if(g===_sessGen&&_rec.st!=='ok')_rec.st='err';return false;}).then(v=>{if(_rec.p===p)_rec.p=null;return v;});
   _rec.p=p;return p;
 }
+const recHid=()=>document.documentElement.getAttribute('data-amt')==='hide',recM=s=>recHid()?'＊＊＊':s;   /* 個人設定「持股金額」遮住時，只換掉金額與股數 */
 function recPL(r,px){   /* 沒有現價或成本就回 null，不當成 0 */
   if(!r||!r.q||!r.p||typeof px!=='number'||!(px>0))return null;
   return {mv:px*r.q,pl:(px-r.p)*r.q,pc:(px/r.p-1)*100};
@@ -42,7 +43,7 @@ function recBox(){
   if(_rec.st!=='ok'||!r||!(r.note||r.q||(r.why||[]).length)){el.innerHTML='';return;}
   const px=el.dataset.px===''?null:+el.dataset.px,x=recPL(r,px),d=recMd(el.dataset.d);
   el.innerHTML=`<section class="rec-c" aria-label="我的紀錄（只有你登入後看得到）"><h2>我的紀錄</h2>
-    ${r.q?`<span>${v3Fmt(r.q,0)} 股　均價 ${v3Fmt(r.p)}</span><span class="rec-w">市值${d?`（${escH(d)}）`:''} <b>${x?v3Fmt(x.mv,0):'—'}</b></span><span title="未含手續費、交易稅與股利">損益 <b class="${x?v3Cls(x.pl):''}">${x?recAmt(x.pl)+recPc(x.pc):'—'}</b></span>`:''}
+    ${r.q?`<span>${recM(v3Fmt(r.q,0))} 股　均價 ${recM(v3Fmt(r.p))}</span><span class="rec-w">市值${d?`（${escH(d)}）`:''} <b>${x?recM(v3Fmt(x.mv,0)):'—'}</b></span><span title="未含手續費、交易稅與股利">損益 <b class="${x?v3Cls(x.pl):''}">${x?recM(recAmt(x.pl))+recPc(x.pc):'—'}</b></span>`:''}
     ${(r.why||[]).length?`<p class="rec-y"><span>${escH(recYmd(r.why[0].d,x7Today().slice(0,4)))} 寫下：${escH(r.why[0].t)}</span><small>${recWhy(c,0)}${r.why.length>1?`　另有 ${r.why.length-1} 則較早的理由`:''}</small></p>`:''}
     ${r.note?`<p class="rec-n" title="${escA(r.note)}">${escH(r.note)}</p>`:''}<button type="button" class="tx-b" onclick="recOpen('${jsA(c)}')">${r.note?'查看／編輯':'編輯'}</button></section>`;
 }
@@ -97,9 +98,10 @@ function recList(){
   if(!L.length){el.innerHTML=wy;return;}
   const s=recSum(L),was=el.querySelector('.rec-h'),open=!!(was&&was.open),d1=s.ds[s.ds.length-1]||'',old=s.ds.length>1;
   L.sort((a,b)=>((recPL(b.r,b.q.price)||{mv:-1}).mv)-((recPL(a.r,a.q.price)||{mv:-1}).mv));
-  el.innerHTML=`<details class="rec-l rec-h"${open?' open':''}><summary><span>我的持股 ${L.length} 檔</span><b class="${v3Cls(s.pl)}">${s.pl==null?'—':recAmt(s.pl)+' 元'+recPc(s.pc)}</b><small>${d1?escH(recMd(d1))+' 價格':''}</small></summary>
+  el.innerHTML=`<details class="rec-l rec-h"${open?' open':''}><summary><span>我的持股 ${L.length} 檔</span><b class="${v3Cls(s.pl)}">${s.pl==null?'—':recM(recAmt(s.pl))+' 元'+recPc(s.pc)}</b><small>${d1?escH(recMd(d1))+' 價格':''}</small></summary>
     <div class="rec-s"><table class="tbl"><thead><tr><th>股票</th><th class="r">現價</th><th class="r rec-w">股數</th><th class="r rec-w">平均成本</th><th class="r rec-w">市值</th><th class="r">未實現損益</th></tr></thead><tbody>${L.map(({r,q})=>{const x=recPL(r,q.price);
-      return `<tr><td><button type="button" class="rec-a" onclick="goToInstrument('${jsA(r.code)}')"><b>${escH(q.name||r.code)}</b><small>${escH(r.code)}</small><small class="rec-s2">${v3Fmt(r.q,0)} 股，成本 ${v3Fmt(r.p)}</small></button></td><td class="r">${v3Fmt(q.price)}${q.price&&(q.quote_date!==d1)?`<small>${escH(recMd(q.quote_date)||'日期不明')}</small>`:''}</td><td class="r rec-w">${v3Fmt(r.q,0)}</td><td class="r rec-w">${v3Fmt(r.p)}</td><td class="r rec-w">${x?v3Fmt(x.mv,0):'—'}</td><td class="r rec-pl ${x?v3Cls(x.pl):''}">${x?recAmt(x.pl)+`<small>${recPc(x.pc).slice(1,-1)}</small>`:'—'}</td></tr>`;}).join('')}</tbody></table></div>
+      return `<tr><td><button type="button" class="rec-a" onclick="goToInstrument('${jsA(r.code)}')"><b>${escH(q.name||r.code)}</b><small>${escH(r.code)}</small><small class="rec-s2">${recM(v3Fmt(r.q,0))} 股，成本 ${recM(v3Fmt(r.p))}</small></button></td><td class="r">${v3Fmt(q.price)}${q.price&&(q.quote_date!==d1)?`<small>${escH(recMd(q.quote_date)||'日期不明')}</small>`:''}</td><td class="r rec-w">${recM(v3Fmt(r.q,0))}</td><td class="r rec-w">${recM(v3Fmt(r.p))}</td><td class="r rec-w">${x?recM(v3Fmt(x.mv,0)):'—'}</td><td class="r rec-pl ${x?v3Cls(x.pl):''}">${x?recM(recAmt(x.pl))+`<small>${recPc(x.pc).slice(1,-1)}</small>`:'—'}</td></tr>`;}).join('')}</tbody></table></div>
+    <p class="rec-f"><button type="button" class="tx-b" onclick="UiPrefs.setAmt(recHid()?'show':'hide')">${recHid()?'顯示金額':'遮住金額'}</button></p>
     <p class="rec-f">未含手續費、交易稅與股利。${s.miss?`有 ${s.miss} 檔${_rec.qf?'暫時無法讀取價格':'沒有價格'}，未計入合計。`:''}${old?'部分股票的價格日期較舊，已標在價格下方。':''}要修改請點進個股頁。只有你登入後看得到。</p></details>`+wy;
 }
 /* 自選股頁：我的關注理由（收合，新的在前） */

@@ -23,7 +23,7 @@ async function etfLoad(force){
 const ETF_RP=[5,20,60],etfRps=L=>ETF_RP.filter(n=>L.some(r=>typeof r['tr'+n]==='number'));
 function etfTr(L){const P=etfRps(L);if(!P.length)return 0;if(!P.includes(_etf.rp))_etf.rp=P.includes(20)?20:P[P.length-1];
   L.forEach(r=>{const v=r['tr'+_etf.rp];r.tr=typeof v==='number'?v:null;r.tw=v==='div';});return _etf.rp;}
-function etfRp(n){_etf.rp=n;if(matchMedia('(max-width:760px)').matches&&_etf.k!=='tr'){_etf.k='tr';_etf.dir=-1;}etfList();}   /* 手機平常沒有這一欄：選了期間就照它排，才看得到 */
+function etfRp(n){_etf.rp=n;if(matchMedia('(max-width:819px)').matches&&_etf.k!=='tr'){_etf.k='tr';_etf.dir=-1;}etfList();}   /* 手機與窄平板平常沒有這一欄：選了期間就照它排，才看得到 */
 /* 篩選與排序：缺值一律排最後，不當成 0 */
 function etfPick(L,o){
   const q=o.q.trim().toUpperCase().replace(/台/g,'臺'),nq=s=>String(s||'').toUpperCase().replace(/台/g,'臺');

@@ -213,6 +213,10 @@ def daily_summary_text(signals: List[Dict], market_overview: Dict, scan_stats: D
     # 2026-12-20 UI 稽核：休市日沒有掃描，原本寫「今日掃描 暫無，產生 0 個訊號」像是系統壞掉
     if scan_stats.get("market_closed") and not scanned and not signals:
         headline = "今天休市，沒有盤後掃描與新訊號"
+    # 2026-12-31：還沒有掃描檔數（掃描未完成）時不寫「產生 0 個訊號」，0 是掃描完成後才成立的結果
+    waiting = not scanned and not scan_stats.get("market_closed")
+    if waiting:
+        headline = "今天的掃描還沒完成" + (f"，目前有 {len(signals)} 個訊號（做多 {len(buy)}、做空 {len(sell)}）" if signals else "")
 
     # ── 市場環境（correct-or-暫無）──
     idx = market_overview.get("index", {}) or {}
@@ -261,9 +265,11 @@ def daily_summary_text(signals: List[Dict], market_overview: Dict, scan_stats: D
             points.append(f"{s.get('name') or s.get('code') or '—'}{_c}{d} {s.get('score')} 分"
                           + (f"：{(s.get('reason_brief') or '').strip()}" if s.get("reason_brief") else ""))
         if buy and not sell:
-            points.append("今日清一色做多訊號，無做空機會")
+            points.append("今日訊號全部為做多，沒有做空訊號")
         elif sell and not buy:
-            points.append("今日清一色做空訊號，無做多機會")
+            points.append("今日訊號全部為做空，沒有做多訊號")
+    elif waiting:
+        points.append("掃描完成後，這裡會列出今天的訊號與等級")
     else:
         points.append("今日無符合條件的新訊號，維持觀望")
 
@@ -286,6 +292,7 @@ def daily_summary_text(signals: List[Dict], market_overview: Dict, scan_stats: D
         # ★ 2026-12-02 外行人檢查（Codex 視覺審查）：原本沒有訊號時仍寫「明日方向：選強勢股分批進場」，像在叫人自行找股進場。
         # 改稱「市場觀察」，沒有正式訊號時明講不建議另找標的。
         "posture": (f"市場觀察：{pos['direction']}，{pos['strategy']}" if signals else
+                    f"市場觀察：{pos['direction']}，今天的掃描還沒完成，有沒有正式訊號要等掃描結果" if waiting else
                     f"市場觀察：{pos['direction']}，今天沒有正式訊號，系統不建議另外找股票進場"),
         "caveats": caveats,
         "counts": {"signals": len(signals), "buy": len(buy), "sell": len(sell),

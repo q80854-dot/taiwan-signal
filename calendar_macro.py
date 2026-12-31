@@ -572,12 +572,13 @@ def _quota(name: str, limit: int) -> bool:
 
 
 def _fetch_us_bls(old) -> Optional[Dict]:
+    from macro_official import _read, bls_ask
     if not _quota("bls", _BLS_MAX):
         return None
-    from macro_official import _read
     y = datetime.now(_ET).year
     try:
-        r = requests.post(URL_BLS, json={"seriesid": list(_BLS), "startyear": str(y - 4), "endyear": str(y)}, headers=UA, timeout=(8, 40), stream=True)
+        url, body = bls_ask({"seriesid": list(_BLS), "startyear": str(y - 4), "endyear": str(y)})
+        r = requests.post(url, json=body, headers=UA, timeout=(8, 40), stream=True)
     except requests.RequestException as e:
         raise SourceError(f"連線失敗 {type(e).__name__}") from None
     got = parse_bls(_read(r, 2_000_000))
@@ -664,7 +665,7 @@ def _fetch_us_bea(old) -> Dict:
     return b.done(res)
 
 
-# FRED 序列 → (指標, units, 倍率)。FRED 條款限制儲存：只留在記憶體（persist=False），重啟後再抓
+# FRED 序列 → (指標, units, 倍率)。向 FRED 取得的只留在記憶體（條款限制儲存），重啟後再抓
 _FRED = {"ICSA": ("us_claims", "lin", 1e-4), "CCSA": ("us_cclaims", "lin", 1e-4), "DGORDER": ("us_durable", "pch", 1), "RSAFS": ("us_retail", "pch", 1),
          "INDPRO": ("us_ip", "pch", 1), "HOUST": ("us_starts", "lin", 0.1), "PERMIT": ("us_permits", "lin", 0.1), "HSN1F": ("us_newhome", "lin", 0.1),
          "BOPGSTB": ("us_trade", "lin", 0.01)}
@@ -701,50 +702,69 @@ def _direct_points(sid: str, units: str, mul: float, files: Dict) -> List[list]:
     return pts
 
 
-def _note_fred(via: List[str], why: Optional[str], ms: int) -> None:
-    """抓取監控：FRED 與原始機關各記各的，備援成功也看得到 FRED 失敗。"""
+def _note_us(via: List[str], why: Dict[str, str], ms: int) -> None:
+    """抓取監控：原始機關與 FRED 各記各的，有一邊補上也看得到另一邊失敗。"""
     try:
         import crawler
-        if why:
-            crawler.note("cal_us_fred", "fred", "blocked" if "HTTP 403" in why or "HTTP 429" in why else "error", err=why)
-        elif "" in via:
-            crawler.note("cal_us_fred", "fred", "ok", ms=ms)
-        if any(via):
-            crawler.note("cal_us_fred", "us_direct", "ok")
+        for sid, ok in (("us_direct", any(via)), ("fred", "" in via)):
+            w = why.get(sid)
+            if w:
+                crawler.note("cal_us_fred", sid, "blocked" if "HTTP 403" in w or "HTTP 429" in w else "error", err=w)
+            elif ok:
+                crawler.note("cal_us_fred", sid, "ok", ms=ms)
     except Exception:
         pass
 
 
 def _fetch_us_fred_more(old) -> Dict:
-    """FRED 只要有一次連不上，這一輪剩下的項目就不再等它，全部直接改向原始機關要（12/29 站主：失敗要馬上切備援）。"""
+    """12/31：先向原始發布機關要（數字本來就是它們發布的），沒有或還沒更新才問 FRED。
+    FRED 只要有一次連不上，這一輪剩下的就不再等它（12/29 站主：失敗要馬上切備援）。"""
     import us_direct as ud
-    want, got, bad, via, files, down, why = _want("us_fred_more", old), {}, [], {}, {}, False, None
-    t0 = time.time()
+    want, got, bad, via, files, why, down = _want("us_fred_more", old), {}, [], {}, {}, {}, None
+    held, t0 = (old or {}).get("series") or {}, time.time()
     for sid, (key, units, mul) in _FRED.items():
         if want and key not in want:
             continue
-        now = "FRED 沒有回應"
-        if not down:
-            try:
-                got[key], via[key] = _fred_points(sid, key, units, mul), ""
-                continue
-            except Exception as e:
-                why = now = f"{type(e).__name__}: {str(e)[:40]}"
-                down = str(e).startswith(("連線失敗", "暫停中", "對方要求", "HTTP 5", "HTTP 429"))
+        a = b = None
         try:
-            got[key], via[key] = _direct_points(sid, units, mul, files), ud.DIRECT[sid][0][0]
+            if ud.ready(sid):
+                a = _direct_points(sid, units, mul, files)
         except Exception as e:
-            bad.append(f"{sid}（{now}；備援 {type(e).__name__}: {str(e)[:40]}）")
-    _note_fred(list(via.values()), why, round((time.time() - t0) * 1000))
+            why["us_direct"] = f"{type(e).__name__}: {str(e)[:40]}"
+        # 在等新的一期，而機關檔案還是上一期：也問 FRED，誰先有就用誰
+        late = a and key in want and held.get(key) and a[-1][0] <= held[key][-1][0]
+        if (not a or late) and not down:
+            try:
+                b = _fred_points(sid, key, units, mul)
+            except Exception as e:
+                why["fred"] = f"{type(e).__name__}: {str(e)[:40]}"
+                if str(e).startswith(("連線失敗", "暫停中", "對方要求", "HTTP 5", "HTTP 429")):
+                    down = "FRED 沒有回應"
+        if b and (not a or b[-1][0] > a[-1][0]):
+            got[key], via[key] = b, ""
+        elif a:
+            got[key], via[key] = a, ud.DIRECT[sid][0][0]
+        else:
+            bad.append(f"{sid}（{down or why.get('fred') or '沒有數值'}{'；原始機關 ' + why['us_direct'] if ud.ready(sid) and why.get('us_direct') else ''}）")
+    _note_us(list(via.values()), why, round((time.time() - t0) * 1000))
     if not got:
         raise SourceError("；".join(bad)[:150])
-    if any(via.values()):
-        logger.info("美國總經：FRED 沒有回應，%d 項改用原始機關（%s）", sum(map(bool, via.values())), "、".join(sorted({v for v in via.values() if v})))
     m = _merge(old, got)
     was = ((old or {}).get("extra") or {}).get("via") or {}
     m["extra"]["via"] = {**was, **{k: v for k, v in via.items() if m["series"].get(k) == got[k]}}
     m["part"] = "；".join([x for x in (m["part"], *bad) if x])[:150] or None
     return m
+
+
+def _keep_direct(r: Dict) -> Dict:
+    """存進資料庫的那一份：只留直接向原始機關取得的數列；FRED 的條款限制儲存，只留在記憶體。"""
+    ex = r.get("extra") or {}
+    ks = {k for k, v in (ex.get("via") or {}).items() if v}
+    pick = lambda d: {k: v for k, v in (d or {}).items() if k in ks}      # noqa: E731
+    out = {**r, "series": pick(r.get("series")), "extra": {**ex, "via": pick(ex.get("via")), "log": pick(ex.get("log"))}}
+    if len(out["series"]) < len(r.get("series") or {}):
+        out["retry"] = 1                                  # 有沒存的：重啟後 10 分鐘內補問，不等下一個排定時刻
+    return out
 
 
 # ── 日程與數值接起來 ────────────────────────────────────────────────────
@@ -1278,7 +1298,7 @@ SOURCES: Dict[str, Dict] = {
     "us_bea": {"name": "美國經濟分析局 NIPA", "url": "https://www.bea.gov/data", "cats": ("macro",), "fetch": _fetch_us_bea, "every": 14 * 86400,
                "extra_due": _pending("us_bea", 1800), "part_retry": False, "max_age_h": 24 * 16, "item": "cal_us_bea", "sid": "bea"},
     "us_fred_more": {"name": "聯準銀行 FRED 資料庫", "url": "https://fred.stlouisfed.org/", "cats": ("macro",), "fetch": _fetch_us_fred_more, "every": 12 * 3600,
-                     "extra_due": _pending("us_fred_more"), "max_age_h": 40, "persist": False, "configured": lambda: bool(_fred_key()),
+                     "extra_due": _pending("us_fred_more"), "max_age_h": 40, "persist": _keep_direct, "configured": lambda: bool(_fred_key()),
                      "off_note": "尚未設定 FRED 金鑰"},
     "us_umich": {"name": "密西根大學消費者調查", "url": URL_UMICH, "cats": ("macro",), "fetch": _fetch_umich, "events": ev_umich, "at": ("08:35",), "weekday": True, "max_age_h": 24 * 5,
                  "note": "只列公布時間，不列數值"},
