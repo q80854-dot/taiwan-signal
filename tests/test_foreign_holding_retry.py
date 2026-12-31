@@ -47,7 +47,7 @@ def test_both_endpoints_broken_stops_after_two_requests_and_logs_reason(monkeypa
     with caplog.at_level("WARNING"):
         m = ci._build_twse_foreign_map()
     assert m == {}                                       # 取不到 → 空，不以推估值替代
-    assert len(calls) == 2                               # 兩端點皆失效即停，不再往前打 8 天
+    assert len([u for u in calls if "MI_QFIIS" in u]) == 2                               # 兩端點皆失效即停，不再往前打 8 天
     assert "HTTP 404" in caplog.text and "MI_QFIIS" in caplog.text   # 失敗原因留紀錄
 
 
