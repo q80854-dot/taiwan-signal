@@ -175,6 +175,9 @@ def _no_shared_leftovers(request, monkeypatch):
     # 12/31：補抓的「剛試過」時間與背景工作，每個測試從頭算；下午三點後試抓期交所會真的連線，只有期交所自己的測試打開
     import freshness
     freshness._last_try.clear(); freshness._inflight.clear()
+    rt = sys.modules.get("realtime")
+    if rt is not None:               # 12/31：前面的測試留下的跳閘時間超過 5 分鐘，會讓後面「MIS 暫停中」的測試被判成已到期（跑得慢的機器才會遇到）
+        rt._stats["mis_last_trip_at"] = None
     if not request.node.fspath.basename.startswith("test_taifex"):
         monkeypatch.setattr(freshness, "_taifex_rest_due", lambda now: False)
     from crawler import arrivals
