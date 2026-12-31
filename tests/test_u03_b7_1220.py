@@ -161,8 +161,8 @@ const pw = require('playwright');
     n0 = st.n;
     if (await has(p, '#b7-lb-2317')) { await p.focus('#b7-lb-2317'); await p.keyboard.press('Enter'); await idle(p); o.lb = { n: st.n - n0, codes: st.codes.slice(n0) }; }
     else o.lb = null;
-    // TW50 全市場回測連點 → 只送一個啟動請求
-    const p0 = st.post; await tripleClick(p, p.locator('#b7-body button', { hasText: '執行 TW50 全市場回測' }));
+    // 台灣 50 成分股回測連點 → 只送一個啟動請求
+    const p0 = st.post; await tripleClick(p, p.locator('#b7-body button', { hasText: '執行台灣 50 成分股回測' }));
     await p.waitForTimeout(900); o.full = st.post - p0;
     // 輪詢重繪時：打到一半的代號與焦點不丟失
     await p.fill('#b7-t', '00631'); await p.focus('#b7-t'); await p.evaluate(() => b7Draw());

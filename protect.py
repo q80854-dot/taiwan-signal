@@ -17,6 +17,7 @@ from collections import OrderedDict, deque
 from flask import g, jsonify, request, Response
 
 import request_safety
+import security_block
 
 logger = logging.getLogger(__name__)
 
@@ -130,7 +131,7 @@ def busy_pending():
 
 
 _sem = threading.BoundedSemaphore(HEAVY_CONCURRENCY)
-STATS = {"cache_hit": 0, "cache_miss": 0, "limited": 0, "busy": 0, "bad_param": 0, "banned": 0, "ai_bot": 0}
+STATS = {"cache_hit": 0, "cache_miss": 0, "limited": 0, "busy": 0, "bad_param": 0, "banned": 0, "ai_bot": 0, "auto_block": 0}
 # ★ 2026-12-26 站主要求「防止資料被抓去做 AI 訓練，或被其他 AI／資訊平台當成資料來源轉載」。
 # 這些是各家公開的 AI 訓練爬蟲與 AI 搜尋／助理代抓程式的名稱：User-Agent 自己報上這些名字的，全站不給內容
 # （robots.txt 與 TDM 保留宣告除外，讓它們讀得到「不允許」）。只比對名稱，一般瀏覽器與搜尋引擎不受影響。
@@ -271,21 +272,51 @@ def _reject(status: int, msg: str, retry: int = 0):
     return r
 
 
+def _blocked(p: str, wait: int):
+    """自動阻擋的回應：寫清楚多久後恢復，以及登入後可以馬上使用。"""
+    msg = f"這個網路剛才出現大量異常請求，暫時限制使用，約 {(wait + 59) // 60} 分鐘後自動恢復。如果你是會員，回首頁登入後就能正常使用。"
+    if p.startswith("/api/"):
+        return _reject(429, msg, wait)
+    r = Response('<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+                 f"<title>暫時限制使用</title><h1>暫時限制使用</h1><p>{msg}</p><p><a href=\"/\">回首頁</a></p></html>", status=429, content_type="text/html; charset=utf-8")
+    r.headers["Retry-After"] = str(wait)
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+def _owner_here(ip: str) -> bool:
+    """被暫時封鎖的來源是不是站主本人：帶著有效的站主登入，或是站主近 30 天登入用過的網路（讓站主能重新登入）。
+    只在來源已被封鎖時才問；沒有有效簽章的請求到不了資料庫。頻率上限與登入驗證照舊。"""
+    try:
+        import members
+        if security_block.owner_net(ip):
+            return True
+        return bool(members.unsign(request.cookies.get(members.COOKIE, ""))) and members.viewer_is_owner()
+    except Exception:
+        return False
+
+
 def first_guard():
     """最先執行：頻率限制＋參數檢查（不碰資料庫，所以灌再多請求也很便宜）。"""
     p = request.path
     if p not in _AI_OPEN_PATHS and is_ai_bot(request.headers.get("User-Agent", "")):
         STATS["ai_bot"] += 1
         return _reject(403, "本站內容不提供 AI 訓練或 AI 服務擷取")
+    wait = security_block.check()      # 12/31：預設只觀察（一律 0）；登入流程、首頁與正式頁面、有登入的人不會被擋
+    if wait:
+        STATS["auto_block"] += 1
+        g.sec_blocked = True
+        return _blocked(p, wait)
     if not (p.startswith("/api/") or p.startswith("/auth/")):
         return None
     ip = _ip()
     until = _banned.get(ip)
     if until:
-        if time.time() < until:
+        if time.time() >= until:
+            _banned.pop(ip, None)
+        elif not _owner_here(ip):      # 12/31：封鎖以來源計算，同一網路有人觸發時不把站主鎖在外面
             STATS["banned"] += 1
             return _reject(429, "此來源暫時被限制存取，請稍後再試", int(until - time.time()) + 1)
-        _banned.pop(ip, None)
     lim = limits()
     if not _hit(_rate, ip, lim["rate"]):
         STATS["limited"] += 1
@@ -405,7 +436,7 @@ def _note_denied(status: int):
                     _banned.pop(_k, None)
         _banned[ip] = time.time() + lim["ban_secs"]
         _denies.pop(ip, None)
-        logger.warning(f"protect: 來源 {ip[:7]}… {BAN_WINDOW // 60} 分鐘內被拒絕超過 {lim['ban_denies']} 次，"
+        logger.warning(f"protect: 有一個來源 {BAN_WINDOW // 60} 分鐘內被拒絕超過 {lim['ban_denies']} 次，"
                        f"封鎖 {lim['ban_secs'] // 60} 分鐘{'（嚴格防護）' if lim['strict'] else ''}")
 
 
@@ -431,6 +462,67 @@ def has_sensitive(text: str) -> bool:
     if any(w in low for w in _SENSITIVE_WORDS) or any(c in text for c in _ODD_CASE):
         return bool(_SENSITIVE.search(text))
     return False
+
+
+# 12/31 效能：雷達、選股、首頁狀態這類全站共用的大回應，快取命中時每個請求都把同一份內容重新過濾、重新掃描一次
+# （雷達一次約 40 毫秒 CPU）。下面兩個小工具只記「這份內容（SHA-256）處理過了、結果是什麼」；內容差一個位元組就重做。
+# 只省重複計算：每個請求照樣判斷看的人是誰，過濾規則不變。
+
+
+def body_digest(body: bytes) -> bytes:
+    """內容的 SHA-256；同一個請求裡同一份內容只算一次。"""
+    last = getattr(g, "_body_digest", None)
+    if last is not None and last[0] is body:
+        return last[1]
+    d = hashlib.sha256(body).digest()
+    g._body_digest = (body, d)
+    return d
+
+
+class Memo:
+    """有筆數與大小上限的小快取（最久沒用的先丟）。值是 bytes 或 True。"""
+
+    def __init__(self, max_items: int, max_bytes: int):
+        self.max_items, self.max_bytes, self.bytes = max_items, max_bytes, 0
+        self._d: "OrderedDict[tuple, object]" = OrderedDict()
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _size(v) -> int:
+        return len(v) if isinstance(v, bytes) else 0
+
+    def get(self, key):
+        with self._lock:
+            v = self._d.get(key)
+            if v is not None:
+                self._d.move_to_end(key)
+            return v
+
+    def put(self, key, v) -> None:
+        with self._lock:
+            self.bytes += self._size(v) - self._size(self._d.pop(key, None))
+            self._d[key] = v
+            while self._d and (len(self._d) > self.max_items or self.bytes > self.max_bytes):
+                self.bytes -= self._size(self._d.popitem(last=False)[1])
+
+    def clear(self) -> None:
+        with self._lock:
+            self._d.clear()
+            self.bytes = 0
+
+
+CLEAN_MIN_BYTES = 8 * 1024          # 小回應直接掃比較快，不記
+scrub_memo = Memo(64, 6 * 1024 * 1024)      # 會員版過濾結果（members.scrub_private 用）
+_clean = Memo(512, 0)               # （掃描種類, 內容雜湊）→ True：掃過、沒有問題
+
+
+def known_clean(kind: str, body: bytes) -> bool:
+    return len(body) >= CLEAN_MIN_BYTES and _clean.get((kind, body_digest(body))) is True
+
+
+def note_clean(kind: str, body: bytes) -> None:
+    if len(body) >= CLEAN_MIN_BYTES:
+        _clean.put((kind, body_digest(body)), True)
 
 
 _SAFE_ERR = "系統暫時無法取得資料，請稍後再試"
@@ -483,13 +575,17 @@ def _scrub_internal(resp):
     if resp.direct_passthrough or resp.status_code >= 500 or own_content(resp):
         return
     try:
+        body = resp.get_data()
+        if known_clean("sensitive", body):
+            return
         raw = resp.get_data(as_text=True)
     except Exception:
         return
     if not has_sensitive(raw):
+        note_clean("sensitive", body)
         return
-    logger.warning(f"內部細節外洩攔截 {request.method} {request.path} ({resp.status_code})"
-                   + ("" if _private_path(request.path) else f": {raw[:200]}"))
+    logger.warning(f"內部細節外洩攔截 {request.method} {request.path} ({resp.status_code})：命中 "
+                   + "、".join(sorted({m.group(0).lower() for m in _SENSITIVE.finditer(raw)})[:5]))      # 只記命中哪個固定字串，不記內容
     try:
         import json as _json
         resp.set_data(_json.dumps(_redact(_json.loads(raw)), ensure_ascii=False))
@@ -532,7 +628,8 @@ def after(resp):
     try:
         if not getattr(g, "stepup_denied", False):      # 已通過站主身分、只差兩步驟驗證：不是掃描，不累計封鎖
             _note_denied(resp.status_code)
-            _observe(resp.status_code)
+            if not getattr(g, "sec_blocked", False):     # 已經被自動阻擋的請求不再累計，時間到就恢復
+                _observe(resp.status_code)
         # 5xx 的 JSON 不外洩例外內容
         # ★ 2026-12-02：站外心跳端點刻意用 503 表示「需要處理」，內容只有狀態代碼、不含例外細節，保留原文
         if (resp.status_code >= 500 and request.path.startswith("/api/") and request.path not in _KEEP_5XX_BODY
@@ -603,6 +700,8 @@ def teardown(_exc):
 def clear_cache():
     with _cache_lock:
         _cache.clear()
+    scrub_memo.clear()
+    _clean.clear()
 
 
 def install(app):

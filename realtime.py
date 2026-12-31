@@ -76,22 +76,29 @@ def _mis_throttle():
 # ★ 2026-12-30 盤中一次只送一個（正式環境 12/30 日誌：跳閘 37 次；5 分鐘快照在整分第 0 秒連送 3 個，前一個還沒回就送下一個；
 # 其中 7 次在快照開始後 17～24 秒跳閘，10:00 逐筆核對為 3 個都逾時）。推測、尚待驗證：連續交易時段先等前一個請求回來再送，最多等 _MIS_WAIT_PREV 秒，
 # 有請求卡住時不拖住到價檢查。只會讓請求更少重疊，不增加請求。
+# 2026-12-31 第一天的統計：重疊送出 109 成功 89 失敗，單獨送出 403 成功 70 失敗；39 次跳閘多半是一批卡滿 10 秒、
+# 3 秒後又送下一批，一次卡頓記成連續兩批失敗。改成大批次（10 檔以上）一直等到輪到自己或期限到，等不到就不送（由備援補）；
+# 只查幾檔的到價檢查與指數照舊最多等 3 秒。有沒有減少跳閘，看下一個交易日的統計。
 _MIS_WAIT_PREV = 3.0
+_MIS_WAIT_BATCH = 15.0                               # 沒有給期限的大批次最多等幾秒
 _mis_slot = threading.Semaphore(1)
 _mis_fly_lock = threading.Lock()
 _mis_fly = 0                                         # 現在有幾個 MIS 請求還沒回來
-_mis_tally = {"day": None, "n": {}}                  # 當日連續交易時段：(送出秒數區間, 送出時有沒有別的請求) → [成功, 失敗]
+_mis_tally = {"day": None, "n": {}}                  # 當日連續交易時段：(送出秒數區間, 送出時有沒有別的請求, 是不是大批次) → [成功, 失敗]
 
 
 class _MisFlight:
-    """一個 MIS 請求從排隊到讀完內容。用法：fl = _MisFlight(期限)；送出前 fl.sent()；最後一定要 fl.close()。"""
+    """一個 MIS 請求從排隊到讀完內容。用法：fl = _MisFlight(期限, 檔數)；fl.skip 為真就不要送；送出前 fl.sent()；最後一定要 fl.close()。"""
 
-    def __init__(self, deadline: Optional[float] = None):
-        self.held = self.flying = False
+    def __init__(self, deadline: Optional[float] = None, size: int = 1):
+        self.held = self.flying = self.skip = False
+        self.big = size >= _MIS_EMPTY_MIN
         self.others, self.key = 0, None
         if hot_window():
-            w = min(_MIS_WAIT_PREV, deadline - time.time()) if deadline else _MIS_WAIT_PREV
+            left = deadline - time.time() if deadline else None
+            w = (_MIS_WAIT_BATCH if left is None else left) if self.big else min(_MIS_WAIT_PREV, _MIS_WAIT_PREV if left is None else left)
             self.held = _mis_slot.acquire(timeout=max(0.0, w))
+            self.skip = self.big and not self.held
 
     def sent(self):
         global _mis_fly
@@ -100,18 +107,18 @@ class _MisFlight:
             self.others, _mis_fly = _mis_fly, _mis_fly + 1
         self.flying = True
         if hot_window(n):
-            self.key = (n.strftime("%Y-%m-%d"), n.second // 10 * 10, self.others > 0)
+            self.key = (n.strftime("%Y-%m-%d"), n.second // 10 * 10, self.others > 0, self.big)
 
     def result(self, ok: bool):
         """記一次成功或失敗（只供日誌統計，不影響任何判斷）。"""
         if not self.key:
             return
-        day, sec, busy = self.key
+        day, sec, busy, big = self.key
         self.key = None
         with _mis_fly_lock:
             if _mis_tally["day"] != day:
                 _mis_tally.update(day=day, n={})
-            _mis_tally["n"].setdefault((sec, busy), [0, 0])[0 if ok else 1] += 1
+            _mis_tally["n"].setdefault((sec, busy, big), [0, 0])[0 if ok else 1] += 1
 
     def close(self):
         global _mis_fly
@@ -125,12 +132,12 @@ class _MisFlight:
 
 
 def mis_tally_text() -> Optional[str]:
-    """當日盤中 MIS 請求依「送出時是每分鐘的第幾秒、有沒有別的請求還沒回來」的成功／失敗數；沒有就回 None。"""
+    """當日盤中 MIS 請求依「送出時是每分鐘的第幾秒、有沒有別的請求還沒回來、是不是大批次」的成功／失敗數；沒有就回 None。"""
     with _mis_fly_lock:
         if _mis_tally["day"] != now_tpe().strftime("%Y-%m-%d") or not _mis_tally["n"]:
             return None
         rows = sorted((k, tuple(v)) for k, v in _mis_tally["n"].items())
-    return "；".join(f"{s:02d}～{s + 9:02d} 秒{'（重疊）' if b else ''} 成功 {o} 失敗 {f}" for (s, b), (o, f) in rows)
+    return "；".join(f"{s:02d}～{s + 9:02d} 秒{' 大批' if g else ''}{'（重疊）' if b else ''} 成功 {o} 失敗 {f}" for (s, b, g), (o, f) in rows)
 
 
 def now_tpe() -> datetime:
@@ -528,7 +535,10 @@ def _fetch_batch_inner(part: List[str], deadline: Optional[float] = None, raw: O
         try:
             if _mis_breaker_open():
                 return out                           # 等節流時別的執行緒已跳閘：不再敲門
-            fl = _MisFlight(deadline)                # 盤中先等前一個請求回來（最多 3 秒）
+            fl = _MisFlight(deadline, len(part))     # 盤中先等前一個請求回來
+            if fl.skip:
+                _stats["mis_busy_skip"] = _stats.get("mis_busy_skip", 0) + 1
+                break                                # 前一個一直沒回來：不再疊上去，這一批由備援補
             _mis_throttle()
             if _mis_breaker_open():                  # ★ 2026-12-04（Codex）：排隊等節流的期間別的執行緒剛跳閘 → 不送出
                 _stats["mis_skipped"] += 1

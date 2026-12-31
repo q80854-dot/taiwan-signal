@@ -4,22 +4,24 @@
 const GS_PAGES=[
   ['overview','總覽',''],['signals','今日訊號','訊號 signal',1],['positions','持倉追蹤','部位 holdings',1],
   ['watchlist','自選股','觀察 watchlist'],['events','通知','與我相關 系統通知 市場公告 鈴鐺'],['marketoverview','市場總覽','大盤'],
-  ['market','市場環境','regime'],['rank','排行榜','熱度 ranking'],['instrument','個股研究','個股'],
-  ['compare','個股比較','並排 對照 同業'],['etf','ETF 專區','基金 高股息 債券 槓桿 主動式 0050'],['radar','基本面雷達','營收 財報'],['settings','個人設定','設定 配色 紅漲綠跌 深色 版型 偏好'],['calendar','財經日曆','行事曆'],['report','每日報告','盤前 盤後'],
+  ['market','市場環境','regime 總經 利率 殖利率 通膨 物價 CPI PCE 失業率 GDP 經濟成長率 匯率 景氣燈號 出口'],['rank','排行榜','熱度 ranking'],['instrument','個股研究','個股'],
+  ['compare','個股比較','並排 對照 同業'],['etf','ETF 專區','基金 高股息 債券 槓桿 主動式 0050'],['radar','基本面雷達','營收 財報'],['settings','個人設定','設定 配色 紅漲綠跌 深色 版型 偏好'],['calendar','財經日曆','行事曆 總經 CPI 通膨 PCE 非農 就業 失業率 利率決議 央行 聯準會 Fed FOMC GDP 除權息 法說會 休市'],['report','每日報告','盤前 盤後'],
   ['news','公告與交易限制','重大訊息公告 處置 注意 變更交易 暫停交易 停資停券'],['freshness','資料更新狀態','新鮮度 資料'],['risk','風險管理','風控',1],
   ['perf','績效分析','績效 performance'],['history','交易歷史','歷史',1],['autopsy','停損分析','停損',1],
   ['method','方法論與風險聲明','方法 聲明'],['guide','使用說明','新手 help'],['feedback','問題回報','回報 bug'],
 /*owner-only:start*/
   // 站主專屬（is-owner 才顯示）
-  ['learning','策略學習','研究 shadow',1],['audit','資料稽核','稽核',1],['backtest','回測','backtest',1],
+  ['learning','策略學習','研究 shadow',1],['audit','資料稽核','稽核',1],['backtest','績效回測','backtest',1],
   ['health','系統檢查','健檢',1],['diag','系統診斷','診斷',1],['members','會員統計','會員',1],['fbadmin','回報管理','',1],
+  ['trading','下單台','下單 交易 委託 券商 trading',1,'/trading'],
 /*owner-only:end*/
 ];
 function gsPages(q){
   const isOwner=document.documentElement.classList.contains('is-owner'),lq=q.toLowerCase();
   return GS_PAGES.filter(p=>(!p[3]||isOwner)&&((p[1]+' '+(p[2]||'')).toLowerCase().includes(lq))).slice(0,5);
 }
-function gsGo(k){nvFindClose();try{go(k);}catch(e){}}
+/* 第 5 欄是獨立網址：直接開那一頁 */
+function gsGo(k){nvFindClose();const u=(GS_PAGES.find(p=>p[0]===k)||[])[4];if(u){location.href=u;return;}try{go(k);}catch(e){}}
 function gsSec(n){nvFindClose();try{moSec(n);}catch(e){}}
 /* ★ 2026-12-02（使用者回報：搜尋「安泰銀」第一次報錯、第二次才找到）：
    原本請求失敗（第一次載入股票清單較慢、逾時）會靜默關掉下拉，看起來像壞掉。改為：
@@ -37,6 +39,8 @@ async function _gsFetch(q){
   }
   return null;
 }
+/* 看起來是股票代號（數字開頭、4～6 碼）才回傳整理過的代號；FOMC、CPI 這類英文字不是 */
+const gsCode=q=>{const s=String(q||'').trim().replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)).replace(/\.TWO?$/i,'').toUpperCase();return /^\d[0-9A-Z]{3,5}$/.test(s)?s:'';};
 function gsQuery(){
   clearTimeout(_gsT);const q=(document.getElementById('gs-in').value||'').trim(),dd=document.getElementById('gs-dd');
   if(!q){++_gsSeq;_gsItems=[];_gsSel=-1;_gsState='';gsIdle(dd);return;}   /* 清空輸入也讓進行中的舊查詢失效 */
@@ -47,7 +51,7 @@ function gsQuery(){
     const slow=setTimeout(()=>{if(seq===_gsSeq){dd.innerHTML=pageHtml+'<div class="gs-empty" role="status">搜尋中…</div>';dd.classList.add('on');}},300);
     const d=await _gsFetch(q);clearTimeout(slow);
     if(seq!==_gsSeq)return;                                    // 已經有更新的輸入，丟棄這次結果
-    const isCode=/^[0-9A-Za-z]{4,6}$/.test(q.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)));
+    const isCode=!!gsCode(q);
     if(!d){
       _gsItems=[];_gsSel=-1;_gsState='err';
       dd.innerHTML=pageHtml+`<div class="gs-empty" role="alert">搜尋暫時沒有回應，請稍後再試${isCode?'；或直接按 Enter 開啟代號 '+esc2(q)+' 的個股頁':''}</div>`;
@@ -58,7 +62,7 @@ function gsQuery(){
     const top0=!pgTop?0:-1;
     const stockHtml=_gsItems.length?'<div class="gs-grp">股票</div>'+_gsItems.map((x,i)=>gsRow(x,q,i===top0,i===0?d.spark:null)).join('')
       :((d.emerging&&d.emerging.length)?`<div class="gs-empty">「${esc2(q)}」是<b>興櫃</b>股票：${d.emerging.map(x=>esc2(x.code+' '+x.name)).join('、')}。本站目前只分析上市、上櫃股票與 ETF，興櫃暫無資料。</div>`
-        :(pages.length||(d.sectors||[]).length?'':`<div class="gs-empty">找不到「${esc2(q)}」。可以輸入代號（例：2849）或名稱的一部分（例：安泰）；若代號正確仍找不到，可能已下市或尚未掛牌。</div>`));
+        :(pages.length||(d.sectors||[]).length?'':`<div class="gs-empty">${isCode?`找不到代號「${esc2(q)}」；若代號正確，可能已下市或尚未掛牌。`:`找不到「${esc2(q)}」。可以輸入代號（例：2849）、名稱的一部分（例：安泰）或功能名稱（例：財經日曆）。`}</div>`));
     const secHtml=(d.sectors||[]).length?`<div class="gs-grp">類股${d.sectors[0].date?`<small>${esc2(gsMd(d.sectors[0].date))}　${esc2(d.sectors[0].scope||'上市')}${d.sectors[0].est?'　市值加權估算':''}</small>`:''}</div>`+d.sectors.slice(0,6).map(x=>`<div class="gs-i gs-sc" data-s="${esc2(x.name)}" onmousedown="gsSec(this.dataset.s)"><span class="n">${gsMark(x.label||x.name,q)}</span>${gsPct(x.pct)}</div>`).join(''):'';
     dd.innerHTML=pgTop?pageHtml+stockHtml+secHtml:stockHtml+secHtml+pageHtml;
     if(!dd.querySelector('.gs-i.sel')){const f=dd.querySelector('.gs-i');if(f)f.classList.add('sel');_gsSel=f?0:-1;}
@@ -97,11 +101,10 @@ function gsKey(e){
 function _gsEnterFallback(e){
   /* 下拉還沒出來（或搜尋失敗）時按 Enter：輸入是代號就直接開個股頁，不讓使用者卡住 */
   if(e.key!=='Enter')return false;
-  const q=(e.target.value||'').trim().replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)).replace(/\.TWO?$/i,'');
-  if(_gsItems.length||!/^[0-9A-Za-z]{4,6}$/.test(q))return false;
+  const q=gsCode(e.target.value);if(_gsItems.length||!q)return false;
   /* 已確認找不到或是興櫃：不再開一個空白的個股頁（第三方審查發現），只提示；搜尋失敗或結果還沒回來時才直接開 */
   if(_gsState==='none'||_gsState==='emerging'){e.preventDefault();try{toast(_gsState==='emerging'?'這是興櫃股票，本站目前沒有資料':'查無這個代號，可能已下市或輸入錯誤');}catch(x){}return true;}
-  e.preventDefault();gsPick(q.toUpperCase());return true;
+  e.preventDefault();gsPick(q);return true;
 }
 // 2026-12-04 財經觀察員 #13：法人排行的成交價／漲跌幅取自最新行情，日期與 T86 法人資料不同時另外標示
 function irPxNote(d){const a=String((d&&d.date)||'').replace(/\D/g,''),b=String((d&&d.px_date)||'').replace(/\D/g,'');

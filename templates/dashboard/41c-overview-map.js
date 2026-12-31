@@ -59,7 +59,7 @@ function hmSide(it,yi){
   const el=document.getElementById('ovk-hs');if(!el)return;const S=_ovd.d.sectors,t=_hm.sel&&it.find(x=>x.k===_hm.sel);
   if(!t){
     const V=x=>_hm.sort==='pct'?x.p:_hm.sort==='m'?x.m:v5Num(x.pct60),L=it.slice().sort((a,b)=>{const p=V(a),q=V(b);return p==null?1:q==null?-1:(p-q)*_hm.dir;});
-    const mob=document.documentElement.dataset.layout==='mobile',cut=mob&&!_hm.all&&L.length>10,h60=it.some(x=>v5Num(x.pct60)!=null);
+    const cut=window.innerWidth<=1100&&!_hm.all&&L.length>10,h60=it.some(x=>v5Num(x.pct60)!=null);
     const th=(k,n)=>`<th aria-sort="${_hm.sort===k?(_hm.dir<0?'descending':'ascending'):'none'}"><button type="button" data-k="${k}" onclick="hmSort('${k}')">${n}</button></th>`;
     const row=x=>`<tr><td><button type="button" data-s="${v5E(x.k)}" onclick="hmPick(this.dataset.s)">${v5E(x.n)}</button></td><td class="${v5C(x.p)}">${v5SP(x.p,2)}</td><td>${yi?v5F(x.m,0):v5FP(x.m,1)}</td>${h60?`<td class="${v5C(x.pct60)}">${v5SP(x.pct60,1)}</td>`:''}</tr>`;
     el.innerHTML=`<div class="sc" tabindex="-1"><table><thead><tr><th>類股</th>${th('pct','漲跌')}${th('m',yi?'成交（億）':'成交比重')}${h60?th('p60','近 60 日'):''}</tr></thead><tbody>${(cut?L.slice(0,8):L).map(row).join('')}</tbody></table></div>${cut?`<button type="button" class="mo" onclick="_hm.all=true;ovdHeat()">全部 ${L.length} 類</button>`:''}`;

@@ -1,5 +1,5 @@
 /*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
-// 2026-12-27 資安風控「自我檢查與學習」（站主）：資料在 /api/admin/security 的 learn。只觀察與提醒，不會自動封鎖。
+// 2026-12-27 資安風控「自我檢查與學習」（站主）：資料在 /api/admin/security 的 learn。只觀察與提醒；阻擋開關在 40o。
 // 缺的一律「—」；查不到與沒有問題分開寫，不可把查不到顯示成 0。
 const _SL_ST={ok:['on','正常'],fail:['off','沒通過'],warn:['off','要留意'],unk:['unverified','無法確認']};
 function _slDay(t){return t?_secT(t).split(' ')[0]:'—';}
@@ -16,7 +16,7 @@ function slRender(L){
   let h='<div class="sec-lks sec-lks4">'
     +k('自我檢查',I.length?`${ok}／${I.length} 項正常`:'—',!c?'無法讀取':I.length?`${escH(_secT(c.at))} 檢查${bad?`，${bad} 項沒通過`:''}`:'還沒有檢查過，每天清晨會自動跑',bad?'alert':'')
     +k('套件弱點',v&&v.ok_at?`${escH(String(v.total))} 個待處理`:'—',!v?'無法讀取':v.ok?`已比對 ${escH(String(v.n))} 個項目${v.part&&v.part.length?'，部分清單無法讀取':''}`:v.ok_at?`今天沒查到，這是 ${escH(_slDay(v.ok_at))} 的結果`:'還沒有比對過',v&&v.items.some(x=>x.late)?'alert':v&&v.total?'warn':'')
-    +k('可疑來源',t?`${escH(String(t.notice+t.high))} 筆`:'—',off?'觀察已關閉（SEC_AUTO=off）':t?`近 24 小時，其中「高」${escH(String(t.high))} 筆；只記錄，沒有封鎖`:'無法讀取',t&&t.high?'warn':'')
+    +k('可疑來源',t?`${escH(String(t.notice+t.high))} 筆`:'—',off?'觀察已關閉（SEC_AUTO=off）':t?`近 24 小時，其中「高」${escH(String(t.high))} 筆；${w.block?'「高」會暫時擋下':'只記錄，沒有封鎖'}`:'無法讀取',t&&t.high?'warn':'')
     +k('平常值',u?`${escH(String(u.slots))}／48 個時段`:'—',off?'觀察已關閉':u?(u.slots<48?'學習中：每個時段要累積 10 天':'每個時段都已學會'):'無法讀取','')
     +'</div>';
   h+=dt('chk','檢查明細',I.length?`${I.length} 項`:'—',

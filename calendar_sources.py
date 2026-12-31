@@ -118,7 +118,7 @@ def _fetch_us_fred(_old) -> Dict:
     if d.get("status") != "ok":
         raise SourceError(f"econ_calendar 狀態 {d.get('status')}")
     if d.get("stale"):                                     # 12/30：那邊沿用舊資料時，這裡不可當成剛抓到；保留上一批和它的取得時間
-        raise SourceError("FRED 沒有回應，沿用上一批")
+        raise SourceError("FRED 沒有回應，排程沿用上次取得的")
     rows = []
     for e in d.get("events") or []:
         m = _ECON.get(e.get("zh"))
@@ -391,7 +391,7 @@ def _fred_on() -> bool:
 
 SOURCES: Dict[str, Dict] = {
     "us_fred": {"name": "美國總經數據（FRED）", "url": FRED_URL, "cats": ("macro",), "fetch": _fetch_us_fred, "every": 1800, "extra_due": _us_fred_pending,
-                "max_age_h": 12, "configured": _fred_on, "off_note": "尚未設定 FRED 金鑰"},
+                "max_age_h": 24 * 14, "configured": _fred_on, "off_note": "尚未設定 FRED 金鑰"},
     "central": {"name": "聯準會、台灣央行日程", "url": FED_CAL["url"], "cats": ("cb",), "events": _ev_central, "local": True},
     "ex": {"name": "除權除息預告表", "url": "https://www.twse.com.tw/zh/announcement/ex-right/twt48u.html", "cats": ("ex",), "fetch": _fetch_ex, "events": _ev_ex,
            "at": ("06:50", "17:50"), "trading": True, "max_age_h": 24 * 6},
@@ -414,23 +414,22 @@ _join()
 
 
 # ── 排程時刻 ────────────────────────────────────────────────────────────
-def _trading(d: date) -> bool:
-    return d.weekday() < 5 and d.isoformat() not in set(cr.holidays().get("dates") or [])
-
-
-def _slots(key: str, now: datetime) -> List[datetime]:
-    """前後 14 天內排定的抓取時刻。"""
+def _slots(key: str, now: datetime, lo: int = -14, hi: int = 14) -> List[datetime]:
+    """now 的第 lo～hi 天內排定的抓取時刻。"""
     m, out = SOURCES[key], []
-    for k in range(-14, 15):
+    if not m.get("at"):
+        return out
+    closed = set(cr.holidays().get("dates") or []) if m.get("trading") else ()      # 12/31：整段只讀一次休市表（原本每一天各讀一次）
+    for k in range(lo, hi + 1):
         d = now + timedelta(days=k)
-        if m.get("trading") and not _trading(d.date()) or m.get("weekday") and d.weekday() > 4:
+        if (m.get("trading") or m.get("weekday")) and d.weekday() > 4 or d.date().isoformat() in closed:
             continue
         out += [d.replace(hour=int(h[:2]), minute=int(h[3:]), second=0, microsecond=0) for h in m.get("at") or ()]
     return out
 
 
 def last_slot(key: str, now: datetime) -> Optional[datetime]:
-    return max((x for x in _slots(key, now) if x <= now), default=None)
+    return max((x for x in _slots(key, now, hi=0) if x <= now), default=None)
 
 
 def next_at(key: str) -> Optional[str]:
@@ -443,7 +442,7 @@ def next_at(key: str) -> Optional[str]:
         return iso(max(now.timestamp(), (r.get("t") or 0) + _BACKOFF[min(r["fails"], len(_BACKOFF)) - 1]))
     if m.get("every"):
         return iso(max((r.get("t") or 0) + m["every"], now.timestamp()))
-    c = min((x for x in _slots(key, now) if x > now), default=None)
+    c = min((x for x in _slots(key, now, lo=0) if x > now), default=None)
     return c.isoformat(timespec="seconds") if c else None
 
 

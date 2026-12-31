@@ -13,6 +13,8 @@
 - revoke_admin：登出所有後台登入（含自己）
 - trust_login：最近一次站主「可疑」登入是自己 → 加入常用裝置（login_watch）
 - forget_devices：清除站主常用裝置紀錄，重新建立基準
+- auto_block_on／auto_block_off：沒登入又達到「高」的來源要不要暫時擋 15 分鐘（security_block，預設只觀察）
+- defs_back：防護定義回到上一版（security_defs）
 - confirm_test：寄一封測試確認信（op_confirm），按「不是我」只走演練、不凍結
 - mail_mode：登入通知寄信時機（站主／會員各自：新環境與可疑才寄、每次登入都寄、不寄）
 
@@ -39,6 +41,9 @@ ACTIONS = {
     "mail_mode": "變更登入通知寄信時機",
     "usage_release": "解除帳號的當日查詢上限",
     "confirm_test": "寄測試確認信",
+    "auto_block_on": "開啟自動阻擋",
+    "auto_block_off": "關閉自動阻擋",
+    "defs_back": "防護定義回到上一版",
 }
 # 放寬防護或改掉警示的處置要兩步驟驗證；收緊防護（strict_on、revoke_admin）只要後台密碼（12/27 站主決定 C1）
 TWO_STEP = frozenset(ACTIONS) - {"strict_on", "revoke_admin", "confirm_test"}
@@ -63,6 +68,13 @@ def restore() -> None:
             protect.STRICT["until"] = until
     except Exception as e:
         logger.debug(f"security_center restore: {e}")
+    try:                                          # 12/31：防護定義與阻擋模式；無法讀取就用內建版、只觀察，之後每 10 分鐘再讀
+        import security_block
+        import security_defs
+        security_defs.load()
+        security_block.load()
+    except Exception as e:
+        logger.warning(f"security_center restore defs: {type(e).__name__}")
 
 
 def _log(action: str, ok: bool, note: str = "") -> None:
@@ -110,7 +122,8 @@ def act(action: str, hours: Optional[float] = None, who: Optional[str] = None, m
         _store().set_meta(_META_STRICT, {"until": 0})
         msg = "已關閉嚴格防護，回到一般上限"
     elif action == "clear_bans":
-        n = protect.clear_bans()
+        import security_block
+        n = protect.clear_bans() + security_block.clear()
         msg = f"已解除 {n} 個暫時封鎖的來源"
     elif action == "clear_admin_locks":
         n = admin_auth.clear_locks()
@@ -137,6 +150,15 @@ def act(action: str, hours: Optional[float] = None, who: Optional[str] = None, m
             raise ValueError("沒有指定帳號")
         ok = usage_watch.release(target)
         msg = "已解除這個帳號今天的查詢上限（今天不再自動限制，明天重新計算）" if ok else "找不到這個帳號今天的用量紀錄（可能已換日或重新部署）"
+    elif action in ("auto_block_on", "auto_block_off"):
+        import security_block
+        ok = security_block.set_mode("block" if action == "auto_block_on" else "observe")
+        msg = ("設定沒有存成功（資料庫無法寫入），維持原本的方式" if not ok else
+               f"已開啟自動阻擋：沒登入又達到「高」的來源暫時擋 {security_block.SECS // 60} 分鐘" if security_block.on() else "已改回只觀察，不擋任何來源")
+    elif action == "defs_back":
+        import security_defs
+        r = security_defs.rollback()
+        ok, msg = r["ok"], r["msg"]
     elif action == "confirm_test":
         import op_confirm
         ok = bool(op_confirm.confirmed_test())
@@ -211,7 +233,7 @@ def _learn(now: float, issues: List[Dict]) -> Dict:
         v = vuln_watch.summary(now)
         keep = ("id", "pkg", "ver", "sev_zh", "scope_zh", "kev", "imported", "fixed_in", "due", "late")
         out["vuln"] = {k: v[k] for k in ("ok", "ok_at", "n", "skip", "part")}
-        out["vuln"].update(total=len(v["items"]), items=[{k: x[k] for k in keep} for x in v["items"][:40]])
+        out["vuln"].update(total=len(v["items"]), fix=sum(bool(x["fixed_in"]) for x in v["items"]), late=sum(bool(x["late"]) for x in v["items"]), items=[{k: x[k] for k in keep} for x in v["items"][:40]])
         urgent = [x for x in v["items"] if not x["late"] and vuln_watch.due_days(x) <= 7]       # 逾期的由「必要控制」那一列提醒
         if urgent:
             issues.append({"lv": "warn", "text": f"{len(urgent)} 個套件弱點要在期限內更新"})
@@ -235,6 +257,72 @@ def _learn(now: float, issues: List[Dict]) -> Dict:
     except Exception as e:
         logger.warning(f"security_center weekly: {type(e).__name__}")
     return out
+
+
+LV_NAMES = {"ok": "正常", "note": "要留意", "unk": "尚未確認", "todo": "需要處理"}
+FRESH_H = 48                    # 超過這麼久沒更新就列為需要處理
+
+
+def _shield(now: float, learn: Dict) -> Dict:
+    """12/31 防護版本：像防毒軟體的狀態頁。整體以最差的一項為準；沒有資料或過期不可顯示成正常。"""
+    rows: List[Dict] = []
+
+    def row(k, name, lv, val, sub):
+        rows.append({"k": k, "name": name, "lv": lv, "lv_name": LV_NAMES[lv], "val": val, "sub": sub})
+
+    def old(t) -> bool:
+        return now - float(t or 0) > FRESH_H * 3600
+    import security_events
+    on, defs, block = security_events.enabled(), None, None
+    try:
+        import security_defs
+        d = defs = security_defs.status()
+        txt = f"內建 {d['base']} 條，學到 {d['n']} 條" + (f"，停用 {d['off']} 條" if d["off"] else "")
+        if not on:
+            row("defs", "防護定義", "todo", d["ver"], "觀察已關閉（SEC_AUTO=off），定義不會更新")
+        elif d["refused"]:
+            row("defs", "防護定義", "todo", d["ver"], "最近一次更新沒通過誤判檢查，沿用舊版；" + txt)
+        elif not d["checked"]:
+            row("defs", "防護定義", "unk", d["ver"], "還沒有自動更新過，目前用內建版")
+        else:
+            row("defs", "防護定義", "todo" if old(d["checked"]) else "ok", d["ver"], txt + ("；超過 48 小時沒有更新" if old(d["checked"]) else ""))
+    except Exception as e:
+        logger.warning(f"security_center defs: {type(e).__name__}")
+        row("defs", "防護定義", "unk", "—", "無法讀取")
+    v = learn.get("vuln")
+    if v is None:
+        row("vuln", "弱點資料比對", "unk", "—", "無法讀取")
+        row("pkg", "套件待更新", "unk", "—", "無法讀取")
+    elif not v["ok_at"]:
+        row("vuln", "弱點資料比對", "unk", "—", "還沒有比對過，每天清晨會自動跑")
+        row("pkg", "套件待更新", "unk", "—", "還沒有比對過")
+    else:
+        row("vuln", "弱點資料比對", "todo" if old(v["ok_at"]) else "ok" if v["ok"] and not v["part"] else "note", "",
+            "超過 48 小時沒有比對成功" if old(v["ok_at"]) else "最近一次沒有比對成功" if not v["ok"] else
+            "部分清單無法讀取：" + "、".join(v["part"]) if v["part"] else f"比對 {v['n']} 個項目")
+        row("pkg", "套件待更新", "todo" if v["fix"] or v["late"] else "note" if v["total"] else "unk" if old(v["ok_at"]) else "ok", f"{v['total']} 個已知弱點",
+            f"{v['fix']} 個已有修正版，同意更新的 PR 後才會上線" if v["fix"] else "目前都還沒有修正版" if v["total"] else
+            "上次比對時沒有已知弱點" if old(v["ok_at"]) else "目前沒有已知弱點")
+    c = learn.get("check")
+    if not c or not c["items"]:
+        row("check", "自我檢查", "unk", "—", "無法讀取" if c is None else "還沒有檢查過，每天清晨會自動跑")
+    else:
+        n = {s: sum(i["s"] == s for i in c["items"]) for s in ("ok", "fail", "warn", "unk")}
+        odd = [f"{n[s]} 項{t}" for s, t in (("fail", "沒通過"), ("warn", "要留意"), ("unk", "無法確認")) if n[s]]
+        row("check", "自我檢查", "todo" if n["fail"] or old(c["at"]) else "note" if n["warn"] else "unk" if n["unk"] else "ok",
+            f"{n['ok']}／{len(c['items'])} 項正常", ("超過 48 小時沒有檢查；" if old(c["at"]) else "") + ("、".join(odd) or "全部通過"))
+    try:
+        import security_block
+        block = dict(security_block.status(now), on=on)
+        row("block", "阻擋模式", "ok", block["name"] if on else "已停用",
+            f"目前擋下 {block['active']} 個來源" if block["mode"] == "block" else "只記錄，不擋任何人；要不要開由你決定")
+    except Exception as e:
+        logger.warning(f"security_center block: {type(e).__name__}")
+        row("block", "阻擋模式", "unk", "—", "無法讀取")
+    for r in rows:
+        r["at"] = {"defs": (defs or {}).get("checked"), "vuln": (v or {}).get("ok_at"), "check": (c or {}).get("at")}.get(r["k"])
+    lv = max((r["lv"] for r in rows), key=list(LV_NAMES).index)
+    return {"lv": lv, "lv_name": LV_NAMES[lv], "rows": rows, "defs": defs, "block": block}
 
 
 def snapshot() -> Dict:
@@ -329,6 +417,12 @@ def snapshot() -> Dict:
     except Exception as e:
         logger.warning(f"security_center owner_bind: {e}")
     learn = _learn(now, issues)
+    shield = None
+    try:
+        shield = _shield(now, learn)
+        issues += [{"lv": "warn", "text": f"{r['name']}：{r['sub']}"} for r in shield["rows"] if r["k"] == "defs" and r["lv"] == "todo"]
+    except Exception as e:
+        logger.warning(f"security_center shield: {type(e).__name__}")
     lv = "alert" if any(i["lv"] == "alert" for i in issues) else "warn" if issues else "ok"
     confirm = None
     try:
@@ -343,7 +437,7 @@ def snapshot() -> Dict:
     except Exception as e:
         logger.warning(f"security_center control_room: {type(e).__name__}")
     return {
-        "at": now, "level": lv, "issues": issues, "confirm": confirm, "learn": learn, "control": control,
+        "at": now, "level": lv, "issues": issues, "confirm": confirm, "learn": learn, "shield": shield, "control": control,
         "controls": ctrls,
         "admin": fs, "member_fail_24h": mfail, "member_fail_warn": warn_n,
         "guard": {"limits": lim, "strict_until": protect.STRICT.get("until") if lim["strict"] else None,

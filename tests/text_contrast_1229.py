@@ -64,7 +64,7 @@ def test_every_filled_rule_is_readable(ctr, theme):
 @pytest.mark.parametrize("theme", ["dark", "light"])
 def test_highlighted_labels_are_readable(ctr, theme):
     v = ctr[theme]["live"]
-    assert "後開盤" in v["sessText"]                               # 早上 07:00：開盤前倒數
+    assert " 開盤" in v["sessText"] and "後開盤" not in v["sessText"]                               # 早上 07:00：開盤前倒數
     assert all(v[k] >= 4.45 for k in ("log", "acct", "toast", "sess", "tag")), v
 
 

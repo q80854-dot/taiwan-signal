@@ -20,6 +20,8 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
+import host_watch
+
 logger = logging.getLogger(__name__)
 
 DELTA_LOG_MB = 20            # 單一工作／請求期間 RSS 增加達此值才記錄
@@ -30,6 +32,7 @@ _lock = threading.Lock()
 _recent: deque = deque(maxlen=100)          # 近期增量紀錄
 _job_start: Dict[tuple, float] = {}
 _peak = {"mb": 0.0, "at": None}
+_day = {"end": 0.0, "mb": 0.0, "at": None}      # 12/31：台北日期的今日高點（本次啟動後）
 
 
 def rss_mb() -> Optional[float]:
@@ -41,6 +44,11 @@ def rss_mb() -> Optional[float]:
                     v = int(ln.split()[1]) / 1024
                     if v > _peak["mb"]:
                         _peak["mb"], _peak["at"] = v, datetime.now(_TPE).strftime("%m/%d %H:%M")
+                    if time.time() >= _day["end"]:
+                        n = datetime.now(_TPE)
+                        _day.update(end=n.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() + 86400, mb=0.0)
+                    if v > _day["mb"]:
+                        _day["mb"], _day["at"] = v, datetime.now(_TPE).strftime("%H:%M")
                     return v
     except Exception:
         return None
@@ -90,6 +98,7 @@ def describe() -> Dict:
             "limit_mb": round(lim) if lim else None,
             "pct": round(rss / lim * 100, 1) if (rss is not None and lim) else None,
             "peak_mb": round(_peak["mb"]) if _peak["mb"] else None, "peak_at": _peak["at"],
+            "day_mb": round(_day["mb"]) if _day["mb"] else None, "day_at": _day["at"],
             "level": level(rss, lim)}
 
 
@@ -292,10 +301,12 @@ def before_request():
         _tls.v = None
     _tls.t0 = time.perf_counter()
     _tls.cls = _tls.st = None
+    host_watch.web_enter()
 
 
 def after_request(path: str, exc=None):
     """teardown：記憶體增量（≥ DELTA_LOG_MB 才記）＋伺服器端延遲分布（12/21 F01）。"""
+    host_watch.web_leave()
     try:
         v = getattr(_tls, "v", None)
         _tls.v = None
@@ -783,6 +794,7 @@ def tick():
     """★ 2026-12-27：排程器每分鐘呼叫（原本只在 30 分鐘一次的概況裡檢查，記憶體在兩次之間衝高時沒有人處理）。
     占比到 FAIL_PCT（80%）以上就在背景處置；兩次處置至少隔 RELIEF_GAP（30 分鐘）的規則不變。讀一次 /proc 與 cgroup，不到 1 毫秒。"""
     try:
+        host_watch.sample()
         if level(rss_mb(), container_limit_mb()) != "fail" or _relief["busy"] or time.time() - _relief["last"] < RELIEF_GAP:
             return False
         threading.Thread(target=relieve, args=("每分鐘檢查：占比 80% 以上",), daemon=True, name="mem-relief").start()
@@ -794,6 +806,7 @@ def tick():
 
 def log_summary():
     """排程每 30 分鐘呼叫：記一行記憶體概況＋前五大快取，供事後比對記憶體曲線。"""
+    host_watch.settle()                 # 12/31：順便歸還閒置記憶體，並縮短之後每次垃圾回收的停頓
     try:
         d = describe()
         if d["level"] in ("warn", "fail"):          # 沒有單次大增量、慢慢爬上來的情況也要處置（間隔由 relieve 控制）

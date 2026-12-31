@@ -23,8 +23,9 @@ from datetime import datetime
 import trading_auth as ta
 
 logger = logging.getLogger(__name__)
-NAME = "bridge"
-LABEL = "券商執行端"
+# NAME、LABEL 依環境決定，見 __getattr__（12/31）：正式是 bridge、測試是 bridge-test。委託、持股、成本、可用金額和下單方式都按 NAME 分開，
+# 練習的成交不會混進正式的帳；換環境等於換一家券商：退回「只提醒」，要重新核對、重新開啟。
+_IDS = {"prod": ("bridge", "券商執行端"), "test": ("bridge-test", "執行端（測試環境）")}
 PATH = "/bridge/sync"
 SKEW = 60                    # 請求時間和網站時間最多差幾秒
 BODY_MAX = 128 * 1024
@@ -69,7 +70,7 @@ _DDL = """
     CREATE INDEX IF NOT EXISTS trading_bridge_cmd_state ON trading_bridge_cmd (state, made);
     CREATE TABLE IF NOT EXISTS trading_bridge_orders (
         req_key TEXT PRIMARY KEY, day TEXT, ver BIGINT, broker_no TEXT, status TEXT, code TEXT, side TEXT, qty BIGINT, price_c BIGINT,
-        filled BIGINT, amt BIGINT, why TEXT, told_ver BIGINT, said TEXT, at BIGINT
+        filled BIGINT, amt BIGINT, why TEXT, told_ver BIGINT, said TEXT, at BIGINT, env TEXT
     );
     CREATE TABLE IF NOT EXISTS trading_bridge_nonce (nonce TEXT PRIMARY KEY, at BIGINT);
     CREATE TABLE IF NOT EXISTS trading_bridge_kv (k TEXT PRIMARY KEY, body TEXT, at BIGINT);
@@ -85,6 +86,36 @@ def enabled() -> bool:
     return bool(_key()) and ta.enabled()
 
 
+def env() -> str:
+    """站主在 Render 選的環境：TRADING_LIVE=1 正式、TRADING_LIVE=test 測試；其他一律不送單（用模擬券商）。"""
+    return {"1": "prod", "test": "test"}.get((os.environ.get("TRADING_LIVE") or "").strip(), "")
+
+
+def __getattr__(k: str):
+    if k in ("NAME", "LABEL"):
+        return _IDS[env() or "prod"][k == "LABEL"]
+    raise AttributeError(k)
+
+
+def _exec_env() -> str:
+    """執行端回報它接的環境；沒說或不認得是空字串。國泰手動登錄（manual）只有持股紀錄，算正式。"""
+    with _lock:
+        e = (_beat.get("broker") or {}).get("env")
+    return {"prod": "prod", "manual": "prod", "test": "test"}.get(e, "")
+
+
+def _wrong_env() -> str:
+    """網站選的環境和執行端接的不一樣：原因；空字串＝一樣，或網站還沒開放送單。"""
+    want, got = env(), _exec_env()
+    zh = {"prod": "正式環境", "test": "測試環境", "": "沒有說明環境的券商"}
+    return f"網站設定是{zh[want]}，執行端接的是{zh[got]}" if want and got != want else ""
+
+
+def _side() -> str:
+    """現在要看哪一邊的紀錄。"""
+    return env() or _exec_env() or "prod"
+
+
 def _conn():
     return ta._store()._conn()
 
@@ -94,10 +125,24 @@ def ensure() -> bool:
         try:
             with _conn() as c:
                 c.executescript(_DDL)
+            _add_env()
             _ready["ok"] = True
         except Exception as e:
             logger.error(f"trading_bridge 建表失敗：{type(e).__name__}")
     return _ready["ok"]
+
+
+def _add_env() -> None:
+    """12/31 早上建過的表沒有 env 欄位：補上，舊的算測試環境（還沒有接過正式券商）。"""
+    import sys
+    pg = getattr(sys.modules.get("state_store"), "USE_PG", False)
+    try:
+        with _conn() as c:
+            c.execute("SELECT env FROM trading_bridge_orders WHERE 1=0").fetchall()
+    except Exception:
+        with _conn() as c:
+            c.execute("ALTER TABLE trading_bridge_orders ADD COLUMN IF NOT EXISTS env TEXT" if pg else "ALTER TABLE trading_bridge_orders ADD COLUMN env TEXT")
+            c.execute("UPDATE trading_bridge_orders SET env='test' WHERE env IS NULL")
 
 
 def _today() -> str:
@@ -112,9 +157,9 @@ def sign(way: str, ts, nonce: str, head: str, body: bytes) -> str:
     return hmac.new(_key(), msg.encode(), hashlib.sha256).hexdigest()
 
 
-def _cmd_mac(*parts) -> str:
-    """佇列裡每個指令的簽章：只能改資料庫的人塞進來或改過內容的指令，不會交給執行端。"""
-    return hmac.new(ta._subkey("bridge-cmd"), json.dumps([str(x) for x in parts], ensure_ascii=False).encode(), hashlib.sha256).hexdigest()
+def _cmd_mac(*parts, at_env=None) -> str:
+    """佇列裡每個指令的簽章：只能改資料庫的人塞進來或改過內容的指令，不會交給執行端。排進來時的環境也算在內。"""
+    return hmac.new(ta._subkey("bridge-cmd"), json.dumps([env() if at_env is None else at_env, *(str(x) for x in parts)], ensure_ascii=False).encode(), hashlib.sha256).hexdigest()
 
 
 def throttled(src: str, now=None) -> bool:
@@ -212,8 +257,8 @@ def _save(c, r: dict) -> dict:
         m = merge(_db_row(cur) if cur else None, r)
         v = (m["day"], m["v"], m["no"], m["status"], m["code"], m["side"], m["qty"], m["price_c"], m["filled"], m["amt"], m["why"], m["told_v"], int(time.time()))
         if not cur:
-            n = c.execute("INSERT INTO trading_bridge_orders (req_key, day, ver, broker_no, status, code, side, qty, price_c, filled, amt, why, told_ver, at, said) "
-                          "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'') ON CONFLICT (req_key) DO NOTHING", (m["req_key"], *v)).rowcount
+            n = c.execute("INSERT INTO trading_bridge_orders (req_key, day, ver, broker_no, status, code, side, qty, price_c, filled, amt, why, told_ver, at, said, env) "
+                          "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'',?) ON CONFLICT (req_key) DO NOTHING", (m["req_key"], *v, _exec_env() or "test")).rowcount
         else:
             n = c.execute("UPDATE trading_bridge_orders SET day=?, ver=?, broker_no=?, status=?, code=?, side=?, qty=?, price_c=?, filled=?, amt=?, why=?, told_ver=?, at=? "
                           "WHERE req_key=? AND ver=? AND filled=? AND status=?", (*v, m["req_key"], cur["ver"], cur["filled"], cur["status"])).rowcount
@@ -247,7 +292,8 @@ def _tell() -> None:
     if not _cbs:
         return
     with _conn() as c:
-        rows = [(_db_row(r), r["said"] or "") for r in c.execute("SELECT * FROM trading_bridge_orders WHERE said<>status || ':' || filled || ':' || amt ORDER BY at LIMIT 20").fetchall()]
+        rows = [(_db_row(r), r["said"] or "") for r in c.execute("SELECT * FROM trading_bridge_orders WHERE env=? AND said<>status || ':' || filled || ':' || amt ORDER BY at LIMIT 20",
+                                                                   (_side(),)).fetchall()]
     for r, was in rows:
         sig = f"{r['status']}:{r['filled']}:{r['amt']}"
         if ta._exec("UPDATE trading_bridge_orders SET said=? WHERE req_key=? AND said=?", (sig, r["req_key"], was)) != 1:
@@ -297,7 +343,7 @@ def sync(d: dict, ts: int, now=None) -> dict:
     rc = hb.get("recon") if isinstance(hb.get("recon"), dict) else {}
     acks, acct = [], _account(d.get("account"))
     with _conn() as c:
-        keys = [r["req_key"] for r in c.execute("SELECT req_key FROM trading_bridge_cmd WHERE state='new' AND kind='submit' LIMIT 20").fetchall()]
+        keys = [r["req_key"] for r in c.execute("SELECT req_key FROM trading_bridge_cmd WHERE state='new' AND kind='submit' ORDER BY made, id LIMIT 20").fetchall()]
     ok = {k: _hand_ok(k) for k in keys}
     try:                                         # 要在交出指令之前讀：讀不到就不附，不能讓已經領走的指令跟著遺失
         point = ta.audit_point(d.get("audit"))
@@ -310,6 +356,9 @@ def sync(d: dict, ts: int, now=None) -> dict:
                      read_only=bool(hb.get("read_only", True)), auto_until=_int(hb.get("auto_until")) or 0, unknown=_int(hb.get("unknown")) or 0,
                      broker={"name": _txt(br.get("name"), 20), "label": _txt(br.get("label"), 40), "env": _txt(br.get("env"), 10), "ok": br.get("ok") is True},
                      recon={"ok": rc.get("ok") is True, "at": _int(rc.get("at")) or 0, "bad": [_txt(x, 120) for x in rc.get("bad") or []][:5]})
+    if _wrong_env():                             # 接錯環境：不交指令，也不收它的結果、回報、帳務、報價（不回收到，執行端會留著）
+        return {"now": now, "cmds": [], "acks": [], "watch": [], "audit": point}
+    with _lock:
         codes = [k for k, t in _watch.items() if t > now]
         for k in [k for k in _quotes if k not in codes]:
             _quotes.pop(k)
@@ -331,15 +380,17 @@ def sync(d: dict, ts: int, now=None) -> dict:
                     logger.warning("[BRIDGE] 收到格式不對的回報，沒有採用")
                 acks.append(x["eid"])
         if acct:
-            c.execute("INSERT INTO trading_bridge_kv (k, body, at) VALUES ('account',?,?) ON CONFLICT (k) DO UPDATE SET body=excluded.body, at=excluded.at WHERE trading_bridge_kv.at<=excluded.at",
-                      (json.dumps(acct, ensure_ascii=False), acct["at"]))
+            c.execute("INSERT INTO trading_bridge_kv (k, body, at) VALUES (?,?,?) ON CONFLICT (k) DO UPDATE SET body=excluded.body, at=excluded.at WHERE trading_bridge_kv.at<=excluded.at",
+                      ("account:" + _side(), json.dumps(acct, ensure_ascii=False), acct["at"]))
         c.execute("UPDATE trading_bridge_cmd SET state='expired', body='' WHERE state='new' AND until_at<=?", (int(now),))
         c.execute("DELETE FROM trading_bridge_cmd WHERE kind<>'submit' AND made<?", (int(now) - 86400,))
         cmds, forged = [], 0
         for r in c.execute("SELECT id, uniq, kind, req_key, body, made, until_at, mac FROM trading_bridge_cmd WHERE state='new' ORDER BY made, id LIMIT 20").fetchall():
-            if not hmac.compare_digest(str(r["mac"] or "").encode(), _cmd_mac(r["id"], r["uniq"], r["kind"], r["req_key"], r["body"], r["made"], r["until_at"]).encode()):
+            sig, row = str(r["mac"] or "").encode(), [r[k] for k in ("id", "uniq", "kind", "req_key", "body", "made", "until_at")]
+            if not hmac.compare_digest(sig, _cmd_mac(*row).encode()):
                 c.execute("UPDATE trading_bridge_cmd SET state='void', body='' WHERE id=?", (r["id"],))
-                forged += 1
+                # 換環境前排進來的只作廢，不算被改過
+                forged += not any(hmac.compare_digest(sig, _cmd_mac(*row, at_env=e).encode()) for e in ("", "test", "prod"))
                 continue
             if r["kind"] == "submit" and r["req_key"] not in ok:
                 continue                         # 剛剛才排進來、還沒檢查過：下一次（1～2 秒後）再交
@@ -390,7 +441,7 @@ def health(now=None) -> dict:
 def why_not(now=None) -> str:
     """現在不能送單的原因；空字串＝可以。"""
     h = health(now)
-    return ("沒有啟用券商執行端" if not h["on"] or not ensure() else "執行端沒有連線" if not h["alive"] else "執行端停止中" + (f"：{h['why']}" if h["why"] else "") if h["halted"]
+    return ("沒有啟用券商執行端" if not h["on"] or not ensure() else "執行端沒有連線" if not h["alive"] else _wrong_env() if _wrong_env() else "執行端停止中" + (f"：{h['why']}" if h["why"] else "") if h["halted"]
             else "執行端是唯讀" if h["read_only"] else "執行端沒有連上券商" if not h["broker"]["ok"] else "執行端和券商核對不一致" if not h["recon"]["ok"]
             else "執行端時鐘差太多" if abs(h["skew"]) > 30 else "")
 
@@ -483,7 +534,7 @@ def orders() -> list:
         raise NoReply("執行端沒有回委託清單")
     have = {r["req_key"] for r in rows}
     with _conn() as c:
-        old = [_db_row(r) for r in c.execute("SELECT * FROM trading_bridge_orders WHERE day<? ORDER BY at, req_key", (_today(),)).fetchall()]
+        old = [_db_row(r) for r in c.execute("SELECT * FROM trading_bridge_orders WHERE day<? AND env=? ORDER BY at, req_key", (_today(), _side())).fetchall()]
     return [r for r in old if r["req_key"] not in have and r["status"] != "unknown"] + [_latest(r) for r in rows]
 
 
@@ -527,7 +578,7 @@ def account(refresh: bool = False, now=None):
         return None
     if refresh:
         _ask("account")
-    r = ta._one("SELECT body FROM trading_bridge_kv WHERE k='account'")
+    r = ta._one("SELECT body FROM trading_bridge_kv WHERE k=?", ("account:" + _side(),))
     if not r:
         return None
     a = json.loads(r["body"])
@@ -561,7 +612,7 @@ def held() -> list:
     """持股與還沒結束的委託的代號，開著交易頁時一併訂閱。"""
     a = account() or {}
     with _conn() as c:
-        live = [r["code"] for r in c.execute("SELECT DISTINCT code FROM trading_bridge_orders WHERE status IN ('accepted','partial','unknown') AND day=?", (_today(),)).fetchall()]
+        live = [r["code"] for r in c.execute("SELECT DISTINCT code FROM trading_bridge_orders WHERE status IN ('accepted','partial','unknown') AND day=? AND env=?", (_today(), _side())).fetchall()]
     return live + [p["code"] for p in a.get("positions") or [] if p.get("code")]
 
 

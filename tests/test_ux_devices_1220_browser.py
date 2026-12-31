@@ -250,7 +250,7 @@ def test_diag_page_sections_folding_and_todo_1226(server):
     ph, dk = o["phone"], o["desktop"]
     assert ph["errs"] == [] and dk["errs"] == []
     # 手機：分區切換出現，一次只顯示一區（預設第一區＝總覽）
-    assert ph["nav"]["shown"] and ph["nav"]["keys"][:3] == ["ops", "sec", "crw"] and {"tools", "diag"} <= set(ph["nav"]["keys"])
+    assert ph["nav"]["shown"] and ph["nav"]["keys"][:4] == ["ops", "sec", "set", "crw"] and {"tools", "diag"} <= set(ph["nav"]["keys"])
     assert ph["visFirst"] == ["ops"] and ph["visCrw"] == ["crw"]
     # 維運中心：長的值換到標題下方、佔滿整行（原本寬度只剩一個字、高度上千像素）；正常的卡片先收起、點標題展開
     assert ph["ops"]["ddW"] > 200 and ph["ops"]["ddH"] < 160
