@@ -907,6 +907,7 @@ function loginWall(){
   Promise.allSettled([pPulse,pSum]).then(lwFin);
 }
 /*owner-only:start*/
+const FAIL_ZH={no_consent:'沒有同意條款',bad_id_token:'Google 回傳的身分無效',frozen:'帳號已凍結',disabled:'帳號已停用',full:'會員名額已滿',sign_failed:'登入憑證沒有產生',record_failed:'登入紀錄沒有寫入，未放行',code_stale:'動態密碼已過期'};
 async function loadMembersPage(){
   // 12/24：後台第二層密碼（ADMIN_AUTH_REQUIRED=1）開啟後 /api/admin/* 要先登入後台；原本 401 也顯示「需要站主身分登入」，
   // 站主會誤以為自己沒被認成站主。改成先走後台登入檢查（未登入就跳密碼視窗，登入後自動重新載入），並分開顯示 401／403／其他錯誤。
@@ -935,7 +936,7 @@ async function loadMembersPage(){
   document.getElementById('mem-hours').innerHTML=`<div class="mem-hours">${Hh.map((n,h)=>`<div class="mh-col" title="${h}:00　${n} 次"><div class="mh-bar" style="height:${(n/hmx*100).toFixed(0)}%"></div><span>${h%6===0?h:''}</span></div>`).join('')}</div><div class="mut">顯示近 60 天各時段（台北 0–23 時）成功登入次數，看會員大多什麼時候上線。</div>`;
   // 登入失敗原因
   const FR=d.fail_reasons||[];
-  document.getElementById('mem-fails').innerHTML=FR.length?FR.map(x=>`<div class="kv"><span>${esc2(x.reason)}</span><span style="color:var(--alert);font-weight:600">${x.n}</span></div>`).join(''):'<div class="empty" style="padding:10px">近 60 天沒有登入失敗</div>';
+  document.getElementById('mem-fails').innerHTML=FR.length?FR.map(x=>`<div class="kv"><span title="${escA(x.reason)}">${esc2(FAIL_ZH[x.reason]||(/^state_/.test(x.reason)?'登入途中中斷或連結過期':/^code_/.test(x.reason)?'動態密碼沒有通過':/^token_http/.test(x.reason)?'Google 沒有回覆登入結果':x.reason))}</span><span style="color:var(--alert);font-weight:600">${x.n}</span></div>`).join(''):'<div class="empty" style="padding:10px">近 60 天沒有登入失敗</div>';
   // 裝置分佈（2026-12-03 自選股隱私：不列自選股人數／檔數／分組統計，會員少時可由前後差異推回個人清單）
   const dv=d.devices||{mobile:0,desktop:0},dt=dv.mobile+dv.desktop||1;
   document.getElementById('mem-usage').innerHTML=`<div class="kv"><span>登入裝置（近 60 天）</span><span>手機 ${dv.mobile}（${Math.round(dv.mobile/dt*100)}%），桌機 ${dv.desktop}（${Math.round(dv.desktop/dt*100)}%）</span></div>`;
@@ -1010,6 +1011,7 @@ function applyRoleUI(){
   window._ownerOnly=owner?[]:_OWN_PAGES;
   if(!owner&&_OWN_PAGES.includes(window._curPage))go('overview');
   ownShell(owner);
+  if(window._ownWait&&!_me._err&&(!owner||document.getElementById('page-diag'))){const f=window._ownWait;window._ownWait=null;setTimeout(f,0);}   /* 直接開或重新整理站主頁：身分確認後才開（查不到身分時繼續等） */
 /*owner-only:start*/
   if(owner&&_me.login_enabled)fetch('/api/admin/feedback?status=open',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.counts)setEl('fb-open-badge',d.counts.open?String(d.counts.open):'');}).catch(()=>{});
 /*owner-only:end*/
@@ -1096,7 +1098,7 @@ try{MyPrefs.load();}catch(e){}
 // 到價提醒設定視窗（從自選股每列／個股頁的 🔔 開啟；只有被明確呼叫時才會打開）
 /* 升降單位：股票六級距；00／02 開頭的 ETF、ETN 未滿 50 元 0.01、以上 0.05。上漲往上取、下跌往下取，換算後一定在目前股價的外側 */
 function pxTick(v,code,up){const t=/^0[02]/.test(code)?(v<50?.01:.05):v<10?.01:v<50?.05:v<100?.1:v<500?.5:v<1000?1:5,n=v/t;return +((up?Math.ceil(n-1e-6):Math.floor(n+1e-6))*t).toFixed(2);}
-let _amBack=null;
+let _amBack=null,_amN=0;
 function amShow(el){_amBack=document.activeElement;el.hidden=false;}
 function amHide(el){if(el.hidden)return;el.hidden=true;const b=_amBack;_amBack=null;if(b&&b.isConnected)b.focus({preventScroll:true});}
 document.addEventListener('keydown',e=>{const m=e.key==='Tab'&&document.querySelector('.amodal:not([hidden])');if(!m)return;
@@ -1125,16 +1127,21 @@ async function mwAlertOpen(code,name,price){
   /* 12/27 快捷：依目前股價換算，取到升降單位 */
   [['am-qt','am-target',[3,5,10]],['am-qs','am-stop',[-3,-5,-10]]].forEach(([q,i,L])=>setHtml(q,_p?L.map(k=>{const v=pxTick(_p*(1+k/100),code,k>0);return `<button type="button" onclick="document.getElementById('${i}').value='${v}'">${k>0?'+':'−'}${Math.abs(k)}%<small>${Number(v).toLocaleString('en-US',{maximumFractionDigits:2,minimumFractionDigits:(String(v).split('.')[1]||'').length})}</small></button>`;}).join(''):''));
   document.getElementById('am-del').style.display='none';
+  /* 1/1：原本的設定讀到之前不能填也不能存，否則會把沒看到的另一個方向清掉，或填到一半被舊值蓋掉 */
+  const rd=(++_amN),fr=x=>[...el.querySelectorAll('.fld input,.fld button')].forEach(i=>{i.disabled=x;}),sb=document.getElementById('am-save'),cu=document.getElementById('am-cur').textContent;
+  fr(true);sb.disabled=true;setEl('am-cur','讀取原本的設定中');
   try{const r=await fetch('/api/my/alerts',{cache:'no-store'});   // 帶出已設定過的值（如果有）
-    if(r.ok){const cur=((await r.json()).alerts||[]).find(a=>a.code===code);if(el.dataset.code!==code)return;
+    if(rd!==_amN||el.dataset.code!==code)return;
+    if(!r.ok)throw 0;
+    {const cur=((await r.json()).alerts||[]).find(a=>a.code===code);if(rd!==_amN||el.dataset.code!==code)return;fr(false);sb.disabled=false;setEl('am-cur',cu);
       ['t','s'].forEach(k=>{document.getElementById('am-a'+k).hidden=false;});
       el._was=[cur&&cur.target,cur&&cur.stop,...((cur&&cur.more)||[]).map(x=>x.price)].filter(x=>x!=null);   // 讀到了才送出其他價位；未取得就不動它們
       ((cur&&cur.more)||[]).forEach(x=>amAdd(x.side==='target'?'t':'s',x.price));
       if(cur){tI.value=cur.target!=null?cur.target:'';sI.value=cur.stop!=null?cur.stop:'';document.getElementById('am-del').style.display='';}}
-  }catch(e){}
+  }catch(e){if(rd===_amN)setHtml('am-cur',`原本的提醒暫時無法讀取，先不能修改。<button type="button" class="tx-b" onclick="mwAlertOpen('${jsA(code)}',${jsT(name||'')},${_p||'null'})">重新讀取</button>`);return;}
   setTimeout(()=>{try{tI.focus();}catch(e){}},50);
 }
-function mwAlertClose(){const el=document.getElementById('alert-modal');if(el)amHide(el);}
+function mwAlertClose(){_amN++;const el=document.getElementById('alert-modal');if(el)amHide(el);}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const el=document.getElementById('alert-modal');if(el&&!el.hidden)mwAlertClose();}});
 async function mwAlertSave(){
   const el=document.getElementById('alert-modal'),code=el.dataset.code,sb=document.getElementById('am-save');if(sb.disabled)return;
@@ -1164,7 +1171,7 @@ async function renderMyAlerts(){
   const el=document.getElementById('my-alerts-card');if(!el)return;
   if(!(_me&&_me.user)){el.innerHTML='';return;}
   try{
-    const a=((await(await fetch('/api/my/alerts',{cache:'no-store'})).json()).alerts)||[];
+    const r=await fetch('/api/my/alerts',{cache:'no-store'});if(!r.ok)throw 0;const a=(await r.json()).alerts||[];
     if(!a.length){el.innerHTML='';return;}                       // 沒設定就不佔版面
     const today=new Date(Date.now()+8*3600e3).toISOString().slice(0,10);
     const row=x=>{const f=x.fired||{};
@@ -1174,7 +1181,7 @@ async function renderMyAlerts(){
         <div class="ma-act"><button type="button" class="tx-b" onclick="mwAlertOpen('${jsA(x.code)}',${jsT(x.name||'')})">編輯</button><button type="button" class="tx-b" onclick="myAlertDel('${jsA(escA(x.code))}')">刪除</button></div>
       </div>`;};
     el.innerHTML=a.map(row).join('');
-  }catch(e){el.innerHTML='';}
+  }catch(e){el.innerHTML='<div class="o-lbl" style="padding:12px 0">到價提醒暫時無法讀取，已設定的提醒不受影響。<button type="button" class="tx-b" onclick="renderMyAlerts()">重新讀取</button></div>';}
 }
 async function myAlertDel(code){
   try{const r=await fetch('/api/my/alerts',{method:'DELETE',headers:TS_H,body:JSON.stringify({code})});toast(r.ok?'已刪除提醒':'刪除失敗，請稍後再試');}catch(e){toast('刪除失敗，請檢查網路後再試');}
@@ -1275,9 +1282,12 @@ async function mwGroup(n){_mw.grp=n;_mw.data=null;_mw.edit=false;_mw.delArm=fals
 async function mwNewGroup(go){
   if(!go){_mw.newg=true;mwDraw();return;}
   const n=((document.getElementById('mw-gn')||{}).value||'').trim();if(!n){toast('請輸入清單名稱');return;}
+  if(_mw.ngB)return;_mw.ngB=true;      /* 送出中：連按不會建兩次 */
+  try{
   const r=await fetch('/api/my/groups',{method:'POST',headers:TS_H,body:JSON.stringify({name:n})});
   const d=await r.json().catch(()=>({}));if(!r.ok){toast(d.error||'新增失敗');return;}
   _mw.newg=false;_mw.grp=n.slice(0,12);_mw.data=null;renderMyWatch();
+  }catch(e){toast('新增失敗，請稍後再試');}finally{_mw.ngB=false;}
 }
 async function mwDelGroup(){
   const n=_mw.grp;if(!n)return;

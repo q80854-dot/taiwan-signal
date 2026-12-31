@@ -116,11 +116,13 @@ function v4Candles(ser){
     <svg class="v4k" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="加權指數近 ${k.length} 日 K 線" role="img">${bars}<path class="ma5" d="${ln(m5)}"/><path class="ma10" d="${ln(m10)}"/></svg>
     <div class="v4k-ohlc"><div>開盤<b>${v3Fmt(last.o)}</b></div><div>最高<b class="up">${v3Fmt(last.h)}</b></div><div>最低<b class="down">${v3Fmt(last.l)}</b></div><div class="mut">${last.d.slice(5).replace('-','/')} 官方日線</div></div>`;
 }
+/* 自選股、持倉、通知各讀各的資料：身分確認後就開始，不等 /api/state */
+function ovCards(){if(_v4o.loaded)return;_v4o.loaded=1;v4oWatch();v4oPositions();v4oNotes();ovStart();}
 async function renderV3Overview(d){
   _v3State=d;
   try{v4oIndex();v4oSignal(d);v4oSum();}catch(e){}
   if(_v4o.loaded&&(_v4o.wlDirty||_v4o.wlErr))v4oWatch();   /* 12/05：清單變動或上次失敗 → 回總覽重抓 */
-  if(!_v4o.loaded){_v4o.loaded=1;v4oWatch();v4oPositions();v4oNotes();ovStart();}
+  ovCards();
   if(window._curPage&&window._curPage!=='overview')return;   /* 12/28：盤後資料一天才變一次，不在總覽就不抓 */
   await ovdLoad();
 }
@@ -374,7 +376,7 @@ function wlxSummary(items){
   const na=items.filter(r=>r.change_pct==null).length,sig=document.documentElement.classList.contains('is-owner')?items.filter(r=>r.signal).length:0,fl=items.filter(r=>(r.flags||[]).length).length;
   const nw=((_wlx.news||{}).news||[]).filter(x=>_wlxDaysAgo(x.date)<=7&&items.some(r=>r.code===x.code)),hi=nw.filter(x=>x.level==='high').length;
   const b=(t,h)=>`<button type="button" onclick="wlxFeedTab('${t}');wlxTab('feed')">${h}</button>`;
-  return `<div class="wlx-sum" aria-label="清單摘要">${na?`<span>無報價 <b>${na}</b> 檔</span>`:''}${sig?b('sig',`有效訊號 <b>${sig}</b>`):''}${fl?b('news',`交易警示 <b class="al">${fl}</b> 檔`):''}${b('news',`近 7 天公告 <b>${nw.length}</b> 則${hi?`，高風險 <b class="al">${hi}</b>`:''}`)}</div>`;}
+  return `<div class="wlx-sum" aria-label="清單摘要">${na?`<span class="wlx-na">無報價 <b>${na}</b> 檔</span>`:''}${sig?b('sig',`有效訊號 <b>${sig}</b>`):''}${fl?b('news',`交易警示 <b class="al">${fl}</b> 檔`):''}${b('news',`近 7 天公告 <b>${nw.length}</b> 則${hi?`，高風險 <b class="al">${hi}</b>`:''}`)}</div>`;}
 function wlxDetail(r){
   const nw=_wlxRecent(r.code,30).slice(0,3);
   const nl=nw.length?nw.map(x=>`<div class="nw"><span class="dt">${escH(x.date.slice(5).replace('-','/'))}</span><span class="wlx-nb ${WLX_LV[x.level]?WLX_LV[x.level][1]:'low'}" style="margin:0">${escH(x.category)}</span><span>${escH(x.subject)}</span></div>`).join('')

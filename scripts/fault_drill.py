@@ -75,6 +75,8 @@ def inner():
     threading.Thread(target=lambda: asyncio.run(proxy(f"{D}/.s.PGSQL.5432", MODE)), daemon=True).start()
     env = {**os.environ, "DATABASE_URL": "postgresql://bench@127.0.0.1:6543/postgres", "PORT": "8088", "PYTHONUNBUFFERED": "1"}
     env.pop("DISABLE_SCHEDULER", None)
+    env.update(GOOGLE_CLIENT_ID="drill", GOOGLE_CLIENT_SECRET="drill", SESSION_SECRET="drill" * 8, OWNER_EMAILS="owner@example.com")
+    COOKIE = {}
     LOG = open(f"{OUT}/server.log", "ab")
     B = "http://127.0.0.1:8088"
     rec, stop = [], threading.Event()
@@ -82,7 +84,7 @@ def inner():
     def get(p, to=12):
         t = time.time()
         try:
-            with urllib.request.urlopen(urllib.request.Request(B + p, headers={"User-Agent": "Mozilla/5.0"}), timeout=to) as r: c = r.status; r.read()
+            with urllib.request.urlopen(urllib.request.Request(B + p, headers={"User-Agent": "Mozilla/5.0", **COOKIE}), timeout=to) as r: c = r.status; r.read()
         except urllib.error.HTTPError as e: c = e.code
         except Exception: c = 0
         return c, time.time() - t, t
@@ -125,8 +127,24 @@ def inner():
     def stat(a, b, p):
         v = [(c, d) for t, q, c, d in rec if q == p and a <= t < b]; ok = sum(c == 200 for c, _ in v); ds = sorted(d for _, d in v)
         return f"{ok}/{len(v)} 成功，最慢 {ds[-1]:.1f} 秒" if v else "沒有樣本"
+    def codes(a, b):
+        out = {}
+        for t, q, c, _ in rec:
+            if q in M and a <= t < b: out[f"{q} {c}"] = out.get(f"{q} {c}", 0) + 1
+        return "、".join(f"{k}×{v}" for k, v in sorted(out.items()))
     P = ("/healthz", "/", "/api/public/pulse")
+    M = ("/api/me", "/api/my/watchlist")                       # 登入後才有的頁面資料（第二輪，1/1）
     g = srv(); up = wait_ok("/healthz"); print(f"啟動到能回應 {up:.1f} 秒", flush=True)
+    mk = ("import time, members; members.upsert_member('drill-m', 'drill@example.com', '演練'); "
+          "print('CK' + members.COOKIE + '=' + members.sign({'sub': 'drill-m', 'exp': int(time.time()) + 7200}))")
+    ck = subprocess.run([sys.executable, "-c", mk], cwd=W, env={**env, "DISABLE_SCHEDULER": "1"}, capture_output=True, text=True).stdout
+    COOKIE["Cookie"] = ck.rsplit("CK", 1)[1].strip()
+    def body(p):
+        with urllib.request.urlopen(urllib.request.Request(B + p, headers={"User-Agent": "Mozilla/5.0", **COOKIE}), timeout=12) as r: return r.read().decode()
+    print("登入後", *(f"{p} {get(p)[0]}" for p in M), "，未登入", end=" ")
+    keep = COOKIE.pop("Cookie"); print(get("/api/my/watchlist")[0], flush=True); COOKIE["Cookie"] = keep
+    before = {p: body(p) for p in M}
+    for p in M: threading.Thread(target=probe, args=(p, 1), daemon=True).start()
     for p, gap in zip(P, (.25, .5, 1)): threading.Thread(target=probe, args=(p, gap), daemon=True).start()
     threading.Thread(target=writer, daemon=True).start()
     time.sleep(5 if FAST else 65)
@@ -140,7 +158,7 @@ def inner():
             if x == 200: r = time.time() - b; break
             time.sleep(.2)
         L = loglines(a, ("db_guard", "資料庫", "OperationalError", "connection"))
-        print(f"{name} {b-a:.0f} 秒", *(f"  {p}：{stat(a, b, p)}" for p in P), f"  程式第一次記下異常：{L[0][0]:.1f} 秒後，{L[0][1][:110]}" if L else "  日誌沒有記下異常", f"  恢復後 {w:.1f} 秒寫得進去，公開摘要 {r if r is None else round(r,1)} 秒", sep="\n", flush=True)
+        print(f"{name} {b-a:.0f} 秒", *(f"  {p}：{stat(a, b, p)}" for p in P + M), f"  登入頁面故障期間各種回應：{codes(a, b)}", f"  程式第一次記下異常：{L[0][0]:.1f} 秒後，{L[0][1][:110]}" if L else "  日誌沒有記下異常", f"  恢復後 {w:.1f} 秒寫得進去，公開摘要 {r if r is None else round(r,1)} 秒", sep="\n", flush=True)
         time.sleep(5 if FAST else 62)
     def workers(): return [int(x) for x in subprocess.run(["pgrep", "-P", str(g.pid)], capture_output=True, text=True).stdout.split()]
     for name, who in (("工作程序被強制關掉", "worker"), ("整個服務被強制關掉後重開", "all")):
@@ -158,6 +176,7 @@ def inner():
     for _, v in ups: bits |= int(json.loads(v)["b"], 16)
     mins = [i for i in range(1441) if bits >> i & 1]
     print(f"可用率紀錄 {len(ups)} 個程序，記到的分鐘 {mins}")
+    print("全部故障過後，登入頁面內容和故障前", "一致" if all(json.loads(body(p)).keys() == json.loads(before[p]).keys() for p in M) else "不同")
     os.killpg(g.pid, signal.SIGTERM)
 
 

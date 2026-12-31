@@ -254,7 +254,7 @@ def test_health_wrapper_records_full_time_and_block_page(srv, monkeypatch):
     u, _ = srv
     source_health.install()
     seen = []
-    monkeypatch.setattr(source_health, "record", lambda url, ok, ms, *a: seen.append((ok, ms)))
+    monkeypatch.setattr(source_health, "record", lambda url, ok, ms, *a: url.startswith(u) and seen.append((ok, ms)))   # 只數這項測試自己的連線
     client.get(u + "/slow-share", timeout=5)
     client.get(u + "/challenge", timeout=5)
     with pytest.raises(client.Stopped):

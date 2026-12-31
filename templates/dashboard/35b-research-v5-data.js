@@ -329,9 +329,10 @@ function v5TabChip(){
 /* 12/27：會員版的個股補充資料只用官方公開資料（後端 public_only），缺少的歷史照實說明，不寫成「暫時無法讀取」 */
 const V5_PUB='會員版只使用證交所、櫃買中心的公開資料，';
 function _v5IsFund(){const c=String(((_v5.d||{}).info||{}).code||'');return c.startsWith('00')||(c.length===6&&c.startsWith('02'));}
+function v5FmRe(){_v5.fmE=0;v5Draw();if(_v5.fmL)_v5.fmL(3);}
 function v5TabFin(){
   const fm=_v5.fm;
-  if(!fm)return `<section class="o-card o-c12"><div class="o-cb">${v5Empty('財報資料載入中…','正在取得財報、資產負債與股利資料。')}</div></section>`;
+  if(!fm)return `<section class="o-card o-c12"><div class="o-cb">${_v5.fmE?failBox('財報暫時無法讀取','背景會自動再試，也可以現在重新讀取。','v5FmRe()'):v5Empty('財報資料載入中…','正在取得財報、資產負債與股利資料。')}</div></section>`;
   if(fm.is_fund||_v5IsFund()){   /* 2026-12-02（第三方審查）：ETF／ETN 不套一般公司財報模板（原本整頁「沒有季報資料」「EPS 資料不足」） */
     const dvK=r=>(r.ex_cash||r.ex_stock||'')||String((parseInt(r.period)||0)+1911);
     const dr=[...((fm.dividend||{}).records||[])].sort((a,b)=>dvK(b).localeCompare(dvK(a))).slice(0,12);
@@ -544,7 +545,7 @@ function v5Recent(code,name){
 function v5Render(el,d){
   if(!d.info)throw new Error('no info');
   if((_v5.d||{}).code!==d.code)_v5.fq=null;   /* 換股票：獲利拆解回到最新一季，不沿用前一檔選的第幾格 */
-  _v5.d=d;_v5.fm=null;_v5.tab=window._instTab||_v5.tab||'ov';window._instTab='';_v5.aiNode=null;stStart(d.code);v5KlInit();   /* 換股票：沿用原本看的區間與日期、疊圖／副圖用個人設定 */
+  _v5.d=d;_v5.fm=null;_v5.fmE=0;_v5.tab=window._instTab||_v5.tab||'ov';window._instTab='';_v5.aiNode=null;stStart(d.code);v5KlInit();   /* 換股票：沿用原本看的區間與日期、疊圖／副圖用個人設定 */
   const info=d.info,q=d.quote||{},o=d.ohlcv||{},n=(o.closes||[]).length;
   /* 2026-12-02（第三方審查：2891 昨收顯示成現價／Codex 根因 4）：昨收必須和頁首報價是「同一天」的基準。
      ① 單檔報價與頁首同日 → 用它的昨收；② 官方有「漲跌」→ 收盤 − 漲跌；③ K 線裡找到頁首那一天 → 用前一根；
@@ -603,7 +604,7 @@ function v5Render(el,d){
   const _fmLoad=(n)=>fetch('/api/finmind/stock/'+encodeURIComponent(d.code)+(n?'?r='+n+'_'+Date.now():''),{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}).then(fm=>{
     if(_v5.d!==d)return;
     if(!fm||typeof fm!=='object'||!Array.isArray(fm.failed))throw new Error('bad payload');   /* 結構不對不採用，不蓋掉上一份有效結果 */
-    const old=_v5.fm;
+    const old=_v5.fm;_v5.fmE=0;
     if(!old){_v5.fm=fm;}
     else{   // 逐區塊合併：新回應成功就用新的；新回應失敗時只保留上一次「FinMind」取得的資料，官方單期補位已被後端撤回就不保留
       const m=Object.assign({},fm);
@@ -614,8 +615,8 @@ function v5Render(el,d){
     {const t=document.getElementById('v5-stf');if(t)t.innerHTML=v5StfTag();}   // 合併明細更新後，頁首連買天數跟著更新
     stAgain(d.code);
     if(fm.retry_after&&n<3)setTimeout(()=>{if(_v5.d===d)_fmLoad(n+1);},Math.max(30,+fm.retry_after||60)*1000);
-  }).catch(()=>{if(n<3)setTimeout(()=>{if(_v5.d===d)_fmLoad(n+1);},60000);});
-  _fmLoad(0);
+  }).catch(()=>{if(_v5.d!==d)return;if(!_v5.fm&&!_v5.fmE){_v5.fmE=1;v5Draw();}if(n<3)setTimeout(()=>{if(_v5.d===d)_fmLoad(n+1);},60000);});
+  _v5.fmL=_fmLoad;_fmLoad(0);
   // AI 財報整理掛到財務分頁底部
   setTimeout(()=>{const a=document.getElementById('v5-ai');if(a&&a.firstChild){_v5.aiNode=a.firstChild;v5Draw();}},0);
 }

@@ -122,7 +122,7 @@ function tsCtxLine(extra,rid){
   const c=window._tsCtx||{};
   /* 2026-12-03 隱私觀察員：批次代號只給站主看 */
   const _own=document.documentElement.classList.contains('is-owner');
-  return `研究脈絡：策略版本 ${c.cfg?esc2(String(c.cfg)):'未取得'}${c.eff?'（風控上限生效日 '+esc2(String(c.eff).replace(/-/g,'/'))+'）':''}${extra||''}${_own?`　run_id：${rid?esc2(String(rid)):'逐筆見訊號紀錄（2026-11-12 起記錄，舊訊號無）'}`:''}`;
+  return `研究脈絡：策略版本 ${c.cfg?esc2(String(c.cfg)):'未取得'}${c.eff?'（風控上限生效日 '+esc2(String(c.eff).replace(/-/g,'/'))+'）':''}${extra||''}${_own?`　掃描批次：${rid?esc2(String(rid)):'逐筆見訊號紀錄（2026-11-12 起記錄，舊訊號沒有）'}`:''}`;
 }
 function renderSidebar(d){
   setEl('market-session-side',d.market_session?.session_zh||'—');
@@ -272,7 +272,7 @@ function toast(msg,act){      /* act＝{t:按鈕文字,fn:按下要做的事}：
 document.addEventListener('DOMContentLoaded',()=>{
   fetchState();setInterval(()=>{if(!document.hidden)fetchState();},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)fetchState();});  /* 2026-12-03 稽核：背景分頁不再每 30 秒打 /api/state，切回來立刻補一次 */
   pollFreshness();setInterval(()=>{if(!document.hidden)pollFreshness();},60000);
-  loadMe().then(ovStart).catch(()=>{});
+  loadMe().then(()=>{if((window._curPage||'overview')==='overview')ovCards();else ovStart();}).catch(()=>{});
   updateStatusBar();setInterval(()=>{if(!document.hidden)updateStatusBar();},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateStatusBar();});  /* 2026-11-29：背景分頁不再每秒更新時鐘 */
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollFreshness();});
   /* 2026-12-03 自選股隱私：回到這個分頁時重新確認身分；若其他分頁已登出或換了帳號，清掉上一位的私人資料並重新載入 */

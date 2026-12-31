@@ -361,6 +361,14 @@ async function loadShadowStrategies(){
     +(gaps.length?`<div class="note-box" style="border-left-color:var(--warn,#8a6100)"><b>資料缺口</b>：${gaps.map(esc2).join('；')}。</div>`:'')
     +`<div class="note-box">本區為研究展示與驗證紀錄，不代表已稽核統計正確性，也<b>不授權切換正式策略</b>；樣本不足、未改善與失敗一律保留，不依單一高勝率推薦。</div>`;
 }
+/* 因子的中文名稱（定義見 FACTOR_REGISTRY）；沒有對照的照原名顯示，原名一律留在提示裡 */
+const FAC_ZH={ret1:'近 1 日報酬',ret5:'近 5 日報酬',ret10:'近 10 日報酬',ret20:'近 20 日報酬',ret60:'近 60 日報酬',ret120:'近 120 日報酬',chg_pct:'當日漲跌幅',gap_today:'今日開盤跳空',up_days:'連漲天數',
+  rs5:'相對大盤 5 日',rs20:'相對大盤 20 日',rs60:'相對大盤 60 日',dist_ma5:'距 5 日均線',dist_ma10:'距 10 日均線',dist_ma20:'距 20 日均線',dist_ma60:'距 60 日均線',dist_ma120:'距 120 日均線',ma20_dist:'距 20 日均線',ma60_dist:'距 60 日均線',
+  dist_hi52:'距 52 週高點',dist_lo52:'距 52 週低點',pos52:'52 週區間位置',brk20:'相對前 20 日最高',brk60:'相對前 60 日最高',pull10:'距 10 日高點回檔',ma20_slope:'20 日均線斜率',ma5_slope:'5 日均線斜率',ma_stack:'均線多頭排列',above20_days:'站上 20 日線天數',
+  vol_x20:'量比',vol_ratio:'量比',vol_trend5:'近 5 日量能變化',vol_z20:'成交量偏離程度',turnover_mn:'成交值',vol_last:'今日成交量',atr_pct:'平均波幅占價格',vol20:'20 日波動',vol60_ann:'60 日年化波動',maxdd20:'近 20 日最大回檔',range_pct:'當日振幅',
+  body_pct:'K 棒實體占比',uwick_pct:'上影線占比',lwick_pct:'下影線占比',clv:'收盤在當日的位置',raw_score:'多時框原始分',bull_score:'多方分',bear_score:'空方分',adx_value:'ADX',adx14:'ADX',rsi_value:'RSI',rsi14:'RSI',
+  resonance:'多時框共振',sentiment:'大盤情緒分',f_score:'基本面總分',f_cov:'基本面涵蓋率',f_growth:'成長分',f_profit:'獲利分',f_value:'估值分',rev_yoy:'營收年增率',foreign_5d_lots:'外資 5 日買賣超',trust_5d_lots:'投信 5 日買賣超'};
+const facN=k=>`<span title="${escA(k)}">${esc2(FAC_ZH[k]||k)}</span>`;
 async function loadFactorIC(){
   // ★ 2026-11-11 SH09：主表改每日橫斷面 ICIR（穩定度）；合併樣本 IC 降為參考（收進 details）；
   // 識別／決策衍生欄（絕對價位，部位，成本，derived=true）與技術/基本面因子分表，非 alpha 證據。
@@ -378,7 +386,7 @@ async function loadFactorIC(){
         (der.length?`<div style="font-size:11px;color:var(--t3);margin:8px 0 2px">識別／決策衍生欄（絕對價位，部位股數，成本，參考；由決策本身決定、非 alpha 預測因子，其相關多為機械關聯）</div>${tbl(der)}`:'');
     };
     // ── 主表：每日橫斷面 ICIR ──
-    const dRow=f=>`<tr><td>${esc2(f.factor)}</td><td style="color:${(f.icir||0)>=0?'var(--up)':'var(--down)'}">${f.icir==null?'—':f.icir}</td><td>${f.mean_ic==null?'—':f.mean_ic}</td><td>${f.n_days}</td><td>${f.pct_pos_days==null?'—':f.pct_pos_days+'%'}</td><td>${f.t_nw==null?'—':f.t_nw}</td><td>${f.significant?'顯著':''}</td></tr>`;
+    const dRow=f=>`<tr><td>${facN(f.factor)}</td><td style="color:${(f.icir||0)>=0?'var(--up)':'var(--down)'}">${f.icir==null?'—':f.icir}</td><td>${f.mean_ic==null?'—':f.mean_ic}</td><td>${f.n_days}</td><td>${f.pct_pos_days==null?'—':f.pct_pos_days+'%'}</td><td>${f.t_nw==null?'—':f.t_nw}</td><td>${f.significant?'顯著':''}</td></tr>`;
     const dHead=`<th>因子</th><th>ICIR</th><th>平均日IC</th><th>有效天數</th><th>正IC天數</th><th title="Newey-West，已考慮相鄰幾天持有期重疊">t</th><th>FDR</th>`;
     const dSide=(s,track)=>(!s||!(s.factors&&s.factors.length))?'':`<div style="margin-bottom:12px"><div style="font-weight:700;margin-bottom:4px">${esc2(track)}　${esc2(s.side)}（最多 ${s.n_days_max} 交易日）</div>${splitTables(s.factors,dRow,dHead)}</div>`;
     const daily=d.daily||{}, span=daily.span||{};
@@ -395,7 +403,7 @@ async function loadFactorIC(){
     html+=`<div style="font-size:11px;color:var(--t3);margin:2px 0 14px">${esc2(daily.disclaimer||'')}</div>`;
     // ── 參考：合併樣本 Rank IC（收進 details）──
     const pRow=f=>{const q=(f.quantiles&&f.quantiles.length)?f.quantiles.map(x=>x.avg_net_r==null?'—':x.avg_net_r).join('、'):'—';
-      return `<tr><td>${esc2(f.factor)}</td><td style="color:${f.ic>=0?'var(--up)':'var(--down)'}">${f.ic}</td><td>${f.n}</td><td style="font:400 11px/16px var(--mono);white-space:nowrap">${q}</td><td>${esc2(f.q_monotonic||'—')}</td></tr>`;};
+      return `<tr><td>${facN(f.factor)}</td><td style="color:${f.ic>=0?'var(--up)':'var(--down)'}">${f.ic}</td><td>${f.n}</td><td style="font:400 11px/16px var(--mono);white-space:nowrap">${q}</td><td>${esc2(f.q_monotonic||'—')}</td></tr>`;};
     const pHead=`<th>因子</th><th>Rank IC</th><th>n</th><th>分位淨 R（由低到高）</th><th>單調</th>`;
     const pHtml=[d.buy,d.sell,d.overall].filter(Boolean).map(s=>{
       if(s.insufficient)return `<div style="margin-bottom:8px"><b>${esc2(s.side)}</b>：${esc2(s.note||'樣本不足')}（n=${s.n}）</div>`;
@@ -549,9 +557,10 @@ async function renderPortfolioRisk(){
       box.innerHTML='<div class="panel card"><div class="panel-body"><div class="empty" style="margin:0">持倉資料暫時無法讀取。'+reBtn+'</div></div></div>';
       box.hidden=false;return;
     }
-    if(!r.ok){hide();return;}                 // 非機主(403)/未登入(401)→ 不顯示
+    const bad=()=>{box.innerHTML='<div class="panel card"><div class="panel-body"><div class="empty" style="margin:0">組合風險暫時無法讀取。'+reBtn+'</div></div></div>';box.hidden=false;};
+    if(!r.ok){if(r.status===401||r.status===403)hide();else bad();return;}                 // 非機主(403)/未登入(401)→ 不顯示；其他失敗照實說
     const d=await r.json();
-    if(!d||!d.ok){hide();return;}              // 非機主/計算失敗→ 不顯示
+    if(!d||!d.ok){bad();return;}
     if(!d.n&&((d.unpriced||[]).length||(d.qty_unresolved||[]).length)){   // 有開倉但缺股數／進場價或股數單位不明：不可說成沒有開倉（12/08 #233 審查 MEDIUM-1）
       box.innerHTML=v5Empty('組合風險算不出來',safe(d.message||'有開倉部位缺資料，無法計算組合風險'));
       box.hidden=false;return;
