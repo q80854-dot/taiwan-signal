@@ -19,7 +19,7 @@ KEEP_DAYS = 40
 SLOW_S = 10                  # 等了這麼久才寫進去，表示那一分鐘資料庫其實沒有回應，不算可用
 _PROC = f"{os.getpid()}-{int(time.time())}"
 _lock = threading.Lock()
-_mine = {"d": "", "bits": 0, "pruned": ""}
+_mine = {"d": "", "bits": 0, "pruned": "", "last": None}
 
 
 def tick(now: Optional[datetime] = None, store=None) -> bool:
@@ -27,20 +27,36 @@ def tick(now: Optional[datetime] = None, store=None) -> bool:
     d = now.strftime("%Y-%m-%d")
     if store is None:
         from state_store import store
+    fill = None
     with _lock:
+        # 每 60 秒跳一次，但不會剛好整分：上一次在 10:00:59、這一次在 10:02:00 時，10:01 其實一直在運作，要一起記
+        last, gap = _mine["last"], None
+        if last and 60 < (now - last).total_seconds() <= 90 and (now.replace(second=0, microsecond=0) - last.replace(second=0, microsecond=0)).total_seconds() == 120:
+            gap = last + timedelta(minutes=1)
+        if gap and gap.strftime("%Y-%m-%d") == _mine["d"]:
+            _mine["bits"] |= 1 << (gap.hour * 60 + gap.minute)
+            gap = None
+            if _mine["d"] != d:
+                fill = (_mine["d"], _mine["bits"])               # 漏的是昨天最後一分鐘：昨天那筆也更新
         if _mine["d"] != d:
             _mine.update(d=d, bits=0)
+        if gap:
+            _mine["bits"] |= 1 << (gap.hour * 60 + gap.minute)
         _mine["bits"] |= 1 << (now.hour * 60 + now.minute)
         bits = _mine["bits"]
         prune = _mine["pruned"] != d
     t = time.monotonic()
+    if fill:
+        store.set_meta(f"{PREFIX}{fill[0]}:{_PROC}", {"date": fill[0], "b": format(fill[1], "x")})
     ok = store.set_meta(f"{PREFIX}{d}:{_PROC}", {"date": d, "b": format(bits, "x")})
     # 寫不進去或等太久才寫進去的那一分鐘不算；記憶體裡拿掉，下一分鐘寫入時一起更正
     if not ok or time.monotonic() - t > SLOW_S:
         with _lock:
             if _mine["d"] == d:
                 _mine["bits"] &= ~(1 << (now.hour * 60 + now.minute))
+            _mine["last"] = None
         return False
+    _mine["last"] = now
     if prune:
         try:
             store.prune_meta_prefix(PREFIX, KEEP_DAYS)
@@ -64,13 +80,14 @@ def history(days: int = 30, now: Optional[datetime] = None, store=None) -> Dict:
         if isinstance(v, dict) and lo <= str(v.get("date") or "") <= today:
             got[v["date"]] = got.get(v["date"], 0) | int(v.get("b") or "0", 16)
     got = {d: b for d, b in got.items() if b}
-    if not got:
+    older = any(isinstance(v, dict) and "" < str(v.get("date") or "") < lo and int(v.get("b") or "0", 16) for v in rows.values())
+    if not got and not older:
         return {"since": None, "total": 0, "up": 0, "down": 0, "days": []}
-    first, out = min(got), []
+    first, out = lo if older else min(got), []          # 更早就有紀錄時整段都算，第一天開頭的中斷也要算進去
     d = datetime.fromisoformat(first).date()
     while d.isoformat() <= today:
         k, b = d.isoformat(), got.get(d.isoformat(), 0)
-        a = (b & -b).bit_length() - 1 if k == first else 0
+        a = (b & -b).bit_length() - 1 if k == first and not older else 0
         z = now.hour * 60 + now.minute if k == today else 1440
         total = max(0, z - a)
         up = bin((b >> a) & ((1 << total) - 1)).count("1")

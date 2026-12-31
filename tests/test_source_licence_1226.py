@@ -132,16 +132,19 @@ def test_verify_result_comes_from_real_records_only(mem, monkeypatch):
     # 還沒有掃描稽核：結果是 None（畫面寫「還沒有比對紀錄」），不推定為正確
     assert by["ohlcv"]["verify"]["result"] is None and by["vix"]["verify"]["result"] is None
     assert by["tdcc"]["verify"] is None
-    mem.set_meta("last_scan_audit", {"date": "2026-12-24 18:30", "recon_checked": 1800, "recon_fixed": 2,
-                                     "recon_samples": [{"ticker": "1101.TW", "yahoo": 30.1, "official": 30.3, "date": "2026-12-24"}]})
+    from crawler import review
+    # 掃描自己的收盤核對比的是已換成官方值的那一根，不可拿來說 Yahoo 正確
+    mem.set_meta("last_scan_audit", {"date": "2026-12-24 18:30", "recon_checked": 1800, "recon_fixed": 0})
+    assert {i["key"]: i for i in monitor.snapshot()["items"]}["ohlcv"]["verify"]["result"] is None
+    zero = {"checked": 100, "appended": 10, "held": 1, "mismatch": 4}
+    review.note_scan("2026-12-24", zero, {"checked": 1960, "appended": 60, "held": 11, "mismatch": 6,
+                                          "samples": [["1101.TW", "2026-12-24", 30.1, 30.3, "twse"], ["1102.TW", "2026-12-23", 1, 2, "twse"]]})
     by = {i["key"]: i for i in monitor.snapshot()["items"]}
     r = by["ohlcv"]["verify"]["result"]
-    assert r == {"at": "2026-12-24 18:30", "checked": 1800, "diff": 2,
+    assert r == {"at": "2026-12-24", "checked": 1800, "diff": 2,
                  "samples": [{"ticker": "1101.TW", "research": 30.1, "official": 30.3, "date": "2026-12-24"}]}
     assert by["vix"]["verify"]["method"] == "none" and by["vix"]["verify"]["result"] is None
-    # 稽核裡沒有核對欄位（舊紀錄）：一樣當成沒有紀錄
-    mem.set_meta("last_scan_audit", {"date": "2026-12-24 18:30"})
-    assert {i["key"]: i for i in monitor.snapshot()["items"]}["ohlcv"]["verify"]["result"] is None
+    assert review.note_scan("2026-12-25", zero, zero) is None and review.note_scan("", zero, {**zero, "checked": 900}) is None      # 這一場沒有比到
 
 
 def test_monitor_page_shows_usage_scope():

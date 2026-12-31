@@ -55,18 +55,26 @@ def up(now: datetime) -> Dict:
 
 def ontime(now: datetime) -> Dict:
     """每日官方資料在資料日當天 24:00 前第一次抓到。期交所的三份官方隔天清晨才換檔，不算在內。"""
+    import freshness
     from engine import catalog, store as es
     keys = {k for k, d in catalog.DATASETS.items() if d.period == "day" and catalog.SLOT_NIGHT in d.slots and d.market != "TAIFEX"}
     lo = (now.date() - timedelta(days=45)).isoformat()
-    n = ok = 0
-    days = set()
     with es._db() as c:
         rows = c.execute("SELECT dataset, data_date, first_seen_at FROM engine_day WHERE data_date>=? AND data_date<?", (lo, now.date().isoformat())).fetchall()
-    dates = sorted({r["data_date"] for r in rows if r["dataset"] in keys and len(r["data_date"]) == 10})[-DAYS:]
+    dates = {r["data_date"] for r in rows if r["dataset"] in keys and len(r["data_date"]) == 10}
+    d = datetime.fromisoformat(min(dates)) if dates else now.replace(tzinfo=None)
+    while d.date() < now.date():                          # 整天一份都沒有的交易日也要列進來
+        dates |= {d.strftime("%Y-%m-%d")} if freshness.is_trading_day(d) else set()
+        d += timedelta(days=1)
+    dates = sorted(dates)[-DAYS:]
+    # 分母是「交易日 × 應該有的資料」：那天整份沒抓到、連紀錄都沒有的也算沒準時。每份資料從它第一次出現那天起算
+    seen, began = {}, {}
     for r in rows:
         if r["dataset"] in keys and r["data_date"] in dates:
-            n, days = n + 1, days | {r["data_date"]}
-            ok += str(r["first_seen_at"] or "9")[:10] <= r["data_date"]
+            seen[(r["dataset"], r["data_date"])] = str(r["first_seen_at"] or "9")[:10] <= r["data_date"]
+            began[r["dataset"]] = min(began.get(r["dataset"], "9"), r["data_date"])
+    want = [(k, d) for k, a in began.items() for d in dates if d >= a]
+    n, ok, days = len(want), sum(seen.get(x, False) for x in want), dates
     how = f"{len(keys)} 份每日官方資料，在當天 24:00 前抓到的比例"
     if not n:
         return _r("none", "—", how)
@@ -139,7 +147,10 @@ def vuln(now: datetime) -> Dict:
     if not s["ok"] or s["part"]:
         return _r("unk", "—", "今天沒有完整比對，不能當成沒有弱點")
     bad = [x for x in s["items"] if x["scope"] == "prod" and (x["sev"] in ("CRITICAL", "HIGH") or x["kev"])]
-    return _r("missed" if bad else "met", f"{len(bad)} 個", how, f"比對 {s['n']} 個套件")
+    raw = [x for x in s["items"] if x["scope"] == "prod" and not x["sev"] and x not in bad]
+    if raw and not bad:
+        return _r("unk", f"{len(raw)} 個未評級", "有弱點還沒有公開的嚴重程度，不能當成沒有重大弱點", f"比對 {s['n']} 個套件")
+    return _r("missed" if bad else "met", f"{len(bad)} 個" + (f"，另有 {len(raw)} 個未評級" if raw else ""), how, f"比對 {s['n']} 個套件")
 
 
 def tests(now: datetime) -> Dict:

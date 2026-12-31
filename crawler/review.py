@@ -16,6 +16,8 @@ NEED_DAYS = 5              # 對過帳的天數不到這個數，不下結論
 OK_RATE, BAD_RATE = 0.005, 0.02
 _TPE = timezone(timedelta(hours=8))
 
+SCAN_KEY = "yahoo_scan_check"
+
 # 來源 → (名稱, 用在哪裡, 拿什麼對)
 SOURCES: Dict[str, tuple] = {
     "yahoo_ohlcv": ("Yahoo Finance", "個股日 K 與掃描", "證交所、櫃買中心官方收盤（差超過 0.3% 算不同）"),
@@ -36,14 +38,31 @@ def _today() -> str:
     return datetime.now(_TPE).strftime("%Y-%m-%d")
 
 
+def note_scan(day: str, before: Dict, after: Dict) -> Optional[Dict]:
+    """收盤掃描後記一筆：這一場抓日 K 時，Yahoo 收盤和官方收盤比了幾檔、幾檔不同。
+    用抓取當下、換成官方值之前的統計；掃描自己的收盤核對比的已經是換過的值，看不出 Yahoo 的錯。
+    同一天才比得到：補接新的一天（appended）與暫不接（held）的沒有比過，扣掉。"""
+    d = {k: int(after.get(k) or 0) - int(before.get(k) or 0) for k in ("checked", "appended", "held", "mismatch")}
+    n = d["checked"] - d["appended"] - d["held"]
+    if not day or n <= 0:
+        return None
+    day = str(day)[:10]
+    v = {"day": day, "n": n, "bad": d["mismatch"], "at": time.time(),
+         "samples": [{"ticker": x[0], "date": x[1], "research": x[2], "official": x[3]} for x in after.get("samples") or [] if x[1] == day][:5]}
+    from state_store import store
+    if store.set_meta(SCAN_KEY, v) is False:
+        raise RuntimeError("掃描核對寫入失敗")
+    return v
+
+
 def collect() -> Dict[str, Dict[str, List[int]]]:
     """從已有的對帳結果整理：{來源: {資料日: [比對數, 不同數]}}。只讀資料庫與記憶體，不連外。"""
     from state_store import store
     out: Dict[str, Dict[str, List[int]]] = {}
     add = lambda s, d, n, bad: out.setdefault(s, {}).__setitem__(str(d)[:10], [int(n), int(bad)]) if d and n else None
-    a = store.get_meta("last_scan_audit")
+    a = store.get_meta(SCAN_KEY)
     if isinstance(a, dict):
-        add("yahoo_ohlcv", a.get("date"), a.get("recon_checked") or 0, a.get("recon_fixed") or 0)
+        add("yahoo_ohlcv", a.get("day"), a.get("n") or 0, a.get("bad") or 0)
     import fallback_recon as fr
     for r in store.get_meta(fr.KEY) or []:
         if isinstance(r, dict) and r.get("status") in ("pass", "fail") and f"finmind_{r.get('item')}" in SOURCES:
@@ -96,7 +115,7 @@ def run() -> Optional[str]:
     new = [s for s, j in now.items() if j["state"] == "bad" and old.get(s) != "bad"]
     if not new:
         return None
-    return "\n".join(["非官方來源審查不合格："] + [f"・{SOURCES[s][0]}（{SOURCES[s][1]}）：近 {now[s]['days']} 天和官方比 {now[s]['n']} 筆，"
+    return "\n".join(["非官方來源審查不合格："] + [f"• {SOURCES[s][0]}（{SOURCES[s][1]}）：近 {now[s]['days']} 天和官方比 {now[s]['n']} 筆，"
                                        f"{now[s]['bad']} 筆不同（{now[s]['rate']}%）" for s in new]
                      + ["資料沒有自動改寫，來源也沒有自動停用。要不要停用，請到系統工具頁的「抓取監控」決定。"])
 

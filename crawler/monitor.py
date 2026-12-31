@@ -148,15 +148,14 @@ def _site_guard() -> Dict:
 
 
 def _scan_recon() -> Optional[Dict]:
-    """最近一場掃描的「日 K 收盤對官方收盤」核對結果（scanner 寫的掃描稽核）；讀不到或還沒掃描回 None。"""
+    """最近一場收盤掃描抓日 K 時，Yahoo 收盤對官方收盤的結果（review.note_scan）；讀不到或還沒有紀錄回 None。"""
     try:
         import state_store
-        a = state_store.store.get_meta("last_scan_audit")
-        if not isinstance(a, dict) or a.get("recon_checked") is None:
+        from .review import SCAN_KEY
+        a = state_store.store.get_meta(SCAN_KEY)
+        if not isinstance(a, dict) or not a.get("n"):
             return None
-        return {"at": a.get("date"), "checked": int(a.get("recon_checked") or 0), "diff": int(a.get("recon_fixed") or 0),
-                "samples": [{"ticker": x.get("ticker"), "research": x.get("yahoo"), "official": x.get("official"), "date": x.get("date")}
-                            for x in (a.get("recon_samples") or [])[:5] if isinstance(x, dict)]}
+        return {"at": a.get("day"), "checked": int(a["n"]), "diff": int(a.get("bad") or 0), "samples": a.get("samples") or []}
     except Exception:
         return None
 

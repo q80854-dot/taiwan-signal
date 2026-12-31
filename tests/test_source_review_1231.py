@@ -31,7 +31,8 @@ def test_verdicts(ds, want):
 
 def test_collects_only_checked_results(box):
     import fallback_recon as fr
-    box["last_scan_audit"] = {"date": "2026-12-30", "recon_checked": 1500, "recon_fixed": 3}
+    box[review.SCAN_KEY] = {"day": "2026-12-30", "n": 1500, "bad": 3}
+    box["last_scan_audit"] = {"date": "2026-12-30", "recon_checked": 9, "recon_fixed": 9}      # 換成官方值之後才比的，不可拿來審查 Yahoo
     box[fr.KEY] = [{"item": "foreign", "date": "2026-12-29", "status": "pass", "values": {"foreign": 1, "trust": 2}, "diffs": []},
                    {"item": "margin", "date": "2026-12-29", "status": "wait", "values": {"today": 1}},
                    {"item": "margin", "date": "2026-12-15", "status": "no_official", "values": {"today": 1}}]
@@ -41,10 +42,10 @@ def test_collects_only_checked_results(box):
 
 
 def test_same_day_is_not_counted_twice_and_failure_is_told_once(box):
-    box["last_scan_audit"] = {"date": "2026-12-29", "recon_checked": 100, "recon_fixed": 5}
+    box[review.SCAN_KEY] = {"day": "2026-12-29", "n": 100, "bad": 5}
     assert review.run() is None and review.run() is None
     assert review.view()["rows"][0]["n"] == 100 and review.view()["rows"][0]["state"] == "watch"
-    box["last_scan_audit"] = {"date": "2026-12-30", "recon_checked": 100, "recon_fixed": 5}
+    box[review.SCAN_KEY] = {"day": "2026-12-30", "n": 100, "bad": 5}
     msg = review.run()
     assert "不合格" in msg and "200 筆" in msg and "沒有自動停用" in msg
     assert review.run() is None

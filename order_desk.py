@@ -1397,13 +1397,13 @@ def checks(now, lim, m, stopped, us, mo) -> list:
 
 
 def _closes(codes) -> dict:
-    """每檔最近一個交易日的收盤（分）與日期。只當參考價，畫面一定標日期；不是盤中報價。"""
+    """每檔最近一個已收盤交易日的收盤（分）與日期。盤中暫定的那一根不算。只當參考價，畫面一定標日期；不是盤中報價。"""
     codes, out = sorted({c for c in codes if c})[:80], {}
     if not codes:
         return out
     tk = [c + x for c in codes for x in (".TW", ".TWO")]
     with _conn() as c:
-        rows = c.execute("SELECT b.ticker, b.close, b.bar_date FROM ohlcv_bars b JOIN (SELECT ticker, MAX(bar_date) AS d FROM ohlcv_bars WHERE tf_key='daily' "
+        rows = c.execute("SELECT b.ticker, b.close, b.bar_date FROM ohlcv_bars b JOIN (SELECT ticker, MAX(bar_date) AS d FROM ohlcv_bars WHERE tf_key='daily' AND COALESCE(is_final, 1)=1 "
                          f"AND ticker IN ({','.join('?' * len(tk))}) GROUP BY ticker) m ON b.ticker=m.ticker AND b.bar_date=m.d WHERE b.tf_key='daily'", tuple(tk)).fetchall()
     for r in rows:
         code, day = str(r["ticker"]).split(".")[0], str(r["bar_date"])[:10]
@@ -1499,6 +1499,21 @@ def bars(code: str, n: int = 90) -> dict:
     return {"code": code, "open": bool(ok) and ok[0]["is_final"] == 0, "bars": [[str(r["bar_date"])[:10], *(round(float(r[k]), 2) for k in ("open", "high", "low", "close")), int(r["volume"] or 0)] for r in reversed(ok)]}
 
 
+def _last_close_day(now) -> str:
+    """推算今天漲跌停要用的收盤日：前一個交易日；今天已經收盤定案（14:00 後）就是今天。查不到日曆回空字串，不推算。"""
+    import freshness
+    from data_fetcher import prev_trading_day
+    t = datetime.fromtimestamp(now, ta._TPE)
+    if (t.hour, t.minute) >= (14, 0) and freshness.is_trading_day(t):
+        return t.strftime("%Y-%m-%d")
+    return prev_trading_day(t) or ""
+
+
+def _tax_hint(code: str) -> str:
+    """ETN（02 開頭）、存託憑證（91 開頭）、不動產投資信託（01 開頭 T 結尾）的稅率和股票不同，還沒核對條文：照股票的稅率估，寫明以券商為準。"""
+    return "這類商品的證交稅和股票不同，這裡先用股票稅率估算，實際以券商為準。" if re.fullmatch(r"02[0-9]{4}[A-Z]?|91[0-9]{2,4}|01[0-9]{3}T", code) else ""
+
+
 def trial(code, side, qty, price, now=None, stop="") -> dict:
     """下單票邊填邊算：帳單、漲跌停範圍、在目前設定下最多能買幾股、現在送得出去嗎。不建立任何東西。"""
     now = ta._t(now)
@@ -1508,8 +1523,8 @@ def trial(code, side, qty, price, now=None, stop="") -> dict:
     lim = limits()
     fp, mo = df.plan_of(lim), money(now, lim) if lim else None
     ref, day = _closes([code]).get(code, (0, ""))
-    lim_px = df.band(ref, code)
-    out = {"code": code, "ref": ref / 100, "day": day, "band": [x / 100 for x in lim_px] if lim_px else None, "have": (mo["pos"] if mo else book(now)["pos"]).get(code, (0, 0))[0], "sig": None, "bill": None, "why": "", "max": 0, "by": ""}
+    lim_px = df.band(ref, code) if day and day == _last_close_day(now) else None      # 收盤不是最近一個交易日的，推不出今天的範圍
+    out = {"code": code, "ref": ref / 100, "day": day, "band": [x / 100 for x in lim_px] if lim_px else None, "have": (mo["pos"] if mo else book(now)["pos"]).get(code, (0, 0))[0], "sig": None, "bill": None, "why": "", "hint": _tax_hint(code), "max": 0, "by": ""}
     sg = next((x for x in _signals_safe(now)[1] if x["code"] == code), None)
     if sg:
         out["sig"] = {"price": sg["price_c"] / 100, "stop": sg["stop_c"] / 100, "day": sg["day"]}
@@ -1529,9 +1544,9 @@ def trial(code, side, qty, price, now=None, stop="") -> dict:
         q = int(qty)
         o = {"id": "", "code": code, "side": side, "qty": q, "price_c": pc, "stop_c": price_c(stop) if side == "buy" and str(stop or "").strip() else 0, "sid": "", "src": "manual", "broker": _bk().NAME, "tday": _today(now), "valid_until": now + 60}
         out["bill"] = _bill(o, mo, fp)
-        if lim_px and not lim_px[1] <= pc <= lim_px[0]:
-            out["why"] = f"超出 {day[5:].replace('-', '/')} 收盤推算的漲跌停範圍"
-        elif q > df.LOT and q % df.LOT:
+        if lim_px and not lim_px[1] <= pc <= lim_px[0]:       # 只提醒不擋：除權息當天的參考價和前一天收盤不同
+            out["hint"] = f"委託價超出 {day[5:].replace('-', '/')} 收盤推算的漲跌停範圍，請先核對今天的參考價。"
+        if q > df.LOT and q % df.LOT:
             out["why"] = "整張和零股要分開下"
         else:
             try:

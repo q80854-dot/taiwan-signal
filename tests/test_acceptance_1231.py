@@ -28,9 +28,9 @@ class Mem:
 
 @pytest.fixture(autouse=True)
 def _reset():
-    U._mine.update(d="", bits=0, pruned="")
+    U._mine.update(d="", bits=0, pruned="", last=None)
     yield
-    U._mine.update(d="", bits=0, pruned="")
+    U._mine.update(d="", bits=0, pruned="", last=None)
 
 
 def test_standards_are_the_owners():
@@ -48,7 +48,7 @@ def test_uptime_counts_missing_minutes_and_merges_restarts(monkeypatch):
     for i in range(60):
         U.tick(t0 + timedelta(minutes=i), m)
     monkeypatch.setattr(U, "_PROC", "p2")          # 換版：新程序 09:55 開始（重疊 5 分鐘），10:10 起斷 3 分鐘
-    U._mine.update(d="", bits=0)
+    U._mine.update(d="", bits=0, last=None)
     for i in range(55, 120):
         if i not in (70, 71, 72):
             U.tick(t0 + timedelta(minutes=i), m)
@@ -68,6 +68,27 @@ def test_uptime_failed_write_and_whole_missing_day(monkeypatch):
     U.tick(datetime(2026, 12, 31, 0, 1, tzinfo=TPE), m)
     h = U.history(30, datetime(2026, 12, 31, 0, 2, tzinfo=TPE), m)
     assert [(x["date"], x["total"], x["down"]) for x in h["days"]] == [("2026-12-29", 1, 0), ("2026-12-30", 1440, 1440), ("2026-12-31", 2, 1)]
+
+
+def test_uptime_tick_drift_over_a_minute_mark_is_not_downtime():
+    """每 60 秒跳一次，剛好跨過整分時中間那一分鐘也在運作；真的停超過 90 秒就照算中斷。"""
+    m, at = Mem(), lambda *a: datetime(*a, tzinfo=TPE)
+    for t in (at(2026, 12, 30, 23, 57, 59, 990000), at(2026, 12, 30, 23, 58, 59, 995000), at(2026, 12, 31, 0, 0, 0, 1000), at(2026, 12, 31, 0, 1, 0, 2000)):
+        assert U.tick(t, m)
+    h = U.history(30, at(2026, 12, 31, 0, 2, 0), m)
+    assert [(x["total"], x["down"]) for x in h["days"]] == [(3, 0), (2, 0)]
+    U.tick(at(2026, 12, 31, 0, 2, 59), m), U.tick(at(2026, 12, 31, 0, 4, 40), m)      # 相隔 101 秒：00:03 真的沒有紀錄
+    assert U.history(30, at(2026, 12, 31, 0, 5, 0), m)["down"] == 1
+
+
+def test_uptime_window_counts_an_outage_at_its_start():
+    m = Mem()
+    for d in ("2026-12-01", "2026-12-31"):
+        m.d[f"{U.PREFIX}{d}:x"] = {"date": d, "b": format(((1 << 1440) - 1) ^ ((1 << 600) - 1), "x")}       # 兩天都是 10:00 才開始有紀錄
+    h = U.history(1, datetime(2026, 12, 31, 12, 0, tzinfo=TPE), m)
+    assert (h["total"], h["down"]) == (720, 600)
+    del m.d[f"{U.PREFIX}2026-12-01:x"]
+    assert U.history(1, datetime(2026, 12, 31, 12, 0, tzinfo=TPE), m)["down"] == 0      # 從那天才開始記錄的不算
 
 
 def test_minute_that_waited_for_the_database_is_not_counted(monkeypatch):
@@ -138,12 +159,14 @@ def test_ontime_scan_and_vuln_from_records(monkeypatch):
                       ("2031-03-05", 1, 0, 0, m, 0, "2031-03-05", r))
     try:
         x = A.ontime(now)
-        assert x["status"] == "missed" and "（1／3）" in x["value"], "隔天才抓到、沒抓到都不算準時；期交所不算在內"
+        assert x["status"] == "missed" and "（1／9）" in x["value"], "隔天才抓到、沒抓到、整天沒有紀錄（3/6、3/7）都不算準時；期交所不算在內"
         s = A.scan(now)
         assert s["status"] == "missed" and "最久 6.1 分" in s["value"] and s["period"] == "2 場"
         it = lambda **k: {"scope": "prod", "sev": "HIGH", "kev": 0, **k}
         monkeypatch.setattr(vuln_watch, "summary", lambda *a: {"ok": True, "part": [], "n": 9, "items": [it(), it(scope="ci"), it(sev="LOW"), it(sev="LOW", kev=1)]})
         assert A.vuln(now)["value"] == "2 個"
+        monkeypatch.setattr(vuln_watch, "summary", lambda *a: {"ok": True, "part": [], "n": 9, "items": [it(sev=""), it(sev="", scope="ci"), it(sev="LOW")]})
+        assert (A.vuln(now)["status"], A.vuln(now)["value"]) == ("unk", "1 個未評級"), "還沒評級的不能當成沒有重大弱點"
         monkeypatch.setattr(vuln_watch, "summary", lambda *a: {"ok": False, "part": [], "n": 0, "items": []})
         assert A.vuln(now)["status"] == "unk"
     finally:

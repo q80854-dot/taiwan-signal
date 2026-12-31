@@ -1307,13 +1307,16 @@ def job_daily_scan(force=False):
             logger.warning(f"掃描前官方日 K 檢查失敗：{_e}")
         from scanner import scanner
         _warm_scan_events()
+        import data_fetcher as _df
+        _ob0 = dict(_df._obar_stats)
         scanner.run_daily_scan(manual=bool(force))
         _check_scan_inputs("16:30")
         try:
-            import data_fetcher as _df
             logger.info(f"掃描完成｜官方日 K 套用統計：{_df._obar_stats}")
-        except Exception:
-            pass
+            from crawler import review
+            review.note_scan((get_official_bar("2330") or {}).get("date") or "", _ob0, _df._obar_stats)
+        except Exception as _e:
+            logger.warning(f"掃描後核對紀錄：{type(_e).__name__}")
     except Exception as e:
         logger.error(f"job_daily_scan: {e}", exc_info=True)
         _job_failed("job_daily_scan", e)

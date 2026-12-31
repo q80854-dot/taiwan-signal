@@ -901,7 +901,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
         put(kv, put(el("div"), el("dt", x[0], x[1]), el("dd", "", num(x[2]) + (x[0] ? "（" + pct(x[2]) + "）" : ""))));
       });
       if (hi) { put(ru, put(el("div", "ed"), el("span", "", "跌停 " + num(lo)), el("span", "", "漲停 " + num(hi))), tr); } put(ru, kv);
-      put(ru, el("p", "note", hi ? "依最近一個交易日的官方收盤推算，不是即時價；除權息當天以交易所公告的參考價為準。" : "最近一個交易日的官方收盤，不是即時價。ETF 的漲跌幅限制不同，這裡不推算。")); show("p-rule", true);
+      put(ru, el("p", "note", hi ? "依最近一個交易日的官方收盤推算，不是即時價；除權息當天以交易所公告的參考價為準。" : "上面日期的收盤，不是即時價。ETF 或收盤不是最近一個交易日時，不推算漲跌停。")); show("p-rule", true);
     }
     if (b) {
       pair(dl, "成交金額", num(b.amount) + " 元"); pair(dl, "手續費" + (b.tax ? "與交易稅" : ""), num(b.fee + (b.tax || 0)) + " 元");
@@ -912,6 +912,7 @@ td small{display:block;font-size:12px;color:var(--mute);white-space:nowrap}td bu
     if (side === "buy" && t.by) { pair(dl, "最多可以買", num(t.max) + " 股（受" + t.by + "限制）"); } if (t.have || side === "sell") { pair(dl, "目前持有", num(t.have) + " 股"); }
     if (t.tick) { pair(dl, "升降單位", num(t.tick) + " 元"); }
     if (b || t.why) { can.textContent = t.why ? "現在不能下：" + t.why : "通過目前的檢查，建立後還要核對並輸入 6 位數。"; can.className = "can " + (t.why ? "bad" : "ok"); show("p-can", true); }
+    if (t.hint) { put(ru, el("p", "note", t.hint)); show("p-rule", true); }
   }
   function setSide(v) { side = v; show("p-stop-l", v === "buy"); $("p-buy").setAttribute("aria-pressed", String(v === "buy")); $("p-sell").setAttribute("aria-pressed", String(v === "sell")); ticket(); ask(); }
   function stepQty(n) { var q = Number(val("p-qty")) || 0, u = q >= 1000 && !(q % 1000) && q + n * 1000 > 0 ? 1000 : q < 1000 ? (n > 0 && q >= 900 ? 1000 - q : 100) : 1000; $("p-qty").value = num(Math.max(0, q + n * u)); ask(); }
