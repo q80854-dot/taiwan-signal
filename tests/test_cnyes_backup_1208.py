@@ -792,23 +792,24 @@ def test_fetch_fugle_requires_symbol_and_quota(monkeypatch):
 
 
 def test_breaker_counts_single_full_timeout_but_not_cut_one(monkeypatch):
+    """只換這個模組自己的時鐘，時間在「送出請求」那一刻才前進：別的執行緒或寫紀錄讀時間，不影響結果。"""
+    import types
     import requests as _rq
+    t = {"now": 100.0, "cost": 9.5}
 
     class _S:
         def get(self, *a, **k):
+            t["now"] += t["cost"]
             raise _rq.Timeout("逾時")
     monkeypatch.setattr(realtime, "_get_session", lambda: _S())
     monkeypatch.setattr(realtime, "_mis_throttle", lambda: None)
-    monkeypatch.setattr(realtime.time, "sleep", lambda s: None)
+    monkeypatch.setattr(realtime, "time", types.SimpleNamespace(time=lambda: t["now"], sleep=lambda s: None))
     realtime._stats.update(mis_consec_fail=0, mis_breaker_until=None)
     # 剩 12 秒：第一次完整逾時（10 秒讀取上限未被壓短），之後來不及重試 → 仍算一次實際失敗
-    clock = iter([0.0] + [100.0] * 4 + [109.5] * 50)
-    monkeypatch.setattr(realtime.time, "time", lambda: next(clock))
     realtime._fetch_batch(["tse_1101.tw"], deadline=112.0)
     assert realtime._stats["mis_consec_fail"] == 1
     realtime._stats.update(mis_consec_fail=0)
-    clock = iter([0.0] + [108.0] * 50)                                 # 剩 4 秒：逾時被壓短，不算
-    monkeypatch.setattr(realtime.time, "time", lambda: next(clock))
+    t.update(now=108.0, cost=4.0)                                      # 剩 4 秒：逾時被壓短，不算
     realtime._fetch_batch(["tse_1101.tw"], deadline=112.0)
     assert realtime._stats["mis_consec_fail"] == 0
 
