@@ -172,6 +172,11 @@ def _no_shared_leftovers(request, monkeypatch):
         m = sys.modules.get(mod)
         if m is not None and hasattr(m, key):
             monkeypatch.setattr(m, key, f"t{_LAST_SEQ[0]}_{getattr(m, key)}")
+    # 12/31：補抓的「剛試過」時間與背景工作，每個測試從頭算；下午三點後試抓期交所會真的連線，只有期交所自己的測試打開
+    import freshness
+    freshness._last_try.clear(); freshness._inflight.clear()
+    if not request.node.fspath.basename.startswith("test_taifex"):
+        monkeypatch.setattr(freshness, "_taifex_rest_due", lambda now: False)
     yield
 
 
