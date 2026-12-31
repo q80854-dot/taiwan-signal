@@ -233,7 +233,9 @@ def flush(force: bool = False) -> None:
         _st["flushed"] = time.time()
     try:
         from state_store import store
-        store.set_meta(META, _combine(store.get_meta(META), take, _day()))
+        from .history import read
+        if store.set_meta(META, _combine(read(store, META), take, _day())) is False:
+            raise RuntimeError("寫入失敗")
     except Exception as e:
         with _lock:
             for d, pairs in take.items():

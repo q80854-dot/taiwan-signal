@@ -49,7 +49,7 @@ function lmChampTarget(c){
 const LM_VERDICT={supported:['支持','var(--c-ok,var(--ok))'],not_supported:['不支持','var(--t2)'],inconclusive:['尚無法判定','var(--t2)'],
   insufficient:['樣本不足','var(--t3)'],exploratory_only:['探索期','var(--t3)'],fragile:['不穩健（二維拔靴不成立）','var(--c-warn,var(--warn))'],
   tail_dependent:['靠少數極端值','var(--c-warn,var(--warn))'],not_significant_after_holm:['Holm 校正後不顯著','var(--c-warn,var(--warn))'],
-  overlap_unconfirmed:['考慮跨日重疊後證據不足','var(--c-warn,var(--warn))']};
+  overlap_unconfirmed:['考慮跨日重疊後證據不足','var(--c-warn,var(--warn))'],replaced:['改看新的實驗','var(--t3)']};
 /* 不認得的判定值照字面顯示、不上色（不猜意義） */
 function lmVText(v){return v==null||v===''?'—':LM_VERDICT[v]?LM_VERDICT[v][0]:safe(v);}
 function lmVerdict(o){
@@ -60,19 +60,21 @@ function lmVerdict(o){
 }
 function lmExpPrimary(ev,o){   /* 各類實驗樣本外的主要終點（與後端 _primary_oos 同一組數字） */
   if(ev.type==='blocked_rule')return {est:o.avg_r,ci:o.avg_r_ci95,n:o.n_final,days:o.n_days};
-  if(ev.type==='alt_exit')return {est:o.diff,ci:o.diff_ci95,n:o.n_pairs,days:o.n_days};
+  if(ev.type==='alt_exit'||ev.type==='paired')return {est:o.diff,ci:o.diff_ci95,n:o.n_pairs,days:o.n_days};
   return {est:o.diff_kept_minus_baseline,ci:o.diff_ci95,n:o.n_kept,days:o.n_days_baseline};
 }
 function lmFillV1(o){   /* 12/31 B2：主口徑排除開盤就不會成交的假想單；有排除時並列舊口徑 */
   const v=o.fill_v1,x=(o.fill_rule||{}).n_excluded;if(!v||!x)return '';
   return '<div style="font-size:12px;color:var(--t3)">排除 '+lmN(x)+' 筆不會成交；舊口徑 '+lmN(v.n)+' 筆、估計值 '+lmFmt(v.estimate)+'、判定 '+lmVText(v.verdict)+'</div>';
 }
-/* 2027-01-01 只供參考、不參與判定：滿期估計、減同日對照、還要多久才分得出 0.2R */
+/* 2027-01-01 滿期估計、減同日對照、還要多久才分得出 0.2R、每天看一次的舊判定（只供對照） */
 function lmOutlook(o){
   const c=o.cohort,v=o.vs_control,p=o.power,L=[];
   if(c)L.push(c.n?'只看滿期：'+lmFmt(c.estimate)+'，95% '+lmCI(c.ci95_block)+'（'+lmN(c.days)+' 日）':'只看滿期：還沒有滿期的訊號日');
   if(v&&v.n)L.push('減同日隨機對照：'+lmFmt(v.diff)+'，95% '+lmCI(v.ci95_block)+'（'+lmN(v.days)+' 日）');
   if(p){const n=(p.days_needed||{})['0.2'];L.push('要分得出 0.2R：'+(n==null?'超過 20 年':'約 '+lmN(n)+' 個訊號日')+(p.sd_source==='replay_plan'?'（用七年回放的波動估計）':''));}
+  const w=o.daily_rule;if(w&&w.verdict&&w.verdict!==o.verdict)L.push('每天看一次的舊規則：'+lmVText(w.verdict)+'（只供對照）');
+  if(o.diff_winsorized!=null)L.push('每筆截在 ±3R：'+lmFmt(o.diff_winsorized)+'，95% '+lmCI(o.diff_winsorized_ci95));
   return L.map(t=>'<div style="font-size:12px;color:var(--t3)">'+t+'</div>').join('');
 }
 function lmHolm(h){
@@ -98,8 +100,9 @@ function lmExpTable(d){
   }).join('');
   const hr=d.holm_reference||{};
   const s75=(ex.find(e=>e.oos&&e.oos.score75&&e.oos.score75.note)||{}).oos;
-  return '<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>編號</th><th>實驗</th><th>樣本外判定</th><th>樣本（日數）</th><th>估計值</th><th>95% 區間</th><th>Holm 校正後區間</th><th>Holm</th><th>分數 ≥ 75 子群</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
-    +(hr.note?'<div style="color:var(--t3);margin-top:6px">Holm 校正：'+safe(hr.note)+(hr.method?'（'+safe(hr.method)+'）':'')+'</div>':'')
+  return '<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>編號</th><th>實驗</th><th>樣本外判定</th><th>樣本（日數）</th><th>估計值</th><th>95% 區間</th><th>校正後區間</th><th>多重比較</th><th>分數 ≥ 75 子群</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+    +((d.decision_rule||{}).looks?'<div style="color:var(--t3);margin-top:6px">判定時點：'+safe(d.decision_rule.looks.note)+'</div>':'')
+    +(hr.note?'<div style="color:var(--t3);margin-top:4px">舊規則的 Holm 校正：'+safe(hr.note)+(hr.method?'（'+safe(hr.method)+'）':'')+'</div>':'')
     +(d.cohort?'<div style="color:var(--t3);margin-top:4px">'+safe(d.cohort.note)+'</div>':'')
     +(s75?'<div style="color:var(--t3);margin-top:4px">分數 ≥ 75 子群：'+safe(s75.score75.note)+'</div>':'')
     +(d.note?'<div style="color:var(--t3);margin-top:4px">'+safe(d.note)+'</div>':'');
@@ -440,6 +443,7 @@ function renderMonteCarlo(d){
   const mo=d.monthly||[];
   setHtml('lr-monthly',mo.length?mo.map(m=>`<tr><td>${safe(m.month)}</td><td>${m.n}</td><td>${f(m.win_rate,'%')}</td><td>${f(m.avg_r)}</td><td style="color:${(m.total_r||0)>=0?'var(--up)':'var(--down)'}">${f(m.total_r)}</td></tr>`).join(''):'<tr><td colspan="5" style="text-align:center;color:var(--t3);padding:16px">尚無已結算資料</td></tr>');
 }
+function lrnRepaint(){if(_lrn.d)drawEquity(_lrn.d.equity_curve||[]);}
 function drawEquity(pts){
   const c=document.getElementById('lr-equity');if(!c)return;
   const dpr=Math.min(devicePixelRatio||1,2),W=c.clientWidth||600,H=150;
@@ -523,7 +527,7 @@ function adRenderLearning(d){
   const TN={loose:'var(--warn)',good:'var(--t1)',wait:'var(--t3)'};
   setHtml('lr-rules',(d.rules||[]).length?d.rules.map(r=>`<tr><td><b style="color:var(--t1)">${safe(r.label)}</b></td><td>${r.direction==='buy'?'多':'空'}</td><td>${r.n}</td><td>${f(r.win_rate,'%')}</td><td>${f(r.avg_r)}</td><td style="white-space:normal;min-width:220px;color:${TN[r.tone]||'var(--t3)'}">${safe(r.verdict)}</td></tr>`).join(''):'<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--t3)">被擋下的假想單還沒有結算結果（通常需要數個交易日）</td></tr>');
   setHtml('lr-find',d.findings.length?d.findings.map(x=>`<div class="chk"><span class="chk-i" style="color:${x.z>0?'var(--up)':'var(--down)'};border-color:currentColor">${x.z>0?'↑':'↓'}</span><div class="chk-b"><b>${escH(x.dim||'')}：${escH(x.label||'')}　<small style="font-weight:400;color:${x.level==='strong'?'var(--t1)':'var(--warn)'}">${x.level==='strong'?'較可靠（前後兩段時間一致）':'初步，需新樣本再驗證'}${x.consistent===false?'，前後兩段不一致':''}</small></b><span>觸及停利率 ${x.win_rate}%　平均 R ${x.avg_r}${x.avg_r_lo!=null?`（95% CI ${x.avg_r_lo}~${x.avg_r_hi}）`:''}　n=${x.n}${x.p!=null?`　p=${x.p}`:''}</span></div></div>`).join('')+'<div style="font-size:11px;color:var(--t3);margin-top:8px">統計顯著不代表因果。已用交易日叢集拔靴＋Benjamini-Hochberg 控制偽發現率，但「初步」的發現仍只是線索，要等後續新樣本再次驗證才可調整策略。</div>':`<div class="empty">${d.reliable?`還沒有任何分組達到「樣本 ≥ ${p.min_n} 且統計顯著」的標準`:`累積的交易日還不到 ${p.min_days} 天，不列結論`}。資料每天累積，樣本不足前請勿依少數結果調整策略。</div>`);
-  setHtml('lr-dims',d.dimensions.length?d.dimensions.map(dm=>`<div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>${dm.name}</span></div><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>分組</th><th>n</th><th>觸及停利率</th><th>停損率</th><th>平均 R</th><th></th></tr></thead><tbody>${dm.items.map(i=>`<tr style="${i.enough?'':'opacity:.55'}"><td><b style="color:var(--t1)">${escH(i.label||'')}</b></td><td>${i.n}</td><td><div style="display:flex;align-items:center;gap:6px;min-width:90px"><div style="flex:1;height:6px;background:var(--line2)"><i style="display:block;height:100%;width:${Math.min(100,i.win_rate)}%;background:var(--t1)"></i></div>${i.win_rate}%</div></td><td>${i.stop_rate}%</td><td>${f(i.avg_r)}</td><td style="white-space:nowrap;font-size:11px;color:var(--t3)">${i.enough?(i.level?((i.z>0?'顯著較佳':'顯著較差')+(i.level==='tent'?'（初步）':'')):''):'樣本不足'}</td></tr>`).join('')}</tbody></table></div></div>`).join(''):'<div class="panel card"><div class="panel-body"><div class="empty">已結算樣本還不夠分組。第一批候選要等到停損或停利觸及後才會出現，通常需要數個交易日。</div></div></div>');
+  setHtml('lr-dims',d.dimensions.length?d.dimensions.map(dm=>`<div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>${dm.name}</span></div><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>分組</th><th>n</th><th>觸及停利率</th><th>停損率</th><th>平均 R</th><th></th></tr></thead><tbody>${dm.items.map(i=>`<tr style="${i.enough?'':'color:var(--t3)'}"><td><b style="color:var(--t1)">${escH(i.label||'')}</b></td><td>${i.n}</td><td><div style="display:flex;align-items:center;gap:6px;min-width:90px"><div style="flex:1;height:6px;background:var(--line2)"><i style="display:block;height:100%;width:${Math.min(100,i.win_rate)}%;background:var(--t1)"></i></div>${i.win_rate}%</div></td><td>${i.stop_rate}%</td><td>${f(i.avg_r)}</td><td style="white-space:nowrap;font-size:11px;color:var(--t3)">${i.enough?(i.level?((i.z>0?'顯著較佳':'顯著較差')+(i.level==='tent'?'（初步）':'')):''):'樣本不足'}</td></tr>`).join('')}</tbody></table></div></div>`).join(''):'<div class="panel card"><div class="panel-body"><div class="empty">已結算樣本還不夠分組。第一批候選要等到停損或停利觸及後才會出現，通常需要數個交易日。</div></div></div>');
 }
 /*owner-only:end*/
 async function fetchNewsWatch(){

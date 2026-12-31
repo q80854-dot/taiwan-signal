@@ -139,6 +139,6 @@ def test_experiment_rows_use_the_real_report_shape(monkeypatch):
     import experiments
     monkeypatch.setattr(experiments, "_load_rows", lambda: [])
     ex = wr._experiments()
-    assert len(ex) == len(experiments.REGISTRY) + len(experiments.BLOCKED_REGISTRY) + len(experiments.ALT_EXIT_REGISTRY)
+    assert len(ex) == len(experiments.REGISTRY) + len(experiments.BLOCKED_REGISTRY) + len(experiments.ALT_EXIT_REGISTRY) + 5       # E12～E16
     assert all(e["verdict"] in wr.VERDICT_ZH and e["need_n"] and e["need_days"] for e in ex)
     assert [e["id"] for e in ex if e["adopted"]] == ["E08"] and wr.cards(ex, {}, {}) == []

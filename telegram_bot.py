@@ -1115,6 +1115,14 @@ def seen_update(update: Dict) -> bool:
         return False
 
 
+def forget_update(update: Dict) -> None:
+    try:
+        from state_store import store
+        store.release_notice(f"tgu:{update.get('update_id')}")
+    except Exception as e:
+        logger.warning(f"forget_update: {type(e).__name__}")
+
+
 def send_reply(chat_id: str, text: str, keyboard: Optional[dict] = None) -> bool:
     """回覆站主的指令。不經過「10 分鐘內相同內容只送一次」，同一個查詢可以連問兩次。"""
     if not TELEGRAM_BOT_TOKEN or not chat_id:

@@ -32,13 +32,21 @@ def _minute(t: float) -> int:
     return g.tm_hour * 60 + g.tm_min
 
 
+def read(store, key: str):
+    """讀一份存檔；資料庫讀取失敗就丟例外（get_meta 會回空值，呼叫端會把「讀不到」當成「沒有紀錄」，再寫回去就洗掉歷史）。"""
+    st, v = store.read_meta(key)
+    if st == "error":
+        raise RuntimeError(f"{key} 無法讀取")
+    return v
+
+
 def _load() -> None:
     if _st["loaded"]:
         return
     try:
         from state_store import store
-        d = store.get_meta("crawler_daily") or {}
-        r = store.get_meta("crawler_recent") or {}
+        d = read(store, "crawler_daily") or {}
+        r = read(store, "crawler_recent") or {}
         _st["daily"] = d if isinstance(d, dict) else {}
         _st["recent"] = r if isinstance(r, dict) else {}
         _st["loaded"] = True
@@ -135,13 +143,13 @@ def flush(force: bool = False) -> None:
             _st["dirty"], _st["flushed"] = False, time.time()
         from state_store import store
         if need_merge:
-            old = store.get_meta("crawler_daily")           # 讀得到才寫；讀不到就丟例外，下一輪再試
+            old = read(store, "crawler_daily")              # 讀得到才寫；讀不到就丟例外，下一輪再試
             if not isinstance(old, dict):
                 old = {}
             for k, days in old.items():
                 for d, c in (days or {}).items():
                     daily.setdefault(k, {}).setdefault(d, c)
-            oldr = store.get_meta("crawler_recent")
+            oldr = read(store, "crawler_recent")
             if isinstance(oldr, dict):
                 for k, v in oldr.items():
                     if k not in recent:
@@ -151,8 +159,8 @@ def flush(force: bool = False) -> None:
                 for k, days in daily.items():
                     for d, c in days.items():
                         _st["daily"].setdefault(k, {}).setdefault(d, c)
-        store.set_meta("crawler_daily", daily)
-        store.set_meta("crawler_recent", recent)
+        if store.set_meta("crawler_daily", daily) is False or store.set_meta("crawler_recent", recent) is False:
+            raise RuntimeError("寫入失敗")
     except Exception as e:
         with _lock:
             _st["dirty"] = True                  # 沒寫成功：下一輪再寫

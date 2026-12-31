@@ -981,6 +981,19 @@ def _sync_report_latest(store, kind: str, day: str, raw) -> None:
         logger.warning(f"_sync_report_latest({kind}): {e}")
 
 
+def _resume_report_ai_retry(kind: str, today: str) -> None:
+    """AI 重試只排在記憶體，重啟就沒了（1/1 審查）：今天的報告還是規則版時，照原本產生的時刻把剩下的重試排回去。"""
+    import reports
+    rep = reports.get_report(kind, date=today)
+    if not rep or rep.get("narrative_source") != "rule":
+        return
+    try:
+        base = datetime.strptime(str(rep.get("generated_at"))[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone(timedelta(hours=8)))
+    except ValueError:
+        base = None
+    _schedule_report_ai_retry_inner(kind, rep, 0, base)
+
+
 def job_report_boot_catchup():
     """部署／重啟後的補發：若今天某份報告的排程時間已過、但 DB 裡還沒有今天這份
     報告，就補產生一次（以日期為 key，重啟多次也只會產生一次，不會重複花 AI 成本）。
@@ -1006,6 +1019,7 @@ def job_report_boot_catchup():
             raw = store.get_meta(f"report_{kind}_{today}", "")
             if raw:
                 _sync_report_latest(store, kind, today, raw)
+                _resume_report_ai_retry(kind, today)
                 continue
             logger.info(f"⏰ 報告補發：{kind}（{today} 排程時間已過但尚無報告）")
             rep = _build_report_for_push(kind)
@@ -1045,10 +1059,32 @@ def job_weekly_review():
         _job_failed("job_weekly_review", e)
 
 
+_UNSENT = "recon_unsent"
+
+
+def _tell_owner_or_keep(msg: str) -> None:
+    """早上的核對結果：三個管道都沒收下就存起來，明天早上先補送（各項核對只在第一次發現時給文字，不會自己再給一次）。"""
+    if _notify_owner(msg, "warning", private=True):
+        return
+    from state_store import store
+    st, had = store.read_meta(_UNSENT)
+    if st != "error":
+        store.set_meta(_UNSENT, ((had if isinstance(had, list) else []) + [msg])[-10:])
+
+
+def _resend_unsent() -> None:
+    from state_store import store
+    had = store.get_meta(_UNSENT) or []
+    left = [m for m in had if not _notify_owner(f"補送先前沒送出的通知：\n{m}", "warning", private=True)]
+    if len(left) != len(had):
+        store.set_meta(_UNSENT, left)
+
+
 def job_fallback_recon():
     """12/27 備援事後對帳：FinMind 備援用過的數字，拿已存下的官方原始檔比對；只有不一致才通知站主。不打外部請求、不改資料。"""
     try:
         import fallback_recon
+        _resend_unsent()
         r = fallback_recon.run()
         logger.info(f"job_fallback_recon: 對帳 {r['checked']} 筆，日 K {sum(x['same'] for x in r['bars'])} 根一致、"
                     f"{sum(x['diff'] for x in r['bars'])} 根不同、{sum(x['wait'] for x in r['bars'])} 根等官方檔")
@@ -1067,10 +1103,28 @@ def job_fallback_recon():
         from crawler import review
         msg = review.run()
         if msg:
-            _notify_owner(msg, "warning", private=True)
+            _tell_owner_or_keep(msg)
     except Exception as e:
         logger.error(f"非官方來源審查：{e}", exc_info=True)
         _job_failed("job_fallback_recon:review", e)
+    try:                                                      # 1/1 抽最近 20 份官方原始檔重算雜湊；引擎沒開（沒有資料表）就略過
+        from engine import observe, store as raw_store
+        if observe.enabled():
+            v = raw_store.verify_raw(20)
+            logger.info(f"官方原始檔抽查：{v['checked']} 份，損壞 {len(v['bad'])} 份")
+            if v["bad"]:
+                _tell_owner_or_keep(f"官方原始檔抽查：{v['checked']} 份裡有 {len(v['bad'])} 份內容損壞，不會拿來使用。編號：" + "、".join(x[:12] for x in v["bad"][:5]))
+    except Exception as e:
+        logger.error(f"job_fallback_recon verify_raw: {e}", exc_info=True)
+        _job_failed("job_fallback_recon:verify_raw", e)
+    try:                                                      # 1/1 臺灣 50 名單每季要補一次；過了生效日還沒補就提醒（每週最多一次）
+        import tw50_history
+        if tw50_history.overdue(datetime.now(TZ_TAIPEI)):
+            _alert_once("tw50_overdue", f"臺灣 50 成分股名單只整理到 {tw50_history.VERIFIED_THROUGH}，最近一次季度異動還沒收錄。回測會繼續用舊名單，並在說明裡標出截止日。",
+                        "warning", ttl_sec=7 * 86400, private=True)
+    except Exception as e:
+        logger.error(f"job_fallback_recon tw50: {e}", exc_info=True)
+        _job_failed("job_fallback_recon:tw50", e)
     try:                                                      # 官方末棒與後來覆蓋它的來源差多少：只記錄
         from engine import bardiff
         for x in bardiff.run():
@@ -1101,7 +1155,7 @@ def job_fallback_recon():
         import acceptance
         t = acceptance.daily()
         if t:
-            _notify_owner(t, "warning", private=True)
+            _tell_owner_or_keep(t)
     except Exception as e:
         logger.error(f"job_fallback_recon acceptance: {e}", exc_info=True)
         _job_failed("job_acceptance", e)
@@ -1109,7 +1163,7 @@ def job_fallback_recon():
         import content_audit
         t = content_audit.daily()
         if t:
-            _notify_owner(t, "warning", private=True)
+            _tell_owner_or_keep(t)
     except Exception as e:
         logger.error(f"job_fallback_recon content_audit: {e}", exc_info=True)
         _job_failed("job_content_audit", e)
@@ -1117,7 +1171,7 @@ def job_fallback_recon():
         import cross_check
         t = cross_check.daily()
         if t:
-            _notify_owner(t, "warning", private=True)
+            _tell_owner_or_keep(t)
     except Exception as e:
         logger.error(f"job_fallback_recon cross_check: {e}", exc_info=True)
         _job_failed("job_cross_check", e)
@@ -4352,6 +4406,7 @@ _MISSED_QUIET = {"hot_quotes", "intraday_check", "market_overview_warm", "world_
                  # 高頻、下一輪就會再跑，且另有資料落後／MIS 不足告警把關的工作：漏一輪不通知（避免主機忙時洗版）
                  "scheduler_tick", "intraday_snapshot", "final_bars", "freshness_poll", "freshness_poll_offhours",
                  "typhoon_watch", "news_watch", "revenue_watch", "official_bars_backfill",
+                 "index_tick", "freshness_quick", "op_confirm_sweep", "warm_research_maps", "mem_summary",      # 1/1 審查
                  "report_delivery_retry"}       # 每 10 分鐘，漏一輪下一輪就補；過期另有站主事件
 
 

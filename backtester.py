@@ -720,7 +720,10 @@ def _pit_ok(pit, ticker, day):
 
 def _pit_label(pit):
     if pit == "tw50":
-        return "TW50_PIT（依實際生效日的歷史成分股；2019-12-31 起；資料為研究彙整、未經官方每日成分檔核驗）"
+        import tw50_history as _h
+        late = _h.overdue(datetime.now(timezone(timedelta(hours=8))))
+        return (f"TW50_PIT（依實際生效日的歷史成分股；2019-12-31 起，名單整理到 {_h.VERIFIED_THROUGH}"
+                f"{'，之後的季度異動還沒收錄' if late else ''}；資料為研究彙整、未經官方每日成分檔核驗）")
     return "PIT_UNAVAILABLE（自訂或靜態清單，未做歷史成分檢查）"
 
 

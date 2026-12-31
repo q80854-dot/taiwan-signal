@@ -1,0 +1,30 @@
+id: E15
+name: 停損放寬 1.5 倍、部位同步縮小
+registered_at: 2027-01-01
+status: registered            # 只記錄與評估；正式訊號、評分與風控不變
+type: paired
+direction: buy
+track: stop15                 # execution.EXIT_CHALLENGERS["stop15"]
+hypothesis: >
+  停損距離放寬 1.5 倍並把部位縮小到同樣的風險，逐筆淨 R 高於現行停損。
+motivation: >
+  停損太近時容易被正常波動洗掉（Kaminski 與 Lo，2014）。七年回放同風險口徑 +0.037R（+0.008～+0.073），兩期都是正的，但沒有通過事前規則（docs/research/EXIT_ENTRY_STUDY_0101.md），所以只登錄觀察。
+filter: kind = candidate AND direction = buy AND alt_exits.stop15.status = final AND champion_status = final
+primary_endpoint: 逐筆成對差：放寬停損的淨 R ÷ 1.5（部位縮小到同樣的風險）－ 現行出場的淨 R
+robustness_endpoint: 每筆截在 ±3R 後的同一個差（縮尾）
+uncertainty: 以連續訊號日為區塊的拔靴，區塊長度＝兩邊持有期涵蓋的訊號日數；判定時用 97.5% 區間
+oos_window: ">= 2027-01-01"
+sample: 只用滿期訊號日（訊號日已滿 65 天），只計開盤仍可成交的假想單
+looks: [120, 250]             # 只在第 120、250 個滿期訊號日各判定一次，每次用 2.5% 水準
+success_rule: 區塊區間下界 > 0，縮尾後下界仍 > 0，且兩者都通過多重比較校正（p ≤ 2.5% ÷ 同組 5 個實驗＝0.5%）
+tail_dependent_rule: 區塊區間下界 > 0 但縮尾後不成立 → 判定「靠極端值」，不建議採用
+failure_rule: 區塊區間上界 < 0.05R
+stop_rule: 第一次就支持或不支持便結束，其他情形等第二次；第二次看完就結束
+caveats:
+  - 停利價位不變，只有停損變遠
+  - 成本依部位同比例縮小；未計最低手續費
+  - 差 0.05R 約要 1,040 個訊號日，兩次判定都可能沒有結論
+multiple_testing: 獨立 family（2027-01-01 登錄，size = 5：E12～E16）
+guardrails:
+  - 不得在看到結果後修改條件；要改必須另立新編號
+  - 支持也只代表可以提案；須人工審查並經使用者同意

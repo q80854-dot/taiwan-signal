@@ -236,4 +236,5 @@ from tests.news_market_page_1229 import *  # noqa: E402,F401,F403  12/29 公告�
 from tests.news_filed_page_1229 import *  # noqa: F401,F403,E402  12/29 公告頁「新公布營收財報」
 from tests.trade_limits_page_1228 import *  # noqa: E402,F401,F403  12/28 公告頁交易限制
 from tests.text_contrast_1229 import *  # noqa: E402,F401,F403  12/29 反白標籤與所有填色規則的字色對比
+from tests.all_pages_gate_0101 import *  # noqa: E402,F401,F403  1/1 每一頁深淺兩色的可讀性、寬度、控制項名稱
 from tests.stage_tokens_1230 import *  # noqa: E402,F401,F403  12/30 黑段深淺色同一組顏色、選單可讀、頁尾貼底

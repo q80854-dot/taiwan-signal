@@ -207,6 +207,9 @@ html[data-theme=dark] .r7-dt.on small{color:rgba(20,16,43,.75)}
    只在觸控裝置（pointer:coarse）生效，桌機滑鼠版面不變。
    選擇器前綴 html[data-theme] body #content .page：既有皮膚以 html[data-theme] .btn{height:38px!important;min-height:0!important}、
    html[data-theme] #page-guide .tabs button{min-height:0!important} 等規則壓低高度，這裡權重要高過它們。 */
+/* 1/1 站主截圖：iPhone 連點兩下會把區塊放大到螢幕寬，之後整頁偏一邊、底部選單被切掉。關掉連點放大，兩指放大照常可用；
+   :where 沒有權重，圖表自己的 touch-action 不受影響 */
+:where(html,body,body *){touch-action:manipulation}
 @media(pointer:coarse){
   input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select,textarea{font-size:16px!important}
   html[data-theme] body #content input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),

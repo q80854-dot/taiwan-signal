@@ -130,4 +130,18 @@ def daily() -> Optional[str]:
 def view() -> Optional[Dict]:
     from state_store import store
     m = store.get_meta(META)
-    return {"at": m.get("at"), "rows": m.get("rows") or []} if isinstance(m, dict) else None
+    if not isinstance(m, dict):
+        return None
+    x = _inst_backup(store.get_meta("inst_crosscheck"))
+    return {"at": m.get("at"), "rows": (m.get("rows") or []) + ([x] if x else [])}
+
+
+def _inst_backup(c) -> Optional[Dict]:
+    """三大法人備援來源和官方的核對（data_fetcher.inst_crosscheck 每次重啟後做一次）：原本只寫日誌，1/1 起列在這裡。"""
+    if not isinstance(c, dict):
+        return None
+    r = {"key": "inst_backup", "name": "三大法人：備援來源和證交所", "basis": c.get("date") or "", "bad": []}
+    if not c.get("ok"):
+        return {**r, "checked": 0, "n_bad": 0, "skip": "這次沒有取得可比對的資料"}
+    n = int(c.get("n_common") or 0)
+    return {**r, "checked": n, "n_bad": n - min(int(c.get(k) or 0) for k in ("foreign_match", "trust_match", "total_match")), "skip": None}

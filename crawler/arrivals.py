@@ -61,10 +61,8 @@ def _month_from(day: int) -> Callable[[datetime], Optional[str]]:
 
 
 def _friday(now: datetime) -> Optional[str]:
-    back = (now.weekday() - 4) % 7
-    if back == 0 and now.hour < 17:
-        back = 7
-    return (now.date() - timedelta(days=back)).isoformat()
+    import company_info
+    return company_info.tdcc_expected(now, 17)
 
 
 def _valuation(market: str):
@@ -189,10 +187,11 @@ def tick(now: Optional[datetime] = None, busy: Callable[[], bool] = lambda: Fals
                 break
             st = _state[key]
             st["n"], st["at"] = st["n"] + 1, time.time()
-            before = have()
+            before, t0 = have(), time.time()
             try:
+                import source_health
                 r = str(fetch() or "")
-                st["refused"] = "HTTP 403" in r or "HTTP 429" in r
+                st["refused"] = "HTTP 403" in r or "HTTP 429" in r or source_health.refused_since(t0)
             except Exception as e:
                 st["refused"] = "403" in str(e) or "429" in str(e)
                 logger.warning(f"公布巡查 {name}: {type(e).__name__}: {str(e)[:120]}")

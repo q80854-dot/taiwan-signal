@@ -298,7 +298,7 @@ def _final_rechecking(read, today: str, now) -> bool:
 # （_overdue_prev 不匯出：它在 scheduled_jobs 內以 global 重新綁定，這裡的副本會過期。）
 from scheduled_jobs import (  # noqa: F401
     BackgroundScheduler, CronTrigger, EVENT_JOB_ERROR, EVENT_JOB_MISSED, pytz, TZ_TAIPEI, scheduler, SCHEDULER_OK,
-    job_morning_brief, _REPORT_AI_RETRY_MIN, _REPORT_LABEL, _REPORT_PART_LIMIT, _tg_len, _clusters, _split_report, _push_report_tg, _schedule_report_ai_retry, _schedule_report_ai_retry_inner,
+    job_morning_brief, _REPORT_AI_RETRY_MIN, _REPORT_LABEL, _REPORT_PART_LIMIT, _tg_len, _clusters, _split_report, _push_report_tg, _resume_report_ai_retry, _resend_unsent, _tell_owner_or_keep, _UNSENT, _schedule_report_ai_retry, _schedule_report_ai_retry_inner,
     _report_ai_retry, _report_ai_gave_up, _tw_market_closed_today, job_premarket_report, job_postmarket_report, job_report_boot_catchup, job_prune_ohlcv_hourly,
     job_weekly_review, job_fallback_recon, job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, _warm_scan_events, _check_scan_inputs, job_premarket_scan,
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
@@ -2589,7 +2589,11 @@ def _watch_flag_alerts(codes, fx=None):
             fx = market_extras.get_flags() or {}
         if not codes or not fx.get("date"):
             return
-        seen = _seen_load(store.get_meta("watch_flags_seen", []))
+        st, had = store.read_meta("watch_flags_seen")
+        if st == "error":                          # 不知道哪些通知過：這一輪不比對，下一輪再看，避免整批重發
+            logger.warning("自選股警示：已通知清單無法讀取，這一輪略過")
+            return
+        seen = _seen_load(had or [])
         first = not store.get_meta("watch_flags_seeded")
         now_ts, active = _time.time(), set()
         names = {}
@@ -4778,14 +4782,19 @@ def telegram_webhook():
         chat_id = str(msg.get("chat", {}).get("id", ""))
         if _tb.too_old(msg) or _tb.seen_update(update):  # 重啟後補送的舊問題、Telegram 重送的同一則：不處理
             return jsonify({"ok": True})
-        reply   = _tb.handle_update(update)
+        try:
+            reply = _tb.handle_update(update)
+        except Exception:
+            _tb.forget_update(update)                    # 1/1：處理時出錯就取消登記，Telegram 重送時會再處理一次
+            raise
         if reply and chat_id:
             if _tb._owner_dm(msg):                       # 站主查詢：可以連問兩次；第一次使用或看說明時附上快速按鈕
                 t = str(msg.get("text") or "").strip()
                 _tb.send_reply(chat_id, reply, tg_commands.keyboard() if t.startswith("/start") or tg_commands.name_of(t) == "help" else None)
             elif _tb.stranger_quota(chat_id):
                 _tb.send_message(chat_id, reply)
-    except Exception as e: logger.error(f"telegram_webhook: {e}")
+    except Exception as e:
+        logger.error(f"telegram_webhook: {e}")
     return jsonify({"ok": True})
 
 def _webhook_url_ok(url: str) -> bool:

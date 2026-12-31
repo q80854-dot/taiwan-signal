@@ -5,7 +5,7 @@
 > 由 `learning.factor_ic_report()` 以已結算 shadow 樣本算 IC / 分位數 / 單調性 / BH-FDR 驗證。
 > 相關：`DATA_DICTIONARY.md`、`SYSTEM_BASELINE.md §2.3`、`learning.py`、`shadow.py`。
 
-最後更新：2026-12-31　特徵 schema：`fs-v2-2026-12-31`（`shadow.FEATURE_SCHEMA_VERSION`；`fs-v1-2026-11-08` 的舊列不回改）
+最後更新：2027-01-01　特徵 schema：`fs-v3-2027-01-01`（`shadow.FEATURE_SCHEMA_VERSION`；`fs-v1-2026-11-08`、`fs-v2-2026-12-31` 的舊列不回改）
 
 ---
 
@@ -83,6 +83,7 @@
 | `f_score/f_grade/f_cov` | 基本面總分 / 等級 / 覆蓋率 |
 | `f_growth/f_profit/f_value` | 成長 / 獲利 / 估值 分項 |
 | `rev_yoy` | 營收年增率(%) |
+| `rev_ym` | 上面那個年增率是哪個月的營收（`YYYY-MM`，fs-v3 起；只用來判斷資料新舊，不是因子） |
 
 ## 7. 現況與下一步（誠實揭露）
 

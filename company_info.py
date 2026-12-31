@@ -81,6 +81,17 @@ def _get_json(url: str, timeout=30, tries: int = 3):
     raise RuntimeError(f"{url.rsplit('/', 1)[-1]}: {last}")
 
 
+def tdcc_expected(now, hour: int) -> str:
+    """現在應該已經公布的集保資料日（YYYY-MM-DD）。每週一期，資料日是那一週最後一個交易日：週五休市就是前一個交易日。
+    週五 hour 點前本週這一期還不一定出來，先看上一週。"""
+    back = (now.weekday() - 4) % 7
+    if back == 0 and now.hour < hour:
+        back = 7
+    fri = now - timedelta(days=back)
+    from data_fetcher import prev_trading_day
+    return prev_trading_day(fri + timedelta(days=1)) or fri.strftime("%Y-%m-%d")
+
+
 def _ttl_of(name, ent) -> int:
     """★ 2026-12-03：集保股權分散每週公布一次（通常週五傍晚，資料日期＝週五）。手上的資料若比「最近一次應已公布的
     週五」舊，快取縮成 1 小時，公布後很快就換成新的；已是最新的一期就照原本 12 小時。"""
@@ -91,12 +102,7 @@ def _ttl_of(name, ent) -> int:
         have = datetime.strptime(str(d)[:8], "%Y%m%d").date()
     except (TypeError, ValueError):
         return 3600
-    now = datetime.now(timezone(timedelta(hours=8)))
-    back = (now.weekday() - 4) % 7                    # 距離最近一個週五幾天
-    if back == 0 and now.hour < 20:                  # 週五 20:00 前，本週這期還不一定出來
-        back = 7
-    expect = now.date() - timedelta(days=back)
-    return 3600 if have < expect else _TTL
+    return 3600 if have.isoformat() < tdcc_expected(datetime.now(timezone(timedelta(hours=8))), 20) else _TTL
 
 
 def _fresh(name, ent) -> bool:
