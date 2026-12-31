@@ -57,6 +57,9 @@
 #sec-panel .sec-log time{color:var(--t3);font-variant-numeric:tabular-nums}
 #sec-panel .sec-none{margin:0;font-size:13px;color:var(--t3)}
 #sec-panel #sec-ops-h{margin:20px 0 0;padding-top:16px;border-top:1px solid var(--line)}
+#sec-panel .sec-pts{margin:0 0 8px;font-size:13px;color:var(--t2)}#sec-panel .sec-pts summary{cursor:pointer;padding:8px 0;color:var(--t1)}#sec-panel .sec-pts p{margin:0 0 6px;line-height:1.7}
+#sec-panel .sec-pts ul{list-style:none;margin:0;padding:0}#sec-panel .sec-pts li{display:flex;gap:16px;padding:6px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+@media(pointer:coarse){#sec-panel .sec-pts summary{min-height:44px;box-sizing:border-box;padding:12px 0}}
 #sec-panel .sec-opsv{margin:6px 0 8px;font-size:13px;line-height:1.7;color:var(--t2)}
 #sec-panel .sec-load{margin:0;color:var(--t3);font-size:13px}
 /* 12/26 登入偵測與分析 */
@@ -187,6 +190,7 @@ html[data-theme] body #content #set-panel td{padding:10px 0!important}#set-panel
 #acc-panel .acc-t td{padding:10px 10px 10px 0;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.5}#acc-panel .acc-t td:first-child{width:30%}#acc-panel .acc-t td:last-child,#acc-panel .acc-t th:last-child{width:88px;padding-right:0}
 @media (max-width:640px){#acc-panel .acc-t thead{display:none}#acc-panel .acc-t tr{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:12px 0;border-bottom:1px solid var(--line)}
 #acc-panel .acc-t td{padding:0!important;border:0!important}#acc-panel .acc-t td:first-child,#acc-panel .acc-t td:last-child{width:auto}#acc-panel .acc-t td:nth-child(2){grid-row:2;grid-column:1/-1}}
+#acc-panel .acc-tr{display:flex;gap:2px;height:14px;margin-top:6px;max-width:240px}#acc-panel .acc-tr i{flex:1 1 0;max-width:8px;border-radius:2px;background:var(--line2)}#acc-panel .acc-tr i[data-s=met]{background:var(--t2)}#acc-panel .acc-tr i[data-s=missed]{background:var(--warn)}
 #acc-panel .acc-t b{font-weight:600}#acc-panel .acc-t small{display:block;font-size:12px;color:var(--t2)}#acc-panel .acc-t td:nth-child(2) small:last-child{color:var(--t3)}
 #acc-panel .sec-st{display:inline-flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap}#acc-panel .sec-st::before{content:"";width:8px;height:8px;flex:none;box-sizing:border-box}
 #acc-panel .sec-st[data-s=on]{color:var(--ok)}#acc-panel .sec-st[data-s=on]::before{background:var(--ok);border-radius:50%}

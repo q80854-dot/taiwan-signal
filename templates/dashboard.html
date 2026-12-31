@@ -2570,6 +2570,9 @@ html[data-theme] .o-card.kl-fs{position:fixed;inset:0;z-index:1200;margin:0;bord
 #sec-panel .sec-log time{color:var(--t3);font-variant-numeric:tabular-nums}
 #sec-panel .sec-none{margin:0;font-size:13px;color:var(--t3)}
 #sec-panel #sec-ops-h{margin:20px 0 0;padding-top:16px;border-top:1px solid var(--line)}
+#sec-panel .sec-pts{margin:0 0 8px;font-size:13px;color:var(--t2)}#sec-panel .sec-pts summary{cursor:pointer;padding:8px 0;color:var(--t1)}#sec-panel .sec-pts p{margin:0 0 6px;line-height:1.7}
+#sec-panel .sec-pts ul{list-style:none;margin:0;padding:0}#sec-panel .sec-pts li{display:flex;gap:16px;padding:6px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+@media(pointer:coarse){#sec-panel .sec-pts summary{min-height:44px;box-sizing:border-box;padding:12px 0}}
 #sec-panel .sec-opsv{margin:6px 0 8px;font-size:13px;line-height:1.7;color:var(--t2)}
 #sec-panel .sec-load{margin:0;color:var(--t3);font-size:13px}
 /* 12/26 登入偵測與分析 */
@@ -2700,6 +2703,7 @@ html[data-theme] body #content #set-panel td{padding:10px 0!important}#set-panel
 #acc-panel .acc-t td{padding:10px 10px 10px 0;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.5}#acc-panel .acc-t td:first-child{width:30%}#acc-panel .acc-t td:last-child,#acc-panel .acc-t th:last-child{width:88px;padding-right:0}
 @media (max-width:640px){#acc-panel .acc-t thead{display:none}#acc-panel .acc-t tr{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:12px 0;border-bottom:1px solid var(--line)}
 #acc-panel .acc-t td{padding:0!important;border:0!important}#acc-panel .acc-t td:first-child,#acc-panel .acc-t td:last-child{width:auto}#acc-panel .acc-t td:nth-child(2){grid-row:2;grid-column:1/-1}}
+#acc-panel .acc-tr{display:flex;gap:2px;height:14px;margin-top:6px;max-width:240px}#acc-panel .acc-tr i{flex:1 1 0;max-width:8px;border-radius:2px;background:var(--line2)}#acc-panel .acc-tr i[data-s=met]{background:var(--t2)}#acc-panel .acc-tr i[data-s=missed]{background:var(--warn)}
 #acc-panel .acc-t b{font-weight:600}#acc-panel .acc-t small{display:block;font-size:12px;color:var(--t2)}#acc-panel .acc-t td:nth-child(2) small:last-child{color:var(--t3)}
 #acc-panel .sec-st{display:inline-flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap}#acc-panel .sec-st::before{content:"";width:8px;height:8px;flex:none;box-sizing:border-box}
 #acc-panel .sec-st[data-s=on]{color:var(--ok)}#acc-panel .sec-st[data-s=on]::before{background:var(--ok);border-radius:50%}
@@ -6015,6 +6019,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
           <ul class="sec-log" id="sec-log"></ul>
           <h3 id="sec-ops-h">操作紀錄</h3>
           <p class="sec-opsv" id="sec-opsv"></p>
+          <details class="sec-pts"><summary>和通知裡的核對碼比對</summary><p>每天早上的系統日報會寫前一天的編號與核對碼。兩邊應該一樣；不一樣就代表資料庫裡的紀錄被改過。</p><ul id="sec-pts"></ul></details>
           <ul class="sec-log" id="sec-ops" aria-labelledby="sec-ops-h"></ul>
         </section>
       </div>
@@ -16859,6 +16864,7 @@ function _secOps(o){
   const a=o.audit||{},R=o.recent||[];
   v.textContent=(a.ok===true?`完整：${a.rows} 筆都沒有被改動或刪除`:a.ok===false?`驗證不通過：第 ${a.broken_at??'—'} 筆起對不上`:'這次無法確認完整性，稍後再看')
     +(a.old_key?`（其中 ${a.old_key} 筆是更換登入金鑰以前的，只能驗證順序）`:'')+'。登入、掃描、補發、處置都會記，不能修改或刪除。';
+  const pt=document.getElementById('sec-pts');if(pt)pt.innerHTML=(o.points||[]).map(p=>`<li><time>${escH(p.day.slice(5).replace('-','/'))}</time><span>第 ${escH(String(p.n))} 筆</span><code>${escH(p.code)}</code></li>`).join('')||'<li>最近 14 天沒有操作。</li>';
   u.innerHTML=R.length?R.map(x=>`<li><time>${escH(String(x.at||'—').slice(5,16))}</time><span><b>${escH(x.name||x.action||'')}</b>${x.result&&x.result!=='ok'?'：沒有成功':''}</span></li>`).join('')
     :'<li class="sec-none">還沒有操作紀錄。</li>';}
 // 12/26 登入偵測與分析（login_watch.summary）：缺的一律「—」，不補 0
@@ -17442,6 +17448,10 @@ async function deskOpen(ev){
 /*owner-only:start（只送給站主，見 assets.strip_owner_only）*/
 // 2026-12-31 站主驗收表：13 項標準與目前實際數字，資料來自 /api/admin/acceptance。沒量過或讀不到照實寫，不當成達成。
 const _ACC_ST={met:['on','達成'],missed:['off','未達成'],short:['unverified','紀錄不足'],none:['unverified','還沒量過'],unk:['unverified','無法讀取']};
+// 每天早上存下的結果，一天一格：深色＝達成、橘＝未達成、淺色＝紀錄不足或沒量到。沒有存的日子不畫
+function _accTrend(t){
+  if(!t||t.length<2)return '';const n=t.filter(x=>x[1]==='met').length,d=x=>x[0].slice(5).replace('-','/');
+  return `<span class="acc-tr" role="img" aria-label="${d(t[0])}～${d(t[t.length-1])} 有 ${t.length} 天紀錄，${n} 天達成">${t.map(x=>`<i data-s="${escH(x[1])}" title="${d(x)} ${escH(x[2])}"></i>`).join('')}</span><small>${t.length} 天紀錄，${n} 天達成</small>`;}
 async function accLoad(){
   const el=document.getElementById('acc-box');if(!el)return;let d=null;
   try{const r=await fetch('/api/admin/acceptance',{cache:'no-store'});if(r.ok)d=await r.json();}catch(e){}
@@ -17449,7 +17459,7 @@ async function accLoad(){
   const miss=d.rows.filter(x=>x.status==='missed').length;
   el.innerHTML=`<p class="acc-sum"><b>${d.n} 項中 ${d.met} 項達成</b>${miss?`，${miss} 項未達成`:''}　<span>${escH(d.at)}</span></p>
     <div class="acc-wrap"><table class="acc-t"><thead><tr><th>項目與標準</th><th>目前</th><th>結果</th></tr></thead><tbody>${d.rows.map(x=>{const s=_ACC_ST[x.status]||_ACC_ST.unk;
-      return `<tr><td><b>${escH(x.name)}</b><small>${escH(x.target)}</small></td><td>${escH(x.value)}${x.period&&x.period!=='—'?`<small>${escH(x.period)}</small>`:''}<small>${escH(x.how)}</small></td><td><span class="sec-st" data-s="${s[0]}">${s[1]}</span></td></tr>`;}).join('')}</tbody></table></div>`;
+      return `<tr><td><b>${escH(x.name)}</b><small>${escH(x.target)}</small></td><td>${escH(x.value)}${x.period&&x.period!=='—'?`<small>${escH(x.period)}</small>`:''}<small>${escH(x.how)}</small>${_accTrend(x.trend)}</td><td><span class="sec-st" data-s="${s[0]}">${s[1]}</span></td></tr>`;}).join('')}</tbody></table></div>`;
 }
 /*owner-only:end*/
 // ===== v3 總覽頁（2026-10-23）：加權指數走勢圖（TWSE 官方每日收盤）＋焦點卡＋自選股＋快速前往＋最新訊號卡 =====

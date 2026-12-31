@@ -165,6 +165,25 @@ def verify() -> Dict:
     return {"ok": True, "rows": len(rows), "old_key": old, "broken_at": None}
 
 
+def points(days: int = 14) -> List[Dict]:
+    """每一天結束時最後一筆的編號與核對碼，新到舊。每天早上的系統日報會寫昨天那一組：
+    通知存在 Telegram，資料庫被改過時兩邊會對不起來。"""
+    _ensure()
+    since = (datetime.now(timezone(timedelta(hours=8))) - timedelta(days=days)).strftime("%Y-%m-%d")
+    with _store()._conn() as conn:
+        rows = conn.execute("SELECT n, at, h FROM owner_audit WHERE at>=? ORDER BY n", (since,)).fetchall()
+    return [{"day": d, "n": n, "code": h} for d, (n, h) in sorted({str(r["at"])[:10]: (int(r["n"]), str(r["h"])[:8]) for r in rows}.items(), reverse=True)]
+
+
+def report_line(now=None) -> str:
+    """日報用的一行：昨天為止的編號與核對碼，加上整條驗證結果。"""
+    today = (now or datetime.now(timezone(timedelta(hours=8)))).strftime("%Y-%m-%d")
+    p = next((x for x in points(60) if x["day"] < today), None)
+    v = verify()
+    said = "" if v["ok"] else "，驗證不通過，請到資安中心查看" if v["ok"] is False else "，這次無法確認完整性"
+    return f"站主操作紀錄：{p['day'][5:].replace('-', '/')} 為止第 {p['n']} 筆，核對碼 {p['code']}{said}" if p else "站主操作紀錄：最近 60 天沒有操作" + said
+
+
 NAMES = {"site_setting": "變更系統設定", "site_notice": "張貼站內公告", "site_notice_end": "收回站內公告", "live_quote_mode": "變更盤中即時報價開放對象", "admin_login": "登入後台", "admin_login_fail": "後台密碼輸錯", "admin_logout": "登出後台", "force_scan": "手動掃描",
          "backfill_run": "回填歷史資料", "learning_train": "訓練勝率模型", "learning_backup": "備份學習資料", "learning_compete": "模型競賽", "health_watch_run": "立即健檢", "test_telegram": "測試通知", "revenue_refresh": "更新月營收", "report_rebuild": "重建報告",
          "delivery_resend": "補發通知", "manual_import": "匯入官方檔案", "manual_import_preview": "檢查官方檔案（未寫入）", "crawler_feedback": "抓取事件回饋", "content_audit_release": "數字核對放行", "crawler_decide": "抓取學習提議決定", "engine_tune": "變更抓取自動調整", "weekly_decide": "策略提案決定",
@@ -191,7 +210,7 @@ def panel() -> Dict:
     """資安風控面板用：最近 20 筆＋整條驗證結果（驗證 5 分鐘內共用一次）。"""
     if _vc["r"] is None or time.monotonic() - _vc["at"] > 300:
         _vc.update(r=verify(), at=time.monotonic())
-    return {"audit": dict(_vc["r"]),
+    return {"audit": dict(_vc["r"]), "points": points(),
             "recent": [dict(r, name=NAMES.get(r["action"]) or ("執行回測" if r["action"].startswith("backtest_") else r["action"]))
                        for r in recent(20)]}
 

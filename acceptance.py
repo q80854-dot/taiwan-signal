@@ -1,6 +1,7 @@
 """站主驗收表（2026-12-31，總帳 193）：站主訂的 13 項標準，逐項由程式從既有紀錄計算，不是手動打勾。
 
-- 只讀：查資料庫與記憶體，不對外連線、不寫資料、不發通知。每一項各自 try，一項讀不到不影響其他項。
+- 計算只讀：查資料庫與記憶體，不對外連線。每一項各自 try，一項讀不到不影響其他項。
+- 每天早上存一筆當天結果（save_day），用來看趨勢；由達成轉為未達成時由排程通知站主一次。
 - 狀態：met 達成、missed 未達成、short 紀錄還不夠久、none 還沒量過、unk 無法讀取。只有 met 才算過。
 - 量法與已知的盲點寫在每一列的 how，畫面照樣顯示；標準是站主訂的，程式不可自行放寬（tests/test_acceptance_1231.py 釘住）。
 """
@@ -216,13 +217,55 @@ def view() -> Dict:
     with _lock:
         if not _cache["v"] or time.monotonic() - _cache["at"] > 60:
             with no_network():
-                _cache["v"] = build()
+                v, h = build(), history()
+            for x in v["rows"]:                                    # 每一天的狀態，舊到新；那天沒有存就不列，不補
+                x["trend"] = [[k, r[x["key"]]["s"], r[x["key"]]["v"]] for k, r in (h or {}).items() if x["key"] in r]
+            _cache["v"] = {**v, "days": None if h is None else len(h)}
             _cache["at"] = time.monotonic()
         return _cache["v"]
 
 
-def log_line() -> str:
+DAY_KEY, KEEP_DAYS, TREND = "accept_day:", 400, 30
+
+
+def history(n: int = TREND) -> Optional[Dict[str, Dict]]:
+    """最近 n 天存下的結果 {日期: {項目: {s, v}}}，舊到新；讀取失敗回 None（不當成沒有紀錄）。"""
+    from state_store import store
+    st, d = store.list_meta_prefix(DAY_KEY)
+    if st != "ok":
+        return None
+    return {k[len(DAY_KEY):]: d[k] for k in sorted(d)[-n:] if isinstance(d[k], dict)}
+
+
+def save_day(d: Dict) -> Optional[List[Dict]]:
+    """存今天的結果，回傳「上一筆是達成、這次未達成」的項目。存不進去回 None。同一天重跑：用同一筆前一天比，已經報過的不再報。"""
+    from state_store import store
+    day, old = d["at"][:10], history()
+    if old is None:
+        return None
+    before = [v for k, v in old.items() if k < day]
+    was, told = before[-1] if before else {}, (old.get(day) or {}).get("told") or []
+    fell = [x for x in d["rows"] if x["status"] == "missed" and (was.get(x["key"]) or {}).get("s") == "met" and x["key"] not in told]
+    row = {**{x["key"]: {"s": x["status"], "v": x["value"]} for x in d["rows"]}, "told": told + [x["key"] for x in fell]}
+    if not store.set_meta(DAY_KEY + day, row):
+        return None
+    store.prune_meta_prefix(DAY_KEY, KEEP_DAYS)
+    return fell
+
+
+def daily() -> Optional[str]:
+    """每天早上：寫一行日誌、存一筆；有項目由達成轉未達成才回通知文字。"""
     d = build()
+    log_line(d)
+    fell = save_day(d)
+    if fell is None:
+        raise RuntimeError("驗收結果沒有存進去")
+    fell = [x for x in fell if x["key"] != "desk"]                 # 交易那一項由下單台自己通知
+    return "驗收標準有項目從達成變成未達成：" + "；".join(f"{x['name']} {x['value']}（標準 {x['target']}）" for x in fell) + "。" if fell else None
+
+
+def log_line(d: Optional[Dict] = None) -> str:
+    d = d or build()
     zh = {"met": "達成", "missed": "未達成", "short": "紀錄不足", "none": "還沒量過", "unk": "無法讀取"}
     line = f"[ACCEPT] 驗收 {d['met']}／{d['n']} 項達成：" + "、".join(f"{x['name']} {zh[x['status']]}（{x['value']}）" for x in d["rows"])
     logger.info(line)

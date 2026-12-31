@@ -1577,11 +1577,16 @@ def _exec_on() -> bool:
     return trading_bridge.enabled()
 
 
+def _link() -> list:
+    import trading_bridge
+    return trading_bridge.steps()
+
+
 def view(now=None) -> dict:
     """交易頁要的全部內容（只有解鎖後的站主拿得到）。"""
     now = ta._t(now)
     expire(now)
-    out = {"broker": _bk().LABEL, "real": _real(), "env": _env(), "exec": _exec_on(), "halted": halted(), "mode": "notify", "modes": MODES, "scenes": _scenes(),
+    out = {"broker": _bk().LABEL, "real": _real(), "env": _env(), "exec": _exec_on(), "link": _link(), "halted": halted(), "mode": "notify", "modes": MODES, "scenes": _scenes(),
            "limits": {}, "problem": "", "until": 0, "now": now, "tday": _today(now), "ttl": MANUAL_TTL}
     try:
         out["mode"], out["limits"] = mode(now), limits()

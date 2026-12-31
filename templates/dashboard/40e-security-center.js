@@ -81,6 +81,7 @@ function _secOps(o){
   const a=o.audit||{},R=o.recent||[];
   v.textContent=(a.ok===true?`完整：${a.rows} 筆都沒有被改動或刪除`:a.ok===false?`驗證不通過：第 ${a.broken_at??'—'} 筆起對不上`:'這次無法確認完整性，稍後再看')
     +(a.old_key?`（其中 ${a.old_key} 筆是更換登入金鑰以前的，只能驗證順序）`:'')+'。登入、掃描、補發、處置都會記，不能修改或刪除。';
+  const pt=document.getElementById('sec-pts');if(pt)pt.innerHTML=(o.points||[]).map(p=>`<li><time>${escH(p.day.slice(5).replace('-','/'))}</time><span>第 ${escH(String(p.n))} 筆</span><code>${escH(p.code)}</code></li>`).join('')||'<li>最近 14 天沒有操作。</li>';
   u.innerHTML=R.length?R.map(x=>`<li><time>${escH(String(x.at||'—').slice(5,16))}</time><span><b>${escH(x.name||x.action||'')}</b>${x.result&&x.result!=='ok'?'：沒有成功':''}</span></li>`).join('')
     :'<li class="sec-none">還沒有操作紀錄。</li>';}
 // 12/26 登入偵測與分析（login_watch.summary）：缺的一律「—」，不補 0

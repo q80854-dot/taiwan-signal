@@ -46,7 +46,7 @@ def _mac(way, ts, nonce, head, body, key=KEY):
     return hmac.new(key.encode(), "\n".join(("ts-bridge-1", way, str(ts), nonce, head, hashlib.sha256(body).hexdigest())).encode(), hashlib.sha256).hexdigest()
 
 
-BEAT = {"ver": "t1", "rtt": 20, "halted": False, "read_only": False, "auto_until": 0, "broker": {"name": "fake", "label": "測試券商", "env": "test", "ok": True},
+BEAT = {"ver": "1.2.0", "rtt": 20, "halted": False, "read_only": False, "auto_until": 0, "broker": {"name": "fake", "label": "測試券商", "env": "test", "ok": True},
         "recon": {"ok": True, "at": 1, "bad": []}}
 
 

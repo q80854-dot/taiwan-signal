@@ -1097,9 +1097,11 @@ def job_fallback_recon():
     except Exception as e:
         logger.error(f"job_fallback_recon score: {e}", exc_info=True)
         _job_failed("job_data_score", e)
-    try:                                                      # 12/31 站主驗收表：每天早上寫一行，只讀
+    try:                                                      # 12/31 站主驗收表：每天早上寫一行並存一筆；達成轉未達成才通知
         import acceptance
-        acceptance.log_line()
+        t = acceptance.daily()
+        if t:
+            _notify_owner(t, "warning", private=True)
     except Exception as e:
         logger.error(f"job_fallback_recon acceptance: {e}", exc_info=True)
         _job_failed("job_acceptance", e)
@@ -3635,6 +3637,12 @@ def job_daily_health_report():
                 lines.append(f"📊 今日 08:20 綜合定案：已完成，推出 {len(cd.get('sent') or [])} 檔")
             else:
                 lines.append("📊 今日 08:20 綜合定案：尚未完成（08:55 會備援定案；若是休市日可忽略）")
+        try:                               # 1/1 操作紀錄的核對碼寄到通知裡，等於在資料庫以外另存一份
+            import owner_audit
+            lines.append(owner_audit.report_line())
+        except Exception as e:
+            logger.warning(f"job_daily_health_report 操作紀錄：{type(e).__name__}")
+            lines.append("站主操作紀錄：這次無法讀取")
         if verdict in ("ok", "warn") and _brief_hold("health", "\n".join(lines)):
             return {"ok": True, "verdict": verdict, "held": True}      # 沒有異常：併入 08:45 盤前彙整（D1）；有異常照舊當下就發
         _notify_owner("\n".join(lines), "error" if verdict == "fail" else ("warning" if verdict == "warn" else "info"))
