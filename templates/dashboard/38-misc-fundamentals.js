@@ -98,13 +98,21 @@ async function instShare(name,code){
   };
   /* 12/26 UX-1：個股網址帶代號（#instrument/2330），重新整理、分享、上一頁都回到同一檔；代號格式不對就當成沒有代號 */
   const fromHash=()=>{const [id0,arg,sub]=location.hash.slice(1).split('/'),id=id0||'overview';if(!valid(id))return;
+    if(!_meLoaded&&_OWN_PAGES.includes(id)){window._ownWait=()=>{if(location.hash.slice(1)===id0){fromHash();if(window._curPage!==id)hsRep('#overview','overview');}};return;}   /* 身分還沒查到：先不判斷，applyRoleUI 確認後再開 */
     fromHist=true;try{
       if(id==='instrument'&&INST_CODE.test(arg||'')){if(arg.toUpperCase()!==instShown()||window._curPage!==id){window._instTab=INST_TABS.includes(sub)?sub:'ov';goToInstrument(arg.toUpperCase());}}
       else if(id==='radar'){window._f7Hash=arg||'';if(window._curPage!==id)window.go(id);else f7Load();}
       else if(id==='compare'&&arg){cpSet(arg.split(','));if(window._curPage!==id)window.go(id);}
       else if(id!==window._curPage)window.go(id);
     }finally{fromHist=false;}};
-  window.addEventListener('popstate',e=>{_hsY[_hsK]=hsNow();_hsK=(e.state&&e.state.k)||0;const y=_hsY[_hsK];fromHash();hsBack(y);});
+  /* 有視窗開著時按上一頁：只關視窗，留在原頁（再回到剛才那一格紀錄） */
+  let skip=false;if(!history.state)hsRep(location.href,'');
+  const dlgShut=()=>{const m=document.querySelector('.amodal:not([hidden])'),k=document.getElementById('kli-dlg'),d=[...document.querySelectorAll('dialog[open]')].filter(x=>x.close);
+    if(m)m.id==='rec-modal'?recClose():mwAlertClose();if(k){const b=document.getElementById('kli-back');if(b)b.click();}d.forEach(x=>x.close());return !!(m||k||d.length);};
+  window.addEventListener('popstate',e=>{
+    if(skip){skip=false;return;}
+    if(dlgShut()&&e.state&&(e.state.k||0)<_hsK){skip=true;history.forward();return;}
+    _hsY[_hsK]=hsNow();_hsK=(e.state&&e.state.k)||0;const y=_hsY[_hsK];fromHash();hsBack(y);});
   document.addEventListener('DOMContentLoaded',()=>{if(location.hash.length>1){fromHash();return;}
     const h=homeGet();if(h!=='overview'&&valid(h)){hsRep('#'+h,h);fromHash();}});      /* 沒有指定頁面時才照設定；取代目前這一格紀錄，按上一頁不會卡住 */
   document.addEventListener('keydown',e=>{
@@ -396,7 +404,7 @@ async function fetchAudit(refresh){
     setHtml('audit-src',(d.sources||[]).map(x=>`<tr><td><b style="color:var(--t1)">${safe(x.name)}</b></td><td style="white-space:normal;min-width:120px">${safe(x.source)}</td><td style="white-space:normal;min-width:100px">${safe(x.update)}</td><td>${safe(x.coverage)}</td><td style="white-space:normal;min-width:160px">${safe(x.limits)}</td></tr>`).join(''));
     owT('audit-t','audit-st');
     if(d.running)_auditTimer=setTimeout(()=>{if(document.getElementById('page-audit').classList.contains('on'))fetchAudit();},6000);
-  }catch(e){tb.innerHTML='<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--t3)">載入失敗：'+esc2(e.message)+'</td></tr>';}
+  }catch(e){tb.innerHTML='<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--t3)">稽核資料無法讀取：'+esc2(e.message)+' '+reBtn+'</td></tr>';setHtml('audit-scan','<div class="empty">這次沒有讀到。</div>');}
 }
 
 /* 站主頁的表格：手機上每一列改成一塊，欄名寫在值旁邊（欄名取自表頭） */
@@ -470,7 +478,7 @@ async function fetchHealth(manual,rt){
     setEl('hl-n',`${all.length} 項：正常 ${C.ok||0}、留意 ${C.warn||0}、異常 ${C.fail||0}${C.unknown?`、無法檢查 ${C.unknown}`:''}${C.na?`、不適用 ${C.na}`:''}、參考 ${C.info||0}`);
     setHtml('hl-body',(h.sections||[]).map(sec=>`<h3>${escH(sec.title||'')}</h3>${sec.items.map(chkRow).join('')}`).join(''));
     setHtml('st-body',(st.groups||[]).map(g=>`<h3>${escH(g.title||'')}</h3>${g.items.map(x=>`<div class="kv"><span>${escH(x.key||'')}</span><span><b>${escH(x.value==null?'—':String(x.value))}</b>${x.note?`<small>${escH(x.note)}</small>`:''}</span></div>`).join('')}`).join('')+(st.note?`<p class="rs-no">${escH(st.note)}</p>`:''));
-  }catch(e){if(e.message==='401'){adLock('登入已逾時，請重新登入。');}else setHtml('hl-sum','<div class="empty">健檢失敗：'+esc2(e.message)+'</div>');}
+  }catch(e){if(e.message==='401'){adLock('登入已逾時，請重新登入。');}else setHtml('hl-sum','<div class="empty">健檢沒有完成：'+esc2(e.message)+' '+reBtn+'</div>');}
   if(b){b.disabled=false;b.textContent='立即健檢';}
   loadUsagePanel();
 }

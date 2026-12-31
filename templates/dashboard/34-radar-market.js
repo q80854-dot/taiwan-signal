@@ -735,7 +735,7 @@ async function k6Load(){
   _x6.k6={rk,ir,is,wl};if(_x6.kper>1)await k6Per(_x6.kper);else k6Draw();
 }
 /*lazy:end*/
-async function k6Watch(){try{let r=await fetch('/api/my/watchlist',{cache:'no-store'});if(r.status===503&&document.documentElement.classList.contains('is-owner'))r=await fetch('/api/watchlist',{cache:'no-store'});if(!r.ok)return [];const j=await r.json();return (j.items||j.watchlist||[]).map(x=>String(x.code||String(x.ticker||'').split('.')[0]).toUpperCase());}catch(e){return [];}}
+async function k6Watch(){try{let r=await fetch('/api/my/watchlist',{cache:'no-store'});if(r.status===503&&document.documentElement.classList.contains('is-owner'))r=await fetch('/api/watchlist',{cache:'no-store'});if(!r.ok)return r.status===401?[]:null;const j=await r.json();return (j.items||j.watchlist||[]).map(x=>String(x.code||String(x.ticker||'').split('.')[0]).toUpperCase());}catch(e){return null;}}   /* null＝這次沒讀到，不等於沒有自選股 */
 /*lazy:start mkt*/
 function k6Set(k,v){_x6[k]=v;if(k!=='kso')_x6.kso=null;k6Draw();}
 /* 12/27 點表頭排序：只重排榜上這幾檔，名次欄維持原榜名次；再點一次反向，第三次回到原榜 */
@@ -821,7 +821,7 @@ function k6Draw(){
   const nn=Math.min(15,W.length),cnt={};W.slice(0,nn).forEach(r=>{const s=r.sector||'未分類';cnt[s]=(cnt[s]||0)+1;});const dist=Object.entries(cnt).sort((a,b)=>b[1]-a[1]);
   const my=rows.filter(r=>mine.has(String(r.code).toUpperCase())),flt=_x6.ksec||_x6.kval||_x6.kmine?'篩選後':'';
   const nt=split?`<p>上市與上櫃${K6_INST[k]||key==='st'?'法人資料日':'行情時間'}不同，分開排名。</p>`:dist.length?`<p>前 ${nn} 名的類股：${dist.slice(0,5).map(([n,v])=>`${v5E(secS(n))} <b>${v}</b> 檔`).join('、')}${dist.length>5?`，其他 ${dist.slice(5).reduce((a,x)=>a+x[1],0)} 檔`:''}。</p>`:'';
-  const nw=rows.length||mine.size?`<p>${mine.size?`你的自選股：${my.length?my.slice(0,6).map(r=>`${v5E(r.name)} ${split?(r.market==='OTC'?'上櫃':'上市'):''}${flt}第 <b>${r._rk}</b>`).join('、')+(my.length>6?` 等 ${my.length} 檔`:'')+'。':'這個榜上沒有。'}`:'還沒有自選股；按列尾的星號加入。'}</p>`:'';
+  const nw=!_x6.k6.wl?'<p>自選股暫時無法讀取，這次沒有標出名次。</p>':rows.length||mine.size?`<p>${mine.size?`你的自選股：${my.length?my.slice(0,6).map(r=>`${v5E(r.name)} ${split?(r.market==='OTC'?'上櫃':'上市'):''}${flt}第 <b>${r._rk}</b>`).join('、')+(my.length>6?` 等 ${my.length} 檔`:'')+'。':'這個榜上沒有。'}`:'還沒有自選股；按列尾的星號加入。'}</p>`:'';
   el.innerHTML=x6FailNote(K6_SRC)+(cum?x6FailNote([['法人多日累計',k6CumU()]]):'')+`<section class="o-card o-c12">${tbl}${dGap}${top.length?`<div class="mp-nt">${nt}${nw}</div>`:''}<p class="mp-no" id="k6-src"></p></section>`;
   setEl('k6-src',_src);
   /* 頁首一句話：日期、第一名、上榜最多的類股 */

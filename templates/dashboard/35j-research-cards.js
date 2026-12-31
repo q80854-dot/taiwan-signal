@@ -97,7 +97,7 @@ function rsFallRows(Y){const R=v5Num(Y.revenue),G=v5Num(Y.gross),O=v5Num(Y.op),N
   const T=v=>v5Yv(v),p=v=>v5FP(v/R*100,1).replace('-','−'),cut=(n,a,b)=>({n,a,b,t:(b-a>0?'+':'')+T(b-a),p:p(b-a),k:b-a>0?'add':'cut'}),sum=(n,v)=>({n,a:0,b:v,t:T(v),p:p(v),k:'sum'});
   return [sum('營收',R),cut('營業成本',R,G),sum('毛利',G),cut('營業費用及其他',G,O),sum('營業利益',O),cut('業外損益與所得稅',O,N),sum('淨利',N)];}
 function rsFallC(mini){const fm=_v5.fm,inc=(fm&&fm.income)||{},lk=mini?`<span class="o-lk" onclick="v5Set('tab','fin')">財報</span>`:'';
-  if(!fm)return v5Card('o-c6','獲利拆解','','<div class="o-lbl">財報載入中…</div>',lk);
+  if(!fm)return v5Card('o-c6','獲利拆解','',`<div class="o-lbl">${_v5.fmE?'財報暫時無法讀取。<button type="button" class="btn sm re-b" onclick="v5FmRe()">重新讀取</button>':'財報載入中…'}</div>`,lk);
   const off=inc.fallback==='official'&&inc.ytd,qs=(inc.quarters||[]).filter(x=>v5QEnd(x.date)).slice(-4),qi=Math.min(qs.length-1,Math.max(0,_v5.fq??qs.length-1)),Y=off?inc.ytd:qs[qi];
   if(!Y)return v5Card('o-c6','獲利拆解','',`<div class="o-lbl">${(inc.none&&v5E(inc.none))||'財報暫時無法讀取。'+reBtn}</div>`,lk);
   const qn=x=>`${String(x.date).slice(0,4)} 第 ${Math.ceil(+String(x.date).slice(5,7)/3)} 季`,nq=inc.quarters_in_ytd,per=off?`${String(Y.date).slice(0,4)} 年${nq===4?'全年':nq===1?'第 1 季':nq?`前 ${nq} 季累計`:'今年累計'}`:qn(Y),fr=off?ivFallRows(Y):null,rows=fr||rsFallRows(Y),R=v5Num(Y.revenue),N=v5Num(Y.net),h=R>0&&N!=null?N/R*100:null;
@@ -156,8 +156,8 @@ function rsEventC(){const d=_v5.d||{},fm=_v5.fm,today=todayISO(),fut=[],seen=new
     nw=((fm&&fm.news&&fm.news.items)||[]).map(n=>({k:'新聞',t:n.title,s:(n.date||'')+'　'+(n.source||''),u:n.link,at:n.date||''}));
   const L=nk==='ann'?ann:nk==='news'?nw:[...ann,...past,...nw].map((x,i)=>[x,i]).sort((a,b)=>a[0].at===b[0].at?a[1]-b[1]:a[0].at<b[0].at?1:-1).map(x=>x[0]);
   const row=n=>`<li><span class="o-tag ${n.w?'warn':''}">${v5E(n.k)}</span><div>${n.u?`<a href="${escH(safeU(n.u))}" target="_blank" rel="noopener noreferrer">${v5E(n.t)}</a>`:v5E(n.t)}<small>${v5E(n.s)}</small>${n.x?`<details class="r-more rs-tx" data-k="${v5E('an-'+n.s)}"><summary>看公告全文</summary><p>${v5E(n.x)}</p>${n.cut?'<div class="o-lbl">內容較長，後面請到公開資訊觀測站看。</div>':''}</details>`:''}</div></li>`;
-  const none=()=>{const f=fm&&fm.news,ns=!!(f&&f.ok&&f.complete),as=!!(an&&an.ok&&an.days>0),aT=as?`近 ${an.days} 天沒有重大訊息公告（公告存檔涵蓋的期間）`:'重大訊息公告暫時查不到。'+reBtn,nT=!fm?'新聞載入中…':ns?'近 7 天沒有這檔的相關新聞':'新聞有部分日期暫時查不到。'+reBtn;
-    if(nk==='ann'||pub)return aT;if(nk==='news')return nT;return as&&ns?'近期沒有公告或新聞':!fm?'新聞載入中…':'目前查到的範圍內沒有公告或新聞，但有部分資料暫時查不到。'+reBtn;};
+  const none=()=>{const f=fm&&fm.news,ns=!!(f&&f.ok&&f.complete),as=!!(an&&an.ok&&an.days>0),aT=as?`近 ${an.days} 天沒有重大訊息公告（公告存檔涵蓋的期間）`:'重大訊息公告暫時查不到。'+reBtn,nT=!fm?(_v5.fmE?'新聞暫時無法讀取':'新聞載入中…'):ns?'近 7 天沒有這檔的相關新聞':'新聞有部分日期暫時查不到。'+reBtn;
+    if(nk==='ann'||pub)return aT;if(nk==='news')return nT;return as&&ns?'近期沒有公告或新聞':!fm?(_v5.fmE?'新聞暫時無法讀取':'新聞載入中…'):'目前查到的範圍內沒有公告或新聞，但有部分資料暫時查不到。'+reBtn;};
   const ex=rsExFail()?'除權息預告暫時無法讀取。'+reBtn:rsExList().length?'':'目前的除權息預告表裡沒有這檔。';
   return v5Card('o-c12','事件與公告',`${an&&an.market?v5E(an.market)+'　':''}重大訊息近 ${an&&an.days?an.days:30} 天${pub||!fm?'':'與近期新聞'}`,`<div class="rs-ev"><div><h3>接下來</h3><ul class="rs-fu">${fut.slice(0,6).map(e=>`<li><time datetime="${v5E(e[0])}">${v5Md(e[0])}</time><b>${e[1]}</b><span>${e[2]}</span></li>`).join('')}</ul>${ex?`<div class="o-lbl">${ex}</div>`:''}</div>
     <div><h3>最近公告</h3>${L.length?`<ul class="rs-nw">${L.slice(0,5).map(row).join('')}</ul>${L.length>5?`<details class="r-more"><summary>看其餘 ${L.length-5} 則</summary><ul class="rs-nw">${L.slice(5).map(row).join('')}</ul></details>`:''}`:`<div class="o-lbl">${none()}</div>`}</div></div>`,

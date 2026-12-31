@@ -7,6 +7,8 @@
   window.__tsFetchTO=true;
   const _f=window.fetch.bind(window);
   const LONG=/^\/api\/(backtest|learning|admin|diagnostics|backfill|stock_report|report|explain|summary)/;   /* 回測、AI 產生報告等本來就可能較久 */
+  /* 登入已過期而分頁一直開著：重查一次身分，確定登出就回到登入畫面。30 秒最多一次 */
+  let m4=0;const me401=()=>{try{if(_me&&_me.user&&Date.now()-m4>3e4){m4=Date.now();loadMe(true).catch(()=>{});}}catch(e){}};
   window.fetch=function(input,init){
     try{
       const o=init||{};
@@ -33,11 +35,12 @@
         const pv=r.status===200&&r.headers&&r.headers.get('X-Page');if(pv)pgVer(pv);
         const t2=setTimeout(()=>{try{ac.abort(new DOMException('讀取逾時，請稍後重試','TimeoutError'));}catch(e){ac.abort();}},10000);
         const done=()=>clearTimeout(t2);
-        ['json','text','blob','arrayBuffer'].forEach(k=>{const fn=r[k];if(typeof fn==='function')r[k]=function(){return fn.apply(r,arguments).finally(done);};});
+        if(r.status===401&&!/^\/api\/(admin|me)\b/.test(path))me401();
+        ['json','text','blob','arrayBuffer'].forEach(k=>{const fn=r[k];if(typeof fn==='function')r[k]=function(){return fn.apply(r,arguments).catch(e=>{throw e instanceof SyntaxError?new SyntaxError('網站暫時沒有正常回應，請稍後再試'):e;}).finally(done);};});   /* 重啟中拿到的是網頁不是資料：不把程式錯誤原文秀出來 */
         return r;
       },e=>{clearTimeout(tm);
         if(!n&&!one&&!ac.signal.aborted&&navigator.onLine!==false&&!document.hidden)return again(2);
-        throw e;});
+        throw e instanceof TypeError?new TypeError('連不上網站，請檢查網路後再試'):e;});
       };
       return go(0);
     }catch(e){return _f(input,init);}
