@@ -110,6 +110,24 @@ def test_reads_the_wait_from_github(monkeypatch, code, h, wait):
     assert not isinstance(e.value, ro.Busy)
 
 
+def test_optional_token_goes_only_to_github_and_never_into_results(monkeypatch):
+    import requests
+    seen = []
+
+    def get(url, headers, **k):
+        seen.append((url, headers.get("Authorization"), k["allow_redirects"]))
+        r = requests.Response(); r.status_code = 401
+        return r
+    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setenv("GITHUB_READ_TOKEN", " tok123 ")
+    r = ro.run(None, 1000.0)
+    assert seen == [(f"https://api.github.com/repos/{REPO}/commits/{SHA}/pulls", "Bearer tok123", False)]
+    assert r["s"] == "unk" and "權杖" in r["d"] and "tok123" not in repr(r)
+    monkeypatch.delenv("GITHUB_READ_TOKEN")
+    ro.run(None, 9000.0)
+    assert seen[1][1] is None
+
+
 def test_direct_push_needs_two_looks_then_alerts_once_and_blocks_auto(gh, monkeypatch):
     gh[f"{REPO}/commits/{SHA}/pulls"] = []
     monkeypatch.setattr(ro, "_get", gh.__getitem__)

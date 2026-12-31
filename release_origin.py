@@ -5,7 +5,8 @@
 2. 那個 PR 最後一次推送的檢查全部通過，而且必要的幾項都有跑；
 3. 上線的檔案內容和檢查過的完全相同（比對整份內容的雜湊）。
 
-只讀公開資料、不帶任何金鑰。查不到就寫「無法確認」，不當成通過，也不當成有問題。
+只讀公開資料。免登入的查詢額度由同一個對外網址的人共用，常被用完；站主可以放一組沒有任何權限的 GitHub 權杖
+（GITHUB_READ_TOKEN，選填），改用自己的額度。查不到就寫「無法確認」，不當成通過，也不當成有問題。
 只核對與通知，不會自己退版；沒通過時全自動不送單（control_room.release_block）。
 """
 import logging
@@ -48,10 +49,15 @@ def _wait(h, now: float) -> float:
 
 def _get(path: str):
     import requests
+    h, key = {"Accept": "application/vnd.github+json", "User-Agent": "release-check"}, (os.environ.get("GITHUB_READ_TOKEN") or "").strip()
+    if key:
+        h["Authorization"] = "Bearer " + key
     try:
-        r = requests.get(API + path, headers={"Accept": "application/vnd.github+json", "User-Agent": "release-check"}, timeout=(5, 12), allow_redirects=False)
-    except requests.RequestException as e:
+        r = requests.get(API + path, headers=h, timeout=(5, 12), allow_redirects=False)
+    except (requests.RequestException, UnicodeError) as e:
         raise Unsure("連不上 GitHub") from e
+    if key and r.status_code == 401:
+        raise Unsure("GitHub 權杖無效或過期")
     if r.status_code == 429 or (r.status_code == 403 and r.headers.get("X-RateLimit-Remaining") == "0"):
         raise Busy(_wait(r.headers, time.time()))
     if r.status_code != 200:
