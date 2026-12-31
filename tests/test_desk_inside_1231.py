@@ -20,6 +20,8 @@ def test_logged_in_cookie_alone_cannot_use_the_desk(env):          # noqa: F811
     import order_desk as od
     c = _client()
     _open(c)
+    assert od.ensure()
+    was = [o["id"] for o in od.view()["orders"]]             # 共用資料庫裡可能有別的測試留下的委託
     assert _get(c, "/api/trading/status").get_json()["unlocked"] is True
     for bad in ({}, {"X-TK": ""}, {"X-TK": "0" * 64}, {"X-TK": "鑰匙".encode().decode("latin-1")}):
         j = c.get("/api/trading/status", headers=bad, **URL).get_json()
@@ -28,7 +30,7 @@ def test_logged_in_cookie_alone_cannot_use_the_desk(env):          # noqa: F811
         for act in ("mode", "limits", "propose", "confirm", "cancel", "resume", "accept", "settle", "ping", "past", "bars", "safe"):
             r = c.post("/api/trading/desk/" + act, json={"mode": "auto"}, headers={**H, **bad}, **URL)
             assert r.status_code == 401, act
-    assert od.view()["orders"] == [] if od.ensure() else True
+    assert [o["id"] for o in od.view()["orders"]] == was
     assert _get(c, "/api/trading/status").get_json()["unlocked"] is True      # 本人那一頁不受影響
 
 
