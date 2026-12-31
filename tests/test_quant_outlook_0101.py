@@ -143,12 +143,14 @@ def test_winrate_edge_uses_all_qualified_candidates_and_says_when_still_losing(m
         mk = lambda kind, r, **kw: _row(d, r, kind=kind, id=i, r_multiple=r, result="sl" if r < 0 else "tp1", bars_held=3, mfe_r=0.5,
                                         entry=100.0, stop=95.0, tp1=107.5, gap_pct=0.0, exit_price=95.0,
                                         f={"weekly_bias": "bullish"}, **kw)
-        rows += [mk("control", m + rng.gauss(0, 0.1), sent=0) for _ in range(3)]
+        rows += [mk("control", m - 0.2 + rng.gauss(0, 0.1), sent=0) for _ in range(3)]        # 隨機對照比較差（組成不同）
+        rows += [mk("matched", m + rng.gauss(0, 0.1), sent=0) for _ in range(3)]
         rows += [mk("candidate", m + 0.3 + rng.gauss(0, 0.1), sent=int(k == 0)) for k in range(3)]
         rows.append(dict(mk("candidate", 9.0, sent=0), score=60))       # 不符合現行門檻：不算
     d = winrate_diag.build(rows)
-    assert d["edge"]["n"] == 270 and abs(d["edge"]["diff"] - 0.3) < 0.05
-    assert any("隨機買相比比較好" in c["text"] and "平均仍是虧損" in c["text"] for c in d["conclusions"])
+    assert d["edge"]["n"] == 270 and abs(d["edge"]["diff"] - 0.4) < 0.05
+    assert d["edge"]["matched"]["n"] == 270 and abs(d["edge"]["matched"]["diff"] - 0.3) < 0.05
+    assert any("同產業同規模的股票相比比較好" in c["text"] and "平均仍是虧損" in c["text"] for c in d["conclusions"])
 
 
 # ── 出場模擬的研究選項 ──

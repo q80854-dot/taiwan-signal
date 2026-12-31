@@ -14,6 +14,9 @@
      判定：2020–2023 的 Bonferroni（3 個）區塊區間下界 > 0，且 2024–2026 的 95% 區塊區間下界 > 0。
   已知限制：寫設計前已看過 ATR%、同期指數波動與結果的粗略分組（F2、F3 不是完全沒看過）；倖存者偏差同前。
 
+★ 看到結果之後才加的穩健性檢查（--same-size）：對照只從同一個規模分類抽。理由是 2026-11-12 的配對研究發現隨機對照會高估
+  選股優勢近一半（產業與規模組成不同）。這份資料沒有產業欄，只能配規模；事後加的檢查不能當成確認。
+
 用法：python research/entry_study_0101.py --hist <每檔一個 JSON 的資料夾> [--out 結果.json]
 """
 import argparse
@@ -74,7 +77,7 @@ def _control(h, day, sl_atr, rr, tk):
     return None if not o or o["open_end"] else o["pnl"] / (risk * SHARES)
 
 
-def load(folder):
+def load(folder, same_size=False):
     H = _hist(folder)
     tw = H.pop("^TWII")
     with gzip.open(SIGNALS, "rt", encoding="utf-8") as f:
@@ -82,6 +85,7 @@ def load(folder):
     busy = {}
     for r in raw:
         busy.setdefault(r["signal_date"], set()).add(r["ticker"])
+    size = {r["ticker"]: r["size_cat"] for r in raw}
     rows = [r for r in raw if r["status"] == "final" and r["regime"] != "bearish"]
     out, n_ctrl = [], 0
     atr_day = {}
@@ -92,7 +96,8 @@ def load(folder):
         e, s = float(r["entry_plan"]), float(r["stop"])
         rr = [(float(r[x]) - e) / (e - s) for x in ("tp1", "tp2", "tp3")]
         got = []
-        for _, t in sorted((hashlib.sha256(f"{d}|{tk}|{t}".encode()).hexdigest(), t) for t in H if t not in busy[d]):
+        for _, t in sorted((hashlib.sha256(f"{d}|{tk}|{t}".encode()).hexdigest(), t) for t in H
+                           if t not in busy[d] and (not same_size or size.get(t) == r["size_cat"])):
             v = _control(H[t], d, float(r["sl_atr"]), rr, t)
             if v is not None:
                 got.append(v)
@@ -147,8 +152,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--hist", required=True)
     ap.add_argument("--out")
+    ap.add_argument("--same-size", action="store_true")
     a = ap.parse_args()
-    rows, n_ctrl = load(a.hist)
+    rows, n_ctrl = load(a.hist, a.same_size)
     res = {"n": len(rows), "n_controls": n_ctrl, "train": summarize([x for x in rows if x["d"] < SPLIT]),
            "valid": summarize([x for x in rows if x["d"] >= SPLIT]), "all": summarize(rows)}
     print(json.dumps(res, ensure_ascii=False, indent=1))

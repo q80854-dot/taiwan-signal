@@ -212,12 +212,13 @@ def conclusions(d: Dict) -> List[Dict]:
             add("good", f"{PART_ZH[k]}有幫助：每筆平均 {_sg(v)}R，95% 區間 {_sg(ci[0])}～{_sg(ci[1])}。")
         if not bad and not good:
             add("unclear", "三段的 95% 區間都包含 0，看不出是大盤、篩選還是最後挑選造成的。")
-    e = d.get("edge") or {}
+    e = (d.get("edge") or {})
+    e = dict(e, **(e.get("matched") or {}))          # 結論用同產業同規模的配對對照，不用隨機對照
     if e.get("n") and e["segments"] >= MIN_SEGMENTS and e["ci95_block"][0] is not None:
         lo, hi = e["ci95_block"]
         lv, word = ("good", "比較好") if lo > 0 else ("bad", "比較差") if hi < 0 else ("unclear", "看不出差別")
         cover = "，但平均仍是虧損" if lv == "good" and e["avg_r"] <= 0 else ""
-        add(lv, f"全部合格候選和同一天隨機買相比{word}：每筆差 {_sg(e['diff'])}R，95% 區間 {_sg(lo)}～{_sg(hi)}{cover}。")
+        add(lv, f"全部合格候選和同一天、同產業同規模的股票相比{word}：每筆差 {_sg(e['diff'])}R，95% 區間 {_sg(lo)}～{_sg(hi)}{cover}。")
     if st["n_mfe"] >= learning.MIN_N and st["reached_one_r"] is not None and st["reached_one_r"] >= 25:
         add("fact", f"停損的單有 {st['reached_one_r']:.0f}% 曾經漲到 +1R 以上才跌回停損，獲利沒有守住的比例不低。")
     sp = st["loss_split"]
@@ -239,7 +240,12 @@ def _edge(cand: List[Dict], ctrl: List[Dict]) -> Dict:
     """★ 2027-01-01：全部符合現行門檻的候選（不只發出的）減同日對照，用分批出場淨 R、只算滿期訊號日。
     大盤漲跌兩邊相抵，七年回放中波動約是直接看平均 R 的一半，是最快能看出策略有沒有優勢的比法。"""
     import experiments
-    return experiments.paired_vs_control([r for r in cand if _closed(r) and _current_rule(r)], ctrl)
+    use = [r for r in cand if _closed(r) and _current_rule(r)]
+    out = experiments.paired_vs_control(use, ctrl)
+    # 隨機對照的產業與規模和訊號股不同，會高估優勢（2026-11-12 配對研究高估近一半）；另列只用配對對照的結果
+    m = experiments.paired_vs_control(use, [r for r in ctrl if r["kind"] == "matched"])
+    out["matched"] = {k: m[k] for k in ("n", "days", "control_avg_r", "diff", "ci95_block", "segments")}
+    return out
 
 
 def _fill_v1(buy: List[Dict]) -> Dict:
@@ -315,6 +321,7 @@ def log_summary(d: Dict) -> str:
     parts += [f"attr:n={a['n']}," + ",".join(f"{k}={f(a[k]['avg_r'])}{ci(a[k]['ci95'])}" for k in PART_ZH)]
     e = d["edge"]
     parts += [f"edge:n={e['n']},d={e['days']},cand={f(e['avg_r'])},ctrl={f(e['control_avg_r'])},diff={f(e['diff'])}{ci(e['ci95_block'])},"
+              f"matched={f(e['matched']['diff'])}{ci(e['matched']['ci95_block'])}/{e['matched']['days']}d,"
               f"mde={f(e['power']['min_detectable'])},need02={f(e['power']['days_needed']['0.2'])}"]
     parts += [f"be:W={f(b['avg_win_r'])},L={f(b['avg_loss_r'])},need={f(b['need_win_rate'])},act={f(b['actual_win_rate'])}"]
     sp = s["loss_split"]

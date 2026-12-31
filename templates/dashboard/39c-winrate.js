@@ -19,12 +19,13 @@ async function loadWinrate(again){
 function _wrTable(head,rows){
   return `<div class="wk-sc"><table class="wk-tb"><thead><tr>${head.map((h,i)=>`<th${i?' class="r"':''}>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;}
 function _wrRow(name,cells){return `<tr><th scope="row">${name}</th>${cells.map(c=>`<td class="r">${c}</td>`).join('')}</tr>`;}
-/* 2027-01-01 策略有沒有優勢：全部合格候選減同一天隨機買；還沒滿期的訊號日不算 */
+/* 2027-01-01 策略有沒有優勢：全部合格候選減同一天的對照股；還沒滿期的訊號日不算 */
 function _wrEdge(e){
   if(!e)return '';
   const p=e.power||{},nd=(p.days_needed||{})['0.2'];
-  const t=e.n?_wrTable(['項目','平均 R'],[_wrRow('全部合格候選',[_wrR(e.avg_r)]),_wrRow('同一天隨機對照',[_wrR(e.control_avg_r)]),_wrRow('相差',[_wrR(e.diff)+_wrCI(e.ci95_block,_wrR)])]):'<p>還沒有滿期又有對照的訊號日，算不出來。</p>';
-  return '<h4>選股有沒有比隨機買好</h4>'+t+`<p class="wk-n">訊號滿 65 天才算，避免先停損的單讓平均偏低。目前 ${e.n} 筆、${e.days} 天，資料到 ${escH(e.last_day)}。`
+  const t=e.n?_wrTable(['項目','平均 R'],[_wrRow('全部合格候選',[_wrR(e.avg_r)]),_wrRow('同一天的對照股',[_wrR(e.control_avg_r)]),_wrRow('候選減對照',[_wrR(e.diff)+_wrCI(e.ci95_block,_wrR)]),
+    _wrRow('候選減同產業同規模的對照',[_wrR(e.matched.diff)+_wrCI(e.matched.ci95_block,_wrR)])]):'<p>還沒有滿期又有對照的訊號日，算不出來。</p>';
+  return '<h4>選股有沒有比同一天的其他股票好</h4>'+t+`<p class="wk-n">訊號滿 65 天才算，避免先停損的單讓平均偏低。最後一列最能看出選股本身的好壞。目前 ${e.n} 筆、${e.days} 天，資料到 ${escH(e.last_day)}。`
     +(nd==null?'':`要分得出每筆 0.2R 的差別，大約需要 ${nd} 個訊號日${p.sd_source==='replay_plan'?'（用七年回放的波動估計）':''}。`)+'</p>';}
 function _wrHtml(d){
   const rd=d.readiness,g=d.groups,a=d.attribution,b=d.breakeven,s=d.stops,f=d.factors,sd=d.sent_detail,sp=s.loss_split;
