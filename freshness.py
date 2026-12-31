@@ -365,8 +365,8 @@ EARLY_TRY = {"inst": "15:00", "taifex": "14:50",
              "foreign_holding": "18:00"}
 
 
-def first_try(key: str) -> Optional[str]:
-    """程式目前從幾點開始試抓今天的資料（HH:MM）。上市收盤行情有提早更新，另計。給學習模組當「固定起點」對照用。"""
+def fixed_try(key: str) -> Optional[str]:
+    """程式寫死的開始試抓時間（HH:MM）。上市收盤行情有提早更新，另計。給學習模組當「固定起點」對照用。"""
     pub = {k: hm for k, _n, _s, hm in DATASETS}
     if key == "tse_quote":
         from stock_universe import EARLY_QUOTE_FROM
@@ -374,13 +374,38 @@ def first_try(key: str) -> Optional[str]:
     return EARLY_TRY.get(key) or pub.get(key)
 
 
+def first_try(key: str) -> Optional[str]:
+    """目前實際從幾點開始試：固定時間，加上 crawler.tune 在核准範圍內的調整（12/31；沒有調整或無法讀取時就是固定時間）。"""
+    hm = fixed_try(key)
+    try:
+        from crawler import tune
+        h, m = (int(x) for x in hm.split(":"))
+        return "%02d:%02d" % divmod(tune.value("start:" + key, h * 60 + m), 60)
+    except Exception:
+        return hm
+
+
 def early_due(item: Dict, now: datetime, holiday: Callable[[datetime], bool] = _is_holiday) -> bool:
-    hm = EARLY_TRY.get(item.get("key"))
-    if not hm or item.get("status") != "ok" or not is_trading_day(now, holiday):
+    key = item.get("key")
+    if item.get("status") != "ok" or not is_trading_day(now, holiday):
+        return False
+    hm = first_try(key)
+    if not hm or (key not in EARLY_TRY and hm == fixed_try(key)):
         return False
     h, m = (int(x) for x in hm.split(":"))
     today = now.strftime("%Y-%m-%d")
     return (now.hour, now.minute) >= (h, m) and (item.get("date") or "") < today
+
+
+def _paid_back(key: str, now: datetime) -> bool:
+    """開始時間提早了幾分鐘，當天最後就少試幾分鐘：一天最多試幾次不會比原本多。00:00 起照常再試。"""
+    a, b = first_try(key), fixed_try(key)
+    if not a or not b or a >= b:
+        return False
+    early = sum((int(y) - int(x)) * w for x, y, w in zip(a.split(":"), b.split(":"), (60, 1)))
+    return now.hour * 60 + now.minute >= 1440 - early
+
+
 _last_try: Dict[str, float] = {}
 _POLL_WAIT_SEC = 240
 _inflight: Dict = {}                 # 各組最近一次送出的工作（Future）；未完成就不重送
@@ -476,6 +501,8 @@ def job_poll(quick: Optional[set] = None) -> Dict:
         # 12/20 D01：日期異常（未來日期、格式不合法）也重抓一次，讓正確的資料有機會蓋掉（同樣受冷卻間隔限制）
         _ok_st = ("late", "abnormal") if _cal_unc else ("late", "unknown", "abnormal")
         if st.get(k, {}).get("status") not in _ok_st and k not in early:
+            return False
+        if _paid_back(k, now):
             return False
         t = time.time()
         if t - _last_try.get(k, 0.0) < _RETRY_COOLDOWN_SEC:
@@ -590,9 +617,11 @@ def job_poll(quick: Optional[set] = None) -> Dict:
             tried -= {k for g, f in _inflight.items() if not f.done()
                       for k in (("tse_quote", "otc_quote") if g == "quote" else gkeys[g])}
         from crawler import planner as _planner
-        _planner.learn_from_freshness(st2, now2, tried=tried, since=now.timestamp())
+        _planner.learn_from_freshness(st2, now2, tried=tried, since=now.timestamp(), quick=quick is not None)
         from crawler import proposals as _proposals
         _proposals.track_effect(now2.strftime("%Y-%m-%d"))
+        from crawler import tune as _tune
+        _tune.daily(now2)
     except Exception as e:
         logger.debug(f"freshness learn: {e}")
     if did:

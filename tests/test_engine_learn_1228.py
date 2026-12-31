@@ -116,6 +116,7 @@ def test_near_handles_next_day_arrivals(env):
 def test_first_try_matches_the_real_schedule():
     from stock_universe import EARLY_QUOTE_FROM
     assert freshness.first_try("tse_quote") == "%02d:%02d" % EARLY_QUOTE_FROM
+    assert all(freshness.fixed_try(k) == freshness.first_try(k) for k, *_ in freshness.DATASETS)      # 沒有調整紀錄時兩者相同
     assert freshness.first_try("inst") == freshness.EARLY_TRY["inst"] and freshness.first_try("otc_quote") == "15:30"
 
 
@@ -243,7 +244,7 @@ def test_approved_proposal_measures_only_after_the_setting_changes(env, monkeypa
 
 
 def test_learning_never_changes_fetching():
-    """只記錄：抓取、掃描、會員頁都不可以讀學習結果來改變行為。"""
+    """掃描、會員頁都不可以讀學習紀錄；抓取只透過 crawler.tune 在核准範圍內調時間（12/31，見 test_engine_tune_1231）。"""
     import os
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     allow = {"crawler", "tests", "docs", "templates", ".git", "node_modules"}
@@ -252,6 +253,7 @@ def test_learning_never_changes_fetching():
         for f in fn:
             if f.endswith(".py") and f not in ("mem_watch.py", "freshness.py"):
                 s = open(os.path.join(dp, f), encoding="utf-8").read()
+                assert "import tune" not in s or os.path.relpath(os.path.join(dp, f), root) in ("engine/client.py", "routes/admin.py"), f
                 assert "learn_store" not in s and "jobmem" not in s and "import starts" not in s, f
     assert jobmem.MODE == "只記錄"
 

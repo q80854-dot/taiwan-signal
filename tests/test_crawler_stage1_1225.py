@@ -173,7 +173,7 @@ def test_monitor_snapshot_shape(mem, monkeypatch):
     assert d["summary"]["failures"] == 1 and d["improvements"]
     opt = next(i for i in d["items"] if i["key"] == "taifex_options")
     assert opt["candidates"] and not opt["independent_backup"]
-    assert "影子模式" in d["mode"]
+    assert "只提出建議" in d["mode"]
     json.dumps(d)
 
 

@@ -48,7 +48,7 @@ function _crwTable(d){const body=document.getElementById('crw-body'),head=docume
   const cnt={all:items.length,issue:items.filter(_crwIssue).length,check:items.filter(i=>i.check_status==='fail'||i.check_status==='warn').length,
     single:items.filter(i=>!i.independent_backup).length,backup:items.filter(i=>i.using_backup).length,
     member:items.filter(i=>_crwAudOn(i,'member')).length,owner:items.filter(_crwAudOnly).length};
-  document.querySelectorAll('#crw-panel .crw-chip').forEach(b=>{const f=b.dataset.f;b.setAttribute('aria-pressed',String(f===_crwF));
+  document.querySelectorAll('#crw-panel .crw-chip[data-f]').forEach(b=>{const f=b.dataset.f;b.setAttribute('aria-pressed',String(f===_crwF));
     const lab={all:'全部',issue:'有問題',check:'校驗要看',single:'單一來源',backup:'最近由備援',member:'會員看得到',owner:'只有站主'}[f];b.innerHTML=escH(lab)+'<b>'+(cnt[f]||0)+'</b>';});
   const show=items.filter(_crwPass);
   if(!show.length){body.innerHTML='<tr><td class="crw-empty" colspan="8">這個篩選目前沒有資料。</td></tr>';return;}

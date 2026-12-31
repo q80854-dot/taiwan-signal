@@ -127,7 +127,8 @@ def _attempt_failed(item_key: str, since: Optional[float]) -> bool:
     return bool(st) and not any(x in ("ok", "stale", "empty") for x in st)
 
 
-def learn_from_freshness(st: Dict, now: Optional[datetime] = None, tried=(), since: Optional[float] = None) -> List[str]:
+def learn_from_freshness(st: Dict, now: Optional[datetime] = None, tried=(), since: Optional[float] = None,
+                         quick: bool = False) -> List[str]:
     """freshness.status() 的結果：記下每項資料「還沒有」與「第一次看到」的時間。tried＝這一輪真的去試抓的（freshness 的 key）。
     回傳這次新學到的項目。只寫學習紀錄，不改抓取。"""
     import copy
@@ -166,8 +167,9 @@ def learn_from_freshness(st: Dict, now: Optional[datetime] = None, tried=(), sin
                     if d < day:
                         o["seen"] = m
                         ft = _to_min(freshness.first_try(i["key"]))
-                        if i["key"] in tried and ft is not None and m >= ft and not _attempt_failed(k, since):
-                            o["miss"], o["tries"] = m, int(o.get("tries") or 0) + 1
+                        if i["key"] in tried and ft is not None and (quick or m >= ft) and not _attempt_failed(k, since):
+                            o["miss"] = m                   # 加密試抓可能比開始時間早：也是「試了還沒有」，但不算白試次數
+                            o["tries"] = int(o.get("tries") or 0) + (m >= ft)
                         continue
                     if o.get("seen") is None:               # 整天第一次看就已經有了：之後快取倒退再回來也不可當成剛到
                         o["skip"] = 1
@@ -202,7 +204,7 @@ def learn_from_freshness(st: Dict, now: Optional[datetime] = None, tried=(), sin
                                   + (f"（{_hm(row[2])} 試還沒有）" if row[2] is not None else "（第一次試就有，可能更早）"))
             if registry.get(k).get("cadence") == "daily" and usable(row):
                 from . import starts
-                fixed = _to_min(freshness.first_try(fk))
+                fixed = _to_min(freshness.fixed_try(fk))
                 starts.save(k, row[0], starts.compare(row[1], row[2], row[4], prior, fixed, _to_min(registry.get(k).get("publish"))))
     except Exception as e:
         logger.warning(f"crawler learn: {type(e).__name__}: {e}")

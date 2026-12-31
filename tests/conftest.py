@@ -155,6 +155,10 @@ def _no_shared_leftovers(request, monkeypatch):
     ss = sys.modules.get("site_settings")            # 站主可調設定（12/31）：每個測試從預設值開始
     if ss is not None:
         ss._mem.update(at=0.0, v=None)
+    for mod in ("crawler.tune", "crawler.shapes"):   # 抓取時間自動調整、欄位紀錄（12/31）
+        m = sys.modules.get(mod)
+        if m is not None:
+            m.reset()
     b = sys.modules.get("backup_sources")
     if b is not None:
         b._reset_for_tests()
