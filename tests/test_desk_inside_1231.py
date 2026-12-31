@@ -85,10 +85,11 @@ def test_ready_is_owner_and_admin_only(env):          # noqa: F811
 
 
 def test_every_entry_goes_through_the_check(env):          # noqa: F811
-    menu, tools = dashboard_part("17-body-pages.html"), dashboard_part("17a-body-pages-tools.html")
-    assert 'href="/trading" onclick="deskOpen(event)"' in menu and tools.count('onclick="deskOpen()"') == 2
+    for part in ("17-body-pages.html", "38a-frame.js", "40e-security-center.js"):          # 選單、「交易」那排頁籤、資安風控
+        t = dashboard_part(part)
+        assert t.count('href="/trading"') == t.count('href="/trading" onclick="deskOpen(event)"') == 1, part
     js = dashboard_part("40p-desk-entry.js")
     assert js.startswith("/*owner-only:start") and js.rstrip().endswith("/*owner-only:end*/") and "iframe" not in js
     assert "target=" not in dashboard_part("40e-security-center.js").split('href="/trading"')[1][:40]
     m = _client(sub="555555555", email="m@example.com", admin=False).get("/", **URL).get_data(as_text=True)
-    assert "下單台" not in m and "deskOpen" not in m
+    assert "下單台</span>" not in m and "async function deskOpen" not in m

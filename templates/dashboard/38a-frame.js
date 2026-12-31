@@ -10,7 +10,7 @@ function syncTabbar(id){
   document.querySelectorAll('#side [data-go]').forEach(e=>mark(e,e.dataset.go===id));
   const s=document.getElementById('nv-sub');if(!s)return;
   const g=NV_GRP.find(x=>x.includes(id));s.hidden=!g;
-  s.innerHTML=g?g.map(x=>`<a href="#${x}" data-go="${x}"${x===id?' class="on" aria-current="page"':''}>${TITLES[x]||x}</a>`).join(''):'';
+  s.innerHTML=g?g.map(x=>`<a href="#${x}" data-go="${x}"${x===id?' class="on" aria-current="page"':''}>${TITLES[x]||x}</a>`).join('')+(g[0]==='signals'&&typeof deskOpen==='function'?'<a href="/trading" onclick="deskOpen(event)">下單台</a>':''):'';
   const on=s.querySelector('.on');if(on)s.scrollLeft=Math.max(0,on.offsetLeft-s.clientWidth/2+on.offsetWidth/2);
 }
 document.addEventListener('click',e=>{
