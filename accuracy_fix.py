@@ -3,7 +3,7 @@
 每天早上 engine/accuracy.py 找出不同或缺少的股票後，這裡向官方重抓一次同一天的資料：
 - 重抓的數字和官方原始檔一致，才改那一檔；兩份官方資料自己就不一致的，不改，留給通知。
 - 改之前先把原值存進 meta `accuracy_fix`，存不進去就不改；官方沒有的股票不刪除。
-- 官方抓不到、日期不對、檔數不足，或不同的超過一半（比較像格式或日期出錯），一律不改。
+- 官方抓不到、日期不對、檔數不足、有一整欄沒有數字，或不同的超過一半（比較像格式或日期出錯），一律不改。
 範圍：上櫃三大法人、融資餘額（上市、上櫃）、本益比／殖利率／淨值比（上市、上櫃）。掃描、選股、評分、風控不讀這幾份存檔。
 上市三大法人沿用 12/27 核准的 inst_fix.recheck。其他資料（日 K、月營收）不在範圍內。
 """
@@ -101,6 +101,9 @@ def apply(key: str, day: str, wrong: Dict[str, Optional[Tuple]], off: Dict[str, 
     from state_store import store
     if not wrong:
         return
+    gone = [i for i in range(len(next(iter(off.values()), ()))) if all(v[i] is None for v in off.values())]
+    if gone:                                   # 官方改了欄位名稱時整欄會變成沒有數字，不可以拿來把存檔清掉
+        raise NotFixed("官方原始檔有一整欄沒有數字，可能是欄位改了")
     if len(wrong) > MAX_SHARE * len(off):
         raise NotFixed(f"{len(wrong)}／{len(off)} 檔不同，超過一半，可能是日期或格式有誤")
     if key == "inst_tse":                      # 12/27 已核准的隔日核對：整份重抓、改成最新官方值，原值另存在 inst_recheck

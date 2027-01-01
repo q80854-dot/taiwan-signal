@@ -108,7 +108,9 @@ async function instShare(name,code){
   /* 有視窗開著時按上一頁：只關視窗，留在原頁（再回到剛才那一格紀錄） */
   let skip=false;if(!history.state)hsRep(location.href,'');
   const dlgShut=()=>{const m=document.querySelector('.amodal:not([hidden])'),k=document.getElementById('kli-dlg'),d=[...document.querySelectorAll('dialog[open]')].filter(x=>x.close);
-    if(m)m.id==='rec-modal'?recClose():mwAlertClose();if(k){const b=document.getElementById('kli-back');if(b)b.click();}d.forEach(x=>x.close());return !!(m||k||d.length);};
+    if(m)m.id==='rec-modal'?recClose():mwAlertClose();if(k){const b=document.getElementById('kli-back');if(b)b.click();}d.forEach(x=>x.close());
+    const sd=document.getElementById('side'),mo=!!(sd&&sd.classList.contains('open')),mu=!!document.querySelector('.acct-menu.on');   /* 「更多」面板、通知與帳號選單也一樣 */
+    if(mo)closeSide(true);if(mu)nvMenusOff();return !!(m||k||d.length||mo||mu);};
   window.addEventListener('popstate',e=>{
     if(skip){skip=false;return;}
     if(dlgShut()&&e.state&&(e.state.k||0)<_hsK){skip=true;history.forward();return;}

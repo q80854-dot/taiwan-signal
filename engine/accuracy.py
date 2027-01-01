@@ -151,7 +151,7 @@ def _sets(d: str, fix: Optional[Callable] = None) -> Dict[str, Dict]:
             if fix and (r["bad"] or r["miss"]) and r["rows"] >= MIN_ROWS:
                 mine, x = _fix(k, d, mine, off, stored, names, tol, fix)
                 r = {**compare(mine, off, names, tol), **x}
-            skip = "" if r["rows"] >= MIN_ROWS else "這一天沒有存檔" if not mine else "比到的檔數太少"
+            skip = "" if min(r["rows"], r["n"]) >= MIN_ROWS else "這一天沒有存檔" if not mine else "比到的檔數太少"
             out[k] = {"day": d, **r, "skip": skip}
         except Exception as e:
             logger.warning(f"資料正確率 {k}：{type(e).__name__} {str(e)[:80]}")
@@ -173,10 +173,12 @@ def _others(d: str) -> Dict[str, Dict]:
     same, price, vol = (sum(s.get(k) or 0 for s in by) for k in ("same", "price", "volume"))
     put("price", same + price + vol, price)
     put("volume", same + vol, vol)                     # 價格不同的那幾檔，成交量沒有另外比
-    x = next((r for r in (store.get_meta("cross_check") or {}).get("rows") or [] if r.get("key") == "revenue"), None)
+    cc = store.get_meta("cross_check") or {}
+    x = next((r for r in cc.get("rows") or [] if r.get("key") == "revenue"), None)
+    old = time.time() - float(cc.get("at") or 0) > 20 * 3600                    # 今天早上那次沒跑成：不拿前一天的結果充當
     if x:
         out["revenue"] = {"day": x.get("basis"), "rows": x["checked"], "n": x["checked"], "bad": x["n_bad"], "miss": 0,
-                          "samples": [f"{b['code']} {b['why']}" for b in x.get("bad") or []][:SAMPLES], "miss_codes": [], "skip": x.get("skip") or ""}
+                          "samples": [f"{b['code']} {b['why']}" for b in x.get("bad") or []][:SAMPLES], "miss_codes": [], "skip": "這次沒有核對" if old else x.get("skip") or ""}
     return out
 
 

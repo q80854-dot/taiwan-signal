@@ -171,7 +171,7 @@ def test_margin_merges_into_the_same_day(monkeypatch):
 
 
 def test_valuation_blank_pe_is_written_back(monkeypatch):
-    off = {c: (None, 3.0, 1.2) for c in CODES}
+    off = {**{c: (None, 3.0, 1.2) for c in CODES}, CODES[-1]: (9.0, 3.0, 1.2)}      # 正常的官方檔不會整欄空白
     mh._upsert_codes("valuation_daily", af.VAL_COLS, DAY, {**off, "1101": (15.0, 3.0, 1.2)})
     _run(monkeypatch, off, lambda d: off, "valuation_otc")
     assert mh.valuation_on(("1101",), DAY)
@@ -181,8 +181,8 @@ def test_valuation_blank_pe_is_written_back(monkeypatch):
 
 def test_unpaid_dividend_zero_is_not_turned_into_blank(monkeypatch):
     """只換不同的那幾欄：存的是 0（未配息）、重抓是空白時，不因為本益比要改就把 0 一起蓋掉。"""
-    off = {c: (10.0, None, 1.2) for c in CODES}
-    mh._upsert_codes("valuation_daily", af.VAL_COLS, DAY, {**{c: (10.0, 0.0, 1.2) for c in CODES}, "1101": (15.0, 0.0, 1.2)})
+    off = {**{c: (10.0, None, 1.2) for c in CODES}, CODES[-1]: (10.0, 2.0, 1.2)}
+    mh._upsert_codes("valuation_daily", af.VAL_COLS, DAY, {**{c: (10.0, 0.0, 1.2) for c in CODES}, CODES[-1]: (10.0, 2.0, 1.2), "1101": (15.0, 0.0, 1.2)})
     _run(monkeypatch, off, lambda d: off, "valuation_otc")
     with store._conn() as c:
         r = c.execute("SELECT pe, yield_pct FROM valuation_daily WHERE code='1101' AND trade_date=?", (DAY,)).fetchone()
@@ -220,3 +220,23 @@ def test_scan_code_never_touches_the_fixed_tables():
         assert not any(w in src for w in ("accuracy_fix", "inst_daily_otc", "valuation_daily", "margin_stk_", "market_history")), f
     assert {n.name for n in ast.parse((root / "accuracy_fix.py").read_text(encoding="utf-8")).body if isinstance(n, ast.FunctionDef)} >= {"apply"}
     assert set(af.WAYS) | {"inst_tse"} == set(accuracy.SETS) and json.dumps(sorted(af.WAYS))
+
+
+def test_a_whole_empty_official_column_never_wipes_what_we_have(monkeypatch):
+    """官方改了欄位名稱時那一欄整欄讀不到：就算不同的不到一半，也不可以拿來把存檔清成空白。"""
+    off = {c: (i + 1, None, 0, i + 3) for i, c in enumerate(CODES)}
+    with pytest.raises(af.NotFixed, match="一整欄沒有數字"):
+        af.apply("inst_otc", DAY, {"1101": (1, 2, 0, 3)}, off, _diff, lambda: pytest.fail("不該往下走"))
+
+
+def test_revenue_check_from_another_day_is_not_counted_as_today():
+    import time
+    old = store.get_meta("cross_check")
+    row = {"key": "revenue", "basis": "2026-11", "checked": 900, "n_bad": 0, "skip": "", "bad": []}
+    try:
+        store.set_meta("cross_check", {"at": time.time() - 60, "rows": [row]})
+        assert accuracy._others(DAY)["revenue"]["skip"] == ""
+        store.set_meta("cross_check", {"at": time.time() - 86400, "rows": [row]})
+        assert accuracy._others(DAY)["revenue"]["skip"] == "這次沒有核對"
+    finally:
+        store.set_meta("cross_check", old)
