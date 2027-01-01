@@ -101,7 +101,7 @@ def bounded(orig, url, a, k):
     total, cap, *plain = lim                       # 第三個值：只補總時間上限的一般呼叫，不動共用入口的停手紀錄
     end = time.monotonic() + total
     r = orig(url, *a, **{**k, "stream": True})
-    if not isinstance(r, requests.Response):
+    if not isinstance(r, requests.Response) or r.raw is None:      # 沒有底層連線＝內容已經在手上
         return r
     if not plain:
         _mark_status(url, r)                       # 看到狀態碼就記，不等內容收完（收到一半失敗也不會再打）
