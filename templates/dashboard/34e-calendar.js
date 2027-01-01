@@ -201,10 +201,11 @@ async function cxIcs(id){const q=++_cxI.q,w='<p role="status">讀取中…</p>';
   let d=null,m='這次無法取得事件內容，請稍後再試。';try{const r=await fetch('/api/calendar/event.ics?info=1&id='+encodeURIComponent(id),{cache:'no-store'}),j=await r.json().catch(()=>null);
     if(r.ok&&j&&j.title)d=j;else if(r.status===404)m='找不到這個事件，日期可能已經更改。請重新整理財經日曆。';else if(r.status===410)m='這個事件已經過了。';}catch(e){}
   if(q!==_cxI.q)return;const b=document.querySelector('#ts-dlg .ts-db');if(!b)return;_cxI.d=d;b.innerHTML=d?cxIcsH():`<p role="status">${m}</p>`;}
-/* 各家行事曆的加入方式不同。依裝置先選一個，之後記住這台裝置上次選的。
+/* 各家行事曆的加入方式不同。依裝置先選一個；這次開著網頁期間記住上次選的，不寫進瀏覽器儲存。
    Google 的新增頁不能帶提醒，所以走 Google 的都要請人在儲存前自己設；要帶提醒只有檔案做得到 */
 const CX_CAL=[['apple','Apple'],['google','Google'],['samsung','三星'],['android','其他 Android 手機'],['file','Outlook 或其他']];
-function cxCalDef(){let k='';try{k=localStorage.getItem('cxCal');}catch(e){}if(CX_CAL.some(x=>x[0]===k))return k;const u=navigator.userAgent||'';return /iPhone|iPad|iPod|Macintosh/.test(u)?'apple':/SamsungBrowser|; SM-/.test(u)?'samsung':'google';}
+var _cxW='';
+function cxCalDef(){if(_cxW)return _cxW;const u=navigator.userAgent||'';return /iPhone|iPad|iPod|Macintosh/.test(u)?'apple':/SamsungBrowser|; SM-/.test(u)?'samsung':'google';}
 /* 網站放在 iPhone 主畫面、或用 Safari 以外的瀏覽器開，行事曆檔可能只會下載 */
 const cxNoSaf=()=>{const u=navigator.userAgent||'';return /iPhone|iPad|iPod/.test(u)&&(/CriOS|FxiOS|EdgiOS|GSA\/|Line\/|FBAN|FBAV|Instagram/.test(u)||navigator.standalone===true||!/Safari/.test(u));};
 /* 提醒真正會響的時刻：有時刻的是台北時間；全天的事，行事曆都從裝置所在地的 0 時起算 */
@@ -230,7 +231,7 @@ function cxIcsH(){const d=_cxI.d,w=_cxI.w,dt=x=>`${+x.slice(0,4)}/${cxMd(x)}（$
     ${chips('你用的行事曆',CX_CAL,w,'cxIcsW')}${B}${nt('加入後打開行事曆看一次時間與提醒對不對。之後日期改了不會自動跟著改，以官方公告為準。')}`;}
 function cxIcsR(i){const b=document.querySelector('#ts-dlg .ts-db');if(!b||!_cxI.d)return;b.innerHTML=cxIcsH();const o=b.querySelectorAll('.ts-chips .on')[i];if(o)o.focus({preventScroll:true});}
 function cxIcsAl(k){const ok=cxAls().some(a=>a[0]===k);_cxI.al=k;cxIcsR(1);if(!ok)cxLate();}
-function cxIcsW(k){_cxI.w=k;try{localStorage.setItem('cxCal',k);}catch(e){}cxIcsR(0);}
+function cxIcsW(k){_cxI.w=_cxW=k;cxIcsR(0);}
 const cxPer=p=>{const s=String(p||'');return /^\d{4}Q\d$/.test(s)?`${s.slice(2,4)}Q${s[5]}`:/^\d{4}-\d\d$/.test(s)?`${s.slice(2,4)}/${+s.slice(5)}`:/^\d{4}-\d\d-\d\d$/.test(s)?cxMd(s):s;};
 function cxHist(k){const h=_cx.h[k];if(!h)return '<h3>歷史走勢</h3><div class="cx-sk"><i class="skel"></i></div>';if(h.err)return `<h3>歷史走勢</h3><p class="cx-0">${h.err===404?'還沒有存到歷史數值。':'歷史數值本次無法讀取。<button type="button" data-cx="hist" data-k="'+v5E(k)+'">重試</button>'}</p>`;
   const P=h.points,n=P.length,E={digits:h.digits,unit:h.unit};
