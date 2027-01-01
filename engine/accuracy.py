@@ -118,13 +118,18 @@ def _missing(c: str, mine: Dict, off: Dict) -> bool:
     return c not in mine and bool(_STOCK.fullmatch(c)) and any(x is not None for x in off[c])
 
 
-def _has_raw(key: str, day: str) -> bool:
-    return any(r["content_hash"] for r in es.days(30, key) if r["data_date"] == day)
+def _raw_gap(key: str, day: str) -> str:
+    """能不能拿來比；可以回空字串。法人等資料當天晚上還會修訂，要隔天清晨再抓過的那一份才算數（1/1 預演）：
+    清晨那次沒抓到時，手上還是前一晚的舊檔，拿來比會把官方後來更正過的正確存檔誤報成不同。"""
+    r = next((r for r in es.days(30, key) if r["data_date"] == day and r["content_hash"]), None)
+    if not r:
+        return "還沒有官方原始檔"                                                     # 不拿更早的日期頂替
+    return "隔天清晨的官方檔還沒抓到" if r.get("last_error") or str(r.get("checked_at") or "")[:10] <= day else ""
 
 
-def _fix(k: str, d: str, mine: Dict, off: Dict, stored: Callable, names: Tuple[str, ...], tol: float, fix: Callable) -> Tuple[Dict, Dict]:
-    """交給呼叫端改正，再重讀存檔看真的改好幾檔。回傳 (改完的存檔, 說明)。"""
-    wrong = {c: mine.get(c) for c, o in off.items() if _missing(c, mine, off) or (c in mine and _texts(c, mine[c], o, names, tol))}
+def _fix(k: str, d: str, mine: Dict, off: Dict, stored: Callable, names: Tuple[str, ...], tol: float, fix: Callable, short: bool) -> Tuple[Dict, Dict]:
+    """交給呼叫端改正，再重讀存檔看真的改好幾檔。回傳 (改完的存檔, 說明)。short＝整天沒存或只存了一小部分：官方有數字的每一檔都補，不只普通股。"""
+    wrong = {c: mine.get(c) for c, o in off.items() if (c not in mine and any(x is not None for x in o) if short else _missing(c, mine, off)) or (c in mine and _texts(c, mine[c], o, names, tol))}
     note = ""
     try:
         fix(k, d, wrong, off, lambda a, b: [i for i, *_x, same in _diffs(a, b, tol) if not same], lambda: stored(d))
@@ -142,15 +147,19 @@ def _sets(d: str, fix: Optional[Callable] = None) -> Dict[str, Dict]:
     out = {}
     for k, (stored, pick, names, tol) in SETS.items():
         try:
-            if not _has_raw(k, d):
-                out[k] = {"day": d, "skip": "還沒有官方原始檔"}        # 不拿更早的日期頂替
+            gap = _raw_gap(k, d)
+            if gap:
+                out[k] = {"day": d, "skip": gap}
                 continue
             off = {c.strip(): pick(r) for c, r in fr._rows(k, d).items()}
             mine = stored(d)
             r = compare(mine, off, names, tol)
-            if fix and (r["bad"] or r["miss"]) and r["rows"] >= MIN_ROWS:
-                mine, x = _fix(k, d, mine, off, stored, names, tol, fix)
-                r = {**compare(mine, off, names, tol), **x}
+            short = r["rows"] < MIN_ROWS <= r["miss"]                 # 官方檔完整，我們整天沒存或只存了一小部分：以前只寫「沒有比」，不會有人知道
+            if fix and (r["bad"] or r["miss"]) and (short or r["rows"] >= MIN_ROWS):
+                mine, x = _fix(k, d, mine, off, stored, names, tol, fix, short)
+                r = {**compare(mine, off, names, tol), **x, "filled": short}
+            if r["rows"] < MIN_ROWS <= r["miss"]:
+                r["short"] = [len(mine), len(off)]
             skip = "" if min(r["rows"], r["n"]) >= MIN_ROWS else "這一天沒有存檔" if not mine else "比到的檔數太少"
             out[k] = {"day": d, **r, "skip": skip}
         except Exception as e:
@@ -209,7 +218,7 @@ def run(now: Optional[datetime] = None, fix: Optional[Callable] = None) -> Optio
     s = summary(items)
     told = [x for x in old.get("told") or []][-200:]
     fixed = [k for k, v in items.items() if v.get("fixed")]
-    new = [k for k, v in items.items() if k in SETS and not v.get("skip") and (k in s["low"] or v["miss"]) and f"{items[k]['day']}|{k}" not in told]
+    new = [k for k, v in items.items() if k in SETS and (v.get("short") or not v.get("skip") and (k in s["low"] or v["miss"])) and f"{items[k]['day']}|{k}" not in told]
     hist = [h for h in old.get("days") or [] if h.get("day") != d][-(KEEP_DAYS - 1):]
     hist.append({"day": d, "n": s["n"], "bad": s["bad"], "by": {k: [v["n"], v["bad"]] for k, v in items.items() if not v.get("skip")}})
     if store.set_meta(KEY, {"at": time.time(), "items": items, "days": hist, "told": told + [f"{items[k]['day']}|{k}" for k in new]}) is False:
@@ -219,15 +228,24 @@ def run(now: Optional[datetime] = None, fix: Optional[Callable] = None) -> Optio
     for k, v in items.items():
         if not v.get("skip") and v.get("samples"):
             logger.info(f"資料正確率 {k} 不同：" + "；".join(v["samples"][:5]))
-    done = [f"{NAMES[k]}（{items[k]['day']}）：已自動改成官方數字 {items[k]['fixed']} 檔，原值已保存。" + "、".join(items[k]["was"][:3]) for k in fixed]
+    done = [f"{NAMES[k]}（{items[k]['day']}）：已自動{'補上' if items[k].get('filled') else '改成'}官方數字 {items[k]['fixed']} 檔，原值已保存。" + "、".join(items[k]["was"][:3]) for k in fixed]
     if not new:
         return "\n".join(["資料自動改正："] + done) if done else None
 
     def line(v):
+        if v.get("short"):
+            return f"官方有 {v['short'][1]:,} 檔，網站只存了 {v['short'][0]:,} 檔" + (f"。沒有補上的原因：{v['note']}" if v.get("note") else "")
         t = f"比 {v['n']:,} 個數字，{v['bad']} 個和官方不同（正確率 {pct_floor(v['n'] - v['bad'], v['n'])}%）" + (f"，缺 {v['miss']} 檔" if v["miss"] else "")
         return t + "。" + "、".join((v["samples"] or v["miss_codes"])[:3]) + (f"。沒有改正的原因：{v['note']}" if v.get("note") else "")
     return "\n".join(done + ["以下資料有數字和官方不同（目標 100%），沒有自動改寫："] + [f"{NAMES[k]}（{items[k]['day']}）：{line(items[k])}" for k in new]
                      + ["詳細在系統工具頁的資料引擎。"])
+
+
+def done(day: str) -> bool:
+    """這一天核對過了沒有（讀不到紀錄時當作核對過，不在資料庫不穩時搶著補跑）。"""
+    from state_store import store
+    st, m = store.read_meta(KEY)
+    return st == "error" or any(h.get("day") == day for h in (m or {}).get("days") or [])
 
 
 def view() -> Optional[Dict]:

@@ -104,8 +104,9 @@ def apply(key: str, day: str, wrong: Dict[str, Optional[Tuple]], off: Dict[str, 
     gone = [i for i in range(len(next(iter(off.values()), ()))) if all(v[i] is None for v in off.values())]
     if gone:                                   # 官方改了欄位名稱時整欄會變成沒有數字，不可以拿來把存檔清掉
         raise NotFixed("官方原始檔有一整欄沒有數字，可能是欄位改了")
-    if len(wrong) > MAX_SHARE * len(off):
-        raise NotFixed(f"{len(wrong)}／{len(off)} 檔不同，超過一半，可能是日期或格式有誤")
+    n = sum(1 for w in wrong.values() if w is not None)      # 只算有存但不同的；整天沒存到是缺，不是格式出錯，可以補（1/1）
+    if n > MAX_SHARE * len(off):
+        raise NotFixed(f"{n}／{len(off)} 檔不同，超過一半，可能是日期或格式有誤")
     if key == "inst_tse":                      # 12/27 已核准的隔日核對：整份重抓、改成最新官方值，原值另存在 inst_recheck
         import inst_fix
         if not (inst_fix.recheck(store, day) or {}).get("ok"):
