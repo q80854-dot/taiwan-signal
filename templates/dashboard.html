@@ -7126,7 +7126,7 @@ function s8Draw(){
   const {st,sg,pf}=_x8.s,act=(st&&st.active_signals)||[],t=x7Today();
   const byD={};sg.forEach(r=>{const d=x8Date(r.generated_at);(byD[d]=byD[d]||[]).push(r);});
   act.forEach(r=>{const d=x8Date(r.generated_at);byD[d]=byD[d]||[];if(!byD[d].some(x=>x.ticker===r.ticker))byD[d].push(r);});
-  const _na0=_x8.s.sgErr&&!st;      /* 兩個來源都沒讀到：檔數是未知，不是 0 */
+  const _na0=_x8.s.sgErr&&!(st&&(!_x8.sd||_x8.sd===t||_x8.sd===x8Date((act[0]||{}).generated_at)));      /* 沒讀到那一天的紀錄：檔數是未知，不是 0 */
   const days=Object.keys(byD).filter(Boolean).sort().slice(-5);if(_x8.sd&&!days.includes(_x8.sd))days.push(_x8.sd);days.sort();
   const dayList=(_x8.sd===x8Date((act[0]||{}).generated_at)&&act.length?act:(byD[_x8.sd]||[])).slice().sort((a,b)=>(b.score||0)-(a.score||0));
   const a=(st&&st.scan_audit)||{},h=((st&&st.scan_history)||[])[0]||{};
@@ -7227,10 +7227,10 @@ function s8Draw(){
       <div style="display:flex;gap:8px;align-items:center"><button class="btn lg s8-go" style="flex:1;background:#fff;color:#111113;border-color:#fff" onclick="goToInstrument('${jsA(v5E(code))}')">看個股研究</button><span class="s8-star">${wlStar(s.ticker)}</span></div></div></section>`;}
   // 2026-10-28：「接近觸發」名單沒有資料來源，移除該卡
   // 近期訊號追蹤
-  const rec=sg.filter(r=>x8Date(r.generated_at)>=x7Add(t,-30)).slice(0,10),hold=rec.filter(r=>r.result==='pending').length;
-  const recC=v5Card('o-c7','近期訊號追蹤',_x8.s.sgErr?'近 30 天　—':`近 30 天　${rec.length} 筆　持有中 ${hold}`,rec.length?`<div style="overflow-x:auto"><table class="r-t s8-t"><thead><tr><th>訊號日</th><th>股票</th><th>進場</th><th>現價／出場</th><th>報酬</th><th>狀態</th></tr></thead><tbody>${rec.map(r=>{const pnl=r.pnl_pct;return `<tr><td class="o-mono">${v5E(x8Date(r.generated_at).slice(5).replace('-','/'))}</td><td style="color:var(--ink)">${v5E(r.name)} <span class="o-mono" style="color:var(--t3)">${v5E(r.code||'')}</span></td><td>${v5F(r.entry_price||r.current_price)}</td><td>${v5F(r.close_price)}</td><td>${pnl!=null?`<span class="o-tag ${v5C(pnl)}">${v5SP(pnl,1)}</span>`:'—'}</td><td><span class="o-tag${r.result==='pending'?'" style="background:#e9f5f0;color:#1c7a5e':r.profit_flag===true?' up':r.profit_flag===false?' down':''}">${v5E(x8ResL(r.result,r.pnl_pct))}</span></td></tr>`;}).join('')}</tbody></table></div><div style="font-size:11px;color:var(--t3);margin-top:6px">出場事件（達目標／停損）不等於淨獲利：是否賺錢看「報酬」欄；追蹤中未結案者無已實現報酬，顯示「—」。</div>`:_x8.s.sgErr?failBox('訊號紀錄暫時無法讀取','這不代表沒有訊號。','s8Load()'):v5Empty('近 30 天沒有訊號',''),`<span class="o-lk" onclick="go('history')">全部紀錄</span>`);
+  const recA=sg.filter(r=>x8Date(r.generated_at)>=x7Add(t,-30)),rec=recA.slice(0,10),hold=recA.filter(r=>r.result==='pending').length;
+  const recC=v5Card('o-c7','近期訊號追蹤',_x8.s.sgErr?'近 30 天　—':`近 30 天　${recA.length} 筆　持有中 ${hold}${recA.length>rec.length?`　列出最近 ${rec.length} 筆`:''}`,rec.length?`<div style="overflow-x:auto"><table class="r-t s8-t"><thead><tr><th>訊號日</th><th>股票</th><th>進場</th><th>現價／出場</th><th>報酬</th><th>狀態</th></tr></thead><tbody>${rec.map(r=>{const pnl=r.pnl_pct;return `<tr><td class="o-mono">${v5E(x8Date(r.generated_at).slice(5).replace('-','/'))}</td><td style="color:var(--ink)">${v5E(r.name)} <span class="o-mono" style="color:var(--t3)">${v5E(r.code||'')}</span></td><td>${v5F(r.entry_price||r.current_price)}</td><td>${v5F(r.close_price)}</td><td>${pnl!=null?`<span class="o-tag ${v5C(pnl)}">${v5SP(pnl,1)}</span>`:'—'}</td><td><span class="o-tag${r.result==='pending'?'" style="background:#e9f5f0;color:#1c7a5e':r.profit_flag===true?' up':r.profit_flag===false?' down':''}">${v5E(x8ResL(r.result,r.pnl_pct))}</span></td></tr>`;}).join('')}</tbody></table></div><div style="font-size:11px;color:var(--t3);margin-top:6px">出場事件（達目標／停損）不等於淨獲利：是否賺錢看「報酬」欄；追蹤中未結案者無已實現報酬，顯示「—」。</div>`:_x8.s.sgErr?failBox('訊號紀錄暫時無法讀取','這不代表沒有訊號。','s8Load()'):v5Empty('近 30 天沒有訊號',''),`<span class="o-lk" onclick="go('history')">全部紀錄</span>`);
   // 策略績效
-  const P=pf||{},rt=P.recent_trades||[],mon={};rt.forEach(r=>{const m=x8Date(r.generated_at).slice(0,7);if(!m)return;mon[m]=mon[m]||{w:0,n:0};if(/^tp/.test(r.result||'')||(r.pnl_twd||0)>0){mon[m].w++;}mon[m].n++;});
+  const P=pf||{},rt=P.recent_trades||[],mon={};rt.forEach(r=>{const m=x8Date(r.generated_at).slice(0,7);if(!m)return;mon[m]=mon[m]||{w:0,n:0};if(r.profit_flag!=null?r.profit_flag===true:x9Sgn(r)>0){mon[m].w++;}mon[m].n++;});
   const ms=Object.keys(mon).sort().slice(-12);
   const pfC=v5Card('o-c5','策略績效',`實際追蹤　已平倉 ${pf?(P.closed||0)+' 筆':'—'}`,(P.closed||0)>0?`<div style="display:flex;flex-direction:column;gap:16px"><div class="s8-k6"><div class="o-inset"><div class="o-stat">勝率<b>${v5FP(P.win_rate,1)}</b></div></div><div class="o-inset"><div class="o-stat">勝／負<b>${P.wins||0} / ${P.losses||0}</b></div></div><div class="o-inset"><div class="o-stat">盈虧比<b>${P.avg_loss?v5F(Math.abs(P.avg_win/P.avg_loss),2):(P.pl_ratio!=null?v5F(P.pl_ratio,2):'—')}</b></div></div>${P.total_pnl!=null?`<div class="o-inset"><div class="o-stat">總損益<b class="${v5C(P.total_pnl)}">${v5S(P.total_pnl)}</b></div></div>`:`<div class="o-inset"><div class="o-stat">累計報酬<b class="${v5C(v5EqRet(P))}">${v5EqRet(P)==null?'—':v5SP(v5EqRet(P),1)}</b></div></div>`}<div class="o-inset"><div class="o-stat">最大回撤<b class="down">${P.max_drawdown?'−'+v5FP(Math.abs(P.max_drawdown),1):'—'}</b></div></div><div class="o-inset"><div class="o-stat" title="逐筆夏普：每筆已平倉損益÷當時帳戶資金的平均÷標準差，未年化、未扣除無風險利率；少於 10 筆不計算">夏普值（逐筆、未年化）<b>${P.sharpe==null?'樣本不足':v5F(P.sharpe,2)}</b></div></div></div>
     ${ms.length?`<div><div class="o-lbl" style="margin-bottom:8px">月勝率</div><div style="display:flex;gap:6px;height:100px;align-items:flex-end">${ms.map(m=>{const r=mon[m].w/mon[m].n*100;return `<div style="flex:1;max-width:40px;display:flex;flex-direction:column;align-items:center;gap:4px" title="${m} ${mon[m].w}/${mon[m].n}"><i style="display:block;width:100%;height:${(r*.7).toFixed(1)}px;border-radius:4px 4px 2px 2px;background:${r>=60?'var(--ink)':'var(--s3)'}"></i><span style="font-size:11px;color:var(--t3)">${+m.slice(5)}月</span></div>`;}).join('')}</div><div style="font-size:11px;color:var(--t3);margin-top:8px">實色為勝率 ≥ 60% 的月份（依近期已平倉紀錄）</div></div>`:''}</div>`:!pf?failBox('績效暫時無法讀取','這不代表沒有已平倉訊號。','s8Load()'):v5Empty('樣本累積中',`目前追蹤中 ${P.total||0} 筆、尚無已平倉訊號。`),`<span class="o-lk" onclick="go('perf')">績效分析</span>`);
@@ -7392,7 +7392,7 @@ function x9Lab(html){const t=document.createElement('template');t.innerHTML=html
 const x9Px=v=>(v==null||v===''||!(+v>0))?'—':v5F(v);
 /*owner-only:start*/
 function x9Tbl(rows,short){
-  return x9Lab(`<div style="overflow-x:auto"><table class="r-t x9-t"><thead><tr><th>訊號日</th><th>股票</th><th>方向</th><th>進場</th><th>停損</th><th>目標 1</th>${short?'':'<th>評分</th><th>ADX　RSI　量比</th>'}<th>結果</th><th>損益 TWD</th></tr></thead><tbody>${rows.map((t,i)=>{const p=x9Pnl(t),c=t.code||String(t.ticker||'').split('.')[0];return `<tr onclick="goToInstrument('${jsA(v5E(c))}')" tabindex="0" onkeydown="rowKey(event)"><td class="o-mono">${x9Dt(t.generated_at)}</td><td><span class="x9-stk"><span><b>${v5E(t.name||c||'—')}</b><small>${v5E(c)}${t.sector?'　'+v5E(t.sector):''}${t.research_only?'　研究':''}</small></span></span></td><td><span class="o-tag solid-${t.direction==='buy'?'up':'dn'}">${t.direction==='buy'?'多':'空'}</span></td><td>${x9Px(t.entry_price||t.entry)}</td><td>${x9Px(t.stop_loss)}</td><td>${x9Px(t.tp1)}</td>${short?'':`<td>${t.score!=null?v5F(t.score,0):'—'}</td><td class="o-mono" style="color:var(--t3)">${v5F(t.adx_value,0)}　${v5F(t.rsi_value,0)}　${t.vol_ratio!=null?v5F(t.vol_ratio,1)+' 倍':'—'}</td>`}<td>${x9ResTag(t.result,p)}</td><td class="${v5C(p)}">${p?v5S(p,0):'—'}</td></tr>`;}).join('')}</tbody></table></div>`);
+  return x9Lab(`<div style="overflow-x:auto"><table class="r-t x9-t"><thead><tr><th>訊號日</th><th>股票</th><th>方向</th><th>進場</th><th>停損</th><th>目標 1</th>${short?'':'<th>評分</th><th>ADX　RSI　量比</th>'}<th>結果</th><th>損益 TWD</th></tr></thead><tbody>${rows.map((t,i)=>{const p=x9Pnl(t),c=t.code||String(t.ticker||'').split('.')[0];return `<tr onclick="goToInstrument('${jsA(v5E(c))}')" tabindex="0" onkeydown="rowKey(event)"><td class="o-mono">${x9Dt(t.generated_at)}</td><td><span class="x9-stk"><span><b>${v5E(t.name||c||'—')}</b><small>${v5E(c)}${t.sector?'　'+v5E(t.sector):''}${t.research_only?'　研究':''}</small></span></span></td><td><span class="o-tag solid-${t.direction==='buy'?'up':'dn'}">${t.direction==='buy'?'多':'空'}</span></td><td>${x9Px(t.entry_price||t.entry)}</td><td>${x9Px(t.stop_loss)}</td><td>${x9Px(t.tp1)}</td>${short?'':`<td>${t.score!=null?v5F(t.score,0):'—'}</td><td class="o-mono" style="color:var(--t3)">${v5F(t.adx_value,0)}　${v5F(t.rsi_value,0)}　${t.vol_ratio!=null?v5F(t.vol_ratio,1)+' 倍':'—'}</td>`}<td>${x9ResTag(t.result,p)}</td><td class="${v5C(p)}">${t.pnl_twd!=null||t.pnl!=null?v5S(p,0):'—'}</td></tr>`;}).join('')}</tbody></table></div>`);
 }
 function hi9Draw(){
   const el=document.getElementById('hi9-body');if(!el)return;
@@ -8409,7 +8409,7 @@ function f7Filt(o){o=o||{fp:_x7.fp,q:_f7.q,sec:_f7.sec,mk:_f7.mk,c:_f7.c};const 
 function f7Custom(){const o=[],c=_f7.c||{};if(_f7.q)o.push(['q','搜尋：'+_f7.q]);if(_f7.sec)o.push(['sec','產業：'+_f7.sec]);if(_f7.mk)o.push(['mk',f7MkName(_f7.mk)]);
   F7_C.forEach(x=>{if(c[x[0]]!=null)o.push([x[0],f7Yes(x)?x[1]:`${x[1]} ${x[2]?'≥':'≤'} ${c[x[0]]}${x[3]==='%'?'':' '}${x[3]}`]);});return o;}
 /* 有設的條件，要看的市場整欄沒有資料：不能當成「沒有公司符合」。回傳 [條件名稱, 缺的市場, 是不是全缺] */
-function f7NoD(o){o=o||{c:_f7.c,mk:_f7.mk};const A=_x7.f||[],c=o.c||{},H=(o.mk?[o.mk]:['TSE','OTC']).filter(m=>A.some(r=>r.mk===m));
+function f7NoD(o){o=o||{c:_f7.c,mk:_f7.mk};const A=_x7.f||[],c=o.c||{},H=o.mk&&A.length?[o.mk]:['TSE','OTC'].filter(m=>A.some(r=>r.mk===m));
   return F7_C.filter(x=>c[x[0]]!=null).map(x=>{const g=F7_COLS.find(k=>k[0]===x[0])[2],M=H.filter(m=>!A.some(r=>r.mk===m&&g(r)!=null));return[x[1],M,M.length===H.length];}).filter(x=>x[1].length);}
 const f7NaNow=A=>f7NA(_x7.fp,A)||f7NoD().some(x=>x[2]);
 const f7NoTxt=()=>f7NoD().map(x=>`（${x[2]?'':x[1].map(f7MkName).join('、')}${x[0]}資料暫時無法讀取）`).join('');
@@ -10557,7 +10557,7 @@ function _v5IsFund(){const c=String(((_v5.d||{}).info||{}).code||'');return c.st
 function v5FmRe(){_v5.fmE=0;v5Draw();if(_v5.fmL)_v5.fmL(3);}
 function v5TabFin(){
   const fm=_v5.fm;
-  if(!fm)return `<section class="o-card o-c12"><div class="o-cb">${_v5.fmE?failBox('財報暫時無法讀取','背景會自動再試，也可以現在重新讀取。','v5FmRe()'):v5Empty('財報資料載入中…','正在取得財報、資產負債與股利資料。')}</div></section>`;
+  if(!fm)return `<section class="o-card o-c12"><div class="o-cb">${_v5.fmE?failBox('財報暫時無法讀取',_v5.fmE>1?'可以現在重新讀取，或晚一點再看。':'一分鐘後會自動再試，也可以現在重新讀取。','v5FmRe()'):v5Empty('財報資料載入中…','正在取得財報、資產負債與股利資料。')}</div></section>`;
   if(fm.is_fund||_v5IsFund()){   /* 2026-12-02（第三方審查）：ETF／ETN 不套一般公司財報模板（原本整頁「沒有季報資料」「EPS 資料不足」） */
     const dvK=r=>(r.ex_cash||r.ex_stock||'')||String((parseInt(r.period)||0)+1911);
     const dr=[...((fm.dividend||{}).records||[])].sort((a,b)=>dvK(b).localeCompare(dvK(a))).slice(0,12);
@@ -10840,7 +10840,7 @@ function v5Render(el,d){
     {const t=document.getElementById('v5-stf');if(t)t.innerHTML=v5StfTag();}   // 合併明細更新後，頁首連買天數跟著更新
     stAgain(d.code);
     if(fm.retry_after&&n<3)setTimeout(()=>{if(_v5.d===d)_fmLoad(n+1);},Math.max(30,+fm.retry_after||60)*1000);
-  }).catch(()=>{if(_v5.d!==d)return;if(!_v5.fm&&!_v5.fmE){_v5.fmE=1;v5Draw();}if(n<3)setTimeout(()=>{if(_v5.d===d)_fmLoad(n+1);},60000);});
+  }).catch(()=>{if(_v5.d!==d)return;if(!_v5.fm&&_v5.fmE!==(n<3?1:2)){_v5.fmE=n<3?1:2;v5Draw();}if(n<3)setTimeout(()=>{if(_v5.d===d)_fmLoad(n+1);},60000);});
   _v5.fmL=_fmLoad;_fmLoad(0);
   // AI 財報整理掛到財務分頁底部
   setTimeout(()=>{const a=document.getElementById('v5-ai');if(a&&a.firstChild){_v5.aiNode=a.firstChild;v5Draw();}},0);
@@ -12091,9 +12091,9 @@ function stMgC(){const c=rsMarC('o-c6'),p=x=>parseInt(x.period)*4+ +String(x.per
 /* 法人逐日在走勢圖上；這裡只留一行合計、外資持股與大戶 */
 function stFlowL(){const fm=_v5.fm,IV=v5Inst(),H=rsHold(fm),dp=(_v5.d||{}).dispersion||{},x=[];
   if(IV.days.length)x.push(`${rsFlowSay(IV)}（${rsFlowMt(IV).replace('單位：張　','')}）`);if(H.r!=null)x.push(`外資持股 <b>${v5FP(H.r,2)}</b>${H.d?`（${H.d}）`:''}`);if(dp.big_pct!=null)x.push(`400 張以上大戶 <b>${v5FP(dp.big_pct,1)}</b>${dp.date?`（${v5Wd(dp.date)}${dp.stale?'，沿用前次':''}）`:''}`);
-  return `<section class="o-card o-c12 st-nil"><h2>籌碼</h2><p>${x.length?x.map(t=>`<span>${t}</span>`).join(' '):fm?'目前沒有這檔的法人買賣超資料。':_v5.fmE?'暫時無法讀取。':'載入中…'}</p><button type="button" class="o-lk" onclick="v5Set('tab','chip')">法人與大戶明細</button></section>`;}
+  return `<section class="o-card o-c12 st-nil"><h2>籌碼</h2><p>${x.length?x.map(t=>`<span>${t}</span>`).join(' '):fm?(fm.failed||[]).includes('chips')?'法人買賣超暫時無法讀取。':'目前沒有這檔的法人買賣超資料。':_v5.fmE?'暫時無法讀取。':'載入中…'}</p><button type="button" class="o-lk" onclick="v5Set('tab','chip')">法人與大戶明細</button></section>`;}
 function stFallL(){const i=((_v5.fm||{}).income)||{},Y=i.fallback==='official'&&i.ytd?i.ytd:(i.quarters||[]).filter(x=>v5QEnd(x.date)).slice(-1)[0]||{},r=v5Num(Y.revenue),n=v5Num(Y.net);
-  return !_v5.fm?(_v5.fmE?'暫時無法讀取':'載入中…'):r>0&&n!=null?`每 100 元${v5E(i.revenue_label||'營收')}${n<0?'虧損':'留下'} <b>${v5F(Math.abs(n/r*100),1)} 元</b>`:'沒有可拆解的數字';}
+  return !_v5.fm?(_v5.fmE?'暫時無法讀取':'載入中…'):r>0&&n!=null?`每 100 元${v5E(i.revenue_label||'營收')}${n<0?'虧損':'留下'} <b>${v5F(Math.abs(n/r*100),1)} 元</b>`:((_v5.fm||{}).failed||[]).includes('income')?'暫時無法讀取':'沒有可拆解的數字';}
 function stValL(){const p=(_v5.d||{}).peers||{},r=p.rank_by_pe,v=rsVal();return Array.isArray(r)&&v5Num(r[0])!=null?`本益比由低到高第 <b>${r[0]}</b>／${r[1]}`:v.pe!=null&&rsPmed()!=null?`本益比 <b>${v5F(v.pe,1)}</b>，同業中位 ${v5F(rsPmed(),1)}`:'沒有可比較的同業';}
 function stEvtC(){const n=(((_v5.d||{}).announcements||{}).items||[])[0];return stFold(rsEventC(),n?`${v5Md(String(n.date||'').replace(/\//g,'-'))} ${v5E(n.subject)}`:'近期沒有查到重大訊息','evt');}
 /*lazy:end*/
@@ -14563,7 +14563,9 @@ async function instShare(name,code){
   /* 有視窗開著時按上一頁：只關視窗，留在原頁（再回到剛才那一格紀錄） */
   let skip=false;if(!history.state)hsRep(location.href,'');
   const dlgShut=()=>{const m=document.querySelector('.amodal:not([hidden])'),k=document.getElementById('kli-dlg'),d=[...document.querySelectorAll('dialog[open]')].filter(x=>x.close);
-    if(m)m.id==='rec-modal'?recClose():mwAlertClose();if(k){const b=document.getElementById('kli-back');if(b)b.click();}d.forEach(x=>x.close());return !!(m||k||d.length);};
+    if(m)m.id==='rec-modal'?recClose():mwAlertClose();if(k){const b=document.getElementById('kli-back');if(b)b.click();}d.forEach(x=>x.close());
+    const sd=document.getElementById('side'),mo=!!(sd&&sd.classList.contains('open')),mu=!!document.querySelector('.acct-menu.on');   /* 「更多」面板、通知與帳號選單也一樣 */
+    if(mo)closeSide(true);if(mu)nvMenusOff();return !!(m||k||d.length||mo||mu);};
   window.addEventListener('popstate',e=>{
     if(skip){skip=false;return;}
     if(dlgShut()&&e.state&&(e.state.k||0)<_hsK){skip=true;history.forward();return;}
@@ -17152,7 +17154,7 @@ function _engInputs(v){if(!v||v.error)return '<p class="crw-none">紀錄暫時�
   return `<p class="crw-help">最近一場 ${escH(String(r.at).slice(5,16).replace('T',' '))}（${escH(r.slot)}）。${_engN(v.n_runs)} 場中有 ${_engN(v.short_runs)} 場偏少。只通知，沒有改動掃描名單。</p><ul class="eng-ul">`
     +(r.rows||[]).map(x=>`<li><b>${escH(x.m)}${escH(_ENG_IN[x.k]||x.k)}</b>：${_engN(x.n)} ${x.k==='exdiv'?'筆':'檔'}${x.base==null?'，第一次記錄':x.k==='exdiv'?`，還沒到期卻消失 ${_engN(x.lost)} 筆`:`，平常 ${_engN(x.base)} 檔`}${x.short?'（偏少）':''}</li>`).join('')+'</ul>';}
 /* 1/1 當時看得到什麼：只查存下來的官方版本，沒有就說沒有 */
-function _engAsofForm(ds){return `<form class="eng-asof" onsubmit="event.preventDefault();engAsof(this)"><label>資料<select name="ds">${ds.map(x=>`<option value="${escH(x.key)}">${escH(x.name)}</option>`).join('')}</select></label><label>資料日<input name="day" placeholder="2026-12-30，月營收填 2026-11" inputmode="numeric" autocomplete="off" required></label><label>那時的時間（台北）<input name="at" type="datetime-local" required></label><label>代號（可不填）<input name="code" autocomplete="off" maxlength="12"></label><button class="btn sm" type="submit">查詢</button></form><div id="eng-asof" role="status"></div>`;}
+function _engAsofForm(ds){return `<form class="eng-asof" onsubmit="event.preventDefault();engAsof(this)"><label>資料<select name="ds">${ds.map(x=>`<option value="${escH(x.key)}">${escH(x.name)}</option>`).join('')}</select></label><label>資料日<input name="day" placeholder="20261230，月營收填 202611" inputmode="numeric" autocomplete="off" required></label><label>那時的時間（台北）<input name="at" type="datetime-local" required></label><label>代號（可不填）<input name="code" autocomplete="off" maxlength="12"></label><button class="btn sm" type="submit">查詢</button></form><div id="eng-asof" role="status"></div>`;}
 function _engAsof(d){
   if(d.state==='none')return `<p class="crw-none">${escH(d.name)} ${escH(d.day)} 沒有存檔紀錄。</p>`;
   if(d.state==='not_yet')return `<p class="crw-none">${escH(d.at)} 時還沒有取得這份資料，第一次取得是 ${escH(d.first)}。</p>`;
@@ -17160,11 +17162,12 @@ function _engAsof(d){
   let h=`<p class="crw-help">${escH(d.name)}，資料日 ${escH(d.day)}。那時手上的版本在 ${escH(T.since)} 取得，共 ${_engN(T.n_rows)} 列，來源 ${escH(T.source)}。${d.same?'和目前的版本相同。':`官方後來改過，目前的版本在 ${escH(N.since)} 取得。`}</p>`;
   if(!cd)return h;
   if(!T.kept)return h+'<p class="crw-none">那個版本的原始檔沒有保存，無法列出數字。</p>';
-  if(!T.row)return h+`<p class="crw-none">那個版本裡沒有 ${escH(cd)}。</p>`;
+  if(!T.row)return h+`<p class="crw-none">那個版本裡沒有 ${escH(cd)}${N.row?'，目前的版本才有':''}。</p>`;
   const ch=Object.fromEntries((d.changed||[]).map(x=>[x.field,x]));
-  return h+`<div class="tblw" style="overflow-x:auto"><table class="tbl"><thead><tr><th>欄位</th><th>那時</th><th>現在</th></tr></thead><tbody>${Object.entries(T.row).map(([k,v])=>`<tr><td>${escH(f(k))}</td><td>${escH(String(v??'—'))}</td><td>${N.row?(ch[k]?`<b>${escH(String(ch[k].now??'—'))}</b>`:'相同'):N.kept?'已移除':'—'}</td></tr>`).join('')}</tbody></table></div>`;}
+  return h+`<div class="tblw" style="overflow-x:auto"><table class="tbl"><thead><tr><th>欄位</th><th>那時</th><th>現在</th></tr></thead><tbody>${Object.entries({...Object.fromEntries((d.changed||[]).map(x=>[x.field,x.then])),...T.row}).map(([k,v])=>`<tr><td>${escH(f(k))}</td><td>${escH(String(v??'—'))}</td><td>${N.row?(ch[k]?`<b>${escH(String(ch[k].now??'—'))}</b>`:'相同'):N.kept?'已移除':'—'}</td></tr>`).join('')}</tbody></table></div>`;}
 async function engAsof(fm){const el=document.getElementById('eng-asof'),b=fm.querySelector('button');if(!el||b.disabled)return;b.disabled=true;el.innerHTML='<p class="crw-none">查詢中…</p>';
-  try{const r=await fetch('/api/admin/engine/asof?'+new URLSearchParams(new FormData(fm)),{cache:'no-store'}),d=await r.json().catch(()=>({}));
+  const q=new URLSearchParams(new FormData(fm));q.set('day',String(q.get('day')||'').trim().replace(/^(\d{4})(\d\d)(\d\d)?$/,(m,y,a,b)=>y+'-'+a+(b?'-'+b:'')));      /* 手機數字鍵盤沒有連字號 */
+  try{const r=await fetch('/api/admin/engine/asof?'+q,{cache:'no-store'}),d=await r.json().catch(()=>({}));
     el.innerHTML=r.ok&&!d.error?_engAsof(d):`<p class="crw-none">${escH(d.error||'紀錄暫時查不到，請稍後再試')}</p>`;
   }catch(e){el.innerHTML='<p class="crw-none">紀錄暫時查不到（網路或伺服器忙），請稍後再試。</p>';}finally{b.disabled=false;}}
 async function fetchEngine(){const el=document.getElementById('eng-body'),n=document.getElementById('eng-n');if(!el)return;

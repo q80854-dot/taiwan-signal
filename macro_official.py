@@ -332,7 +332,7 @@ def _fetch_ust() -> Dict:
         try:
             got = parse_ust(_get(URL_UST.format(y=k)))
         except SourceError as e:
-            if k == y and t.month == 1 and out and "404" in str(e):
+            if k == y and t.month == 1 and t.day <= 10 and out and "404" in str(e):      # 過了 10 號還沒有，就照實當成抓取失敗
                 logger.info(f"美債殖利率：{y} 年的檔案官方還沒建立，先用 {y - 1} 年的")
                 continue
             raise

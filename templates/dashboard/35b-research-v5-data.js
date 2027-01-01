@@ -332,7 +332,7 @@ function _v5IsFund(){const c=String(((_v5.d||{}).info||{}).code||'');return c.st
 function v5FmRe(){_v5.fmE=0;v5Draw();if(_v5.fmL)_v5.fmL(3);}
 function v5TabFin(){
   const fm=_v5.fm;
-  if(!fm)return `<section class="o-card o-c12"><div class="o-cb">${_v5.fmE?failBox('財報暫時無法讀取','背景會自動再試，也可以現在重新讀取。','v5FmRe()'):v5Empty('財報資料載入中…','正在取得財報、資產負債與股利資料。')}</div></section>`;
+  if(!fm)return `<section class="o-card o-c12"><div class="o-cb">${_v5.fmE?failBox('財報暫時無法讀取',_v5.fmE>1?'可以現在重新讀取，或晚一點再看。':'一分鐘後會自動再試，也可以現在重新讀取。','v5FmRe()'):v5Empty('財報資料載入中…','正在取得財報、資產負債與股利資料。')}</div></section>`;
   if(fm.is_fund||_v5IsFund()){   /* 2026-12-02（第三方審查）：ETF／ETN 不套一般公司財報模板（原本整頁「沒有季報資料」「EPS 資料不足」） */
     const dvK=r=>(r.ex_cash||r.ex_stock||'')||String((parseInt(r.period)||0)+1911);
     const dr=[...((fm.dividend||{}).records||[])].sort((a,b)=>dvK(b).localeCompare(dvK(a))).slice(0,12);
@@ -615,7 +615,7 @@ function v5Render(el,d){
     {const t=document.getElementById('v5-stf');if(t)t.innerHTML=v5StfTag();}   // 合併明細更新後，頁首連買天數跟著更新
     stAgain(d.code);
     if(fm.retry_after&&n<3)setTimeout(()=>{if(_v5.d===d)_fmLoad(n+1);},Math.max(30,+fm.retry_after||60)*1000);
-  }).catch(()=>{if(_v5.d!==d)return;if(!_v5.fm&&!_v5.fmE){_v5.fmE=1;v5Draw();}if(n<3)setTimeout(()=>{if(_v5.d===d)_fmLoad(n+1);},60000);});
+  }).catch(()=>{if(_v5.d!==d)return;if(!_v5.fm&&_v5.fmE!==(n<3?1:2)){_v5.fmE=n<3?1:2;v5Draw();}if(n<3)setTimeout(()=>{if(_v5.d===d)_fmLoad(n+1);},60000);});
   _v5.fmL=_fmLoad;_fmLoad(0);
   // AI 財報整理掛到財務分頁底部
   setTimeout(()=>{const a=document.getElementById('v5-ai');if(a&&a.firstChild){_v5.aiNode=a.firstChild;v5Draw();}},0);
