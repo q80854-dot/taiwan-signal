@@ -3161,12 +3161,12 @@ def job_etf_official(only: str = "", boot: bool = False, again_h: float = 0):
         return
     try:
         import etf_official
-        r = etf_official.refresh(["nav", "fnav"] if only == "nav" else [only] if only else None, max_age_h=26 if boot else again_h)
+        r = etf_official.refresh(["nav", "fnav"] if only == "nav" else only.split("+") if only else None, max_age_h=26 if boot else again_h)
         if r:
             logger.info(f"ETF 官方資料：{r}")
-        if not again_h and any(v not in ("ok", "skip") and "HTTP 403" not in v and "HTTP 429" not in v
-                               for k, v in r.items() if k in ("nav", "fnav")) and getattr(scheduler, "running", False):
-            scheduler.add_job(job_etf_official, "date", run_date=datetime.now(TZ_TAIPEI) + timedelta(minutes=40), args=["nav", False, 2],
+        again = [k for k, v in r.items() if k in ("nav", "fnav") and v not in ("ok", "skip") and "HTTP 403" not in v and "HTTP 429" not in v]
+        if not again_h and again and not any("HTTP 403" in v or "HTTP 429" in v for v in r.values()) and getattr(scheduler, "running", False):
+            scheduler.add_job(job_etf_official, "date", run_date=datetime.now(TZ_TAIPEI) + timedelta(minutes=40), args=["+".join(again), False, 2],
                               id="etf_nav_again", replace_existing=True)
         p = etf_official.problems()
         if p:

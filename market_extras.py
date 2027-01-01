@@ -74,7 +74,7 @@ def _get(url: str, timeout: int = 20):
         if not url.startswith(TPEX) or getattr(e, "asked_twice", False):      # 共用入口已經補問過的不再問
             raise
         time.sleep(TPEX_RETRY_WAIT)
-        r = _g(url, headers=HEADERS, timeout=timeout)
+        r = client.once_more(lambda: _g(url, headers=HEADERS, timeout=timeout))
     if r.status_code != 200:
         raise RuntimeError(f"HTTP {r.status_code}")
     return r.json()

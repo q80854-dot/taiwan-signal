@@ -368,6 +368,11 @@ def test_short_disconnect_is_asked_once_more(monkeypatch):
     with pytest.raises(requests.ConnectionError):
         client.twice(lambda: client.get(u, timeout=5, total=20), u)              # 裡面補問過，外面不再補第二輪
     assert len(n) == 2
+    client.reset()
+    plan[:], n[:] = [requests.ReadTimeout("slow"), reset, _resp()], []
+    with pytest.raises(requests.ConnectionError):
+        client.twice(lambda: client.get(u, timeout=5, total=20), u)              # 外面補問的那一次，裡面也不再補
+    assert len(n) == 2
     monkeypatch.setattr(req_budget, "in_request", lambda: True)
     assert go(reset, _resp()) == ("ConnectionError", 1)                          # 有人在等的網頁請求不補問
     client.reset()

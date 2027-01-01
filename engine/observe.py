@@ -155,12 +155,12 @@ def judge(ds: catalog.Dataset, p: parse.Parsed, now: datetime, settled: bool) ->
 
 def capture(ds: catalog.Dataset, day: date, slot: str, now: Optional[datetime] = None,
             fetch: Callable = transport.fetch) -> Dict:
+    now, t0 = now or _now(), time.monotonic()  # 等鎖的時間也算進取得時間
     with _ds_locks.get(ds.key, _other):        # 同一份從抓到存一次只做一個：版本數與更正紀錄才不會重複，先抓的也不會後存
-        return _capture(ds, day, slot, now, fetch)
+        return _capture(ds, day, slot, now, t0, fetch)
 
 
-def _capture(ds: catalog.Dataset, day: date, slot: str, now: Optional[datetime], fetch: Callable) -> Dict:
-    now, t0 = now or _now(), time.monotonic()
+def _capture(ds: catalog.Dataset, day: date, slot: str, now: datetime, t0: float, fetch: Callable) -> Dict:
     at = now.isoformat(timespec="seconds")
     want = day.isoformat() if ds.period == "day" else None
     out = {"dataset": ds.key, "want": want}

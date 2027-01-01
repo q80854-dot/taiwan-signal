@@ -1318,8 +1318,9 @@ _fail_lock = threading.Lock()
 
 def _fail_row_ok() -> bool:
     """這筆失敗登入要不要逐筆存。換小時的時候，把上一小時略過的筆數存成一筆，紀錄才看得出當時有多少。"""
-    h, skipped = int(time.time() // 3600), 0
+    skipped = 0
     with _fail_lock:
+        h = int(time.time() // 3600)
         if _FAIL_ROWS["h"] != h:
             skipped = _FAIL_ROWS["skip"]
             _FAIL_ROWS.update(h=h, n=0, skip=0)

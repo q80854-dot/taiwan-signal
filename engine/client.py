@@ -46,6 +46,7 @@ BLIPS = (requests.ConnectionError, requests.Timeout, requests.exceptions.Chunked
 GATEWAY = (502, 504, 520, 521, 522, 523, 524, 525)
 AGAIN_WAIT, AGAIN_MAX, AGAIN_SPAN = 4.0, 3, 300.0
 _again_at: Dict[str, list] = {}
+_second: ContextVar[bool] = ContextVar("fetch_second_try", default=False)      # 這次已經是補問的那一次
 PROBE_WAIT = 45.0                 # 試通的那一個還沒有結果時，其他請求先等這麼久
 
 _limits: ContextVar[Optional[Tuple[float, int]]] = ContextVar("fetch_limits", default=None)
@@ -292,7 +293,7 @@ def guarded(fn, url: str, **k):
 def _may_again(url: str) -> bool:
     """這次短暫斷線可不可以補問一次。網頁請求不補問（使用者在等）。"""
     import req_budget
-    if req_budget.in_request():
+    if _second.get() or req_budget.in_request():
         return False
     h, now = urlsplit(url).hostname or "", time.monotonic()
     with _lock:
@@ -311,7 +312,16 @@ def twice(fn, url: str):
         if getattr(e, "asked_twice", False) or not _may_again(url):
             raise
     time.sleep(AGAIN_WAIT)
-    return fn()
+    return once_more(fn)
+
+
+def once_more(fn):
+    """補問的那一次：裡面不再自動補問（不然兩層相乘會送三次）。"""
+    tok = _second.set(True)
+    try:
+        return fn()
+    finally:
+        _second.reset(tok)
 
 
 def _take(url: str) -> Optional[requests.Response]:
