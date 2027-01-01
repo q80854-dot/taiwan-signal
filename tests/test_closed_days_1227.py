@@ -116,16 +116,44 @@ def test_inst_failure_text_is_plain(monkeypatch):
         assert raw not in t
 
 
+def test_scan_days_add_last_open_day_after_long_holiday(monkeypatch):
+    """長假後第一天：掃描多問封關日（站主 1/2 核准）；平常、短假、長假後第二天都和原本相同。"""
+    assert df._inst_scan_days(MON6) == df._open_in_last_weekdays(4, MON6) == ["20261228", "20261224", "20261223"]
+    closed = {"20261225", "20261224", "20261223", "20261222", "20261221"}
+    monkeypatch.setattr(df, "_inst_is_holiday", lambda ds: ds in closed)
+    assert df._inst_scan_days(MON6) == ["20261228", "20261218"]
+    assert df._inst_scan_days(MON6 + timedelta(days=1)) == ["20261229", "20261228"]
+    assert df._inst_scan_days(SUN) == ["20261218"]
+    assert df._open_in_last_weekdays(4, MON6) == ["20261228"]        # 融資券照舊
+
+
+def test_scan_after_long_holiday_gets_last_open_day(monkeypatch):
+    """長假後第一天早上：今天的還沒公布，掃描用封關日的資料，日期照實標；更早的日子不用。"""
+    row = {"2330": {"name": "台積電", "foreign_net": 1, "trust_net": 1, "total_net": 2, "dealer_net": 0, "signal": "neutral"}}
+    closed = {"20261225", "20261224", "20261223", "20261222", "20261221"}
+    asked = []
+    monkeypatch.setattr(df, "_inst_is_holiday", lambda ds: ds in closed)
+    monkeypatch.setattr(df, "_weekdays_back", (lambda f: lambda n, now=None: f(n, now or MON6))(df._weekdays_back))
+    for have, want in (("20261218", "20261218"), ("20261217", None)):
+        asked.clear()
+        monkeypatch.setattr(df, "_inst_day",
+                            lambda ds: (asked.append(ds), (row, "ok", "twse_t86") if ds == have else ({}, "empty", None))[1])
+        df._cache_clear("inst_today"); df._inst_fail_until.clear()
+        data, info = df.fetch_institutional_flow_info(wait=-1)
+        assert info["date"] == want and bool(data) == bool(want) and asked == ["20261228", "20261218"]
+    df._cache_clear("inst_today"); df._inst_fail_until.clear()
+
+
 def test_scan_does_not_reuse_older_day_cached_by_web(monkeypatch):
-    """長假後第一天：網頁先查到封關日的資料放進快取，掃描不可以拿去加減分（Codex 複查 12/27）。"""
+    """長假後第一天：網頁找到比封關日更早的資料放進快取，掃描不可以拿去加減分（Codex 複查 12/27；1/2 起封關日可用）。"""
     row = {"2330": {"name": "台積電", "foreign_net": 1, "trust_net": 1, "total_net": 2, "dealer_net": 0, "signal": "neutral"}}
     closed = {"20261225", "20261224", "20261223", "20261222", "20261221"}
     monkeypatch.setattr(df, "_inst_is_holiday", lambda ds: ds in closed)
     monkeypatch.setattr(df, "_weekdays_back", (lambda f: lambda n, now=None: f(n, now or MON6))(df._weekdays_back))
-    monkeypatch.setattr(df, "_inst_day", lambda ds: (row, "ok", "twse_t86") if ds == "20261218" else ({}, "empty", None))
+    monkeypatch.setattr(df, "_inst_day", lambda ds: (row, "ok", "twse_t86") if ds == "20261217" else ({}, "empty", None))
     df._cache_clear("inst_today"); df._inst_fail_until.clear()
     data, info = df.fetch_institutional_flow_info()
-    assert data and info["date"] == "20261218"
+    assert data and info["date"] == "20261217"
     data, info = df.fetch_institutional_flow_info(wait=-1)
     assert data == {} and info["date"] is None
     df._cache_clear("inst_today"); df._inst_fail_until.clear()

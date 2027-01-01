@@ -160,7 +160,7 @@ def _no_shared_leftovers(request, monkeypatch):
         ss._mem.update(at=0.0, v=None)
     for mod in ("crawler.tune", "crawler.shapes"):   # 抓取時間自動調整、欄位紀錄（12/31）
         m = sys.modules.get(mod)
-        if m is not None:
+        if hasattr(m, "reset"):                      # 前一個測試留下的背景執行緒可能正在匯入它（只載入一半）
             m.reset()
     b = sys.modules.get("backup_sources")
     if b is not None:

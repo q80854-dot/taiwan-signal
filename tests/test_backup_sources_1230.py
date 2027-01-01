@@ -340,7 +340,7 @@ def test_morning_scan_after_restart_uses_the_previous_trading_day(inst, monkeypa
     prev = df.recent_open_days(3)
     prev = next(d for d in prev if d < df._tpe_today_str())
     monkeypatch.setattr(df, "_inst_before_publish", lambda: True)
-    monkeypatch.setattr(df, "_open_in_last_weekdays", lambda n: [df._tpe_today_str(), prev])
+    monkeypatch.setattr(df, "_inst_scan_days", lambda: [df._tpe_today_str(), prev])
     asked = []
     monkeypatch.setattr(df, "_inst_from_db", lambda ds: asked.append(ds) or (_inst(1350) if ds == prev else {}))
     monkeypatch.setattr(df, "_inst_day_memo", {})

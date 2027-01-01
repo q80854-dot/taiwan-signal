@@ -77,6 +77,7 @@
 
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
+| 2027-01-02 | OWNER-0102-HOLIDAY-INST | `data_fetcher._inst_scan_days()`：長假後第一天（最近 4 個平日只剩今天開市）掃描的三大法人多問封關日。影響當天 06:00、08:20 掃描的法人加減分；其他日子不變 | 站主 1/2 核准 | 把 `_inst_scan_days()` 換回 `_open_in_last_weekdays(4)` |
 | 2027-01-01 | OWNER-0101-AUTOFIX | 正式資料更正（每天早上核對後自動執行）：`inst_daily_otc`、`valuation_daily`、`display_fill` 的 `margin_stk_tse`／`margin_stk_otc`，和官方不同或缺少的股票改成官方數字；上市三大法人沿用 `inst_fix.recheck`。條件與不改的情況見 `accuracy_fix.py` 開頭。不改門檻、權重、選股公式、進出場規則，config_hash `f233cd85a876` 不變。 | 站主 1/1（DECISION_LOG） | 停用：revert 該 PR；還原資料：meta `accuracy_fix` 依日期與項目存有原值（`null`＝原本沒有這一檔），保留 40 天 |
 | 2027-01-01 | OWNER-0101-QUANT | 影子實驗的判定規則改為固定兩個時點（第 120、250 個滿期訊號日，各 2.5% 水準），E05／E06／E11 改看減同日對照的 E12～E14，新增 E15、E16。`execution.EXIT_CHALLENGERS` 多一個只供影子紀錄的 `stop15`，候選的特徵多記 `rev_ym`（schema fs-v3）。正式訊號、評分、門檻、風控與 config_hash `f233cd85a876` 不變。 | 站主 1/1（DECISION_LOG） | revert 該 PR；沒有新資料表，已寫入的 `alt_exits.stop15` 與 `features.rev_ym` 不影響舊程式 |
 | 2026-12-31 | OWNER-1231-QUANT7 | `scanner._filter_and_rank` 的同產業去重與最終排序補上代號作為最後一個次序鍵（分數與既有排序鍵不變；凍結快照不含排序，不需更新）；`costs.trade_cost` 依賣出日套用債券 ETF 稅率 0、分批部位的進場手續費只算一次最低額，成本版本 `2026-12-31`，新結算的正式訊號會寫入版本、舊紀錄不改寫。間接影響：新結算損益會計入每日虧損上限的累計（`risk_manager.record_signal_loss`），門檻不變；下單台的股數與虧損試算沒有傳日期，維持原稅率。實驗判定與學習模型晉升條件只加嚴。不改門檻、權重、選股公式、進出場規則，`_TRACKED` 不變，config_hash `f233cd85a876` 不變。 | 站主 12/31（DECISION_LOG） | revert 該 PR（資料表只多可為空的 `cost_ver`、`champion_cost_ver` 欄位，可留著） |
