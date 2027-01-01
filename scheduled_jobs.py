@@ -4576,6 +4576,7 @@ def job_health_watch():
         _resend_unsent()                            # 1/2：沒送出的通知每小時補送一次（原本要等隔天早上，週六的要等到週一）
     except Exception as e:
         logger.warning(f"job_health_watch 補送通知：{type(e).__name__}")
+        _job_failed_repeat("job_health_watch 補送通知", e, 6 * 3600)
     try:
         import health
         from state_store import store

@@ -78,7 +78,7 @@ def _flush_quiet() -> None:
 
 def flush() -> bool:
     """存進資料庫；內容沒變就不寫。啟動後還沒讀到資料庫裡那一份時不寫，免得用剛累積的幾筆蓋掉整份。"""
-    restore()
+    restore(wait=True)
     if not _st["loaded"]:
         return False
     with _lock:
@@ -96,11 +96,11 @@ def flush() -> bool:
     return True
 
 
-def restore() -> int:
-    """從資料庫讀回（重啟後第一次用到時，或開機預熱）。讀過就不再讀；記憶體已有較新的不覆蓋。"""
+def restore(wait: bool = False) -> int:
+    """從資料庫讀回（重啟後第一次用到時，或開機預熱）。讀過就不再讀；記憶體已有較新的不覆蓋。wait＝背景存檔用，不受冷卻限制。"""
     if _st["loaded"]:
         return 0
-    if time.monotonic() < _st["retry"] or not _init.acquire(timeout=0.5):     # 1/2：資料庫慢的時候，其他請求不跟著排隊
+    if (not wait and time.monotonic() < _st["retry"]) or not _init.acquire(timeout=10 if wait else 0.5):     # 1/2：資料庫慢的時候，其他請求不跟著排隊
         return 0
     try:
         if _st["loaded"]:
