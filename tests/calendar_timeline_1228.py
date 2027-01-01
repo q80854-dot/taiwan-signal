@@ -188,7 +188,7 @@ def test_calendar_keyboard_filters_and_what_is_remembered(cx_m):
     assert cx_m["right"] == ["2026-12-29"] * 2 and cx_m["left"] == ["2026-12-27"] * 2
     assert "都不符合目前的篩選" in cx_m["kind"]
     assert "耐用品訂單" in cx_m["cond"] and "景氣對策信號" not in cx_m["cond"]
-    assert json.loads(cx_m["ls"][0]) == {"v": "week", "k": "all", "c": ["US"], "t": []}
+    assert json.loads(cx_m["ls"][0]) == {"v": "week", "w": False, "k": "all", "c": ["US"], "t": []}     # w：有沒有展開整週（2027-01-01）
     assert "9901" not in cx_m["ls"][1] and "測試股" not in cx_m["ls"][1]     # 自選股事件不落地
     assert any(x.startswith("2026-11-30~") for x in cx_m["month"]["feed"]) and cx_m["month"]["n"] == 35
     assert cx_m["month"]["after"] == len(cx_m["month"]["feed"]) <= 2       # 切回週不再抓；另一次是總覽卡片先送出的
