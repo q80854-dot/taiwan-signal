@@ -163,10 +163,12 @@ def test_ontime_scan_and_vuln_from_records(monkeypatch):
         s = A.scan(now)
         assert s["status"] == "missed" and "最久 6.1 分" in s["value"] and s["period"] == "2 場"
         it = lambda **k: {"scope": "prod", "sev": "HIGH", "kev": 0, **k}
-        monkeypatch.setattr(vuln_watch, "summary", lambda *a: {"ok": True, "part": [], "n": 9, "items": [it(), it(scope="ci"), it(sev="LOW"), it(sev="LOW", kev=1)]})
+        monkeypatch.setattr(vuln_watch, "summary", lambda *a: {"ok": True, "today": True, "part": [], "n": 9, "items": [it(), it(scope="ci"), it(sev="LOW"), it(sev="LOW", kev=1)]})
         assert A.vuln(now)["value"] == "2 個"
-        monkeypatch.setattr(vuln_watch, "summary", lambda *a: {"ok": True, "part": [], "n": 9, "items": [it(sev=""), it(sev="", scope="ci"), it(sev="LOW")]})
+        monkeypatch.setattr(vuln_watch, "summary", lambda *a: {"ok": True, "today": True, "part": [], "n": 9, "items": [it(sev=""), it(sev="", scope="ci"), it(sev="LOW")]})
         assert (A.vuln(now)["status"], A.vuln(now)["value"]) == ("unk", "1 個未評級"), "還沒評級的不能當成沒有重大弱點"
+        monkeypatch.setattr(vuln_watch, "summary", lambda *a: {"ok": True, "today": False, "part": [], "n": 9, "items": []})
+        assert A.vuln(now)["status"] == "unk" and A.vuln(now.replace(hour=5))["status"] == "met", "每天 05:29 比對：之後要是當天的，之前先看昨天的"
         monkeypatch.setattr(vuln_watch, "summary", lambda *a: {"ok": False, "part": [], "n": 0, "items": []})
         assert A.vuln(now)["status"] == "unk"
     finally:

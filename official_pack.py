@@ -345,6 +345,10 @@ def balance(code: str) -> Optional[Dict]:
 
 
 # ───────── 月營收（最新一月）─────────
+_REV_SRC = {"twse_openapi": "證交所 OpenAPI 月營收", "tpex_openapi": "櫃買中心 OpenAPI 月營收",
+            "mops_sii": "公開資訊觀測站月營收", "mops_otc": "公開資訊觀測站月營收"}
+
+
 def revenue(code: str) -> Optional[Dict]:
     """官方月營收（證交所 t187ap05_L／櫃買 mopsfin_t187ap05_O，經 fundamentals.fetch_monthly_revenue_map）。
     官方只給最新一個月：當月營收、去年同月、年增、月增、累計年增。千元 → 元。"""
@@ -356,16 +360,14 @@ def revenue(code: str) -> Optional[Dict]:
         return None
     if not r or r.get("revenue") is None:
         return None
-    p = str(r.get("period") or "").strip()
-    ym = None
-    if p.isdigit() and len(p) in (4, 5):
-        ym = f"{int(p[:-2]) + 1911}-{int(p[-2:]):02d}"
+    import market_history
+    ym = market_history._rev_period(r.get("period"))        # 月份不在 1～12 的不採用
     if not ym:
         return None
     rd = lambda v: round(v, 1) if v is not None else None
     m = {"ym": ym, "revenue": r["revenue"] * 1000, "yoy": rd(r.get("yoy_pct")), "mom": rd(r.get("mom_pct"))}
     return {"ok": True, "fallback": "official", "latest": m, "months": [m], "ytd_yoy": rd(r.get("cum_yoy_pct")),
-            "yoy_3m_avg": None, "source": "證交所／櫃買中心 OpenAPI 月營收（最新一月）", "stale": False, "error": None}
+            "yoy_3m_avg": None, "source": _REV_SRC.get(r.get("source"), "官方月營收") + "（最新一月）", "stale": bool(r.get("stale")), "error": None}
 
 
 # ───────── 三大法人 ─────────

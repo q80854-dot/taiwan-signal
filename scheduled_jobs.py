@@ -1060,24 +1060,47 @@ def job_weekly_review():
 
 
 _UNSENT = "recon_unsent"
+_UNSENT_CAP = 50
+_unsent_mem: list = []          # 資料庫也寫不進去時先留在記憶體，下次補送時一起處理
+_unsent_lock = threading.Lock()
 
 
 def _tell_owner_or_keep(msg: str) -> None:
-    """早上的核對結果：三個管道都沒收下就存起來，明天早上先補送（各項核對只在第一次發現時給文字，不會自己再給一次）。"""
+    """早上的核對結果：三個管道都沒收下就存起來，每小時補送（各項核對只在第一次發現時給文字，不會自己再給一次）。"""
     if _notify_owner(msg, "warning", private=True):
         return
     from state_store import store
-    st, had = store.read_meta(_UNSENT)
-    if st != "error":
-        store.set_meta(_UNSENT, ((had if isinstance(had, list) else []) + [msg])[-10:])
+    item = f"{datetime.now(TZ_TAIPEI):%m/%d %H:%M} {msg}"           # 帶上原本的時間，補送時看得出是什麼時候的事
+    with _unsent_lock:
+        st, had = store.read_meta(_UNSENT)
+        rows = had if isinstance(had, list) else []
+        for old in rows[:max(0, len(rows) + 1 - _UNSENT_CAP)]:
+            logger.error(f"待補送通知已滿 {_UNSENT_CAP} 則，這一則改只留在日誌：{redact.text(str(old))[:300]}")
+        if st == "error" or store.set_meta(_UNSENT, (rows + [item])[-_UNSENT_CAP:]) is False:
+            logger.error("待補送通知存不進資料庫，先留在記憶體")
+            _unsent_mem.append(item)
+            del _unsent_mem[:-_UNSENT_CAP]
 
 
 def _resend_unsent() -> None:
+    """補送先前沒送出的通知。第一則就送不出去代表管道還沒恢復，這一輪不再逐則試。"""
     from state_store import store
-    had = store.get_meta(_UNSENT) or []
-    left = [m for m in had if not _notify_owner(f"補送先前沒送出的通知：\n{m}", "warning", private=True)]
-    if len(left) != len(had):
-        store.set_meta(_UNSENT, left)
+    with _unsent_lock:
+        st, had = store.read_meta(_UNSENT)
+        rows = had if st != "error" and isinstance(had, list) else []
+        todo, left = rows + _unsent_mem, []
+        for i, m in enumerate(todo):
+            if not _notify_owner(f"補送先前沒送出的通知：\n{m}", "warning", private=True):
+                left = todo[i:]
+                break
+        if st == "error":                          # 資料庫讀不到：只處理記憶體裡的
+            _unsent_mem[:] = left
+        elif todo and (left != rows or _unsent_mem):
+            if store.set_meta(_UNSENT, left) is False:              # 合併後最多 100 則，不截斷
+                _unsent_mem[:] = [m for m in left if m in _unsent_mem]
+                logger.error("待補送通知的清單沒有更新，下次可能重複補送")
+            else:
+                _unsent_mem.clear()
 
 
 def job_fallback_recon():
@@ -4233,6 +4256,16 @@ def _drain_jobs(limit: float = _RESTART_DRAIN_SEC, step: float = 0.5) -> float:
     return _time.monotonic() - t0
 
 
+def _mark_planned_restart(ts: float) -> None:
+    """標記「預定重啟」，讓重啟後的 job_boot_restart_notice 不誤報成異常重啟；0＝清掉。寫不進去只記日誌，不影響重啟。"""
+    try:
+        from state_store import store
+        if store.set_meta("planned_restart_ts", ts) is False:
+            logger.warning("預定重啟旗標沒有寫進去，重啟後可能多一則通知")
+    except Exception as e:
+        logger.warning(f"預定重啟旗標寫入失敗（不影響重啟）：{type(e).__name__}")
+
+
 def job_pre_scan_restart():
     # ★ 新增：2026-09-18——2026-09-03 已發生過一次、2026-09-18 又重演的同一種
     # 故障：本服務是 Render 0.5c/512MB 方案，即使 data_fetcher._cache 已經加了
@@ -4272,12 +4305,6 @@ def job_pre_scan_restart():
             logger.warning("job_pre_scan_restart: 目前有掃描正在進行中，跳過本次重啟")
             return
         logger.info("job_pre_scan_restart: 主動重啟 worker 以重置記憶體基準（16:30 掃描前）")
-        try:    # 標記為「預定重啟」，讓重啟後的 job_boot_restart_notice 不要誤報成異常重啟
-            import time as _t
-            from state_store import store as _st
-            _st.set_meta("planned_restart_ts", _t.time())
-        except Exception as _e:
-            logger.warning(f"job_pre_scan_restart: 寫入預定重啟旗標失敗（不影響重啟）：{_e}")
         # 2026-12-20：先暫停排程再結束 worker。原本 worker 關閉執行緒池時排程器還在送工作，
         # 每天 16:15 在錯誤日誌留下「cannot schedule new futures after shutdown」兩筆假錯誤。
         # 保險：60 秒後 worker 若還在（重啟沒發生），自動恢復排程，不會永久停擺。
@@ -4297,12 +4324,14 @@ def job_pre_scan_restart():
             logger.warning("job_pre_scan_restart: 等待期間開始了掃描，取消本次重啟")
             scheduler.resume()
             return
+        _mark_planned_restart(_time.time())         # 1/2：確定要重啟才標；原本先標，臨時取消後旗標還在，5 分鐘內真的異常重啟不會通知
         global _self_restart
         _self_restart = True
         try:
             os.kill(os.getpid(), signal.SIGTERM)
         except Exception:
             _self_restart = False
+            _mark_planned_restart(0)
             raise
     except Exception as e:
         logger.error(f"job_pre_scan_restart: {e}", exc_info=True)
@@ -4543,6 +4572,11 @@ _HEALTH_WATCH_LAST: dict = {}    # 上一次健檢狀態（DB 讀不到時的備
 
 def job_health_watch():
     """定時健檢＋異常主動告警。回傳摘要（也供 /api/admin/health_watch 手動觸發檢視）。"""
+    try:
+        _resend_unsent()                            # 1/2：沒送出的通知每小時補送一次（原本要等隔天早上，週六的要等到週一）
+    except Exception as e:
+        logger.warning(f"job_health_watch 補送通知：{type(e).__name__}")
+        _job_failed_repeat("job_health_watch 補送通知", e, 6 * 3600)
     try:
         import health
         from state_store import store

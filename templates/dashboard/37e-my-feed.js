@@ -32,7 +32,7 @@ function mfTake(d){
 async function mfLoad(){
   if(!mfUser())return mfDraw();
   if(_mf.busy)return _mf.busy;
-  const me=_mf,p=(async()=>{const d=await mfApi('/api/my/feed?days=30');if(!d||me!==_mf)return;
+  const me=_mf,v=me.rv,p=(async()=>{const d=await mfApi('/api/my/feed?days=30');if(!d||me!==_mf||v!==me.rv)return;      /* 1/2：讀取期間標過已讀，這份是舊的，不蓋回去 */
     if(d.fail){me.err=d.fail;me.sig='';mfPaint();}else mfTake(d);})();
   me.busy=p;try{await p;}finally{me.busy=null;}
 }
@@ -44,8 +44,12 @@ async function mfPoll(){
   return mfLoad();
 }
 async function mfRead(ids){
-  const me=_mf,d=await mfApi('/api/my/feed/read','POST',ids?{ids}:{});if(!d||me!==_mf)return false;
-  if(d.fail){toast(d.fail);return false;}me.top=null;mfTake(d);return true;
+  const me=_mf,n=me.rq=(me.rq||0)+1;me.rv=(me.rv||0)+1;me.rn=(me.rn||0)+1;
+  const d=await mfApi('/api/my/feed/read','POST',ids?{ids}:{});me.rv++;me.rn--;if(!d||me!==_mf)return false;
+  const many=me.many=!!(me.rn||me.many),fin=()=>{if(many&&!me.rn){me.many=false;me.busy=null;mfLoad();}};      /* 連續標好幾則：回應先後不一定，全部做完再重讀一次 */
+  if(d.fail){toast(d.fail);fin();return false;}
+  me.top=null;if(n===me.rq)mfTake(d);fin();
+  return true;
 }
 function mfPaint(){
   const n=_mf.d?_mf.d.unread:0,c=document.getElementById('mnotif-cnt');

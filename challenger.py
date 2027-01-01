@@ -252,7 +252,7 @@ def resolve_pending(max_rows=5000) -> dict:
     since = min(r["bar_date"] for r in rows)
     bars = shadow._load_bars(sorted({r["ticker"] for r in rows}), (datetime.strptime(since, "%Y-%m-%d")
                                                                    - timedelta(days=10)).strftime("%Y-%m-%d"))
-    out = {"checked": len(rows), "final": 0, "unfilled": 0, "no_fresh_price": 0, "no_bars": 0, "still_open": 0}
+    out = {"checked": len(rows), "final": 0, "unfilled": 0, "no_fresh_price": 0, "no_bars": 0, "no_new_bars": 0, "still_open": 0}
     now = datetime.now(TPE).isoformat(timespec="seconds")
     with store._conn() as conn:
         for r in rows:
@@ -264,6 +264,12 @@ def resolve_pending(max_rows=5000) -> dict:
                     conn.execute("UPDATE challenger_signals SET status='unresolved', note=?, settled_at=? WHERE id=?",
                                  ("平台沒有這檔的日 K（不在掃描母體）", now, r["id"]))
                     out["no_bars"] += 1
+                continue
+            if age > exp_days + shadow.CHAMPION_GRACE_DAYS and not any(x["bar_date"][:10] > r["bar_date"] for x in b):
+                # 1/2：停牌、下市：有舊的日 K、訊號日之後一根都沒有。原本會永遠掛在待結算；比照影子策略標成無法結算，不猜結果
+                conn.execute("UPDATE challenger_signals SET status='unresolved', note=?, settled_at=? WHERE id=?",
+                             ("訊號日之後沒有任何日 K（停牌或下市）", now, r["id"]))
+                out["no_new_bars"] += 1
                 continue
             row, _scale = shadow._rescale(dict(r), b)       # 還原權息：與影子資料同一套縮放
             if shadow._entry_unfillable(row, b):

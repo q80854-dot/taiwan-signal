@@ -283,7 +283,8 @@ def summary(now: Optional[float] = None) -> Dict:
     now = now or time.time()
     v = _store().get_meta(META, None)
     v = v if isinstance(v, dict) else {}
-    return {"ok": bool(v.get("ok")) and now - float(v.get("at") or 0) < 2 * 86400, "ok_at": v.get("ok_at"), "at": v.get("at"),
+    day = lambda t: datetime.fromtimestamp(t, TPE).strftime("%Y-%m-%d")
+    return {"today": bool(v.get("at")) and day(float(v["at"])) == day(now), "ok": bool(v.get("ok")) and now - float(v.get("at") or 0) < 2 * 86400, "ok_at": v.get("ok_at"), "at": v.get("at"),
             "n": v.get("n"), "skip": v.get("skip") or [], "part": (v.get("part") or []) + (["已被利用清單"] if v.get("kev_ok") is False else []), "miss": int(v.get("miss") or 0), "items": open_items(now) if v.get("ok_at") else []}
 
 

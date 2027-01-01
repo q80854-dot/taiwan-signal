@@ -30,6 +30,7 @@ class FakeGH:
         self.files = files or [{"filename": "app.py"}]
         self.mergeable = mergeable
         self.merged, self.comments = [], []
+        self.late = {}                       # 檢查期間才變的欄位（標籤、版本…）
         self.label_at = label_at
         # 預設：每個 PR 的分支在加標籤前（00:00Z）推送過一次，推送的版本就是 head
         self.pushes = pushes if pushes is not None else [
@@ -44,7 +45,8 @@ class FakeGH:
         if path.startswith("/compare/"):
             return {"behind_by": self.behind}
         if method == "GET" and path.startswith("/pulls/"):
-            return {"mergeable": self.mergeable, "mergeable_state": "clean" if self.mergeable else "dirty"}
+            p = next(x for x in self.prs if str(x["number"]) == path.split("/")[2])
+            return {**p, "state": "open", "mergeable": self.mergeable, "mergeable_state": "clean" if self.mergeable else "dirty", **self.late}
         if method == "PUT" and path.endswith("/merge"):
             self.merged.append((path, body))
             return {"merged": True}
@@ -73,7 +75,7 @@ class FakeGH:
 def pr(n, labels=("auto-deploy",), user="owner", draft=False, fork=False):
     return {"number": n, "head": {"sha": f"sha{n}", "ref": f"b{n}",
                                   "repo": {"full_name": "evil/taiwan-signal" if fork else "q/taiwan-signal"}},
-            "base": {"repo": {"full_name": "q/taiwan-signal"}},
+            "base": {"ref": "main", "repo": {"full_name": "q/taiwan-signal"}},
             "labels": [{"name": l} for l in labels], "user": {"login": user}, "draft": draft}
 
 
@@ -165,6 +167,32 @@ def test_draft_hold_and_workflow_changes_are_skipped():
 
 def test_not_mergeable_is_skipped():
     assert A.run(FakeGH(mergeable=False), tpe(2026, 12, 12, 10, 0), HOL) == "none_ready"
+
+
+@pytest.mark.parametrize("late", [
+    {"labels": [{"name": "auto-deploy"}, {"name": "hold"}]}, {"labels": []}, {"draft": True}, {"state": "closed"},
+    {"head": {"sha": "newer"}}, {"base": {"ref": "other"}}])
+def test_state_is_read_again_right_before_merging(late):
+    """1/2：列出清單之後、合併之前，站主加了 hold、拿掉標籤或有新推送，就不合併。"""
+    g = FakeGH()
+    g.late = late
+    A.run(g, tpe(2026, 12, 11, 14, 30), HOL)
+    assert g.merged == []
+
+
+def test_label_put_back_by_someone_else_is_not_the_same_approval():
+    g, n = FakeGH(), []
+    real = g.pages
+
+    def pages(path):
+        if path.endswith("/events") and path != "/events":
+            n.append(1)
+            if len(n) > 1:
+                g.label_at = "2026-12-11T06:29:00Z"
+        return real(path)
+    g.pages = pages
+    A.run(g, tpe(2026, 12, 11, 14, 30), HOL)
+    assert g.merged == [] and len(n) > 1
 
 
 def test_no_labeled_pr():

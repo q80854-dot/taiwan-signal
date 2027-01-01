@@ -908,7 +908,8 @@ def run_competition(k: int = 5) -> dict:
              "brier": ev["brier"], "n_features": len(keys) + (1 if us else 0),
              "auc_lift": (_round_pairing(ev.get("pairing")) or {}).get("auc_lift"),   # ★ M03：各自交集
              "auc_pairing": _round_pairing(ev.get("pairing")),
-             "fit_grad_max": gm, "converged": None if gm is None else gm <= CONVERGED_GRAD}
+             "fit_grad_max": gm, "converged": None if gm is None else gm <= CONVERGED_GRAD,
+             "eval_method": ev["eval_method"], "fallback_reason": ev.get("fallback_reason")}
         if ev["eval_method"].startswith("dated"):
             lg = _legacy_eval(ds, k, cfg["l2"], cfg["mode"], exc)
             e["legacy_count_based"] = {"model_auc": round(lg["model_auc"], 4) if lg["model_auc"] is not None else None,
@@ -918,8 +919,11 @@ def run_competition(k: int = 5) -> dict:
     entries = [_entry(c) for c in _COMPETITION_CONFIGS]
     entries.sort(key=lambda e: (-(e["model_auc"] if e["model_auc"] is not None else -1),
                                 e["brier"] if e["brier"] is not None else 1.0))
+    # 1/2：只有通過日期切分驗證的才給名次。退回按筆數切分的可能用到當時還不知道的結果，數字照列、只供參考
+    entries.sort(key=lambda e: not e["eval_method"].startswith("dated"))
+    ranked = sum(e["eval_method"].startswith("dated") for e in entries)
     for i, e in enumerate(entries):
-        e["rank"] = i + 1
+        e["rank"] = i + 1 if i < ranked else None
     extra = [_entry(c) for c in _EXTRA_CONFIGS]
     return {"ok": True, "n": ds["n"], "n_eval": n_eval, "eval_method": method, "fallback_reason": why,
             "win_base_rate": round(float(y.mean()) * 100, 1),

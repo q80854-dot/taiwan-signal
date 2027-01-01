@@ -1515,7 +1515,7 @@ def test_r6_send_alert_guard_checked_before_each_transmission(monkeypatch):
     monkeypatch.setattr(telegram_bot, "TELEGRAM_CHAT_ID", "111")
     # 第 7 輪：send_alert 把 guard 傳進 send_message，每次 HTTP 嘗試前再查一次
     monkeypatch.setattr(telegram_bot, "send_message",
-                        lambda cid, text, parse_mode="HTML", guard=None:
+                        lambda cid, text, parse_mode="HTML", outcome=None, guard=None:
                         False if (guard is not None and not guard()) else (sent.append(parse_mode) or False))
     monkeypatch.setattr(telegram_bot, "_email_alert", lambda *a, **k: sent.append("mail") or True)
     assert telegram_bot.send_alert("x", "warning", private=True, guard=lambda: False) is False

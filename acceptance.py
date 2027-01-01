@@ -155,8 +155,9 @@ def vuln(now: datetime) -> Dict:
     import vuln_watch
     s = vuln_watch.summary()
     how = "每天拿正式環境真正裝著的套件，比對公開弱點資料。程式本身的弱點靠每次修改的自動檢查與定期審查"
-    if not s["ok"] or s["part"]:
-        return _r("unk", "—", "今天沒有完整比對，不能當成沒有弱點")
+    due = now.hour * 60 + now.minute >= 6 * 60                 # 每天 05:29 比對；之前先看昨天的
+    if not s["ok"] or s["part"] or (due and not s.get("today")):
+        return _r("unk", "—", "今天沒有完整比對，不能當成沒有弱點", f"上次成功 {datetime.fromtimestamp(s['ok_at'], _TPE):%m/%d %H:%M}" if s.get("ok_at") else "")
     bad = [x for x in s["items"] if x["scope"] == "prod" and (x["sev"] in ("CRITICAL", "HIGH") or x["kev"])]
     raw = [x for x in s["items"] if x["scope"] == "prod" and not x["sev"] and x not in bad]
     if raw and not bad:

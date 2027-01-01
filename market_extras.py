@@ -475,7 +475,7 @@ def parse_twt93u(j: Dict) -> Dict[str, List[int]]:
         code = str(r[0]).strip()
         ms, ss, msp, ssp = _num(r[6]), _num(r[12]), _num(r[2]), _num(r[8])
         if code and ms is not None and ss is not None:
-            out[code] = [ms, ss, msp or 0, ssp or 0]
+            out[code] = [ms, ss, msp, ssp]          # 1/2：前日欄缺值照實留空，不當成 0
     return out
 
 
@@ -487,30 +487,56 @@ def _open_day(d) -> bool:
         return d.weekday() < 5
 
 
+_SHORT_RECHECK = 2           # 已存的最近幾個交易日，每天再核對一次（官方會更正）
+_short_checked: Dict[str, str] = {}      # 交易日 → 哪一天核對過
+
+
+def _short_rows(j, iso: str, hist: Dict) -> Dict:
+    """一天的表：日期要對得上、檔數不能明顯比其他天少（1/2：原本超過 500 檔就收，也沒有看回應的日期）。不合格回空。"""
+    got = re.sub(r"\D", "", str((j or {}).get("date") or ""))
+    if got and got != iso.replace("-", ""):
+        logger.warning(f"融券／借券賣出餘額 {iso}：回應日期是 {got}，不採用")
+        return {}
+    rows = parse_twt93u(j)
+    full = max((len(v) for v in hist.values()), default=0)         # 重新核對時，同一天原本存的也算在內
+    if len(rows) <= 500 or len(rows) < 0.8 * full:
+        if rows:
+            logger.warning(f"融券／借券賣出餘額 {iso}：只有 {len(rows)} 檔（平常 {full}），不採用，下次再取")
+        return {}
+    return rows
+
+
 def update_short_hist(store, max_days: int = 8) -> Dict:
-    """補齊最近交易日的融券／借券賣出餘額，存在 meta short_hist（保留 12 個交易日）。"""
+    """補齊最近交易日的融券／借券賣出餘額，存在 meta short_hist（保留 12 個交易日）；最近兩個已存的交易日每天再核對一次。"""
     hist = store.get_meta("short_hist") or {}
-    added = []
+    added, fixed = [], []
     d = _now_tpe()
+    today, again = d.strftime("%Y-%m-%d"), 0
     for _ in range(max_days + 6):
         if _open_day(d):                          # 12/27：官方休市日沒有報表，不再每次重問
             iso = d.strftime("%Y-%m-%d")
-            if iso not in hist:
+            new = iso not in hist
+            recheck = not new and again < _SHORT_RECHECK
+            again += recheck
+            if new or recheck and _short_checked.get(iso) != today:
                 try:
-                    j = _get(TWT93U.format(d=d.strftime("%Y%m%d")), timeout=25)
-                    rows = parse_twt93u(j)
-                    if len(rows) > 500:
-                        hist[iso] = rows
-                        added.append(iso)
+                    rows = _short_rows(_get(TWT93U.format(d=d.strftime("%Y%m%d")), timeout=25), iso, hist)
+                    if rows:
+                        _short_checked[iso] = today
+                        if new or rows != hist[iso]:
+                            (added if new else fixed).append(iso)
+                            hist[iso] = rows
                 except Exception as e:
                     logger.warning(f"update_short_hist {iso}: {e}")
         d -= timedelta(days=1)
     for k in sorted(hist.keys())[:-12]:
         hist.pop(k, None)
-    if added:
+    for k in [k for k in _short_checked if k not in hist]:
+        _short_checked.pop(k, None)
+    if added or fixed:
         store.set_meta("short_hist", hist)
-        logger.info(f"融券／借券賣出餘額歷史已更新：新增 {added}，共 {len(hist)} 日")
-    return {"added": added, "days": sorted(hist.keys())}
+        logger.info(f"融券／借券賣出餘額歷史已更新：新增 {added}、更正 {fixed}，共 {len(hist)} 日")
+    return {"added": added, "fixed": fixed, "days": sorted(hist.keys())}
 
 
 def short_summary(hist: Dict, code: str, volume_lots: Optional[float] = None) -> Optional[Dict]:
@@ -546,7 +572,8 @@ def stock_flags(code: str, volume_lots: Optional[float] = None, store=None) -> D
                              "text": "交易限制名單讀取中（暫停交易、變更交易、處置、注意），本次尚無法確認是否受限"})
     if code in f.get("halt", {}):
         h = f["halt"][code]
-        out["flags"].append({"key": "halt", "level": "fail", "text": f"暫停交易中（{h['from']} 起，預計恢復 {h['to'] or '未定'}）"})
+        out["flags"].append({"key": "halt", "level": "fail", "text": (f"暫停交易中（{h['from']} 起，預計恢復 {h['to'] or '未定'}）" if h.get("since", True) else
+                                                                           f"暫停交易中（列在 {h['from']} 的官方名單，官方沒有提供起始日）")})
     if code in f.get("altered", []):
         out["flags"].append({"key": "altered", "level": "fail", "text": "變更交易（分盤交易／全額交割類），流動性與成交風險高"})
     if code in f.get("margin_stop", {}):

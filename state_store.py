@@ -2235,6 +2235,19 @@ class StateStore:
             logger.warning(f"update_meta_if_unchanged({key}): {e}")
             return False
 
+    def notice_age(self, key: str):
+        """這個 key 幾秒前登記過；沒有登記、或讀不到回 None。只讀，不登記。"""
+        import time as _t
+        try:
+            if not self._notice_ready:
+                return None
+            with self._conn() as conn:
+                r = conn.execute("SELECT ts FROM notice_log WHERE k=?", (key,)).fetchone()
+            return None if r is None else max(0, int(_t.time()) - int(r[0]))
+        except Exception as e:
+            logger.warning(f"notice_age: {type(e).__name__}")
+            return None
+
     def release_notice(self, key: str) -> None:
         with _critical():                    # F-02：維持原本行為（見 _critical）
             self._release_notice_impl(key)
@@ -2698,7 +2711,6 @@ class StateStore:
     # ★ 新增：2026-10-06——T86 一次只給單日，連買天數、累計買超都需要歷史，
     # 所以每天收盤後把全市場（上市）外資／投信／三大法人淨買賣超（單位：張）存起來。
     def upsert_inst_daily(self, trade_date: str, rows: Dict) -> int:
-        n = 0
         try:
             has = self._inst_dealer_col()
             cols = "trade_date,code,name,foreign_net,trust_net,total_net" + (",dealer_net" if has else "")
@@ -2710,18 +2722,19 @@ class StateStore:
                        + (",dealer_net=EXCLUDED.dealer_net" if has else ""))
             else:
                 sql = f"INSERT OR REPLACE INTO inst_daily({cols}) VALUES({ph})"
+            todo = []
+            for code, v in rows.items():
+                dn = v.get("dealer_net")           # 沒給就寫 NULL，不留更正前的舊值（算法見 inst_dealer）
+                todo.append((trade_date, code, v.get("name"), int(v.get("foreign_net", 0)),
+                             int(v.get("trust_net", 0)), int(v.get("total_net", 0)))
+                            + ((int(dn) if dn is not None else None,) if has else ()))
             with self._conn() as conn:
-                for code, v in rows.items():
-                    dn = v.get("dealer_net")           # 沒給就寫 NULL，不留更正前的舊值（算法見 inst_dealer）
-                    conn.execute(sql, (trade_date, code, v.get("name"), int(v.get("foreign_net", 0)),
-                                       int(v.get("trust_net", 0)), int(v.get("total_net", 0)))
-                                 + ((int(dn) if dn is not None else None,) if has else ()))
-                    n += 1
+                conn.executemany(sql, todo)            # 1/2：整批送（原本約 2,000 列各一次來回）
         except Exception as e:
             # 12/26 階段 1：同一筆交易，中途失敗會整批回復，實際寫入 0 列；原本回傳「失敗前跑到第幾列」，呼叫端會當成成功
-            logger.warning(f"upsert_inst_daily {trade_date}: 寫入失敗，已全部回復（處理到第 {n} 列）：{e}")
+            logger.warning(f"upsert_inst_daily {trade_date}: 寫入失敗，已全部回復：{e}")
             return 0
-        return n
+        return len(todo)
 
     def get_inst_dates(self, limit: int = 60) -> List[str]:
         """已累積的交易日（新到舊）。"""

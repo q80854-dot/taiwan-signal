@@ -341,7 +341,7 @@ _REV_SIDE_SRC = {"上市": ("twse_openapi", "mops_sii"), "上櫃": ("tpex_openap
 
 def _revenue_keep(merged: Dict[str, Dict]) -> None:
     """兩個市場都抓成功的那份存進資料庫（內容沒變就不重寫），重啟後來源剛好全掛時讀回。"""
-    sig = hash(frozenset((c, str(v.get("period")), v.get("yoy_pct"), v.get("revenue")) for c, v in merged.items()))
+    sig = hash(json.dumps(merged, sort_keys=True, ensure_ascii=False, default=str))      # 1/2：存下的每一欄都算，官方只更正月增或累計也會更新
     if (_cache.get("monthly_revenue_kept") or {}).get("data") == sig:
         return
     try:
@@ -350,6 +350,37 @@ def _revenue_keep(merged: Dict[str, Dict]) -> None:
             _cache_set("monthly_revenue_kept", sig)
     except Exception as e:
         logger.warning(f"月營收存檔失敗：{type(e).__name__}")
+
+
+def _side_counts(rows) -> Dict[str, int]:
+    """上市、上櫃各有幾檔。"""
+    vs = [v.get("source") for v in rows.values() if isinstance(v, dict)] if isinstance(rows, dict) else []
+    return {n: sum(s in srcs for s in vs) for n, srcs in _REV_SIDE_SRC.items()}
+
+
+_REV_SHRINK = 0.9            # 這次拿到的檔數不到上一份完整資料的九成＝官方檔只回了一部分
+_rev_short_tries = [0]       # 連續幾次只拿到一部分（前 3 次 2 分鐘後重試，之後照平常的間隔）
+
+
+def _revenue_short(got: Dict[str, Dict], old: Dict[str, Dict]) -> Optional[List[str]]:
+    """1/2：這次有回應、但檔數明顯比上一份完整資料少的市場。原本只要有回應就當成完整，還會蓋掉資料庫裡完整的那份。
+    只偵測與標示，缺的股票照原本的方式處理（不在這裡補）。"""
+    base = dict(_rev_state.get("side_full") or {})
+    if not base:
+        base = _side_counts(old)
+        if not any(base.values()):
+            try:
+                from state_store import store
+                st, last = store.read_meta(_REV_LAST_KEY)
+            except Exception as e:
+                st, last = "error", type(e).__name__
+            if st == "error":                     # 不知道完整時有幾檔：這次不判斷，也不覆蓋存檔
+                logger.warning("月營收完整檔數讀取失敗，這次不更新存檔")
+                return None
+            base = _side_counts(last if isinstance(last, dict) else {})
+        _rev_state["side_full"] = base
+    now = _side_counts(got)
+    return [n for n, k in now.items() if 0 < k < _REV_SHRINK * (base.get(n) or 0)]
 
 
 def _revenue_last_good(sides, exp: str) -> Dict[str, Dict]:
@@ -401,7 +432,10 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
         else:
             failed_sides.append(name)
             merged.update({k: v for k, v in old.items() if v.get("source") in srcs})
+    short = _revenue_short({**(twse or {}), **(tpex or {})}, old)
     exp = expected_revenue_period()
+    # 每月 1～15 日公司陸續公布，官方檔只列已公布的公司是正常的：完整的存檔照樣不覆蓋，但不算異常、不通知
+    rolling = bool(short) and _taipei_now().day <= 15 and any(str(v.get("period")) == exp for v in {**(twse or {}), **(tpex or {})}.values())
     # ★ 2026-12-03 資料來源稽核：冷啟動時只有一邊失敗（例如櫃買連不上），舊快取裡也沒有那一邊的資料 →
     # 原本 MOPS 備援只在「兩邊都失敗」才啟動，上櫃股整批變成「無資料」而被放行。改為失敗那一邊單獨向 MOPS 補。
     if merged and failed_sides:
@@ -465,7 +499,7 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
     if merged and not all(v.get("stale") for v in merged.values()):      # 全部是資料庫沿用的，不算「剛剛取得」
         _rev_state.update({"fetched_at": time.time(), "expected": exp,
                            "n_expected": sum(1 for v in merged.values() if str(v.get("period")) == exp),
-                           "n_total": len(merged), "mops_added": added, "last_error": None})
+                           "n_total": len(merged), "mops_added": added, "last_error": None, "short": [] if rolling else short or []})
     else:
         _rev_state.update({"last_error": time.time()})
     if not merged and _cache.get("monthly_revenue"):
@@ -475,8 +509,18 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
         logger.error("月營收：所有來源皆失敗且無舊資料，本次基本面硬過濾無資料可用（2 分鐘後重試，不快取空結果）")
         return {}
     out = _cache_set("monthly_revenue", merged)
-    _history_save("save_revenue", merged)
-    if not failed_sides:
+    _history_save("save_revenue", {c: v for c, v in merged.items() if not v.get("stale")})     # 1/2：沿用的舊資料不再寫回歷史，免得蓋掉官方更正
+    if rolling:
+        logger.info(f"月營收：{'、'.join(short)} 新一期陸續公布中，完整的上一份留著不覆蓋")
+    elif short:
+        _rev_short_tries[0] += 1
+        if _rev_short_tries[0] <= 3:
+            _cache["monthly_revenue"]["ts"] = time.time() - _rev_ttl() + 120
+        logger.warning(f"月營收：{'、'.join(short)} 官方檔只回一部分（{_side_counts({**(twse or {}), **(tpex or {})})}，"
+                       f"完整時 {_rev_state.get('side_full')}），完整的那一份留著不覆蓋")
+    elif not failed_sides and short is not None:
+        _rev_short_tries[0] = 0
+        _rev_state["side_full"] = _side_counts(merged)
         _revenue_keep(merged)
     if failed_sides:
         _cache["monthly_revenue"]["ts"] = time.time() - _rev_ttl() + 120     # 部分失敗：2 分鐘後就重試

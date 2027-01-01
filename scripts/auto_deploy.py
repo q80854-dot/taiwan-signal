@@ -212,6 +212,15 @@ def run(gh, now, hol, dry=False):
                 comment_once(gh, n, f"workflow-{head}", "自動部署略過：這個 PR 改到 `.github/workflows`，GitHub 不允許自動流程合併，請站主在部署時段手動合併。")
             continue
         full = gh.call("GET", f"/pulls/{n}")
+        names = {l.get("name") for l in full.get("labels") or []}       # 1/2：檢查要花幾十秒，期間站主可能加了 hold 或拿掉標籤，合併前用最新狀態再看一次
+        if (full.get("state") != "open" or full.get("draft") or HOLD in names or LABEL not in names
+                or (full.get("head") or {}).get("sha") != head or (full.get("base") or {}).get("ref") != "main"):
+            print(f"{tag} 不合併：檢查期間狀態變了（標籤、草稿、版本或目標分支）")
+            continue
+        again, who2, at2 = labeled_by_admin(gh, n)          # 標籤被拿掉又由別人加回來：批准紀錄不同，不沿用前一次的
+        if not again or at2 != label_at:
+            print(f"{tag} 不合併：檢查期間批准標籤有變動（{who2}）")
+            continue
         if full.get("mergeable") is not True:
             print(f"{tag} 不合併：GitHub 判斷目前不能合併（{full.get('mergeable_state')}）")
             continue

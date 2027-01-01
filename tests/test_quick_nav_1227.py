@@ -75,7 +75,7 @@ def test_single_stock_list_shows_no_navigation():
 def test_idle_search_list_dedupes_and_hides_when_empty():
     js = ("var _wl=[{code:'2330',name:'台積電'},{code:'2317',name:'鴻海'},{code:\"x');alert(1)//\",name:'壞資料'}],"
           "_gsItems,_gsSel,_gsState,on=null,R='[{\"c\":\"2330\",\"n\":\"台積電\"}]';"
-          "const localStorage={getItem:()=>R},esc2=String,jsA=String,dd={innerHTML:'',classList:{add(){on=true},remove(){on=false}}};\n"
+          "const localStorage={getItem:()=>R},esc2=String,jsA=String,dd={innerHTML:'',classList:{add(){on=true},remove(){on=false}}},gsAria=()=>{};\n"
           + _block(SEARCH, "function gsIdle(", "function gsPick(")
           + "\ngsIdle(dd);const o=[on,_gsItems.map(x=>x.code),dd.innerHTML.includes('alert')];_wl=[];R='壞掉的內容';gsIdle(dd);"
             "o.push(on,_gsItems.length,_gsState);console.log(JSON.stringify(o))")

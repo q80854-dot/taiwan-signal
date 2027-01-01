@@ -108,7 +108,8 @@ def test_unsent_morning_findings_are_sent_next_time(monkeypatch):
     monkeypatch.setattr(sj, "_notify_owner", lambda m, *a, **k: (sent.append(m) or True) if up["ok"] else False)
     sj._tell_owner_or_keep("兩邊不一致：甲")
     sj._resend_unsent()
-    assert store.get_meta(sj._UNSENT) == ["兩邊不一致：甲"] and sent == []
+    kept = store.get_meta(sj._UNSENT)          # 前面帶原本的時間（月/日 時:分）
+    assert len(kept) == 1 and kept[0][12:] == "兩邊不一致：甲" and sent == []
     up["ok"] = True
     sj._resend_unsent()
     sj._resend_unsent()
