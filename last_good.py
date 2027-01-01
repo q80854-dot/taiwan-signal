@@ -36,7 +36,7 @@ INCOMPLETE = re.compile(rb'"(?:stale|load_failed|pending|partial)"\s*:\s*(?:true
 _lock = threading.Lock()
 _init = threading.Lock()      # 讀回只做一次（開機預熱和第一個請求可能同時來）
 _mem: "OrderedDict[str, list]" = OrderedDict()       # 鍵 -> [存下時間, 內容, 位元組數]
-_st = {"loaded": False, "sig": "", "served": 0, "next": 0.0, "wrote": 0.0}
+_st = {"loaded": False, "sig": "", "served": 0, "next": 0.0, "wrote": 0.0, "retry": 0.0}
 FLUSH_EVERY = 30 * 60
 
 
@@ -100,8 +100,17 @@ def restore() -> int:
     """從資料庫讀回（重啟後第一次用到時，或開機預熱）。讀過就不再讀；記憶體已有較新的不覆蓋。"""
     if _st["loaded"]:
         return 0
-    with _init:
-        return 0 if _st["loaded"] else _restore()
+    if time.monotonic() < _st["retry"] or not _init.acquire(timeout=0.5):     # 1/2：資料庫慢的時候，其他請求不跟著排隊
+        return 0
+    try:
+        if _st["loaded"]:
+            return 0
+        n = _restore()
+        if not _st["loaded"]:
+            _st["retry"] = time.monotonic() + 15        # 讀不到：15 秒內不再每個請求各試一次
+        return n
+    finally:
+        _init.release()
 
 
 def _restore() -> int:
@@ -175,7 +184,7 @@ def clear() -> None:
     """測試用：回到剛啟動的狀態。"""
     with _lock:
         _mem.clear()
-        _st.update(loaded=False, sig="", served=0, next=0.0, wrote=0.0)
+        _st.update(loaded=False, sig="", served=0, next=0.0, wrote=0.0, retry=0.0)
 
 
 # ── 加權指數官方收盤（首頁用）──

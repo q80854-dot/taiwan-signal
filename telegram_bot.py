@@ -227,6 +227,10 @@ def send_message(chat_id: str, text: str, parse_mode: str = "HTML", _max_retries
         _k = "tg:" + str(chat_id) + ":" + hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()
         if not _st.claim_notice(_k, 600):
             logger.info(f"send_message: 10 分鐘內已送過相同內容，略過重複推播 對象={_who(chat_id)}")
+            if outcome is not None:          # 1/2：登記過不等於送到（登記後程式可能就被重啟）。有「已收下」記號才算，否則告訴呼叫端不確定
+                outcome["unsure"] = _st.claim_notice("ok:" + _k, 600)
+                if outcome["unsure"]:
+                    _st.release_notice("ok:" + _k)
             return True
         _claim_key = _k
     except Exception as _e:
@@ -247,6 +251,12 @@ def send_message(chat_id: str, text: str, parse_mode: str = "HTML", _max_retries
             _st.release_notice(_claim_key)
         except Exception as _e:
             logger.warning(f"send_message 釋放去重登記失敗: {_e}")
+    elif ok and _claim_key and outcome is not None:
+        try:
+            from state_store import store as _st
+            _st.claim_notice("ok:" + _claim_key, 600)
+        except Exception as _e:
+            logger.warning(f"send_message 已收下記號寫入失敗: {type(_e).__name__}")
     return ok
 
 
@@ -1047,10 +1057,11 @@ def send_alert(message: str, level: str = "info", web_event: bool = True, privat
         for admin_id in targets:
             if not _guard_ok(guard):
                 return tg_ok
-            if send_message(admin_id, _rich, **_gkw, **_skw):
-                tg_ok = True
-            elif _guard_ok(guard) and send_message(admin_id, _text, parse_mode="", **_gkw, **_skw):
-                tg_ok = True
+            _o = {}
+            if send_message(admin_id, _rich, outcome=_o, **_gkw, **_skw):
+                tg_ok = tg_ok or not _o.get("unsure")        # 1/2：不確定有沒有送到時，下面照樣寄備援信
+            elif _guard_ok(guard) and send_message(admin_id, _text, parse_mode="", outcome=_o, **_gkw, **_skw):
+                tg_ok = tg_ok or not _o.get("unsure")
     except Exception as e:
         logger.warning(f"send_alert Telegram 失敗（仍會寫入網頁通知中心）：{e}")
     # 1b) ★ 2026-11-29 資料源備援總檢查 A4：Telegram 送不出去時（token 失效、API 掛掉、沒有站主 chat），

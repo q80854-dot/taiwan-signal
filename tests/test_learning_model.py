@@ -70,8 +70,7 @@ def test_competition_ranks_and_rule_baseline(monkeypatch):
     monkeypatch.setattr(lm, "_rows", lambda direction="buy": _synth_rows(n=800))
     out = lm.run_competition()
     assert out["ok"] and len(out["entries"]) == len(lm._COMPETITION_CONFIGS)
-    ranks = [e["rank"] for e in out["entries"]]
-    assert ranks == sorted(ranks) == list(range(1, len(ranks) + 1))   # rank 連續遞增
+    assert all(e["rank"] is None and e["eval_method"] == "time_series_walkforward" for e in out["entries"])   # 1/2：沒有日期可切分的只供參考，不給名次
     aucs = [e["model_auc"] for e in out["entries"]]
     assert aucs[0] >= aucs[-1]                                        # 第一名不低於最後一名
     assert out["baseline_auc_rule_score"] is not None

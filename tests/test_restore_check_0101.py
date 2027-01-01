@@ -23,7 +23,8 @@ def both(change):
 
 def test_same():
     r = both(lambda a, b: None)
-    assert r["bad"] == r["look"] == [] and r["same"] == r["tables"] == 2
+    assert r["bad"] == r["look"] == [] and r["tables"] == 2
+    assert r["same"] == 1 and r["counted"] == ["big"]          # 太大只比筆數的，不算內容相同
 
 
 @pytest.mark.parametrize("change,word", [

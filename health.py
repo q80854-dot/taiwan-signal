@@ -52,14 +52,9 @@ def _expected_trade_date():
     try:
         import freshness
         return freshness.expected_date("18:00", now=_now_tpe())
-    except Exception:
-        n = _now_tpe()
-        d = n.date()
-        if n.hour < 18:
-            d -= timedelta(days=1)
-        while d.weekday() >= 5:
-            d -= timedelta(days=1)
-        return d.isoformat()
+    except Exception as e:                # 1/2：交易日算不出來就說不知道；原本只避開週末，會把國定假日當成該有資料的日子
+        logger.warning(f"健檢：應有交易日無法判斷（{type(e).__name__}）")
+        return None
 
 
 def check_data():
@@ -73,7 +68,7 @@ def check_data():
     st = "ok"
     if m.get("dates_mismatch"):
         st = "warn"
-    out.append(_c("上市／上櫃報價日期", st, f"上市 {t}　上櫃 {o}　（預期最新交易日 {exp}）" + ("；兩邊日期不同" if m.get("dates_mismatch") else "")))
+    out.append(_c("上市／上櫃報價日期", st, f"上市 {t}　上櫃 {o}　（預期最新交易日 {exp or '無法判斷'}）" + ("；兩邊日期不同" if m.get("dates_mismatch") else "")))
     from state_store import store
     cs = store.get_ohlcv_cache_stats()
     out.append(_c("K 線快取", "ok" if cs.get("tickers", 0) > 300 else "warn",
@@ -402,6 +397,8 @@ def check_freshness():
                           + ("；尚未到每月 10 日法定截止，公司陸續公告中，其餘檔數沿用上一期" if early and pct < 90 else "")
                           + (f"；其中 {st['mops_added']} 檔由公開資訊觀測站補上" if st.get("mops_added") else "")
                           + ("；公告期內每 10 分鐘自動更新" if st.get("in_window") else "")))
+            if _rev_state.get("short"):
+                out.append(_c("月營收完整度", "warn", f"{'、'.join(_rev_state['short'])}官方檔這次只回一部分，完整的存檔沒有被蓋掉，會自動再抓"))
         else:
             out.append(_c("月營收新鮮度", "info", "本次啟動後尚未載入"))
     except Exception as ex:
@@ -708,7 +705,7 @@ def check_signal(key, owner: bool = True):
             _d = _sh.get("sbl_short_chg_lots")               # 缺交易日時沒有變化值（12/30）：照實寫「—」，不判斷增減
             _hot = _sh["short_vs_volume_days"] >= 3 and (_d or 0) > 0
             out.append(_c("借券賣出餘額", "warn" if _hot else "info",
-                          f"借券賣出 {_sh['sbl_short_lots']} 張（{_sh.get('chg_days') or 5} 日變化 {'—' if _d is None else format(_d, '+') + ' 張'}），空單餘額約為成交量 {_sh['short_vs_volume_days']} 天"))
+                          f"{str(_sh.get('date') or '')[5:].replace('-', '/')} 借券賣出 {_sh['sbl_short_lots']} 張（{_sh.get('chg_days') or 5} 日變化 {'—' if _d is None else format(_d, '+') + ' 張'}），空單餘額約為成交量 {_sh['short_vs_volume_days']} 天"))
     except Exception as e:
         out.append(_c("交易限制／借券", "unknown", _err_detail("交易限制／借券", e)))
     # 8 重大訊息

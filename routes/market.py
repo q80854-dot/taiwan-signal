@@ -42,6 +42,7 @@ def api_econ_calendar():
     try:
         import econ_calendar
         d, lg = _core._bounded_payload("econ-calendar", econ_calendar.fetch_economic_calendar, 4.0, fresh_ttl=0,
+                                       stale_max=18 * 3600,        # 1/2：半天沒人看也還有上一份可先給（原本 6 小時，第一位會看到讀不到）
                                        ok=lambda v: v.get("status") == "ok")
         return jsonify({**d, **lg} if lg else d)
     except _rb.Pending:

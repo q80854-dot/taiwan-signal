@@ -53,8 +53,8 @@ def snapshot(url: str, hash_mb: float = 40, connect=None) -> dict:
 
 
 def compare(live: dict, back: dict) -> dict:
-    """回 {bad: [有問題], look: [要人看一眼], same, rows}。"""
-    bad, look, same, rows = [], [], 0, []
+    """回 {bad: [有問題], look: [要人看一眼], same: 內容也一致的表數, counted: 只比筆數且相同的表, rows}。"""
+    bad, look, same, rows, counted = [], [], 0, [], []
     a, b = live["tables"], back["tables"]
     for n in sorted(set(a) | set(b)):
         x, y = a.get(n), b.get(n)
@@ -66,7 +66,9 @@ def compare(live: dict, back: dict) -> dict:
             continue
         eq = x["rows"] == y["rows"] and (x["hash"] is None or y["hash"] is None or x["hash"] == y["hash"])
         rows.append({"table": n, "live": x["rows"], "restored": y["rows"], "hashed": x["hash"] is not None and y["hash"] is not None, "same": eq})
-        if eq:
+        if eq and not rows[-1]["hashed"]:
+            counted.append(n)                       # 1/2：表太大只比筆數，不能說內容相同
+        elif eq:
             same += 1
         elif x["rows"] and not y["rows"]:
             bad.append(f"{n}：正式 {x['rows']:,} 筆，還原是空的")
@@ -81,7 +83,7 @@ def compare(live: dict, back: dict) -> dict:
             look.append(f"正式沒有這個{zh}：{d}")
     if back["invalid"]:
         bad.append(f"還原的有 {back['invalid']} 個失效的索引")
-    return {"bad": bad, "look": look, "same": same, "tables": len(rows), "rows": rows}
+    return {"bad": bad, "look": look, "same": same, "counted": counted, "tables": len(rows), "rows": rows}
 
 
 def main(argv=None) -> int:
@@ -104,8 +106,9 @@ def main(argv=None) -> int:
     if "--json" in argv:
         print(json.dumps(r, ensure_ascii=False))
         return 1 if r["bad"] else 0
-    hashed = sum(x["hashed"] for x in r["rows"])
-    print(f"比了 {r['tables']} 張表（其中 {hashed} 張連內容一起比），{r['same']} 張完全相同，{time.monotonic() - t0:.0f} 秒")
+    print(f"比了 {r['tables']} 張表，{r['same']} 張筆數與內容都相同，{time.monotonic() - t0:.0f} 秒")
+    if r["counted"]:
+        print(f"另有 {len(r['counted'])} 張只確認筆數相同、沒有核對內容：{'、'.join(r['counted'])}（要核對內容就把 --hash-mb 調大再跑一次）")
     for h, xs in (("有問題", r["bad"]), ("要看一眼（還原點之後的寫入通常是這種）", r["look"])):
         print(f"\n{h}：{len(xs)} 項")
         for x in xs:

@@ -331,10 +331,10 @@ def job_positions_warm():
     if not realtime.market_open():
         return
     try:
-        data = _positions_payload()
-        _POS_CACHE.update(at=_time.time(), data=data)
+        import req_budget as _rb
+        _rb.run("positions", _rb.web_job(_positions_refresh), 120.0)     # 1/2：和網頁共用同一個工作，不會各算一份
     except Exception as e:
-        logger.warning(f"job_positions_warm: {e}")
+        logger.warning(f"job_positions_warm: {type(e).__name__}: {e}")
     try:                                              # 會員自選股卡片用的日 K（全站去重，最多 80 檔）
         members.warm_watch_ohlcv(80)
     except Exception as e:
@@ -2085,25 +2085,32 @@ def _account_aggregates(views, balance, realized=0.0):
 # 逐次移除）。價格來源本身就是 5 分鐘快取的日 K，多十幾秒不改變資料新鮮度等級。
 _POS_TTL = 15.0
 _POS_CACHE = {"at": 0.0, "data": None}
-_POS_LOCK = threading.Lock()
+_POS_WAIT, _POS_STALE = 8.0, 300.0        # 1/2：網頁最多等 8 秒；等不到先給 5 分鐘內的上一份，沒有就回「讀取中」
+
+
+def _positions_refresh():
+    data = _positions_payload()
+    _POS_CACHE.update(at=_time.time(), data=data)
+    return data
 
 
 @app.route("/api/positions")
 def api_positions():
     if _POS_CACHE["data"] is not None and _time.time() - _POS_CACHE["at"] < _POS_TTL:
         return jsonify(_POS_CACHE["data"])
-    with _POS_LOCK:                                   # 同時進來的請求排隊等第一個算完，直接共用結果
-        if _POS_CACHE["data"] is not None and _time.time() - _POS_CACHE["at"] < _POS_TTL:
+    import req_budget as _rb
+    try:                                              # 同時進來的請求共用同一個背景工作，不各算一份、也不無限期排隊
+        return jsonify(_rb.run("positions", _rb.web_job(_positions_refresh), _POS_WAIT))
+    except _rb.Pending:
+        if _POS_CACHE["data"] is not None and _time.time() - _POS_CACHE["at"] < _POS_STALE:
+            _mark_stale()
             return jsonify(_POS_CACHE["data"])
-        try:
-            data = _positions_payload()
-        except Exception as e:
-            # ★ 12/05 Codex 審查：資料庫讀不到時原本回空清單（200）且快取 30 秒 → 會員看到「目前沒有進行中的訊號」。
-            # 改回 503、不快取，前端顯示「載入失敗」
-            logger.error(f"api_positions: 持倉資料讀取失敗: {e}")
-            return jsonify({"error": "持倉資料暫時無法讀取", "code": "positions_unreadable"}), 503
-        _POS_CACHE.update(at=_time.time(), data=data)
-    return jsonify(data)
+        return _pending_response("持倉資料")
+    except Exception as e:
+        # ★ 12/05 Codex 審查：資料庫讀不到時原本回空清單（200）且快取 30 秒 → 會員看到「目前沒有進行中的訊號」。
+        # 改回 503、不快取，前端顯示「載入失敗」
+        logger.error(f"api_positions: 持倉資料讀取失敗: {e}")
+        return jsonify({"error": "持倉資料暫時無法讀取", "code": "positions_unreadable"}), 503
 
 
 def _positions_payload():

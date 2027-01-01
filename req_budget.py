@@ -46,8 +46,16 @@ _WAITING = 0
 # 而且這次請求手上有存下的那一份（last_good.have）→ 只等 HAVE_S 秒就先給，背景照抓；沒有存下的就照舊等滿。
 SLOW_S = 60.0
 HAVE_S = 0.3
+# 1/2：久沒人用時，第一位開頁的人每一塊各等滿 4 秒，才拿到其實早就有的上一份。手上有存下的那一份時，第一次也只等 FIRST_S 秒。
+# 週一至週五 08:30–18:30（盤中與盤後陸續公布的時段）照舊等滿，讓人看到最新的數字。
+FIRST_S = 1.2
 _SLOW: dict = {}              # key -> 上次有人等不到的時間（單調時鐘）
 _LOCK = threading.Lock()
+
+
+def _busy_hours(now=None) -> bool:
+    t = time.gmtime((time.time() if now is None else now) + 8 * 3600)
+    return t.tm_wday < 5 and 8 * 60 + 30 <= t.tm_hour * 60 + t.tm_min < 18 * 60 + 30
 
 
 def slow_lately(key: str) -> bool:
@@ -141,6 +149,8 @@ def run(key: str, fn, budget: float, join_budget: float = None):
         wait = min(wait, JOIN_LATE_S * SCALE)
     if wait > HAVE_S * SCALE and slow_lately(key) and _have_saved():
         wait = HAVE_S * SCALE
+    elif wait > FIRST_S * SCALE and not _WEB.get() and not _busy_hours() and _have_saved():
+        wait = FIRST_S * SCALE
     seat = key.startswith(CROWD_KEYS) and not _WEB.get() and in_request()   # 背景組裝裡的等待不占網頁執行緒，不算
     global _WAITING
     if seat:

@@ -34,11 +34,11 @@ function gsSec(n){nvFindClose();try{moSec(n);}catch(e){}}
 var _gsSeq=0;
 async function _gsFetch(q){
   for(let t=0;t<2;t++){
+    const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),t?12000:8000);
     try{
-      const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),t?12000:8000);
-      const r=await fetch('/api/screener?limit=8&spark=1&q='+encodeURIComponent(q),{signal:ac.signal});clearTimeout(tm);
+      const r=await fetch('/api/screener?limit=8&spark=1&q='+encodeURIComponent(q),{signal:ac.signal});
       if(r.ok){const d=await r.json();if(!d.error)return d;}
-    }catch(e){}
+    }catch(e){}finally{clearTimeout(tm);}      /* 1/2：內容讀完才算，標頭先到、內容卡住也會逾時 */
     if(!t)await new Promise(z=>setTimeout(z,700));
   }
   return null;
@@ -49,17 +49,18 @@ function gsQuery(){
   clearTimeout(_gsT);const q=(document.getElementById('gs-in').value||'').trim(),dd=document.getElementById('gs-dd');
   if(!q){++_gsSeq;_gsItems=[];_gsSel=-1;_gsState='';gsIdle(dd);return;}   /* 清空輸入也讓進行中的舊查詢失效 */
   const seq=++_gsSeq;_gsItems=[];_gsSel=-1;_gsState='';   // 新的輸入：清掉上一次的結果，避免 Enter 選到舊的股票
+  dd.setAttribute('aria-busy','true');      /* 1/2：新結果回來前，舊的列變淡、不能點 */
   _gsT=setTimeout(async()=>{
     const pages=gsPages(q),pgTop=!!pages.length&&pages[0][1].startsWith(q);   /* 打的就是功能名稱才排在股票前面 */
     const pageHtml=pages.length?'<div class="gs-grp">功能頁</div>'+pages.map((p,i)=>`<div class="gs-i gs-pg${i===0&&pgTop?' sel':''}" onmousedown="gsGo('${p[0]}')"><span class="n">${gsMark(p[1],q)}</span><em>前往</em></div>`).join(''):'';
-    const slow=setTimeout(()=>{if(seq===_gsSeq){dd.innerHTML=pageHtml+'<div class="gs-empty" role="status">搜尋中…</div>';dd.classList.add('on');}},300);
+    const slow=setTimeout(()=>{if(seq===_gsSeq){dd.innerHTML=pageHtml+'<div class="gs-empty" role="status">搜尋中…</div>';dd.classList.add('on');gsAria();}},300);
     const d=await _gsFetch(q);clearTimeout(slow);
     if(seq!==_gsSeq)return;                                    // 已經有更新的輸入，丟棄這次結果
     const isCode=!!gsCode(q);
     if(!d){
       _gsItems=[];_gsSel=-1;_gsState='err';
       dd.innerHTML=pageHtml+`<div class="gs-empty" role="alert">搜尋暫時沒有回應，請稍後再試${isCode?'；或直接按 Enter 開啟代號 '+esc2(q)+' 的個股頁':''}</div>`;
-      dd.classList.add('on');return;
+      dd.classList.add('on');gsAria();return;
     }
     _gsItems=d.items||[];_gsSel=(pages.length||_gsItems.length||(d.sectors||[]).length)?0:-1;
     _gsState=_gsItems.length?'ok':(d.emerging&&d.emerging.length)?'emerging':'none';
@@ -70,7 +71,7 @@ function gsQuery(){
     const secHtml=(d.sectors||[]).length?`<div class="gs-grp">類股${d.sectors[0].date?`<small>${esc2(gsMd(d.sectors[0].date))}　${esc2(d.sectors[0].scope||'上市')}${d.sectors[0].est?'　市值加權估算':''}</small>`:''}</div>`+d.sectors.slice(0,6).map(x=>`<div class="gs-i gs-sc" data-s="${esc2(x.name)}" onmousedown="gsSec(this.dataset.s)"><span class="n">${gsMark(x.label||x.name,q)}</span>${gsPct(x.pct)}</div>`).join(''):'';
     dd.innerHTML=pgTop?pageHtml+stockHtml+secHtml:stockHtml+secHtml+pageHtml;
     if(!dd.querySelector('.gs-i.sel')){const f=dd.querySelector('.gs-i');if(f)f.classList.add('sel');_gsSel=f?0:-1;}
-    dd.classList.add('on');
+    dd.classList.add('on');gsAria();
   },160);
 }
 const gsMd=d=>{const m=/^\d{4}-?(\d\d)-?(\d\d)/.exec(String(d||''));return m?+m[1]+'/'+ +m[2]:'';};
@@ -88,17 +89,26 @@ function gsRow(x,q,sel,sp){
 /* 12/27：還沒打字時列出最近查過與自選股，點一下或按 Enter 就開 */
 function gsIdle(dd){let r=[];try{r=JSON.parse(localStorage.getItem('v5-recent')||'[]').map(x=>({code:x.c,name:x.n}));}catch(e){}
   const ok=x=>x&&/^[0-9A-Z]{4,7}$/.test(x.code||''),seen=new Set(),pick=(a,n)=>a.filter(x=>ok(x)&&!seen.has(x.code)&&seen.add(x.code)).slice(0,n),A=pick(r,5),B=pick(_wl||[],8);
-  _gsItems=[...A,...B];_gsSel=_gsItems.length?0:-1;_gsState=_gsItems.length?'ok':'';if(!_gsItems.length){dd.innerHTML='<div class="gs-empty">輸入代號、名稱、類股或功能，例如 2330、電子、財經日曆</div>';dd.classList.remove('on');return;}
+  _gsItems=[...A,...B];_gsSel=_gsItems.length?0:-1;_gsState=_gsItems.length?'ok':'';if(!_gsItems.length){dd.innerHTML='<div class="gs-empty">輸入代號、名稱、類股或功能，例如 2330、電子、財經日曆</div>';dd.classList.remove('on');gsAria();return;}
   const g=(t,L,k)=>L.length?`<div class="gs-grp">${t}</div>`+L.map((x,i)=>`<div class="gs-i${i+k===0?' sel':''}" onmousedown="gsPick('${jsA(x.code)}')"><b>${esc2(x.code)}</b><span class="n">${esc2(x.name||'')}</span></div>`).join(''):'';
-  dd.innerHTML=g('最近查過',A,0)+g('自選股',B,A.length);dd.classList.add('on');}
+  dd.innerHTML=g('最近查過',A,0)+g('自選股',B,A.length);dd.classList.add('on');gsAria();}
 function gsPick(code){nvFindClose();goToInstrument(code);}
+/* 1/2：讓螢幕報讀軟體知道有幾筆結果、目前選到哪一筆 */
+function gsAria(){
+  const dd=document.getElementById('gs-dd'),i=document.getElementById('gs-in'),R=[...dd.querySelectorAll('.gs-i')];
+  dd.removeAttribute('aria-busy');
+  if(R.length){dd.setAttribute('role','listbox');dd.setAttribute('aria-label','搜尋結果');}else{dd.removeAttribute('role');dd.removeAttribute('aria-label');}
+  let on='';R.forEach((r,n)=>{const s=r.classList.contains('sel');r.id='gs-o'+n;r.setAttribute('role','option');r.setAttribute('aria-selected',String(s));if(s)on=r.id;});
+  i.setAttribute('aria-expanded',String(R.length>0&&dd.classList.contains('on')));on?i.setAttribute('aria-activedescendant',on):i.removeAttribute('aria-activedescendant');
+}
 function gsKey(e){
+  if(e.isComposing||e.keyCode===229)return;      /* 注音、拼音選字時的 Enter 是確認文字，不是送出 */
   const dd=document.getElementById('gs-dd'),rows=dd.querySelectorAll('.gs-i');
-  if(e.key==='Escape'){if(!e.isComposing){e.preventDefault();nvFindClose();}return;}   /* 搜尋欄的 Esc 預設只清字，要按兩次才關 */
+  if(e.key==='Escape'){e.preventDefault();nvFindClose();return;}   /* 搜尋欄的 Esc 預設只清字，要按兩次才關 */
   if(_gsEnterFallback(e))return;
   if(e.key==='Enter'&&_gsState===''){e.preventDefault();return;}   /* 新查詢結果還沒回來：畫面上是上一次的列，不開（Codex 最終審查） */
   if(!rows.length)return;
-  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();_gsSel=(_gsSel+(e.key==='ArrowDown'?1:-1)+rows.length)%rows.length;rows.forEach((r,i)=>r.classList.toggle('sel',i===_gsSel));try{rows[_gsSel].scrollIntoView({block:'nearest'});}catch(_){}}
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();_gsSel=(_gsSel+(e.key==='ArrowDown'?1:-1)+rows.length)%rows.length;rows.forEach((r,i)=>r.classList.toggle('sel',i===_gsSel));gsAria();try{rows[_gsSel].scrollIntoView({block:'nearest'});}catch(_){}}
   else if(e.key==='Enter'){e.preventDefault();   /* 2026-12-02（第三方審查）：Enter 開「目前反白的那一列」——功能頁或股票都算，與畫面一致 */
     const r=rows[Math.max(_gsSel,0)];if(r)r.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));}
 }

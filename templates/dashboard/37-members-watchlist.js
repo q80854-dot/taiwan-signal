@@ -1128,6 +1128,7 @@ async function mwAlertOpen(code,name,price){
   [['am-qt','am-target',[3,5,10]],['am-qs','am-stop',[-3,-5,-10]]].forEach(([q,i,L])=>setHtml(q,_p?L.map(k=>{const v=pxTick(_p*(1+k/100),code,k>0);return `<button type="button" onclick="document.getElementById('${i}').value='${v}'">${k>0?'+':'−'}${Math.abs(k)}%<small>${Number(v).toLocaleString('en-US',{maximumFractionDigits:2,minimumFractionDigits:(String(v).split('.')[1]||'').length})}</small></button>`;}).join(''):''));
   document.getElementById('am-del').style.display='none';
   /* 1/1：原本的設定讀到之前不能填也不能存，否則會把沒看到的另一個方向清掉，或填到一半被舊值蓋掉 */
+  {const b=document.getElementById('am-save');if(b)b.textContent='儲存';}
   const rd=(++_amN),fr=x=>[...el.querySelectorAll('.fld input,.fld button')].forEach(i=>{i.disabled=x;}),sb=document.getElementById('am-save'),cu=document.getElementById('am-cur').textContent;
   fr(true);sb.disabled=true;setEl('am-cur','讀取原本的設定中');
   try{const r=await fetch('/api/my/alerts',{cache:'no-store'});   // 帶出已設定過的值（如果有）
@@ -1154,17 +1155,18 @@ async function mwAlertSave(){
   if(px&&T.some(v=>v<=px&&!was.includes(v))){toast(`上漲提醒價要高於目前股價（${_fmtN(px,2)}）`);return;}      // 沒有改的價位可能已經到過，不擋
   if(px&&D.some(v=>v>=px&&!was.includes(v))){toast(`下跌提醒價要低於目前股價（${_fmtN(px,2)}）`);return;}
   if(px&&(T.some(v=>v>px*3)||D.some(v=>v<px/3))){toast(`提醒價離目前股價（${_fmtN(px,2)}）太遠，請確認是否輸入錯誤`);return;}
+  const me=_amN,say=m=>toast(me===_amN?m:`${code}：${m}`);      /* 1/2：等待時關掉、改開另一檔，遲到的回應不動新的視窗 */
   sb.disabled=true;sb.textContent='儲存中';      /* 等伺服器回應，連按不會送兩次 */
   try{const r=await fetch('/api/my/alerts',{method:'PUT',headers:TS_H,body:JSON.stringify({code,target:t||null,stop:s||null,...(el._was?{more:{target:mt,stop:ms}}:{})})});
-    const j=await r.json().catch(()=>({}));if(!r.ok){toast(j.error||'設定失敗');return;}
-    toast('已設定到價提醒');mwAlertClose();try{renderMyAlerts();}catch(e){}}catch(e){toast('設定失敗，請稍後再試');}
-  finally{sb.disabled=false;sb.textContent='儲存';}
+    const j=await r.json().catch(()=>({}));if(!r.ok){say(j.error||'設定失敗');return;}
+    say('已設定到價提醒');if(me===_amN)mwAlertClose();try{renderMyAlerts();}catch(e){}}catch(e){say('設定失敗，請稍後再試');}
+  finally{if(me===_amN||el.hidden){sb.disabled=false;sb.textContent='儲存';}}
 }
 async function mwAlertDelete(){
-  const el=document.getElementById('alert-modal'),code=el.dataset.code;
+  const el=document.getElementById('alert-modal'),code=el.dataset.code,me=_amN,say=m=>toast(me===_amN?m:`${code}：${m}`);
   /* 12/05 會員審查：伺服器沒刪成功就不說已移除 */
-  try{const r=await fetch('/api/my/alerts',{method:'DELETE',headers:TS_H,body:JSON.stringify({code})});toast(r.ok?'已移除提醒':'移除失敗，請稍後再試');}catch(e){toast('移除失敗，請檢查網路後再試');}
-  mwAlertClose();try{renderMyAlerts();}catch(e){}
+  try{const r=await fetch('/api/my/alerts',{method:'DELETE',headers:TS_H,body:JSON.stringify({code})});say(r.ok?'已移除提醒':'移除失敗，請稍後再試');}catch(e){say('移除失敗，請檢查網路後再試');}
+  if(me===_amN)mwAlertClose();try{renderMyAlerts();}catch(e){}
 }
 // 我的到價提醒管理清單（顯示在自選股頁最上方；一眼看到所有提醒＋今日是否觸發，可編輯/刪除）
 async function renderMyAlerts(){
@@ -1371,8 +1373,12 @@ function mwRenderRes(){
   box.innerHTML=`<div class="wl-res"><div class="wl-res-h"><span>${_mw.res.length?'找到 '+_mw.res.length+' 檔':'沒有符合的股票'}</span><button onclick="mwOpen(false)">收起</button></div>${rows||'<div class="gs-empty">找不到符合的股票，請確認代號或名稱</div>'}</div>`;
 }
 async function mwAdd(code,name){
-  const r=await fetch('/api/my/watchlist',{method:'POST',headers:TS_H,body:JSON.stringify({code,grp:_mw.grp})});
-  const d=await r.json().catch(()=>({}));if(!r.ok){toast(d.error||'加入失敗');return;}
+  const A=_mw.adding=_mw.adding||new Set(),k=_mw.grp+'|'+code;if(A.has(k))return;A.add(k);      /* 1/2：連按只送一次 */
+  let r=null,d={};
+  try{r=await fetch('/api/my/watchlist',{method:'POST',headers:TS_H,body:JSON.stringify({code,grp:_mw.grp})});d=await r.json().catch(()=>({}));}catch(e){}
+  A.delete(k);
+  if(!r){toast('連線中斷，不確定有沒有加入，正在重新讀取清單');try{await mwFetch();mwDraw(true);loadMyStarList();}catch(e){}return;}
+  if(!r.ok){toast(d.error||'加入失敗');return;}
   toast('已加入 '+(name||code));_mw.serX=true;try{_v4o.wlDirty=true;}catch(e){}
   await mwFetch();mwDraw(true);loadMyStarList();
 }
