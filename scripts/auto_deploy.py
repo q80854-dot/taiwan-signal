@@ -217,6 +217,10 @@ def run(gh, now, hol, dry=False):
                 or (full.get("head") or {}).get("sha") != head or (full.get("base") or {}).get("ref") != "main"):
             print(f"{tag} 不合併：檢查期間狀態變了（標籤、草稿、版本或目標分支）")
             continue
+        again, who2, at2 = labeled_by_admin(gh, n)          # 標籤被拿掉又由別人加回來：批准紀錄不同，不沿用前一次的
+        if not again or at2 != label_at:
+            print(f"{tag} 不合併：檢查期間批准標籤有變動（{who2}）")
+            continue
         if full.get("mergeable") is not True:
             print(f"{tag} 不合併：GitHub 判斷目前不能合併（{full.get('mergeable_state')}）")
             continue

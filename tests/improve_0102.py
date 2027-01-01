@@ -26,7 +26,7 @@ def test_search_ignores_enter_while_choosing_characters_and_is_readable():
 def test_old_rows_cannot_be_opened_while_a_new_search_is_running():
     d = _page(TYPE + """await p.route('**/api/screener**',async r=>{await new Promise(z=>setTimeout(z,900));r.fulfill({contentType:'application/json',body:'{"items":[]}'}).catch(()=>{})});
       await p.fill('#gs-in','別的');await p.waitForTimeout(60);const d=()=>p.evaluate(()=>{const e=document.getElementById('gs-dd');return [e.getAttribute('aria-busy'),getComputedStyle(e).pointerEvents]});
-      const a=await d();await p.waitForTimeout(1600);return [a,await d(),await p.evaluate(()=>document.getElementById('gs-dd').textContent)]""", mocks=S)
+      await p.evaluate(()=>document.getElementById('gs-in').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true})));const a=await d();await p.waitForTimeout(1600);return [a,await d(),await p.evaluate(()=>document.getElementById('gs-dd').textContent)]""", mocks=S)
     assert d["out"][0] == ["true", "none"] and d["out"][1] == [None, "auto"] and "找不到" in d["out"][2]
 
 
@@ -65,6 +65,17 @@ def test_slow_feed_does_not_bring_back_unread_marks():
               % json.dumps(json.dumps({**FEED, "today": [], "read": [{**item, "unread": False}], "unread": 0}, ensure_ascii=False)),
               mocks={"/api/my/feed": {"ms": 500, "body": {**FEED, "today": [item], "unread": 1}}})
     assert d["out"] == [0, 0]
+
+
+@browser
+def test_marking_several_read_ends_with_the_final_list():
+    item = lambda i, u: {"id": i, "kind": "news", "kind_name": "重大訊息", "title": "測試", "date": "2027-01-02", "unread": u, "code": "9001", "name": "測試股A"}
+    d = _page("""await p.waitForTimeout(400);const S=%s;let done=0;
+      await p.route('**/api/my/feed?**',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({...S,today:[],unread:2-done})}));
+      await p.route('**/api/my/feed/read',async r=>{const a=r.request().postData().includes('a1');await new Promise(z=>setTimeout(z,a?300:50));done++;const u=2-done;r.fulfill({contentType:'application/json',body:JSON.stringify({...S,today:[],unread:u})})});
+      return p.evaluate(async()=>{const a=mfRead(['a1']);await new Promise(z=>setTimeout(z,20));await Promise.all([a,mfRead(['a2'])]);await new Promise(z=>setTimeout(z,200));return _mf.d.unread})"""
+              % json.dumps(FEED, ensure_ascii=False), mocks={"/api/my/feed": {"body": {**FEED, "today": [item("a1", True), item("a2", True)], "unread": 2}}})
+    assert d["out"] == 0
 
 
 @browser

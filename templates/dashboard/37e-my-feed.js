@@ -44,10 +44,11 @@ async function mfPoll(){
   return mfLoad();
 }
 async function mfRead(ids){
-  const me=_mf,n=me.rq=(me.rq||0)+1;me.rv=(me.rv||0)+1;
-  const d=await mfApi('/api/my/feed/read','POST',ids?{ids}:{});me.rv++;if(!d||me!==_mf)return false;
-  if(d.fail){toast(d.fail);if(me.lost)mfLoad();return false;}
-  me.top=null;if(n===me.rq){me.lost=false;mfTake(d);}else me.lost=true;      /* 連續標好幾則：只用最後送出那次的結果 */
+  const me=_mf,n=me.rq=(me.rq||0)+1;me.rv=(me.rv||0)+1;me.rn=(me.rn||0)+1;
+  const d=await mfApi('/api/my/feed/read','POST',ids?{ids}:{});me.rv++;me.rn--;if(!d||me!==_mf)return false;
+  const many=me.many=!!(me.rn||me.many),fin=()=>{if(many&&!me.rn){me.many=false;me.busy=null;mfLoad();}};      /* 連續標好幾則：回應先後不一定，全部做完再重讀一次 */
+  if(d.fail){toast(d.fail);fin();return false;}
+  me.top=null;if(n===me.rq)mfTake(d);fin();
   return true;
 }
 function mfPaint(){

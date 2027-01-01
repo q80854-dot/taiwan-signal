@@ -35,6 +35,18 @@ def test_partial_revenue_file_is_noticed_and_keeps_the_full_copy(rev):
     assert fu._rev_state["short"] == []
 
 
+def test_unknown_baseline_never_overwrites(rev):
+    """剛重啟、資料庫又讀不到存檔：不知道完整時有幾檔，就不覆蓋。"""
+    _src(rev, _full(), _full(50, "tpex_openapi", 5000))
+    fu.fetch_monthly_revenue_map(force=True)
+    fu._cache.clear(); fu._rev_state.clear()
+    real = store.read_meta
+    rev.setattr(store, "read_meta", lambda k: ("error", None) if k == fu._REV_LAST_KEY else real(k))
+    _src(rev, _full(30), _full(50, "tpex_openapi", 5000))
+    fu.fetch_monthly_revenue_map(force=True)
+    assert len(store.get_meta(fu._REV_LAST_KEY)) == 150
+
+
 def test_new_month_rolling_in_is_not_an_alarm(rev):
     """每月初官方檔只列已公布的公司：存檔一樣不蓋掉，但不算異常。"""
     _src(rev, _full(period="11511"), _full(50, "tpex_openapi", 5000))
@@ -74,6 +86,7 @@ def test_short_balance_rejects_wrong_day_and_half_tables(monkeypatch):
     assert mx._short_rows(_sh(date="20261229"), "2026-12-30", hist) == {}          # 給了別天的資料
     assert mx._short_rows(_sh(600), "2026-12-30", hist) == {}                       # 超過 500 檔，但明顯少一截
     assert mx._short_rows(_sh(600), "2026-12-30", {}).keys()                        # 沒有可比的就照原本的門檻
+    assert mx._short_rows(_sh(600), "2026-12-29", hist) == {}                       # 重新核對同一天：不用少一截的換掉完整的
 
 
 def test_halt_without_a_start_date_says_so(monkeypatch):
@@ -142,11 +155,7 @@ def test_positions_never_hold_a_request_for_long(monkeypatch):
         assert r.status_code == 503 and r.get_json()["code"] == "load_pending" and time.monotonic() - t < 2
         A._POS_CACHE.update(at=time.time() - 100, data={"open": []})
         protect.clear_cache()
-        r = c.get("/api/positions")
-        assert r.status_code == 200 and r.headers.get("X-Data-Stale")          # 5 分鐘內的上一份，標示不是最新
-        A._POS_CACHE.update(at=time.time() - 1000, data={"open": []})
-        protect.clear_cache()
-        assert c.get("/api/positions").status_code == 503                       # 太舊的持倉不拿來充數
+        assert c.get("/api/positions").status_code == 503                       # 過期的持倉不拿來充數
     finally:
         gate.set()
         for _ in range(100):
@@ -246,6 +255,15 @@ def test_unsent_alerts_survive_a_database_outage(monkeypatch):
     sj._resend_unsent()
     assert len(sent) == 2 and "乙" in sent[0] and "甲" in sent[1]
     assert store.get_meta(sj._UNSENT) == [] and sj._unsent_mem == []
+
+
+def test_merging_both_queues_drops_nothing(monkeypatch):
+    monkeypatch.setattr(sj, "_notify_owner", lambda m, *a, **k: False)
+    monkeypatch.setattr(sj, "_unsent_mem", [f"記{i}" for i in range(5)])
+    store.set_meta(sj._UNSENT, [f"庫{i}" for i in range(50)])
+    sj._resend_unsent()
+    assert len(store.get_meta(sj._UNSENT)) == 55 and sj._unsent_mem == []
+    store.set_meta(sj._UNSENT, [])
 
 
 def test_resend_stops_at_the_first_failure(monkeypatch):

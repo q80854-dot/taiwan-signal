@@ -228,9 +228,7 @@ def send_message(chat_id: str, text: str, parse_mode: str = "HTML", _max_retries
         if not _st.claim_notice(_k, 600):
             logger.info(f"send_message: 10 分鐘內已送過相同內容，略過重複推播 對象={_who(chat_id)}")
             if outcome is not None:          # 1/2：登記過不等於送到（登記後程式可能就被重啟）。有「已收下」記號才算，否則告訴呼叫端不確定
-                outcome["unsure"] = _st.claim_notice("ok:" + _k, 600)
-                if outcome["unsure"]:
-                    _st.release_notice("ok:" + _k)
+                outcome["unsure"] = _st.notice_age("ok:" + _k) is None
             return True
         _claim_key = _k
     except Exception as _e:

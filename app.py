@@ -2085,7 +2085,7 @@ def _account_aggregates(views, balance, realized=0.0):
 # 逐次移除）。價格來源本身就是 5 分鐘快取的日 K，多十幾秒不改變資料新鮮度等級。
 _POS_TTL = 15.0
 _POS_CACHE = {"at": 0.0, "data": None}
-_POS_WAIT, _POS_STALE = 8.0, 300.0        # 1/2：網頁最多等 8 秒；等不到先給 5 分鐘內的上一份，沒有就回「讀取中」
+_POS_WAIT = 8.0        # 1/2：網頁最多等 8 秒；等不到回「讀取中」，前端稍後再查，畫面沿用的那份會標幾點載入
 
 
 def _positions_refresh():
@@ -2102,9 +2102,6 @@ def api_positions():
     try:                                              # 同時進來的請求共用同一個背景工作，不各算一份、也不無限期排隊
         return jsonify(_rb.run("positions", _rb.web_job(_positions_refresh), _POS_WAIT))
     except _rb.Pending:
-        if _POS_CACHE["data"] is not None and _time.time() - _POS_CACHE["at"] < _POS_STALE:
-            _mark_stale()
-            return jsonify(_POS_CACHE["data"])
         return _pending_response("持倉資料")
     except Exception as e:
         # ★ 12/05 Codex 審查：資料庫讀不到時原本回空清單（200）且快取 30 秒 → 會員看到「目前沒有進行中的訊號」。

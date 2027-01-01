@@ -498,7 +498,7 @@ def _short_rows(j, iso: str, hist: Dict) -> Dict:
         logger.warning(f"融券／借券賣出餘額 {iso}：回應日期是 {got}，不採用")
         return {}
     rows = parse_twt93u(j)
-    full = max((len(v) for k, v in hist.items() if k != iso), default=0)
+    full = max((len(v) for v in hist.values()), default=0)         # 重新核對時，同一天原本存的也算在內
     if len(rows) <= 500 or len(rows) < 0.8 * full:
         if rows:
             logger.warning(f"融券／借券賣出餘額 {iso}：只有 {len(rows)} 檔（平常 {full}），不採用，下次再取")

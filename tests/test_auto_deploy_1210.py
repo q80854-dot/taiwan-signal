@@ -180,6 +180,21 @@ def test_state_is_read_again_right_before_merging(late):
     assert g.merged == []
 
 
+def test_label_put_back_by_someone_else_is_not_the_same_approval():
+    g, n = FakeGH(), []
+    real = g.pages
+
+    def pages(path):
+        if path.endswith("/events") and path != "/events":
+            n.append(1)
+            if len(n) > 1:
+                g.label_at = "2026-12-11T06:29:00Z"
+        return real(path)
+    g.pages = pages
+    A.run(g, tpe(2026, 12, 11, 14, 30), HOL)
+    assert g.merged == [] and len(n) > 1
+
+
 def test_no_labeled_pr():
     assert A.run(FakeGH(prs=[pr(5, labels=())]), tpe(2026, 12, 12, 10, 0), HOL) == "none"
 

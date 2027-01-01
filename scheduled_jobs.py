@@ -1074,8 +1074,8 @@ def _tell_owner_or_keep(msg: str) -> None:
     with _unsent_lock:
         st, had = store.read_meta(_UNSENT)
         rows = had if isinstance(had, list) else []
-        if len(rows) >= _UNSENT_CAP:
-            logger.error(f"待補送通知已滿 {_UNSENT_CAP} 則，最早的一則改只留在日誌：{redact.text(str(rows[0]))[:300]}")
+        for old in rows[:max(0, len(rows) + 1 - _UNSENT_CAP)]:
+            logger.error(f"待補送通知已滿 {_UNSENT_CAP} 則，這一則改只留在日誌：{redact.text(str(old))[:300]}")
         if st == "error" or store.set_meta(_UNSENT, (rows + [item])[-_UNSENT_CAP:]) is False:
             logger.error("待補送通知存不進資料庫，先留在記憶體")
             _unsent_mem.append(item)
@@ -1096,7 +1096,7 @@ def _resend_unsent() -> None:
         if st == "error":                          # 資料庫讀不到：只處理記憶體裡的
             _unsent_mem[:] = left
         elif todo and (left != rows or _unsent_mem):
-            if store.set_meta(_UNSENT, left[-_UNSENT_CAP:]) is False:
+            if store.set_meta(_UNSENT, left) is False:              # 合併後最多 100 則，不截斷
                 _unsent_mem[:] = [m for m in left if m in _unsent_mem]
                 logger.error("待補送通知的清單沒有更新，下次可能重複補送")
             else:

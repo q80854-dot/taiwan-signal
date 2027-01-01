@@ -2235,6 +2235,19 @@ class StateStore:
             logger.warning(f"update_meta_if_unchanged({key}): {e}")
             return False
 
+    def notice_age(self, key: str):
+        """這個 key 幾秒前登記過；沒有登記、或讀不到回 None。只讀，不登記。"""
+        import time as _t
+        try:
+            if not self._notice_ready:
+                return None
+            with self._conn() as conn:
+                r = conn.execute("SELECT ts FROM notice_log WHERE k=?", (key,)).fetchone()
+            return None if r is None else max(0, int(_t.time()) - int(r[0]))
+        except Exception as e:
+            logger.warning(f"notice_age: {type(e).__name__}")
+            return None
+
     def release_notice(self, key: str) -> None:
         with _critical():                    # F-02：維持原本行為（見 _critical）
             self._release_notice_impl(key)

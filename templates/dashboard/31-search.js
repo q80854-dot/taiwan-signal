@@ -106,6 +106,7 @@ function gsKey(e){
   const dd=document.getElementById('gs-dd'),rows=dd.querySelectorAll('.gs-i');
   if(e.key==='Escape'){e.preventDefault();nvFindClose();return;}   /* 搜尋欄的 Esc 預設只清字，要按兩次才關 */
   if(_gsEnterFallback(e))return;
+  if(dd.getAttribute('aria-busy')){if(e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Enter')e.preventDefault();return;}      /* 畫面上還是上一次的列：方向鍵與 Enter 都先不動作 */
   if(e.key==='Enter'&&_gsState===''){e.preventDefault();return;}   /* 新查詢結果還沒回來：畫面上是上一次的列，不開（Codex 最終審查） */
   if(!rows.length)return;
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();_gsSel=(_gsSel+(e.key==='ArrowDown'?1:-1)+rows.length)%rows.length;rows.forEach((r,i)=>r.classList.toggle('sel',i===_gsSel));gsAria();try{rows[_gsSel].scrollIntoView({block:'nearest'});}catch(_){}}

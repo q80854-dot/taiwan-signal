@@ -362,7 +362,7 @@ _REV_SHRINK = 0.9            # 這次拿到的檔數不到上一份完整資料�
 _rev_short_tries = [0]       # 連續幾次只拿到一部分（前 3 次 2 分鐘後重試，之後照平常的間隔）
 
 
-def _revenue_short(got: Dict[str, Dict], old: Dict[str, Dict]) -> List[str]:
+def _revenue_short(got: Dict[str, Dict], old: Dict[str, Dict]) -> Optional[List[str]]:
     """1/2：這次有回應、但檔數明顯比上一份完整資料少的市場。原本只要有回應就當成完整，還會蓋掉資料庫裡完整的那份。
     只偵測與標示，缺的股票照原本的方式處理（不在這裡補）。"""
     base = dict(_rev_state.get("side_full") or {})
@@ -371,10 +371,13 @@ def _revenue_short(got: Dict[str, Dict], old: Dict[str, Dict]) -> List[str]:
         if not any(base.values()):
             try:
                 from state_store import store
-                base = _side_counts(store.get_meta(_REV_LAST_KEY) or {})
+                st, last = store.read_meta(_REV_LAST_KEY)
             except Exception as e:
-                logger.warning(f"月營收完整檔數讀取失敗：{type(e).__name__}")
-                return []
+                st, last = "error", type(e).__name__
+            if st == "error":                     # 不知道完整時有幾檔：這次不判斷，也不覆蓋存檔
+                logger.warning("月營收完整檔數讀取失敗，這次不更新存檔")
+                return None
+            base = _side_counts(last if isinstance(last, dict) else {})
         _rev_state["side_full"] = base
     now = _side_counts(got)
     return [n for n, k in now.items() if 0 < k < _REV_SHRINK * (base.get(n) or 0)]
@@ -496,7 +499,7 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
     if merged and not all(v.get("stale") for v in merged.values()):      # 全部是資料庫沿用的，不算「剛剛取得」
         _rev_state.update({"fetched_at": time.time(), "expected": exp,
                            "n_expected": sum(1 for v in merged.values() if str(v.get("period")) == exp),
-                           "n_total": len(merged), "mops_added": added, "last_error": None, "short": [] if rolling else short})
+                           "n_total": len(merged), "mops_added": added, "last_error": None, "short": [] if rolling else short or []})
     else:
         _rev_state.update({"last_error": time.time()})
     if not merged and _cache.get("monthly_revenue"):
@@ -515,7 +518,7 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
             _cache["monthly_revenue"]["ts"] = time.time() - _rev_ttl() + 120
         logger.warning(f"月營收：{'、'.join(short)} 官方檔只回一部分（{_side_counts({**(twse or {}), **(tpex or {})})}，"
                        f"完整時 {_rev_state.get('side_full')}），完整的那一份留著不覆蓋")
-    elif not failed_sides:
+    elif not failed_sides and short is not None:
         _rev_short_tries[0] = 0
         _rev_state["side_full"] = _side_counts(merged)
         _revenue_keep(merged)
