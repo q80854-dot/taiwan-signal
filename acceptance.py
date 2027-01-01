@@ -82,7 +82,14 @@ def ontime(now: datetime) -> Dict:
     how = f"{len(keys)} 份每日官方資料，在當天 24:00 前抓到的比例"
     if not n:
         return _r("none", "—", how)
-    return _r(_judge(ok, n, ONTIME_PCT, len(days) >= MIN_DAYS), f"{_pct(ok, n)}（{ok}／{n}）", how, f"{len(days)} 個交易日")
+    # 各份資料至少有 MIN_DAYS 日的應到紀錄才算驗收通過；尚未登記的資料不能悄悄被排除後報達成。
+    per_key_days = {k: sum(d >= began[k] for d in days) if k in began else 0 for k in keys}
+    ready = sum(v >= MIN_DAYS for v in per_key_days.values())
+    missing = len(keys - began.keys())
+    how += f"；已納入 {len(began)}/{len(keys)} 份、滿 {MIN_DAYS} 個交易日 {ready}/{len(keys)} 份"
+    if missing:
+        how += f"（{missing} 份尚無紀錄；目前比例只代表已納入資料）"
+    return _r(_judge(ok, n, ONTIME_PCT, ready == len(keys)), f"{_pct(ok, n)}（{ok}／{n}）", how, f"{len(days)} 個交易日")
 
 
 def recon(now: datetime) -> Dict:
@@ -180,6 +187,8 @@ def desk(now: datetime) -> Dict:
     if v.get("s") not in ("ok", "bad"):
         return _r("unk", "—", "最近一次沒有完成核對")
     at = datetime.fromtimestamp(v["at"], _TPE).strftime("%Y/%m/%d %H:%M")
+    if v["s"] == "ok" and not v.get("n"):
+        return _r("none", "—（0 筆）", how + "；最近一輪沒有委託可供核對", at)
     return _r("met", f"差 0 股 0 元（{v['n']} 筆）", how, at) if v["s"] == "ok" else _r("missed", f"{v['bad']} 處不同", how, at)
 
 
