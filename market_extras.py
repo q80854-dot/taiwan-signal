@@ -68,10 +68,10 @@ def _get(url: str, timeout: int = 20):
     _g = twse_http.get if twse_http.alt_url(url) else client.get
     try:
         r = _g(url, headers=HEADERS, timeout=timeout)
-    except client.BLIPS:                         # 1/1：只收到一半也算
+    except client.BLIPS as e:                         # 1/1：只收到一半也算
         # ★ 2026-12-24 穩定度：櫃買中心主機晚間常讀取逾時（Render 日誌 21:37、21:45「上櫃處置注意 Read timed out」）。
         # 櫃買沒有備用主機，同一個官方網址等幾秒再試一次；再失敗照舊記為這一項失敗（不補資料）。
-        if not url.startswith(TPEX):
+        if not url.startswith(TPEX) or getattr(e, "asked_twice", False):      # 共用入口已經補問過的不再問
             raise
         time.sleep(TPEX_RETRY_WAIT)
         r = _g(url, headers=HEADERS, timeout=timeout)
