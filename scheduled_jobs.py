@@ -3402,8 +3402,8 @@ def job_market_extras():
         logger.info(f"補充資料旗標：{market_extras.status().get('counts')} 錯誤 {f.get('errors')}")
         market_extras.update_short_hist(store)
         import taifex
-        _d = taifex.update_hist(store, taifex.get_taifex(force=True))
-        logger.info(f"期交所籌碼已更新：{_d}")
+        _v = taifex.get_taifex(force=True)
+        logger.info(f"期交所籌碼：{taifex.outcome_text(_v, taifex.update_hist(store, _v))}")
     except Exception as e:
         logger.error(f"job_market_extras: {e}", exc_info=True)
         _job_failed("job_market_extras", e)
