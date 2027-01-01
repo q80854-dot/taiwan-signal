@@ -54,9 +54,14 @@ def parse(ds: Dataset, body: bytes) -> Parsed:
         stat = str(j.get("stat") or "")
         data = j.get("data")
         fields = j.get("fields")
-        if data is None and j.get("tables"):              # 融資融券：最後一張表才是逐檔資料
-            data = (j["tables"][-1] or {}).get("data")
-            fields = (j["tables"][-1] or {}).get("fields")
+        if data is None and j.get("tables") and stat == "OK":
+            t = j["tables"][-1] or {}                     # 融資融券：最後一張表才是逐檔資料
+            if ds.key == "tse_quote_web":                 # 每日收盤行情：十幾張表裡認標題，不靠位置
+                hit = [x for x in j["tables"] if isinstance(x, dict) and "每日收盤行情" in str(x.get("title") or "")]
+                if len(hit) != 1:
+                    raise ParseError("找不到每日收盤行情表")
+                t = hit[0]
+            data, fields = t.get("data"), t.get("fields")
         if stat != "OK":
             if "沒有符合" in stat or "無資料" in stat or "查無" in stat:
                 return Parsed(to_date(j.get("date")), {}, 0, 0, None, empty=True)

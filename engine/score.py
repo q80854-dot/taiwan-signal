@@ -18,7 +18,7 @@ from . import store as es
 logger = logging.getLogger(__name__)
 _TPE = timezone(timedelta(hours=8))
 DAYS = 20
-TARGET_PCT = 99.6                    # 站主 12/30：成功率 99.6% 以上
+TARGET_PCT = 100.0                   # 站主 1/1：以 100% 為目標（12/30 原訂 99.6%）
 TARGET_ERR_PCT = 0.03                # 站主 12/30：錯誤率 0.03% 以下
 ERR_MIN_N = 10000                    # 一次錯誤就佔 0.01%：累積到這麼多次請求才下結論
 
@@ -69,20 +69,25 @@ def _bars() -> Dict[str, Dict]:
 
 
 def _requests() -> Dict[str, Dict]:
-    from crawler import speed
+    from crawler import registry, speed
     out = {}
     for d, pairs in speed.table().items():
         n, ok = sum(c.get("n") or 0 for c in pairs.values()), sum(c.get("ok") or 0 for c in pairs.values())
         by: Dict[str, List[int]] = {}
         items: Dict[str, int] = {}
         for k, c in pairs.items():
-            a = by.setdefault(k.split("|", 1)[-1], [0, 0])
+            it_, _, sid = k.partition("|")
+            try:
+                sid = registry.source_name(it_, sid)
+            except Exception:
+                pass                                       # 已經下架的項目：照代號列
+            a = by.setdefault(sid, [0, 0])
             a[0] += c.get("n") or 0
             a[1] += c.get("bad") or 0
             it = k.split("|", 1)[0]
             items[it] = items.get(it, 0) + (c.get("ok") or 0)
         out[d] = {"req": n, "req_ok": ok, "items": len(items), "items_ok": sum(1 for v in items.values() if v),
-                  "items_bad": sorted(k for k, v in items.items() if not v)[:20], "worst": [{"source": s, "n": a, "bad": b} for s, (a, b) in sorted(by.items(), key=lambda x: -x[1][1])[:3] if b]}
+                  "items_bad": sorted(k for k, v in items.items() if not v)[:20], "worst": [{"source": s, "n": a, "bad": b} for s, (a, b) in sorted(by.items(), key=lambda x: -x[1][1])[:5] if b]}
     return out
 
 
@@ -149,8 +154,10 @@ def log_line(now: Optional[datetime] = None) -> Optional[str]:
     if not s["days"]:
         return None
     x, v = s["days"][0], lambda k: "—" if s["days"][0].get(k) is None else f"{s['days'][0][k]:,}"
+    top = "、".join(f"{w['source']} {w['bad']}／{w['n']}" for w in x.get("worst") or [])
+    rate = f"（{pct_floor(x['req_ok'], x['req'])}%{'；失敗最多：' + top if top else ''}）" if x.get("req") else ""
     line = (f"資料成績單 {x['date']}：到齊 {v('complete_pct')}%（應有 {v('expected')}、缺 {v('missing')}，{x['sets']} 份資料中 {x['sets_bad']} 份沒拿齊）、"
-            f"收盤不符 {v('diff')}／{v('compared')} 檔、官方更正 {v('changed')} 筆、項目取得 {v('items_ok')}／{v('items')}{'（沒拿到：' + '、'.join(x['items_bad']) + '）' if x.get('items_bad') else ''}、請求成功 {v('req_ok')}／{v('req')}、掃描輸入偏少 {v('scans_short')}／{v('scans')} 場")
+            f"收盤不符 {v('diff')}／{v('compared')} 檔、官方更正 {v('changed')} 筆、項目取得 {v('items_ok')}／{v('items')}{'（沒拿到：' + '、'.join(x['items_bad']) + '）' if x.get('items_bad') else ''}、請求成功 {v('req_ok')}／{v('req')}{rate}、掃描輸入偏少 {v('scans_short')}／{v('scans')} 場")
     logger.info(line)
     try:
         w = web(now)

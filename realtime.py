@@ -503,6 +503,30 @@ def _read_capped(r, end: Optional[float]):
     return r
 
 
+_MIS_IDLE_SEC = 60                # 超過這麼久沒送過，舊連線多半已經被對方收掉
+_mis_sent_at = {"t": 0.0}
+_mis_conn_lock = threading.Lock()      # 判斷與關閉要一起做完，別的執行緒才不會拿到正在關的連線池
+
+
+def _mis_fresh_conn(sess) -> Optional[int]:
+    """1/1：停了一陣子才再問時，先把閒置的舊連線關掉，讓這一次用新連線；cookie 保留，不會多打首頁。
+    12/31 斷路冷卻後的第一個請求常等滿 10 秒，舊連線失效是推測的原因之一，還沒證實：看 1/4 之後的日誌。回傳距上次送出幾秒（第一次送回 None），寫進失敗日誌供判斷。"""
+    with _mis_conn_lock:
+        t, last = time.time(), _mis_sent_at["t"]
+        _mis_sent_at["t"] = t
+        if last and t - last > _MIS_IDLE_SEC and hasattr(sess, "close"):
+            sess.close()
+    return round(t - last) if last else None
+
+
+def _mis_short(text, part=()) -> str:
+    """很短的回覆（40 字內）寫進日誌，看得出對方說了什麼；長串英數（可能是驗證碼或識別碼）與這次查的代號遮掉。"""
+    s = re.sub(r"\s+", " ", str(text or "")).strip()
+    for ch in part:
+        s = s.replace(re.sub(r"^[a-z]+_|\.tw$", "", ch), "…")
+    return f"「{re.sub(r'[0-9A-Za-z_-]{12,}', '…', s)}」" if 0 < len(s) <= 40 else ""
+
+
 def _redact(e) -> str:
     """例外訊息去掉網址查詢參數（MIS 網址的 ex_ch 含查詢的代號；會員查過的代號不可進站主看得到的日誌與狀態；Codex 12/09）。"""
     return re.sub(r"\?[^\s'\")]*", "?…", str(e))[:300]
@@ -531,7 +555,7 @@ def _fetch_batch_inner(part: List[str], deadline: Optional[float] = None, raw: O
             _stats["mis_deadline_skip"] = _stats.get("mis_deadline_skip", 0) + 1
             break                                # 期限到：不再送；是否計入失敗由迴圈後依 tried／real_fail 判斷（Claude 審查第 9 輪）
         _t0 = time.time(); _rec = False
-        fl = None
+        fl, idle, slow = None, None, False
         try:
             if _mis_breaker_open():
                 return out                           # 等節流時別的執行緒已跳閘：不再敲門
@@ -555,6 +579,7 @@ def _fetch_batch_inner(part: List[str], deadline: Optional[float] = None, raw: O
             _to = (min(4.0, _left), min(10.0, _left)) if _left else (4, 10)
             cut = bool(_left is not None and _left < 10.0)
             fl.sent()
+            idle = _mis_fresh_conn(_sess)
             r = _sess.get(MIS_URL, params={"ex_ch": "|".join(part), "json": "1", "delay": "0",
                                                     "_": int(time.time() * 1000)}, timeout=_to,
                                    **({"stream": True} if deadline else {}))
@@ -574,7 +599,7 @@ def _fetch_batch_inner(part: List[str], deadline: Optional[float] = None, raw: O
                 _ct = str(r.headers.get("Content-Type", ""))[:40] if getattr(r, "headers", None) else ""
                 _tm = re.search(r"<title[^>]*>([^<]{0,60})", r.text or "", re.I) if isinstance(getattr(r, "text", None), str) else None
                 _tt = re.sub(r"\s+", " ", _tm.group(1)).strip() if _tm else "—"
-                raise RuntimeError(f"HTTP 200 但內容不是 JSON（可能被限流）：{type(_je).__name__}；類型 {_ct or '—'}；標題 {_tt}；內容 {len(getattr(r, 'text', None) or '')} 字") from None
+                raise RuntimeError(f"HTTP 200 但內容不是 JSON（可能被限流）：{type(_je).__name__}；類型 {_ct or '—'}；標題 {_tt}；內容 {len(getattr(r, 'text', None) or '')} 字{_mis_short(getattr(r, 'text', None), part)}") from None
             if not isinstance(_js, dict):
                 raise RuntimeError(f"HTTP 200 但格式異常：{type(_js).__name__}")
             _rows = _js.get("msgArray") or []
@@ -627,7 +652,9 @@ def _fetch_batch_inner(part: List[str], deadline: Optional[float] = None, raw: O
                 if not (cut and (_is_timeout(e) or "讀取超過期限" in str(e))):
                     fl.result(False)                      # 被期限壓短的逾時不算（不能證明 MIS 有問題）
                 fl.close()                                # 重試前的停頓不佔位置
-            logger.warning(f"realtime.fetch_mis 批次失敗（第 {attempt} 次{f'，送出時另有 {_oth} 個未回' if _oth else ''}）: {_redact(e)}")
+            slow = _is_timeout(e)
+            logger.warning(f"realtime.fetch_mis 批次失敗（第 {attempt} 次、{len(part)} 檔{f'，送出時另有 {_oth} 個未回' if _oth else ''}"
+                           f"{f'，距上次送出 {idle} 秒' if idle and idle > _MIS_IDLE_SEC else ''}）: {_redact(e)}")
             # 下次重建 session（可能是 cookie 失效）。★ 2026-12-04（Codex）：限流時每次失敗都重建會多打一次 MIS 首頁、
             # 不經節流；改為同一個 session 用了 5 分鐘以上才重建
             if time.time() - _session_at > _SESSION_REBUILD_MIN_AGE:
@@ -635,7 +662,8 @@ def _fetch_batch_inner(part: List[str], deadline: Optional[float] = None, raw: O
             if _mis_is_prober():
                 break                                # 試探只送一次：失敗就直接重新冷卻（2026-12-23）
             if attempt == 1 and not _past(deadline, 2.0):
-                time.sleep(0.5)
+                # 等滿逾時後 0.5 秒就重問，對方多半還在處理上一個、只回一小段不是資料的內容（12/31 日誌）：多隔一會兒再問
+                time.sleep(2.0 if slow and not _past(deadline, 4.0) else 0.5)
         finally:
             if fl:
                 fl.close()
@@ -1016,6 +1044,7 @@ def _fetch_indices_inner(fallback: bool = True, deadline: Optional[float] = None
             _left = (deadline - time.time()) if deadline else None
             _cut = _left is not None and _left < 10.0
             fl.sent()
+            _mis_fresh_conn(_ses)
             r = _ses.get(MIS_URL, params={"ex_ch": "tse_t00.tw|otc_o00.tw", "json": "1", "delay": "0",
                                                     "_": int(time.time() * 1000)},
                                    timeout=(min(8.0, _left), min(10.0, _left)) if _left else (8, 10),
@@ -2920,7 +2949,9 @@ def status() -> Dict:
 def probe(code: str, market: Optional[str] = None) -> Dict:
     """診斷用：原樣回傳 MIS 對單一代號的回應（含 HTTP 狀態、rtcode、原始欄位），看是哪一步出問題。"""
     try:
-        r = _get_session().get(MIS_URL, params={"ex_ch": "|".join(_ex_ch(code, market)), "json": "1", "delay": "0",
+        _ses = _get_session()
+        _mis_fresh_conn(_ses)
+        r = _ses.get(MIS_URL, params={"ex_ch": "|".join(_ex_ch(code, market)), "json": "1", "delay": "0",
                                                 "_": int(time.time() * 1000)}, timeout=(4, 10))
         out = {"http": r.status_code, "len": len(r.text)}
         try:

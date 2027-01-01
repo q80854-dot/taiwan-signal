@@ -213,7 +213,8 @@ def test_only_display_code_touches_chip_ranks():
     seen.pop("chip_ranks.py")
     assert seen == {"scheduled_jobs.py": {"collect", "refresh"}, "gap_repair.py": {"record_margin_report", "MARGIN_KIND"}, "data_fetcher.py": {"record_margin_report"},
                     os.path.join("routes", "market.py"): {"KINDS", "ranking"}, "members.py": {"margin_latest"},
-                    "radar_extra.py": {"streaks"}}          # 12/29 自選股「籌碼」欄，只供顯示
+                    "radar_extra.py": {"streaks"},          # 12/29 自選股「籌碼」欄，只供顯示
+                    os.path.join("engine", "accuracy.py"): set()}      # 1/1 每天和官方原始檔核對，只讀、只通知站主
 
 
 def test_old_per_stock_margin_is_pruned(w):
