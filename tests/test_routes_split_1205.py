@@ -15,6 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics", "market", "research", "public", "trading", "trading_bridge", "stepup")
 # 拆分之後才新增的路由（明確列出，其餘必須與拆分前快照完全相同）
 ADDED_AFTER_SPLIT = [
+    ["/api/calendar/event.ics", ["GET", "HEAD", "OPTIONS"], "api_calendar_ics"],      # 1/1 加入手機行事曆
     ["/api/admin/acceptance", ["GET", "HEAD", "OPTIONS"], "api_admin_acceptance"],   # 12/31 站主驗收表
     ["/api/admin/settings", ["GET", "HEAD", "OPTIONS"], "api_admin_settings"], ["/api/admin/settings", ["OPTIONS", "POST"], "api_admin_settings_set"],   # 12/31 站主可調設定
     ["/api/admin/notice", ["OPTIONS", "POST"], "api_admin_notice"],   # 12/31 站內公告

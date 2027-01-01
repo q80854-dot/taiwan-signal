@@ -38,7 +38,7 @@ html[data-theme] body #content .cx-g:not(.mo) .cx-c:first-child,html[data-theme]
 html[data-theme] body #content .mo .cx-c{min-height:112px;padding:8px 12px;border-top:1px solid var(--line)}.mo .cx-ru{margin:2px 0 6px}.mo .cx-dt b{font-size:15px}.mo .cx-n{margin-top:2px}.cx-g.mo{border-top:0}
 /* 下半：時間線＋自選與通知 */
 .cx-w2{display:grid;grid-template-columns:minmax(0,1fr) 288px;gap:0 56px;align-items:start}
-.cx-h{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 14px;margin:0;padding-bottom:12px}html[data-theme] body #content .cx-h h2{margin:0;font:600 20px/28px var(--sans);color:var(--ink)}.cx-h h2 span{margin-left:10px}.cx-h p{margin:0;font:400 13px/20px var(--sans);color:var(--t2)}
+.cx-h{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 14px;margin:0;padding-bottom:12px}html[data-theme] body #content .cx-h h2{scroll-margin-top:84px;outline:0;margin:0;font:600 20px/28px var(--sans);color:var(--ink)}.cx-h h2 span{margin-left:10px}.cx-h p{margin:0;font:400 13px/20px var(--sans);color:var(--t2)}
 .cx-day{margin:0 0 40px}.cx-l{margin:0;padding:0;list-style:none}
 html[data-theme] body #content .cx-e{position:relative;margin:0;list-style:none}
 html[data-theme] body #content .cx-b{display:grid;grid-template-columns:var(--cx-g);gap:0 12px;align-items:start;width:100%;min-height:44px;height:auto;padding:8px 0;border:0;border-radius:0;background:none;box-shadow:none;color:var(--ink);text-align:left;font:400 15px/24px var(--sans);white-space:normal;cursor:pointer}
@@ -66,9 +66,27 @@ html[data-theme] body #content .cx-i dd a{color:var(--acc);text-decoration:under
 .cx-go{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 0!important}
 .cx-gl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 24px;margin:0 0 0 166px;padding:0 0 16px;list-style:none}
 html[data-theme] body #content .cx-gl button{display:block;width:100%;min-height:44px;height:auto;padding:6px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;box-shadow:none;color:var(--ink);text-align:left;white-space:normal;cursor:pointer}
+html[data-theme] body #content .cx-gl .cx-gi{flex:none;width:auto;padding:6px 0 6px 12px;color:var(--t2);font:400 12px/18px var(--sans);white-space:nowrap}.cx-gl li{display:flex;min-width:0}.cx-gl li>button:first-child{flex:1;min-width:0}
 .cx-gl b{display:block;font:500 13px/20px var(--sans);overflow-wrap:anywhere}.cx-gl small{display:block;font:400 12px/18px var(--sans);color:var(--t3);overflow-wrap:anywhere}
 /* 清單：一天接一天，間距縮小 */
 .cx-ls .cx-day{margin:0;padding:12px 0 16px;border-top:1px solid var(--line)}.cx-ls .cx-day:first-child{padding-top:0;border-top:0}#ts-dlg .ts-chips button{border-radius:2px}.cx-ls .cx-h{padding-bottom:4px}html[data-theme] body #content .cx-ls .cx-h h2{font-size:15px;line-height:24px}.cx-ls .cx-0{border:0;padding:8px 0}html[data-theme] body #content .cx-mo{margin:4px 0 40px}
+/* 整週：七欄，每天的事全部列出（寬螢幕） */
+.cx-wk{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.cx-wc{position:relative;min-width:0;padding:0 0 16px;border-left:1px solid var(--line)}.cx-wc:first-child{border-left-color:transparent}
+html[data-theme] body #content .cx-wd{display:flex;align-items:center;gap:6px;width:100%;min-height:48px;height:auto;padding:8px 12px;border:0;border-radius:0;background:none;box-shadow:none;color:var(--t2);text-align:left;cursor:pointer}
+.cx-wd small{font:400 13px/20px var(--sans)}.cx-wd b{font:600 20px/28px var(--sans);color:var(--ink)}.cx-wd em{margin-left:auto;font:400 12px/18px var(--sans);font-style:normal}.cx-wc.now .cx-wd small{color:var(--ink);font-weight:600}
+.cx-wc.on::before{content:"";position:absolute;left:-1px;right:0;top:-1px;height:2px;background:var(--gold)}
+.cx-wc ol{margin:0;padding:0;list-style:none}.cx-wc>p{margin:4px 12px;font:400 13px/20px var(--sans);color:var(--t3)}.cx-wc .cx-sk{padding:8px 12px}
+html[data-theme] body #content .cx-wc li button{position:relative;display:block;width:100%;min-height:36px;height:auto;padding:6px 10px 6px 14px;border:0;border-radius:0;background:none;box-shadow:none;color:var(--ink);text-align:left;white-space:normal;cursor:pointer}
+html[data-theme] body #content :is(.cx-wd,.cx-wc li button):hover{background:var(--sel)}
+.cx-wc li :is(small,b,em){display:block;overflow-wrap:anywhere}.cx-wc li small{font:400 12px/16px var(--sans);color:var(--t3)}.cx-wc li b{font:400 13px/18px var(--sans)}.cx-wc li em{font:400 12px/18px var(--sans);font-style:normal;color:var(--t2)}
+.cx-wc li.i3 b{font-weight:600}.cx-wc li :is(.cx-me){margin-right:5px;vertical-align:1px}.cx-wc li.past b{color:var(--t2)}
+.cx-wc li button::before{content:"";position:absolute;left:4px;top:8px;bottom:8px;width:0;background:var(--t3)}.cx-wc .i2 button::before{width:1px}.cx-wc .i3 button::before{width:3px;background:var(--ink)}.cx-wc .me button::before{width:3px;background:var(--gold)}
+.cx-wn{display:flex;align-items:center;gap:6px;padding:0 10px 0 4px;font:600 12px/20px var(--sans);color:var(--acc)}.cx-wn::after{content:"";flex:1;height:1px;background:var(--acc)}
+html[data-theme] body #content .cx-wx{min-height:44px;height:44px;margin-left:auto;padding:0 0 0 12px;border:0;background:none;box-shadow:none;color:var(--acc);font:400 13px/44px var(--sans);white-space:nowrap;cursor:pointer}html[data-theme] body #content .cx-wx:hover{text-decoration:underline;text-underline-offset:4px}
+/* 加入行事曆的面板 */
+#ts-dlg .cx-ic{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;margin:0;font:400 15px/22px var(--sans)}#ts-dlg .cx-ic dt{color:var(--t3)}#ts-dlg .cx-ic dd{margin:0;color:var(--ink);overflow-wrap:anywhere}#ts-dlg .cx-ic b{font-weight:600}
+#ts-dlg :is(.cx-ic~.ts-chips,.cx-or .ts-chips){flex-wrap:wrap}#ts-dlg :is(.cx-ic~.ts-chips,.cx-or .ts-chips) button{min-height:44px}#ts-dlg .cx-or{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}#ts-dlg .cx-or>p:first-child{margin:0;font:600 14px/22px var(--sans);color:var(--ink)}#ts-dlg .cx-nt b{font-weight:600;color:var(--ink)}#ts-dlg .cx-ib{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0 14px}#ts-dlg .cx-ib .btn{flex:1 1 180px;display:inline-flex;align-items:center;justify-content:center;min-height:44px!important;height:auto!important;padding:0 14px;text-align:center;text-decoration:none}
 /* 自選與通知 */
 .cx-ml,.cx-rs{margin:0;padding:0;list-style:none}
 html[data-theme] body #content :is(.cx-ml,.cx-rs) button{display:grid;grid-template-columns:56px minmax(0,1fr);gap:0 12px;width:100%;min-height:44px;height:auto;padding:10px 0;border:0;border-top:1px solid var(--line);border-radius:0;background:none;box-shadow:none;color:var(--ink);text-align:left;font:400 15px/22px var(--sans);white-space:normal;cursor:pointer}

@@ -395,6 +395,12 @@ def span_end(e: Dict) -> str:
     return max(e["date"], to or "")
 
 
+def find(id: str, now: Optional[datetime] = None, owner: bool = False) -> Optional[Dict]:
+    """單一事件（加入手機行事曆用）。沒有這一件、或不是這個人看得到的回 {}；讀不到任何資料回 None。"""
+    b = _events(now or _now())
+    return None if b is None else next((e for e in _visible(b["events"], owner) if e["id"] == id), {})
+
+
 def pick(codes, frm: str, to: str, macro: bool = False, now: Optional[datetime] = None) -> Optional[Dict]:
     """只取這些代號（與重要總經）在期間內還沒結束的事件，給「與我相關」用；和日曆頁同一份內容，不另外抓。讀不到任何資料回 None。"""
     now = now or _now()
