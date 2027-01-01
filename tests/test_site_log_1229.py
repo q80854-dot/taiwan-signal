@@ -30,6 +30,8 @@ def test_log_stays_short():
     log = "".join(dashboard_part(p) for p in ("20b-guide-log-1220-1206.html", "20c-guide-log-1205-1203.html", "20d-guide-log-1202-older.html"))
     days = re.findall(r"<p><b>(20\d\d-\d\d-\d\d)</b></p>\s*<p>(.*?)</p>", log, re.S)
     assert days and [d for d, _ in days] == sorted({d for d, _ in days}, reverse=True)      # 一天只有一段，新的在上面
+    from datetime import datetime, timedelta, timezone
+    assert days[0][0] <= datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d"), "更新紀錄不可以先寫未來的日期：改寫成實際上線那一天"
     for d, body in days:
         items = body.split("<br>")
         assert len(items) <= 10 and all(len(x) <= 60 for x in items), d
