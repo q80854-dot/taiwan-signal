@@ -27,3 +27,11 @@ def worker_exit(server, worker):
     s = getattr(sys.modules.get("scheduled_jobs"), "scheduler", None)
     if s is not None and getattr(s, "running", False):
         s.pause()
+    # 1/1：16:15 自我重啟時若有工作卡住，程序要等它做完才會結束，這段時間沒有人接請求（本機實測到 120 秒逾時才被換掉）。
+    # 自我重啟前已經等過 45 秒，這裡最多再等 10 秒就直接結束，讓新的 worker 接手。一般部署不走這裡，照舊給 30 秒。
+    if worker is not None and getattr(sys.modules.get("scheduled_jobs"), "_self_restart", False):
+        import os
+        import threading
+        t = threading.Timer(10, os._exit, (0,))
+        t.daemon = True
+        t.start()

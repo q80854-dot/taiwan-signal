@@ -99,7 +99,9 @@ def test_material_news_retries_once_on_connection_error(monkeypatch):
     import material_news as mn
     seq = [requests.ConnectionError("Connection reset by peer"), _Resp()]
 
-    def fake_get(url, headers=None, timeout=None):
+    def fake_get(url, headers=None, timeout=None, **k):
+        if url != mn.TPEX_URL:          # requests.get 是全程序共用，別的測試留下的背景執行緒不能拿走這裡的回應
+            raise requests.ConnectionError("other")
         v = seq.pop(0)
         if isinstance(v, Exception):
             raise v

@@ -215,3 +215,16 @@ def test_otc_institutional_is_fetched_and_saved_after_publication(monkeypatch):
     assert op._cache["tpex_inst"]["data"]["1101"]["date"] == "2026-12-30"      # 較舊的不蓋掉手上的
     with store._conn() as c:
         c.execute("DELETE FROM inst_daily_otc")
+
+
+def test_one_broken_item_does_not_stop_the_round(monkeypatch):
+    """1/1 審查：某一項讀不到手上的日期時，只跳過它，不算問過，其他項照問。"""
+    got = {"b": "2026-12-30"}
+
+    def broken():
+        raise RuntimeError("db")
+    items = [("a", "甲", None, (broken, lambda: None), None, 1, 9),
+             ("b", "乙", None, (lambda: got["b"], lambda: got.update(b="2026-12-31")), None, 1, 9)]
+    monkeypatch.setattr(ar, "due", lambda now, t=None: items)
+    monkeypatch.setattr(ar, "_state", {k: {"want": "x", "n": 0, "at": 0.0} for k in "ab"})
+    assert ar.tick(datetime(2026, 12, 31, 18)) == {"b": "2026-12-31"} and ar._state["a"]["n"] == 0

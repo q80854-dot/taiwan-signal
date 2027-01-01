@@ -116,8 +116,9 @@ def judge_grid(p: Parsed, members: Iterable[str], prev_codes: Optional[Set[str]]
     exp = {f"{g}|{m}" for g in groups for m in members}
     lack = sorted(exp - set(p.rows))
     top = lambda ks: {k.split("|", 1)[0] for k in ks}
-    lack += sorted(top(prev_codes or ()) - top(p.rows))
-    return Verdict("gaps" if lack else "complete", len(exp), lack, extra=sorted(set(p.rows) - exp),
+    gone = sorted(top(prev_codes or ()) - top(p.rows))
+    lack += gone                                # 整個消失的商品各算一筆，應有筆數也要一起加，比率才不會變成負的
+    return Verdict("gaps" if lack else "complete", len(exp) + len(gone), lack, extra=sorted(set(p.rows) - exp),
                    notes=[] if prev_codes else ["沒有前幾天可比，只確認每個商品的項目齊全"])
 
 

@@ -3153,16 +3153,21 @@ def job_calendar():
         _job_failed_repeat("job_calendar", e, within=7200)
 
 
-def job_etf_official(only: str = "", boot: bool = False):
+def job_etf_official(only: str = "", boot: bool = False, again_h: float = 0):
     """12/27 ETF 官方淨值、費用、配息（投信投顧公會與集保結算所開放資料）。早上只抓淨值，晚上全部都抓；開機後只補超過 26 小時的。
+    1/1：淨值沒拿到（檔案不完整、連不上）時 40 分鐘後補問一次（again_h）；原本晚上失敗就要等到隔天早上。被拒絕或限流的不補問。
     每天都跑（公會週末也會更新檔案），休市日內容沒變就只是核對一次。不碰 MIS、不用金鑰；失敗沿用上次的值，連續拿不到才通知站主。"""
     if _mem_hold("ETF 官方資料"):
         return
     try:
         import etf_official
-        r = etf_official.refresh(["nav", "fnav"] if only == "nav" else [only] if only else None, max_age_h=26 if boot else 0)
+        r = etf_official.refresh(["nav", "fnav"] if only == "nav" else only.split("+") if only else None, max_age_h=26 if boot else again_h)
         if r:
             logger.info(f"ETF 官方資料：{r}")
+        again = [k for k, v in r.items() if k in ("nav", "fnav") and v not in ("ok", "skip") and "HTTP 403" not in v and "HTTP 429" not in v]
+        if not again_h and again and not any("HTTP 403" in v or "HTTP 429" in v for v in r.values()) and getattr(scheduler, "running", False):
+            scheduler.add_job(job_etf_official, "date", run_date=datetime.now(TZ_TAIPEI) + timedelta(minutes=40), args=["+".join(again), False, 2],
+                              id="etf_nav_again", replace_existing=True)
         p = etf_official.problems()
         if p:
             _alert_once("etf_official:" + "|".join(x.split("（")[0][:40] for x in p)[:150],
@@ -4208,6 +4213,7 @@ def job_scan_watchdog(recheck: int = 0):
         _job_failed("job_scan_watchdog", e)
 
 _RESTART_DRAIN_SEC = 45
+_self_restart = False            # 正在自我重啟（gunicorn.conf.py 的 worker_exit 看這個決定要不要設結束期限）
 
 
 def _other_jobs_running() -> int:
@@ -4291,7 +4297,13 @@ def job_pre_scan_restart():
             logger.warning("job_pre_scan_restart: 等待期間開始了掃描，取消本次重啟")
             scheduler.resume()
             return
-        os.kill(os.getpid(), signal.SIGTERM)
+        global _self_restart
+        _self_restart = True
+        try:
+            os.kill(os.getpid(), signal.SIGTERM)
+        except Exception:
+            _self_restart = False
+            raise
     except Exception as e:
         logger.error(f"job_pre_scan_restart: {e}", exc_info=True)
         _job_failed("job_pre_scan_restart", e)

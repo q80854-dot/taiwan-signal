@@ -56,9 +56,11 @@ def _read(url: str, total: float) -> bytes:
     return b
 
 
-def _ask(key: str, fn: Callable):
+def _ask(key: str, fn: Callable, part: str = ""):
+    """part：同一來源裡分開留的部分（辦公日曆的年度）；換年時不可拿前一年的結果當成「沒有」。"""
+    k = f"{key}:{part}" if part else key
     with _locks[key]:                                # 同一時間只問一次；後到的等前一個的結果
-        hit = _mem.get(key)
+        hit = _mem.get(k)
         if hit and time.time() < hit[0]:
             return hit[1]
         try:
@@ -70,7 +72,7 @@ def _ask(key: str, fn: Callable):
         except Exception as e:
             v, keep = None, RETRY_FAIL
             logger.warning(f"備援來源 {key} 失敗：{type(e).__name__} {str(e)[:100]}")
-        _mem[key] = (time.time() + keep, v)
+        _mem[k] = (time.time() + keep, v)
         return v
 
 
@@ -130,8 +132,8 @@ def office_holidays(year: int) -> Optional[Set[str]]:
         if not urls or not str(urls[-1]).startswith("https://www.dgpa.gov.tw/"):
             raise ValueError(f"目錄沒有 {year} 年的日曆檔")
         return {"year": year, "days": parse_office_calendar(_get(urls[-1], 8), year)}
-    v = _ask("calendar", fn)
-    return v["days"] if v and v["year"] == year else None
+    v = _ask("calendar", fn, str(year))
+    return v["days"] if v else None
 
 
 def news_rows(raw: bytes) -> List[Dict]:

@@ -32,7 +32,7 @@ MAX_AGE = 18 * 3600          # 超過就不用（跨過一個交易日的盤後�
 MAX_ONE, MAX_ALL, MAX_N = 200_000, 1_500_000, 60
 CODES = ("load_pending",)
 # 沿用舊資料、抓取失敗、還在抓、缺一塊（partial 有內容）的回應都不算完整，不存
-INCOMPLETE = re.compile(rb'"(?:stale|load_failed|pending|partial)":\s*(?:true|\[\s*[^\]\s]|\{\s*[^}\s]|"[^"])')
+INCOMPLETE = re.compile(rb'"(?:stale|load_failed|pending|partial)"\s*:\s*(?:true|\[\s*[^\]\s]|\{\s*[^}\s]|"[^"])')
 _lock = threading.Lock()
 _init = threading.Lock()      # 讀回只做一次（開機預熱和第一個請求可能同時來）
 _mem: "OrderedDict[str, list]" = OrderedDict()       # 鍵 -> [存下時間, 內容, 位元組數]
@@ -77,7 +77,10 @@ def _flush_quiet() -> None:
 
 
 def flush() -> bool:
-    """存進資料庫；內容沒變就不寫。"""
+    """存進資料庫；內容沒變就不寫。啟動後還沒讀到資料庫裡那一份時不寫，免得用剛累積的幾筆蓋掉整份。"""
+    restore()
+    if not _st["loaded"]:
+        return False
     with _lock:
         snap = {k: list(v) for k, v in _mem.items() if time.time() - v[0] < MAX_AGE}
     if not snap:

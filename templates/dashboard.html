@@ -5958,6 +5958,8 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
       <!--owner-only:start（更新紀錄：伺服器只送給站主，見 assets.strip_owner_only；每天一段、每則一行，只寫看得到的改變）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body b">
+          <p><b>2027-01-02</b></p>
+          <p>同時有很多人登入或註冊時，其他人照常使用，不再變慢或打不開。<br>外部來源短暫斷線會自動再問一次，檔案不完整時不當成當天資料。<br>加強安全性，改善極端情況下的穩定度。</p>
           <p><b>2027-01-01</b></p>
           <p>抓取引擎依實際公布時間更快更新；每天和官方數字核對，不同時自動改正。<br>日曆可展開整週、把事件加入手機行事曆；市場頁新增台灣與美國的對照。<br>除權息、法人資料與注意股名單不完整時處理更嚴謹，選股條件不變。<br>站主通知重新排版，可在手機上快速查看系統狀態。<br>個人設定新增：總覽區塊、文字大小、遮住持股金額、閒置自動登出。<br>系統工具新增驗收標準、防護版本、主機用量、畫面速度與錯誤統計。<br>站主可張貼公告、調整會員上限；專用操作頁可從選單直接打開。<br>手機與平板版面重新排列，深淺色與圖表一起換色，按上一頁先關面板。<br>基本面雷達新增均線、新高、量比與法人連買條件；持倉頁新增產業分布。<br>資料庫忙線或連不上時照實說明；影子實驗只在固定時點判定。</p>
           <p><b>2026-12-31</b></p>
@@ -12742,7 +12744,7 @@ async function _loadMeImpl(force){
   try{termsNews();}catch(e){}try{ntDraw();idleStart();}catch(e){}
   const q=new URLSearchParams(location.search).get('login');
   if(q){history.replaceState(null,'',location.pathname+location.hash);
-    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',retry:'登入沒有完成：網站暫時無法保存同意與登入紀錄，請稍後再登入一次',full:'會員名額已滿，目前不開放新帳號',banned:'這個帳號已停用。有疑問請寄信到 taiwansignalonrender@gmail.com',frozen:'這個帳號已凍結，暫時不能登入，請依安全通知信的說明處理',consent:'登入前請先確認並勾選同意服務條款與隱私說明',code_expired:'已超過 5 分鐘，請重新登入',code_setup:'登入設定還沒完成，請稍後再試'})[q]||'尚未啟用會員登入');
+    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',crowd:'現在登入的人太多，請過一分鐘再試',retry:'登入沒有完成：網站暫時無法保存同意與登入紀錄，請稍後再登入一次',full:'會員名額已滿，目前不開放新帳號',banned:'這個帳號已停用。有疑問請寄信到 taiwansignalonrender@gmail.com',frozen:'這個帳號已凍結，暫時不能登入，請依安全通知信的說明處理',consent:'登入前請先確認並勾選同意服務條款與隱私說明',code_expired:'已超過 5 分鐘，請重新登入',code_setup:'登入設定還沒完成，請稍後再試'})[q]||'尚未啟用會員登入');
     if(q==='consent'&&_me.login_enabled&&!_me.user){try{loginConsent();}catch(e){}}}   /* 12/26：直接開登入網址或條款改版後的舊連結會被送回這裡 */
   return _me;
 }

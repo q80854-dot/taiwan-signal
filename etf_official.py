@@ -199,6 +199,11 @@ def _split_day(pts: List[list]) -> Optional[str]:
 
 # ── 抓取與儲存（只有排程會呼叫）──────────────────────────────────────
 def _get(url: str, cap: int = 5_000_000) -> bytes:
+    from engine import client
+    return client.twice(lambda: _get_once(url, cap), url)      # 1/1：一天只排幾次，一次短暫斷線就少一天的淨值
+
+
+def _get_once(url: str, cap: int) -> bytes:
     with requests.get(url, headers=_HEADERS, timeout=(8, 40), stream=True) as r:
         if r.status_code != 200:
             raise SourceError(f"HTTP {r.status_code}")

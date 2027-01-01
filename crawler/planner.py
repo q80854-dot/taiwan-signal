@@ -186,7 +186,10 @@ def learn_from_freshness(st: Dict, now: Optional[datetime] = None, tried=(), sin
             open_changed = opens != before
             open_now = copy.deepcopy(opens)
         from state_store import store
-        if learned:
+        owed = learned or _learn_mem.get("owed")                # 上次沒存成功的也要補存，不然重啟後那一天就沒了
+        saved = True
+        if owed:
+            _learn_mem["owed"] = True                       # 先記著，確定存好才清；中途出錯下一輪會補
             ok, db = _read("crawler_learn")                 # 部署交接時新舊兩個程序都會寫：先併入對方記的
             with _learn_lock:
                 if ok and isinstance(db, dict):
@@ -195,9 +198,9 @@ def learn_from_freshness(st: Dict, now: Optional[datetime] = None, tried=(), sin
                         cur.update({h[0]: h for h in data.get(k) or []})
                         data[k] = [cur[d] for d in sorted(cur)][-LEARN_DAYS:]
                 out = {k: list(v) for k, v in data.items()}
-            if ok:
-                store.set_meta("crawler_learn", out)
-        if open_changed:
+            saved = bool(ok) and store.set_meta("crawler_learn", out) is not False
+            _learn_mem["owed"] = not saved
+        if saved and (open_changed or owed):                     # 學到的存好了，才把待觀察清掉
             store.set_meta(_OPEN, open_now)
         for k, fk, row, prior in done:
             ledger.event("learn", f"學到 {registry.get(k).get('name', k)} {row[0]} 的資料 {_hm(row[1])} 到"
@@ -250,14 +253,13 @@ def near(fresh_key: str, now: datetime) -> bool:
     if len(xs) < NEAR_MIN_DAYS:
         return False
     m = now.hour * 60 + now.minute
-    if xs[0] >= 1440:                              # 平常隔天才到的：以前一個資料日起算
-        m += 1440
-    return xs[0] - NEAR_BEFORE <= m <= xs[min(len(xs) - 1, int(round(0.9 * (len(xs) - 1))))] + NEAR_AFTER
+    lo, hi = xs[0] - NEAR_BEFORE, xs[min(len(xs) - 1, int(round(0.9 * (len(xs) - 1))))] + NEAR_AFTER
+    return lo <= m <= hi or lo <= m + 1440 <= hi   # 隔天才到、或到齊時間跨過午夜的：午夜後以前一個資料日起算
 
 
 def reset() -> None:
     with _learn_lock:
-        _learn_mem.update({"loaded": True, "v": {}, "open": {}})
+        _learn_mem.update({"loaded": True, "v": {}, "open": {}, "owed": False})
 
 
 # ── 從失敗學改善（12/25）──
