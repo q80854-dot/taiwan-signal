@@ -358,10 +358,16 @@ def test_short_disconnect_is_asked_once_more(monkeypatch):
     assert go(_resp(403), _resp()) == (403, 1) and go(_resp(429), _resp()) == (429, 1)      # 被拒絕、限流不補問
     assert go(reset, _resp(), url="https://example.test/a") == ("ConnectionError", 1)
     client.reset()
-    plan[:], n[:] = [reset, _resp(), reset, _resp()], []
-    client.get(u, timeout=5, total=20)
+    plan[:], n[:] = [reset, _resp()] * 4, []
+    for _ in range(3):
+        assert client.get(u, timeout=5, total=20).status_code == 200
     with pytest.raises(requests.ConnectionError):
-        client.get(u, timeout=5, total=20)                                       # 30 秒內同一台主機不再補問
+        client.get(u, timeout=5, total=20)                                       # 同一台主機 5 分鐘內最多補問 3 次
+    client.reset()
+    plan[:], n[:] = [reset] * 9, []
+    with pytest.raises(requests.ConnectionError):
+        client.twice(lambda: client.get(u, timeout=5, total=20), u)              # 裡面補問過，外面不再補第二輪
+    assert len(n) == 2
     monkeypatch.setattr(req_budget, "in_request", lambda: True)
     assert go(reset, _resp()) == ("ConnectionError", 1)                          # 有人在等的網頁請求不補問
     client.reset()

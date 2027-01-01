@@ -38,11 +38,14 @@ HOST_READ = {"www.tpex.org.tw": 30.0}
 # 12/30：到隔天下午都沒恢復（連得上、不回應），所以沒恢復就把停的時間加倍到上限，時間到只放一個請求出去試。
 # 主機 →（連續幾次連不上或逾時就停, 先停幾秒, 最多停幾秒）。只列「一次要問很多項、停了有前一份可沿用」的來源；官方盤後資料不在內。
 HOST_TRIP = {"api.stlouisfed.org": (3, 180.0, 14400.0)}      # 12/31：上限 1 小時改 4 小時（數字已先向原始機關取得，不必一直敲）
-# 連線被重設、連不上、閘道暫時錯誤時，背景工作隔 2 秒自動再問一次的主機（1/1：櫃買一天約有幾次一斷就好，原本那一份就算失敗）。
-# 每台主機 30 秒內只補問一次：對方真的壞掉時不會加倍打。回應逾時、被拒絕、限流都不補問。
+# 1/1（站主：櫃買、FRED 抓取成功率要能持續 99.7% 以上）：只問一次的，遇到一次短暫斷線整項就算失敗。背景工作隔幾秒再問同一個網址一次。
+# 同一主機 5 分鐘內最多補問 3 次：對方整台沒回應時不會因此多敲。被拒絕（403、驗證頁）、限流、停手中、總時間到都不補問；網頁請求不多等。
+# HOST_AGAIN 的主機在 get() 裡自動補（連線中斷、閘道錯誤）；其他呼叫端自己用 twice()（再加上回應逾時）。兩邊共用次數，補過的不再補第二次。
 HOST_AGAIN = ("www.tpex.org.tw", "mopsfin.twse.com.tw", "data.gov.tw")
-AGAIN_GAP, AGAIN_WAIT, GATEWAY = 30.0, 2.0, (502, 504, 520, 521, 522, 523, 524, 525)
-_again_at: dict = {}
+BLIPS = (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError, requests.exceptions.ContentDecodingError)
+GATEWAY = (502, 504, 520, 521, 522, 523, 524, 525)
+AGAIN_WAIT, AGAIN_MAX, AGAIN_SPAN = 4.0, 3, 300.0
+_again_at: Dict[str, list] = {}
 PROBE_WAIT = 45.0                 # 試通的那一個還沒有結果時，其他請求先等這麼久
 
 _limits: ContextVar[Optional[Tuple[float, int]]] = ContextVar("fetch_limits", default=None)
@@ -114,6 +117,10 @@ def bounded(orig, url, a, k):
             if time.monotonic() > end:
                 raise Stopped("deadline", f"超過 {total:.0f} 秒")
             parts.append(chunk)
+    except requests.ConnectionError as e:          # 收內容時逾時，requests 會報成連線錯誤：還原成逾時，才不會被當成斷線去補問
+        if e.args and isinstance(e.args[0], _u3.ReadTimeoutError):
+            raise requests.ReadTimeout(*e.args) from e
+        raise
     finally:
         r.close()
     r._content, r._content_consumed = b"".join(parts), True
@@ -282,6 +289,31 @@ def guarded(fn, url: str, **k):
     return r
 
 
+def _may_again(url: str) -> bool:
+    """這次短暫斷線可不可以補問一次。網頁請求不補問（使用者在等）。"""
+    import req_budget
+    if req_budget.in_request():
+        return False
+    h, now = urlsplit(url).hostname or "", time.monotonic()
+    with _lock:
+        used = _again_at[h] = [t for t in _again_at.get(h, []) if now - t < AGAIN_SPAN]
+        if len(used) >= AGAIN_MAX:
+            return False
+        used.append(now)
+    return True
+
+
+def twice(fn, url: str):
+    """執行 fn()；短暫斷線時隔幾秒再執行一次（規則見 BLIPS）。呼叫端自己已經有重試的不要用，次數會相乘。"""
+    try:
+        return fn()
+    except BLIPS as e:
+        if getattr(e, "asked_twice", False) or not _may_again(url):
+            raise
+    time.sleep(AGAIN_WAIT)
+    return fn()
+
+
 def _take(url: str) -> Optional[requests.Response]:
     now = time.monotonic()
     with _lock:
@@ -332,40 +364,28 @@ def get(url: str, *, total: float = TOTAL, max_bytes: int = MAX_BYTES, tries: in
         lk.release()
 
 
-def _again(host: str, left: float) -> bool:
-    """這次短暫斷線可不可以補問一次。網頁請求不補問（使用者在等）。"""
-    now = time.monotonic()
-    if host not in HOST_AGAIN or left <= AGAIN_WAIT + 3:
-        return False
-    try:
-        import req_budget
-        if req_budget.in_request():
-            return False
-    except Exception:
-        return False
-    with _lock:
-        if now - _again_at.get(host, -AGAIN_GAP) < AGAIN_GAP:
-            return False
-        _again_at[host] = now
-    return True
-
-
 def _get(url, total, max_bytes, tries, k):
     end = time.monotonic() + total
-    if tries <= 1:
-        h = urlsplit(url).hostname or ""
-        try:
-            r = _ask(url, total, max_bytes, 1, k)
-            if getattr(r, "status_code", 0) not in GATEWAY or not _again(h, end - time.monotonic()):
-                return r
-        except requests.ReadTimeout:
+
+    def room() -> bool:
+        return end - time.monotonic() > AGAIN_WAIT + 3 and _may_again(url)
+    if tries > 1 or (urlsplit(url).hostname or "") not in HOST_AGAIN:
+        return _ask(url, total, max_bytes, tries, k)
+    try:
+        r = _ask(url, total, max_bytes, 1, k)
+        if getattr(r, "status_code", 0) not in GATEWAY or not room():
+            return r
+    except requests.ReadTimeout:                   # 已經等了很久：要不要再等一輪由呼叫端決定（twice）
+        raise
+    except (requests.ConnectionError, requests.exceptions.ChunkedEncodingError, requests.exceptions.ContentDecodingError):
+        if not room():
             raise
-        except (requests.ConnectionError, requests.exceptions.ChunkedEncodingError):
-            if not _again(h, end - time.monotonic()):
-                raise
-        time.sleep(AGAIN_WAIT)
+    time.sleep(AGAIN_WAIT)
+    try:
         return _ask(url, end - time.monotonic(), max_bytes, 1, k)
-    return _ask(url, total, max_bytes, tries, k)
+    except BLIPS as e:
+        e.asked_twice = True
+        raise
 
 
 def _ask(url, total, max_bytes, tries, k):
@@ -394,6 +414,10 @@ def _ask(url, total, max_bytes, tries, k):
                 return r
             if end - time.monotonic() <= 0.05:     # 等到總時間用完，和邊收邊等的情況回同一種原因
                 raise Stopped("deadline", f"超過 {total:.0f} 秒") from e
+            raise
+        except (requests.exceptions.ChunkedEncodingError, requests.exceptions.ContentDecodingError):      # 只收到一半：手上有一小時內確認過的就用它
+            if kept and (r := lastfile.recent(url)) is not None:
+                return r
             raise
         except requests.ConnectionError:           # 含 ConnectTimeout；ReadTimeout 不在內
             note(url, False)
