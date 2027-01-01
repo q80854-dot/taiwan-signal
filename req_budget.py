@@ -110,6 +110,9 @@ def _start(key: str, fn):
         if f is not None and not f.done():
             STATS["joined"] += 1
             return f, False
+        if key.startswith(STOCK_KEYS) and not _WEB.get() and _STOCK_POOL._work_queue.qsize() >= STOCK_QUEUE_MAX:
+            STATS["crowded"] += 1               # 排隊上限對所有入口都有效（1/1：原本只有 run 檢查，kick、start 可以一直排）
+            raise Pending(key, 0.0)
         f = (_SRC_POOL if _WEB.get() else _STOCK_POOL if key.startswith(STOCK_KEYS) else _POOL).submit(fn)
         _INFLIGHT[key] = f
         _BEGAN[key] = time.monotonic()
@@ -132,9 +135,6 @@ def run(key: str, fn, budget: float, join_budget: float = None):
     """在背景抓（單一航班），最多等 budget 秒。抓完回傳結果（fn 丟的例外照樣丟出）；等不到丟 Pending。
     join_budget：已經有別人排的同一份工作在跑時最多等幾秒（手上有舊資料可先回時傳 0：不重複陪等）。"""
     t0 = time.time()
-    if key.startswith(STOCK_KEYS) and not _WEB.get() and _STOCK_POOL._work_queue.qsize() >= STOCK_QUEUE_MAX and not running(key):
-        STATS["crowded"] += 1
-        raise Pending(key, 0.0)
     f, new = _start(key, fn)
     wait = (budget if (new or join_budget is None) else join_budget) * SCALE
     if not new and time.monotonic() - _BEGAN.get(key, time.monotonic()) > budget * SCALE:
@@ -151,7 +151,9 @@ def run(key: str, fn, budget: float, join_budget: float = None):
                 STATS["crowded"] += 1
     try:
         return f.result(timeout=max(0.0, wait))
-    except _cf.TimeoutError:
+    except _cf.TimeoutError as e:
+        if f.done() and f.exception() is e:
+            raise                         # 工作自己丟的逾時（已經結束），不是還在抓
         waited = time.time() - t0
         STATS["pending"] += 1
         if wait >= SCALE:                 # 真的等過 1 秒以上才算；只排背景、不等（budget=0）的不算
@@ -182,8 +184,11 @@ def _have_saved() -> bool:
 
 
 def kick(key: str, fn) -> bool:
-    """只排背景更新、不等（stale-while-revalidate）。已有在跑就不再排。回傳是否新排入。"""
-    return _start(key, fn)[1]
+    """只排背景更新、不等（stale-while-revalidate）。已有在跑、或排隊已滿就不再排。回傳是否新排入。"""
+    try:
+        return _start(key, fn)[1]
+    except Pending:
+        return False
 
 
 def status() -> dict:

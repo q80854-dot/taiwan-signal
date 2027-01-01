@@ -15,7 +15,7 @@ state_store.py — 資料庫管理 v2.0（SQLite / Postgres 雙後端）
 兩種模式下對外的方法簽章、回傳格式完全一致，app.py/scanner.py 等呼叫端
 不需要跟著修改。
 """
-import sqlite3, json, logging, os, re, time
+import sqlite3, json, logging, os, re, threading, time
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Optional, Any
@@ -199,6 +199,19 @@ ACCUM_META = frozenset(("crawler_speed", "crawler_diag", "bfi82u_hist", "inst_pa
                         "login_watch:stats", "watch_flags_seen", "rev_seen", "cross_check", "content_audit_daily"))
 ACCUM_PREFIX = ("login_watch:p:",)
 _unread_meta: set = set()
+_unread_here = threading.local()          # 這條執行緒上次讀失敗的鍵：別人讀成功不算數，自己手上那份仍是空的（1/1 審查）
+
+
+def _mark_unread(key: str, bad: bool) -> None:
+    mine = getattr(_unread_here, "keys", None)
+    if mine is None:
+        mine = _unread_here.keys = set()
+    for s in (_unread_meta, mine):
+        (s.add if bad else s.discard)(key)
+
+
+def _is_unread(key: str) -> bool:
+    return key in _unread_meta or key in getattr(_unread_here, "keys", ())
 
 
 class _CursorShim:
@@ -277,7 +290,13 @@ class _CursorShim:
             return
         if self._pg:
             self._same_process()
-            psycopg2.extras.execute_batch(self._raw, sql.replace("?", "%s"), rows, page_size=200)
+            q = sql.replace("?", "%s")
+            for i in range(0, len(rows), 200):             # 每 200 列一句，各自有查詢上限與看門狗（1/1：原本整批繞過）
+                def send(pre, part=rows[i:i + 200]):
+                    if pre:
+                        self._raw.execute(pre)
+                    psycopg2.extras.execute_batch(self._raw, q, part, page_size=200)
+                self._guard(send, sql)
         else:
             self._raw.executemany(sql, rows)
 
@@ -1667,12 +1686,13 @@ class StateStore:
             with self._conn() as conn:
                 row = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
             v = json.loads(row["value"]) if row else default
-            _unread_meta.discard(key)
+            if key in ACCUM_META or key.startswith(ACCUM_PREFIX):
+                _mark_unread(key, False)
             return v
         except Exception as e:
             self._read_failed()
             if key in ACCUM_META or key.startswith(ACCUM_PREFIX):
-                _unread_meta.add(key)
+                _mark_unread(key, True)
             logger.warning(f"get_meta({key}): {e}")
             return default
 
@@ -1738,7 +1758,8 @@ class StateStore:
         cut = (datetime.now(timezone.utc) - timedelta(days=older_than_days)).isoformat()
         try:
             with self._conn() as conn:
-                cur = conn.execute("DELETE FROM meta WHERE key LIKE ? AND updated_at < ?", (prefix + "%", cut))
+                like = prefix.replace("!", "!!").replace("_", "!_").replace("%", "!%") + "%"      # _ 與 % 在 LIKE 是萬用字元
+                cur = conn.execute("DELETE FROM meta WHERE key LIKE ? ESCAPE '!' AND updated_at < ?", (like, cut))
                 return int(getattr(cur, "rowcount", 0) or 0)
         except Exception as e:
             logger.warning(f"prune_meta_prefix({prefix}): {e}")
@@ -1801,7 +1822,7 @@ class StateStore:
     def set_meta(self, key: str, value: Any) -> bool:
         """寫入 meta。★ F-07（2026-11-04）：改為回傳是否成功，讓關鍵資料（如每日虧損）
         的呼叫端能得知寫入失敗、不把失敗當成功；既有忽略回傳值的呼叫端行為不變。"""
-        if key in _unread_meta:                    # 1/1：上一次讀這份累積紀錄失敗，手上是空的：不寫，等下一次讀成功
+        if _is_unread(key):                    # 1/1：上一次讀這份累積紀錄失敗，手上是空的：不寫，等下一次讀成功
             logger.warning(f"set_meta({key})：上次讀取失敗，這次不寫，避免空資料蓋掉舊紀錄")
             return False
         try:
@@ -2092,6 +2113,14 @@ class StateStore:
         with _critical():                    # F-02：維持原本行為（見 _critical）
             return self._acquire_lease_impl(key, holder, ttl_sec)
 
+    @staticmethod
+    def _extend_lease(conn, key: str, holder: str, asked: int, ttl_sec: int) -> None:
+        """等鎖等了一陣子才取得：到期時間從現在算起（同一筆交易、這一列還鎖著），不然回報取得時可能已經過期。"""
+        import time as _t
+        now = int(_t.time())
+        if now - asked >= 5:
+            conn.execute("UPDATE run_lease SET expires=? WHERE k=? AND holder=?", (now + ttl_sec, key, holder))
+
     def _acquire_lease_impl(self, key: str, holder: str, ttl_sec: int = 180) -> str:
         """取得租約。回傳 "ok"（取得）、"held"（另一個持有者的租約未逾期）、"error"（資料庫出錯，狀態未知）。
         ★ 2026-12-06 F-05／SYS-03（站主核准）：原本資料庫出錯時「放行」，部署重疊又遇資料庫故障時兩台可能各跑一次、
@@ -2106,7 +2135,10 @@ class StateStore:
                              "acquired=excluded.acquired WHERE run_lease.expires < ?",
                              (key, holder, now + ttl_sec, now, now))
                 row = conn.execute("SELECT holder FROM run_lease WHERE k=?", (key,)).fetchone()
-            return "ok" if (bool(row) and row["holder"] == holder) else "held"
+                mine = bool(row) and row["holder"] == holder
+                if mine:
+                    self._extend_lease(conn, key, holder, now, ttl_sec)
+            return "ok" if mine else "held"
         except Exception as e:
             logger.warning(f"acquire_lease({key}): {e}")
             return "error"
@@ -2129,7 +2161,10 @@ class StateStore:
             with self._conn() as conn:
                 cur = conn.execute("UPDATE run_lease SET expires=? WHERE k=? AND holder=? AND expires>=?",
                                    (now + ttl_sec, key, holder, now))
-                return "ok" if (cur.rowcount or 0) > 0 else "lost"
+                mine = (cur.rowcount or 0) > 0
+                if mine:
+                    self._extend_lease(conn, key, holder, now, ttl_sec)
+                return "ok" if mine else "lost"
         except Exception as e:
             logger.warning(f"renew_lease({key}): {e}")
             return "error"

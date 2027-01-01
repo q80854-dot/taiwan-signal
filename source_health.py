@@ -500,6 +500,15 @@ def summary():
     return "ok", f"{c['ok']}／{total} 個來源連線正常{sec_note}"
 
 
+TOTAL_S = 120.0                   # 整次請求最多幾秒（官方最慢的大檔約 40 秒）；呼叫端願意等更久時用它的秒數再加 60 秒
+MAX_BODY = 200_000_000
+
+
+def _total_for(timeout) -> float:
+    t = timeout[-1] if isinstance(timeout, tuple) and timeout else timeout
+    return max(TOTAL_S, float(t) + 60) if isinstance(t, (int, float)) else TOTAL_S
+
+
 def install():
     """包住 requests.get / requests.post 做計時與記錄。只做一次，process 全域生效。"""
     global _installed
@@ -513,8 +522,19 @@ def install():
     if getattr(requests, "_sh_installed", False):
         _installed = True
         return
-    from engine.client import bounded as _bounded
+    from engine import client as _client
     orig_get, orig_post = requests.get, requests.post
+
+    def _bounded(orig, url, a, k):
+        """沒有自己設總時間上限的呼叫，這裡補一個（1/1）：timeout 只管「多久沒收到下一段」，對方每隔幾秒吐一點就永遠不會逾時，
+        排程那條執行緒會一直卡著、同一個工作之後每次都被略過，直到重啟。正常回應遠低於這個上限，結果不變。"""
+        if k.get("stream") or _client._limits.get() is not None:
+            return _client.bounded(orig, url, a, k)
+        tok = _client._limits.set((_total_for(k.get("timeout")), MAX_BODY, True))
+        try:
+            return _client.bounded(orig, url, a, k)
+        finally:
+            _client._limits.reset(tok)
 
     def _wrap(orig):
         def inner(url, *a, **k):

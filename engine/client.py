@@ -38,6 +38,11 @@ HOST_READ = {"www.tpex.org.tw": 30.0}
 # 12/30：到隔天下午都沒恢復（連得上、不回應），所以沒恢復就把停的時間加倍到上限，時間到只放一個請求出去試。
 # 主機 →（連續幾次連不上或逾時就停, 先停幾秒, 最多停幾秒）。只列「一次要問很多項、停了有前一份可沿用」的來源；官方盤後資料不在內。
 HOST_TRIP = {"api.stlouisfed.org": (3, 180.0, 14400.0)}      # 12/31：上限 1 小時改 4 小時（數字已先向原始機關取得，不必一直敲）
+# 連線被重設、連不上、閘道暫時錯誤時，背景工作隔 2 秒自動再問一次的主機（1/1：櫃買一天約有幾次一斷就好，原本那一份就算失敗）。
+# 每台主機 30 秒內只補問一次：對方真的壞掉時不會加倍打。回應逾時、被拒絕、限流都不補問。
+HOST_AGAIN = ("www.tpex.org.tw", "mopsfin.twse.com.tw", "data.gov.tw")
+AGAIN_GAP, AGAIN_WAIT, GATEWAY = 30.0, 2.0, (502, 504, 520, 521, 522, 523, 524, 525)
+_again_at: dict = {}
 PROBE_WAIT = 45.0                 # 試通的那一個還沒有結果時，其他請求先等這麼久
 
 _limits: ContextVar[Optional[Tuple[float, int]]] = ContextVar("fetch_limits", default=None)
@@ -93,12 +98,13 @@ def bounded(orig, url, a, k):
     lim = _limits.get()
     if lim is None or k.get("stream"):
         return orig(url, *a, **k)
-    total, cap = lim
+    total, cap, *plain = lim                       # 第三個值：只補總時間上限的一般呼叫，不動共用入口的停手紀錄
     end = time.monotonic() + total
     r = orig(url, *a, **{**k, "stream": True})
     if not isinstance(r, requests.Response):
         return r
-    _mark_status(url, r)                           # 看到狀態碼就記，不等內容收完（收到一半失敗也不會再打）
+    if not plain:
+        _mark_status(url, r)                       # 看到狀態碼就記，不等內容收完（收到一半失敗也不會再打）
     parts, n = [], 0
     try:
         for chunk in _chunks(r):
@@ -198,6 +204,24 @@ def _trip_save(h: str, wait: Optional[float]) -> None:
         store.set_meta(_TRIP_META, kept)
     except Exception:
         pass
+
+
+def _told_wait(url: str) -> None:
+    """排隊等到空位、真的要送之前再看一次：前面那個請求可能剛被限流或拒絕（1/1 審查）。"""
+    now, h = time.monotonic(), urlsplit(url).hostname or ""
+    with _lock:
+        if _host_until.get(h, 0) > now:
+            raise Stopped("limited", f"{h} 要求稍後再試，還有 {_host_until[h] - now:.0f} 秒")
+        if _url_until.get(url, 0) > now:
+            raise Stopped("refused", f"剛被對方拒絕，{_url_until[url] - now:.0f} 秒內不再送出")
+
+
+def _within(t, left: float):
+    """連線與等回應的秒數都不可超過剩下的總時間；沒有給的補上（對方接了連線卻不回應時才不會一直等）。"""
+    con, rd = t if isinstance(t, tuple) else (t, t)
+    if all(x is not None and x <= left for x in (con, rd)):
+        return t
+    return tuple(left if x is None else min(x, left) for x in (con, rd))
 
 
 def _gate(url: str) -> None:
@@ -308,7 +332,43 @@ def get(url: str, *, total: float = TOTAL, max_bytes: int = MAX_BYTES, tries: in
         lk.release()
 
 
+def _again(host: str, left: float) -> bool:
+    """這次短暫斷線可不可以補問一次。網頁請求不補問（使用者在等）。"""
+    now = time.monotonic()
+    if host not in HOST_AGAIN or left <= AGAIN_WAIT + 3:
+        return False
+    try:
+        import req_budget
+        if req_budget.in_request():
+            return False
+    except Exception:
+        return False
+    with _lock:
+        if now - _again_at.get(host, -AGAIN_GAP) < AGAIN_GAP:
+            return False
+        _again_at[host] = now
+    return True
+
+
 def _get(url, total, max_bytes, tries, k):
+    end = time.monotonic() + total
+    if tries <= 1:
+        h = urlsplit(url).hostname or ""
+        try:
+            r = _ask(url, total, max_bytes, 1, k)
+            if getattr(r, "status_code", 0) not in GATEWAY or not _again(h, end - time.monotonic()):
+                return r
+        except requests.ReadTimeout:
+            raise
+        except (requests.ConnectionError, requests.exceptions.ChunkedEncodingError):
+            if not _again(h, end - time.monotonic()):
+                raise
+        time.sleep(AGAIN_WAIT)
+        return _ask(url, end - time.monotonic(), max_bytes, 1, k)
+    return _ask(url, total, max_bytes, tries, k)
+
+
+def _ask(url, total, max_bytes, tries, k):
     end = time.monotonic() + total
     kept = lastfile.covers(url, k)                 # 櫃買開放資料：帶版本標記問有沒有更新（見 lastfile）
     for i in range(max(1, tries)):
@@ -323,12 +383,17 @@ def _get(url, total, max_bytes, tries, k):
         left = max(0.5, end - time.monotonic())
         tok = _limits.set((left, max_bytes))
         try:
-            r = _send(url, _patient(h, lastfile.ask(url, k) if kept else k, left))
+            if slot is not None:
+                _told_wait(url)
+            q = _patient(h, lastfile.ask(url, k) if kept else k, left)
+            r = _send(url, {**q, "timeout": _within(q.get("timeout"), left)})
             note(url, True)
-        except requests.ReadTimeout:
+        except requests.ReadTimeout as e:
             note(url, False)
             if kept and (r := lastfile.recent(url)) is not None:
                 return r
+            if end - time.monotonic() <= 0.05:     # 等到總時間用完，和邊收邊等的情況回同一種原因
+                raise Stopped("deadline", f"超過 {total:.0f} 秒") from e
             raise
         except requests.ConnectionError:           # 含 ConnectTimeout；ReadTimeout 不在內
             note(url, False)
@@ -349,7 +414,7 @@ def _get(url, total, max_bytes, tries, k):
             if same is not None:
                 return same
             lastfile.forget(url)                   # 手上那份壞了：不帶條件重抓一次
-            return _get(url, end - time.monotonic(), max_bytes, 1, k)
+            return _ask(url, end - time.monotonic(), max_bytes, 1, k)
         _mark_page(url, r)
         if kept and url not in _url_until:         # 200 但內容是驗證頁的不留
             lastfile.keep(url, r)
@@ -380,4 +445,4 @@ def reset() -> None:
     """測試用：清掉停手與共用狀態。"""
     lastfile.reset()
     with _lock:
-        _host_until.clear(); _url_until.clear(); _shared.clear(); _down_until.clear(); _down_n.clear(); _down_round.clear()
+        _host_until.clear(); _url_until.clear(); _shared.clear(); _down_until.clear(); _down_n.clear(); _down_round.clear(); _again_at.clear()

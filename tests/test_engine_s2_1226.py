@@ -2,7 +2,7 @@
 import json
 import threading
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -495,3 +495,21 @@ def test_roster_uses_last_five_days(monkeypatch):
         got.append(observe.capture(ds, date(2026, 12, d), "2250", datetime(2026, 12, d, 22, 50, tzinfo=observe._TPE), resp(b(codes, d), ds.key))["status"])
     assert got == ["unverified", "gaps", "gaps", "complete"]
     assert es.day(ds.key, "2026-12-23")["detail"]["persistent"] == ["2"]
+
+
+def test_capture_time_is_when_it_arrived_and_versions_recover(monkeypatch):
+    """1/1 審查：擷取時間是收完的時間；擷取紀錄存了、帳本沒寫成功，下一次版本數要算得回來。"""
+    clock = [100.0]
+    monkeypatch.setattr(observe.time, "monotonic", lambda: clock[0])
+    real = observe.store.set_day
+
+    def slow(name, url):
+        clock[0] += 40
+        return resp(t86(A))(name, url)
+    monkeypatch.setattr(observe.store, "set_day", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("db")))
+    with pytest.raises(RuntimeError):
+        observe.capture(DS, D, "2250", NIGHT, slow)
+    start, got = NIGHT.isoformat(timespec="seconds"), (NIGHT + timedelta(seconds=40)).isoformat(timespec="seconds")
+    assert not observe.store.captures(DS.key, D.isoformat(), start) and observe.store.captures(DS.key, D.isoformat(), got)
+    monkeypatch.setattr(observe.store, "set_day", real)
+    assert observe.capture(DS, D, "0720", NEXT, resp(t86(A)))["versions"] == 1

@@ -4208,6 +4208,7 @@ def job_scan_watchdog(recheck: int = 0):
         _job_failed("job_scan_watchdog", e)
 
 _RESTART_DRAIN_SEC = 45
+_self_restart = False            # 正在自我重啟（gunicorn.conf.py 的 worker_exit 看這個決定要不要設結束期限）
 
 
 def _other_jobs_running() -> int:
@@ -4291,6 +4292,8 @@ def job_pre_scan_restart():
             logger.warning("job_pre_scan_restart: 等待期間開始了掃描，取消本次重啟")
             scheduler.resume()
             return
+        global _self_restart
+        _self_restart = True
         os.kill(os.getpid(), signal.SIGTERM)
     except Exception as e:
         logger.error(f"job_pre_scan_restart: {e}", exc_info=True)

@@ -30,6 +30,8 @@ def test_web_block_survives_restart_1226(monkeypatch):
     class _S:
         def get_meta(self, k, d=None):
             return saved.get(k, d)
+        def read_meta(self, k):
+            return ("ok", saved[k]) if k in saved else ("missing", None)
         def set_meta(self, k, v):
             saved[k] = v
     import state_store

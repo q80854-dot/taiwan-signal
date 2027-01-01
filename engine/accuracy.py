@@ -22,6 +22,7 @@ KEEP_DAYS = 40
 TARGET_PCT = 100.0                     # 站主 1/1：以 100% 為目標，有一個數字不同就列出來
 MIN_ROWS = 300                         # 比到的檔數不到這個數，視為還沒收齊，不下結論
 SAMPLES = 12
+LATER = ("還沒有官方原始檔", "隔天清晨的官方檔還沒抓到", "這一項沒有跑完")      # 晚一點可能就能比的原因
 _STOCK = re.compile(r"[1-9]\d{3}")      # 「缺」只看四碼普通股；特別股、存託憑證本來就有幾份表不收
 NAMES = {"inst_tse": "三大法人買賣超（上市）", "inst_otc": "三大法人買賣超（上櫃）", "margin_tse": "融資餘額（上市）", "margin_otc": "融資餘額（上櫃）",
          "valuation_tse": "本益比、殖利率、淨值比（上市）", "valuation_otc": "本益比、殖利率、淨值比（上櫃）",
@@ -220,7 +221,8 @@ def run(now: Optional[datetime] = None, fix: Optional[Callable] = None) -> Optio
     fixed = [k for k, v in items.items() if v.get("fixed")]
     new = [k for k, v in items.items() if k in SETS and (v.get("short") or not v.get("skip") and (k in s["low"] or v["miss"])) and f"{items[k]['day']}|{k}" not in told]
     hist = [h for h in old.get("days") or [] if h.get("day") != d][-(KEEP_DAYS - 1):]
-    hist.append({"day": d, "n": s["n"], "bad": s["bad"], "by": {k: [v["n"], v["bad"]] for k, v in items.items() if not v.get("skip")}})
+    hist.append({"day": d, "n": s["n"], "bad": s["bad"], "by": {k: [v["n"], v["bad"]] for k, v in items.items() if not v.get("skip")},
+                 "todo": [k for k in SETS if items[k].get("skip") in LATER]})
     if store.set_meta(KEY, {"at": time.time(), "items": items, "days": hist, "told": told + [f"{items[k]['day']}|{k}" for k in new]}) is False:
         raise RuntimeError("正確率紀錄寫入失敗")
     logger.info(f"資料正確率 {s['pct'] if s['pct'] is not None else '—'}%（比 {s['n']:,} 個數字、不同 {s['bad']}；{s['done']}／{s['all']} 項有比）："
@@ -242,10 +244,10 @@ def run(now: Optional[datetime] = None, fix: Optional[Callable] = None) -> Optio
 
 
 def done(day: str) -> bool:
-    """這一天核對過了沒有（讀不到紀錄時當作核對過，不在資料庫不穩時搶著補跑）。"""
+    """這一天核對過了沒有；有項目因為官方檔還沒到或沒跑完而沒比的，不算做完，重啟後會再補（讀不到紀錄時當作核對過，不在資料庫不穩時搶著補跑）。"""
     from state_store import store
     st, m = store.read_meta(KEY)
-    return st == "error" or any(h.get("day") == day for h in (m or {}).get("days") or [])
+    return st == "error" or any(h.get("day") == day and not h.get("todo") for h in (m or {}).get("days") or [])
 
 
 def view() -> Optional[Dict]:

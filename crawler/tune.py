@@ -46,6 +46,7 @@ TTL, RETRY = 300.0, 30.0
 _wlock = threading.Lock()
 _mem: Dict = {"at": 0.0, "v": None, "bad": False}
 _ran = {"day": None}
+_mlock = threading.Lock()                                      # 只護 _mem 的更新；不可在裡面讀寫資料庫
 
 
 def limits_hash() -> str:
@@ -80,11 +81,15 @@ def _state() -> Optional[Dict]:
     """抓取時用的狀態，5 分鐘重讀一次；無法讀取時回 None，30 秒後再試。"""
     if time.time() < _mem["at"]:
         return _mem["v"]
+    gen = _mem.get("gen", 0)
     try:
         v, wait = _read(), TTL
     except Exception:
         v, wait = None, RETRY
-    _mem.update(v=v, at=time.time() + wait)
+    with _mlock:
+        if _mem.get("gen", 0) != gen:                          # 讀的時候站主剛改過設定：用新的，不拿讀到的舊值蓋回去
+            return _mem["v"]
+        _mem.update(v=v, at=time.time() + wait)
     return v
 
 
@@ -283,7 +288,8 @@ def _save(st: Dict) -> bool:
     st["log"] = st["log"][-KEEP:]
     if not store.set_meta(META, st):
         return False                                           # 沒寫成功就不套用
-    _mem.update(v=st, at=time.time() + TTL)
+    with _mlock:
+        _mem.update(v=st, at=time.time() + TTL, gen=_mem.get("gen", 0) + 1)
     return True
 
 

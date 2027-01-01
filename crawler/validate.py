@@ -121,7 +121,7 @@ def check_taifex(v: Dict) -> Dict[str, List[Dict]]:
         oi = last.get("oi_ratio")
         c.append(_chk("P/C 比範圍", PASS if isinstance(oi, (int, float)) and 20 <= oi <= 400 else WARN,
                       f"未平倉 P/C 比 {oi}%（合理範圍 20%～400%）"))
-        ds = [x.get("date") for x in pcr]
+        ds = [str(x.get("date") or "") for x in pcr]           # 缺日期的那筆算不通過，不可以讓四項一起沒有結果
         c.append(_chk("日期排序不重複", PASS if ds == sorted(set(ds)) else FAIL,
                       f"{len(ds)} 個交易日，由舊到新、沒有重複（不檢查中間是否缺交易日）" if ds == sorted(set(ds)) else "日期重複或順序錯亂"))
     else:
@@ -261,11 +261,12 @@ def _compare(item: str) -> None:
     only_b = sorted(set(vb) - set(va))
     # 沒有共同欄位＝無法比對（不是一致）；有欄位只在一邊＝比對不完整，最多算「需留意」（Codex 12/25）
     st = FAIL if diffs else SKIP if not fields else WARN if (only_a or only_b) else PASS
-    res = {"date": date, "a": a, "b": b, "keys": len(fields), "diffs": diffs, "fields": fields, "at": time.time(),
+    newest = max((x["date"] for lst in srcs.values() for x in lst), default=date)
+    res = {"date": date, "stale": date < newest, "a": a, "b": b, "keys": len(fields), "diffs": diffs, "fields": fields, "at": time.time(),
            "only_a": only_a, "only_b": only_b, "tolerance": "差距不超過 1 口或 0.1%（取大者）", "status": st}
     try:
         from . import history
-        history.on_cross(item, res["status"])
+        history.on_cross(item, res["status"], date)
     except Exception:
         pass
     with _lock:
@@ -325,8 +326,9 @@ def run_all() -> Dict[str, List[Dict]]:
         logger.debug(f"validate learned: {e}")
     for item, r in cross_results().items():
         out.setdefault(item, []).append(_chk(
-            "跨來源比對", r["status"],
+            "跨來源比對", SKIP if r.get("stale") else r["status"],      # 已有較新的資料日、還沒有第二個來源可比：舊結果只列出來，不算到今天
             f"{r['date']} {r['a_name']} 對 {r['b_name']}："
+            + ("（較新的一天還沒有第二個來源可比）" if r.get("stale") else "")
             + ("沒有共同欄位，無法比對" if not r["keys"] else
                f"{r['keys']} 個數字" + ("全部一致" if not r["diffs"] else "，不一致：" + "；".join(r["diffs"][:4]))
                + ("；有欄位只在一邊，比對不完整" if (r.get("only_a") or r.get("only_b")) else ""))))

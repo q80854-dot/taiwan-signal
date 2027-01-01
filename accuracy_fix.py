@@ -136,5 +136,9 @@ def apply(key: str, day: str, wrong: Dict[str, Optional[Tuple]], off: Dict[str, 
     log = {k: log[k] for k in sorted(k for k in log if k != day)[-(KEEP_DAYS - 1):]}     # 這一天一定留著，補跑較早的日子也不會被裁掉
     if store.set_meta(KEY, {**log, day: mine}) is False:
         raise NotFixed("原值存檔失敗")
+    late = read()                              # 存原值要時間：寫入前再看一次，別的排程剛更新過的不蓋回去
+    rows = {c: r for c, r in rows.items() if late.get(c) == wrong[c]}
+    if not rows:
+        raise NotFixed("這段時間別的排程已經更新")
     put(day, rows)
     logger.info(f"自動改正 {key} {day}：{len(rows)} 檔（不同或缺 {len(wrong)} 檔），原值已保存")
