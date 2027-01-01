@@ -2,7 +2,7 @@
 # （Python 3.14.10，建置 bld-dc8gijk9v7es73drehj0）。requirements.txt 以 -c 引用本檔，
 # 之後 Render 重新建置只會裝這些版本，不會因上游發布新版（pandas、numpy 等）而在沒有改程式的情況下壞掉。
 # 要升級：改這裡的版本 → 本機與 CI 完整測試通過 → 再合併部署。
-annotated-types==0.8.0
+annotated-types==0.9.0
 anthropic==2.25.0
 anyio==4.16.0
 APScheduler==3.11.4
@@ -18,8 +18,8 @@ docstring-parser==0.18.0
 flask==3.1.3
 gunicorn==27.0.1
 h11==0.16.0
-httpcore2==2.18.2
-httpx2==2.18.2
+httpcore2==2.18.4
+httpx2==2.18.4
 idna==3.22
 itsdangerous==2.2.0
 jinja2==3.1.6
