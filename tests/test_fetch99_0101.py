@@ -258,7 +258,7 @@ def test_daily_run_compares_site_numbers_with_official_file(clean, monkeypatch):
     assert it["margin_tse"]["skip"] and it["margin_tse"]["pct"] is None               # 沒有官方檔：寫沒有比，不算通過
     _seed("2031-03-05", wrong=10)
     t = accuracy.run(now)
-    assert "低於 99.6%" in t and "10 個和官方不同" in t and "1101 外資：存檔 2，官方 1" in t
+    assert "目標 100%" in t and "正確率 99.16%" in t and "10 個和官方不同" in t and "1101 外資：存檔 2，官方 1" in t
     assert accuracy.run(now) is None                                                  # 同一天同一項只通知一次
     assert not accuracy.view()["ok"] and len(accuracy.view()["days"]) == 1
     monkeypatch.setattr(df, "prev_trading_day", lambda n: "2031-03-06")                # 隔天缺官方檔：寫沒有比，不拿前一天頂替

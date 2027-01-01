@@ -18,7 +18,7 @@ from . import store as es
 logger = logging.getLogger(__name__)
 _TPE = timezone(timedelta(hours=8))
 DAYS = 20
-TARGET_PCT = 99.6                    # 站主 12/30：成功率 99.6% 以上
+TARGET_PCT = 100.0                   # 站主 1/1：以 100% 為目標（12/30 原訂 99.6%）
 TARGET_ERR_PCT = 0.03                # 站主 12/30：錯誤率 0.03% 以下
 ERR_MIN_N = 10000                    # 一次錯誤就佔 0.01%：累積到這麼多次請求才下結論
 

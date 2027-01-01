@@ -1,4 +1,4 @@
-"""資料正確率（2027-01-01 站主：抓回來的資料正確率要 99.6% 以上）。只讀、不連外、不改任何數值。
+"""資料正確率（2027-01-01 站主：抓回來的資料正確率以 100% 為目標）。只讀、不連外、不改任何數值。
 
 每天早上拿資料引擎隔天清晨再抓一次的官方原始檔，逐檔逐欄和網站存下來、正在用的數字比對。兩邊是各自抓、各自換算的：
 抓錯天、欄位對錯、單位換算錯、官方事後更正而我們沒有跟上，都會在這裡出現。
@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 _TPE = timezone(timedelta(hours=8))
 KEY = "data_accuracy"
 KEEP_DAYS = 40
-TARGET_PCT = 99.6                      # 站主 1/1
+TARGET_PCT = 100.0                     # 站主 1/1：以 100% 為目標，有一個數字不同就列出來
 MIN_ROWS = 300                         # 比到的檔數不到這個數，視為還沒收齊，不下結論
 SAMPLES = 12
 _STOCK = re.compile(r"[1-9]\d{3}")      # 「缺」只看四碼普通股；特別股、存託憑證本來就有幾份表不收
@@ -154,8 +154,9 @@ def summary(items: Dict[str, Dict]) -> Dict:
 
 
 def run(now: Optional[datetime] = None) -> Optional[str]:
-    """每天早上跑一次並存結果。有項目低於目標才回傳給站主的文字；同一項同一天只說一次。"""
+    """每天早上跑一次並存結果。有數字和官方不同才回傳給站主的文字；同一項同一天只說一次。"""
     from state_store import store
+    from .score import pct_floor
     from data_fetcher import prev_trading_day
     now = now or datetime.now(_TPE)
     d = prev_trading_day(now)
@@ -180,7 +181,7 @@ def run(now: Optional[datetime] = None) -> Optional[str]:
             logger.info(f"資料正確率 {k} 不同：" + "；".join(v["samples"][:5]))
     if not new:
         return None
-    return "\n".join([f"資料正確率低於 {TARGET_PCT}%："] + [f"{NAMES[k]}（{items[k]['day']}）：比 {items[k]['n']:,} 個數字，{items[k]['bad']} 個和官方不同。"
+    return "\n".join(["以下資料有數字和官方不同（目標 100%）："] + [f"{NAMES[k]}（{items[k]['day']}）：比 {items[k]['n']:,} 個數字，{items[k]['bad']} 個和官方不同（正確率 {pct_floor(items[k]['n'] - items[k]['bad'], items[k]['n'])}%）。"
                                                    + "、".join(items[k]["samples"][:3]) for k in new] + ["資料沒有自動改寫。詳細在系統工具頁的資料引擎。"])
 
 

@@ -1175,7 +1175,7 @@ def job_fallback_recon():
     except Exception as e:
         logger.error(f"job_fallback_recon cross_check: {e}", exc_info=True)
         _job_failed("job_cross_check", e)
-    try:                                                      # 1/1 資料正確率：網站正在用的數字和官方隔天再抓的原始檔逐檔比，低於 99.6% 才通知站主
+    try:                                                      # 1/1 資料正確率：網站正在用的數字和官方隔天再抓的原始檔逐檔比，有不同就通知站主（目標 100%）
         from engine import accuracy
         t = accuracy.run()
         if t:
