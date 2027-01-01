@@ -1175,9 +1175,10 @@ def job_fallback_recon():
     except Exception as e:
         logger.error(f"job_fallback_recon cross_check: {e}", exc_info=True)
         _job_failed("job_cross_check", e)
-    try:                                                      # 1/1 資料正確率：網站正在用的數字和官方隔天再抓的原始檔逐檔比，有不同就通知站主（目標 100%）
+    try:                                                      # 1/1 資料正確率：網站正在用的數字和官方隔天再抓的原始檔逐檔比，有不同就重抓官方、先存原值再改正，並通知站主（站主 1/1 核准）
+        import accuracy_fix
         from engine import accuracy
-        t = accuracy.run()
+        t = accuracy.run(fix=accuracy_fix.apply)
         if t:
             _tell_owner_or_keep(t)
     except Exception as e:

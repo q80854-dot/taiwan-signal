@@ -380,6 +380,16 @@ def _lots_half_up(shares: float) -> int:
 
 
 def _tpex_inst_map() -> Dict[str, Dict]:
+    out = _tpex_inst_rows()
+    try:                                             # 12/27：另存逐日歷史（官方只給最新一日），失敗不影響這次結果
+        import market_history
+        market_history.save_otc_inst(out)
+    except Exception as e:
+        logger.warning(f"official_pack 上櫃法人存檔: {type(e).__name__}")
+    return out
+
+
+def _tpex_inst_rows() -> Dict[str, Dict]:
     import inst_dealer
     out = {}
     for r in _get_list(_TPEX_3I):
@@ -403,11 +413,6 @@ def _tpex_inst_map() -> Dict[str, Dict]:
                   "foreign_dealer": _lots_half_up(f2) if f2 is not None else None,
                   # 核對用：官方四個分項的原始股數相加，和官方合計差多少（正常是 0）。上面的自營商是相減出來的，拿它核對永遠會過
                   "gap": None if f2 is None else tot - f1 - f2 - tr - dl}
-    try:                                             # 12/27：另存逐日歷史（官方只給最新一日），失敗不影響這次結果
-        import market_history
-        market_history.save_otc_inst(out)
-    except Exception as e:
-        logger.warning(f"official_pack 上櫃法人存檔: {type(e).__name__}")
     return out
 
 

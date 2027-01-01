@@ -1,4 +1,4 @@
-"""資料正確率（2027-01-01 站主：抓回來的資料正確率以 100% 為目標）。只讀、不連外、不改任何數值。
+"""資料正確率（2027-01-01 站主：抓回來的資料正確率以 100% 為目標）。只讀、不連外、不改任何數值（改正由呼叫端傳入的函式做，見 accuracy_fix.py）。
 
 每天早上拿資料引擎隔天清晨再抓一次的官方原始檔，逐檔逐欄和網站存下來、正在用的數字比對。兩邊是各自抓、各自換算的：
 抓錯天、欄位對錯、單位換算錯、官方事後更正而我們沒有跟上，都會在這裡出現。
@@ -28,6 +28,7 @@ NAMES = {"inst_tse": "三大法人買賣超（上市）", "inst_otc": "三大法
          "price": "日 K 價格（開高低收）", "volume": "日 K 成交量", "revenue": "月營收年增率"}
 _F_OTC = ("Foreign Investors include Mainland Area Investors (Foreign Dealers excluded)-Difference",
           "SecuritiesInvestmentTrustCompanies-Difference", "TotalDifference")
+_OTC = ("foreign_net", "trust_net", "dealer_net", "total_net")
 
 
 def _num(v) -> Optional[float]:
@@ -41,6 +42,11 @@ def _lots(v) -> Optional[int]:
     """官方是股，我們存張：四捨五入，半張往遠離 0 進位。"""
     x = _num(v)
     return None if x is None else int((abs(x) + 500) // 1000) * (1 if x >= 0 else -1)
+
+
+def _otc_row(f: Optional[float], t: Optional[float], total: Optional[float]) -> Tuple:
+    import inst_dealer
+    return _lots(f), _lots(t), inst_dealer.from_shares(total, f, t), _lots(total)
 
 
 def _nz(v) -> Optional[float]:
@@ -60,7 +66,7 @@ def _table(sql: str, day: str, cols) -> Dict[str, Tuple]:
 
 def _margin(kind: str, day: str) -> Dict[str, Tuple]:
     import gap_repair
-    return {c: tuple(v[:1]) for c, v in (gap_repair.filled(kind, day).get(day) or {}).items()}
+    return {c: tuple(v[:2]) for c, v in (gap_repair.filled(kind, day).get(day) or {}).items()}
 
 
 _INST = ("foreign_net", "trust_net", "total_net")
@@ -69,15 +75,28 @@ _VAL = ("pe", "yield_pct", "pb")
 SETS: Dict[str, Tuple[Callable[[str], Dict], Callable[[Dict], Tuple], Tuple[str, ...], float]] = {
     "inst_tse": (lambda d: _table("SELECT code,foreign_net,trust_net,total_net FROM inst_daily WHERE trade_date=?", d, _INST),
                  lambda r: tuple(_lots(_at(r, i)) for i in (4, 10, 18)), ("外資", "投信", "合計"), 0),
-    "inst_otc": (lambda d: _table("SELECT code,foreign_net,trust_net,total_net FROM inst_daily_otc WHERE trade_date=?", d, _INST),
-                 lambda r: tuple(_lots(r.get(k)) for k in _F_OTC), ("外資", "投信", "合計"), 0),
-    "margin_tse": (lambda d: _margin("margin_stk_tse", d), lambda r: (_num(_at(r, 6)),), ("今日餘額",), 0),
-    "margin_otc": (lambda d: _margin("margin_stk_otc", d), lambda r: (_num(r.get("MarginPurchaseBalance")),), ("今日餘額",), 0),
+    "inst_otc": (lambda d: _table("SELECT code,foreign_net,trust_net,dealer_net,total_net FROM inst_daily_otc WHERE trade_date=?", d, _OTC),
+                 lambda r: _otc_row(*(_num(r.get(k)) for k in _F_OTC)), ("外資", "投信", "自營商", "合計"), 0),
+    "margin_tse": (lambda d: _margin("margin_stk_tse", d), lambda r: (_num(_at(r, 6)), _num(_at(r, 5))), ("今日餘額", "前日餘額"), 0),
+    "margin_otc": (lambda d: _margin("margin_stk_otc", d), lambda r: (_num(r.get("MarginPurchaseBalance")), _num(r.get("MarginPurchaseBalancePreviousDay"))), ("今日餘額", "前日餘額"), 0),
     "valuation_tse": (lambda d: _table("SELECT code,pe,yield_pct,pb FROM valuation_daily WHERE trade_date=?", d, _VAL),
                       lambda r: tuple(_nz(_at(r, i)) for i in (5, 3, 6)), ("本益比", "殖利率", "淨值比"), 0.005),
     "valuation_otc": (lambda d: _table("SELECT code,pe,yield_pct,pb FROM valuation_daily WHERE trade_date=?", d, _VAL),
                       lambda r: tuple(_nz(r.get(k)) for k in ("PriceEarningRatio", "YieldRatio", "PriceBookRatio")), ("本益比", "殖利率", "淨值比"), 0.005),
 }
+
+
+def _diffs(a_row: Tuple, b_row: Tuple, tol: float):
+    """同一檔的兩列逐欄比：[(第幾欄, 存檔, 官方, 是否相同)]；兩邊都沒有數字的欄位不列。"""
+    for i, (a, b) in enumerate(zip(a_row, b_row)):
+        a = None if a is None or (tol and not a) else float(a)                # 估值存的 0（未配息）和官方的 0.00 是同一件事
+        if a is not None or b is not None:
+            yield i, a, b, a is not None and b is not None and abs(a - b) <= tol + 1e-9
+
+
+def _texts(c: str, a_row: Tuple, b_row: Tuple, names: Tuple[str, ...], tol: float) -> List[str]:
+    return [f"{c} {names[i]}：存檔 {'沒有' if a is None else f'{a:g}'}，官方 {'沒有' if b is None else f'{b:g}'}"
+            for i, a, b, same in _diffs(a_row, b_row, tol) if not same]
 
 
 def compare(mine: Dict[str, Tuple], off: Dict[str, Tuple], names: Tuple[str, ...], tol: float) -> Dict:
@@ -88,22 +107,37 @@ def compare(mine: Dict[str, Tuple], off: Dict[str, Tuple], names: Tuple[str, ...
         if m is None:
             continue
         rows += 1
-        for nm, a, b in zip(names, m, o):
-            a = None if a is None or (tol and not a) else float(a)            # 估值存的 0（未配息）和官方的 0.00 是同一件事
-            if a is None and b is None:
-                continue
-            n += 1
-            if a is None or b is None or abs(a - b) > tol + 1e-9:
-                bad.append(f"{c} {nm}：存檔 {'沒有' if a is None else f'{a:g}'}，官方 {'沒有' if b is None else f'{b:g}'}")
-    miss = [c for c in off if c not in mine and _STOCK.fullmatch(c)]
+        n += sum(1 for _ in _diffs(m, o, tol))
+        bad += _texts(c, m, o, names, tol)
+    miss = [c for c in off if _missing(c, mine, off)]
     return {"rows": rows, "n": n, "bad": len(bad), "miss": len(miss), "samples": bad[:SAMPLES], "miss_codes": miss[:SAMPLES]}
+
+
+def _missing(c: str, mine: Dict, off: Dict) -> bool:
+    """官方有數字而我們沒有存。官方那一列整列空白的不算缺。"""
+    return c not in mine and bool(_STOCK.fullmatch(c)) and any(x is not None for x in off[c])
 
 
 def _has_raw(key: str, day: str) -> bool:
     return any(r["content_hash"] for r in es.days(30, key) if r["data_date"] == day)
 
 
-def _sets(d: str) -> Dict[str, Dict]:
+def _fix(k: str, d: str, mine: Dict, off: Dict, stored: Callable, names: Tuple[str, ...], tol: float, fix: Callable) -> Tuple[Dict, Dict]:
+    """交給呼叫端改正，再重讀存檔看真的改好幾檔。回傳 (改完的存檔, 說明)。"""
+    wrong = {c: mine.get(c) for c, o in off.items() if _missing(c, mine, off) or (c in mine and _texts(c, mine[c], o, names, tol))}
+    note = ""
+    try:
+        fix(k, d, wrong, off, lambda a, b: [i for i, *_x, same in _diffs(a, b, tol) if not same], lambda: stored(d))
+    except Exception as e:
+        note = str(e)[:60] if type(e).__name__ == "NotFixed" else f"改正沒有完成（{type(e).__name__}）"
+        logger.warning(f"資料自動改正 {k} {d} 沒有執行：{type(e).__name__} {str(e)[:80]}")
+    now = stored(d)
+    ok = [c for c in wrong if c in now and not _texts(c, now[c], off[c], names, tol)]
+    was = [t for c in ok for t in (_texts(c, mine[c], off[c], names, tol) if c in mine else [f"{c}：原本沒有存"])]
+    return now, {"fixed": len(ok), "was": was[:SAMPLES], "note": note or ("重抓的數字和官方原始檔不一致" if len(ok) < len(wrong) else "")}
+
+
+def _sets(d: str, fix: Optional[Callable] = None) -> Dict[str, Dict]:
     import fallback_recon as fr
     out = {}
     for k, (stored, pick, names, tol) in SETS.items():
@@ -114,6 +148,9 @@ def _sets(d: str) -> Dict[str, Dict]:
             off = {c.strip(): pick(r) for c, r in fr._rows(k, d).items()}
             mine = stored(d)
             r = compare(mine, off, names, tol)
+            if fix and (r["bad"] or r["miss"]) and r["rows"] >= MIN_ROWS:
+                mine, x = _fix(k, d, mine, off, stored, names, tol, fix)
+                r = {**compare(mine, off, names, tol), **x}
             skip = "" if r["rows"] >= MIN_ROWS else "這一天沒有存檔" if not mine else "比到的檔數太少"
             out[k] = {"day": d, **r, "skip": skip}
         except Exception as e:
@@ -153,7 +190,7 @@ def summary(items: Dict[str, Dict]) -> Dict:
             "ok": bool(n) and not low and (n - bad) * 100 >= TARGET_PCT * n}
 
 
-def run(now: Optional[datetime] = None) -> Optional[str]:
+def run(now: Optional[datetime] = None, fix: Optional[Callable] = None) -> Optional[str]:
     """每天早上跑一次並存結果。有數字和官方不同才回傳給站主的文字；同一項同一天只說一次。"""
     from state_store import store
     from .score import pct_floor
@@ -166,23 +203,29 @@ def run(now: Optional[datetime] = None) -> Optional[str]:
     if st == "error":
         raise RuntimeError("無法讀取先前的正確率紀錄")
     old = old if isinstance(old, dict) else {}
-    items = {**_sets(d), **_others(d)}
+    items = {**_sets(d, fix), **_others(d)}
     s = summary(items)
     told = [x for x in old.get("told") or []][-200:]
-    new = [k for k in s["low"] if k in SETS and f"{items[k]['day']}|{k}" not in told]
+    fixed = [k for k, v in items.items() if v.get("fixed")]
+    new = [k for k, v in items.items() if k in SETS and not v.get("skip") and (k in s["low"] or v["miss"]) and f"{items[k]['day']}|{k}" not in told]
     hist = [h for h in old.get("days") or [] if h.get("day") != d][-(KEEP_DAYS - 1):]
     hist.append({"day": d, "n": s["n"], "bad": s["bad"], "by": {k: [v["n"], v["bad"]] for k, v in items.items() if not v.get("skip")}})
     if store.set_meta(KEY, {"at": time.time(), "items": items, "days": hist, "told": told + [f"{items[k]['day']}|{k}" for k in new]}) is False:
         raise RuntimeError("正確率紀錄寫入失敗")
     logger.info(f"資料正確率 {s['pct'] if s['pct'] is not None else '—'}%（比 {s['n']:,} 個數字、不同 {s['bad']}；{s['done']}／{s['all']} 項有比）："
-                + "；".join(f"{k} {v['day']} " + (v["skip"] if v.get("skip") else f"{v['n']:,} 個、不同 {v['bad']}、缺 {v['miss']}") for k, v in items.items()))
+                + "；".join(f"{k} {v['day']} " + (v["skip"] if v.get("skip") else f"{v['n']:,} 個、不同 {v['bad']}、缺 {v['miss']}" + (f"（已自動改正 {v['fixed']} 檔）" if v.get("fixed") else "")) for k, v in items.items()))
     for k, v in items.items():
         if not v.get("skip") and v.get("samples"):
             logger.info(f"資料正確率 {k} 不同：" + "；".join(v["samples"][:5]))
+    done = [f"{NAMES[k]}（{items[k]['day']}）：已自動改成官方數字 {items[k]['fixed']} 檔，原值已保存。" + "、".join(items[k]["was"][:3]) for k in fixed]
     if not new:
-        return None
-    return "\n".join(["以下資料有數字和官方不同（目標 100%）："] + [f"{NAMES[k]}（{items[k]['day']}）：比 {items[k]['n']:,} 個數字，{items[k]['bad']} 個和官方不同（正確率 {pct_floor(items[k]['n'] - items[k]['bad'], items[k]['n'])}%）。"
-                                                   + "、".join(items[k]["samples"][:3]) for k in new] + ["資料沒有自動改寫。詳細在系統工具頁的資料引擎。"])
+        return "\n".join(["資料自動改正："] + done) if done else None
+
+    def line(v):
+        t = f"比 {v['n']:,} 個數字，{v['bad']} 個和官方不同（正確率 {pct_floor(v['n'] - v['bad'], v['n'])}%）" + (f"，缺 {v['miss']} 檔" if v["miss"] else "")
+        return t + "。" + "、".join((v["samples"] or v["miss_codes"])[:3]) + (f"。沒有改正的原因：{v['note']}" if v.get("note") else "")
+    return "\n".join(done + ["以下資料有數字和官方不同（目標 100%），沒有自動改寫："] + [f"{NAMES[k]}（{items[k]['day']}）：{line(items[k])}" for k in new]
+                     + ["詳細在系統工具頁的資料引擎。"])
 
 
 def view() -> Optional[Dict]:
