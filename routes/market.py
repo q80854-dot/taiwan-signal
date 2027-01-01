@@ -1030,10 +1030,10 @@ def api_calendar_feed():
         try:
             a = _core.datetime.strptime(request.args["from"], "%Y-%m-%d") if request.args.get("from") else None
             b = _core.datetime.strptime(request.args["to"], "%Y-%m-%d") if request.args.get("to") else None
-        except ValueError:
+            a = a or (_core.datetime(now.year, now.month, now.day) if not b else b - timedelta(days=13))
+            b = b or a + timedelta(days=13)
+        except (ValueError, OverflowError):         # OverflowError：9999-12-31 再往後推 13 天，超出日期範圍
             return jsonify({"error": "日期格式要是 YYYY-MM-DD"}), 400
-        a = a or (_core.datetime(now.year, now.month, now.day) if not b else b - timedelta(days=13))
-        b = b or a + timedelta(days=13)
         if not 0 <= (b - a).days < cs.MAX_DAYS:
             return jsonify({"error": f"一次最多查 {cs.MAX_DAYS} 天，而且結束日不能早於開始日"}), 400
         codes = members.viewer_watch_codes()
