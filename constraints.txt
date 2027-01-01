@@ -3,8 +3,8 @@
 # 之後 Render 重新建置只會裝這些版本，不會因上游發布新版（pandas、numpy 等）而在沒有改程式的情況下壞掉。
 # 要升級：改這裡的版本 → 執行 python scripts/lock_hashes.py 更新指紋 → 本機與 CI 完整測試通過 → 再合併部署。
 # 2027-01-01：每個套件加上檔案指紋（SHA-256）。安裝時逐一核對，檔案不符或有套件沒列在這裡就安裝失敗，正式環境維持舊版。
-annotated-types==0.8.0 \
-    --hash=sha256:f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0
+annotated-types==0.9.0 \
+    --hash=sha256:aaec44242fa1ca64010f6ee8b9f5c19108ad9d0ffed1bdf51a6676c639261ed0
 anthropic==2.25.0 \
     --hash=sha256:59470fb899e8312fccb0b63314d97787f8b5ac2b2298cf4c8c21afd29a010f2e
 anyio==4.16.0 \
@@ -45,10 +45,10 @@ gunicorn==27.0.1 \
     --hash=sha256:378b26b9a38adcf4592f28828233c1716acc55e833ea06bf48719782efaa0d10
 h11==0.16.0 \
     --hash=sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86
-httpcore2==2.18.2 \
-    --hash=sha256:cd1679a427a9ae15145b8c5489d38f1a2e3eaf800c6172ad5047c4eb0fececf9
-httpx2==2.18.2 \
-    --hash=sha256:fd5a5442460e9ee9ca8c20cb8a804353a6405b53ede0deb63eecc530e357acc9
+httpcore2==2.18.4 \
+    --hash=sha256:e9f94085143ae194800c2bc0278a4be9e313cab3924ee456471f3fd05145cc4e
+httpx2==2.18.4 \
+    --hash=sha256:4927c24567c854a0dc8b36fdfad0c112145d201b6471da55e033bb12a1a7f689
 idna==3.22 \
     --hash=sha256:31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4
 itsdangerous==2.2.0 \
@@ -62,8 +62,8 @@ lxml==6.2.1 \
     --hash=sha256:585fc40de519e0c54dc0cb6f187cbfe73668b81bd1c9a42e7210437b6bb4fe7e
 markupsafe==3.0.4 \
     --hash=sha256:a8e9f292fcda89b324f2f5c91d13f1424a153e40fc2756f38ee23b15835ff300
-numpy==2.5.5 \
-    --hash=sha256:c48960d420e90cf305cb1fde0d4e6082cc90512cda87a9acf0b6e04e91cf4abe
+numpy==2.6.0 \
+    --hash=sha256:36bd76d5de4638a9e9557e867de74853b309235e7fb4861a41ad8cc88b8c800a
 opentelemetry-api==1.46.2 \
     --hash=sha256:fabde235081afc2c5a5203d5df75e15297720295c423a6258ac729b60d6ac15e
 pandas==3.1.2 \
