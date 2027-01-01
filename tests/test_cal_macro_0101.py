@@ -45,6 +45,7 @@ def test_all_day_and_multi_day():
     t = ci.ics(ev("disp", "2026-12-28", "測試股丙 開始處置", "disp:1", {"from": "2026-12-28", "to": "2027-01-11"}, code="9903"), now=NOW)
     assert "DTSTART;VALUE=DATE:20261228" in t and "DTEND;VALUE=DATE:20270112" in t and "VALARM" not in t and prop(t, "SUMMARY") == ["測試股丙 處置期間（9903）"]
     t = ci.ics(ev("conf", "2027-01-20", "壞\ud800字", "c:1", {"end": "2027/01/22"}), now=NOW)
+    assert ci._last(ev("conf", "2027-02-20", "測試", "c:2", {"end": "2027-02-30"})) == "2027-02-20", "不存在的日期也只算當天"
     assert "DTEND;VALUE=DATE:20270121" in t and "壞字" in t, "資料格式不對就當只有當天，不可以整個失敗"
 
 
@@ -68,7 +69,8 @@ def test_reminders_that_already_passed_are_not_offered():
     K = lambda e, t: [a[0] for a in ci.info(e, datetime.strptime(t, "%Y-%m-%d %H:%M").replace(tzinfo=TPE))["alarms"]]
     a, b = ev(time="21:30"), ev("hol", "2027-01-13", "休市", country="TW")
     assert K(a, "2027-01-12 21:00") == ["m30", "at", "d1", "none"] and K(a, "2027-01-12 21:30") == ["m30", "at", "none"] and K(a, "2027-01-13 21:10") == ["at", "none"]
-    assert K(b, "2027-01-12 07:59") == ["eve", "morn", "am", "none"] and K(b, "2027-01-12 19:59") == ["eve", "am", "none"] and K(b, "2027-01-13 07:59") == ["am", "none"] and K(b, "2027-01-13 08:00") == ["none"]
+    assert K(b, "2027-01-13 03:59") == ["eve", "morn", "am", "none"] and K(b, "2027-01-13 15:59") == ["eve", "am", "none"] and K(b, "2027-01-14 03:59") == ["am", "none"] and K(b, "2027-01-14 04:00") == ["none"]
+    assert ci.rings(b, "eve").strftime("%Y-%m-%d %H:%M") == "2027-01-12 20:00", "全天的事照裝置時區算，伺服器多留 20 小時，由畫面再濾"
 
 
 def test_country_is_not_repeated():

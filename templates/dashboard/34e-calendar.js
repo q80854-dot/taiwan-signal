@@ -148,7 +148,7 @@ function cxRow(e,same){const D=e.detail||{},op=_cx.o===e.id,past=cxPast(e),m=stM
   return `<li class="cx-e i${+e.imp||1}${e.mine?' me':''}${past?' past':''}${op?' op':''}"><button type="button" class="cx-b" data-cx="ev" data-id="${id}" aria-expanded="${op}"><span class="cx-t">${same.t?`<span class="nv-sr">${t}</span>`:t}</span><span class="cx-y">${same.c||e.code?`<span class="nv-sr">${ct}</span>`:ct}</span><i class="cx-d" aria-hidden="true"></i><span class="cx-m"><b>${e.mine?'<span class="nv-sr">你的自選股：</span>':''}${v5E(e.title)}${e.code&&!m?` <i>${v5E(e.code)}</i>`:''}</b>${sub||tag||m&&old?`<small>${sub}${tag}${m?old:''}</small>`:''}</span>${vs}<span class="cx-s">${v5E((e.source||{}).name||'—')}${old}</span></button>${op?`<div class="cx-x" id="cx-x">${cxMore(e)}</div>`:''}</li>`;}
 function cxGrpRow(k,a,d){const id=d+k,op=!!_cx.g[id],f=a.slice(0,3).map(e=>e.name||e.title);
   return `<li class="cx-e i1 gp${op?' op':''}"><button type="button" class="cx-b" data-cx="grp" data-id="${v5E(id)}" aria-expanded="${op}"><span class="cx-t">${k==='conf'?'各場次':'全天'}</span><span class="cx-y"></span><i class="cx-d" aria-hidden="true"></i><span class="cx-m"><b>${cxGrpNm(k,a)}</b><small>${v5E(f.join('、'))}${a.length>3?' 等':''}</small></span><span class="cx-f"></span><span class="cx-s"></span></button>
-    ${op?`<ul class="cx-gl">${a.map(e=>`<li><button type="button" data-stk="${v5E(e.code)}"><b>${v5E(k==='ex'||k==='disp'?e.title:e.name||e.title)}</b><small>${v5E([e.code,e.time,cxFact(e)].filter(Boolean).join('　'))}</small></button></li>`).join('')}</ul>`:''}</li>`;}
+    ${op?`<ul class="cx-gl">${a.map(e=>`<li><button type="button" data-stk="${v5E(e.code)}"><b>${v5E(k==='ex'||k==='disp'?e.title:e.name||e.title)}</b><small>${v5E([e.code,e.time,cxFact(e)].filter(Boolean).join('　'))}</small></button>${cxCan(e)?`<button type="button" class="cx-gi" data-cx="ics" data-id="${v5E(e.id)}" aria-label="把 ${v5E(e.name||e.title)} 加入行事曆">加入行事曆</button>`:''}</li>`).join('')}</ul>`:''}</li>`;}
 const CX_TH='<div class="cx-e cx-th" aria-hidden="true"><div class="cx-b"><span class="cx-t">時間</span><span class="cx-y">國家</span><i></i><span class="cx-m">事件</span><span class="cx-v">前次</span><span class="cx-v">實際</span><span class="cx-v">比前次</span><span class="cx-s">來源</span></div></div>';
 /* 有時刻的依時間排；公司事件同一天太多就收成一列，自己的自選股一定單獨列出 */
 function cxParts(ev){const G={},one=[];ev.forEach(e=>{if(CX_GRP.has(e.cat)&&!e.mine)(G[e.cat]=G[e.cat]||[]).push(e);else one.push(e);});
@@ -207,16 +207,20 @@ const CX_CAL=[['apple','Apple'],['google','Google'],['samsung','三星'],['andro
 function cxCalDef(){let k='';try{k=localStorage.getItem('cxCal');}catch(e){}if(CX_CAL.some(x=>x[0]===k))return k;const u=navigator.userAgent||'';return /iPhone|iPad|iPod|Macintosh/.test(u)?'apple':/SamsungBrowser|; SM-/.test(u)?'samsung':'google';}
 /* 網站放在 iPhone 主畫面、或用 Safari 以外的瀏覽器開，行事曆檔可能只會下載 */
 const cxNoSaf=()=>{const u=navigator.userAgent||'';return /iPhone|iPad|iPod/.test(u)&&(/CriOS|FxiOS|EdgiOS|GSA\/|Line\/|FBAN|FBAV|Instagram/.test(u)||navigator.standalone===true||!/Safari/.test(u));};
-/* 這個行事曆能用的提醒；選的那個不能用就換成第一個 */
-const cxAls=()=>_cxI.d.alarms.filter(a=>!a[3]||_cxI.w==='apple');
-function cxIcsH(){const d=_cxI.d,w=_cxI.w,dt=x=>`${+x.slice(0,4)}/${cxMd(x)}（${x7Wk(x)}）`,A=cxAls();if(!A.some(a=>a[0]===_cxI.al))_cxI.al=A[0][0];
-  const on=A.find(a=>a[0]===_cxI.al),u='/api/calendar/event.ics?id='+encodeURIComponent(d.id)+(_cxI.al==='none'?'':'&al='+_cxI.al),nt=x=>`<p class="cx-nt">${x}</p>`,
+/* 提醒真正會響的時刻：有時刻的是台北時間；全天的事，行事曆都從裝置所在地的 0 時起算 */
+const cxRing=t=>{const [y,m,d,h,n]=t.match(/\d+/g).map(Number);return _cxI.d.day?new Date(y,m-1,d,h,n).getTime():Date.UTC(y,m-1,d,h-8,n);};
+/* 這個行事曆能用、而且還沒過的提醒。選的那個不能用時先用第一個，但不改掉原本的選擇（切回來要還在） */
+const cxAls=()=>_cxI.d.alarms.filter(a=>(!a[3]||_cxI.w==='apple')&&(!a[2]||cxRing(a[2])>Date.now()));
+/* 面板開著放久了，選的提醒可能已經過了：按下去之前再看一次，過了就留在面板請人重選 */
+function cxIcsGo(){const k=_cxI.on;if(k===(cxAls().find(a=>a[0]===_cxI.al)||cxAls()[0])[0])return true;cxIcsR(1);const r=document.getElementById('cx-ring');if(r)r.textContent='剛才選的提醒時間已經過了，已換成：'+r.textContent;return false;}
+function cxIcsH(){const d=_cxI.d,w=_cxI.w,dt=x=>`${+x.slice(0,4)}/${cxMd(x)}（${x7Wk(x)}）`,A=cxAls(),on=A.find(a=>a[0]===_cxI.al)||A[0];_cxI.on=on[0];
+  const u='/api/calendar/event.ics?id='+encodeURIComponent(d.id)+(on[0]==='none'?'':'&al='+on[0]),nt=x=>`<p class="cx-nt">${x}</p>`,
     chips=(t,L,k0,fn)=>`<h3>${t}</h3><div class="ts-chips" role="group" aria-label="${t}">${L.map(([k,n])=>`<button type="button" aria-pressed="${k===k0}" class="${k===k0?'on':''}" onclick="${fn}('${k}')">${v5E(n)}</button>`).join('')}</div>`,
     btn=(t,c,h,x)=>`<div class="cx-ib"><a class="btn${c}" href="${v5E(h)}"${x||''}>${t}</a></div>`,
-    rem=()=>chips('提醒',A,_cxI.al,'cxIcsAl')+`<p class="cx-nt" id="cx-ring" role="status">${on[2]?`會在 ${dt(on[2].slice(0,10))} ${on[2].slice(11)} 提醒（台北時間）`:A.length>1?'不會提醒':'可選的提醒時間都已經過了'}</p>`,
+    rem=()=>chips('提醒',A,on[0],'cxIcsAl')+`<p class="cx-nt" id="cx-ring" role="status">${on[2]?`會在 ${dt(on[2].slice(0,10))} ${on[2].slice(11)} 提醒（${d.day?'手機所在地的時間':'台北時間'}）`:A.length>1?'不會提醒':'可選的提醒時間都已經過了'}</p>`,
     G=()=>btn(w==='google'?'加入 Google 日曆':'經由 Google 帳號加入',' primary',safeU(d.google),' target="_blank" rel="noopener noreferrer"')+nt('會打開 Google 日曆並填好名稱與時間。要提醒的話，<b>儲存前在「新增通知」選好時間</b>，再按「儲存」。'),
-    F=(t,c)=>rem()+btn(t,c,u+'&dl=1');
-  const B=w==='apple'?rem()+btn('加入 Apple 行事曆',' primary',u)+nt(cxNoSaf()?'這個開啟方式可能只會下載檔案。請改用 Safari 開本站再按一次，就會出現加入畫面。':'iPhone、iPad 會出現加入畫面，按「加入」就完成；Mac 會用「行事曆」打開。')
+    go=' onclick="return cxIcsGo()"',F=(t,c)=>rem()+btn(t,c,u+'&dl=1',go);
+  const B=w==='apple'?rem()+btn('加入 Apple 行事曆',' primary',u,go)+nt(cxNoSaf()?'這個開啟方式可能只會下載檔案。請改用 Safari 開本站再按一次，就會出現加入畫面。':'iPhone、iPad 會出現加入畫面，按「加入」就完成；Mac 會用「行事曆」打開。')
     :w==='google'?G()
     :w==='file'?F('下載行事曆檔',' primary')+nt('打開下載的檔案就能加入。手機版打不開時，改在電腦上的同一個帳號加入，會同步到手機。')
     :G()+nt(w==='samsung'?'同步後會出現在三星行事曆。沒看到時，到三星行事曆的「管理行事曆」打開 Google。':'手機內建的行事曆登入同一個 Google 帳號並開啟同步，就會一起顯示。')+`<div class="cx-or"><p>不用 Google 帳號</p>${F('下載行事曆檔','')}${nt('下載後打開檔案，選手機的行事曆。部分機型不支援直接匯入，打不開就改用上面的方式。')}</div>`;

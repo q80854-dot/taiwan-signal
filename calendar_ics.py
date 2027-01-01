@@ -7,7 +7,7 @@
 """
 import hashlib
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Dict, List, Optional
 from urllib.parse import urlencode
 
@@ -20,10 +20,10 @@ ALARMS = {"timed": {"m30": ("30 分鐘前", "-PT30M", timedelta(minutes=-30)), "
           "day": {"eve": ("前一天晚上 8 點", "-PT4H", timedelta(hours=-4)), "morn": ("前一天早上 8 點", "-PT16H", timedelta(hours=-16)),
                   "am": ("當天早上 8 點", "PT8H", timedelta(hours=8)), "none": ("不提醒", None, None)}}
 APPLE_ONLY = ("am",)
+WEST = timedelta(hours=20)         # 台北（+8）和最晚的時區（-12）差 20 小時
 BLOCK = timedelta(minutes=30)      # 官方只公布開始時刻；部分手機沒有結束時間就匯入失敗，先填 30 分鐘並說明
 NOTE = "日期與時間可能調整，以官方公告為準。"
 _HM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
-_DAY = re.compile(r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
 _CTRL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f\u0085\u2028\u2029]")
 
 
@@ -52,7 +52,10 @@ def _last(e: Dict) -> str:
     """最後一天；日期格式不對就當成只有當天，不可以因此整個加不進去。"""
     import calendar_store as cs
     x = str(cs.span_end(e))
-    return x if _DAY.match(x) and x >= e["date"] else e["date"]
+    try:
+        return x if date.fromisoformat(x).isoformat() == x and x >= e["date"] else e["date"]
+    except ValueError:
+        return e["date"]
 
 
 def title(e: Dict) -> str:
@@ -121,12 +124,15 @@ def _fmt(s: Dict, k: str) -> str:
 
 
 def alarms(e: Dict, now: Optional[datetime] = None) -> Dict[str, tuple]:
-    """可選的提醒；給了 now 就拿掉時間已經過了的（選了也不會響）。"""
-    return {k: v for k, v in ALARMS["day" if span(e)["day"] else "timed"].items() if now is None or v[1] is None or rings(e, k) > now}
+    """可選的提醒；給了 now 就拿掉時間已經過了的（選了也不會響）。
+    全天的事照裝置所在時區的 0 時起算（RFC 5545 3.6.6），比台北晚的時區可能還沒到，所以多留 20 小時，由畫面依裝置時間再濾一次。"""
+    day = span(e)["day"]
+    return {k: v for k, v in ALARMS["day" if day else "timed"].items()
+            if now is None or v[1] is None or rings(e, k) + (WEST if day else timedelta(0)) > now}
 
 
 def rings(e: Dict, k: str) -> Optional[datetime]:
-    """這個提醒實際會在什麼時候響（台北時間）；不提醒回 None。"""
+    """這個提醒會在什麼時候響；不提醒回 None。有時刻的是台北時間；全天的是裝置所在地的同一個鐘面時間。"""
     s = span(e)
     v = ALARMS["day" if s["day"] else "timed"][k]
     t = datetime.combine(s["start"], datetime.min.time(), _TPE) if s["day"] else s["start"]
