@@ -55,8 +55,10 @@ def test_known_exception_yfinance_is_documented():
 
 
 def test_curl_cffi_not_in_requirements():
-    for f in ("requirements.txt", "constraints.txt"):
-        assert "curl_cffi" not in open(os.path.join(ROOT, f), encoding="utf-8").read()
+    """本站不直接使用它：不可列為需要的套件。constraints.txt 只固定 yfinance 帶進來的那一份的版本與指紋（1/1，不會因此多裝）。"""
+    req = open(os.path.join(ROOT, "requirements.txt"), encoding="utf-8").read().lower().replace("-", "_")
+    con = open(os.path.join(ROOT, "constraints.txt"), encoding="utf-8").read().lower().replace("-", "_")
+    assert "curl_cffi" not in req and con.count("\ncurl_cffi==") == 1
 
 
 def test_mops_security_page_is_blocked_not_bypassed(monkeypatch):

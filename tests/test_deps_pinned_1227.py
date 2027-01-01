@@ -8,9 +8,7 @@ from importlib import metadata
 from packaging.requirements import Requirement
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-# 已知例外：yfinance 帶進來的套件。test_no_impersonation_1226 規定它不可出現在 requirements／constraints（站主 12/26 核准的規則），
-# 所以版本跟著 yfinance 的相依走；要改成固定版本，先由站主決定那條規則怎麼寫。
-KNOWN_UNPINNED = {"curl-cffi"}
+KNOWN_UNPINNED = set()       # 2027-01-01 起沒有例外：yfinance 帶進來的 curl-cffi 也固定版本並核對指紋（原本每次部署都會裝當下最新版）
 
 
 def _norm(n):
@@ -19,8 +17,9 @@ def _norm(n):
 
 def _pins(name):
     out = {}
-    for line in (ROOT / name).read_text(encoding="utf-8").splitlines():
-        line = line.split("#")[0].strip()
+    text = re.sub(r"\\\n\s*", " ", (ROOT / name).read_text(encoding="utf-8"))      # 指紋寫在接續行
+    for line in text.splitlines():
+        line = re.sub(r"\s--hash=sha256:[0-9a-f]{64}", "", line.split("#")[0]).strip()
         if line and not line.startswith("-"):
             m = re.fullmatch(r"([A-Za-z0-9._-]+)==([A-Za-z0-9.]+)", line)
             assert m, f"{name}：每一行都要是「套件==版本」：{line}"
@@ -33,6 +32,28 @@ def test_files_only_have_exact_versions_and_agree():
     assert "-c constraints.txt" in (ROOT / "requirements.txt").read_text(encoding="utf-8")
     assert req and all(con.get(k) == v for k, v in req.items())
     assert "pytest" in con and "pytest" not in req
+
+
+def test_every_pin_has_file_hashes():
+    """pip 只要看到一個指紋就要求全部都有；少一個，正式環境會建置失敗。先在這裡擋下來。"""
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import lock_hashes as L
+    rows = [r for r in L.entries((ROOT / "constraints.txt").read_text(encoding="utf-8")) if r[0] is None]
+    assert len(rows) == len(_pins("constraints.txt")) and all(hs for _c, _n, _v, hs in rows), [r[1] for r in rows if not r[3]]
+    for f in ("requirements-ci.txt",):
+        assert set(_pins(f)) <= set(_pins("constraints.txt"))
+
+
+def test_only_files_for_production_are_accepted():
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from lock_hashes import fits
+    ok = ["a-1-py3-none-any.whl", "a-1-py2.py3-none-any.whl", "a-1-cp314-cp314-manylinux_2_28_x86_64.whl",
+          "a-1-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"]
+    no = ["a-1.tar.gz", "a-1-cp314-cp314t-manylinux_2_28_x86_64.whl", "a-1-cp313-cp313-manylinux_2_28_x86_64.whl",
+          "a-1-cp314-cp314-musllinux_1_2_x86_64.whl", "a-1-cp314-cp314-win_amd64.whl", "a-1-cp315-abi3-manylinux_2_28_x86_64.whl"]
+    assert all(fits(n, 14) for n in ok) and not any(fits(n, 14) for n in no)
 
 
 def test_every_dependency_is_pinned():

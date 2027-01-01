@@ -202,19 +202,23 @@ def _tag(ver: int, body: str) -> str:
     return f"v{ver}:{hashlib.sha256(body.encode()).hexdigest()[:16]}"
 
 
-def _ctl_write(k: str, value: dict, sub: str) -> None:
+def _ctl_write(k: str, value: dict, sub: str, stop: bool = False) -> bool:
+    """改設定：先留稽核再寫入，稽核寫不進去就不改。
+    stop＝全部停止專用：稽核寫不進去也照樣寫入。這時設定和稽核對不上，_ctl_read 會擋下所有新委託，等於停止。回稽核有沒有寫進去。"""
     with _LOCK:
         r = ta._one("SELECT ver FROM trading_ctl WHERE k=?", (k,))
         last = ta._one("SELECT detail FROM trading_audit WHERE action=? ORDER BY n DESC LIMIT 1", ("desk_" + k,))
         seen = json.loads(last["detail"]).get("reason", "v0:") if last else "v0:"
         ver = max(int(r["ver"]) if r else 0, int(seen[1:].split(":")[0] or 0)) + 1
         body = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        if not ta.audit("desk_" + k, sub, result="ok", reason=_tag(ver, body)):      # 先留紀錄；寫不進去就不改
+        logged = ta.audit("desk_" + k, sub, result="ok", reason=_tag(ver, body))      # 先留紀錄；寫不進去就不改
+        if not logged and not stop:
             raise Stop("audit_failed", "稽核紀錄寫不進去，設定沒有變更。", 503)
         with _exclusive() as c:          # 和送單搶同一把鎖：設定先生效，那一筆就用新的設定檢查
             c.execute("INSERT INTO trading_ctl (k, ver, body, mac) VALUES (?,?,?,?) "
                       "ON CONFLICT (k) DO UPDATE SET ver=excluded.ver, body=excluded.body, mac=excluded.mac",
                       (k, ver, body, _mac("ctl", k, ver, body)))
+    return bool(logged)
 
 
 def mode(now=None) -> str:
@@ -421,30 +425,64 @@ def set_limits(sub: str, raw: dict, code: str, ticket: str, now=None) -> dict:
     return out
 
 
+_stop_now = {"on": False}      # 按了全部停止、但資料庫還沒記下來：這個程序先停，直到資料庫記下或站主解除
+
+
 def halted() -> bool:
     """全部停止中嗎。讀不到就當成停止。"""
+    if _stop_now["on"]:
+        return True
     try:
         return not ensure() or bool((_ctl_read("halt")[1] or {}).get("on"))
     except Exception:
         return True
 
 
+def _void(note: str, now) -> tuple:
+    """還沒送出的全部作廢。回（作廢幾筆, 按下前已經送出去的幾筆）。"""
+    with _exclusive() as c:
+        n = int(c.execute("UPDATE trading_orders SET state='declined', note=?, updated_at=? "
+                          "WHERE state IN ('proposed','confirmed','reserved')", (note, ta._t(now))).rowcount or 0)
+        return n, c.execute("SELECT COUNT(*) AS n FROM trading_orders WHERE state='sending'").fetchone()["n"]
+
+
 def halt(sub: str, on: bool, code: str = "", now=None) -> int:
-    """全部停止：立刻不再送出、模式回到只提醒、還沒送出的作廢。按下不用密碼，解除要。回傳作廢幾筆。"""
+    """全部停止：立刻不再送出、模式回到只提醒、還沒送出的作廢。按下不用密碼，解除要。回傳作廢幾筆。
+    停止與解除一次只做一個（_LOCK）：不然解除做到一半時按下停止，會被解除的最後一步清掉。"""
     if not on:
         ta.verify_code(sub, code, "desk_resume", now)
-        _ctl_write("halt", {"on": 0}, sub)
+        with _LOCK:
+            if (_quiet(lambda: _ctl_read("mode")[1]) or {}).get("m") != "notify":      # 按下時沒寫成的，解除前先補上
+                _ctl_write("mode", {"m": "notify"}, sub)
+            _void("全部停止", now)                 # 按下時資料庫寫不進去的，舊委託可能還在：先作廢才解除，作廢失敗就不解除
+            _ctl_write("halt", {"on": 0}, sub)
+            _stop_now["on"] = False
         ta._notify("已解除全部停止，下單方式仍是「只提醒」。")
         return 0
-    _ctl_write("halt", {"on": 1}, sub)            # 先生效，再作廢排隊中的
-    _ctl_write("mode", {"m": "notify"}, sub)
-    with _exclusive() as c:
-        n = int(c.execute("UPDATE trading_orders SET state='declined', note='全部停止', updated_at=? "
-                          "WHERE state IN ('proposed','confirmed','reserved')", (ta._t(now),)).rowcount or 0)
-        fly = c.execute("SELECT COUNT(*) AS n FROM trading_orders WHERE state='sending'").fetchone()["n"]
+    _stop_now["on"] = True                        # 不等鎖，馬上停
+    with _LOCK:
+        _stop_now["on"] = True                    # 等鎖的時候剛好解除完成：再設一次
+        saved = logged = False
+        try:                                      # 先生效，再作廢排隊中的。任何一步寫不進去都不能變成「沒有停」
+            logged = _ctl_write("halt", {"on": 1}, sub, stop=True)
+            saved = True
+            _stop_now["on"] = False               # 資料庫已記下，所有程序都看得到
+            _ctl_write("mode", {"m": "notify"}, sub)
+        except Exception as e:
+            logger.error(f"[DESK] 全部停止沒有完整寫入：{type(e).__name__}")
+            if not saved and sub != "system":
+                raise Stop("halt_partial", "已先停止送出，但資料庫暫時寫不進去。請稍後再按一次全部停止，並直接到券商確認。", 503)
+        n, fly = _void("全部停止", now)
     ta._notify(f"已按下全部停止：不再送出委託，還沒送出的 {n} 筆已作廢。" + (f"有 {fly} 筆在按下前已經送出，請到交易頁確認結果。" if fly else "")
-               + "已經送到券商的不會自動撤單，請自行確認。")
+               + "已經送到券商的不會自動撤單，請自行確認。" + ("" if logged else "稽核紀錄暫時寫不進去，停止仍然有效。"))
     return n
+
+
+def _quiet(fn):
+    try:
+        return fn()
+    except Exception:
+        return None
 
 
 # ───────── 委託 ─────────

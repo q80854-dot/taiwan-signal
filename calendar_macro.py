@@ -52,12 +52,11 @@ def _get(url: str, cap: int = 2_000_000, timeout=(8, 30), **k) -> bytes:
     from macro_official import _read
     try:
         # 停手中（連續沒回應、被限流）就不送；FRED 和財經日曆共用同一個判斷
-        r = client.guarded(requests.get, url, headers=UA, timeout=timeout, stream=True, **k)
+        return client.twice(lambda: _read(client.guarded(requests.get, url, headers=UA, timeout=timeout, stream=True, **k), cap), url)
     except client.Stopped as e:
         raise SourceError("暫停中，稍後再試" if e.kind == "down" else "對方要求稍後再試") from None
     except requests.RequestException as e:
         raise SourceError(f"連線失敗 {type(e).__name__}") from None
-    return _read(r, cap)
 
 
 # ── 期別 ────────────────────────────────────────────────────────────────

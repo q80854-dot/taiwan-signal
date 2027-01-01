@@ -143,10 +143,12 @@ _TIMEOUT = (6, 20)          # (連線, 讀取) 秒
 def _get(url: str, market: str):
     try:
         return source_client.get(url, headers=HEADERS, timeout=_TIMEOUT, share=60)
-    except (requests.ConnectionError, requests.Timeout) as e:
+    except source_client.BLIPS as e:             # 1/1：只收到一半也算，和逾時同樣再試一次
+        if getattr(e, "asked_twice", False):     # 共用入口已經補問過
+            raise
         logger.info(f"重大訊息（{market}）第 1 次連線失敗（{str(e)[:80]}），{RETRY_WAIT:.0f} 秒後再試一次")
         time.sleep(RETRY_WAIT)
-        return source_client.get(url, headers=HEADERS, timeout=_TIMEOUT, share=60)
+        return source_client.once_more(lambda: source_client.get(url, headers=HEADERS, timeout=_TIMEOUT, share=60))
 
 
 def _note(market: str, status: str, t0: float, err=None, r=None, detail: str = "", src: str = "") -> None:

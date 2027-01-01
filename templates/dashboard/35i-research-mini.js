@@ -45,7 +45,7 @@ function rmPaint(h){
         d+=seg.map((q,j)=>(j?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)).join('');if(seg.length===1)d+='l.01 0';
         if(l.area&&seg.length>1)s+=`<path d="${seg.map((q,j)=>(j?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)).join('')}L${seg[seg.length-1][0].toFixed(1)} ${T+ph}L${seg[0][0].toFixed(1)} ${T+ph}Z" fill="${l.area}"/>`;seg=[];};
       /* join：來源休市、本來就沒有數字的日子（最多連續 l.join 天）直接連到下一個真實的點；其他缺的斷開，等補抓 */
-      let nul=0;vs.forEach((v,i)=>{if(v==null){nul++;return;}if(nul>(l.join||0))flush();nul=0;seg.push([X(i),Y(v)]);});flush();
+      let nul=0;vs.forEach((v,i)=>{if(v==null){nul++;return;}if(nul>(l.join||0))flush();nul=0;if(l.step&&seg.length)seg.push([X(i),seg[seg.length-1][1]]);seg.push([X(i),Y(v)]);});flush();   /* step：只在會議才調整的利率，兩次調整之間是水平線 */
       s+=`<path d="${d}" fill="none" stroke="${l.c}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${l.dash?` stroke-dasharray="${l.dash}"`:''}/>`;
       h._dot.push(i=>vs[i]==null?'':`<circle cx="${X(i).toFixed(1)}" cy="${Y(vs[i]).toFixed(1)}" r="4" fill="${l.c}" stroke="var(--s1)" stroke-width="2"/>`);});
     y0+=p.h+RM_GAP;});

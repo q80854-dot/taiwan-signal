@@ -188,6 +188,7 @@ def ensure_tables():
         CREATE TABLE IF NOT EXISTS login_events (
             id TEXT PRIMARY KEY, at TEXT, sub TEXT, email TEXT, ok INTEGER, reason TEXT, ip_hash TEXT, ua TEXT
         );
+        CREATE INDEX IF NOT EXISTS idx_login_events_ip ON login_events(ip_hash, ok);
         CREATE TABLE IF NOT EXISTS member_prefs (
             sub TEXT PRIMARY KEY, prefs TEXT, updated_at TEXT
         );
@@ -1284,8 +1285,9 @@ def record_login(sub: str,email: str, ok: bool, reason: str = "") -> bool:
         row = (secrets.token_hex(8), _now(), sub or "", vault.enc("login_events.email", sub or "", email or ""), 1 if ok else 0, reason[:40],
                _ip_hash(), (request.headers.get("User-Agent") or "")[:120])
         try:
-            _sec_write(sql, row)
-            wrote = True
+            if ok or _fail_row_ok():
+                _sec_write(sql, row)
+                wrote = True
         except Exception as e:
             logger.error(f"record_login 寫入失敗: {type(e).__name__}")
             if not ok:
@@ -1309,6 +1311,63 @@ def record_login(sub: str,email: str, ok: bool, reason: str = "") -> bool:
 # 改成每個程序每 24 小時固定清一次。保存期限寫在隱私說明頁，兩邊一起改。
 # 獨立審查（12/03）建議：回饋 1 年（最長 2 年）；登入紀錄 90 天。另外掛在每日排程（app.py），沒人登入時也會清。
 LOGIN_EVENTS_KEEP_DAYS = 90
+FAIL_ROWS_PER_HOUR = 300             # 失敗的登入每小時最多逐筆存這麼多；超過的只記筆數（1/1：有人大量灌登入時，資料庫不會被塞滿）
+_FAIL_ROWS = {"h": 0, "n": 0, "skip": 0}
+_fail_lock = threading.Lock()
+
+
+def _fail_row_ok() -> bool:
+    """這筆失敗登入要不要逐筆存。換小時的時候，把上一小時略過的筆數存成一筆，紀錄才看得出當時有多少。"""
+    skipped = 0
+    with _fail_lock:
+        h = int(time.time() // 3600)
+        if _FAIL_ROWS["h"] != h:
+            skipped = _FAIL_ROWS["skip"]
+            _FAIL_ROWS.update(h=h, n=0, skip=0)
+        _FAIL_ROWS["n"] += 1
+        ok = _FAIL_ROWS["n"] <= FAIL_ROWS_PER_HOUR
+        if not ok:
+            _FAIL_ROWS["skip"] += 1
+        first = _FAIL_ROWS["n"] == FAIL_ROWS_PER_HOUR + 1
+    if first:
+        logger.error(f"登入失敗一小時超過 {FAIL_ROWS_PER_HOUR} 次，這一小時其餘的只記筆數")
+    if skipped:
+        try:
+            _sec_write("INSERT INTO login_events (id, at, sub, email, ok, reason, ip_hash, ua) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                       (secrets.token_hex(8), _now(), "", vault.enc("login_events.email", "", ""), 0, f"skipped_{skipped}", "", ""))
+        except Exception as e:
+            logger.error(f"登入失敗略過筆數 {skipped} 沒有存成，併入這一小時: {type(e).__name__}")
+            with _fail_lock:
+                _FAIL_ROWS["skip"] += skipped
+    return ok
+
+
+# 向 Google 確認身分要等對方回應（最多 13 秒），會占住一條處理請求的執行緒（全站只有 12 條）。
+# 同時最多 4 個；滿了請對方稍後再試，網站其他功能照常。近 90 天在同一個來源登入成功過的人（含站主）另外留 2 個，不會被新帳號擠掉。
+_ask_new, _ask_known = threading.BoundedSemaphore(4), threading.BoundedSemaphore(2)
+
+
+def _login_slot():
+    """取得一個名額（用完要 release）；沒有就回 None。不排隊，排隊一樣會占住執行緒。"""
+    if _ask_new.acquire(blocking=False):
+        return _ask_new
+    if not _ask_known.acquire(blocking=False):      # 先占到名額才查資料庫：不然資料庫慢的時候，查資格的請求一樣會占滿執行緒
+        return None
+    known = False
+    try:
+        import security_block
+        known = security_block.owner_net(_ip())
+        if not known:
+            with _store()._conn() as conn:
+                known = bool(conn.execute("SELECT 1 FROM login_events WHERE ip_hash=? AND ok=1 LIMIT 1", (_ip_hash(),)).fetchone())
+    except Exception as e:
+        logger.debug(f"_login_slot: {type(e).__name__}")
+    finally:
+        if not known:
+            _ask_known.release()
+    return _ask_known if known else None
+
+
 FEEDBACK_KEEP_DAYS = 365
 _PURGE = {"at": 0.0}
 
@@ -2053,6 +2112,16 @@ def auth_callback():
     if ck.get("c") != TERMS_VERSION:      # 12/26：這次登入不是從「已勾選同意目前版本」開始的（含登入途中條款改版）
         record_login("", "", False, "no_consent")
         return redirect("/?login=consent")
+    slot = _login_slot()
+    if slot is None:
+        return redirect("/?login=crowd")
+    try:
+        return _callback(ck, code)
+    finally:
+        slot.release()
+
+
+def _callback(ck: dict, code: str):
     try:
         # 逾時上限：連線 5 秒、讀取 8 秒（12/27，原本各 15 秒）；逾時照舊回「登入失敗，請再試一次」
         r = requests.post(GOOGLE_TOKEN, data={

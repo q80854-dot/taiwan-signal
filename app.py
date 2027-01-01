@@ -1978,7 +1978,8 @@ def api_watchlist():
     if request.headers.get("X-TS") != "1":     # 2026-12-24 資安 PR-B：寫入也要求自訂標頭（擋跨站觸發），與其他寫入一致
         return jsonify({"error": "請求來源不正確"}), 403
     j = request_safety.json_body()
-    t = (j.get("ticker") or request.args.get("ticker") or "").strip()
+    t = j.get("ticker") or request.args.get("ticker") or ""
+    t = t.strip() if isinstance(t, str) else "?"          # 不是文字（數字、陣列、物件）：下面的格式檢查會回 400
     if not t: return jsonify({"error": "ticker required"}), 400
     if not _WL_TICKER_RE.match(t):
         return jsonify({"error": "invalid ticker"}), 400

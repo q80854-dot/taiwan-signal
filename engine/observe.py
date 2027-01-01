@@ -4,13 +4,18 @@
 任何一步失敗都只影響這個資料集，記在帳本，不影響正式資料；抓失敗不會把先前已經齊的判定改掉。
 """
 import logging
+import math
 import os
+import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Dict, List, Optional
 from urllib.parse import urlsplit
 
 from . import catalog, expect, parse, rules, store, transport
+
+_ds_locks = {k: threading.Lock() for k in catalog.DATASETS}
+_other = threading.Lock()
 
 logger = logging.getLogger(__name__)
 _TPE = timezone(timedelta(hours=8))
@@ -150,13 +155,19 @@ def judge(ds: catalog.Dataset, p: parse.Parsed, now: datetime, settled: bool) ->
 
 def capture(ds: catalog.Dataset, day: date, slot: str, now: Optional[datetime] = None,
             fetch: Callable = transport.fetch) -> Dict:
-    now = now or _now()
+    now, t0 = now or _now(), time.monotonic()  # 等鎖的時間也算進取得時間
+    with _ds_locks.get(ds.key, _other):        # 同一份從抓到存一次只做一個：版本數與更正紀錄才不會重複，先抓的也不會後存
+        return _capture(ds, day, slot, now, t0, fetch)
+
+
+def _capture(ds: catalog.Dataset, day: date, slot: str, now: datetime, t0: float, fetch: Callable) -> Dict:
     at = now.isoformat(timespec="seconds")
     want = day.isoformat() if ds.period == "day" else None
     out = {"dataset": ds.key, "want": want}
     try:
         resp = fetch(ds.transport, ds.url.replace("{ymd}", day.strftime("%Y%m%d")))
         p = parse.parse(ds, resp.body)
+        at = (now + timedelta(seconds=math.ceil(time.monotonic() - t0))).isoformat(timespec="seconds")      # 收完才算取得：查「某時刻看得到的版本」時不會提早看到
     except (transport.FetchError, parse.ParseError) as e:
         out.update(status="error", error=str(e), kind=getattr(e, "kind", "parse"))
         if want:
@@ -199,7 +210,9 @@ def capture(ds: catalog.Dataset, day: date, slot: str, now: Optional[datetime] =
         logger.warning(f"資料引擎 {ds.key} 內容檢查：{type(e).__name__} {str(e)[:120]}")
         content = {"status": "error", "notes": [type(e).__name__]}
     cur = store.day(ds.key, got)
-    versions = (cur["versions"] if cur else 0) + (0 if last and last["content_hash"] == h else 1)
+    seen = [c["content_hash"] for c in prior] + [h]
+    versions = max((cur["versions"] if cur else 0) + (0 if last and last["content_hash"] == h else 1),
+                   1 + sum(a != b for a, b in zip(seen, seen[1:])))         # 上次存了擷取紀錄、帳本沒寫成功時，由擷取紀錄算回來
     store.set_day(ds.key, got, status=v.status, n_rows=len(p.rows), n_expected=v.n_expected, n_missing=len(v.missing) + len(v.persistent),
                   detail={"missing": v.missing[:200], "persistent": v.persistent[:200],
                           "explained": {k: {"n": len(x), "codes": x[:30]} for k, x in v.explained.items()},

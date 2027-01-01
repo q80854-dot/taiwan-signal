@@ -137,6 +137,8 @@ def ask(sid: str, url: str, parse: Optional[Callable] = None, fetch: Optional[Ca
             logger.warning(f"總經備援 {sid} {'拒絕，停 6 小時' if no else '失敗'}：{why}")
             _note(sid, "blocked" if no else "error", err=why)
             raise Unusable(why) from None
+        for u in [u for u, x in list(_mem.items()) if x[0] < time.time()]:      # 網址帶日期，每天都不同：過期的要清掉
+            _mem.pop(u, None)
         _mem[url] = (time.time() + KEEP_OK, v, "")
         _note(sid, "ok", ms=(time.monotonic() - t0) * 1000, as_of=_last(v))
         return v

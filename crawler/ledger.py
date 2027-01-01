@@ -124,6 +124,24 @@ def _fb_load() -> Dict:
     return _fb["v"]
 
 
+def _fb_merge(old: Dict) -> None:
+    """啟動時沒讀到的舊紀錄併進記憶體（呼叫端持有 _lock）：同一筆次數相加、首次取較早、發生日合併（1/1 審查）。"""
+    book = _fb["v"]
+    for k, o in old.items():
+        if not isinstance(o, dict):
+            continue
+        e = book.get(k)
+        if e is None:
+            book[k] = o
+            continue
+        days = {x for c in (o, e) for x in (c.get("days") or []) if isinstance(x, str)}
+        firsts = [c["first"] for c in (o, e) if c.get("first")]
+        book[k] = {**o, **e, "n": int(o.get("n") or 0) + int(e.get("n") or 0), "days": sorted(days)[-FAIL_DAYS:],
+                   **({"first": min(firsts)} if firsts else {})}
+    for k in sorted(book, key=lambda x: float((book[x] or {}).get("last") or 0))[:max(0, len(book) - FAILBOOK_MAX)]:
+        book.pop(k, None)
+
+
 def _fail(item: str, source: str, kind: str, rec: Dict) -> None:
     try:
         _fb_ensure()
@@ -182,12 +200,11 @@ def flush(force: bool = False) -> None:
             from state_store import store
             if _fb.get("load_err"):
                 old = _read(store, "crawler_failbook")
-                for k, v in (old if isinstance(old, dict) else {}).items():
-                    data.setdefault(k, v)
                 with _lock:
-                    _fb["load_err"] = False
-                    for k, v in data.items():
-                        _fb["v"].setdefault(k, v)
+                    if _fb.get("load_err"):
+                        _fb_merge(old if isinstance(old, dict) else {})
+                        _fb["load_err"] = False
+                    data = {k: dict(v) for k, v in _fb["v"].items()}
             if store.set_meta("crawler_failbook", data) is False:
                 raise RuntimeError("寫入失敗")
     except Exception as e:

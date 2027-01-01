@@ -119,12 +119,12 @@ def on_check(item: str, worst: str, metrics: Optional[Dict] = None) -> None:
         pass
 
 
-def on_cross(item: str, status: str) -> None:
-    """跨來源比對結果記進當天（x：pass／fail，同一天取較差者）。"""
+def on_cross(item: str, status: str, day: Optional[str] = None) -> None:
+    """跨來源比對結果記進「比的那個資料日」（x：pass／fail，同一天取較差者）；昨天的不一致不可以算到今天（1/1 審查）。"""
     try:
         with _lock:
             _load()
-            c = _cell(item, _day(time.time()))
+            c = _cell(item, day or _day(time.time()))
             if status == "fail" or not c.get("x"):
                 c["x"] = status
             _st["dirty"] = True
@@ -132,33 +132,68 @@ def on_cross(item: str, status: str) -> None:
         pass
 
 
+_WORST = {"skip": -1, "pass": 0, "warn": 1, "fail": 2}
+
+
+def _merge_cell(old: Dict, new: Dict) -> Dict:
+    """同一天的兩份統計併成一份：次數相加，第一次成功取較早，校驗取較差，來源以新的為準。"""
+    out = {**old, **{k: v for k, v in new.items() if v is not None}}
+    for f in ("n", "ok", "stale", "fail", "blocked", "empty"):
+        out[f] = int(old.get(f) or 0) + int(new.get(f) or 0)
+    firsts = [c.get("first_ok") for c in (old, new) if c.get("first_ok") is not None]
+    out["first_ok"] = min(firsts) if firsts else None
+    out["ck"] = max((old.get("ck"), new.get("ck")), key=lambda s: _WORST.get(s or "skip", -1))
+    out["x"] = "fail" if "fail" in (old.get("x"), new.get("x")) else new.get("x") or old.get("x")
+    out["ms"] = ((old.get("ms") or []) + (new.get("ms") or []))[-20:]
+    out["m"] = {**(old.get("m") or {}), **(new.get("m") or {})}
+    if not new.get("ok"):
+        out["backup"] = bool(old.get("backup"))
+    ks = [c.get("k") for c in (old, new) if isinstance(c.get("k"), dict)]
+    if ks:
+        out["k"] = {s: sum(int(k.get(s) or 0) for k in ks) for s in {s for k in ks for s in k}}
+    return out
+
+
+def _merge_saved(daily: Dict, recent: Dict) -> None:
+    """啟動時沒讀到的舊紀錄併進記憶體（呼叫端持有 _lock）。同一天、同一項兩邊都有就合併，不可整筆取代（1/1 審查）。"""
+    for k, days in daily.items():
+        mine = _st["daily"].setdefault(k, {})
+        for d, c in (days or {}).items():
+            if isinstance(c, dict):
+                mine[d] = _merge_cell(c, mine[d]) if d in mine else c
+        for d in sorted(mine)[:-KEEP_DAYS]:
+            mine.pop(d, None)
+    for k, v in recent.items():
+        if isinstance(v, list):
+            _st["recent"][k] = sorted(v + (_st["recent"].get(k) or []), key=lambda r: r.get("at") or 0)[-RECENT:]
+
+
+_flushing = threading.Lock()
+
+
 def flush(force: bool = False) -> None:
+    with _flushing:                          # 一次只有一個在存：不然先拍的舊內容可能後寫，蓋掉新的
+        _flush(force)
+
+
+def _flush(force: bool) -> None:
     try:
         with _lock:
             if not _st["dirty"] or (not force and time.time() - _st["flushed"] < _FLUSH_GAP):
                 return
             need_merge = _st.get("load_err")
-            daily = {k: {d: dict(c) for d, c in v.items()} for k, v in _st["daily"].items()}
-            recent = {k: list(v) for k, v in _st["recent"].items()}
-            _st["dirty"], _st["flushed"] = False, time.time()
+            _st["flushed"] = time.time()
         from state_store import store
         if need_merge:
-            old = read(store, "crawler_daily")              # 讀得到才寫；讀不到就丟例外，下一輪再試
-            if not isinstance(old, dict):
-                old = {}
-            for k, days in old.items():
-                for d, c in (days or {}).items():
-                    daily.setdefault(k, {}).setdefault(d, c)
-            oldr = read(store, "crawler_recent")
-            if isinstance(oldr, dict):
-                for k, v in oldr.items():
-                    if k not in recent:
-                        recent[k] = v
+            old, oldr = read(store, "crawler_daily"), read(store, "crawler_recent")      # 讀得到才寫；讀不到就丟例外，下一輪再試
             with _lock:
-                _st["load_err"] = False
-                for k, days in daily.items():
-                    for d, c in days.items():
-                        _st["daily"].setdefault(k, {}).setdefault(d, c)
+                if _st.get("load_err"):
+                    _merge_saved(old if isinstance(old, dict) else {}, oldr if isinstance(oldr, dict) else {})
+                    _st["load_err"] = False
+        with _lock:
+            daily = {k: {d: dict(c) for d, c in v.items()} for k, v in _st["daily"].items()}
+            recent = {k: list(v) for k, v in _st["recent"].items()}
+            _st["dirty"] = False
         if store.set_meta("crawler_daily", daily) is False or store.set_meta("crawler_recent", recent) is False:
             raise RuntimeError("寫入失敗")
     except Exception as e:
@@ -198,4 +233,4 @@ def day_status(c: Optional[Dict]) -> str:
 
 def reset() -> None:
     with _lock:
-        _st.update({"loaded": True, "daily": {}, "recent": {}, "dirty": False, "flushed": 0.0})
+        _st.update({"loaded": True, "daily": {}, "recent": {}, "dirty": False, "flushed": 0.0, "load_err": False})

@@ -95,6 +95,9 @@ def test_choice_is_remembered_and_validated():
     assert _run(keep, store={"cxV": '{"v":"month","k":"hi","c":["US","XX"],"t":["ex","__proto__","<img>"]}'}) == ["month", "hi", ["US"], ["ex"]]
     for bad in ('{"v":"<img>","k":9,"c":"US","t":{}}', "not json", "null"):
         assert _run(keep, store={"cxV": bad}) == ["week", "all", [], []]
+    # 展開整週也會記住；不是 true 的內容一律當成沒展開
+    assert _run("_cx.w", store={"cxV": '{"v":"week","w":true}'}) is True
+    assert [_run("_cx.w", store={"cxV": x}) for x in ('{"v":"week"}', '{"w":"<img>"}', '{"w":1}')] == [False, False, False]
 
 
 def test_company_events_fold_but_own_stocks_never_do():

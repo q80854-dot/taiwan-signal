@@ -303,7 +303,7 @@ def _fred_get(url, **k):
     """FRED 一律走這裡：連續 3 次沒有回應就先停 3 分鐘，不再一個數列一個數列各等 12 秒（12/29 日誌）；停的時候和抓取失敗走同一條路。"""
     from engine import client
     try:
-        res = client.guarded(requests.get, url, **k)
+        res = client.twice(lambda: client.guarded(requests.get, url, **k), url)
     except Exception:
         _tally(False)
         raise

@@ -257,3 +257,5 @@ def test_u03_backtest_keyboard_and_single_job(ui):
 # 2026-12-28 財經日曆的瀏覽器測試寫在 calendar_timeline_1228.py；從這裡帶進來跑，CI 的瀏覽器工作清單不用改
 pytest.register_assert_rewrite("tests.calendar_timeline_1228")
 from tests.calendar_timeline_1228 import *  # noqa: E402,F401,F403
+pytest.register_assert_rewrite("tests.cal_week_0101")
+from tests.cal_week_0101 import *  # noqa: E402,F401,F403  （2027-01-01 整週檢視、加入行事曆、台美對照）

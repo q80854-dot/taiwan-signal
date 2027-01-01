@@ -1592,7 +1592,7 @@ def _master_fetch() -> Dict[str, Dict]:
     out: Dict[str, Dict] = {}
     ok_markets = set()
     try:
-        r = source_client.get(TWSE_DAYALL_OPENAPI, headers=HEADERS, timeout=(5, 25), share=60)
+        r = source_client.twice(lambda: source_client.get(TWSE_DAYALL_OPENAPI, headers=HEADERS, timeout=(5, 25), share=60), TWSE_DAYALL_OPENAPI)
         rows = r.json() if r.status_code == 200 else None
         if isinstance(rows, list) and rows:
             for it in rows:
@@ -1611,7 +1611,7 @@ def _master_fetch() -> Dict[str, Dict]:
     except Exception as ex:
         logger.warning(f"掛牌總表（上市）失敗：{type(ex).__name__}")
     try:
-        r = source_client.get(TPEX_QUOTES_OPENAPI, headers=HEADERS, timeout=(5, 25), share=60)
+        r = source_client.twice(lambda: source_client.get(TPEX_QUOTES_OPENAPI, headers=HEADERS, timeout=(5, 25), share=60), TPEX_QUOTES_OPENAPI)
         rows = r.json() if r.status_code == 200 else None
         if isinstance(rows, list) and rows:
             for it in rows:

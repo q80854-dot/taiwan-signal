@@ -1000,7 +1000,7 @@ def _fetch_tpex_valuation() -> Dict[str, Dict]:
     """上櫃個股本益比/殖利率/股價淨值比，TPEx OpenAPI。"""
     url = "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_peratio_analysis"
     try:
-        r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
+        r = source_client.twice(lambda: source_client.get(url, headers=HEADERS, timeout=15, share=60), url)
         if r.status_code != 200:
             logger.warning(f"_fetch_tpex_valuation: HTTP {r.status_code}")
             return {}
@@ -1324,6 +1324,11 @@ def _otc_margin_keep(day: str, data: Dict) -> None:
     global _otc_margin_good
     if not day or len(data) < 300 or day < (_otc_margin_good.get("date") or ""):
         return
+    # 1/1：欄位改名（整欄空）或只回一部分的，這次照用但不留成「當期那份」——原本會連用 6 小時，來源恢復正常也不重抓
+    vals, had = sum(1 for v in data.values() if v.get("margin_balance") is not None), len(_otc_margin_good.get("data") or {})
+    if vals < len(data) * 0.5 or len(data) < had * 0.8:
+        logger.warning(f"融資融券餘額（上櫃）：{len(data)} 檔、{vals} 檔有融資餘額（上一份 {had} 檔），看起來不完整，不留存")
+        return
     new = day != _otc_margin_good.get("date")
     _otc_margin_good = {"date": day, "at": time.time(), "data": data}
     if new:
@@ -1450,7 +1455,7 @@ def fetch_market_daytrading_overlay() -> Dict:
         return c
     url = "https://www.tpex.org.tw/openapi/v1/tpex_intraday_trading_statistics"
     try:
-        r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
+        r = source_client.twice(lambda: source_client.get(url, headers=HEADERS, timeout=15, share=60), url)
         if r.status_code == 200:
             rows = r.json()
             if rows:

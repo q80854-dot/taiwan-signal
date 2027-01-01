@@ -215,8 +215,12 @@ def tick(now: Optional[datetime] = None, busy: Callable[[], bool] = lambda: Fals
             if busy():
                 break
             st = _state[key]
+            try:
+                before, t0 = have(), time.time()
+            except Exception as e:                       # 讀不到手上的日期：這一項下一輪再說，不算問過，也不影響其他項
+                logger.debug(f"公布巡查 {key}: {type(e).__name__}")
+                continue
             st["n"], st["at"] = st["n"] + 1, time.time()
-            before, t0 = have(), time.time()
             try:
                 import source_health
                 r = str(fetch() or "")
@@ -224,7 +228,11 @@ def tick(now: Optional[datetime] = None, busy: Callable[[], bool] = lambda: Fals
             except Exception as e:
                 st["refused"] = "403" in str(e) or "429" in str(e)
                 logger.warning(f"公布巡查 {name}: {type(e).__name__}: {str(e)[:120]}")
-            got = have()
+            try:
+                got = have()
+            except Exception as e:
+                logger.debug(f"公布巡查 {key}: {type(e).__name__}")
+                got = None
             out[key] = got if got and got != before else "還沒公布或沒拿到"
             if got and got != before:
                 from crawler import ledger
