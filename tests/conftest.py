@@ -187,6 +187,7 @@ def _no_shared_leftovers(request, monkeypatch):
     t = sys.modules.get("taifex")               # 下午三點後「手上已有的」不重抓：前一個測試留下的資料不可以算
     if t is not None:
         t._cache.update(ts=0.0, v=None)
+        t._api_block.update(until=0.0, since=None, n=0, loaded=True)     # 1/1：被拒後的停問時間不可以帶到下一個測試
     yield
 
 

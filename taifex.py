@@ -49,6 +49,10 @@ class Cooling(Blocked):
 WEB_BLOCK_COOLDOWN = block_cooldown.MAX     # 連續被擋時最長停多久（30 分鐘起跳、逐次加倍，見 block_cooldown）
 _web_block = {"until": 0.0, "since": None, "n": 0}
 _WEB_BLOCK_META = "taifex_web_block"
+# ★ 2027-01-01：OpenAPI 這台主機也開始直接拒絕（HTTP 403，Cloudflare 的「Sorry, you have been blocked」頁，不是驗證頁）。
+# 原本只認得驗證頁，把拒絕頁當成一般錯誤重試，四項各三次、一輪敲 12 次。改為：被拒一次就停，規則和網站那條相同。
+_api_block = {"until": 0.0, "since": None, "n": 0}
+_API_BLOCK_META = "taifex_api_block"
 
 
 def _web_block_load() -> None:
@@ -66,6 +70,23 @@ def _is_challenge(r) -> bool:
         return "Just a moment" in head or "challenge-platform" in head or "cf-chl" in head
     except Exception:
         return False
+
+
+def _is_refused(r) -> bool:
+    """對方明確拒絕：403／429，或安全驗證頁。這種回應重試沒有用，只會讓對方更確定要擋。"""
+    return r.status_code in (403, 429) or _is_challenge(r)
+
+
+def refused(st: Dict, key: str) -> int:
+    """被拒絕了：登記並回傳要停幾秒。交易日 15:05 前被拒的，最晚停到 15:05——當天的數字三點後才公布，
+    停問時間不可以剛好把公布時間蓋掉；那時只再問一次，還是被拒就照原本的時間繼續停。"""
+    wait, now = block_cooldown.hit(st, key), _tpe_now()
+    left = (now.replace(hour=15, minute=5, second=0, microsecond=0) - now).total_seconds()
+    if 0 < left < wait and _trading(now):
+        wait = max(60, int(left))
+        st["until"] = time.time() + wait
+        block_cooldown._save(st, key)
+    return wait
 
 
 def _num(x) -> Optional[float]:
@@ -105,17 +126,25 @@ def _decode(b: bytes) -> str:
 def _get(path: str, tries: int = 3):
     """期交所偶爾回 200 但內容是空的（資料重發佈時段），重試幾次再放棄；失敗訊息帶狀態碼與長度方便查。"""
     last = None
+    block_cooldown.load(_api_block, _API_BLOCK_META)
+    if time.time() < _api_block["until"]:
+        raise Cooling("期交所 OpenAPI 先前拒絕連線，冷卻中，本輪不問")
     for i in range(tries):
         try:
             r = requests.get(BASE + path, headers=HEADERS, timeout=20)
-            if _is_challenge(r):
-                raise Blocked(f"期交所 OpenAPI 回安全驗證頁（HTTP {r.status_code}，Cloudflare），不嘗試繞過")
+            if _is_refused(r):
+                wait = refused(_api_block, _API_BLOCK_META)
+                raise Blocked(f"期交所 OpenAPI 拒絕連線（HTTP {r.status_code}{'，安全驗證頁' if _is_challenge(r) else ''}），"
+                              f"{block_cooldown.label(wait)}後再試，不嘗試繞過")
             if r.status_code != 200:
                 raise RuntimeError(f"HTTP {r.status_code}")
             if not r.content.strip():
                 raise RuntimeError(f"空回應（HTTP 200, {len(r.content)} bytes）")
             try:
-                return r.json()
+                j = r.json()
+                if isinstance(j, list) and j:                          # 真的拿到資料才算恢復（網頁、空白、空清單、HTTP 500 不算）
+                    block_cooldown.clear(_api_block, _API_BLOCK_META)
+                return j
             except ValueError:
                 text = _decode(r.content)
                 # 依非空白列數判斷（12/06 Codex 審查：標題＋一筆資料且結尾沒有換行時，原本只數到一個換行而誤判為無資料）
@@ -125,6 +154,7 @@ def _get(path: str, tries: int = 3):
                 if "," in text[:200] and nlines >= 2 and not text.lstrip().startswith("<"):
                     # ★ 2026-12-02：期交所 OpenAPI 同一網址有時回 JSON、有時回中文標題 CSV（正式站 12/02 整天收到 CSV，
                     # 期貨三大法人因此每次解析失敗）。改為兩種格式都接受，交給各自的解析器。
+                    block_cooldown.clear(_api_block, _API_BLOCK_META)
                     return CsvText(text)
                 raise RuntimeError(f"非 JSON 回應（{r.headers.get('Content-Type', '?')}，開頭：{text[:60]!r}）")
         except Exception as e:
@@ -342,9 +372,9 @@ def _web_text(url: str, data: Dict) -> str:
     if now < _web_block["until"]:
         raise Cooling("期交所網站仍在安全驗證冷卻中（Cloudflare），本輪不打網站")
     r = requests.post(url, data=data, headers={"User-Agent": HEADERS["User-Agent"]}, timeout=20)
-    if _is_challenge(r):
-        wait = block_cooldown.hit(_web_block, _WEB_BLOCK_META)
-        raise Blocked(f"期交所網站回安全驗證頁（HTTP {r.status_code}，Cloudflare），{block_cooldown.label(wait)}後再試；"
+    if _is_refused(r):
+        wait = refused(_web_block, _WEB_BLOCK_META)
+        raise Blocked(f"期交所網站{'回安全驗證頁' if _is_challenge(r) else '拒絕連線'}（HTTP {r.status_code}，Cloudflare），{block_cooldown.label(wait)}後再試；"
                       f"期貨籌碼改用 OpenAPI／FinMind")
     if r.status_code != 200 or not r.content.strip():
         raise RuntimeError(f"期交所網站 HTTP {r.status_code}")
@@ -594,8 +624,9 @@ def _from_openapi(key: str, path: str, fn, out: Dict) -> None:
             _remember_fut("taifex_openapi", out.get("futures") or {})
     except Exception as e:
         out["errors"].append(f"{key}: {e}")
-        (logger.info if isinstance(e, NoData) else logger.warning)(f"taifex {key}: {e}")
-        _crawl(key, "taifex_openapi", t0, err=e)
+        (logger.info if isinstance(e, (NoData, Cooling)) else logger.warning)(f"taifex {key}: {e}")
+        if not isinstance(e, Cooling):           # 冷卻中沒有連線：不算一次抓取
+            _crawl(key, "taifex_openapi", t0, err=e)
 
 
 def fetch_taifex() -> Dict:
@@ -618,6 +649,36 @@ def fetch_taifex() -> Dict:
         if not asked and (not has or _need_newer(_item_date(key, out))) and (key == "futures" or key in pending(held)):
             _from_web(key, fn, out, back=True)      # OpenAPI 失敗或還停在前一天；手上已是最新的不必再問
     return out
+
+
+REST_RECHECK_S = 12 * 3600
+
+
+def _complete(v: Dict) -> bool:
+    """四項內容都齊：期貨與選擇權三大法人都在（選擇權買權、賣權都有）、Put/Call 比與大額交易人有數字。只看日期會把缺一角的當成最新。"""
+    whos = [w for _k, w in _HIST_WHO]
+    fut, opt = (v.get("futures") or {}).get("items") or {}, v.get("options") or {}
+    return all(w in fut for w in whos) and bool(v.get("pcr")) and bool(v.get("large")) and \
+        all(None not in ((opt.get(w) or {}).get("call_net_oi"), (opt.get(w) or {}).get("put_net_oi")) for w in whos)
+
+
+def _rest_enough(now: Optional[datetime] = None, v: Optional[Dict] = None) -> bool:
+    """四項都已是應有最新一天的官方數字，而且今天休市（不會有新資料）或對方正在拒絕連線：12 小時內不再問（1/1）。
+    後者是為了不在早上白問、把停問時間越推越長，讓下午三點真的要抓的時候還能去問。"""
+    v = v if v is not None else _cache["v"]
+    block_cooldown.load(_api_block, _API_BLOCK_META)
+    return bool(v) and (not _trading(now or _tpe_now()) or bool(_api_block.get("n"))) and _complete(v) and not pending(v, now) and \
+        0 <= time.time() - float(v.get("fetched_at") or 0) < REST_RECHECK_S
+
+
+def outcome_text(v: Optional[Dict], day: Optional[str]) -> str:
+    """給排程紀錄用的一句話：這次真的拿到、還是沿用手上的（1/1：全部被拒時原本仍寫「已更新」）。"""
+    v, st = v or {}, (v or {}).get("stale") or []
+    if not day:
+        return "這次沒有取得資料，或紀錄沒有寫入"
+    if time.time() - float(v.get("fetched_at") or 0) > 300:
+        return f"手上已是應有的最新資料（{day}），這次沒有重抓"
+    return f"沿用手上的資料（{day}），這次沒取得：{'、'.join(st)}" if st else f"目前為 {day}"
 
 
 _refreshing = {"on": False}
@@ -651,6 +712,12 @@ def get_taifex(force: bool = False) -> Dict:
     # 刷新整段（抓取→與快取合併→寫回）一次只跑一條：排程 force 與背景更新重疊時，後者等前者寫完、
     # 再以最新快取為基準合併，不會用較舊的結果蓋掉別條剛寫入的較新資料（Codex 12/08 第 4、5 輪）
     with _refresh_lock:
+        held = _cache["v"]
+        if _rest_enough(v=held or {}):
+            with _lock:
+                if _cache["v"] is held:            # 檢查期間被換成別份的話，不可以替它延長有效時間
+                    _cache["ts"] = time.time()
+            return held
         if not force:
             with _lock:
                 if _cache["v"] is not None:        # 等鎖期間別條已刷新完：直接用（不重抓）
