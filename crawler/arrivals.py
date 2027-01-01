@@ -11,6 +11,7 @@ import logging
 import threading
 import time
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 from typing import Callable, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
@@ -33,21 +34,36 @@ def _today_after(start: str) -> Callable[[datetime], Optional[str]]:
     return want
 
 
-def _us_day(ready_h: float, back: int = 0) -> Callable[[datetime], Optional[str]]:
-    """美國平日資料：美東 ready_h 點後應該有當天（back=1：前一個平日）的。美國假日不知道，靠「最多問幾次」收住。"""
+def _us_day(ready_h: float, back: int = 0, fed: bool = False) -> Callable[[datetime], Optional[str]]:
+    """美國平日資料：美東 ready_h 點後應該有當天（back=1：前一個上班日）的。1/1 起扣掉美國例行假日；臨時休市靠「最多問幾次」收住。
+    fed＝聯準會的利率：耶穌受難日股市、債市休，聯準會照常，仍有當天的值。"""
     def want(now: datetime) -> Optional[str]:
         from zoneinfo import ZoneInfo
         et = now.astimezone(ZoneInfo("America/New_York"))
-        d = et.date() if et.hour + et.minute / 60 >= ready_h and et.weekday() < 5 else _weekday_before(et.date())
+        d = et.date() if et.hour + et.minute / 60 >= ready_h and not _us_off(et.date(), fed) else _us_before(et.date(), fed)
         for _ in range(back):
-            d = _weekday_before(d)
+            d = _us_before(d, fed)
         return d.isoformat()
     return want
 
 
-def _weekday_before(d: date) -> date:
+@lru_cache(maxsize=8)
+def _us_holidays(y: int) -> frozenset:
+    """美債、聯準會利率不公布的日子：紐約證交所例行休市日，加上只有債市與政府休的哥倫布日、退伍軍人節。"""
+    from data_fetcher import us_market_holidays
+    oct1, vet = date(y, 10, 1), date(y, 11, 11)
+    return frozenset(us_market_holidays(y)) | {oct1 + timedelta(days=(0 - oct1.weekday()) % 7 + 7),
+                                              vet + timedelta(days=1) if vet.weekday() == 6 else vet}
+
+
+def _us_off(d: date, fed: bool = False) -> bool:
+    # 例行休市日裡落在三、四月的只有耶穌受難日
+    return d.weekday() > 4 or (d in _us_holidays(d.year) and not (fed and d.month in (3, 4)))
+
+
+def _us_before(d: date, fed: bool = False) -> date:
     d -= timedelta(days=1)
-    while d.weekday() > 4:
+    while _us_off(d, fed):
         d -= timedelta(days=1)
     return d
 
@@ -134,7 +150,7 @@ ITEMS: List[tuple] = [
     ("etf_nav", "ETF 每日淨值", _today_after("19:00"), _etf("nav"), ("19:00", "23:59"), 60, 4),
     ("macro_usdtwd", "美元兌新台幣", _today_after("16:30"), _macro("cbc_fx", "usdtwd"), ("17:45", "23:59"), 60, 4),
     ("macro_ust", "美債殖利率", _us_day(18.0), _macro("ust", "ust_10y"), ("06:00", "13:00"), 60, 4),
-    ("macro_fed", "聯準會有效利率", _us_day(9.5, 1), _macro("nyfed", "effr"), ("06:00", "23:59"), 60, 4),
+    ("macro_fed", "聯準會有效利率", _us_day(9.5, 1, fed=True), _macro("nyfed", "effr"), ("06:00", "23:59"), 60, 4),
     ("macro_tw_cpi", "台灣 CPI 年增率", _month_from(5), _macro("tw_cpi", "tw_cpi_yoy"), ("16:00", "20:00"), 60, 12),
     ("macro_tw_unemp", "台灣失業率", _month_from(21), _macro("tw_unemp", "tw_unemp"), ("16:00", "20:00"), 60, 16),
     ("macro_tw_signal", "景氣對策信號", _month_from(26), _macro("tw_signal", "tw_signal"), ("16:00", "20:00"), 60, 16),

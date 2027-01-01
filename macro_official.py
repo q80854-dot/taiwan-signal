@@ -311,14 +311,32 @@ def _have(src: str, key: str) -> List[list]:
     return ((_mem.get(src) or {}).get("series") or {}).get(key) or []
 
 
+def _ust_year_open(today: date) -> bool:
+    """今年的檔案該不該有了：美國今年第一個上班日（元旦、週末以外）收盤後才會建立，台北隔天早上才看得到。"""
+    d = date(today.year, 1, 2)
+    while d.weekday() > 4 or (d.day == 2 and date(today.year, 1, 1).weekday() == 6):      # 元旦逢週日，週一補假
+        d += timedelta(days=1)
+    return today > d
+
+
 def _fetch_ust() -> Dict:
-    y = _today().year
-    years = {y} | ({y - 1} if _today().month == 1 else set())
+    """1/1：官方一年一份檔，今年的還沒建立時回 404，原本連已經抓到的去年那份也一起丟掉，12/31 的數字因此補不進來。
+    改成第一個交易日過後才問今年的；一月裡只有今年那份沒有，就先用去年的。"""
+    t = _today()
+    y = t.year
+    years = ({y} if _ust_year_open(t) else set()) | ({y - 1} if t.month == 1 else set())
     stored = {p[0][:4] for p in _have("ust", "ust_10y")}
     years |= {k for k in range(y - 5, y) if str(k) not in stored}      # 第一次補 5 年，之後每天只抓今年一份
     out: Dict[str, dict] = {}
     for k in sorted(years):
-        for key, pts in parse_ust(_get(URL_UST.format(y=k))).items():
+        try:
+            got = parse_ust(_get(URL_UST.format(y=k)))
+        except SourceError as e:
+            if k == y and t.month == 1 and out and "404" in str(e):
+                logger.info(f"美債殖利率：{y} 年的檔案官方還沒建立，先用 {y - 1} 年的")
+                continue
+            raise
+        for key, pts in got.items():
             out.setdefault(key, []).extend(pts)
         if len(years) > 2:
             time.sleep(1.0)

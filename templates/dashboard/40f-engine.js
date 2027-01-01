@@ -79,6 +79,15 @@ function _engScore(s){if(!s||s.error)return '<p class="crw-none">成績單暫時
     +`<div class="crw-xs"><table class="eng-sc"><thead><tr><th>資料日</th><th>到齊</th><th>缺</th><th>沒拿齊</th><th>收盤不符</th><th>官方更正</th><th>請求成功</th><th>掃描輸入偏少</th></tr></thead><tbody>`
     +ds.map(d=>`<tr><th scope="row">${escH(d.date.slice(5).replace('-','/'))}</th><td>${_engP(d.complete_pct)}</td><td>${_engN(d.expected?d.missing:null)}</td><td>${_engN(d.sets_bad)} 份</td><td>${_engN(d.diff)}</td><td>${_engN(d.changed)}</td><td>${d.req?_engP(Math.floor(d.req_ok*10000/d.req)/100):'—'}</td><td>${d.scans?`${_engN(d.scans_short)}／${_engN(d.scans)} 場`:'—'}</td></tr>`).join('')
     +`</tbody></table></div><p class="crw-help">到齊只算有官方應有清單的資料，有官方原因的不算缺。請求成功＝拿到可讀的內容，重試會重複計算。「—」是當天沒有紀錄。${(s.failed||[]).length?`這次未取得：${s.failed.map(escH).join('、')}。`:''}</p>`;}
+/* 1/1 資料正確率：網站存的數字和官方隔天再抓的原始檔逐檔比 */
+function _engAcc(a){if(!a)return '<p class="crw-none">還沒有核對過，每天 07:27 核對一次。</p>';if(a.error)return '<p class="crw-none">正確率暫時無法讀取。</p>';
+  const k=(lab,val,sub)=>`<div class="crw-qk"><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`,it=a.items||[],bad=it.filter(x=>!x.skip&&(x.samples||[]).length);
+  return `<div class="crw-qk-row q4">${k('正確率',_engP(a.pct),`和官方相同的數字，目標 ${a.target_pct}%`)}${k('和官方不同',a.n?`${_engN(a.bad)} 個`:'—',a.n?`比了 ${_engN(a.n)} 個數字`:'還沒有比對')}${k('有比成的資料',`${_engN(a.done)}／${_engN(a.all)}`,'沒有比成的不算通過')}${k('判定',a.n?(a.ok?'達標':'未達標'):'—','每一項各自都要達到目標')}</div>`
+    +`<div class="crw-xs"><table class="eng-sc"><thead><tr><th>資料</th><th>資料日</th><th>正確率</th><th>比對</th><th>不同</th><th>缺</th></tr></thead><tbody>`
+    +it.map(x=>`<tr><th scope="row">${escH(x.name)}</th><td>${escH(x.day||'—')}</td><td>${x.skip?escH(x.skip):_engP(x.pct)}</td><td>${x.skip?'—':_engN(x.n)}</td><td>${x.skip?'—':_engN(x.bad)}</td><td>${x.skip?'—':_engN(x.miss)}</td></tr>`).join('')
+    +'</tbody></table></div>'+(bad.length?`<ul class="eng-ul">${bad.map(x=>`<li><b>${escH(x.name)}</b>：${x.samples.slice(0,5).map(escH).join('；')}</li>`).join('')}</ul>`:'')
+    +'<p class="crw-help">缺：官方有、我們沒存的普通股檔數，不算進正確率。盤中報價沒有同一秒的官方檔可以對，不在這張表裡。</p>';}
+function _engWorst(s){const d=((s||{}).days||[]).find(x=>(x.worst||[]).length);return d?`<p class="crw-help">${escH(d.date.slice(5).replace('-','/'))} 請求失敗最多的來源：${d.worst.map(w=>`${escH(w.source)} ${_engN(w.bad)}／${_engN(w.n)} 次`).join('、')}。失敗後會改用備援或稍後再問，不代表資料沒有拿到。</p>`:'';}
 function _engInputs(v){if(!v||v.error)return '<p class="crw-none">紀錄暫時無法讀取。</p>';const r=(v.runs||[])[0];if(!r)return '<p class="crw-none">下一場掃描結束後開始記錄。</p>';
   return `<p class="crw-help">最近一場 ${escH(String(r.at).slice(5,16).replace('T',' '))}（${escH(r.slot)}）。${_engN(v.n_runs)} 場中有 ${_engN(v.short_runs)} 場偏少。只通知，沒有改動掃描名單。</p><ul class="eng-ul">`
     +(r.rows||[]).map(x=>`<li><b>${escH(x.m)}${escH(_ENG_IN[x.k]||x.k)}</b>：${_engN(x.n)} ${x.k==='exdiv'?'筆':'檔'}${x.base==null?'，第一次記錄':x.k==='exdiv'?`，還沒到期卻消失 ${_engN(x.lost)} 筆`:`，平常 ${_engN(x.base)} 檔`}${x.short?'（偏少）':''}</li>`).join('')+'</ul>';}
@@ -106,7 +115,7 @@ async function fetchEngine(){const el=document.getElementById('eng-body'),n=docu
     if(!d.enabled&&!d.profile_enabled){if(n)n.textContent='未啟用';el.innerHTML='<p class="crw-none">還沒啟用。啟用後會從下一個排程時段開始記錄。</p>';return;}
     const ds=d.datasets||[],bad=ds.filter(x=>x.last&&['gaps','partial','error'].includes(x.last.status)).length,rec=ds.filter(x=>x.last).length;
     if(n)n.textContent=rec?`${ds.length} 份資料，${bad?bad+' 份要看':'目前沒有要看的'}`:'等第一次記錄';
-    el.innerHTML=`<h4 class="crw-h4">網站錯誤率與速度</h4>${_engWeb(d.web)}<h4 class="crw-h4">資料成績單</h4>${_engScore(d.score)}<details class="crw-more"><summary>掃描用的資料有沒有偏少</summary>${_engInputs(d.inputs)}</details><h4 class="crw-h4">每份資料</h4><ul class="eng-list">${ds.map(_engRow).join('')}</ul><p class="crw-help">原始檔用了 ${escH(String(d.raw_mb))} MB（上限 ${escH(String(d.raw_max_mb))} MB，到上限就停止新增，不刪舊檔）${d.raw_full_in!=null?`，照最近 14 天的用量約 ${_engN(d.raw_full_in)} 天後會滿`:''}。</p>`
+    el.innerHTML=`<h4 class="crw-h4">網站錯誤率與速度</h4>${_engWeb(d.web)}<h4 class="crw-h4">資料成績單</h4>${_engScore(d.score)}${_engWorst(d.score)}<h4 class="crw-h4">資料正確率</h4>${_engAcc(d.accuracy)}<details class="crw-more"><summary>掃描用的資料有沒有偏少</summary>${_engInputs(d.inputs)}</details><h4 class="crw-h4">每份資料</h4><ul class="eng-list">${ds.map(_engRow).join('')}</ul><p class="crw-help">原始檔用了 ${escH(String(d.raw_mb))} MB（上限 ${escH(String(d.raw_max_mb))} MB，到上限就停止新增，不刪舊檔）${d.raw_full_in!=null?`，照最近 14 天的用量約 ${_engN(d.raw_full_in)} 天後會滿`:''}。</p>`
       +`<details class="crw-more"><summary>資料庫盤點</summary>${_engAudit(d.audit)}</details>`
       +`<details class="crw-more"><summary>寫入時發現的不合理 K 棒${d.bar_watch&&d.bar_watch.total?`（${_engN(d.bar_watch.total)} 根）`:''}</summary>${_engBars(d.bar_watch)}</details>`
       +`<details class="crw-more"><summary>還原日 K 和官方對照</summary>${_engAdj(d.adj_compare)}</details>`

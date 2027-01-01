@@ -96,7 +96,7 @@ def test_expected_periods():
     assert want["valuation"](at(2026, 12, 20, 18)) == "2026-12-18"      # 週日看週五
     assert want["macro_ust"](at(2026, 12, 31, 7, 30)) == "2026-12-30"  # 美東 12/30 18:30
     assert want["macro_fed"](at(2026, 12, 30, 23)) == "2026-12-29"
-    assert want["macro_fed"](at(2026, 12, 28, 23)) == "2026-12-25"
+    assert want["macro_fed"](at(2026, 12, 28, 23)) == "2026-12-24"      # 12/25 聖誕節美國休市（1/1 起扣掉美國例行假日）
     assert want["macro_tw_cpi"](at(2027, 1, 4, 17)) == "2026-11" and want["macro_tw_cpi"](at(2027, 1, 5, 17)) == "2026-12"
     # 週五休市的那週，集保的資料日是當週最後一個交易日（正式環境 12/26 拿到的是 12/24，12/25 休市）
     assert want["tdcc"](at(2027, 1, 1, 9)) == "2026-12-24" and want["tdcc"](at(2027, 1, 2, 9)) == "2026-12-31"
@@ -162,7 +162,7 @@ def test_yahoo_remembers_which_period_answers(monkeypatch):
     monkeypatch.setattr(df, "YFINANCE_OK", True)
     monkeypatch.setattr(df.yf, "Ticker", T)
     monkeypatch.setattr(df, "_YF_LONG", {})
-    assert df._fetch_yf_single("TEST=F")["price"] == 11.0 and df._fetch_yf_single("TEST=F")["price"] == 11.0
+    assert df._fetch_yf_single("TEST.X")["price"] == 11.0 and df._fetch_yf_single("TEST.X")["price"] == 11.0
     assert asked == ["5d", "1mo", "1mo"]
 
 

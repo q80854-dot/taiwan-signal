@@ -698,7 +698,7 @@ def _direct_points(sid: str, units: str, mul: float, files: Dict) -> List[list]:
         lv = growth(lv, 1, 6)
     pts = _pts({p: round(v * mul, 4) for p, v in sorted(lv.items())[-30:]})
     if not pts or not ud.fresh_enough(pts[-1][0], date.fromisoformat(_today())):
-        raise SourceError("原始檔不是最新一期")
+        raise SourceError(f"原始檔只到 {pts[-1][0]}" if pts else "原始檔沒有數值")
     return pts
 
 

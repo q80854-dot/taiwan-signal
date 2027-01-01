@@ -852,9 +852,32 @@ def _fetch_tpex() -> Optional[Dict]:
             return dict(d) if isinstance(d, dict) else None
         r = _fetch_tpex_uncached()
         today = (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y-%m-%d")
-        ttl = _TPEX_TTL_FAIL if not r else (_TPEX_TTL_TODAY if r.get("date") == today else _TPEX_TTL_OLD)
+        ttl = _TPEX_TTL_FAIL if not r else (_TPEX_TTL_TODAY if r.get("date") == today or _tpex_latest(r.get("date")) else _TPEX_TTL_OLD)
         _cache_set("tpex_index", r, {"ttl": ttl})
         return dict(r) if r else None
+
+
+def _tpex_latest(d: Optional[str]) -> bool:
+    """1/1：今天休市、手上已經是最近一個交易日的收盤＝不會再有更新的，不必每 15 分鐘問一次。看不出來時當作不是，照舊詢問。"""
+    try:
+        now = datetime.now(timezone.utc) + timedelta(hours=8)
+        return bool(d) and (now.weekday() > 4 or _is_national_holiday(now)) and d == prev_trading_day(now)
+    except Exception:
+        return False
+
+
+def _tpex_ask(url: str):
+    """背景抓取連不上時隔 2 秒再試一次（櫃買偶爾一次沒有回應，下一次就正常）；網頁請求不多等。"""
+    import req_budget as _rb
+    web = _rb.in_request()
+    for i in range(1 if web else 2):
+        try:
+            # 12/29：背景抓取等回應放寬到 20 秒（08:19 定案前 10 秒不夠、兩個網址都逾時）；網頁請求照舊 10 秒
+            return requests.get(url, headers=HEADERS, timeout=10 if web else (10, 20))
+        except (requests.ConnectionError, requests.Timeout):
+            if web or i:
+                raise
+            time.sleep(2)
 
 
 def _fetch_tpex_uncached() -> Optional[Dict]:
@@ -873,12 +896,7 @@ def _fetch_tpex_uncached() -> Optional[Dict]:
     # 查詢路徑與 yfinance ^TWOII 保留作為次要備援，避免 OpenAPI 哪天改版
     # 或暫時失效時整個指標消失。
     try:
-        import req_budget as _rb
-        r = requests.get(
-            "https://www.tpex.org.tw/openapi/v1/tpex_index",
-            # 12/29：背景抓取等回應放寬到 20 秒（08:19 定案前 10 秒不夠、兩個網址都逾時）；網頁請求照舊 10 秒
-            headers=HEADERS, timeout=10 if _rb.in_request() else (10, 20),
-        )
+        r = _tpex_ask("https://www.tpex.org.tw/openapi/v1/tpex_index")
         if r.status_code == 200 and r.text.strip():
             data = r.json()
             if isinstance(data, list) and len(data) >= 2:
@@ -901,6 +919,11 @@ def _fetch_tpex_uncached() -> Optional[Dict]:
     except Exception as e:
         logger.warning(f"TPEX openapi: {e}")
 
+    # 1/1：同一台主機的網站報表，從正式環境看一直回網頁、從沒拿到數字，只會在對方沒回應時再多等 10 秒；
+    # 和其他櫃買網站報表一樣歸 TPEX_WEB_FALLBACK 管（預設關，要站主同意才開）
+    from fundamentals import tpex_web_on
+    if not tpex_web_on():
+        return None
     tpex_headers = {
         **HEADERS,
         "Referer": "https://www.tpex.org.tw/web/stock/aftertrading/index_summary/summary.php",
@@ -1122,7 +1145,8 @@ def _fetch_yf_single(sym: str, valid_range: tuple = None) -> Optional[Dict]:
     """通用 yfinance 單一指數抓取"""
     if not YFINANCE_OK:
         return None
-    for period in (["1mo", "5d"] if time.time() < _YF_LONG.get(sym, 0) else ["5d", "1mo"]):
+    # 1/1：期貨（黃金、布蘭特）的 5d 固定回空，先問 1mo；原本要等第一次失敗才記得，而每次重啟又忘掉
+    for period in (["1mo", "5d"] if time.time() < _YF_LONG.get(sym, 0) or sym.endswith("=F") else ["5d", "1mo"]):
         try:
             h = yf.Ticker(sym).history(period=period, interval="1d", auto_adjust=True)
             if h is not None and not h.empty:
