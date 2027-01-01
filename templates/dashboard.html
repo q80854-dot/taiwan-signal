@@ -5936,7 +5936,7 @@ html[data-theme] body #content #page-instrument .is9:not(#_):not(#_):not(#_){pad
           <p><b>2027-01-02</b></p>
           <p>抓取引擎會依實際公布時間在固定範圍內自動調整，效果不好自動退回；新增資料乾淨度總表。<br>資安防護每天自動更新，系統工具新增「防護版本」可以一眼看到目前狀態。<br>除權息當天與三大法人資料不完整時，掃描的處理更嚴謹。<br>注意股名單還沒更新的空檔，沿用最近一次公布的名單。<br>回測與學習報告的成交判斷、成本與統計檢查更嚴謹，選股條件不變。<br>站主專用的操作頁可以從站內選單直接打開，安全檢查同步加強<br>估值、上櫃外資持股、匯率與總經數字，官方公布後會更快更新。<br>非官方來源的資料每天和官方數字核對，系統工具可看每個來源的審查結果。<br>系統工具新增驗收標準：13 項逐項列出目前數字，沒量過的照實寫。<br>資料還在更新時，市場頁先顯示上一次的內容並標明時間。</p>
           <p><b>2027-01-01</b></p>
-          <p>個人設定新增：總覽區塊、文字大小、遮住持股金額、閒置自動登出。<br>站主可以張貼站內公告，並直接調整會員上限與登入天數。<br>新增開放前驗收表，逐項顯示目前狀態。<br>交易頁新增日 K、每月損益與歷史紀錄。<br>公開文件整理，補上完整設定說明。<br>平板版面重新排列；方法頁改寫，公告與標籤用詞統一。<br>自選股可以直接移到其他清單；搜尋可用 CPI、利率等關鍵字。<br>國際市場時段標明沒有排除當地假日；基本面雷達新增均線、新高、量比與法人連買條件。<br>系統在背景計算時，頁面反應更快。<br>系統工具顯示處理器與記憶體用量，並每天列出資料正確率與失敗最多的來源。</p>
+          <p>個人設定新增：總覽區塊、文字大小、遮住持股金額、閒置自動登出。<br>站主可以張貼站內公告，並直接調整會員上限與登入天數。<br>新增開放前驗收表，逐項顯示目前狀態。<br>交易頁新增日 K、每月損益與歷史紀錄。<br>公開文件整理，補上完整設定說明。<br>平板版面重新排列；方法頁改寫，公告與標籤用詞統一。<br>自選股可以直接移到其他清單；搜尋可用 CPI、利率等關鍵字。<br>國際市場時段標明沒有排除當地假日；基本面雷達新增均線、新高、量比與法人連買條件。<br>系統在背景計算時，頁面反應更快。<br>系統工具顯示處理器與記憶體用量，每天核對正確率，和官方不同時自動改正。</p>
           <p><b>2026-12-31</b></p>
           <p>加強安全性，改善穩定度與多人同時使用的速度。<br>系統工具新增登入救援檢查、系統升級紀錄與來源核對。<br>網站更新後，開著的舊分頁會出現「網站已更新」提示。<br>個人設定可以選打開網站先看哪一頁，登入後同步到帳號。<br>返回上一頁會回到離開前的位置；移除自選股後 6 秒內可以復原。<br>策略學習頁新增勝率診斷，訊號日不足時只列數字。<br>會員上限改為 30 位。<br>個人設定可以看到登入中的裝置，並單獨登出其中一台。<br>美國經濟數據先向原始發布機關取得；基本面雷達、首頁處理更快。</p>
           <p><b>2026-12-30</b></p>
@@ -17144,7 +17144,7 @@ function _engAcc(a){if(!a)return '<p class="crw-none">還沒有核對過，每�
   const k=(lab,val,sub)=>`<div class="crw-qk"><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`,it=a.items||[],bad=it.filter(x=>!x.skip&&(x.samples||[]).length);
   return `<div class="crw-qk-row q4">${k('正確率',_engP(a.pct),`和官方相同的數字，目標 ${a.target_pct}%`)}${k('和官方不同',a.n?`${_engN(a.bad)} 個`:'—',a.n?`比了 ${_engN(a.n)} 個數字`:'還沒有比對')}${k('有比成的資料',`${_engN(a.done)}／${_engN(a.all)}`,'沒有比成的不算通過')}${k('判定',a.n?(a.ok?'達標':'未達標'):'—','每一項各自都要達到目標')}</div>`
     +`<div class="crw-xs"><table class="eng-sc"><thead><tr><th>資料</th><th>資料日</th><th>正確率</th><th>比對</th><th>不同</th><th>缺</th></tr></thead><tbody>`
-    +it.map(x=>`<tr><th scope="row">${escH(x.name)}</th><td>${escH(x.day||'—')}</td><td>${x.skip?escH(x.skip):_engP(x.pct)}</td><td>${x.skip?'—':_engN(x.n)}</td><td>${x.skip?'—':_engN(x.bad)}</td><td>${x.skip?'—':_engN(x.miss)}</td></tr>`).join('')
+    +it.map(x=>`<tr><th scope="row">${escH(x.name)}</th><td>${escH(x.day||'—')}</td><td>${x.skip?escH(x.skip):_engP(x.pct)}</td><td>${x.skip?'—':_engN(x.n)}</td><td>${x.skip?'—':_engN(x.bad)}${x.fixed?`（已改正 ${_engN(x.fixed)} 檔）`:''}</td><td>${x.skip?'—':_engN(x.miss)}</td></tr>`).join('')
     +'</tbody></table></div>'+(bad.length?`<ul class="eng-ul">${bad.map(x=>`<li><b>${escH(x.name)}</b>：${x.samples.slice(0,5).map(escH).join('；')}</li>`).join('')}</ul>`:'')
     +'<p class="crw-help">缺：官方有、我們沒存的普通股檔數，不算進正確率。盤中報價沒有同一秒的官方檔可以對，不在這張表裡。</p>';}
 function _engWorst(s){const d=((s||{}).days||[]).find(x=>(x.worst||[]).length);return d?`<p class="crw-help">${escH(d.date.slice(5).replace('-','/'))} 請求失敗最多的來源：${d.worst.map(w=>`${escH(w.source)} ${_engN(w.bad)}／${_engN(w.n)} 次`).join('、')}。失敗後會改用備援或稍後再問，不代表資料沒有拿到。</p>`:'';}

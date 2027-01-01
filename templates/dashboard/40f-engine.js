@@ -84,7 +84,7 @@ function _engAcc(a){if(!a)return '<p class="crw-none">還沒有核對過，每�
   const k=(lab,val,sub)=>`<div class="crw-qk"><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`,it=a.items||[],bad=it.filter(x=>!x.skip&&(x.samples||[]).length);
   return `<div class="crw-qk-row q4">${k('正確率',_engP(a.pct),`和官方相同的數字，目標 ${a.target_pct}%`)}${k('和官方不同',a.n?`${_engN(a.bad)} 個`:'—',a.n?`比了 ${_engN(a.n)} 個數字`:'還沒有比對')}${k('有比成的資料',`${_engN(a.done)}／${_engN(a.all)}`,'沒有比成的不算通過')}${k('判定',a.n?(a.ok?'達標':'未達標'):'—','每一項各自都要達到目標')}</div>`
     +`<div class="crw-xs"><table class="eng-sc"><thead><tr><th>資料</th><th>資料日</th><th>正確率</th><th>比對</th><th>不同</th><th>缺</th></tr></thead><tbody>`
-    +it.map(x=>`<tr><th scope="row">${escH(x.name)}</th><td>${escH(x.day||'—')}</td><td>${x.skip?escH(x.skip):_engP(x.pct)}</td><td>${x.skip?'—':_engN(x.n)}</td><td>${x.skip?'—':_engN(x.bad)}</td><td>${x.skip?'—':_engN(x.miss)}</td></tr>`).join('')
+    +it.map(x=>`<tr><th scope="row">${escH(x.name)}</th><td>${escH(x.day||'—')}</td><td>${x.skip?escH(x.skip):_engP(x.pct)}</td><td>${x.skip?'—':_engN(x.n)}</td><td>${x.skip?'—':_engN(x.bad)}${x.fixed?`（已改正 ${_engN(x.fixed)} 檔）`:''}</td><td>${x.skip?'—':_engN(x.miss)}</td></tr>`).join('')
     +'</tbody></table></div>'+(bad.length?`<ul class="eng-ul">${bad.map(x=>`<li><b>${escH(x.name)}</b>：${x.samples.slice(0,5).map(escH).join('；')}</li>`).join('')}</ul>`:'')
     +'<p class="crw-help">缺：官方有、我們沒存的普通股檔數，不算進正確率。盤中報價沒有同一秒的官方檔可以對，不在這張表裡。</p>';}
 function _engWorst(s){const d=((s||{}).days||[]).find(x=>(x.worst||[]).length);return d?`<p class="crw-help">${escH(d.date.slice(5).replace('-','/'))} 請求失敗最多的來源：${d.worst.map(w=>`${escH(w.source)} ${_engN(w.bad)}／${_engN(w.n)} 次`).join('、')}。失敗後會改用備援或稍後再問，不代表資料沒有拿到。</p>`:'';}
