@@ -53,6 +53,15 @@
 .mac-er:hover{background:var(--s2)}.mac-er:focus-visible,.mac-more:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 .mac-en{font:500 13px/18px var(--sans)}.mac-er .o-tag{justify-self:start}.mac-ew{font:400 13px/18px var(--sans);color:var(--t2);font-variant-numeric:tabular-nums}.mac-ea{font:400 12px/18px var(--sans);color:var(--t3);white-space:nowrap}
 .mac-more{align-self:flex-start;min-height:40px;padding:0 14px;border:1px solid var(--line2);border-radius:var(--rad-sm);background:none;color:var(--ink);font:500 13px/1 var(--sans);cursor:pointer}
+/* 台美對照 */
+.mac-tu{width:100%;border-collapse:collapse;table-layout:fixed;font:400 13px/20px var(--sans);font-variant-numeric:tabular-nums}.mac-tu :is(th,td){padding:10px 12px 10px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400}
+.mac-tu thead th{color:var(--t3);font-size:12px}.mac-tu th[scope=row]{padding-top:13px;font-weight:500;color:var(--ink)}
+.mac-tu td button{display:block;min-height:44px;padding:0;border:0;background:none;color:inherit;text-align:left;font:inherit;cursor:pointer}.mac-tu td button:hover b{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}.mac-tu td button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.mac-tu td :is(b,small){display:block}.mac-tu td b{font:600 18px/26px var(--sans);color:var(--ink)}.mac-tu td.g b{font-size:15px}.mac-tu small,.mac-tu .n span{display:block;font:400 12px/18px var(--sans);color:var(--t2)}.mac-tu0{color:var(--t3);line-height:26px}
+#mac-tu .mac-rg{flex-wrap:wrap;margin:18px 0 10px}#mac-tu .mac-lg{margin:0 0 6px}.mac-k.mac-tul{border-top-color:var(--acc)}
+html[data-layout=mobile] .mac-tu :is(thead){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+html[data-layout=mobile] .mac-tu tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;padding:14px 0;border-bottom:1px solid var(--line)}html[data-layout=mobile] .mac-tu :is(th[scope=row],td){display:block;padding:0;border:0}html[data-layout=mobile] .mac-tu th[scope=row]{grid-column:1/-1;font-size:15px}
+html[data-layout=mobile] .mac-tu td::before{content:attr(data-l);display:block;font:400 12px/18px var(--sans);color:var(--t3)}html[data-layout=mobile] #mac-tu .mac-rg button{min-height:44px}
 #mac-fxg{min-height:210px;touch-action:pan-y}#mac-fx .mac-top b{font-size:24px;line-height:28px}
 #e6-body :is(.mac-card,.e9):focus{outline:none}
 

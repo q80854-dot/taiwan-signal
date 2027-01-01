@@ -20,6 +20,8 @@ const MAC_C=[
   ['tw_ip','工業生產年增','bar0','台灣工廠、電力等的產出和去年同月相比增減多少，經濟部公布。','較前月'],
   ['tw_m1b','M1B 年增','line0','隨時可以動用的錢（現金加活期存款）和去年同月相比增減多少，中央銀行公布。','較前月'],
   ['tw_fxr','台灣外匯存底','line0','中央銀行持有的外匯。增減來自投資收益、各國貨幣兌美元的匯率變動，以及央行進出匯市。','較前月'],
+  ['us_core_cpi','美國核心 CPI 年增','line','扣掉食物與能源的物價漲幅，起伏較小，用來看通膨的長期方向。','較前月'],
+  ['tw_core_cpi','台灣核心 CPI 年增','line','扣掉蔬菜水果與能源的物價漲幅，起伏較小，用來看通膨的長期方向。','較前月'],
   ['usdtwd','美元兌新台幣','line0','1 美元可以換多少新台幣。數字上升代表台幣貶值，下降代表台幣升值。','較前一日']];
 /* 總經分頁的兩段：先看錢的價格與物價，再看台灣的產出與接單 */
 const MAC_G=[['利率、通膨與就業',['fed_target','ust_10y','us_cpi_yoy','us_pce','us_unemp','cbc_rate','tw_cpi_yoy','tw_unemp']],['台灣景氣與出口',['tw_signal','tw_gdp','tw_export','tw_orders','tw_ip','tw_import','tw_m1b','tw_fxr']]];
@@ -40,7 +42,7 @@ function macNext(k){const t=x7Today(),hm=new Date(Date.now()+8*3600e3).toISOStri
   if(k==='fed_target'){const m=C9_FOMC.find(d=>up(x7Add(d,1),c16Dst(d)?'02:00':'03:00'));return say(m&&x7Add(m,1));}
   if(k==='cbc_rate')return C16_CBC.includes(t)?'今日會後公布':say(C16_CBC.find(d=>d>t));
   const n=(((_mac.d||{}).series||{})[k]||{}).next;if(n&&n.d&&up(n.d,n.t))return n.by?`${c16Md(n.d)} 前公布`:say(n.d);
-  const re={us_cpi_yoy:/消費者物價指數（CPI）/,us_unemp:/^失業率/}[k];if(!re)return '';
+  const re={us_cpi_yoy:/消費者物價指數（CPI）/,us_core_cpi:/消費者物價指數（CPI）/,us_unemp:/^失業率/}[k];if(!re)return '';
   const e=(((_mac.ec||{}).events)||[]).filter(x=>re.test(x.zh||'')&&up(x.date,x.time)&&x.actual==null).sort((a,b)=>String(a.date).localeCompare(String(b.date)))[0];return say(e&&e.date);}
 function macPer(k,e){if(!e||!e.period)return '尚未取得';if(e.pending)return `待確認 ${c16Md(e.pending)} 會議決議`;return e.freq==='S'?`${macP(e.since)} 起`:e.freq==='M'||e.freq==='Q'?`${macP(e.period)}資料`:macP(e.period);}
 /* 小圖：100×34，寬度拉伸，線寬不變。長條從 0 起算；不足兩點就不畫 */
@@ -71,6 +73,44 @@ function macCards(){const d=_mac.d,ld=d===void 0,bad=!ld&&(!d||!d.series),old=!l
   /* 沒有取得的不排一整排「—」，合成一行講清楚 */
   const has=k=>{const e=((d||{}).series||{})[k];return !!e&&(e.value!=null||!!e.pending);},no=MAC_G.flatMap(g=>g[1]).filter(k=>!has(k)).map(k=>macC(k)[1]);
   return v5Card('o-c12 mac-card','官方經濟數字',`點一下看走勢與歷史數字${old?'　標「沿用」的這次沒有更新到':''}`,`${ld?'<div class="mac-note" role="status">資料讀取中</div>':bad?'<div class="x6-fail" role="status"><b>總經資料這次沒有載入</b><span>不代表沒有公布。</span>'+reBtn+'</div>':''}${MAC_G.map(([n,K])=>{const h=K.filter(has);return h.length?`<h3 class="mac-h3">${n}</h3><div class="mac-g8">${h.map(macCard).join('')}</div>`:'';}).join('')}${!ld&&!bad&&no.length?`<p class="mp-no">${v5E(no.join('、'))}：尚未取得，不代表沒有公布。</p>`:''}${src?`<details class="mac-src"><summary>資料來源與授權</summary>${src}</details>`:''}`,'',' id="mac-cards"');}
+
+// ---------- 台美對照：同一件事、同一期才相減；圖上每個點都是官方數字 ----------
+/* [鍵, 名稱, 台灣, 美國, 差距的小數位, 比較時要知道的事] */
+const MAC_TU=[['rate','政策利率','cbc_rate','fed_target',3,'美國是聯準會目標區間的上緣，台灣是中央銀行重貼現率，兩者都是各國的政策利率，但操作方式不同。圖上每個月取月底適用的利率，本月取到今天為止。'],
+  ['cpi','通膨（CPI 年增）','tw_cpi_yoy','us_cpi_yoy',1,'兩國的消費內容與權重不同，適合看方向與高低，不適合當成生活成本的差別。'],
+  ['core','核心通膨','tw_core_cpi','us_core_cpi',1,'台灣扣掉蔬菜水果與能源，美國扣掉食物與能源，範圍不完全一樣。'],
+  ['une','失業率','tw_unemp','us_unemp',1,'美國已做季節調整，台灣沒有，所以台灣在畢業季前後會自然升高。']];
+const macYm=(p,n)=>{const t=+p.slice(0,4)*12+ +p.slice(5,7)-1+n;return `${Math.floor(t/12)}-${String(t%12+1).padStart(2,'0')}`;};
+/* 月份 → 值。會議才調整的利率：那個月底適用的利率；只算到最後確認過的日期，會議結果待確認時不往後延伸 */
+function macMo(e){const m=new Map();if(!e)return m;const a=(e.spark||[]).filter(p=>p[1]!=null);if(e.freq!=='S'){a.forEach(p=>m.set(String(p[0]).slice(0,7),p[1]));return m;}
+  if(!a.length)return m;const end=[x7Today().slice(0,7),e.pending&&macYm(e.pending,-1),e.stale&&e.period&&String(e.period).slice(0,7)].filter(Boolean).sort()[0];
+  for(let k=String(a[0][0]).slice(0,7),i=0,g=0;k<=end&&g<400;k=macYm(k,1),g++){while(i+1<a.length&&String(a[i+1][0]).slice(0,7)<=k)i++;m.set(k,a[i][1]);}return m;}
+/* 差距＝美國減台灣。月資料取兩邊都有的最近一個月；利率取現在各自適用的。不能算就說原因（w），不拿別的數字代替 */
+function macTuGap(r){const S=(_mac.d||{}).series||{},a=S[r[2]],b=S[r[3]];const no=k=>{const e=S[k];return !e||e.value==null&&!e.pending;};if(no(r[2])||no(r[3]))return {w:no(r[2])&&no(r[3])?'兩邊都尚未取得':'缺一邊，不計算'};const f=x=>Number(x.toFixed(r[4]));
+  if(r[0]==='rate')return a.pending||b.pending?{w:'會議結果待確認，不計算'}:a.stale||b.stale?{w:'有一邊沿用舊資料，不計算'}:{d:f(b.value-a.value),p:''};
+  const A=macMo(a),B=macMo(b),k=[...A.keys()].filter(x=>B.has(x)).sort().pop();return k?{d:f(B.get(k)-A.get(k)),p:k,near:B.get(k)!==A.get(k)}:{w:'沒有共同月份，不計算'};}
+const macTuN=(r,d)=>v5F(Math.abs(d),r[0]==='rate'?(Number(Math.abs(d).toFixed(2))===Math.abs(d)?2:3):r[4]);
+const macTuS=(r,g)=>g.d===0?g.near?`相差不到 ${v5F(.1,r[4])}`:'相同':`${g.d>0?'美國':'台灣'}高 ${macTuN(r,g.d)}`;
+function macTwus(){const d=_mac.d,S=(d||{}).series||{},W=(c,b)=>v5Card('o-c12 mac-card','台美對照',c,b,'',' id="mac-tu"');if(d===void 0)return W('','<div class="mac-note" role="status">資料讀取中</div>');
+  const has=k=>S[k]&&(S[k].value!=null||S[k].pending),R=MAC_TU;if(!R.some(r=>has(r[2])||has(r[3])))return W('',v5Empty(d&&d.series?'兩國的官方數字都尚未取得':'總經資料這次沒有載入','不代表沒有公布。'));
+  const cell=k=>{const e=S[k];if(!has(k))return '<span class="mac-tu0">尚未取得</span>';const c=macChg(k,e);
+      return `<button type="button" data-k="${k}" onclick="macOpen('${k}')" aria-haspopup="dialog" aria-label="${v5E(`${macC(k)[1]} ${macBig(k,e)}，${macPer(k,e)}${c?'，'+c:''}${e.stale?'，沿用上次的數字':''}。看走勢`)}"><b>${macBig(k,e)}</b><small>${v5E(macPer(k,e))}${e.stale?'（沿用）':''}</small>${c?`<small>${v5E(c)}</small>`:''}</button>`;},
+    nx=k=>macNext(k).replace(/^下次 /,'')||'未列日程';
+  const row=r=>{const g=macTuGap(r);return `<tr><th scope="row">${r[1]}</th><td data-l="台灣">${cell(r[2])}</td><td data-l="美國">${cell(r[3])}</td><td class="g" data-l="差距">${!g.w?`<b>${macTuS(r,g)}</b><small>${g.d===0&&!g.near?'':'個百分點'}${g.p?`${g.d===0&&!g.near?'':'，'}都用 ${v5E(macP(g.p))}`:''}</small>`:`<span class="mac-tu0">${g.w}</span>`}</td><td class="n" data-l="下次公布"><span>台灣 ${v5E(nx(r[2]))}</span><span>美國 ${v5E(nx(r[3]))}</span></td></tr>`;};
+  const c=macTuCur(R);
+  return W('差距是美國減台灣；點數字看完整歷史',`<table class="mac-tu"><thead><tr><th scope="col">項目</th><th scope="col">台灣</th><th scope="col">美國</th><th scope="col">差距</th><th scope="col">下次公布</th></tr></thead><tbody>${R.map(row).join('')}</tbody></table>
+    <div class="mac-rg" role="group" aria-label="圖表要看哪一項">${R.map(r=>`<button type="button" data-k="tu-${r[0]}" aria-pressed="${r===c}" onclick="macTuSet('${r[0]}')">${r[1].replace('（CPI 年增）','')}</button>`).join('')}</div>
+    <div id="mac-tuc">${macTuChart(c)}</div><details class="mac-src"><summary>比較時要注意的事</summary>${R.map(r=>`<p>${r[1]}：${r[5]}</p>`).join('')}<p>經濟成長率沒有放進來：台灣公布的是和去年同季相比，美國公布的是季增年率，兩個算法不能直接相減。</p></details>`);}
+const macTuCur=R=>R.find(r=>r[0]===_mac.tu)||R[0];
+/* 近 60 個月；缺的月份斷開，不補值、不連線 */
+function macTuData(r){const S=(_mac.d||{}).series||{},A=macMo(S[r[2]]),B=macMo(S[r[3]]),K=[...new Set([...A.keys(),...B.keys()])].sort();if(!K.length)return null;const z=K[K.length-1],a=[];for(let k=macYm(z,-59);k<=z;k=macYm(k,1))a.push(k);
+  while(a.length&&!A.has(a[0])&&!B.has(a[0]))a.shift();return {k:a,a:a.map(x=>A.has(x)?A.get(x):null),b:a.map(x=>B.has(x)?B.get(x):null)};}
+function macTuChart(r){const q=macTuData(r),S=(_mac.d||{}).series||{};if(!q||q.k.length<2)return v5Empty('歷史數字還不夠，畫不出走勢','');
+  const dg=k=>(S[k]||{}).digits||0,f=(v,k)=>v==null?'—':v5FP(v,dg(k));
+  return `<p class="mac-lg"><span><i class="mac-k"></i>台灣</span><span><i class="mac-k mac-tul"></i>美國</span><span>${q.k[0].replace('-','/')}～${q.k[q.k.length-1].replace('-','/')}，${r[0]==='rate'?(q.k[q.k.length-1]===x7Today().slice(0,7)?'每月月底適用的利率，本月是到今天為止':'每月月底適用的利率'):'每月一點，缺的月份斷開'}</span></p>`+rmLine({n:q.k.length,xl:i=>`${q.k[i].slice(2,4)}/${+q.k[i].slice(5)}`,rd:i=>`<b>台灣 ${f(q.a[i],r[2])}　美國 ${f(q.b[i],r[3])}</b><small>${q.k[i].replace('-','/')}</small>`,
+    aria:`台灣與美國的${r[1]}，近 ${q.k.length} 個月`,lines:[{v:q.a,c:'var(--ink)',step:r[0]==='rate'},{v:q.b,c:'var(--acc)',step:r[0]==='rate'}],fy:v=>v5F(v,[1,2,3].find(n=>Math.abs(v-Number(v.toFixed(n)))<1e-6)||3)},170);}
+function macTuRm(){const b=document.getElementById('mac-tuc');if(b&&b.querySelector('.rm')&&!b.querySelector('.rm-pl svg'))rmMount(b,1);}
+function macTuSet(k){_mac.tu=k;const R=MAC_TU.find(r=>r[0]===k),b=document.getElementById('mac-tuc');if(!R||!b)return;document.querySelectorAll('#mac-tu .mac-rg button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.k==='tu-'+k));const q=_rmQ.length;b.innerHTML=macTuChart(R);macTuRm();_rmQ.length=q;}
 
 // ---------- 殖利率曲線 ----------
 const MAC_L=[['now','現在','mac-l0'],['m1','約 1 個月前','mac-l1'],['y1','約 1 年前','mac-l2']];
@@ -107,7 +147,7 @@ const macDg=(v,m,dg)=>!macGe(v,m)&&Number(Math.abs(v).toFixed(dg))>=m?dg+1:dg;
 function macFx(){const e=((_mac.d||{}).series||{}).usdtwd,ok=e&&e.value!=null,c=macPct20(e),p=macPos(e);
   return v5Card('o-c4 mac-card','美元兌新台幣',`數字上升＝台幣貶值${ok?'　'+v5E(macP(e.period))+(e.stale?'　沿用':''):''}`,ok?`<div class="mac-cl"><div class="mac-top"><b>${macBig('usdtwd',e)}</b><span>20 個交易日 ${c==null?'—':v5SP(c,macDg(c,1,2))}</span></div><p class="mac-hv" id="mac-fxg-hv" aria-hidden="true">近一年，每週一點</p><div id="mac-fxg"></div>
     ${p==null?'':`<div><div class="o-pos"><i style="${oDot(p)}"></i></div><div class="mac-f" style="margin-top:8px"><span>一年最低 ${macN(e,e.y1.lo[1])}（${macP(e.y1.lo[0])}）</span><span>最高 ${macN(e,e.y1.hi[1])}（${macP(e.y1.hi[0])}）</span></div></div>`}<button type="button" class="mac-more" data-k="usdtwd" onclick="macOpen('usdtwd')" aria-haspopup="dialog">看完整走勢</button></div>`:v5Empty(_mac.d===void 0?'資料讀取中':'匯率資料尚未取得',''),'',' id="mac-fx"');}
-function macDraw(){macCurveDraw();const e=((_mac.d||{}).series||{}).usdtwd;if(e&&e.value!=null&&document.getElementById('mac-fxg'))macBigDraw('usdtwd',e,(e.spark||[]).filter(p=>p[1]!=null),'mac-fxg');}
+function macDraw(){macCurveDraw();macTuRm();const e=((_mac.d||{}).series||{}).usdtwd;if(e&&e.value!=null&&document.getElementById('mac-fxg'))macBigDraw('usdtwd',e,(e.spark||[]).filter(p=>p[1]!=null),'mac-fxg');}
 
 // ---------- 目前市場環境：全部由數字算出；門檻只影響這裡的文字，不接訊號、風控與大盤判斷 ----------
 /* 通膨：最新年增率減「前 3 個月」平均；前 3 個月缺任何一個月就不判斷升降溫 */
@@ -139,7 +179,7 @@ function macGo(q){const f=()=>document.querySelector('#e6-body '+q);let x=f();if
 function macSec(){if(typeof moGo==='function'){moGo('mo-sector');return;}window._moTo='mo-sector';go('marketoverview');const x=document.getElementById('mo-sector');if(x)x.scrollIntoView({block:'start'});}
 function macLoad(){const set=(k,u)=>x6Get(u,600e3).then(v=>{_mac[k]=v||null;macRe();}).catch(()=>{_mac[k]=null;macRe();});set('d','/api/macro');set('rg','/api/regime');set('ec','/api/econ-calendar');}
 function macRe(){if(!document.getElementById('mac-env'))return;const a=document.activeElement,k=a&&a.closest&&a.closest('#e6-body')?a.dataset.k:null,op=[...document.querySelectorAll('#e6-body details[open]')].map(d=>d.closest('.o-card').id);
-  [['mac-env',macEnvCard],['mac-cards',macCards],['mac-curve',macCurve],['mac-fx',macFx]].forEach(([id,f])=>{const o=document.getElementById(id);if(!o)return;const h=o.style.display;o.outerHTML=f();const n=document.getElementById(id);if(n){n.style.display=h;if(op.includes(id)){const d=n.querySelector('details');if(d)d.open=true;}}});
+  [['mac-env',macEnvCard],['mac-cards',macCards],['mac-tu',macTwus],['mac-curve',macCurve],['mac-fx',macFx]].forEach(([id,f])=>{const o=document.getElementById(id);if(!o)return;const h=o.style.display;o.outerHTML=f();const n=document.getElementById(id);if(n){n.style.display=h;if(op.includes(id)){const d=n.querySelector('details');if(d)d.open=true;}}});
   macDraw();if(k){const n=document.querySelector(`#e6-body [data-k="${k}"]`);if(n)n.focus({preventScroll:true});}}
 
 // ---------- 總覽的「利率、物價與景氣」表（12/30）：同一份官方資料，點一列開走勢面板 ----------

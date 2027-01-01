@@ -710,8 +710,7 @@ function e6Draw(){
   // 12/06 UI5：法人資金的產業流向（證交所 T86 逐股買賣超依產業加總，系統已累積的資料）
   const ifC=v5Card('o-c12 e6-hf','法人資金的產業流向',e6IfsMeta(_x6.e.ifs,hist),e6IfsHtml(_x6.e.ifs));
   /* 12/28：環境＝體質與判讀，總經＝官方數字，資金與情緒＝選擇權、期貨、融資、法人板塊。成交、漲跌家數、類股只在市場總覽 */
-  const mac=macCards()+macCurve();
-  el.innerHTML=x6FailNote(E6_SRC)+({mac:()=>mac+macFx(),flow:()=>seC+ifC+'<div class="o-c12 mac-lk"><button type="button" class="mac-more" onclick="macSec()">漲跌家數、成交金額與類股在市場總覽</button></div>'}[t]||(()=>bodyC+macEnvCard()))();
+  el.innerHTML=x6FailNote(E6_SRC)+({mac:()=>macCards()+macTwus()+macCurve()+macFx(),flow:()=>seC+ifC+'<div class="o-c12 mac-lk"><button type="button" class="mac-more" onclick="macSec()">漲跌家數、成交金額與類股在市場總覽</button></div>'}[t]||(()=>bodyC+macEnvCard()))();
   macDraw();
   setEl('e6-at','');
   const _ld=(H[H.length-1]||{}).d;pgSay('market',score==null||!_ld?'':hdK(`${ovWd(_ld)}收盤`,[(m=>m.length>1?['加權指數',v5E(m[0].replace('加權指數','').trim()),'',v5E(m.slice(1).join('，'))]:['加權指數',v5E(m[0])])(e6MaSay(hist).split('，')),['mac','flow'].includes(t)&&['市場結構',`<span style="color:${E9t(score)}">${score}</span>`,'',lab] /* 環境分頁下面就是體質的大數字，這裡不重複 */,(_risk==='偏高'||_risk==='略高')&&['市場風險',_risk]]));

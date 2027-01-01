@@ -58,6 +58,7 @@
  "GET /api/calendar": "member",
  "GET /api/calendar/feed": "member",
  "GET /api/calendar/history": "member",
+ "GET /api/calendar/event.ics": "member",
  "GET /api/db_stats": "owner",
  "GET /api/diagnostics": "owner",
  "GET /api/diagnostics/finmind": "owner",
