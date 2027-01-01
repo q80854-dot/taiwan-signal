@@ -79,7 +79,8 @@ await Promise.all(['Asia/Taipei','Asia/Tokyo','America/New_York'].map(async z=>{
  await open('day');o.opt=await p.evaluate(()=>cxAls().map(a=>a[0]));o.day=await st();
  await pick('當天早上');await pick('Google');await pick('三星');o.sam=(await st())[0];await pick('Apple');o.kept=await st();await p.evaluate(()=>tsSheetClose());await p.waitForTimeout(60);
  await open('timed');o.timed=await st();await p.evaluate(()=>{const a=document.querySelector('#ts-dlg .cx-ib a');a.click()});await p.waitForTimeout(60);o.n1=o.nav||0;
- await p.clock.setFixedTime(new Date('2027-01-09T12:05:00Z'));await p.evaluate(()=>document.querySelector('#ts-dlg .cx-ib a').click());await p.waitForTimeout(60);o.late=await st();o.n2=o.nav||0;await p.evaluate(()=>tsSheetClose());await p.waitForTimeout(60);
+ await p.clock.setFixedTime(new Date('2027-01-09T12:05:00Z'));await p.evaluate(()=>document.querySelector('#ts-dlg .cx-ib a').click());await p.waitForTimeout(60);o.late=await st();o.n2=o.nav||0;await p.evaluate(()=>{_cxI.al='m30';cxIcsR(1);cxIcsAl('m30')});o.pick=await st();
+ await p.clock.setFixedTime(new Date('2027-01-09T12:31:00Z'));await p.evaluate(()=>{_cxI.w='google';cxIcsR(0);window.__ok=cxIcsGo(1)});o.gone=await p.evaluate(()=>[window.__ok,document.querySelector('#ts-dlg').innerText,document.querySelectorAll('#ts-dlg .cx-ib').length]);await p.evaluate(()=>tsSheetClose());await p.waitForTimeout(60);
  await p.evaluate(()=>{_cx.sel='2027-01-11';cxDraw()});await p.click('#cx-main [data-cx=grp]');await p.waitForTimeout(60);
  o.grp=await p.evaluate(()=>{const B=[...document.querySelectorAll('.cx-gl .cx-gi')];return [B.length,B.every(x=>x.getBoundingClientRect().height>=43.5),document.documentElement.scrollWidth-innerWidth]});await p.click('.cx-gl .cx-gi');await p.waitForSelector('.cx-ib');o.gt=await p.evaluate(()=>_cxI.d.id);
  await c.close();}));console.log(JSON.stringify(R));await b.close()})().catch(e=>{console.error(e);process.exit(1)});
@@ -106,6 +107,8 @@ def test_reminder_is_right_in_every_timezone(tmp_path):
         assert o["sam"] != "am" and o["kept"][0] == "am" and "08:00" in o["kept"][1] and o["kept"][2].endswith("al=am"), (z, "切換行事曆不可改掉原本選的提醒", o["sam"], o["kept"])
         assert o["timed"][0] == "m30" and "20:00 提醒（台北時間）" in o["timed"][1] and o["n1"] == 1, (z, o["timed"], o["n1"])
         assert o["late"][0] == "at" and "已經過了" in o["late"][1] and "20:30" in o["late"][1] and o["n2"] == 1, (z, "過了就不可以送出舊的提醒", o["late"], o["n2"])
+        assert o["pick"][0] == "at" and "已經過了" in o["pick"][1], (z, "點到剛過期的提醒要說明，不可以默默換掉", o["pick"])
+        assert o["gone"][0] is False and "這個事件已經過了" in o["gone"][1] and o["gone"][2] == 0, (z, "事件過了，任何一種行事曆都不可以再加", o["gone"])
         assert o["grp"][0] == 4 and o["grp"][1] and o["grp"][2] <= 0 and o["gt"] == "c0", (z, o["grp"], o["gt"])
 
 

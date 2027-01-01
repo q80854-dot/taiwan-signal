@@ -73,6 +73,16 @@ def test_reminders_that_already_passed_are_not_offered():
     assert ci.rings(b, "eve").strftime("%Y-%m-%d %H:%M") == "2027-01-12 20:00", "全天的事照裝置時區算，伺服器多留 20 小時，由畫面再濾"
 
 
+def test_till_agrees_with_over():
+    """畫面用 till 判斷能不能再加，伺服器用 over：兩邊要同一個答案。"""
+    E = [ev(time="21:30"), ev("hol", "2027-01-13", "休市", country="TW"), ev("cb", "2027-01-13", "利率決議", "b", {"after_meeting": True}, time="21:30"),
+         ev("disp", "2027-01-11", "測試股丙 開始處置", "d", {"to": "2027-01-13"}, code="9903", country="TW")]
+    for e in E:
+        for t in ("2027-01-12 23:59", "2027-01-13 21:29", "2027-01-13 21:30", "2027-01-13 23:59", "2027-01-14 00:00"):
+            n = datetime.strptime(t, "%Y-%m-%d %H:%M").replace(tzinfo=TPE)
+            assert ci.over(e, n) == (ci.till(e) <= n.timestamp() * 1000), (e["cat"], t)
+
+
 def test_country_is_not_repeated():
     assert ci.title(ev(title="美國 CPI")) == "美國 CPI" and ci.title(ev(title="歐元區 CPI", country="EU")) == "歐元區 CPI"
 

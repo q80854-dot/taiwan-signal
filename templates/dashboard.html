@@ -9285,14 +9285,16 @@ const cxNoSaf=()=>{const u=navigator.userAgent||'';return /iPhone|iPad|iPod/.tes
 const cxRing=t=>{const [y,m,d,h,n]=t.match(/\d+/g).map(Number);return _cxI.d.day?new Date(y,m-1,d,h,n).getTime():Date.UTC(y,m-1,d,h-8,n);};
 /* 這個行事曆能用、而且還沒過的提醒。選的那個不能用時先用第一個，但不改掉原本的選擇（切回來要還在） */
 const cxAls=()=>_cxI.d.alarms.filter(a=>(!a[3]||_cxI.w==='apple')&&(!a[2]||cxRing(a[2])>Date.now()));
-/* 面板開著放久了，選的提醒可能已經過了：按下去之前再看一次，過了就留在面板請人重選 */
-function cxIcsGo(){const k=_cxI.on;if(k===(cxAls().find(a=>a[0]===_cxI.al)||cxAls()[0])[0])return true;cxIcsR(1);const r=document.getElementById('cx-ring');if(r)r.textContent='剛才選的提醒時間已經過了，已換成：'+r.textContent;return false;}
+/* 面板開著放久了，事件或選的提醒可能已經過了：按下去之前再看一次，過了就留在面板說明 */
+const cxLate=()=>{const r=document.getElementById('cx-ring');if(r)r.textContent='剛才選的提醒時間已經過了，已換成：'+r.textContent;};
+function cxIcsGo(g){if(_cxI.d.till<=Date.now()){const b=document.querySelector('#ts-dlg .ts-db');if(b)b.innerHTML='<p role="status">這個事件已經過了。</p>';return false;}
+  if(g||cxAls().some(a=>a[0]===_cxI.on))return true;cxIcsR(1);cxLate();return false;}
 function cxIcsH(){const d=_cxI.d,w=_cxI.w,dt=x=>`${+x.slice(0,4)}/${cxMd(x)}（${x7Wk(x)}）`,A=cxAls(),on=A.find(a=>a[0]===_cxI.al)||A[0];_cxI.on=on[0];
   const u='/api/calendar/event.ics?id='+encodeURIComponent(d.id)+(on[0]==='none'?'':'&al='+on[0]),nt=x=>`<p class="cx-nt">${x}</p>`,
     chips=(t,L,k0,fn)=>`<h3>${t}</h3><div class="ts-chips" role="group" aria-label="${t}">${L.map(([k,n])=>`<button type="button" aria-pressed="${k===k0}" class="${k===k0?'on':''}" onclick="${fn}('${k}')">${v5E(n)}</button>`).join('')}</div>`,
     btn=(t,c,h,x)=>`<div class="cx-ib"><a class="btn${c}" href="${v5E(h)}"${x||''}>${t}</a></div>`,
     rem=()=>chips('提醒',A,on[0],'cxIcsAl')+`<p class="cx-nt" id="cx-ring" role="status">${on[2]?`會在 ${dt(on[2].slice(0,10))} ${on[2].slice(11)} 提醒（${d.day?'手機所在地的時間':'台北時間'}）`:A.length>1?'不會提醒':'可選的提醒時間都已經過了'}</p>`,
-    G=()=>btn(w==='google'?'加入 Google 日曆':'經由 Google 帳號加入',' primary',safeU(d.google),' target="_blank" rel="noopener noreferrer"')+nt('會打開 Google 日曆並填好名稱與時間。要提醒的話，<b>儲存前在「新增通知」選好時間</b>，再按「儲存」。'),
+    G=()=>btn(w==='google'?'加入 Google 日曆':'經由 Google 帳號加入',' primary',safeU(d.google),' target="_blank" rel="noopener noreferrer" onclick="return cxIcsGo(1)"')+nt('會打開 Google 日曆並填好名稱與時間。要提醒的話，<b>儲存前在「新增通知」選好時間</b>，再按「儲存」。'),
     go=' onclick="return cxIcsGo()"',F=(t,c)=>rem()+btn(t,c,u+'&dl=1',go);
   const B=w==='apple'?rem()+btn('加入 Apple 行事曆',' primary',u,go)+nt(cxNoSaf()?'這個開啟方式可能只會下載檔案。請改用 Safari 開本站再按一次，就會出現加入畫面。':'iPhone、iPad 會出現加入畫面，按「加入」就完成；Mac 會用「行事曆」打開。')
     :w==='google'?G()
@@ -9301,7 +9303,7 @@ function cxIcsH(){const d=_cxI.d,w=_cxI.w,dt=x=>`${+x.slice(0,4)}/${cxMd(x)}（$
   return `<dl class="cx-ic"><dt>事件</dt><dd><b>${v5E(d.title)}</b></dd><dt>時間</dt><dd>${dt(d.date)}${d.to!==d.date?` 到 ${dt(d.to)}`:''}${d.time?` ${v5E(d.time)} 台北時間`:'　全天'}</dd>${d.place?`<dt>地點</dt><dd>${v5E(d.place)}</dd>`:''}</dl>${(d.hint||[]).map(x=>nt(v5E(x))).join('')}
     ${chips('你用的行事曆',CX_CAL,w,'cxIcsW')}${B}${nt('加入後打開行事曆看一次時間與提醒對不對。之後日期改了不會自動跟著改，以官方公告為準。')}`;}
 function cxIcsR(i){const b=document.querySelector('#ts-dlg .ts-db');if(!b||!_cxI.d)return;b.innerHTML=cxIcsH();const o=b.querySelectorAll('.ts-chips .on')[i];if(o)o.focus({preventScroll:true});}
-function cxIcsAl(k){_cxI.al=k;cxIcsR(1);}
+function cxIcsAl(k){const ok=cxAls().some(a=>a[0]===k);_cxI.al=k;cxIcsR(1);if(!ok)cxLate();}
 function cxIcsW(k){_cxI.w=k;try{localStorage.setItem('cxCal',k);}catch(e){}cxIcsR(0);}
 const cxPer=p=>{const s=String(p||'');return /^\d{4}Q\d$/.test(s)?`${s.slice(2,4)}Q${s[5]}`:/^\d{4}-\d\d$/.test(s)?`${s.slice(2,4)}/${+s.slice(5)}`:/^\d{4}-\d\d-\d\d$/.test(s)?cxMd(s):s;};
 function cxHist(k){const h=_cx.h[k];if(!h)return '<h3>歷史走勢</h3><div class="cx-sk"><i class="skel"></i></div>';if(h.err)return `<h3>歷史走勢</h3><p class="cx-0">${h.err===404?'還沒有存到歷史數值。':'歷史數值本次無法讀取。<button type="button" data-cx="hist" data-k="'+v5E(k)+'">重試</button>'}</p>`;
@@ -9382,7 +9384,7 @@ async function cxOv(){const a=cxOvW(),b=x7Add(a,6);_cx.oe=0;if(cxGap(a,b,Date.no
 function v4oCal(){const el=document.getElementById('v4o-cal'),mt=document.getElementById('v4o-cal-mt');if(!el)return;const a=cxOvW(),b=x7Add(a,6),ds=cxDays(a,b),ok=ds.every(d=>_cx.D[d]);
   if(!ok){el.innerHTML=_cx.oe?'<p class="cx-0">財經日曆本次無法讀取，稍後會自動再試。<button type="button" onclick="cxOv()">現在重試</button></p>':'';if(mt)mt.textContent='';return;}
   const E=ds.flatMap(d=>_cx.D[d].ev),hi=E.filter(e=>e.imp===3).length,me=E.filter(e=>e.mine).length,t=cxToday();
-  if(mt)mt.textContent=`${a>t?'下週 ':''}${cxMd(a)} – ${cxMd(b)}，台北時間${hi?`，重要 ${hi} 件`:''}${me?`，你的自選股 ${me} 件`:''}${_cx.oe?`，沿用 ${new Date((_cx.D[cxToday()]||_cx.M).t0).toISOString().slice(11,16)} 取得的內容`:''}`;
+  if(mt)mt.textContent=`${a>t?'下週 ':''}${cxMd(a)} – ${cxMd(b)}，台北時間${hi?`，重要 ${hi} 件`:''}${me?`，你的自選股 ${me} 件`:''}${_cx.oe?`，沿用 ${new Date(ds.reduce((m,d)=>_cx.D[d].at<m.at?_cx.D[d]:m,_cx.D[a]).t0).toISOString().slice(11,16)} 取得的內容`:''}`;
   el.innerHTML=stM()?cxRows(ds.filter(d=>d>=t),d=>_cx.D[d].ev,1)||`<p class="cx-0">${cxMiss()?'還有名單沒取得，目前沒有找到這週重要的事件。':'這週沒有重要的事件。'}</p>`:`<div class="cx-g" role="group" aria-label="這一週，選一天到財經日曆看細節">${ds.map(d=>cxCell(d,1,0,1)).join('')}</div>`;}
 function cxOpen(d,id,many){_cx.v='week';_cx.sel=d;_cx.o=null;go('calendar');if(id)cxGo(d,id,many);}
 /*lazy:end*/

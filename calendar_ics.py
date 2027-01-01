@@ -85,6 +85,16 @@ def over(e: Dict, now: datetime) -> bool:
     return last < today or (last == e["date"] == today and cs._passed(e, now))
 
 
+def till(e: Dict) -> int:
+    """到什麼時候就不能再加（和 over 同一個判斷），給畫面在送出前再看一次。毫秒。"""
+    last = _last(e)
+    if last == e["date"] and e.get("time") and not (e.get("detail") or {}).get("after_meeting"):
+        t = datetime.strptime(f"{last} {e['time']}", "%Y-%m-%d %H:%M")
+    else:
+        t = datetime.strptime(last, "%Y-%m-%d") + timedelta(days=1)
+    return int(t.replace(tzinfo=_TPE).timestamp() * 1000)
+
+
 def hint(e: Dict) -> List[str]:
     """加入之前要先知道的事：時刻、日期是不是還沒定案。畫面和檔案用同一份。"""
     s, out = span(e), []
@@ -171,5 +181,5 @@ def info(e: Dict, now: Optional[datetime] = None) -> Dict:
     """給畫面確認用：要加進去的名稱、時間與可選的提醒。"""
     s = span(e)
     return {"id": e["id"], "title": title(e), "day": s["day"], "date": e["date"], "time": None if s["day"] else e["time"],
-            "to": (s["end"] - timedelta(days=1)).isoformat() if s["day"] else e["date"], "place": _place(e), "hint": hint(e),
+            "to": (s["end"] - timedelta(days=1)).isoformat() if s["day"] else e["date"], "place": _place(e), "hint": hint(e), "till": till(e),
             "alarms": [[k, v[0], f"{rings(e, k):%Y-%m-%d %H:%M}" if v[1] else None, k in APPLE_ONLY] for k, v in alarms(e, now).items()], "google": google(e)}
