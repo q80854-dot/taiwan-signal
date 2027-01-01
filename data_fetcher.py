@@ -2581,8 +2581,15 @@ def recent_open_days(n: int, now=None) -> List[str]:
 
 def _open_in_last_weekdays(n: int = 4, now=None) -> List[str]:
     """最近 n 個平日裡有開市的日子；整段都休市（長假中）時只給最近一個交易日。
-    掃描會用到的查詢走這個：只是不再問休市日，不會比原本找到更早的日子（長假後第一天的選股輸入不因此改變）。"""
+    掃描會用到的查詢走這個：只是不再問休市日，不會比原本找到更早的日子。三大法人另見 _inst_scan_days()。"""
     return [ds for ds in _weekdays_back(n, now) if not _inst_is_holiday(ds)] or recent_open_days(1, now)
+
+
+def _inst_scan_days(now=None) -> List[str]:
+    """掃描要問哪幾天的三大法人。平常同上；長假後第一天（最近 4 個平日只剩今天開市）再加封關日：今天的要下午才公布，
+    只問今天，06:00、08:20 兩輪掃描全市場都沒有法人資料。站主 1/2 核准（OWNER-0102-HOLIDAY-INST）；融資券不在這次範圍。"""
+    days = _open_in_last_weekdays(4, now)
+    return recent_open_days(2, now) if days == _weekdays_back(1, now) else days
 
 
 def _inst_scan_ok(info: Dict, date_str=None) -> bool:
@@ -2593,7 +2600,7 @@ def _inst_scan_ok(info: Dict, date_str=None) -> bool:
     if date_str:
         return True
     d = str(info.get("date") or "")
-    return d >= _weekdays_back(4)[-1] or d == _open_in_last_weekdays(4)[0]
+    return d >= _weekdays_back(4)[-1] or d in _inst_scan_days()
 
 
 def _inst_today_days() -> List[str]:
@@ -2824,7 +2831,7 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
         return {}, dict(_INST_NONE)
     t0 = time.time()
     # 今天還沒公布就往前找最近 4 個平日（回測指定日期時不回退）
-    days = [date_str] if date_str else (_inst_ask_days() if allow_stale else _open_in_last_weekdays(4))
+    days = [date_str] if date_str else (_inst_ask_days() if allow_stale else _inst_scan_days())
     result, used, st, src = {}, None, "empty", None
     err_day = None
     for ds in days:
