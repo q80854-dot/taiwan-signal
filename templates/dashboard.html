@@ -9291,12 +9291,12 @@ const cxLate=()=>{const r=document.getElementById('cx-ring');if(r)r.textContent=
 function cxIcsGo(g){if(_cxI.d.till<=Date.now()){const b=document.querySelector('#ts-dlg .ts-db');if(b)b.innerHTML='<p role="status">這個事件已經過了。</p>';return false;}
   if(g||cxAls().some(a=>a[0]===_cxI.on))return true;cxIcsR(1);cxLate();return false;}
 function cxIcsH(){const d=_cxI.d,w=_cxI.w,dt=x=>`${+x.slice(0,4)}/${cxMd(x)}（${x7Wk(x)}）`,A=cxAls(),on=A.find(a=>a[0]===_cxI.al)||A[0];_cxI.on=on[0];
-  const u='/api/calendar/event.ics?id='+encodeURIComponent(d.id)+(on[0]==='none'?'':'&al='+on[0]),nt=x=>`<p class="cx-nt">${x}</p>`,
+  const u='/api/calendar/event.ics?id='+encodeURIComponent(d.id)+(on[0]==='none'?'':'&amp;al='+encodeURIComponent(on[0])),nt=x=>`<p class="cx-nt">${x}</p>`,
     chips=(t,L,k0,fn)=>`<h3>${t}</h3><div class="ts-chips" role="group" aria-label="${t}">${L.map(([k,n])=>`<button type="button" aria-pressed="${k===k0}" class="${k===k0?'on':''}" onclick="${fn}('${k}')">${v5E(n)}</button>`).join('')}</div>`,
-    btn=(t,c,h,x)=>`<div class="cx-ib"><a class="btn${c}" href="${v5E(h)}"${x||''}>${t}</a></div>`,
+    btn=(t,c,h,x)=>`<div class="cx-ib"><a class="btn${c}" href="${h}"${x||''}>${t}</a></div>`,
     rem=()=>chips('提醒',A,on[0],'cxIcsAl')+`<p class="cx-nt" id="cx-ring" role="status">${on[2]?`會在 ${dt(on[2].slice(0,10))} ${on[2].slice(11)} 提醒（${d.day?'手機所在地的時間':'台北時間'}）`:A.length>1?'不會提醒':'可選的提醒時間都已經過了'}</p>`,
-    G=()=>btn(w==='google'?'加入 Google 日曆':'經由 Google 帳號加入',' primary',safeU(d.google),' target="_blank" rel="noopener noreferrer" onclick="return cxIcsGo(1)"')+nt('會打開 Google 日曆並填好名稱與時間。要提醒的話，<b>儲存前在「新增通知」選好時間</b>，再按「儲存」。'),
-    go=' onclick="return cxIcsGo()"',F=(t,c)=>rem()+btn(t,c,u+'&dl=1',go);
+    G=()=>btn(w==='google'?'加入 Google 日曆':'經由 Google 帳號加入',' primary',v5E(safeU(d.google)),' target="_blank" rel="noopener noreferrer" onclick="return cxIcsGo(1)"')+nt('會打開 Google 日曆並填好名稱與時間。要提醒的話，<b>儲存前在「新增通知」選好時間</b>，再按「儲存」。'),
+    go=' onclick="return cxIcsGo()"',F=(t,c)=>rem()+btn(t,c,u+'&amp;dl=1',go);
   const B=w==='apple'?rem()+btn('加入 Apple 行事曆',' primary',u,go)+nt(cxNoSaf()?'這個開啟方式可能只會下載檔案。請改用 Safari 開本站再按一次，就會出現加入畫面。':'iPhone、iPad 會出現加入畫面，按「加入」就完成；Mac 會用「行事曆」打開。')
     :w==='google'?G()
     :w==='file'?F('下載行事曆檔',' primary')+nt('打開下載的檔案就能加入。手機版打不開時，改在電腦上的同一個帳號加入，會同步到手機。')
