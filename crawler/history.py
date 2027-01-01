@@ -168,7 +168,15 @@ def _merge_saved(daily: Dict, recent: Dict) -> None:
             _st["recent"][k] = sorted(v + (_st["recent"].get(k) or []), key=lambda r: r.get("at") or 0)[-RECENT:]
 
 
+_flushing = threading.Lock()
+
+
 def flush(force: bool = False) -> None:
+    with _flushing:                          # 一次只有一個在存：不然先拍的舊內容可能後寫，蓋掉新的
+        _flush(force)
+
+
+def _flush(force: bool) -> None:
     try:
         with _lock:
             if not _st["dirty"] or (not force and time.time() - _st["flushed"] < _FLUSH_GAP):

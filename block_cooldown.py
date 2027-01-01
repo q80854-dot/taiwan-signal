@@ -36,6 +36,16 @@ def load(st: Dict, key: str) -> None:
             _load(st, key)
 
 
+def _apply(st: Dict, v) -> None:
+    now = time.time()
+    if (st.get("until") or 0) > now:                   # 這段期間又被擋過：用剛登記的
+        return
+    if not isinstance(v, dict) or not isinstance(v.get("until"), (int, float)) or not v["until"]:
+        return
+    if now - FORGET < v["until"] <= now + MAX:         # 還在冷卻；或剛過：可以試了，但 until 留著，再被擋要接著加長
+        st.update(until=float(v["until"]), since=v.get("since"), n=int(v.get("n") or 1))
+
+
 def _load(st: Dict, key: str) -> None:
     try:
         from state_store import store
@@ -43,16 +53,8 @@ def _load(st: Dict, key: str) -> None:
         if s == "error":
             st["retry"] = time.monotonic() + RETRY
             return
-        st["loaded"] = True
-        if (st.get("until") or 0) > time.time():       # 這段期間又被擋過：用剛登記的
-            return
-        now = time.time()
-        if not isinstance(v, dict) or not isinstance(v.get("until"), (int, float)) or not v["until"]:
-            return
-        if now < v["until"] <= now + MAX:
-            st.update(until=float(v["until"]), since=v.get("since"), n=int(v.get("n") or 1))
-        elif now - FORGET < v["until"] <= now:       # 冷卻剛過：可以試了，但再被擋要接著加長
-            st.update(until=float(v["until"]), since=v.get("since"), n=int(v.get("n") or 1))   # until 留著，才算得出隔了多久
+        _apply(st, v)
+        st["loaded"] = True                            # 套用完才算讀好：別的執行緒看到 loaded 就不再等
     except Exception as e:
         st["retry"] = time.monotonic() + RETRY
         logger.info(f"block_cooldown 讀取 {key}：{type(e).__name__}")

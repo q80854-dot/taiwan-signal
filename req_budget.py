@@ -152,7 +152,7 @@ def run(key: str, fn, budget: float, join_budget: float = None):
     try:
         return f.result(timeout=max(0.0, wait))
     except _cf.TimeoutError as e:
-        if f.done() and f.exception() is e:
+        if f.done() and not f.cancelled() and f.exception() is e:
             raise                         # 工作自己丟的逾時（已經結束），不是還在抓
         waited = time.time() - t0
         STATS["pending"] += 1

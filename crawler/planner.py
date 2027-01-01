@@ -189,6 +189,7 @@ def learn_from_freshness(st: Dict, now: Optional[datetime] = None, tried=(), sin
         owed = learned or _learn_mem.get("owed")                # 上次沒存成功的也要補存，不然重啟後那一天就沒了
         saved = True
         if owed:
+            _learn_mem["owed"] = True                       # 先記著，確定存好才清；中途出錯下一輪會補
             ok, db = _read("crawler_learn")                 # 部署交接時新舊兩個程序都會寫：先併入對方記的
             with _learn_lock:
                 if ok and isinstance(db, dict):

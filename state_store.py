@@ -2118,7 +2118,7 @@ class StateStore:
         """等鎖等了一陣子才取得：到期時間從現在算起（同一筆交易、這一列還鎖著），不然回報取得時可能已經過期。"""
         import time as _t
         now = int(_t.time())
-        if now - asked >= 5:
+        if now > asked:
             conn.execute("UPDATE run_lease SET expires=? WHERE k=? AND holder=?", (now + ttl_sec, key, holder))
 
     def _acquire_lease_impl(self, key: str, holder: str, ttl_sec: int = 180) -> str:

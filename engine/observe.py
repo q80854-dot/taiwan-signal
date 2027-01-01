@@ -4,6 +4,7 @@
 任何一步失敗都只影響這個資料集，記在帳本，不影響正式資料；抓失敗不會把先前已經齊的判定改掉。
 """
 import logging
+import math
 import os
 import threading
 import time
@@ -13,7 +14,8 @@ from urllib.parse import urlsplit
 
 from . import catalog, expect, parse, rules, store, transport
 
-_one = threading.Lock()
+_ds_locks = {k: threading.Lock() for k in catalog.DATASETS}
+_other = threading.Lock()
 
 logger = logging.getLogger(__name__)
 _TPE = timezone(timedelta(hours=8))
@@ -153,6 +155,11 @@ def judge(ds: catalog.Dataset, p: parse.Parsed, now: datetime, settled: bool) ->
 
 def capture(ds: catalog.Dataset, day: date, slot: str, now: Optional[datetime] = None,
             fetch: Callable = transport.fetch) -> Dict:
+    with _ds_locks.get(ds.key, _other):        # 同一份從抓到存一次只做一個：版本數與更正紀錄才不會重複，先抓的也不會後存
+        return _capture(ds, day, slot, now, fetch)
+
+
+def _capture(ds: catalog.Dataset, day: date, slot: str, now: Optional[datetime], fetch: Callable) -> Dict:
     now, t0 = now or _now(), time.monotonic()
     at = now.isoformat(timespec="seconds")
     want = day.isoformat() if ds.period == "day" else None
@@ -160,7 +167,7 @@ def capture(ds: catalog.Dataset, day: date, slot: str, now: Optional[datetime] =
     try:
         resp = fetch(ds.transport, ds.url.replace("{ymd}", day.strftime("%Y%m%d")))
         p = parse.parse(ds, resp.body)
-        at = (now + timedelta(seconds=int(time.monotonic() - t0))).isoformat(timespec="seconds")      # 收完才算取得：查「某時刻看得到的版本」時不會提早看到
+        at = (now + timedelta(seconds=math.ceil(time.monotonic() - t0))).isoformat(timespec="seconds")      # 收完才算取得：查「某時刻看得到的版本」時不會提早看到
     except (transport.FetchError, parse.ParseError) as e:
         out.update(status="error", error=str(e), kind=getattr(e, "kind", "parse"))
         if want:
@@ -181,11 +188,6 @@ def capture(ds: catalog.Dataset, day: date, slot: str, now: Optional[datetime] =
     if not got:
         out.update(status="error", error="內容沒有資料日期，不採用", kind="parse")
         return out
-    with _one:                                 # 同一份同時抓兩次時，版本數與更正紀錄才不會重複或互蓋
-        return _record(ds, resp, p, got, at, slot, now, out)
-
-
-def _record(ds: catalog.Dataset, resp, p: parse.Parsed, got: str, at: str, slot: str, now: datetime, out: Dict) -> Dict:
     h = p.content_hash(ds.noise)
     prior = store.captures(ds.key, got)
     last = prior[-1] if prior else None

@@ -427,3 +427,39 @@ def test_self_restart_has_a_deadline(monkeypatch):
     monkeypatch.setattr(sj, "_self_restart", True)
     conf["worker_exit"](None, object())
     assert made == [10]
+
+
+def test_known_lane_is_taken_before_asking_the_database(monkeypatch):
+    """一般名額滿了之後，同時最多兩個請求去查資料庫確認資格；資料庫慢的時候也不會占滿全站執行緒。"""
+    import members
+    import security_block
+    from app import app
+    busy, known = threading.BoundedSemaphore(1), threading.BoundedSemaphore(1)
+    busy.acquire()
+    known.acquire()
+    monkeypatch.setattr(members, "_ask_new", busy)
+    monkeypatch.setattr(members, "_ask_known", known)
+    monkeypatch.setattr(security_block, "owner_net", lambda ip: pytest.fail("沒有名額就不該再查"))
+    with app.test_request_context("/"):
+        assert members._login_slot() is None
+    known.release()
+    monkeypatch.setattr(security_block, "owner_net", lambda ip: False)
+    with app.test_request_context("/", headers={"X-Forwarded-For": "203.0.113.77"}):
+        assert members._login_slot() is None and known.acquire(blocking=False)          # 資格不符：名額有還回去
+
+
+def test_learned_day_is_saved_later_when_saving_fails(monkeypatch):
+    wrote = {}
+    rows = [["2026-12-30", 1000, 990, 995, 1]]
+    monkeypatch.setattr(planner, "_learn_mem", {"loaded": True, "v": {"margin": rows}, "open": {}, "owed": True})
+    monkeypatch.setattr(planner, "_trading", lambda now: False)
+
+    def boom(k):
+        raise RuntimeError("db")
+    monkeypatch.setattr(planner, "_read", boom)
+    planner.learn_from_freshness({"items": []}, datetime(2026, 12, 31, 20, 0))
+    assert planner._learn_mem["owed"] is True
+    monkeypatch.setattr(planner, "_read", lambda k: (True, {}))
+    monkeypatch.setattr(store, "set_meta", lambda k, v: wrote.update({k: v}) or True)
+    planner.learn_from_freshness({"items": []}, datetime(2026, 12, 31, 20, 5))
+    assert wrote["crawler_learn"]["margin"] == rows and planner._learn_mem["owed"] is False

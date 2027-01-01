@@ -1327,7 +1327,7 @@ def _fail_row_ok() -> bool:
         ok = _FAIL_ROWS["n"] <= FAIL_ROWS_PER_HOUR
         if not ok:
             _FAIL_ROWS["skip"] += 1
-        first = _FAIL_ROWS["skip"] == 1 and not ok
+        first = _FAIL_ROWS["n"] == FAIL_ROWS_PER_HOUR + 1
     if first:
         logger.error(f"登入失敗一小時超過 {FAIL_ROWS_PER_HOUR} 次，這一小時其餘的只記筆數")
     if skipped:
@@ -1335,7 +1335,9 @@ def _fail_row_ok() -> bool:
             _sec_write("INSERT INTO login_events (id, at, sub, email, ok, reason, ip_hash, ua) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                        (secrets.token_hex(8), _now(), "", vault.enc("login_events.email", "", ""), 0, f"skipped_{skipped}", "", ""))
         except Exception as e:
-            logger.error(f"登入失敗略過筆數 {skipped} 沒有存成: {type(e).__name__}")
+            logger.error(f"登入失敗略過筆數 {skipped} 沒有存成，併入這一小時: {type(e).__name__}")
+            with _fail_lock:
+                _FAIL_ROWS["skip"] += skipped
     return ok
 
 
@@ -1348,17 +1350,21 @@ def _login_slot():
     """取得一個名額（用完要 release）；沒有就回 None。不排隊，排隊一樣會占住執行緒。"""
     if _ask_new.acquire(blocking=False):
         return _ask_new
+    if not _ask_known.acquire(blocking=False):      # 先占到名額才查資料庫：不然資料庫慢的時候，查資格的請求一樣會占滿執行緒
+        return None
+    known = False
     try:
         import security_block
         known = security_block.owner_net(_ip())
         if not known:
             with _store()._conn() as conn:
                 known = bool(conn.execute("SELECT 1 FROM login_events WHERE ip_hash=? AND ok=1 LIMIT 1", (_ip_hash(),)).fetchone())
-        if known and _ask_known.acquire(blocking=False):
-            return _ask_known
     except Exception as e:
         logger.debug(f"_login_slot: {type(e).__name__}")
-    return None
+    finally:
+        if not known:
+            _ask_known.release()
+    return _ask_known if known else None
 
 
 FEEDBACK_KEEP_DAYS = 365

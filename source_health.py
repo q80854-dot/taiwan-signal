@@ -530,6 +530,8 @@ def install():
         排程那條執行緒會一直卡著、同一個工作之後每次都被略過，直到重啟。正常回應遠低於這個上限，結果不變。"""
         if k.get("stream") or _client._limits.get() is not None:
             return _client.bounded(orig, url, a, k)
+        if k.get("timeout") is None:
+            k = {**k, "timeout": (10, 60)}                 # 沒給等待秒數的，對方接了連線卻不回應時會一直等
         tok = _client._limits.set((_total_for(k.get("timeout")), MAX_BODY, True))
         try:
             return _client.bounded(orig, url, a, k)

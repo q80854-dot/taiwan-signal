@@ -122,8 +122,9 @@ def check_taifex(v: Dict) -> Dict[str, List[Dict]]:
         c.append(_chk("P/C 比範圍", PASS if isinstance(oi, (int, float)) and 20 <= oi <= 400 else WARN,
                       f"未平倉 P/C 比 {oi}%（合理範圍 20%～400%）"))
         ds = [str(x.get("date") or "") for x in pcr]           # 缺日期的那筆算不通過，不可以讓四項一起沒有結果
-        c.append(_chk("日期排序不重複", PASS if ds == sorted(set(ds)) else FAIL,
-                      f"{len(ds)} 個交易日，由舊到新、沒有重複（不檢查中間是否缺交易日）" if ds == sorted(set(ds)) else "日期重複或順序錯亂"))
+        good = all(ds) and ds == sorted(set(ds))
+        c.append(_chk("日期排序不重複", PASS if good else FAIL,
+                      f"{len(ds)} 個交易日，由舊到新、沒有重複（不檢查中間是否缺交易日）" if good else "缺日期、日期重複或順序錯亂"))
     else:
         c.append(_chk("有資料", SKIP, "記憶體內還沒有 P/C 比"))
     out["taifex_pcr"] = c

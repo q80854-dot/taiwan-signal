@@ -4294,7 +4294,11 @@ def job_pre_scan_restart():
             return
         global _self_restart
         _self_restart = True
-        os.kill(os.getpid(), signal.SIGTERM)
+        try:
+            os.kill(os.getpid(), signal.SIGTERM)
+        except Exception:
+            _self_restart = False
+            raise
     except Exception as e:
         logger.error(f"job_pre_scan_restart: {e}", exc_info=True)
         _job_failed("job_pre_scan_restart", e)
