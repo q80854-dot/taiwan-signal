@@ -216,15 +216,17 @@ def _by_day(rows: Dict[str, Dict], pick) -> Dict[str, Dict[str, tuple]]:
     return out
 
 
+def valuation_tuple(v: Dict) -> Optional[tuple]:
+    t = tuple(float(v[k]) if isinstance(v.get(k), (int, float)) else None for k in ("pe", "yield_pct", "pb"))
+    if t[1] is None and v.get("no_dividend"):      # 官方明寫 0.00（未配息）是真的 0，歷史區間要算進去
+        t = (t[0], 0.0, t[2])
+    return t if any(x is not None for x in t) else None
+
+
 def save_valuation(market: str, rows: Dict[str, Dict]) -> None:
     """rows：這一次向官方抓到的估值表（沿用舊值的不要傳進來）。官方沒給的本益比（虧損等）存 NULL。"""
     try:
-        def pick(v):
-            t = tuple(float(v[k]) if isinstance(v.get(k), (int, float)) else None for k in ("pe", "yield_pct", "pb"))
-            if t[1] is None and v.get("no_dividend"):      # 官方明寫 0.00（未配息）是真的 0，歷史區間要算進去
-                t = (t[0], 0.0, t[2])
-            return t if any(x is not None for x in t) else None
-        for day, m in _by_day(rows, pick).items():
+        for day, m in _by_day(rows, valuation_tuple).items():
             if len(m) >= MIN_VALUATION.get(market, 10 ** 9) and writable_day(day):
                 _bg(f"mh_val:{market}", lambda day=day, m=m: _once(
                     f"val:{market}", (day, hash(frozenset(m.items()))),
@@ -396,6 +398,11 @@ def otc_inst_latest():
                             (d,)).fetchall()
     return d, {x["code"]: {"foreign": x["foreign_net"], "trust": x["trust_net"], "dealer": _otc_dealer(x),
                            "total": x["total_net"]} for x in rows}
+
+
+def otc_inst_date() -> Optional[str]:
+    """上櫃法人最近一個有存檔的交易日。"""
+    return next(iter(otc_inst_dates(1)), None)
 
 
 def otc_inst_dates(limit: int) -> List[str]:

@@ -179,3 +179,39 @@ def test_patrol_backs_off_when_the_fetcher_swallows_a_refusal(monkeypatch):
     ar.tick(at(2027, 1, 4, 19))
     assert ar._state["k"]["refused"] is False
     ar.reset()
+
+
+# ── 上櫃三大法人：官方公布後自己去拿 ──
+def _otc(day, n=450):
+    return {str(1101 + i): {"date": day, "foreign": 1, "trust": 2, "dealer": 3, "total": 6} for i in range(n)}
+
+
+def test_otc_institutional_is_fetched_and_saved_after_publication(monkeypatch):
+    import market_history as mh
+    import official_pack as op
+    from state_store import store
+    mh.ensure_tables()
+    with store._conn() as c:
+        c.execute("DELETE FROM inst_daily_otc")
+    monkeypatch.setattr(mh, "writable_day", lambda d: True)
+    monkeypatch.setattr(mh, "_done", {})
+    monkeypatch.setattr(mh, "_retry_at", {})
+    monkeypatch.setattr(op, "_cache", {})
+    day = {"d": "2026-12-29"}
+    monkeypatch.setattr(op, "_tpex_inst_rows", lambda: _otc(day["d"]))
+    monkeypatch.setattr(ar, "ITEMS", [x for x in ar.ITEMS if x[1] == "三大法人買賣超（上櫃）"])
+    assert len(ar.ITEMS) == 1
+    now = datetime(2026, 12, 30, 17, 30, tzinfo=TZ_TAIPEI)
+    assert ar.tick(now) == {"inst": "2026-12-29"}                 # 官方還停在前一天：存前一天，稍後再問
+    assert mh.otc_inst_date() == "2026-12-29"
+    day["d"] = "2026-12-30"
+    ar._state["inst"]["at"] -= 700
+    assert ar.tick(now) == {"inst": "2026-12-30"} and mh.otc_inst_date() == "2026-12-30"
+    assert op._cache["tpex_inst"]["data"]["1101"]["date"] == "2026-12-30"
+    ar._state["inst"]["at"] -= 99999
+    assert ar.tick(now) == {}                                     # 拿到就停
+    day["d"] = "2026-12-28"
+    op.refresh_otc_inst()
+    assert op._cache["tpex_inst"]["data"]["1101"]["date"] == "2026-12-30"      # 較舊的不蓋掉手上的
+    with store._conn() as c:
+        c.execute("DELETE FROM inst_daily_otc")

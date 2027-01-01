@@ -1175,13 +1175,38 @@ def job_fallback_recon():
     except Exception as e:
         logger.error(f"job_fallback_recon cross_check: {e}", exc_info=True)
         _job_failed("job_cross_check", e)
-    try:                                                      # 1/1 資料正確率：網站正在用的數字和官方隔天再抓的原始檔逐檔比，有不同就通知站主（目標 100%）
+    _check_accuracy()
+
+
+def _check_accuracy():
+    """1/1 資料正確率：網站正在用的數字和官方隔天再抓的原始檔逐檔比，有不同就重抓官方、先存原值再改正，並通知站主（站主 1/1 核准）。"""
+    try:
+        import accuracy_fix
         from engine import accuracy
-        t = accuracy.run()
+        t = accuracy.run(fix=accuracy_fix.apply)
         if t:
             _tell_owner_or_keep(t)
     except Exception as e:
-        logger.error(f"job_fallback_recon accuracy: {e}", exc_info=True)
+        logger.error(f"資料正確率核對：{e}", exc_info=True)
+        _job_failed("job_data_accuracy", e)
+
+
+def accuracy_boot_catchup(now=None):
+    """重啟後補做：07:27 那次剛好遇到重啟、今天還沒核對過才跑。盤中與掃描進行中不跑。"""
+    try:
+        from engine import accuracy, observe
+        from scanner import scanner
+        now = now or datetime.now(TZ_TAIPEI)
+        hm = now.hour * 60 + now.minute
+        if not observe.enabled() or now.weekday() > 5 or hm < 7 * 60 + 40 or 8 * 60 + 40 <= hm < 14 * 60 + 20 or scanner.is_scanning or _mem_hold("資料正確率核對"):
+            return
+        from data_fetcher import prev_trading_day
+        day = prev_trading_day(now)
+        if day and not accuracy.done(day):
+            logger.info(f"資料正確率 {day} 今天還沒核對，啟動後補做")
+            _check_accuracy()
+    except Exception as e:
+        logger.error(f"accuracy_boot_catchup: {e}", exc_info=True)
         _job_failed("job_data_accuracy", e)
 
 
@@ -1448,7 +1473,12 @@ def job_addon_watchdog(slot: str, attempt: int = 0):
         if store.get_meta(f"scan_slot_done:{today}:{slot}"):
             return
         if scanner.is_scanning:
+            # 1/1：以前直接結束，那輪掃描後來失敗就沒有人再查；改成 10 分鐘後再看，最多再看 6 次
             logger.info(f"job_addon_watchdog({slot}): 掃描仍在進行中，不補跑")
+            if attempt < 6:
+                scheduler.add_job(job_addon_watchdog, "date", args=[slot, attempt + 1],
+                                  run_date=datetime.now(TZ_TAIPEI) + timedelta(minutes=10),
+                                  id=f"addon_watchdog_recheck_{slot}", replace_existing=True)
             return
         if _scan_lease_busy(today, slot):
             # SYS-02：另一台正在跑這個場次 → 不登記「今天已補跑」（那會用掉唯一一次補跑），租約到期後再查一次
@@ -3443,17 +3473,25 @@ def job_research_snapshot_boot():
         _job_failed("job_research_snapshot_boot", e)
 
 
-def job_data_engine(slot):
+def job_data_engine(slot, attempt: int = 0):
     """12/26 資料引擎（只記錄）：抓官方原始檔、記錄版本差異與完整性；不寫正式資料表。環境變數 DATA_ENGINE_OBSERVE=1 才會排程。
-    記憶體吃緊或掃描進行中就跳過本輪（下一個時段會再抓）。"""
+    記憶體吃緊或掃描進行中就 10 分鐘後再試，最多再試 3 次（1/1：以前直接跳過，整天都沒抓到也沒有人知道）。"""
     try:
         from scanner import scanner
         if _mem_hold("資料引擎") or scanner.is_scanning:
-            logger.info(f"資料引擎 {slot}：記憶體吃緊或掃描中，跳過本輪")
+            logger.info(f"資料引擎 {slot}：記憶體吃緊或掃描中，跳過本輪（第 {attempt + 1} 次）")
+            if attempt < 3:
+                scheduler.add_job(job_data_engine, "date", args=[slot, attempt + 1], run_date=datetime.now(TZ_TAIPEI) + timedelta(minutes=10),
+                                  id=f"data_engine_retry_{slot}", replace_existing=True)
+            else:
+                _alert_once(f"engine_skip_{slot}", f"資料引擎 {slot[:2]}:{slot[2:]} 這一輪因為記憶體吃緊或掃描中，試了 4 次都沒有執行。下一個時段會再抓，網站與掃描不受影響。",
+                            "warning", ttl_sec=20 * 3600, private=True)
             return
         from engine import observe
         res = observe.run_slot(slot)
         from engine.catalog import SLOT_SETTLE
+        if slot == SLOT_SETTLE and attempt:                    # 07:27 核對時這份還沒抓到：抓到後再核對一次
+            _check_accuracy()
         bad = observe.settle_problems(res) if slot == SLOT_SETTLE else []
         if bad:                        # 12/30：原本只顯示在系統工具頁，要自己打開才知道
             _alert_once(f"engine_gap_{res['day']}", f"官方資料隔天複查（{res['day']}）有缺漏：\n" + "\n".join("• " + x for x in bad)

@@ -63,7 +63,7 @@ function f7Filt(o){o=o||{fp:_x7.fp,q:_f7.q,sec:_f7.sec,mk:_f7.mk,c:_f7.c};const 
 function f7Custom(){const o=[],c=_f7.c||{};if(_f7.q)o.push(['q','搜尋：'+_f7.q]);if(_f7.sec)o.push(['sec','產業：'+_f7.sec]);if(_f7.mk)o.push(['mk',f7MkName(_f7.mk)]);
   F7_C.forEach(x=>{if(c[x[0]]!=null)o.push([x[0],f7Yes(x)?x[1]:`${x[1]} ${x[2]?'≥':'≤'} ${c[x[0]]}${x[3]==='%'?'':' '}${x[3]}`]);});return o;}
 /* 有設的條件，要看的市場整欄沒有資料：不能當成「沒有公司符合」。回傳 [條件名稱, 缺的市場, 是不是全缺] */
-function f7NoD(o){o=o||{c:_f7.c,mk:_f7.mk};const A=_x7.f||[],c=o.c||{},H=(o.mk?[o.mk]:['TSE','OTC']).filter(m=>A.some(r=>r.mk===m));
+function f7NoD(o){o=o||{c:_f7.c,mk:_f7.mk};const A=_x7.f||[],c=o.c||{},H=o.mk&&A.length?[o.mk]:['TSE','OTC'].filter(m=>A.some(r=>r.mk===m));
   return F7_C.filter(x=>c[x[0]]!=null).map(x=>{const g=F7_COLS.find(k=>k[0]===x[0])[2],M=H.filter(m=>!A.some(r=>r.mk===m&&g(r)!=null));return[x[1],M,M.length===H.length];}).filter(x=>x[1].length);}
 const f7NaNow=A=>f7NA(_x7.fp,A)||f7NoD().some(x=>x[2]);
 const f7NoTxt=()=>f7NoD().map(x=>`（${x[2]?'':x[1].map(f7MkName).join('、')}${x[0]}資料暫時無法讀取）`).join('');

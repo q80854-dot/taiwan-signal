@@ -103,6 +103,18 @@ def _otc_holding():
     return have, fetch
 
 
+def _otc_inst():
+    """上櫃三大法人：官方只給最新一日，當天沒存到就補不回來。1/1 開盤日預演發現沒有任何排程會存它（只有重啟或有人打開上櫃個股頁時才存）。"""
+    def have() -> Optional[str]:
+        import market_history
+        return market_history.otc_inst_date()
+
+    def fetch():
+        import official_pack
+        official_pack.refresh_otc_inst()
+    return have, fetch
+
+
 def _tdcc():
     def have() -> Optional[str]:
         import company_info
@@ -145,6 +157,7 @@ def _etf(src: str):
 ITEMS: List[tuple] = [
     ("valuation", "本益比、殖利率、淨值比（上市）", _today_after("15:00"), _valuation("TSE"), ("15:00", "23:59"), 10, 24),
     ("valuation_otc", "本益比、殖利率、淨值比（上櫃）", _today_after("15:30"), _valuation("OTC"), ("15:30", "23:59"), 10, 24),
+    ("inst", "三大法人買賣超（上櫃）", _today_after("16:30"), _otc_inst(), ("16:30", "23:59"), 10, 24),
     ("foreign_holding_otc", "外資持股比率（上櫃）", _today_after("17:30"), _otc_holding(), ("17:30", "23:59"), 10, 24),
     ("tdcc", "集保股權分散", _friday, _tdcc(), ("07:00", "23:59"), 60, 12),
     ("etf_nav", "ETF 每日淨值", _today_after("19:00"), _etf("nav"), ("19:00", "23:59"), 60, 4),

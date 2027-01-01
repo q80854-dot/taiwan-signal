@@ -332,7 +332,7 @@ def _fetch_ust() -> Dict:
         try:
             got = parse_ust(_get(URL_UST.format(y=k)))
         except SourceError as e:
-            if k == y and t.month == 1 and out and "404" in str(e):
+            if k == y and t.month == 1 and t.day <= 10 and out and "404" in str(e):      # 過了 10 號還沒有，就照實當成抓取失敗
                 logger.info(f"美債殖利率：{y} 年的檔案官方還沒建立，先用 {y - 1} 年的")
                 continue
             raise
@@ -719,9 +719,9 @@ def attribution() -> List[Dict]:
 def _more_attribution(more: Dict) -> List[Dict]:
     y, seen = _today().year, []
     for k, e in more.items():
-        if e["value"] is not None and k != "us_pce" and e["source"] not in seen:
+        if e["value"] is not None and not k.startswith("us_") and e["source"] not in seen:
             seen.append(e["source"])
-    out = [{"t": f"台灣進出口、外銷訂單、工業生產、經濟成長率、M1B、外匯存底：{'、'.join(seen)}（{y} 年取得）。進出口、外銷訂單、工業生產與 M1B 的年增率由本站依官方數值計算。",
+    out = [{"t": f"台灣進出口、外銷訂單、工業生產、經濟成長率、M1B、外匯存底、核心 CPI：{'、'.join(seen)}（{y} 年取得）。進出口、外銷訂單、工業生產與 M1B 的年增率由本站依官方數值計算。",
             "u": "https://data.gov.tw/license", "l": _OGDL}] if seen else []
     if (more.get("us_pce") or {}).get("value") is not None:
         out.append({"t": "美國 PCE：U.S. Bureau of Economic Analysis。年增率由本站依官方指數計算。", "u": more["us_pce"]["source_url"], "l": "BEA"})
@@ -733,7 +733,8 @@ CARD_KEYS = ("fed_target", "ust_10y", "us_cpi_yoy", "us_unemp", "cbc_rate", "tw_
 
 # 12/28 財經日曆已經在存的官方統計（calendar_macro），總經頁直接拿來用，不另外抓。鍵 → 小卡名稱
 MORE = {"us_pce": "美國 PCE 年增", "tw_gdp": "台灣經濟成長率", "tw_export": "出口年增", "tw_import": "進口年增", "tw_orders": "外銷訂單年增",
-        "tw_ip": "工業生產年增", "tw_m1b": "M1B 年增", "tw_fxr": "外匯存底"}
+        "tw_ip": "工業生產年增", "tw_m1b": "M1B 年增", "tw_fxr": "外匯存底",
+        "us_core_cpi": "美國核心 CPI 年增", "tw_core_cpi": "台灣核心 CPI 年增"}              # 1/1 台美對照用
 _PREV_P = {"M": lambda p: _prev_m(p), "Q": lambda p: f"{int(p[:4]) - 1}Q4" if p[5] == "1" else f"{p[:5]}{int(p[5]) - 1}"}
 
 
@@ -757,7 +758,7 @@ def _more_entry(key: str, full: bool = False) -> Dict:
         e.update(source=bk["name"], source_title=bk["title"], source_url=bk["url"], source_from={"since": bk["since"], "before": m.get("name")})
     if pts:
         pv = pts[-2] if len(pts) > 1 and pts[-2][0] == _PREV_P[freq](pts[-1][0]) else None
-        e.update(period=pts[-1][0], value=pts[-1][1], prev=pv[1] if pv else None, prev_period=pv[0] if pv else None, spark=[p[:2] for p in pts[-36:]])
+        e.update(period=pts[-1][0], value=pts[-1][1], prev=pv[1] if pv else None, prev_period=pv[0] if pv else None, spark=[p[:2] for p in pts[-60 if key.endswith("core_cpi") else -36:]])
     if full:
         e.pop("spark")
         e.update(points=[p[:2] for p in pts], key=key)

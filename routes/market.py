@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402
 from flask import jsonify, request
 
-__all__ = ['api_market_price_ranks', 'api_market_chip_ranks', 'api_market_trade_limits', 'api_market_breadth_trend', 'api_etf', 'api_macro', 'api_macro_history', 'api_world', 'api_econ_calendar', 'api_calendar_feed', 'api_calendar_history', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener', 'api_market_daily']
+__all__ = ['api_calendar_ics', 'api_market_price_ranks', 'api_market_chip_ranks', 'api_market_trade_limits', 'api_market_breadth_trend', 'api_etf', 'api_macro', 'api_macro_history', 'api_world', 'api_econ_calendar', 'api_calendar_feed', 'api_calendar_history', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener', 'api_market_daily']
 
 
 @_core.app.route("/api/world")
@@ -1065,6 +1065,37 @@ def api_calendar_history():
     except Exception as e:
         _core.logger.warning(f"api_calendar_history: {type(e).__name__}: {str(e)[:150]}")
         return jsonify({"error": "歷史數值暫時無法讀取，請稍後再試", "load_failed": True}), 500
+
+
+@_core.app.route("/api/calendar/event.ics")
+def api_calendar_ics():
+    """把日曆上的一件事加入手機行事曆（2027-01-01）。info=1 先回名稱、時間與可選的提醒給畫面確認；否則回 .ics。
+    只有日期與名稱等公開內容，不含行情與統計數字；請求中不連外。"""
+    import calendar_ics
+    try:
+        import calendar_store as cs
+        now = cs._now()
+        e = cs.find(str(request.args.get("id") or "")[:300], now, owner=_cal_owner())
+        if e is None:
+            return jsonify({"error": "財經日曆暫時無法讀取，請稍後再試", "load_failed": True}), 503
+        if not e:
+            return jsonify({"error": "找不到這個事件，日期可能已經更改"}), 404
+        if calendar_ics.over(e, now):
+            return jsonify({"error": "這個事件已經過了"}), 410
+        al = request.args.get("al") or "none"
+        if al not in calendar_ics.alarms(e, now):
+            return jsonify({"error": "這個提醒時間已經過了，請重新選擇"}), 400
+        if request.args.get("info"):
+            r = jsonify(calendar_ics.info(e, now))
+        else:
+            r = _core.app.response_class(calendar_ics.ics(e, al, now), content_type="text/calendar; charset=utf-8")
+            # iPhone／iPad／Mac 用 inline，Safari 會直接開「加入行事曆」；其他裝置要存成檔案再打開（dl=1）
+            r.headers["Content-Disposition"] = f'{"attachment" if request.args.get("dl") else "inline"}; filename="event.ics"'
+        r.headers["Cache-Control"] = "private, no-store"
+        return r
+    except Exception as x:
+        _core.logger.warning(f"api_calendar_ics: {type(x).__name__}")               # 不記事件編號：可能帶使用者點的股票代號
+        return jsonify({"error": "這次無法產生行事曆檔，請稍後再試", "load_failed": True}), 500
 
 
 @_core.app.route("/api/macro")

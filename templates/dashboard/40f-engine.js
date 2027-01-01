@@ -84,7 +84,7 @@ function _engAcc(a){if(!a)return '<p class="crw-none">還沒有核對過，每�
   const k=(lab,val,sub)=>`<div class="crw-qk"><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`,it=a.items||[],bad=it.filter(x=>!x.skip&&(x.samples||[]).length);
   return `<div class="crw-qk-row q4">${k('正確率',_engP(a.pct),`和官方相同的數字，目標 ${a.target_pct}%`)}${k('和官方不同',a.n?`${_engN(a.bad)} 個`:'—',a.n?`比了 ${_engN(a.n)} 個數字`:'還沒有比對')}${k('有比成的資料',`${_engN(a.done)}／${_engN(a.all)}`,'沒有比成的不算通過')}${k('判定',a.n?(a.ok?'達標':'未達標'):'—','每一項各自都要達到目標')}</div>`
     +`<div class="crw-xs"><table class="eng-sc"><thead><tr><th>資料</th><th>資料日</th><th>正確率</th><th>比對</th><th>不同</th><th>缺</th></tr></thead><tbody>`
-    +it.map(x=>`<tr><th scope="row">${escH(x.name)}</th><td>${escH(x.day||'—')}</td><td>${x.skip?escH(x.skip):_engP(x.pct)}</td><td>${x.skip?'—':_engN(x.n)}</td><td>${x.skip?'—':_engN(x.bad)}</td><td>${x.skip?'—':_engN(x.miss)}</td></tr>`).join('')
+    +it.map(x=>`<tr><th scope="row">${escH(x.name)}</th><td>${escH(x.day||'—')}</td><td>${x.skip?escH(x.skip):_engP(x.pct)}</td><td>${x.skip?'—':_engN(x.n)}</td><td>${x.skip?'—':_engN(x.bad)}${x.fixed?`（已改正 ${_engN(x.fixed)} 檔）`:''}</td><td>${x.skip?'—':_engN(x.miss)}</td></tr>`).join('')
     +'</tbody></table></div>'+(bad.length?`<ul class="eng-ul">${bad.map(x=>`<li><b>${escH(x.name)}</b>：${x.samples.slice(0,5).map(escH).join('；')}</li>`).join('')}</ul>`:'')
     +'<p class="crw-help">缺：官方有、我們沒存的普通股檔數，不算進正確率。盤中報價沒有同一秒的官方檔可以對，不在這張表裡。</p>';}
 function _engWorst(s){const d=((s||{}).days||[]).find(x=>(x.worst||[]).length);return d?`<p class="crw-help">${escH(d.date.slice(5).replace('-','/'))} 請求失敗最多的來源：${d.worst.map(w=>`${escH(w.source)} ${_engN(w.bad)}／${_engN(w.n)} 次`).join('、')}。失敗後會改用備援或稍後再問，不代表資料沒有拿到。</p>`:'';}
@@ -92,7 +92,7 @@ function _engInputs(v){if(!v||v.error)return '<p class="crw-none">紀錄暫時�
   return `<p class="crw-help">最近一場 ${escH(String(r.at).slice(5,16).replace('T',' '))}（${escH(r.slot)}）。${_engN(v.n_runs)} 場中有 ${_engN(v.short_runs)} 場偏少。只通知，沒有改動掃描名單。</p><ul class="eng-ul">`
     +(r.rows||[]).map(x=>`<li><b>${escH(x.m)}${escH(_ENG_IN[x.k]||x.k)}</b>：${_engN(x.n)} ${x.k==='exdiv'?'筆':'檔'}${x.base==null?'，第一次記錄':x.k==='exdiv'?`，還沒到期卻消失 ${_engN(x.lost)} 筆`:`，平常 ${_engN(x.base)} 檔`}${x.short?'（偏少）':''}</li>`).join('')+'</ul>';}
 /* 1/1 當時看得到什麼：只查存下來的官方版本，沒有就說沒有 */
-function _engAsofForm(ds){return `<form class="eng-asof" onsubmit="event.preventDefault();engAsof(this)"><label>資料<select name="ds">${ds.map(x=>`<option value="${escH(x.key)}">${escH(x.name)}</option>`).join('')}</select></label><label>資料日<input name="day" placeholder="2026-12-30，月營收填 2026-11" inputmode="numeric" autocomplete="off" required></label><label>那時的時間（台北）<input name="at" type="datetime-local" required></label><label>代號（可不填）<input name="code" autocomplete="off" maxlength="12"></label><button class="btn sm" type="submit">查詢</button></form><div id="eng-asof" role="status"></div>`;}
+function _engAsofForm(ds){return `<form class="eng-asof" onsubmit="event.preventDefault();engAsof(this)"><label>資料<select name="ds">${ds.map(x=>`<option value="${escH(x.key)}">${escH(x.name)}</option>`).join('')}</select></label><label>資料日<input name="day" placeholder="20261230，月營收填 202611" inputmode="numeric" autocomplete="off" required></label><label>那時的時間（台北）<input name="at" type="datetime-local" required></label><label>代號（可不填）<input name="code" autocomplete="off" maxlength="12"></label><button class="btn sm" type="submit">查詢</button></form><div id="eng-asof" role="status"></div>`;}
 function _engAsof(d){
   if(d.state==='none')return `<p class="crw-none">${escH(d.name)} ${escH(d.day)} 沒有存檔紀錄。</p>`;
   if(d.state==='not_yet')return `<p class="crw-none">${escH(d.at)} 時還沒有取得這份資料，第一次取得是 ${escH(d.first)}。</p>`;
@@ -100,11 +100,12 @@ function _engAsof(d){
   let h=`<p class="crw-help">${escH(d.name)}，資料日 ${escH(d.day)}。那時手上的版本在 ${escH(T.since)} 取得，共 ${_engN(T.n_rows)} 列，來源 ${escH(T.source)}。${d.same?'和目前的版本相同。':`官方後來改過，目前的版本在 ${escH(N.since)} 取得。`}</p>`;
   if(!cd)return h;
   if(!T.kept)return h+'<p class="crw-none">那個版本的原始檔沒有保存，無法列出數字。</p>';
-  if(!T.row)return h+`<p class="crw-none">那個版本裡沒有 ${escH(cd)}。</p>`;
+  if(!T.row)return h+`<p class="crw-none">那個版本裡沒有 ${escH(cd)}${N.row?'，目前的版本才有':''}。</p>`;
   const ch=Object.fromEntries((d.changed||[]).map(x=>[x.field,x]));
-  return h+`<div class="tblw" style="overflow-x:auto"><table class="tbl"><thead><tr><th>欄位</th><th>那時</th><th>現在</th></tr></thead><tbody>${Object.entries(T.row).map(([k,v])=>`<tr><td>${escH(f(k))}</td><td>${escH(String(v??'—'))}</td><td>${N.row?(ch[k]?`<b>${escH(String(ch[k].now??'—'))}</b>`:'相同'):N.kept?'已移除':'—'}</td></tr>`).join('')}</tbody></table></div>`;}
+  return h+`<div class="tblw" style="overflow-x:auto"><table class="tbl"><thead><tr><th>欄位</th><th>那時</th><th>現在</th></tr></thead><tbody>${Object.entries({...Object.fromEntries((d.changed||[]).map(x=>[x.field,x.then])),...T.row}).map(([k,v])=>`<tr><td>${escH(f(k))}</td><td>${escH(String(v??'—'))}</td><td>${N.row?(ch[k]?`<b>${escH(String(ch[k].now??'—'))}</b>`:'相同'):N.kept?'已移除':'—'}</td></tr>`).join('')}</tbody></table></div>`;}
 async function engAsof(fm){const el=document.getElementById('eng-asof'),b=fm.querySelector('button');if(!el||b.disabled)return;b.disabled=true;el.innerHTML='<p class="crw-none">查詢中…</p>';
-  try{const r=await fetch('/api/admin/engine/asof?'+new URLSearchParams(new FormData(fm)),{cache:'no-store'}),d=await r.json().catch(()=>({}));
+  const q=new URLSearchParams(new FormData(fm));q.set('day',String(q.get('day')||'').trim().replace(/^(\d{4})(\d\d)(\d\d)?$/,(m,y,a,b)=>y+'-'+a+(b?'-'+b:'')));      /* 手機數字鍵盤沒有連字號 */
+  try{const r=await fetch('/api/admin/engine/asof?'+q,{cache:'no-store'}),d=await r.json().catch(()=>({}));
     el.innerHTML=r.ok&&!d.error?_engAsof(d):`<p class="crw-none">${escH(d.error||'紀錄暫時查不到，請稍後再試')}</p>`;
   }catch(e){el.innerHTML='<p class="crw-none">紀錄暫時查不到（網路或伺服器忙），請稍後再試。</p>';}finally{b.disabled=false;}}
 async function fetchEngine(){const el=document.getElementById('eng-body'),n=document.getElementById('eng-n');if(!el)return;

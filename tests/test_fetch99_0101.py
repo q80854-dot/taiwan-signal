@@ -44,6 +44,9 @@ def test_last_year_kept_when_new_year_file_not_there(monkeypatch):
     assert mo._fetch_ust() == {"ust_10y": [["2026-12-31", 4.1]]} and asked == [2026]
     asked = _ust(monkeypatch, date(2027, 1, 5), {2026: 1})                       # 該有了還是 404：先用去年的，不整批丟掉
     assert mo._fetch_ust()["ust_10y"] == [["2026-12-31", 4.1]] and asked == [2026, 2027]
+    _ust(monkeypatch, date(2027, 1, 20), {2026: 1})                              # 到了月中還沒有：不再當成正常
+    with pytest.raises(mo.SourceError):
+        mo._fetch_ust()
 
 
 def test_other_failures_still_count_as_failures(monkeypatch):

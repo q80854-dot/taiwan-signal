@@ -234,7 +234,7 @@ def _ttl(p: str, rule: str = None):
 # ★ 2026-12-06 隱私方案 B（站主核准）：今日訊號、持倉、進出場價、訊號解說／檢討只給站主；會員只看已結案績效彙總。
 # ★ 2026-12-28（站主核准，OWNER-1228-OK 第 16 項）：已結案績效彙總也改為只給站主，等律師看過再決定要不要開放。
 MEMBER_GET_RULES = frozenset({
-    "/api/calendar", "/api/calendar/feed", "/api/calendar/history", "/api/econ-calendar", "/api/etf", "/api/events", "/api/finmind/market", "/api/finmind/stock/<code>",
+    "/api/calendar", "/api/calendar/feed", "/api/calendar/history", "/api/calendar/event.ics", "/api/econ-calendar", "/api/etf", "/api/events", "/api/finmind/market", "/api/finmind/stock/<code>",
     "/api/freshness", "/api/fundamentals/<code>", "/api/fundamentals_radar", "/api/index/history",
     "/api/instruments/<ticker>", "/api/intraday/kline", "/api/intraday/overview", "/api/intraday/series", "/api/macro", "/api/macro/<key>", "/api/market",
     "/api/market/breadth", "/api/market/daily", "/api/market/index-contrib", "/api/market/inst-flow", "/api/market/inst-flow-sectors",

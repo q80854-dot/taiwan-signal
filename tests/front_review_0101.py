@@ -81,6 +81,36 @@ def test_overview_cards_do_not_wait_for_state():
 
 
 @browser
+def test_back_closes_the_more_panel_and_menus_first():
+    d = _page("""const R=[],st=()=>p.evaluate(()=>[window._curPage,document.getElementById('side').classList.contains('open'),!!document.querySelector('.acct-menu.on')]);
+      await p.evaluate(()=>go('watchlist'));await p.waitForTimeout(200);await p.evaluate(()=>toggleSide());await p.waitForTimeout(150);R.push(await st());
+      await p.evaluate(()=>history.back());await p.waitForTimeout(400);R.push(await st());
+      await p.evaluate(()=>acctToggle());await p.waitForTimeout(200);R.push(await st());
+      await p.evaluate(()=>history.back());await p.waitForTimeout(400);R.push(await st());
+      await p.evaluate(()=>history.back());await p.waitForTimeout(400);R.push(await st());return R""")
+    assert d["out"][0] == ["watchlist", True, False]
+    assert d["out"][1] == ["watchlist", False, False], "面板開著時按上一頁只關面板"
+    assert d["out"][2] == ["watchlist", False, True]
+    assert d["out"][3] == ["watchlist", False, False], "帳號與通知選單也一樣"
+    assert d["out"][4][0] == "overview", "關掉之後，上一頁照常用"
+
+
+@browser
+def test_owner_signal_page_counts_and_day_query_form():
+    """近 30 天筆數不受表格只列 10 筆影響；月勝率看是否淨獲利；手機數字鍵盤打的日期會補上連字號；官方後來新增的欄位也列得出來。"""
+    d = _page("""await p.waitForTimeout(600);return p.evaluate(async()=>{const o={},now=Date.now();go('signals');await new Promise(r=>setTimeout(r,500));
+      const sg=Array.from({length:14},(_,i)=>({ticker:'9'+(100+i)+'.TW',code:'9'+(100+i),name:'測試股'+i,direction:'buy',generated_at:new Date(now-i*864e5).toISOString(),result:i<12?'pending':'tp1'}));
+      const rt=[{generated_at:'2026-12-02T01:00:00Z',result:'tp1',profit_flag:false,pnl_twd:-50},{generated_at:'2026-12-03T01:00:00Z',result:'sl',profit_flag:true,pnl_twd:80}];
+      _x8.s={st:{active_signals:[]},sg,pf:{closed:2,total:2,win_rate:50,wins:1,losses:1,recent_trades:rt}};s8Draw();const t=document.getElementById('s8-body');
+      o.cnt=(t.innerText.match(/近 30 天\\s*14 筆\\s*持有中 12/)||[''])[0]!=='';o.rows=t.querySelectorAll('.s8-t tbody tr').length;o.mon=!!t.querySelector('[title="2026-12 1/2"]');
+      _x8.sd='2026-12-01';_x8.s={st:{active_signals:[]},sg:[],sgErr:1,pf:null};s8Draw();o.unk=document.getElementById('s8-body').innerText.includes('訊號檔數 —')||document.getElementById('s8-bar').innerText.includes('訊號檔數 —');
+      const h=document.createElement('div');h.innerHTML=_engAsofForm([{key:'inst_tse',name:'測試'}]);document.body.append(h);const f=h.querySelector('form');f.day.value='20261230';f.at.value='2026-12-31T08:00';
+      const F=window.fetch;let u='';window.fetch=x=>{u=String(x);return Promise.resolve(new Response(JSON.stringify({error:'測試'}),{status:400}));};await engAsof(f);f.day.value='202611';const a=u;await engAsof(f);window.fetch=F;o.q=[a.includes('day=2026-12-30'),u.includes('day=2026-11&')];
+      o.add=_engAsof({state:'ok',name:'測試',day:'2026-12-30',code:'9001',then:{row:{'0 甲':1},kept:true,since:'',n_rows:1},now:{row:{'0 甲':1,'1 乙':2},kept:true,since:''},changed:[{field:'1 乙',now:2}]}).includes('乙');return o;})""", OWNER)
+    assert d["out"] == {"cnt": True, "rows": 10, "mon": True, "unk": True, "q": [True, True], "add": True}, d
+
+
+@browser
 def test_back_closes_the_open_dialog_first():
     d = _page("""const R=[],st=()=>p.evaluate(()=>[window._curPage,location.hash,document.getElementById('alert-modal').hidden,!!document.querySelector('dialog[open]')]);
       await p.evaluate(()=>go('watchlist'));await p.waitForTimeout(150);await p.evaluate(()=>mwAlertOpen('9001','測試股A',600));await p.waitForTimeout(200);
