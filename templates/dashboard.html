@@ -16687,11 +16687,11 @@ function _crwCross(d){const el=document.getElementById('crw-cross');if(!el)retur
 
 function _crwHosts(d){const el=document.getElementById('crw-hosts');if(!el)return;const hs=d.hosts||[];
   if(!hs.length){el.innerHTML='<p class="crw-none">—</p>';return;}
-  const tw=(d.blocks||{}).taifex_web||{};
+  const bl=d.blocks||{},tw=h=>({'www.taifex.com.tw':bl.taifex_web,'openapi.taifex.com.tw':bl.taifex_openapi})[h]||{};
   el.innerHTML='<div class="crw-mini-wrap"><table class="crw-mini"><thead><tr><th>網站</th><th>狀態</th><th class="crw-r">成功率</th><th class="crw-r">最近回應</th><th>最後成功</th></tr></thead><tbody>'
     +hs.map(h=>{const st=h.state==='ok'?'ok':h.state==='unknown'?'unknown':h.state==='warn'?'warn':'fail';
       return `<tr><td><b>${escH(h.name||h.host)}</b><small>${h.name&&h.name!==h.host?escH(h.host)+'，':''}用在 ${escH((h.items||[]).slice(0,3).join('、'))}${(h.items||[]).length>3?' 等 '+h.items.length+' 項':''}</small></td>`
-        +`<td>${_crwSt(st,_CRW_HOST[h.state]||'未知')}${h.err?'<small>'+escH(h.err)+'</small>':''}${h.host==='www.taifex.com.tw'&&tw.blocked?'<small>被驗證擋下，冷卻到 '+escH(_crwTime(tw.retry_at))+' 再試（不繞過）</small>':''}</td>`
+        +`<td>${_crwSt(st,_CRW_HOST[h.state]||'未知')}${h.err?'<small>'+escH(h.err)+'</small>':''}${tw(h.host).blocked?'<small>對方拒絕連線，停問到 '+escH(_crwTime(tw(h.host).retry_at))+' 再試（不繞過）</small>':''}</td>`
         +`<td class="crw-r">${h.rate==null?'—':escH(String(h.rate))+'%'}<small>${h.attempts?escH(String(h.attempts))+' 次':''}</small></td>`
         +`<td class="crw-r">${h.last_code==null?'—':escH(String(h.last_code))}<small>${h.last_ms!=null?escH(_crwMs(h.last_ms)):''}</small></td>`
         +`<td>${h.last_ok_ago==null?'—':escH(_crwSecs(h.last_ok_ago))+'前'}</td></tr>`;}).join('')+'</tbody></table></div>';}

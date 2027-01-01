@@ -284,9 +284,10 @@ def _snapshot() -> Dict:
     single = [i["name"] for i in items if not i["independent_backup"]]
     try:
         import taifex
-        tb = dict(taifex._web_block)
+        taifex.block_cooldown.load(taifex._api_block, taifex._API_BLOCK_META)      # 剛重新部署、還沒問過時也要看得到
+        tbs = {"taifex_web": dict(taifex._web_block), "taifex_openapi": dict(taifex._api_block)}
     except Exception:
-        tb = {}
+        tbs = {"taifex_web": {}}
     incs = incidents.build(now, snap, checks, {i["key"] for i in items if i["status"] == "ok"} | _tx_current())
     learn_cards = cards.build(items, {i["key"]: i.get("_daily") or {} for i in items})
     rev = review.view()
@@ -327,7 +328,7 @@ def _snapshot() -> Dict:
         "items": items, "single_source": single, "inflight": infl,
         "events": list(reversed(snap["events"]))[:30], "diagnoses": _diags(),
         "improvements": planner.improvements(),
-        "blocks": {"taifex_web": {"blocked": bool(tb.get("since")) and now < (tb.get("until") or 0),
-                                  "since": tb.get("since"), "retry_at": tb.get("until") or None}},
+        "blocks": {k: {"blocked": bool(tb.get("since")) and now < (tb.get("until") or 0),
+                       "since": tb.get("since"), "retry_at": tb.get("until") or None} for k, tb in tbs.items()},
         "mode": "來源順序與規則只提出建議，站主同意後由開發者開 PR、測試、部署才生效；開始試抓的時間與等待秒數在核准範圍內自動調整",
     }
