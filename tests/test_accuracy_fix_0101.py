@@ -57,7 +57,7 @@ def _way(monkeypatch, key, fetch):
 def _run(monkeypatch, off, fetch, key="inst_otc"):
     """只讓一項有官方原始檔，其他項寫「沒有比」。"""
     import fallback_recon
-    monkeypatch.setattr(accuracy, "_has_raw", lambda k, d: k == key)
+    monkeypatch.setattr(accuracy, "_raw_gap", lambda k, d: "" if k == key else "還沒有官方原始檔")
     monkeypatch.setattr(fallback_recon, "_rows", lambda k, d: off)
     stored, _pick, names, tol = accuracy.SETS[key]
     monkeypatch.setitem(accuracy.SETS, key, (stored, lambda r: r, names, tol))
@@ -158,7 +158,7 @@ def test_listed_stock_fix_uses_the_approved_recheck(monkeypatch):
     with pytest.raises(af.NotFixed):
         af.apply("inst_tse", DAY, {"1101": None}, _off(), _diff, dict)
     with pytest.raises(af.NotFixed):
-        af.apply("inst_tse", DAY, dict.fromkeys(CODES), _off(), _diff, dict)      # 超過一半：連重抓都不做
+        af.apply("inst_tse", DAY, dict.fromkeys(CODES, (9, 9, 9, 9)), _off(), _diff, dict)      # 超過一半：連重抓都不做
     assert asked == [DAY]
 
 

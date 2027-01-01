@@ -309,8 +309,21 @@ def _close_rows(today: str) -> Dict[str, Dict]:
     return out
 
 
+_INST_TABLE = {"TSE": "inst_daily", "OTC": "inst_daily_otc"}
+
+
+def _inst_late(today: str) -> set:
+    """今天的法人買賣超還沒存到的市場。"""
+    import market_history as mh
+    from state_store import store
+    mh.ensure_tables()
+    with store._conn() as conn:
+        return {m for m, t in _INST_TABLE.items() if not conn.execute(f"SELECT 1 AS x FROM {t} WHERE trade_date=? LIMIT 1", (today,)).fetchone()}
+
+
 def _inst_streaks(codes: set, today: str) -> Optional[Dict[str, List[str]]]:
-    """外資、投信到今天為止剛好滿 5 天（之後每多 5 天）同方向的文字；今天的還沒公布、或有一天不是官方資料時回 None。"""
+    """外資、投信到今天為止剛好滿 5 天（之後每多 5 天）同方向的文字；有一天不是官方資料、或兩個市場今天都還沒有資料時回 None。
+    只有一個市場還沒到時照算，那個市場的股票不會有文字；要不要等由呼叫端看 _inst_late 決定。"""
     import market_history as mh
     from state_store import store
     days = [today] + mh.prev_days(today, 10)
@@ -319,13 +332,12 @@ def _inst_streaks(codes: set, today: str) -> Optional[Dict[str, List[str]]]:
     st, meta = store.read_metas([f"inst_source:{d}" for d in days])
     if st != "ok" or any("finmind" in str((v or {}).get("source") or "") for v in meta.values()):
         return None
-    mh.ensure_tables()
+    if len(_inst_late(today)) == len(_INST_TABLE):
+        return None
     cs, got = sorted(codes), {}
     q = f"code IN ({','.join('?' * len(cs))}) AND trade_date IN ({','.join('?' * len(days))})"
     with store._conn() as conn:
-        if any(not conn.execute(f"SELECT 1 AS x FROM {t} WHERE trade_date=? LIMIT 1", (today,)).fetchone() for t in ("inst_daily", "inst_daily_otc")):
-            return None
-        for t in ("inst_daily", "inst_daily_otc"):
+        for t in _INST_TABLE.values():
             for r in conn.execute(f"SELECT code, trade_date, foreign_net, trust_net FROM {t} WHERE {q}", (*cs, *days)).fetchall():
                 got.setdefault(r["code"], {})[r["trade_date"]] = (r["foreign_net"], r["trust_net"])
     out: Dict[str, List[str]] = {}
@@ -430,6 +442,9 @@ def send_close(last: bool = False) -> Optional[int]:
             logger.warning(f"my_notify {fn.__name__}: {type(e).__name__}")
             return None
     inst = safe(_inst_streaks, want("inst"), today)
+    late = safe(_inst_late, today) if inst is not None else None
+    # 上市、上櫃分開看（1/1）：上櫃還沒到，只有上市股票的人不用等，也不寫「還沒有取得」
+    no_inst = lambda me: inst is None or late is None or any((rows.get(c) or {}).get("market") in (*late, None) for c in me["names"] if late)
     vol = safe(_volume_ratio, rows, want("volume"), today)
     hi52 = safe(_high52, rows, want("high52"), today) or {}
     marks = safe(_price_marks, rows, want("ma") | want("high60"), today)
@@ -438,7 +453,7 @@ def send_close(last: bool = False) -> Optional[int]:
     def one(sub, me):
         p = prefs[sub]
         on = p["on"]
-        if not p["pm"] or (on["inst"] and inst is None and not last):
+        if not p["pm"] or (on["inst"] and not last and no_inst(me)):
             return 0
         fs, rgot, rnote, rsave = radar.get(sub), [], [], []
         if fs:
@@ -468,7 +483,7 @@ def send_close(last: bool = False) -> Optional[int]:
                     my_radar.commit(conn, sub, fs, rsave)
             return 0
         off = ["今天的官方收盤沒有取得，沒有比較漲跌幅"] if not rows else []
-        off += ["法人買賣超今天還沒有取得，沒有列入"] if on["inst"] and inst is None else []
+        off += ["法人買賣超今天還沒有取得，沒有列入"] if on["inst"] and no_inst(me) else []
         off += ["前 20 日成交量不完整，沒有比較成交量"] if on["volume"] and vol is None and rows else []
         off += ["均線與 60 日新高新低這次沒有算出來，沒有列入"] if (on["ma"] or on["high60"]) and marks is None else []
         off += rnote

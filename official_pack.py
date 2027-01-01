@@ -389,6 +389,16 @@ def _tpex_inst_map() -> Dict[str, Dict]:
     return out
 
 
+def refresh_otc_inst() -> None:
+    """排程用：不看快取，直接向櫃買中心要一次並存檔。拿到的比手上舊就不換快取；沒拿到照樣丟例外，由呼叫端決定何時再問。"""
+    m = _tpex_inst_map()
+    new = max((v["date"] for v in m.values()), default="")
+    with _key_lock("tpex_inst"):
+        old = (_cache.get("tpex_inst") or {}).get("data") or {}
+        if m and new >= max((v["date"] for v in old.values()), default=""):
+            _cache["tpex_inst"] = {"at": time.time(), "data": m}
+
+
 def _tpex_inst_rows() -> Dict[str, Dict]:
     import inst_dealer
     out = {}

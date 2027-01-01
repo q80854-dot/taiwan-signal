@@ -284,13 +284,28 @@ def test_optional_close_items(w):
                 c.execute("INSERT INTO official_volume (code,bar_date,lots) VALUES (?,?,25000)", (k, d))
         for i, d in enumerate([TODAY] + days[:10]):
             c.execute("INSERT INTO inst_daily (trade_date,code,name,foreign_net,trust_net,total_net) VALUES (?,?,'x',?,?,0)", (d, A1, 100 if i < 5 else -1, 7 if i < 4 else 0))
-    assert my_notify.send_close() == 0                         # 上櫃法人今天還沒公布：先等
+    add(a, OTC1)
+    assert my_notify.send_close() == 0                         # 有上櫃股票、上櫃法人今天還沒公布：先等
     with store._conn() as c:
         c.execute("INSERT INTO inst_daily_otc (code,trade_date,foreign_net,trust_net,dealer_net,total_net) VALUES (?,?,1,1,1,3)", (OTC1, TODAY))
     assert my_notify.send_close() == 1
     line, = json.loads(_meta(a))["lines"]
     assert line["text"] == "上漲 5.77%；成交量 90,000 張，是前 20 個交易日平均 25,000 張的 3.6 倍；外資連續 5 個交易日買超，合計 500 張"
     assert store.get_meta("my_high52_ready") is False             # 沒有官方日線就不判斷
+
+
+def test_listed_only_member_does_not_wait_for_otc_institutional(w):
+    from state_store import store
+    a, _ = person()
+    add(a, A1)
+    my_feed.save_prefs(a, {"on": {"move": True, "inst": True}, "move_pct": 5})
+    w.setattr(stock_universe, "build_full_universe", rows)
+    w.setattr(market_history, "prev_days", lambda d, n: [f"2026-12-{x:02d}" for x in range(27, 27 - n, -1)])
+    market_history.ensure_tables()
+    with store._conn() as c:
+        c.execute("DELETE FROM inst_daily"), c.execute("DELETE FROM inst_daily_otc")
+        c.execute("INSERT INTO inst_daily (trade_date,code,name,foreign_net,trust_net,total_net) VALUES (?,?,'x',1,1,2)", (TODAY, A1))
+    assert my_notify.send_close() == 1 and "法人買賣超今天還沒有取得" not in json.loads(_meta(a))["d"]
 
 
 def test_moving_average_and_60_day(w):

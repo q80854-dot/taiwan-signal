@@ -400,6 +400,11 @@ def otc_inst_latest():
                            "total": x["total_net"]} for x in rows}
 
 
+def otc_inst_date() -> Optional[str]:
+    """上櫃法人最近一個有存檔的交易日。"""
+    return next(iter(otc_inst_dates(1)), None)
+
+
 def otc_inst_dates(limit: int) -> List[str]:
     """上櫃法人有存檔的交易日（新到舊）。"""
     ensure_tables()
