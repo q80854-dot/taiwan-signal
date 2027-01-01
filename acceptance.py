@@ -58,10 +58,12 @@ def ontime(now: datetime) -> Dict:
     """每日官方資料在資料日當天 24:00 前第一次抓到。期交所的三份官方隔天清晨才換檔，不算在內。"""
     import freshness
     from engine import catalog, store as es
-    keys = {k for k, d in catalog.DATASETS.items() if d.period == "day" and catalog.SLOT_NIGHT in d.slots and d.market != "TAIFEX"}
+    same = catalog.SAME_DATA                              # 同一份官方資料有兩個出口時合成一項，任一個當天先拿到就算準時
+    keys = {k for k, d in catalog.DATASETS.items() if k not in same and d.period == "day" and catalog.SLOT_NIGHT in d.slots and d.market != "TAIFEX"}
     lo = (now.date() - timedelta(days=45)).isoformat()
     with es._db() as c:
-        rows = c.execute("SELECT dataset, data_date, first_seen_at FROM engine_day WHERE data_date>=? AND data_date<?", (lo, now.date().isoformat())).fetchall()
+        rows = [{"dataset": same.get(r["dataset"], r["dataset"]), "data_date": r["data_date"], "first_seen_at": r["first_seen_at"]} for r in
+                c.execute("SELECT dataset, data_date, first_seen_at FROM engine_day WHERE data_date>=? AND data_date<?", (lo, now.date().isoformat())).fetchall()]
     dates = {r["data_date"] for r in rows if r["dataset"] in keys and len(r["data_date"]) == 10}
     d = datetime.fromisoformat(min(dates)) if dates else now.replace(tzinfo=None)
     while d.date() < now.date():                          # 整天一份都沒有的交易日也要列進來
@@ -72,7 +74,8 @@ def ontime(now: datetime) -> Dict:
     seen, began = {}, {}
     for r in rows:
         if r["dataset"] in keys and r["data_date"] in dates:
-            seen[(r["dataset"], r["data_date"])] = str(r["first_seen_at"] or "9")[:10] <= r["data_date"]
+            at = (r["dataset"], r["data_date"])
+            seen[at] = seen.get(at, False) or str(r["first_seen_at"] or "9")[:10] <= r["data_date"]
             began[r["dataset"]] = min(began.get(r["dataset"], "9"), r["data_date"])
     want = [(k, d) for k, a in began.items() for d in dates if d >= a]
     n, ok, days = len(want), sum(seen.get(x, False) for x in want), dates

@@ -44,11 +44,16 @@ class Dataset:
         return "{ymd}" in self.url
 
 
+SAME_DATA = {"tse_quote_web": "tse_quote"}            # 同一份官方資料的另一個出口：任一個先拿到就算拿到
 _ALL3 = (SLOT_EVENING, SLOT_NIGHT, SLOT_SETTLE)
 _D = Dataset
 _INV = ("自營商", "投信", "外資及陸資")
 _LIST = [
     _D("tse_quote", "上市日行情", "tse_quote", "TSE", _TWO + "exchangeReport/STOCK_DAY_ALL", "Code", "Date", rule="universe"),
+    # 1/1：上面那份開放資料隔天清晨才換檔，當天晚上一定還是前一天的。同一份行情，網站的每日收盤行情報表當天傍晚就有，
+    # 所以晚上改向它要；只記有沒有準時與內容，不重複算進到齊率（rule=present）
+    _D("tse_quote_web", "上市日行情（每日收盤行情報表）", "tse_quote", "TSE", _TWW + "afterTrading/MI_INDEX?date={ymd}&type=ALLBUT0999&response=json",
+       "0", slots=(SLOT_EVENING, SLOT_NIGHT)),
     _D("otc_quote", "上櫃日行情", "otc_quote", "OTC", _TPX + "tpex_mainboard_quotes", "SecuritiesCompanyCode", "Date",
        rule="universe", slots=_ALL3),
     _D("inst_tse", "三大法人買賣超（上市）", "inst", "TSE", _TWW + "fund/T86?date={ymd}&selectType=ALLBUT0999&response=json",
