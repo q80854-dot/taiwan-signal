@@ -75,7 +75,7 @@ def taifex_file(key: str, parse: Callable[[str], Dict]) -> Optional[Dict]:
 
     def note(t0, got, err):
         if isinstance(err, bs.Refused):
-            taifex.block_cooldown.hit(taifex._web_block, taifex._WEB_BLOCK_META)
+            taifex.refused(taifex._web_block, taifex._WEB_BLOCK_META)
             err = taifex.Blocked(f"期交所開放資料檔拒絕（{err}），不嘗試繞過")
         taifex._crawl(key, "taifex_opendata", t0, got, err)
     return copy.deepcopy(_ask("tx_" + key, TAIFEX_FILE + TAIFEX_NAMES[key], 15, lambda b: parse(b.decode("utf-8-sig")), note))
