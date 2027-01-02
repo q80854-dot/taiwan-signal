@@ -98,6 +98,9 @@
 | `holm_reference` | 整份報告的校正說明（`alpha`＝0.05、method、各 family 實驗數、note） | 同上 | 站主 |
 | `ledger_summary` | 投遞帳本口徑的訊號推播摘要：`accepted`／`unknown`／`rejected`／`pending`／`other`、`denominator`（接受＋結果不明＋被拒）、`accept_rate`（%，分母 0 為 null）、`basis`、`note`。平台接受不等於收件人已讀 | `/api/admin/deliveries`；讀不到時 `ledger_summary: null`＋`ledger_summary_unavailable` | 站主 |
 | `slo`（SLO 卡） | 每項 `key`、`name`、`target`、`target_text`、`value`、`value_text`、`period`、`n`、`n_text`、`status`、`reason`；`status` 為 `met`（達成）／`missed`（未達成）／`insufficient`（資料不足，不判為達成）／`unavailable`（讀不到，值顯示「—」） | `/api/admin/ops` 第 9 張卡；定義見 `docs/ops/SLO.md` | 站主 |
+| meta `kept:*` | 研究統計算好的一份（內容＋開始計算的時間）。重啟後先拿這份，頁面標出計算時間；收盤結算後重算 | 學習與研究頁（1/2） | 站主 |
+| 結案代碼 `no_entry_open` | 進場日缺開盤價、逾期仍沒補上，不當成有成交，不計入損益 | 影子追蹤（1/2） | 站主（研究） |
+| meta `notice_hold` | 等著合併的站主通知：時間、分類、重點、編號；最多 40 筆，送出就清 | 站主通知（1/2） | 不顯示 |
 | `shadow_signals.delivered` | 12/22 起 `mark_delivered(..., bar_date)` 只標同一資料日的候選列（不標到更早的舊列）；`sent` 標記不動 | 資料表 | 站主（研究） |
 
 ## 8. 資料引擎紀錄表（2026-12-26，`engine/store.py`；只記錄，預設關閉）

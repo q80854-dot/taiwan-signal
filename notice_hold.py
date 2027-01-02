@@ -62,7 +62,7 @@ take = _take
 
 
 def _batch(rows):
-    """從最早的開始，取放得進一則訊息的筆數（至少一筆）；其餘留到下一分鐘。"""
+    """從最早的開始，取放得進一則訊息的筆數（至少一筆）。"""
     n = 1
     while n < len(rows) and len(html.escape(message(rows[:n + 1]))) <= ROOM:
         n += 1
@@ -84,16 +84,19 @@ def flush(send, now: float = None) -> bool:
                 _done.clear()
         if not rows or now - rows[0][0] < WAIT or not store.claim_notice("notice_hold_send", 50):
             return False
-        part = _batch(rows)
-        if not send(message(part)):
-            return False
-        with _LOCK:                                   # 送的期間又有新的進來：依編號只拿掉已送的
-            _done.update(r[3] for r in part)
-            left = _load(store)
-            if store.set_meta(KEY, left):
-                _done.clear()
-            _waiting = bool(left)
-        return True
+        sent = False
+        while rows:                                   # 放不進一則就分幾則接著送；有一則送不出去就停，剩下的下一分鐘再試
+            part = _batch(rows)
+            if not send(message(part)):
+                break
+            sent, rows = True, rows[len(part):]
+            with _LOCK:                               # 送的期間又有新的進來：依編號只拿掉已送的
+                _done.update(r[3] for r in part)
+                left = _load(store)
+                if store.set_meta(KEY, left):
+                    _done.clear()
+                _waiting = bool(left)
+        return sent
     except Exception as e:
         logger.warning(f"notice_hold.flush: {type(e).__name__}")
         return False

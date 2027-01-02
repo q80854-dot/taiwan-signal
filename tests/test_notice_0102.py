@@ -100,9 +100,9 @@ def test_a_full_queue_sends_instead_of_dropping(box):
 def test_long_batches_are_split_and_nothing_is_cut(box):
     _fill(nh.FREE + 30, "來源 {} 連不上 " + "<&>" * 12)
     out = []
-    for _ in range(10):
-        if not nh.flush(lambda m: out.append(m) or True, _ready()):
-            break
+    assert nh.flush(lambda m: out.append(m) or len(out) < 2, _ready()) is True and len(out) == 2     # 第二則送不出去：停下，下次從那裡接
+    out.pop()
+    assert nh.flush(lambda m: out.append(m) or True, _ready()) is True and store.read_meta(nh.KEY)[1] == []
     assert len(out) > 1 and all("其餘請到網站查看" not in tl.alert(m, "warning")[0] and len(tl.alert(m, "warning")[0]) <= tl.MAX for m in out)
     assert all(any(f"來源 {i} 連不上 " in m for m in out) for i in range(nh.FREE, nh.FREE + 30))
 
@@ -147,7 +147,7 @@ def test_other_admins_still_get_each_one(box, monkeypatch):
 
 
 @pytest.mark.parametrize("jid", ["premarket_scan", "daily_scan", "consensus_fallback", "addon_scan", "final_bars", "premarket_report", "postmarket_report",
-                                 "report_delivery_retry", "intraday_check", "member_price_alerts", "security_check", "vuln_watch", "op_confirm_sweep",
+                                 "report_delivery_retry", "report_boot_catchup", "final_boot_catchup", "scan_boot_catchup", "scan_watchdog", "intraday_check", "member_price_alerts", "security_check", "vuln_watch", "op_confirm_sweep",
                                  "order_desk", "typhoon_watch", "member_notify", "release_origin", "unpushed_boot_check", "rescale_open_once"])
 def test_important_jobs_are_never_held_or_silenced(monkeypatch, jid):
     monkeypatch.setattr(tl, "_hour", lambda: 2)
