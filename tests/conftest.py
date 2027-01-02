@@ -19,6 +19,30 @@ for _k in ("http_proxy", "https_proxy", "all_proxy"):
 os.environ["no_proxy"] = os.environ["NO_PROXY"] = "127.0.0.1,localhost,::1"
 
 
+# 2027-01-02：正式環境（Postgres）的資料列只能用欄位名取值：row[0] 會出錯、for a, b in row 拿到的是欄位名。SQLite 兩種都行，
+# 所以這種錯在測試看不出來（notice_age 因此在正式環境一直讀不到）。這裡讓「程式」讀列時也照 Postgres 的規則，測試檔自己讀不受限。
+import sqlite3  # noqa: E402
+
+
+class _PgLikeRow(sqlite3.Row):
+    def _from_app(self):
+        f = sys._getframe(2).f_code.co_filename
+        return f.startswith(ROOT) and not f.startswith(os.path.join(ROOT, "tests"))
+
+    def __getitem__(self, k):
+        if not isinstance(k, str) and self._from_app():
+            raise KeyError(f"Postgres 的資料列不能用位置 {k!r} 取值，請用欄位名")
+        return super().__getitem__(k)
+
+    def __iter__(self):
+        if self._from_app():
+            raise TypeError("Postgres 的資料列逐一取出的是欄位名不是值，請用欄位名")
+        return super().__iter__()
+
+
+sqlite3.Row = _PgLikeRow
+
+
 import pytest
 
 

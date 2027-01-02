@@ -141,3 +141,25 @@ def test_accuracy_check_is_made_up_after_a_restart(monkeypatch, jobs):
         assert ran == [1]                                        # 今天核對過了
     finally:
         store.set_meta(accuracy.KEY, old)
+
+
+def test_restart_just_after_the_morning_check_waits_then_checks(monkeypatch, jobs):
+    """07:27 那次剛好被重啟錯過：等到 07:40 再核對，不是整天都不核對。"""
+    import data_fetcher
+    ran, slept = [], []
+
+    class Clock(datetime):
+        t = datetime(2031, 3, 6, 7, 30, tzinfo=TPE)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.t
+    monkeypatch.setattr(sj, "datetime", Clock)
+    monkeypatch.setattr(sj._time, "sleep", lambda s: (slept.append(s), setattr(Clock, "t", Clock.t + timedelta(seconds=s))))
+    monkeypatch.setattr(observe, "enabled", lambda: True)
+    monkeypatch.setattr(data_fetcher, "prev_trading_day", lambda n: DAY)
+    monkeypatch.setattr(accuracy, "done", lambda d: False)
+    monkeypatch.setattr(sj, "_check_accuracy", lambda: ran.append(1))
+    jobs["scan"].is_scanning = False
+    sj.accuracy_boot_catchup()
+    assert slept == [600] and ran == [1]

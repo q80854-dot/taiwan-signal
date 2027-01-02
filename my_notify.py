@@ -483,7 +483,8 @@ def send_close(last: bool = False) -> Optional[int]:
                     my_radar.commit(conn, sub, fs, rsave)
             return 0
         off = ["今天的官方收盤沒有取得，沒有比較漲跌幅"] if not rows else []
-        off += ["法人買賣超今天還沒有取得，沒有列入"] if on["inst"] and no_inst(me) else []
+        half = {"TSE": "上市", "OTC": "上櫃"}.get(next(iter(late)), "") if inst is not None and late and len(late) == 1 else ""      # 只缺一個市場時寫明是哪一個
+        off += [f"{half}法人買賣超今天還沒有取得，沒有列入"] if on["inst"] and no_inst(me) else []
         off += ["前 20 日成交量不完整，沒有比較成交量"] if on["volume"] and vol is None and rows else []
         off += ["均線與 60 日新高新低這次沒有算出來，沒有列入"] if (on["ma"] or on["high60"]) and marks is None else []
         off += rnote

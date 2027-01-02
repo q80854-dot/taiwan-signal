@@ -73,6 +73,14 @@ def test_still_short_keeps_last_official_values_with_their_date(env):
     assert fu._cache["valuation_map"]["ts"] < fu.time.time() - fu._TTL_OVERRIDE["valuation_map"] + fu._PARTIAL_RETRY_SEC + 1   # 2 分鐘後再問
 
 
+def test_old_extras_in_the_saved_copy_do_not_raise_the_bar(env):
+    box, _ = env
+    store.set_meta(fu._VAL_LAST_KEY + "上市", {**_rows(100, "twse_web", OLD), **_rows(30, "twse_web", "2026-12-29", start=3000)})
+    tw, tp = _rows(100, "twse_web", DAY), _rows(50, "tpex_openapi", DAY, start=6000)
+    box["web"], box["otc"] = [tw], [tp]
+    assert fu.fetch_valuation_map_status() == ({**tw, **tp}, [])
+
+
 def test_full_copy_older_than_five_days_is_neither_used_nor_compared(env):
     box, _ = env
     store.set_meta(fu._VAL_LAST_KEY + "上市", _rows(100, "twse_web", "2026-12-20", 9.0))
@@ -126,3 +134,18 @@ def test_database_failure_without_any_copy_keeps_the_old_behaviour(env, monkeypa
     box["web"], box["otc"] = [_rows(40, "twse_web", DAY)], [_rows(50, "tpex_openapi", DAY, start=6000)]
     val, failed = fu.fetch_valuation_map_status()
     assert failed == [] and len(val) == 90 and len(calls) == 2
+
+
+def test_otc_blank_after_restart_uses_the_saved_copy(monkeypatch):
+    """剛重啟、官方暫時只回空白列：資料庫還有上一份就沿用並稍後再問，不當成「這一類沒有公司」。"""
+    import time
+    fn = fu._fetch_twse_income_statement_fh
+    monkeypatch.setitem(fu._income_none, fu._income_url("fh", "O"), time.time())
+    monkeypatch.setattr(fu, "_pq_last_good", lambda key: {fn.__name__: {"9901": {"period": "115Q3"}}})
+    fu._cache.pop("pq_t", None)
+    parts, failed = fu._pq_parts_fetch("pq_t", [fn], lambda f: {}, market="O")
+    assert failed == [fn.__name__] and "9901" in parts[fn.__name__]
+    monkeypatch.setattr(fu, "_pq_last_good", lambda key: {})
+    fu._cache.pop("pq_t", None)
+    assert fu._pq_parts_fetch("pq_t", [fn], lambda f: {}, market="O") == ({fn.__name__: {}}, [])
+    fu._cache.pop("pq_t", None)

@@ -1220,7 +1220,11 @@ def accuracy_boot_catchup(now=None):
     try:
         from engine import accuracy, observe
         from scanner import scanner
-        now = now or datetime.now(TZ_TAIPEI)
+        if now is None:
+            now = datetime.now(TZ_TAIPEI)
+            if 7 * 60 + 20 <= now.hour * 60 + now.minute < 7 * 60 + 40:      # 1/2：剛好在 07:27 前後重啟：等到 07:40 再看，不然那天就沒有人核對
+                _time.sleep((7 * 60 + 40 - now.hour * 60 - now.minute) * 60)
+                now = datetime.now(TZ_TAIPEI)
         hm = now.hour * 60 + now.minute
         if not observe.enabled() or now.weekday() > 5 or hm < 7 * 60 + 40 or 8 * 60 + 40 <= hm < 14 * 60 + 20 or scanner.is_scanning or _mem_hold("資料正確率核對"):
             return
@@ -4613,16 +4617,17 @@ def job_health_watch():
                     should_alert = (now - datetime.fromisoformat(last_alert)).total_seconds() > _HEALTH_ALERT_THROTTLE_SEC
                 except Exception:
                     should_alert = True                   # 持續異常：每 6 小時最多再提醒一次
-        recovered = (prev == "fail" and verdict != "fail")
+        recovered = verdict != "fail" and (prev == "fail" or bool(prev_state.get("recover_untold")))
+        told = None                                   # False＝每個管道都沒收下（1/2）：不記成已通知，下一輪再送
         if should_alert:
-            _notify_owner("系統健檢有 {n} 項異常\n{body}".format(
+            told = _notify_owner("系統健檢有 {n} 項異常\n{body}".format(
                 n=h.get("counts", {}).get("fail", 0), body="\n".join("• " + f for f in fails[:8])), "error")
         elif recovered:
             # ★ 2026-12-02 Codex 審查 [06]：fail 降為 warn 時原本也寫「恢復正常」，會讓人以為全部沒事
             if verdict == "ok":
-                _notify_owner("✅ 系統健檢已恢復正常。", "info")
+                told = _notify_owner("✅ 系統健檢已恢復正常。", "info")
             else:
-                _notify_owner("系統健檢的異常已解除，仍有需要留意的項目；明細在「系統工具」的系統健檢。", "info")
+                told = _notify_owner("系統健檢的異常已解除，仍有需要留意的項目；明細在「系統工具」的系統健檢。", "info")
         # ★ 2026-12-01 使用者要求「一旦抓到問題就即時回報」：原本只有 fail 會通知，warn／unknown（留意、檢查無法完成，
         # 例如三大法人取不到、證交所備用主機連不上）要等人上網頁才看得到。改為「新出現」的留意項目立即通知一次；
         # 同一項 12 小時內不重複，消失後再出現會再通知。異常（fail）照原規則。
@@ -4637,14 +4642,16 @@ def job_health_watch():
                 last = None
             if last is None or (now - last).total_seconds() > _HEALTH_WARN_RENOTIFY_SEC:
                 new_warns.append(name)
+        warned = None
         if new_warns:
-            _notify_owner("系統健檢新增 {n} 項留意事項\n{body}\n同一項 12 小時內不重複通知；明細在「系統工具」的系統健檢。".format(
+            warned = _notify_owner("系統健檢新增 {n} 項留意事項\n{body}\n同一項 12 小時內不重複通知；明細在「系統工具」的系統健檢。".format(
                 n=len(new_warns), body="\n".join(f"• {k}：{str(warns[k])[:160]}" for k in new_warns[:8])), "warning")
-        warn_seen = {k: (now.isoformat() if k in new_warns else seen.get(k, now.isoformat())) for k in warns}
+        warn_seen = {k: (now.isoformat() if k in new_warns else seen.get(k, now.isoformat())) for k in warns
+                     if not (warned is False and k in new_warns)}
         _state = {
-            "verdict": verdict, "fail_count": h.get("counts", {}).get("fail", 0),
+            "verdict": verdict, "recover_untold": recovered and told is False, "fail_count": h.get("counts", {}).get("fail", 0),
             "checked_at": now.isoformat(), "warn_seen": warn_seen,
-            "last_alert_at": now.isoformat() if should_alert else last_alert}
+            "last_alert_at": None if should_alert and told is False else now.isoformat() if should_alert else last_alert}
         _HEALTH_WATCH_LAST.clear()
         _HEALTH_WATCH_LAST.update(_state)
         store.set_meta(_HEALTH_WATCH_KEY, _state)

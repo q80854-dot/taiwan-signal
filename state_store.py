@@ -2152,7 +2152,7 @@ class StateStore:
                 return None
             with self._conn() as conn:
                 r = conn.execute("SELECT ts FROM notice_log WHERE k=?", (key,)).fetchone()
-            return None if r is None else max(0, int(_t.time()) - int(r[0]))
+            return None if r is None else max(0, int(_t.time()) - int(r["ts"]))
         except Exception as e:
             logger.warning(f"notice_age: {type(e).__name__}")
             return None

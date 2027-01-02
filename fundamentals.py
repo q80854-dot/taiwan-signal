@@ -1189,8 +1189,10 @@ def _valuation_stored(name: str, mem: Dict[str, Dict] = None) -> Dict[str, Dict]
 
 def _valuation_is_short(rows: Dict[str, Dict], full: Dict[str, Dict]) -> bool:
     """最新一天的檔數不到完整那份的九成。完整那份超過 5 個交易日沒更新就不再比，官方真的變少時會自動接受。"""
-    last = max((str(v.get("date") or "") for v in rows.values()), default="")
-    return bool(rows) and sum(str(v.get("date") or "") == last for v in rows.values()) < _VAL_SHRINK * len(full)
+    def newest(m):
+        days = [str(v.get("date") or "") for v in m.values()]
+        return days.count(max(days)) if days else 0
+    return bool(rows) and newest(rows) < _VAL_SHRINK * newest(full)
 
 
 def _valuation_complete(name: str, rows: Dict[str, Dict], old: Dict[str, Dict]):
@@ -1719,7 +1721,7 @@ def _income_rows(url: str, tries: int = 1):
     其餘科目欄位兩邊同名（2026-12-02 實測 mopsfin_t187ap06_O_ci 與 t187ap06_L_ci 對照）。"""
     for i in range(max(1, tries)):
         try:
-            ask = lambda: source_client.get(url, headers=HEADERS, timeout=15, share=60)
+            ask = lambda: source_client.get(url, headers=HEADERS, timeout=15, share=60)      # noqa: E731
             r = source_client.twice(ask, url) if tries == 1 else ask()      # 1/2：只問一次的（上市），遇到短暫斷線隔幾秒再問一次
             if r.status_code == 200:
                 rows = r.json()
@@ -2061,9 +2063,9 @@ def _pq_parts_fetch(key: str, fns, call, market: str = "L"):
                     failed.append(fn.__name__)      # 2 分鐘後再問，最多連續 3 次；之後照平常的間隔
             else:
                 _pq_short.pop(key + fn.__name__, None)
-        elif _pq_none(fn, market) and not old.get(fn.__name__):
+        elif _pq_none(fn, market) and not old.get(fn.__name__) and not (saved := _pq_last_good(key) if saved is None else saved).get(fn.__name__):
             # 官方回「這一類沒有公司」、且這一類從來沒有過資料：算成功（空）、不重試、不告警。
-            # 之前有過公司的那一類突然變空（可能是官方更新中暫時清空）→ 照舊當失敗：沿用上次資料並 2 分鐘後重試
+            # 之前有過公司的那一類突然變空（可能是官方更新中暫時清空；剛重啟時看資料庫那份）→ 照舊當失敗：沿用上次資料並 2 分鐘後重試
             parts[fn.__name__] = {}
         else:
             failed.append(fn.__name__)

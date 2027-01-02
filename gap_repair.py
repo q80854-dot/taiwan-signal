@@ -64,14 +64,15 @@ def one_day(kind: str, day: str) -> Dict:
 def merge(kind: str, day: str, rows: Dict, source: str) -> None:
     """只換指定的幾檔：讀出、合併、寫回在同一筆交易內並鎖住那一列，不會蓋掉別的排程剛寫入的其他檔。"""
     _ensure()
-    from state_store import store, USE_PG
+    from state_store import store
     import market_history as mh
     at = mh._now().isoformat(timespec="seconds")
     with store._conn() as c:
-        # 先確定有這一列（同時取得寫入鎖）：沒有列就鎖不住，兩個排程同時寫第一次時，後寫的會蓋掉先寫的
+        # 先確定有這一列，再原地更新一次取得寫入鎖（沒有列就鎖不住，兩個排程同時寫第一次時，後寫的會蓋掉先寫的）
         c.execute("INSERT INTO display_fill (kind, trade_date, val, source, fetched_at) VALUES (?,?,?,?,?) ON CONFLICT (kind, trade_date) DO NOTHING",
                   (kind, day, "{}", source, at))
-        r = c.execute("SELECT val FROM display_fill WHERE kind=? AND trade_date=?" + (" FOR UPDATE" if USE_PG else ""), (kind, day)).fetchone()
+        c.execute("UPDATE display_fill SET source=source WHERE kind=? AND trade_date=?", (kind, day))
+        r = c.execute("SELECT val FROM display_fill WHERE kind=? AND trade_date=?", (kind, day)).fetchone()
         c.execute("UPDATE display_fill SET val=?, source=?, fetched_at=? WHERE kind=? AND trade_date=?",
                   (json.dumps({**json.loads(r["val"]), **rows}), source, at, kind, day))
 

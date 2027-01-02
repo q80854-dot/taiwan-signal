@@ -185,11 +185,13 @@ def fetch_feed(market: str) -> Tuple[List[Dict], bool]:
     if rows and ok == PART:                  # 1/2：官方這次有兩成以上解析不出來：解析得出的照用，缺的用公開資訊觀測站同一張表補
         import backup_sources
         raw = (backup_sources.listed_news if market == "上市" else backup_sources.otc_news)() or []
-        have = {(x["code"], x["date"], x["time"]) for x in rows}
-        more = [dict(x, backup=True) for x in (parse_row(d, market) for d in raw) if x and (x["code"], x["date"], x["time"]) not in have]
+        def key(x):                          # 和存檔同一個規則：同一秒、同一主旨（不看空白）才是同一則
+            return x["code"], x["date"], x["time"], "".join(x["subject"].split())
+        have, back = {key(x) for x in rows}, [x for x in (parse_row(d, market) for d in raw) if x]
+        more = [dict(x, backup=True) for x in back if key(x) not in have]
         if more:
             logger.warning(f"重大訊息（{market}）：官方部分內容解析不出來，由公開資訊觀測站補 {len(more)} 筆")
-        return rows + more, bool(raw)        # 備援也沒有：有的照樣存檔，但不算這次更新成功
+        return rows + more, bool(back)        # 備援也沒有：有的照樣存檔，但不算這次更新成功
     if rows:
         return rows, ok
     t0 = time.time()

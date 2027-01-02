@@ -212,7 +212,9 @@ def test_news_partly_unreadable_is_completed_from_the_backup(monkeypatch):
     monkeypatch.setattr(mn, "_fetch_official", official)
     monkeypatch.setattr(mn, "parse_row", lambda d, m: dict(d))
     monkeypatch.setattr(backup_sources, "listed_news", lambda: [a, b])
-    assert mn.fetch_feed("上市") == ([a, {**b, "backup": True}], True)
+    c = {**a, "subject": "同一秒的另一則"}
+    monkeypatch.setattr(backup_sources, "listed_news", lambda: [{**a, "subject": " 甲 "}, b, c])
+    assert mn.fetch_feed("上市") == ([a, {**b, "backup": True}, {**c, "backup": True}], True)
     monkeypatch.setattr(backup_sources, "listed_news", lambda: [])
     assert mn.fetch_feed("上市") == ([a], False)                    # 備援也沒有：有的照存，不算更新成功
     monkeypatch.setattr(mn, "_fetch_official", lambda m: ([a], True))
