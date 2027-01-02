@@ -2581,13 +2581,13 @@ def recent_open_days(n: int, now=None) -> List[str]:
 
 def _open_in_last_weekdays(n: int = 4, now=None) -> List[str]:
     """最近 n 個平日裡有開市的日子；整段都休市（長假中）時只給最近一個交易日。
-    掃描會用到的查詢走這個：只是不再問休市日，不會比原本找到更早的日子。三大法人另見 _inst_scan_days()。"""
+    掃描會用到的查詢走這個：只是不再問休市日，不會比原本找到更早的日子。三大法人、融資餘額見 _inst_scan_days()。"""
     return [ds for ds in _weekdays_back(n, now) if not _inst_is_holiday(ds)] or recent_open_days(1, now)
 
 
 def _inst_scan_days(now=None) -> List[str]:
     """掃描要問哪幾天的三大法人。平常同上；長假後第一天（最近 4 個平日只剩今天開市）再加封關日：今天的要下午才公布，
-    只問今天，06:00、08:20 兩輪掃描全市場都沒有法人資料。站主 1/2 核准（OWNER-0102-HOLIDAY-INST）；融資券不在這次範圍。"""
+    只問今天，06:00、08:20 兩輪掃描全市場都沒有法人資料。站主 1/2 核准（OWNER-0102-HOLIDAY-INST）；融資餘額同日核准比照（OWNER-0102-HOLIDAY-MARGIN）。"""
     days = _open_in_last_weekdays(4, now)
     return recent_open_days(2, now) if days == _weekdays_back(1, now) else days
 
@@ -3352,7 +3352,9 @@ def fetch_margin_change() -> Dict:
         # 掃描時（16:30）或白天查詢一律「沒有符合條件的資料」，每 5 分鐘一筆警告，融資急縮扣分等於從未生效。
         # 改成台北日期，從今天起往前找最近 4 個平日，取第一個有資料的日子。
         # ★ 2026-12-27：這 4 個平日裡的官方休市日不問（問了也沒有資料，只會多打證交所）。
-        days = _open_in_last_weekdays(4)
+        # ★ 2027-01-02（站主核准 OWNER-0102-HOLIDAY-MARGIN）：長假後第一天只剩今天開市、晚上才公布，改和三大法人同一套日期，
+        # 多問封關日那份（回傳的 date 照實標封關日）。平常、短假、長假後第二天問的日子不變。
+        days = _inst_scan_days()
         data = None; parsed = None; last_reason = "no_trading_day_or_not_published"
         src = "twse_official"
         www_err = None

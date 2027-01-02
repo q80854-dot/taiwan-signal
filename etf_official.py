@@ -91,7 +91,7 @@ def _d8(v) -> Optional[str]:
         return None
 
 
-def _rows(raw: bytes, need) -> List[dict]:
+def _rows(raw: bytes, need, least: Optional[int] = None) -> List[dict]:
     try:
         rd = csv.DictReader(io.StringIO(raw.decode("utf-8-sig")))
     except UnicodeDecodeError:
@@ -100,16 +100,27 @@ def _rows(raw: bytes, need) -> List[dict]:
     if miss:
         raise SourceError("缺少欄位：" + "、".join(miss))
     out = [{k: (v or "").strip() for k, v in r.items() if isinstance(k, str) and not isinstance(v, list)} for r in rd]
-    if len(out) < MIN_ROWS:
+    if len(out) < (MIN_ROWS if least is None else least):
         raise SourceError(f"只有 {len(out)} 筆，檔案可能不完整")
     return out
 
 
-def parse_nav(raw: bytes) -> Dict[str, Dict]:
+def _few_ok(now: Optional[datetime] = None) -> bool:
+    """這次的檔案本來就可能只有少數幾檔（1/2 07:14：元旦休市，檔案只有 23 筆）：早上看前一天、下午以後看當天，那天沒有開市就是。
+    行事曆無法確定時當成有開市（照舊要求完整）。"""
+    import freshness
+    now = now or datetime.now(_TPE).replace(tzinfo=None)
+    try:
+        return not freshness.is_trading_day(now - timedelta(days=1 if now.hour < 12 else 0), freshness._holiday_strict)
+    except Exception:
+        return False
+
+
+def parse_nav(raw: bytes, few: bool = False) -> Dict[str, Dict]:
     """{代號: {"id": 基金統編, "ccy", "d", "nav"}}；只取 ETF（受益憑證代號 00 開頭）。未來日期、非正數的淨值不採用。
     官方沒有給淨值的（例如清算中，欄位是「-」）只留統編與幣別，nav 為 None；費用與配息仍靠它對代號。"""
     out, today = {}, _today().isoformat()
-    for r in _rows(raw, ("日期", "基金統編", "基金淨值", "幣別", "受益憑證代號")):
+    for r in _rows(raw, ("日期", "基金統編", "基金淨值", "幣別", "受益憑證代號"), 1 if few else None):
         code, d, v = r["受益憑證代號"], _d8(r["日期"]), _num(r["基金淨值"])
         if not re.fullmatch(r"00[0-9A-Z]{2,5}", code) or not r["基金統編"]:
             continue
@@ -117,7 +128,7 @@ def parse_nav(raw: bytes) -> Dict[str, Dict]:
         if code not in out or (ok and (out[code]["d"] or "") < d):
             out[code] = {"id": r["基金統編"], "ccy": r["幣別"], "d": d if ok else None, "nav": v if ok else None}
     n = sum(1 for v in out.values() if v["nav"])
-    if n < MIN_NAV:
+    if n < MIN_NAV and not (few and (n or not out)):       # 休市日：可以一檔 ETF 都沒有，但有列出來的不能全部讀不到淨值
         raise SourceError(f"只解析出 {n} 檔 ETF 的淨值")
     return out
 
@@ -298,7 +309,7 @@ def _refresh_fnav(old: Dict) -> Dict:
 
 
 def _refresh_nav(old: Dict) -> Dict:
-    got, closes = parse_nav(_get(SOURCES["nav"]["url"])), _closes()
+    got, closes = parse_nav(_get(SOURCES["nav"]["url"]), few=bool(old.get("items")) and _few_ok()), _closes()
     items = dict(old.get("items") or {})
     cut, keep = (_today() - timedelta(days=400)).isoformat(), _nav_keep(closes)
 
@@ -307,8 +318,9 @@ def _refresh_nav(old: Dict) -> Dict:
     ok = {c: v for c, v in got.items() if v["nav"]}
     _merge("nav", {c: [[v["d"], v["nav"], None]] for c, v in ok.items()}, keep, each)
     items = {c: v for c, v in items.items() if v["d"] >= cut}      # 下市很久的不再列
-    return {"items": items, "ids": {**{c: v["id"] for c, v in items.items()}, **{c: v["id"] for c, v in got.items()}},
-            "period": max(v["d"] for v in ok.values())}
+    few = len(ok) < MIN_NAV                                        # 休市日只有少數幾檔：其餘沿用，整份的日期不往前推
+    return {"items": items, "ids": {**((old.get("ids") or {}) if few else {}), **{c: v["id"] for c, v in items.items()}, **{c: v["id"] for c, v in got.items()}},
+            "period": old["period"] if few else max(v["d"] for v in ok.values())}
 
 
 def _ids() -> Dict[str, str]:

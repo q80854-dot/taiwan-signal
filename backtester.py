@@ -949,11 +949,13 @@ def simulate_staged_exit(bars, entry, sl, tp1, tp2, tp3, direction, shares, gen_
     """★ 2026-11-08 Phase 1：分批出場判定統一由 execution.simulate_staged_exit 執行，與
     （未來的）其他回測路徑共用同一實作，避免漂移。成本仍走本模組的 calc_tw_pnl（以 pnl_fn
     依賴注入傳入）。保守規則與原本一致：TP1/TP2/TP3 各出 1/3、TP1→保本、
-    TP2→移至 TP1、同 K 先停損、跳空以開盤成交、末段逾期以收盤結算。回傳結構與原本相同。"""
+    TP2→移至 TP1、同 K 先停損、跳空以開盤成交、末段逾期以收盤結算。回傳結構與原本相同。
+    2027-01-02（站主核准 OWNER-0102-BORROW）：借券費從 bars 第一根（進場成交日）起算，和回測相同；原本從訊號日起算，
+    放空的成本會多算中間那幾天。到期仍從訊號日起算。"""
     import execution
     return execution.simulate_staged_exit(bars, entry, sl, tp1, tp2, tp3, direction, shares,
                                           gen_date, pnl_fn=_pnl_for(code), expire_days=expire_days,
-                                          prev_close=prev_close)
+                                          prev_close=prev_close, borrow_start=bars[0]["bar_date"] if bars else None)
 
 
 def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_overlay=False, use_fundamentals_filter=False, disabled_factors=None, use_short_gates=True,

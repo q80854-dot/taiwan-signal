@@ -58,6 +58,7 @@ def env(monkeypatch):
     monkeypatch.setattr(state_store, "store", st)
     monkeypatch.setattr(E, "_today", lambda: date(2026, 12, 27))
     monkeypatch.setattr(E, "_crawl", lambda *a, **k: None)
+    monkeypatch.setattr(E, "_few_ok", lambda: False)          # 前一天有開市：要求完整的檔案（休市日的情況在 test_fetch_0102.py）
     monkeypatch.setattr(E, "_get", get)
     monkeypatch.setattr(E, "_universe", lambda: st.uni)
     monkeypatch.setattr(E, "MIN_NAV", 5)

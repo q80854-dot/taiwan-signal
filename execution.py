@@ -26,6 +26,15 @@ SIM_VERSION = "exit-v3-2026-11-12"            # v3：漲跌停鎖死日無法出
 STAGED_SIM_VERSION = "staged-v3-2026-11-12"   # v3：同上；v2：加 expire_days 到期窗截斷（Phase B）
 _TPE = timezone(timedelta(hours=8))
 
+def entry_open(b):
+    """進場那根 K 棒的開盤價；缺值、0、NaN、無限大一律回 None（2027-01-02：不拿規劃價代替，沒有開盤價就是還不知道成交價）。"""
+    try:
+        v = b.get("open")
+        return v if v is not None and math.isfinite(v) and v > 0 else None
+    except Exception:
+        return None
+
+
 def bar_ok(b) -> bool:
     """這根 K 棒的最高、最低、收盤是否為有效正數（非 None、非 NaN）。
     ★ 2026-11-12（由線上清洗日誌揭露）：資料源偶有整根為 NaN 的日 K（停牌日或抓取異常）。
@@ -425,7 +434,7 @@ def relabel_exit_text(text, body=None):
 
 
 def simulate_staged_exit(bars, entry, sl, tp1, tp2, tp3, direction, shares, gen_date, pnl_fn,
-                         expire_days=None, prev_close=None):
+                         expire_days=None, prev_close=None, borrow_start=None):
     """分批出場模擬器（2026-11-08，Phase 1：backtester 與此共用同一實作）。
     忠實模擬推播給使用者的操作計畫：TP1/TP2/TP3 各出 1/3；TP1 觸及後停損移至成本、
     TP2 觸及後移至 TP1；同一根 K 棒停損優先於停利（保守）；跳空穿越停損以開盤價成交；
@@ -436,6 +445,8 @@ def simulate_staged_exit(bars, entry, sl, tp1, tp2, tp3, direction, shares, gen_
     這樣 backtester 可沿用自己的 calc_tw_pnl，仍收斂到單一出場實作。pnl_fn 若有屬性 order_aware=True，
     會另外收到 open_date／exit_date／order_shares（見 StagedPosition._leg）。
 
+    borrow_start：借券費起算日（實際成交日）；沒給＝從 gen_date 起算。到期一律從 gen_date 起算。
+
     bars：訊號日之後、時間升冪的日K清單，每筆含 bar_date/open/high/low/close。
     回傳 {result, exit_price, pnl, pnl_pct, legs, exit_date, sim_version}；result 取「觸及的最高
     停利」以相容既有勝率定義（tp*/sl/expired），pnl 為各段加總的真實損益。
@@ -444,7 +455,7 @@ def simulate_staged_exit(bars, entry, sl, tp1, tp2, tp3, direction, shares, gen_
     測試鎖定）；組合級回測直接使用同一個狀態機。
     """
     pos = StagedPosition(entry, sl, tp1, tp2, tp3, direction, shares, gen_date, pnl_fn, expire_days,
-                         prev_close=prev_close)
+                         prev_close=prev_close, borrow_start=borrow_start)
     for b in bars:
         if pos.remaining <= 0:
             break
@@ -527,7 +538,7 @@ class FlexStagedPosition(StagedPosition):
 
 
 def simulate_alt_exit(spec, bars, entry, sl, tp1, tp2, tp3, direction, shares, gen_date, pnl_fn,
-                      atr=None, prev_close=None):
+                      atr=None, prev_close=None, borrow_start=None):
     """以某個出場方案（spec：expire／ladder／drop_tp3／trail_atr／trail_after／time_stop／stop_mult／be_after_r）模擬。
     stop_mult：停損距離（實際進場價到停損）放寬的倍數；be_after_r：漲到幾倍停損距離後把停損移到成本。
     回傳 {pnl, exit_date, last, open_end}；open_end=True 代表資料用盡時仍有部位在場（不補暫估腿，
@@ -540,7 +551,8 @@ def simulate_alt_exit(spec, bars, entry, sl, tp1, tp2, tp3, direction, shares, g
         sl = max(0.01, entry - spec["stop_mult"] * (entry - sl))
     pos = FlexStagedPosition(entry, sl, tp1 if ladder else None, tp2 if ladder else None,
                              tp3 if (ladder and not spec.get("drop_tp3")) else None,
-                             direction, shares, gen_date, pnl_fn, spec.get("expire"), prev_close=prev_close)
+                             direction, shares, gen_date, pnl_fn, spec.get("expire"), prev_close=prev_close,
+                             borrow_start=borrow_start)
     pos.configure(spec.get("trail_atr"), atr, spec.get("trail_after", "entry"), spec.get("time_stop"),
                   spec.get("be_after_r"), risk)
     for b in bars:

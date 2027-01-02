@@ -252,7 +252,7 @@ def resolve_pending(max_rows=5000) -> dict:
     since = min(r["bar_date"] for r in rows)
     bars = shadow._load_bars(sorted({r["ticker"] for r in rows}), (datetime.strptime(since, "%Y-%m-%d")
                                                                    - timedelta(days=10)).strftime("%Y-%m-%d"))
-    out = {"checked": len(rows), "final": 0, "unfilled": 0, "no_fresh_price": 0, "no_bars": 0, "no_new_bars": 0, "still_open": 0}
+    out = {"checked": len(rows), "final": 0, "unfilled": 0, "no_fresh_price": 0, "no_bars": 0, "no_new_bars": 0, "no_entry_open": 0, "still_open": 0}
     now = datetime.now(TPE).isoformat(timespec="seconds")
     with store._conn() as conn:
         for r in rows:
@@ -277,13 +277,21 @@ def resolve_pending(max_rows=5000) -> dict:
                              ("隔日一價鎖死，無法成交", now, r["id"]))
                 out["unfilled"] += 1
                 continue
+            if shadow._entry_open_missing(row, b):        # 1/2：進場日缺開盤價不拿規劃價代替，先等來源補齊
+                if age > exp_days + shadow.CHAMPION_GRACE_DAYS:
+                    conn.execute("UPDATE challenger_signals SET status='unresolved', note=?, settled_at=? WHERE id=?",
+                                 ("進場日缺開盤價，不知道成交價", now, r["id"]))
+                    out["no_entry_open"] += 1
+                else:
+                    out["still_open"] += 1
+                continue
             tr = shadow._champion_track(row, b, exp_days)
             if not tr:
                 out["still_open"] += 1
                 continue
             if tr["status"] == "final":
                 first = next((x for x in b if x["bar_date"][:10] > r["bar_date"]), {})
-                ff = shadow._fill_flag(row, first.get("open") or row["entry"])
+                ff = shadow._fill_flag(row, first.get("open"))
                 conn.execute("UPDATE challenger_signals SET status='closed', champion_r=?, champion_status='final', "
                              "exit_date=?, settled_at=?, plan_fillable=? WHERE id=?",
                              (tr["r"], tr.get("exit_date"), now, None if ff is None else int(ff), r["id"]))
@@ -318,17 +326,21 @@ def _boot_ci(groups, n=2000, seed=11):
 def _paired_diff_ci(mine: dict, champ: dict, n=2000, seed=13):
     """★ 2026-12-02 Codex 審查 [23][26]：同一批訊號日的配對差值。每天先算「挑戰者當日平均 − 現有策略當日平均」，
     再以訊號日重抽（兩策略同一組日期一起抽），估計等權日平均差與 95% 區間。少於 2 個共同日回 None。"""
-    import random
     days = sorted(set(mine) & set(champ))
-    if len(days) < 2:
+    return _day_diff_ci([sum(mine[d]) / len(mine[d]) - sum(champ[d]) / len(champ[d]) for d in days], n=n, seed=seed)
+
+
+def _day_diff_ci(diffs, n=2000, seed=13):
+    """每天一個差值 → 等權平均與 95% 區間（以訊號日重抽）。少於 2 日回 None。"""
+    import random
+    if len(diffs) < 2:
         return None
-    diffs = [sum(mine[d]) / len(mine[d]) - sum(champ[d]) / len(champ[d]) for d in days]
-    if len(days) < MIN_CI_DAYS:
-        return {"days": len(days), "mean_diff_r": round(sum(diffs) / len(diffs), 3), "ci95": [None, None],
+    if len(diffs) < MIN_CI_DAYS:
+        return {"days": len(diffs), "mean_diff_r": round(sum(diffs) / len(diffs), 3), "ci95": [None, None],
                 "estimand": "等權訊號日平均淨 R 差（挑戰者 − 現有策略）", "note": f"共同訊號日少於 {MIN_CI_DAYS} 日，不估區間"}
     rnd = random.Random(seed)
     ms = sorted(sum(rnd.choice(diffs) for _ in diffs) / len(diffs) for _ in range(n))
-    return {"days": len(days), "mean_diff_r": round(sum(diffs) / len(diffs), 3),
+    return {"days": len(diffs), "mean_diff_r": round(sum(diffs) / len(diffs), 3),
             "ci95": [round(ms[int(0.025 * n)], 3), round(ms[int(0.975 * n)], 3)],
             "estimand": "等權訊號日平均淨 R 差（挑戰者 − 現有策略）"}
 
@@ -342,14 +354,24 @@ def _by_dir(rows):
 
 
 def _same_direction(fin, champ):
-    """★ 2026-12-31 同一天、同方向才比（原本的對照把現有策略的做多與放空混在一起；舊欄位照留）。"""
+    """★ 2026-12-31 同一天、同方向才比（原本的對照把現有策略的做多與放空混在一起；舊欄位照留）。
+    2027-01-02（站主核准 OWNER-0102-RESEARCH）：先在「同日同方向」內相減，再把當天各方向的差等權平均。原本先把同日兩個方向的單
+    混在一起取平均，兩邊多空筆數不同時，方向配置的差別會被當成選股能力。舊算法的平均差留在 pooled_v1，另列純做多、純放空。"""
     a, b = _by_dir(fin), _by_dir(champ)
-    keys = set(a) & set(b)
-    mine, ch = {}, {}
+    keys = sorted(set(a) & set(b))
+    mine, ch, by_day, by_dir = {}, {}, {}, {}
     for k in keys:
         mine.setdefault(k[:10], []).extend(a[k])
         ch.setdefault(k[:10], []).extend(b[k])
-    return _paired_diff_ci(mine, ch)
+        d = sum(a[k]) / len(a[k]) - sum(b[k]) / len(b[k])
+        by_day.setdefault(k[:10], []).append(d)
+        by_dir.setdefault(k[11:], []).append(d)
+    out = _day_diff_ci([sum(v) / len(v) for _, v in sorted(by_day.items())])
+    if out is None:
+        return None
+    old = _paired_diff_ci(mine, ch) or {}
+    return dict(out, method="same-day-same-direction-v2", estimand="同日同方向先相減、當日各方向等權、各訊號日等權的平均淨 R 差（挑戰者 − 現有策略）",
+                by_direction={d: _day_diff_ci(v) for d, v in sorted(by_dir.items())}, pooled_v1=old.get("mean_diff_r"))
 
 
 def _stats(rs, by_c):
@@ -401,19 +423,21 @@ def summary(strategy=None) -> dict:
         by_version = {}
         for v in versions:
             vr = [r for r in rs if (r.get("model_version") or "") == v]
-            vfin, vg, vcommon, _gc, _n, _my = _stats(filled(vr), by_c)
+            vfin, vg, vcommon, _gc, ch_common, my_common = _stats(filled(vr), by_c)
             ofin, og, ocommon, *_ = _stats(vr, by_c_old)
             by_version[v] = {"rows": len(vr), "closed": len(vfin), "signal_days": len({r["bar_date"] for r in vr}),
                              "first_day": min(r["bar_date"] for r in vr), "last_day": max(r["bar_date"] for r in vr),
                              "avg_r": avg(vfin),
-                             "common_days": len(vcommon), "paired_diff": _paired_diff_ci(vg, by_c),
+                             "common_days": len(vcommon), "common_closed": len(my_common), "common_champion_closed": ch_common,
+                             "noncommon_closed": len(vfin) - len(my_common), "paired_diff": _paired_diff_ci(vg, by_c),
                              "paired_diff_same_direction": _same_direction(vfin, champ),
                              "n_unfillable": len(ofin) - len(vfin),
                              "fill_v1": {"closed": len(ofin), "avg_r": avg(ofin), "common_days": len(ocommon),
                                          "paired_diff": _paired_diff_ci(og, by_c_old)}}
         latest_v = max(versions, key=lambda v: by_version[v]["last_day"]) if versions else None
         lv = by_version.get(latest_v) or {}
-        sample_ready = (lv.get("common_days") or 0) >= 60 and (lv.get("closed") or 0) >= 300
+        # 2027-01-02（站主核准）：筆數只數雙方都有已結案訊號的日子；原本用全部結案筆數，沒得比的日子也算進去
+        sample_ready = (lv.get("common_days") or 0) >= 60 and (lv.get("common_closed") or 0) >= 300
         out[s] = {
             "signal_days": len(days), "rows": len(rs), "closed": len(fin),
             "pending": sum(r["status"] == "pending" for r in rs),
@@ -430,7 +454,8 @@ def summary(strategy=None) -> dict:
             "versions": versions,
             "mixed_versions": len(versions) > 1,
             "by_version": by_version,
-            "promotion_gate": {"min_common_days": 60, "min_closed": 300, "evaluated_version": latest_v,
+            "promotion_gate": {"min_common_days": 60, "min_closed": 300, "closed_basis": "common_days", "evaluated_version": latest_v,
+                               "sample_ready_all_closed": (lv.get("common_days") or 0) >= 60 and (lv.get("closed") or 0) >= 300,
                                "sample_ready": sample_ready, "ready": sample_ready,
                                "note": "只代表最新版本的樣本量達到可以開始審查的下限；替換仍須配對差值區間、帳戶層模擬、"
                                        "Paper 證據與使用者核准（CHANGE_CONTROL 第四節）"},

@@ -99,6 +99,7 @@ def test_watchlist_views(cl, monkeypatch):
         return {"2330": {"pe": 20.1, "yield_pct": 1.8, "pb": 5.2}}
     monkeypatch.setattr(fd, "fetch_valuation_map", fake_val)
     monkeypatch.setattr(df, "fetch_institutional_flow", lambda date_str=None: {"2330": {"foreign_net": 1234, "trust_net": -56, "total_net": 1100}})
+    monkeypatch.setattr(df, "_inst_cache_pair", lambda key: None)       # 前面的測試可能留下還新鮮的法人快取，會蓋過上面的替身
     # 預設 quote：不含 pe，且沒呼叫估值表
     q = cl.get("/api/my/watchlist").get_json()
     assert q["view"] == "quote" and "pe" not in q["items"][0] and val_calls["n"] == 0

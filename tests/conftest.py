@@ -153,6 +153,9 @@ def _no_shared_leftovers(request, monkeypatch):
     # 12/30：來源全掛時的「2 分鐘內不重抓」與存進資料庫的上一份，每個測試用自己的
     _LAST_SEQ[0] += 1
     f = sys.modules.get("fundamentals")
+    k = sys.modules.get("kept")                       # 1/2：研究統計存下的上一份，不讓前一個測試的結果跑進下一個
+    if k is not None and request.node.fspath.basename != "test_owner_0102.py":
+        monkeypatch.setattr(k, "get", lambda key: None)
     if f is not None:
         f._cache.pop("valuation_map_fail", None)
     ss = sys.modules.get("site_settings")            # 站主可調設定（12/31）：每個測試從預設值開始
@@ -287,6 +290,7 @@ def _hermetic_network_and_caches(monkeypatch):
     try:   # 2027-01-01：外網全擋時，櫃買清單每次重試白等 5 秒（一次 20 秒以上），線上檢查因此拖到快超時
         import market_extras
         monkeypatch.setattr(market_extras, "TPEX_RETRY_WAIT", 0, raising=False)
+        monkeypatch.setattr(market_extras, "AGAIN_PAUSE", 0, raising=False)
     except Exception:
         pass
     try:   # 2026-12-02：官方掛牌總表是模組層狀態，每個測試從空表開始、不打網路

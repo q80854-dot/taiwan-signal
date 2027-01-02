@@ -25,7 +25,8 @@ from typing import Dict, Optional
 #   2026-12-20：費率與計算式未變；借券費天數由呼叫端決定（回測自該日起從實際成交日起算，見 backtester）。
 #   2026-12-31（OWNER-1231-QUANT7 B5、B6）：債券 ETF 停徵期間證交稅 0；分批出場的進場最低手續費只收一次。
 #   只用於之後的新結算與重新執行的回測；已結算的紀錄不重算，紀錄上的成本版本可分辨新舊（沒有版本＝舊算法）。
-COST_VERSION = "2026-12-31"
+#   2027-01-02（OWNER-0102-BORROW）：費率與計算式未變；正式訊號、影子、挑戰者的放空借券費也改從實際成交日起算（原本從訊號日）。
+COST_VERSION = "2027-01-02"
 
 MODE_RESEARCH = "research"
 MODE_SIZED = "sized"

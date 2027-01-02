@@ -60,6 +60,9 @@ def _num(x) -> Optional[int]:
 
 
 TPEX_RETRY_WAIT = 5.0
+# 1/2（12/31 19:03～19:06 日誌）：證交所開放資料整台沒有回應時，後面每一項照樣各等 20 秒、全部失敗，要到下一輪才再問。
+# 同一個來源連續 2 項沒有回應，後面的先不送；整輪跑完隔一會兒再把沒拿到的補問一次，還是沒回應就停（沿用上一份）。
+NO_ANSWER_MAX, AGAIN_PAUSE = 2, 20.0
 
 
 def _get(url: str, timeout: int = 20):
@@ -114,16 +117,29 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
         if not old or (parse_period(d["period"])[1] or "") >= (parse_period(old["period"])[1] or ""):
             out[key][code] = d
 
+    from engine.client import BLIPS
+    silent: Dict[str, int] = {}                # 來源 → 連續幾項沒有回應
+    again: List[str] = []                      # 沒有回應或先沒問的，最後補問
+
     def run(name, fn):
+        org = "櫃買中心" if name.startswith("上櫃") else "證交所"
         src = _status["sources"].setdefault(name, {"last_ok": None, "last_error": None})
+        if silent.get(org, 0) >= NO_ANSWER_MAX:
+            src["last_error"] = "NoAnswer"
+            out["errors"].append(f"{name}: {org}連續沒有回應，先不問")
+            again.append(name)
+            return
         src["last_try"] = time.time()
         try:
             fn()
-            src["last_ok"], src["last_error"] = time.time(), None
+            src["last_ok"], src["last_error"], silent[org] = time.time(), None, 0
         except Exception as e:
             src["last_error"] = type(e).__name__
             out["errors"].append(f"{name}: {e}")
             logger.warning(f"market_extras {name}: {e}")
+            silent[org] = silent.get(org, 0) + 1 if isinstance(e, BLIPS) else 0
+            if isinstance(e, BLIPS):
+                again.append(name)
 
     def halts():
         for r in _get(OPENAPI + "exchangeReport/TWTAWU"):
@@ -139,7 +155,7 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
 
     def altered():
         rows = [r for r in _get_list(OPENAPI + "exchangeReport/TWT85U") if r.get("Code")]
-        out["altered"] = sorted({str(r.get("Code", "")).strip() for r in rows})
+        out["altered"] = sorted(set(out["altered"]) | {str(r.get("Code", "")).strip() for r in rows})      # 補問時上櫃的已經在裡面
         for r in rows:
             named(r, str(r["Code"]).strip(), "TSE")
 
@@ -215,16 +231,18 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
                                                   "measures": str(r.get("DispositionMeasures", "")).strip(),
                                                   "detail": str(r.get("Detail", "")).strip()[:800],
                                                   "announced": _roc(r.get("Date")) or ""})
+        got: Dict[str, Dict] = {}                            # 整份讀完才放進去：補問時才不會把原因重複接一次
         for r in _get(OPENAPI + "announcement/notice"):
             c = str(r.get("Code", "")).strip()
             if not c:
                 continue
             info = str(r.get("TradingInfoForAttention", "")).strip()
-            prev = out["twse_attention"].get(c)
-            out["twse_attention"][c] = {"name": str(r.get("Name", "")).strip(),
+            prev = got.get(c)
+            got[c] = {"name": str(r.get("Name", "")).strip(),
                                         "period": _roc(r.get("Date")) or "",
                                         "reason": ((prev["reason"] + "；") if prev and prev.get("reason") else "") + info[:200],
                                         "count": str(r.get("NumberOfAnnouncement", "")).strip()}
+        out["twse_attention"] = got
         if bad:
             raise bad[0]
 
@@ -250,11 +268,23 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
                 out["halt"].setdefault(c, {"from": today, "to": None})
                 named(r, c, "OTC")
 
-    for n, f in (("暫停交易", halts), ("變更交易", altered), ("停資停券", mstop), ("首五日無漲跌幅", nolimit),
-                 ("當沖標的", daytrade), ("可借券", sbl),
-                 ("上櫃處置注意", otc_watch), ("上櫃變更交易", otc_cmode), ("上櫃暫停交易", otc_halt_today),
-                 ("上市處置注意", twse_watch)):
+    jobs = (("暫停交易", halts), ("變更交易", altered), ("停資停券", mstop), ("首五日無漲跌幅", nolimit),
+            ("當沖標的", daytrade), ("可借券", sbl),
+            ("上櫃處置注意", otc_watch), ("上櫃變更交易", otc_cmode), ("上櫃暫停交易", otc_halt_today),
+            ("上市處置注意", twse_watch))
+    for n, f in jobs:
         run(n, f)
+    import req_budget
+    if again and not req_budget.in_request():
+        time.sleep(AGAIN_PAUSE)
+        todo = set(again)
+        again.clear()
+        silent.update({k: NO_ANSWER_MAX - 1 for k in silent})           # 補問時第一項就沒有回應，同一個來源其餘的不再送
+        for n, f in jobs:
+            if n in todo:
+                out["errors"] = [e for e in out["errors"] if e.split(":", 1)[0] != n]
+                run(n, f)
+        logger.info(f"market_extras 補問 {len(todo)} 項，拿到 {len(todo - {e.split(':', 1)[0] for e in out['errors']})} 項")
     return out
 
 

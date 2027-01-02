@@ -107,17 +107,22 @@ def resolve_pending(max_rows=5000) -> dict:
         if not after:
             continue
         risk = abs(r["entry"] - r["stop"])
-        fill = after[0].get("open") or r["entry"]
         _pc = shadow._signal_close(r, bars)
         # ★ 2026-11-12（Q-P0-07）：進場當根漲跌停鎖死＝確定無法成交，不當成已成交樣本。
         if execution.entry_blocked_by_limit(r["direction"], after[0], _pc):
             updates.append(("UPDATE strategy_signals SET status='unresolved', result='unfilled_limit' WHERE id=?",
                             (r["id"],)))
             continue
+        fill = execution.entry_open(after[0])
+        if fill is None:                   # 2027-01-02：進場日缺開盤價不拿規劃價代替；先等來源補，逾期才離開佇列
+            if (today - datetime.strptime(r["bar_date"], "%Y-%m-%d")).days >= expire_days + shadow.CHAMPION_GRACE_DAYS:
+                updates.append(("UPDATE strategy_signals SET status='unresolved', result='no_entry_open' WHERE id=?",
+                                (r["id"],)))
+            continue
         sim = execution.simulate_staged_exit(
             after, entry=fill, sl=r["stop"], tp1=r.get("tp1"), tp2=r.get("tp2"), tp3=r.get("tp3"),
             direction=r["direction"], shares=3000, gen_date=r["bar_date"], pnl_fn=shadow._shadow_staged_pnl_factory(r["ticker"]),
-            expire_days=expire_days, prev_close=_pc)
+            expire_days=expire_days, prev_close=_pc, borrow_start=after[0]["bar_date"])
         if not sim:
             continue
         has_open = any(l["stage"] == "expired" for l in sim["legs"])

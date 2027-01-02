@@ -4136,13 +4136,13 @@ def job_shadow_resolve(reason: str = "排程"):
                         logger.warning(f"影子資料品質通知推播失敗: {e}")
         except Exception as e:
             logger.warning(f"job_shadow_resolve slo_report: {e}")
-        try:     # 12/31：勝率診斷彙總（只有數字的一行 [WINRATE] log；每日盤後一次，記憶體吃緊時略過）
+        try:     # 12/31：勝率診斷彙總（只有數字的一行 [WINRATE] log；每日盤後一次，記憶體吃緊時略過）。1/2：四份統計都算好存著
             import mem_watch
             if reason == "盤後獨立結算" and not mem_watch.hold_low_priority():
-                import winrate_diag
-                winrate_diag.build()
+                import kept
+                logger.info(f"⏰ 研究統計存檔（{reason}）：{kept.refresh(mem_watch.hold_low_priority)}／4 份")
         except Exception as e:
-            logger.warning(f"job_shadow_resolve winrate_diag: {e}")
+            logger.warning(f"job_shadow_resolve kept: {e}")
         try:
             from strategies import store as _ss
             logger.info(f"⏰ 策略假想訊號結算（{reason}）完成：{_ss.resolve_pending()}")

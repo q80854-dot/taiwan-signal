@@ -70,14 +70,15 @@ def _rows(direction="buy", target="research"):
     direction=None 時回全部方向（僅供研究檢視，不建議用於訓練）。"""
     import shadow
     where = "status='closed' AND r_multiple IS NOT NULL AND kind='candidate'"
-    cols = "id, created_at, bar_date, exit_date, score, r_multiple, kind, direction, features"
+    fill_cols = ", entry, stop, tp1, gap_pct, plan_fillable"
+    cols = "id, created_at, bar_date, exit_date, score, r_multiple, kind, direction, features" + fill_cols
     if target == "champion":
         # ★ S-P0-06：標籤改用 Champion 分批淨 R，且只取已定案樣本；標籤實現日＝Champion 軌
         # 最後一腿出場日（不是 Research 的 exit_date，否則 purge 會低估標籤成熟時間）。
         where = ("status='closed' AND kind='candidate' AND champion_status='final' "
                  "AND champion_r IS NOT NULL")
         cols = ("id, created_at, bar_date, champion_exit_date AS exit_date, score, champion_r AS r_multiple, "
-                "kind, direction, features")
+                "kind, direction, features" + fill_cols)
     params = []
     if direction:
         where += " AND direction=?"
@@ -86,6 +87,9 @@ def _rows(direction="buy", target="research"):
     out = []
     for r in shadow.iter_rows(cols, where, tuple(params)):
         r["fnum"] = _feat_nums(r.pop("features", None))
+        r["fill"] = shadow.plan_fillable(r)          # 1/2：照正式規則能不能成交；None＝資料不足、無法判斷
+        for c in ("entry", "stop", "tp1", "gap_pct", "plan_fillable"):
+            r.pop(c, None)
         out.append(r)
     out.sort(key=lambda r: (r.get("bar_date") or "", r.get("created_at") or ""))
     return out
@@ -130,7 +134,7 @@ def build_dataset(direction="buy", target="research"):
     rows = _rows(direction) if target == "research" else _rows(direction, target)
     if len(rows) < MIN_SAMPLES:
         return {"ok": False, "reason": "insufficient", "n": len(rows), "direction": direction, "target": target}
-    parsed, ys, scores, rmults, bar_dates, end_dates, end_known = [], [], [], [], [], [], []
+    parsed, ys, scores, rmults, bar_dates, end_dates, end_known, fill = [], [], [], [], [], [], [], []
     for r in rows:
         rm = _num(r.get("r_multiple"))
         if rm is None:
@@ -147,13 +151,45 @@ def build_dataset(direction="buy", target="research"):
         # 這裡誠實記錄「實現日是否可靠」——日期感知驗證（_walkforward_eval_dated）據此把
         # 缺實現日的樣本隔離出訓練段（quarantine），不冒充當日已成熟。加法式欄位、不影響既有路徑。
         end_known.append(bool(r.get("exit_date")))
+        fill.append(r.get("fill"))
     n = len(parsed)
     if n < MIN_SAMPLES:
         return {"ok": False, "reason": "insufficient", "n": n, "direction": direction, "target": target}
     return {"ok": True, "target": target, "parsed": parsed, "y": np.array(ys, dtype=float),
             "score": np.array(scores, dtype=float), "rmult": np.array(rmults, dtype=float),
-            "bar_dates": bar_dates, "end_dates": end_dates, "end_known": end_known,
+            "bar_dates": bar_dates, "end_dates": end_dates, "end_known": end_known, "fill": fill,
             "n": n, "direction": direction}
+
+
+def fillable_subset(ds) -> dict:
+    """2027-01-02（站主核准 OWNER-0102-RESEARCH）：同一份資料只留正式規則買得到的假想單，另成一份資料集。
+    開盤已過目標 1 或已破停損的確定不會成交，排除；無法判斷的照計並列出筆數（和各研究報告的 fill-v2 同一規則）。
+    回傳 {ok, n, n_excluded, n_unknown, ds}；原本那份資料與模型不變。"""
+    flags = ds.get("fill") or [None] * ds["n"]
+    idx = [i for i, f in enumerate(flags) if f is not False]
+    info = {"n": len(idx), "n_excluded": len(flags) - len(idx), "n_unknown": sum(f is None for f in flags), "min_samples": MIN_SAMPLES}
+    if len(idx) < MIN_SAMPLES:
+        return dict(info, ok=False, reason="insufficient")
+    return dict(info, ok=True, ds=_ds_subset(ds, idx))
+
+
+def _eval_fillable(ds, k, l2) -> dict:
+    """只含買得到的樣本，用同一套切分與設定重新訓練、驗證一次。只報告，不存模型、不進採用流程。"""
+    try:
+        sub = fillable_subset(ds)
+        d = sub.pop("ds", None)
+        if not sub["ok"]:
+            return sub
+        import shadow
+        ev = _primary_eval(d, k, l2)
+        r4 = lambda v: round(v, 4) if v is not None else None
+        return dict(sub, fill_rule=shadow.FILL_RULE_VERSION, n_eval=ev["n_eval"], eval_method=ev["eval_method"],
+                    win_base_rate=round(float(d["y"].mean()) * 100, 1), model_auc=r4(ev["model_auc"]),
+                    baseline_auc_rule_score=r4(ev["base_auc"]), auc_lift=(_round_pairing(ev.get("pairing")) or {}).get("auc_lift"),
+                    brier=ev["brier"], log_loss=ev.get("log_loss"), pr_auc=ev.get("pr_auc"), pr_auc_base_rate=ev.get("pr_auc_base_rate"))
+    except Exception as e:
+        logger.warning(f"可成交樣本評估失敗：{type(e).__name__}")
+        return {"ok": False, "reason": "error"}
 
 
 def _select_keys(parsed):
@@ -753,6 +789,7 @@ def train_and_eval(k: int = 5, l2: float = 1.0, persist: bool = True, target: st
     out["target"] = target
     out["label_definition"] = TARGETS[target]
     out["dated"] = evd
+    out["fillable"] = _eval_fillable(ds, k, l2)
     try:
         out["feature_drift"] = feature_drift(ds)
     except Exception as _e:
@@ -764,7 +801,7 @@ def train_and_eval(k: int = 5, l2: float = 1.0, persist: bool = True, target: st
             out["champion_target"] = {kk: c.get(kk) for kk in (
                 "ok", "reason", "n", "min_samples", "n_eval", "eval_method", "win_base_rate", "model_auc",
                 "baseline_auc_rule_score", "auc_lift", "brier", "log_loss", "pr_auc", "pr_auc_base_rate",
-                "label_definition")}
+                "label_definition", "fillable")}
         except Exception as _e:
             out["champion_target"] = {"ok": False, "reason": "error", "error": str(_e)}
     if dated_ok:
@@ -1535,6 +1572,8 @@ def _ds_subset(ds, idx):
                 "rmult": ds["rmult"][a], "bar_dates": [ds["bar_dates"][i] for i in idx],
                 "end_dates": [ds["end_dates"][i] for i in idx],
                 "end_known": [(ds.get("end_known") or [True] * ds["n"])[i] for i in idx], "n": len(idx)})
+    if ds.get("fill"):
+        out["fill"] = [ds["fill"][i] for i in idx]
     return out
 
 

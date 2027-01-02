@@ -1317,16 +1317,18 @@ def _simulate(row, bars, expire_days):
     # 會讓 (Δ價/risk) 爆量污染 mae/mfe/R。退化列不產 R（回 None，由 resolve_pending 標 bad_risk）。
     if not _risk_ok(planned_entry, stop):
         return None
+    import execution
     after = [b for b in bars if b["bar_date"][:10] > row["bar_date"]]
     if not after:
         return {"result": None, "exit_price": None, "exit_date": None, "bars_held": 0,
                 "mfe": None, "mae": None, "gap": None, "r1": None, "r5": None, "r10": None, "r20": None,
                 "mae_bars": None, "mfe_bars": None, "tp1_before_sl": None}
+    if execution.entry_open(after[0]) is None:      # 2027-01-02：進場日缺開盤價＝不知道成交價，不拿規劃價代替
+        return None
     # ★ 2026-11-06 Phase 1：出場判定改用單一權威模擬器 execution.simulate_exit，與（未來的）
     # 回測/paper 共用同一套保守規則，相同輸入必得相同結果。進場價沿用「訊號日後第一根開盤」
     # （與實盤 scanner._resolve_pending_signals 一致），停損/停利維持規劃值，R 分母仍為規劃風險。
-    import execution
-    entry = after[0].get("open") or planned_entry
+    entry = after[0]["open"]
     out = execution.simulate_exit(
         planned_entry=planned_entry, entry_fill=entry, stop=stop, direction=row["direction"],
         bars_after=after, bar_date=row["bar_date"], expire_days=expire_days, risk=risk,
@@ -1339,6 +1341,14 @@ def _signal_close(row, bars):
     """訊號日（含）以前最後一根 K 棒的收盤：判定訊號後第一根是否漲跌停鎖死的基準。無則 None。"""
     before = [b for b in bars if b["bar_date"][:10] <= row["bar_date"]]
     return before[-1].get("close") if before else None
+
+
+def _entry_open_missing(row, bars):
+    """2027-01-02（站主核准 OWNER-0102-RESEARCH）：訊號後第一根有成交、卻缺開盤價。不知道成交價，不拿規劃價或隔天的開盤價代替：
+    先等來源補齊，超過到期日＋寬限還沒有就列為無法結算。"""
+    import execution
+    after = [b for b in bars if b["bar_date"][:10] > row["bar_date"]]
+    return bool(after) and execution.entry_open(after[0]) is None
 
 
 def _entry_unfillable(row, bars):
@@ -1417,12 +1427,14 @@ def _champion_r(row, bars, expire_days):
         return None
     import execution
     risk = abs(planned_entry - stop)
-    fill = after[0].get("open") or planned_entry                   # 與單次出場同基準（訊號日後第一根開盤）
+    fill = execution.entry_open(after[0])                          # 與單次出場同基準（訊號日後第一根開盤）；缺開盤價不模擬
+    if fill is None:
+        return None
     shares = 3000                                                  # 名目股數（可被 3 整除，R 正規化後相消）
     sim = execution.simulate_staged_exit(
         after, entry=fill, sl=stop, tp1=row.get("tp1"), tp2=row.get("tp2"), tp3=row.get("tp3"),
         direction=row["direction"], shares=shares, gen_date=row["bar_date"],
-        pnl_fn=_shadow_staged_pnl_factory(row.get("ticker")), expire_days=expire_days)
+        pnl_fn=_shadow_staged_pnl_factory(row.get("ticker")), expire_days=expire_days, borrow_start=after[0]["bar_date"])
     if not sim:
         return None
     return round(sim["pnl"] / (risk * shares), 3)
@@ -1451,13 +1463,15 @@ def _champion_track(row, bars, expire_days, today=None):
         return None
     import execution
     risk = abs(planned_entry - stop)
-    fill = after[0].get("open") or planned_entry                   # 與單次出場同基準（訊號日後第一根開盤）
+    fill = execution.entry_open(after[0])                          # 與單次出場同基準（訊號日後第一根開盤）；缺開盤價不模擬
+    if fill is None:
+        return None
     shares = 3000                                                  # 名目股數（可被 3 整除，R 正規化後相消）
     sim = execution.simulate_staged_exit(
         after, entry=fill, sl=stop, tp1=row.get("tp1"), tp2=row.get("tp2"), tp3=row.get("tp3"),
         direction=row["direction"], shares=shares, gen_date=row["bar_date"],
         pnl_fn=_shadow_staged_pnl_factory(row.get("ticker")), expire_days=expire_days,
-        prev_close=_signal_close(row, bars))
+        prev_close=_signal_close(row, bars), borrow_start=after[0]["bar_date"])
     if not sim:
         return None
     r = round(sim["pnl"] / (risk * shares), 3)
@@ -1505,7 +1519,8 @@ def _load_bars(tickers, since):
                 b = dict(x)
                 prov = b.pop("is_final", None) == 0
                 # 無效（NaN／缺值／非正數）K 棒不進模擬：否則出場條件永不成立、哨兵值會寫進資料庫
-                if execution.bar_ok(b) and b.get("open") == b.get("open"):
+                if execution.bar_ok(b):
+                    b["open"] = execution.entry_open(b)      # 1/2：只缺開盤價的這根照留（高低收有效）；丟掉的話會拿隔天開盤當進場價
                     out.setdefault(x["ticker"], []).append(b)
                     last_prov[x["ticker"]] = last_prov.get(x["ticker"], 0) + 1 if prov else 0
     # 12/31：最後面還沒定案的暫定棒（盤中抓的）不拿來結算，等定案後再算。中間的照用：跳過會漏掉那天是否觸價。
@@ -1609,6 +1624,7 @@ def resolve_pending(max_rows=30000):
         _today = datetime.now(TPE).replace(tzinfo=None)
         unresolved = []
         bad_risk = []       # ★ 2026-11-06：entry≈stop 退化列，R 無意義，標 unresolved/bad_risk 離開統計
+        no_entry_open = []  # 2027-01-02：進場日缺開盤價、逾期仍沒補上
         no_new_bars = []    # ★ 2026-11-12：有舊 K 棒但訊號日後無新棒（停牌/下市/停更），逾期後離開佇列
         no_fresh_price = [] # ★ 2026-11-12：K 棒在到期日前就停更，不以舊收盤價當到期價（S-P1-02）
         unfilled_limit = [] # ★ 2026-11-12：進場當根漲跌停鎖死、確定無法成交（Q-P0-07）
@@ -1666,6 +1682,10 @@ def resolve_pending(max_rows=30000):
             if row["status"] == "pending" and _entry_unfillable(r2, bars):
                 unfilled_limit.append(row["id"])
                 continue
+            if _entry_open_missing(r2, bars):
+                if row["status"] == "pending" and age >= expire_days + NODATA_GRACE:
+                    no_entry_open.append(row["id"])
+                continue
             sim = _simulate(r2, bars, expire_days)
             if not sim:
                 continue
@@ -1694,13 +1714,15 @@ def resolve_pending(max_rows=30000):
             fields, vals = [f"{k}=?" for k in new], list(new.values())
             if newly_closed:
                 risk = abs(r2["entry"] - r2["stop"]); buy = row["direction"] == "buy"
-                fill = sim.get("entry_fill") or r2["entry"]      # 以實際開盤進場價計 R，與 _simulate 的 mfe/mae/r5/r10 同基準
+                fill = sim["entry_fill"]      # 以實際開盤進場價計 R，與 _simulate 的 mfe/mae/r5/r10 同基準
                 exitp = sim["exit_price"]
                 # ★ 2026-10-09：以「真實交易」為目標，淨 R 納入滑價、來回手續費＋證交稅、放空借券費，
                 # 與實盤 calc_tw_pnl 同一套口徑（唯張數相消、不套用每筆 20 元最低手續費）。
+                # 2027-01-02（站主核准 OWNER-0102-BORROW）：借券天數從實際成交日起算，不是訊號日。
+                filled_at = next(b["bar_date"][:10] for b in bars if b["bar_date"][:10] > row["bar_date"])
                 try:
                     days_held = max(0, (datetime.strptime(sim["exit_date"], "%Y-%m-%d")
-                                        - datetime.strptime(row["bar_date"], "%Y-%m-%d")).days)
+                                        - datetime.strptime(filled_at, "%Y-%m-%d")).days)
                 except Exception:
                     days_held = 0
                 # ★ 2026-11-27（週報 P1-2）：改由共用成本引擎（MODE_RESEARCH，cost-prop-v1）計每股淨損益 ÷
@@ -1708,7 +1730,7 @@ def resolve_pending(max_rows=30000):
                 import costs
                 net_r = costs.net_r(fill, exitp, row["direction"], risk, 1, days_held,
                                     row.get("ticker"), mode=costs.MODE_RESEARCH,
-                                    open_date=row["bar_date"], exit_date=sim["exit_date"])
+                                    open_date=filled_at, exit_date=sim["exit_date"])
                 fields += ["status='closed'", "result=?", "exit_price=?", "exit_date=?", "r_multiple=?", "plan_fillable=?",
                            "cost_ver=?"]
                 _ff = _fill_flag(r2, fill)
@@ -1752,6 +1774,11 @@ def resolve_pending(max_rows=30000):
                     conn.execute("UPDATE shadow_signals SET status='unresolved', result='no_fresh_price' WHERE id=?", (_id,))
             logger.info(f"shadow: {len(no_fresh_price)} 筆訊號逾期但 K 棒在到期日前就停更，"
                         f"不以舊收盤價結算，標記 unresolved/no_fresh_price")
+        if no_entry_open:
+            with store._conn() as conn:
+                for _id in no_entry_open:
+                    conn.execute("UPDATE shadow_signals SET status='unresolved', result='no_entry_open' WHERE id=?", (_id,))
+            logger.info(f"shadow: {len(no_entry_open)} 筆訊號進場日缺開盤價，不以規劃價代替，標記 unresolved/no_entry_open")
         if unfilled_limit:
             with store._conn() as conn:
                 for _id in unfilled_limit:
@@ -1759,7 +1786,7 @@ def resolve_pending(max_rows=30000):
             logger.info(f"shadow: {len(unfilled_limit)} 筆訊號進場當根漲跌停鎖死、無法成交，標記 unresolved/unfilled_limit")
         res = {"updated": len(updates), "closed": closed, "rows": len(rows),
                "rescaled": int(rescaled), "unresolved": len(unresolved), "bad_risk": len(bad_risk),
-               "no_new_bars": len(no_new_bars), "no_fresh_price": len(no_fresh_price),
+               "no_new_bars": len(no_new_bars), "no_entry_open": len(no_entry_open), "no_fresh_price": len(no_fresh_price),
                "unfilled_limit": len(unfilled_limit)}
         logger.info(f"shadow: 結算完成，檢查 {len(rows)} 筆、更新 {len(updates)} 筆、新結案 {closed} 筆"
                     f"（除權息還原調整 {int(rescaled)} 筆），耗時 {time.time() - t0:.1f}s")
@@ -1839,7 +1866,9 @@ def _alt_exit_tracks(row, bars, today=None):
         return None
     import execution
     risk = abs(planned_entry - stop)
-    fill = after[0].get("open") or planned_entry
+    fill = execution.entry_open(after[0])
+    if fill is None:
+        return None
     shares = 3000
     try:
         f = row.get("features")
@@ -1863,7 +1892,7 @@ def _alt_exit_tracks(row, bars, today=None):
             continue
         sim = execution.simulate_alt_exit(spec, after, fill, stop, row.get("tp1"), row.get("tp2"), row.get("tp3"),
                                           row["direction"], shares, row["bar_date"], _shadow_staged_pnl_factory(row.get("ticker")),
-                                          atr=atr, prev_close=_signal_close(row, bars))
+                                          atr=atr, prev_close=_signal_close(row, bars), borrow_start=after[0]["bar_date"])
         if sim is None:
             out[name] = {"status": "no_atr" if spec.get("trail_atr") else "provisional", "r": None}
         elif not sim["open_end"]:

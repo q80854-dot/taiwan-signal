@@ -149,7 +149,8 @@ def _factors(rows) -> Dict:
     L = _overlap(rows)
     days = {r["bar_date"] for r in rows}
     enough = len(days) >= max(MIN_SIGNAL_DAYS, MIN_SEGMENTS * L)      # 天數不夠時照列數字、不判定通過
-    recs = [x for x in (learning._daily_ic_one(rows, k, "r_multiple", L) for k in keys) if x]
+    by_day = learning._rows_by_day(rows, "r_multiple")
+    recs = [x for x in (learning._daily_ic_one(rows, k, "r_multiple", L, by_day) for k in keys) if x]
     tested = [x for x in recs if x.get("p_nw") is not None]
     for x, ok in zip(tested, learning._bh_reject([x["p_nw"] for x in tested], learning.FDR_Q)):
         x["fdr"] = bool(ok)

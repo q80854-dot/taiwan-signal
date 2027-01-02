@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 import learning_model as lm
+import shadow
 import state_store as ss
 
 _ORIG_DATED = lm._walkforward_eval_dated
@@ -40,6 +41,7 @@ def sqlite_store(tmp_path, monkeypatch):
     path = str(tmp_path / "lm_m06.db")
     monkeypatch.setattr(ss, "DB_PATH", path)
     st = ss.StateStore()
+    monkeypatch.setattr(shadow, "_ready", shadow._ready)      # 在暫存資料庫建過表不算數，測完還原（否則後面的測試以為表已建好）
     monkeypatch.setattr(ss, "store", st)
     monkeypatch.setattr(lm, "_rows", lambda direction="buy": _rows_half())
     monkeypatch.setattr(lm, "_COMPETITION_CONFIGS", [c for c in lm._COMPETITION_CONFIGS if c["id"] == "features_only"])

@@ -136,7 +136,7 @@ def test_b6_new_settlement_is_stamped_and_closed_rows_untouched():
     with store._conn() as c:
         got = {r["id"]: dict(r) for r in c.execute("SELECT id,pnl_twd,raw_json FROM signals WHERE id IN ('q7-new','q7-old')").fetchall()}
         c.execute("DELETE FROM signals WHERE id IN ('q7-new','q7-old')")
-    assert json.loads(got["q7-new"]["raw_json"])["cost_version"] == costs.COST_VERSION == "2026-12-31"
+    assert json.loads(got["q7-new"]["raw_json"])["cost_version"] == costs.COST_VERSION == "2027-01-02"
     assert got["q7-old"]["pnl_twd"] == 123 and got["q7-old"]["raw_json"] == "{}"
 
 

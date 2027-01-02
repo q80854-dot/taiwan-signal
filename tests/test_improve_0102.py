@@ -29,7 +29,8 @@ def test_partial_revenue_file_is_noticed_and_keeps_the_full_copy(rev):
     _src(rev, dict(list(tw.items())[:40]), tp)
     out = fu.fetch_monthly_revenue_map(force=True)
     assert fu._rev_state["short"] == ["上市"] and len(store.get_meta(fu._REV_LAST_KEY)) == 150
-    assert len(out) == 90                                       # 掃描拿到的和原本一樣，不偷偷補
+    assert len(out) == 150                                      # 站主 1/2 核准：缺的 60 檔沿用上一份、標明是舊的
+    assert sum(1 for v in out.values() if v.get("stale")) == 60
     _src(rev, tw, tp)
     fu.fetch_monthly_revenue_map(force=True)
     assert fu._rev_state["short"] == []
@@ -54,8 +55,10 @@ def test_new_month_rolling_in_is_not_an_alarm(rev):
     rev.setattr(fu, "expected_revenue_period", lambda now=None: "11512")
     rev.setattr(fu, "_taipei_now", lambda: dt.datetime(2027, 1, 6, 12, 0))
     _src(rev, _full(20, period="11512"), _full(10, "tpex_openapi", 5000, period="11512"))
-    fu.fetch_monthly_revenue_map(force=True)
+    out = fu.fetch_monthly_revenue_map(force=True)
     assert fu._rev_state["short"] == [] and len(store.get_meta(fu._REV_LAST_KEY)) == 150
+    old = [v for v in out.values() if v["period"] == "11511"]
+    assert len(out) == 150 and len(old) == 120 and all(v["stale"] for v in old)      # 還沒公布的公司：上個月的數字，照標上個月
 
 
 def test_carried_over_rows_are_not_written_back_to_history(rev):
