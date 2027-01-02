@@ -1221,8 +1221,8 @@ def handle_update(update: Dict) -> Optional[str]:
             import op_confirm
             if op_confirm.any_frozen():
                 return "站主帳號目前凍結中，回報成交價已暫停。解除方式請看凍結通知信。"
-        except Exception:
-            pass
+        except Exception:                                 # fail-closed：讀不到凍結狀態就拒絕，不放行寫入（與 gate／admin_auth 一致）
+            return "暫時無法確認帳號狀態，為安全起見這次不記錄成交價，請稍後再試。"
         parts = text.split()
         if len(parts) < 3:
             return "用法：/fill 股票代號 實際成交價\n例如：/fill 2330 985.5\n（會記錄在你目前該檔最新一筆未平倉訊號上，用來幫助未來校正系統的滑價估計）"

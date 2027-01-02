@@ -231,6 +231,10 @@ def test_frozen_owner_cannot_report_fill(hook, monkeypatch):
     assert "凍結" in hook("/fill 2330 985.5")[0]["text"]       # 站主回報過「不是我」：寫入類指令一併停用
     monkeypatch.setattr(op_confirm, "any_frozen", lambda: False)
     assert "用法" in hook("/fill 2330")[0]["text"]
+    def _boom():                                              # fail-closed：凍結狀態讀不到（DB 出錯）時，寧可拒絕也不放行寫入
+        raise RuntimeError("db down")
+    monkeypatch.setattr(op_confirm, "any_frozen", _boom)
+    assert "無法確認" in hook("/fill 2330 985.5")[0]["text"]
 
 
 def test_resends_old_messages_and_floods(hook):
