@@ -377,12 +377,13 @@ def _volume_ratio(rows: Dict[str, Dict], codes: set, today: str) -> Optional[Dic
 
 def _price_reset(code: str, market, since: str, today: str) -> bool:
     """since 之後到今天，官方參考價有沒有和前一天收盤不同。有任何一天無法判斷也當成有，寧可不通知。"""
+    import market_history
     import official_bars
     m = "OTC" if market == "OTC" else "TSE"
     got, stored = official_bars.load({m: [code]}, since)
-    days = sorted(d for d in stored.get(m, ()) if d <= today)
-    brk = official_bars.breaks(days, (got.get(m) or {}).get(code) or {}, set(days))
-    return not brk or any(v is not False for v in brk.values())
+    days = [d for d in market_history.prev_days(today, 260)[::-1] if d >= since] + [today]      # 用交易日曆列出應有的日子，缺任何一天都不判斷
+    brk = official_bars.breaks(days, (got.get(m) or {}).get(code) or {}, stored.get(m) or set())
+    return len(days) < 230 or any(v is not False for v in brk.values())
 
 
 def _high52(rows: Dict[str, Dict], codes: set, today: str) -> Dict[str, str]:

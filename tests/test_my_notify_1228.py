@@ -356,6 +356,7 @@ def test_high52_needs_official_bars(w):
     w.setattr(store, "get_cached_ohlcv_bars", lambda t, k, limit: bars)
     import official_bars as ob
     days = [b["bar_date"] for b in bars] + [TODAY]
+    w.setattr(market_history, "prev_days", lambda d, n: days[-2::-1][:n])
     by = {d: ob.Bar(1.0, 1.0, 1.0, 1000.0, 1, 1000.0) for d in days}
     w.setattr(ob, "load", lambda q, since: ({m: {c: dict(by) for c in cs} for m, cs in q.items()}, {m: set(days) for m in q}))
     R = {r["code"]: r for r in rows()}

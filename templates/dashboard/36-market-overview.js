@@ -16,7 +16,7 @@ function renderMoSourceNote(ds){
   // 避免使用者把 TWSE/TPEX 官方尚未更新（非今日）誤會成張數算錯。
   const tdate=qs.quote_trading_date;
   const lv=document.documentElement.classList.contains('is-owner')?(ds.intraday||(ds.quote_and_sector||{}).intraday):null;   /* 盤中快照狀態只給站主 */
-  const tdateHtml=(lv&&lv.active)?`<div style="font-size:12px;line-height:1.6;color:var(--t2);font-weight:400;margin-bottom:4px"><b style="color:var(--t1);font-weight:600">${lv.final?'今日收盤最終資料':'盤中即時資料'}</b>（${_bkAny(lv)?`證交所 MIS；其中 ${_bkList(lv)}備援補上（昨收逐檔核對官方，成交價抽樣核對）`:'證交所 MIS'}，${lv.final?'定案於':'更新於'} ${new Date(lv.snapshot_at*1000).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}${lv.final?'；官方日行情公布後會自動換成官方數字':'，約 5 分鐘更新一次'}；${lv.n_stock_req!=null?(lv.coverage!=null?`股票當日報價 ${lv.n_stock_today}／${lv.n_stock_req} 檔（${(Math.floor(lv.coverage*1000)/10).toFixed(1)}%）${lv.coverage<0.9?'，部分資料':''}`:`${lv.n_ok} 檔（這一輪沒有要求股票，股票涵蓋率不適用）`):`${lv.n_ok} 檔，回應率 ${lv.completeness!=null?(Math.floor(lv.completeness*1000)/10).toFixed(1)+'%'+(lv.completeness<0.9?'，部分資料':''):'—'}`}）。${_bkAny(lv)?'備援補上的個股取樣時間略有先後。':'上市／上櫃皆為同一時點。'}</div>`:tdate?`<div style="font-size:12px;color:var(--t1);font-weight:600;margin-bottom:4px">本頁統計為 ${safe(tdate)} 收盤後資料${tdate!==todayISO()?'（非今日；官方還沒公布更新的收盤資料）':'（今日收盤）'}</div>`:'<div style="color:var(--warn)">無法判斷這份資料的交易日期，請自行核對是否為最新收盤資料</div>';
+  const tdateHtml=(lv&&lv.active)?`<div style="font-size:12px;line-height:1.6;color:var(--t2);font-weight:400;margin-bottom:4px"><b style="color:var(--t1);font-weight:600">${lv.final?'今日收盤最終資料':'盤中即時資料'}</b>（${_bkAny(lv)?`證交所 MIS；其中 ${_bkList(lv)}備援補上（昨收逐檔核對官方，成交價抽樣核對）`:'證交所 MIS'}，${lv.final?'定案於':'更新於'} ${new Date(lv.snapshot_at*1000).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}${lv.final?'；官方日行情公布後會自動換成官方數字':'，約 5 分鐘更新一次'}；${lv.n_stock_req!=null?(lv.coverage!=null?`股票當日報價 ${lv.n_stock_today}／${lv.n_stock_req} 檔（${(Math.floor(lv.coverage*1000)/10).toFixed(1)}%）${lv.coverage<0.9?'，部分資料':''}`:`${lv.n_ok} 檔（這一輪沒有要求股票，股票涵蓋率不適用）`):`${lv.n_ok} 檔，回應率 ${lv.completeness!=null?(Math.floor(lv.completeness*1000)/10).toFixed(1)+'%'+(lv.completeness<0.9?'，部分資料':''):'—'}`}）。${_bkAny(lv)?'備援補上的個股取樣時間略有先後。':'上市／上櫃皆為同一時點。'}</div>`:tdate?`<div style="font-size:12px;color:var(--t1);font-weight:600;margin-bottom:4px">本頁統計為 ${safe(tdate)} 收盤後資料${tdate!==todayISO()?(window._mktClosed?'（今天休市，這是官方目前最新的收盤資料）':lqClock()<810?'（今天還沒收盤）':'（官方還沒公布今天的收盤資料）'):'（今日收盤）'}</div>`:'<div style="color:var(--warn)">無法判斷這份資料的交易日期，請自行核對是否為最新收盤資料</div>';
   // ★ 新增：2026-09-29——使用者回報「市場總覽的上漲/下跌加起來的數字都有
   // 錯」，根因是 TWSE(上市)／TPEX(上櫃) 兩邊官方資料常常不是同一交易日
   // （見 stock_universe.get_market_breadth() 修正說明），把兩邊混在一起
@@ -52,9 +52,9 @@ async function loadWatchlist(){
     
   }catch(e){}
 }
-function isInWatchlist(ticker){const c=String(ticker).split('.')[0];return getWatchlist().some(w=>w.ticker===ticker||(_me.login_enabled&&w.code===c));}
-function toggleWatchlistByTicker(ticker){
-  if(_me.login_enabled){toggleMyStar(ticker);return;}
+function isInWatchlist(ticker){const c=String(ticker).split('.')[0];if(_me.login_enabled&&_mw.mine)return !!_mw.mine[c];return getWatchlist().some(w=>w.ticker===ticker||(_me.login_enabled&&w.code===c));}
+function toggleWatchlistByTicker(ticker,seen){
+  if(_me.login_enabled){toggleMyStar(ticker,seen);return;}
   let list=getWatchlist();
   if(list.some(w=>w.ticker===ticker)){
     list=list.filter(w=>w.ticker!==ticker);
@@ -65,14 +65,16 @@ function toggleWatchlistByTicker(ticker){
     list.push(it);
     fetch('/api/watchlist',{method:'POST',headers:{'Content-Type':'application/json','X-TS':'1'},body:JSON.stringify(it)}).catch(()=>{});
   }
-  saveWatchlist(list);
-  
+  saveWatchlist(list);starPaint();
   if(document.getElementById('page-watchlist').classList.contains('on'))renderWatchlistPage();
 }
+/* 清單讀完或改完後，把畫面上每一顆星號改成目前的狀態 */
+function starPaint(){document.querySelectorAll('.wl-star[data-t]').forEach(b=>{const on=isInWatchlist(b.dataset.t),t=on?'從自選股移除':'加入自選股';
+  b.textContent=on?'★':'☆';b.title=t;b.setAttribute('aria-label',t);b.setAttribute('aria-pressed',String(on));b.style.color=on?'var(--warn)':'var(--t3)';});}
 function wlStar(ticker){
   const on=isInWatchlist(ticker);
   /* ★ 2026-12-02 外行人檢查：原本是 15×19px 的 <span>，手指很難點中、讀屏也不知道是按鈕；用語統一為「自選股」 */
-  return `<button type="button" class="wl-star" onclick="event.stopPropagation();toggleWatchlistByTicker('${ticker}')" title="${on?'從自選股移除':'加入自選股'}" aria-label="${on?'從自選股移除':'加入自選股'}" aria-pressed="${on?'true':'false'}" style="cursor:pointer;color:${on?'var(--warn)':'var(--t3)'};font-size:15px;margin-left:4px;background:none;border:0;padding:4px 6px;line-height:1">${on?'★':'☆'}</button>`;
+  return `<button type="button" class="wl-star" data-t="${ticker}" onclick="event.stopPropagation();toggleWatchlistByTicker('${ticker}',this.getAttribute('aria-pressed')==='true')" title="${on?'從自選股移除':'加入自選股'}" aria-label="${on?'從自選股移除':'加入自選股'}" aria-pressed="${on?'true':'false'}" style="cursor:pointer;color:${on?'var(--warn)':'var(--t3)'};font-size:15px;margin-left:4px;background:none;border:0;padding:4px 6px;line-height:1">${on?'★':'☆'}</button>`;
 }
 function renderWatchlistPage(){
   const el=document.getElementById('watchlist-container');if(!el)return;

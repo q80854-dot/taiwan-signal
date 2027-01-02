@@ -280,7 +280,7 @@ function v4oWlDraw(){
   el.innerHTML=`<div class="wl-g">${it.map(s=>{const a=numGap(s.spark).filter(v=>v!=null);
     return `<article data-c="${v4oE(s.code)}" onclick="${go(s)}"><header><span><button type="button" onclick="event.stopPropagation();${go(s)}">${nm2(s.name)}</button><small>${sub(s)}${tag(s)}</small></span><span class="r"><b>${v3Fmt(s.price)}</b><span class="${v3Cls(s.change_pct)}">${pc(s.change_pct,2)}</span></span></header>
       ${a.length>1?`<div class="ch">${v4oWlLn(s,240,72,1)}<span class="hi">${v3Fmt(Math.max(...a))}</span><span class="lo">${v3Fmt(Math.min(...a))}</span></div>`:'<p class="ovk-no">日線資料暫缺</p>'}
-      <footer><span>${wlMaD(s)}距 20 日線 <b>${pc(s.ma20_gap,1)}</b></span><span>${s.vol_prev?'前一日量比 5 日':'量比 5 日'} <b>${vr(s)}</b></span>${lqLbl(s)}</footer></article>`;}).join('')}</div><p class="wl-n">實線是近 20 日收盤，虛線是 20 日均線；圖旁數字是這 20 日的最高與最低${it.some(s=>s.spark_adj!==false)?'還原收盤（已扣除權息）':'收盤'}。</p>`;
+      <footer><span>${wlMaD(s)}距 20 日線 <b>${pc(s.ma20_gap,1)}</b></span><span>${s.vol_prev?'前一日量比 5 日':'量比 5 日'} <b>${vr(s)}</b></span>${lqLbl(s)}</footer></article>`;}).join('')}</div><p class="wl-n">實線是近 20 日收盤，虛線是 20 日均線；圖旁數字是這 20 日的最高與最低收盤${it.every(s=>s.spark_adj!==false)?'（已還原除權息）':it.some(s=>s.spark_adj!==false)?'（有還原資料的已還原除權息）':'（未還原除權息）'}。</p>`;
 }
 window.addEventListener('resize',()=>{if(_v4o.wl){if(_v4o.wlFull&&_v4o.wlN!==v4oWlN())v4oWlPick();v4oWlDraw();}});
 // ★ 2026-12-09 站主核准「盤中即時報價 30 秒內」：盤中每 15 秒向 /api/quotes/live 要自選股的即時報價（只讀），
@@ -371,7 +371,7 @@ function wlxSummary(items){
   const na=items.filter(r=>r.change_pct==null).length,sig=document.documentElement.classList.contains('is-owner')?items.filter(r=>r.signal).length:0,fl=items.filter(r=>(r.flags||[]).length).length;
   const nw=((_wlx.news||{}).news||[]).filter(x=>_wlxDaysAgo(x.date)<=7&&items.some(r=>r.code===x.code)),hi=nw.filter(x=>x.level==='high').length;
   const b=(t,h)=>`<button type="button" onclick="wlxFeedTab('${t}');wlxTab('feed')">${h}</button>`;
-  return `<div class="wlx-sum" aria-label="清單摘要">${na?`<span class="wlx-na">無報價 <b>${na}</b> 檔</span>`:''}${sig?b('sig',`有效訊號 <b>${sig}</b>`):''}${fl?b('news',`交易警示 <b class="al">${fl}</b> 檔`):''}${b('news',`近 7 天公告 <b>${nw.length}</b> 則${hi?`，高風險 <b class="al">${hi}</b>`:''}`)}</div>`;}
+  return `<div class="wlx-sum" aria-label="清單摘要">${na?`<span class="wlx-na">無報價 <b>${na}</b> 檔</span>`:''}${sig?b('sig',`有效訊號 <b>${sig}</b>`):''}${fl?b('news',`交易警示 <b class="al">${fl}</b> 檔`):''}${b('news',`近 7 天公告 <b>${!_wlx.news||_wlx.news._err?'—':nw.length}</b> 則${hi?`，高風險 <b class="al">${hi}</b>`:''}`)}</div>`;}
 function wlxDetail(r){
   const nw=_wlxRecent(r.code,30).slice(0,3);
   const nl=nw.length?nw.map(x=>`<div class="nw"><span class="dt">${escH(x.date.slice(5).replace('-','/'))}</span><span class="wlx-nb ${WLX_LV[x.level]?WLX_LV[x.level][1]:'low'}" style="margin:0">${escH(x.category)}</span><span>${escH(x.subject)}</span></div>`).join('')
@@ -381,7 +381,7 @@ function wlxDetail(r){
   const fd=(r.flag_details||[]);
   const fl=fd.length?`<div class="wlx-warn"><b>交易警示</b>${fd.map(f=>`<div class="wf ${f.level==='fail'?'fail':'warn'}"><div><span class="wlx-ft ${f.level==='fail'?'fail':'warn'}">${escH(f.label)}</span>${f.period?` <span class="mut">${escH(f.period)}</span>`:''}</div>${f.reason?`<div>原因：${escH(f.reason)}</div>`:''}${f.measures?`<div>措施：${escH(f.measures)}</div>`:''}${f.detail?`<details><summary>官方公告全文</summary><pre>${escH(f.detail)}</pre></details>`:''}</div>`).join('')}</div>`:'';
   return `<div class="wlx-d" onclick="event.stopPropagation()">${fl}${spark}<div><b style="font-size:13px">重大訊息</b>${nl}</div>
-    <div class="acts"><button class="btn sm" onclick="goToInstrument('${jsA(esc2(r.code))}')">個股研究</button><button class="btn sm" onclick="mwAlertOpen('${jsA(r.code)}',${jsT(r.name||'')},${r.price!=null?r.price:"''"})">到價提醒</button><button class="btn sm" onclick="mwRemove('${jsA(esc2(r.code))}')">從清單移除</button></div></div>`;}
+    <div class="acts"><button class="btn sm" onclick="goToInstrument('${jsA(esc2(r.code))}')">個股研究</button><button class="btn sm" onclick="mwAlertOpen('${jsA(r.code)}',${jsT(r.name||'')},${r.price!=null?r.price:"''"},'${r.live?'live':jsA(r.quote_date||'')}')">到價提醒</button><button class="btn sm" onclick="mwRemove('${jsA(esc2(r.code))}')">從清單移除</button></div></div>`;}
 function wlxFlagTags(r){const fd=r.flag_details||[];if(!fd.length)return '';
   return fd.map(f=>`<span class="wlx-ft ${f.level==='fail'?'fail':'warn'}" title="${escA((f.period?f.period+'　':'')+(f.reason||''))}">${escH(f.label)}</span>`).join('');}
 function wlxWarnBlock(){

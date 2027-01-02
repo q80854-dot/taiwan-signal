@@ -384,7 +384,7 @@ _INST_FLOW_CACHE = {"t": 0, "v": None, "lock": _th.Lock()}
 _INST_SECTOR_CACHE = {"m": {}, "lock": _th.Lock()}      # m：{(市場, 天數): (時間, 回應)}，最多 6 份
 
 
-_INST_STREAK_CACHE = {"t": 0, "v": None, "lock": _th.Lock()}
+_INST_STREAK_CACHE = {"v": None, "lock": _th.Lock()}
 
 
 def _inst_streak_lists(rows, chain, gap, px):

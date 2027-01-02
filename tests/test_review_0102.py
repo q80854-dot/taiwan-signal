@@ -33,7 +33,7 @@ def inst(monkeypatch):
     def clear():
         A.protect.reset_for_tests() if hasattr(A.protect, "reset_for_tests") else A.protect._cache.clear()
         A._INST_SECTOR_CACHE["m"].clear()
-        A._INST_STREAK_CACHE.update(t=0, v=None)
+        A._INST_STREAK_CACHE["v"] = None
     clear()
     yield clear
     clear()
@@ -216,3 +216,29 @@ def test_nothing_newer(monkeypatch, now, last, closed, want):
     monkeypatch.setattr(df, "datetime", D)
     monkeypatch.setattr(df, "market_closed_cached", lambda d: closed.get(str(d)[:10]))
     assert df._nothing_newer(last) is want
+
+
+@pytest.mark.parametrize("now,days,want", [
+    ("2027-01-02 11:00", ["2026-12-30", "2026-12-31"], True),            # 本月還沒有交易日收盤，可以沒有
+    ("2027-01-15 20:00", ["2027-01-14", "2027-01-15"], False),           # 少了整個 12 月：不可當成完整的
+    ("2027-01-15 20:00", ["2026-12-31", "2027-01-15"], True),
+])
+def test_stats_shortcut_needs_every_earlier_month(monkeypatch, now, days, want):
+    import data_fetcher as df
+
+    class D(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return (datetime.strptime(now, "%Y-%m-%d %H:%M") - timedelta(hours=8)).replace(tzinfo=tz)
+    monkeypatch.setattr(df, "datetime", D)
+    assert df._months_held({d: {} for d in days}, 2) is want
+    assert (df._index_missing_months([(d, 1.0) for d in days], 2) == []) is want if now.startswith("2027-01-15") else True
+
+
+def test_member_and_owner_lists_are_kept_apart(cl, inst):  # noqa: F811
+    _as(cl)
+    m = cl.get("/api/market/inst-streak").get_json()
+    _as(cl, True)
+    o = cl.get("/api/market/inst-streak").get_json()
+    v = A._INST_STREAK_CACHE["v"]
+    assert set(v) == {True, False} and v[True][1]["dates"] == o["dates"] and v[False][1]["dates"] == m["dates"] != o["dates"]

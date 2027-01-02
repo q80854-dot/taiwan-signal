@@ -572,12 +572,14 @@ def api_market_inst_streak():
     """外資／投信連續買超、賣超排行（依累積的多日資料計算，不含 ETF；上櫃放在 otc）。"""
     import time as _t
     _c, own = _core._INST_STREAK_CACHE, _core.research_access.allowed()      # 會員與站主看到的日子可能不同：分開存
-    hit = lambda: _c["v"] is not None and _c.get("own") == own and _t.time() - _c["t"] < 120
-    if hit():
-        return jsonify(_c["v"])
+    def hit():                                           # 一次取出同一份（時間與內容綁在一起），同時有人更新也不會拿到另一種身分的內容
+        x = (_c["v"] or {}).get(own)
+        return x[1] if x and _t.time() - x[0] < 120 else None
+    if got := hit():
+        return jsonify(got)
     with _c["lock"]:
-        if hit():
-            return jsonify(_c["v"])
+        if got := hit():
+            return jsonify(got)
         import req_budget
         try:
             resp = _core._inst_streak_compute()
@@ -585,7 +587,7 @@ def api_market_inst_streak():
             return _core._pending_response("股票名單")
         if "error" in resp:
             return jsonify(resp), 500
-        _c["v"] = resp; _c["t"] = _t.time(); _c["own"] = own
+        _c["v"] = {**(_c["v"] or {}), own: (_t.time(), resp)}
         return jsonify(resp)
 
 

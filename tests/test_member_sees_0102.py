@@ -83,7 +83,7 @@ def test_streak_says_loading_while_the_stock_list_is_still_being_read(cl, monkey
     def wait(*a, **k):
         raise req_budget.Pending("x", 0.1)
     monkeypatch.setattr(stock_universe, "build_full_universe", wait)
-    A._INST_STREAK_CACHE.update(t=0, v=None)
+    A._INST_STREAK_CACHE["v"] = None
     _as(cl)
     r = cl.get("/api/market/inst-streak")
     assert r.status_code == 503 and r.get_json()["code"] == "load_pending"

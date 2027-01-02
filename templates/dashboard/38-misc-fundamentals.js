@@ -255,6 +255,7 @@ function uiRepaint(){
 var _stOpen={};
 function stRender(){
   const el=document.getElementById('st-root');if(!el)return;const B=()=>[...el.querySelectorAll('.st-opt')],fi=B().indexOf(document.activeElement);
+  if(!_meLoaded)loadMe().then(()=>{if(window._curPage==='settings')stRender();});      /* 身分晚到：登入後才有的區塊要補上 */
   setPgDraw(el);if(fi>=0&&B()[fi])B()[fi].focus({preventScroll:true});   /* 重畫後焦點留在原來的選項，鍵盤可以接著按 */
 }
 function setPgDraw(el){
@@ -561,7 +562,7 @@ async function adGuard(cb){
   try{
     // 12/06：上次登出沒完成（伺服器寫不進資料庫）→ 再試一次；仍失敗就要求重新輸入密碼，不沿用舊登入（並行呼叫共用同一次結果）
     if(!(await adSettleLogout())){adAfter=cb;adGate('login','上次登出未完成（伺服器暫時無法寫入），請重新輸入密碼。');return false;}
-    const st=await(await fetch('/api/admin/status',{cache:'no-store'})).json();
+    const sr=await fetch('/api/admin/status',{cache:'no-store'});if(!sr.ok)throw 0;const st=await sr.json();      /* 伺服器出錯不等於沒設定密碼 */
     if(st.required===false){adAuthed=false;return true;}
     if(!st.configured){adAfter=null;adGate('unconfigured');return false;}
     if(!st.authed){adAfter=cb;adGate('login');return false;}

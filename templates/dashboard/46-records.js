@@ -40,6 +40,7 @@ const recYmd=(d,y)=>d.slice(0,4)===y?recMd(d):d.slice(0,10).replace(/-/g,'/');
 function recBox(){
   const el=document.getElementById('rec-box');if(!el)return;
   const c=el.dataset.code,r=_rec.m[c];
+  if(_rec.st==='err'){el.innerHTML='<p class="o-lbl">我的紀錄暫時無法讀取，已存的內容不受影響。<button type="button" class="tx-b" onclick="recLoad(true).then(recBox)">重新讀取</button></p>';return;}
   if(_rec.st!=='ok'||!r||!(r.note||r.q||(r.why||[]).length)){el.innerHTML='';return;}
   const px=el.dataset.px===''?null:+el.dataset.px,x=recPL(r,px),d=recMd(el.dataset.d);
   el.innerHTML=`<section class="rec-c" aria-label="我的紀錄（只有你登入後看得到）"><h2>我的紀錄</h2>
@@ -50,7 +51,7 @@ function recBox(){
 function recMount(info){
   const el=document.getElementById('rec-box');if(!el)return;
   el.dataset.code=info.code;el.dataset.px=info.close>0?info.close:'';el.dataset.d=info.quote_date||'';el.dataset.n=info.name||'';
-  recBox();recLoad().then(ok=>{if(ok)recBox();});
+  recBox();loadMe().then(()=>recLoad()).then(recBox);
 }
 
 /* 編輯視窗 */
@@ -70,11 +71,16 @@ function recWhys(){
   document.getElementById('rec-whys').innerHTML=L.map((w,i)=>`<li${_recDel.has(i)?' class="off"':''}><div><time>${escH(w.d.replace(/-/g,'/'))}</time><p>${escH(w.t)}</p><small>${recWhy(c,i)}</small></div><button type="button" class="tx-b" onclick="recWhyDel(${i})">${_recDel.has(i)?'復原':'刪除'}</button></li>`).join('');
 }
 function recWhyDel(i){_recDel.has(i)?_recDel.delete(i):_recDel.add(i);recMsg('');recWhys();}
-function recMsg(t){const e=document.getElementById('rec-msg');e.textContent=t;e.hidden=!t;}
+function recMsg(t,arm){const e=document.getElementById('rec-msg');e.textContent=t;e.hidden=!t;e.dataset.arm=arm||'';}      /* arm：等使用者再按一次確認的動作，改了任何內容就取消 */
+const recArm=()=>document.getElementById('rec-msg').dataset.arm;
+function recDirty(){const r=_rec.m[document.getElementById('rec-modal').dataset.code]||{},V=i=>document.getElementById(i).value.trim();
+  return !!(V('rec-why')||_recDel.size||V('rec-note')!==String(r.note||'').trim()||V('rec-q')!==String(r.q||'')||V('rec-p')!==String(r.p||''));}
 function recCnt(){setEl('rec-cnt',document.getElementById('rec-note').value.length+'／1000');}
-function recClose(){const m=document.getElementById('rec-modal');amHide(m);m.dataset.code='';_recDel.clear();document.getElementById('rec-whys').innerHTML='';['rec-why','rec-note','rec-q','rec-p'].forEach(i=>{document.getElementById(i).value='';});}
+/* 有還沒存的內容時，第一次只提醒，再一次才關 */
+function recClose(force){const m=document.getElementById('rec-modal');if(!force&&!m.hidden&&recArm()!=='close'&&recDirty()){recMsg('內容還沒儲存。再按一次就不儲存、直接關閉。','close');return;}recMsg('');amHide(m);m.dataset.code='';_recDel.clear();document.getElementById('rec-whys').innerHTML='';['rec-why','rec-note','rec-q','rec-p'].forEach(i=>{document.getElementById(i).value='';});}
 async function recSave(clear){
   const m=document.getElementById('rec-modal'),b=document.getElementById('rec-ok'),code=m.dataset.code;if(!code||b.disabled)return;
+  if(clear&&recArm()!=='clear'){recMsg('會刪掉這一檔的筆記、關注理由、股數與成本，刪掉後無法復原。確定的話再按一次「清除」。','clear');return;}
   const V=i=>document.getElementById(i).value.trim(),q=clear?'':V('rec-q'),p=clear?'':V('rec-p');
   if(q&&!/^\d+$/.test(q)){recMsg('股數要是整數（1 張是 1000 股）');return;}
   if(!q!==!p){recMsg('股數和平均成本要一起填');return;}
@@ -84,7 +90,7 @@ async function recSave(clear){
     const j=await r.json().catch(()=>({}));if(g!==_sessGen)return;
     if(r.status===409&&j.item){m.dataset.rev=j.item.rev;_rec.m[code]=j.item;_recDel.clear();recWhys();recBox();recMsg('另一台裝置剛改過這檔。再按一次會用這裡的內容取代；按「取消」就保留另一台的。');return;}
     if(!r.ok){recMsg(j.error||'沒有存成功，請稍後再試');return;}
-    _rec.m[code]=j.item;recClose();recBox();toast(clear?'已清除這檔的紀錄':'已儲存');
+    _rec.m[code]=j.item;recClose(1);recBox();toast(clear?'已清除這檔的紀錄':'已儲存');
     if((j.item.q||j.item.why)&&!_rec.q[code]||j.item.why||window._curPage==='watchlist')recLoad(true).then(()=>{recBox();recList();});
   }catch(e){if(g===_sessGen)recMsg('連不上伺服器，沒有存成功，請再試一次');}
   finally{b.disabled=false;}
@@ -108,6 +114,7 @@ function recList(){
   const el=document.getElementById('rec-list');if(!el)return;
   const L=_rec.st==='ok'?Object.values(_rec.m).filter(r=>r.q).map(r=>({r,q:_rec.q[r.code]||{}})):[];
   const wy=recReasons(el);
+  if(_rec.st==='err'){el.innerHTML='<p class="o-lbl" style="padding:8px 0">我的持股與關注理由暫時無法讀取，已存的內容不受影響。<button type="button" class="tx-b" onclick="recWatch()">重新讀取</button></p>';return;}
   if(!L.length){el.innerHTML=wy;return;}
   const s=recSum(L),was=el.querySelector('.rec-h'),open=!!(was&&was.open),d1=s.ds[s.ds.length-1]||'',old=s.ds.length>1;
   L.sort((a,b)=>((recPL(b.r,b.q.price)||{mv:-1}).mv)-((recPL(a.r,a.q.price)||{mv:-1}).mv));
@@ -125,5 +132,5 @@ function recReasons(el){
   return `<details class="rec-l rec-v"${o&&o.open?' open':''}><summary><span>我的關注理由 ${L.length} 則</span><small>${n} 檔</small></summary><ul class="rec-wl">${L.map(({c,w,i})=>`<li><div><time>${escH(recYmd(w.d,y))}</time><button type="button" class="rec-a" onclick="goToInstrument('${jsA(c)}')"><b>${escH((_rec.q[c]||{}).name||c)}</b> <small>${escH(c)}</small></button><p>${escH(w.t)}</p><small>${recWhy(c,i)}</small></div></li>`).join('')}</ul>
     <p class="rec-f">價格是交易所公布的收盤，沒有扣除股利。只有你登入後看得到。</p></details>`;
 }
-function recWatch(){recList();recLoad(true).then(ok=>{if(ok)recList();});}
-function recClear(){_rec={st:'',m:{},q:{},qf:false,w:{},wf:false};['rec-box','rec-list'].forEach(i=>{const e=document.getElementById(i);if(e)e.innerHTML='';});recClose();}
+function recWatch(){loadMe().then(()=>{recList();return recLoad(true);}).then(recList);}      /* 重新整理時身分比畫面晚到，等它回來再讀 */
+function recClear(){_rec={st:'',m:{},q:{},qf:false,w:{},wf:false};['rec-box','rec-list'].forEach(i=>{const e=document.getElementById(i);if(e)e.innerHTML='';});recClose(1);}
