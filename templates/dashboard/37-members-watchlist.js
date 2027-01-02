@@ -1031,9 +1031,10 @@ async function memberBtn(){
 }
 async function loadMyStarList(){
   if(!_me.user){_wl=[];setEl('wl-count-badge',0);return;}
+  const seq=(_mw.starSeq=(_mw.starSeq||0)+1);                 // 多個重讀同時進行時，只採用最新一次的結果，較慢回來的舊回應不覆蓋
   try{
     const r=await fetch('/api/my/watchlist',{cache:'no-store'});
-    if(r.ok){const d=await r.json();_mw.star=d.grp;_mw.mine=d.mine||null;_mw.starOk=true;
+    if(r.ok&&seq===_mw.starSeq){const d=await r.json();if(seq!==_mw.starSeq)return;_mw.star=d.grp;_mw.mine=d.mine||null;_mw.starOk=true;
       _wl=(d.items||[]).map(i=>({ticker:i.code+(i.market==='OTC'?'.TWO':'.TW'),code:i.code,name:i.name}));
       setEl('wl-count-badge',_wl.length);starPaint();}
   }catch(e){}
@@ -1046,12 +1047,13 @@ async function toggleMyStar(ticker,seen){
   const on=isInWatchlist(ticker),gs=(_mw.mine||{})[code]||[],grp=on&&gs.length===1?gs[0]:_mw.star||'自選股';
   if(seen!==undefined&&seen!==on){starPaint();toast(on?`這檔已經在自選股${gs.length?`「${gs.join('」「')}」`:''}`:'這檔目前不在自選股');return;}
   if(on&&gs.length>1){toast(`這檔在 ${gs.length} 個清單裡，請到自選股頁選要從哪一個移除`,{t:'去自選股',fn:()=>go('watchlist')});return;}
-  if(_mw.starB)return;_mw.starB=true;
+  _mw.starB=_mw.starB instanceof Set?_mw.starB:new Set();     // 每檔各一把鎖：同一顆連點只送一次，連點不同股票都要能送出
+  if(_mw.starB.has(code))return;_mw.starB.add(code);
   try{
     const r=await fetch('/api/my/watchlist',{method:on?'DELETE':'POST',headers:TS_H,body:JSON.stringify({code,grp})});
     if(!r.ok){const d=await r.json().catch(()=>({}));toast(d.error||'操作失敗');return;}
     toast(on?`已從「${grp}」移除`:`已加入「${grp}」`,on?{t:'復原',fn:()=>mwUndo(code,code,grp)}:null);
-  }catch(e){toast('操作失敗');return;}finally{_mw.starB=false;}
+  }catch(e){toast('操作失敗');return;}finally{_mw.starB.delete(code);}
   try{_v4o.wlDirty=true;}catch(e){}
   await loadMyStarList();
   if(document.getElementById('page-watchlist').classList.contains('on'))renderMyWatch();

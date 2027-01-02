@@ -3,7 +3,8 @@
 from tests.front_review_0101 import MEMBER, OWNER, _page, browser
 
 __all__ = ["test_star_never_turns_an_add_into_a_removal", "test_holdings_and_settings_survive_a_reload", "test_record_dialog_asks_before_losing_text",
-           "test_alert_warns_then_saves_and_delete_can_be_undone", "test_unread_news_is_not_zero_and_admin_error_is_not_unconfigured"]
+           "test_alert_warns_then_saves_and_delete_can_be_undone", "test_unread_news_is_not_zero_and_admin_error_is_not_unconfigured",
+           "test_tapping_stars_on_different_stocks_all_send", "test_slow_record_save_does_not_close_another_stocks_editor"]
 
 WL = {"/api/my/watchlist": {"body": {"groups": [{"name": "甲", "count": 1}, {"name": "乙", "count": 1}], "grp": "甲", "view": "quote",
                                      "items": [{"code": "9001", "name": "測試股A", "market": "TSE"}], "mine": {"9001": ["甲"], "9002": ["乙"]}}, "ms": 300}}
@@ -79,3 +80,26 @@ def test_unread_news_is_not_zero_and_admin_error_is_not_unconfigured():
     d = _page("await p.evaluate(()=>adGuard(()=>0));await p.waitForTimeout(200);return p.evaluate(()=>document.getElementById('ad-gate').style.display)", me=OWNER,
               mocks={"/api/admin/status": {"status": 500, "body": {"error": "x"}}})
     assert d["out"] != "block"
+
+
+
+@browser
+def test_tapping_stars_on_different_stocks_all_send():
+    d = _page(STARS + """await p.evaluate(()=>{_mw.mine={};_mw.starOk=true;_wl=[]});await mk();
+      await p.evaluate(()=>{toggleMyStar('9001.TW');toggleMyStar('9002.TWO');toggleMyStar('9003.TW')});await p.waitForTimeout(900);return 1""",
+              mocks={"/api/my/watchlist": {"body": {"groups": [], "grp": "自選股", "items": [], "mine": {}}, "ms": 500}})
+    sent = sorted(x[2] for x in d["sent"] if x[1] == "/api/my/watchlist" and x[0] == "POST")
+    assert len(sent) == 3 and all(c in "".join(sent) for c in ("9001", "9002", "9003")), "連點不同股票的星號，每一檔都要送出"
+
+
+@browser
+def test_slow_record_save_does_not_close_another_stocks_editor():
+    recs = {"/api/my/records": {"body": {"items": [{"code": "9001", "note": "甲筆記", "rev": 1, "why": []},
+                                                   {"code": "9002", "note": "", "rev": 1, "why": []}], "quotes": {}}}}
+    d = _page("""await p.evaluate(()=>recOpen('9001'));await p.waitForTimeout(150);await p.fill('#rec-note','甲改了');
+      const save=p.evaluate(()=>recSave());await p.waitForTimeout(60);
+      await p.evaluate(()=>{recClose(1);recOpen('9002')});await p.waitForTimeout(150);await p.fill('#rec-note','乙正在打字');
+      await save;await p.waitForTimeout(700);
+      return p.evaluate(()=>[document.getElementById('rec-modal').hidden,document.getElementById('rec-modal').dataset.code,document.getElementById('rec-note').value])""",
+              mocks={"/api/my/records": {"body": recs["/api/my/records"]["body"], "ms": 500}})
+    assert d["out"] == [False, "9002", "乙正在打字"], "甲存得比較慢才回來時，不可以把正在編輯乙的視窗關掉"

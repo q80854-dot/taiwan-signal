@@ -90,7 +90,7 @@ async function recSave(clear){
     const j=await r.json().catch(()=>({}));if(g!==_sessGen)return;
     if(r.status===409&&j.item){m.dataset.rev=j.item.rev;_rec.m[code]=j.item;_recDel.clear();recWhys();recBox();recMsg('另一台裝置剛改過這檔。再按一次會用這裡的內容取代；按「取消」就保留另一台的。');return;}
     if(!r.ok){recMsg(j.error||'沒有存成功，請稍後再試');return;}
-    _rec.m[code]=j.item;recClose(1);recBox();toast(clear?'已清除這檔的紀錄':'已儲存');
+    _rec.m[code]=j.item;if(m.dataset.code===code)recClose(1);recBox();toast(clear?'已清除這檔的紀錄':'已儲存');   // 存的比較慢才回來、而這時已開了另一檔：不要關掉正在編輯的視窗
     if((j.item.q||j.item.why)&&!_rec.q[code]||j.item.why||window._curPage==='watchlist')recLoad(true).then(()=>{recBox();recList();});
   }catch(e){if(g===_sessGen)recMsg('連不上伺服器，沒有存成功，請再試一次');}
   finally{b.disabled=false;}
