@@ -87,10 +87,10 @@ def test_alert_falls_back_to_email(monkeypatch):
     monkeypatch.setattr(tb, "_email_alert", lambda subj, body: mails.append(body) or True)
     tb.send_alert("資料庫連不上", "error")
     tb.send_alert("一般資訊", "info")
-    assert mails == ["資料庫連不上"]
+    assert len(mails) == 1 and mails[0].split("\n")[:2] == ["需要處理｜主機", "資料庫連不上"]      # 2027-01-02 信件也用同一份排版
     monkeypatch.setattr(tb, "send_message", lambda *a, **k: True)
     tb.send_alert("Telegram 正常時", "error")
-    assert mails == ["資料庫連不上"]                        # Telegram 成功就不重複寄信
+    assert len(mails) == 1                                # Telegram 成功就不重複寄信
 
 
 def test_email_alert_skipped_when_not_configured(monkeypatch):
