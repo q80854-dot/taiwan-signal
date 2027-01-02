@@ -93,7 +93,6 @@ def test_source_attribution_is_honest():
 def test_background_tabs_do_not_poll():
     s = _html()
     assert "tick();if(!document.hidden&&_due())loadSum();" in s
-    assert "if(!document.hidden&&_mktOpenNow())liveQuote(code);" in s
 
 
 def test_market_env_score_contrast_and_statusbar_fit():

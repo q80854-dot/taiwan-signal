@@ -131,8 +131,6 @@ window.addEventListener('resize',()=>{if(_v3Hist)v3DrawChart();});
 /* ===== 2026-10-28 v4 總覽（Design 定稿 Overview.dc.html）：各卡渲染。資料沿用既有 API，抓不到的欄位顯示「—」，不估算。 ===== */
 var _v4o={loaded:0,wtab:'all',wl:null,wlView:'list'};
 const v4oE=v=>escH(v==null?'':String(v));
-/* 線的顏色看這段線自己是漲是跌，不是看今天那一天 */
-const v4oUp=a=>{const v=numGap(a).filter(x=>x!=null);return v.length>1&&v[v.length-1]>=v[0];};
 function v4oLine(vals,W,H,pad,lo,hi){
   const g=numGap(vals),a=g.filter(v=>v!=null);if(a.length<2)return '';
   const mn=lo??Math.min(...a),mx=hi??Math.max(...a),rg=(mx-mn)||1;
@@ -293,9 +291,6 @@ window.addEventListener('resize',()=>{if(_v4o.wl){if(_v4o.wlFull&&_v4o.wlN!==v4o
 // 13:30 起先把蓋過的報價逐檔換回原本的卡片資料，再重讀自選股卡；13:36、13:42 收盤快照存好後各再讀一次。報價日期不是今天時標日期。
 const _lq={t:null,busy:false,mv:0,rl:0,used:'',pc:{}};   /* 只給總覽的自選股卡用；自選股頁的表格自己每 60 秒更新 */
 function lqToday(){try{return new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});}catch(e){return '';}}
-function lqClock(){   // 台北時間：是否平日、當天第幾分鐘
-  try{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Taipei',weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date());
-  const g=t=>p.find(x=>x.type===t).value;return {wd:!['Sat','Sun'].includes(g('weekday')),m:(+g('hour'))*60+(+g('minute'))};}catch(e){return {wd:false,m:-1};}}
 function lqOpen(c){c=c||lqClock();return c.wd&&c.m>=540&&c.m<810;}   // 連續交易＋收盤集合競價（09:00～13:30）
 function lqLbl(s){if(!s.lq_time)return '';const d=s.lq_date&&s.lq_date!==lqToday()?String(s.lq_date).slice(5).replace('-','/')+' ':'';
   return `<small style="display:block;font-size:11px;color:var(--t3);font-variant-numeric:tabular-nums">報價 ${v4oE(d+String(s.lq_time).slice(0,8))}${s.lq_src==='cnyes'?'　鉅亨備援':''}</small>`;}
