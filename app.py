@@ -824,7 +824,7 @@ def _ann_days(since) -> int:
     try:
         import datetime as _d
         d0 = _d.date.fromisoformat(str(since)[:10])
-        today = (_d.datetime.utcnow() + _d.timedelta(hours=8)).date()
+        today = (_d.datetime.now(_d.timezone.utc) + _d.timedelta(hours=8)).date()
         return max(1, min(30, (today - d0).days + 1))
     except Exception:
         return 0

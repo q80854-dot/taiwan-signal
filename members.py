@@ -1873,7 +1873,7 @@ def _planb_daily_curve(curve, today=None):
         return curve
     if today is None:
         import datetime as _dt
-        today = (_dt.datetime.utcnow() + _dt.timedelta(hours=8)).strftime("%Y-%m-%d")
+        today = (_dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(hours=8)).strftime("%Y-%m-%d")
     out, n = [], 0
     for i, p in enumerate(curve):
         if not isinstance(p, dict):

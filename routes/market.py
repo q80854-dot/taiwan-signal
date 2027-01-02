@@ -123,7 +123,7 @@ def api_market_daily():
         return _core._pending_response("盤後資料")
     except Exception as e:
         _core.logger.warning(f"api_market_daily: {type(e).__name__}: {str(e)[:120]}")
-        return jsonify({"ok": False, "error": "盤後資料暫時無法讀取"}), 500
+        return _core._pending_response("盤後資料")      # 1/2：來源讀不到是暫時的，回 503（可重試），不算程式錯誤
 
 
 @_core.app.route("/api/market/turnover")

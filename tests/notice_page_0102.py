@@ -16,7 +16,7 @@ EVENTS = {"/api/events": {"body": {"events": [
 
 READ = """await p.waitForFunction(()=>document.querySelectorAll('.ev-it').length>0);
 return p.evaluate(()=>({n:[...document.querySelectorAll('.ev-it')].map(x=>[x.querySelector('.ev-lv')?.textContent||'',x.querySelector('b').firstChild.textContent,x.querySelector('.ev-n')?.textContent||'',
-  x.querySelector('summary')?.textContent||'',x.querySelector('p')?.textContent||'']),tags:document.querySelectorAll('.ev-it b b').length,wide:document.documentElement.scrollWidth<=innerWidth}))"""
+  x.querySelector('summary')?.textContent||'',x.querySelector('p')?.textContent||'']),old:[...document.querySelectorAll('.ev-it details')].filter(x=>x.textContent.includes('較早')).flatMap(x=>[...x.children].map(y=>y.textContent)),tags:document.querySelectorAll('.ev-it b b').length,wide:document.documentElement.scrollWidth<=innerWidth}))"""
 
 
 @browser
@@ -24,7 +24,8 @@ def test_system_notices_lead_with_the_point():
     d = _page(READ, OWNER, EVENTS, "#events")
     n = d["out"]["n"]
     assert d["errs"] == [] and d["out"]["tags"] == 0 and d["out"]["wide"] and len(n) == 4
-    assert n[0] == ["留意｜資料來源", "櫃買中心來源連不上", "15:00 起共 3 次", "", "影響：會晚一點"]
+    assert n[0] == ["留意｜資料來源", "櫃買中心來源連不上", "15:00 起共 3 次", "較早 1 則的內容", "影響：會晚一點"]
+    assert d["out"]["old"] == ["較早 1 則的內容", "15:00\n影響：別的說明"], "內文不同的要看得到"
     assert n[1][:2] == ["需要處理｜主機", "<b>檢查</b>"] and n[1][3] == "其餘 4 行" and n[1][4] == "第 1 行\n第 2 行\n第 3 行\n第 4 行"
     assert n[2][:2] == ["系統警報", "舊格式的通知"]
     assert n[3] == ["", "市場公告標題", "", "", "公告第一行\n公告第二行"]

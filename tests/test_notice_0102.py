@@ -23,6 +23,7 @@ def box(monkeypatch):
     monkeypatch.setattr(store, "add_event", lambda kind, title, body="", ticker="": web.append((title, body)) or True)
     monkeypatch.setattr(nh, "take", nh._take)
     nh._sent.clear()
+    nh._done.clear()
     monkeypatch.setattr(nh, "_waiting", None)
     store.set_meta(nh.KEY, [])
     store.release_notice("notice_hold_send")
@@ -77,6 +78,81 @@ def test_a_burst_of_cautions_becomes_one_message(box):
     assert len(out) == 1 and "另有 4 則留意事項" in out[0] and all(f"來源 {i} 連不上" in out[0] for i in range(3, 7))
     store.release_notice("notice_hold_send")
     assert nh.flush(lambda m: out.append(m) or True, later) is False and len(out) == 1
+
+
+def _fill(n, text="來源 {} 連不上"):
+    for i in range(n):
+        tb.send_alert(text.format(i) + "\n細節", "warning")
+
+
+def _ready(now=None):
+    store.release_notice("notice_hold_send")
+    return datetime.now().timestamp() + nh.WAIT + 60
+
+
+def test_a_full_queue_sends_instead_of_dropping(box):
+    sent, web, _ = box
+    _fill(nh.FREE + nh.KEEP + 5)
+    assert len(sent) == nh.FREE + 5 and len(web) == nh.FREE + nh.KEEP + 5
+    assert len(store.read_meta(nh.KEY)[1]) == nh.KEEP
+
+
+def test_long_batches_are_split_and_nothing_is_cut(box):
+    _fill(nh.FREE + 30, "來源 {} 連不上 " + "<&>" * 12)
+    out = []
+    for _ in range(10):
+        if not nh.flush(lambda m: out.append(m) or True, _ready()):
+            break
+    assert len(out) > 1 and all("其餘請到網站查看" not in tl.alert(m, "warning")[0] and len(tl.alert(m, "warning")[0]) <= tl.MAX for m in out)
+    assert all(any(f"來源 {i} 連不上 " in m for m in out) for i in range(nh.FREE, nh.FREE + 30))
+
+
+def test_not_held_when_the_web_copy_cannot_be_saved(box, monkeypatch):
+    sent, _, _ = box
+    monkeypatch.setattr(store, "add_event", lambda *a, **k: False)
+    _fill(6)
+    assert len(sent) == 6 and store.read_meta(nh.KEY)[1] in ([], None)
+
+
+def test_web_copy_is_written_once_when_holding_fails(box, monkeypatch):
+    sent, web, _ = box
+    monkeypatch.setattr(store, "set_meta", lambda *a, **k: False)
+    _fill(6)
+    assert len(sent) == 6 and len(web) == 6
+
+
+def test_failed_cleanup_does_not_send_twice(box, monkeypatch):
+    _fill(5)
+    out, real = [], store.set_meta
+    monkeypatch.setattr(store, "set_meta", lambda *a, **k: False)
+    assert nh.flush(lambda m: out.append(m) or True, _ready()) is True
+    assert nh.flush(lambda m: out.append(m) or True, _ready()) is False and len(out) == 1
+    monkeypatch.setattr(store, "set_meta", real)
+    nh.flush(lambda m: out.append(m) or True, _ready())
+    assert len(out) == 1 and store.read_meta(nh.KEY)[1] == [] and not nh._done
+
+
+def test_same_notice_arriving_while_sending_is_kept(box):
+    _fill(5, "來源連不上")
+    out = []
+    assert nh.flush(lambda m: (out.append(m), _fill(1, "來源連不上"))[0] is None, _ready()) is True
+    assert len(store.read_meta(nh.KEY)[1]) == 1
+
+
+def test_other_admins_still_get_each_one(box, monkeypatch):
+    sent, _, _ = box
+    monkeypatch.setattr(tb, "_load_subscribers", lambda raw=False: {"admin": ["1", "2"], "free": []})
+    _fill(6)
+    assert len(sent) == 12
+
+
+@pytest.mark.parametrize("jid", ["premarket_scan", "daily_scan", "consensus_fallback", "addon_scan", "final_bars", "premarket_report", "postmarket_report",
+                                 "report_delivery_retry", "intraday_check", "member_price_alerts", "security_check", "vuln_watch", "op_confirm_sweep",
+                                 "order_desk", "typhoon_watch", "member_notify", "release_origin", "unpushed_boot_check", "rescale_open_once"])
+def test_important_jobs_are_never_held_or_silenced(monkeypatch, jid):
+    monkeypatch.setattr(tl, "_hour", lambda: 2)
+    for m in (nw.failed("job_" + jid, "ReadTimeout", "x"), f"排程工作「{nw.job(jid)}」錯過預定時間、這一輪沒有執行\n預定：—", f"排程工作「{nw.job(jid)}」上一輪還沒結束，這一輪被略過"):
+        assert tl.category(m) not in nh.CATS and not tl.quiet(m, "warning"), (jid, tl.category(m))
 
 
 def test_private_only_notices_are_never_held(box):

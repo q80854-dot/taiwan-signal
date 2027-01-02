@@ -1054,17 +1054,29 @@ def send_alert(message: str, level: str = "info", web_event: bool = True, privat
     # "<urllib3.connection...>"），HTML 模式下 Telegram 會回 400 拒收——故障告警最需要時反而送不到。
     # 呼叫端都傳純文字（沒有人傳 HTML 標籤），一律跳脫；仍失敗就改純文字再送一次。
     # 12/31 站主：通知要能快速閱讀——版面（輕重｜分類、粗體重點、小標、摺疊、標籤、頁面連結）統一在 tg_layout 排，字句不改。
-    tg_ok = held = False
+    tg_ok = held = web_ok = False
     _title = tg_layout.title(message, level, plain)
+
+    def _web() -> bool:
+        nonlocal web_ok
+        if not web_ok:
+            try:
+                from state_store import store
+                web_ok = bool(store.add_event("system", _title, message))
+            except Exception as e:
+                logger.warning(f"send_alert 寫入網頁通知中心失敗：{e}")
+        return web_ok
     try:
-        # 1/2 站主：短時間內很多則「留意」合併成一則（原文照樣寫進網頁通知；只有會寫網頁通知的才合併）
-        held = bool(web_event and guard is None and notice_hold.take(plain(str(message)), level))
         _rich, _text = tg_layout.alert(message, level, plain)
         _skw = {"silent": True} if tg_layout.quiet(message, level) else {}
         if private:
             targets = [str(TELEGRAM_CHAT_ID)] if TELEGRAM_CHAT_ID else []
         else:
             targets = _load_subscribers().get("admin", [])
+        # 1/2 站主：短時間內很多則「留意」合併成一則（原文先寫進網頁通知，寫成功才合併）
+        # 合併後的那一則只送站主本人，所以還有其他管理員要收的不合併
+        held = bool(web_event and guard is None and {str(t) for t in targets} == {str(TELEGRAM_CHAT_ID)}
+                    and notice_hold.take(plain(str(message)), level, _web))
         for admin_id in (() if held else targets):
             if not _guard_ok(guard):
                 return tg_ok
@@ -1085,15 +1097,9 @@ def send_alert(message: str, level: str = "info", web_event: bool = True, privat
     # 2) 其次：網頁通知中心（即使 Telegram 沒設定／失敗，站主在網頁也看得到故障紀錄）
     if not web_event:
         return tg_ok or mail_ok
-    web_ok = False
     if not _guard_ok(guard):
         return tg_ok or mail_ok  # 寄信途中失去執行權：網頁通知也不寫（第 8 輪 HIGH-1）
-    try:
-        from state_store import store
-        web_ok = bool(store.add_event("system", _title, message))
-    except Exception as e:
-        logger.warning(f"send_alert 寫入網頁通知中心失敗：{e}")
-    return tg_ok or mail_ok or web_ok or held
+    return _web() or tg_ok or mail_ok or held
 
 # ══════════════════════════════════════════════
 # Bot 指令
