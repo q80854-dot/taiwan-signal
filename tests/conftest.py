@@ -159,6 +159,9 @@ _LAST_SEQ = [0]
 @pytest.fixture(autouse=True)
 def _no_shared_leftovers(request, monkeypatch):
     """12/29：發布排程與上櫃融資券會在資料庫各留一份，測試共用同一個資料庫，不讓前一個測試的內容跑進下一個（專屬測試檔自己換掉存取）。"""
+    st = sys.modules.get("state_store")
+    if st is not None:
+        st.store.last_read_error_at = 0.0                    # 前一個測試故意弄出的讀取失敗，5 秒內不可影響下一個
     if request.node.fspath.basename != "test_failover_1229.py":
         m = sys.modules.get("econ_calendar")
         if m is not None:
