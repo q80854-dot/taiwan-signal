@@ -1215,6 +1215,15 @@ def _fetch_yf_single(sym: str, valid_range: tuple = None) -> Optional[Dict]:
 _ANALYST_CACHE = {}
 _ANALYST_DIAG = set()        # 每個代號只印一次 Yahoo 分析師欄位診斷，供核對覆蓋情況
 _ANALYST_TTL = 6 * 3600
+_ANALYST_CACHE_MAX = 500     # 2027-01-02 記憶體瘦身：比照 finmind（300）、OHLCV（400）記憶體稽核；此快取原本依代號無上限累積（每查一檔就留一筆）
+
+
+def _analyst_put(sym, ts, val):
+    """寫入分析師共識快取並維持寬鬆上限：超過就丟最舊的（未命中就跟 TTL 到期一樣重抓，不影響使用）。"""
+    _ANALYST_CACHE[sym] = (ts, val)
+    if len(_ANALYST_CACHE) > _ANALYST_CACHE_MAX:
+        for k, _ in sorted(list(_ANALYST_CACHE.items()), key=lambda kv: kv[1][0])[: len(_ANALYST_CACHE) - _ANALYST_CACHE_MAX + 30]:
+            _ANALYST_CACHE.pop(k, None)
 # 12/08 稽核：正式站 Yahoo get_info 整天回 YFRateLimitError（每 20 分鐘一筆警告，一筆都沒成功）。
 # 限流是對整個 IP，不分代號 → 改成全域退避：連續限流時等待 10→20→40…分鐘，最長 6 小時；成功一次就歸零。
 _ANALYST_RL = {"until": 0.0, "n": 0}
@@ -1293,10 +1302,10 @@ def fetch_analyst_consensus(sym: str) -> Optional[Dict]:
                 f"analyst_consensus {sym}: Yahoo 限流（連續第 {_ANALYST_RL['n']} 次），{wait // 60} 分鐘內不再查詢")
         else:
             logger.warning(f"analyst_consensus {sym}: {type(e).__name__}: {str(e)[:120]}")
-        _ANALYST_CACHE[sym] = (time.time() - _ANALYST_TTL + 600, None)   # 2026-12-03：抓取失敗 10 分鐘後再試（原本 6 小時都顯示無資料）
+        _analyst_put(sym, time.time() - _ANALYST_TTL + 600, None)   # 2026-12-03：抓取失敗 10 分鐘後再試（原本 6 小時都顯示無資料）
         return None
     _ANALYST_RL["n"] = 0
-    _ANALYST_CACHE[sym] = (time.time(), data)
+    _analyst_put(sym, time.time(), data)
     return data
 
 
