@@ -4374,7 +4374,8 @@ def telegram_webhook():
             reply = _tb.handle_update(update)
         except Exception:
             _tb.forget_update(update)                    # 1/1：處理時出錯就取消登記，Telegram 重送時會再處理一次
-            raise
+            logger.error("telegram_webhook：這一則處理失敗，請 Telegram 稍後重送", exc_info=True)
+            return jsonify({"error": "retry"}), 500      # 1/2：回 200 的話 Telegram 不會重送；太舊的重送由 too_old 擋下
         if reply and chat_id:
             if _tb._owner_dm(msg):                       # 站主查詢：可以連問兩次；第一次使用或看說明時附上快速按鈕
                 t = str(msg.get("text") or "").strip()

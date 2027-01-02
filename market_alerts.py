@@ -145,7 +145,7 @@ def run_member_twii() -> int:
             return 0
         from data_fetcher import twse_index_history
         from state_store import store
-        a = member_twii_notice(twse_index_history(1) or [])
+        a = member_twii_notice(twse_index_history(2) or [])
         if not a:
             return 0
         mk = f"{META_PREFIX}twii_close:{a['asof']}:{a['dir']}"

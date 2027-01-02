@@ -118,13 +118,16 @@ def _axis(pts: List[Tuple[str, float]], extra: Iterable[Optional[str]] = ()) -> 
 # ───────── 三大法人 ─────────
 def _allowed_days(days: List[str]) -> set:
     """這些日子的法人資料看不看得到：會員不給研究級來源補的日子；來源無法讀取就往上拋，不把來源不明的當官方。"""
-    if _owner() or not days:
-        return set(days)
+    return set(days) if _owner() or not days else set(days) - backup_days(days)
+
+
+def backup_days(days: List[str]) -> set:
+    """這些日子裡，上市三大法人不是證交所原檔、由轉載來源補上的是哪幾天；來源無法讀取就往上拋。"""
     from state_store import store
     st, m = store.read_metas([f"inst_source:{d}" for d in days])
     if st != "ok":
         raise RuntimeError("inst_source")
-    return {d for d in days if (m.get(f"inst_source:{d}") or {}).get("source") != "finmind"}
+    return {d for d in days if (m.get(f"inst_source:{d}") or {}).get("source") == "finmind"}
 
 
 def _inst_market(since: str, mark_partial=None) -> Dict[str, Dict]:

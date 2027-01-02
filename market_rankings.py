@@ -437,6 +437,10 @@ def _inst_streak_compute():
         dates = store.get_inst_dates(limit=30)            # 新到舊
         px = {s.get("code"): s for s in build_full_universe()}
         otc = _inst_streak_otc(px)
+        if dates:                                         # 1/2：轉載來源補上的日子不給會員；那一天當缺日，連買天數到缺口為止並標未確認
+            import ui_data
+            ok = ui_data._allowed_days(dates)
+            dates = [d for d in dates if d in ok]
         if not dates:
             return {"days": 0, "dates": [], "msg": "尚未累積資料", "otc": otc}
         # 12/06（NEW-13）：依交易日曆逐日判定。資料庫缺某個交易日時，原本直接跳過那天、把前後兩天當成連續，

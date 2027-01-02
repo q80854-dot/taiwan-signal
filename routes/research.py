@@ -22,7 +22,7 @@ def api_fundamentals(code: str):
         from fund_score import build_fundamental_profile
         # 12/20 載入效能：故障注入時原本超過 2 分鐘。背景組裝（同一檔同一時間只一份），最多等 5 秒；
         # 等不到回上一次成功的（標 stale）或 503 可重試
-        c, deep = code.split(".")[0].upper(), request.args.get("deep") == "1"
+        c, deep = code.split(".")[0].upper(), request.args.get("deep") == "1" and _core.research_access.allowed()      # deep 會用到研究級來源：只給站主
         try:
             out, lg = _core._bounded_payload(f"fund:{c}:{int(deep)}", lambda: build_fundamental_profile(c, deep=deep),
                                              _core._FUND_WAIT, ok=lambda v: isinstance(v, dict) and not v.get("error"))
@@ -735,12 +735,16 @@ def _instrument_build(ticker: str) -> dict:
     _tk("fundamentals_done")
     try:   # 三大法人近 60 個交易日（T86，僅上市；張）。合計與連買只看最前面幾筆，不受長度影響
         import inst_dealer
+        import ui_data
         from state_store import store as _st3
         from finmind_data import _valid_raw_date as _vrd
         dates = [x for x in (_st3.get_inst_dates(limit=65) or []) if _vrd(x)][:60]   # 先驗證日期再決定視窗與最新市場日
+        bk = ui_data.backup_days(dates) if dates else set()      # 1/2：證交所沒給、由轉載來源補上的日子：會員當成缺那一天；站主照看，但來源要寫明
+        if bk and not _core.research_access.allowed():
+            dates = [x for x in dates if x not in bk]
         if dates:
             rows = [r for r in _st3.get_inst_since(dates[-1], code=code)
-                    if r.get("code") == code and _vrd(r.get("trade_date"))]   # 日期不合法的列不採用（明細、合計、連買同一批）
+                    if r.get("code") == code and _vrd(r.get("trade_date")) and r["trade_date"] in dates]   # 日期不合法的列不採用（明細、合計、連買同一批）
             seq = [{"date": r["trade_date"], "foreign": r["foreign_net"], "trust": r["trust_net"],
                     "dealer": inst_dealer.of(r),       # 和買賣超排行同一個算法；缺值就留空，不當 0
                     "total": r["total_net"]} for r in sorted(rows, key=lambda r: r["trade_date"], reverse=True)]
@@ -752,7 +756,8 @@ def _instrument_build(ticker: str) -> dict:
                            "sum5": {k: _core._inst_window_sum(seq, 5, k) for k in ("foreign", "trust", "dealer", "total")},
                            "sum20": {k: _core._inst_window_sum(seq, 20, k) for k in ("foreign", "trust", "dealer", "total")},
                            "streak": {k: _core._inst_streak(seq, k) for k in ("foreign", "trust")},
-                           "source": "證交所 T86 三大法人買賣超日報（僅上市；單位：張）。自營商欄含外資自營商（＝合計−外資−投信）"}
+                           "source": "證交所 T86 三大法人買賣超日報（僅上市；單位：張）。自營商欄含外資自營商（＝合計−外資−投信）"
+                                     + (f"；其中 {'、'.join(sorted(bk & set(dates)))} 證交所沒有取到，由 FinMind 補上" if bk & set(dates) else "")}
     except Exception as e:
         out["inst_error"] = str(e)
     # 12/28：上櫃三大法人每天存一份官方檔（12/27 起）。會員版直接用；站主版累積滿 20 天後也改用官方，之前沿用下面的研究級來源

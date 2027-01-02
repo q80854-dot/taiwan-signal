@@ -570,7 +570,7 @@ def _build_report_impl(kind: str, store=None) -> dict:
         pass
     try:
         from data_fetcher import twse_index_history
-        pts = twse_index_history(1) or []
+        pts = twse_index_history(2) or []      # 1/2：每月第一個交易日，本月還沒有資料，要連上個月一起看
         tw_last = pts[-1][0] if pts else None
     except Exception:
         pass
@@ -778,8 +778,14 @@ def _collect_stock_facts(code: str) -> dict:
             f["fields"]["公司概況"] = keep
     # 股利政策（配息）：取 FinMind 已彙整的摘要（連續配息年數、近年平均、最近配發）。
     # FinMind 慢變資料快取 7 天，單檔報告為使用者點擊才產生、當日再快取，額度影響很小。
-    dv = g(lambda: __import__("finmind_data").sec_dividend(code)) or {}
+    # 1/2：這份摘要來自轉載來源，只給站主；會員版改用證交所的今年董事會決議（兩份報告分開存）。
+    import research_access
+    own = research_access.allowed()
+    dv = g(lambda: __import__("finmind_data").sec_dividend(code) if own else __import__("official_pack").dividend(code)) or {}
     s = (dv or {}).get("summary") or {} if isinstance(dv, dict) else {}
+    if not own and (dv.get("records") or []):
+        last = dv["records"][-1]
+        s = {"latest_year": last.get("period"), "latest_cash": last.get("cash"), "latest_stock": last.get("stock")}
     if s:
         keep = {}
         if s.get("latest_year"):
@@ -850,6 +856,12 @@ def _stock_ai_narrative(f: dict) -> str | None:
     return sanitize_ai_text(llm.complete(_STOCK_SYSTEM, user_msg, max_tokens=4000, budget_sec=100))
 
 
+def _stock_key(code: str, date_str: str) -> str:
+    """站主版用得到研究級來源，會員版不行：分開存，會員不會讀到站主產生的那一份。"""
+    import research_access
+    return f"stock_report_{code}_{date_str}" + ("" if research_access.allowed() else "_m")
+
+
 def build_stock_report(code: str, store=None) -> dict:
     """產生單一個股的 AI 財報整理，當日快取於 DB（避免重複花 AI 成本）。"""
     if store is None:
@@ -858,11 +870,13 @@ def build_stock_report(code: str, store=None) -> dict:
     now = datetime.now(TZ8)
     date_str = now.strftime("%Y-%m-%d")
     f = _collect_stock_facts(code)
+    import research_access
+    own = research_access.allowed()
     narrative = _stock_ai_narrative(f)
     source = "ai"
     if not narrative:
         source = "rule"
-        parts = [f"（本段為規則式摘要；台股數字取自證交所／櫃買／期交所（部分經 FinMind），國際行情為 Yahoo Finance 延遲報價，未經 AI 潤飾）"]
+        parts = [f"（本段為規則式摘要；台股數字取自證交所／櫃買／期交所{'（部分經 FinMind）' if own else ''}，國際行情為 Yahoo Finance 延遲報價，未經 AI 潤飾）"]
         kv = f.get("fields", {})
         if "月營收" in kv:
             r = kv["月營收"]
@@ -901,7 +915,7 @@ def build_stock_report(code: str, store=None) -> dict:
         "model": (_provider() if source == "ai" else None), "missing": f.get("missing", []),
     }
     try:
-        store.set_meta(f"stock_report_{code}_{date_str}", json.dumps(report, ensure_ascii=False))
+        store.set_meta(_stock_key(code, date_str), json.dumps(report, ensure_ascii=False))
     except Exception as e:
         logger.warning(f"build_stock_report 存檔失敗: {e}")
     return report
@@ -914,7 +928,7 @@ def get_stock_report(code: str, store=None) -> dict | None:
         store = _store
     date_str = datetime.now(TZ8).strftime("%Y-%m-%d")
     try:
-        raw = store.get_meta(f"stock_report_{code}_{date_str}", "")
+        raw = store.get_meta(_stock_key(code, date_str), "")
         return _sanitize_stored(json.loads(raw)) if raw else None
     except Exception:
         return None

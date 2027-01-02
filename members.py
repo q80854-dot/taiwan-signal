@@ -2188,7 +2188,7 @@ def _callback(ck: dict, code: str):
         tok, ttl = _login_token(sub, claims.get("email", ""), m, st)
     except Exception as e:
         logger.warning(f"auth_callback sign: {type(e).__name__}")
-        tok = None
+        tok, ttl = None, 0
     return _finish_login(sub, claims.get("email", ""), tok, ttl)
 
 

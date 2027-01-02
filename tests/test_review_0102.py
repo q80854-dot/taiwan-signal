@@ -1,0 +1,160 @@
+"""2027-01-02 完整審查的修正：月初第一個交易日、轉載來源的日子不給會員、登入途中資料庫出錯、HEAD、站主查詢重送。"""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+import app as A
+import market_alerts
+import members
+import official_pack
+import reports
+import tg_layout
+from state_store import store
+from tests.test_page_use_1229 import H, _as, cl  # noqa: F401
+
+TPE = timezone(timedelta(hours=8))
+DAYS = ["2026-12-25", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"]
+CODES = [str(1101 + i) for i in range(6)]
+
+
+@pytest.fixture
+def inst(monkeypatch):
+    """五個交易日的上市法人，12/30 由轉載來源補上、數字特別大。"""
+    import stock_universe
+    with store._conn() as c:
+        c.execute("DELETE FROM inst_daily")
+    for d in DAYS:
+        n = 777000 if d == "2026-12-30" else 10
+        store.upsert_inst_daily(d, {k: {"name": "測試股", "foreign_net": n, "trust_net": n, "total_net": 2 * n, "dealer_net": 0} for k in CODES})
+        store.set_meta(f"inst_source:{d}", {"source": "finmind" if d == "2026-12-30" else "twse_t86"})
+    uni = [{"code": k, "name": "測試股", "sector": "半導體業", "market": "TSE", "ticker": k + ".TW", "close": 10.0, "is_etf": False} for k in CODES]
+    monkeypatch.setattr(stock_universe, "build_full_universe", lambda *a, **k: uni)
+
+    def clear():
+        A.protect.reset_for_tests() if hasattr(A.protect, "reset_for_tests") else A.protect._cache.clear()
+        A._INST_SECTOR_CACHE["m"].clear()
+        A._INST_STREAK_CACHE.update(t=0, v=None)
+    clear()
+    yield clear
+    clear()
+    with store._conn() as c:
+        c.execute("DELETE FROM inst_daily")
+    for d in DAYS:
+        store.set_meta(f"inst_source:{d}", None)
+
+
+@pytest.mark.parametrize("url,big", [("/api/market/inst-flow-sectors?days=5", "4662240"), ("/api/market/inst-streak", "777")])      # 777000 張 × 6 檔＋其他四天
+def test_members_do_not_see_days_filled_by_the_reposted_source(cl, inst, url, big):  # noqa: F811
+    _as(cl)
+    m = cl.get(url)
+    assert m.status_code == 200 and big not in m.get_data(as_text=True) and '"2026-12-31"' in m.get_data(as_text=True)
+    assert "2026-12-30" not in (m.get_json().get("dates") or [])
+    _as(cl, True)                                       # 站主照看；會員那份快取沒有被拿來用
+    o = cl.get(url).get_data(as_text=True)
+    assert big in o and "2026-12-30" in o
+    _as(cl)
+    assert big not in cl.get(url).get_data(as_text=True)
+
+
+def test_stock_flow_names_the_filled_day_for_the_owner_and_hides_it_from_members(inst, monkeypatch):
+    monkeypatch.setattr(official_pack, "_cached_meta", lambda *a: ({}, {"stale": False}))
+    monkeypatch.setattr(store, "get_inst_since", lambda since, code=None: [
+        {"trade_date": d, "code": code, "foreign_net": 777000 if d == "2026-12-30" else 10, "trust_net": 1, "total_net": 11, "dealer_net": 0} for d in DAYS])
+    import research_access
+    monkeypatch.setattr(research_access, "allowed", lambda: False)
+    m = official_pack.chips("1101")
+    assert [x["date"] for x in m["days"]] == [d for d in DAYS if d != "2026-12-30"] and m["sum5"] is None and "FinMind" not in m["source"]
+    monkeypatch.setattr(research_access, "allowed", lambda: True)
+    o = official_pack.chips("1101")
+    assert len(o["days"]) == 5 and "2026-12-30 由 FinMind 補上" in o["source"]
+
+
+def test_deep_profile_is_owner_only(cl, monkeypatch):  # noqa: F811
+    import fund_score
+    got = []
+    monkeypatch.setattr(fund_score, "build_fundamental_profile", lambda c, deep=False, sector=None: got.append(deep) or {"code": c})
+    _as(cl)
+    assert cl.get("/api/fundamentals/1101?deep=1").status_code == 200 and got == [False]
+    _as(cl, True)
+    assert cl.get("/api/fundamentals/1102?deep=1").status_code == 200 and got == [False, True]
+
+
+def test_stock_report_is_stored_per_audience(monkeypatch):
+    import research_access
+    who = [True]
+    monkeypatch.setattr(research_access, "allowed", lambda: who[0])
+    monkeypatch.setattr(reports, "_collect_stock_facts", lambda c: {"name": "測試股", "fields": {"來源": "站主" if who[0] else "會員"}, "news": []})
+    monkeypatch.setattr(reports, "_stock_ai_narrative", lambda f: "")
+    reports.build_stock_report("1101")
+    who[0] = False
+    assert reports.get_stock_report("1101") is None                     # 站主那份會員讀不到
+    assert "FinMind" not in reports.build_stock_report("1101")["narrative"]
+    assert reports.get_stock_report("1101")["fields"]["來源"] == "會員"
+    who[0] = True
+    assert reports.get_stock_report("1101")["fields"]["來源"] == "站主"
+
+
+def test_member_report_uses_the_exchange_dividend_file(monkeypatch):
+    import finmind_data
+    import research_access
+    monkeypatch.setattr(research_access, "allowed", lambda: False)
+    monkeypatch.setattr(finmind_data, "sec_dividend", lambda c: pytest.fail("會員版不可以用轉載來源"))
+    monkeypatch.setattr(official_pack, "dividend", lambda c: {"records": [{"period": "115年", "cash": 2.5, "stock": 0.0}]})
+    assert reports._collect_stock_facts("1101")["fields"]["股利政策"] == {"最近配發年度": "115年", "最近現金股利(元)": 2.5}
+
+
+def test_first_trading_day_of_a_month_still_has_yesterdays_close(monkeypatch):
+    """1/4 本月只有一列：大跌時公告照樣送出。"""
+    import data_fetcher
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2031, 3, 3, 14, 30, tzinfo=TPE)
+    monkeypatch.setattr(market_alerts, "datetime", Clock)
+    rows = [("2031-02-27", 1, 1, 1, 20000.0), ("2031-03-03", 1, 1, 1, 19000.0)]
+    monkeypatch.setattr(data_fetcher, "twse_index_history", lambda n: rows[1:] if n == 1 else rows)
+    sent = []
+    monkeypatch.setattr(store, "add_event", lambda *a, **k: sent.append(a) or True)
+    assert market_alerts.run_member_twii() == 1 and "5" in sent[0][1]
+
+
+def test_morning_report_on_the_first_trading_day_names_the_data_date(monkeypatch):
+    import inspect
+    assert "twse_index_history(1)" not in inspect.getsource(reports) + inspect.getsource(market_alerts)
+
+
+@pytest.mark.parametrize("text", ["🙈 盤中安全網：2 檔連續 15 分鐘以上抓不到即時報價，這些部位目前無法即時監看：9901.TW",
+                                  "🙈 盤中停損停利安全網已連續 5 分鐘抓不到任何即時報價，目前 2 檔未平倉部位無法即時監看"])
+def test_unwatched_positions_are_never_merged(text):
+    import notice_hold
+    assert tg_layout.category(text) == "持倉" and "持倉" not in notice_hold.CATS
+
+
+def test_head_on_heavy_endpoints_is_refused(cl):  # noqa: F811
+    _as(cl)
+    assert cl.head("/api/market/inst-rank").status_code == 405
+    assert cl.head("/healthz").status_code == 200 and cl.head("/").status_code == 200
+
+
+def test_login_when_the_database_fails_after_google_says_yes(cl, monkeypatch):  # noqa: F811
+    with A.app.test_request_context("/auth/callback"):
+        monkeypatch.setattr(members, "get_member", lambda s: (_ for _ in ()).throw(RuntimeError("db")))
+        import inspect
+        src = inspect.getsource(members)
+        assert "tok, ttl = None, 0" in src
+        r = members._finish_login("sub-x", "x@example.test", None, 0)
+    assert r.status_code == 302 and "login=" in r.headers["Location"]
+
+
+def test_failed_owner_query_is_sent_again_by_telegram(cl, monkeypatch):  # noqa: F811
+    import telegram_bot as tb
+    monkeypatch.setattr(A, "_tg_webhook_secret", lambda: "s3")
+    monkeypatch.setattr(tb, "too_old", lambda m: False)
+    monkeypatch.setattr(tb, "seen_update", lambda u: False)
+    gone = []
+    monkeypatch.setattr(tb, "forget_update", lambda u: gone.append(1))
+    monkeypatch.setattr(tb, "handle_update", lambda u: (_ for _ in ()).throw(RuntimeError("db")))
+    r = cl.post("/webhook/telegram", json={"update_id": 1, "message": {"chat": {"id": 1}, "text": "/status"}},
+                headers={"X-Telegram-Bot-Api-Secret-Token": "s3"})
+    assert r.status_code == 500 and gone == [1]

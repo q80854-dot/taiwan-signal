@@ -505,7 +505,8 @@ def api_market_inst_flow_sectors():
         days = 5
     days = days if days in (1, 5, 20) else 5
     otc = (request.args.get("market") or "").upper() == "OTC"
-    mk, key = ("上櫃" if otc else "上市"), ("OTC" if otc else "TSE", days)
+    own = _core.research_access.allowed()                 # 會員與站主看到的日子可能不同：分開存
+    mk, key = ("上櫃" if otc else "上市"), ("OTC" if otc else "TSE", days, own)
     _c = _core._INST_SECTOR_CACHE
     hit = _c["m"].get(key)
     if hit and _t.time() - hit[0] < 300:
@@ -522,6 +523,10 @@ def api_market_inst_flow_sectors():
                 dates = mh.otc_inst_dates(days)
             else:
                 dates = store.get_inst_dates(limit=days)      # 新到舊
+                if dates and not own:                          # 轉載來源補上的日子不給會員；畫面會寫出缺哪一天
+                    import ui_data
+                    ok = ui_data._allowed_days(dates)
+                    dates = [d for d in dates if d in ok]
             if not dates:
                 # 12/06 UI5：資料庫讀取失敗時 get_inst_dates 也回空，分不出來，所以不快取、文字不說死
                 _core.protect.skip_shared_cache()     # 共用快取也不留：資料庫恢復後下一個請求就讀得到（p2sec 合併審查 MEDIUM）
@@ -566,16 +571,17 @@ def api_market_inst_flow_sectors():
 def api_market_inst_streak():
     """外資／投信連續買超、賣超排行（依累積的多日資料計算，不含 ETF；上櫃放在 otc）。"""
     import time as _t
-    _c = _core._INST_STREAK_CACHE
-    if _c["v"] is not None and _t.time() - _c["t"] < 120:
+    _c, own = _core._INST_STREAK_CACHE, _core.research_access.allowed()      # 會員與站主看到的日子可能不同：分開存
+    hit = lambda: _c["v"] is not None and _c.get("own") == own and _t.time() - _c["t"] < 120
+    if hit():
         return jsonify(_c["v"])
     with _c["lock"]:
-        if _c["v"] is not None and _t.time() - _c["t"] < 120:
+        if hit():
             return jsonify(_c["v"])
         resp = _core._inst_streak_compute()
         if "error" in resp:
             return jsonify(resp), 500
-        _c["v"] = resp; _c["t"] = _t.time()
+        _c["v"] = resp; _c["t"] = _t.time(); _c["own"] = own
         return jsonify(resp)
 
 
