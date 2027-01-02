@@ -47,6 +47,7 @@ _beat: dict = {}             # 最後一次心跳
 _quotes: dict = {}           # 報價只放記憶體
 _watch: dict = {}            # 代號 -> 到期時間
 _fails: dict = {}
+_pins: dict = {}             # req_key -> (6 位數, 到期)：半自動執行 PIN 只放記憶體，交出指令時才附上，不寫進資料庫
 _clean = {"at": 0.0}
 _cbs: list = []
 _hand = None                  # 交出送單指令前的最後一次檢查
@@ -385,6 +386,9 @@ def sync(d: dict, ts: int, now=None) -> dict:
                       ("account:" + _side(), json.dumps(acct, ensure_ascii=False), acct["at"]))
         c.execute("UPDATE trading_bridge_cmd SET state='expired', body='' WHERE state='new' AND until_at<=?", (int(now),))
         c.execute("DELETE FROM trading_bridge_cmd WHERE kind<>'submit' AND made<?", (int(now) - 86400,))
+        with _lock:                              # 沒被領走就過期的 6 位數：從記憶體清掉
+            for k in [k for k, (_, exp) in _pins.items() if exp < now]:
+                _pins.pop(k, None)
         cmds, forged = [], 0
         for r in c.execute("SELECT id, uniq, kind, req_key, body, made, until_at, mac FROM trading_bridge_cmd WHERE state='new' ORDER BY made, id LIMIT 20").fetchall():
             sig, row = str(r["mac"] or "").encode(), [r[k] for k in ("id", "uniq", "kind", "req_key", "body", "made", "until_at")]
@@ -397,10 +401,17 @@ def sync(d: dict, ts: int, now=None) -> dict:
                 continue                         # 剛剛才排進來、還沒檢查過：下一次（1～2 秒後）再交
             if r["kind"] == "submit" and not ok[r["req_key"]]:
                 c.execute("UPDATE trading_bridge_cmd SET state='void', body='' WHERE id=? AND state='new'", (r["id"],))
+                with _lock:
+                    _pins.pop(r["req_key"], None)
                 continue
-            # 領取和交出在同一筆交易：領過的不會再交出第二次；6 位數交出後就從資料庫清掉
+            # 領取和交出在同一筆交易：領過的不會再交出第二次；6 位數只在這裡從記憶體附上，不曾寫進資料庫
             if int(c.execute("UPDATE trading_bridge_cmd SET state='taken', taken_at=?, body='' WHERE id=? AND state='new'", (int(now), r["id"])).rowcount or 0) == 1:
-                cmds.append({"id": r["id"], "kind": r["kind"], "req_key": r["req_key"], "made": int(r["made"]), "until": int(r["until_at"]), **json.loads(r["body"] or "{}")})
+                cmd = {"id": r["id"], "kind": r["kind"], "req_key": r["req_key"], "made": int(r["made"]), "until": int(r["until_at"]), **json.loads(r["body"] or "{}")}
+                if r["kind"] == "submit":        # 半自動帶 6 位數、全自動空字串：交出的格式和以前一樣
+                    with _lock:
+                        p = _pins.pop(r["req_key"], None)
+                    cmd["pin"] = p[0] if p and p[1] >= now else ""
+                cmds.append(cmd)
     if forged:
         logger.error(f"[BRIDGE] {forged} 個指令的簽章不對，已作廢，沒有交給執行端")
         ta._notify(f"佇列裡有 {forged} 個不是下單台產生的指令，已作廢，沒有交給執行端。資料庫可能被人改過，請先按「全部停止」並檢查。")
@@ -527,7 +538,12 @@ def submit(o: dict, wait: float = None) -> dict:
     pin = str(o.get("pin") or "")
     if pin and not re.fullmatch(r"[0-9]{6}", pin):
         raise NotSent("執行端 6 位數格式不對")
-    cid = _put("submit", k, {"code": o["code"], "side": o["side"], "qty": int(o["qty"]), "price_c": int(o["price_c"]), "pin": pin}, ttl=min(wait, WAIT))
+    cid = _put("submit", k, {"code": o["code"], "side": o["side"], "qty": int(o["qty"]), "price_c": int(o["price_c"])}, ttl=min(wait, WAIT))
+    if cid and pin:                              # 半自動 6 位數只放記憶體，交出指令時才附上，不曾寫進資料庫
+        with _lock:
+            if len(_pins) >= 2000:
+                _pins.pop(next(iter(_pins)), None)
+            _pins[k] = (pin, time.time() + min(wait, WAIT) + 5)
     if not cid:                                  # 這個編號已經送過：只看結果，不再送
         r = ta._one("SELECT id, state FROM trading_bridge_cmd WHERE uniq=?", ("submit:" + k,))
         if not r or r["state"] in ("void", "expired"):
