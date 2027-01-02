@@ -243,6 +243,24 @@ def _reset_source_watch():
 
 
 @pytest.fixture(autouse=True)
+def _reset_unsent_queue():
+    """補送通知佇列（scheduled_jobs._UNSENT 的 DB meta 與 _unsent_mem）是跨測試狀態：前一個測試留下的
+    未送出通知，會讓後面測試第一次觸發 _resend_unsent 時多補送一則（等級 warning），污染告警等級斷言。
+    2027-01-02：新增測試檔改變 ci_shard 分片後，test_improve_0102 的殘留讓 test_notice_0102 的健檢告警
+    等級測試失敗（第一則應為 error，卻先冒出補送的 warning）。比照 _reset_source_watch，每個測試前歸零；
+    佇列多半是空的，用 get 檢查、非空才寫，幾乎沒有額外 DB 成本。"""
+    try:
+        import scheduled_jobs as _sj
+        from state_store import store as _store
+        _sj._unsent_mem.clear()
+        if _store.get_meta(_sj._UNSENT):
+            _store.set_meta(_sj._UNSENT, [])
+    except Exception:
+        pass
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _reset_twse_www_cooldown():
     """www.twse.com.tw 失敗冷卻（twse_http._down_until）是模組層狀態，每個測試前歸零。"""
     try:
