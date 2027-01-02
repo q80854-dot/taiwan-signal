@@ -799,9 +799,10 @@ def _mc_equity(rows, n_sims=2000, seed=BOOT_SEED):
     import numpy as np
     arr, pos_no = np.array(rs, dtype=float), np.arange(1, n + 1)
     for _ in range(n_sims):                       # 1/2 速度：同一串抽樣，路徑改整批算（原本逐筆跑，8 千筆 × 2,000 次）
-        path = arr[_uniform_draws(rng, n, n)]
+        ix = _uniform_draws(rng, n, n)
+        path = arr[ix]
         cum = np.cumsum(path)
-        finals.append(sum(path.tolist()))             # 加總照原本逐筆（累計最後一格在接近 0 時會差一點點）
+        finals.append(sum(map(rs.__getitem__, ix.tolist())))      # 加總照原本逐筆、用原本的數字（改用累計會在接近 0 或剛好一半時差一點點）
         dds.append(min(0.0, float((cum - np.maximum(np.maximum.accumulate(cum), 0.0)).min())))
         streaks.append(int((pos_no - np.maximum.accumulate(np.where(path < 0, 0, pos_no))).max()))      # 距離上一筆沒虧的有幾筆
     finals.sort(); dds.sort(); streaks.sort()
