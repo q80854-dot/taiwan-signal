@@ -37,4 +37,21 @@ def test_member_notices_are_unchanged():
     assert d["errs"] == [] and d["out"]["n"][0] == ["", "市場公告標題", "", "", "公告第一行\n公告第二行"]
 
 
+@browser
+def test_chart_dialogs_share_one_frame():
+    """指標選單、圖表範本、圖表設定共用同一個外框（2027-01-02 合併重複）：開關、標題、焦點與 Esc 都要正常，不會疊兩個。"""
+    d = _page("""return p.evaluate(async()=>{v5KlInit();const out=[],z=()=>new Promise(r=>setTimeout(r,80));
+      const b=document.createElement('button');b.id='from';b.textContent='x';document.querySelector('#content').prepend(b);
+      for(const f of [()=>v5KliOpen(),()=>v5LayOpen(),()=>klvOpen()]){
+        const real=[...document.querySelectorAll('button')].find(x=>x.offsetParent);real.focus();const from=document.activeElement===real;
+        try{f();}catch(e){out.push(String(e));continue;}await z();
+        const g=document.getElementById('kli-dlg'),n=document.querySelectorAll('.kli-dlg').length,k=document.querySelectorAll('.kli-back').length;
+        const inside=g.contains(document.activeElement),role=g.getAttribute('role'),h=document.getElementById(g.getAttribute('aria-labelledby')).textContent;
+        g.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));await z();
+        out.push([h,role,n,k,from,inside,!!document.getElementById('kli-dlg'),!!document.getElementById('kli-back'),document.activeElement===real]);}
+      return out;});""", OWNER, {"/api/my/feed": {"status": 503}}, "#events")
+    want = ["dialog", 1, 1, True, True, False, False, True]
+    assert d["out"] == [[h] + want for h in ("技術指標", "圖表範本", "圖表設定")]
+
+
 __all__ = [k for k in dict(globals()) if k.startswith("test_")]
