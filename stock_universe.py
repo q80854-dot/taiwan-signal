@@ -321,7 +321,7 @@ SECTOR_SCAN_PRIORITY = {
 #   大的商品。用 WebFetch 直接打 TWSE 官方 STOCK_DAY_ALL API 現場確認：006208、00631L 兩個代碼
 #   都真的存在於官方回傳資料裡，代表這不是資料源沒有、是這裡的過濾規則把它們濾掉了。
 #   同時原本的 `is_etf = len(code)==5` 也是錯的：0050、0056、0061 這些最老牌、交易量最大的 ETF
-#   都是 4 碼，會被誤判成「不是 ETF」，導致 get_etf_list()、scan_priority 的 ETF 優先權完全抓不到它們。
+#   都是 4 碼，會被誤判成「不是 ETF」，導致 scan_priority 的 ETF 優先權完全抓不到它們。
 def _is_valid_code(code: str) -> bool:
     """
     有效代碼格式：
@@ -2158,9 +2158,6 @@ def get_stock_info_any(ticker: str, include_inactive: bool = False) -> Optional[
 
 
 _ANY_IDX = None
-
-def get_etf_list() -> List[str]:
-    return [s["ticker"] for s in build_universe() if s.get("is_etf")]
 
 def get_tw50_components() -> List[str]:
     """臺灣 50 『目前』的成分股。★ 2026-11-12：改由 tw50_history（歷史異動紀錄）推得今日名單；

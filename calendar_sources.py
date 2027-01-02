@@ -13,7 +13,6 @@ SOURCES 每個來源一筆：
 """
 import logging
 import re
-import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Dict, List, Optional
 

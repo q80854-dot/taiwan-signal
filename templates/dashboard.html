@@ -6465,37 +6465,19 @@ function taipeiParts(iso){
 // 用來跟後端回傳的 quote_trading_date 比對，判斷使用者現在看到的成交量／
 // 價格資料是不是「今天」收盤後的資料，還是 TWSE/TPEX 官方尚未更新、其實
 // 是前幾個交易日的舊資料（這是正常現象，不代表張數算錯）。
-let _lqTimer=null;
-function _mktOpenNow(){
-  try{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Taipei',weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date());
-  const g=t=>p.find(x=>x.type===t).value;const m=(+g('hour'))*60+(+g('minute'));
-  return !['Sat','Sun'].includes(g('weekday'))&&m>=540&&m<=815;}catch(e){return false;}
-}
+let _lqFmt=null;
+function lqClock(){   // 台北時間：是否平日、當天第幾分鐘（輪詢會一直呼叫，格式物件只建立一次）
+  try{_lqFmt=_lqFmt||new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Taipei',weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false});
+  const p=_lqFmt.formatToParts(new Date()),g=t=>p.find(x=>x.type===t).value;return {wd:!['Sat','Sun'].includes(g('weekday')),m:(+g('hour'))*60+(+g('minute'))};}catch(e){return {wd:false,m:-1};}}
+function _mktOpenNow(){const c=lqClock();return c.wd&&c.m>=540&&c.m<=815;}   // 含收盤後 5 分鐘（09:00～13:35）
 /* ★ 2026-12-22 OWNER-1222-MIS-OWNER-ONLY：取得證交所授權前，盤中即時資料只給站主；會員與訪客看到這段說明與官方連結 */
 const IA_MIS='https://mis.twse.com.tw/stock/index.jsp';
-function iaRestricted(j){return !!(j&&j.restricted);}
 function iaNoteHTML(sm){if(typeof _me!=='undefined'&&_me&&_me.live)return `<div class="ia-note" style="font-size:12px;color:var(--t3);margin-bottom:8px;line-height:1.6">本站這裡的資料收盤後更新；盤中即時報價由你自己的富果帳戶提供 <button type="button" class="lnk" style="min-height:44px;padding:0 4px;border:0;background:none;color:inherit;text-decoration:underline;font:inherit;cursor:pointer" onclick="lvSetup()">設定</button></div>`;
   return `<div class="ia-note" style="font-size:${sm?11:12}px;color:var(--t3);margin-bottom:8px;line-height:1.6">盤中即時行情請至 <a href="${IA_MIS}" target="_blank" rel="noopener noreferrer" style="color:var(--acc)">證交所基本市況報導網站</a> 查看；本站顯示官方盤後資料，日期以標示為準。</div>`;}
 /* ★ 2026-12-26 OWNER-1226-DATA-SCOPE：研究級來源（國際行情、VIX、分析師共識）只供站主研究；會員與訪客拿到的回應帶 research_only，
    畫面據此改顯示官方資料或這段說明，不顯示成「暫無」或缺值 */
 function roOnly(j){return !!(j&&j.research_only===true);}
 function roHas(mo,k){return !!(mo&&Array.isArray(mo.research_only)&&mo.research_only.indexOf(k)>=0);}
-async function liveQuote(code){
-  const box=document.getElementById('live-quote');if(!box){clearInterval(_lqTimer);return;}
-  try{
-    const r=await fetch('/api/quote/'+encodeURIComponent(code),{cache:'no-store'});const q=await r.json();
-    if(code!==_lqCode||!box.isConnected)return;      /* ★ 2026-12-03：已改看別檔，舊報價不寫入 */
-    if(iaRestricted(q)){box.innerHTML=iaNoteHTML();clearInterval(_lqTimer);return;}
-    if(!q.ok){box.innerHTML=`<div style="font-size:12px;color:var(--warn);margin-bottom:8px">即時報價目前抓不到。下方價格是官方收盤後資料，不是即時價。</div>`;return;}
-    const cp=q.change_pct;
-    box.innerHTML=`<div style="font-size:13px;margin-bottom:8px;padding:8px 10px;border:1px solid var(--line);border-radius:6px"><b>${q.live?'盤中即時':'最新成交'}</b>　<span style="font-size:16px;font-weight:700">${safeN(q.price,2)}</span>　<span style="color:${clr(cp)}">${cp!==null&&cp!==undefined?(cp>0?'+':'')+cp+'%':''}</span>　<span style="color:var(--t3);font-size:11px">${safe(q.date)} ${safe(q.time)}｜來源：${safe(q.source)}${q.live?'｜盤中每 15 秒更新':''}</span></div>`;
-  }catch(e){if(code===_lqCode)box.innerHTML='<div style="font-size:12px;color:var(--warn);margin-bottom:8px">即時報價載入失敗</div>';}
-}
-let _lqCode=null;
-function startLiveQuote(code){
-  clearInterval(_lqTimer);_lqCode=code;liveQuote(code);
-  _lqTimer=setInterval(()=>{if(!document.getElementById('live-quote')){clearInterval(_lqTimer);return;}if(!document.hidden&&_mktOpenNow())liveQuote(code);},15000);
-}
 function todayISO(){
   const fmt=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'});
   return fmt.format(new Date()); // en-CA locale 固定輸出 YYYY-MM-DD
@@ -11162,11 +11144,8 @@ function klIsOn(o){return o.w==='ov'?(_v5.ovs||[]).includes(o.k):(_v5.subs||[]).
 const KL_TUNE='<svg class="kl-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M2 4h6.7M12.3 4H14M2 8h1.7M7.3 8H14M2 12h8.5M14 12h0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10.5" cy="4" r="1.8"/><circle cx="5.5" cy="8" r="1.8"/><circle cx="12.3" cy="12" r="1.8"/></g></svg>';
 var _kli={q:'',cat:'fav',open:'',ret:null,err:{},msg:''};
 function v5KliOpen(k){
-  let dlg=document.getElementById('kli-dlg');_kli.ret=document.activeElement;_kli.err={};_kli.msg='';
+  const dlg=v5KliDlg();_kli.err={};_kli.msg='';
   _kli.q='';_kli.cat='fav';if(k)_kli.open=k;
-  if(!dlg){const bk=document.createElement('div');bk.id='kli-back';bk.className='kli-back';bk.onclick=v5KliClose;
-    dlg=document.createElement('div');dlg.id='kli-dlg';dlg.className='kli-dlg';dlg.setAttribute('role','dialog');dlg.setAttribute('aria-modal','true');dlg.setAttribute('aria-labelledby','kli-h');
-    dlg.addEventListener('keydown',v5KliKey);document.body.appendChild(bk);document.body.appendChild(dlg);}
   dlg.innerHTML=`<div class="kli-hd"><h3 id="kli-h">技術指標</h3><span class="kli-cnt" id="kli-cnt"></span><button type="button" class="kli-x" onclick="v5KliClose()" aria-label="關閉指標選單">×</button></div>
     <div class="kli-sr"><input id="kli-q" type="search" autocomplete="off" spellcheck="false" placeholder="${_v5._subMax===KL_SUB_MAX?'搜尋：布林、BB、KD…':'搜尋：名稱或縮寫，例如 布林、BB、KD、一目'}" aria-label="搜尋技術指標" aria-controls="kli-list" value="${v5E(_kli.q)}" oninput="_kli.q=this.value;v5KliList()"></div>
     <div class="kli-cat" role="group" aria-label="指標分類">${KL_CAT.map(([c,n])=>`<button type="button" data-cat="${c}" aria-pressed="${_kli.cat===c}" class="${_kli.cat===c?'on':''}" onclick="v5KliCat('${c}')">${n}</button>`).join('')}</div>
@@ -11174,6 +11153,12 @@ function v5KliOpen(k){
     <div class="kli-ft" id="kli-ft"></div>`;
   document.body.classList.add('kli-on');v5KliList();
   const f=k?dlg.querySelector(`[data-k="${k}"] .kli-pf input`):null;(f||document.getElementById('kli-q')).focus();}
+/* 對話框外框（指標選單、圖表設定、圖表範本共用）：沒有就建立，並記住關閉後焦點要回到哪裡 */
+function v5KliDlg(){_kli.ret=document.activeElement;let dlg=document.getElementById('kli-dlg');
+  if(!dlg){const bk=document.createElement('div');bk.id='kli-back';bk.className='kli-back';bk.onclick=v5KliClose;
+    dlg=document.createElement('div');dlg.id='kli-dlg';dlg.className='kli-dlg';dlg.setAttribute('role','dialog');dlg.setAttribute('aria-modal','true');dlg.setAttribute('aria-labelledby','kli-h');
+    dlg.addEventListener('keydown',v5KliKey);document.body.appendChild(bk);document.body.appendChild(dlg);}
+  return dlg;}
 function v5KliClose(){const d=document.getElementById('kli-dlg'),b=document.getElementById('kli-back');if(d)d.remove();if(b)b.remove();document.body.classList.remove('kli-on');
   _kli.open='';const r=_kli.ret;_kli.ret=null;try{if(r&&r.isConnected)r.focus();else{const o=document.querySelector('.v5-ctl .kli-open');if(o)o.focus();}}catch(e){}}
 function v5KliCat(c){_kli.cat=c;document.querySelectorAll('#kli-dlg .kli-cat button').forEach(b=>{const on=b.dataset.cat===c;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);});v5KliList();}
@@ -11491,9 +11476,7 @@ function v5LayDel(i){const x=_lay.items[i];if(x)laySave(_lay.items.filter((_,j)=
 function v5LayUse(i){const x=_lay.items[i];if(!x)return;KlPrefs.set(KlPrefs.parse(x.k));_v5.per=KL_PER.some(q=>q[0]===x.per)?x.per:'d';_v5._vw=null;v5KlInit();_v5.zn=x.zn==null?null:x.zn===0?1e9:x.zn;_v5.cmp=x.cmp||null;v5KliClose();v5Chart();toast(`已套用「${x.n}」`);}
 function layDesc(x){const p=KlPrefs.parse(x.k),nm=(L,a)=>a.map(k=>(L.find(z=>z[0]===klB(k))||[])[1]).filter(Boolean).join('、')||'無';
   return `${{d:'日',w:'週',m:'月',q:'季'}[x.per]||'日'} K，主圖 ${nm(KL_OVS,p.ovs)}，副圖 ${nm(KL_SUBS,p.subs)}${p.vo.t!=='k'?'，'+(KL_TYPES.find(t=>t[0]===p.vo.t)||[])[1]:''}${x.cmp?`，比較 ${x.cmp.n}`:''}`;}
-function v5LayOpen(){_kli.ret=document.activeElement;_lay.msg='';let dlg=document.getElementById('kli-dlg');
-  if(!dlg){const bk=document.createElement('div');bk.id='kli-back';bk.className='kli-back';bk.onclick=v5KliClose;dlg=document.createElement('div');dlg.id='kli-dlg';dlg.className='kli-dlg';
-    dlg.setAttribute('role','dialog');dlg.setAttribute('aria-modal','true');dlg.setAttribute('aria-labelledby','kli-h');dlg.addEventListener('keydown',v5KliKey);document.body.appendChild(bk);document.body.appendChild(dlg);}
+function v5LayOpen(){const dlg=v5KliDlg();_lay.msg='';
   dlg.innerHTML=`<div class="kli-hd"><h3 id="kli-h">圖表範本</h3><button type="button" class="kli-x" onclick="v5KliClose()" aria-label="關閉圖表範本">×</button></div>
     <div class="lay-add"><input id="lay-n" maxlength="20" placeholder="範本名稱，例如 短線、長期" aria-label="範本名稱" onkeydown="if(event.key==='Enter'&&!event.isComposing)v5LayAdd()"><button type="button" class="dr-a dr-ok" onclick="v5LayAdd()">存目前設定</button></div>
     <div class="kli-list" id="lay-list" role="list"></div><div class="kli-ft" id="lay-ft"></div>`;
@@ -11603,9 +11586,7 @@ function klvBody(){const b=document.getElementById('vo-b');if(!b)return;const o=
     +`<div class="vo-g"><h4>高度</h4><p class="vo-n">拖曳主圖和副圖中間的橫條可以調整高度。</p><button type="button" class="dr-a" onclick="_v5.vo=Object.assign({},_v5.vo,{m:0,s:0});v5KlSave();v5Chart();klvBody()"${o.m||o.s?'':' disabled'}>恢復預設高度</button></div>`
     +((_v5._note||[]).length?`<div class="vo-g"><h4>說明</h4>${_v5._note.map(t=>`<p class="vo-n">${v5E(t)}</p>`).join('')}</div>`:'');
   if(i>=0){const f=b.querySelectorAll('button,input')[i];if(f)f.focus();}}
-function klvOpen(){_kli.ret=document.activeElement;let dlg=document.getElementById('kli-dlg');
-  if(!dlg){const bk=document.createElement('div');bk.id='kli-back';bk.className='kli-back';bk.onclick=v5KliClose;dlg=document.createElement('div');dlg.id='kli-dlg';dlg.className='kli-dlg';
-    dlg.setAttribute('role','dialog');dlg.setAttribute('aria-modal','true');dlg.setAttribute('aria-labelledby','kli-h');dlg.addEventListener('keydown',v5KliKey);document.body.appendChild(bk);document.body.appendChild(dlg);}
+function klvOpen(){const dlg=v5KliDlg();
   dlg.innerHTML='<div class="kli-hd"><h3 id="kli-h">圖表設定</h3><button type="button" class="kli-x" onclick="v5KliClose()" aria-label="關閉圖表設定">×</button></div><div class="kli-list vo-b" id="vo-b"></div>';
   document.body.classList.add('kli-on');klvBody();dlg.querySelector('#vo-b button').focus();}
 /* ── 跳到日期：把那一天放在畫面中間 ── */
@@ -17946,8 +17927,6 @@ window.addEventListener('resize',()=>{if(_v3Hist)v3DrawChart();});
 /* ===== 2026-10-28 v4 總覽（Design 定稿 Overview.dc.html）：各卡渲染。資料沿用既有 API，抓不到的欄位顯示「—」，不估算。 ===== */
 var _v4o={loaded:0,wtab:'all',wl:null,wlView:'list'};
 const v4oE=v=>escH(v==null?'':String(v));
-/* 線的顏色看這段線自己是漲是跌，不是看今天那一天 */
-const v4oUp=a=>{const v=numGap(a).filter(x=>x!=null);return v.length>1&&v[v.length-1]>=v[0];};
 function v4oLine(vals,W,H,pad,lo,hi){
   const g=numGap(vals),a=g.filter(v=>v!=null);if(a.length<2)return '';
   const mn=lo??Math.min(...a),mx=hi??Math.max(...a),rg=(mx-mn)||1;
@@ -18108,9 +18087,6 @@ window.addEventListener('resize',()=>{if(_v4o.wl){if(_v4o.wlFull&&_v4o.wlN!==v4o
 // 13:30 起先把蓋過的報價逐檔換回原本的卡片資料，再重讀自選股卡；13:36、13:42 收盤快照存好後各再讀一次。報價日期不是今天時標日期。
 const _lq={t:null,busy:false,mv:0,rl:0,used:'',pc:{}};   /* 只給總覽的自選股卡用；自選股頁的表格自己每 60 秒更新 */
 function lqToday(){try{return new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});}catch(e){return '';}}
-function lqClock(){   // 台北時間：是否平日、當天第幾分鐘
-  try{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Taipei',weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date());
-  const g=t=>p.find(x=>x.type===t).value;return {wd:!['Sat','Sun'].includes(g('weekday')),m:(+g('hour'))*60+(+g('minute'))};}catch(e){return {wd:false,m:-1};}}
 function lqOpen(c){c=c||lqClock();return c.wd&&c.m>=540&&c.m<810;}   // 連續交易＋收盤集合競價（09:00～13:30）
 function lqLbl(s){if(!s.lq_time)return '';const d=s.lq_date&&s.lq_date!==lqToday()?String(s.lq_date).slice(5).replace('-','/')+' ':'';
   return `<small style="display:block;font-size:11px;color:var(--t3);font-variant-numeric:tabular-nums">報價 ${v4oE(d+String(s.lq_time).slice(0,8))}${s.lq_src==='cnyes'?'　鉅亨備援':''}</small>`;}

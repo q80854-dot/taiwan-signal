@@ -96,9 +96,7 @@ function klvBody(){const b=document.getElementById('vo-b');if(!b)return;const o=
     +`<div class="vo-g"><h4>高度</h4><p class="vo-n">拖曳主圖和副圖中間的橫條可以調整高度。</p><button type="button" class="dr-a" onclick="_v5.vo=Object.assign({},_v5.vo,{m:0,s:0});v5KlSave();v5Chart();klvBody()"${o.m||o.s?'':' disabled'}>恢復預設高度</button></div>`
     +((_v5._note||[]).length?`<div class="vo-g"><h4>說明</h4>${_v5._note.map(t=>`<p class="vo-n">${v5E(t)}</p>`).join('')}</div>`:'');
   if(i>=0){const f=b.querySelectorAll('button,input')[i];if(f)f.focus();}}
-function klvOpen(){_kli.ret=document.activeElement;let dlg=document.getElementById('kli-dlg');
-  if(!dlg){const bk=document.createElement('div');bk.id='kli-back';bk.className='kli-back';bk.onclick=v5KliClose;dlg=document.createElement('div');dlg.id='kli-dlg';dlg.className='kli-dlg';
-    dlg.setAttribute('role','dialog');dlg.setAttribute('aria-modal','true');dlg.setAttribute('aria-labelledby','kli-h');dlg.addEventListener('keydown',v5KliKey);document.body.appendChild(bk);document.body.appendChild(dlg);}
+function klvOpen(){const dlg=v5KliDlg();
   dlg.innerHTML='<div class="kli-hd"><h3 id="kli-h">圖表設定</h3><button type="button" class="kli-x" onclick="v5KliClose()" aria-label="關閉圖表設定">×</button></div><div class="kli-list vo-b" id="vo-b"></div>';
   document.body.classList.add('kli-on');klvBody();dlg.querySelector('#vo-b button').focus();}
 /* ── 跳到日期：把那一天放在畫面中間 ── */

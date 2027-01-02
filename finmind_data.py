@@ -907,7 +907,7 @@ def sec_revenue(code: str) -> Dict:
         # 近三月平均年增：必須是連續三個月且都有年增
         def _prev_ym(y, m):
             return (y, m - 1) if m > 1 else (y - 1, 12)
-        k3, ok3 = [(yy, mm)], True
+        k3 = [(yy, mm)]
         for _ in range(2):
             k3.append(_prev_ym(*k3[-1]))
         mp = {mo["ym"]: mo for mo in months}

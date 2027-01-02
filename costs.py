@@ -66,11 +66,11 @@ def trade_cost(entry, exit_price, direction, shares, days_held=0, code=None, *, 
     if buy:
         eff_in, eff_out = entry * (1 + slip), exit_price * (1 - slip)
         gross = (eff_out - eff_in) * shares
-        buy_leg, sell_leg = eff_in, eff_out
+        sell_leg = eff_out
     else:                                           # 放空：賣出開倉偏低、回補偏高
         eff_in, eff_out = entry * (1 - slip), exit_price * (1 + slip)
         gross = (eff_in - eff_out) * shares
-        buy_leg, sell_leg = eff_out, eff_in
+        sell_leg = eff_in
     n = order_shares if order_shares and order_shares > shares > 0 else shares
     open_fee = _fee(eff_in * n, r["commission"], mode, r["min_fee"], fee_rounding)
     if n != shares:

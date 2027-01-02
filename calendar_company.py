@@ -10,7 +10,6 @@ from typing import Dict, List, Optional
 
 import requests
 
-import calendar_rules as cr
 from calendar_store import SourceError, event, rec, stale
 
 logger = logging.getLogger(__name__)
