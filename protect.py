@@ -321,6 +321,8 @@ def first_guard():
     if not _hit(_rate, ip, lim["rate"]):
         STATS["limited"] += 1
         return _reject(429, "請求過於頻繁，請稍後再試", 30)
+    if request.method == "HEAD" and _is_heavy(p):          # 1/2：HEAD 會照樣算一遍卻不計次數、不走共用快取；這些端點用不到，直接拒絕
+        return _reject(405, "不支援這個方法")
     if request.method == "GET" and _is_heavy(p) and not _hit(_heavy_rate, ip, lim["heavy"]):
         STATS["limited"] += 1
         return _reject(429, "查詢過於頻繁，請稍後再試", 30)

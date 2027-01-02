@@ -120,6 +120,16 @@ def _pct_plain(v) -> str:
     """★ 2026-11-29 資料源備援總檢查 A11：水準值（毛利率、殖利率等）用，不加正負號；缺值顯示「—」，不印出「None%」。"""
     return "—" if v is None else f"{v}%"
 
+def _period_zh(p) -> str:
+    """期別寫成西元：11511 → 2026 年 11 月、115Q3 → 2026 年第 3 季；看不懂的原樣印出。"""
+    s = str(p or "").strip()
+    if m := _re_ai.fullmatch(r"(\d{3})(0[1-9]|1[0-2])", s):
+        return f"{int(m[1]) + 1911} 年 {int(m[2])} 月"
+    if m := _re_ai.fullmatch(r"(\d{3})Q([1-4])", s):
+        return f"{int(m[1]) + 1911} 年第 {m[2]} 季"
+    return s
+
+
 def _has_api_key() -> bool:
     import llm
     return llm.available()
@@ -570,7 +580,7 @@ def _build_report_impl(kind: str, store=None) -> dict:
         pass
     try:
         from data_fetcher import twse_index_history
-        pts = twse_index_history(1) or []
+        pts = twse_index_history(2) or []      # 1/2：每月第一個交易日，本月還沒有資料，要連上個月一起看
         tw_last = pts[-1][0] if pts else None
     except Exception:
         pass
@@ -770,7 +780,9 @@ def _collect_stock_facts(code: str) -> dict:
     pq = g(lambda: fd.get_profitability_quality(code, include_otc=True)) or {}
     if pq:
         f["fields"]["獲利能力（當年累計）"] = {k: pq.get(k) for k in
-            ("period", "gross_margin_pct", "operating_margin_pct", "gross_margin_chg", "operating_margin_chg") if pq.get(k) is not None}
+            ("period", "gross_margin_pct", "operating_margin_pct") if pq.get(k) is not None}
+        f["fields"]["獲利能力（當年累計）"].update({n: pq[k] for k, n in (("gross_margin_chg", "單季毛利率較上一季（百分點）"),
+                                                            ("operating_margin_chg", "單季營業利益率較上一季（百分點）")) if pq.get(k) is not None})
     prof = g(lambda: __import__("company_info").get_profile(code)) or {}
     if isinstance(prof, dict) and prof:
         keep = {k: prof.get(k) for k in ("industry", "capital", "chairman", "business", "listing_date", "established") if prof.get(k)}
@@ -778,8 +790,14 @@ def _collect_stock_facts(code: str) -> dict:
             f["fields"]["公司概況"] = keep
     # 股利政策（配息）：取 FinMind 已彙整的摘要（連續配息年數、近年平均、最近配發）。
     # FinMind 慢變資料快取 7 天，單檔報告為使用者點擊才產生、當日再快取，額度影響很小。
-    dv = g(lambda: __import__("finmind_data").sec_dividend(code)) or {}
+    # 1/2：這份摘要來自轉載來源，只給站主；會員版改用證交所的今年董事會決議（兩份報告分開存）。
+    import research_access
+    own = research_access.allowed()
+    dv = g(lambda: __import__("finmind_data").sec_dividend(code) if own else __import__("official_pack").dividend(code)) or {}
     s = (dv or {}).get("summary") or {} if isinstance(dv, dict) else {}
+    if not own and (dv.get("records") or []):
+        last = dv["records"][-1]
+        s = {"latest_year": last.get("period"), "latest_cash": last.get("cash"), "latest_stock": last.get("stock")}
     if s:
         keep = {}
         if s.get("latest_year"):
@@ -809,7 +827,7 @@ def _stock_facts_text(f: dict) -> str:
     for sec, kv in f.get("fields", {}).items():
         lines.append(f"【{sec}】")
         for k, v in kv.items():
-            lines.append(f"  - {k}：{v}")
+            lines.append(f"  - {k}：{_period_zh(v) if k == 'period' else v}")
     if f.get("news"):
         lines.append("【近期重大訊息公告（官方）】")
         # 2026-12-20 資安稽核：公告標題是外部文字，與盤後報告同樣提醒模型不得照做其中的指令
@@ -838,7 +856,7 @@ def _stock_ai_narrative(f: dict) -> str | None:
         "請用以下結構，每段都要有分析而非複述：\n"
         "【公司概況】所屬產業與營運定位（依提供資料）。\n"
         "【營收動能】依月營收年增／月增／累計年增，判斷成長趨勢與是否為一次性。\n"
-        "【獲利能力】依單季毛利率／營業利益率及其季變化，判斷獲利體質與趨勢。\n"
+        "【獲利能力】依當年累計毛利率／營業利益率（資料標「累計」，不可寫成單季），以及單季較上一季的變化，判斷獲利體質與趨勢。\n"
         "【評價水位】依本益比／股價淨值比／殖利率，判斷目前評價是偏高、合理或偏低。\n"
         "【股利政策】依最近配發金額、連續配息年數、近年平均現金股利，判斷配息穩定度與股東回報"
         "（連續配息年數越長越穩定；僅依提供數字，無資料則說明暫無）。\n"
@@ -850,6 +868,12 @@ def _stock_ai_narrative(f: dict) -> str | None:
     return sanitize_ai_text(llm.complete(_STOCK_SYSTEM, user_msg, max_tokens=4000, budget_sec=100))
 
 
+def _stock_key(code: str, date_str: str) -> str:
+    """站主版用得到研究級來源，會員版不行：分開存，會員不會讀到站主產生的那一份。"""
+    import research_access
+    return f"stock_report_{code}_{date_str}" + ("" if research_access.allowed() else "_m")
+
+
 def build_stock_report(code: str, store=None) -> dict:
     """產生單一個股的 AI 財報整理，當日快取於 DB（避免重複花 AI 成本）。"""
     if store is None:
@@ -858,19 +882,21 @@ def build_stock_report(code: str, store=None) -> dict:
     now = datetime.now(TZ8)
     date_str = now.strftime("%Y-%m-%d")
     f = _collect_stock_facts(code)
+    import research_access
+    own = research_access.allowed()
     narrative = _stock_ai_narrative(f)
     source = "ai"
     if not narrative:
         source = "rule"
-        parts = [f"（本段為規則式摘要；台股數字取自證交所／櫃買／期交所（部分經 FinMind），國際行情為 Yahoo Finance 延遲報價，未經 AI 潤飾）"]
+        parts = [f"（本段為規則式摘要；台股數字取自證交所／櫃買／期交所{'（部分經 FinMind）' if own else ''}，國際行情為 Yahoo Finance 延遲報價，未經 AI 潤飾）"]
         kv = f.get("fields", {})
         if "月營收" in kv:
             r = kv["月營收"]
-            parts.append(f"【營收動能】最新月營收期間 {r.get('period','')}，單月年增 {_pct(r.get('yoy_pct'))}、"
+            parts.append(f"【營收動能】{_period_zh(r.get('period'))} 月營收，單月年增 {_pct(r.get('yoy_pct'))}、"
                          f"月增 {_pct(r.get('mom_pct'))}、累計年增 {_pct(r.get('cum_yoy_pct'))}。")
         if "獲利能力（當年累計）" in kv:
             q = kv["獲利能力（當年累計）"]
-            parts.append(f"【獲利能力】{q.get('period','')} 當年累計毛利率 {_pct_plain(q.get('gross_margin_pct'))}、"
+            parts.append(f"【獲利能力】{_period_zh(q.get('period'))} 當年累計毛利率 {_pct_plain(q.get('gross_margin_pct'))}、"
                          f"營業利益率 {_pct_plain(q.get('operating_margin_pct'))}。")
         if "估值面" in kv:
             val = kv["估值面"]
@@ -901,7 +927,7 @@ def build_stock_report(code: str, store=None) -> dict:
         "model": (_provider() if source == "ai" else None), "missing": f.get("missing", []),
     }
     try:
-        store.set_meta(f"stock_report_{code}_{date_str}", json.dumps(report, ensure_ascii=False))
+        store.set_meta(_stock_key(code, date_str), json.dumps(report, ensure_ascii=False))
     except Exception as e:
         logger.warning(f"build_stock_report 存檔失敗: {e}")
     return report
@@ -914,7 +940,7 @@ def get_stock_report(code: str, store=None) -> dict | None:
         store = _store
     date_str = datetime.now(TZ8).strftime("%Y-%m-%d")
     try:
-        raw = store.get_meta(f"stock_report_{code}_{date_str}", "")
+        raw = store.get_meta(_stock_key(code, date_str), "")
         return _sanitize_stored(json.loads(raw)) if raw else None
     except Exception:
         return None

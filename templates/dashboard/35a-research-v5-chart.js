@@ -18,7 +18,7 @@ function v5Chart(){
   const ck=((_v5.d||{}).code||'')+':'+per+':'+all.length+':'+[_lb.d,_lb.o,_lb.h,_lb.l,_lb.c,_lb.v].join(',');
   /* 2026-12-24 K1：指標改由 35c 的 KLI 依個人參數計算（預設參數下與 v5Calc 逐根一致），每個「指標＋參數」各自快取 */
   if(!_v5._calc||_v5._calc.k!==ck)_v5._calc={k:ck,X:{}};
-  const XS=(k,P)=>v5KlX(all,k,P),defN=_nar?40:66;
+  const XS=(k,P)=>v5KlX(all,k,P),_mo=m=>{const t=moAgo(all[all.length-1].d,m),i=all.findLastIndex(x=>x.d<=t);return i<0?all.length:all.length-1-i;},defN=_nar?40:per==='d'&&_mo(3)<all.length?_mo(3):66;
   const n0=Math.max(Math.min(10,all.length),Math.min(_v5.zn||defN,all.length));
   /* 12/27：畫面固定 NS 格＝n0 根＋右邊留白 mg 格；zend＝往回捲幾格（0＝最新一根右邊剛好留 mg 格，負數＝再往右拖出空白）。
      格數固定，拖曳時每根寬度不變；空白處不推算未來日期。一目的先行帶就畫在這塊空白裡 */
@@ -205,7 +205,7 @@ function v5Chart(){
   /* 全螢幕看不到頁首：標題改成是哪一檔、現在多少 */
   if(h2)h2.innerHTML=fs?`${v5E(inf.name||'—')} <small>${v5E(inf.code||'')}</small> <b>${v5F(inf.close)}</b> <small class="${v5C(inf.change_pct)}">${v5SP(inf.change_pct,2)}</small>`:'技術線圖';
   _v5._N=n0;_v5._tot=all.length;
-  const RG={d:[[22,'1月'],[66,'3月'],[130,'半年'],[250,'1年'],[750,'3年'],[0,'全部']],w:[[26,'半年'],[52,'1年'],[156,'3年'],[0,'全部']],m:[[24,'2年'],[60,'5年'],[0,'全部']],q:[[0,'全部']]}[per].filter(([n])=>!n||n<all.length);
+  const RG={d:[[_mo(1),'1月'],[_mo(3),'3月'],[_mo(6),'半年'],[_mo(12),'1年'],[_mo(36),'3年'],[0,'全部']],w:[[26,'半年'],[52,'1年'],[156,'3年'],[0,'全部']],m:[[24,'2年'],[60,'5年'],[0,'全部']],q:[[0,'全部']]}[per].filter(([n])=>!n||n<all.length);
   const rgCur=_v5.zn==null?defN:_v5.zn>=all.length?0:_v5.zn;
   const btn=(on,lab,fn,ti,dis)=>`<button type="button" class="${on?'on':''}" onclick="${fn}"${ti?` title="${ti}" aria-label="${ti}"`:''}${dis?' disabled':''}>${lab}</button>`;
   const sel=(lab,aria,fn,items,cur)=>`<label class="r-sel"><span>${lab}</span><select onchange="${fn}" aria-label="${aria}">${items.map(([k,n])=>`<option value="${k}"${String(k)===String(cur)?' selected':''}>${n}</option>`).join('')}</select></label>`;

@@ -69,5 +69,5 @@ def test_markets_and_days_are_kept_apart(client, monkeypatch):
     assert a["market"] == "TSE" and a["sectors"][0]["foreign"] == 30 and a["sectors"][0]["trust"] == -30
     assert b["market"] == "OTC" and b["sectors"][0]["foreign"] == 21 and "櫃買中心" in b["source"] and b["days"] == 20
     assert c["days"] == 5 and asked == [("TSE", 1), ("OTC", 20), ("TSE", 5)]
-    assert set(app_module._INST_SECTOR_CACHE["m"]) == {("TSE", 1), ("OTC", 20), ("TSE", 5)}
+    assert set(app_module._INST_SECTOR_CACHE["m"]) == {("TSE", 1, True), ("OTC", 20, True), ("TSE", 5, True)}      # 第三格：站主或會員各存一份
     app_module._INST_SECTOR_CACHE["m"].clear()

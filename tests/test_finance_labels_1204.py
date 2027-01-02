@@ -222,7 +222,7 @@ def test_firstlook_p2_wording_1204():
     # 外行人首測 P2 #21／#25／#30：會員頁不出現裸資料集代號、到價提醒不用彩色表情、夏普值用詞一致
     assert "x9Kpi('Sharpe'" not in HTML and "['夏普值',w.sharpe" in HTML
     assert "今日已到 ✅" not in HTML and "今日已破 ⚠️" not in HTML
-    assert "提醒價離目前股價" in HTML
+    assert "提醒價離${near}" in HTML
     assert "TWSE T86、BFI82U、MI_MARGN" not in HTML
     assert "證交所 T86（僅上市）" not in HTML
     src = app_source()

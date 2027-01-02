@@ -1344,6 +1344,10 @@ def api_state():
         perf     = _perf_summary_cached(store)
         _lap("performance_db")
         sys_stat = get_system_status(market)
+        _ix = (market or {}).get("index") or {}
+        for _k, _v in (("vix", "price"), ("twii_chg", "chg")):      # 風控函式缺資料時用 20／0 佔位（判斷看 data_available），回應不送佔位值
+            if not isinstance((_ix.get("vix" if _k == "vix" else "twii") or {}).get(_v), (int, float)):
+                sys_stat = {**sys_stat, _k: None}
         _lap("system_status")
         # ★ 新增：2026-09-29——使用者反饋「資料量太少，希望包含重大訊息公告」。
         # fundamentals.fetch_material_news_risk_map() 有 6 小時記憶體快取
@@ -3459,8 +3463,8 @@ def _peers_block(code, sec):
                     "excluded": len(same) - len(cur),
                     "self_pe": self_pe, "self_yield": self_yield,
                     "rank_by_pe": _rk(pes, self_pe), "rank_by_yield": _rk(yds, self_yield),
-                    "median_pe": round(_stats.median(pes), 2) if pes else None,
-                    "median_yield": round(_stats.median(yds), 2) if yds else None,
+                    "median_pe": round(_stats.median(pes), 2) if len(pes) >= 5 else None,
+                    "median_yield": round(_stats.median(yds), 2) if len(yds) >= 5 else None,
                     "pe_q": _q(pes), "yield_q": _q(yds),
                     "rev_period": f"{int(rev_p[:-2]) + 1911}-{rev_p[-2:]}" if rev_p and rev_p.isdigit() else None, "ytd_period": ytd_p,
                     "rank_by_yoy": _rk(sorted(yoy.values(), reverse=True), yoy.get(str(code))),
@@ -4374,7 +4378,8 @@ def telegram_webhook():
             reply = _tb.handle_update(update)
         except Exception:
             _tb.forget_update(update)                    # 1/1：處理時出錯就取消登記，Telegram 重送時會再處理一次
-            raise
+            logger.error("telegram_webhook：這一則處理失敗，請 Telegram 稍後重送", exc_info=True)
+            return jsonify({"error": "retry"}), 500      # 1/2：回 200 的話 Telegram 不會重送；太舊的重送由 too_old 擋下
         if reply and chat_id:
             if _tb._owner_dm(msg):                       # 站主查詢：可以連問兩次；第一次使用或看說明時附上快速按鈕
                 t = str(msg.get("text") or "").strip()

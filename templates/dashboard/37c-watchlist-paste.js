@@ -24,5 +24,5 @@ async function mwBkAdd(){
   const k=_mw.bk,codes=((k&&k.items)||[]).filter(x=>x.on).map(x=>x.code);if(!codes.length||k.busy)return;k.busy=true;
   let d=null;try{const r=await fetch('/api/my/watchlist',{method:'POST',headers:TS_H,body:JSON.stringify({codes,grp:_mw.grp})});d=await r.json().catch(()=>({}));if(!r.ok){toast(d.error||'加入失敗');k.busy=false;return;}}catch(e){toast('加入失敗，請檢查網路後再試');k.busy=false;return;}
   toast(`已加入 ${d.added.length} 檔${d.full.length?`；清單已滿 100 檔，${d.full.length} 檔沒有加入`:''}`);
-  mwClear();_mw.open=false;_mw.serX=true;try{_v4o.wlDirty=true;}catch(e){}await mwFetch();mwDraw(true);loadMyStarList();
+  mwClear();_mw.open=false;_wlx.newsAt=0;wlnLoad();_mw.serX=true;try{_v4o.wlDirty=true;}catch(e){}await mwFetch();mwDraw(true);loadMyStarList();
 }

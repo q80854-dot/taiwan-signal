@@ -18,6 +18,8 @@ FIX_KEY = "inst_fix_1227"
 GAP_DAY = "2026-11-11"
 RECHECK_KEY = "inst_recheck"
 RECHECK_KEEP = 40                       # 保留幾個交易日的更正明細
+MAX_SHARE = 0.5                         # 既有列被改掉超過一半就停（像格式或日期錯），比照 accuracy_fix
+_INST_SANITY_MIN = 200                  # 重疊檔數夠多才套上限（平常上市法人約 1000 檔）
 _lock = threading.RLock()               # 隔日核對與手動匯入排隊：原值紀錄是「整份讀出、改、整份寫回」，並行會互相蓋掉
 
 
@@ -163,6 +165,19 @@ def _reconcile(store, day: str, off: Dict[str, Dict], key: str, source: str, ext
         return {"day": day, "ok": False}
     log = dict(log or {})
     diff = compare(mine, off)
+    # 2027-01-02 資安自審：和官方逐檔核對時，若「已經存過、而這次要改掉」的檔數超過一半（例：單位由股變張，整批都不同），
+    # 比較像官方格式或日期出錯，不是真的要更正，照 accuracy_fix 的做法停下、保留原值、通知站主（補上新檔不在此限）。
+    overlap = sum(1 for c in off if c in mine)
+    changed_existing = sum(1 for c in diff if c in mine)
+    if overlap >= _INST_SANITY_MIN and changed_existing > MAX_SHARE * overlap:
+        msg = f"法人核對 {day}：{changed_existing}／{overlap} 檔和官方不同，超過一半，像是格式或日期有誤，這次不改，原值保留"
+        logger.warning(msg)
+        try:
+            import scheduled_jobs
+            scheduled_jobs._alert_once(f"inst_fix_mass:{day}", "法人核對：異常大量不同", msg)
+        except Exception:
+            pass
+        return {"day": day, "ok": False, "suspect": True, "changed_existing": changed_existing, "overlap": overlap}
     rows = dict((log.get(day) or {}).get("rows") or {})        # 上次做到一半或同一天再做一次：保留第一次記下的原值
     for c, r in diff.items():
         rows[c] = [rows[c][0] if c in rows else (_vals(mine[c]) if c in mine else None), _vals(r)]

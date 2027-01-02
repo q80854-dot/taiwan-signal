@@ -29,7 +29,7 @@ def _mocks():
           _it("b2", "conf", "法說會", "9902", long, "法說會", date="2026-12-29", time="14:30", url="https://mops.twse.com.tw/mops/web/index")]
     a = _feed("測試會員甲", "a***@example.invalid", unread=4, off=["重要經濟數據"], next=up[1], upcoming=up, today=[
         _it("a1", "watch", "處置股、注意股", "9901", "測試股A", "列為處置股", importance=3, unread=True, date="2026-12-22", end="2026-12-31", detail="處置期間 12/22 到 12/31", source="證交所", held=123456789),
-        _it("a2", "price", "到價提醒", "9902", long, "已觸及你設的價位", importance=3, unread=True, time="10:24", detail="你設的目標價 1,050 元。觸及的那一筆成交在 10:24。", source="你設定的到價提醒", tab="tech"),
+        _it("a2", "price", "到價提醒", "9902", long, "已觸及你設的價位", importance=3, unread=True, time="10:24", detail="你設的上漲提醒價 1,050 元。觸及的那一筆成交在 10:24。", source="你設定的到價提醒", tab="tech"),
         _it("a3", "close", "收盤後彙整", None, None, "2 檔收盤有變化", unread=True, time=None, as_of=DAY, lines=[
             {"code": "9901", "name": "測試股A", "close": 102, "pct": 6.25, "text": "外資連續 5 個交易日買超"}, {"code": "9905", "name": "測試股E", "close": None, "pct": None, "text": "收盤資料還沒有取得"}]),
         _it("a4", "news", "重大訊息", "9903", "測試股C", "公告本公司董事會決議召開股東常會<b>x</b>", time="13:40", url="javascript:alert(1)"),

@@ -59,7 +59,7 @@ def count(sub):
 
 
 def note(sub, title="測試股A（9901）已觸及你設的價位"):
-    return members.add_note(sub, "price_up", title, "你設的目標價 1,000 元。", "9901")
+    return members.add_note(sub, "price_up", title, "你設的上漲提醒價 1,000 元。", "9901")
 
 
 def test_rfc8291_example():
@@ -148,7 +148,7 @@ def test_push_text_hides_stocks_by_default_and_sends_once(on):
     my_feed.save_prefs(a, {"push_detail": True})
     note(a)
     webpush.flush()
-    assert json.loads(sent[1][1]["data"]) == {"title": "測試股A（9901）已觸及你設的價位", "body": "你設的目標價 1,000 元。"}
+    assert json.loads(sent[1][1]["data"]) == {"title": "測試股A（9901）已觸及你設的價位", "body": "你設的上漲提醒價 1,000 元。"}
 
 
 def test_quiet_hours_hold_then_send(on):

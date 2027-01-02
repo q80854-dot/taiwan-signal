@@ -61,7 +61,7 @@ def test_delete_actions_check_server_result():
     s = _src()
     for name, ok in (("mwAlertDelete", "已移除提醒"), ("myAlertDel", "已刪除提醒")):
         f = _fn(s, name)
-        assert f"r.ok?'{ok}'" in f
+        assert f"r.ok?maUndo('{ok}'" in f
     assert "ok=r.ok;if(!ok)toast('移除失敗" in _fn(s, "mwRemove")
 
 

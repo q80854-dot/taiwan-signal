@@ -396,6 +396,15 @@ def groups_of(sub: str):
     return [{"name": g, "count": cnt.get(g, 0)} for g in gs]
 
 
+def _mine(sub: str) -> dict:
+    """{代號: [在哪幾個清單]}：畫面上的星號要看全部清單，不是只看第一個。"""
+    out = {}
+    with _store()._conn() as conn:
+        for r in conn.execute("SELECT code, grp FROM member_watch WHERE sub=? ORDER BY grp", (sub,)).fetchall():
+            out.setdefault(r["code"], []).append(r["grp"])
+    return out
+
+
 def items_of(sub: str, grp: str):
     ensure_tables()
     with _store()._conn() as conn:
@@ -868,7 +877,7 @@ def _alert_hit(r: dict, fired: dict, got, today: str):
     def hms(x):
         return f"{x // 3600:02d}:{x % 3600 // 60:02d}:{x % 60:02d}"
     name = f"{r.get('name') or r['code']}（{r['code']}）"
-    ways = [w for w in (("target", "up", "目標價", "漲到"), ("stop", "down", "停損價", "跌到"))
+    ways = [w for w in (("target", "up", "上漲提醒價", "漲到"), ("stop", "down", "下跌提醒價", "跌到"))
             if r.get(w[0]) and _alert_armed(fired, w[0], today)]
     exdiv = "今天是這檔的除權息日，參考價已調低。" if r["code"] in realtime.exdiv_codes(today) else ""
     title = f"{name}已觸及你設的價位"
@@ -1727,6 +1736,7 @@ _OWNER_ONLY_ADVICE = {"🔴 單日虧損熔斷中，暫停新訊號", "🔴 風�
 
 def _member_system_status(ss: dict) -> dict:
     out = dict(ss)
+    out.pop("vix", None)                   # 1/2：VIX 只給站主；market_overview 早就不送，這裡漏了同一個數字
     if isinstance(out.get("env_status"), str):
         out["env_status"] = _MEMBER_STATUS_TEXT.get(out["env_status"], out["env_status"])
     # 2026-12-27（B7 時發現）：can_trade 會因「站主自己的單日虧損熔斷」或「風控資料庫讀不到」變成 False，分類建議也會直接寫出來，
@@ -1774,6 +1784,8 @@ def _strip_internal(o, errs: bool = True):
                     tf["state"] = "none"
                 out[k] = tf
                 continue
+            if k in ("sentiment_score", "sentiment_zh", "sentiment_missing", "sentiment_floor"):
+                continue                       # 1/2：情緒分數用到 VIX，只給站主；/api/state 最上層漏了（見 research_access.strip_market）
             if k == "system_status" and isinstance(v, dict):
                 out[k] = _member_system_status(_strip_internal(v))
                 continue
@@ -2188,7 +2200,7 @@ def _callback(ck: dict, code: str):
         tok, ttl = _login_token(sub, claims.get("email", ""), m, st)
     except Exception as e:
         logger.warning(f"auth_callback sign: {type(e).__name__}")
-        tok = None
+        tok, ttl = None, 0
     return _finish_login(sub, claims.get("email", ""), tok, ttl)
 
 
@@ -2995,7 +3007,7 @@ def _card_metrics(code, market):
     hi_s = [float(x) for x in (d.get("highs") or []) if x is not None][-250:] or cl[-250:]
     lo_s = [float(x) for x in (d.get("lows") or []) if x is not None][-250:] or cl[-250:]
     vol = [float(x or 0) for x in (d.get("volumes") or [])]
-    out = {"spark": [round(x, 2) for x in cl[-20:]], "spark_dates": (d.get("dates") or [])[-20:]}
+    out = {"spark": [round(x, 2) for x in cl[-20:]], "spark_dates": (d.get("dates") or [])[-20:], "spark_adj": d.get("adjusted", True)}
     ma = [round(sum(cl[i - 19:i + 1]) / 20, 2) if i >= 19 else None for i in range(len(cl))]
     out["spark_ma20"] = ma[-20:]
     if ma[-1]:
@@ -3211,7 +3223,7 @@ def my_watch_get():
         import ui_data
         core = sys.modules.get("app") or sys.modules["__main__"]       # app 已載入；不重新匯入（會再跑一次開機流程）
         extra["series"] = ui_data.watch_series(mine, core._inst_flow_mark_partial)
-    return jsonify({"groups": gs, "grp": grp, "view": view, "items": rows,
+    return jsonify({"groups": gs, "grp": grp, "view": view, "items": rows, "mine": _mine(sub),
                     "flags_status": info.get("flags"), "pending": info.get("pending") or [], **extra})
 
 
@@ -3332,7 +3344,16 @@ def my_prefs_set():
 @bp.route("/api/my/alerts", methods=["GET"])
 @login_required
 def my_alerts_get():
-    return jsonify({"alerts": alerts_of(request.member["sub"]), "max": MAX_ALERTS, "max_levels": MAX_LEVELS})
+    al = alerts_of(request.member["sub"])
+    if request.args.get("px") == "1" and al:                     # 提醒清單：帶最近價格與日期，從清單編輯時才有得比對；讀不到就不帶
+        try:
+            px = {r["code"]: r for r in build_rows([{k: a[k] for k in ("code", "name", "market")} for a in al])}
+            for a in al:
+                r = px.get(a["code"]) or {}
+                a.update(price=r.get("price"), quote_date=r.get("quote_date"), live=bool(r.get("live")))
+        except Exception as e:
+            logger.warning(f"my_alerts_get 價格：{type(e).__name__}")
+    return jsonify({"alerts": al, "max": MAX_ALERTS, "max_levels": MAX_LEVELS})
 
 
 @bp.route("/api/my/alerts", methods=["PUT", "POST"])
@@ -3364,13 +3385,15 @@ def my_alerts_set():
     if ups and downs and min(ups) <= max(downs):
         return jsonify({"error": "上漲提醒價要高於下跌提醒價"}), 400
     if _px and (any(x > _px * 3 for x in ups) or any(x < _px / 3 for x in downs)):
-        return jsonify({"error": f"價格離目前股價（{_px:g}）太遠，請確認是否輸入錯誤"}), 400
+        return jsonify({"error": f"價格離最近價格（{_px:g}）太遠，請確認是否輸入錯誤"}), 400
     r = set_alert(request.member["sub"], code, s.get("name", ""), s.get("market", ""), j.get("target"), j.get("stop"), more)
     if r == "need_price":
         return jsonify({"error": "請至少填一個提醒價"}), 400
     if r == "full":
         return jsonify({"error": f"最多設定 {MAX_ALERTS} 檔提醒"}), 400
-    return jsonify({"ok": True, "alerts": alerts_of(request.member["sub"])})
+    import price_alerts
+    return jsonify({"ok": True, "alerts": alerts_of(request.member["sub"]),
+                    "notify": bool(price_alerts.hook("want", request.member["sub"], default=True))})      # 設定頁關掉到價通知時，前端要說清楚不會收到
 
 
 @bp.route("/api/my/alerts", methods=["DELETE"])

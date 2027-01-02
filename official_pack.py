@@ -439,14 +439,21 @@ def chips(code: str, market: Optional[str] = None) -> Optional[Dict]:
             from state_store import store
             from datetime import datetime, timedelta, timezone
             since = (datetime.now(timezone.utc) + timedelta(hours=8) - timedelta(days=45)).strftime("%Y-%m-%d")
-            for r in store.get_inst_since(since, code) or []:
+            got = store.get_inst_since(since, code) or []
+            import research_access
+            import ui_data
+            bk = ui_data.backup_days(sorted({str(r["trade_date"])[:10] for r in got})) if got else set()      # 1/2：轉載來源補上的日子，會員當成缺那一天
+            hide = bk if not research_access.allowed() else set()
+            for r in got:
+                if str(r["trade_date"])[:10] in hide:
+                    continue
                 f, t, tot = (_num(r.get(k)) for k in ("foreign_net", "trust_net", "total_net"))
                 if None in (f, t, tot):
                     continue
                 # inst_daily 存檔時已換算成「張」（data_fetcher T86 解析用 _lots）——不可再除以 1000（Codex 最終審查）
                 days.append({"date": str(r["trade_date"])[:10], "foreign": int(f), "trust": int(t),
                              "dealer": inst_dealer.of(r), "total": int(tot)})
-            src = "本站逐日存檔（證交所 T86 為主）" if days else None
+            src = ("本站逐日存檔（證交所 T86" + (f"；{'、'.join(sorted(bk))} 由 FinMind 補上）" if bk - hide else "）")) if days else None
         except Exception as e:
             logger.warning(f"official_pack chips TSE {code}: {e}")
     if not days and market != "TSE":

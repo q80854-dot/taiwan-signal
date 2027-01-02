@@ -8,6 +8,7 @@ import logging
 import threading
 import time as _time
 
+import req_budget
 import research_access
 
 _th = threading
@@ -383,7 +384,7 @@ _INST_FLOW_CACHE = {"t": 0, "v": None, "lock": _th.Lock()}
 _INST_SECTOR_CACHE = {"m": {}, "lock": _th.Lock()}      # m：{(市場, 天數): (時間, 回應)}，最多 6 份
 
 
-_INST_STREAK_CACHE = {"t": 0, "v": None, "lock": _th.Lock()}
+_INST_STREAK_CACHE = {"v": None, "lock": _th.Lock()}
 
 
 def _inst_streak_lists(rows, chain, gap, px):
@@ -437,6 +438,10 @@ def _inst_streak_compute():
         dates = store.get_inst_dates(limit=30)            # 新到舊
         px = {s.get("code"): s for s in build_full_universe()}
         otc = _inst_streak_otc(px)
+        if dates:                                         # 1/2：轉載來源補上的日子不給會員；那一天當缺日，連買天數到缺口為止並標未確認
+            import ui_data
+            ok = ui_data._allowed_days(dates)
+            dates = [d for d in dates if d in ok]
         if not dates:
             return {"days": 0, "dates": [], "msg": "尚未累積資料", "otc": otc}
         # 12/06（NEW-13）：依交易日曆逐日判定。資料庫缺某個交易日時，原本直接跳過那天、把前後兩天當成連續，
@@ -444,6 +449,8 @@ def _inst_streak_compute():
         # 連買一路延續到缺口前就停，標「未確認」（缺的那天可能中斷，也可能延續）。只影響排行榜顯示，不影響選股。
         chain, gap = _inst_trading_chain(dates)
         return {**_inst_streak_lists(store.get_inst_since(chain[-1]), chain, gap, px), "otc": otc}
+    except req_budget.Pending:                            # 股票名單還在讀：由端點回「讀取中」，不是程式錯誤
+        raise
     except Exception as e:
         return {"error": str(e)}
 

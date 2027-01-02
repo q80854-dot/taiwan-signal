@@ -443,4 +443,4 @@ def test_c9_name_is_data_not_script():
     assert 'data-n="O&#39;Neil 台積電&#60;b&#62;"' in h
     on = "".join(x.split('"')[0] for x in h.split('onclick="')[1:])
     assert "台積電" not in on and "O&#39;" not in on
-    assert "mwAlertOpen('2330',this.closest('.r-act').dataset.n,10)" in on and "instShare(this.closest('.r-act').dataset.n,'2330')" in on
+    assert "mwAlertOpen('2330',this.closest('.r-act').dataset.n,10,'')" in on and "instShare(this.closest('.r-act').dataset.n,'2330')" in on

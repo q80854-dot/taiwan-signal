@@ -39,7 +39,7 @@ def test_each_level_fires_on_its_own(w):
     assert members.check_member_alerts() == 1
     assert [x[2] for x in _more()] == [_today(), _today(), None]
     body = " ".join(n["body"] for n in members.notes_of(SUB))
-    assert all(f"目標價 {p} 元" in body for p in (100, 105, 110)) and "停損價" not in body and "106" not in body    # 不寫現價
+    assert all(f"上漲提醒價 {p} 元" in body for p in (100, 105, 110)) and "下跌提醒價" not in body and "106" not in body    # 不寫現價
 
 
 def test_edit_keeps_untouched_levels(w):

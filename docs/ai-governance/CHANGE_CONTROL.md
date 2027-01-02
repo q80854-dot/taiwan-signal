@@ -77,8 +77,10 @@
 
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
+| 2027-01-02 | OWNER-0102-TWII-MONTH | `data_fetcher._fetch_twii()`：月初第一個交易日開盤前，證交所備援改用上個月最後兩天（日期核對不變）。影響主要來源都失敗時的大盤狀態 | 站主 1/2 核准 | 還原 `_fetch_twii()` 該段條件 |
 | 2027-01-02 | OWNER-0102-VALFILL | `fundamentals._valuation_complete()`：估值檔不完整時再問官方，仍缺的沿用 5 個交易日內的上一份（原日期、標成舊資料）。影響缺檔當下的估值加減分 | 站主 1/2 核准 | `_valuation_entry()` 不呼叫 `_valuation_complete()` |
 | 2027-01-02 | OWNER-0102-INTAKE | 融資融券、財報、三大法人、掛牌總表、選擇權的完整性檢查（見 DECISION_LOG）。只在來源異常時影響掃描輸入 | 站主 1/2 指示 | 還原本次提交 |
+| 2027-01-02 | SEC-0102-SELFAUDIT | `inst_fix.reconcile()`：既有列被改掉超過重疊檔一半時不改、保留原值、通知站主（比照 accuracy_fix，門檻 0.5、重疊≥200）。只擋異常大量覆寫，正常修訂不受影響 | 站主 1/2 資安自審 | 還原 `inst_fix.py` 該段 |
 | 2027-01-02 | OWNER-0102-REVFILL | `fundamentals._revenue_fill_short()`：月營收只抓到一部分時，缺的股票沿用上一份（保留原年月，標成舊資料）。影響缺檔當下的營收加減分 | 站主 1/2 核准 | 不呼叫 `_revenue_fill_short()` |
 | 2027-01-02 | OWNER-0102-HOLIDAY-MARGIN | `data_fetcher.fetch_margin_change()` 改用 `_inst_scan_days()`：長假後第一天多問封關日的融資券；其他日子不變 | 站主 1/2 核准 | 換回 `_open_in_last_weekdays` |
 | 2027-01-02 | OWNER-0102-BORROW | 放空借券費改從成交日起算，`costs.COST_VERSION` 改為 `2027-01-02`；已結案的紀錄不重算 | 站主 1/2 核准 | 還原 `borrow_start` 與 `COST_VERSION` |
