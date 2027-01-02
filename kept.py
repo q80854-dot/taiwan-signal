@@ -36,9 +36,9 @@ def version() -> str:
     return _ver[0]
 
 
-def put(key: str, v: dict, began: float) -> bool:
+def put(key: str, v: dict, began: float, force: bool = False) -> bool:
     """began＝開始計算的時間：比資料庫裡那一份更早開始算的不寫（結算前就開始算的網頁工作，不會蓋掉結算後的）。"""
-    if time.time() - _wrote.get(key, 0.0) < WRITE_EVERY:
+    if not force and time.time() - _wrote.get(key, 0.0) < WRITE_EVERY:
         return False
     try:
         raw = json.dumps(v, ensure_ascii=False).encode("utf-8")
@@ -78,8 +78,7 @@ def refresh(hold=lambda: False) -> int:
             if isinstance(v, dict) and v.get("ok", True) and not v.get("error"):
                 v = stamp(v)
                 _settled[key] = (began, v)        # 網頁記憶體裡的舊份由 app._kept_report 換成這一份
-                _wrote.pop(key, None)             # 結算後的這一份一定要存，不受 10 分鐘限制
-                n += put(key, v, began)
+                n += put(key, v, began, force=True)      # 結算後的這一份一定要存，不受 10 分鐘限制
         except Exception as e:
             logger.warning(f"kept refresh {key}: {type(e).__name__}: {str(e)[:120]}")
     return n

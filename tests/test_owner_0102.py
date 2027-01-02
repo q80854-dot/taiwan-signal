@@ -327,7 +327,8 @@ def test_settled_copy_wins_over_older_work(monkeypatch):
         assert get(slow, 0.0)["n"] == 9
         kept._wrote.pop(key, None)
         assert kept.put(key, {"n": 1}, time.time() - 60) is False and kept.get(key)[1]["n"] == 9
-        A._VIEW_LAST[key] = (time.time() - 30, {"n": 1})
+        A._VIEW_LAST[key] = (time.time(), {"n": 1})              # 結算重算途中才寫進記憶體，但更早就開始算
+        A._KEPT_BEGAN[key] = time.time() - 30
         kept._settled[key] = (time.time() - 5, {"n": 9})
         assert get(lambda: {"n": 3})["n"] == 9
 

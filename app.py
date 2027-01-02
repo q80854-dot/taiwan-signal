@@ -1038,6 +1038,9 @@ def _bounded_payload(key: str, build, budget: float, fresh_ttl: float = 60.0, st
         raise
 
 
+_KEPT_BEGAN: dict = {}                  # 記憶體裡那份研究統計是什麼時候開始算的
+
+
 def _kept_report(what: str, key: str, build, fresh_ttl: float, budget: float = 5.0):
     """站主的研究統計端點（1/2）：背景重算；重算好之前先回上一份（記憶體或資料庫存下的，見 kept.py）並標 stale，
     computed_at＝那一份算好的時間。完全沒有上一份才回 503 load_pending。"""
@@ -1046,8 +1049,9 @@ def _kept_report(what: str, key: str, build, fresh_ttl: float, budget: float = 5
     done = kept.settled(key)
     with _VIEW_LAST_LOCK:
         lg = _VIEW_LAST.get(key)
-        if done and (not lg or lg[0] < done[0]):           # 記憶體裡那份比收盤結算早：換成結算後算好的
+        if done and (not lg or _KEPT_BEGAN.get(key, 0.0) < done[0]):      # 記憶體裡那份在收盤結算重算之前就開始算：換成結算後的
             lg = _VIEW_LAST[key] = done
+            _KEPT_BEGAN[key] = done[0]
     have = lg if lg and _time.time() - lg[0] < _VIEW_STALE_MAX else None
     old = None if have else kept.get(key)
     ok = lambda v: isinstance(v, dict) and not v.get("error") and v.get("ok", True)
@@ -1061,6 +1065,7 @@ def _kept_report(what: str, key: str, build, fresh_ttl: float, budget: float = 5
                 return new[1]
             v = kept.stamp(v)
             kept.put(key, v, began)
+            _KEPT_BEGAN[key] = began
         return v
     try:
         out, lg = _bounded_payload(key, _job, 1.0 if (have or old) else budget, fresh_ttl=fresh_ttl, ok=ok)
