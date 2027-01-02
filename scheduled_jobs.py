@@ -1669,7 +1669,7 @@ def job_consensus_done_reread(target: str, left: int = _DONE_READ_RETRIES):
             return
         _alert_once(f"consensus_fallback_busy:{target}",
                     f"⚠️ 08:55 定案備援：{target} 的 08:20 綜合定案在 {_FINAL_WINDOW_END[0]:02d}:{_FINAL_WINDOW_END[1]:02d} 之後"
-                    "一直無法讀取定案完成狀態（資料庫故障），無法確認；該場次可能沒有（或只有部分）正式訊號，請到維運中心確認",
+                    "一直無法讀取定案完成狀態（資料庫故障），無法確認；該場次可能沒有（或只有部分）正式訊號，請到「系統工具」的維運中心確認",
                     "warning", ttl_sec=12 * 3600, private=True)
         return
     if dv:
@@ -1683,7 +1683,7 @@ def job_consensus_done_reread(target: str, left: int = _DONE_READ_RETRIES):
         return
     _alert_once(f"consensus_fallback_busy:{target}",
                 f"⚠️ 08:55 定案備援：{target} 的複查延遲到 {_FINAL_WINDOW_END[0]:02d}:{_FINAL_WINDOW_END[1]:02d} 之後，"
-                "不再開始定案；該場次可能沒有（或只有部分）正式訊號，請到維運中心確認", "warning",
+                "不再開始定案；該場次可能沒有（或只有部分）正式訊號，請到「系統工具」的維運中心確認", "warning",
                 ttl_sec=12 * 3600, private=True)
 
 
@@ -1744,7 +1744,7 @@ def job_consensus_fallback(recheck: int = 0):
             _why = "無法讀取定案完成狀態（資料庫故障），無法確認" if _rs == "error" else "不再開始定案"
             _alert_once(f"consensus_fallback_busy:{_tg or 'unknown'}",
                         f"⚠️ 08:55 定案備援：複查延遲到 {_FINAL_WINDOW_END[0]:02d}:{_FINAL_WINDOW_END[1]:02d} 之後，"
-                        f"{_why}；今天可能沒有（或只有部分）正式訊號，請到維運中心確認", "warning",
+                        f"{_why}；今天可能沒有（或只有部分）正式訊號，請到「系統工具」的維運中心確認", "warning",
                         ttl_sec=12 * 3600, private=True)
             return
         r = scanner.run_consensus_fallback() if _sess is not None else {"ok": False, "reason": "session_error"}
@@ -1787,7 +1787,7 @@ def job_consensus_fallback(recheck: int = 0):
             r.get("reason"), f"定案狀態停在「{r.get('final_state')}」（入帳或推播未完成）")
         _alert_once(f"consensus_fallback_busy:{target}",
                     f"⚠️ 08:55 定案備援：{target} 的 08:20 綜合定案在時窗內（至 {_FINAL_WINDOW_END[0]:02d}:{_FINAL_WINDOW_END[1]:02d}）"
-                    f"複查 {n} 次仍未完成（{why}），今天可能沒有（或只有部分）正式訊號，請到維運中心確認", "warning",
+                    f"複查 {n} 次仍未完成（{why}），今天可能沒有（或只有部分）正式訊號，請到「系統工具」的維運中心確認", "warning",
                     ttl_sec=12 * 3600, private=True)
     except Exception as e:
         logger.error(f"job_consensus_fallback: {e}", exc_info=True)
@@ -2755,7 +2755,7 @@ def _reclaim_loaded(mod: str, attr: str):
 def _mem_relief_failed(rec: dict):
     _alert_once("mem_relief_ineffective",
                 f"⚠️ 記憶體處置無效：{rec.get('before_mb')}→{rec.get('after_mb')} MB（上限 {rec.get('limit_mb')} MB，"
-                f"起因：{rec.get('reason')}）。已暫停預熱類工作最多 1 小時；系統不會自動重啟，請到維運中心查看。",
+                f"起因：{rec.get('reason')}）。已暫停預熱類工作最多 1 小時；系統不會自動重啟，請到「系統工具」的維運中心查看。",
                 "warning", ttl_sec=6 * 3600)
 
 
@@ -3802,10 +3802,10 @@ def job_twse_alt_probe():
         r = twse_http.probe()
         if not r["ok"]:
             bad = "；".join(f"{i['name']}：{i.get('err') or ('HTTP ' + str(i.get('http')))}" for i in r["items"] if not i["ok"])
-            _alert_once("twse_alt_probe", f"⚠️ 證交所備用主機 wwwc 測試失敗（主站正常時不影響資料，但主站故障時會少一層備援）：{bad}",
+            _alert_once("twse_alt_probe", f"⚠️ 證交所備用主機測試失敗（主站正常時不影響資料，但主站故障時會少一層備援）：{bad}",
                         "warning", ttl_sec=6 * 3600)
         elif prev_ok is False:
-            _notify_owner("✅ 證交所備用主機 wwwc 測試已恢復正常。", "info")
+            _notify_owner("✅ 證交所備用主機測試已恢復正常。", "info")
         store.set_meta("twse_alt_probe_state", {"ok": r["ok"], "at": r["at"]})
     except Exception as e:
         logger.warning(f"job_twse_alt_probe: {e}")
@@ -3986,7 +3986,7 @@ def _autoretry_verify(today: str, err=None) -> bool:
     _alert_once(f"scan_autoretry_failed:{today}",
                 f"🚨 盤後 16:30 掃描今天（{today}）自動補跑後仍未完成"
                 + (f"（{type(err).__name__}）" if err is not None else "")
-                + "，今日訊號、影子紀錄與結算可能不完整；請到維運中心確認，或手動「立即掃描」", "error",
+                + "，今日訊號、影子紀錄與結算可能不完整；請到「系統工具」的維運中心確認，或手動「立即掃描」", "error",
                 ttl_sec=12 * 3600, release_on_fail=True)
     return False
 
@@ -4131,7 +4131,7 @@ def job_shadow_resolve(reason: str = "排程"):
                     _st.add_event("risk", "影子追蹤資料品質未達標", f"未達標項目與筆數：{_slo['breaches']}")
                     try:
                         from telegram_bot import send_alert
-                        send_alert(f"⚠️ 影子追蹤資料品質未達標\n{_slo['breaches']}", "warning")
+                        send_alert(f"⚠️ 影子追蹤的資料品質沒有達標\n{_slo['breaches']}", "warning")
                     except Exception as e:
                         logger.warning(f"影子資料品質通知推播失敗: {e}")
         except Exception as e:
@@ -4181,7 +4181,7 @@ def _watchdog_busy_recheck(today: str, recheck: int = 0) -> None:
     else:
         logger.warning("job_scan_watchdog: 重查 3 次仍有掃描在跑、盤後場次未完成")
         _alert_once(f"scan_watchdog_busy:{today}",
-                    f"⚠️ 盤後 16:30 掃描今天（{today}）到目前仍未完成，且一直有其他掃描在跑，系統未自動補跑；請到維運中心確認", "warning",
+                    f"⚠️ 盤後 16:30 掃描今天（{today}）到目前仍未完成，且一直有其他掃描在跑，系統未自動補跑；請到「系統工具」的維運中心確認", "warning",
                     ttl_sec=12 * 3600)
 
 

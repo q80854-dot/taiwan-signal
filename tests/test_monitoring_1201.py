@@ -2,7 +2,7 @@
 
 - 健檢每小時、全天候；新出現的留意（warn／unknown）項目立即通知，同一項 12 小時內不重複。
 - 每天 08:40 發系統日報（正常也發）。
-- 證交所備用主機 wwwc 測試失敗立即通知、恢復通知一次；健檢顯示其狀態。
+- 證交所備用主機 備用主機測試失敗立即通知、恢復通知一次；健檢顯示其狀態。
 """
 from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import pytest
@@ -98,7 +98,7 @@ def test_probe_failure_alerts_and_recovery_notifies(monkeypatch):
     bad = {"ok": False, "at": time.time(), "items": [{"name": "處置股票（原路徑）", "ok": False, "err": "ConnectionError x"}]}
     monkeypatch.setattr(twse_http, "probe", lambda: bad)
     app.job_twse_alt_probe()
-    assert len(alerts) == 1 and alerts[0][0] == "warning" and "wwwc 測試失敗" in alerts[0][1]
+    assert len(alerts) == 1 and alerts[0][0] == "warning" and "備用主機測試失敗" in alerts[0][1]
     monkeypatch.setattr(twse_http, "probe", lambda: {"ok": True, "at": time.time(), "items": []})
     app.job_twse_alt_probe()
     assert len(alerts) == 2 and "已恢復正常" in alerts[1][1]
