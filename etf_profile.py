@@ -118,7 +118,7 @@ def compare(axis: List[str], etf: List[Optional[float]], base: List[Optional[flo
         k += 1
     if k < SPANS[0]:
         return None
-    rows, e, b, acc = [], 1.0, 1.0, {}
+    rows, e, b = [], 1.0, 1.0
     for j in range(1, k + 1):
         e *= 1 + etf[n - j] / 100
         b *= 1 + base[n - j] / 100

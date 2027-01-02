@@ -904,7 +904,6 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
     if not d or not fut.get("items"):
         return None
     _fa = data.get("fetched_at") or 0
-    pcr = next((p for p in reversed((data.get("pcr") or [])) if (p or {}).get("date") == d), None)
     # 整段（taifex_last 與 taifex_hist）只取一次鎖：較早的結果不會在兩次取鎖之間插隊（Codex 12/08 第 7 輪）
     with _hist_lock:
         st, _prev_all = _read(store, "taifex_last")

@@ -258,7 +258,7 @@ def api_public_research_snapshot(snap_id):
 def api_public_pulse():
     """未登入首頁用：只公開加權指數的最近快照與當日走勢（唯讀、讀快取、不打外部來源）。其餘資料都要登入。"""
     try:
-        import realtime, time as _t
+        import realtime
         from state_store import store
         snap = store.get_meta("intraday_snapshot") or {}
         idx = snap.get("indices") or {}

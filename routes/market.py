@@ -681,7 +681,6 @@ def api_intraday_overview():
         snap = store.get_meta("intraday_snapshot") or {}
         at = snap.get("at")
         age = round(_t.time() - at) if at else None
-        today = realtime.now_tpe().strftime("%Y-%m-%d")
         idx = dict(snap.get("indices") or {})
         # 與未登入首頁同一套新舊比較：快照這一輪較舊（例如鉅亨 10:50）時改用最後一次成功的較新值（MIS 11:00），
         # 市場總覽卡片不倒退（Codex 12/08 第 8 輪）

@@ -9,7 +9,7 @@
 只有 SELECT，不建表、不改任何資料；對不上只列出，不判定遺失。讀不到就拋例外，由端點回 503，不回 0。
 """
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 
 TPE = timezone(timedelta(hours=8))
 SLOT_ZH = {"0600": "清晨 06:00", "0820": "盤前 08:20", "1630": "盤後 16:30", "1830": "晚間 18:30", "2200": "夜間 22:00",

@@ -687,7 +687,7 @@ def _instrument_build(ticker: str) -> dict:
     except Exception as e:
         out["ohlcv"] = None; out["indicators"] = None; out["ohlcv_error"] = str(e)
     try:
-        from fundamentals import get_profitability_quality, fetch_valuation_map, fetch_monthly_revenue_map
+        from fundamentals import get_profitability_quality, fetch_monthly_revenue_map
         _tk("before_fundamentals")
         # 12/06：估值、月營收、獲利品質各自讀取，任一失敗只標那一塊（原本同一個 try，一塊失敗其餘也一起消失）
         try:

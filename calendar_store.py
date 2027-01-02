@@ -12,8 +12,8 @@
 import logging
 import threading
 import time
-from datetime import date, datetime, timedelta, timezone
-from typing import Callable, Dict, List, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 _TPE = timezone(timedelta(hours=8))
