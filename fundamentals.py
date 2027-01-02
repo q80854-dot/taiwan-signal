@@ -450,11 +450,12 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
         else:
             failed_sides.append(name)
             merged.update({k: v for k, v in old.items() if v.get("source") in srcs})
-    short = _revenue_short({**(twse or {}), **(tpex or {})}, old)
+    got = {**(twse or {}), **(tpex or {})}
+    short = _revenue_short(got, old)
     exp = expected_revenue_period()
     filled = _revenue_fill_short(merged, old, short, exp)
     # 每月 1～15 日公司陸續公布，官方檔只列已公布的公司是正常的：完整的存檔照樣不覆蓋，但不算異常、不通知
-    rolling = bool(short) and _taipei_now().day <= 15 and any(str(v.get("period")) == exp for v in {**(twse or {}), **(tpex or {})}.values())
+    rolling = bool(short) and _taipei_now().day <= 15 and any(str(v.get("period")) == exp for v in got.values())
     # ★ 2026-12-03 資料來源稽核：冷啟動時只有一邊失敗（例如櫃買連不上），舊快取裡也沒有那一邊的資料 →
     # 原本 MOPS 備援只在「兩邊都失敗」才啟動，上櫃股整批變成「無資料」而被放行。改為失敗那一邊單獨向 MOPS 補。
     if merged and failed_sides:
@@ -1440,7 +1441,6 @@ def _fetch_tpex_margin_short(tries: int = 1) -> Dict[str, Dict]:
                 continue
             short_today = _f(row.get("ShortSaleBalance"))
             short_prev  = _f(row.get("ShortSaleBalancePreviousDay"))
-            short_quota = _f(row.get("ShortSaleQuota"))
             result[code] = {
                 "short_balance": short_today,
                 "short_balance_chg": (short_today - short_prev)
@@ -2073,18 +2073,18 @@ def _otc_strategy_quality(code: str, info: Dict) -> Dict:
         from state_store import store
         # 營收（淨收益）與營業利益兩欄有值才寫：金融業（證券、金控、銀行）本來就沒有毛利科目，不能因此不存
         if cum_now["revenue"] is not None and cum_now["operating_income"] is not None:
-            # 同一季已有的有效欄位不被這次的缺值覆寫（例如先存了毛利、後來的列缺毛利；Codex 第 4 輪）
-            old = store.get_quarterly_margin_snapshot(key, period) or {}
-            same_ver = (old and _finite(old.get("cum_revenue")) == cum_now["revenue"]
-                        and _finite(old.get("cum_operating_income")) == cum_now["operating_income"])
             if cum_now["gross_profit"] is not None:
                 store.save_quarterly_margin(key, period, info.get("gross_margin_pct"), cum_pct,
                                             cum_now["revenue"], cum_now["gross_profit"], cum_now["operating_income"])
-            elif not old or old.get("cum_gross_profit") is None:
-                store.save_quarterly_margin(key, period, None, cum_pct, cum_now["revenue"], None, cum_now["operating_income"])
-            elif same_ver:
-                cum_now["gross_profit"] = old.get("cum_gross_profit")   # 同一版本（營收、營業利益都相同）才沿用已存的毛利
-            # 否則：財報已修正但這次缺毛利 → 不動原快照，本季毛利率與其趨勢留空，避免新舊版本混用（Codex 第 5 輪）
+            else:
+                # 同一季已有的有效欄位不被這次的缺值覆寫（例如先存了毛利、後來的列缺毛利；Codex 第 4 輪）
+                old = store.get_quarterly_margin_snapshot(key, period) or {}
+                if old.get("cum_gross_profit") is None:
+                    store.save_quarterly_margin(key, period, None, cum_pct, cum_now["revenue"], None, cum_now["operating_income"])
+                elif (_finite(old.get("cum_revenue")) == cum_now["revenue"]
+                      and _finite(old.get("cum_operating_income")) == cum_now["operating_income"]):
+                    cum_now["gross_profit"] = old.get("cum_gross_profit")   # 同一版本（營收、營業利益都相同）才沿用已存的毛利
+                # 否則：財報已修正但這次缺毛利 → 不動原快照，本季毛利率與其趨勢留空，避免新舊版本混用（Codex 第 5 輪）
         if quarter == 1:
             single_now = cum_now                                   # 第 1 季累計＝單季
         else:
@@ -2096,16 +2096,13 @@ def _otc_strategy_quality(code: str, info: Dict) -> Dict:
             single_now = _derive_single_quarter(cum_now, prev1_cum, quarter)
         gm_now, om_now = _otc_margin(single_now)
         info["gross_margin_pct_single_q"], info["operating_margin_pct_single_q"] = gm_now, om_now
-        # 趨勢：需要上一季的單季值
+        # 趨勢：需要上一季的單季值（上一季快照沿用上面讀到的 prev1／prev1_cum）
         if quarter >= 2:
-            prev1 = store.get_quarterly_margin_snapshot(key, f"{year}Q{quarter - 1}")
             prev2 = None if quarter - 1 < 2 else store.get_quarterly_margin_snapshot(key, f"{year}Q{quarter - 2}")
-            if prev1 is not None and (quarter - 1 == 1 or prev2 is not None):
-                p1 = {"revenue": prev1.get("cum_revenue"), "gross_profit": prev1.get("cum_gross_profit"),
-                      "operating_income": prev1.get("cum_operating_income")}
+            if quarter - 1 == 1 or prev2 is not None:
                 p2 = ({"revenue": prev2.get("cum_revenue"), "gross_profit": prev2.get("cum_gross_profit"),
                        "operating_income": prev2.get("cum_operating_income")} if prev2 else None)
-                gm_p, om_p = _otc_margin(p1 if quarter - 1 == 1 else _derive_single_quarter(p1, p2, quarter - 1))
+                gm_p, om_p = _otc_margin(prev1_cum if quarter - 1 == 1 else _derive_single_quarter(prev1_cum, p2, quarter - 1))
                 if gm_now is not None and gm_p is not None:
                     info["gross_margin_chg"] = round(gm_now - gm_p, 2)
                 if om_now is not None and om_p is not None:

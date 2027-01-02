@@ -1416,9 +1416,9 @@ def _shadow_staged_pnl_factory(code=None):
     return _pnl
 
 
-def _champion_r(row, bars, expire_days):
-    """Champion Track：以『分批出場』（與正式推播一致）＋ shadow 成本口徑計淨 R。
-    回傳 champion_r（分批淨損益 ÷ (1R×股數)，股數相消故與名目股數無關）或 None（資料不足/退化）。"""
+def _champion_sim(row, bars, expire_days, use_prev_close):
+    """Champion 軌的分批出場模擬：回傳 (模擬結果, 淨 R)，資料不足或退化回 None。
+    use_prev_close：是否把訊號日收盤傳給模擬器，用來判斷第一根是否漲跌停鎖死。"""
     planned_entry, stop = row.get("entry"), row.get("stop")
     if not _risk_ok(planned_entry, stop):
         return None
@@ -1434,10 +1434,16 @@ def _champion_r(row, bars, expire_days):
     sim = execution.simulate_staged_exit(
         after, entry=fill, sl=stop, tp1=row.get("tp1"), tp2=row.get("tp2"), tp3=row.get("tp3"),
         direction=row["direction"], shares=shares, gen_date=row["bar_date"],
-        pnl_fn=_shadow_staged_pnl_factory(row.get("ticker")), expire_days=expire_days, borrow_start=after[0]["bar_date"])
-    if not sim:
-        return None
-    return round(sim["pnl"] / (risk * shares), 3)
+        pnl_fn=_shadow_staged_pnl_factory(row.get("ticker")), expire_days=expire_days,
+        prev_close=_signal_close(row, bars) if use_prev_close else None, borrow_start=after[0]["bar_date"])
+    return (sim, round(sim["pnl"] / (risk * shares), 3)) if sim else None
+
+
+def _champion_r(row, bars, expire_days):
+    """Champion Track：以『分批出場』（與正式推播一致）＋ shadow 成本口徑計淨 R。
+    回傳 champion_r（分批淨損益 ÷ (1R×股數)，股數相消故與名目股數無關）或 None（資料不足/退化）。"""
+    hit = _champion_sim(row, bars, expire_days, use_prev_close=False)
+    return hit[1] if hit else None
 
 
 CHAMPION_GRACE_DAYS = 7      # 到期後仍等不到「到期日當天或之後」的 K 棒，超過此寬限即判 no_fresh_price
@@ -1455,26 +1461,11 @@ def _champion_track(row, bars, expire_days, today=None):
       provisional    仍有未出場部位且尚未到期：r 為以最新收盤暫估，僅供參考，不得進統計。
       no_fresh_price 已過到期日＋寬限，但 K 棒在到期日之前就停更：不以舊收盤價當到期價，r=None。
     """
-    planned_entry, stop = row.get("entry"), row.get("stop")
-    if not _risk_ok(planned_entry, stop):
-        return None
-    after = [b for b in bars if b["bar_date"][:10] > row["bar_date"]]
-    if not after:
+    hit = _champion_sim(row, bars, expire_days, use_prev_close=True)
+    if not hit:
         return None
     import execution
-    risk = abs(planned_entry - stop)
-    fill = execution.entry_open(after[0])                          # 與單次出場同基準（訊號日後第一根開盤）；缺開盤價不模擬
-    if fill is None:
-        return None
-    shares = 3000                                                  # 名目股數（可被 3 整除，R 正規化後相消）
-    sim = execution.simulate_staged_exit(
-        after, entry=fill, sl=stop, tp1=row.get("tp1"), tp2=row.get("tp2"), tp3=row.get("tp3"),
-        direction=row["direction"], shares=shares, gen_date=row["bar_date"],
-        pnl_fn=_shadow_staged_pnl_factory(row.get("ticker")), expire_days=expire_days,
-        prev_close=_signal_close(row, bars), borrow_start=after[0]["bar_date"])
-    if not sim:
-        return None
-    r = round(sim["pnl"] / (risk * shares), 3)
+    sim, r = hit
     if not execution.staged_open_at_end(sim, row["bar_date"], expire_days):
         return {"r": r, "status": "final", "exit_date": sim.get("exit_date")}
     try:
@@ -1614,7 +1605,6 @@ def resolve_pending(max_rows=30000):
     try:
         ensure_table()
         from state_store import store
-        from config import CIRCUIT_BREAKER
         cleanup_absurd_metrics()      # 每次結算都檢查非物理值列（2026-11-12 起不再只跑一次）
         cutoff = (datetime.now(TPE) - timedelta(days=45)).strftime("%Y-%m-%d")
         # 退市／長期無資料的訊號若一直留在 pending，壞結果（下市、停牌）會從統計中消失（存活者偏誤）。
@@ -1713,7 +1703,7 @@ def resolve_pending(max_rows=30000):
                 continue
             fields, vals = [f"{k}=?" for k in new], list(new.values())
             if newly_closed:
-                risk = abs(r2["entry"] - r2["stop"]); buy = row["direction"] == "buy"
+                risk = abs(r2["entry"] - r2["stop"])
                 fill = sim["entry_fill"]      # 以實際開盤進場價計 R，與 _simulate 的 mfe/mae/r5/r10 同基準
                 exitp = sim["exit_price"]
                 # ★ 2026-10-09：以「真實交易」為目標，淨 R 納入滑價、來回手續費＋證交稅、放空借券費，

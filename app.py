@@ -2,7 +2,7 @@
 app.py — Flask 主應用 v1.2
 修正：改用 send_from_directory 繞過 Jinja2 解析 dashboard.html
 """
-import sys, os, signal, logging, threading, warnings
+import sys, os, logging, threading, warnings
 from datetime import datetime, timezone, timedelta
 
 # ★ 2026-11-12 可觀測性：yfinance 內部對 pandas 3.x 的 inplace 棄用警告，每次抓價噴約 12 行，
@@ -1330,7 +1330,7 @@ def api_state():
         _t[0] = now
     try:
         from scanner      import scanner
-        from data_fetcher import fetch_market_overview, get_market_session
+        from data_fetcher import get_market_session
         from state_store  import store
         from risk_manager import get_system_status
         _lap("import")
@@ -1553,7 +1553,6 @@ def owner_action(name: str):
 # ★ 新增：2026-10-06（第 1 層地基）
 # ════════════════════════════════════════════════
 import time as _time
-from collections import deque as _deque
 
 _CSP = ("default-src 'self'; "
         "script-src 'self' 'unsafe-inline'; "
@@ -1915,10 +1914,6 @@ def api_settings():
     from config import THRESH, SHORT_SIGNAL_THRESH, SHORT_MAX_SENTIMENT, CIRCUIT_BREAKER, MAX_RISK_PER_TRADE, MAX_DAILY_RISK, MAX_PORTFOLIO_RISK, MAX_SIMULTANEOUS_POSITIONS, ACCOUNT_BALANCE_TWD, SWING_PARAMS
     from config import (LONG_SIGNAL_THRESH as _LONG_T, LONG_REQUIRE_WEEKLY_BULLISH as _LONG_WEEKLY,
                         ENABLE_SHORT_SIGNALS as _SHORT_ON)
-    try:
-        from fund_score import fund_adjustment  # noqa
-    except Exception:
-        pass
     import risk_manager as _rm
     _rb = _rm.risk_basis()
     g = lambda k, v, note: {"key": k, "value": v, "note": note}
@@ -3214,10 +3209,13 @@ def _rk_sector_tables(uni):
             by.setdefault(s.get("sector") or "其他", []).append(s)       # 平均漲跌：只用有漲跌幅的列
     # 成交比重：只用成交量已知的列；分母為 0 或未知時比重留空，不寫成 0%（Codex 排行榜審查）
     _vk = lambda s: s.get("volume_lots") is not None and not s.get("volume_unknown") and s.get("close")
-    tot = sum(_rk_value(s)[0] for L in by_all.values() for s in L if _vk(s))
-    vol_unknown = sum(1 for L in by_all.values() for s in L if not _vk(s))
-    _share = lambda L: (round(sum(_rk_value(s)[0] for s in L if _vk(s)) / tot * 100, 1)
-                        if tot > 0 and any(_vk(s) for s in L) else None)
+    vals = {sec: [_rk_value(s)[0] for s in LA if _vk(s)] for sec, LA in by_all.items()}      # 各產業有效成交額，兩張表共用
+    tot = sum(v for a in vals.values() for v in a)
+    vol_unknown = sum(len(LA) - len(vals[sec]) for sec, LA in by_all.items())
+    share = {sec: round(sum(a) / tot * 100, 1) if tot > 0 and a else None for sec, a in vals.items()}
+    # 各產業的平均漲跌與漲跌家數：兩張表共用
+    chg = {sec: (round(sum(s["change_pct"] for s in L) / len(L), 2), sum(1 for s in L if s["change_pct"] > 0),
+                 sum(1 for s in L if s["change_pct"] < 0)) for sec, L in by.items()}
     heat = []
     for sec, L in by.items():
         if len(L) < 5 or sec == "其他":
@@ -3225,9 +3223,8 @@ def _rk_sector_tables(uni):
         liq = [s for s in L if (s.get("volume_lots") or 0) >= 500] or L
         lead = max(liq, key=lambda s: s["change_pct"])
         lag = min(liq, key=lambda s: s["change_pct"])     # 領跌（弱勢排行用；不能拿最大漲幅那檔當領跌）
-        heat.append({"sector": sec, "n": len(L), "avg": round(sum(s["change_pct"] for s in L) / len(L), 2),
-                     "up": sum(1 for s in L if s["change_pct"] > 0), "down": sum(1 for s in L if s["change_pct"] < 0),
-                     "share": _share(by_all.get(sec, L)),
+        avg, up, down = chg[sec]
+        heat.append({"sector": sec, "n": len(L), "avg": avg, "up": up, "down": down, "share": share[sec],
                      # 價格來自盤中備援時帶來源名稱，畫面標示（Claude 審查 12/08）
                      "leader": {"code": lead["code"], "name": lead["name"], "chg": lead["change_pct"],
                                 "src": _BK_SRC.get(lead.get("live_source"))},
@@ -3238,11 +3235,9 @@ def _rk_sector_tables(uni):
     # 以全部列分組：整個類股都缺漲跌幅時仍保留成交比重，平均漲跌留空（Codex 排行榜審查第 4 輪）
     sectors = []
     for sec, LA in by_all.items():
-        L = by.get(sec, [])
-        sectors.append({"sector": sec, "n": len(LA), "n_change": len(L),
-                        "avg_change_pct": round(sum(s["change_pct"] for s in L) / len(L), 2) if L else None,
-                        "up": sum(1 for s in L if s["change_pct"] > 0), "down": sum(1 for s in L if s["change_pct"] < 0),
-                        "share": _share(LA)})
+        avg, up, down = chg.get(sec, (None, 0, 0))
+        sectors.append({"sector": sec, "n": len(LA), "n_change": len(by.get(sec, [])),
+                        "avg_change_pct": avg, "up": up, "down": down, "share": share[sec]})
     sectors.sort(key=lambda x: -(x["share"] if x["share"] is not None else -1))
     return heat, sectors, vol_unknown
 
