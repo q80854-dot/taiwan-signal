@@ -522,8 +522,8 @@ _short_checked: Dict[str, str] = {}      # 交易日 → 哪一天核對過
 def _short_rows(j, iso: str, hist: Dict) -> Dict:
     """一天的表：日期要對得上、檔數不能明顯比其他天少（1/2：原本超過 500 檔就收，也沒有看回應的日期）。不合格回空。"""
     got = re.sub(r"\D", "", str((j or {}).get("date") or ""))
-    if got and got != iso.replace("-", ""):
-        logger.warning(f"融券／借券賣出餘額 {iso}：回應日期是 {got}，不採用")
+    if got != iso.replace("-", "") and (j or {}).get("data"):        # 1/2：沒有日期也不採用（不知道是哪一天的）
+        logger.warning(f"融券／借券賣出餘額 {iso}：回應日期是 {got or '空白'}，不採用")
         return {}
     rows = parse_twt93u(j)
     full = max((len(v) for v in hist.values()), default=0)         # 重新核對時，同一天原本存的也算在內

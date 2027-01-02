@@ -202,7 +202,7 @@ def run(now: Optional[datetime] = None) -> Dict:
                 if (now.date() - datetime.strptime(r["date"], "%Y-%m-%d").date()).days <= WAIT_DAYS:
                     continue
                 res = {"status": "no_official", "diffs": []}
-            r.update(status=res["status"], diffs=res["diffs"], checked_at=now.isoformat(timespec="seconds"), told=False)
+            r.update(status=res["status"], diffs=res["diffs"], n=res.get("n"), checked_at=now.isoformat(timespec="seconds"), told=False)
             dirty = True
             out["checked"] += 1
         for r in rows:                       # 通知送出後才由 mark_told 標記；上次沒送成功的這次再送

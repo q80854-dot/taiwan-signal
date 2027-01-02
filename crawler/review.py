@@ -66,7 +66,7 @@ def collect() -> Dict[str, Dict[str, List[int]]]:
     import fallback_recon as fr
     for r in store.get_meta(fr.KEY) or []:
         if isinstance(r, dict) and r.get("status") in ("pass", "fail") and f"finmind_{r.get('item')}" in SOURCES:
-            add(f"finmind_{r['item']}", r.get("date"), len(r.get("values") or {}), len(r.get("diffs") or []))
+            add(f"finmind_{r['item']}", r.get("date"), r.get("n") or len(r.get("values") or {}), len(r.get("diffs") or []))
     for x in (store.get_meta(fr.KEY_BARS) or {}).get("days") or []:
         add("finmind_bars", x.get("date"), x.get("same", 0) + x.get("diff", 0), x.get("diff", 0))
     from . import validate

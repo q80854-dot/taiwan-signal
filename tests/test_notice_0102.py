@@ -191,3 +191,64 @@ def test_web_title_and_backup_mail_use_the_same_words(box, monkeypatch):
 def test_schedule_times_are_taipei_and_short():
     assert sj._when(datetime(2027, 1, 4, 8, 30, tzinfo=timezone.utc)) == "01/04 16:30" and sj._when(None) == "—"
     assert sj._when(datetime(2027, 1, 4, 16, 30, tzinfo=timezone(timedelta(hours=8)))) == "01/04 16:30"
+
+
+# ── 1/2 完整審查：沒有人收到的通知不能當成已通知 ─────────────────────────────
+
+def test_old_delivery_mark_does_not_count_for_this_send(monkeypatch):
+    """同樣內容很久以前送達過；這次登記後、送出前被重啟：不可以當成已送達。"""
+    import time
+    import state_store
+    monkeypatch.setattr(tb, "TELEGRAM_BOT_TOKEN", "x")
+    monkeypatch.setattr(tb, "_send_with_retry", lambda *a, **k: True)
+    text = f"舊記號 {time.time()}"
+    assert tb.send_message("1", text, outcome={})                       # 第一次送達，留下登記與「已收下」記號
+    with store._conn() as c:                                             # 兩個記號都變成很久以前
+        c.execute("UPDATE notice_log SET ts=ts-5000 WHERE k LIKE ?", ("%tg:1:%",))
+    import hashlib
+    key = "tg:1:" + hashlib.sha1(text.encode(), usedforsecurity=False).hexdigest()
+    assert state_store.store.claim_notice(key, 600)                      # 這次只登記、還沒送出就被重啟
+    out = {}
+    assert tb.send_message("1", text, outcome=out) and out["unsure"] is True
+    store.release_notice(key)
+    out = {}
+    assert tb.send_message("1", text, outcome=out) and "unsure" not in out
+    out = {}
+    assert tb.send_message("1", text, outcome=out) and out["unsure"] is False      # 這次真的送達過
+
+
+def test_waiting_notices_left_by_another_instance_are_found(box):
+    sent, *_ = box
+    assert nh.flush(lambda m: sent.append(m) or True, now=1_000_000) is False      # 問過一次：沒有在等的
+    store.set_meta(nh.KEY, [[1_000_010, "主機", "系統測試", "abc"]])                 # 更新版本時，舊的那邊之後才留下
+    assert nh.flush(lambda m: sent.append(m) or True, now=1_000_100) is False
+    assert nh.flush(lambda m: sent.append(m) or True, now=1_000_700) is True and "系統測試" in sent[-1]
+
+
+def test_health_notice_nobody_received_is_sent_again(monkeypatch):
+    import health
+    old = store.get_meta(sj._HEALTH_WATCH_KEY)
+    got, up = [], [False]
+    monkeypatch.setattr(sj, "_notify_owner", lambda m, l="info", **k: got.append(l) or up[0])
+    now = ["fail", [{"name": "資料庫", "status": "fail", "detail": "x"}, {"name": "法人", "status": "warn", "detail": "y"}]]
+    monkeypatch.setattr(health, "run_health", lambda: {"verdict": now[0], "counts": {"fail": 1}, "sections": [{"title": "x", "items": now[1]}]})
+    try:
+        store.set_meta(sj._HEALTH_WATCH_KEY, None)
+        sj._HEALTH_WATCH_LAST.clear()
+        sj.job_health_watch()
+        sj.job_health_watch()
+        assert got == ["error", "warning"] * 2                            # 沒人收到：下一輪再送
+        up[0] = True
+        sj.job_health_watch()
+        sj.job_health_watch()
+        assert got == ["error", "warning"] * 3                            # 收到了才開始計時
+        now[:], up[0], got[:] = ["ok", []], False, []
+        sj.job_health_watch()
+        assert store.get_meta(sj._HEALTH_WATCH_KEY)["verdict"] == "ok"
+        up[0] = True
+        sj.job_health_watch()
+        sj.job_health_watch()
+        assert got == ["info", "info"]                                    # 恢復通知沒收到會補一次，收到就停
+    finally:
+        store.set_meta(sj._HEALTH_WATCH_KEY, old)
+        sj._HEALTH_WATCH_LAST.clear()

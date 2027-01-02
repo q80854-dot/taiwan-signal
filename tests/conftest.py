@@ -19,6 +19,30 @@ for _k in ("http_proxy", "https_proxy", "all_proxy"):
 os.environ["no_proxy"] = os.environ["NO_PROXY"] = "127.0.0.1,localhost,::1"
 
 
+# 2027-01-02：正式環境（Postgres）的資料列只能用欄位名取值：row[0] 會出錯、for a, b in row 拿到的是欄位名。SQLite 兩種都行，
+# 所以這種錯在測試看不出來（notice_age 因此在正式環境一直讀不到）。這裡讓「程式」讀列時也照 Postgres 的規則，測試檔自己讀不受限。
+import sqlite3  # noqa: E402
+
+
+class _PgLikeRow(sqlite3.Row):
+    def _from_app(self):
+        f = sys._getframe(2).f_code.co_filename
+        return f.startswith(ROOT) and not f.startswith(os.path.join(ROOT, "tests"))
+
+    def __getitem__(self, k):
+        if not isinstance(k, str) and self._from_app():
+            raise KeyError(f"Postgres 的資料列不能用位置 {k!r} 取值，請用欄位名")
+        return super().__getitem__(k)
+
+    def __iter__(self):
+        if self._from_app():
+            raise TypeError("Postgres 的資料列逐一取出的是欄位名不是值，請用欄位名")
+        return super().__iter__()
+
+
+sqlite3.Row = _PgLikeRow
+
+
 import pytest
 
 
@@ -158,6 +182,7 @@ def _no_shared_leftovers(request, monkeypatch):
         monkeypatch.setattr(k, "get", lambda key: None)
     if f is not None:
         f._cache.pop("valuation_map_fail", None)
+        getattr(f, "_pq_short", {}).clear()
     nhold = sys.modules.get("notice_hold")            # 1/2：「短時間很多則合併成一則」的計數是整個程序共用的；專屬測試檔自己打開
     if nhold is not None:
         monkeypatch.setattr(nhold, "take", lambda *a: False)
@@ -179,7 +204,7 @@ def _no_shared_leftovers(request, monkeypatch):
         d._holiday_back.clear(); d._vix_kept.clear()
     for mod, key in (("data_fetcher", "_FOREIGN_LAST_KEY"), ("company_info", "_QFIIS_LAST"), ("fundamentals", "_REV_LAST_KEY"),
                      ("data_fetcher", "_VIX_LAST_KEY"), ("data_fetcher", "_HOLIDAY_LAST_KEY"), ("stock_universe", "_NOTICE_KEY"),
-                     ("fundamentals", "_VAL_LAST_KEY"), ("fundamentals", "_PQ_LAST_KEY"), ("last_good", "INDEX_KEY")):
+                     ("fundamentals", "_VAL_LAST_KEY"), ("fundamentals", "_PQ_LAST_KEY"), ("fundamentals", "_FULL_KEY"), ("last_good", "INDEX_KEY")):
         m = sys.modules.get(mod)
         if m is not None and hasattr(m, key):
             monkeypatch.setattr(m, key, f"t{_LAST_SEQ[0]}_{getattr(m, key)}")

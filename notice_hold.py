@@ -20,6 +20,7 @@ _LOCK = threading.Lock()
 _sent: deque = deque()
 _done: set = set()                   # 已送出、但資料庫那份還沒清掉的編號：不再送一次，下次寫入時一起清
 _waiting = None                      # None＝還不知道（剛開機），要問一次資料庫；之後記住有沒有在等的
+_looked = 0.0                        # 上次問資料庫的時間：更新版本時新舊兩邊並存，舊的那邊可能在這邊問過之後才留下通知，所以每 10 分鐘再問一次
 
 
 def _load(store):
@@ -71,10 +72,11 @@ def _batch(rows):
 
 def flush(send, now: float = None) -> bool:
     """排程每分鐘呼叫：最早一則等滿 10 分鐘就合成一則送出。送不出去就留著下次再試。回傳這次有沒有送。"""
-    global _waiting
-    if _waiting is False and not _done:
-        return False
+    global _waiting, _looked
     now = time.time() if now is None else now
+    if _waiting is False and not _done and 0 <= now - _looked < WAIT:
+        return False
+    _looked = now
     try:
         from state_store import store
         with _LOCK:

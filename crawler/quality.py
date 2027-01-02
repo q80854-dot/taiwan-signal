@@ -86,7 +86,8 @@ def item(daily: Dict[str, Dict], days: List[Dict], it: Optional[Dict] = None, no
     miss = t["n"] - t["ok"]
     half = len(ds) // 2
     a, b = _ms([daily.get(d) for d in ds[half:] if daily.get(d)]), _ms([daily.get(d) for d in ds[:half] if daily.get(d)])
-    p_now, p_prev = (round(median(a)) if a else None), (round(median(b)) if b else None)
+    m_now, m_prev = (median(a) if a else None), (median(b) if b else None)      # 變化率用沒取整的算，顯示時才取整
+    p_now, p_prev = (round(x) if x is not None else None for x in (m_now, m_prev))
     # 完整度：從第一筆紀錄那天起的交易日裡，有成功拿到資料的天數比例（沒開始記錄前的日子不算，不補值）
     trade = [d["d"] for d in days if d.get("kind") == "trade"]
     started = [d for d in trade if (daily.get(d) or {}).get("n")]
@@ -112,7 +113,7 @@ def item(daily: Dict[str, Dict], days: List[Dict], it: Optional[Dict] = None, no
         "cross_days": sum(t["x"].values()), "cross_pct": _pct(t["x"]["pass"], sum(t["x"].values())),
         "reasons": _reason_rows(t["reasons"], miss),
         "ms_p50": p_now, "ms_p50_prev": p_prev,
-        "speed_change_pct": (round(100.0 * (p_now - p_prev) / p_prev, 1) if p_now is not None and p_prev else None),
+        "speed_change_pct": (round(100.0 * (m_now - m_prev) / m_prev, 1) if m_now is not None and m_prev else None),
     }
 
 

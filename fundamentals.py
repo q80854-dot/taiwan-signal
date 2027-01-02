@@ -1060,11 +1060,11 @@ def _fetch_twse_valuation() -> Dict[str, Dict]:
         return {}
 
 
-def _fetch_tpex_valuation() -> Dict[str, Dict]:
-    """上櫃個股本益比/殖利率/股價淨值比，TPEx OpenAPI。"""
+def _fetch_tpex_valuation(share: float = 60) -> Dict[str, Dict]:
+    """上櫃個股本益比/殖利率/股價淨值比，TPEx OpenAPI。share=0：不用 60 秒內共用的那一份，重新問一次。"""
     url = "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_peratio_analysis"
     try:
-        r = source_client.twice(lambda: source_client.get(url, headers=HEADERS, timeout=15, share=60), url)
+        r = source_client.twice(lambda: source_client.get(url, headers=HEADERS, timeout=15, share=share), url)
         if r.status_code != 200:
             logger.warning(f"_fetch_tpex_valuation: HTTP {r.status_code}")
             return {}
@@ -1173,6 +1173,63 @@ def _valuation_last_good(name: str) -> Dict[str, Dict]:
         return {}
 
 
+_VAL_SHRINK = 0.9            # 這次拿到的檔數不到上一份完整資料的九成＝官方檔只回了一部分（和月營收同一個標準）
+
+
+def _valuation_stored(name: str, mem: Dict[str, Dict] = None) -> Dict[str, Dict]:
+    """這個市場 5 個交易日內的完整估值：存檔那份；資料庫讀不到就用手上那份（mem）。都沒有回空（＝無從判斷是否缺檔，照原本的做法）。"""
+    try:
+        from state_store import store
+        st, had = store.read_meta(_VAL_LAST_KEY + name)
+        return _valuation_recent(had) if st == "ok" else (mem or {}) if st == "error" else {}
+    except Exception as e:
+        logger.warning(f"估值完整檔數讀取失敗：{type(e).__name__}")
+        return mem or {}
+
+
+def _valuation_is_short(rows: Dict[str, Dict], full: Dict[str, Dict]) -> bool:
+    """最新一天的檔數不到完整那份的九成。完整那份超過 5 個交易日沒更新就不再比，官方真的變少時會自動接受。"""
+    def newest(m):
+        days = [str(v.get("date") or "") for v in m.values()]
+        return days.count(max(days)) if days else 0
+    return bool(rows) and newest(rows) < _VAL_SHRINK * newest(full)
+
+
+def _valuation_complete(name: str, rows: Dict[str, Dict], old: Dict[str, Dict]):
+    """2027-01-02（站主核准 OWNER-0102-VALFILL，掃描也會用到）：官方檔只回一部分時，先再問一次官方、
+    上市另用證交所 OpenAPI 補；還缺的股票才沿用上一份官方數字（標 stale、資料日照原值、最多 5 個交易日前）。
+    這次拿到的一律以這次為準；來源正常時原封不動。回傳 (這個市場的估值, 是否仍不完整)。"""
+    srcs = _VAL_MARKET["TSE" if name == "上市" else "OTC"]
+    mem = {c: v for c, v in _valuation_recent(old).items() if v.get("source") in srcs}
+    full = _valuation_stored(name, mem)
+    if not _valuation_is_short(rows, full):
+        return rows, False
+    first, rows = len(rows), dict(rows)
+    asks = (_fetch_twse_valuation_web, _fetch_twse_valuation) if name == "上市" else (lambda: _fetch_tpex_valuation(share=0),)
+    for ask in asks:
+        more = ask()
+        if _valuation_has_values(more):
+            for c, v in more.items():
+                if c not in rows or str(v.get("date") or "") > str(rows[c].get("date") or ""):
+                    rows[c] = v
+        if not _valuation_is_short(rows, full):
+            logger.warning(f"估值（{name}）：官方檔第一次只回 {first} 檔，補問後 {len(rows)} 檔（完整時 {len(full)} 檔）")
+            break
+    asked, short = len(rows), _valuation_is_short(rows, full)
+    day = lambda v: str(v.get("date") or "")
+    last = max(map(day, rows.values()))
+    for c in set(rows) | (set(full) | set(mem) if short else set()):      # 另一個官方來源可能還沒換日：不是最新一天的，取手上最新的那份並標舊
+        v = rows.get(c)
+        if v is None or day(v) < last:
+            v = max((x for x in (v, full.get(c), mem.get(c)) if x), key=day)
+            rows[c] = dict(v, stale=True) if day(v) < last else v
+    if not short:
+        return rows, False
+    logger.warning(f"估值（{name}）：官方檔只回一部分（第一次 {first} 檔、補問後 {asked} 檔，完整時 {len(full)} 檔），"
+                   f"其餘 {len(rows) - asked} 檔沿用上一份並標原資料日（2 分鐘後再問）")
+    return rows, True
+
+
 _VAL_MARKET = {"TSE": ("twse_web", "twse_openapi"), "OTC": ("tpex_openapi",)}
 
 
@@ -1193,6 +1250,10 @@ def refresh_valuation(market: str) -> Optional[str]:
     if not _valuation_has_values(rows) or not new or have and new <= have:
         return have
     name = "上市" if market == "TSE" else "上櫃"
+    mem = {c: v for c, v in _valuation_recent(_cache["valuation_map"]["data"]).items() if v.get("source") in _VAL_MARKET[market]}
+    if _valuation_is_short(rows, _valuation_stored(name, mem)):      # 1/2：只回一部分：手上完整的那份先不換，下一輪巡查再問
+        logger.warning(f"估值（{name}）{new}：官方檔只回 {len(rows)} 檔，先不換，下一輪再問")
+        return have
     _history_save("save_valuation", market, rows)
     _valuation_keep(name, rows)
     ent = _cache["valuation_map"]
@@ -1218,13 +1279,16 @@ def _valuation_entry() -> Dict:
     if not _valuation_has_values(tw):      # 網站版本益比整欄沒有有效值（例如只有代號與日期）也改用 OpenAPI（UI5 第 3、4 輪審查）
         tw = _fetch_twse_valuation()
     tp = _fetch_tpex_valuation()
-    _history_save("save_valuation", "TSE", tw)
-    _history_save("save_valuation", "OTC", tp)
     merged, failed = {}, []
     for rows, srcs, name in ((tw, ("twse_web", "twse_openapi"), "上市"), (tp, ("tpex_openapi",), "上櫃")):
         if _valuation_has_values(rows):     # 本益比整欄空＝這個市場失敗：沿用上次的值、2 分鐘後重試，不快取 1 小時
+            rows, short = _valuation_complete(name, rows, old)
+            _history_save("save_valuation", "TSE" if name == "上市" else "OTC", {c: v for c, v in rows.items() if not v.get("stale")})
             merged.update(rows)
-            _valuation_keep(name, rows)
+            if short:
+                failed.append(name)         # 仍不完整：照「這個市場沿用舊值」標示，2 分鐘後重試；不存檔，完整的那份留著
+            else:
+                _valuation_keep(name, rows)
         else:
             failed.append(name)
             merged.update({k: v for k, v in old.items() if v.get("source") in srcs} or _valuation_last_good(name))
@@ -1236,7 +1300,7 @@ def _valuation_entry() -> Dict:
     ts = time.time()
     if failed:
         ts = ts - _TTL_OVERRIDE["valuation_map"] + _PARTIAL_RETRY_SEC
-        logger.warning(f"估值：{'、'.join(failed)} 本次抓取失敗，沿用上次的值（2 分鐘後重試）")
+        logger.warning(f"估值：{'、'.join(failed)} 本次抓取失敗或不完整，缺的沿用上次的值（2 分鐘後重試）")
     ent = {"data": merged, "ts": ts, "failed": failed}     # 資料與失敗市場一次寫入同一個項目
     _cache["valuation_map"] = ent
     return ent
@@ -1329,6 +1393,55 @@ def _fetch_twse_margin_short_web() -> Dict[str, Dict]:
     return result
 
 
+_FULL_KEY, _FULL_MIN = "fetch_full:", 300       # 每個官方檔最近一次完整時有幾檔
+_full_mem: Dict[str, Dict] = {}                 # 同上，記憶體裡的一份（資料庫讀不到時用）
+_margin_part = _threading.local()                # 這次（同一個執行緒）只拿到一部分的融資券，只給畫面用，掃描不讀
+
+
+def _file_short(key: str, n: int) -> bool:
+    """1/2：這次的檔數不到最近一次完整時的九成＝官方檔只回了一部分。完整的那次超過 5 個交易日就不再比
+    （官方真的變少時會自動接受）；讀不到紀錄就不判斷，照原本的做法。完整的順便記下檔數。"""
+    try:
+        from state_store import store
+        st, m = store.read_meta(_FULL_KEY + key)
+        if st == "error":
+            m = _full_mem.get(_FULL_KEY + key)
+        recent = isinstance(m, dict) and str(m.get("day") or "") >= _trading_days_ago(_VAL_LAST_DAYS)
+        if recent and n < _VAL_SHRINK * int(m.get("n") or 0):
+            return True
+        now = {"n": n, "day": _taipei_now().strftime("%Y-%m-%d")}
+        if n >= _FULL_MIN and (m != now or _full_mem.get(_FULL_KEY + key) != now):
+            _full_mem[_FULL_KEY + key] = now
+            if st != "error" and m != now:
+                store.set_meta(_FULL_KEY + key, now)
+    except Exception as e:
+        logger.warning(f"完整檔數核對 {key}：{type(e).__name__}")
+    return False
+
+
+def _margin_tse() -> Dict[str, Dict]:
+    """上市融資融券：網站版優先，沒有才用 OpenAPI。1/2（站主 1/2「完整優化抓取引擎的準確率」）：只回一部分的不當成完整——
+    掃描看不到某一檔會判成「不可融券」。先再問一次網站版，仍不完整改用 OpenAPI；都不完整就照「這個市場沒取到」處理。"""
+    _margin_part.TSE = {}
+    web = _fetch_twse_margin_short_web()
+    if web and _file_short("margin_tse_web", len(web)):
+        logger.warning(f"融資融券餘額（上市）：網站版只回 {len(web)} 檔，再問一次")
+        again = _fetch_twse_margin_short_web()
+        part = again if len(again) > len(web) else web
+        web = {} if _file_short("margin_tse_web", len(part)) else part
+    else:
+        part = {}
+    if web:
+        return web
+    api = _fetch_twse_margin_short()
+    if api and _file_short("margin_tse_api", len(api)):
+        logger.warning(f"融資融券餘額（上市）：OpenAPI 只回 {len(api)} 檔，這次不採用")
+        part, api = api if len(api) > len(part) else part, {}
+    if not api and part:
+        _margin_part.TSE = part
+    return api
+
+
 _TPEX_MARGIN_WEB = "https://www.tpex.org.tw/www/zh-tw/margin/balance?response=json"
 _TPEX_MARGIN_FIELDS = {"代號": "SecuritiesCompanyCode", "前券餘額(張)": "ShortSaleBalancePreviousDay", "券餘額": "ShortSaleBalance",
                        "券限額": "ShortSaleQuota", "券使用率(%)": "ShortSaleUtilizationRate", "資餘額": "MarginPurchaseBalance",
@@ -1383,15 +1496,24 @@ def _otc_margin_current(max_age: float = None):
         return None
 
 
+def _otc_margin_whole(data: Dict) -> bool:
+    """內容完整：一半以上有融資餘額，檔數不比最近（5 個交易日內）那份少超過兩成。"""
+    g = _otc_margin_good or {}
+    had = len(g.get("data") or {}) if str(g.get("date") or "") >= _trading_days_ago(_VAL_LAST_DAYS) else 0
+    vals = sum(1 for v in data.values() if v.get("margin_balance") is not None)
+    ok = vals >= len(data) * 0.5 and len(data) >= had * 0.8
+    if not ok:
+        logger.warning(f"融資融券餘額（上櫃）：{len(data)} 檔、{vals} 檔有融資餘額（上一份 {had} 檔），看起來不完整，這次不採用")
+    return ok
+
+
 def _otc_margin_keep(day: str, data: Dict) -> None:
     """留下最近一次成功的那份（附資料日期）；換一期才寫資料庫，重啟後還在。"""
     global _otc_margin_good
     if not day or len(data) < 300 or day < (_otc_margin_good.get("date") or ""):
         return
-    # 1/1：欄位改名（整欄空）或只回一部分的，這次照用但不留成「當期那份」——原本會連用 6 小時，來源恢復正常也不重抓
-    vals, had = sum(1 for v in data.values() if v.get("margin_balance") is not None), len(_otc_margin_good.get("data") or {})
-    if vals < len(data) * 0.5 or len(data) < had * 0.8:
-        logger.warning(f"融資融券餘額（上櫃）：{len(data)} 檔、{vals} 檔有融資餘額（上一份 {had} 檔），看起來不完整，不留存")
+    # 1/1：欄位改名（整欄空）或只回一部分的不留成「當期那份」——原本會連用 6 小時，來源恢復正常也不重抓
+    if not _otc_margin_whole(data):
         return
     new = day != _otc_margin_good.get("date")
     _otc_margin_good = {"date": day, "at": time.time(), "data": data}
@@ -1403,11 +1525,33 @@ def _otc_margin_keep(day: str, data: Dict) -> None:
             logger.warning(f"上櫃融資券當期資料存檔：{type(e).__name__}")
 
 
+def _otc_margin_rows(rows) -> Dict[str, Dict]:
+    result = {}
+    for row in rows:
+        code = (row.get("SecuritiesCompanyCode") or "").strip()
+        if not code:
+            continue
+        short_today = _f(row.get("ShortSaleBalance"))
+        short_prev  = _f(row.get("ShortSaleBalancePreviousDay"))
+        result[code] = {
+            "short_balance": short_today,
+            "short_balance_chg": (short_today - short_prev)
+                                  if (short_today is not None and short_prev is not None) else None,
+            "short_utilization_pct": _f(row.get("ShortSaleUtilizationRate")),
+            "margin_balance": _f(row.get("MarginPurchaseBalance")),
+            "margin_quota": _f(row.get("MarginPurchaseQuota")),
+            "offsetting": _f(row.get("Offsetting")),
+            "source": "tpex_openapi",
+        }
+    return result
+
+
 def _fetch_tpex_margin_short(tries: int = 1) -> Dict[str, Dict]:
     """上櫃個股融資融券餘額（櫃買中心）。tries=1 只問一次開放資料版；帶 tries=3 時最多問 3 次（開關打開時第 2 次改問網站版）。
     ★ 2026-12-29（站主：失敗要馬上切備援）：正式環境 15:43～17:17 連續四輪各 3 次全部逾時，櫃買主機自己塞車。
     這份資料一天只公布一次，手上那份就是最新一期時直接用，不再重抓 560 KB；一次都沒成功時也用同一期的那份，
     日期不是最新一期就照舊回空（券源判定要知道這次沒取到）。"""
+    _margin_part.OTC = {}
     if (cur := _otc_margin_current(_OTC_MARGIN_MAX_AGE)) is not None:
         return dict(cur)
     url = "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_margin_balance"
@@ -1416,17 +1560,21 @@ def _fetch_tpex_margin_short(tries: int = 1) -> Dict[str, Dict]:
         for i in range(max(1, tries)):     # ★ 2026-12-02：顯示用時 TPEx 偶爾回非 JSON（防爬蟲頁）／中斷 → 重試
             web = i % 2 == 1 and tpex_web_on()
             try:
-                r = source_client.get(_TPEX_MARGIN_WEB if web else url, headers=HEADERS, timeout=15, share=60)
+                r = source_client.get(_TPEX_MARGIN_WEB if web else url, headers=HEADERS, timeout=15, share=0 if i else 60)
                 if r.status_code == 200:
                     j = _tpex_margin_web_rows(r.json()) if web else r.json()
                     if isinstance(j, list) and j and isinstance(j[0], dict):
-                        rows = j
-                        break
+                        result = _otc_margin_rows(j)
+                        if _otc_margin_whole(result):       # 1/2：只回一部分的不當成完整（掃描會把缺的那幾檔判成不可融券），再問一次
+                            rows = j
+                            break
+                        _margin_part.OTC = result
+                        raise ValueError("只回一部分")
                     logger.warning("_fetch_tpex_margin_short: 回應格式不符")
                 else:
                     logger.warning(f"_fetch_tpex_margin_short: HTTP {r.status_code}")
             except Exception as e:
-                logger.warning(f"_fetch_tpex_margin_short 第 {i + 1} 次{'（網站版）' if web else ''}：{type(e).__name__}")
+                logger.warning(f"_fetch_tpex_margin_short 第 {i + 1} 次{'（網站版）' if web else ''}：{'只回一部分' if str(e) == '只回一部分' else type(e).__name__}")
             if i + 1 < tries:
                 time.sleep(_RETRY_SLEEP * 1.5 * (i + 1))
         if not rows:
@@ -1434,23 +1582,6 @@ def _fetch_tpex_margin_short(tries: int = 1) -> Dict[str, Dict]:
                 logger.info(f"融資融券餘額（上櫃）：對方沒有回應，用已取得的同一期（{_otc_margin_good['date']}，{len(cur)} 檔）")
                 return dict(cur)
             return {}
-        result = {}
-        for row in rows:
-            code = (row.get("SecuritiesCompanyCode") or "").strip()
-            if not code:
-                continue
-            short_today = _f(row.get("ShortSaleBalance"))
-            short_prev  = _f(row.get("ShortSaleBalancePreviousDay"))
-            result[code] = {
-                "short_balance": short_today,
-                "short_balance_chg": (short_today - short_prev)
-                                      if (short_today is not None and short_prev is not None) else None,
-                "short_utilization_pct": _f(row.get("ShortSaleUtilizationRate")),
-                "margin_balance": _f(row.get("MarginPurchaseBalance")),
-                "margin_quota": _f(row.get("MarginPurchaseQuota")),
-                "offsetting": _f(row.get("Offsetting")),
-                "source": "tpex_openapi",
-            }
         logger.info(f"融資融券餘額（上櫃）：{len(result)} 檔")
         _otc_margin_keep(_roc_iso(rows[0].get("Date")), result)
         return result
@@ -1475,7 +1606,7 @@ def fetch_margin_short_map() -> Dict[str, Dict]:
     merged = {}
     # ★ 2026-12-03 DATA-1203-SCANFRESH (a)（使用者核准）：上市先用網站版（當天約 21:30 公布），沒有才用 OpenAPI；
     # 快取 30 分鐘。任一市場失敗時只快取 2 分鐘（不拿舊值補：券源判定要知道「這次沒取到」）。
-    tw = _fetch_twse_margin_short_web() or _fetch_twse_margin_short()
+    tw = _margin_tse()
     merged.update(tw)
     # ★ 2026-12-02 STRAT-1202-OTCFUND（使用者核准）：上櫃端點偶爾回非 JSON／中斷，原本一次失敗整批上櫃股融資融券空白 → 重試 3 次
     tp = _fetch_tpex_margin_short(tries=3 if _otc_fund else 1)
@@ -1495,11 +1626,11 @@ def fetch_margin_short_map_display(force: bool = False) -> Dict[str, Dict]:
     c = _cache_get("margin_short_map_disp")
     if c and not force:
         return c
-    tw = _fetch_twse_margin_short_web() or _fetch_twse_margin_short()      # 2026-12-03：同掃描，先用當天網站版
+    tw = _margin_tse()      # 2026-12-03：同掃描，先用當天網站版
     tp = _fetch_tpex_margin_short(tries=3)
     merged = {}
-    merged.update(tw)
-    merged.update(tp)
+    merged.update(tw or getattr(_margin_part, "TSE", {}))         # 只拿到一部分：有的照樣顯示，2 分鐘後再問
+    merged.update(tp or getattr(_margin_part, "OTC", {}))
     if (not tw or not tp) and force and c:
         return c
     if not tw or not tp:
@@ -1590,7 +1721,8 @@ def _income_rows(url: str, tries: int = 1):
     其餘科目欄位兩邊同名（2026-12-02 實測 mopsfin_t187ap06_O_ci 與 t187ap06_L_ci 對照）。"""
     for i in range(max(1, tries)):
         try:
-            r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
+            ask = lambda: source_client.get(url, headers=HEADERS, timeout=15, share=60)      # noqa: E731
+            r = source_client.twice(ask, url) if tries == 1 else ask()      # 1/2：只問一次的（上市），遇到短暫斷線隔幾秒再問一次
             if r.status_code == 200:
                 rows = r.json()
                 if isinstance(rows, list) and rows and isinstance(rows[0], dict):
@@ -1887,12 +2019,31 @@ def fetch_profitability_quality_map() -> Dict[str, Dict]:
     return out
 
 
+_pq_short: Dict[str, int] = {}
+
+
+def _pq_fill(name: str, new: Dict[str, Dict], was: Dict[str, Dict]) -> Dict[str, Dict]:
+    """1/2：同一季的檔數比上一份少一成以上＝官方檔只回一部分：這次沒有的公司沿用上一份同一季的官方數字。
+    換季時新一季的公司本來就少，期別不同，不補。"""
+    def quarter(rows):
+        n: Dict[str, int] = {}
+        for v in rows.values():
+            n[str(v.get("period") or "")] = n.get(str(v.get("period") or ""), 0) + 1
+        return max(n, key=n.get) if n else ""
+    q = quarter(new)
+    if not q or q != quarter(was) or len(new) >= _VAL_SHRINK * len(was):
+        return new
+    add = {c: v for c, v in was.items() if c not in new and str(v.get("period") or "") == q}
+    logger.warning(f"獲利品質 {name}：官方檔只回 {len(new)} 家（上一份 {len(was)} 家），缺的 {len(add)} 家沿用同一季的上一份")
+    return {**new, **add}
+
+
 def _pq_parts_fetch(key: str, fns, call, market: str = "L"):
     """逐一抓獲利品質子端點；失敗（空）的那一類沿用上次成功的結果。回傳 ({子端點名: 資料}, [失敗的子端點名])。
     上次成功的結果存在 _cache[key]，不設期限（只在新抓失敗時拿來補）；剛重啟、記憶體沒有時讀資料庫那份（12/30，見 _pq_last_good）。"""
     old = (_cache.get(key) or {}).get("data") or {}
     saved = None
-    parts, failed = {}, []
+    parts, failed, filled = {}, [], set()
     for fn in fns:
         try:
             d = call(fn)
@@ -1900,10 +2051,21 @@ def _pq_parts_fetch(key: str, fns, call, market: str = "L"):
             logger.warning(f"獲利品質 {fn.__name__}: {e}")
             d = {}
         if d:
-            parts[fn.__name__] = d
-        elif _pq_none(fn, market) and not old.get(fn.__name__):
+            was = old.get(fn.__name__)
+            if not was:
+                saved = _pq_last_good(key) if saved is None else saved
+                was = saved.get(fn.__name__)
+            parts[fn.__name__] = _pq_fill(fn.__name__, d, was or {})
+            if len(parts[fn.__name__]) > len(d):
+                filled.add(fn.__name__)             # 補過的不蓋掉存檔
+                if _pq_short.get(key + fn.__name__, 0) < 3:
+                    _pq_short[key + fn.__name__] = _pq_short.get(key + fn.__name__, 0) + 1
+                    failed.append(fn.__name__)      # 2 分鐘後再問，最多連續 3 次；之後照平常的間隔
+            else:
+                _pq_short.pop(key + fn.__name__, None)
+        elif _pq_none(fn, market) and not old.get(fn.__name__) and not (saved := _pq_last_good(key) if saved is None else saved).get(fn.__name__):
             # 官方回「這一類沒有公司」、且這一類從來沒有過資料：算成功（空）、不重試、不告警。
-            # 之前有過公司的那一類突然變空（可能是官方更新中暫時清空）→ 照舊當失敗：沿用上次資料並 2 分鐘後重試
+            # 之前有過公司的那一類突然變空（可能是官方更新中暫時清空；剛重啟時看資料庫那份）→ 照舊當失敗：沿用上次資料並 2 分鐘後重試
             parts[fn.__name__] = {}
         else:
             failed.append(fn.__name__)
@@ -1913,7 +2075,7 @@ def _pq_parts_fetch(key: str, fns, call, market: str = "L"):
             if old.get(fn.__name__):
                 parts[fn.__name__] = old[fn.__name__]
     _cache[key] = {"data": {**old, **parts}, "ts": time.time()}
-    _pq_keep(key, {k: v for k, v in parts.items() if v and k not in failed})
+    _pq_keep(key, {k: v for k, v in parts.items() if v and k not in failed and k not in filled})
     return parts, failed
 
 
@@ -2310,8 +2472,9 @@ def _fetch_material_news_official() -> tuple:
                     "date": row.get("發言日期", ""),
                     "subject": subject,
                 })
-        if data and not any((({str(k).strip(): v for k, v in (x or {}).items()}).get("主旨") or "").strip() for x in data):
-            logger.error("_fetch_material_news_map: 有資料但沒有任何一筆讀得到主旨（欄位可能改名），視為抓取失敗")
+        rows = [{str(k).strip(): v for k, v in (x or {}).items()} for x in data]
+        if data and not any(str(x.get("主旨") or "").strip() and str(x.get("公司代號") or "").strip() for x in rows):
+            logger.error("_fetch_material_news_map: 有資料但沒有任何一筆同時讀得到公司代號與主旨（欄位可能改名），視為抓取失敗")
             return {}, False, 0
         logger.info(f"重大訊息（負面關鍵字命中）：{len(result)} 檔")
         return result, True, len(data)

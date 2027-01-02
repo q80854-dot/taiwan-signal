@@ -67,7 +67,7 @@ def _table(sql: str, day: str, cols) -> Dict[str, Tuple]:
 
 def _margin(kind: str, day: str) -> Dict[str, Tuple]:
     import gap_repair
-    return {c: tuple(v[:2]) for c, v in (gap_repair.filled(kind, day).get(day) or {}).items()}
+    return {c: tuple(v[:2]) for c, v in gap_repair.one_day(kind, day).items()}
 
 
 _INST = ("foreign_net", "trust_net", "total_net")
@@ -95,23 +95,30 @@ def _diffs(a_row: Tuple, b_row: Tuple, tol: float):
             yield i, a, b, a is not None and b is not None and abs(a - b) <= tol + 1e-9
 
 
+def _text(c: str, name: str, a, b) -> str:
+    return f"{c} {name}：存檔 {'沒有' if a is None else f'{a:g}'}，官方 {'沒有' if b is None else f'{b:g}'}"
+
+
 def _texts(c: str, a_row: Tuple, b_row: Tuple, names: Tuple[str, ...], tol: float) -> List[str]:
-    return [f"{c} {names[i]}：存檔 {'沒有' if a is None else f'{a:g}'}，官方 {'沒有' if b is None else f'{b:g}'}"
-            for i, a, b, same in _diffs(a_row, b_row, tol) if not same]
+    return [_text(c, names[i], a, b) for i, a, b, same in _diffs(a_row, b_row, tol) if not same]
 
 
 def compare(mine: Dict[str, Tuple], off: Dict[str, Tuple], names: Tuple[str, ...], tol: float) -> Dict:
     """逐檔逐欄比。兩邊都沒有數字的欄位不算；只有一邊有數字算不同。"""
-    n, rows, bad = 0, 0, []
+    n, rows, n_bad, bad = 0, 0, 0, []
     for c, o in off.items():
         m = mine.get(c)
         if m is None:
             continue
         rows += 1
-        n += sum(1 for _ in _diffs(m, o, tol))
-        bad += _texts(c, m, o, names, tol)
+        for i, a, b, same in _diffs(m, o, tol):
+            n += 1
+            if not same:
+                n_bad += 1
+                if len(bad) < SAMPLES:
+                    bad.append(_text(c, names[i], a, b))
     miss = [c for c in off if _missing(c, mine, off)]
-    return {"rows": rows, "n": n, "bad": len(bad), "miss": len(miss), "samples": bad[:SAMPLES], "miss_codes": miss[:SAMPLES]}
+    return {"rows": rows, "n": n, "bad": n_bad, "miss": len(miss), "samples": bad, "miss_codes": miss[:SAMPLES]}
 
 
 def _missing(c: str, mine: Dict, off: Dict) -> bool:
@@ -174,7 +181,10 @@ def _others(d: str) -> Dict[str, Dict]:
     from state_store import store
     from . import bardiff
     out = {}
-    last = next((x for x in store.get_meta(bardiff.KEY) or [] if x.get("date") == d), None)
+    st, diff = store.read_meta(bardiff.KEY)
+    st_cc, cc = store.read_meta("cross_check")
+    lost = {"day": d, "rows": 0, "n": 0, "bad": 0, "miss": 0, "samples": [], "miss_codes": [], "skip": "資料庫這次讀不到"}      # 1/2：不寫成「還沒有官方檔」
+    last = next((x for x in diff or [] if x.get("date") == d), None)
     by = list(((last or {}).get("by_source") or {}).values())
 
     def put(k, n, bad):
@@ -183,7 +193,11 @@ def _others(d: str) -> Dict[str, Dict]:
     same, price, vol = (sum(s.get(k) or 0 for s in by) for k in ("same", "price", "volume"))
     put("price", same + price + vol, price)
     put("volume", same + vol, vol)                     # 價格不同的那幾檔，成交量沒有另外比
-    cc = store.get_meta("cross_check") or {}
+    if st == "error":
+        out["price"], out["volume"] = dict(lost), dict(lost)
+    if st_cc == "error":
+        return {**out, "revenue": dict(lost)}
+    cc = cc or {}
     x = next((r for r in cc.get("rows") or [] if r.get("key") == "revenue"), None)
     old = time.time() - float(cc.get("at") or 0) > 20 * 3600                    # 今天早上那次沒跑成：不拿前一天的結果充當
     if x:

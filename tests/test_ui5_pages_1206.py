@@ -913,7 +913,7 @@ def test_r5_health_warns_when_valuation_market_failed(monkeypatch):
     def item():
         return [i for i in health.check_fundamentals() if i["name"] == "本益比／淨值比／殖利率"][0]
     it = item()
-    assert it["status"] == "warn" and "上市" in it["detail"] and "沿用較早的資料或缺漏" in it["detail"]
+    assert it["status"] == "warn" and "上市" in it["detail"] and "缺的沿用較早的資料" in it["detail"]
     monkeypatch.setattr(fd, "_cache", {k: v for k, v in fd._cache.items() if k != "valuation_map"})
     monkeypatch.setattr(fd, "_fetch_tpex_valuation", lambda: {})
     it = item()                                                                  # 冷啟動兩個市場都抓不到：表是空的
