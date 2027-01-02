@@ -124,7 +124,7 @@ def test_scan_days_add_last_open_day_after_long_holiday(monkeypatch):
     assert df._inst_scan_days(MON6) == ["20261228", "20261218"]
     assert df._inst_scan_days(MON6 + timedelta(days=1)) == ["20261229", "20261228"]
     assert df._inst_scan_days(SUN) == ["20261218"]
-    assert df._open_in_last_weekdays(4, MON6) == ["20261228"]        # 融資券照舊
+    assert df._open_in_last_weekdays(4, MON6) == ["20261228"]        # 這個函式本身不變（融資餘額 1/2 起改走 _inst_scan_days）
 
 
 def test_scan_after_long_holiday_gets_last_open_day(monkeypatch):

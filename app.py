@@ -1038,6 +1038,36 @@ def _bounded_payload(key: str, build, budget: float, fresh_ttl: float = 60.0, st
         raise
 
 
+def _kept_report(what: str, key: str, build, fresh_ttl: float, budget: float = 5.0):
+    """站主的研究統計端點（1/2）：背景重算；重算好之前先回上一份（記憶體或資料庫存下的，見 kept.py）並標 stale，
+    computed_at＝那一份算好的時間。完全沒有上一份才回 503 load_pending。"""
+    import kept
+    import req_budget as _rb
+    with _VIEW_LAST_LOCK:
+        lg = _VIEW_LAST.get(key)
+    have = bool(lg and _time.time() - lg[0] < _VIEW_STALE_MAX)
+    old = None if have else kept.get(key)
+    ok = lambda v: isinstance(v, dict) and not v.get("error") and v.get("ok", True)
+
+    def _job():
+        v = build()
+        if ok(v):
+            v = kept.stamp(v)
+            kept.put(key, v)
+        return v
+    try:
+        out, lg = _bounded_payload(key, _job, 1.0 if (have or old) else budget, fresh_ttl=fresh_ttl, ok=ok)
+    except _rb.Pending:
+        if not old:
+            return _pending_response(what)
+        out, lg = old[1], {"stale": True}
+    if lg and isinstance(out, dict):
+        out = dict(out, stale=True)
+        _mark_stale()
+        _no_resp_cache()
+    return jsonify(out)
+
+
 def _owner_bounded(what: str, key: str, fn, budget: float = 20.0):
     """站主的診斷／單檔回測（12/27）：要抓外部來源、可能跑好幾分鐘。改在背景跑、網頁最多等 budget 秒，
     等不到回 503 load_pending，再按一次就拿得到背景跑完的結果（成功結果保留 2 分鐘；更久以前的不沿用）。"""

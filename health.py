@@ -398,7 +398,7 @@ def check_freshness():
                           + (f"；其中 {st['mops_added']} 檔由公開資訊觀測站補上" if st.get("mops_added") else "")
                           + ("；公告期內每 10 分鐘自動更新" if st.get("in_window") else "")))
             if _rev_state.get("short"):
-                out.append(_c("月營收完整度", "warn", f"{'、'.join(_rev_state['short'])}官方檔這次只回一部分，完整的存檔沒有被蓋掉，會自動再抓"))
+                out.append(_c("月營收完整度", "warn", f"{'、'.join(_rev_state['short'])}官方檔這次只回一部分，缺的股票先沿用上一份（照標原所屬月份），會自動再抓"))
         else:
             out.append(_c("月營收新鮮度", "info", "本次啟動後尚未載入"))
     except Exception as ex:

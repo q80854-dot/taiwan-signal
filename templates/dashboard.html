@@ -15386,6 +15386,7 @@ async function lmTrain(){
     +(d.auc_pairing?'<div style="color:var(--t3)">提升只在模型與規則都有值的樣本上算：配對 '+lmFmt(d.auc_pairing.n_paired)+' 筆（規則缺值 '+(d.auc_pairing.rule_missing_rate==null?'—':Math.round(d.auc_pairing.rule_missing_rate*1000)/10+'%')+'、勝 '+lmFmt(d.auc_pairing.paired_pos)+'／負 '+lmFmt(d.auc_pairing.paired_neg)+'）；只有單一類別時顯示「—」</div>':'')
     +lmProbRow(d)
     +(lmProbRow(d)?'<div style="color:var(--t3)">Log loss 越低越好；PR-AUC 高於基準才代表比隨機猜好。兩者只供參考，不進採用閘門。</div>':'')
+    +lmFillable(d.fillable)
     +lmChampTarget(d.champion_target)
     +'<div style="color:var(--t3);margin-top:4px">評估方式：'+(d.eval_method==='dated_purged_walkforward'?'日期感知 purged walk-forward（按決策日切分＋標籤成熟 purge，主口徑，2026-11-12 切換）':'時間序列 walk-forward（按筆數；dated 口徑不可用時使用）')+'</div>'
     +(d.legacy_count_based?'<div style="color:var(--t3)">舊按筆數口徑對照：AUC '+lmFmt(d.legacy_count_based.model_auc)+'，Brier '+lmFmt(d.legacy_count_based.brier)+'（審查 M01 指出的洩漏口徑，僅供對照）</div>':'')
@@ -15393,13 +15394,20 @@ async function lmTrain(){
     +(d.persist_skipped?'<div style="color:var(--t3)">'+safe(d.persist_skipped)+'</div>':d.persisted===false?'<div style="color:var(--t3)">模型沒有寫入（寫入失敗，詳見伺服器紀錄）</div>':'')
     +'<div style="margin-top:6px">重要特徵：'+(d.top_features||[]).slice(0,8).map(f=>safe(f.feature)+'('+f.weight+')').join('、')+'</div>';
 }
+/* 2027-01-02 只含買得到的樣本（開盤已過目標 1 或已破停損的排除），同一套切分重新訓練一次；只供對照 */
+function lmFillable(f){
+  if(!f)return '';
+  const h='<div style="margin-top:6px"><b>只含買得到的樣本</b>（只評估、不落地）：',t='排除 '+lmN(f.n_excluded)+' 筆開盤就不會成交'+(f.n_unknown?'，另有 '+lmN(f.n_unknown)+' 筆無法判斷、照計':'');
+  if(!f.ok)return h+(f.reason==='error'?'計算失敗，詳見伺服器紀錄':'資料不足（'+lmN(f.n)+' 筆，需 '+lmN(f.min_samples)+' 筆；'+t+'）')+'</div>';
+  return h+'樣本 '+lmN(f.n)+'（評估 '+lmN(f.n_eval)+'），基準勝率 '+lmFmt(f.win_base_rate,'%')+'，模型 AUC '+lmFmt(f.model_auc)+'／規則基準 '+lmFmt(f.baseline_auc_rule_score)+'，Brier '+lmFmt(f.brier)+'。'+t+'</div>';
+}
 /* champion_target：同一套評估協定、換成正式出場（Champion 分批淨 R）標籤的對照；樣本不足照實寫 */
 function lmChampTarget(c){
   if(!c)return '';
   const h='<div style="margin-top:6px"><b>Champion 目標對照</b>（正式出場規則的標籤，只評估、不落地）：';
   if(!c.ok)return h+(c.reason==='error'?'計算失敗，詳見伺服器紀錄':'資料不足（'+lmN(c.n)+' 筆'+(c.min_samples!=null?'，需 '+lmN(c.min_samples)+' 筆':'')+'）')+'</div>';
   return h+'樣本 '+lmN(c.n)+'（評估 '+lmN(c.n_eval)+'），基準勝率 '+lmFmt(c.win_base_rate,'%')+'，模型 AUC '+lmFmt(c.model_auc)+'／規則基準 '+lmFmt(c.baseline_auc_rule_score)+'，Brier '+lmFmt(c.brier)+'</div>'
-    +lmProbRow(c,'Champion 目標：');
+    +lmProbRow(c,'Champion 目標：')+lmFillable(c.fillable);
 }
 /* ★ 2026-12-22 預登錄實驗報告（/api/learning/experiments）：樣本外判定、Holm 校正、分數 ≥ 75 子群 */
 const LM_VERDICT={supported:['支持','var(--c-ok,var(--ok))'],not_supported:['不支持','var(--t2)'],inconclusive:['尚無法判定','var(--t2)'],
@@ -15618,7 +15626,7 @@ async function lrnLoadLearning(rt,g){
   if(g!==_lrn.gen)return;   // 期間又重新進入本頁：交給新的那一輪
   if(x.r&&x.r.status===401){lrn401();return;}
   if(x.j&&x.j.code==='load_pending'&&rt<LRN_RETRY_MAX){
-    const m=`策略學習統計背景計算中（完整重算約 40 秒），每 ${LRN_RETRY_MS/1000} 秒自動再試（第 ${rt+1}/${LRN_RETRY_MAX} 次）…`;
+    const m=`策略學習統計背景計算中（首次計算要一點時間），每 ${LRN_RETRY_MS/1000} 秒自動再試（第 ${rt+1}/${LRN_RETRY_MAX} 次）…`;
     if(_lrn.d)setEl('ad-stamp','資料更新 '+_lrn.d.generated_at+'（台北），'+m);
     else{lrnFill(LRN_D_IDS,m,'讀取中…');setEl('ad-stamp','策略學習統計讀取中…');}
     setTimeout(()=>{if(g===_lrn.gen&&lrnOnPage())lrnLoadLearning(rt+1,g);},LRN_RETRY_MS);
@@ -15637,7 +15645,12 @@ async function lrnLoadLearning(rt,g){
   try{adRenderLearning(x.j);}catch(ex){setHtml('lr-find','<div class="empty">顯示失敗：'+esc2(ex.message)+'</div>');}
   lrnProgress();
   try{lrnClampSync();}catch(e2){}
+  if(x.j.stale&&rt<LRN_RETRY_MAX)setTimeout(()=>{if(g===_lrn.gen&&lrnOnPage())lrnLoadLearning(rt+1,g);},LRN_RETRY_MS*2);   /* 先看上一份，算好自動換新 */
 }
+/* 因子與分數兩塊共用：先看上一份（標計算時間），背景算好自動換新；從沒算過就每 5 秒再問 */
+const _lrnT={};
+function lrnAgain(id,fn,n){clearTimeout(_lrnT[id]);if(n<LRN_RETRY_MAX)_lrnT[id]=setTimeout(()=>{if(lrnOnPage())fn(n+1);},LRN_RETRY_MS);}
+const lrnOld=d=>d.stale?`<p class="wk-n" role="status">先顯示 ${esc2(String(d.computed_at||'').slice(5,16))} 算好的結果，新的正在背景計算。</p>`:'';
 async function lrnLoadShadow(g){
   if(g==null)g=_lrn.gen;
   const x=await lrnGet('/api/admin/shadow');
@@ -15725,14 +15738,15 @@ const FAC_ZH={ret1:'近 1 日報酬',ret5:'近 5 日報酬',ret10:'近 10 日報
   body_pct:'K 棒實體占比',uwick_pct:'上影線占比',lwick_pct:'下影線占比',clv:'收盤在當日的位置',raw_score:'多時框原始分',bull_score:'多方分',bear_score:'空方分',adx_value:'ADX',adx14:'ADX',rsi_value:'RSI',rsi14:'RSI',
   resonance:'多時框共振',sentiment:'大盤情緒分',f_score:'基本面總分',f_cov:'基本面涵蓋率',f_growth:'成長分',f_profit:'獲利分',f_value:'估值分',rev_yoy:'營收年增率',foreign_5d_lots:'外資 5 日買賣超',trust_5d_lots:'投信 5 日買賣超'};
 const facN=k=>`<span title="${escA(k)}">${esc2(FAC_ZH[k]||k)}</span>`;
-async function loadFactorIC(){
+async function loadFactorIC(n){
+  n=n|0;
   // ★ 2026-11-11 SH09：主表改每日橫斷面 ICIR（穩定度）；合併樣本 IC 降為參考（收進 details）；
   // 識別／決策衍生欄（絕對價位，部位，成本，derived=true）與技術/基本面因子分表，非 alpha 證據。
   const el=document.getElementById('factor-ic');if(!el)return;
   try{
-    const r=await fetch('/api/learning/factor_ic',{cache:'no-store'});
-    if(!r.ok){el.innerHTML='<div class="empty">暫無資料</div>';return;}
-    const d=await r.json();
+    const {r,j:d}=await lrnGet('/api/learning/factor_ic');
+    if(d&&d.code==='load_pending'&&n<LRN_RETRY_MAX){if(!el.querySelector('table'))el.innerHTML='<div class="empty" role="status">計算中，完成後自動顯示。</div>';lrnAgain('ic',loadFactorIC,n);return;}
+    if(!r||!r.ok||!d){if(!el.querySelector('table'))el.innerHTML='<div class="empty">無法讀取</div>';return;}
     if(!d.ok){el.innerHTML='<div class="empty">暫無資料</div>';return;}
     // 把一個 side 的 factors 依 alpha / 衍生欄分成兩表（同一組表頭）
     const splitTables=(factors,mkRow,headCols)=>{
@@ -15747,7 +15761,8 @@ async function loadFactorIC(){
     const dSide=(s,track)=>(!s||!(s.factors&&s.factors.length))?'':`<div style="margin-bottom:12px"><div style="font-weight:700;margin-bottom:4px">${esc2(track)}　${esc2(s.side)}（最多 ${s.n_days_max} 交易日）</div>${splitTables(s.factors,dRow,dHead)}</div>`;
     const daily=d.daily||{}, span=daily.span||{};
     const spanTxt=span.first_day?`樣本期間 ${esc2(span.first_day)} ~ ${esc2(span.last_day)}，共 ${span.n_days} 個交易日`:'';
-    let html=`<div style="font-weight:700;margin-bottom:4px">每日橫斷面 ICIR（主要指標）</div>`+
+    if(d.stale)lrnAgain('ic',loadFactorIC,n);
+    let html=lrnOld(d)+`<div style="font-weight:700;margin-bottom:4px">每日橫斷面 ICIR（主要指標）</div>`+
       `<div style="font-size:12px;color:var(--t3);margin-bottom:8px">${esc2(daily.metric||'')}${spanTxt?'　'+spanTxt:''}</div>`;
     const res=daily.research||{};
     const rBlocks=[dSide(res.buy,'Research'),dSide(res.sell,'Research')].join('');
@@ -15769,15 +15784,17 @@ async function loadFactorIC(){
     el.innerHTML=html;
   }catch(e){el.innerHTML='<div class="empty">載入失敗</div>';}
 }
-async function loadScoreCalib(){
+async function loadScoreCalib(n){
+  n=n|0;
   const el=document.getElementById('sc-calib');if(!el)return;
   try{
-    const r=await fetch('/api/learning/score_calibration',{cache:'no-store'});
-    if(!r.ok){el.innerHTML='<div class="empty">暫無資料</div>';return;}
-    const d=await r.json();
+    const {r,j:d}=await lrnGet('/api/learning/score_calibration');
+    if(d&&d.code==='load_pending'&&n<LRN_RETRY_MAX){if(!el.querySelector('table'))el.innerHTML='<div class="empty" role="status">計算中，完成後自動顯示。</div>';lrnAgain('sc',loadScoreCalib,n);return;}
+    if(!r||!r.ok||!d){if(!el.querySelector('table'))el.innerHTML='<div class="empty">無法讀取</div>';return;}
     if(!d.ok){el.innerHTML='<div class="empty">暫無資料</div>';return;}
     const sides=[d.overall,d.buy,d.sell].filter(Boolean);
-    el.innerHTML=sides.map(s=>{
+    if(d.stale)lrnAgain('sc',loadScoreCalib,n);
+    el.innerHTML=lrnOld(d)+sides.map(s=>{
       if(s.insufficient)return `<div style="margin-bottom:10px"><b>${esc2(s.side)}</b>：${esc2(s.note||'樣本不足')}（n=${s.n}）</div>`;
       const rows=(s.buckets||[]).map(b=>b.n?`<tr><td>${esc2(b.bucket)}</td><td>${b.n}</td><td>${b.avg_net_r}</td><td>${b.ci_lo==null?'—':b.ci_lo+' ~ '+b.ci_hi}</td><td>${b.win_rate}%</td></tr>`:`<tr><td>${esc2(b.bucket)}</td><td>0</td><td>—</td><td>—</td><td>—</td></tr>`).join('');
       return `<div style="margin-bottom:14px"><div style="font-weight:700;margin-bottom:4px">${esc2(s.side)}（n=${s.n}）</div>`+
@@ -15828,7 +15845,7 @@ function adRenderProgress(d,o){
   const p=d.progress;
   // ★ 2026-11-11 SH04：無法結算的原因誠實拆分，不再一律寫「退市/停牌」（離線無法區分）。
   const _ub=p.unresolved_breakdown||{};
-  const _ubDesc=(function(){const parts=[];if(_ub.nodata)parts.push(`無K棒 ${_ub.nodata}`);if(_ub.no_new_bars)parts.push(`訊號日後無新K棒 ${_ub.no_new_bars}`);if(_ub.no_fresh_price)parts.push(`到期前資料停更 ${_ub.no_fresh_price}`);if(_ub.unfilled_limit)parts.push(`漲跌停鎖死未成交 ${_ub.unfilled_limit}`);if(_ub.bad_risk)parts.push(`風險退化 ${_ub.bad_risk}`);const other=(p.unresolved||0)-(_ub.nodata||0)-(_ub.no_new_bars||0)-(_ub.no_fresh_price||0)-(_ub.unfilled_limit||0)-(_ub.bad_risk||0);if(other>0)parts.push(`其他 ${other}`);return parts.length?parts.join('／')+'（已排除）':'已排除';})();
+  const _ubDesc=(function(){const parts=[];if(_ub.nodata)parts.push(`無K棒 ${_ub.nodata}`);if(_ub.no_new_bars)parts.push(`訊號日後無新K棒 ${_ub.no_new_bars}`);if(_ub.no_fresh_price)parts.push(`到期前資料停更 ${_ub.no_fresh_price}`);if(_ub.unfilled_limit)parts.push(`漲跌停鎖死未成交 ${_ub.unfilled_limit}`);if(_ub.no_entry_open)parts.push(`進場日缺開盤價 ${_ub.no_entry_open}`);if(_ub.bad_risk)parts.push(`風險退化 ${_ub.bad_risk}`);const other=(p.unresolved||0)-(_ub.nodata||0)-(_ub.no_new_bars||0)-(_ub.no_fresh_price||0)-(_ub.unfilled_limit||0)-(_ub.bad_risk||0)-(_ub.no_entry_open||0);if(other>0)parts.push(`其他 ${other}`);return parts.length?parts.join('／')+'（已排除）':'已排除';})();
   // ★ 2026-12-21 外部審查 E11／R01：推播 KPI 改用投遞帳本口徑（逐收件人的 Telegram 結果，分母＝接受＋結果不明＋被拒收）；
   // 影子表旗標（舊口徑）的數字與分類收在「舊口徑」說明裡。沒有分母顯示「—」，不把未知當成功或失敗。
   const _dlvKpi=(function(){const dv=o.delivery,lg=dv&&dv.ledger,fb=dv&&dv.flag_breakdown,n=v=>v===null||v===undefined?'—':v;
@@ -16169,6 +16186,7 @@ async function loadWinrate(again){
     _wrTm=setTimeout(()=>{if(lrnOnPage())loadWinrate(1);},LRN_RETRY_MS);return;}
   const e=lrnErrOf(x);
   if(e){el.innerHTML=`<div class="empty">勝率診斷載入失敗：${esc2(e)} <button class="btn sm" type="button" onclick="loadWinrate()">重試</button></div>`;return;}
+  if(x.j.stale&&_wrTry<LRN_RETRY_MAX){_wrTry++;_wrTm=setTimeout(()=>{if(lrnOnPage())loadWinrate(1);},LRN_RETRY_MS*2);}
   try{el.innerHTML=_wrHtml(x.j);}catch(ex){el.innerHTML=`<div class="empty">顯示失敗：${esc2(ex.message)}</div>`;}}
 function _wrTable(head,rows){
   return `<div class="wk-sc"><table class="wk-tb"><thead><tr>${head.map((h,i)=>`<th${i?' class="r"':''}>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;}
@@ -16187,7 +16205,7 @@ function _wrHtml(d){
   const part=(k,t)=>_wrRow(t,[_wrR(a[k].avg_r)+_wrCI(a[k].ci95,_wrR)]);
   const line=(t,v)=>_wrRow(t,[v]);
   let h=`<p class="wk-t">資料到 ${escH(d.data_through||'—')}。已結算的發出訊號分布在 ${rd.signal_days} 個交易日，約 ${_wrN(rd.segments,1)} 段獨立行情${rd.enough?'，達到判斷門檻':''}。`
-    +(d.stale?'這是上一次算好的結果，新的正在背景計算。':'')+'</p>'
+    +(d.stale?`這是 ${escH(String(d.computed_at||'').slice(5,16))} 算好的結果，新的正在背景計算。`:'')+'</p>'
     +`<ul class="wk-ch wr-c">${d.conclusions.map(c=>`<li>${escH(c.text)}</li>`).join('')}</ul>`;
   if(!g.sent.n)return h;
   h+='<h4>同一天的四組比較</h4>'+_wrTable(['組別','筆數','勝率','平均 R','中位 R'],

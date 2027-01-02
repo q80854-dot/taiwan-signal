@@ -196,6 +196,9 @@ def test_endpoint_is_owner_only_and_backgrounded(monkeypatch):
 
 
 def test_daily_job_logs_after_settlement_only(monkeypatch):
+    import learning
+    for f in ("build_report", "score_calibration", "factor_ic_report"):
+        monkeypatch.setattr(learning, f, lambda: {"ok": False})
     import scheduled_jobs as sj
     n = []
     monkeypatch.setattr(W, "build", lambda: n.append(1))

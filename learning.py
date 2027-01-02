@@ -199,6 +199,32 @@ def _by_day(rows):
     return d
 
 
+def _uniform_draws(rng, n, size):
+    """和連續呼叫 size 次 rng.randrange(n) 完全相同的一串數字，一次取出（numpy 陣列）。
+    randrange(n) 是取 n 的位元數那麼多位、超過就重抽；這裡照同一個規則整批做。n 須小於 2**32。"""
+    import numpy as np
+    k, out, need = n.bit_length(), [], size
+    while need > 0:
+        m = need + need // 2 + 16
+        state = rng.getstate()
+        x = np.frombuffer(rng.getrandbits(32 * m).to_bytes(4 * m, "little"), dtype="<u4") >> (32 - k)
+        ok = np.flatnonzero(x < n)
+        if len(ok) >= need:                       # 多拿的要還回去：亂數狀態停在剛好用完的那一個
+            used = int(ok[need - 1]) + 1
+            rng.setstate(state)
+            rng.getrandbits(32 * used)
+            ok = ok[:need]
+        out.append(x[ok])
+        need -= len(ok)
+    return np.concatenate(out).astype(np.int64) if out else np.zeros(0, dtype=np.int64)
+
+
+def _day_draws(n_days, n_boot, seed):
+    """拔靴每一輪抽到第幾天（n_boot 輪、每輪 n_days 個）。"""
+    rng = random.Random(seed)
+    return _uniform_draws(rng, n_days, n_days * n_boot).reshape(n_boot, n_days).tolist()
+
+
 def _boot_ci(rows, n_boot=N_BOOT, seed=BOOT_SEED):
     """以交易日為叢集對平均 R 做拔靴，回傳 (mean, lo95, hi95)。日數不足時回 (mean, None, None)。"""
     day = _by_day(rows); days = list(day)
@@ -208,13 +234,9 @@ def _boot_ci(rows, n_boot=N_BOOT, seed=BOOT_SEED):
     m = sum(allv) / len(allv)
     if len(days) < 2 or len(allv) < 2:
         return (round(m, 3), None, None)
-    rng = random.Random(seed); means = []
-    for _ in range(n_boot):
-        pool = []
-        for _ in range(len(days)):
-            pool.extend(day[days[rng.randrange(len(days))]])
-        if pool:
-            means.append(sum(pool) / len(pool))
+    # 1/2 速度：每一天先加總好，抽到那天就加那個小計，不再每次把整批樣本重新接起來（抽樣順序與結果相同）
+    s, c = [math.fsum(day[d]) for d in days], [len(day[d]) for d in days]
+    means = [math.fsum(s[i] for i in ix) / sum(c[i] for i in ix) for ix in _day_draws(len(days), n_boot, seed)]
     means.sort()
     lo = means[int(0.025 * len(means))]
     hi = means[min(len(means) - 1, int(0.975 * len(means)))]
@@ -230,14 +252,12 @@ def _boot_diff(a_rows, b_rows, n_boot=N_BOOT, seed=BOOT_SEED):
     if len(ao) < 2 or len(bo) < 2 or len(days) < 2:
         return (None, 1.0, 0.0)
     obs = sum(ao) / len(ao) - sum(bo) / len(bo)
-    rng = random.Random(seed); diffs = []
-    for _ in range(n_boot):
-        pa = []; pb = []
-        for _ in range(len(days)):
-            dd = days[rng.randrange(len(days))]
-            pa.extend(ad.get(dd, [])); pb.extend(bd.get(dd, []))
-        if pa and pb:
-            diffs.append(sum(pa) / len(pa) - sum(pb) / len(pb))
+    (sa, ca), (sb, cb) = (([math.fsum(g.get(d, ())) for d in days], [len(g.get(d, ())) for d in days]) for g in (ad, bd))
+    diffs = []
+    for ix in _day_draws(len(days), n_boot, seed):
+        na, nb = sum(ca[i] for i in ix), sum(cb[i] for i in ix)
+        if na and nb:
+            diffs.append(math.fsum(sa[i] for i in ix) / na - math.fsum(sb[i] for i in ix) / nb)
     if len(diffs) < 2:
         return (round(obs, 3), 1.0, 0.0)
     # ★ 2026-11-11 SH10：蒙地卡羅 p 值採 (b+1)/(B+1) 加一校正，避免 p 顯示為 0（那只是重抽次數的
@@ -343,6 +363,11 @@ def _readable_reason(code):
 # 「分數有沒有換到更好的淨 R、是否單調」。純研究、不改評分；多空分開；排除退化(bad_risk)列。
 def _rank_avg(xs):
     """平均名次（處理同分並列），1 起算。"""
+    if len(xs) >= 200:                            # 1/2 速度：筆數多時整批算，名次相同
+        import numpy as np
+        _, inv, cnt = np.unique(np.asarray(xs, dtype=float), return_inverse=True, return_counts=True)
+        end = np.cumsum(cnt)
+        return (end - (cnt - 1) / 2.0)[inv].tolist()
     order = sorted(range(len(xs)), key=lambda i: xs[i])
     ranks = [0.0] * len(xs)
     i = 0
@@ -522,12 +547,12 @@ def _ic_one(rows, label):
                 keys[k] += 1
     out = []
     pvals, idx = [], []
+    pairs = [(r.get("f") or {}, rm) for r in rows if (rm := _num_or_none(r.get("r_multiple"))) is not None]
     for k in keys:
         xs, ys = [], []
-        for r in rows:
-            fv = _num_or_none((r.get("f") or {}).get(k))
-            rm = _num_or_none(r.get("r_multiple"))
-            if fv is not None and rm is not None:
+        for f, rm in pairs:
+            fv = _num_or_none(f.get(k))
+            if fv is not None:
                 xs.append(fv); ys.append(rm)
         if len(xs) < _IC_MIN_N:
             continue
@@ -554,6 +579,10 @@ def _ic_one(rows, label):
 
 
 def _num_or_none(v):
+    if type(v) is float:
+        return v if v == v and -1e12 < v < 1e12 else None
+    if v is None:
+        return None
     if isinstance(v, bool):
         return 1.0 if v else 0.0
     try:
@@ -584,22 +613,30 @@ def _overlap(rows, ret_key="r_multiple"):
     return quant_stats.overlap_days([r["bar_date"] for r in rs], [_hold_days(r, ret_key) for r in rs])
 
 
-def _daily_ic_one(rows, factor_key, ret_key, overlap=None):
+def _rows_by_day(rows, ret_key):
+    """{訊號日: [(特徵, 淨 R)…]}，依日期排序、只留有淨 R 的列：同一批列算很多因子時只整理一次。"""
+    by_day = {}
+    for r in rows:
+        rv = _num_or_none(r.get(ret_key))
+        if rv is not None:
+            by_day.setdefault(r.get("bar_date"), []).append((r.get("f") or {}, rv))
+    return sorted(by_day.items(), key=lambda kv: kv[0] or "")
+
+
+def _daily_ic_one(rows, factor_key, ret_key, overlap=None, by_day=None):
     """單一因子的每日橫斷面 IC 序列與 ICIR。ret_key 可為 r_multiple（Research）或 champion_r（Champion）。
     ★ 2026-12-31：t_stat／p 把每天當成獨立（舊算法，保留對照）；t_nw／p_nw／ci95 用 Newey-West 處理標籤重疊。
     first_half_ic／second_half_ic／consistent＝前後兩段日期的平均 IC 與是否同號。"""
-    by_day = {}
-    for r in rows:
-        fv = _num_or_none((r.get("f") or {}).get(factor_key))
-        rv = _num_or_none(r.get(ret_key))
-        if fv is None or rv is None:
-            continue
-        by_day.setdefault(r.get("bar_date"), []).append((fv, rv))
     day_ics = []
-    for _d, pairs in sorted(by_day.items(), key=lambda kv: kv[0] or ""):
-        if len(pairs) < _IC_DAY_MIN_BREADTH:
+    for _d, items in (by_day if by_day is not None else _rows_by_day(rows, ret_key)):
+        xs, ys = [], []
+        for f, rv in items:
+            fv = _num_or_none(f.get(factor_key))
+            if fv is not None:
+                xs.append(fv); ys.append(rv)
+        if len(xs) < _IC_DAY_MIN_BREADTH:
             continue
-        ic = _spearman([p[0] for p in pairs], [p[1] for p in pairs])
+        ic = _spearman(xs, ys)
         if ic is not None:
             day_ics.append(ic)
     nd = len(day_ics)
@@ -628,13 +665,13 @@ def _daily_ic_side(rows, ret_key, label):
     keys = set()
     for r in rows:
         for k, v in (r.get("f") or {}).items():
-            if k not in _IC_SKIP and _num_or_none(v) is not None:
+            if k not in keys and k not in _IC_SKIP and _num_or_none(v) is not None:
                 keys.add(k)
     recs, pvals, idx = [], [], []
     old_p, old_idx = [], []
-    L = _overlap(rows, ret_key)
+    L, by_day = _overlap(rows, ret_key), _rows_by_day(rows, ret_key)
     for k in sorted(keys):
-        rec = _daily_ic_one(rows, k, ret_key, L)
+        rec = _daily_ic_one(rows, k, ret_key, L, by_day)
         if rec is None:
             continue
         rec["derived"] = _is_derived(k)              # ★ SH09：識別／決策衍生欄另類別
@@ -742,14 +779,6 @@ def _rules(rej_closed, cand_closed):
     return out
 
 
-def _max_dd(path):
-    """累積 R 路徑的最大回撤（≤0，以 R 為單位）。"""
-    peak = cum = dd = 0.0
-    for r in path:
-        cum += r; peak = max(peak, cum); dd = min(dd, cum - peak)
-    return dd
-
-
 def _mc_equity(rows, n_sims=2000, seed=BOOT_SEED):
     """蒙地卡羅（本期經驗分布 IID 重抽樣）：把已結算的每筆淨 R 當母體，重抽 N 次組成同筆數路徑，
     得到『總 R、本次模擬正值比例、最大回撤、最長連敗』的分布——看策略在本期樣本下的運氣區間。
@@ -761,14 +790,14 @@ def _mc_equity(rows, n_sims=2000, seed=BOOT_SEED):
         return {"ready": False, "n": n, "need": MIN_N}
     rng = random.Random(seed)
     finals, dds, streaks = [], [], []
-    for _ in range(n_sims):
-        path = [rs[rng.randrange(n)] for _ in range(n)]
-        finals.append(sum(path)); dds.append(_max_dd(path))
-        s = c = 0
-        for r in path:
-            c = c + 1 if r < 0 else 0
-            s = max(s, c)
-        streaks.append(s)
+    import numpy as np
+    arr, pos_no = np.array(rs, dtype=float), np.arange(1, n + 1)
+    for _ in range(n_sims):                       # 1/2 速度：同一串抽樣，路徑改整批算（原本逐筆跑，8 千筆 × 2,000 次）
+        path = arr[_uniform_draws(rng, n, n)]
+        cum = np.cumsum(path)
+        finals.append(float(cum[-1]))
+        dds.append(min(0.0, float((cum - np.maximum(np.maximum.accumulate(cum), 0.0)).min())))
+        streaks.append(int((pos_no - np.maximum.accumulate(np.where(path < 0, 0, pos_no))).max()))      # 距離上一筆沒虧的有幾筆
     finals.sort(); dds.sort(); streaks.sort()
     q = lambda a, p: a[min(len(a) - 1, int(p * len(a)))]
     pos = sum(1 for x in finals if x > 0)

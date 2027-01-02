@@ -364,7 +364,7 @@ _rev_short_tries = [0]       # 連續幾次只拿到一部分（前 3 次 2 分�
 
 def _revenue_short(got: Dict[str, Dict], old: Dict[str, Dict]) -> Optional[List[str]]:
     """1/2：這次有回應、但檔數明顯比上一份完整資料少的市場。原本只要有回應就當成完整，還會蓋掉資料庫裡完整的那份。
-    只偵測與標示，缺的股票照原本的方式處理（不在這裡補）。"""
+    這裡只偵測；缺的股票由 _revenue_fill_short() 沿用上一份。"""
     base = dict(_rev_state.get("side_full") or {})
     if not base:
         base = _side_counts(old)
@@ -395,6 +395,24 @@ def _revenue_last_good(sides, exp: str) -> Dict[str, Dict]:
     lo = _period_int(_prev_period(exp))
     return {c: dict(v, stale=True) for c, v in (rows.items() if isinstance(rows, dict) else ())
             if isinstance(v, dict) and v.get("source") in srcs and _period_int(v.get("period")) >= lo}
+
+
+def _revenue_fill_short(merged: Dict[str, Dict], old: Dict[str, Dict], short, exp: str) -> int:
+    """2027-01-02（站主核准 OWNER-0102-REVFILL，掃描也會用到）：官方檔只回一部分時，缺的股票沿用上一份官方數字，
+    標 stale、所屬月份照原值；只用最新應公布的一期與前一期。這次有拿到的一律以這次為準。回傳補了幾檔。"""
+    if not short:
+        return 0
+    srcs, lo = {s for n in short for s in _REV_SIDE_SRC[n]}, _period_int(_prev_period(exp))
+    have = {c: v for c, v in old.items() if c not in merged and isinstance(v, dict) and v.get("source") in srcs
+            and _period_int(v.get("period")) >= lo}
+    n = 0
+    for c, v in _revenue_last_good(short, exp).items():        # 資料庫裡完整的那份；記憶體那份期別較新就用記憶體的
+        if c not in merged and _period_int(v.get("period")) > _period_int((have.get(c) or {}).get("period")):
+            have[c] = v
+    for c, v in have.items():
+        merged[c] = dict(v, stale=True)
+        n += 1
+    return n
 
 
 def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
@@ -434,6 +452,7 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
             merged.update({k: v for k, v in old.items() if v.get("source") in srcs})
     short = _revenue_short({**(twse or {}), **(tpex or {})}, old)
     exp = expected_revenue_period()
+    filled = _revenue_fill_short(merged, old, short, exp)
     # 每月 1～15 日公司陸續公布，官方檔只列已公布的公司是正常的：完整的存檔照樣不覆蓋，但不算異常、不通知
     rolling = bool(short) and _taipei_now().day <= 15 and any(str(v.get("period")) == exp for v in {**(twse or {}), **(tpex or {})}.values())
     # ★ 2026-12-03 資料來源稽核：冷啟動時只有一邊失敗（例如櫃買連不上），舊快取裡也沒有那一邊的資料 →
@@ -511,13 +530,13 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
     out = _cache_set("monthly_revenue", merged)
     _history_save("save_revenue", {c: v for c, v in merged.items() if not v.get("stale")})     # 1/2：沿用的舊資料不再寫回歷史，免得蓋掉官方更正
     if rolling:
-        logger.info(f"月營收：{'、'.join(short)} 新一期陸續公布中，完整的上一份留著不覆蓋")
+        logger.info(f"月營收：{'、'.join(short)} 新一期陸續公布中，完整的上一份留著不覆蓋；還沒公布的 {filled} 檔沿用上一份（標原所屬月份）")
     elif short:
         _rev_short_tries[0] += 1
         if _rev_short_tries[0] <= 3:
             _cache["monthly_revenue"]["ts"] = time.time() - _rev_ttl() + 120
         logger.warning(f"月營收：{'、'.join(short)} 官方檔只回一部分（{_side_counts({**(twse or {}), **(tpex or {})})}，"
-                       f"完整時 {_rev_state.get('side_full')}），完整的那一份留著不覆蓋")
+                       f"完整時 {_rev_state.get('side_full')}），完整的那一份留著不覆蓋；缺的 {filled} 檔沿用上一份（標原所屬月份）")
     elif not failed_sides and short is not None:
         _rev_short_tries[0] = 0
         _rev_state["side_full"] = _side_counts(merged)

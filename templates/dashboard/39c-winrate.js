@@ -15,6 +15,7 @@ async function loadWinrate(again){
     _wrTm=setTimeout(()=>{if(lrnOnPage())loadWinrate(1);},LRN_RETRY_MS);return;}
   const e=lrnErrOf(x);
   if(e){el.innerHTML=`<div class="empty">勝率診斷載入失敗：${esc2(e)} <button class="btn sm" type="button" onclick="loadWinrate()">重試</button></div>`;return;}
+  if(x.j.stale&&_wrTry<LRN_RETRY_MAX){_wrTry++;_wrTm=setTimeout(()=>{if(lrnOnPage())loadWinrate(1);},LRN_RETRY_MS*2);}
   try{el.innerHTML=_wrHtml(x.j);}catch(ex){el.innerHTML=`<div class="empty">顯示失敗：${esc2(ex.message)}</div>`;}}
 function _wrTable(head,rows){
   return `<div class="wk-sc"><table class="wk-tb"><thead><tr>${head.map((h,i)=>`<th${i?' class="r"':''}>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;}
@@ -33,7 +34,7 @@ function _wrHtml(d){
   const part=(k,t)=>_wrRow(t,[_wrR(a[k].avg_r)+_wrCI(a[k].ci95,_wrR)]);
   const line=(t,v)=>_wrRow(t,[v]);
   let h=`<p class="wk-t">資料到 ${escH(d.data_through||'—')}。已結算的發出訊號分布在 ${rd.signal_days} 個交易日，約 ${_wrN(rd.segments,1)} 段獨立行情${rd.enough?'，達到判斷門檻':''}。`
-    +(d.stale?'這是上一次算好的結果，新的正在背景計算。':'')+'</p>'
+    +(d.stale?`這是 ${escH(String(d.computed_at||'').slice(5,16))} 算好的結果，新的正在背景計算。`:'')+'</p>'
     +`<ul class="wk-ch wr-c">${d.conclusions.map(c=>`<li>${escH(c.text)}</li>`).join('')}</ul>`;
   if(!g.sent.n)return h;
   h+='<h4>同一天的四組比較</h4>'+_wrTable(['組別','筆數','勝率','平均 R','中位 R'],

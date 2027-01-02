@@ -47,7 +47,8 @@ def test_only_the_missing_market_is_filled_and_old_periods_are_not_used(rev):
     store.set_meta(fu._REV_LAST_KEY, {"9001": _r(-50.0), "9003": _r(-60.0, "11509"), "9002": _r(1.0, "11510", "tpex_openapi")})
     _src(rev, {"9009": _r(3.0)}, {})
     m = fu.fetch_monthly_revenue_map()
-    assert set(m) == {"9009", "9002"} and m["9002"]["period"] == "11510"
+    assert set(m) == {"9009", "9001", "9002"} and m["9002"]["period"] == "11510"     # 1/2 站主核准：上市那份缺的 9001 沿用；11509 的 9003 太舊不用
+    assert m["9001"]["stale"] is True and "stale" not in m["9009"]
     fu._cache.clear()
     _src(rev, {}, {})
     assert set(fu.fetch_monthly_revenue_map()) == {"9001", "9002"}       # 11509 太舊，不用
