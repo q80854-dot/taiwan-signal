@@ -13,7 +13,7 @@ def _rows_sig(rows: List[Dict]) -> str:
     r2 = lambda v: None if v is None else round(float(v), 2)
     body = "|".join(f"{r['ticker']}:{r2(r.get('yoy_pct'))}:{r2(r.get('mom_pct'))}"
                     for r in sorted(rows, key=lambda r: r["ticker"]))
-    return hashlib.sha1(body.encode("utf-8")).hexdigest()
+    return hashlib.sha1(body.encode("utf-8")).hexdigest()  # nosec B324 - 僅作月營收內容指紋去重，非密碼／身分驗證用途，不是可利用弱點
 
 
 def _persist_current_period(rev_map: Dict) -> None:

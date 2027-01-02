@@ -21,23 +21,28 @@ jobs:
       - run: pip-audit -r requirements.txt --progress-spinner off
 
   # ★ 12/05 稽核 SEC-10（2026-12-06）：程式碼靜態資安掃描（bandit）與祕密外洩掃描（gitleaks）。
-  # bandit「只產報告、不擋合併」：工具本身以結束碼 0 結束，job 另設 continue-on-error；結果寫在該次執行的摘要（Summary）與日誌。
+  # 2027-01-02 站主決定：bandit 改成部署關卡——以核准基準（bandit-baseline.json，目前 124 筆已判讀的中風險誤報，
+  #   多為參數化查詢被判為字串組裝）為準，只擋「超出基準的新中、高風險」；已確認的高風險誤報就地 # nosec 記錄原因
+  #   （例 fund_score.py 的 SHA-1 僅作內容指紋）。結果寫進該次執行的摘要與日誌（只列規則、嚴重度、檔名、行號，不印原始碼）。
+  #   基準更新：本機跑 `bandit -r . -x ./tests,./docs,./research,./scripts -ll -f json -o bandit-baseline.json --exit-zero`
+  #   重建後，連同新增問題的處置（修掉或記 # nosec）一起提交，需站主核准。
   # 版本固定（bandit 套件版本、gitleaks 執行檔版本＋SHA-256 校驗）；只用 push／pull_request／排程觸發，不用 pull_request_target。
   bandit:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version-file: '.python-version'
       - run: pip install bandit==1.9.4
-      - name: bandit（只產報告；只列規則、嚴重度、檔名與行號，不把原始碼片段印進日誌）
+      - name: bandit（以核准基準為準，只擋新增的中、高風險；只列規則、嚴重度、檔名與行號，不把原始碼片段印進日誌）
         run: |
-          bandit -r . -x ./tests,./docs,./research,./scripts -ll -f json -o bandit-report.json --exit-zero
-          python3 -c "import json;r=json.load(open('bandit-report.json'))['results'];print(f'中、高風險：{len(r)} 筆');[print(f\"{x['test_id']}  {x['issue_severity']}/{x['issue_confidence']}  {x['filename']}:{x['line_number']}  {x['test_name']}\") for x in r]" > bandit-summary.txt
-          { echo '## bandit（中、高風險；只產報告，不擋合併）'; echo '```'; head -n 200 bandit-summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cat bandit-summary.txt
+          bandit -r . -x ./tests,./docs,./research,./scripts -ll -b bandit-baseline.json -f json -o bandit-new.json --exit-zero
+          python3 -c "import json;r=json.load(open('bandit-new.json'))['results'];print(f'超出核准基準的新中、高風險：{len(r)} 筆');[print(f\"{x['test_id']}  {x['issue_severity']}/{x['issue_confidence']}  {x['filename']}:{x['line_number']}  {x['test_name']}\") for x in r]" > bandit-new.txt
+          base=$(python3 -c "import json;print(len(json.load(open('bandit-baseline.json'))['results']))")
+          { echo "## bandit（核准基準 ${base} 筆；只擋新增，不重列基準內容）"; echo '```'; head -n 200 bandit-new.txt; echo '```'; echo "有新增時：修掉，或確認是誤報後就地 # nosec 記原因並重建基準（需站主核准），不得直接放行。"; } >> "$GITHUB_STEP_SUMMARY"
+          cat bandit-new.txt
+          test "$(python3 -c "import json;print(len(json.load(open('bandit-new.json'))['results']))")" = 0   # 有新增的中、高風險就讓這一項轉紅、擋下合併
 
   # ★ 2026-12-27 站主決定 D6：找到疑似金鑰就讓檢查失敗、擋下合併。測試用的假字串逐字列在 .gitleaks.toml。
   # 失敗時：先到該服務把金鑰撤銷換新（已推上公開 repo 就當作外洩），再處理程式碼；不要只刪檔案。

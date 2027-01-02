@@ -3304,7 +3304,12 @@ def job_order_desk_close():
             order_desk.tend()
         finally:                # 站主驗收表只看這一筆：是否一致、筆數、時間
             from state_store import store
-            store.set_meta("desk_recon", order_desk.recon_brief())
+            brief = order_desk.recon_brief()
+            store.set_meta("desk_recon", brief)
+            day = datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d")          # 另存一筆滾動紀錄：累積樣本與交易日歷史（同一天覆蓋當天那筆）
+            st, log = store.read_meta("desk_recon_log")
+            log = [x for x in log if isinstance(x, dict) and x.get("day") != day] if (st == "ok" and isinstance(log, list)) else []
+            store.set_meta("desk_recon_log", (log + [{"day": day, "n": int(brief.get("n") or 0), "s": brief.get("s"), "at": int(brief.get("at") or 0)}])[-400:])
         return True
     except Exception as e:
         logger.warning(f"下單台收盤核對沒有完成：{type(e).__name__}")
