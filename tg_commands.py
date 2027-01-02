@@ -235,7 +235,7 @@ def _alerts() -> str:
     rows = []
     for e in ev[:12]:
         t = str(e.get("title") or "")
-        lv = "需要處理" if "警報" in t else "留意" if "⚠" in t else "知會"
+        lv = "需要處理" if "需要處理" in t or "警報" in t else "留意" if "留意" in t or "⚠" in t else "知會"
         body = tb.plain(e.get("body") or "")
         head = tg_layout.split_head(body)[0] or body.split("\n", 1)[0]
         rows.append(f"{_hm(e.get('ts'))}　{lv}｜{tg_layout.category(body)}\n{esc(head[:90])}")

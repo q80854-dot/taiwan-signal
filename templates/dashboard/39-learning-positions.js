@@ -623,7 +623,8 @@ function updateEvBadge(){
   const b=document.getElementById('ev-count-badge');if(b){const t=n+(typeof _mf!=='undefined'&&_mf.d?_mf.d.unread:0);b.textContent=t||'';b.classList.toggle('hot',t>0);}
 }
 var _eventsOk=false;
-function evDedupe(a){const k=new Set();return a.filter(e=>{const x=(e.kind||'')+'|'+(e.title||'')+'|'+(e.body||'')+'|'+(e.ticker||'');if(k.has(x))return false;k.add(x);return true;});}
+/* 內容完全相同的只留最新一則；同一天重複的次數與最早時間記在那一則上，通知頁會寫「起共 N 次」 */
+function evDedupe(a){const k=new Map();return a.filter(e=>{const x=(e.kind||'')+'|'+(e.title||'')+'|'+(e.body||'')+'|'+(e.ticker||''),o=k.get(x);if(!o){k.set(x,e);return true;}if(x8Date(o.ts)===x8Date(e.ts)){o._n=(o._n||1)+1;o._from=e.ts;}return false;});}
 async function loadEvents(){try{const g=_sessGen,r=await fetch('/api/events',{cache:'no-store'});if(!r.ok)return;const d=await r.json();if(g!==_sessGen)return;_events=evDedupe(d.events||[]);_eventsOk=true;updateEvBadge();}catch(e){}}
 function markEventsRead(){
   const t=_events.length?_events[0].ts:new Date().toISOString();

@@ -26,6 +26,7 @@ from config import (
 )
 import config as _config
 import redact
+import notice_hold
 import tg_layout
 
 
@@ -935,6 +936,16 @@ def send_intraday_digest(pending: List[Dict], prices: Dict[str, float]):
 _MAIL_DAILY_CAP = 20
 
 
+def mail_subject(message: str, level: str) -> str:
+    """備援信主旨：和 Telegram 同一套分類，加上重點，收件匣不用打開就看得懂。"""
+    head = tg_layout.split_head(plain(str(message)))[0].replace("\n", " ").replace("\r", " ")
+    return f"Taiwan Signal｜{tg_layout.title(message, level, plain)}" + (f"：{head[:60]}" if head else "")
+
+
+def mail_body(message: str, level: str) -> str:
+    return tg_layout.alert(message, level, plain)[1].rsplit("\n\n#", 1)[0] + "\n\n（這封信是備援：這則通知沒有確認送到 Telegram。）"
+
+
 def _email_alert(subject: str, body: str, guard=None) -> bool:
     """告警的第二外部管道（Gmail SMTP）。需 BACKUP_SMTP_USER／BACKUP_SMTP_PASS（Gmail 應用程式密碼），
     收件者 BACKUP_EMAIL_TO（未設則寄給自己）。同內容 30 分鐘內只寄一次、每天最多 20 封。未設定或失敗回 False。"""
@@ -1038,21 +1049,23 @@ def send_alert(message: str, level: str = "info", web_event: bool = True, privat
     if not _guard_ok(guard):
         return False
     message = redact.text(message)       # 12/27：所有系統告警在入口統一遮蔽，Telegram、備援信、通知中心都用遮蔽後的內容
-    emoji = {"info": "ℹ️", "warning": "⚠️", "error": "🚨"}.get(level, "📢")
     # 1) 優先：Telegram（站主）
     # ★ 2026-11-14（稽核 BUG-3，使用者同意修正）：訊息常含例外字串（如 "'<' not supported"、
     # "<urllib3.connection...>"），HTML 模式下 Telegram 會回 400 拒收——故障告警最需要時反而送不到。
     # 呼叫端都傳純文字（沒有人傳 HTML 標籤），一律跳脫；仍失敗就改純文字再送一次。
     # 12/31 站主：通知要能快速閱讀——版面（輕重｜分類、粗體重點、小標、摺疊、標籤、頁面連結）統一在 tg_layout 排，字句不改。
-    tg_ok = False
+    tg_ok = held = False
+    _title = tg_layout.title(message, level, plain)
     try:
+        # 1/2 站主：短時間內很多則「留意」合併成一則（原文照樣寫進網頁通知；只有會寫網頁通知的才合併）
+        held = bool(web_event and guard is None and notice_hold.take(plain(str(message)), level))
         _rich, _text = tg_layout.alert(message, level, plain)
         _skw = {"silent": True} if tg_layout.quiet(message, level) else {}
         if private:
             targets = [str(TELEGRAM_CHAT_ID)] if TELEGRAM_CHAT_ID else []
         else:
             targets = _load_subscribers().get("admin", [])
-        for admin_id in targets:
+        for admin_id in (() if held else targets):
             if not _guard_ok(guard):
                 return tg_ok
             _o = {}
@@ -1067,9 +1080,8 @@ def send_alert(message: str, level: str = "info", web_event: bool = True, privat
     mail_ok = False
     if not _guard_ok(guard):
         return tg_ok            # 傳輸途中失去執行權：備援信、網頁通知都不再寫（交給接手者）
-    if not tg_ok and level in ("warning", "error"):
-        mail_ok = bool(_email_alert(f"{emoji} 台股系統{'警報' if level == 'error' else '通知'}（Telegram 無法送達）",
-                                    str(message), **_gkw))
+    if not tg_ok and not held and level in ("warning", "error"):
+        mail_ok = bool(_email_alert(mail_subject(message, level), mail_body(message, level), **_gkw))
     # 2) 其次：網頁通知中心（即使 Telegram 沒設定／失敗，站主在網頁也看得到故障紀錄）
     if not web_event:
         return tg_ok or mail_ok
@@ -1078,11 +1090,10 @@ def send_alert(message: str, level: str = "info", web_event: bool = True, privat
         return tg_ok or mail_ok  # 寄信途中失去執行權：網頁通知也不寫（第 8 輪 HIGH-1）
     try:
         from state_store import store
-        title = {"error": "🚨 系統警報", "warning": "⚠️ 系統通知"}.get(level, "ℹ️ 系統通知")
-        web_ok = bool(store.add_event("system", title, message))
+        web_ok = bool(store.add_event("system", _title, message))
     except Exception as e:
         logger.warning(f"send_alert 寫入網頁通知中心失敗：{e}")
-    return tg_ok or mail_ok or web_ok
+    return tg_ok or mail_ok or web_ok or held
 
 # ══════════════════════════════════════════════
 # Bot 指令

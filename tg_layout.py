@@ -7,6 +7,7 @@
 import html
 import os
 import re
+from datetime import datetime, timedelta, timezone
 
 LEVELS = {"error": "需要處理", "warning": "留意", "info": "知會"}
 # 由上往下比對，第一個符合的就是分類。先看第一行（重點），看不出來才看全文。
@@ -27,6 +28,7 @@ _CATS = tuple((n, re.compile(p)) for n, p in _CATS)
 _PAGE = {"持倉": ("positions", "打開持倉"), "掃描": ("signals", "打開今日訊號"), "自選股": ("watchlist", "打開自選股"),
          "會員": ("members", "打開會員管理"), "市場": ("marketoverview", "打開市場總覽")}
 _LOUD_INFO = {"持倉", "自選股", "市場"}      # 這幾類就算是「知會」也要有聲音；其餘知會靜音送達
+_NIGHT_QUIET = {"資料來源", "主機", "排程", "備份", "系統"}      # 深夜收到「留意」不響的類別
 _LABEL = re.compile(r"^((?:[•・▪\-] ?)?)([\u4e00-\u9fff]{2,8})：(?=\S)", re.M)
 MAX = 4096
 _WHOLE, _HEAD_MAX = 30, 46        # 第一行在 30 字內整行當重點；更長就在 46 字內找斷點
@@ -57,9 +59,25 @@ def category(message: str) -> str:
     return "系統"
 
 
+def _hour() -> int:
+    return datetime.now(timezone(timedelta(hours=8))).hour
+
+
 def quiet(message: str, level: str) -> bool:
-    """「知會」等級靜音送達（看得到、不響）；持倉、自選股、市場照常有聲音。"""
-    return level == "info" and category(message) not in _LOUD_INFO
+    """靜音送達（看得到、不響）：「知會」等級，以及深夜 23:00～06:59 不急的「留意」。
+    持倉、自選股、市場的知會照常有聲音；「需要處理」、資安、掃描、推播不論幾點都有聲音。"""
+    cat = category(message)
+    if level == "warning":
+        return cat in _NIGHT_QUIET and (_hour() >= 23 or _hour() < 7)
+    return level == "info" and cat not in _LOUD_INFO
+
+
+def title(message: str, level: str, clean=lambda s: s) -> str:
+    """網頁通知與備援信用的標題，分法和 Telegram 一樣：「留意｜資料來源」。"""
+    try:
+        return f"{LEVELS.get(level, '知會')}｜{category(clean(str(message)) or str(message))}"
+    except Exception:
+        return LEVELS.get(level, "知會")
 
 
 def split_head(message: str):

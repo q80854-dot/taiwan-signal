@@ -18,6 +18,7 @@ import time as _time
 from typing import Optional
 from datetime import datetime, timezone, timedelta
 
+import notice_words
 import redact
 
 
@@ -2665,7 +2666,7 @@ def job_final_bars():
                     f"今日（{today}）收盤定案日 K 到 {n.strftime('%H:%M')} 仍未存齊（證交所 MIS 盤後快照取得不足九成）。\n"
                     "影響：16:30 收盤掃描會改用其他來源或缺少今日價量。\n"
                     "系統處置：13:40 起每 10 分鐘自動重抓，16:10 前仍會再試。\n"
-                    "建議：看 Render log 的「當日定案 OHLCV」字樣；必要時於後台手動觸發快照。",
+                    "建議：先不用處理；16:30 掃描後若資料日期仍不是今天，再到「資料更新狀態」頁確認。",
                     "warning", ttl_sec=6 * 3600)
 
 
@@ -3098,8 +3099,7 @@ def _job_failed(name: str, e: Exception, ttl_sec: int = 1800, note: str = ""):
     try:
         _detail = "（處理自選股的工作，不列例外內容）" if name in _PRIVATE_JOBS else redact.text(e)[:200]
         _alert_once(f"joberr:{name}:{type(e).__name__}",
-                    f"排程工作「{name}」{note or '執行失敗'}\n{type(e).__name__}：{_detail}\n"
-                    f"（{ttl_sec // 60} 分鐘內同類錯誤只通知一次；完整堆疊見 Render log）",
+                    notice_words.failed(name, type(e).__name__, _detail, note or "執行失敗", ttl_sec // 60),
                     "error", ttl_sec=ttl_sec)
     except Exception:
         pass
@@ -4360,6 +4360,12 @@ def _notify_owner(message: str, level: str = "info", private: bool = False) -> b
         return False
 
 
+def _notify_owner_now(message: str) -> bool:
+    """合併通知專用：直接送站主，不再合併；原文各自已在網頁通知，這裡不重複寫。"""
+    import telegram_bot
+    return bool(telegram_bot.send_alert(message, "warning", web_event=False, private=True))
+
+
 def _alert_once(key: str, message: str, level: str = "error", ttl_sec: int = 1800, private: bool = False,
                 release_on_fail: bool = False) -> bool:
     """★ 2026-11-05：去重告警。ttl_sec 秒內同一 key 只發一次 Telegram（跨實例共用 DB 去重），
@@ -4434,7 +4440,6 @@ def _alert_owner_bounded(key: str, message: str, level: str = "warning", ttl_sec
     if _bounded(lambda: store.claim_notice("alert:" + key, ttl_sec), None, what="告警去重") is False:
         logger.info(f"_alert_owner_bounded: {key} 於 {ttl_sec}s 內已通知過，略過重複")
         return False
-    emoji = {"info": "ℹ️", "warning": "⚠️", "error": "🚨"}.get(level, "📢")
     chat = str(getattr(telegram_bot, "TELEGRAM_CHAT_ID", "") or "").strip()
     tg_ok = False
     if chat and getattr(telegram_bot, "TELEGRAM_BOT_TOKEN", ""):
@@ -4460,14 +4465,22 @@ def _alert_owner_bounded(key: str, message: str, level: str = "warning", ttl_sec
                 _bounded(lambda dk=dk: store.release_notice(dk), None, what="釋放訊息去重")
     mail_ok = False
     if not tg_ok and level in ("warning", "error"):
-        subject = f"{emoji} 台股系統{'警報' if level == 'error' else '通知'}（Telegram 無法送達）"
-        mail_ok = bool(_bounded(lambda: telegram_bot._email_alert(subject, str(message)), False,
+        mail_ok = bool(_bounded(lambda: telegram_bot._email_alert(telegram_bot.mail_subject(message, level), telegram_bot.mail_body(message, level)), False,
                                 timeout=_OWNER_ALERT_MAIL_SEC, what="Email 備援"))
-    title = {"error": "🚨 系統警報", "warning": "⚠️ 系統通知"}.get(level, "ℹ️ 系統通知")
+    import tg_layout
+    title = tg_layout.title(message, level, telegram_bot.plain)
     _bounded(lambda: store.add_event("system", title, message), None, what="網頁通知中心")
     if not (tg_ok or mail_ok):
         logger.error(f"_alert_owner_bounded: {key} 沒有送到站主（Telegram 與 Email 都失敗）")
     return tg_ok or mail_ok
+
+
+def _when(t) -> str:
+    """排程時間寫成「01/04 16:30」；不是時間就顯示「—」。"""
+    try:
+        return t.astimezone(TZ_TAIPEI).strftime("%m/%d %H:%M")
+    except Exception:
+        return "—"
 
 
 def _on_job_error(event):
@@ -4480,9 +4493,7 @@ def _on_job_error(event):
         if exc is None:
             return
         etype = type(exc).__name__
-        msg = (f"排程工作「{jid}」執行失敗\n"
-               f"{etype}：{redact.text(exc)[:200]}\n"
-               f"（30 分鐘內同類錯誤只通知一次；完整堆疊見 Render log）")
+        msg = notice_words.failed(jid, etype, redact.text(exc)[:200])
         _alert_once(f"joberr:{jid}:{etype}", msg, "error", ttl_sec=1800)
     except Exception as e:
         logger.warning(f"_on_job_error: {e}")
@@ -4506,9 +4517,9 @@ def _on_job_missed(event):
         if jid in _MISSED_QUIET:
             return
         _alert_once(f"jobmissed:{jid}",
-                    f"排程工作「{jid}」錯過預定時間、這一輪沒有執行\n"
-                    f"預定：{getattr(event, 'scheduled_run_time', '?')}\n"
-                    f"可能原因：主機忙碌或剛重啟。資料類工作下一輪輪詢會補抓；若是掃描或報告請到系統檢查頁確認。",
+                    f"排程工作「{notice_words.job(jid)}」錯過預定時間、這一輪沒有執行\n"
+                    f"預定：{_when(getattr(event, 'scheduled_run_time', None))}\n"
+                    f"可能原因：主機忙碌或剛重新啟動。資料類的工作下一輪會補抓；掃描或報告請到「系統工具」確認。",
                     "warning", ttl_sec=3600)
     except Exception as e:
         logger.warning(f"_on_job_missed: {e}")
@@ -4523,9 +4534,9 @@ def _on_job_max_instances(event):
         if jid in _MISSED_QUIET:
             return
         _alert_once(f"jobbusy:{jid}",
-                    f"排程工作「{jid}」上一輪還沒結束，這一輪被略過\n"
-                    f"預定：{'、'.join(str(t) for t in (getattr(event, 'scheduled_run_times', None) or [])) or '?'}\n"
-                    f"可能原因：外部來源或資料庫回應很慢、工作卡住。請到系統檢查頁確認這項工作的最近執行結果。",
+                    f"排程工作「{notice_words.job(jid)}」上一輪還沒結束，這一輪被略過\n"
+                    f"預定：{'、'.join(_when(t) for t in (getattr(event, 'scheduled_run_times', None) or [])) or '—'}\n"
+                    f"可能原因：外部來源或資料庫回應很慢。下一輪會再跑；連續收到時請到「系統工具」看這項工作的最近結果。",
                     "warning", ttl_sec=3600)
     except Exception as e:
         logger.warning(f"_on_job_max_instances: {e}")
@@ -4604,14 +4615,14 @@ def job_health_watch():
                     should_alert = True                   # 持續異常：每 6 小時最多再提醒一次
         recovered = (prev == "fail" and verdict != "fail")
         if should_alert:
-            _notify_owner("🚨 系統健檢異常（fail {n}）：\n{body}".format(
+            _notify_owner("系統健檢有 {n} 項異常\n{body}".format(
                 n=h.get("counts", {}).get("fail", 0), body="\n".join("• " + f for f in fails[:8])), "error")
         elif recovered:
             # ★ 2026-12-02 Codex 審查 [06]：fail 降為 warn 時原本也寫「恢復正常」，會讓人以為全部沒事
             if verdict == "ok":
                 _notify_owner("✅ 系統健檢已恢復正常。", "info")
             else:
-                _notify_owner(f"🟡 異常（fail）已解除，但仍有留意項目（目前狀態 {verdict}）；詳見網頁「系統健檢」。", "info")
+                _notify_owner("系統健檢的異常已解除，仍有需要留意的項目；明細在「系統工具」的系統健檢。", "info")
         # ★ 2026-12-01 使用者要求「一旦抓到問題就即時回報」：原本只有 fail 會通知，warn／unknown（留意、檢查無法完成，
         # 例如三大法人取不到、證交所備用主機連不上）要等人上網頁才看得到。改為「新出現」的留意項目立即通知一次；
         # 同一項 12 小時內不重複，消失後再出現會再通知。異常（fail）照原規則。
@@ -4627,7 +4638,7 @@ def job_health_watch():
             if last is None or (now - last).total_seconds() > _HEALTH_WARN_RENOTIFY_SEC:
                 new_warns.append(name)
         if new_warns:
-            _notify_owner("⚠️ 系統留意事項（新出現，{n} 項）：\n{body}\n（詳見網頁「系統健檢」；12 小時內同一項不重複通知）".format(
+            _notify_owner("系統健檢新增 {n} 項留意事項\n{body}\n同一項 12 小時內不重複通知；明細在「系統工具」的系統健檢。".format(
                 n=len(new_warns), body="\n".join(f"• {k}：{str(warns[k])[:160]}" for k in new_warns[:8])), "warning")
         warn_seen = {k: (now.isoformat() if k in new_warns else seen.get(k, now.isoformat())) for k in warns}
         _state = {
@@ -4667,5 +4678,11 @@ def _scheduler_tick():
     except Exception as e:
         logger.warning(f"_scheduler_tick uptime: {type(e).__name__}")
         _job_failed_repeat("uptime_tick", e, within=600)
+    try:
+        import notice_hold
+        notice_hold.flush(lambda m: _notify_owner_now(m))      # 1/2：合併通知等滿時間就送
+    except Exception as e:
+        logger.warning(f"_scheduler_tick notice_hold: {type(e).__name__}")
+        _job_failed_repeat("scheduler_tick", e, within=600)
     import mem_watch
     mem_watch.tick()          # 12/27：每分鐘看一次記憶體占比（80% 以上才處置，自己不丟例外）

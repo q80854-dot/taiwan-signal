@@ -158,6 +158,12 @@ def _no_shared_leftovers(request, monkeypatch):
         monkeypatch.setattr(k, "get", lambda key: None)
     if f is not None:
         f._cache.pop("valuation_map_fail", None)
+    nhold = sys.modules.get("notice_hold")            # 1/2：「短時間很多則合併成一則」的計數是整個程序共用的；專屬測試檔自己打開
+    if nhold is not None:
+        monkeypatch.setattr(nhold, "take", lambda message, level: False)
+    tgl = sys.modules.get("tg_layout")                # 深夜靜音看現在幾點：測試固定在白天
+    if tgl is not None:
+        monkeypatch.setattr(tgl, "_hour", lambda: 12)
     ss = sys.modules.get("site_settings")            # 站主可調設定（12/31）：每個測試從預設值開始
     if ss is not None:
         ss._mem.update(at=0.0, v=None)

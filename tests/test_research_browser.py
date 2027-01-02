@@ -15,6 +15,8 @@ pytest.register_assert_rewrite("tests.live_quote_page_1230")   # 盤中即時報
 from tests.live_quote_page_1230 import *  # noqa: E402,F401,F403
 from tests.offline_page_0101 import *  # noqa: E402,F401,F403
 from tests.theme_layout_0101 import *  # noqa: E402,F401,F403
+pytest.register_assert_rewrite("tests.notice_page_0102")
+from tests.notice_page_0102 import *  # noqa: E402,F401,F403
 from tests.front_review_0101 import *  # noqa: E402,F401,F403
 from tests.improve_0102 import *  # noqa: E402,F401,F403
 

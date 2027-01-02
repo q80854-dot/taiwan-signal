@@ -314,7 +314,7 @@ from scheduled_jobs import (  # noqa: F401
     job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_member_events, job_member_close, job_member_notify, job_collect_inst, _BRIEF_KEY, _brief_hold, _brief_take, job_inst_recheck, job_inst_fix_once, job_refresh_universe,
     _last_scan_tpe_date, _close_scan_done, _SCAN_AUTORETRY_MAX, _try_autoretry_scan, job_unpushed_boot_check,
     job_scan_boot_catchup, job_shadow_resolve, job_scan_watchdog, job_pre_scan_restart, _HEALTH_WATCH_KEY,
-    _HEALTH_ALERT_THROTTLE_SEC, _HEALTH_WARN_RENOTIFY_SEC, _notify_owner, _alert_once, _on_job_error, _MISSED_QUIET,
+    _HEALTH_ALERT_THROTTLE_SEC, _HEALTH_WARN_RENOTIFY_SEC, _notify_owner, _notify_owner_now, _alert_once, _when, _on_job_error, _MISSED_QUIET,
     _on_job_missed, _on_job_max_instances, _restart_notice_due, job_boot_restart_notice, job_health_watch, _scheduler_tick,
     _past_deadline, _sync_report_latest, _watchdog_busy_recheck, _REPORT_DEADLINE_MIN, _WATCHDOG_RECHECK_MAX,
     _report_gate_key, _report_version, _report_db_retry, _report_gate_error_alert, _report_ledger_items, _report_ledger_on, _build_report_for_push, _report_snap_key, _report_seg_no,
