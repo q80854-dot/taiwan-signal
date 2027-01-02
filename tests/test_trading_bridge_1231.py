@@ -246,6 +246,43 @@ def test_submit_round_trip_and_pin_is_not_kept(ex):
     assert tb.pending() == []
 
 
+def test_pin_never_touches_the_database_even_while_queued(ex):
+    """半自動 6 位數：從排進佇列到交出去的那段時間，資料庫裡都不該有它；交出的指令仍帶著它。"""
+    res = {}
+
+    def go():
+        try:
+            res["r"] = tb.submit(O("s:pin"))
+        except Exception as e:                    # noqa: BLE001
+            res["e"] = repr(e)
+    t = threading.Thread(target=go, daemon=True)
+    t.start()
+    row = None
+    for _ in range(100):                          # 等指令進佇列（還沒被執行端領走）
+        with tb._conn() as c:
+            row = c.execute("SELECT body, state FROM trading_bridge_cmd WHERE uniq='submit:s:pin'").fetchone()
+        if row:
+            break
+        time.sleep(0.02)
+    assert row is not None and row["state"] == "new"
+    assert "123456" not in str(row["body"]), "排隊中的指令內容不含 6 位數"
+    with tb._conn() as c:                         # 整張表、任何欄位都不該出現
+        assert "123456" not in str([dict(x) for x in c.execute("SELECT * FROM trading_bridge_cmd").fetchall()])
+    with _Run(ex):                                # 讓執行端來拿：交出的指令才帶 6 位數
+        t.join(6)
+    assert "e" not in res and res["r"]["status"] == "filled"
+    sub = [m for m in ex.got if m["kind"] == "submit" and m["req_key"] == "s:pin"]
+    assert sub and sub[0]["pin"] == "123456"
+
+
+def test_full_auto_submit_carries_an_empty_pin(ex):
+    """全自動不帶 6 位數：交出的指令仍有 pin 欄位（空字串），wire 格式和半自動一致。"""
+    with _Run(ex):
+        tb.submit(O("s:auto", pin=""))
+    sub = [m for m in ex.got if m["kind"] == "submit" and m["req_key"] == "s:auto"]
+    assert sub and sub[0]["pin"] == "" and "pin" in sub[0]
+
+
 def test_same_req_key_is_handed_out_once(ex):
     with _Run(ex):
         a, b = tb.submit(O()), tb.submit(O(qty=2000))
