@@ -191,7 +191,7 @@ def test_alert_uses_snapshot_backup_when_mis_blocked_1224(monkeypatch):
     snap = {"quotes": {}, "quotes_cnyes": {"2330": [1080.0, 1000.0, 5, "10:31:00", _today()]}}
     assert members.check_member_alerts(snap=snap) == 1
     note = members.notes_of(sub)[0]
-    assert "目標價 1,050 元" in note["body"] and "10:31:00" in note["body"]
+    assert "上漲提醒價 1,050 元" in note["body"] and "10:31:00" in note["body"]
     assert "1080" not in note["body"] and "鉅亨" not in note["body"]      # 12/27 B3：不寫現價、不寫來源
     assert calls == []                      # 快照已有價：不再多打 MIS
 
@@ -222,7 +222,7 @@ def test_alert_hot_check_does_not_fetch_1224(monkeypatch):
     monkeypatch.setattr(realtime, "alert_get", lambda codes=None, **k: {"2330": [{"price": 950.0, "date": _today(), "hot_src": "cnyes"}]})
     assert members.check_member_alerts(network=False) == 1 and calls == []
     body = members.notes_of(sub)[0]["body"]
-    assert "停損價 960" in body and "950" not in body and "鉅亨" not in body
+    assert "下跌提醒價 960" in body and "950" not in body and "鉅亨" not in body
 
 
 def test_snapshot_job_passes_snapshot_to_alerts_1224(monkeypatch):

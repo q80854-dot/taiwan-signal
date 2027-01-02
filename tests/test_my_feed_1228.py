@@ -187,7 +187,7 @@ def test_read_moves_out_of_today_and_new_note_brings_it_back(world):
     up = d["upcoming"][0]["id"]
     d = ca.post("/api/my/feed/read", json={"ids": [up]}, headers=H).get_json()
     assert up in {x["id"] for x in d["upcoming"]}                                       # 未來的事看過仍留在未來
-    members.add_note(a, "price_up", f"{NAMES[A1]}（{A1}）已觸及你設的價位", "你設的目標價 100 元。", A1)
+    members.add_note(a, "price_up", f"{NAMES[A1]}（{A1}）已觸及你設的價位", "你設的上漲提醒價 100 元。", A1)
     d = get(ca)
     assert d["unread"] == 1 and (d["today"][0]["name"], d["today"][0]["title"], d["today"][0]["importance"]) == (NAMES[A1], "已觸及你設的價位", 3)
     d = ca.post("/api/my/feed/read", json={}, headers=H).get_json()

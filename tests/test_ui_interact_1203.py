@@ -209,7 +209,7 @@ def test_alert_dialog_plain_wording_and_checks():
     """外行人首測 #25：用「上漲／下跌提醒價」而非目標價／停損價，範例依現價，送出前先擋明顯錯誤。"""
     assert "上漲提醒價（漲到此價提醒）" in HTML and "下跌提醒價（跌到此價提醒）" in HTML
     assert 'placeholder="例如 1050"' not in HTML and "_r(_p*1.05)" in HTML
-    assert "上漲提醒價要高於下跌提醒價" in HTML and "上漲提醒價要高於目前股價" in HTML
+    assert "上漲提醒價要高於下跌提醒價" in HTML and "存下後可能馬上就通知" in HTML
     assert "請至少輸入目標價或停損價" not in HTML
     # 同一功能只叫「到價提醒」；說明指向右上角的通知，不再寫 🔔「我的提醒」
     for old in ("設價格提醒", ">價格提醒<", "🔔 提醒", "「<b>我的提醒</b>」", "我的到價提醒（"):

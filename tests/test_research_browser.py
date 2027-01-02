@@ -19,6 +19,7 @@ pytest.register_assert_rewrite("tests.notice_page_0102")
 from tests.notice_page_0102 import *  # noqa: E402,F401,F403
 from tests.front_review_0101 import *  # noqa: E402,F401,F403
 from tests.improve_0102 import *  # noqa: E402,F401,F403
+from tests.walk_0102 import *  # noqa: E402,F401,F403
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

@@ -242,3 +242,54 @@ def test_member_and_owner_lists_are_kept_apart(cl, inst):  # noqa: F811
     o = cl.get("/api/market/inst-streak").get_json()
     v = A._INST_STREAK_CACHE["v"]
     assert set(v) == {True, False} and v[True][1]["dates"] == o["dates"] and v[False][1]["dates"] == m["dates"] != o["dates"]
+
+
+def test_member_hears_when_price_notices_are_off_and_star_map_covers_every_list(cl, monkeypatch):  # noqa: F811
+    import members
+    import price_alerts
+    import stock_universe
+    _as(cl)
+    uni = [{"code": "9901", "name": "測試股A", "market": "TSE", "close": 100.0, "ticker": "9901.TW", "quote_date": "2026-12-31"}]
+    monkeypatch.setattr(stock_universe, "build_full_universe", lambda *a, **k: uni)
+    monkeypatch.setattr(members, "build_rows", lambda items, *a, **k: [{"code": i["code"], "price": 100.0, "quote_date": "2026-12-31"} for i in items])
+    for on in (True, False):
+        monkeypatch.setitem(price_alerts.HOOKS, "want", lambda sub: on)
+        r = cl.put("/api/my/alerts", json={"code": "9901", "target": 110}, headers=H)
+        assert r.status_code == 200 and r.get_json()["notify"] is on
+    a = cl.get("/api/my/alerts?px=1").get_json()["alerts"][0]
+    assert (a["price"], a["quote_date"], a["live"]) == (100.0, "2026-12-31", False) and "price" not in cl.get("/api/my/alerts").get_json()["alerts"][0]
+    monkeypatch.setattr(members, "build_rows", lambda *a, **k: 1 / 0)
+    assert "price" not in cl.get("/api/my/alerts?px=1").get_json()["alerts"][0]      # 價格讀不到不影響提醒本身
+    cl.delete("/api/my/alerts", json={"code": "9901"}, headers=H)
+
+
+def test_index_backup_uses_last_month_before_the_first_close(monkeypatch):
+    """OWNER-0102-TWII-MONTH：1/4 開盤前當月檔是空的，用 12 月最後兩天；月中當月檔是空的屬來源異常，不用上個月的點位。"""
+    import types
+    import data_fetcher as df
+    import freshness
+    dec = [["115/12/30", "1", "1", "1", "28,000.00"], ["115/12/31", "1", "1", "1", "28,280.00"]]
+    asked = []
+
+    def get(url, **k):
+        asked.append(url[-8:])
+        return types.SimpleNamespace(status_code=200, json=lambda: {"data": dec} if url.endswith("20261201") else {"stat": "沒有符合條件的資料"})
+    monkeypatch.setattr(df, "_fetch_fugle_index", lambda s: None)
+    monkeypatch.setattr(df, "_yf_history", lambda *a, **k: None)
+    monkeypatch.setattr(df.twse_http, "get", get)
+    monkeypatch.setattr(freshness, "_holiday_strict", lambda d: d.strftime("%m%d") == "0101")
+    for now, ok in ((datetime(2027, 1, 4, 8, 20), True), (datetime(2027, 1, 15, 8, 20), False)):
+        t = now.replace(tzinfo=freshness.now_tpe().tzinfo)
+
+        class D(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return (now - timedelta(hours=8)).replace(tzinfo=tz)
+        monkeypatch.setattr(df, "datetime", D)
+        monkeypatch.setattr(freshness, "now_tpe", lambda: t)
+        r = df._fetch_twii()
+        if ok:
+            assert r["price"] == 28280.0 and r["prev"] == 28000.0 and r["chg"] == 1.0 and r["date"] == "2026-12-31" and "stale" not in r
+        else:
+            assert not r["price"] and "date" not in r
+    assert asked.count("20261201") == 2

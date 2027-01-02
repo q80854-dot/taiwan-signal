@@ -98,7 +98,7 @@ def test_alert_code_outside_public_list_is_checked_every_round(w):
     w.at("10:00:40"); w.put("9001", 100.0)
     assert tick(w, "10:00:45") == 1
     title, body = note()
-    assert title == "冷門（9001）已觸及你設的價位" and "你設的目標價 100 元" in body and "10:00:40" in body
+    assert title == "冷門（9001）已觸及你設的價位" and "你設的上漲提醒價 100 元" in body and "10:00:40" in body
     assert tick(w, "10:01:15") == 0                      # 同方向一天一次
 
 
@@ -113,7 +113,7 @@ def test_touched_between_samples_and_back(w):
     assert "99" not in body and "101" not in body       # 不寫現價、不寫最高價
     w.at("10:01:40"); w.put("9001", 96.0, high=101.0, low=94.5, vol=200)
     assert tick(w, "10:01:45") == 1                      # 另一個方向各自判斷
-    assert "盤中曾觸及" in note()[0] and "停損價" in note()[1] and "曾跌到" in note()[1]
+    assert "盤中曾觸及" in note()[0] and "下跌提醒價" in note()[1] and "曾跌到" in note()[1]
 
 
 def test_high_reached_before_setting_does_not_count(w):

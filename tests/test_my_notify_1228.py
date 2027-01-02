@@ -196,7 +196,7 @@ def test_price_alert_uses_the_hooks(w):
     my_feed.save_prefs(b, {"on": {"price": False}})
     assert members.check_member_alerts() == 1 and members.check_member_alerts() == 0
     n, = members.notes_of(a)
-    assert n["title"] == f"{NA}已觸及你設的價位" and n["body"].startswith("你設的目標價 1,000 元。")
+    assert n["title"] == f"{NA}已觸及你設的價位" and n["body"].startswith("你設的上漲提醒價 1,000 元。")
     assert "1001" not in n["body"] and "1,001" not in n["body"] and pushed == [[a]]
     assert members.notes_of(b) == [] and members.alerts_of(b)[0]["fired"] == {} and get(cb)["unread"] == 0
     x = get(ca)["today"][0]
