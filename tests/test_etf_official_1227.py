@@ -58,6 +58,7 @@ def env(monkeypatch):
     monkeypatch.setattr(state_store, "store", st)
     monkeypatch.setattr(E, "_today", lambda: date(2026, 12, 27))
     monkeypatch.setattr(E, "_crawl", lambda *a, **k: None)
+    monkeypatch.setattr(E, "_few_ok", lambda: False)          # 前一天有開市：要求完整的檔案（休市日的情況在 test_fetch_0102.py）
     monkeypatch.setattr(E, "_get", get)
     monkeypatch.setattr(E, "_universe", lambda: st.uni)
     monkeypatch.setattr(E, "MIN_NAV", 5)
@@ -120,7 +121,6 @@ def test_wrong_content_is_rejected(env, bad):
 
 def test_truncated_file_does_not_replace_last_good(env, monkeypatch):
     E.refresh()
-    monkeypatch.setattr(E, "_few_ok", lambda: False)          # 前一天有開市
     monkeypatch.setattr(E, "MIN_NAV", 50)
     assert "只解析出" in E.refresh(["nav"])["nav"]
     r = _one("0050")
