@@ -298,7 +298,10 @@ def test_ci_security_scans_pinned_gitleaks_blocks():
     assert re.search(r'GITLEAKS_VERSION: "\d+\.\d+\.\d+"', sec) and re.search(r'GITLEAKS_SHA256: "[0-9a-f]{64}"', sec)
     assert "sha256sum -c" in sec and "--redact" in sec
     ban, leak = sec[sec.index("\n  bandit:"):sec.index("\n  gitleaks:")], sec[sec.index("\n  gitleaks:"):]
-    assert "continue-on-error: true" in ban and "--exit-zero" in ban            # bandit 只產報告
+    assert "continue-on-error: true" not in ban and "-b bandit-baseline.json" in ban   # 1/2：bandit 改成部署關卡，以核准基準只擋新增
+    assert "bandit-new.json" in ban and "= 0" in ban                            # 有超出基準的新中、高風險就讓這一項轉紅、擋合併
+    base = json.load(open(os.path.join(ROOT, "bandit-baseline.json")))          # 核准基準存在且非空、且已判讀過（沒有高風險留在基準裡）
+    assert base.get("results") and all(x["issue_severity"] != "HIGH" for x in base["results"])
     assert "continue-on-error" not in leak and 'test "$n" = 0' in leak          # 12/27 D6：找到疑似金鑰就擋合併
     toml = open(os.path.join(ROOT, ".gitleaks.toml"), encoding="utf-8").read()
     assert "useDefault = true" in toml and "paths" not in toml and "commits" not in toml and "stopwords" not in toml
