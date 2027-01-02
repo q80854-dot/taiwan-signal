@@ -11,7 +11,7 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 
 import redact
-from tg_layout import MAX, _MORE, esc, fold, link
+from tg_layout import MAX, _MORE, base_url, esc, fold, link
 
 logger = logging.getLogger(__name__)
 TPE = timezone(timedelta(hours=8))
@@ -28,25 +28,48 @@ MENU = (
     ("jobs", "排程", "今天的關鍵排程"),
     ("alerts", "通知", "最近的系統通知"),
     ("check", "驗收", "系統標準的達成情形"),
+    ("slippage", "滑價", "回報成交價的滑價統計"),
     ("help", "說明", "所有指令"),
 )
 _ALIAS = {**{c: c for c, _, _ in MENU}, **{z: c for c, z, _ in MENU}}
+_ARG_FN = {"signals"}                                    # 只有這些指令接受選用參數；其餘維持單一 token
 
 
 def _now() -> datetime:
     return datetime.now(TPE)
 
 
-def name_of(text: str) -> str:
-    """文字對應的指令名稱；不是指令回空字串。接受 /status、/status@機器人名稱、狀態。"""
+def _split(text: str):
+    """文字 →（指令名稱, 參數）；不是指令回 ("", "")。
+    接受 /status、/status@機器人名稱、狀態；第一個詞之後的都當參數（例如 /signals 2330、狀態 今天），
+    多餘的參數讓各指令自行忽略，不再像以前多帶一個字就整句不匹配、靜默無回應。"""
     w = (text or "").strip().split()
-    if len(w) != 1:
-        return ""
+    if not w:
+        return "", ""
     k = w[0]
     if k.startswith("/"):
         k = k[1:].split("@", 1)[0].lower()
-        return k if k in {c for c, _, _ in MENU} else ""
-    return _ALIAS.get(k, "") if not k.isascii() else ""
+        name = k if k in {c for c, _, _ in MENU} else ""
+    elif not k.isascii():
+        name = _ALIAS.get(k, "")
+    else:
+        name = ""
+    if not name:
+        return "", ""
+    arg = " ".join(w[1:]).strip()
+    if arg and name not in _ARG_FN:                      # 不接受參數的指令多帶字就不匹配（維持既有「只認單一 token」的行為）
+        return "", ""
+    return name, arg
+
+
+def name_of(text: str) -> str:
+    """文字對應的指令名稱；不是指令回空字串。"""
+    return _split(text)[0]
+
+
+def parse(text: str):
+    """文字對應的（指令名稱, 參數）。"""
+    return _split(text)
 
 
 def keyboard() -> dict:
@@ -151,24 +174,35 @@ def _scan() -> str:
                  str(a.get("date") or r.get("scan_date") or "")[:16], "signals", "打開今日訊號")
 
 
-def _signals() -> str:
+def _signals(arg: str = "") -> str:
     from state_store import store
     st, rows = store.read_pending_signals(200)
     if st != "ok":
         raise RuntimeError("訊號紀錄無法讀取")
-    if not rows:
-        return _page("追蹤中的訊號", "目前沒有", "", "", "positions", "打開持倉")
+    now = _now().strftime("%m/%d %H:%M")
 
     def one(s):
         side = "做多" if s.get("direction") == "buy" else "做空"
         return (f"<b>{esc(s.get('name') or '')}（{esc(s.get('code') or '')}）</b> {side}　{esc(_hm(s.get('generated_at'))[:5])} 訊號\n"
                 f"進場 {_num(s.get('entry_price'), '.2f')}｜停損 {_num(s.get('stop_loss'), '.2f')}｜TP1 {_num(s.get('tp1'), '.2f')}")
+    code = (arg or "").strip().upper().split(".")[0] if arg else ""
+    if code:                                            # /signals 2330：只看這一檔
+        hit = [s for s in rows if str(s.get("code") or "").upper() == code
+               or str(s.get("ticker") or "").upper().split(".")[0] == code]
+        if not hit:
+            return _page("追蹤中的訊號", f"代號 {esc(code)} 目前沒有追蹤中的訊號",
+                         "輸入 /signals（不帶代號）可看全部。", "", "positions", "打開持倉")
+        body = ["\n".join(one(s) for s in hit[:20]),
+                f"價位是規則計算結果，不含即時股價；查詢時間 {now}（台北）"]
+        return _page(f"追蹤中的訊號（{esc(code)}）", f"{len(hit)} 檔", body, "", "positions", "打開持倉")
+    if not rows:
+        return _page("追蹤中的訊號", "目前沒有", "", "", "positions", "打開持倉")
     body = ["\n".join(one(s) for s in rows[:6])]
     if len(rows) > 6:
         body.append(fold("\n".join(one(s) for s in rows[6:26])))
     if len(rows) > 26:
         body.append(f"另有 {len(rows) - 26} 檔，請到網站看")
-    body.append("價位是規則計算結果，這裡不含即時股價")
+    body.append(f"價位是規則計算結果，不含即時股價；查詢時間 {now}（台北）")
     return _page("追蹤中的訊號", f"共 {len(rows)} 檔", body, "", "positions", "打開持倉")
 
 
@@ -255,19 +289,41 @@ def _check() -> str:
                  "\n".join(f"{zh.get(r['status'], '—')}｜{esc(r['name'])}　{esc(r['value'])}（標準 {esc(r['target'])}）" for r in rows), v["at"])
 
 
+def _slippage() -> str:
+    from state_store import store
+    s = store.get_slippage_stats()
+    if store.last_read_error_at and time.time() - store.last_read_error_at < 5:
+        raise RuntimeError("滑價統計無法讀取")
+    n = s.get("count") or 0
+    if not n:
+        return _page("滑價統計", "還沒有回報資料", esc(s.get("note") or "用 /fill 代號 價格 回報實際成交價，累積後這裡會顯示統計。"),
+                     "", "signals", "打開今日訊號")
+    avg = s.get("avg_slippage_pct")
+    say = f"{n} 筆回報，平均滑價 {avg:+.3f}%" if isinstance(avg, (int, float)) else f"{n} 筆回報"
+    body = [f"平均 {_num(avg, '+.3f')}%｜最差 {_num(s.get('max_slippage_pct'), '+.3f')}%｜最好 {_num(s.get('min_slippage_pct'), '+.3f')}%",
+            "正值＝實際成交比訊號參考價差，負值＝比參考價好。"]
+    if s.get("note"):
+        body.append(esc(s["note"]))
+    body.append(f"查詢時間 {_now().strftime('%m/%d %H:%M')}（台北）")
+    return _page("滑價統計", say, body, "", "signals", "打開今日訊號")
+
+
 def _help() -> str:
-    return _page("可以用的指令", "點下方按鈕，或輸入中文、英文指令都可以",
-                 ["\n".join(f"<b>{z}</b> /{c}　{esc(d)}" for c, z, d in MENU if c != "help"),
-                  "<b>回報成交價</b>\n/fill 代號 價格，例如 /fill 2330 985.5",
-                  "這裡只能查看，不能下單、不能改設定。",
-                  "<b>怎麼整理通知</b>\n每則通知最後有標籤，點一下就只看同一類，例如 #資料來源、#需要處理。「知會」等級靜音送達，只有持倉、自選股、市場會響。"], "", "overview", "打開網站")
+    body = ["\n".join(f"<b>{z}</b> /{c}　{esc(d)}" for c, z, d in MENU if c != "help"),
+            "<b>回報成交價</b>\n/fill 代號 價格，例如 /fill 2330 985.5；只輸入 /fill 看目前滑價統計",
+            "<b>帶參數查詢</b>\n/signals 2330 只看某一檔；指令後面多打字不影響，會自動忽略",
+            "這裡只能查看，不能下單、不能改設定。",
+            "<b>怎麼整理通知</b>\n每則通知最後有標籤，點一下就只看同一類，例如 #資料來源、#需要處理。「知會」等級靜音送達，只有持倉、自選股、市場會響。"]
+    if not base_url():
+        body.append("（目前未設定網站連結 PUBLIC_BASE_URL，回覆裡的「打開…」連結會省略。）")
+    return _page("可以用的指令", "點下方按鈕，或輸入中文、英文指令都可以", body, "", "overview", "打開網站")
 
 
 _FN = {"status": _status, "market": _market, "scan": _scan, "signals": _signals, "sources": _sources, "jobs": _jobs,
-       "alerts": _alerts, "check": _check, "help": _help}
+       "alerts": _alerts, "check": _check, "slippage": _slippage, "help": _help}
 
 
-def run(name: str) -> str:
+def run(name: str, arg: str = "") -> str:
     """執行一個唯讀指令，回傳 HTML 文字。任何錯誤都回一句話，不帶錯誤原文。"""
     now = time.monotonic()
     while _hits and now - _hits[0] > 60:
@@ -275,14 +331,14 @@ def run(name: str) -> str:
     if len(_hits) >= PER_MIN:
         return "查詢太頻繁，請一分鐘後再試。"
     _hits.append(now)
-    logger.info(f"tg_commands：{name}")                   # 只記指令名稱，不記全文與對話編號
+    logger.info(f"tg_commands：{name}")                   # 只記指令名稱，不記參數、全文與對話編號
     try:
         import op_confirm
         if op_confirm.any_frozen():                  # 站主回報過「不是我」：查詢一起停用，直到解除凍結
             return "站主帳號目前凍結中，查詢指令已停用。解除方式請看凍結通知信。"
         from data_fetcher import no_network
         with no_network():
-            return redact.text(_FN[name]())
+            return redact.text(_FN[name](arg) if name in _ARG_FN else _FN[name]())
     except Exception as e:
         logger.warning(f"tg_commands {name}: {type(e).__name__}")
         return _page(dict((c, z) for c, z, _ in MENU).get(name, name), "暫時無法讀取", "請稍後再試；網站上看得到詳細狀態。")

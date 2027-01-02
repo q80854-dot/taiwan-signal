@@ -4381,9 +4381,8 @@ def telegram_webhook():
             logger.error("telegram_webhook：這一則處理失敗，請 Telegram 稍後重送", exc_info=True)
             return jsonify({"error": "retry"}), 500      # 1/2：回 200 的話 Telegram 不會重送；太舊的重送由 too_old 擋下
         if reply and chat_id:
-            if _tb._owner_dm(msg):                       # 站主查詢：可以連問兩次；第一次使用或看說明時附上快速按鈕
-                t = str(msg.get("text") or "").strip()
-                _tb.send_reply(chat_id, reply, tg_commands.keyboard() if t.startswith("/start") or tg_commands.name_of(t) == "help" else None)
+            if _tb._owner_dm(msg):                       # 站主查詢：可以連問兩次；每次回覆都附上快速按鈕（持久式鍵盤，首次從任何指令進入都看得到）
+                _tb.send_reply(chat_id, reply, tg_commands.keyboard())
             elif _tb.stranger_quota(chat_id):
                 _tb.send_message(chat_id, reply)
     except Exception as e:

@@ -208,7 +208,7 @@ def test_every_command_answers_in_english_and_chinese(hook):
             assert "暫時無法讀取" not in t.split("\n")[1], (c, t)
         tc._hits.clear()
     assert "keyboard" in hook("/start")[0]["reply_markup"] and "keyboard" in hook("說明")[0]["reply_markup"]
-    assert "reply_markup" not in hook("狀態")[0]
+    assert "keyboard" in hook("狀態")[0]["reply_markup"]       # 1/2：站主每則回覆都附上快速按鈕（持久式鍵盤）
 
 
 def test_only_the_owner_in_private_gets_answers(hook):
@@ -305,3 +305,32 @@ def test_command_menu_is_registered_only_for_the_owner_chat(monkeypatch):
         assert re.fullmatch(r"[a-z0-9_]{1,32}", c["command"]) and 1 <= len(c["description"]) <= 256
     monkeypatch.setattr(tb, "TELEGRAM_CHAT_ID", "")
     assert not tb.register_commands()
+
+
+# ───────── 1/2 快捷指令加強（總帳 283） ─────────
+
+def test_signals_accepts_a_code_and_shows_query_time(hook, monkeypatch):
+    from state_store import store
+    rows = [{**_sig(1), "ticker": "1001.TW"}, {**_sig(2), "ticker": "1002.TW"}]
+    monkeypatch.setattr(store, "read_pending_signals", lambda *a, **k: ("ok", rows))
+    t = well_formed(hook("/signals 1001")[0]["text"])
+    assert "（1001）" in t and "1002" not in t and "查詢時間" in t        # 只看指定代號、帶查詢時間
+    t2 = well_formed(hook("/signals 9999")[0]["text"])
+    assert "9999" in t2 and "沒有追蹤中的訊號" in t2                      # 查無此代號：明說，不回空
+    assert well_formed(hook("訊號")[0]["text"]).count("查詢時間") == 1    # 全部列表也帶查詢時間
+
+
+def test_extra_tokens_ignored_only_for_non_arg_commands(hook):
+    assert hook("/status now") == [] and hook("狀態 2330") == []          # 不吃參數的指令：多帶字仍忽略
+    assert len(hook("/signals 1001")) == 1                               # 吃參數的指令：正常回覆
+
+
+def test_slippage_query_and_bare_fill(hook, monkeypatch):
+    from state_store import store
+    monkeypatch.setattr(store, "get_slippage_stats",
+                        lambda: {"count": 12, "avg_slippage_pct": 0.123, "max_slippage_pct": 1.0, "min_slippage_pct": -0.5, "note": "樣本數<30前僅供觀察，不建議用來調整風控參數"})
+    for q in ("/slippage", "滑價", "/fill"):                             # 指令、中文、只打 /fill 都回滑價統計
+        t = well_formed(hook(q)[0]["text"])
+        assert "12 筆" in t and "0.123" in t, q
+    monkeypatch.setattr(store, "get_slippage_stats", lambda: {"count": 0, "avg_slippage_pct": None, "note": "尚無使用者回報的實際成交價資料"})
+    assert "還沒有回報資料" in well_formed(hook("/slippage")[0]["text"])

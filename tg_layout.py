@@ -64,6 +64,12 @@ def _hour() -> int:
     return datetime.now(timezone(timedelta(hours=8))).hour
 
 
+def _stamp() -> str:
+    """這則通知發出的台北時間（MM/DD HH:MM）。放在頁尾，讓站主一眼看出新舊——
+    同一件事的告警有去重窗，收到時不一定是剛發生；標出發出時間就不會把舊的當成新的。"""
+    return datetime.now(timezone(timedelta(hours=8))).strftime("%m/%d %H:%M")
+
+
 def quiet(message: str, level: str) -> bool:
     """靜音送達（看得到、不響）：「知會」等級，以及深夜 23:00～06:59 不急的「留意」。
     持倉、自選股、市場的知會照常有聲音；「需要處理」、資安、掃描、推播不論幾點都有聲音。"""
@@ -177,6 +183,7 @@ def _alert(message: str, level: str, clean):
     else:
         shown, hidden = body, ""
     main = [f"<b>{top}</b>", f"<b>{esc(head)}</b>" if head else "", _bold_labels(esc(shown)), fold(_bold_labels(esc(hidden)))]
-    foot = "　".join(x for x in (tags, link(page, label)) if x)
+    stamp = f"發出 {_stamp()}"
+    foot = "　".join(x for x in (tags, link(page, label), stamp) if x)
     return ("\n".join(x for x in main if x) + "\n\n" + foot,
-            "\n".join(x for x in (top, head, body) if x) + "\n\n" + tags)
+            "\n".join(x for x in (top, head, body) if x) + "\n\n" + "　".join((tags, stamp)))
