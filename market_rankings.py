@@ -8,6 +8,7 @@ import logging
 import threading
 import time as _time
 
+import req_budget
 import research_access
 
 _th = threading
@@ -448,6 +449,8 @@ def _inst_streak_compute():
         # 連買一路延續到缺口前就停，標「未確認」（缺的那天可能中斷，也可能延續）。只影響排行榜顯示，不影響選股。
         chain, gap = _inst_trading_chain(dates)
         return {**_inst_streak_lists(store.get_inst_since(chain[-1]), chain, gap, px), "otc": otc}
+    except req_budget.Pending:                            # 股票名單還在讀：由端點回「讀取中」，不是程式錯誤
+        raise
     except Exception as e:
         return {"error": str(e)}
 

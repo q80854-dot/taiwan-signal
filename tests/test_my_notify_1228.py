@@ -354,8 +354,16 @@ def test_high52_needs_official_bars(w):
     from state_store import store
     bars = [{"bar_date": my_events.day(TODAY, -i), "close": 1000.0 - i, "source": "OpenAPI"} for i in range(364, 0, -1) if i % 3]
     w.setattr(store, "get_cached_ohlcv_bars", lambda t, k, limit: bars)
+    import official_bars as ob
+    days = [b["bar_date"] for b in bars] + [TODAY]
+    by = {d: ob.Bar(1.0, 1.0, 1.0, 1000.0, 1, 1000.0) for d in days}
+    w.setattr(ob, "load", lambda q, since: ({m: {c: dict(by) for c in cs} for m, cs in q.items()}, {m: set(days) for m in q}))
     R = {r["code"]: r for r in rows()}
-    assert my_notify._high52(R, {A1, B1}, TODAY) == {A1: "收盤 1,100.00 元，創 52 週新高（之前最高 999.00 元）", B1: "收盤 200.00 元，創 52 週新低（之前最低 636.00 元）"}
+    assert my_notify._high52(R, {A1, B1}, TODAY) == {A1: "收盤 1,100.00 元，創 52 週新高（之前最高收盤 999.00 元）", B1: "收盤 200.00 元，創 52 週新低（之前最低收盤 636.00 元）"}
+    by[days[9]] = by[days[9]]._replace(ref=990.0)                  # 中間有一天除息：前後價格不能直接比，不通知
+    assert my_notify._high52(R, {A1, B1}, TODAY) == {}
+    by[days[9]] = by[days[9]]._replace(ref=None)                   # 那一天無法判斷：也不通知
+    assert my_notify._high52(R, {A1}, TODAY) == {}
     bars[5]["source"] = "yfinance"
     assert my_notify._high52(R, {A1}, TODAY) == {}
 

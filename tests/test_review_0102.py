@@ -158,3 +158,61 @@ def test_failed_owner_query_is_sent_again_by_telegram(cl, monkeypatch):  # noqa:
     r = cl.post("/webhook/telegram", json={"update_id": 1, "message": {"chat": {"id": 1}, "text": "/status"}},
                 headers={"X-Telegram-Bot-Api-Secret-Token": "s3"})
     assert r.status_code == 500 and gone == [1]
+
+
+# ───────── 同一個數字各頁一致（完整審查：跨頁一致性） ─────────
+def test_one_month_change_uses_the_same_base_day_everywhere():
+    """1 個月漲跌：基準＝一個月前那一天或之前最近的交易日。比較頁與個股走勢（ui_data._returns）同一個答案。"""
+    import ui_data
+    from tests.test_compare_1227 import _node
+    days, px = ["2026-11-12", "2026-11-13", "2026-11-16", "2026-12-14"], [98.0, 100.0, 103.0, 110.0]
+    bars = "{bars:[" + ",".join(f"{{d:'{d}',c:{p}}}" for d, p in zip(days, px)) + "]}"
+    r = _node(f"cpSeries([{bars},{bars}],1)")
+    back = ui_data._returns(days, px, px, None, True)["m1"]
+    assert r["ds"][0] == back["from"] == "2026-11-13"
+    assert round(r["p"][0][-1], 2) == back["pct"] == 10.0
+
+
+def test_report_says_cumulative_and_writes_periods_in_full():
+    import reports
+    assert reports._period_zh("11511") == "2026 年 11 月" and reports._period_zh("115Q3") == "2026 年第 3 季"
+    assert reports._period_zh(None) == "" and reports._period_zh("2026-11") == "2026-11"
+    t = reports._stock_facts_text({"code": "9001", "fields": {"獲利能力（當年累計）": {"period": "115Q3", "gross_margin_pct": 40.0}}})
+    assert "period：2026 年第 3 季" in t
+
+
+def test_industry_median_needs_five_companies(monkeypatch):
+    import fundamentals
+    import stock_universe
+    import app as A
+    n = 2
+    rows = lambda *a, **k: [{"code": str(9001 + i), "name": "測試", "sector": "測試業", "close": 10.0, "change_pct": 1.0, "quote_date": "2026-12-31", "volume_lots": 5} for i in range(n)]
+    monkeypatch.setattr(stock_universe, "build_live_universe", rows)
+    monkeypatch.setattr(fundamentals, "fetch_valuation_map", lambda *a, **k: {str(9001 + i): {"pe": 10.0 + i, "yield_pct": 2.0, "pb": 1.0, "date": "2026-12-31"} for i in range(n)})
+    monkeypatch.setattr(fundamentals, "fetch_monthly_revenue_map", lambda *a, **k: {})
+    assert A._peers_block("9001", "測試業")["median_pe"] is None
+    n = 5
+    assert A._peers_block("9001", "測試業")["median_pe"] == 12.0
+
+
+# ───────── 休市日與開盤前：手上已是最新的資料就直接給，不讓人等 ─────────
+@pytest.mark.parametrize("now,last,closed,want", [
+    ("2027-01-02 11:00", "2026-12-31", {"2027-01-01": True, "2027-01-02": True}, True),      # 週六，1/1 元旦
+    ("2027-01-04 08:30", "2026-12-31", {"2027-01-01": True, "2027-01-02": True, "2027-01-03": True, "2027-01-04": False}, True),
+    ("2027-01-04 14:10", "2026-12-31", {"2027-01-01": True, "2027-01-02": True, "2027-01-03": True, "2027-01-04": False}, False),
+    ("2027-01-05 08:30", "2026-12-31", {"2027-01-04": False, "2027-01-05": False}, False),   # 少了 1/4
+    ("2027-01-02 11:00", "2026-12-31", {"2027-01-01": None, "2027-01-02": True}, False),     # 不知道有沒有開市：照舊去問
+    ("2027-01-02 11:00", None, {}, False),
+])
+def test_nothing_newer(monkeypatch, now, last, closed, want):
+    import data_fetcher as df
+    from datetime import datetime
+    t = datetime.strptime(now, "%Y-%m-%d %H:%M")
+
+    class D(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return (t - timedelta(hours=8)).replace(tzinfo=tz)
+    monkeypatch.setattr(df, "datetime", D)
+    monkeypatch.setattr(df, "market_closed_cached", lambda d: closed.get(str(d)[:10]))
+    assert df._nothing_newer(last) is want

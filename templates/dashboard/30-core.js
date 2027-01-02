@@ -269,6 +269,10 @@ try{document.addEventListener('scroll',e=>{const t=e.target;if(t&&t.classList&&(
 function kUp(o,c,pc){return c>o||(c===o&&(pc==null||c>=pc));}
 /* 走勢小圖共用：缺的那一格斷開，不當 0、不直接連過去；回傳 path。X、Y 由呼叫的地方給 */
 function gapPath(a,X,Y){let d='',on=false;a.forEach((v,i)=>{if(v==null||!isFinite(v)){on=false;return;}d+=(d?' ':'')+(on?'L':'M')+X(i)+','+Y(v);on=true;});return d;}
+/* 往前幾個月的同一天（那個月沒有這一天就取月底）。「1 個月漲跌」的基準＝這一天或之前最近的交易日，走勢、K 線、比較三處同一套 */
+function moAgo(d,m){const e=new Date(String(d).slice(0,10)+'T00:00:00Z'),y=e.getUTCFullYear(),k=e.getUTCMonth()-m;return new Date(Date.UTC(y,k,Math.min(e.getUTCDate(),new Date(Date.UTC(y,k+1,0)).getUTCDate()))).toISOString().slice(0,10);}
 /* 日 K 不滿一年（約 240 個交易日）就照實寫近幾日，不標 52 週 */
-const wl52=s=>s.n52==null||s.n52>=240,wl52Lb=s=>wl52(s)?'52 週':`近 ${s.n52} 日`;
+const YR_BARS=240,wl52=s=>s.n52==null||s.n52>=YR_BARS,wl52Lb=s=>wl52(s)?'52 週':`近 ${s.n52} 日`;
+/* 自選股的 20 日均線算到哪一天：日 K 比報價舊時回日期（例如「12/30 」），相同就是空字串 */
+const wlMaD=s=>{const a=s.spark_dates||[],d=String(a[a.length-1]||'').slice(0,10),q=String(s.quote_date||'').slice(0,10);return d&&q&&d<q?d.slice(5).replace('-','/')+' ':'';};
 const numGap=a=>(a||[]).map(v=>v==null||v===''||!isFinite(+v)?null:+v);

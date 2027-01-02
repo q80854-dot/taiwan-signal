@@ -23,8 +23,7 @@ function cpLoad(c,force){const o=_cp.s[c];if(o&&!force&&(o.st==='load'||(o.st===
   .catch(()=>{s.st='err';}).then(()=>{if(g===_sessGen&&_cp.s[c]===s&&window._curPage==='compare')cpBody();});}
 /* 各檔都有收盤的日子，取所選區間；第一天當 0% */
 function cpSeries(L,mon){const M=L.map(s=>new Map(s.bars.map(x=>[x.d,x.c]))),all=L[0].bars.map(x=>x.d).filter(d=>M.every(m=>m.has(d)));if(all.length<2)return null;
-  const e=new Date(all[all.length-1]+'T00:00:00Z'),y=e.getUTCFullYear(),m=e.getUTCMonth()-mon,ld=new Date(Date.UTC(y,m+1,0)).getUTCDate(),from=new Date(Date.UTC(y,m,Math.min(e.getUTCDate(),ld))).toISOString().slice(0,10);
-  const ds=all.filter(d=>d>=from);if(ds.length<2)return null;
+  const from=moAgo(all[all.length-1],mon),b=all.findLastIndex(d=>d<=from),ds=all.slice(Math.max(0,b));if(ds.length<2)return null;
   const skip=new Set(L.flatMap(s=>s.bars.map(x=>x.d)).filter(d=>d>=ds[0]&&d<=ds[ds.length-1])).size-ds.length;   /* 有的股票有、有的沒有收盤的日子 */
   return {ds,skip,from,short:all[0]>from,p:M.map(q=>{const a=q.get(ds[0]);return ds.map(d=>(q.get(d)/a-1)*100);})};}
 /* 期間最大跌幅：從期間內的高點到之後低點，最深的一次 */
@@ -33,7 +32,7 @@ const cpDd=p=>{let h=-Infinity,m=0;p.forEach(v=>{const x=1+v/100;h=Math.max(h,x)
 function cpFin(d){const Q=(((d.fin_series||{}).quarters)||{}).quarters||[],R=[...Q].reverse();return {i:R.find(q=>(q.cum||{}).eps!=null||q.gm_ytd!=null||q.om_ytd!=null)||{},b:R.find(q=>q.debt!=null||q.bvps!=null)||{},t:((d.fin_series||{}).quarters||{}).eps_ttm||null};}
 const cpPd=p=>p?p.slice(0,4)+' '+p.slice(4):'';
 function cpRev(d){const m=((((d.fin_series||{}).revenue_table)||{}).months||[]).filter(x=>x.revenue!=null).at(-1);return m||null;}
-const cpCap=d=>{const n=v5Num((d.board_holding||{}).issued),c=v5Num((d.info||{}).close);return n>0&&c>0?n*c:null;};
+const cpCap=d=>{if(/^91/.test(String((d.info||{}).code||'')))return null;   /* 存託憑證的發行數不是公司股數，不算市值 */const n=v5Num((d.board_holding||{}).issued),c=v5Num((d.info||{}).close);return n>0&&c>0?n*c:null;};
 /* 近 5 日合計用後端算好的（中間缺一個交易日就不給），不在這裡自己加 */
 function cpInst(d,k){return v5Num(((d.inst||{}).sum5||{})[k]);}
 const cpNm=c=>{const s=_cp.s[c],i=((s||{}).d||{}).info||{};return i.name||((_wl||[]).find(x=>x.code===c)||{}).name||'';};

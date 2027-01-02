@@ -251,7 +251,7 @@ function v4oWlTag(s){
   const fl=(s.flags||[]).map(f=>typeof f==='string'?f:(f.label||f.name||'')).filter(Boolean);
   if(fl.length)return [fl[0],'w'];
   if(s.pos52!=null&&s.pos52>=90&&wl52(s))return ['近 52 週高','o-tag warn'];
-  if(s.ma20_gap!=null&&s.ma20_gap<0&&s.change_pct<0)return ['跌破 20 日線','o-tag down'];
+  if(s.ma20_gap!=null&&s.ma20_gap<0&&s.change_pct<0&&!wlMaD(s))return ['跌破 20 日線','o-tag down'];
   if(s.vol_ratio!=null&&!s.vol_prev&&s.vol_ratio<0.8&&s.change_pct<0)return ['量縮走弱','o-tag alert'];
   return ['',''];   /* 沒有特別狀況就不放標籤 */
 }
@@ -274,13 +274,13 @@ function v4oWlDraw(){
     const pv=it.some(s=>s.vol_prev);
     el.innerHTML=`<div class="wl-w"><table class="wl-t"><thead><tr><th>股票</th><th>股價</th><th>漲跌幅</th><th class="c1">近 20 日走勢</th><th class="c2">距 20 日線</th><th class="c2">${pv?'前一日量比 5 日':'量比 5 日'}</th><th class="c3">外資（張）</th><th class="c4">RSI</th><th class="c1 l">52 週區間</th></tr></thead><tbody>${it.map(s=>`<tr data-c="${v4oE(s.code)}" onclick="${go(s)}">
       <td><button type="button" onclick="event.stopPropagation();${go(s)}">${nm2(s.name)}</button><small>${sub(s)}${tag(s)}</small></td><td class="p">${v3Fmt(s.price)}${lqLbl(s)}</td><td class="${v3Cls(s.change_pct)} q">${pc(s.change_pct,2)}</td>
-      <td class="c1 sp">${v4oWlLn(s,120,30)||'—'}</td><td class="c2">${pc(s.ma20_gap,1)}</td><td class="c2">${vr(s)}</td><td class="c3 ${v3Cls(s.inst_foreign)}">${v5S(s.inst_foreign,0)}</td><td class="c4">${s.rsi14??'—'}</td><td class="c1 l">${v4oWl52(s)}</td></tr>`).join('')}</tbody></table></div>`;
+      <td class="c1 sp">${v4oWlLn(s,120,30)||'—'}</td><td class="c2">${pc(s.ma20_gap,1)}${wlMaD(s)?`<small>${wlMaD(s)}</small>`:''}</td><td class="c2">${vr(s)}</td><td class="c3 ${v3Cls(s.inst_foreign)}">${v5S(s.inst_foreign,0)}</td><td class="c4">${s.rsi14??'—'}</td><td class="c1 l">${v4oWl52(s)}</td></tr>`).join('')}</tbody></table></div>`;
     return;
   }
   el.innerHTML=`<div class="wl-g">${it.map(s=>{const a=numGap(s.spark).filter(v=>v!=null);
     return `<article data-c="${v4oE(s.code)}" onclick="${go(s)}"><header><span><button type="button" onclick="event.stopPropagation();${go(s)}">${nm2(s.name)}</button><small>${sub(s)}${tag(s)}</small></span><span class="r"><b>${v3Fmt(s.price)}</b><span class="${v3Cls(s.change_pct)}">${pc(s.change_pct,2)}</span></span></header>
       ${a.length>1?`<div class="ch">${v4oWlLn(s,240,72,1)}<span class="hi">${v3Fmt(Math.max(...a))}</span><span class="lo">${v3Fmt(Math.min(...a))}</span></div>`:'<p class="ovk-no">日線資料暫缺</p>'}
-      <footer><span>距 20 日線 <b>${pc(s.ma20_gap,1)}</b></span><span>${s.vol_prev?'前一日量比 5 日':'量比 5 日'} <b>${vr(s)}</b></span>${lqLbl(s)}</footer></article>`;}).join('')}</div><p class="wl-n">實線是近 20 日收盤，虛線是 20 日均線；圖旁數字是這 20 日的最高與最低收盤。</p>`;
+      <footer><span>${wlMaD(s)}距 20 日線 <b>${pc(s.ma20_gap,1)}</b></span><span>${s.vol_prev?'前一日量比 5 日':'量比 5 日'} <b>${vr(s)}</b></span>${lqLbl(s)}</footer></article>`;}).join('')}</div><p class="wl-n">實線是近 20 日收盤，虛線是 20 日均線；圖旁數字是這 20 日的最高與最低${it.some(s=>s.spark_adj!==false)?'還原收盤（已扣除權息）':'收盤'}。</p>`;
 }
 window.addEventListener('resize',()=>{if(_v4o.wl){if(_v4o.wlFull&&_v4o.wlN!==v4oWlN())v4oWlPick();v4oWlDraw();}});
 // ★ 2026-12-09 站主核准「盤中即時報價 30 秒內」：盤中每 15 秒向 /api/quotes/live 要自選股的即時報價（只讀），
@@ -377,7 +377,7 @@ function wlxDetail(r){
   const nl=nw.length?nw.map(x=>`<div class="nw"><span class="dt">${escH(x.date.slice(5).replace('-','/'))}</span><span class="wlx-nb ${WLX_LV[x.level]?WLX_LV[x.level][1]:'low'}" style="margin:0">${escH(x.category)}</span><span>${escH(x.subject)}</span></div>`).join('')
     +(_wlxRecent(r.code,90).length>nw.length?`<a href="#" onclick="event.stopPropagation();wlxShowCode('${jsA(r.code)}');return false">看全部公告</a>`:'')
     :`<div class="mut">近 30 天沒有重大訊息公告${(_wlx.news||{})._err?'（公告來源暫時無法讀取，不代表沒有）':''}</div>`;
-  const spark=(r.spark||[]).length>1?`<div style="display:flex;align-items:center;gap:10px"><span class="mut">近 20 日</span>${wlxSpark(r)}${r.ma20_gap!=null?`<span class="mut">距 20 日線 ${_sg(r.ma20_gap,1)}%</span>`:''}</div>`:'';
+  const spark=(r.spark||[]).length>1?`<div style="display:flex;align-items:center;gap:10px"><span class="mut">近 20 日</span>${wlxSpark(r)}${r.ma20_gap!=null?`<span class="mut">${wlMaD(r)}距 20 日線 ${_sg(r.ma20_gap,1)}%</span>`:''}</div>`:'';
   const fd=(r.flag_details||[]);
   const fl=fd.length?`<div class="wlx-warn"><b>交易警示</b>${fd.map(f=>`<div class="wf ${f.level==='fail'?'fail':'warn'}"><div><span class="wlx-ft ${f.level==='fail'?'fail':'warn'}">${escH(f.label)}</span>${f.period?` <span class="mut">${escH(f.period)}</span>`:''}</div>${f.reason?`<div>原因：${escH(f.reason)}</div>`:''}${f.measures?`<div>措施：${escH(f.measures)}</div>`:''}${f.detail?`<details><summary>官方公告全文</summary><pre>${escH(f.detail)}</pre></details>`:''}</div>`).join('')}</div>`:'';
   return `<div class="wlx-d" onclick="event.stopPropagation()">${fl}${spark}<div><b style="font-size:13px">重大訊息</b>${nl}</div>

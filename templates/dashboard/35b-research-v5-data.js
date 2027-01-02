@@ -231,7 +231,7 @@ function v5TabTech(){
   /* 2026-12-06（驗算）：ADX 只量趨勢強度、不分方向；方向看 +DI／−DI，不能一律算成多方 */
   if(ind.adx&&ind.adx.valid){const _p=v5Num(ind.adx.pdi),_n=v5Num(ind.adx.ndi),_tr=ind.adx.value>=25;rows.push(['ADX（+DI / −DI）',v5F(ind.adx.value,1)+(_p!=null&&_n!=null?`<small style="display:block;color:var(--t3)">${v5F(_p,1)} / ${v5F(_n,1)}</small>`:''),!_tr?sig('n','盤整'):_p!=null&&_n!=null&&_p>_n?sig('b','多方趨勢'):_p!=null&&_n!=null&&_n>_p?sig('s','空方趨勢'):sig('n','趨勢')]);}
   if(ind.bb&&ind.bb.valid)rows.push(['布林位置',v5E(ind.bb.position),ind.bb.bias&&ind.bb.bias.includes('bull')?sig('b','多'):ind.bb.bias&&ind.bb.bias.includes('bear')?sig('s','空'):sig('n','中性')]);
-  /* 放量本身不分多空，不計入多方 */if(ind.volume&&ind.volume.valid)rows.push(['量比',v5F(ind.volume.ratio,2)+'x',ind.volume.ratio>=1.2?sig('n','放量'):ind.volume.ratio<=0.8?sig('n','量縮'):sig('n','持平')]);
+  /* 放量本身不分多空，不計入多方 */if(ind.volume&&ind.volume.valid)rows.push(['量比（20 日）',v5F(ind.volume.ratio,2)+'x',ind.volume.ratio>=1.2?sig('n','放量'):ind.volume.ratio<=0.8?sig('n','量縮'):sig('n','持平')]);
   if(I){const bi=lastv(I.bias);rows.push(['乖離率 (20)',v5SP(bi,2),bi>8?sig('s','過熱'):bi<-8?sig('b','超跌'):sig('n','中性')]);}
   const nb=rows.filter(r=>r[2].includes(' b')).length,ns=rows.filter(r=>r[2].includes(' s')).length;
   const techC=v5Card('o-c6','技術指標總覽',`日線　多 ${nb} 空 ${ns} 中性 ${rows.length-nb-ns}`,`<div class="r-tw x-sc"><table class="r-t"><thead><tr><th>指標</th><th>數值</th><th>訊號</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</tbody></table></div>`);
@@ -524,7 +524,7 @@ function v5TabCo(){
   const d=_v5.d,cp=d.company_profile||{},info=d.info||{},fp=d.fundamental_profile||{};
   const dt=s=>s&&/^\d{8}$/.test(String(s))?`${String(s).slice(0,4)}/${String(s).slice(4,6)}/${String(s).slice(6)}`:v5E(s||'—');
   const tags=[info.sector,info.size_cat,(d.ticker||'').includes('.TWO')?'上櫃':'上市',...(fp.tags||[])].filter(Boolean);
-  const bh=d.board_holding||{},mcap=(bh.issued>0&&info.close>0)?bh.issued*info.close:null;   /* 2026-12-03 市值＝已發行普通股數（公司基本資料）× 頁首股價 */
+  const bh=d.board_holding||{},mcap=(bh.issued>0&&info.close>0&&!/^91/.test(String(info.code||'')))?bh.issued*info.close:null;   /* 2026-12-03 市值＝已發行普通股數（公司基本資料）× 頁首股價 */
   const fund=_v5IsFund(),coC=v5Card('o-c12',fund?'基金概況':'公司概況',v5E(cp.name||info.name||''),`<div class="r-co"><div style="display:flex;flex-direction:column;gap:12px">${cp.business?`<p style="margin:0;font:400 14px/24px var(--sans);color:var(--t2)">${v5E(typeof cp.business==='string'?cp.business:'')}</p>`:''}<div style="display:flex;flex-wrap:wrap;gap:6px">${tags.map(t=>`<span class="o-tag">${v5E(t)}</span>`).join('')}</div></div>
     <div>${fund?'<p class="o-lbl" style="font-size:13px;line-height:20px">這是基金，不是公司，沒有董事長、資本額這些資料。追蹤指數、規模與配息可以看 ETF 專區與「財報」分頁。</p>':`<div class="r-kv"><span>董事長</span><b>${v5E(cp.chairman||'—')}</b></div><div class="r-kv"><span>${/^總裁\s*[:：]/.test(String(cp.ceo||''))?'總裁':'總經理'}</span><b>${v5E(String(cp.ceo||'—').replace(/^(總裁|總經理)\s*[:：]\s*/,''))}</b></div><div class="r-kv"><span>發言人</span><b>${v5E(cp.spokesman||'—')}</b></div><div class="r-kv"><span>成立日期</span><b>${dt(cp.established)}</b></div><div class="r-kv"><span>上市櫃日期</span><b>${dt(cp.listed)}</b></div><div class="r-kv"><span>實收資本額</span><b>${v5Yi(cp.capital)}</b></div><div class="r-kv"><span>已發行普通股</span><b>${bh.issued>0?v5F(bh.issued/1000,0)+' 張':'—'}</b></div><div class="r-kv"><span>市值（估算）</span><b title="已發行普通股數 × 目前股價">${mcap!=null?v5Yi(mcap):'—'}</b></div>`}</div></div>`,cp.website?`<a class="o-lk" href="${v5E(safeU(cp.website))}" target="_blank" rel="noopener noreferrer">公司官網</a>`:'');
   const pz=d.peers||{};   /* 12/27：同業定位改成總覽的「估值在同業的位置」，這裡不重複 */
@@ -560,7 +560,7 @@ function v5Render(el,d){
      K 線是還原價，位置要用同一份 K 線的最新收盤計算（不拿頁首未還原的價格比），並標示「還原價」 */
   const _w0=Math.max(0,n-250),_hs=(o.highs||[]).slice(_w0).map(v5Num).filter(v=>v!=null&&v>0),_ls=(o.lows||[]).slice(_w0).map(v5Num).filter(v=>v!=null&&v>0),
     hi52=_hs.length?Math.max(..._hs):null,lo52=_ls.length?Math.min(..._ls):null,_kc=n?v5Num(o.closes[n-1]):null,
-    _rgLab=n>=250?`52 週區間（${v5PxN(o.adjusted===false)}）`:(n&&o.dates&&o.dates[_w0]?`自 ${v5E(String(o.dates[_w0]).slice(0,10).replace(/-/g,'/'))} 起區間（${v5PxN(o.adjusted===false)}）`:'區間');
+    _rgLab=n>=YR_BARS?`52 週區間（${v5PxN(o.adjusted===false)}）`:(n&&o.dates&&o.dates[_w0]?`自 ${v5E(String(o.dates[_w0]).slice(0,10).replace(/-/g,'/'))} 起區間（${v5PxN(o.adjusted===false)}）`:'區間');
   // 價格已用 MIS 最新成交覆蓋時，開高低也要取同一份報價（官方日行情可能還停在前一天）
   const sameQ=_sq,_nt=!!(info.no_trade_today||info.no_trade_date),OP=_nt?null:sameQ?q.open:info.open,HI=_nt?null:sameQ?q.high:info.high,LO=_nt?null:sameQ?q.low:info.low;   // 今天尚無成交：沒有開高低
   const ch=info.no_trade_today||info.no_trade_date||info.close==null?null:(info.change??(prev!=null?info.close-prev:null));

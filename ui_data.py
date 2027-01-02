@@ -18,6 +18,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 logger = logging.getLogger(__name__)
 _TPE = timezone(timedelta(hours=8))
 DAYS, INST_DAYS, AVG_N = 60, 20, 20
+PTS = DAYS + 1          # 「近 60 個交易日漲跌」要 61 個收盤（期初那天當基準），和排行、類股同一個算法
 MAP_N = 150                             # 總覽類股圖畫幾檔個股
 INDEX_MONTHS = 14                       # 和總覽原本的走勢圖同一份快取（開機會預熱）
 SPARK_MAX = 8                           # 搜尋最多替前幾檔附走勢
@@ -547,11 +548,11 @@ def _vol_ratio(vol: Dict[str, float], axis: List[str]) -> Tuple[Optional[float],
 def _spark(items: List[Dict], axis: List[str], rows: Dict[str, Dict], with_inst: bool = True) -> Dict[str, Dict]:
     """items：[{code, market}]。一次查完（日 K、成交量、法人各一句 SQL），不逐檔查。"""
     own = _owner()
-    ds60, ds20 = axis[-DAYS:], axis[-INST_DAYS:]
+    ds60, ds20 = axis[-PTS:], axis[-INST_DAYS:]
     codes = list(dict.fromkeys(str(i["code"]) for i in items if i.get("code")))
     tk = {c: _ticker(c, (rows.get(c) or {}).get("market") or next((i.get("market") for i in items if str(i.get("code")) == c), None)) for c in codes}
     bars, stored = (_bars(list(tk.values()), ds60[0]), {}) if own else _official(tk.values(), ds60[0])
-    vols = _volumes(codes, axis[-(AVG_N + DAYS):][0])
+    vols = _volumes(codes, axis[-(AVG_N + PTS):][0])
     inst = _inst_codes(codes, ds20[0]) if with_inst else {}
     out = {}
     for c in codes:
@@ -569,7 +570,7 @@ def _spark(items: List[Dict], axis: List[str], rows: Dict[str, Dict], with_inst:
         if not own:
             import official_bars
             ex = _crosses(official_bars.breaks(ds60, b, stored[tk[c]]), ds60[1:])
-        p60 = _pct(cl[-1], cl[0]) if len(cl) == DAYS else None
+        p60 = _pct(cl[-1], cl[0]) if len(cl) == PTS else None
         out[c] = {"closes": cl, "adjusted": own, "adj": "back" if own else "none", **_coverage(ds60, cl), "stored": bool(b),
                   "pct60": p60, "pct60_ex": ex if p60 is not None else None,
                   "vol": int(vol) if vol is not None else None, "vol_x": vx, "vol_date": vd}
@@ -618,7 +619,7 @@ def watch_series(items: List[Dict], mark_partial=None) -> Dict:
         last = next((d for d in reversed(ds20) if ((amt or {}).get(d) or {}).get("total") is not None), None)
         sp = _spark(items, axis, rows)
         miss = _take_stored(sp)
-        return {"ok": True, "date": pts[-1][0], "dates": axis[-DAYS:], "taiex": [cls.get(d) for d in axis[-DAYS:]],
+        return {"ok": True, "date": pts[-1][0], "dates": axis[-PTS:], "taiex": [cls.get(d) for d in axis[-PTS:]],
                 "taiex_pct": _pct(pts[-1][1], pts[-2][1]) if len(pts) > 1 else None, "taiex_turnover_x": tx_x,
                 "inst_dates": ds20,
                 "market_inst": {"lots": [((mk or {}).get(d) or {}).get("total") for d in ds20],
@@ -645,8 +646,8 @@ def search_series(items: List[Dict]) -> Tuple[List[Dict], Dict]:
         miss = _take_stored(sp)
         keep = ("closes", "pct60", "pct60_ex", "vol_x", "adjusted", "adj", "have", "since")
         out = [dict(i, **{k: sp[str(i["code"])][k] for k in keep}) if str(i.get("code")) in sp else i for i in head] + items[SPARK_MAX:]
-        tx = [cls.get(d) for d in axis[-DAYS:]]
-        return out, {"ok": True, "dates": axis[-DAYS:], "taiex": tx, "taiex_pct60": _pct(tx[-1], tx[0]) if len(tx) == DAYS else None,
+        tx = [cls.get(d) for d in axis[-PTS:]]
+        return out, {"ok": True, "dates": axis[-PTS:], "taiex": tx, "taiex_pct60": _pct(tx[-1], tx[0]) if len(tx) == PTS else None,
                      **_limits(_owner(), miss)}
     except req_budget.Pending:
         return items, {"ok": False, "pending": True}

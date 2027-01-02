@@ -578,7 +578,11 @@ def api_market_inst_streak():
     with _c["lock"]:
         if hit():
             return jsonify(_c["v"])
-        resp = _core._inst_streak_compute()
+        import req_budget
+        try:
+            resp = _core._inst_streak_compute()
+        except req_budget.Pending:
+            return _core._pending_response("股票名單")
         if "error" in resp:
             return jsonify(resp), 500
         _c["v"] = resp; _c["t"] = _t.time(); _c["own"] = own

@@ -375,6 +375,16 @@ def _volume_ratio(rows: Dict[str, Dict], codes: set, today: str) -> Optional[Dic
     return out
 
 
+def _price_reset(code: str, market, since: str, today: str) -> bool:
+    """since 之後到今天，官方參考價有沒有和前一天收盤不同。有任何一天無法判斷也當成有，寧可不通知。"""
+    import official_bars
+    m = "OTC" if market == "OTC" else "TSE"
+    got, stored = official_bars.load({m: [code]}, since)
+    days = sorted(d for d in stored.get(m, ()) if d <= today)
+    brk = official_bars.breaks(days, (got.get(m) or {}).get(code) or {}, set(days))
+    return not brk or any(v is not False for v in brk.values())
+
+
 def _high52(rows: Dict[str, Dict], codes: set, today: str) -> Dict[str, str]:
     """只用官方來源的日線；52 週內缺官方日線的股票不判斷。"""
     from state_store import store
@@ -388,10 +398,12 @@ def _high52(rows: Dict[str, Dict], codes: set, today: str) -> Dict[str, str]:
             continue
         ready += 1
         px, hi, lw = rows[c]["close"], max(b["close"] for b in bars), min(b["close"] for b in bars)
+        if lw <= px <= hi or _price_reset(c, rows[c].get("market"), lo, today):   # 一年內有除權息、減資或分割：價格不能直接比，不通知
+            continue
         if px > hi:
-            out[c] = f"收盤 {px:,.2f} 元，創 52 週新高（之前最高 {hi:,.2f} 元）"
+            out[c] = f"收盤 {px:,.2f} 元，創 52 週新高（之前最高收盤 {hi:,.2f} 元）"
         elif px < lw:
-            out[c] = f"收盤 {px:,.2f} 元，創 52 週新低（之前最低 {lw:,.2f} 元）"
+            out[c] = f"收盤 {px:,.2f} 元，創 52 週新低（之前最低收盤 {lw:,.2f} 元）"
     if codes:
         store.set_meta("my_high52_ready", ready > 0)
     return out

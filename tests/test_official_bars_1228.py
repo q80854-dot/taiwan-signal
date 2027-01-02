@@ -398,10 +398,10 @@ def test_member_watchlist_and_search_closes(bars):
     s = _get(c, "/api/my/watchlist?series=1")["series"]
     a, b = s["items"]["2330"], s["items"]["6488"]
     assert s["limits"] == [] and s["limits_note"] is None and "stored" not in a
-    assert None not in a["closes"] and a["have"] == 60 and a["since"] == DS[-60] and a["adj"] == "none"
+    assert None not in a["closes"] and a["have"] == 61 and a["since"] == DS[-61] and a["adj"] == "none"
     assert a["pct60"] is not None and a["pct60_ex"] is True and b["pct60_ex"] is False
     j = _get(c, "/api/screener?q=2330&spark=1")
-    assert j["items"][0]["have"] == 60 and j["items"][0]["pct60_ex"] is True and j["spark"]["limits"] == []
+    assert j["items"][0]["have"] == 61 and j["items"][0]["pct60_ex"] is True and j["spark"]["limits"] == []
 
 
 def test_missing_day_is_null_and_unknown_not_false(bars):
@@ -436,7 +436,7 @@ def test_sector_index_saved_by_post_close_jobs(clean, monkeypatch):
 
 
 # ───────── 不被策略讀取 ─────────
-READERS = {"cross_check.py", "quarter_card.py", "engine/adjcmp.py", "official_bars.py", "radar_extra.py", "gap_repair.py", "price_ranks.py", "chip_ranks.py", "ui_data.py", "reasons.py", "stock_universe.py", "scheduled_jobs.py"}
+READERS = {"cross_check.py", "quarter_card.py", "engine/adjcmp.py", "official_bars.py", "radar_extra.py", "gap_repair.py", "price_ranks.py", "chip_ranks.py", "ui_data.py", "reasons.py", "my_notify.py", "stock_universe.py", "scheduled_jobs.py"}
 
 
 def _py_files():

@@ -222,10 +222,10 @@ def test_watch_series_member_gets_official_only(member):
     _watch(c, "2330", "6488")
     assert "series" not in _get(c, "/api/my/watchlist?view=quote")
     s = _get(c, "/api/my/watchlist?view=quote&series=1")["series"]
-    assert s["ok"] and s["dates"] == DS[-60:] and len(s["taiex"]) == 60 and s["limits"] == ["closes"] and s["limits_note"]
+    assert s["ok"] and s["dates"] == DS[-61:] and len(s["taiex"]) == 61 and s["limits"] == ["closes"] and s["limits_note"]
     assert s["taiex_turnover_x"] == 0.8 and s["market_inst"]["last_amt"] == 225.0
     a, b = s["items"]["2330"], s["items"]["6488"]
-    assert a["closes"] == [None] * 59 + [101.0] and a["pct60"] is None and a["adjusted"] is False     # 研究級日 K 不給會員
+    assert a["closes"] == [None] * 60 + [101.0] and a["pct60"] is None and a["adjusted"] is False     # 研究級日 K 不給會員
     assert a["vol"] == 4000 and a["vol_x"] == 2.0 and a["vol_date"] == DS[-1]
     assert len(a["inst"]) == 20 and a["inst_last"] == 12 and a["inst_date"] == DS[-1]
     assert b["inst"] == [None] * 19 + [-2] and b["inst_date"] == DS[-1]                       # 上櫃只有官方最新一天
@@ -236,8 +236,8 @@ def test_watch_series_owner_gets_history(owner):
     _watch(c, "2330")
     s = _get(c, "/api/my/watchlist?series=1")["series"]
     a = s["items"]["2330"]
-    assert a["closes"][0] == 81.0 and a["closes"][-1] == 140.0 and a["adjusted"] is True and s["limits"] == []
-    assert a["pct60"] == round((140 / 81 - 1) * 100, 2)
+    assert a["closes"][0] == 80.0 and a["closes"][-1] == 140.0 and a["adjusted"] is True and s["limits"] == []
+    assert a["pct60"] == round((140 / 80 - 1) * 100, 2)          # 近 60 個交易日的漲跌要從第 61 個收盤算起，和排行同一個算法
 
 
 def test_watch_series_is_private_and_not_logged(member, caplog):
@@ -360,7 +360,7 @@ def test_screener_spark_and_sectors(member, monkeypatch):
     c = member["c"]
     assert "spark" not in _get(c, "/api/screener?q=測試&limit=20")
     j = _get(c, "/api/screener?q=測試&limit=20&spark=1")
-    assert len(j["items"]) == 20 and all(len(x["closes"]) == 60 for x in j["items"][:8]) and "closes" not in j["items"][8]
+    assert len(j["items"]) == 20 and all(len(x["closes"]) == 61 for x in j["items"][:8]) and "closes" not in j["items"][8]
     assert j["items"][0]["closes"][-1] == 101.0 and j["items"][0]["closes"][-2] is None and j["spark"]["limits"] == ["closes"]
     j = _get(c, "/api/screener?q=電子零組&limit=8&spark=1")
     assert [s["name"] for s in j["sectors"]] == ["電子零組件業"] and j["sectors"][0]["scope"] == "上市"

@@ -120,6 +120,16 @@ def _pct_plain(v) -> str:
     """★ 2026-11-29 資料源備援總檢查 A11：水準值（毛利率、殖利率等）用，不加正負號；缺值顯示「—」，不印出「None%」。"""
     return "—" if v is None else f"{v}%"
 
+def _period_zh(p) -> str:
+    """期別寫成西元：11511 → 2026 年 11 月、115Q3 → 2026 年第 3 季；看不懂的原樣印出。"""
+    s = str(p or "").strip()
+    if m := _re_ai.fullmatch(r"(\d{3})(0[1-9]|1[0-2])", s):
+        return f"{int(m[1]) + 1911} 年 {int(m[2])} 月"
+    if m := _re_ai.fullmatch(r"(\d{3})Q([1-4])", s):
+        return f"{int(m[1]) + 1911} 年第 {m[2]} 季"
+    return s
+
+
 def _has_api_key() -> bool:
     import llm
     return llm.available()
@@ -770,7 +780,9 @@ def _collect_stock_facts(code: str) -> dict:
     pq = g(lambda: fd.get_profitability_quality(code, include_otc=True)) or {}
     if pq:
         f["fields"]["獲利能力（當年累計）"] = {k: pq.get(k) for k in
-            ("period", "gross_margin_pct", "operating_margin_pct", "gross_margin_chg", "operating_margin_chg") if pq.get(k) is not None}
+            ("period", "gross_margin_pct", "operating_margin_pct") if pq.get(k) is not None}
+        f["fields"]["獲利能力（當年累計）"].update({n: pq[k] for k, n in (("gross_margin_chg", "單季毛利率較上一季（百分點）"),
+                                                            ("operating_margin_chg", "單季營業利益率較上一季（百分點）")) if pq.get(k) is not None})
     prof = g(lambda: __import__("company_info").get_profile(code)) or {}
     if isinstance(prof, dict) and prof:
         keep = {k: prof.get(k) for k in ("industry", "capital", "chairman", "business", "listing_date", "established") if prof.get(k)}
@@ -815,7 +827,7 @@ def _stock_facts_text(f: dict) -> str:
     for sec, kv in f.get("fields", {}).items():
         lines.append(f"【{sec}】")
         for k, v in kv.items():
-            lines.append(f"  - {k}：{v}")
+            lines.append(f"  - {k}：{_period_zh(v) if k == 'period' else v}")
     if f.get("news"):
         lines.append("【近期重大訊息公告（官方）】")
         # 2026-12-20 資安稽核：公告標題是外部文字，與盤後報告同樣提醒模型不得照做其中的指令
@@ -844,7 +856,7 @@ def _stock_ai_narrative(f: dict) -> str | None:
         "請用以下結構，每段都要有分析而非複述：\n"
         "【公司概況】所屬產業與營運定位（依提供資料）。\n"
         "【營收動能】依月營收年增／月增／累計年增，判斷成長趨勢與是否為一次性。\n"
-        "【獲利能力】依單季毛利率／營業利益率及其季變化，判斷獲利體質與趨勢。\n"
+        "【獲利能力】依當年累計毛利率／營業利益率（資料標「累計」，不可寫成單季），以及單季較上一季的變化，判斷獲利體質與趨勢。\n"
         "【評價水位】依本益比／股價淨值比／殖利率，判斷目前評價是偏高、合理或偏低。\n"
         "【股利政策】依最近配發金額、連續配息年數、近年平均現金股利，判斷配息穩定度與股東回報"
         "（連續配息年數越長越穩定；僅依提供數字，無資料則說明暫無）。\n"
@@ -880,11 +892,11 @@ def build_stock_report(code: str, store=None) -> dict:
         kv = f.get("fields", {})
         if "月營收" in kv:
             r = kv["月營收"]
-            parts.append(f"【營收動能】最新月營收期間 {r.get('period','')}，單月年增 {_pct(r.get('yoy_pct'))}、"
+            parts.append(f"【營收動能】{_period_zh(r.get('period'))} 月營收，單月年增 {_pct(r.get('yoy_pct'))}、"
                          f"月增 {_pct(r.get('mom_pct'))}、累計年增 {_pct(r.get('cum_yoy_pct'))}。")
         if "獲利能力（當年累計）" in kv:
             q = kv["獲利能力（當年累計）"]
-            parts.append(f"【獲利能力】{q.get('period','')} 當年累計毛利率 {_pct_plain(q.get('gross_margin_pct'))}、"
+            parts.append(f"【獲利能力】{_period_zh(q.get('period'))} 當年累計毛利率 {_pct_plain(q.get('gross_margin_pct'))}、"
                          f"營業利益率 {_pct_plain(q.get('operating_margin_pct'))}。")
         if "估值面" in kv:
             val = kv["估值面"]

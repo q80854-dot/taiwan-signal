@@ -16,6 +16,7 @@ def _node(expr):
         pytest.skip("沒有 node")
     v5 = dashboard_part("35-research-v5.js")
     num = next(x for x in v5.splitlines() if x.startswith("const v5Num="))
+    num += "\n" + next(x for x in dashboard_part("30-core.js").splitlines() if x.startswith("function moAgo("))
     pre = ("var window={addEventListener(){}},localStorage={getItem:()=>null,setItem(){}},document={getElementById:()=>null};"
            "var _wl=[],_sessGen=0;function toast(){}\n")
     out = subprocess.run([node, "-e", pre + num + "\n" + SRC + f"\nconsole.log(JSON.stringify({expr}))"],

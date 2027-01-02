@@ -1727,6 +1727,7 @@ _OWNER_ONLY_ADVICE = {"🔴 單日虧損熔斷中，暫停新訊號", "🔴 風�
 
 def _member_system_status(ss: dict) -> dict:
     out = dict(ss)
+    out.pop("vix", None)                   # 1/2：VIX 只給站主；market_overview 早就不送，這裡漏了同一個數字
     if isinstance(out.get("env_status"), str):
         out["env_status"] = _MEMBER_STATUS_TEXT.get(out["env_status"], out["env_status"])
     # 2026-12-27（B7 時發現）：can_trade 會因「站主自己的單日虧損熔斷」或「風控資料庫讀不到」變成 False，分類建議也會直接寫出來，
@@ -1774,6 +1775,8 @@ def _strip_internal(o, errs: bool = True):
                     tf["state"] = "none"
                 out[k] = tf
                 continue
+            if k in ("sentiment_score", "sentiment_zh", "sentiment_missing", "sentiment_floor"):
+                continue                       # 1/2：情緒分數用到 VIX，只給站主；/api/state 最上層漏了（見 research_access.strip_market）
             if k == "system_status" and isinstance(v, dict):
                 out[k] = _member_system_status(_strip_internal(v))
                 continue
@@ -2995,7 +2998,7 @@ def _card_metrics(code, market):
     hi_s = [float(x) for x in (d.get("highs") or []) if x is not None][-250:] or cl[-250:]
     lo_s = [float(x) for x in (d.get("lows") or []) if x is not None][-250:] or cl[-250:]
     vol = [float(x or 0) for x in (d.get("volumes") or [])]
-    out = {"spark": [round(x, 2) for x in cl[-20:]], "spark_dates": (d.get("dates") or [])[-20:]}
+    out = {"spark": [round(x, 2) for x in cl[-20:]], "spark_dates": (d.get("dates") or [])[-20:], "spark_adj": d.get("adjusted", True)}
     ma = [round(sum(cl[i - 19:i + 1]) / 20, 2) if i >= 19 else None for i in range(len(cl))]
     out["spark_ma20"] = ma[-20:]
     if ma[-1]:

@@ -9,7 +9,7 @@ data_fetcher.py v2.2
 """
 import math
 import time, gc, logging, requests, warnings, threading
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from typing import Optional, Dict, List, Any
 
 warnings.filterwarnings("ignore", message=".*SSL.*")
@@ -496,6 +496,23 @@ def twse_index_history(months: int = 12) -> list:
 
 # ★ 2026-12-20 載入效能：網頁請求等加權指數日線的上限。故障注入（證交所逾時）：/api/index/history 冷快取時逐月抓
 # 12 個月、缺月再各補抓兩次，網頁請求要等約 12 分鐘；未登入首頁 /api/public/summary 也卡在這裡。
+def _nothing_newer(last_day) -> bool:
+    """手上的官方收盤資料已經到最近一個交易日（之後只有休市日，或今天還沒收盤）：不會有更新的，網頁不必等、也不該標成舊資料。
+    1/2：週末與開盤前，快取每 30 分鐘到期，第一位開頁的人等滿 4 秒，還看到「目前無法讀取更新的」。休市與否無法確認時回 False。"""
+    now = datetime.now(timezone.utc) + timedelta(hours=8)
+    try:
+        d = date.fromisoformat(str(last_day)[:10])
+    except ValueError:
+        return False
+    if not 0 <= (now.date() - d).days <= 20:
+        return False
+    while (d := d + timedelta(days=1)) <= now.date():
+        closed = market_closed_cached(d)
+        if closed is None or (closed is False and not (d == now.date() and now.hour * 60 + now.minute < 810)):
+            return False
+    return True
+
+
 _INDEX_WEB_WAIT = 4.0
 _INDEX_LAST_GOOD: Dict[int, tuple] = {}      # 月數 -> (取得時間, 最近一次成功的日線)；快取過期後仍留著，給網頁沿用（照實標示）
 
@@ -514,6 +531,9 @@ def twse_index_history_web(months: int = 12, budget: Optional[float] = None):
     if _index_hist_cached(ck):
         return twse_index_history(months), None      # 快取新鮮：原函式第一步就回同一份快取（不進背景池）
     lg = _index_last_good(months)
+    if lg and _nothing_newer(lg[1][-1][0]) and not _index_missing_months(lg[1], months):
+        _rb.kick(f"twse_index_history:{months}", lambda: twse_index_history(months))      # 官方更正照樣在背景更新
+        return lg[1], None
     wait = _INDEX_WEB_WAIT if budget is None else budget
     try:
         # 手上有舊資料時，別人已排的背景抓取不再陪等（直接回舊資料）
@@ -727,6 +747,9 @@ def twse_market_stats_web(months: int = 2, budget: Optional[float] = None):
     if _cache_get(f"twse_fmtqik_full_{months}", 1800):
         return twse_market_stats(months), None       # 快取新鮮：原函式第一步就回同一份快取
     lg = _STATS_LAST_GOOD.get(months)
+    if lg and lg[1] and _nothing_newer(max(lg[1])) and len({d[:7] for d in lg[1]}) >= months - 1:
+        _rb.kick(f"twse_market_stats:{months}", lambda: twse_market_stats(months))
+        return lg[1], None
     wait = _STATS_WEB_WAIT if budget is None else budget
 
     try:
