@@ -170,3 +170,21 @@ def test_insurer_margins_do_not_score(monkeypatch):
     src = open("scanner.py", encoding="utf-8").read()
     i = src.index('q.get("margins_na")')
     assert '"not_applicable"' in src[i:i + 120]                 # 不寫成「本次無法取得」
+
+
+def test_reconcile_refuses_suspicious_mass_overwrite(clean, monkeypatch):
+    """2027-01-02 資安自審：重疊檔夠多、而「既有列要被改掉」超過一半（像單位由股變張），不改、保留原值、通知站主。"""
+    import scheduled_jobs
+    mine = {f"{4000 + i}": _row(600, 600, 1200) for i in range(250)}
+    store.upsert_inst_daily("2026-12-03", mine)
+    off = {c: _row(1, 1, 2) for c in mine}                       # 全部都不同（600 張→1 張）
+    alerts = []
+    monkeypatch.setattr(scheduled_jobs, "_alert_once", lambda *a: alerts.append(a))
+    r = inst_fix.reconcile(store, "2026-12-03", off, inst_fix.RECHECK_KEY)
+    assert r["ok"] is False and r["suspect"] is True and r["overlap"] == 250
+    assert inst_fix._vals(store.get_inst_day("2026-12-03")["4000"]) == [600, 600, 1200]    # 原值沒被動
+    assert alerts and "2026-12-03" in alerts[0][0]
+    # 只差幾檔（像正常修訂）照樣會改
+    off2 = {**{c: _row(600, 600, 1200) for c in mine}, "4000": _row(601, 601, 1202)}
+    r2 = inst_fix.reconcile(store, "2026-12-03", off2, inst_fix.RECHECK_KEY)
+    assert r2["ok"] is True and inst_fix._vals(store.get_inst_day("2026-12-03")["4000"]) == [601, 601, 1202]

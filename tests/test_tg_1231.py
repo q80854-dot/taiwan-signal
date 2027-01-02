@@ -225,6 +225,14 @@ def test_only_the_owner_in_private_gets_answers(hook):
     assert "只供站主使用" in hook("/start", chat="557")[0]["text"]
 
 
+def test_frozen_owner_cannot_report_fill(hook, monkeypatch):
+    import op_confirm
+    monkeypatch.setattr(op_confirm, "any_frozen", lambda: True)
+    assert "凍結" in hook("/fill 2330 985.5")[0]["text"]       # 站主回報過「不是我」：寫入類指令一併停用
+    monkeypatch.setattr(op_confirm, "any_frozen", lambda: False)
+    assert "用法" in hook("/fill 2330")[0]["text"]
+
+
 def test_resends_old_messages_and_floods(hook):
     uid = int(time.time() * 1000)
     assert len(hook("狀態", update_id=uid)) == 1 and hook("狀態", update_id=uid) == []
