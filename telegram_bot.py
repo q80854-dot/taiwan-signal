@@ -1183,9 +1183,9 @@ def handle_update(update: Dict) -> Optional[str]:
     cmd = text.split()[0].lower()
 
     import tg_commands
-    q = tg_commands.name_of(text)
+    q, q_arg = tg_commands.parse(text)
     if q and q != "help":                           # 唯讀查詢：只給站主本人的私訊；其他人一律不回應
-        return tg_commands.run(q) if _owner_dm(msg) and chat_id == str(TELEGRAM_CHAT_ID) else None
+        return tg_commands.run(q, q_arg) if _owner_dm(msg) and chat_id == str(TELEGRAM_CHAT_ID) else None
     if (q == "help" or cmd == "/start") and _owner_dm(msg) and chat_id == str(TELEGRAM_CHAT_ID):
         return tg_commands.run("help")
     if owner_only() and cmd in ("/start", "/help") and not _is_admin_chat(chat_id):
@@ -1224,8 +1224,10 @@ def handle_update(update: Dict) -> Optional[str]:
         except Exception:                                 # fail-closed：讀不到凍結狀態就拒絕，不放行寫入（與 gate／admin_auth 一致）
             return "暫時無法確認帳號狀態，為安全起見這次不記錄成交價，請稍後再試。"
         parts = text.split()
+        if len(parts) == 1:                              # 只打 /fill：回目前滑價統計（唯讀）
+            return tg_commands.run("slippage")
         if len(parts) < 3:
-            return "用法：/fill 股票代號 實際成交價\n例如：/fill 2330 985.5\n（會記錄在你目前該檔最新一筆未平倉訊號上，用來幫助未來校正系統的滑價估計）"
+            return "用法：/fill 股票代號 實際成交價\n例如：/fill 2330 985.5\n（會記錄在你目前該檔最新一筆未平倉訊號上，用來幫助未來校正系統的滑價估計）\n只輸入 /fill 可看目前滑價統計。"
         code_arg = parts[1].strip().upper().split(".")[0]
         try:
             actual_price = float(parts[2])
@@ -1252,6 +1254,8 @@ def handle_update(update: Dict) -> Optional[str]:
             slip_txt = f"（與訊號參考價 {ref_price} 相比，滑價 {slip_pct:+.2f}%）"
         return f"✅ 已記錄 {sig.get('name', '')} {code_arg} 實際成交價 {actual_price}{slip_txt}\n感謝回報，這筆資料會用於未來校正系統的滑價估計。"
     elif cmd == "/help":
+        if _is_admin_chat(chat_id):                      # 站主（含非私訊的管理員對話）一律給完整指令說明，不再回舊版靜態說明
+            return tg_commands.run("help")
         return (
             f"<b>使用說明</b>\n\n"
             f"每個交易日掃描上市櫃股票，依固定規則選出波段條件觸發的個股。\n\n"

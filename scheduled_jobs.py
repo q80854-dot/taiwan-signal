@@ -1347,7 +1347,8 @@ def job_premarket_cache_refresh():
                f"抽樣完整性驗證：{stats['validated']} 檔，{stats['validated_ok']} 檔一致")
         if stats["mismatches"]:
             msg += f"\n⚠️ {len(stats['mismatches'])} 檔快取與最新資料不一致，已記錄於系統日誌，今日訊號請留意：" \
-                   + "、".join(m["ticker"] for m in stats["mismatches"][:10])
+                   + "、".join(m["ticker"] for m in stats["mismatches"][:10]) \
+                   + (f" 等（另有 {len(stats['mismatches']) - 10} 檔，見系統日誌）" if len(stats["mismatches"]) > 10 else "")
         # ★ 2026-11-29 資料源備援總檢查 A1：讀到快取也會算「成功」，這裡揭露 Yahoo 實際連線情況
         y_ok, y_down = stats.get("yahoo_ok", 0), stats.get("yahoo_down", 0)
         yahoo_bad = bool(stats.get("yahoo_circuit_open")) or (y_down and y_ok == 0)
@@ -4625,8 +4626,9 @@ def job_health_watch():
         recovered = verdict != "fail" and (prev == "fail" or bool(prev_state.get("recover_untold")))
         told = None                                   # False＝每個管道都沒收下（1/2）：不記成已通知，下一輪再送
         if should_alert:
-            told = _notify_owner("系統健檢有 {n} 項異常\n{body}".format(
-                n=h.get("counts", {}).get("fail", 0), body="\n".join("• " + f for f in fails[:8])), "error")
+            told = _notify_owner("系統健檢有 {n} 項異常\n{body}{more}".format(
+                n=h.get("counts", {}).get("fail", 0), body="\n".join("• " + f for f in fails[:8]),
+                more=(f"\n• 另有 {len(fails) - 8} 項異常，明細在「系統工具」的系統健檢" if len(fails) > 8 else "")), "error")
         elif recovered:
             # ★ 2026-12-02 Codex 審查 [06]：fail 降為 warn 時原本也寫「恢復正常」，會讓人以為全部沒事
             if verdict == "ok":
@@ -4649,8 +4651,9 @@ def job_health_watch():
                 new_warns.append(name)
         warned = None
         if new_warns:
-            warned = _notify_owner("系統健檢新增 {n} 項留意事項\n{body}\n同一項 12 小時內不重複通知；明細在「系統工具」的系統健檢。".format(
-                n=len(new_warns), body="\n".join(f"• {k}：{str(warns[k])[:160]}" for k in new_warns[:8])), "warning")
+            warned = _notify_owner("系統健檢新增 {n} 項留意事項\n{body}{more}\n同一項 12 小時內不重複通知；明細在「系統工具」的系統健檢。".format(
+                n=len(new_warns), body="\n".join(f"• {k}：{str(warns[k])[:160]}" for k in new_warns[:8]),
+                more=(f"\n• 另有 {len(new_warns) - 8} 項" if len(new_warns) > 8 else "")), "warning")
         warn_seen = {k: (now.isoformat() if k in new_warns else seen.get(k, now.isoformat())) for k in warns
                      if not (warned is False and k in new_warns)}
         _state = {
