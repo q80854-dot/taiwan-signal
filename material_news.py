@@ -174,11 +174,22 @@ def _challenge(r) -> bool:
         return False
 
 
+PART = "part"                # _fetch_official 的第二個值：這次只解析得出一部分
+
+
 def fetch_feed(market: str) -> Tuple[List[Dict], bool]:
     """回傳 (rows, ok)。ok=False＝這次抓取失敗（與「今天沒有公告」區分）。
     12/30（站主核准）：抓不到或回空清單時，改讀公開資訊觀測站的同一張開放資料表。
     官方清單涵蓋最近一個以上的發言日，正常不會是空的；空清單又沒有備援時當成沒讀到。"""
     rows, ok = _fetch_official(market)
+    if rows and ok == PART:                  # 1/2：官方這次有兩成以上解析不出來：解析得出的照用，缺的用公開資訊觀測站同一張表補
+        import backup_sources
+        raw = (backup_sources.listed_news if market == "上市" else backup_sources.otc_news)() or []
+        have = {(x["code"], x["date"], x["time"]) for x in rows}
+        more = [dict(x, backup=True) for x in (parse_row(d, market) for d in raw) if x and (x["code"], x["date"], x["time"]) not in have]
+        if more:
+            logger.warning(f"重大訊息（{market}）：官方部分內容解析不出來，由公開資訊觀測站補 {len(more)} 筆")
+        return rows + more, bool(raw)        # 備援也沒有：有的照樣存檔，但不算這次更新成功
     if rows:
         return rows, ok
     t0 = time.time()
@@ -239,7 +250,7 @@ def _fetch_official(market: str) -> Tuple[List[Dict], bool]:
             # 不能因為有幾筆成功就顯示正常，站主可能漏收重大訊息）
             cols = list(_norm(data[0]).keys())[:12] if data else []
             _note(market, "bad", t0, f"{len(data)} 筆中 {rej} 筆解析不出來（格式可能部分改了）", r, f"欄位：{cols}")
-            return rows, True
+            return rows, PART
         _note(market, "ok", t0)
         return rows, True
     except Exception as e:
@@ -304,7 +315,7 @@ def poll() -> Dict:
     for mk in ("上市", "上櫃"):
         rows, ok = fetch_feed(mk)
         out["ok"][mk], out["n"][mk] = ok, len(rows)
-        if ok:
+        if rows:
             try:
                 out["new"].extend(archive(rows))
             except Exception as e:

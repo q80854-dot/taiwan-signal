@@ -621,7 +621,7 @@ def test_material_news_partial_parse_is_flagged(mem, monkeypatch):
     r = SimpleNamespace(status_code=200, json=lambda: data, headers={"Content-Type": "application/json"}, content=b"[]")
     monkeypatch.setattr(mn, "_get", lambda url, m: r)
     rows, ok = mn.fetch_feed("上市")
-    assert ok and len(rows) == 1                                       # 解析得出的照常用
+    assert not ok and len(rows) == 1                                   # 解析得出的照常用；備援也沒有 → 這次不算更新成功
     assert ledger.snapshot()["last"]["news_tse"]["status"] == "bad"     # 但不顯示正常
 
 

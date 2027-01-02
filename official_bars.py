@@ -25,6 +25,7 @@ import re
 import threading
 import time
 import zlib
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
@@ -131,8 +132,9 @@ _OPENAPI = {"TSE": ("Code", "OpeningPrice", "HighestPrice", "LowestPrice", "Clos
 
 def _one_day(dates: List[Optional[str]]) -> str:
     """整份資料的日期：99% 以上的列要是同一天；其餘的列由呼叫端丟掉。"""
-    day = max(set(dates), key=dates.count) if dates else None
-    if not day or dates.count(day) < len(dates) * 0.99:
+    n = Counter(dates)
+    day = max(set(dates), key=n.__getitem__) if dates else None
+    if not day or n[day] < len(dates) * 0.99:
         raise FormatChanged("資料日期不明或不只一天")
     return day
 

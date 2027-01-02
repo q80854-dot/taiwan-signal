@@ -1716,6 +1716,23 @@ def _master_load_saved():
         logger.warning(f"掛牌總表載入失敗：{ex}")
 
 
+def _master_whole(fresh: Dict[str, Dict], ok: set) -> set:
+    """1/2：這次的行情檔數不到上一份的九成＝官方檔只回一部分，那個市場照「沒抓到」處理（缺的沿用舊表、10 分鐘後再試）。
+    連續 6 次都這樣就接受（官方真的變少）。"""
+    def count(m, mk):
+        return sum(1 for v in (m or {}).values() if v.get("market") == mk and v.get("master_source") not in (None, "company_profile"))
+    good, short = set(ok), _master.setdefault("short", {})
+    for mk in ok:
+        n, had = count(fresh, mk), count(_master["map"], mk)
+        if n < 0.9 * had and short.get(mk, 0) < 6:
+            short[mk] = short.get(mk, 0) + 1
+            good.discard(mk)
+            logger.warning(f"掛牌總表（{'上市' if mk == 'TSE' else '上櫃'}）：官方檔只回 {n} 檔（上一份 {had} 檔），缺的沿用舊表，10 分鐘後再試")
+        else:
+            short.pop(mk, None)
+    return good
+
+
 def _listing_master_sync() -> Dict[str, Dict]:
     now = time.time()
     if not _master["loaded"]:
@@ -1734,7 +1751,7 @@ def _listing_master_sync() -> Dict[str, Dict]:
                                            or time.time() < float(_master.get("retry_at") or 0)):
             return _master["map"]
         fresh = _master_fetch()
-        ok = _master.get("ok_markets") or set()
+        ok = _master_whole(fresh, _master.get("ok_markets") or set())
         partial = bool(fresh) and ok != {"TSE", "OTC"}
         if partial and _master["map"]:
             # 只抓到一個市場：另一個市場沿用舊表（不讓那個市場整批變成沒有價格），10 分鐘後再試（2026-12-03）

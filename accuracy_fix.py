@@ -76,7 +76,7 @@ def _put_margin(market: str) -> Callable[[str, Dict], None]:
         import chip_ranks
         import gap_repair
         k = chip_ranks.MARGIN_KIND[market]
-        gap_repair._put(k, day, {**(gap_repair.filled(k, day).get(day) or {}), **{c: list(v) for c, v in rows.items()}}, "accuracy_fix")
+        gap_repair.merge(k, day, {c: list(v) for c, v in rows.items()}, "accuracy_fix")
     return put
 
 

@@ -112,7 +112,9 @@ def daily() -> Optional[str]:
         except Exception as e:
             logger.warning(f"cross_check {fn.__name__}：{type(e).__name__}")
             out.append(_res(fn.__name__, "", 0, [], "這一項沒有跑完"))
-    old = store.get_meta(META)
+    st, old = store.read_meta(META)
+    if st == "error":                          # 1/2：讀不到上次通知過哪些：不當成全部都是新的，也不覆蓋
+        raise RuntimeError("無法讀取先前的核對紀錄")
     seen = set((old or {}).get("ids") or []) if isinstance(old, dict) else set()
     ids = sorted(i for r in out for i in r["ids"])
     new = [i for i in ids if i not in seen]
@@ -144,4 +146,7 @@ def _inst_backup(c) -> Optional[Dict]:
     if not c.get("ok"):
         return {**r, "checked": 0, "n_bad": 0, "skip": "這次沒有取得可比對的資料"}
     n = int(c.get("n_common") or 0)
-    return {**r, "checked": n, "n_bad": n - min(int(c.get(k) or 0) for k in ("foreign_match", "trust_match", "total_match")), "skip": None}
+    if not n:
+        return {**r, "checked": 0, "n_bad": 0, "skip": "兩邊沒有相同的股票可以比"}
+    bad = c.get("n_bad")                       # 1/2：任一欄不同的檔數；舊紀錄沒有這一項，用各欄不同數裡最大的
+    return {**r, "checked": n, "n_bad": int(bad) if bad is not None else n - min(int(c.get(k) or 0) for k in ("foreign_match", "trust_match", "total_match")), "skip": None}

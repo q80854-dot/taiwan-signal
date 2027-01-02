@@ -2279,6 +2279,23 @@ def _t86_usable_for(date_str: str):
     return ok
 
 
+_T86_COLS = {4: ("外", "買賣超"), 10: ("投信", "買賣超"), 18: ("三大法人", "買賣超")}
+
+
+def _t86_layout_error(j) -> str:
+    """1/2：數字是照位置讀的，先核對官方給的欄位名稱；整欄大多是空白也不採用（空白會被當成 0）。沒問題回空字串。"""
+    f = (j or {}).get("fields")
+    if isinstance(f, list) and f:
+        for i, words in _T86_COLS.items():
+            if i >= len(f) or not all(w in str(f[i]) for w in words):
+                return f"T86 第 {i + 1} 欄是「{str(f[i])[:20] if i < len(f) else '沒有'}」，和預期不符"
+    rows = [r for r in (j or {}).get("data") or [] if _t86_row_ok(r)]
+    for i in _T86_COLS:
+        if rows and sum(r[i].strip() in ("", "-") for r in rows) > len(rows) / 2:
+            return f"T86 第 {i + 1} 欄大多是空白"
+    return ""
+
+
 def _t86_parse(rows) -> Dict[str, Dict]:
     """T86 資料列（至少 19 欄）→ {代號: 外資／投信／合計／自營商（張）}。自動抓取與站主手動匯入共用。"""
     result = {}
@@ -2339,6 +2356,9 @@ def _inst_try(date_str: str):
             if rd and rd != date_str:
                 # 12/08（Codex 審查 #1）：回傳的報表日期和要求的不同，不採用（避免把別天的資料標成這一天）
                 last_err = f"回傳日期 {rd} 與要求 {date_str} 不符"; continue
+            bad = _t86_layout_error(data)
+            if bad:
+                last_err = bad; continue
             result = _t86_parse(data.get("data", []))
             _inst_tls.date = rd                  # 回應自己的日期（記憶前核對用；沒有日期欄時是空字串）
             if not result:
@@ -2987,6 +3007,8 @@ def inst_crosscheck(store) -> Optional[Dict]:
             out = {"date": day, "ok": True, "n_t86": len(ref), "n_finmind": len(fm), "n_common": len(common),
                    "foreign_match": eq(0, "foreign_net"), "trust_match": eq(1, "trust_net"),
                    "total_match": eq(2, "total_net"),
+                   "n_bad": sum(1 for c in common if any(abs(ref[c][i] - fm[c][k]) > 1 for i, k in
+                                                        enumerate(("foreign_net", "trust_net", "total_net")))),
                    "only_t86": len(ref) - len(common), "only_finmind": len(fm) - len(common)}
         out["at"] = time.time()
         store.set_meta("inst_crosscheck", out)

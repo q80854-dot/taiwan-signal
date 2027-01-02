@@ -782,6 +782,17 @@ def apply_finmind(v: Dict) -> Dict:
     return v
 
 
+def _opt_keep(old: Dict, new: Dict) -> bool:
+    """手上那份選擇權要留著：這次的日期比較舊，或同一天卻少了某個法人、某一邊（1/2，和期貨同一個規則）。"""
+    o, n = old.get("options") or {}, new.get("options") or {}
+    od, nd = old.get("options_date") or "", new.get("options_date") or ""
+    if not o or not n or not nd:
+        return False
+    def cells(x):
+        return {(w, k) for w, v in x.items() if isinstance(v, dict) for k, y in v.items() if y is not None}
+    return nd < od or nd == od and cells(n) < cells(o)
+
+
 def merge_keep_last(new: Dict, old: Optional[Dict]) -> Dict:
     """某個來源這次抓失敗（例如期交所收盤後資料重發佈、回傳空內容）就沿用上一次成功的值，並標記 stale。"""
     new["stale"] = []
@@ -814,8 +825,7 @@ def merge_keep_last(new: Dict, old: Optional[Dict]) -> Dict:
         if "large" in _ost:
             new["stale"].append("large")
     # 選擇權、P/C 比也不倒退（Codex 12/08 第 8 輪：原本較舊的選擇權／P/C 會蓋掉手上較新的）
-    if (old.get("options") and new.get("options") and new.get("options_date")
-            and new["options_date"] < (old.get("options_date") or "")):     # 兩邊日期都已知才比
+    if _opt_keep(old, new):     # 兩邊日期都已知才比
         new["options"], new["options_date"] = old["options"], old.get("options_date")
         if "options" in _ost:
             new["stale"].append("options")
@@ -937,8 +947,7 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
             _pl, _nl = _prev_all.get("large") or {}, rec.get("large") or {}
             if _pl.get("date") and _nl.get("date") and _nl["date"] < _pl["date"]:
                 rec["large"] = _pl
-            if (_prev_all.get("options") and rec.get("options") and rec.get("options_date")
-                    and rec["options_date"] < (_prev_all.get("options_date") or "")):
+            if _opt_keep(_prev_all, rec):
                 rec["options"], rec["options_date"] = _prev_all["options"], _prev_all.get("options_date")
             if _prev_all.get("pcr") and _pcr_date(rec.get("pcr")) < _pcr_date(_prev_all.get("pcr")):
                 rec["pcr"] = _prev_all["pcr"]

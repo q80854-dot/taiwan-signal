@@ -158,6 +158,7 @@ def _no_shared_leftovers(request, monkeypatch):
         monkeypatch.setattr(k, "get", lambda key: None)
     if f is not None:
         f._cache.pop("valuation_map_fail", None)
+        getattr(f, "_pq_short", {}).clear()
     nhold = sys.modules.get("notice_hold")            # 1/2：「短時間很多則合併成一則」的計數是整個程序共用的；專屬測試檔自己打開
     if nhold is not None:
         monkeypatch.setattr(nhold, "take", lambda *a: False)
@@ -179,7 +180,7 @@ def _no_shared_leftovers(request, monkeypatch):
         d._holiday_back.clear(); d._vix_kept.clear()
     for mod, key in (("data_fetcher", "_FOREIGN_LAST_KEY"), ("company_info", "_QFIIS_LAST"), ("fundamentals", "_REV_LAST_KEY"),
                      ("data_fetcher", "_VIX_LAST_KEY"), ("data_fetcher", "_HOLIDAY_LAST_KEY"), ("stock_universe", "_NOTICE_KEY"),
-                     ("fundamentals", "_VAL_LAST_KEY"), ("fundamentals", "_PQ_LAST_KEY"), ("last_good", "INDEX_KEY")):
+                     ("fundamentals", "_VAL_LAST_KEY"), ("fundamentals", "_PQ_LAST_KEY"), ("fundamentals", "_FULL_KEY"), ("last_good", "INDEX_KEY")):
         m = sys.modules.get(mod)
         if m is not None and hasattr(m, key):
             monkeypatch.setattr(m, key, f"t{_LAST_SEQ[0]}_{getattr(m, key)}")

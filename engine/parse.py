@@ -3,6 +3,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
+from datetime import date as date_cls
 from typing import Dict, Optional
 
 from .catalog import Dataset
@@ -39,9 +40,10 @@ def to_date(v, period: str = "day") -> Optional[str]:
         return f"{s[:4]}-{s[4:]}" if len(s) == 6 and "01" <= s[4:] <= "12" else None
     if len(s) == 7:
         s = str(int(s[:3]) + 1911) + s[3:]
-    if len(s) != 8 or not ("01" <= s[4:6] <= "12" and "01" <= s[6:] <= "31"):
+    try:
+        return date_cls(int(s[:4]), int(s[4:6]), int(s[6:])).isoformat() if len(s) == 8 else None      # 2/30 這類不存在的日期回 None
+    except ValueError:
         return None
-    return f"{s[:4]}-{s[4:6]}-{s[6:]}"
 
 
 def parse(ds: Dataset, body: bytes) -> Parsed:
