@@ -182,3 +182,17 @@ def test_setup_scheduler_registers_report_retry_only_when_ledger_on(monkeypatch)
 def test_setup_scheduler_skips_when_already_running(monkeypatch):
     """直接執行 python app.py 時 health.py 會再 import app 一次；排程器已在跑就不重複註冊。"""
     assert _run_setup(monkeypatch, running=True) == []
+
+
+def test_market_rankings_is_reexported_not_copied():
+    """2027-01-02 排行計算拆到 market_rankings.py：app 取到的是同一個函式與同一份快取，且該模組不反過來 import app。"""
+    import market_rankings as mr
+    tree = ast.parse(open(os.path.join(ROOT, "market_rankings.py"), encoding="utf-8").read())
+    mods = [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names] + \
+           [n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)]
+    assert "app" not in mods
+    names = [n.name for n in tree.body if isinstance(n, ast.FunctionDef)]
+    names += [t.id for n in tree.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name) and t.id not in ("_th", "logger")]
+    assert len(names) >= 30
+    for k in names:
+        assert getattr(app, k) is getattr(mr, k), k

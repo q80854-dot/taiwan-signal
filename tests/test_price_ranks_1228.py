@@ -192,6 +192,7 @@ def test_strategy_code_never_reads_price_ranks():
     assert seen == {"price_ranks.py", "app.py", "scheduled_jobs.py", os.path.join("routes", "market.py"),
                     "quarter_card.py",                     # 12/29：站主的每季成績單（只算 0050 含息對照）
                     "radar_extra.py",                      # 1/1：雷達頁的技術條件（只篩名單）
+                    "notice_words.py",                     # 1/2：只有排程工作的中文名稱，沒有讀資料
                     "my_notify.py"}                        # 12/29：會員收盤後彙整的文字（只通知，不進選股）
 
 

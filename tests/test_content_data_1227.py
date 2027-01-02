@@ -12,6 +12,7 @@ import app as A
 import fundamentals as fu
 import market_extras as mx
 import market_history as mh
+import market_rankings
 import material_news as mn
 import members
 import official_pack as op
@@ -445,7 +446,7 @@ def test_inst_ranks_unknown_volume_is_null(monkeypatch):
     days = ["2026-12-24"] + mh.prev_days("2026-12-24", 3)
     for d in days:
         store.upsert_inst_daily(d, {c: {"foreign_net": 1, "trust_net": 1, "total_net": 2} for c in ("1101", "1102")})
-    monkeypatch.setattr(A, "_inst_trading_chain", lambda ds: (days, None))
+    monkeypatch.setattr(market_rankings, "_inst_trading_chain", lambda ds: (days, None))
     monkeypatch.setattr(store, "get_inst_dates", lambda limit=3: days)
     for r in (one, A._inst_cum_compute(3)):
         by = {x["code"]: x for x in r["foreign_buy"]}
