@@ -41,7 +41,7 @@ HOST_TRIP = {"api.stlouisfed.org": (3, 180.0, 14400.0)}      # 12/31：上限 1 
 # 1/1（站主：櫃買、FRED 抓取成功率要能持續 99.7% 以上）：只問一次的，遇到一次短暫斷線整項就算失敗。背景工作隔幾秒再問同一個網址一次。
 # 同一主機 5 分鐘內最多補問 3 次：對方整台沒回應時不會因此多敲。被拒絕（403、驗證頁）、限流、停手中、總時間到都不補問；網頁請求不多等。
 # HOST_AGAIN 的主機在 get() 裡自動補（連線中斷、閘道錯誤）；其他呼叫端自己用 twice()（再加上回應逾時）。兩邊共用次數，補過的不再補第二次。
-HOST_AGAIN = ("www.tpex.org.tw", "mopsfin.twse.com.tw", "data.gov.tw")
+HOST_AGAIN = ("www.tpex.org.tw", "mopsfin.twse.com.tw", "data.gov.tw", "openapi.twse.com.tw")
 BLIPS = (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError, requests.exceptions.ContentDecodingError)
 GATEWAY = (502, 504, 520, 521, 522, 523, 524, 525)
 AGAIN_WAIT, AGAIN_MAX, AGAIN_SPAN = 4.0, 3, 300.0

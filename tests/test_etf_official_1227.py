@@ -120,6 +120,7 @@ def test_wrong_content_is_rejected(env, bad):
 
 def test_truncated_file_does_not_replace_last_good(env, monkeypatch):
     E.refresh()
+    monkeypatch.setattr(E, "_few_ok", lambda: False)          # 前一天有開市
     monkeypatch.setattr(E, "MIN_NAV", 50)
     assert "只解析出" in E.refresh(["nav"])["nav"]
     r = _one("0050")

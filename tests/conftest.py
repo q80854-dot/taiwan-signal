@@ -290,6 +290,7 @@ def _hermetic_network_and_caches(monkeypatch):
     try:   # 2027-01-01：外網全擋時，櫃買清單每次重試白等 5 秒（一次 20 秒以上），線上檢查因此拖到快超時
         import market_extras
         monkeypatch.setattr(market_extras, "TPEX_RETRY_WAIT", 0, raising=False)
+        monkeypatch.setattr(market_extras, "AGAIN_PAUSE", 0, raising=False)
     except Exception:
         pass
     try:   # 2026-12-02：官方掛牌總表是模組層狀態，每個測試從空表開始、不打網路

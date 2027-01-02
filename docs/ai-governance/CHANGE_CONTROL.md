@@ -77,6 +77,10 @@
 
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
+| 2027-01-02 | OWNER-0102-REVFILL | `fundamentals._revenue_fill_short()`：月營收只抓到一部分時，缺的股票沿用上一份（保留原年月，標成舊資料）。影響缺檔當下的營收加減分 | 站主 1/2 核准 | 不呼叫 `_revenue_fill_short()` |
+| 2027-01-02 | OWNER-0102-HOLIDAY-MARGIN | `data_fetcher.fetch_margin_change()` 改用 `_inst_scan_days()`：長假後第一天多問封關日的融資券；其他日子不變 | 站主 1/2 核准 | 換回 `_open_in_last_weekdays` |
+| 2027-01-02 | OWNER-0102-BORROW | 放空借券費改從成交日起算，`costs.COST_VERSION` 改為 `2027-01-02`；已結案的紀錄不重算 | 站主 1/2 核准 | 還原 `borrow_start` 與 `COST_VERSION` |
+| 2027-01-02 | OWNER-0102-RESEARCH | 影子與挑戰者統計四項（見 DECISION_LOG）；正式訊號與採用的模型不變 | 站主 1/2 核准 | 還原本次提交 |
 | 2027-01-02 | OWNER-0102-HOLIDAY-INST | `data_fetcher._inst_scan_days()`：長假後第一天（最近 4 個平日只剩今天開市）掃描的三大法人多問封關日。影響當天 06:00、08:20 掃描的法人加減分；其他日子不變 | 站主 1/2 核准 | 把 `_inst_scan_days()` 換回 `_open_in_last_weekdays(4)` |
 | 2027-01-01 | OWNER-0101-AUTOFIX | 正式資料更正（每天早上核對後自動執行）：`inst_daily_otc`、`valuation_daily`、`display_fill` 的 `margin_stk_tse`／`margin_stk_otc`，和官方不同或缺少的股票改成官方數字；上市三大法人沿用 `inst_fix.recheck`。條件與不改的情況見 `accuracy_fix.py` 開頭。不改門檻、權重、選股公式、進出場規則，config_hash `f233cd85a876` 不變。 | 站主 1/1（DECISION_LOG） | 停用：revert 該 PR；還原資料：meta `accuracy_fix` 依日期與項目存有原值（`null`＝原本沒有這一檔），保留 40 天 |
 | 2027-01-01 | OWNER-0101-QUANT | 影子實驗的判定規則改為固定兩個時點（第 120、250 個滿期訊號日，各 2.5% 水準），E05／E06／E11 改看減同日對照的 E12～E14，新增 E15、E16。`execution.EXIT_CHALLENGERS` 多一個只供影子紀錄的 `stop15`，候選的特徵多記 `rev_ym`（schema fs-v3）。正式訊號、評分、門檻、風控與 config_hash `f233cd85a876` 不變。 | 站主 1/1（DECISION_LOG） | revert 該 PR；沒有新資料表，已寫入的 `alt_exits.stop15` 與 `features.rev_ym` 不影響舊程式 |
