@@ -284,7 +284,7 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
             if n in todo:
                 out["errors"] = [e for e in out["errors"] if e.split(":", 1)[0] != n]
                 run(n, f)
-        logger.info(f"market_extras 補問 {len(todo)} 項，拿到 {len(todo) - len(again)} 項")
+        logger.info(f"market_extras 補問 {len(todo)} 項，拿到 {len(todo - {e.split(':', 1)[0] for e in out['errors']})} 項")
     return out
 
 

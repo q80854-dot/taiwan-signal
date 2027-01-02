@@ -253,6 +253,28 @@ def test_path_statistics_equal_the_plain_loop():
         round(fin[30], 1), round(dd[30], 1), round(dd[3], 1), st[30], st[57])
 
 
+def test_sums_near_zero_keep_the_original_order():
+    """接近 0 的加總差一點點就會改變正負判定（Codex 1/2 審查的兩個反例）：抽樣加速後仍照原本逐筆加。"""
+    import random
+    L = lm_learning()
+    a = [{"bar_date": d, "r_multiple": v} for d, v in (("2026-12-01", 0.001), ("2026-12-01", 0.1), ("2026-12-02", -0.101))]
+    b = [{"bar_date": d, "r_multiple": 0.0} for d in ("2026-12-01", "2026-12-02")]
+    ad, bd = L._by_day(a), L._by_day(b)
+    days, rng, diffs = sorted(set(ad) | set(bd)), random.Random(L.BOOT_SEED), []
+    for _ in range(L.N_BOOT):
+        pa, pb = [], []
+        for _ in days:
+            d = days[rng.randrange(len(days))]
+            pa.extend(ad.get(d, [])); pb.extend(bd.get(d, []))
+        diffs.append(sum(pa) / len(pa) - sum(pb) / len(pb))
+    n = len(diffs) + 1
+    want = min(1.0, 2 * min((sum(x <= 0 for x in diffs) + 1) / n, (sum(x >= 0 for x in diffs) + 1) / n))
+    assert len(ad) == 2 and L._boot_diff(a, b)[1] == round(want, 4)
+    rs, rng = [0.1, 0.2, -0.3] * 10, random.Random(L.BOOT_SEED)
+    pos = sum(sum([rs[rng.randrange(30)] for _ in range(30)]) > 0 for _ in range(300))
+    assert L._mc_equity([{"r_multiple": x, "result": "tp1"} for x in rs], n_sims=300)["prob_profit"] == round(pos / 3, 1)
+
+
 def test_rank_average_same_for_long_lists():
     import random
     L, rng = lm_learning(), random.Random(1)
@@ -284,6 +306,39 @@ def test_statistics_survive_a_restart(monkeypatch):
         assert kept.get(key) is None
 
 
+def test_settled_copy_wins_over_older_work(monkeypatch):
+    """收盤結算後算好的那一份：記憶體裡較早的換掉；結算前就開始算的不可蓋回來。重算失敗時沿用上一份並標示。"""
+    import time
+    import app as A
+    import kept
+    key = "t_0102_settle"
+    monkeypatch.setattr(kept, "_wrote", {})
+    monkeypatch.setattr(kept, "_settled", {})
+    get = lambda fn, ttl=600.0: A._kept_report("統計", key, fn, ttl).get_json()
+    with A.app.test_request_context("/api/learning"):
+        assert get(lambda: {"n": 1})["n"] == 1
+
+        def slow():                                        # 算到一半，排程把結算後的算好存下
+            v = kept.stamp({"n": 9})
+            kept._settled[key] = (time.time(), v)
+            kept._wrote.pop(key, None)
+            assert kept.put(key, v, time.time())
+            return {"n": 2}
+        assert get(slow, 0.0)["n"] == 9
+        kept._wrote.pop(key, None)
+        assert kept.put(key, {"n": 1}, time.time() - 60) is False and kept.get(key)[1]["n"] == 9
+        A._VIEW_LAST[key] = (time.time() - 30, {"n": 1})
+        kept._settled[key] = (time.time() - 5, {"n": 9})
+        assert get(lambda: {"n": 3})["n"] == 9
+
+        def broken():
+            raise RuntimeError("資料庫忙線")
+        for bad in (broken, lambda: {"ok": False, "error": "x"}):
+            out = get(bad, 0.0)
+            assert out["n"] == 9 and out["stale"] is True
+    A._VIEW_LAST.pop(key, None)
+
+
 def test_failed_statistics_are_not_kept(monkeypatch):
     import app as A
     import kept
@@ -300,4 +355,5 @@ def test_daily_refresh_stores_all_four(monkeypatch):
     for m, f in ((winrate_diag, "build"), (learning, "build_report"), (learning, "score_calibration"), (learning, "factor_ic_report")):
         monkeypatch.setattr(m, f, lambda: {"ok": True, "x": 1})
     monkeypatch.setattr(kept, "_wrote", {})
+    monkeypatch.setattr(kept, "_settled", {})
     assert kept.refresh() == 4 and kept.get("learning_factor_ic")[1]["x"] == 1 and kept.refresh(lambda: True) == 0

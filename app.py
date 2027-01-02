@@ -1043,17 +1043,24 @@ def _kept_report(what: str, key: str, build, fresh_ttl: float, budget: float = 5
     computed_at＝那一份算好的時間。完全沒有上一份才回 503 load_pending。"""
     import kept
     import req_budget as _rb
+    done = kept.settled(key)
     with _VIEW_LAST_LOCK:
         lg = _VIEW_LAST.get(key)
-    have = bool(lg and _time.time() - lg[0] < _VIEW_STALE_MAX)
+        if done and (not lg or lg[0] < done[0]):           # 記憶體裡那份比收盤結算早：換成結算後算好的
+            lg = _VIEW_LAST[key] = done
+    have = lg if lg and _time.time() - lg[0] < _VIEW_STALE_MAX else None
     old = None if have else kept.get(key)
     ok = lambda v: isinstance(v, dict) and not v.get("error") and v.get("ok", True)
 
     def _job():
+        began = _time.time()
         v = build()
         if ok(v):
+            new = kept.settled(key)
+            if new and new[0] > began:                     # 算到一半收盤結算已經重算過：用那一份
+                return new[1]
             v = kept.stamp(v)
-            kept.put(key, v)
+            kept.put(key, v, began)
         return v
     try:
         out, lg = _bounded_payload(key, _job, 1.0 if (have or old) else budget, fresh_ttl=fresh_ttl, ok=ok)
@@ -1061,6 +1068,14 @@ def _kept_report(what: str, key: str, build, fresh_ttl: float, budget: float = 5
         if not old:
             return _pending_response(what)
         out, lg = old[1], {"stale": True}
+    except Exception as e:                                 # 重算失敗：有上一份就先給上一份
+        if not (have or old):
+            raise
+        logger.warning(f"{key} 重算失敗，沿用上一份：{type(e).__name__}: {str(e)[:120]}")
+        out, lg = (have or old)[1], {"stale": True}
+    if (have or old) and not ok(out):
+        logger.warning(f"{key} 重算沒有結果，沿用上一份")
+        out, lg = (have or old)[1], {"stale": True}
     if lg and isinstance(out, dict):
         out = dict(out, stale=True)
         _mark_stale()

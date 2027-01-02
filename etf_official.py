@@ -120,7 +120,7 @@ def parse_nav(raw: bytes, few: bool = False) -> Dict[str, Dict]:
     """{代號: {"id": 基金統編, "ccy", "d", "nav"}}；只取 ETF（受益憑證代號 00 開頭）。未來日期、非正數的淨值不採用。
     官方沒有給淨值的（例如清算中，欄位是「-」）只留統編與幣別，nav 為 None；費用與配息仍靠它對代號。"""
     out, today = {}, _today().isoformat()
-    for r in _rows(raw, ("日期", "基金統編", "基金淨值", "幣別", "受益憑證代號"), 0 if few else None):
+    for r in _rows(raw, ("日期", "基金統編", "基金淨值", "幣別", "受益憑證代號"), 1 if few else None):
         code, d, v = r["受益憑證代號"], _d8(r["日期"]), _num(r["基金淨值"])
         if not re.fullmatch(r"00[0-9A-Z]{2,5}", code) or not r["基金統編"]:
             continue
@@ -128,7 +128,7 @@ def parse_nav(raw: bytes, few: bool = False) -> Dict[str, Dict]:
         if code not in out or (ok and (out[code]["d"] or "") < d):
             out[code] = {"id": r["基金統編"], "ccy": r["幣別"], "d": d if ok else None, "nav": v if ok else None}
     n = sum(1 for v in out.values() if v["nav"])
-    if n < MIN_NAV and not few:
+    if n < MIN_NAV and not (few and (n or not out)):       # 休市日：可以一檔 ETF 都沒有，但有列出來的不能全部讀不到淨值
         raise SourceError(f"只解析出 {n} 檔 ETF 的淨值")
     return out
 
@@ -318,8 +318,9 @@ def _refresh_nav(old: Dict) -> Dict:
     ok = {c: v for c, v in got.items() if v["nav"]}
     _merge("nav", {c: [[v["d"], v["nav"], None]] for c, v in ok.items()}, keep, each)
     items = {c: v for c, v in items.items() if v["d"] >= cut}      # 下市很久的不再列
-    return {"items": items, "ids": {**{c: v["id"] for c, v in items.items()}, **{c: v["id"] for c, v in got.items()}},
-            "period": max([v["d"] for v in ok.values()] if len(ok) >= MIN_NAV else [old["period"]])}      # 休市日只有少數幾檔：其餘沿用，整份的日期不往前推
+    few = len(ok) < MIN_NAV                                        # 休市日只有少數幾檔：其餘沿用，整份的日期不往前推
+    return {"items": items, "ids": {**((old.get("ids") or {}) if few else {}), **{c: v["id"] for c, v in items.items()}, **{c: v["id"] for c, v in got.items()}},
+            "period": old["period"] if few else max(v["d"] for v in ok.values())}
 
 
 def _ids() -> Dict[str, str]:

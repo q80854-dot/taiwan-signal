@@ -21,6 +21,7 @@ WRITE_EVERY = 600                       # 同一份 10 分鐘內不重寫
 MAX_BYTES = 2_000_000
 _FILES = ("learning.py", "winrate_diag.py", "quant_stats.py", "shadow.py", "costs.py")
 _wrote: dict = {}
+_settled: dict = {}                     # 收盤結算後算好的那一份：{key: (開始計算的時間, 內容)}
 _ver: list = []
 
 
@@ -35,7 +36,8 @@ def version() -> str:
     return _ver[0]
 
 
-def put(key: str, v: dict) -> bool:
+def put(key: str, v: dict, began: float) -> bool:
+    """began＝開始計算的時間：比資料庫裡那一份更早開始算的不寫（結算前就開始算的網頁工作，不會蓋掉結算後的）。"""
     if time.time() - _wrote.get(key, 0.0) < WRITE_EVERY:
         return False
     try:
@@ -43,7 +45,7 @@ def put(key: str, v: dict) -> bool:
         if len(raw) > MAX_BYTES:
             return False
         from state_store import store
-        ok = bool(store.set_meta("kept:" + key, {"at": time.time(), "ver": version(), "z": base64.b64encode(gzip.compress(raw, 6)).decode()}))
+        ok = bool(store.set_meta_if_newer("kept:" + key, {"at": time.time(), "ver": version(), "z": base64.b64encode(gzip.compress(raw, 6)).decode()}, began))
     except Exception as e:
         logger.warning(f"kept put {key}: {type(e).__name__}")
         return False
@@ -56,6 +58,11 @@ def stamp(v: dict) -> dict:
     return dict(v, computed_at=datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S"))
 
 
+def settled(key: str):
+    """本次程序內，收盤結算後算好的那一份（開始計算的時間, 內容）；沒有回 None。"""
+    return _settled.get(key)
+
+
 def refresh(hold=lambda: False) -> int:
     """收盤結算後把四份統計各算一次存好（排程呼叫）：站主打開就是當天結算後的數字。記憶體吃緊（hold）就停。回傳存了幾份。"""
     import learning
@@ -66,10 +73,13 @@ def refresh(hold=lambda: False) -> int:
         if hold():
             break
         try:
+            began = time.time()
             v = fn()
             if isinstance(v, dict) and v.get("ok", True) and not v.get("error"):
+                v = stamp(v)
+                _settled[key] = (began, v)        # 網頁記憶體裡的舊份由 app._kept_report 換成這一份
                 _wrote.pop(key, None)             # 結算後的這一份一定要存，不受 10 分鐘限制
-                n += put(key, stamp(v))
+                n += put(key, v, began)
         except Exception as e:
             logger.warning(f"kept refresh {key}: {type(e).__name__}: {str(e)[:120]}")
     return n

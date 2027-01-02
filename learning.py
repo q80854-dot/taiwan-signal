@@ -15,6 +15,7 @@
 - 被規則擋下的假想單（kind=rejected）回答「這條規則是幫了我、還是擋掉了賺錢的單」。
 """
 import json, math, random, logging
+from itertools import chain
 from datetime import datetime, timezone, timedelta
 
 import quant_stats
@@ -220,9 +221,11 @@ def _uniform_draws(rng, n, size):
 
 
 def _day_draws(n_days, n_boot, seed):
-    """拔靴每一輪抽到第幾天（n_boot 輪、每輪 n_days 個）。"""
+    """拔靴每一輪抽到第幾天（n_boot 輪、每輪 n_days 個）。分批取，不一次把全部輪數攤在記憶體。"""
     rng = random.Random(seed)
-    return _uniform_draws(rng, n_days, n_days * n_boot).reshape(n_boot, n_days).tolist()
+    for at in range(0, n_boot, 50):
+        k = min(50, n_boot - at)
+        yield from _uniform_draws(rng, n_days, n_days * k).reshape(k, n_days).tolist()
 
 
 def _boot_ci(rows, n_boot=N_BOOT, seed=BOOT_SEED):
@@ -234,9 +237,12 @@ def _boot_ci(rows, n_boot=N_BOOT, seed=BOOT_SEED):
     m = sum(allv) / len(allv)
     if len(days) < 2 or len(allv) < 2:
         return (round(m, 3), None, None)
-    # 1/2 速度：每一天先加總好，抽到那天就加那個小計，不再每次把整批樣本重新接起來（抽樣順序與結果相同）
-    s, c = [math.fsum(day[d]) for d in days], [len(day[d]) for d in days]
-    means = [math.fsum(s[i] for i in ix) / sum(c[i] for i in ix) for ix in _day_draws(len(days), n_boot, seed)]
+    # 1/2 速度：抽到的天數整批取出；加總照原本逐筆、同一個順序（先加小計會在接近 0 的地方差一點點，p 值就不同）
+    vs = [day[d] for d in days]
+    means = []
+    for ix in _day_draws(len(days), n_boot, seed):
+        pool = list(chain.from_iterable([vs[i] for i in ix]))
+        means.append(sum(pool) / len(pool))
     means.sort()
     lo = means[int(0.025 * len(means))]
     hi = means[min(len(means) - 1, int(0.975 * len(means)))]
@@ -252,12 +258,12 @@ def _boot_diff(a_rows, b_rows, n_boot=N_BOOT, seed=BOOT_SEED):
     if len(ao) < 2 or len(bo) < 2 or len(days) < 2:
         return (None, 1.0, 0.0)
     obs = sum(ao) / len(ao) - sum(bo) / len(bo)
-    (sa, ca), (sb, cb) = (([math.fsum(g.get(d, ())) for d in days], [len(g.get(d, ())) for d in days]) for g in (ad, bd))
+    va, vb = [ad.get(d, []) for d in days], [bd.get(d, []) for d in days]
     diffs = []
     for ix in _day_draws(len(days), n_boot, seed):
-        na, nb = sum(ca[i] for i in ix), sum(cb[i] for i in ix)
-        if na and nb:
-            diffs.append(math.fsum(sa[i] for i in ix) / na - math.fsum(sb[i] for i in ix) / nb)
+        pa, pb = list(chain.from_iterable([va[i] for i in ix])), list(chain.from_iterable([vb[i] for i in ix]))
+        if pa and pb:
+            diffs.append(sum(pa) / len(pa) - sum(pb) / len(pb))
     if len(diffs) < 2:
         return (round(obs, 3), 1.0, 0.0)
     # ★ 2026-11-11 SH10：蒙地卡羅 p 值採 (b+1)/(B+1) 加一校正，避免 p 顯示為 0（那只是重抽次數的
@@ -795,7 +801,7 @@ def _mc_equity(rows, n_sims=2000, seed=BOOT_SEED):
     for _ in range(n_sims):                       # 1/2 速度：同一串抽樣，路徑改整批算（原本逐筆跑，8 千筆 × 2,000 次）
         path = arr[_uniform_draws(rng, n, n)]
         cum = np.cumsum(path)
-        finals.append(float(cum[-1]))
+        finals.append(sum(path.tolist()))             # 加總照原本逐筆（累計最後一格在接近 0 時會差一點點）
         dds.append(min(0.0, float((cum - np.maximum(np.maximum.accumulate(cum), 0.0)).min())))
         streaks.append(int((pos_no - np.maximum.accumulate(np.where(path < 0, 0, pos_no))).max()))      # 距離上一筆沒虧的有幾筆
     finals.sort(); dds.sort(); streaks.sort()

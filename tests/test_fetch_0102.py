@@ -102,6 +102,14 @@ def test_small_file_updates_only_what_it_has(monkeypatch):
     got = E._refresh_nav(old)
     assert got["items"]["00998"]["nav"] == 21.5 and got["items"]["00999"]["nav"] == 30.0
     assert got["period"] == "2026-12-31" and set(got["ids"]) == {"00998", "00999"}
+    assert E._refresh_nav({**old, "ids": {"00997": "33333333"}})["ids"]["00997"] == "33333333"      # 沒有淨值、只有統編的也留著
+    for body in ("", "20270101,11111111,-,TWD,00998\n"):      # 只有表頭、或列出來的都沒有淨值：算沒拿到
+        monkeypatch.setattr(E, "_get", lambda url, body=body: (HEAD + body).encode("utf-8"))
+        with pytest.raises(E.SourceError):
+            E._refresh_nav(old)
+    monkeypatch.setattr(E, "_get", lambda url: (HEAD + "20270101,44444444,10.1,USD,T9901Y\n").encode("utf-8"))
+    assert E._refresh_nav(old)["items"] == old["items"]          # 檔案裡這天沒有 ETF：沒有新的，照舊
+    monkeypatch.setattr(E, "_get", lambda url: raw)
     for first, few in ((old, False), ({}, True)):             # 平日、或還沒有上一份：照舊要求完整
         monkeypatch.setattr(E, "_few_ok", lambda few=few: few)
         with pytest.raises(E.SourceError):
