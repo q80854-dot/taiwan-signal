@@ -7,7 +7,7 @@
 金額全部來自官方報表的同一列；各科目加總對不上官方的稅前損益就整塊不給（不猜、不補）。純函式不連線。
 """
 import logging
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 
 logger = logging.getLogger(__name__)
 

@@ -123,7 +123,7 @@ def api_market_daily():
         return _core._pending_response("盤後資料")
     except Exception as e:
         _core.logger.warning(f"api_market_daily: {type(e).__name__}: {str(e)[:120]}")
-        return jsonify({"ok": False, "error": "盤後資料暫時無法讀取"}), 500
+        return _core._pending_response("盤後資料")      # 1/2：來源讀不到是暫時的，回 503（可重試），不算程式錯誤
 
 
 @_core.app.route("/api/market/turnover")
@@ -681,7 +681,6 @@ def api_intraday_overview():
         snap = store.get_meta("intraday_snapshot") or {}
         at = snap.get("at")
         age = round(_t.time() - at) if at else None
-        today = realtime.now_tpe().strftime("%Y-%m-%d")
         idx = dict(snap.get("indices") or {})
         # 與未登入首頁同一套新舊比較：快照這一輪較舊（例如鉅亨 10:50）時改用最後一次成功的較新值（MIS 11:00），
         # 市場總覽卡片不倒退（Codex 12/08 第 8 輪）

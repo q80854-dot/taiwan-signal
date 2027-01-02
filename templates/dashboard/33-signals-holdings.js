@@ -432,6 +432,14 @@ async function au9Load(){
 async function ev9Load(){await loadEvents();ev9Draw();mfDraw();}
 /* 標題與內文開頭的符號（ℹ️⚠️🚨 等）不顯示，重要程度用左邊的分類文字表示 */
 const evTx=s=>escH(String(s||'').replace(/(^|\n)[\p{Extended_Pictographic}\uFE0F\u200D\s]+/gu,'$1')).replace(/追高風險 (low|mid|high)/g,(m,x)=>'追高風險 '+({low:'低',mid:'中',high:'高'})[x]);
+/* 1/2 系統通知：重點（內文第一行）放最前面，其餘照原文列在下面，超過 5 行先收起；同一天同一件事重複出現合成一列並寫明次數，內文不同的可展開逐則看 */
+const evHead=e=>evIsSys(e)?String(e.title||'')+'\n'+String(e.body||'').split('\n')[0]:null;
+function evMerge(a){const o=[],at={};a.forEach(e=>{const k=evHead(e);if(k!=null&&at[k]){at[k].n+=e._n||1;at[k].from=e._from||e.ts;if(e.body!==at[k].e.body)at[k].old.push(e);return;}const x={e,n:e._n||1,from:e._from||e.ts,old:[]};if(k!=null)at[k]=x;o.push(x);});return o;}
+function evBody(e){
+  const ls=String(e.body||'').split('\n'),sys=evIsSys(e)&&ls[0].trim(),rest=(sys?ls.slice(1):ls).filter((x,i,a)=>x.trim()||(i&&i<a.length-1));
+  const more=rest.length>5?rest.splice(4):[];
+  return (rest.length?`<p>${evTx(rest.join('\n'))}</p>`:'')+(more.length?`<details class="ev-more"><summary>其餘 ${more.length} 行</summary><p>${evTx(more.join('\n'))}</p></details>`:'');
+}
 function ev9Draw(){
   const el=document.getElementById('ev9-body');if(!el)return;
   const seen=evLastSeen(),K={result:'結算',news:'重大訊息',revenue:'月營收',system:'系統',signal:'訊號',risk:'風險',market:'市場公告',watch:'自選股異動'},kn=k=>K[k]||k;
@@ -442,7 +450,7 @@ function ev9Draw(){
   const t0=(_events[0]||{}).ts;
   pgSay('events',t0?hdK('',[['最新一則',ovWd(x8Date(t0)),'',toTaipeiHM(t0)||''],['未讀',unread||0,'','則']]):'');
   el.innerHTML=`<div class="rs-bar"><div class="o-tabs" role="group" aria-label="通知類別">${[['all','全部 '+_events.length],['unread','未讀 '+unread],...(kinds.length>1?kinds:[]).map(k=>[k,v5E(kn(k))+(k==='system'&&sysN?` ${sysN}`:'')])].map(([k,n])=>`<button type="button" class="tab${k===f?' on':''}" aria-pressed="${k===f}" onclick="_x9.ef='${jsA(k)}';ev9Draw()">${n}</button>`).join('')}</div>${_events.some(e=>e.ts>seen)?'<button type="button" class="btn" onclick="markEventsRead()">全部標為已讀</button>':''}</div>`
-    +(G.length?G.map(g=>`<section class="rs-day"><h2>${g.d?`${+g.d.slice(5,7)}/${+g.d.slice(8)}<small>週${x7Wk(g.d)}</small>`:'—'}</h2><div>${g.a.map(e=>{const c=String(e.ticker||'').split('.')[0];
-      return `<article class="ev-it${e.ts>seen?' new':''}"><span class="k${/news|risk|market/.test(e.kind)?' al':''}">${v5E(kn(e.kind||'system'))}</span><div><b>${evTx(e.title)}${e.ts>seen?'<span class="sr-only">（未讀）</span>':''}</b>${e.body?`<p>${evTx(e.body)}</p>`:''}${c?`<button type="button" class="rs-lk" onclick="goToInstrument('${jsA(v5E(c))}')">看 ${v5E(c)}</button>`:''}</div><time>${toTaipeiHM(e.ts)||''}</time></article>`;}).join('')}</div></section>`).join('')
+    +(G.length?G.map(g=>`<section class="rs-day"><h2>${g.d?`${+g.d.slice(5,7)}/${+g.d.slice(8)}<small>週${x7Wk(g.d)}</small>`:'—'}</h2><div>${evMerge(g.a).map(({e,n,from,old})=>{const c=String(e.ticker||'').split('.')[0],hl=evIsSys(e)?evTx(String(e.body||'').split('\n')[0]):'';
+      return `<article class="ev-it${e.ts>seen?' new':''}"><span class="k${/news|risk|market/.test(e.kind)?' al':''}">${v5E(kn(e.kind||'system'))}</span><div>${hl?`<small class="ev-lv${/需要處理|警報/.test(e.title||'')?' al':''}">${evTx(e.title)}</small>`:''}<b>${hl||evTx(e.title)}${e.ts>seen?'<span class="sr-only">（未讀）</span>':''}</b>${n>1?`<small class="ev-n">${toTaipeiHM(from)||''} 起共 ${n} 次</small>`:''}${evBody(e)}${old.length?`<details class="ev-more"><summary>較早 ${old.length} 則的內容</summary>${old.map(o=>`<p>${toTaipeiHM(o.ts)||''}\n${evTx(String(o.body||'').split('\n').slice(1).join('\n'))}</p>`).join('')}</details>`:''}${c?`<button type="button" class="rs-lk" onclick="goToInstrument('${jsA(v5E(c))}')">看 ${v5E(c)}</button>`:''}</div><time>${toTaipeiHM(e.ts)||''}</time></article>`;}).join('')}</div></section>`).join('')
       :v5Empty(f==='unread'?'沒有未讀通知':'目前沒有通知',own?'訊號、結算、重大訊息與系統狀態會依時間排在這裡，換裝置也不會消失。':'全球市場重大波動公告，以及你的自選股重大訊息、收盤大漲大跌，會依時間排在這裡。'));
 }

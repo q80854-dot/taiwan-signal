@@ -437,7 +437,6 @@ def _foreign_holding_from_finmind(now) -> dict:
     由今天往前找最近一個有資料的平日（日期必須相符），欄位對應：
     ratio＝ForeignInvestmentSharesRatio、ceiling＝ForeignInvestmentUpperLimitRatio、held_shares＝ForeignInvestmentShares。
     取不到回空 map（上游顯示「無」），不以任何推估值替代。"""
-    _dt = __import__("datetime")
     try:
         import finmind_data as fd
         for ds in _open_days(now, 6):

@@ -1551,6 +1551,6 @@ def test_alert_owner_bounded_existing_dedupe_key_is_not_delivered(monkeypatch):
     http, mails = [], []
     monkeypatch.setattr(telegram_bot, "_send_with_retry", lambda *a, **k: http.append(1) or True)
     monkeypatch.setattr(telegram_bot, "_email_alert", lambda subj, body: mails.append(body) or False)
-    assert sj._alert_owner_bounded("w10b5-dup", "z", "warning", 60) is False and http == [] and mails == ["z"]
+    assert sj._alert_owner_bounded("w10b5-dup", "z", "warning", 60) is False and http == [] and [m.split("\n")[:2] for m in mails] == [["留意｜系統", "z"]]
     monkeypatch.setattr(telegram_bot, "_email_alert", lambda subj, body: mails.append(body) or True)
     assert sj._alert_owner_bounded("w10b5-dup2", "z2", "warning", 60) is True and http == []

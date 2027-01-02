@@ -164,11 +164,8 @@ function klIsOn(o){return o.w==='ov'?(_v5.ovs||[]).includes(o.k):(_v5.subs||[]).
 const KL_TUNE='<svg class="kl-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M2 4h6.7M12.3 4H14M2 8h1.7M7.3 8H14M2 12h8.5M14 12h0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10.5" cy="4" r="1.8"/><circle cx="5.5" cy="8" r="1.8"/><circle cx="12.3" cy="12" r="1.8"/></g></svg>';
 var _kli={q:'',cat:'fav',open:'',ret:null,err:{},msg:''};
 function v5KliOpen(k){
-  let dlg=document.getElementById('kli-dlg');_kli.ret=document.activeElement;_kli.err={};_kli.msg='';
+  const dlg=v5KliDlg();_kli.err={};_kli.msg='';
   _kli.q='';_kli.cat='fav';if(k)_kli.open=k;
-  if(!dlg){const bk=document.createElement('div');bk.id='kli-back';bk.className='kli-back';bk.onclick=v5KliClose;
-    dlg=document.createElement('div');dlg.id='kli-dlg';dlg.className='kli-dlg';dlg.setAttribute('role','dialog');dlg.setAttribute('aria-modal','true');dlg.setAttribute('aria-labelledby','kli-h');
-    dlg.addEventListener('keydown',v5KliKey);document.body.appendChild(bk);document.body.appendChild(dlg);}
   dlg.innerHTML=`<div class="kli-hd"><h3 id="kli-h">技術指標</h3><span class="kli-cnt" id="kli-cnt"></span><button type="button" class="kli-x" onclick="v5KliClose()" aria-label="關閉指標選單">×</button></div>
     <div class="kli-sr"><input id="kli-q" type="search" autocomplete="off" spellcheck="false" placeholder="${_v5._subMax===KL_SUB_MAX?'搜尋：布林、BB、KD…':'搜尋：名稱或縮寫，例如 布林、BB、KD、一目'}" aria-label="搜尋技術指標" aria-controls="kli-list" value="${v5E(_kli.q)}" oninput="_kli.q=this.value;v5KliList()"></div>
     <div class="kli-cat" role="group" aria-label="指標分類">${KL_CAT.map(([c,n])=>`<button type="button" data-cat="${c}" aria-pressed="${_kli.cat===c}" class="${_kli.cat===c?'on':''}" onclick="v5KliCat('${c}')">${n}</button>`).join('')}</div>
@@ -176,6 +173,12 @@ function v5KliOpen(k){
     <div class="kli-ft" id="kli-ft"></div>`;
   document.body.classList.add('kli-on');v5KliList();
   const f=k?dlg.querySelector(`[data-k="${k}"] .kli-pf input`):null;(f||document.getElementById('kli-q')).focus();}
+/* 對話框外框（指標選單、圖表設定、圖表範本共用）：沒有就建立，並記住關閉後焦點要回到哪裡 */
+function v5KliDlg(){_kli.ret=document.activeElement;let dlg=document.getElementById('kli-dlg');
+  if(!dlg){const bk=document.createElement('div');bk.id='kli-back';bk.className='kli-back';bk.onclick=v5KliClose;
+    dlg=document.createElement('div');dlg.id='kli-dlg';dlg.className='kli-dlg';dlg.setAttribute('role','dialog');dlg.setAttribute('aria-modal','true');dlg.setAttribute('aria-labelledby','kli-h');
+    dlg.addEventListener('keydown',v5KliKey);document.body.appendChild(bk);document.body.appendChild(dlg);}
+  return dlg;}
 function v5KliClose(){const d=document.getElementById('kli-dlg'),b=document.getElementById('kli-back');if(d)d.remove();if(b)b.remove();document.body.classList.remove('kli-on');
   _kli.open='';const r=_kli.ret;_kli.ret=null;try{if(r&&r.isConnected)r.focus();else{const o=document.querySelector('.v5-ctl .kli-open');if(o)o.focus();}}catch(e){}}
 function v5KliCat(c){_kli.cat=c;document.querySelectorAll('#kli-dlg .kli-cat button').forEach(b=>{const on=b.dataset.cat===c;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);});v5KliList();}

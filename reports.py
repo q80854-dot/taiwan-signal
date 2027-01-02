@@ -13,7 +13,6 @@
   3. 第一版聚焦可靠市場數據（美股／原油／匯率／台股）；消息面與經濟數據日曆之後再加。
 """
 from __future__ import annotations
-import os
 import json
 import logging
 import threading
@@ -146,11 +145,6 @@ def _num(v, nd=2):
         return f"{v:,.{nd}f}"
     except Exception:
         return "—"
-
-
-def _collect_news(limit: int = 14) -> list:
-    """相容既有呼叫端：只回公告清單。需要區分「來源失敗」與「沒有公告」請用 _collect_news_status。"""
-    return _collect_news_status(limit)[0]
 
 
 def _collect_news_status(limit: int = 14) -> tuple:

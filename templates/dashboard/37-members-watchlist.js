@@ -1169,11 +1169,13 @@ async function mwAlertDelete(){
   if(me===_amN)mwAlertClose();try{renderMyAlerts();}catch(e){}
 }
 // 我的到價提醒管理清單（顯示在自選股頁最上方；一眼看到所有提醒＋今日是否觸發，可編輯/刪除）
+/* 1/2：連續刪改時，先送出、較晚回來的舊結果不可蓋掉新的 */
+let _maSeq=0;
 async function renderMyAlerts(){
-  const el=document.getElementById('my-alerts-card');if(!el)return;
+  const el=document.getElementById('my-alerts-card');if(!el)return;const q=++_maSeq;
   if(!(_me&&_me.user)){el.innerHTML='';return;}
   try{
-    const r=await fetch('/api/my/alerts',{cache:'no-store'});if(!r.ok)throw 0;const a=(await r.json()).alerts||[];
+    const r=await fetch('/api/my/alerts',{cache:'no-store'});if(!r.ok)throw 0;const a=(await r.json()).alerts||[];if(q!==_maSeq)return;
     if(!a.length){el.innerHTML='';return;}                       // 沒設定就不佔版面
     const today=new Date(Date.now()+8*3600e3).toISOString().slice(0,10);
     const row=x=>{const f=x.fired||{};
@@ -1183,7 +1185,7 @@ async function renderMyAlerts(){
         <div class="ma-act"><button type="button" class="tx-b" onclick="mwAlertOpen('${jsA(x.code)}',${jsT(x.name||'')})">編輯</button><button type="button" class="tx-b" onclick="myAlertDel('${jsA(escA(x.code))}')">刪除</button></div>
       </div>`;};
     el.innerHTML=a.map(row).join('');
-  }catch(e){el.innerHTML='<div class="o-lbl" style="padding:12px 0">到價提醒暫時無法讀取，已設定的提醒不受影響。<button type="button" class="tx-b" onclick="renderMyAlerts()">重新讀取</button></div>';}
+  }catch(e){if(q!==_maSeq)return;el.innerHTML='<div class="o-lbl" style="padding:12px 0">到價提醒暫時無法讀取，已設定的提醒不受影響。<button type="button" class="tx-b" onclick="renderMyAlerts()">重新讀取</button></div>';}
 }
 async function myAlertDel(code){
   try{const r=await fetch('/api/my/alerts',{method:'DELETE',headers:TS_H,body:JSON.stringify({code})});toast(r.ok?'已刪除提醒':'刪除失敗，請稍後再試');}catch(e){toast('刪除失敗，請檢查網路後再試');}

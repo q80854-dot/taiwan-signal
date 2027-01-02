@@ -54,6 +54,7 @@ Postgres（Render，taiwan-signal-pg；state_store.py）  外部來源（§4） 
 | 範圍 | 檔案 | 職責 |
 |---|---|---|
 | 核心 | `app.py` | 共用小工具、會員與訊號等核心路由（`/api/state`、`/api/signals`、`/api/positions`、`/api/health`、`/api/regime` 等）、`setup_scheduler()`、`_bounded_payload`／`_pending_response`／`_mark_stale`、開機預熱 `_WARM_STEPS` |
+| 核心 | `market_rankings.py` | 市場排行計算（漲跌、成交、爆量、產業熱度、三大法人買賣超與連買連賣；2027-01-02 從 `app.py` 拆出，`app.py` 同名重新匯出） |
 | 路由 | `routes/admin.py` | 站主 API `/api/admin/*`（ops 維運中心、deliveries 投遞帳本、jobs、perf、shadow、challenger、tools 等） |
 | | `routes/learning.py` | `/api/learning*`（學習統計、factor_ic、ablation、experiments、train、promote 等，站主專用） |
 | | `routes/backtest.py` | `/api/backtest/*`（單檔、WFO、組合、比較、消融等背景回測） |

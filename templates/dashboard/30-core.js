@@ -124,37 +124,19 @@ function taipeiParts(iso){
 // 用來跟後端回傳的 quote_trading_date 比對，判斷使用者現在看到的成交量／
 // 價格資料是不是「今天」收盤後的資料，還是 TWSE/TPEX 官方尚未更新、其實
 // 是前幾個交易日的舊資料（這是正常現象，不代表張數算錯）。
-let _lqTimer=null;
-function _mktOpenNow(){
-  try{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Taipei',weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date());
-  const g=t=>p.find(x=>x.type===t).value;const m=(+g('hour'))*60+(+g('minute'));
-  return !['Sat','Sun'].includes(g('weekday'))&&m>=540&&m<=815;}catch(e){return false;}
-}
+let _lqFmt=null;
+function lqClock(){   // 台北時間：是否平日、當天第幾分鐘（輪詢會一直呼叫，格式物件只建立一次）
+  try{_lqFmt=_lqFmt||new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Taipei',weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false});
+  const p=_lqFmt.formatToParts(new Date()),g=t=>p.find(x=>x.type===t).value;return {wd:!['Sat','Sun'].includes(g('weekday')),m:(+g('hour'))*60+(+g('minute'))};}catch(e){return {wd:false,m:-1};}}
+function _mktOpenNow(){const c=lqClock();return c.wd&&c.m>=540&&c.m<=815;}   // 含收盤後 5 分鐘（09:00～13:35）
 /* ★ 2026-12-22 OWNER-1222-MIS-OWNER-ONLY：取得證交所授權前，盤中即時資料只給站主；會員與訪客看到這段說明與官方連結 */
 const IA_MIS='https://mis.twse.com.tw/stock/index.jsp';
-function iaRestricted(j){return !!(j&&j.restricted);}
 function iaNoteHTML(sm){if(typeof _me!=='undefined'&&_me&&_me.live)return `<div class="ia-note" style="font-size:12px;color:var(--t3);margin-bottom:8px;line-height:1.6">本站這裡的資料收盤後更新；盤中即時報價由你自己的富果帳戶提供 <button type="button" class="lnk" style="min-height:44px;padding:0 4px;border:0;background:none;color:inherit;text-decoration:underline;font:inherit;cursor:pointer" onclick="lvSetup()">設定</button></div>`;
   return `<div class="ia-note" style="font-size:${sm?11:12}px;color:var(--t3);margin-bottom:8px;line-height:1.6">盤中即時行情請至 <a href="${IA_MIS}" target="_blank" rel="noopener noreferrer" style="color:var(--acc)">證交所基本市況報導網站</a> 查看；本站顯示官方盤後資料，日期以標示為準。</div>`;}
 /* ★ 2026-12-26 OWNER-1226-DATA-SCOPE：研究級來源（國際行情、VIX、分析師共識）只供站主研究；會員與訪客拿到的回應帶 research_only，
    畫面據此改顯示官方資料或這段說明，不顯示成「暫無」或缺值 */
 function roOnly(j){return !!(j&&j.research_only===true);}
 function roHas(mo,k){return !!(mo&&Array.isArray(mo.research_only)&&mo.research_only.indexOf(k)>=0);}
-async function liveQuote(code){
-  const box=document.getElementById('live-quote');if(!box){clearInterval(_lqTimer);return;}
-  try{
-    const r=await fetch('/api/quote/'+encodeURIComponent(code),{cache:'no-store'});const q=await r.json();
-    if(code!==_lqCode||!box.isConnected)return;      /* ★ 2026-12-03：已改看別檔，舊報價不寫入 */
-    if(iaRestricted(q)){box.innerHTML=iaNoteHTML();clearInterval(_lqTimer);return;}
-    if(!q.ok){box.innerHTML=`<div style="font-size:12px;color:var(--warn);margin-bottom:8px">即時報價目前抓不到。下方價格是官方收盤後資料，不是即時價。</div>`;return;}
-    const cp=q.change_pct;
-    box.innerHTML=`<div style="font-size:13px;margin-bottom:8px;padding:8px 10px;border:1px solid var(--line);border-radius:6px"><b>${q.live?'盤中即時':'最新成交'}</b>　<span style="font-size:16px;font-weight:700">${safeN(q.price,2)}</span>　<span style="color:${clr(cp)}">${cp!==null&&cp!==undefined?(cp>0?'+':'')+cp+'%':''}</span>　<span style="color:var(--t3);font-size:11px">${safe(q.date)} ${safe(q.time)}｜來源：${safe(q.source)}${q.live?'｜盤中每 15 秒更新':''}</span></div>`;
-  }catch(e){if(code===_lqCode)box.innerHTML='<div style="font-size:12px;color:var(--warn);margin-bottom:8px">即時報價載入失敗</div>';}
-}
-let _lqCode=null;
-function startLiveQuote(code){
-  clearInterval(_lqTimer);_lqCode=code;liveQuote(code);
-  _lqTimer=setInterval(()=>{if(!document.getElementById('live-quote')){clearInterval(_lqTimer);return;}if(!document.hidden&&_mktOpenNow())liveQuote(code);},15000);
-}
 function todayISO(){
   const fmt=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'});
   return fmt.format(new Date()); // en-CA locale 固定輸出 YYYY-MM-DD

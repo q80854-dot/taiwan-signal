@@ -832,132 +832,71 @@ class StateStore:
             self._init_db_inner()
 
     def _init_db_inner(self):
-        if USE_PG:
-            ddl = """
-                CREATE TABLE IF NOT EXISTS ohlcv_bars (
-                    ticker TEXT, tf_key TEXT, bar_date TEXT,
-                    open REAL, high REAL, low REAL, close REAL, volume BIGINT,
-                    updated_at TEXT,
-                    is_final INTEGER, session TEXT, source TEXT, source_time TEXT,
-                    PRIMARY KEY (ticker, tf_key, bar_date)
-                );
-                DROP INDEX IF EXISTS idx_ohlcv_ticker_tf;   -- 2026-11-17：與主鍵完全相同的重複索引，白占空間（資料庫 1GB 爆滿事件）
-                CREATE TABLE IF NOT EXISTS monthly_revenue_history (
-                    ticker TEXT, period TEXT, yoy_pct REAL, mom_pct REAL, market TEXT,
-                    updated_at TEXT,
-                    PRIMARY KEY (ticker, period)
-                );
-                CREATE INDEX IF NOT EXISTS idx_rev_hist_ticker ON monthly_revenue_history(ticker, period);
-                CREATE TABLE IF NOT EXISTS margin_chg_daily_history (
-                    bar_date TEXT PRIMARY KEY, balance BIGINT, chg_pct REAL, updated_at TEXT
-                );
-                CREATE TABLE IF NOT EXISTS inst_daily (
-                    trade_date TEXT, code TEXT, name TEXT,
-                    foreign_net INTEGER, trust_net INTEGER, total_net INTEGER,
-                    PRIMARY KEY (trade_date, code)
-                );
-                CREATE INDEX IF NOT EXISTS idx_inst_daily_code ON inst_daily(code, trade_date);
-                CREATE TABLE IF NOT EXISTS quarterly_margin_snapshot (
-                    code TEXT, period TEXT, gross_margin_pct REAL, operating_margin_pct REAL,
-                    updated_at TEXT,
-                    PRIMARY KEY (code, period)
-                );
-                CREATE TABLE IF NOT EXISTS signals (
-                    id            TEXT PRIMARY KEY,
-                    ticker        TEXT, code TEXT, name TEXT, sector TEXT,
-                    direction     TEXT, score REAL, grade TEXT,
-                    current_price REAL, entry_price REAL,
-                    stop_loss     REAL, tp1 REAL, tp2 REAL, tp3 REAL,
-                    sl_pct        REAL, tp1_pct REAL, tp2_pct REAL,
-                    suggested_lots INTEGER, risk_twd REAL, risk_pct REAL,
-                    position_value REAL, roundtrip_cost REAL,
-                    vol_ratio     REAL, adx_value REAL, rsi_value REAL,
-                    inst_signal   TEXT, weekly_bias TEXT,
-                    reason_brief  TEXT, reason_full TEXT,
-                    result        TEXT DEFAULT 'pending',
-                    close_price   REAL, pnl_twd REAL DEFAULT 0, pnl_pct REAL DEFAULT 0,
-                    status        TEXT DEFAULT 'active',
-                    generated_at  TEXT, closed_at TEXT, raw_json TEXT
-                );
-                CREATE TABLE IF NOT EXISTS scan_history (
-                    id            SERIAL PRIMARY KEY,
-                    scan_date     TEXT, scanned INTEGER, signals_found INTEGER,
-                    signals_sent  INTEGER, duration_min REAL, errors INTEGER, created_at TEXT,
-                    run_id        TEXT, errors_detail TEXT
-                );
-                CREATE TABLE IF NOT EXISTS meta (
-                    key TEXT PRIMARY KEY, value TEXT, updated_at TEXT
-                );
-                CREATE TABLE IF NOT EXISTS subscribers (
-                    chat_id TEXT PRIMARY KEY, tier TEXT, added_at TEXT
-                );
-                CREATE INDEX IF NOT EXISTS idx_signals_ticker  ON signals(ticker);
-                CREATE INDEX IF NOT EXISTS idx_signals_date    ON signals(generated_at);
-                CREATE INDEX IF NOT EXISTS idx_signals_status  ON signals(status);
-            """
-        else:
-            ddl = """
-                CREATE TABLE IF NOT EXISTS ohlcv_bars (
-                    ticker TEXT, tf_key TEXT, bar_date TEXT,
-                    open REAL, high REAL, low REAL, close REAL, volume INTEGER,
-                    updated_at TEXT,
-                    is_final INTEGER, session TEXT, source TEXT, source_time TEXT,
-                    PRIMARY KEY (ticker, tf_key, bar_date)
-                );
-                DROP INDEX IF EXISTS idx_ohlcv_ticker_tf;   -- 2026-11-17：與主鍵完全相同的重複索引，白占空間（資料庫 1GB 爆滿事件）
-                CREATE TABLE IF NOT EXISTS monthly_revenue_history (
-                    ticker TEXT, period TEXT, yoy_pct REAL, mom_pct REAL, market TEXT,
-                    updated_at TEXT,
-                    PRIMARY KEY (ticker, period)
-                );
-                CREATE INDEX IF NOT EXISTS idx_rev_hist_ticker ON monthly_revenue_history(ticker, period);
-                CREATE TABLE IF NOT EXISTS margin_chg_daily_history (
-                    bar_date TEXT PRIMARY KEY, balance INTEGER, chg_pct REAL, updated_at TEXT
-                );
-                CREATE TABLE IF NOT EXISTS inst_daily (
-                    trade_date TEXT, code TEXT, name TEXT,
-                    foreign_net INTEGER, trust_net INTEGER, total_net INTEGER,
-                    PRIMARY KEY (trade_date, code)
-                );
-                CREATE INDEX IF NOT EXISTS idx_inst_daily_code ON inst_daily(code, trade_date);
-                CREATE TABLE IF NOT EXISTS quarterly_margin_snapshot (
-                    code TEXT, period TEXT, gross_margin_pct REAL, operating_margin_pct REAL,
-                    updated_at TEXT,
-                    PRIMARY KEY (code, period)
-                );
-                CREATE TABLE IF NOT EXISTS signals (
-                    id            TEXT PRIMARY KEY,
-                    ticker        TEXT, code TEXT, name TEXT, sector TEXT,
-                    direction     TEXT, score REAL, grade TEXT,
-                    current_price REAL, entry_price REAL,
-                    stop_loss     REAL, tp1 REAL, tp2 REAL, tp3 REAL,
-                    sl_pct        REAL, tp1_pct REAL, tp2_pct REAL,
-                    suggested_lots INTEGER, risk_twd REAL, risk_pct REAL,
-                    position_value REAL, roundtrip_cost REAL,
-                    vol_ratio     REAL, adx_value REAL, rsi_value REAL,
-                    inst_signal   TEXT, weekly_bias TEXT,
-                    reason_brief  TEXT, reason_full TEXT,
-                    result        TEXT DEFAULT 'pending',
-                    close_price   REAL, pnl_twd REAL DEFAULT 0, pnl_pct REAL DEFAULT 0,
-                    status        TEXT DEFAULT 'active',
-                    generated_at  TEXT, closed_at TEXT, raw_json TEXT
-                );
-                CREATE TABLE IF NOT EXISTS scan_history (
-                    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-                    scan_date     TEXT, scanned INTEGER, signals_found INTEGER,
-                    signals_sent  INTEGER, duration_min REAL, errors INTEGER, created_at TEXT,
-                    run_id        TEXT, errors_detail TEXT
-                );
-                CREATE TABLE IF NOT EXISTS meta (
-                    key TEXT PRIMARY KEY, value TEXT, updated_at TEXT
-                );
-                CREATE TABLE IF NOT EXISTS subscribers (
-                    chat_id TEXT PRIMARY KEY, tier TEXT, added_at TEXT
-                );
-                CREATE INDEX IF NOT EXISTS idx_signals_ticker  ON signals(ticker);
-                CREATE INDEX IF NOT EXISTS idx_signals_date    ON signals(generated_at);
-                CREATE INDEX IF NOT EXISTS idx_signals_status  ON signals(status);
-            """
+        # 兩種資料庫共用同一份建表語法，只有大整數與流水號主鍵的型別不同
+        bigint, serial = (("BIGINT", "SERIAL PRIMARY KEY") if USE_PG
+                          else ("INTEGER", "INTEGER PRIMARY KEY AUTOINCREMENT"))
+        ddl = f"""
+            CREATE TABLE IF NOT EXISTS ohlcv_bars (
+                ticker TEXT, tf_key TEXT, bar_date TEXT,
+                open REAL, high REAL, low REAL, close REAL, volume {bigint},
+                updated_at TEXT,
+                is_final INTEGER, session TEXT, source TEXT, source_time TEXT,
+                PRIMARY KEY (ticker, tf_key, bar_date)
+            );
+            DROP INDEX IF EXISTS idx_ohlcv_ticker_tf;   -- 2026-11-17：與主鍵完全相同的重複索引，白占空間（資料庫 1GB 爆滿事件）
+            CREATE TABLE IF NOT EXISTS monthly_revenue_history (
+                ticker TEXT, period TEXT, yoy_pct REAL, mom_pct REAL, market TEXT,
+                updated_at TEXT,
+                PRIMARY KEY (ticker, period)
+            );
+            CREATE INDEX IF NOT EXISTS idx_rev_hist_ticker ON monthly_revenue_history(ticker, period);
+            CREATE TABLE IF NOT EXISTS margin_chg_daily_history (
+                bar_date TEXT PRIMARY KEY, balance {bigint}, chg_pct REAL, updated_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS inst_daily (
+                trade_date TEXT, code TEXT, name TEXT,
+                foreign_net INTEGER, trust_net INTEGER, total_net INTEGER,
+                PRIMARY KEY (trade_date, code)
+            );
+            CREATE INDEX IF NOT EXISTS idx_inst_daily_code ON inst_daily(code, trade_date);
+            CREATE TABLE IF NOT EXISTS quarterly_margin_snapshot (
+                code TEXT, period TEXT, gross_margin_pct REAL, operating_margin_pct REAL,
+                updated_at TEXT,
+                PRIMARY KEY (code, period)
+            );
+            CREATE TABLE IF NOT EXISTS signals (
+                id            TEXT PRIMARY KEY,
+                ticker        TEXT, code TEXT, name TEXT, sector TEXT,
+                direction     TEXT, score REAL, grade TEXT,
+                current_price REAL, entry_price REAL,
+                stop_loss     REAL, tp1 REAL, tp2 REAL, tp3 REAL,
+                sl_pct        REAL, tp1_pct REAL, tp2_pct REAL,
+                suggested_lots INTEGER, risk_twd REAL, risk_pct REAL,
+                position_value REAL, roundtrip_cost REAL,
+                vol_ratio     REAL, adx_value REAL, rsi_value REAL,
+                inst_signal   TEXT, weekly_bias TEXT,
+                reason_brief  TEXT, reason_full TEXT,
+                result        TEXT DEFAULT 'pending',
+                close_price   REAL, pnl_twd REAL DEFAULT 0, pnl_pct REAL DEFAULT 0,
+                status        TEXT DEFAULT 'active',
+                generated_at  TEXT, closed_at TEXT, raw_json TEXT
+            );
+            CREATE TABLE IF NOT EXISTS scan_history (
+                id            {serial},
+                scan_date     TEXT, scanned INTEGER, signals_found INTEGER,
+                signals_sent  INTEGER, duration_min REAL, errors INTEGER, created_at TEXT,
+                run_id        TEXT, errors_detail TEXT
+            );
+            CREATE TABLE IF NOT EXISTS meta (
+                key TEXT PRIMARY KEY, value TEXT, updated_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS subscribers (
+                chat_id TEXT PRIMARY KEY, tier TEXT, added_at TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_signals_ticker  ON signals(ticker);
+            CREATE INDEX IF NOT EXISTS idx_signals_date    ON signals(generated_at);
+            CREATE INDEX IF NOT EXISTS idx_signals_status  ON signals(status);
+        """
         with self._conn() as conn:
             conn.executescript(ddl)
         # ★ 新增：2026-10-05——使用者回報「今日訊號 TG 有推、網頁卻什麼都沒有，
@@ -965,30 +904,17 @@ class StateStore:
         # 地方記錄過；(2) 觀察清單只存在瀏覽器 localStorage，換裝置/清快取就消失，
         # 後端完全不知道。這裡新增兩張持久化表（Postgres/SQLite 雙後端），讓網頁
         # 通知中心與觀察清單跟 TG 推播共用同一份後端事實來源。
-        if USE_PG:
-            extra_ddl = """
-                CREATE TABLE IF NOT EXISTS events (
-                    id SERIAL PRIMARY KEY, ts TEXT, kind TEXT, title TEXT, body TEXT, ticker TEXT
-                );
-                CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
-                DROP INDEX IF EXISTS idx_events_public_ts;
-                CREATE INDEX IF NOT EXISTS idx_events_market_ts ON events(ts DESC, id DESC) WHERE (kind = 'market');
-                CREATE TABLE IF NOT EXISTS watchlist (
-                    ticker TEXT PRIMARY KEY, code TEXT, name TEXT, note TEXT, added_at TEXT
-                );
-            """
-        else:
-            extra_ddl = """
-                CREATE TABLE IF NOT EXISTS events (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, kind TEXT, title TEXT, body TEXT, ticker TEXT
-                );
-                CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
-                DROP INDEX IF EXISTS idx_events_public_ts;
-                CREATE INDEX IF NOT EXISTS idx_events_market_ts ON events(ts DESC, id DESC) WHERE (kind = 'market');
-                CREATE TABLE IF NOT EXISTS watchlist (
-                    ticker TEXT PRIMARY KEY, code TEXT, name TEXT, note TEXT, added_at TEXT
-                );
-            """
+        extra_ddl = f"""
+            CREATE TABLE IF NOT EXISTS events (
+                id {serial}, ts TEXT, kind TEXT, title TEXT, body TEXT, ticker TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
+            DROP INDEX IF EXISTS idx_events_public_ts;
+            CREATE INDEX IF NOT EXISTS idx_events_market_ts ON events(ts DESC, id DESC) WHERE (kind = 'market');
+            CREATE TABLE IF NOT EXISTS watchlist (
+                ticker TEXT PRIMARY KEY, code TEXT, name TEXT, note TEXT, added_at TEXT
+            );
+        """
         try:
             with self._conn() as conn:
                 conn.executescript(extra_ddl)
@@ -1972,23 +1898,6 @@ class StateStore:
             logger.error(f"update_meta_existing: {e}")
             return False
 
-    # ── 連虧計數 ──
-    def get_consec_loss(self, symbol: str) -> int:
-        return self.get_meta(f"consec_loss_{symbol}", 0)
-
-    def set_consec_loss(self, symbol: str, count: int):
-        self.set_meta(f"consec_loss_{symbol}", count)
-
-    # ── 資金曲線 ──
-    def append_equity(self, balance: float):
-        curve = self.get_meta("equity_curve", [])
-        curve.append({"ts": datetime.now(timezone.utc).isoformat(), "balance": balance})
-        if len(curve) > 500: curve = curve[-500:]
-        self.set_meta("equity_curve", curve)
-
-    def get_equity_curve(self) -> List[Dict]:
-        return self.get_meta("equity_curve", [])
-
     # ── K線持久化快取 ──
     # ★ 新增：2026-09-24——回應使用者要求：fetch_ohlcv() 先前每次呼叫都對
     # yfinance 重新下載整段歷史（daily 一年、weekly 五年、hourly 90天），
@@ -2911,27 +2820,9 @@ class StateStore:
             logger.warning(f"save_quarterly_margin {code}/{period}: {e}")
             return False
 
-    def get_prev_quarterly_margin(self, code: str, period: str) -> Optional[Dict]:
-        """回傳指定股票在 period 之前、最近一筆有紀錄的季度快照，沒有歷史紀錄
-        （系統第一次看到這檔股票的季報資料，這是正常情況，不代表有問題）
-        回傳 None，呼叫端要把「沒有上一季可比較」跟「有比較、變化量是0」
-        分開處理。"""
-        try:
-            with self._conn() as conn:
-                rows = conn.execute(
-                    "SELECT * FROM quarterly_margin_snapshot WHERE code=? AND period<? "
-                    "ORDER BY period DESC LIMIT 1",
-                    (code, period)
-                ).fetchall()
-            return dict(rows[0]) if rows else None
-        except Exception as e:
-            logger.warning(f"get_prev_quarterly_margin {code}/{period}: {e}")
-            return None
-
     def get_quarterly_margin_snapshot(self, code: str, period: str) -> Optional[Dict]:
-        """精確查某一檔股票、某一個 period（例如"115Q1"）的快照，跟
-        get_prev_quarterly_margin()「period之前最近一筆」不同，這裡要求
-        完全對上——反推單季數字時（見 fundamentals.py 說明）需要精確指定
+        """精確查某一檔股票、某一個 period（例如"115Q1"）的快照，不是
+        「period之前最近一筆」，這裡要求完全對上——反推單季數字時（見 fundamentals.py 說明）需要精確指定
         「上一季」跟「上上一季」各自的累計數字，不能用「最近一筆」代替
         （中間可能跳過某一季沒抓到資料，用「最近一筆」會反推出錯誤的
         單季數字）。找不到精確對應的那一季就回傳 None，呼叫端要能處理

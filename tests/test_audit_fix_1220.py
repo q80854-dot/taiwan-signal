@@ -186,8 +186,9 @@ def test_quote_falls_back_to_listing_master(monkeypatch, client):
 
 
 def test_max_instances_alert_shows_scheduled_times(monkeypatch):
+    from datetime import datetime, timezone
     sent = []
     monkeypatch.setattr(SJ, "_alert_once", lambda k, m, lv, ttl_sec=0, **kw: sent.append(m))
-    ev = type("E", (), {"job_id": "postmarket_report", "scheduled_run_times": ["2026-12-21 21:35:00+08:00"]})()
+    ev = type("E", (), {"job_id": "postmarket_report", "scheduled_run_times": [datetime(2026, 12, 21, 13, 35, tzinfo=timezone.utc)]})()
     SJ._on_job_max_instances(ev)
-    assert "2026-12-21 21:35" in sent[0]
+    assert "預定：12/21 21:35" in sent[0]

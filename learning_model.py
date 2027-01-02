@@ -533,7 +533,6 @@ def _walkforward_eval_dated(parsed, y, scores, rmult, bar_dates, end_dates, end_
         embargo_days = EMBARGO_DAYS
     n = len(parsed)
     ek = list(end_known) if end_known is not None else [True] * n
-    bo = [_date_ord(d) for d in bar_dates]
     eo = [_date_ord(d) for d in end_dates]
 
     def _mode_keys(sel):
@@ -1140,7 +1139,7 @@ def _date_ord(s):
 def _eval_config(ds, dev_n, k, l2, mode, embargo):
     """對單一設定做 Purged+Embargo walk-forward（dev 段）＋ 獨立 holdout 檢驗。
     回傳 dev_auc（開發段 out-of-fold）與 holdout_auc/holdout_brier（最終獨立檢驗）。"""
-    parsed, y, scores = ds["parsed"], ds["y"], ds["score"]
+    parsed, y = ds["parsed"], ds["y"]
     bar_ords = [_date_ord(d) for d in ds["bar_dates"]]
     end_ords = [_date_ord(d) for d in ds["end_dates"]]
     n = len(parsed)
@@ -1288,7 +1287,7 @@ def _challengers_m03(ds, k, embargo_days, incumbent):
     """★ 2026-11-11 M03 第一刀（並列對照、不改現行行為）：內層 dev 折選模、外層封存只評一次。
 
     審查 M03 指出：run_challengers 對**所有**設定算 holdout_auc 後排序＝holdout 同時被用來
-    「選模型」與「評估」，且與 get_champion 存的舊 holdout_auc 比較＝不同資料期間不可比。
+    「選模型」與「評估」，且與現任 champion 存的舊 holdout_auc 比較＝不同資料期間不可比。
 
     本協定（與現行 entries/recommendation 並列、預設不切換——切換需使用者核准）：
       - 封存邊界按**日**對齊（最近 ~20% 交易日為封存段，整日不拆；無 bar_date 樣本整組排除）。
@@ -1552,17 +1551,6 @@ def _read_incumbent() -> dict:
         return {**base, "state": "readable", "config_id": cid, "source": "training"}
     return {**base, "state": "unknown_config",
             "reason": "影子評分正在使用一份沒有記錄設定的訓練模型（可重新訓練一次補上設定）"}
-
-
-def get_champion() -> Optional[dict]:
-    """目前已採用的 champion 中繼資料（不含權重；權重在 META_KEY）。無則回 None。"""
-    try:
-        from state_store import store
-        st, c = store.read_meta(CHAMPION_KEY)
-        return c if (st == "ok" and isinstance(c, dict)) else None
-    except Exception as e:
-        logger.warning(f"get_champion: {e}")
-        return None
 
 
 def _ds_subset(ds, idx):

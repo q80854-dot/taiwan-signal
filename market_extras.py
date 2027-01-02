@@ -21,8 +21,6 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
-import requests
-
 import market_history
 
 logger = logging.getLogger(__name__)

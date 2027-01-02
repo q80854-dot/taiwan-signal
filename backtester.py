@@ -8,7 +8,7 @@ from datetime import timedelta
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 import bt_compare
-from config import ACCOUNT_BALANCE_TWD, SIGNAL_THRESHOLDS as THRESH, COMMISSION_RATE, TAX_RATE_SELL, SHARES_PER_LOT, MIN_COMMISSION, CIRCUIT_BREAKER as CB, SHORT_SIGNAL_THRESH, SHORT_REQUIRE_WEEKLY_BEARISH
+from config import ACCOUNT_BALANCE_TWD, SIGNAL_THRESHOLDS as THRESH, CIRCUIT_BREAKER as CB, SHORT_SIGNAL_THRESH, SHORT_REQUIRE_WEEKLY_BEARISH
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +58,7 @@ def _asof_prior(series, keys, decision_day, signal_day=None):
 
 
 def _macro_score_adj_asof(decision_day, signal_day, twii_chg_map, margin_chg_map, keys, stats):
-    """總經加減分（規則與門檻同 _macro_score_adj），但只用決策前已收盤的資料（見 _asof_prior）。
+    """總經加減分（規則與門檻沿用 risk_manager 的大盤熔斷與融資急縮；缺資料不扣分），但只用決策前已收盤的資料（見 _asof_prior）。
     stats 累計：decisions、twii_missing_days、margin_missing_days。"""
     adj = 0
     stats["decisions"] = stats.get("decisions", 0) + 1
@@ -459,23 +459,6 @@ def _fetch_margin_chg_map() -> Dict[str, float]:
         logger.warning(f"_fetch_margin_chg_map: {e}")
         return {}
 
-def _macro_score_adj(day_date: Optional[str], twii_chg_map: Dict[str, float],
-                      margin_chg_map: Optional[Dict[str, float]] = None) -> int:
-    """複製 signal_engine.generate_signal_tw() 裡那段 macro_adj 的邏輯：大盤(TWII)
-    熔斷、融資餘額急縮這兩項有真實歷史資料可查的指標（外資買賣超見上方說明，
-    沒有可用的歷史資料，不在這裡）。門檻跟扣分幅度直接沿用 risk_manager 裡
-    check_market_circuit_breaker()／check_margin_change() 的真實規則(CB)，
-    不是另外發明一套。margin_chg_map 沒有資料的日期（還沒回填到）視同無異常，
-    不憑空扣分。"""
-    adj = 0
-    if day_date and day_date in twii_chg_map:
-        if twii_chg_map[day_date] <= CB["twii_drop_caution"]:
-            adj -= 10
-    if day_date and margin_chg_map and day_date in margin_chg_map:
-        if margin_chg_map[day_date] <= CB.get("margin_change_warning", -5.0):
-            adj -= 8
-    return adj
-
 # ★ 新增：2026-09-28——item 3（walk-forward/OOS 驗證第二輪已上線的放空分層閘門，
 # ChatGPT 明確建議「先驗證再動 alpha_score」）。backtest_symbol_tw() 原本完全沒有
 # 套用 signal_engine.generate_signal_tw() 裡新增的 Layer1 Market Regime Gate／
@@ -747,7 +730,9 @@ def _weekly_asof_slice(weekly, day):
     ★ 2026-12-20（外部審查 S12）：四條引擎一律傳『決策日』（成交日，第 i 根），不再有的傳決策日、有的傳訊號日。
     週線以週一標記；排除決策日所屬那一週後，剩下的週都在決策日之前結束，最後一根就是截至訊號日（前一交易日）
     收盤已走完的週——週五訊號、週一決策時，上週（週五收完）看得到；原本組合與 Walk-forward 傳訊號日，
-    會把剛走完的上週也排除（少看一週）。"""
+    會把剛走完的上週也排除（少看一週）。
+    ★ 2026-09-29（look-ahead 修正）：週線用週一起始日標記，但開高低收是一整週的資料；只看「起始日<=day」會把
+    還沒走完的本週（含之後幾天）當成已知。要下一週已開始（週線日期[j+1]<=day）才算走完，等於 bisect_right 再往前縮一格。"""
     try:
         wd = (weekly or {}).get("dates") or []
         if not wd or not day:
@@ -990,7 +975,6 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
     """
     from data_fetcher   import fetch_ohlcv
     from signal_engine  import check_multi_timeframe_tw, calc_stop_loss_tw, calc_take_profits_tw, calc_position_size
-    from state_store    import store
     min_score = min_score if min_score is not None else THRESH["min_score"]
     balance=initial_balance or ACCOUNT_BALANCE_TWD
     LOOKBACK=130
@@ -1006,28 +990,6 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
     dates=data.get("dates",[])
     weekly_raw=weekly_override if weekly_override is not None else fetch_ohlcv(ticker,"weekly")
     _snap=_ohlcv_digest(data,weekly_raw)
-    w_dates  =weekly_raw.get("dates",[])   if weekly_raw else []
-    w_closes =weekly_raw.get("closes",[])  if weekly_raw else []
-    w_highs  =weekly_raw.get("highs",[])   if weekly_raw else []
-    w_lows   =weekly_raw.get("lows",[])    if weekly_raw else []
-    w_opens  =weekly_raw.get("opens",[])   if weekly_raw else []
-    w_volumes=weekly_raw.get("volumes",[]) if weekly_raw else []
-    def _weekly_asof(day_date):
-        """回傳「這根日K當下」看得到的週線切片。
-        ★ 修正：2026-09-29——稽核發現look-ahead bias（ChatGPT/Perplexity第二輪
-        交叉檢查揪出的P0問題）：原本用「週線起始日<=day_date」取到的最後一根
-        週線K棒，很可能是day_date當天所屬、還沒走完的「本週」——yfinance的
-        週線K棒是用週一(起始日)標記，但這根K棒的OHLC是整週（一路到週五）的
-        資料。如果day_date是週二～週五，代表這一週還沒收完，原本的判斷卻已經
-        把「整週（含當天之後、還沒發生的幾天）」的高低收都當成「day_date當下
-        已知」餵給模型，是真實存在的look-ahead bias，不是「理論上可能」而已。
-        修正邏輯：w_dates[j+1]<=day_date時，週j才算「已經走完、當下真的看得到」
-        （下一週都已經開始，代表這一週的交易日全部結束了）。等價寫法是
-        bisect_right(w_dates, day_date)再往前收縮一格，把「day_date當天所屬、
-        可能還在進行中」的那一根週線K棒整根排除，只用「已經完整結束」的週線
-        歷史，不再假設「起始日<=day_date」就等於「這週已經走完」。
-        ★ 2026-12-20（S12）：與組合、Walk-forward、分批共用 _weekly_asof_slice（一律傳決策日）。"""
-        return _weekly_asof_slice(weekly_raw, day_date)
     try:
         from stock_universe import get_stock_info
         info=get_stock_info(ticker); size_cat=info.get("size_cat","中型股") if info else "中型股"
@@ -1091,7 +1053,6 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
         open_trade=None
         return True
     for i in range(LOOKBACK,n):
-        wd={"closes":closes[:i],"highs":highs[:i],"lows":lows[:i],"opens":opens[:i],"volumes":volumes[:i]}
         day_date=dates[i] if i<len(dates) else None
         sig_date=dates[i-1] if 0<=i-1<len(dates) else None
         price=closes[i]
@@ -1104,8 +1065,8 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
         if (open_trade is None and not just_exited and plan_px is not None
                 and _pit_ok(pit_universe,ticker,dates[i-1] if i-1<len(dates) else None)
                 and not (date_start and day_date and day_date<date_start)):
-            tf_data_bt={"daily":wd}
-            w_slice=_weekly_asof(day_date)
+            tf_data_bt={"daily":{"closes":closes[:i],"highs":highs[:i],"lows":lows[:i],"opens":opens[:i],"volumes":volumes[:i]}}
+            w_slice=_weekly_asof_slice(weekly_raw,day_date)
             if w_slice: tf_data_bt["weekly"]=w_slice
             mtf=check_multi_timeframe_tw(tf_data_bt, disabled_factors=disabled_factors)
             direction=mtf.get("direction","none")
@@ -1383,7 +1344,6 @@ def walk_forward_backtest_tw(ticker, train_bars=150, test_bars=30, min_score=Non
         info=get_stock_info(ticker); size_cat=info.get("size_cat","中型股") if info else "中型股"
     except Exception:
         info=None; size_cat="中型股"
-    fund_sector=(info or {}).get("sector")   # STRAT-1203-FINGROWTH：金融保險業不套月營收門檻
     EXPIRE_DAYS=_bt_expire_days()
     try:
         weekly_raw=fetch_ohlcv(ticker,"weekly")
@@ -1414,13 +1374,11 @@ def walk_forward_backtest_tw(ticker, train_bars=150, test_bars=30, min_score=Non
             test_trades.append(t); all_test_trades.append(t); open_trade=None
             return True
         for i in range(tr_end,te_end):
-            wd={"closes":closes[tr_start:i],"highs":highs[tr_start:i],"lows":lows[tr_start:i],"opens":opens[tr_start:i],"volumes":volumes[tr_start:i]}
-            if len(wd["closes"])<130: continue
-            price=closes[i]
+            if i-tr_start<130: continue
             plan_px,fill_px=_bt_entry_prices(closes,opens,i)
             if open_trade and _wf_exit(i): continue
             if open_trade or plan_px is None: continue
-            _tf={"daily":wd}
+            _tf={"daily":{"closes":closes[tr_start:i],"highs":highs[tr_start:i],"lows":lows[tr_start:i],"opens":opens[tr_start:i],"volumes":volumes[tr_start:i]}}
             _ws=_weekly_asof_slice(weekly_raw, dates[i] if i<len(dates) else None)     # S12：一律傳決策日
             if _ws: _tf["weekly"]=_ws
             mtf=check_multi_timeframe_tw(_tf)
@@ -1517,7 +1475,6 @@ def _full_extras(results):
 
 
 def run_full_backtest_tw(tickers=None, min_score=65.0, progress_cb=None, use_macro_overlay=False, use_fundamentals_filter=False, disabled_factors=None, use_short_gates=True, short_research=False) -> Dict:
-    from stock_universe import get_tw50_components
     targets,_empty=_resolve_targets(tickers)          # B03：只有 None 才用預設清單
     if _empty: return _empty
     results=[]; cov=_cov_new(len(targets))
@@ -1596,8 +1553,8 @@ def portfolio_backtest_tw(tickers=None, min_score=None, max_positions=None,
                           max_portfolio_risk=None, progress_cb=None) -> Dict:
     from data_fetcher  import fetch_ohlcv
     from signal_engine import check_multi_timeframe_tw, calc_stop_loss_tw, calc_take_profits_tw, calc_position_size
-    from stock_universe import get_tw50_components, get_stock_info
-    from config import ACCOUNT_BALANCE_TWD, MAX_SIMULTANEOUS_POSITIONS, MAX_PORTFOLIO_RISK, CIRCUIT_BREAKER
+    from stock_universe import get_stock_info
+    from config import ACCOUNT_BALANCE_TWD, MAX_SIMULTANEOUS_POSITIONS, CIRCUIT_BREAKER
     LOOKBACK = 130
     EXPIRE_DAYS = CIRCUIT_BREAKER.get("signal_expire_days", 15)   # ★ 2026-11-09 Phase B：回測也套用到期窗
     min_score = min_score if min_score is not None else THRESH["min_score"]
@@ -1906,7 +1863,6 @@ def portfolio_backtest_tw(tickers=None, min_score=None, max_positions=None,
 # run_full_backtest_tw()（一輪全部 False 當作「過去策略」基準，一輪全部 True
 # 當作「新策略」），回傳兩邊的整體統計＋差異。
 def run_comparison_backtest_tw(tickers=None, min_score=65.0, progress_cb=None) -> Dict:
-    from stock_universe import get_tw50_components
     targets,_empty=_resolve_targets(tickers)          # B03：只有 None 才用預設清單
     if _empty: return _empty
     def _cb_baseline(done,total,ticker):
@@ -1981,7 +1937,6 @@ def run_comparison_backtest_tw(tickers=None, min_score=65.0, progress_cb=None) -
 # run_full_backtest_tw 的 8 倍，一定會超過 gunicorn 逾時，app.py 比照
 # full_backtest/compare_backtest 用背景執行緒＋輪詢進度處理。
 def run_factor_ablation_tw(tickers=None, min_score=65.0, progress_cb=None) -> Dict:
-    from stock_universe import get_tw50_components
     from signal_engine import FACTOR_KEYS
     targets,_empty=_resolve_targets(tickers)          # B03：只有 None 才用預設清單
     if _empty: return _empty
@@ -2069,17 +2024,6 @@ def backtest_symbol_tw_partial(ticker, initial_balance=None, min_score=None,
     closes=data["closes"]; highs=data["highs"]; lows=data["lows"]; opens=data["opens"]; volumes=data["volumes"]
     dates=data.get("dates",[])
     weekly_raw=fetch_ohlcv(ticker,"weekly")
-    w_dates  =weekly_raw.get("dates",[])   if weekly_raw else []
-    w_closes =weekly_raw.get("closes",[])  if weekly_raw else []
-    w_highs  =weekly_raw.get("highs",[])   if weekly_raw else []
-    w_lows   =weekly_raw.get("lows",[])    if weekly_raw else []
-    w_opens  =weekly_raw.get("opens",[])   if weekly_raw else []
-    w_volumes=weekly_raw.get("volumes",[]) if weekly_raw else []
-    def _weekly_asof(day_date):
-        # ★ 修正：2026-09-29——跟backtest_symbol_tw()裡同名函式同一個修正：
-        # 排除day_date當天所屬、可能還沒走完的那一根週線K棒，避免look-ahead
-        # bias（完整理由見backtest_symbol_tw()裡_weekly_asof()的docstring）。2026-12-20（S12）：共用 _weekly_asof_slice。
-        return _weekly_asof_slice(weekly_raw, day_date)
     try:
         from stock_universe import get_stock_info
         info=get_stock_info(ticker); size_cat=info.get("size_cat","中型股") if info else "中型股"
@@ -2126,7 +2070,6 @@ def backtest_symbol_tw_partial(ticker, initial_balance=None, min_score=None,
             _record(i); return True
         return False
     for i in range(LOOKBACK,n):
-        wd={"closes":closes[:i],"highs":highs[:i],"lows":lows[:i],"opens":opens[:i],"volumes":volumes[:i]}
         day_date=dates[i] if i<len(dates) else None
         sig_date=dates[i-1] if 0<=i-1<len(dates) else None
         price=closes[i]
@@ -2134,8 +2077,8 @@ def backtest_symbol_tw_partial(ticker, initial_balance=None, min_score=None,
         just_exited=_step(i) if open_trade else False
         if (open_trade is None and not just_exited and plan_px is not None
                 and _pit_ok(pit_universe,ticker,dates[i-1] if i-1<len(dates) else None)):
-            tf_data_bt={"daily":wd}
-            w_slice=_weekly_asof(day_date)
+            tf_data_bt={"daily":{"closes":closes[:i],"highs":highs[:i],"lows":lows[:i],"opens":opens[:i],"volumes":volumes[:i]}}
+            w_slice=_weekly_asof_slice(weekly_raw,day_date)
             if w_slice: tf_data_bt["weekly"]=w_slice
             mtf=check_multi_timeframe_tw(tf_data_bt)
             direction=mtf.get("direction","none")
@@ -2239,7 +2182,6 @@ def backtest_symbol_tw_partial(ticker, initial_balance=None, min_score=None,
             "completed_at":datetime.now(timezone.utc).isoformat()}
 
 def run_full_backtest_tw_partial(tickers=None, min_score=65.0, progress_cb=None) -> Dict:
-    from stock_universe import get_tw50_components
     targets,_empty=_resolve_targets(tickers)          # B03
     if _empty: return _empty
     results=[]; cov=_cov_new(len(targets))
@@ -2295,7 +2237,6 @@ def run_full_backtest_tw_partial(tickers=None, min_score=65.0, progress_cb=None)
 # 從未真的套用過，這裡用過去(TW50, 近1年)歷史資料重放，是它第一次被拿真實
 # 歷史資料檢驗，不是「調參數去擬合看過的資料」那種樣本內過擬合。
 def run_short_gate_validation_tw(tickers=None, min_score=65.0, progress_cb=None) -> Dict:
-    from stock_universe import get_tw50_components
     targets,_empty=_resolve_targets(tickers)          # B03：只有 None 才用預設清單
     if _empty: return _empty
     def _cb_baseline(done,total,ticker):
@@ -2352,7 +2293,7 @@ def run_short_gate_validation_tw(tickers=None, min_score=65.0, progress_cb=None)
 # _fetch_long_history_tw() 抓長期歷史（預設 period="max"），把回測資料截到
 # period_end 為止（避免用區間之後的未來價格強制平倉），只把「新開倉」限制
 # 在 [period_start, period_end] 這段指定期間（date_start 之前的資料仍保留、
-# 只用來讓 LOOKBACK=130 根日K的暖身期跟週線 _weekly_asof() 有足夠歷史可看，
+# 只用來讓 LOOKBACK=130 根日K的暖身期跟週線 _weekly_asof_slice() 有足夠歷史可看，
 # 不會被誤用來開倉——見 backtest_symbol_tw() 的 date_start 說明），藉此驗證
 # 閘門在真實指定期間（例如2022年台股實際空頭）的表現。
 # 為了不對 yfinance 重複發出請求，每檔股票的長期歷史只抓一次（daily+weekly），
@@ -2361,7 +2302,6 @@ def run_short_gate_validation_tw(tickers=None, min_score=65.0, progress_cb=None)
 def run_short_gate_validation_tw_period(tickers=None, min_score=65.0, period_start="2022-01-01",
                                          period_end="2022-12-31", history_period="max",
                                          progress_cb=None) -> Dict:
-    from stock_universe import get_tw50_components
     targets, _empty = _resolve_targets(tickers, start=period_start, end=period_end)   # B03
     if _empty:
         return _empty
