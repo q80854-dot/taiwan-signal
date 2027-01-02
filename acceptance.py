@@ -20,6 +20,24 @@ API_MS, SCAN_MIN = 1000, 5.0
 RTO_MIN, RPO_MIN = 30, 15
 # 真的做過的演練才寫進來。rto＝從壞掉到恢復服務幾分鐘；rpo＝最多會少掉幾分鐘的資料；沒量到就是 None
 DRILLS = ({"date": "2026-12-26", "rto": None, "rpo": None, "note": "資料庫還原 3 分 18 秒；整個網站改接還原後的資料庫還沒演練"},)
+DRILL_KEY = "drill_log"              # 實際做過的演練紀錄（含伺服器時間戳與證據）；DRILLS 是沒有 DB 紀錄時的基準後備
+
+
+def _drill_records() -> List[Dict]:
+    """演練紀錄：程式內建的基準那筆，接上資料庫裡有時間戳與證據的實際演練，舊到新。資料庫讀不到就只用基準。"""
+    from state_store import store
+    st, v = store.read_meta(DRILL_KEY)
+    extra = [x for x in v if isinstance(x, dict)] if st == "ok" and isinstance(v, list) else []
+    return list(DRILLS) + extra
+
+
+def record_drill(rec: Dict) -> bool:
+    """做完一次故障還原／切換演練後存一筆（自動補伺服器時間戳），給排程或站主呼叫。只新增、不覆寫、不對外連線。
+    rec 例：{"date": "2027-01-04", "rto": 12, "rpo": 5, "note": "...", "evidence": "還原日誌連結或摘要"}。"""
+    from state_store import store
+    st, v = store.read_meta(DRILL_KEY)
+    log = [x for x in v if isinstance(x, dict)] if st == "ok" and isinstance(v, list) else []
+    return store.set_meta(DRILL_KEY, (log + [{**rec, "at": int(time.time())}])[-200:])
 
 
 def _r(status: str, value: str, how: str, period: str = "") -> Dict:
@@ -86,6 +104,7 @@ def ontime(now: datetime) -> Dict:
     per_key_days = {k: sum(d >= began[k] for d in days) if k in began else 0 for k in keys}
     ready = sum(v >= MIN_DAYS for v in per_key_days.values())
     missing = len(keys - began.keys())
+    how += f"；完整應到 {len(keys)}×{len(days)}＝{len(keys) * len(days)} 格（{len(keys)} 份每日官方資料 × {len(days)} 個交易日）"
     how += f"；已納入 {len(began)}/{len(keys)} 份、滿 {MIN_DAYS} 個交易日 {ready}/{len(keys)} 份"
     if missing:
         how += f"（{missing} 份尚無紀錄；目前比例只代表已納入資料）"
@@ -96,12 +115,13 @@ def recon(now: datetime) -> Dict:
     from engine import score
     s = score.build(now)
     n, d = s["compared"], s["diff"]
-    how = "掃描存下的收盤價和官方原始檔逐檔比對。除權息、還原價不算不符"
+    how = "掃描存下的收盤價和官方原始檔逐檔比對。除權息、還原價不算不符；吻合率只計已比對到的個股，覆蓋率另看有原檔可比對的交易日"
     if "收盤核對" in s["failed"]:
         raise RuntimeError("收盤核對紀錄無法讀取")
     if not n:
         return _r("none", "—", how)
-    k = sum(1 for x in s["days"] if x.get("compared"))
+    k, span = sum(1 for x in s["days"] if x.get("compared")), len(s["days"])
+    how += f"；覆蓋 {k}／{span} 個資料日（{_pct(k, span)}）、累計核對 {n:,} 檔"
     return _r(_judge(n - d, n, RECON_PCT, k >= MIN_DAYS), f"{_pct(n - d, n)}（{d} 檔不符／{n:,}）", how, f"{k} 個交易日")
 
 
@@ -127,27 +147,42 @@ def api(now: datetime) -> Dict:
 
 
 def scan(now: datetime) -> Dict:
+    import freshness
     from recon import slot_of_run
     from state_store import store
     lo = (now.date() - timedelta(days=45)).isoformat()
     with store._conn() as c:
         rows = c.execute("SELECT scan_date, duration_min, run_id FROM scan_history WHERE scan_date>=? ORDER BY id DESC", (lo,)).fetchall()
-    v = [float(r["duration_min"]) for r in rows if slot_of_run(r["run_id"]) == "1630" and r["duration_min"]][:DAYS]
-    how = "16:30 盤後掃描每一場的時間，最久的一場也要在 5 分鐘內"
+    runs = [r for r in rows if slot_of_run(r["run_id"]) == "1630" and r["duration_min"]]
+    v = [float(r["duration_min"]) for r in runs][:DAYS]
+    how = "16:30 盤後掃描每一場的時間，最久的一場也要在 5 分鐘內；完全沒跑的交易日也算沒達成"
     if not v:
         return _r("none", "—", how)
+    # 以「每日應執行場次」驗收：整天沒跑的交易日也要列入分母，不只看有紀錄的幾場
+    done = {str(r["scan_date"])[:10] for r in runs}
+    d, want = now.replace(tzinfo=None) - timedelta(days=1), set()
+    while len(want) < DAYS and d.date().isoformat() >= lo:
+        if freshness.is_trading_day(d):
+            want.add(d.strftime("%Y-%m-%d"))
+        d -= timedelta(days=1)
+    miss = sorted(want - done)
     m = sorted(v)[len(v) // 2]
-    st = "missed" if max(v) > SCAN_MIN else "met" if len(v) >= MIN_DAYS else "short"
+    enough = len(v) >= MIN_DAYS and not miss                                      # 逾時＝未達成（優先）；覆蓋不足只能降為紀錄不足，不放寬
+    st = "missed" if max(v) > SCAN_MIN else "met" if enough else "short"
+    how += f"；近窗應執行 {len(want)} 個交易日、已執行 {len(done)} 場" + (f"（{len(miss)} 天完全沒跑）" if miss else "")
     return _r(st, f"中位數 {m:.1f} 分，最久 {max(v):.1f} 分", how, f"{len(v)} 場")
 
 
 def _drill(key: str, limit: int) -> Callable[[datetime], Dict]:
     def f(now: datetime) -> Dict:
-        done = [x for x in DRILLS if x[key] is not None]
+        recs = _drill_records()
+        done = [x for x in recs if x.get(key) is not None]
         if not done:
-            return _r("none", "—", DRILLS[-1]["note"] if DRILLS else "還沒演練", _day(DRILLS[-1]["date"]) if DRILLS else "")
+            last = recs[-1] if recs else {}
+            return _r("none", "—", last.get("note") or "還沒演練", _day(last.get("date")) if last else "")
         x = done[-1]
-        return _r("met" if x[key] <= limit else "missed", f"{x[key]:g} 分鐘", x["note"], _day(x["date"]))
+        ev = "；有存證" if x.get("evidence") else ""         # 有時間戳與證據的那份優先；都沒有時沿用基準那筆
+        return _r("met" if x[key] <= limit else "missed", f"{x[key]:g} 分鐘", (x.get("note") or "") + ev, _day(x.get("date")))
     return f
 
 
@@ -175,8 +210,15 @@ def tests(now: datetime) -> Dict:
     return _r("met" if ok else "missed", "全部通過" if ok else "有沒通過的", "線上這一版在合併前的全部自動測試，以及內容是否和測過的相同", control_room.commit()[:7])
 
 
+def _desk_log() -> List[Dict]:
+    """下單台逐日核對的滾動紀錄（交易日歷史與累積樣本）；沒有或讀不到就回空，只影響顯示、不影響最近一次的判定。"""
+    from state_store import store
+    st, v = store.read_meta("desk_recon_log")
+    return [x for x in v if isinstance(x, dict)] if st == "ok" and isinstance(v, list) else []
+
+
 def desk(now: datetime) -> Dict:
-    """只讀下單排程收盤後寫下的一筆結果；下單台只准交易模組引用，這裡不碰。"""
+    """只讀下單排程收盤後寫下的結果；下單台只准交易模組引用，這裡不碰。"""
     from state_store import store
     st, v = store.read_meta("desk_recon")
     how = "每個交易日收盤後，下單台和券商端逐筆核對，股數、金額、狀態都要相同"
@@ -187,9 +229,13 @@ def desk(now: datetime) -> Dict:
     if v.get("s") not in ("ok", "bad"):
         return _r("unk", "—", "最近一次沒有完成核對")
     at = datetime.fromtimestamp(v["at"], _TPE).strftime("%Y/%m/%d %H:%M")
+    log = _desk_log()
+    if log:                                                  # 交易日歷史與累積樣本
+        how += f"；累計核對 {sum(int(x.get('n') or 0) for x in log):,} 筆、{len({str(x.get('day') or '')[:10] for x in log if x.get('day')})} 個交易日"
+    od = f"；最近一次核對已是 {(now - datetime.fromtimestamp(v['at'], _TPE)).days} 天前" if (now - datetime.fromtimestamp(v["at"], _TPE)).days >= 5 else ""      # 逾期提示，不改判定
     if v["s"] == "ok" and not v.get("n"):
-        return _r("none", "—（0 筆）", how + "；最近一輪沒有委託可供核對", at)
-    return _r("met", f"差 0 股 0 元（{v['n']} 筆）", how, at) if v["s"] == "ok" else _r("missed", f"{v['bad']} 處不同", how, at)
+        return _r("none", "—（0 筆）", how + "；最近一輪沒有委託可供核對" + od, at)
+    return _r("met", f"差 0 股 0 元（{v['n']} 筆）", how + od, at) if v["s"] == "ok" else _r("missed", f"{v['bad']} 處不同", how + od, at)
 
 
 ROWS = (

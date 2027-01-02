@@ -69,6 +69,22 @@ def test_stock_flow_names_the_filled_day_for_the_owner_and_hides_it_from_members
     assert len(o["days"]) == 5 and "2026-12-30 由 FinMind 補上" in o["source"]
 
 
+def test_owner_still_sees_chips_when_source_meta_unreadable(inst, monkeypatch):
+    # 來源註記讀不到（DB 出錯）：站主本可看全部，照樣顯示資料、只省略「FinMind 補上」標註；會員維持顯示「—」
+    monkeypatch.setattr(official_pack, "_cached_meta", lambda *a: ({}, {"stale": False}))
+    monkeypatch.setattr(store, "get_inst_since", lambda since, code=None: [
+        {"trade_date": d, "code": code, "foreign_net": 10, "trust_net": 1, "total_net": 11, "dealer_net": 0} for d in DAYS])
+    import ui_data, research_access
+    def _boom(days):
+        raise RuntimeError("inst_source")
+    monkeypatch.setattr(ui_data, "backup_days", _boom)
+    monkeypatch.setattr(research_access, "allowed", lambda: True)
+    o = official_pack.chips("1101")
+    assert o is not None and len(o["days"]) == 5 and "FinMind" not in (o["source"] or "")
+    monkeypatch.setattr(research_access, "allowed", lambda: False)
+    assert official_pack.chips("1101") is None
+
+
 def test_deep_profile_is_owner_only(cl, monkeypatch):  # noqa: F811
     import fund_score
     got = []

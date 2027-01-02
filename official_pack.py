@@ -442,8 +442,14 @@ def chips(code: str, market: Optional[str] = None) -> Optional[Dict]:
             got = store.get_inst_since(since, code) or []
             import research_access
             import ui_data
-            bk = ui_data.backup_days(sorted({str(r["trade_date"])[:10] for r in got})) if got else set()      # 1/2：轉載來源補上的日子，會員當成缺那一天
-            hide = bk if not research_access.allowed() else set()
+            owner = research_access.allowed()
+            try:                                                                                              # 1/2：轉載來源補上的日子，會員當成缺那一天
+                bk = ui_data.backup_days(sorted({str(r["trade_date"])[:10] for r in got})) if got else set()
+            except RuntimeError:                                                                              # 來源讀不到：會員維持顯示「—」（不得把來源不明當官方）；
+                if not owner:                                                                                 # 站主本可看全部，照樣顯示資料，只省略「由 FinMind 補上」標註
+                    raise
+                bk = set()
+            hide = bk if not owner else set()
             for r in got:
                 if str(r["trade_date"])[:10] in hide:
                     continue
